@@ -117,7 +117,7 @@ fn a_core_name_head_keeps_the_not_in_scope_fix_at_the_head_segment() {
     let ms = msgs(&ds);
     assert_eq!(ds.len(), 1, "one head miss, and nothing else: {ms:?}");
     assert_eq!(
-        ms[0], "`panic` is not in scope — `use core::{ panic }`",
+        ms[0], "`panic` is not in scope — `use builtin::{ panic }`",
         "{ms:?}"
     );
     let lo = src.find("panic").expect("the head segment") as u32;

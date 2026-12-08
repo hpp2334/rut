@@ -47,9 +47,9 @@ pub interface Decoder<E> {
   heterogeneous needs compose an interface that declares both member
   sets.
 - Interfaces may be declared in `.d.rut` declaration files —
-  signatures-only fits the declaration surface; core carries none
+  signatures-only fits the declaration surface; builtin carries none
   (the engine's contracts are the `[disposal]` marker and the closed
-  structs below).
+  intrinsic structs below).
 
 ## The `impl` clause — the declaration
 
@@ -248,7 +248,7 @@ entry fn main() {
 - `dump(JsonI64::new(64))` — ✓ spelled, sound, per-call. The standard
   library's json package spells exactly this shape for real
   (`encode_json(JsonI64::new(64))` — see
-  [core and the swappable packages](stdlib.md)).
+  [builtin and the swappable packages](stdlib.md)).
 - `dump(64)` — ✗ **forever**. No auto-insertion exists at any layer:
   the wrapper's constructor method IS the manufacture
   (`JsonI64::new(64)`), and its spelling is the audit trail.
@@ -259,7 +259,7 @@ entry fn main() {
   wrappers are legal).
 - The standard library's wrapper families (`JsonI64`/`JsonF64`/…,
   `ArrFlow`/`JsonArr`/…) are exactly this shape — see
-  [core and the swappable packages](stdlib.md).
+  [builtin and the swappable packages](stdlib.md).
 
 ## Dispatch — the two-rule law
 
@@ -379,7 +379,7 @@ The std's `Flow<E>` is this shape industrialized:
 `pipe.filter(..).take(3).for_each(fn (x: i32) -> nil { .. })`,
 `pipe.fold(0, fn (acc, x) -> i32 { .. })`, or
 `ArrFlow::from_flow(pipe).collected()` to materialize the `[T]` and
-loop it fused ([core and the swappable packages](stdlib.md)). The four
+loop it fused ([builtin and the swappable packages](stdlib.md)). The four
 sequences' loops are fused index walks — never a per-element call.
 
 ## Engine contracts — the marker and closed structs
@@ -414,18 +414,19 @@ struct Db {
 the engine calls it when a value of the type reaches refcount zero
 ([the Rc heap](rc-heap.md)); the target must be a CONCRETE struct (the row keys the cell's type id).
 
-**The closed async structs** — `Future<T>` and `RunContext` are ordinary
-source structs in `core` that carry
-the async protocol. Both are **closed to users**: their private fields
-(the engine's `opaque` frame/token) and private constructors live in
-`core`, whose module locality makes the inherent-member law do the wall —
-a user type cannot BE a future or a cx. The compiler is core's
-implementer: the weave mints the
+**The closed async structs** — `Future<T>` and `RunContext` are
+`intrinsic struct`s in `builtin` that carry
+the async protocol. Both are **closed to users**: the source declares
+no field and no constructor; the compiler synthesizes exactly one
+private `opaque` slot (field 0) into the compiled type and the carried
+surface, so the intrinsic linkage makes the inherent-member law do the
+wall — a user type cannot BE a future or a cx. The compiler is
+builtin's implementer: the weave mints the
 frame-bearing `Future<T>` and the cx per async call. The ENGINE weaves
 without them — async frames,
 the minted cx, and the fused `for..of` loops never consult user
 scope; source that SPELLS a name resolves it only through
-`use core::{ .. }` (a launcher's `f: Future<T>`,
+`use builtin::{ .. }` (a launcher's `f: Future<T>`,
 `downcast<Future<..>>`, a `cx` probe in an async body — see
 [Async and await](async.md), [host fns and declaration
 files](host-fns.md), and [the Rc heap](rc-heap.md)).

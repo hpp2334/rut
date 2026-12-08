@@ -1696,6 +1696,24 @@ pub(crate) fn compile_host_thunk(ctx: &mut Ctx, fid: u32, thunk_name: IdentId) -
             return Ok(());
         }
     }
+    // the intrinsic table's native rows (v36): a bodyless
+    // `FuncCode` whose `host_id` names the engine's pre-bound row.
+    if let Some((params, ret)) = ctx.native_thunks.get(&thunk_name).cloned() {
+        let fc = rut_core::binary::FuncCode {
+            name: thunk_name,
+            regs: vec![],
+            params,
+            ret,
+            n_captures: 0,
+            argv: vec![],
+            labels: vec![],
+            code: vec![],
+            spans: vec![],
+            pos: vec![],
+            host_id: Some(thunk_name),
+        };
+        ctx.funcs[fid as usize] = fc;
+    }
     Ok(())
 }
 
@@ -2048,7 +2066,7 @@ pub(crate) fn compile_host_async_call(
 }
 
 /// Wrap a freshly minted frame in core's `Future<T>` struct cell: the
-/// private `h` field takes the erasure box over the frame, and the struct
+/// hidden slot 0 takes the erasure box over the frame, and the struct
 /// cell is the expression's value. `frame` is the register holding the
 /// frame's mint reference; the box consumes it (`Box` onto itself), so
 /// the register ends up holding the box (released with the frame's
@@ -2165,7 +2183,7 @@ impl<'a> Ctx<'a> {
             repr: self.types.repr_of(layout.ckpt_ty),
         });
         // the crossing's value is the core `Future<T>` struct over the
-        // armed frame — the private `h` box is the engine's handle
+        // armed frame — the hidden slot box is the engine's handle
         code.push(Op::Box {
             dst: frame,
             val: frame,

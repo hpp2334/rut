@@ -23,7 +23,7 @@ const MANIFEST_TEMPLATE: &str = include_str!("../template/rut.jsonc");
 const LOCK_TEMPLATE: &str = include_str!("../template/rut.lock");
 
 /// The seven dep keys the template declares — the swappable std set
-/// (no `core`, no `*_host`, no `bench_cross`).
+/// (no `builtin`, no `*_host`, no `bench_cross`).
 const STD_PKGS: [&str; 7] = ["ink", "flow", "json", "strbuild", "futures", "http", "sse"];
 
 fn scratch(tag: &str) -> rut_testkit::Scratch {
@@ -73,7 +73,7 @@ fn scaffold_creates_the_manifest_and_root_module() {
     assert_eq!(
         m.deps.len(),
         7,
-        "exactly the seven — no core, no *_host, no bench_cross"
+        "exactly the seven — no builtin, no *_host, no bench_cross"
     );
     for pkg in STD_PKGS {
         let dep = m
@@ -202,24 +202,22 @@ fn template_is_fmt_clean() {
 }
 
 #[test]
-fn install_writes_the_core_mirror() {
-    // the store writes every install performs: the two embedded trees
-    // `$RUT_HOME/core/` and `$RUT_HOME/core_host/`, byte-equal to the
-    // tree files — the copies the editor's jumps resolve against. A
-    // no-deps project proves they ride EVERY install (offline, no
-    // closure to resolve).
-    let root = scratch("core-mirror");
+fn install_writes_the_builtin_mirror() {
+    // the store writes every install performs: the one embedded tree
+    // `$RUT_HOME/builtin/`, byte-equal to the tree files — the copies the
+    // editor's jumps resolve against. A no-deps project proves it rides
+    // EVERY install (offline, no closure to resolve).
+    let root = scratch("builtin-mirror");
     let home = root.join("home");
     let dir = root.join("hello");
     std::fs::create_dir_all(dir.join("src")).unwrap();
     std::fs::write(dir.join("rut.jsonc"), r#"{"name": "hello", "deps": {}}"#).unwrap();
     std::fs::write(dir.join("src/mod.rut"), "entry fn main() {\n}\n").unwrap();
 
-    let core = home.join(rut_driver::CORE_MIRROR);
-    let host = home.join(rut_driver::CORE_HOST_MIRROR);
+    let builtin = home.join(rut_driver::BUILTIN_MIRROR);
     assert!(
-        !core.exists() && !host.exists(),
-        "nothing writes the mirrors before install"
+        !builtin.exists(),
+        "nothing writes the mirror before install"
     );
 
     let out = rut_cmd(&home, &["install", dir.to_str().unwrap()]);
@@ -239,13 +237,12 @@ fn install_writes_the_core_mirror() {
             );
         }
     };
-    assert_tree(rut_driver::CORE_MIRROR, rut_driver::CORE_FILES);
-    assert_tree(rut_driver::CORE_HOST_MIRROR, rut_driver::CORE_HOST_FILES);
+    assert_tree(rut_driver::BUILTIN_MIRROR, rut_driver::BUILTIN_FILES);
 
     // idempotent: every install REWRITES — a version-skewed copy heals
     // on the next install
-    let (rel, src) = rut_driver::CORE_FILES[0];
-    let skewed = home.join(rut_driver::CORE_MIRROR).join(rel);
+    let (rel, src) = rut_driver::BUILTIN_FILES[0];
+    let skewed = home.join(rut_driver::BUILTIN_MIRROR).join(rel);
     std::fs::write(&skewed, "// drifted by an older toolchain\n").unwrap();
     let out = rut_cmd(&home, &["install", dir.to_str().unwrap()]);
     assert!(
@@ -469,11 +466,11 @@ fn scaffolded_project_runs_against_a_local_server() {
 
     // the reviewer's probe, STANDING: a consumer that USES the float
     // members and the math consts over the frozen pins. The members
-    // are ambient on the float primitives (core auto-rides — no pin
-    // needed), and `PI` is core's own math module const (import-gated
-    // `use core::math::{ PI }`); the probe prints both
+    // are ambient on the float primitives (builtin auto-rides — no pin
+    // needed), and `PI` is builtin's own math module const (import-gated
+    // `use builtin::math::{ PI }`); the probe prints both
     let probe =
-        "use core::math::{ PI };\nuse ink::{ Logger };\n\nentry fn main() {\n    let log = \
+        "use builtin::math::{ PI };\nuse ink::{ Logger };\n\nentry fn main() {\n    let log = \
                  Logger::new(\"probe\");\n    log.info(f\"sqrt={4.0.sqrt()} \
                  pi={PI}\");\n}\n";
     std::fs::write(dir.join("src/mod.rut"), probe).unwrap();

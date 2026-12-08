@@ -24,6 +24,9 @@ pub enum Linkage {
     Plain,
     /// `host` — the embedding host package's row
     Host,
+    /// `intrinsic` — the engine implements the declaration (legal only
+    /// in the engine package; it keeps the spelled `pub`/private dial)
+    Intrinsic,
 }
 
 impl Linkage {
@@ -31,8 +34,8 @@ impl Linkage {
     /// linkage) is the embedder's own contract, public by construction
     /// — `Vis::Pub` unless it spelled a narrower scope of its own. The
     /// type views and the member views derive through this one
-    /// statement; a `Plain` decl keeps its spelled (or module-private
-    /// default) vis.
+    /// statement; a `Plain`/`Intrinsic` decl keeps its spelled (or
+    /// module-private default) vis.
     pub fn forces_pub(self) -> bool {
         matches!(self, Linkage::Host)
     }
@@ -42,8 +45,10 @@ impl Linkage {
 /// (`Linkage::Plain` when no linkage modifier rides the chain)
 pub fn item_linkage(modifiers: &[ModifierNode]) -> Linkage {
     for m in modifiers {
-        if matches!(m.kind, ModKind::Host) {
-            return Linkage::Host;
+        match m.kind {
+            ModKind::Host => return Linkage::Host,
+            ModKind::Intrinsic => return Linkage::Intrinsic,
+            _ => {}
         }
     }
     Linkage::Plain
@@ -79,8 +84,9 @@ impl StructNode {
     pub fn vis(&self) -> Vis {
         item_vis(&self.modifiers)
     }
-    /// the spelled linkage — `Plain` / `Host` (a `host struct` is the
-    /// declaration-file record spelling)
+    /// the spelled linkage — `Plain` / `Host` / `Intrinsic` (a
+    /// `host struct` is the declaration-file record spelling; an
+    /// `intrinsic struct` is the engine's hidden-layout type)
     pub fn linkage(&self) -> Linkage {
         item_linkage(&self.modifiers)
     }
@@ -147,8 +153,8 @@ pub fn item_is_async(modifiers: &[ModifierNode]) -> bool {
 
 /// the item modifier set. Member kinds (`static`/`const`/`marker`)
 /// land on the decls inside type bodies; the item kinds
-/// (`entry`/`host`) belong to the module-level item decls and land
-/// with them.
+/// (`entry`/`host`/`intrinsic`) belong to the module-level item decls
+/// and land with them.
 #[derive(Clone, Debug)]
 pub enum ModKind {
     /// `pub`, `pub(super)`, `pub(pkg)` — the span covers the parens
@@ -165,6 +171,8 @@ pub enum ModKind {
     Entry,
     /// `host` — the native linkage (the embedding host package)
     Host,
+    /// `intrinsic` — the engine linkage (the engine package's own rows)
+    Intrinsic,
 }
 
 /// struct field: `pub(..)`? `static`? name: ty (= init)?
@@ -310,12 +318,13 @@ slot_alloc!(StructNode, ItemRef::Struct);
 slot_alloc!(InterfaceNode, ItemRef::Interface);
 slot_alloc!(PrimitiveNode, ItemRef::Primitive);
 
-/// `primitive <boot> { .. }` — a boot primitive's surface statement
-/// (`str`/`bytes`/`opaque`): NOT a struct. Ambient by kind: the grammar
-/// takes no visibility and no modifiers.
+/// `intrinsic primitive <boot> { .. }` — a boot primitive's surface
+/// statement (`str`/`bytes`/`opaque`): NOT a struct. Ambient by kind:
+/// the grammar takes no visibility and no modifiers; `intrinsic` is the
+/// one linkage spelling.
 #[derive(Clone, Debug)]
 pub struct PrimitiveNode {
-    /// starts at the item's FIRST token — the `primitive` keyword
+    /// starts at the item's FIRST token — the `intrinsic` keyword
     pub span: Span,
     /// the `{..}` region, braces included — the head slice's right cut
     pub body_span: Span,

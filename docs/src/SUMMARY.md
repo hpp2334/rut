@@ -92,7 +92,7 @@
 
 ## Standard library
 
-- [core and the swappable packages](reference/stdlib.md)
+- [builtin and the swappable packages](reference/stdlib.md)
 
 ## Toolchain
 

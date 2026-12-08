@@ -1,8 +1,8 @@
-//! The reflect surface's acceptance gate (phase 3A): `core::reflect`
+//! The reflect surface's acceptance gate (phase 3A): `builtin::reflect`
 //! is the manifest-declared door — a program imports it ONLY where its
 //! own manifest declares `builtin: { reflect: true }` (the gate is the
 //! use-line name resolution; the message mirrors the import-gate law),
-//! while `core::ty::is_same_type` — the ungated static question —
+//! while `builtin::ty::is_same_type` — the ungated static question —
 //! needs no declaration. The smoke run proves the doors end to end:
 //! the rows are the linked program's own tables, read-only.
 
@@ -55,7 +55,7 @@ fn vm_for(src: &str) -> rut_vm::interp::Vm {
 }
 
 const GATE_SRC: &str = r#"
-use core::reflect::{ Value };
+use builtin::reflect::{ Value };
 entry fn main() -> i32 { return 0; }
 "#;
 
@@ -65,7 +65,7 @@ fn reflect_import_requires_the_manifest_flag() {
     assert!(
         out.diags
             .iter()
-            .any(|d| d.msg == "`core::reflect` is not in scope — declare `builtin: { reflect: true }` in rut.jsonc"),
+            .any(|d| d.msg == "`builtin::reflect` is not in scope — declare `builtin: { reflect: true }` in rut.jsonc"),
         "the gate names the manifest fix: {:?}",
         out.diags
     );
@@ -81,26 +81,26 @@ fn reflect_import_compiles_with_the_flag_declared() {
 #[test]
 fn reflect_qualified_and_module_spellings_gate_alike() {
     let qualified = r#"
-use core::reflect::{ Value };
+use builtin::reflect::{ Value };
 entry fn main() -> i32 { return 0; }
 "#;
     let out = graph_of(qualified, false);
     assert!(
         out.diags
             .iter()
-            .any(|d| d.msg.contains("`core::reflect` is not in scope")),
+            .any(|d| d.msg.contains("`builtin::reflect` is not in scope")),
         "the qualified spelling gates too: {:?}",
         out.diags
     );
     let module = r#"
-use core::{ reflect };
+use builtin::{ reflect };
 entry fn main() -> i32 { return 0; }
 "#;
     let out = graph_of(module, false);
     assert!(
         out.diags
             .iter()
-            .any(|d| d.msg.contains("`core::reflect` is not in scope")),
+            .any(|d| d.msg.contains("`builtin::reflect` is not in scope")),
         "the module-leaf spelling gates too: {:?}",
         out.diags
     );
@@ -111,7 +111,7 @@ fn is_same_type_needs_no_manifest() {
     // the ungated static question: identity comparison answers at
     // compile time, no table read, no declaration
     let src = r#"
-use core::{ is_same_type };
+use builtin::{ is_same_type };
 entry fn main() -> i32 {
     if (is_same_type<i32, i32>()) { return 1; }
     return 0;
@@ -121,7 +121,7 @@ entry fn main() -> i32 {
     assert!(out.diags.is_empty(), "{:?}", out.diags);
 }
 
-/// The qualified-head bypass pin: `core::reflect::type_of<i32>()` with
+/// The qualified-head bypass pin: `builtin::reflect::type_of<i32>()` with
 /// NO `use` line resolves through the dep-module walk, not the use
 /// lane — the same per-pkg gate answers there, with the same message
 /// (and nothing else diagnoses alongside it).
@@ -129,7 +129,7 @@ entry fn main() -> i32 {
 fn qualified_call_heads_gate_like_use_lines() {
     let src = r#"
 entry fn main() -> i32 {
-    let t = core::reflect::type_of<i32>();
+    let t = builtin::reflect::type_of<i32>();
     return 0;
 }
 "#;
@@ -137,20 +137,20 @@ entry fn main() -> i32 {
     assert!(
         out.diags
             .iter()
-            .any(|d| d.msg == "`core::reflect` is not in scope — declare `builtin: { reflect: true }` in rut.jsonc"),
+            .any(|d| d.msg == "`builtin::reflect` is not in scope — declare `builtin: { reflect: true }` in rut.jsonc"),
         "the qualified spelling answers the gate: {:?}",
         out.diags
     );
     assert_eq!(out.diags.len(), 1, "one diag: {:?}", out.diags);
 }
 
-/// The qualified value head (`core::reflect::X` with no `use`) is the
+/// The qualified value head (`builtin::reflect::X` with no `use`) is the
 /// same gate — the dep-module value walk never sees the module either.
 #[test]
 fn qualified_value_heads_gate_like_use_lines() {
     let src = r#"
 entry fn main() -> i32 {
-    let f = core::reflect::type_of;
+    let f = builtin::reflect::type_of;
     return 0;
 }
 "#;
@@ -158,7 +158,7 @@ entry fn main() -> i32 {
     assert!(
         out.diags
             .iter()
-            .any(|d| d.msg == "`core::reflect` is not in scope — declare `builtin: { reflect: true }` in rut.jsonc"),
+            .any(|d| d.msg == "`builtin::reflect` is not in scope — declare `builtin: { reflect: true }` in rut.jsonc"),
         "the qualified value spelling answers the gate: {:?}",
         out.diags
     );
@@ -172,7 +172,7 @@ fn qualified_call_heads_compile_and_answer_with_the_flag() {
     let mut vm = vm_for(
         r#"
 entry fn main() -> i32 {
-    let t = core::reflect::type_of<i32>();
+    let t = builtin::reflect::type_of<i32>();
     if (t.name() != "i32") { return 1; }
     return 0;
 }
@@ -195,8 +195,9 @@ entry fn main() -> u32 {
 "#;
     let out = graph_of(src, false);
     assert!(
-        out.diags.iter().any(|d| d.msg
-            == "`__builtin_*` is a compiler builtin — only core and core_host may spell it"),
+        out.diags
+            .iter()
+            .any(|d| d.msg == "`__builtin_*` is a compiler builtin — only `builtin` may spell it"),
         "the namespace law's diagnostic: {:?}",
         out.diags
     );
@@ -223,7 +224,7 @@ fn the_builtin_manifest_gate_rejects_unknown_keys() {
 fn the_value_doors_round_trip_a_struct() {
     let mut vm = vm_for(
         r#"
-use core::reflect::{ Value, Kind, type_of };
+use builtin::reflect::{ Value, Kind, type_of };
 
 pub struct Point {
     pub x: i32;
@@ -271,7 +272,7 @@ entry fn main() -> i32 {
 fn negative_indices_answer_the_miss_never_field_zero() {
     let mut vm = vm_for(
         r#"
-use core::reflect::{ Value, type_of };
+use builtin::reflect::{ Value, type_of };
 
 pub interface Start {
     fn begin() -> i32;
@@ -319,7 +320,7 @@ entry fn main() -> i32 {
 fn containers_and_opts_round_trip() {
     let mut vm = vm_for(
         r#"
-use core::reflect::{ Value, Kind, type_of };
+use builtin::reflect::{ Value, Kind, type_of };
 
 entry fn main() -> i32 {
     let xs: [i32] = [1, 2, 3];
@@ -355,7 +356,7 @@ entry fn main() -> i32 {
 // ---- the re-export hole: a flag-declaring dep must not leak the
 // capability to undeclared importers through its own surface ----
 
-const REEXPORT_DEP_SRC: &str = "pub use core::reflect::{ Value, type_of };\n";
+const REEXPORT_DEP_SRC: &str = "pub use builtin::reflect::{ Value, type_of };\n";
 const REEXPORT_ROOT_SRC: &str = r#"
 use probe_dep::{ Value, type_of };
 
@@ -426,7 +427,7 @@ fn reexport_of_the_capability_refuses_at_the_undeclared_importer() {
     assert!(
         out.diags.iter().all(|d| {
             d.msg
-            == "`core::reflect` is not in scope — declare `builtin: { reflect: true }` in rut.jsonc"
+            == "`builtin::reflect` is not in scope — declare `builtin: { reflect: true }` in rut.jsonc"
         }),
         "the re-export rows answer the gate at the importer's use line: {:?}",
         out.diags
@@ -478,7 +479,7 @@ fn reexport_control_dep_without_the_flag_refuses_at_the_dep() {
     assert!(
         out.diags.iter().any(|d| {
             d.msg
-            == "`core::reflect` is not in scope — declare `builtin: { reflect: true }` in rut.jsonc"
+            == "`builtin::reflect` is not in scope — declare `builtin: { reflect: true }` in rut.jsonc"
         }),
         "the dep's own compile refuses first: {:?}",
         out.diags
@@ -501,7 +502,7 @@ fn the_compiled_dep_lane_gates_the_reexport_origin() {
     .unwrap();
     std::fs::write(
         dep.join("src/mod.rut"),
-        "pub use core::reflect::{ Value, type_of };\n",
+        "pub use builtin::reflect::{ Value, type_of };\n",
     )
     .unwrap();
     let bytes = {
@@ -555,7 +556,7 @@ fn the_compiled_dep_lane_gates_the_reexport_origin() {
     assert!(
         !diags.is_empty()
             && diags.iter().all(|d| d.msg
-                == "`core::reflect` is not in scope — declare `builtin: { reflect: true }` in rut.jsonc"),
+                == "`builtin::reflect` is not in scope — declare `builtin: { reflect: true }` in rut.jsonc"),
         "the compiled dep's re-export refuses with the gate message alone (both leaves): {diags:?}"
     );
 
@@ -616,73 +617,7 @@ fn the_compiled_dep_lane_gates_the_reexport_origin() {
 // raw identity-u32 lane) — the rows spell only inside core/core_host,
 // flag or no flag; core's own internal spelling stays legal (every
 // door pin above compiles core's reflect.rut through this exact use
-// line), and the manifest-gated core::reflect path stays green ----
-
-/// The reviewer's probe: a plain `core_host` dep, no `builtin` table,
-/// the raw row called — the namespace law refuses at the use line.
-#[test]
-fn the_core_host_reflect_rows_refuse_outside_core() {
-    let manifest = rut_driver::Manifest::lib("app", &["core_host"]);
-    let src = r#"
-use core_host::{ reflect_type_name };
-
-entry fn main() -> u32 {
-    return reflect_type_name(0);
-}
-"#;
-    let out = match rut_driver::Session::builder()
-        .bundle(
-            rut_driver::BundleBuilder::module("app", src, Mode::Impl)
-                .manifest(manifest)
-                .build(),
-        )
-        .build()
-        .compile()
-    {
-        Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
-            program: None,
-        },
-    };
-    assert_eq!(out.diags.len(), 1, "one diag: {:?}", out.diags);
-    assert!(
-        out.diags[0].msg
-            == "`core_host::reflect_*` is engine plumbing — only core and core_host may spell it",
-        "the namespace law's diagnostic: {:?}",
-        out.diags
-    );
-}
-
-/// The control: plain core_host rows bind for a declaring dep exactly
-/// as before — the family gate names `reflect_*`, not core_host.
-#[test]
-fn plain_core_host_rows_still_bind() {
-    let manifest = rut_driver::Manifest::lib("app", &["core_host"]);
-    // the row binds and lowers (the box drops — plain core_host rows
-    // answer opaque, core's wrappers own the typed reads)
-    let src = r#"
-use core_host::{ capture_stacktrace };
-
-entry fn main() -> i32 {
-    capture_stacktrace();
-    return 0;
-}
-"#;
-    let out = rut_driver::Session::builder()
-        .bundle(
-            rut_driver::BundleBuilder::module("app", src, Mode::Impl)
-                .manifest(manifest)
-                .build(),
-        )
-        .build()
-        .compile()
-        .expect("compile");
-    assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
-}
+// line), and the manifest-gated builtin::reflect path stays green ----
 
 /// A user's own `reflect_*` name is an ordinary name — the family gate
 /// keys on the `core_host` head, never the name alone.
@@ -699,146 +634,4 @@ entry fn main() -> i32 {
 "#;
     let out = graph_of(src, false);
     assert!(out.diags.is_empty(), "{:?}", out.diags);
-}
-
-/// The re-export route dies at the middle pkg: its own use line is
-/// the gated spelling, so a chain can never compose the rows.
-#[test]
-fn reexport_of_the_rows_refuses_at_the_middle_pkg() {
-    let dep_manifest = rut_driver::Manifest::lib("rows_dep", &["core_host"]);
-    let dep_src = "pub use core_host::{ reflect_type_name };\n";
-    let root_manifest = rut_driver::Manifest::lib("app", &["rows_dep"]);
-    let root_src = r#"
-use rows_dep::{ reflect_type_name };
-
-entry fn main() -> u32 {
-    return reflect_type_name(0);
-}
-"#;
-    let world = rut_driver::BundleBuilder::module("app", root_src, Mode::Impl)
-        .manifest(root_manifest)
-        .pkg(
-            rut_driver::Pkg::builder("rows_dep", dep_src, Mode::Impl)
-                .manifest(dep_manifest)
-                .build(),
-        )
-        .build();
-    let out = match rut_driver::Session::builder()
-        .bundle(world)
-        .build()
-        .compile()
-    {
-        Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
-            program: None,
-        },
-    };
-    assert!(
-        out.diags.iter().any(|d| d.msg
-            == "`core_host::reflect_*` is engine plumbing — only core and core_host may spell it"),
-        "the middle pkg's own use line refuses: {:?}",
-        out.diags
-    );
-}
-
-// ---- the exemption's identity: the gates key on the ENGINE-MOUNTED
-// core tree's marker, never the user-controlled spec string — a pkg
-// merely NAMED core/core_host is the mount law's refusal, and the
-// real tree keeps every exemption (the pins above stay green) ----
-
-/// P7: a root pkg merely NAMED `core` — it carries no engine marker,
-/// so the core-only exemptions never apply to it: the raw-row use
-/// refuses with the namespace diagnostic (the fake cannot even pull
-/// the real tree out of the world by name — the auto-offer honors the
-/// first claim, and the gates treat the claimant as what it is).
-#[test]
-fn a_root_pkg_named_core_gains_no_exemption() {
-    let src = r#"
-use core_host::{ reflect_type_name };
-
-entry fn main() -> u32 {
-    return reflect_type_name(0);
-}
-"#;
-    let out = match rut_driver::Session::builder()
-        .bundle(
-            rut_driver::BundleBuilder::module("core", src, Mode::Impl)
-                .manifest(rut_driver::Manifest::lib("core", &["core_host"]))
-                .build(),
-        )
-        .build()
-        .compile()
-    {
-        Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
-            program: None,
-        },
-    };
-    assert!(
-        out.diags.iter().all(|d| d.msg
-            == "`core_host::reflect_*` is engine plumbing — only core and core_host may spell it"),
-        "the forged name gains no exemption: {:?}",
-        out.diags
-    );
-    assert!(
-        !out.diags.is_empty(),
-        "the forged-name world refuses: {:?}",
-        out.diags
-    );
-}
-
-/// P7b: the same forgery as a wrapping dep named `core` consumed by an
-/// ordinary undeclared app — the wrapping unit is non-exempt, its raw
-/// row use refuses, and the chain never composes.
-#[test]
-fn a_wrapping_dep_named_core_gains_no_exemption() {
-    let dep_src = "pub use core_host::{ reflect_type_name };\n";
-    let root_src = r#"
-use core::{ reflect_type_name };
-
-entry fn main() -> u32 {
-    return reflect_type_name(0);
-}
-"#;
-    let world = rut_driver::BundleBuilder::module("app", root_src, Mode::Impl)
-        .manifest(rut_driver::Manifest::lib("app", &["core"]))
-        .pkg(
-            rut_driver::Pkg::builder("core", dep_src, Mode::Impl)
-                .manifest(rut_driver::Manifest::lib("core", &["core_host"]))
-                .build(),
-        )
-        .build();
-    let out = match rut_driver::Session::builder()
-        .bundle(world)
-        .build()
-        .compile()
-    {
-        Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
-            program: None,
-        },
-    };
-    assert!(
-        out.diags.iter().all(|d| d.msg
-            == "`core_host::reflect_*` is engine plumbing — only core and core_host may spell it"),
-        "the forged wrapping dep gains no exemption: {:?}",
-        out.diags
-    );
-    assert!(
-        !out.diags.is_empty(),
-        "the forged-name world refuses: {:?}",
-        out.diags
-    );
 }

@@ -26,10 +26,13 @@
 //! already offered is ignored.
 //!
 //! The `.compile()` law, in order:
-//! 1. auto-offer the toolchain's core tree (`core` + `core_host`) UNLESS
-//!    a pkg of that name was offered (first-pkg-wins override; the §0.14
-//!    law made literal);
-//! 2. close the world, mount rows — the offered pkgs mount into the
+//! 1. any deferred offer refusal surfaces (an archive that decoded at
+//!    `Bundle::parse` but failed its per-world mount — a scope-ledger
+//!    mismatch, an ambiguous identity rebind);
+//! 2. auto-offer the toolchain's builtin tree (`builtin`) UNLESS a pkg of that
+//!    name was offered (first-pkg-wins override; the §0.14 law made
+//!    literal);
+//! 3. close the world, mount rows — the offered pkgs mount into the
 //!    crate-internal table;
 //! 3. the host registry: every `.host(..)` pkg installs against the
 //!    rows snapshot (the context is internal now — a wiring drift is
@@ -199,15 +202,10 @@ pub(crate) fn host_pkg_ctx(pkgs: &[Mounted]) -> rut_vm::interp::HostPkgContext {
         // fingerprint diverges) never distills, so its rows can never
         // install themselves as the pre-bound core_host family
         let mut pkg = pkg.clone();
-        if !pkg.engine_core
-            && (pkg.spec == crate::core::CORE_PKG || pkg.spec == crate::core::CORE_HOST_PKG)
-            && pkg.is_engine_tree()
-        {
+        if !pkg.engine_core && (pkg.spec == crate::builtin::BUILTIN_PKG) && pkg.is_engine_tree() {
             pkg.engine_core = true;
         }
-        if !pkg.engine_core
-            && (pkg.spec == crate::core::CORE_PKG || pkg.spec == crate::core::CORE_HOST_PKG)
-        {
+        if !pkg.engine_core && (pkg.spec == crate::builtin::BUILTIN_PKG) {
             continue;
         }
         let _ = session.mount(pkg);
@@ -270,18 +268,14 @@ impl RutRun {
             host_pkgs,
             entrypoint,
         } = self;
-        // 1. auto-offer the toolchain's core tree unless the embedder
-        //    offered the same names (first-pkg-wins override): `core`
-        //    is the lib compiled once per session, `core_host` the
-        //    engine's host surface it depends on
+        // 1. auto-offer the toolchain's builtin tree unless the embedder
+        //    offered the same name (first-pkg-wins override): `builtin` is
+        //    the one engine surface compiled once per session
         let mut pkgs = pkgs;
-        if !pkgs.contains_key(crate::core::CORE_PKG) {
-            pkgs.insert(crate::core::CORE_PKG.to_string(), crate::core::core_pkg());
-        }
-        if !pkgs.contains_key(crate::core::CORE_HOST_PKG) {
+        if !pkgs.contains_key(crate::builtin::BUILTIN_PKG) {
             pkgs.insert(
-                crate::core::CORE_HOST_PKG.to_string(),
-                crate::core::core_host_pkg(),
+                crate::builtin::BUILTIN_PKG.to_string(),
+                crate::builtin::builtin_pkg(),
             );
         }
         // 2. close the world, mount rows

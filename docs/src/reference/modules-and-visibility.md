@@ -27,10 +27,11 @@ declarations only*.
 
 `host fn` / `host struct` declarations are
 signature-only native surfaces: they live in declaration files
-(`.d.rut`), never as executable bodies in `.rut`. The engine's
-`core_host` package is exactly such a host pkg; `core` beside it is
-ordinary source. `primitive <boot> { .. }` is core's ambient boot
-vocabulary — a top-level item in core's source, taking no visibility.
+(`.d.rut`), never as executable bodies in `.rut`; `host` is the
+embedder's linkage. The engine's own surface is `builtin`, whose
+`intrinsic` declarations the compiler implements. `intrinsic primitive
+<boot> { .. }` is builtin's ambient boot vocabulary — a top-level item
+in builtin's source, taking no visibility.
 
 ### File modules (`mod`)
 
@@ -63,9 +64,9 @@ visibility read identically over either shape. `mod` versus `pub mod`
 feeds the same visibility law every declaration follows (below): a
 `pub mod` child's `pub` members cross packages; a plain `mod` child is
 the package's own. A host surface tree organizes the same way —
-`NAME/mod.d.rut` beside the declaring `.d.rut` — and a packed package
-carries the tree as source files under `src/`, so structure is always
-the source's own ([source packages and the source zip](source-zip.md)).
+`NAME/mod.d.rut` beside the declaring `.d.rut` — and a published
+group's mod tree rides the rows envelope over the wire, structure in
+the rows, never in the grammar ([Module bundles](bundles.md)).
 
 ### Uses
 
@@ -120,12 +121,11 @@ fix on the exporter's side:
 
 (a qualified leaf names the walked module: `` not exported by
 `pkga::layout::grid` ``; the intra-package lane keeps its own
-visibility spelling, naming both files). A dependency is source — a
-directory or a source-zip tree — so the leaf gate reads the declarations
-the target's own source compiles (or, for a host dependency, the
-surface its `.d.rut` text carries); a leaf the target never declares
-states the bare law: `` `leaf` is not part of `pkga`'s exported surface
-— nothing binds in this file ``. The rows carry the field dial too — every
+visibility spelling, naming both files). A compiled dependency — a
+packed `.rutbundle` — carries its declarations as a binary surface
+with no source text, so a leaf its surface never carried states the
+bare law: `` `leaf` is not part of `pkga`'s exported surface — nothing
+binds in this file ``. The rows carry the field dial too — every
 carried struct field stamps its visibility — so a member access on a
 dep struct gates from the carried rows, exactly as source does: only a
 `pub` field crosses the package line — `pub(pkg)` and `pub(super)`
@@ -197,9 +197,9 @@ inner wins:
    bindings its `use` lines wrote. This is the layer the one-name law
    governs: uniqueness exactly where names meet;
 3. **ambient** — the engine's own ambient names (the primitives'
-   vocabulary; the gated core surface described below). The
+   vocabulary; the gated builtin surface described below). The
    fallback layer: shadowable, never colliding — `fn panic` in your
-   file is legal, and a call spells yours (the gated core `panic`
+   file is legal, and a call spells yours (the gated builtin `panic`
    never competes: it rides the `use` line or it is a miss).
 
 **Siblings never meet — across kinds.** The law is per FILE (module ↔
@@ -260,14 +260,14 @@ Consequences:
   name is a re-export edge, not a private import: the name surfaces
   through the re-exporting module, so a consumer validates its import
   against *that* module — the deeper package stays an implementation
-  detail of the exporter. The exporter's exported surface carries the
+  detail of the exporter. The exporter's compiled surface carries the
   re-export as a **surface row** whose origin is the declaring package:
   a fn, generic fn, type (struct), enum, interface, or const re-export
   binds through it like any of the exporter's own `pub`
   names, and a chain of re-exports collapses to the original declaration.
   A module `const` rides the same edge — the row lands on the
-  re-exporting module's surface (core's `pub use codec::{ NAN }` is
-  the shape; `use core::{ NAN }` resolves through it).
+  re-exporting module's surface (builtin's `pub use codec::{ NAN }` is
+  the shape; `use builtin::{ NAN }` resolves through it).
 - **The editor reads the edge.** Re-exported names complete through
   the module (`use mid::{ ⏐` offers `helper`, the detail naming the
   edge), and the imported names carry the re-export visibility.
@@ -314,7 +314,7 @@ rename one of the two.
 
 The head itself is **declaration-scoped**: a package may `use` exactly
 the heads its own manifest names — `deps` ∪ (`dev-deps`
-when the package is the program root) ∪ `core`. Mounting stays
+when the package is the program root) ∪ `builtin`. Mounting stays
 transitive (a dep's own `deps` still join the program's closure), but
 a head that is mounted without being declared by *this* package is the
 resolver's dedicated diagnostic, naming who pulled it in and the row
@@ -322,21 +322,20 @@ to add ([dependency kinds](dependency-kinds.md)).
 
 The engine's own names split by the ambient-vocabulary law. The
 **ambient** set is the name prelude — exactly the primitive items:
-`primitive str`/`bytes`/`opaque` and the integer widths, with their
-member sets (`str::join`/`str::from_code`, the numeric
-`wrapping_*`/`saturating_*`/`checked_*` rows included): no `use` is
-needed for them. `str(x)` is compiler syntax folded
-before name resolution — not a prelude name (`__builtin_typeof` is
-the compiler's internal word, spellable only inside core/core_host). Everything a program
-*calls* is `core`'s `pub` surface and resolves only through
-`use core::{ .. }`: the gated names — `panic`,
+`intrinsic primitive str`/`bytes`/`opaque` and the integer and float
+widths, with their member sets (`str::join`/`str::from_code`, the
+numeric `wrapping_*`/`saturating_*`/`checked_*` rows included): no
+`use` is needed for them. `typeid T` and `str(x)` are compiler syntax
+folded before name resolution — not prelude names. Everything a
+program *calls* is `builtin`'s `pub` surface and resolves only through
+`use builtin::{ .. }`: the gated names — `panic`,
 the codec fns
-(`encode_utf8`/`decode_utf8`/`decode_utf8_lossy`),
-`capture_stacktrace` — plus every opt-in struct and the constant
-`NAN`: `StackTrace`, the disposal context `DisposalContext`, the weak
-reference `Weak<T>`, and the async pair (`Future<T>`,
-`RunContext`). `core` is a package like any other — a lib over the
-engine's `core_host` host pkg, auto-offered to every unit — so its
+(`encode_utf8`/`decode_utf8`/`decode_utf8_lossy`) — plus every opt-in
+struct and the constant `NAN`: `StackTrace` (with
+`StackTrace::capture()`), the disposal context `DisposalContext`, the
+weak reference `Weak<T>`, and the async pair (`Future<T>`,
+`RunContext`). `builtin` is the language's one engine-surface package,
+auto-mounted into every unit and reserved against user packages, so its
 names follow the same import law; the engine's weave never needs the
 import, only source that spells one of the names does. The `[disposal]`
 marker needs no import — the marker word
@@ -375,7 +374,7 @@ A module constant is declared with `const`; `let` is a function-local
 binding, so a module-scope `let` is a diagnostic naming the `const`
 fix. Initializers must be **load-time literals** — this build accepts an
 `Int`, `Float`, `Str`, or `Bool` literal and nothing else. An operator,
-an enum member, a record literal, `[nil; n]`, or any
+an enum member, a record literal, `[nil; n]`, `typeid T`, or any
 call is refused:
 
 ```text
@@ -440,7 +439,7 @@ declaration head, and `let` is not a module-scope item.
 > head*: inside a body, `const x = e;` is the shallow reassignment
 > opt-out; at module scope, the same keyword declares the load-time
 > constant. A dependency's module consts are ordinary load-time
-> constants: a `use` names them (core's `use core::{ NAN }`), and a
+> constants: a `use` names them (builtin's `use builtin::{ NAN }`), and a
 > `pub use` of one is a re-export edge on the exporter's surface —
 > there is no separate host-surface const spelling (a `.d.rut`
 > declares `pub host fn` rows only; see [Host fns and declaration

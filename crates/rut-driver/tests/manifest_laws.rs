@@ -626,3 +626,33 @@ fn dev_tables_refuse_the_url_kind() {
     let err = parse_manifest(r#"{"dev-deps": {"gen": {"url": "https://x/p.zip"}}}"#).unwrap_err();
     assert_eq!(err.to_string(), "dev-deps.gen: unknown key 'url'");
 }
+
+#[test]
+fn the_engine_package_name_is_reserved() {
+    // a user manifest cannot NAME the engine package: first-mount-wins
+    // would otherwise let a user tree shadow the language's surface
+    let err = parse_manifest(r#"{"name": "builtin"}"#).unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "`builtin` is reserved — it names the language's engine package; choose another package name"
+    );
+    // nor declare a dep (or dev-dep) row under it
+    let err = parse_manifest(r#"{"deps": {"builtin": {"path": "../shadow"}}}"#).unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "`builtin` is reserved — the engine package rides every world; a `[deps]` row cannot name it"
+    );
+    let err = parse_manifest(r#"{"dev-deps": {"builtin": {"path": "../shadow"}}}"#).unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "`builtin` is reserved — the engine package rides every world; a `[dev-deps]` row cannot name it"
+    );
+    // the embedding record still parses (its name is the engine's)
+    assert_eq!(
+        parse_manifest(r#"{"name": "app"}"#)
+            .unwrap()
+            .name
+            .as_deref(),
+        Some("app")
+    );
+}

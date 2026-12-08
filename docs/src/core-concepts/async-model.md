@@ -1,7 +1,7 @@
 # The async model
 
 rut's concurrency is **pull-based**, built on one noun: `Future<T>` —
-a closed source struct in `core`, engine-minted only. Calling an `async fn` (or
+a closed `intrinsic struct` in `builtin`, engine-minted only. Calling an `async fn` (or
 evaluating an `async { }` block) runs nothing — it produces a cold
 future. The future runs when something *drives* it: an `await` inside
 another async body, or a launch into the VM's queue. There are no promises, no
@@ -49,7 +49,7 @@ The rules:
   `RunContext`) in every async body; an async fn's parameters are
   ordinary values. It carries the frame edge: `checkpoint()` reads the
   resume state, `cancelled()` reads the frame's abort flag. The
-  `RunContext` struct is core's, import-gated (`use core::{
+  `RunContext` struct is builtin's, import-gated (`use builtin::{
   RunContext }`) — the weave itself never needs the import, only
   source that names the struct does.
 - **Calling does not run.** `async fn f(..) -> T` answers a
@@ -170,7 +170,7 @@ queue.
 
 ## Structured concurrency, honestly
 
-The language today keeps the core vocabulary deliberately small: launch,
+The language today keeps the engine vocabulary deliberately small: launch,
 abort, and await. Racing (`select2` / `select_all`) and the manually
 resolvable future (`completer<T>()`) are stdlib surface over the same
 engine rows — the losers of a race are cancelled through the ordinary

@@ -10,7 +10,7 @@
 use ui::store::{Store, Source, Derived, Mutation, Readable, Writable};
 use app::world::{World, world_boot};
 use app::domain::{ Todo };
-use core::{ panic };
+use builtin::{ panic };
 
 entry fn store_new() -> opaque {
     let w: ?World = world_boot("");

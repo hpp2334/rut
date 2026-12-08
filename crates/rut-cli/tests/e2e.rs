@@ -376,7 +376,7 @@ entry fn main() -> nil {
 
 #[test]
 fn case6_interface_dispatch() {
-    let src = r#"use core::{ is_same_type };
+    let src = r#"use builtin::{ is_same_type };
 interface Shape {
     fn area(self) -> f32;
     fn name(self) -> str;
@@ -1114,7 +1114,7 @@ fn bytes_are_an_immutable_primitive() {
     // bytes(n)/bytes::from(..), a `[u8]` builder freezes into one, and ==
     // compares content. `[u8]` is a mutable sequence, not the binary type.
     let src = r#"
-use core::{ decode_utf8, encode_utf8 };
+use builtin::{ decode_utf8, encode_utf8 };
 entry fn main() -> nil {
     let z = bytes(3);
     Logger::new("app").info(f"z={z.len()}");
@@ -1676,7 +1676,7 @@ fn decode_at_100k_stays_in_budget() {
     // so the ≈40-ops-per-octet budget the old lowering needed is now
     // trivially met. Correctness: every octet survives.
     let src = r#"
-use core::{ decode_utf8 };
+use builtin::{ decode_utf8 };
 entry fn main() -> nil {
     let b: [u8] = [0; 100000];
     let i = 0;
@@ -1828,9 +1828,9 @@ fn primitive_numeric_methods_run() {
     // primitives, compiler-lowered) + the float primitives' own
     // ambient math members (`2.0f64.sqrt()` is the f64 row — the
     // width is the receiver's), and the constants are core's math
-    // module consts (`use core::math::{ PI }`).
+    // module consts (`use builtin::math::{ PI }`).
     let src = r#"
-use core::math::{ PI };
+use builtin::math::{ PI };
 entry fn main() -> nil {
     let log = Logger::new("app");
     // i32 wrapping
@@ -1894,7 +1894,7 @@ fn float_member_surface_runs() {
     // the `y` of `atan2(y, x)`; `fma` is `mul_add`; `signum` keeps the
     // JS `Math.sign` law (±0 stay 0, NaN passes through).
     let src = r#"
-use core::{NAN};
+use builtin::{NAN};
 entry fn main() -> nil {
     let log = Logger::new("f64");
     // the unary libm rows
@@ -2041,7 +2041,7 @@ fn float_member_widths() {
     // unsuffixed literal at the f32 default, and a same-width binary
     // member
     let src = r#"
-use core::math::{ E, SQRT_2 };
+use builtin::math::{ E, SQRT_2 };
 entry fn main() -> nil {
     let log = Logger::new("w");
     let d: f64 = 2.0;
@@ -2072,7 +2072,7 @@ fn the_fully_qualified_const_form_reads_core_math() {
     // values.
     let src = r#"
 entry fn main() -> nil {
-    Logger::new("fq").info(f"{(4.0f64).sqrt()} {core::math::PI} {core::math::E}");
+    Logger::new("fq").info(f"{(4.0f64).sqrt()} {builtin::math::PI} {builtin::math::E}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -2083,10 +2083,10 @@ entry fn main() -> nil {
 #[test]
 fn core_nan_const_is_name_explicit() {
     // `NAN` is core's one const: name-explicit — `use
-    // core::{NAN}` — f64 bits materialized with `ConstRaw`; NaN
+    // builtin::{NAN}` — f64 bits materialized with `ConstRaw`; NaN
     // semantics hold (compares false against itself)
     let with = r#"
-use core::{NAN};
+use builtin::{NAN};
 entry fn main() -> nil {
     Logger::new("app").info(f"{NAN} {NAN == NAN} {NAN < 1.0}");
 }
@@ -2113,16 +2113,16 @@ entry fn main() -> nil {
 #[test]
 fn core_math_consts_run() {
     // core's `math` module: the 14 f64 constants ride the ordinary
-    // module-const machinery — import-gated (`use core::math::{ PI }`)
-    // or qualified (`core::math::PI`), never ambient; the bare name is
+    // module-const machinery — import-gated (`use builtin::math::{ PI }`)
+    // or qualified (`builtin::math::PI`), never ambient; the bare name is
     // refused with the fix named. (f64-only — the width falls out of
     // the float members, not the constants.)
     let with = r#"
-use core::math::{ PI, E };
+use builtin::math::{ PI, E };
 entry fn main() -> nil {
     let log = Logger::new("math");
     log.info(f"{PI} {E} {PI == 3.141592653589793} {E == 2.718281828459045}");
-    log.info(f"{core::math::SQRT_2} {core::math::TAU}");
+    log.info(f"{builtin::math::SQRT_2} {builtin::math::TAU}");
 }
 "#;
     let (lines, trap, _) = run_case(with, 1_000_000);
@@ -2138,7 +2138,7 @@ entry fn main() -> nil {
     // the qualified form roots at the pkg name — no `use` at all
     let qualified = r#"
 entry fn main() -> nil {
-    Logger::new("fq").info(f"{core::math::PI} {core::math::LN_2}");
+    Logger::new("fq").info(f"{builtin::math::PI} {builtin::math::LN_2}");
 }
 "#;
     let (lines, trap, _) = run_case(qualified, 1_000_000);
@@ -2170,8 +2170,8 @@ entry fn main() -> nil {
 const NEG_HALF: f64 = -0.5;
 entry fn main() -> nil {
     let log = Logger::new("neg");
-    log.info(f"{core::math::NEG_INFINITY} {core::math::MIN == -1.7976931348623157e308f64}");
-    log.info(f"{NEG_HALF} {core::math::MIN < -1.0e300f64}");
+    log.info(f"{builtin::math::NEG_INFINITY} {builtin::math::MIN == -1.7976931348623157e308f64}");
+    log.info(f"{NEG_HALF} {builtin::math::MIN < -1.0e300f64}");
 }
 "#;
     let (lines, trap, _) = run_case(negated, 1_000_000);
@@ -2535,7 +2535,7 @@ entry fn main() -> nil {
 #[test]
 fn disposal_runs_at_refcount_zero() {
     let src = r#"
-use core::{ DisposalContext };
+use builtin::{ DisposalContext };
 struct P { x: i32 = 0; 
  [disposal] fn dispose(self, cx: DisposalContext) { Logger::new("t").info(f"dropped {self.x}"); } }
 entry fn main() -> nil { let p = P { x: 9 }; Logger::new("t").info("body done"); }
@@ -2551,7 +2551,7 @@ fn disposal_fires_in_reverse_binding_order_at_frame_end() {
     // walks the registers in binding order, the drain pops LIFO — the
     // later local's dispose runs first
     let src = r#"
-use core::{ DisposalContext };
+use builtin::{ DisposalContext };
 struct A { 
  [disposal] fn dispose_a(self, cx: DisposalContext) { Logger::new("t").info("dispose:a"); } }
 struct B { 
@@ -2572,7 +2572,7 @@ fn dispose_runs_when_a_binding_is_rebound_mid_frame() {
     // the rebind drops the old cell's last strong handle INSIDE the
     // frame; the drain at the root call's end runs its dispose
     let src = r#"
-use core::{ DisposalContext };
+use builtin::{ DisposalContext };
 struct A { n: i32 = 0; 
  [disposal] fn release(self, cx: DisposalContext) { Logger::new("t").info(f"gone {self.n}"); } }
 entry fn main() -> nil {
@@ -2593,7 +2593,7 @@ fn dispose_cascades_through_a_record_field() {
     // the parent outlives the call; the child dies at the callee's ret —
     // its dispose queues mid-run and drains at the root call's end
     let src = r#"
-use core::{ DisposalContext };
+use builtin::{ DisposalContext };
 struct Kid { 
  [disposal] fn release_kid(self, cx: DisposalContext) { Logger::new("t").info("kid gone"); } }
 struct Parent { kid: ?Kid = nil; }
@@ -2610,7 +2610,7 @@ entry fn main() -> nil {
 #[test]
 fn a_trap_in_dispose_propagates() {
     let src = r#"
-use core::{ DisposalContext, panic };
+use builtin::{ DisposalContext, panic };
 struct A { 
  [disposal] fn boom(self, cx: DisposalContext) { panic("boom in dispose"); } }
 entry fn main() -> nil {
@@ -2628,7 +2628,7 @@ fn the_vm_survives_a_trapping_dispose_for_the_next_call() {
     // the trapping dispose surfaces as a trap AND leaves the Vm usable:
     // the next call on the same interpreter runs to completion
     let src = r#"
-use core::{ DisposalContext, panic };
+use builtin::{ DisposalContext, panic };
 struct A { 
  [disposal] fn boom(self, cx: DisposalContext) { panic("boom in dispose"); } }
 entry fn main() -> nil {
@@ -2658,7 +2658,7 @@ fn disposal_takes_self_first() {
     // ordinary descriptor signature check; the NAME stays free). The
     // receiver itself is a plain `self` — the `mut self` form is gone.
     let src = r#"
-use core::{ DisposalContext };
+use builtin::{ DisposalContext };
 struct P { x: i32 = 0; 
  [disposal] fn dispose(cx: DisposalContext) { } }
 entry fn main() -> nil { }
@@ -2677,7 +2677,7 @@ entry fn main() -> nil { }
 #[test]
 fn disposal_refuses_a_generic_target() {
     let src = r#"
-use core::{ DisposalContext };
+use builtin::{ DisposalContext };
 struct Box2<T> { v: T; 
  [disposal] fn dispose(self, cx: DisposalContext) { } }
 entry fn main() -> nil { }

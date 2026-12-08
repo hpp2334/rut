@@ -15,9 +15,8 @@
 //! same qualified name.
 //!
 //! What is NOT lowered (yet): `host struct` records stay parse-only
-//! surface — `opaque` covers host boxes. `core` is ordinary source and
-//! `core_host` is an ordinary host pkg (both embedded, never read from
-//! disk by the compiler). An `async` host fn lowers like any other row (its
+//! surface — `opaque` covers host boxes. `builtin` is ordinary source
+//! (embedded, never read from disk by the compiler). An `async` host fn lowers like any other row (its
 //! `is_async` flag rides the row); the compiler weaves its call
 //! sites into the host future and the embedder registers the row
 //! family with `rut_vm::register_async!`.
@@ -25,7 +24,7 @@
 //! A host surface carries `pub host fn` rows ONLY: the surface-const
 //! lane died with `calc_host` (its one consumer), so a `pub const` in
 //! a `.d.rut` is the loud refusal — the constants live in a lib
-//! module as ordinary module consts (core's `math` is the spelling).
+//! module as ordinary module consts (builtin's `math` is the spelling).
 //! The manifest's `consts` table is RETIRED: the grammar refuses the
 //! key everywhere (no lane grandfathered).
 

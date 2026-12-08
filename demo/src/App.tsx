@@ -90,7 +90,7 @@ function LspError(props: { detail: string }): JSX.Element {
 
 /** the virtual world's initial declaration: the eight std zips as url
  * rows (the `rut new` scaffold shape — std rides the dep lane, nothing
- * ambient beyond `core`), pinned by the lock the walk reads */
+ * ambient beyond `builtin`), pinned by the lock the walk reads */
 function initialDepRows(): Array<{ name: string; url: string }> {
   return STD_PINS.map((p) => ({ name: p.name, url: p.url }));
 }

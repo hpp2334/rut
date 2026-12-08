@@ -8,7 +8,7 @@
 // language: no copy member exists (concatenation is the one
 // materializer). `==` on bytes is CONTENT equality.
 
-use core::{ decode_utf8, encode_utf8 };
+use builtin::{ decode_utf8, encode_utf8 };
 use ink::{ Logger };
 
 entry fn main() {

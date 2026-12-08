@@ -152,17 +152,17 @@ fn a_malformed_lock_hints_the_error_not_silent_pins() {
 }
 
 #[test]
-fn the_retired_keys_refuse_loudly_and_core_host_parses() {
+fn the_retired_keys_refuse_loudly_and_a_host_manifest_parses() {
     // the consts RETIRED from the manifest: the ONE grammar refuses
-    // the key loudly — no lane grandfathered. The real core_host
-    // manifest — fns only, no const rows — parses clean.
+    // the key loudly — no lane grandfathered. A real host manifest —
+    // fns only, no const rows — parses clean.
     let mut s = S::boot();
-    let core_host = include_str!("../../../rut/core_host/rut.jsonc");
-    let t = s.parse_manifest(core_host);
-    assert_eq!(t["name"], "core_host");
+    let host = include_str!("../../../rut/strbuild_host/rut.jsonc");
+    let t = s.parse_manifest(host);
+    assert_eq!(t["name"], "strbuild_host");
     assert_eq!(
         t["entries"],
-        serde_json::json!([{ "path": "src/core.d.rut", "mode": "Decl" }]),
+        serde_json::json!([{ "path": "src/strbuild_host.d.rut", "mode": "Decl" }]),
         "the host surface: decl mode, no body — {}",
         t["entries"]
     );
@@ -198,7 +198,7 @@ fn the_retired_keys_refuse_loudly_and_core_host_parses() {
     assert_eq!(t["name"], "x", "{t}");
     // the retired `namespace` key refuses loudly, naming the spellings
     // that replaced it
-    let bad = s.parse_manifest(&core_host.replace(
+    let bad = s.parse_manifest(&host.replace(
         "\"type\": \"host\",",
         "\"type\": \"host\",\n  \"namespace\": \"Math\",",
     ));

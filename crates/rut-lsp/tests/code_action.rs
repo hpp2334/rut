@@ -99,14 +99,14 @@ fn the_quick_fix_lands_after_the_leading_uses() {
     let mut s = S::with_io(&io);
     s.resolve(&[&root]);
     let uri = "file:///t/main.rut";
-    let src = "use core::{ NAN };\nfn f(r: JsonReader) -> nil {\n}\n";
+    let src = "use builtin::{ NAN };\nfn f(r: JsonReader) -> nil {\n}\n";
     let actions = s.actions_at(uri, src, "JsonReader", 1);
     assert_eq!(actions.len(), 1, "one action: {actions:?}");
     let edit = the_edit(&actions[0]);
-    // right after the leading use's `;` — column 18 of line 0 — with
+    // right after the leading use's `;` — column 21 of line 0 — with
     // the fresh use on the next line (`auto_import_lands_after_the_
     // last_leading_use`'s precedent)
-    assert_eq!(pos_pair(&edit["range"]["start"]), (0, 18), "{}", actions[0]);
+    assert_eq!(pos_pair(&edit["range"]["start"]), (0, 21), "{}", actions[0]);
     assert_eq!(edit["newText"], "\nuse json::JsonReader;", "{}", actions[0]);
     // the title trims that fresh-line newline — still the use line
     assert_eq!(

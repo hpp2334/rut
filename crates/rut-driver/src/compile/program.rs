@@ -36,6 +36,17 @@ fn marker_code(m: Option<rut_core::IdentId>) -> u8 {
     }
 }
 
+/// The declaration's AST linkage → its crossing flag (v36). `Plain` and
+/// `Host` are the embedder's ordinary lanes; `Intrinsic` marks the
+/// engine's rows (the consumer lowers them from the table).
+fn surface_linkage(l: rut_ast::Linkage) -> rut_core::binary::SurfaceLinkage {
+    match l {
+        rut_ast::Linkage::Plain => rut_core::binary::SurfaceLinkage::Plain,
+        rut_ast::Linkage::Host => rut_core::binary::SurfaceLinkage::Host,
+        rut_ast::Linkage::Intrinsic => rut_core::binary::SurfaceLinkage::Intrinsic,
+    }
+}
+
 /// The async-gap message (plan10 phase 3): the surface carries the
 /// real `is_async` now, so a plain `pub async fn` crosses — its start
 /// wrapper rides the row and the importer calls it like any used fn.
@@ -588,7 +599,7 @@ fn compile_program_inner(
     // (`reflect::Value`) is the legible origin at the lay
     let reflect_type_binds: std::collections::HashSet<(String, rut_core::IdentId)> = use_bindings
         .iter()
-        .filter(|b| b.head == crate::core::CORE_PKG && b.composed.starts_with("reflect::"))
+        .filter(|b| b.head == crate::builtin::BUILTIN_PKG && b.composed.starts_with("reflect::"))
         .map(|b| (b.file.clone(), b.leaf))
         .collect();
     // a re-exported struct carries its DECLARING unit's inherent rows too
@@ -610,7 +621,7 @@ fn compile_program_inner(
     };
     // the integer primitives' numeric methods: the lowering table is
     // compiler-owned (`rut_core::binary::prim_methods`), ambient on the
-    // primitive — `x.wrapping_add(y)` needs no `use`. The core source's
+    // primitive — `x.wrapping_add(y)` needs no `use`. The builtin source's
     // `primitive` bodies declare the same member set; the checker
     // validates the two against each other.
     for (prim, n, i) in rut_core::binary::prim_methods() {
@@ -620,9 +631,9 @@ fn compile_program_inner(
     }
     for (dep_scope, surface, _tmap, origin, head) in trait_maps.iter() {
         let dep_scope = *dep_scope;
-        // the `use core::{ X }` miss hint derives from the compiled core
+        // the `use builtin::{ X }` miss hint derives from the compiled builtin
         // surface's gated `pub` names
-        if *head == crate::core::CORE_PKG {
+        if *head == sym::ENGINE_PKG {
             for f in &surface.funcs {
                 let id = ctx.intern(surface.names.name(f.name));
                 ctx.pub_core.insert(id);
@@ -667,19 +678,8 @@ fn compile_program_inner(
             let row_scope = f.scope.unwrap_or(dep_scope);
             for (site, id) in sites {
                 bound_sites.insert((site.clone(), id));
-                // the core_host reflect family's namespace law (the
-                // binding half): the raw engine rows bind only inside
-                // the engine-mounted core tree — the exemption is the
-                // identity marker, never the spec string
-                if *head == crate::core::CORE_HOST_PKG
-                    && text.starts_with("reflect_")
-                    && !ctx.engine_core
-                {
-                    diags.push(Diag::new(Span::new(0, 0), super::CORE_HOST_ROWS_MSG));
-                    continue;
-                }
                 // the manifest gate's origin law: a row re-laid from
-                // core's reflect module IS the capability — the
+                // builtin's reflect module IS the capability — the
                 // importing unit binds it only when its OWN manifest
                 // declares it (whatever spelling brought the row in)
                 if f.gated_origin && !builtin_reflect {
@@ -695,26 +695,14 @@ fn compile_program_inner(
                     f.is_async,
                     f.host.map(|h| surface.names.name(h).to_string()),
                     f.type_params,
+                    f.linkage == rut_core::binary::SurfaceLinkage::Intrinsic,
                 );
-                // core's bodyless `pub fn` rows are compiler-lowered
-                // intrinsics, matched by the core origin + name
-                if *head == crate::core::CORE_PKG
-                    && matches!(
-                        id,
-                        i if i == rut_core::sym::PANIC
-                            || i == rut_core::sym::ENCODE_UTF8
-                            || i == rut_core::sym::DECODE_UTF8
-                            || i == rut_core::sym::DECODE_UTF8_LOSSY
-                    )
-                {
-                    ctx.add_core_intrinsic(&site, id);
-                }
                 if let Some(file) = reexport_site(head, id) {
                     // the manifest gate's origin law: a row re-laid from
-                    // core's reflect module carries the gate (propagated
+                    // builtin's reflect module carries the gate (propagated
                     // through a chain's own marker)
                     let gated_origin = f.gated_origin
-                        || (*head == crate::core::CORE_PKG && text.starts_with("reflect::"));
+                        || (*head == crate::builtin::BUILTIN_PKG && text.starts_with("reflect::"));
                     reexport_fns.push((
                         file,
                         id,
@@ -734,6 +722,9 @@ fn compile_program_inner(
                             // THIS unit's surface names (only a host row
                             // carries one)
                             host: f.host.map(|h| ctx.intern(surface.names.name(h))),
+                            // a re-export row copies the DECLARING row's
+                            // linkage flag
+                            linkage: f.linkage,
                         },
                     ));
                 }
@@ -773,13 +764,6 @@ fn compile_program_inner(
                     .map(|o| surface.names.name(o).to_string())
                     .unwrap_or_else(|| origin.clone());
                 ctx.add_extern_generic_fn(&site, id, owner, params.clone(), g.args.clone(), g.ret);
-                // `core::ty::is_same_type` rides the same core-origin +
-                // name key the bodyless rows do: the lir call-site fold
-                // keys on it (both type arguments concrete → the call
-                // IS the answer)
-                if *head == crate::core::CORE_PKG && id == rut_core::sym::IS_SAME_TYPE {
-                    ctx.add_core_intrinsic(&site, id);
-                }
                 if let Some(file) = reexport_site(head, id) {
                     let owner = g
                         .owner
@@ -787,7 +771,7 @@ fn compile_program_inner(
                         .unwrap_or_else(|| ctx.intern(origin));
                     // the manifest gate's origin law (the fns lay's twin)
                     let gated_origin = g.gated_origin
-                        || (*head == crate::core::CORE_PKG && text.starts_with("reflect::"));
+                        || (*head == crate::builtin::BUILTIN_PKG && text.starts_with("reflect::"));
                     reexport_generic_fns.push((
                         file,
                         id,
@@ -803,15 +787,15 @@ fn compile_program_inner(
                 }
             }
         }
-        // core's const stays USE-GATED: the primitive names ride the
+        // builtin's const stays USE-GATED: the primitive names ride the
         // name prelude ambient by kind, its const does not — `NAN` is
-        // `use core::{NAN}` explicit. Other pkgs' consts bind where
+        // `use builtin::{NAN}` explicit. Other pkgs' consts bind where
         // their use was written (a lib module const rides its own
         // pkg's surface row; a host surface carries none — the
         // host-const lane died with calc_host). A `pub use`
         // const binding is a RE-EXPORT EDGE: the row also rides this
         // unit's own surface, spelled by the importing file's mod path
-        // (`math::PI` for a `pub use core::math::{ PI }` in
+        // (`math::PI` for a `pub use builtin::math::{ PI }` in
         // `math.rut`) — self-contained rows (consts are
         // f64-manifest rows, so the type is the universal `f64`, never
         // a scope-packed id).
@@ -835,7 +819,7 @@ fn compile_program_inner(
             let text = surface.names.name(t.name);
             let scope = t.scope.unwrap_or(dep_scope);
             let ty_id = rut_core::pack(scope, t.local);
-            // the weave's well-known core struct: the cx injection reads
+            // the weave's well-known builtin struct: the cx injection reads
             // declared-conformance rows cross for EVERY exported type, not
             // only names this file binds: a factory's return type can carry
             // a generic instantiation the consumer never spells.
@@ -865,18 +849,18 @@ fn compile_program_inner(
             if !t.is_generic {
                 ctx.add_extern_impls(ty_id, &t.impls);
             }
-            // the weave's well-known core struct: the cx injection reads
-            // the compiled core surface (no engine-minted special row),
+            // the weave's well-known builtin struct: the cx injection reads
+            // the compiled builtin surface (no engine-minted special row),
             // whether or not this file spelled the name
-            if *head == crate::core::CORE_PKG
+            if *head == sym::ENGINE_PKG
                 && text == rut_core::sym::text(rut_core::sym::RUN_CONTEXT).unwrap_or_default()
             {
                 ctx.run_context_ty = Some(ty_id);
             }
-            // core's `Future<T>` template: the weave mints struct
+            // builtin's `Future<T>` template: the weave mints struct
             // instances without a source `use`, so the template is
             // recorded whether or not this file spelled the name
-            if *head == crate::core::CORE_PKG
+            if *head == sym::ENGINE_PKG
                 && text == rut_core::sym::text(rut_core::sym::FUTURE).unwrap_or_default()
                 && t.is_generic
             {
@@ -915,6 +899,11 @@ fn compile_program_inner(
                     ctx.add_extern_enum(&site, id, ty_id, members);
                 }
                 ctx.add_extern_type(&site, id, ty_id);
+                // the v36 linkage flag: an intrinsic type's literal is
+                // banned and its methods lower from the table
+                if t.linkage == rut_core::binary::SurfaceLinkage::Intrinsic {
+                    ctx.add_intrinsic_type(ty_id);
+                }
                 // the type's origin pkg rides the binding
                 ctx.extern_origins.insert(id, owner.clone());
                 // the head's declared conformance: a plain type binds its
@@ -944,11 +933,11 @@ fn compile_program_inner(
                         .collect();
                     // the manifest gate's origin law for TYPE rows: the
                     // legible origin is the re-exporter's own use
-                    // binding (the composed path names core::reflect —
+                    // binding (the composed path names builtin::reflect —
                     // core's type rows spell bare names), plus a
                     // chain's carried marker
                     let gated_origin = t.gated_origin
-                        || (*head == crate::core::CORE_PKG
+                        || (*head == crate::builtin::BUILTIN_PKG
                             && reflect_type_binds.contains(&(file.clone(), id)));
                     reexport_types.push((
                         file.clone(),
@@ -969,6 +958,7 @@ fn compile_program_inner(
                                 .or_else(|| Some(ctx.intern(origin))),
                             impls: t.impls.clone(),
                             gated_origin,
+                            linkage: t.linkage,
                         },
                     ));
                     // the declaring unit's inherent rows for this struct
@@ -1049,7 +1039,14 @@ fn compile_program_inner(
                             .collect(),
                     })
                     .collect();
-                ctx.add_extern_inherent(target2, methods);
+                // the v36 linkage flag rides the type row: a type's
+                // members inherit its linkage
+                let is_intrinsic = surface
+                    .type_exports
+                    .iter()
+                    .find(|t| rut_core::pack(t.scope.unwrap_or(dep_scope), t.local) == target2)
+                    .is_some_and(|t| t.linkage == rut_core::binary::SurfaceLinkage::Intrinsic);
+                ctx.add_extern_inherent(target2, methods, is_intrinsic);
                 // the struct's declaring pkg anchors the mirror requests
                 // (`MutCtx::set<A, R>` — a PLAIN struct's generic method —
                 // names its owner through this row; `owner_of_data`
@@ -1127,6 +1124,7 @@ fn compile_program_inner(
                     is_async: f.is_async,
                     host: f.host.map(|h| surface.names.name(h).to_string()),
                     type_params: f.type_params,
+                    is_intrinsic: f.linkage == rut_core::binary::SurfaceLinkage::Intrinsic,
                 };
                 insert(&frozen, &mut tree, &path, |m| {
                     m.fns.insert(id, row);
@@ -1178,7 +1176,7 @@ fn compile_program_inner(
             // core carries no `reflect` module — every qualified
             // spelling misses at the walk, exactly as the use lines do
             // (the checker's gate carries the message)
-            if !builtin_reflect && head.as_str() == crate::core::CORE_PKG {
+            if !builtin_reflect && head.as_str() == crate::builtin::BUILTIN_PKG {
                 tree.children.remove(&ctx.intern("reflect"));
             }
             // the pkg-name root binds AMBIENT: the fully-qualified
@@ -1464,6 +1462,9 @@ fn compile_program_inner(
                 } else {
                     (f.params.clone(), f.ret, fid)
                 };
+                let linkage = node
+                    .map(|n| surface_linkage(n.get(ctx.ast).linkage()))
+                    .unwrap_or(rut_core::binary::SurfaceLinkage::Plain);
                 surface.funcs.push(rut_core::binary::SurfaceFn {
                     name: row_name,
                     params,
@@ -1474,6 +1475,7 @@ fn compile_program_inner(
                     host: None,
                     type_params: 0,
                     gated_origin: false,
+                    linkage,
                 });
             }
         }
@@ -1835,6 +1837,7 @@ fn compile_program_inner(
                 owner: None,
                 impls: d.impls_cross.clone(),
                 gated_origin: false,
+                linkage: surface_linkage(d.linkage),
             });
         }
         for (name, e) in &ctx.enums {
@@ -1847,6 +1850,7 @@ fn compile_program_inner(
                 owner: None,
                 impls: Vec::new(),
                 gated_origin: false,
+                linkage: rut_core::binary::SurfaceLinkage::Plain,
             });
         }
         // type aliases: a single-target alias adds a row keyed
@@ -1866,6 +1870,7 @@ fn compile_program_inner(
                 owner: None,
                 impls: Vec::new(),
                 gated_origin: false,
+                linkage: rut_core::binary::SurfaceLinkage::Plain,
             });
         }
         // trait surface: declared ifaces with their
@@ -2717,7 +2722,7 @@ fn compile_program_inner(
     // A module's `pub` decl crosses the surface MOD-QUALIFIED
     // (`codec::panic`, `stacktrace::StackTrace`). A root `pub use
     // stacktrace::{ StackTrace }` lays the ROOT spelling on the same
-    // surface — the name a consumer's `use core::{ StackTrace }`
+    // surface — the name a consumer's `use builtin::{ StackTrace }`
     // binds. The rows are clones of the declaring module's rows, never
     // re-compiled.
     //

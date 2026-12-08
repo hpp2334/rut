@@ -190,7 +190,7 @@ fn select2_cancels_the_loser_through_its_drop_path() {
     // release in reverse binding order, the Disposal hook fires, and
     // the loser's continuation NEVER runs.
     let src = r#"
-use core::{ DisposalContext };
+use builtin::{ DisposalContext };
 use ink::{ Logger };
 use ink_host::{ create_logger, logger_log };
 use futures::{ launch_future, sleep, select2, Either2 };
@@ -249,7 +249,7 @@ entry fn main() -> nil {
 #[test]
 fn select_all_answers_the_winner_index_and_value() {
     let src = r#"
-use core::{ Future, DisposalContext };
+use builtin::{ Future, DisposalContext };
 use ink::{ Logger };
 use ink_host::{ create_logger, logger_log };
 use futures::{ launch_future, sleep, select_all };
@@ -308,7 +308,7 @@ fn completer_resolves_a_parked_awaiter() {
     // resolution right settles it from "callback" side; stability on a
     // second resolve (false — already retired).
     let src = r#"
-use core::{ Future };
+use builtin::{ Future };
 use ink_host::{ create_logger, logger_log };
 use futures::{ launch_future, sleep, completer, Completer };
 
@@ -344,7 +344,7 @@ entry fn main() -> nil {
 fn completer_answers_before_the_await() {
     // already-done at the probe: the await falls straight through
     let src = r#"
-use core::{ Future };
+use builtin::{ Future };
 use ink_host::{ create_logger, logger_log };
 use futures::{ launch_future, completer, Completer };
 
@@ -371,7 +371,7 @@ fn completer_feeds_a_select_race() {
     // the callback→async composition: a PLAIN fn returning a Future
     // (no async block), raced against a sleep through select2.
     let src = r#"
-use core::{ Future };
+use builtin::{ Future };
 use ink_host::{ create_logger, logger_log };
 use futures::{ launch_future, sleep, select2, completer, Completer, Either2 };
 

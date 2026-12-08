@@ -36,7 +36,7 @@ const PKG_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut");
 /// free fn over the launcher — send at headers, the readbacks, the
 /// body as the drain
 const SRC: &str = r#"
-use core::{ encode_utf8 };
+use builtin::{ encode_utf8 };
 use http::HttpClient;
 use http_host::net::{ http_send, http_read_err, http_resp_stream };
 use http_host::stream::{ http_body, http_stream_next };
@@ -281,7 +281,7 @@ entry fn boot_send_loser(url: str) -> nil {
 /// loudness); the marked `resp!` on the nil side is the `NilDeref`
 /// trap at the `!`'s own site.
 const TRAP_SRC: &str = r#"
-use core::{ encode_utf8 };
+use builtin::{ encode_utf8 };
 use http::HttpClient;
 use futures::launch_future;
 use ink_host::{ create_logger, logger_log };

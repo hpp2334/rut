@@ -143,7 +143,7 @@ pub fn make() -> Cell<i64> {
 const CONSUMER_SRC: &str = "\
 use cells::{Cell};
 use maker::{make};
-use core::{ is_same_type };
+use builtin::{ is_same_type };
 
 entry fn go() -> i64 {
     let made = make();
@@ -178,7 +178,7 @@ fn cross_module_type_identity_is_one_row() {
 /// per-instantiation inside a generic body.
 const TYPEID_APP_SRC: &str = "\
 use cells::{Cell};
-use core::{ is_same_type };
+use builtin::{ is_same_type };
 
 entry fn go() -> u32 {
     let mine: Cell<i64> = Cell { v: 1 };
@@ -316,7 +316,7 @@ entry fn go2() -> i64 {
     // across the whole program
     let flat = rut_core::link::flatten(p);
     // two distinct functions may legitimately share a leaf name across
-    // packages (core's `capture_stacktrace` and the core_host row); a
+    // packages (the engine's capture row); a
     // DUPLICATE here is one name with the same signature appearing twice
     let mut fns: Vec<(String, Vec<u32>, u32)> = flat
         .funcs
@@ -383,7 +383,7 @@ fn consumer_requests_route_to_the_source_owner() {
     let pairz = "pub struct Pair<A, B> {\n    pub fst: A;\n    pub snd: B;\n}\n";
     let app = "\
 use pairz::{Pair};
-use core::{ is_same_type };
+use builtin::{ is_same_type };
 
 entry fn go() -> i64 {
     let p = Pair<i64, str> { fst: 40, snd: \"x\" };
@@ -461,7 +461,7 @@ fn packaged_generic_owner_serves_consumer_requests() {
         &rut_driver::Bundle::parse(&bytes).expect("load"),
         source_pkg(
             "consumer",
-            "use pairz::{ Pair };\nuse app::{ make };\nuse core::{ is_same_type };\n\n\
+            "use pairz::{ Pair };\nuse app::{ make };\nuse builtin::{ is_same_type };\n\n\
              entry fn go2() -> i64 {\n\
              \x20   let mine: Pair<i64, str> = make();\n\
              \x20   if (is_same_type<Pair<i64, str>, Pair<i64, str>>()) {\n\

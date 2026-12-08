@@ -123,7 +123,7 @@ Postfixes chain in one loop, so `p.value.x` and `arr[i].push(x)` compose
 without special cases. The assert `!` rides the same loop — `f!.x()`,
 `f![i] = v`, `f"{f!}"`; one `!` peels one `?` layer. `as` is the only
 cast; `__builtin_typeof` is the type vocabulary's raw-id word — a
-compiler internal, spellable only inside core/core_host; user code
+compiler internal, spellable only inside the engine package (`builtin`); user code
 asks the static question through `core::ty::is_same_type` (see
 [Reified types and layout](reified-types.md)).
 
@@ -180,7 +180,7 @@ the surface declarations — `host fn`, `host struct`, and the surface
 is legal: it declares fields and bodiless method signatures
 (`fn m(self);`), with no initializers, bodies, or bracket markers.
 `host struct` is the host-linked record surface (fields only; methods stay
-separate `host fn` rows). `primitive` rows are core's own boot
+separate `host fn` rows). `intrinsic primitive` rows are builtin's boot
 vocabulary. Implementation mode rejects `host` with the mirror
 message. The full surface and how bodies bind at load time live in
 [Host fns and declaration files](host-fns.md).
@@ -214,7 +214,7 @@ enum NodeKind {
               // fields first, then methods; a host struct is the same
               // node with a host linkage (fields only)
     Interface { modifiers, name, generics, methods },           // signatures only
-    Primitive { modifiers, name, members },                      // core's boot vocabulary
+    Primitive { modifiers, name, members },                      // builtin's boot vocabulary
     Fn     { modifiers, name, generics, params, ret, body },
     SurfaceFn,                                            // .d.rut only
     // statements

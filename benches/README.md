@@ -3903,7 +3903,7 @@ callees' terminal rets and multi-writer join temps — real escapes the
 single-def envelope correctly declines); the pure ret-slot→destructure
 shape (the survey §1.5 probe: 5 survivors → 2, the two-return join
 left) and every future inlined `(T, err)` call site are what the row
-guards. Capture (`capture_stacktrace`, phase 2) is opt-in,
+guards. Capture (`StackTrace::capture`, phase 2) is opt-in,
 pay-per-capture (~30 ns base + ~0.2 ns/frame, members lazy) — recorded
 here, not a row; the entry-err contract (phase 3) crossed no bench
 surface. Gates at each phase: workspace green (655 → 666 → 675

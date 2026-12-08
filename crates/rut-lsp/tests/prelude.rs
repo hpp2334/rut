@@ -1,22 +1,21 @@
-//! The prelude's gate — the embedded `core` tree (plus its `core_host`
-//! host dependency), driven through the envelopes (the tree mounts at
-//! boot; the door never names it): the ambient vocabulary (the
-//! primitives and their member names) completes plain everywhere, core's
-//! `pub` surface rides the import gate, F12 lands on the vouched store
-//! copies (`.rut/core/src/…` / `.rut/core_host/src/core.d.rut` — the
-//! trees `rut install` writes), and a host mod-tree dep mounts through
-//! the dep walk exactly as the store lays it.
+//! The prelude's gate — the embedded `core` tree, driven through the
+//! envelopes (the tree mounts at boot; the door never names it): the
+//! ambient vocabulary (the primitives and their member names) completes
+//! plain everywhere, core's `pub` surface rides the import gate, F12
+//! lands on the vouched store copies (`.rut/builtin/src/…` — the tree
+//! `rut install` writes), and a host mod-tree dep mounts through the dep
+//! walk exactly as the store lays it.
 
 mod common;
 
 use common::*;
 use std::rc::Rc;
 
-const STACKTRACE: &str = include_str!("../../../rut/core/src/stacktrace.rut");
-const PRIMITIVES: &str = include_str!("../../../rut/core/src/primitives.rut");
+const STACKTRACE: &str = include_str!("../../../rut/builtin/src/stacktrace.rut");
+const PRIMITIVES: &str = include_str!("../../../rut/builtin/src/primitives.rut");
 
 /// the store mirror, laid in the env exactly as `rut install` writes
-/// it: both trees carrying the repo bytes — the shape the locate pins
+/// it: the tree carrying the repo bytes — the shape the locate pins
 /// here ride (a jump answers only through a vouched mirror)
 fn mirrored() -> (S, Rc<MemIo>) {
     let mut io = MemIo::default();
@@ -32,12 +31,12 @@ fn the_prelude_rides_every_chain_as_core() {
     let mut s = S::boot();
     let items = s.complete_pos("file:///t/main.rut", "use ", 0, 4);
     assert!(
-        offers(&items, "core"),
+        offers(&items, "builtin"),
         "the prelude names itself: {:?}",
         labels(&items)
     );
-    // `use core::` — the prelude's own re-exported names
-    let items = s.complete_pos("file:///t/main.rut", "use core::", 0, 10);
+    // `use builtin::` — the prelude's own re-exported names
+    let items = s.complete_pos("file:///t/main.rut", "use builtin::", 0, 13);
     assert!(offers(&items, "StackTrace"), "{:?}", labels(&items));
 }
 
@@ -67,7 +66,7 @@ fn the_ambient_primitives_complete_plain_and_core_pub_names_wait_for_use() {
     );
 
     // the gated names: off bare, on after the use — exactly like Weak
-    let used = "use core::{ StackTrace, panic };\nentry fn main() -> nil {\n    let b = StackTr\n    pan\n}\n";
+    let used = "use builtin::{ StackTrace, panic };\nentry fn main() -> nil {\n    let b = StackTr\n    pan\n}\n";
     let items = s.complete_at(uri, used, "StackTr", 1);
     assert!(
         offers(&items, "StackTrace"),
@@ -89,7 +88,7 @@ fn the_ambient_primitives_complete_plain_and_core_pub_names_wait_for_use() {
         "core's `pub` name stays gated: {:?}",
         labels(&items)
     );
-    let used = "use core::{ Weak };\nfn main() -> nil {\n    let w = Wea\n}\n";
+    let used = "use builtin::{ Weak };\nfn main() -> nil {\n    let w = Wea\n}\n";
     let items = s.complete_at(uri, used, "Wea", 1);
     assert!(
         offers(&items, "Weak"),
@@ -99,19 +98,21 @@ fn the_ambient_primitives_complete_plain_and_core_pub_names_wait_for_use() {
 }
 
 #[test]
-fn definition_on_a_core_name_jumps_to_the_vouched_store_mirror() {
+fn definition_on_a_builtin_name_jumps_to_the_vouched_store_mirror() {
     // the prelude's definition target is the file's own STORE MIRROR —
-    // `.rut/core/src/stacktrace.rut`, the copy `rut install` writes
+    // `.rut/builtin/src/stacktrace.rut`, the copy `rut install` writes
     // (every host anchors it at the real rut home) — and it answers only
     // when every copy byte-equals the embedded tree, never a label
     let (mut s, _io) = mirrored();
-    let src = "use core::{ StackTrace };\nentry fn main() -> nil {\n    let b = StackTrace();\n}\n";
+    let src =
+        "use builtin::{ StackTrace };\nentry fn main() -> nil {\n    let b = StackTrace();\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, "StackTrace()", 1, 0);
     assert_eq!(hits.len(), 1, "{hits:?}");
-    assert_eq!(hits[0]["uri"], ".rut/core/src/stacktrace.rut");
+    assert_eq!(hits[0]["uri"], ".rut/builtin/src/stacktrace.rut");
     // the range is the declaring row in the REAL source
     let real = STACKTRACE.replace("\r\n", "\n");
-    let want = byte_of(&real, "pub struct StackTrace", 1) + "pub struct ".len() as u32;
+    let want =
+        byte_of(&real, "pub intrinsic struct StackTrace", 1) + "pub intrinsic struct ".len() as u32;
     assert_eq!(
         span_of(&real, &hits[0]),
         (want as usize, want as usize + 10),
@@ -126,10 +127,14 @@ fn a_drifted_mirror_drops_the_jump() {
     // none
     let mut io = MemIo::default();
     put_core_tree(&mut io);
-    io.put(".rut/core/src/stacktrace.rut", "// a version-skewed copy\n");
+    io.put(
+        ".rut/builtin/src/stacktrace.rut",
+        "// a version-skewed copy\n",
+    );
     let io = Rc::new(io);
     let mut s = S::with_io(&io);
-    let src = "use core::{ StackTrace };\nentry fn main() -> nil {\n    let b = StackTrace();\n}\n";
+    let src =
+        "use builtin::{ StackTrace };\nentry fn main() -> nil {\n    let b = StackTrace();\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, "StackTrace()", 1, 0);
     assert!(
         hits.is_empty(),
@@ -148,7 +153,8 @@ fn without_an_env_the_prelude_jump_drops() {
     // no env = no mirror to vouch — the target drops (the same honesty
     // as a drifted copy; the prelude's door never guesses)
     let mut s = S::boot();
-    let src = "use core::{ StackTrace };\nentry fn main() -> nil {\n    let b = StackTrace();\n}\n";
+    let src =
+        "use builtin::{ StackTrace };\nentry fn main() -> nil {\n    let b = StackTrace();\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, "StackTrace()", 1, 0);
     assert!(hits.is_empty(), "no env, no vouch, no jump: {hits:?}");
 }
@@ -156,11 +162,12 @@ fn without_an_env_the_prelude_jump_drops() {
 #[test]
 fn hover_over_a_core_name_renders_the_row() {
     let mut s = S::boot();
-    let src = "use core::{ StackTrace };\nentry fn main() -> nil {\n    let b = StackTrace();\n}\n";
+    let src =
+        "use builtin::{ StackTrace };\nentry fn main() -> nil {\n    let b = StackTrace();\n}\n";
     let md = markdown(s.hover_in("file:///t/main.rut", src, "StackTrace()", 1, 0));
     assert!(md.contains("StackTrace"), "{md}");
     assert!(
-        md.contains("core"),
+        md.contains("builtin"),
         "the hover names the exporting pkg: {md}"
     );
 }
@@ -196,7 +203,7 @@ fn a_primitive_member_answers_every_door() {
     let src = "entry fn main() -> nil {\n    const x: i32 = 1;\n    x.wrapping_add(2);\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, ".wrapping_add", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
-    assert_eq!(hits[0]["uri"], ".rut/core/src/primitives.rut");
+    assert_eq!(hits[0]["uri"], ".rut/builtin/src/primitives.rut");
     // the range is the member's name in the REAL source (i32's block:
     // the third `wrapping_add` spelling)
     let real = PRIMITIVES.replace("\r\n", "\n");
@@ -211,22 +218,23 @@ fn a_primitive_member_answers_every_door() {
 /// THE HEALING-FLIP PIN: a core struct member (`StackTrace`'s `len`)
 /// answers every door from a USER file — hover renders the verbatim row,
 /// completion offers the member, definition and typeDefinition land. The
-/// struct is ordinary source with private state (its call form is gone —
-/// v31 — the binding rides core's own `capture_stacktrace` mint), so the
-/// member-vis law reads its spelled `pub`, and the typeDefinition of
-/// `-> i32` lands on the primitive's own body.
+/// struct is an intrinsic declaration whose layout is the engine's (its
+/// call form is gone — v31 — the binding rides the compiler's
+/// `StackTrace::capture` lowering), so the member-vis law reads its
+/// spelled `pub`, and the typeDefinition of `-> i32` lands on the
+/// primitive's own body.
 #[test]
 fn a_core_struct_member_answers_every_door_from_a_user_file() {
     let (mut s, _io) = mirrored();
 
     // hover renders the member row
-    let src = "use core::{ StackTrace, capture_stacktrace };\nentry fn main() -> nil {\n    let t: StackTrace = capture_stacktrace();\n    t.len();\n}\n";
+    let src = "use builtin::{ StackTrace };\nentry fn main() -> nil {\n    let t: StackTrace = StackTrace::capture();\n    t.len();\n}\n";
     let md = markdown(s.hover_in("file:///t/main.rut", src, ".len", 1, 2));
     assert!(md.contains("fn len(self) -> i32"), "the verbatim row: {md}");
     assert!(md.contains("in `StackTrace`"), "the owning struct: {md}");
 
     // completion offers the member
-    let src = "use core::{ StackTrace, capture_stacktrace };\nentry fn main() -> nil {\n    let t: StackTrace = capture_stacktrace();\n    t.\n}\n";
+    let src = "use builtin::{ StackTrace };\nentry fn main() -> nil {\n    let t: StackTrace = StackTrace::capture();\n    t.\n}\n";
     let items = s.complete_at("file:///t/main.rut", src, "t.", 1);
     assert!(
         offers(&items, "len"),
@@ -235,10 +243,10 @@ fn a_core_struct_member_answers_every_door_from_a_user_file() {
     );
 
     // definition jumps to the declaring row in the prelude
-    let src = "use core::{ StackTrace, capture_stacktrace };\nentry fn main() -> nil {\n    let t: StackTrace = capture_stacktrace();\n    t.len();\n}\n";
+    let src = "use builtin::{ StackTrace };\nentry fn main() -> nil {\n    let t: StackTrace = StackTrace::capture();\n    t.len();\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, ".len", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
-    assert_eq!(hits[0]["uri"], ".rut/core/src/stacktrace.rut");
+    assert_eq!(hits[0]["uri"], ".rut/builtin/src/stacktrace.rut");
     let real = STACKTRACE.replace("\r\n", "\n");
     let want = byte_of(&real, "fn len", 1) + "fn ".len() as u32;
     assert_eq!(
@@ -252,7 +260,7 @@ fn a_core_struct_member_answers_every_door_from_a_user_file() {
     // member's DECLARED type)
     let hits = s.typedef_in("file:///t/main.rut", src, ".len", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
-    assert_eq!(hits[0]["uri"], ".rut/core/src/primitives.rut");
+    assert_eq!(hits[0]["uri"], ".rut/builtin/src/primitives.rut");
     let real = PRIMITIVES.replace("\r\n", "\n");
     let want = byte_of(&real, "primitive i32 {", 1) + "primitive ".len() as u32;
     assert_eq!(
@@ -266,9 +274,10 @@ fn a_core_struct_member_answers_every_door_from_a_user_file() {
     // the construction rides the mint fn)
     let hits = s.def_in("file:///t/main.rut", src, "t: StackTrace", 1, 4);
     assert_eq!(hits.len(), 1, "{hits:?}");
-    assert_eq!(hits[0]["uri"], ".rut/core/src/stacktrace.rut");
+    assert_eq!(hits[0]["uri"], ".rut/builtin/src/stacktrace.rut");
     let text = STACKTRACE.replace("\r\n", "\n");
-    let want = byte_of(&text, "pub struct StackTrace", 1) + "pub struct ".len() as u32;
+    let want =
+        byte_of(&text, "pub intrinsic struct StackTrace", 1) + "pub intrinsic struct ".len() as u32;
     assert_eq!(
         span_of(&text, &hits[0]),
         (want as usize, want as usize + "StackTrace".len()),

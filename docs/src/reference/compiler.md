@@ -58,7 +58,7 @@ Name resolution walks the AST and binds every path to a symbol:
   table's identity rows and folds at the call; an unknown spelling is
   the one diagnostic (see [Reified types and layout](reified-types.md)).
   `__builtin_typeof T` — the raw-id word under the fold — is
-  spellable only inside core/core_host.
+  spellable only inside the engine package (`builtin`).
 - `host` surface references resolve against the declaration
   surfaces of the packages the module imports, with slot ids attached to
   every member reference.

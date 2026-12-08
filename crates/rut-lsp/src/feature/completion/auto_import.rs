@@ -34,7 +34,7 @@ pub(crate) enum ImportSlot {
 /// enumeration that answers both askings — the completion offer and
 /// the quick-fix lane (which calls with the FULL name as the prefix
 /// and keeps only exact-label rows). Names the document
-/// already imports are NOT re-offered and core's `pub` gate keeps
+/// already imports are NOT re-offered and builtin's `pub` gate keeps
 /// holding (an import offer for a gated name would complete a name the
 /// compile still rejects until the use lands — the gate is the
 /// compiler's ambient split, mirrored).
@@ -58,11 +58,11 @@ pub(crate) fn auto_import_completions(
     direct_deps: &HashSet<String>,
     slot: ImportSlot,
 ) -> Vec<CompletionOut> {
-    // the gate itself: the core package (its files' `module` stamp is
+    // the gate itself: the builtin package (its files' `module` stamp is
     // the bare pkg name, never the per-file store origin) or a module
     // the document's own manifest names
     let direct = |f: &File| {
-        f.stamp.module.as_deref() == Some(rut_driver::CORE_PKG)
+        f.stamp.module.as_deref() == Some(rut_driver::BUILTIN_PKG)
             || f.stamp
                 .module
                 .as_deref()

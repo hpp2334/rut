@@ -1,6 +1,6 @@
-// core/mod.rut — the prelude package's module tree and root
+// builtin/mod.rut — the prelude package's module tree and root
 // re-exports. The primitives are the ambient vocabulary (declared in
-// `primitives`); every other name crosses through `use core::{ .. }`.
+// `primitives`); every other name crosses through `use builtin::{ .. }`.
 
 pub mod primitives;
 pub mod stacktrace;
@@ -9,8 +9,8 @@ pub mod future;
 pub mod run_context;
 pub mod disposal;
 pub mod codec;
-// The math constants are import-gated (`use core::math::{ PI }`) or
-// qualified (`core::math::PI`) — the module path is the spelling; no
+// The math constants are import-gated (`use builtin::math::{ PI }`) or
+// qualified (`builtin::math::PI`) — the module path is the spelling; no
 // root re-export.
 pub mod math;
 // The static type question's home is ungated (identity comparison
@@ -19,11 +19,11 @@ pub mod math;
 pub mod ty;
 // The reflection surface is the manifest-declared gate (`builtin:
 // { reflect: true }`): the module path IS the gated spelling — every
-// door goes through `core::reflect::..`, no root re-export stands
+// door goes through `builtin::reflect::..`, no root re-export stands
 // beside the gate.
 pub mod reflect;
 
-pub use stacktrace::{ StackTrace, capture_stacktrace };
+pub use stacktrace::{ StackTrace };
 pub use weak::{ Weak };
 pub use future::{ Future };
 pub use run_context::{ RunContext };

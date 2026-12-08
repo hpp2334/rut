@@ -537,14 +537,14 @@ fn over_declaration_stays_legal() {
 
 #[test]
 fn core_names_no_row() {
-    // `use core::{ .. }` is legal with no declaration anywhere — the
+    // `use builtin::{ .. }` is legal with no declaration anywhere — the
     // graph rides the prelude into every unit, and the resolver passes
     // the head unconditionally
     let compiled = rut_driver::Session::builder()
         .bundle(
             rut_driver::BundleBuilder::module(
                 "solo",
-                "use core::{panic};\nentry fn main() -> i32 { return 1; }\n",
+                "use builtin::{panic};\nentry fn main() -> i32 { return 1; }\n",
                 Mode::Impl,
             )
             .build(),

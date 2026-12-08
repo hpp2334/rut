@@ -8,9 +8,9 @@ rut reaches your project in two ways, ranked by intent:
    compiler, typed bytecode, VM) builds as part of *your* build, ready
    to [embed](../reference/embedding.md).
 2. **Build the `rut` CLI** from a checkout of this repository — the
-   **temporary-run** lane: running package directories and source
-   zips, `fmt`, `dump`, `pack`. The fastest way to poke at the language;
-   not the way anyone ships.
+   **temporary-run** lane: running module directories and bundles,
+   `fmt`, `dump`, `pack`. The fastest way to poke at the language; not
+   the way anyone ships.
 
 Both lanes build the same engine, and the crates are not published to
 crates.io — the git dependency is the only consumption path.
@@ -83,7 +83,7 @@ use rut_vm::interp::{HostRegistry, Limits, Vm};
 const SRC: &str = "entry fn answer() -> i32 { return 6 * 7; }";
 
 fn main() -> Result<(), String> {
-    // 1. compile the module — core's compiled surface is offered
+    // 1. compile the module — the builtin surface is offered
     let compiled = Session::builder()
         .bundle(BundleBuilder::module("app", SRC, rut_ast::parser::Mode::Impl).build())
         .build()
@@ -171,11 +171,11 @@ the rut toolchain's temporary-run lane: run, scaffold, install, format, pack, in
 Usage: rut <COMMAND>
 
 Commands:
-  run      compile and run a package directory or a packed source zip (`.zip`)
+  run      compile and run a package directory or a packed archive (`.rutbundle`)
   new      scaffold a hello-world module directory (the std set as deps)
   install  resolve the url deps and pin them in rut.lock
   fmt      the source formatter — canonical house layout, rewrite in place
-  pack     pack a package directory into a deterministic source zip (`<dir>.zip`)
+  pack     pack a package directory into a deterministic `.rutbundle` archive
   dump     the AST + IR readbacks for one file
   help     Print this message or the help of the given subcommand(s)
 
@@ -185,10 +185,11 @@ Options:
 ```
 
 The binary embeds the whole engine: lexer, parser, compiler, typed
-bytecode, and the VM. The toolchain's standard packages (`core`,
-`ink`, `json`, `strbuild`, …) ship as source zips on jsDelivr —
-source compiles with YOUR toolchain, so a pinned zip always builds
-with the compiler you run. A program says `use ink::{ Logger };` and its
+bytecode, and the VM. The engine surface is `builtin` (mounted into
+every program); the swappable standard packages (`ink`, `json`,
+`strbuild`, …) ship as source zips on jsDelivr —
+source compiles with YOUR toolchain, so a pinned zip never goes stale
+the way compiled IR can. A program says `use ink::{ Logger };` and its
 manifest's `deps` row
 mounts the package from the CDN, pinned by the project's `rut.lock`
 ([dependency kinds](../reference/dependency-kinds.md)), since every rut

@@ -59,7 +59,7 @@ rut — no host, no manifest — so it runs on its own, here checked
 against the algorithm's canonical test value:
 
 ```rut
-use core::{ encode_utf8 };
+use builtin::{ encode_utf8 };
 use ink::{ Logger };
 
 entry fn crc32(data: bytes) -> u32 {
@@ -208,7 +208,7 @@ call.
   downcast, not a recursion requirement.
 - The std `json` package is usable from day one: spell its
   serialize interface's member on your own type and its writer does
-  the byte work ([core and the swappable packages](../reference/stdlib.md)).
+  the byte work ([builtin and the swappable packages](../reference/stdlib.md)).
 - Errors are values, and the host-as-oracle pattern is the strongest
   test shape in this chapter.
 

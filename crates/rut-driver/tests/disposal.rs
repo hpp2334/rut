@@ -116,7 +116,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 const DISP: &str = r#"
-use core::{ DisposalContext };
+use builtin::{ DisposalContext };
 struct A { pub n: i32 = 0;  [disposal] fn release(self, cx: DisposalContext) { Logger::new("t").info(f"gone {self.n}"); } }
 "#;
 
@@ -187,7 +187,7 @@ entry fn main() -> i32 {{
 #[test]
 fn the_disposal_row_rides_the_binary() {
     let src = r#"
-use core::{ DisposalContext };
+use builtin::{ DisposalContext };
 struct A { pub n: i32 = 0;  [disposal] fn release(self, cx: DisposalContext) { } }
 entry fn main() -> i32 { let a = A { n: 9 }; return 0; }
 "#;
@@ -221,7 +221,7 @@ entry fn main() -> i32 { let a = A { n: 9 }; return 0; }
 }
 
 /// Import gating (core's `pub` surface): `DisposalContext`
-/// resolves ONLY through `use core::{ .. }` — the bare source fails
+/// resolves ONLY through `use builtin::{ .. }` — the bare source fails
 /// compilation naming the fix exactly, and the imported source compiles
 /// and runs. (`Disposal` itself is GONE — the `[disposal]` marker needs
 /// no import; the removed spelling names its marker.)
@@ -236,7 +236,8 @@ entry fn main() -> i32 { let a = A { n: 9 }; return a.n; }
     assert!(
         out.diags
             .iter()
-            .any(|d| d.msg == "`DisposalContext` is not in scope — `use core::{ DisposalContext }`"),
+            .any(|d| d.msg
+                == "`DisposalContext` is not in scope — `use builtin::{ DisposalContext }`"),
         "the cx-type miss names the fix: {:?}",
         out.diags
     );
@@ -245,7 +246,7 @@ entry fn main() -> i32 { let a = A { n: 9 }; return a.n; }
     // the removed `impl Disposal for Q` spelling dies at the parser
     // (`impl` is no item — disposal is the `[disposal]` marker on the
     // type's own body)
-    let gone = "use core::{ DisposalContext };\nstruct Q { }\nimpl Disposal for Q { fn dispose(self, cx: DisposalContext) { } }\nentry fn main() -> i32 { return 0; }\n".to_string();
+    let gone = "use builtin::{ DisposalContext };\nstruct Q { }\nimpl Disposal for Q { fn dispose(self, cx: DisposalContext) { } }\nentry fn main() -> i32 { return 0; }\n".to_string();
     let out = compiled("app_main", &gone);
     assert!(
         out.diags
@@ -255,7 +256,7 @@ entry fn main() -> i32 { let a = A { n: 9 }; return a.n; }
         out.diags
     );
 
-    let with = format!("use core::{{ DisposalContext }};\n{body}");
+    let with = format!("use builtin::{{ DisposalContext }};\n{body}");
     let out = compiled("app_main", &with);
     assert!(out.diags.is_empty(), "diags: {:?}", out.diags);
     let bytes = rut_core::binary::encode(out.program.as_ref().expect("encoded module"));

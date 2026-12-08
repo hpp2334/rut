@@ -38,8 +38,8 @@ pub struct Program {
 ```
 
 The `Surface` is the export record — functions, constants, types,
-interface declarations, inherent method surfaces, and the names `core`
-publishes. It is how a *using* module binds a *used*
+interface declarations, inherent method surfaces, and the names
+`builtin` publishes. It is how a *using* module binds a *used*
 module's members at compile time, and it is part of the wire format
 too — the surface section rides after `exports`, and decode validates
 every row against the tables above it.
@@ -236,7 +236,7 @@ user function is the same compile error — there is no deferred
 evaluation. The literal that survives becomes a constant-pool entry at
 emit.
 
-`__builtin_typeof T`, wherever it is spelled (core/core_host only),
+`__builtin_typeof T`, wherever it is spelled (the engine package (`builtin`) only),
 never executes: it folds to a constant from the type table. `debug` position folding and trace
 symbolication are covered in
 [Diagnostics, traces, and symbolication](diagnostics.md).

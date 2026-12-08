@@ -99,6 +99,9 @@ pub struct DataDecl {
     pub(crate) impl_nodes: Vec<TyRef>,
     /// the declared visibility — the crossing predicate's input
     pub vis: Vis,
+    /// the declaration's linkage (`Plain`/`Host`/`Intrinsic`) — the
+    /// hidden-slot, field-visibility and surface-export laws read it
+    pub linkage: Linkage,
 }
 
 #[derive(Clone, Debug)]
@@ -703,6 +706,10 @@ pub struct Ctx<'a> {
     /// used types: `(binding file, name)` -> the exporter's
     /// scope-qualified type id — per-file (the binding law)
     pub extern_types: std::collections::HashMap<(String, IdentId), TypeId>,
+    /// intrinsic types bound from used modules' surfaces (the v36
+    /// linkage flag): the literal ban and the hidden-slot law read this
+    /// set (a local intrinsic decl is answered by [`DataDecl::linkage`]).
+    pub intrinsic_types: std::collections::HashSet<TypeId>,
     /// used core builtin ifaces: name -> contract
     /// ifaces exported by used modules' surfaces:
     /// name -> the descriptor registered in this module's table. The
@@ -724,10 +731,10 @@ pub struct Ctx<'a> {
     /// names. The call mints the mirror instantiation and requests the
     /// body from the owner. Per-file (the binding law).
     pub extern_generic_fns: std::collections::HashMap<(String, IdentId), ExternGenericFn>,
-    /// core's compiler-lowered intrinsics bound in a file (the
-    /// bodyless `pub fn` rows): `(binding file, name)` — the name is
-    /// callable only where its `use` was written.
-    pub core_intrinsics: std::collections::HashSet<(String, IdentId)>,
+    /// The intrinsic table's native host rows (v36): registration name →
+    /// `(params, ret)` — `compile_host_thunk` mints the bodyless
+    /// `FuncCode` with `host_id` naming the engine's pre-bound row.
+    pub native_thunks: std::collections::HashMap<IdentId, (Vec<TypeId>, TypeId)>,
     /// Dep modules bound by a use (`use calc::{ math }`) — the
     /// module-qualified access forms (`math::sqrt(x)`, `math::PI`, and
     /// the pkg-rooted `calc::math::sqrt(x)`) resolve through these
@@ -864,7 +871,7 @@ pub struct Ctx<'a> {
     /// no text, so its names carry their exporter's spec here
     pub extern_origins: std::collections::HashMap<IdentId, String>,
     /// core's import-gated `pub` names, keyed by IdentId — a
-    /// resolution miss that hits it names the fix: `use core::{ Name }`.
+    /// resolution miss that hits it names the fix: `use builtin::{ Name }`.
     /// Filled from the compiled core surface's exported rows.
     pub pub_core: std::collections::HashSet<IdentId>,
     /// every value-lane name the mounted dep surfaces EXPORT (fns,
@@ -954,6 +961,9 @@ pub struct ExternFn {
     /// call spelling validates their count and the argv leads with one
     /// linked type id per parameter. `params` are the VALUE signature.
     pub type_params: u32,
+    /// the declaring row's v36 linkage flag — an `intrinsic` free fn is
+    /// lowered at the call site from the compiler's table
+    pub is_intrinsic: bool,
 }
 
 /// A dep module bound by a use — the module's exported member rows,
@@ -1014,6 +1024,9 @@ pub struct ExternInherent {
     /// (name, argument types with the receiver excluded, return, fn
     /// local, instance-vs-struct, the method's own generic parameters)
     pub methods: Vec<rut_core::binary::SurfaceMethod>,
+    /// the type row's v36 linkage flag — an `intrinsic` type's members
+    /// lower at the call site from the compiler's table
+    pub is_intrinsic: bool,
 }
 
 /// A used module's exported GENERIC fn: the owner pkg, the parameter
@@ -1117,6 +1130,7 @@ impl<'a> Ctx<'a> {
             builtin_impls: std::collections::HashMap::new(),
             extern_consts: std::collections::HashMap::new(),
             extern_types: std::collections::HashMap::new(),
+            intrinsic_types: std::collections::HashSet::new(),
             extern_iface_decls: std::collections::HashMap::new(),
             extern_type_impls: std::collections::HashMap::new(),
             extern_generic_impls: std::collections::HashMap::new(),
@@ -1132,7 +1146,7 @@ impl<'a> Ctx<'a> {
             extern_inherents: Vec::new(),
             extern_enums: std::collections::HashMap::new(),
             extern_generic_fns: std::collections::HashMap::new(),
-            core_intrinsics: std::collections::HashSet::new(),
+            native_thunks: std::collections::HashMap::new(),
             extern_mods: std::collections::HashMap::new(),
             inst_data: std::collections::HashMap::new(),
             type_inst: std::collections::HashMap::new(),
@@ -1188,7 +1202,7 @@ impl<'a> Ctx<'a> {
 
     /// The `core` not-in-scope diagnostic: an import-gated core `pub`
     /// name names the fix exactly —
-    /// `` `Disposal` is not in scope — `use core::{ Disposal }` ``.
+    /// `` `Disposal` is not in scope — `use builtin::{ Disposal }` ``.
     /// `None` when `n` is not one — the caller keeps its ordinary
     /// message (retired names are ordinary identifiers: they fall to
     /// the caller's plain unknown-name diagnostic). Every core name
@@ -1198,15 +1212,15 @@ impl<'a> Ctx<'a> {
     pub fn not_in_core_scope(&self, n: IdentId) -> Option<String> {
         self.pub_core.contains(&n).then(|| {
             let name = self.name(n).to_string();
-            format!("`{name}` is not in scope — `use core::{{ {name} }}`")
+            format!("`{name}` is not in scope — `use builtin::{{ {name} }}`")
         })
     }
 
     /// The `__builtin_*` namespace law: the compiler-internal words are
-    /// spellable only inside `core` and `core_host`. `Some(msg)` when
-    /// the name is a `__builtin_*` spelling outside them — the caller
-    /// puts it in place of its ordinary miss diagnostic (the keyword's
-    /// own lowering and every name terminal check it the same way).
+    /// spellable only inside the engine package. `Some(msg)` when the
+    /// name is a `__builtin_*` spelling outside it — the caller puts it
+    /// in place of its ordinary miss diagnostic (the keyword's own
+    /// lowering and every name terminal check it the same way).
     pub fn builtin_spelling_err(&self, n: IdentId) -> Option<String> {
         // the exemption follows the engine-mounted core tree's
         // identity (see core_host_reflect_spelling_err) — never the
@@ -1215,27 +1229,7 @@ impl<'a> Ctx<'a> {
             return None;
         }
         self.name(n).starts_with("__builtin_").then(|| {
-            "`__builtin_*` is a compiler builtin — only core and core_host may spell it".to_string()
-        })
-    }
-
-    /// The core_host reflect family's namespace law (the `__builtin_*`
-    /// law's twin): the raw identity rows are engine plumbing — the
-    /// spelling is core/core_host's alone (invariant 9: the u32 is the
-    /// compiler's/engine's internal representation). The manifest gate
-    /// governs `core::reflect`; this governs `core_host`'s
-    /// `reflect_*` family — a `builtin.reflect`-declared unit still
-    /// cannot spell the rows. `head` is the use row's spelled head
-    /// (`None` on a decl claim — a user's own `reflect_*` name is an
-    /// ordinary name).
-    pub fn core_host_reflect_spelling_err(&self, head: Option<&str>, n: IdentId) -> Option<String> {
-        if self.own_spec == "core" || self.own_spec == "core_host" {
-            return None;
-        }
-        let from_core_host = head.map(|h| h == "core_host").unwrap_or(false);
-        (from_core_host && self.name(n).starts_with("reflect_")).then(|| {
-            "`core_host::reflect_*` is engine plumbing — only core and core_host may spell it"
-                .to_string()
+            "`__builtin_*` is a compiler builtin — only `builtin` may spell it".to_string()
         })
     }
 
@@ -1251,13 +1245,13 @@ impl<'a> Ctx<'a> {
         head: IdentId,
         path: &[rut_ast::PathSeg],
     ) -> Option<String> {
-        if self.builtin_reflect || self.name(head) != "core" {
+        if self.builtin_reflect || self.name(head) != rut_core::sym::ENGINE_PKG {
             return None;
         }
         path.iter()
             .any(|s| self.name(s.name.ident) == "reflect")
             .then(|| {
-                "`core::reflect` is not in scope — declare `builtin: { reflect: true }` in rut.jsonc"
+                "`builtin::reflect` is not in scope — declare `builtin: { reflect: true }` in rut.jsonc"
                     .to_string()
             })
     }

@@ -90,7 +90,7 @@ on `p`'s payload — every use of a nullable demands the assert first,
 spelled `p!.x`, `p!.m(..)`, `p![i]`, `for (x of p!)`.
 
 ```rut
-use core::{ panic };
+use builtin::{ panic };
 
 struct Foo {
 

@@ -502,9 +502,9 @@ fn use_bound<'a>(
     }
     // no declaration in scope: the name may be a `pub use` re-export row
     // of the dep — the surface edge the compiler binds, its target
-    // resolved through the world (law 3). The core package's declared
+    // resolved through the world (law 3). The builtin package's declared
     // `pub const` re-exports ride the same gate as its types and fns
-    // (`use core::{ NAN }` — law 3/9); an ordinary package's module
+    // (`use builtin::{ NAN }` — law 3/9); an ordinary package's module
     // const still stays silent (the module-const law).
     if tys.is_empty() && consts.is_empty() && fns.is_empty() {
         for t in reexport_target_files(w, file, name, &in_scope) {

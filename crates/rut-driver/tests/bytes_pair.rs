@@ -86,7 +86,7 @@ fn run_main_trap(src: &str) -> rut_vm::Trap {
 #[test]
 fn slice_lowers_to_the_window_native_and_concat_to_the_join() {
     let out = compile_program(
-        "use core::{ encode_utf8 };\n\
+        "use builtin::{ encode_utf8 };\n\
          entry fn main() -> i32 {\n\
              let b = encode_utf8(\"abcd\");\n\
              let w = b.slice(1, 3);\n\
@@ -110,7 +110,7 @@ fn slice_lowers_to_the_window_native_and_concat_to_the_join() {
 #[test]
 fn unknown_members_still_diagnose_and_list_slice() {
     let ds: Vec<String> = compile_program(
-        "use core::{ encode_utf8 };\n\
+        "use builtin::{ encode_utf8 };\n\
          entry fn main() -> i32 {\n\
              let b = encode_utf8(\"ab\");\n\
              return b.nope();\n\
@@ -135,7 +135,7 @@ fn unknown_members_still_diagnose_and_list_slice() {
 #[test]
 fn index_and_iteration_disclosed() {
     let v = run_main(
-        "use core::{ encode_utf8 };\n\
+        "use builtin::{ encode_utf8 };\n\
          entry fn main() -> str {\n\
              let b = encode_utf8(\"ab\");\n\
              let sum = 0;\n\
@@ -159,7 +159,7 @@ fn index_and_iteration_disclosed() {
 #[test]
 fn slice_windows_read_through() {
     let v = run_main(
-        "use core::{ decode_utf8, encode_utf8 };\n\
+        "use builtin::{ decode_utf8, encode_utf8 };\n\
          fn win(b: bytes) -> bytes {\n\
              return b.slice(1, 5);\n\
          }\n\
@@ -188,7 +188,7 @@ fn slice_windows_read_through() {
 #[test]
 fn slice_bounds_trap() {
     let t = run_main_trap(
-        "use core::{ encode_utf8 };\n\
+        "use builtin::{ encode_utf8 };\n\
          entry fn main() -> i32 {\n\
              let b = encode_utf8(\"abcd\");\n\
              let w = b.slice(0, 99);\n\
@@ -198,7 +198,7 @@ fn slice_bounds_trap() {
     assert_eq!(t.kind, rut_vm::TrapKind::IndexOutOfBounds, "{}", t.msg);
 
     let t = run_main_trap(
-        "use core::{ encode_utf8 };\n\
+        "use builtin::{ encode_utf8 };\n\
          entry fn main() -> i32 {\n\
              let b = encode_utf8(\"abcd\");\n\
              let w = b.slice(2, 1);\n\
@@ -216,7 +216,7 @@ fn slice_bounds_trap() {
 #[test]
 fn concat_materializes_and_flattens_views() {
     let v = run_main(
-        "use core::{ decode_utf8, encode_utf8 };\n\
+        "use builtin::{ decode_utf8, encode_utf8 };\n\
          entry fn main() -> str {\n\
              let b = encode_utf8(\"abcdef\");\n\
              let j = bytes::concat(b.slice(0, 2), b.slice(2, 4));\n\
@@ -240,7 +240,7 @@ fn concat_materializes_and_flattens_views() {
 #[test]
 fn concat_yields_a_fresh_cell() {
     let v = run_main_i32(
-        "use core::{ decode_utf8, encode_utf8 };\n\
+        "use builtin::{ decode_utf8, encode_utf8 };\n\
          entry fn main() -> i32 {\n\
              let b = encode_utf8(\"ab\");\n\
              let j = bytes::concat(b, b);\n\

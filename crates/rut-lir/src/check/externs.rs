@@ -10,7 +10,9 @@ impl<'a> Ctx<'a> {
     /// `is_async` marks the host future lane (`host async fn`);
     /// `host` carries the row's registration name (`<scope>::<name>`)
     /// when the exporter is a decl/native module — the minted row
-    /// family's host ids derive from it.
+    /// family's host ids derive from it. `is_intrinsic` is the
+    /// declaring row's v36 linkage flag (the call site lowers it from
+    /// the compiler's table).
     #[allow(clippy::too_many_arguments)] // the arity IS the pass's shape — plumbing, not an API to nest
     pub fn add_extern_fn(
         &mut self,
@@ -22,6 +24,7 @@ impl<'a> Ctx<'a> {
         is_async: bool,
         host: Option<String>,
         type_params: u32,
+        is_intrinsic: bool,
     ) {
         self.extern_fns.insert(
             (site.to_string(), name),
@@ -32,6 +35,7 @@ impl<'a> Ctx<'a> {
                 is_async,
                 host,
                 type_params,
+                is_intrinsic,
             },
         );
     }
@@ -447,12 +451,16 @@ impl<'a> Ctx<'a> {
         &mut self,
         target: TypeId,
         methods: Vec<rut_core::binary::SurfaceMethod>,
+        is_intrinsic: bool,
     ) {
         if methods.is_empty() {
             return;
         }
-        self.extern_inherents
-            .push(ExternInherent { target, methods });
+        self.extern_inherents.push(ExternInherent {
+            target,
+            methods,
+            is_intrinsic,
+        });
     }
 
     /// Bind a used module's exported generic fn (the linkable-structs
@@ -570,19 +578,6 @@ impl<'a> Ctx<'a> {
             scan(self.type_name(tm.ret), &mut leaves);
         }
         leaves
-    }
-
-    /// Mark a used core fn as a compiler-lowered intrinsic (the
-    /// bodyless `pub fn` rows of `rut/core/src/codec.rut`) — matched by
-    /// core origin + name. `site` is the importing file.
-    pub fn add_core_intrinsic(&mut self, site: &str, name: IdentId) {
-        self.core_intrinsics.insert((site.to_string(), name));
-    }
-
-    /// Is the core intrinsic callable in the CURRENT file? A bodyless
-    /// `pub fn` is import-gated, so the per-file binding is the law.
-    pub fn is_core_intrinsic(&self, name: IdentId) -> bool {
-        self.core_intrinsics.contains(&(self.cur_mod.clone(), name))
     }
 
     /// Bind a dep module (`use calc::{ math }`) in `site`: the

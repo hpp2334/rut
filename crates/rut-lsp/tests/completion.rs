@@ -528,7 +528,7 @@ fn bare_completion_gates_core_pub_names() {
         "the ambient primitive still completes: {ls:?}"
     );
 
-    let imported = "use core::{ StackTrace, DisposalContext, Weak, RunContext, panic };\nfn main() -> nil { }\n";
+    let imported = "use builtin::{ StackTrace, DisposalContext, Weak, RunContext, panic };\nfn main() -> nil { }\n";
     let items = s.complete_at("file:///t/main.rut", imported, "fn main() -> nil { }", 1);
     let ls = labels(&items);
     for want in ["StackTrace", "DisposalContext", "Weak", "RunContext", "panic"] {
@@ -652,7 +652,7 @@ fn a_transitive_only_dep_never_rides_the_use_module_tier() {
         "the second declared dep offers: {ls:?}"
     );
     assert!(
-        ls.contains(&"core"),
+        ls.contains(&"builtin"),
         "the ambient prelude rides its origin: {ls:?}"
     );
     assert!(
@@ -840,7 +840,7 @@ fn use_path_completion_lists_the_chain_module_names() {
     let uri = "file:///t/main.rut";
     let items = s.complete_pos(uri, "use ", 0, 4);
     let ls = labels(&items);
-    for want in ["flow", "core", "strbuild", "json"] {
+    for want in ["flow", "builtin", "strbuild", "json"] {
         assert!(ls.contains(&want), "module `{want}` completes: {ls:?}");
     }
     let flow = item(&items, "flow");
@@ -849,7 +849,7 @@ fn use_path_completion_lists_the_chain_module_names() {
     let items = s.complete_pos(uri, "use fl", 0, 6);
     let ls = labels(&items);
     assert!(ls.contains(&"flow"), "{ls:?}");
-    assert!(!ls.contains(&"core"), "{ls:?}");
+    assert!(!ls.contains(&"builtin"), "{ls:?}");
     // and the keyword tier stays OUT of the use path
     assert!(!ls.contains(&"fn"), "{ls:?}");
 }
@@ -1431,7 +1431,7 @@ fn the_type_tier_offers_the_ambient_and_imported_foreign_types() {
         !ls.contains(&"Weak"),
         "the gated core type stays off: {ls:?}"
     );
-    let used = "use core::{ Weak };\nentry fn main() -> nil {\n    let e: \n}\n";
+    let used = "use builtin::{ Weak };\nentry fn main() -> nil {\n    let e: \n}\n";
     let items = s.complete_at(uri, used, "let e:", 1);
     assert!(
         offers(&items, "Weak"),
@@ -1474,13 +1474,13 @@ fn auto_import_lands_after_the_last_leading_use() {
     let mut s = S::with_io(&io);
     s.resolve(&[&root]);
     let uri = "file:///t/main.rut";
-    let src = "use core::{ NAN };\n\nentry fn main() -> nil {\n    let v = Fl\n}\n";
+    let src = "use builtin::{ NAN };\n\nentry fn main() -> nil {\n    let v = Fl\n}\n";
     let items = s.complete_at(uri, src, "Fl", 1);
     let imp = import_offer(&items, "Flow").expect("Flow auto-imports");
     let edits = imp["additionalTextEdits"].as_array().unwrap();
-    // right after the leading use's `;` — column 18 of line 0 — with
+    // right after the leading use's `;` — column 21 of line 0 — with
     // the fresh use on the next line
-    assert_eq!(pos_pair(&edits[0]["range"]["start"]), (0, 18));
+    assert_eq!(pos_pair(&edits[0]["range"]["start"]), (0, 21));
     assert_eq!(edits[0]["newText"], "\nuse flow::Flow;");
 }
 

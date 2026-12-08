@@ -426,14 +426,14 @@ fn a_workspace_member_beats_the_prelude_twin() {
     let mut s = S::boot();
     s.index_file(
         "file:///t/strx/lib.rut",
-        "primitive str {\nfn len(self) -> i32;\n}\n",
+        "intrinsic primitive str {\nfn len(self) -> i32;\n}\n",
     );
     let src = "fn go(s: str) -> i32 {\n    return s.len();\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, "s.len", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], "file:///t/strx/lib.rut");
     assert_target(
-        "primitive str {\nfn len(self) -> i32;\n}\n",
+        "intrinsic primitive str {\nfn len(self) -> i32;\n}\n",
         &hits[0],
         "len(self)",
         1,
@@ -775,8 +775,8 @@ fn misses_stay_misses() {
     let src = "entry fn main() -> nil {\n    let x = i32::max(1);\n}\n";
     let hits = s.def_at("file:///t/main.rut", src, "i32::max", 1);
     assert_eq!(hits.len(), 1, "{hits:?}");
-    assert_eq!(hits[0]["uri"], ".rut/core/src/primitives.rut");
-    const PRIMITIVES: &str = include_str!("../../../rut/core/src/primitives.rut");
+    assert_eq!(hits[0]["uri"], ".rut/builtin/src/primitives.rut");
+    const PRIMITIVES: &str = include_str!("../../../rut/builtin/src/primitives.rut");
     let real = PRIMITIVES.replace("\r\n", "\n");
     let want = byte_of(&real, "primitive i32 {", 1) + "primitive ".len() as u32;
     assert_eq!(
@@ -791,17 +791,17 @@ fn misses_stay_misses() {
 
 #[test]
 fn nan_definition_lands_on_the_declared_const() {
-    // core's `NAN` is a real declared const now — `use core::{ NAN }`
+    // core's `NAN` is a real declared const now — `use builtin::{ NAN }`
     // jumps to the decl in the vouched mirror, not a synthetic row
     let mut io = MemIo::default();
     common::put_core_tree(&mut io);
     let io = std::rc::Rc::new(io);
     let mut s = S::with_io(&io);
-    let src = "use core::{ NAN };\nentry fn main() -> nil {\n    let x = NAN;\n}\n";
+    let src = "use builtin::{ NAN };\nentry fn main() -> nil {\n    let x = NAN;\n}\n";
     let hits = s.def_at("file:///t/main.rut", src, "NAN", 1);
     assert_eq!(hits.len(), 1, "{hits:?}");
-    assert_eq!(hits[0]["uri"], ".rut/core/src/codec.rut");
-    const CODEC: &str = include_str!("../../../rut/core/src/codec.rut");
+    assert_eq!(hits[0]["uri"], ".rut/builtin/src/codec.rut");
+    const CODEC: &str = include_str!("../../../rut/builtin/src/codec.rut");
     let real = CODEC.replace("\r\n", "\n");
     let want = byte_of(&real, "pub const NAN", 1) + "pub const ".len() as u32;
     assert_eq!(

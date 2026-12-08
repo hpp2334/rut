@@ -36,17 +36,17 @@ fn text(out: &Output) -> String {
 
 #[test]
 fn a_decl_surface_dumps_its_ast_and_ir() {
-    // the shipped core_host surface: the host rows that impl-mode
-    // mounting refuses outright
-    let core = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/core_host/src/core.d.rut");
-    let out = dump(&core);
+    // a shipped host surface: the host rows that impl-mode mounting
+    // refuses outright
+    let host = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/ink_host/src/ink_host.d.rut");
+    let out = dump(&host);
     let rendered = text(&out);
     assert!(
         out.status.success(),
         "decl surface dump must succeed: {rendered}"
     );
     assert!(rendered.contains("== AST =="), "{rendered}");
-    assert!(rendered.contains("Fn capture_stacktrace"), "{rendered}");
+    assert!(rendered.contains("Fn create_logger"), "{rendered}");
     assert!(rendered.contains("== IR =="), "{rendered}");
     assert!(
         !rendered.contains("declaration keyword in an implementation file"),

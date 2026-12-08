@@ -733,8 +733,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let _reg = self.read_local(&l, sp.lo);
                 return Ok(l.ty);
             }
-            // a builtin fn name in value position — point at the call form
-            if self.ctx.is_core_intrinsic(name) && name == sym::PANIC {
+            // a bound intrinsic fn in value position — point at the call
+            // form
+            if name == sym::PANIC && self.ctx.extern_fn(name).is_some_and(|ef| ef.is_intrinsic) {
                 self.ctx.err(
                     sp,
                     format!(

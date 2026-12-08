@@ -33,8 +33,8 @@ pub enum TyForm {
     /// interface on its own head, never by member shape)
     Interface,
     Enum,
-    /// `primitive <name> { .. }` — a boot primitive's surface statement
-    /// (`str`/`bytes`/`opaque`); members are compiler-lowered
+    /// `intrinsic primitive <name> { .. }` — a boot primitive's surface
+    /// statement (`str`/`bytes`/`opaque`); members are compiler-lowered
     Primitive,
     /// `type X = A;` — a transparent alias
     Alias,

@@ -14,6 +14,26 @@ impl<'a> Ctx<'a> {
         for &(n, mh) in &d.methods {
             mths.push((n, mh));
         }
+        // THE MEMBER LAW — an intrinsic struct's layout and implementation
+        // belong to the engine: its head carries no user contract (no
+        // `impl` list, no bracket markers); the members are bodiless
+        // signatures only (the parser refuses bodies and fields).
+        if d.linkage == Linkage::Intrinsic {
+            if !d.impl_nodes.is_empty() {
+                self.err(
+                    d.node.span(self.ast),
+                    "an intrinsic struct carries no user contract",
+                );
+            }
+            for (_, mh) in &mths {
+                if mh.get(self.ast).marker().is_some() {
+                    self.err(
+                        mh.span(self.ast),
+                        "an intrinsic struct carries no user contract",
+                    );
+                }
+            }
+        }
         let param_env: Vec<(IdentId, TypeId)> = d
             .generics
             .iter()

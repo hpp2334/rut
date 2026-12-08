@@ -137,7 +137,7 @@ convention:
 - a **non-empty err** means "failed".
 
 ```rut
-use core::{ decode_utf8_lossy };
+use builtin::{ decode_utf8_lossy };
 use ink::{ Logger };
 
 fn parse_hex(s: str) -> (bytes, str) {

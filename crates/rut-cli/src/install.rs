@@ -268,24 +268,21 @@ pub(crate) fn install(args: &InstallArgs) {
         install_plain(p);
     }
     cleanup_legacy_unpack(p);
-    write_core_mirror();
+    write_builtin_mirror();
 }
 
-/// The core store mirror — `$RUT_HOME/core/` and `$RUT_HOME/core_host/`,
-/// written from rut-driver's ONE canonical embed
-/// ([`rut_driver::CORE_FILES`] / [`rut_driver::CORE_HOST_FILES`]) on
-/// EVERY install (`--locked` included), the store-relative dirs
-/// ([`rut_driver::CORE_MIRROR`] / [`rut_driver::CORE_HOST_MIRROR`])
-/// joined under the rut home. These are the copies the editor's locate
-/// doors jump into the stdlib through — spelled `.rut/core/…` /
-/// `.rut/core_host/…` so every host anchors them at the real home —
+/// The builtin store mirror — `$RUT_HOME/builtin/`, written from rut-driver's
+/// ONE canonical embed ([`rut_driver::BUILTIN_FILES`]) on EVERY install
+/// (`--locked` included), the store-relative dir
+/// ([`rut_driver::BUILTIN_MIRROR`]) joined under the rut home. These are
+/// the copies the editor's locate doors jump into the stdlib through —
+/// spelled `.rut/builtin/…` so every host anchors them at the real home —
 /// and they serve it only while every copy byte-equals the embed, so a
 /// version-skewed store heals HERE, on the next install. Atomic
 /// tmp+rename per file (the lock-write style): a mirror file lands
 /// whole or not at all.
-fn write_core_mirror() {
-    write_tree(rut_driver::CORE_MIRROR, rut_driver::CORE_FILES);
-    write_tree(rut_driver::CORE_HOST_MIRROR, rut_driver::CORE_HOST_FILES);
+fn write_builtin_mirror() {
+    write_tree(rut_driver::BUILTIN_MIRROR, rut_driver::BUILTIN_FILES);
 }
 
 /// write one embedded package tree under the rut home, one atomic

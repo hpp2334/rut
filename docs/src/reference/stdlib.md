@@ -1,10 +1,15 @@
-# core and the swappable packages
+# builtin and the swappable packages
 
 The standard library splits in two:
 
-- **`core`** — the only standard. Ordinary rut source (a lib) over the
-  engine's `core_host` host pkg: auto-offered to every compilation unit,
-  so no manifest declares it and no run offers it.
+- **`builtin`** — the language's one engine surface. A single package,
+  embedded in the toolchain, mounted into every compilation unit, and
+  mirrored to the store (`$RUT_HOME/builtin/`). Its source IS its
+  surface: the boot primitives, the five intrinsic structs, the
+  intrinsic fns, `NAN`, and the math constants. The compiler is their
+  implementer; there is no second signature table and no second host
+  package. A user manifest may not name or depend on `builtin` — the
+  package name is reserved.
 - **the swappable packages** — in-tree rut/host packages that a module
   declares in its manifest `deps`
   ([project structure](project-structure.md)). The community may replace
@@ -14,31 +19,30 @@ Anything else — `gfx`, `imaging`, your own `my_map` — is an **embedder
 package**: a declaration file plus Rust bodies registered the same way
 ([embedding and native modules](embedding.md)).
 
-## core — the primitive set and its source
+## builtin — the primitive set and its source
 
-`core` is two packages, embedded in the toolchain and mirrored to the
-store (`$RUT_HOME/core/` and `$RUT_HOME/core_host/`):
+`builtin` is ONE package, embedded in the toolchain and mirrored to the
+store (`$RUT_HOME/builtin/`):
 
 | package | kind | carries |
 |---|---|---|
-| `core_host` | host pkg | the engine's stateful rows: `capture_stacktrace` + the `trace_*` reads, `weak_new`/`weak_upgrade`, `run_checkpoint`/`run_cancelled`, `disposal_context`, and the `reflect_*` reads (the reflection surface's engine rows) — crossing primitives/`str`/`bytes`/`opaque`/`?T` only |
-| `core` | lib (rut source) | the primitives, the structs, the intrinsic fns, the float constants (`NAN` + the `math` family), the static type question (`core::ty`), and the reflection surface (`core::reflect` — the manifest-declared gate) — over `core_host` |
+| `builtin` | engine surface (rut source) | the primitives, the five intrinsic structs (`Future<T>`, `RunContext`, `DisposalContext`, `StackTrace`, `Weak<T>`), the intrinsic fns, and the constants (`NAN` + the `math` family); auto-mounted into every compilation unit |
 
-The **name prelude is exactly the primitive items**: `primitive str`,
-`primitive bytes`, `primitive opaque`, and the integer widths' bodies
-are a top-level item in core's source, ambient by kind, in scope in
-every compilation unit with no `use` needed — their member contracts
-included. (`str(x)` is compiler syntax folded before
-name resolution — not a prelude name; `__builtin_typeof` is the
-compiler's internal word, spellable only inside core/core_host.) Everything a program *calls* is
-core's `pub` surface and resolves only through `use core::{ .. }` — the
+The **name prelude is exactly the primitive items**: `intrinsic
+primitive str`, `intrinsic primitive bytes`, `intrinsic primitive
+opaque`, and the integer and float widths' bodies are top-level items
+in builtin's source, ambient by kind, in scope in every compilation
+unit with no `use` needed — their member contracts included. (`typeid T`
+and `str(x)` are compiler syntax folded before name resolution — not
+prelude names.) Everything a program *calls* is builtin's `pub`
+surface and resolves only through `use builtin::{ .. }` — the
 import-gated spellings: `panic`, the codec family
-(`encode_utf8`/`decode_utf8`/`decode_utf8_lossy`),
-`capture_stacktrace`, and the constant `NAN`, plus every opt-in
-struct — the stack snapshot `StackTrace`, the disposal context
-`DisposalContext`, the weak reference `Weak<T>`, and the async
-pair (`Future<T>`, `RunContext`). The engine's weave itself never
-needs the import, only source that spells the names (a `cx: T`
+(`encode_utf8`/`decode_utf8`/`decode_utf8_lossy`), `StackTrace` (whose
+`StackTrace::capture()` is the capture entry), and the constant `NAN`,
+plus every opt-in struct — the stack snapshot `StackTrace`, the
+disposal context `DisposalContext`, the weak reference `Weak<T>`, and
+the async pair (`Future<T>`, `RunContext`). The engine's weave itself
+never needs the import, only source that spells the names (a `cx: T`
 parameter, a launcher's `f: Future<T>`, a `downcast<Future<..>>`).
 The `[disposal]` marker needs
 NO import — the marker word is the designation, not a name. The
@@ -48,7 +52,7 @@ ambient/gated split is documented in
 
 ### Functions
 
-All import-gated — `use core::{ .. }` names them:
+All import-gated — `use builtin::{ .. }` names them:
 
 | signature | meaning |
 |---|---|
@@ -56,8 +60,12 @@ All import-gated — `use core::{ .. }` names them:
 | `encode_utf8(s: str) -> bytes` | the UTF-8 octets of `s` |
 | `decode_utf8(b: bytes) -> (?str, ?str)` | STRICT decode: success `(str, nil)`, failure `(nil, "invalid UTF-8 at octet {i}")` — exactly one leg non-nil |
 | `decode_utf8_lossy(b: bytes) -> str` | the lossy decode — invalid bytes yield U+FFFD |
-| `capture_stacktrace() -> StackTrace` | opt-in stack snapshot: raw frames only, symbols resolved lazily per access |
 | `str::from_code(n: u32) -> str` | the 1-codepoint string |
+
+`StackTrace::capture() -> StackTrace` is the `StackTrace` struct's own
+capture entry — import the struct (`use builtin::{ StackTrace }`) and
+call the associated fn: raw frames only, symbols resolved lazily per
+access (see [Classes](#classes)).
 
 `str::join(parts: [str]) -> str` is a `str` **type-method** — ambient
 with the primitive, no `use` needed — joining the elements in one pass.
@@ -65,7 +73,7 @@ with the primitive, no `use` needed — joining the elements in one pass.
 ### Primitives and their members
 
 ```rut
-primitive str {
+intrinsic primitive str {
     fn len(self) -> i32;                     // codepoints
     fn code_at(self, i: i32) -> u32;         // the codepoint at index i
                                              // (traps out of bounds)
@@ -75,7 +83,7 @@ primitive str {
                                              // test the window
 }
 
-primitive bytes {
+intrinsic primitive bytes {
     fn len(self) -> i32;                     // octets
     fn slice(self, from: i32, to: i32) -> bytes; // O(1) view [from, to),
                                              // OCTET bounds — the result is
@@ -86,30 +94,31 @@ primitive bytes {
 // the ONE materializer: bytes is immutable, no copy member).
 // The str↔bytes conversions are the GATED codec fns:
 // encode_utf8(s) -> bytes, decode_utf8(b) -> (?str, ?str) (strict),
-// decode_utf8_lossy(b) -> str — `use core::{ .. }` resolves them.
+// decode_utf8_lossy(b) -> str — `use builtin::{ .. }` resolves them.
 
-primitive opaque {
+intrinsic primitive opaque {
     fn downcast<T>(o: Self) -> ?T;           // nil on mismatch; the checked recovery
 }
 ```
 
 Construction keeps its forms: `opaque(v)` seals, `Weak::new(v)`
 wraps (the struct-method construction; the `Weak` name itself is
-import-gated — `use core::{ Weak }`) ([opaque](opaque.md),
+import-gated — `use builtin::{ Weak }`) ([opaque](opaque.md),
 [weak references](weak-refs.md)).
 
 ### Classes
 
-The five are plain source structs in `core`: a private field holds an
-`opaque` payload the engine mints, so user code cannot construct one.
-The engine (generated code included) is core's implementer and reaches
-the private constructors; `capture_stacktrace` is core source over the
-`core_host` row.
+The five are `intrinsic struct`s in `builtin`: the source declares no
+field and no public constructor, every member is bodiless
+(`pub fn ..;`), and the compiler lowers each member. The layout is the
+engine's — the compiler synthesizes exactly one private `opaque` slot
+(field 0) into the compiled type and the carried surface, so the source
+shows no field. The engine mints each struct by its type name + slot 0.
 
 | struct | members |
 |---|---|
-| `StackTrace` | `len() -> i32`, `name(i) -> str`, `line(i) -> i32`, `col(i) -> i32`, `render() -> str` — **import-gated** with `capture_stacktrace`: `use core::{ capture_stacktrace, StackTrace }` |
-| `Weak<T>` | `Weak::new(v)` (traps at runtime on nil and on a non-reference `T`), `upgrade() -> ?T` — `nil` once the referent died. **import-gated** — `use core::{ Weak }` |
+| `StackTrace` | `StackTrace::capture()` plus `len() -> i32`, `name(i) -> str`, `line(i) -> i32`, `col(i) -> i32`, `render() -> str` — **import-gated**: `use builtin::{ StackTrace }` |
+| `Weak<T>` | `Weak::new(v)` (traps at runtime on nil and on a non-reference `T`), `upgrade() -> ?T` — `nil` once the referent died. **import-gated** — `use builtin::{ Weak }` |
 | `DisposalContext` | no public members — the engine-minted parameter of a `[disposal]` member; it exists so the context can grow without touching the marker's signature |
 
 ### Engine contracts — the marker and the async pair
@@ -119,9 +128,9 @@ interface machinery behind them:
 
 | contract | spelling | notes |
 |---|---|---|
-| `[disposal]` | `fn <free>(self, cx: DisposalContext)` in the type's body | the cell-death contract: the engine calls it at refcount zero ([the Rc heap](rc-heap.md)); `DisposalContext` is **import-gated** — `use core::{ DisposalContext }`. The one marker — every other bracket word refuses: "`[fragile]` is not a designated surface — the only marker is `[disposal]`" |
-| `Future<T>` | a source struct — `core`'s private field holds the frame | every async producer's answer ([async and await](async.md)); **import-gated** — `use core::{ Future }` (a launcher's `f: Future<T>`, `downcast<Future<..>>`). No public constructor or user-writable members — the compiler mints it through core's private `from_frame` |
-| `RunContext` | a source struct — `checkpoint() -> u32`, `cancelled() -> bool`, host calls over the frame token | the cx the weave INJECTS into every async body; **import-gated** — `use core::{ RunContext }` (a `cx` probe's type). No public constructor — the compiler mints it per async call |
+| `[disposal]` | `fn <free>(self, cx: DisposalContext)` in the type's body | the cell-death contract: the engine calls it at refcount zero ([the Rc heap](rc-heap.md)); `DisposalContext` is **import-gated** — `use builtin::{ DisposalContext }`. The one marker — every other bracket word refuses: "`[fragile]` is not a designated surface — the only marker is `[disposal]`" |
+| `Future<T>` | an `intrinsic struct` — the hidden slot holds the frame | every async producer's answer ([async and await](async.md)); **import-gated** — `use builtin::{ Future }` (a launcher's `f: Future<T>`, `downcast<Future<..>>`). No public constructor or user-writable members — the engine mints the struct by its type name + slot 0 |
+| `RunContext` | an `intrinsic struct` — `checkpoint() -> u32`, `cancelled() -> bool`, compiler-lowered over the hidden slot | the cx the weave INJECTS into every async body; **import-gated** — `use builtin::{ RunContext }` (a `cx` probe's type). No public constructor — the engine mints it per async call |
 
 The ENGINE weaves without any of them — async frames, the minted cx,
 and the fused `for..of` loops never consult user scope: a module that
@@ -141,10 +150,10 @@ Ambient like the primitives themselves: `x.wrapping_add(y)` needs no
 
 ### Constants
 
-The float constants are core's own — ordinary module consts over f64
-literals, no package anywhere. `NAN` rides core's root re-export,
-behind `use core::{NAN}`; the `math` family rides its module path —
-import-gated `use core::math::{ PI }` or qualified `core::math::PI`.
+The float constants are builtin's own — ordinary module consts over f64
+literals, no second table anywhere. `NAN` rides builtin's root re-export,
+behind `use builtin::{NAN}`; the `math` family rides its module path —
+import-gated `use builtin::math::{ PI }` or qualified `builtin::math::PI`.
 The family is f64-only: the width falls out of the float members
 (`x.sqrt()`), never the constants (the full list lives in
 [the float math surface](#the-float-math-surface)).
@@ -152,8 +161,8 @@ The family is f64-only: the width falls out of the float members
 ## The swappable set
 
 A **rut pkg** below is an ordinary source package — every module
-links, and it publishes as a source zip that the consumer compiles
-(there is no inline lane; see [the compiler pipeline](compiler.md)). A **host pkg** is the
+links, and the published bundle form is compiled (there is no inline
+lane; see [the compiler pipeline](compiler.md)). A **host pkg** is the
 declaration surface whose bodies the embedder binds.
 
 | package | kind | surface |
@@ -161,14 +170,14 @@ declaration surface whose bodies the embedder binds.
 | `ink_host` | host pkg | `create_logger(name: str) -> opaque`, `logger_log(log: opaque, level: i32, msg: str)` |
 | `ink` | rut pkg (over `ink_host`) | the `Logger` struct |
 | `flow` | rut pkg | the push pipeline (`Flow<E>`, the wrappers — no container dep) |
-| `json` | rut pkg (`strbuild` as a dep) | `encode_json` / `decode_json` / `decode_json_bytes` + the `OverriddenJsonCodec` custom lane — the standard shape is the reflection's kind walk, no interfaces and no wrappers (the keyed table is the `map` primitive) |
+| `json` | rut pkg (`strbuild` as a dep) | `encode_json` / `decode_json` / `decode_json_bytes` + the serde interfaces and the wrapper families (the keyed table is the `map` primitive) |
 | `strbuild_host` / `strbuild` | host pkg + rut pkg | the builder rows; the `StringBuilder` struct |
 | `async_host` / `futures` | host pkg + rut pkg | the launcher rows; `launch_future` / `sleep` |
 | `http_host` / `http` | host pkg (a mod-tree surface: `net/` + `stream/`) + rut pkg | the std HTTP lanes |
 | `sse` | rut pkg (over `http` + `futures`) | the WHATWG `text/event-stream` surface — `EventSource` reconnects + `SseParser` |
 | `bench-cross` | host pkg | the crossing-tax benchmark rows |
 
-Keyed collections are **not** a package: `map<K, V>` is a core boot
+Keyed collections are **not** a package: `map<K, V>` is a builtin boot
 primitive — the literal/index/compound/pair forms, the closed key set,
 and the "a set is `map<K, nil>`" rule live on
 [Primitive types](primitive-types.md#keyed-tables--mapk-v).
@@ -222,8 +231,8 @@ place ([Built-in generic types](builtin-generic-types.md)).
 `[u8]` is the mutable byte builder: `bytes::from(a)` copies exactly the
 live octets into the immutable `bytes`; `bytes::zeroed(n)` allocates a
 zeroed buffer. `[T]` has no declared members, so it never satisfies an
-interface — `ArrFlow<T>` is its member-bearing wrapper (flow's
-adapter; json needs none — the walker rides the containers directly).
+interface — `ArrFlow<T>` and `JsonArr<T>` are its member-bearing
+wrappers.
 
 ### `flow` — the push pipeline
 
@@ -289,7 +298,8 @@ picked=3
 Flow, IntoFlow, FromFlow }` — the use-both law names each one.
 
 **Deferred, documented**: a map sink is absent — a map is a primitive
-with no flow wrapper family, and the primitive's own pair
+with no flow wrapper family (json's decode-only `JMap*` wrappers are the
+precedent such a family would follow), and the primitive's own pair
 iteration (`for (const (k, v) of m)`) is the walk. Pipelines carry
 element streams; keyed tables are not drained through them.
 
@@ -315,8 +325,9 @@ entry fn main() {
 
 Float math is the float primitives' own ambient member surface — there
 is no package, no `use`, and no host binding anywhere. The members are
-declared on `primitive f32` / `primitive f64` in core's own source, the
-compiler lowers every call to a per-width native (`CallNat`) — the
+declared on `intrinsic primitive f32` / `intrinsic primitive f64` in
+builtin's own source, the compiler lowers every call to a per-width
+native (`CallNat`) — the
 width is the RECEIVER's, so `2.0f64.sqrt()` is the f64 row and
 `2.0.sqrt()` the f32 row (unsuffixed literals default f32) — and the
 engine executes the row exactly like every other native member
@@ -328,167 +339,86 @@ engine executes the row exactly like every other native member
 arguments and answer. `atan2`'s receiver is the `y` of `atan2(y, x)`;
 `fma` is the fused multiply-add; `signum` keeps the JS `Math.sign` law
 (`±0` stay `0`, NaN passes through). Constants: the `math` family is
-core's, spelled `use core::math::{ PI }` or qualified `core::math::PI`
+builtin's, spelled `use builtin::math::{ PI }` or qualified `builtin::math::PI`
 — f64-only, 14 rows (`PI`, `TAU`, `E`, `SQRT_2`, `LN_2`, `LN_10`,
 `LOG2_E`, `LOG10_E`, `INFINITY`, `NEG_INFINITY`, `EPSILON`, `MAX`,
 `MIN`, `MIN_POSITIVE` — `inf`/`-inf` for the non-finite pair; no f32
-constants exist). Integer numeric methods are core's too — every
+constants exist). Integer numeric methods are builtin's too — every
 primitive's members live on the primitive's own body.
 
-### `json` — encode and decode
+### `json` — the serde package
 
-Pure rut, zero host fns — offering json adds no host bindings.
-`strbuild` is the plain `dep` that rides along transitively
-([dependency kinds](dependency-kinds.md)); the keyed table is the
-ambient `map<K, V>` primitive — there are no interfaces to implement
-and no wrappers to manufacture.
-
-```rut
-use json::{ decode_json, encode_json };
-
-fn round_trip(doc: str) -> (?[i64], ?str) {
-    let (v, e1) = decode_json<[i64]>(doc);
-    if (e1 != nil) { return (nil, "decode"); }
-    let (s, e2) = encode_json(v!);
-    if (e2 != nil) { return (nil, "encode"); }
-    return (v, s);
-}
-```
-
-| entry | answers |
-|---|---|
-| `encode_json<T>(v: T) -> (?str, ?EncodeJsonError)` | the document, or the first encode error |
-| `decode_json<T>(s: str) -> (?T, ?DecodeJsonError)` | the typed value, or the first decode error |
-| `decode_json_bytes<T>(b: bytes) -> (?T, ?DecodeJsonError)` | the same decode over bytes — STRICT UTF-8 (`InvalidUtf8`, never lossy) |
-| `write_json<T>(v: T, w: JsonWriter)` / `read_json<T>(r: JsonReader) -> ?T` | the stream-level combo — the walker on the caller's cursor; codec bodies compose these |
-
-The **pair law**: `(?T, ?E)` with exactly one nil — success
-`(value, nil)`, failure `(nil, err)`.
-
-**The standard shape is the reflection's kind walk.** No bound stands
-on any entry: the walker reads the type's shape from
-`core::reflect` — `pub` fields in declaration order, `[T]` arrays,
-`map<K, V>` tables, enum member names, the leaf widths — and builds
-values back through the construction doors. Records round-trip as
-objects, `[T]` as arrays, `map<K, V>` as objects over the legal key
-shapes (`str`, `i64`, `u64`, `bool`), a **set** (`map<K, nil>`) as the
-keys' JSON array, an enum as its member's name string, `?T` as
-`null`/absent = `nil`. Decode is strict: unknown keys refuse, every
-non-optional field must appear (const fields included — the declared
-initializer is a compile-time lane the document cannot omit), and a
-duplicate key answers last-writer-wins. `bytes` have no JSON spelling
-in either direction. Numbers: the expected type decides the grammar —
-`i64` takes integer lexemes only (a decimal lexeme or an overflow is
-`WrongType`, never a silent wrap); `f64` parses IEEE-exact in the
-common range, ±1 ulp beyond (disclosed). Depth caps at 128 both
-directions, recoverable (`DecodeErrorKind::Depth` /
-`EncodeErrorKind::Depth`).
-
-**The capability is declared where it is used.** json's walker
-imports `core::reflect`, so json's own manifest declares
-`builtin: { reflect: true }` — the reflection manifest gate
-(see [Reflection — core::reflect](reflect.md)). A consumer of json
-declares nothing: being reflected BY json is not USING reflect, and
-the capability does not infect consumers.
-
-**The cursor law**: a cursor speaks JSON grammar, and the entry owns
-the one terminal door. The reader and writer share one name per
-production (`begin_object`, `begin_array`, `key`, `string`,
-`number`/`int`/`float`, `boolean`, `null`, `end_object`, `end_array`,
-`finish`, `error`); the advance owns the comma (`key()`/`more()`
-consume the separator and peek the closer), and a member/element after
-the first requires one. The writer's numeric door takes the lexeme the
-program produced; the reader validates the document (strict UTF-8,
-escapes, depth, trailing input). Errors are payloadless kind enums +
-fixed-field structs — `DecodeErrorKind { Unexpected, Truncated,
-InvalidUtf8, WrongType, Depth, Trailing }`, `EncodeErrorKind { Depth,
-NotFinite, KeyUnsupported, Misuse }`; decode details carry
-`at`/`got`/`expected`, encode details carry `at` and the lazily built
-`$.rows[3].name` path (assembled only on the failure path). `Misuse`
-is data, not a clamp: an unbalanced stack, a close of the wrong kind,
-a key outside an object, or a dangling key.
-
-**A different wire shape is a declaration.** A type that should not
-ride the standard shape names `OverriddenJsonCodec` on its head:
+Pure rut, zero host fns — offering json adds no host bindings. Its
+container wrapper families are json's OWN source, and `strbuild` is the
+plain `dep` that rides along transitively
+([dependency kinds](dependency-kinds.md)).
 
 ```rut
-pub interface OverriddenJsonCodec {
-    fn to_json(self, w: JsonWriter) -> ?EncodeJsonError;
-    fn of_json(r: JsonReader) -> (?Self, ?DecodeJsonError);
-}
+fn encode_json<T requires JsonSerialize>(v: T) -> (?str, ?EncodeJsonError);
+fn decode_json<T requires JsonDeserialize>(s: str) -> (?T, ?DecodeJsonError);
+fn decode_json_bytes<T requires JsonDeserialize>(b: bytes) -> (?T, ?DecodeJsonError);
+
+pub interface JsonSerialize   { fn encode(self, w: JsonWriter) -> nil; }
+pub interface JsonDeserialize { fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError); }
 ```
 
-Encode dispatches through the value (`v.get<OverriddenJsonCodec>()`,
-the ordinary interface call) and decode through the type
-(`t.dispatch(..)` — the reflection's static-method door); both probes
-run at every node, so a custom shape composes at any depth — as a
-field, an element, or a map value — and plain containers around it
-need zero code. The interface's shape IS the entries' shape: `of_json`
-answers the exactly-one-nil pair, `to_json` answers the typed error
-(`nil` = success). Inside a codec body, `write_json`/`read_json`
-compose the standard shape of the inner values (nested custom shapes
-dispatch the same way):
+The cursor law: a cursor speaks JSON grammar, width lives in the schema
+(the wrappers), and the entry owns the one terminal door. The reader and
+writer share one name per production (`begin_object`, `begin_array`,
+`key`, `string`, `number`/`int`/`float`, `boolean`, `null`, `end_object`,
+`end_array`, `finish`, `error`); the advance owns the comma, and a
+member/element after the first requires one.
 
-```rut
-use json::{
-    decode_json, encode_json, DecodeJsonError, EncodeJsonError, JsonReader,
-    JsonWriter, OverriddenJsonCodec,
-};
-use ink::{ Logger };
+- **The pair law**: `(?T, ?E)` with exactly one nil — success = `(value,
+  nil)`, failure = `(nil, err)`. Encode reports through the sink:
+  `fn encode(self, w: JsonWriter) -> nil`, and a member that must fail
+  calls `w.fail(kind)`; the entry's `finish()` owns the terminal pair.
+- **Direct decode**: no intermediate document; a type's `decode` reads its
+  expectations straight off the cursor. A `JsonArr<Row>` decode grows one
+  `[Row]` with `push` and mints exactly the program's values, once.
+- **Conformance is declared**: your type implements
+  `JsonSerialize`/`JsonDeserialize` by naming the interface on its own
+  head and spelling the members in its body —
+  `struct Row impl JsonSerialize { pub fn encode(self, w: JsonWriter) ->
+  nil { .. } }`. json owns the interfaces; a user type must `use` them
+  and name them. The declaration is proved once; the entry's
+  `T requires JsonSerialize` bound reads it.
+- **The wrapper law**: primitives and bare containers never carry an
+  `impl` clause — they have no member home. The wrapper families are
+  the spelled, per-call manufacture, each naming its interfaces on its
+  head: `encode_json(JsonI64::new(64))`, never
+  `encode_json(64)` — nothing is auto-inserted, forever.
 
-struct Point2 impl OverriddenJsonCodec {
-    pub x: i32;
-    pub y: i32;
-    pub fn new(x: i32, y: i32) -> Point2 { return Point2 { x: x, y: y }; }
-    pub fn to_json(self, w: JsonWriter) -> ?EncodeJsonError {
-        w.begin_array();
-        w.number(f"{self.x}");
-        w.number(f"{self.y}");
-        w.end_array();
-        return w.error();              // the stream's own error passes through
-    }
-    pub fn of_json(r: JsonReader) -> (?Point2, ?DecodeJsonError) {
-        // the cursor law holds inside a codec: `more()` owns the
-        // separator — one per element, the second consuming the comma
-        r.begin_array();
-        let more_x = r.more();
-        let x = if (more_x) { r.int() } else { 0i64 };
-        let more_y = r.more();
-        let y = if (more_y) { r.int() } else { 0i64 };
-        r.end_array();
-        if (r.error() != nil) { return (nil, r.error()!); }
-        return (Point2::new(x as i32, y as i32), nil);
-    }
-}
+  | wrapper | wraps | members |
+  |---|---|---|
+  | `JsonI64` / `JsonF64` / `JsonBool` / `JsonStr` | `i64` / `f64` / `bool` / `str` | both directions (`impl JsonSerialize, JsonDeserialize`); `get()` unwraps |
+  | `JsonU64` | `u64` | decode-only — conformance is per-interface, so its head names `JsonDeserialize` alone (an out-of-`i64`-range producer has no encode row); `get()` unwraps |
+  | `SOpt<T requires JsonSerialize \| JsonDeserialize>` | `?T` | both; `nil` → `null`, `null` → `nil`; `get()` unwraps (admission needs ANY union member — `SOpt<JsonU64>` admits through `JsonDeserialize` — while the `encode` member is the one a decode-only `T` cannot provide: `` `JsonU64` has no method `encode` ``) |
+  | `JsonArr<T requires JsonSerialize \| JsonDeserialize>` | `[T]` | both; `to_arr()` unwraps |
+  | `JMapStr<V>` / `JMapI64<V>` / `JMapBool<V>` / `JMapU64<V>` / `JMapBytes<V>` | the primitive `map<K, V>` per key shape | decode-only; `to_map()` unwraps — `JMapBytes` answers the bytes-keys disclosure, and `{}` is a legal empty map |
 
-entry fn main() {
-    let log = Logger::new("json");
-    let (s, e) = encode_json(Point2::new(1, 2));
-    if (e != nil) { return; }
-    let (p, e2) = decode_json<Point2>(s!);
-    if (e2 != nil) { return; }
-    log.info(f"{s!} back={p!.x},{p!.y}");
-}
-```
-
-```text
-[1,2] back=1,2
-```
-
-There is no registry and no caller state: the declaration is the
-registration, and `decode_json<A>(s)` works directly over plain
-containers. The wrapper families and the
-`JsonSerialize`/`JsonDeserialize` interface pair are gone — the
-standard shapes needed them only because the reflection did not exist
-yet.
-
+- **Numbers**: `i64` accepts integer lexemes only (overflow/decimal
+  lexeme = `WrongType`, never a silent wrap); `f64` parses IEEE-exact in
+  the common range, ±1 ulp beyond (disclosed); encode renders the
+  shortest round-trip decimal through `w.number(f"{v}")`.
+- **Depth**: capped at 128 both directions, recoverable
+  (`DecodeErrorKind::Depth` / `EncodeErrorKind::Depth`).
+- **Errors**: payloadless kind enums + fixed-field structs —
+  `DecodeErrorKind { Unexpected, Truncated, InvalidUtf8, WrongType,
+  Depth, Trailing }`, `EncodeErrorKind { Depth, NotFinite,
+  KeyUnsupported, Misuse }`; decode details carry `at`/`got`/`expected`,
+  encode details carry `at` and the lazily built `$.rows[3].name` path.
+  `Misuse` is data, not a clamp: an unbalanced stack, a close of the
+  wrong kind, a key outside an object, or a dangling key.
+- `decode_json_bytes` is strict UTF-8 (`InvalidUtf8`), never lossy.
+- **Ownership**: json owns everything — the interfaces AND the
+  container wrapper families (json's own source); `strbuild` is the
+  plain `dep`, and the keyed wrappers ride the ambient `map<K, V>`
+  primitive, so the wrappers' `use` heads resolve in every consumer's
+  closure ([dependency kinds](dependency-kinds.md)).
 - The writer accumulates through `strbuild`'s `StringBuilder`; the reader
-  rides the core `code_at`/`starts_with` primitives and O(1) string
+  rides the builtin `code_at`/`starts_with` primitives and O(1) string
   views.
-- **Ownership**: json owns everything — the reader/writer pair, the
-  error kinds, and the one custom lane; `strbuild` is the plain `dep`,
-  and the writer rides the builder
-  ([dependency kinds](dependency-kinds.md)).
 
 ### `strbuild` — the builder
 
@@ -496,7 +426,7 @@ The builder is a host package now (the `ink`/`Logger` pattern): the
 `strbuild_host` decl pkg declares the five rows (`sb_new` / `sb_push` /
 `sb_push_code` / `sb_len` / `sb_finish`, registered under the
 pkg-name scope), and the `strbuild` package wraps them in the
-`StringBuilder` struct. Core ships no string-building machinery; offering
+`StringBuilder` struct. builtin ships no string-building machinery; offering
 strbuild pairs with the bodies:
 
 ```rut
@@ -669,12 +599,12 @@ For the common accumulator shape no builder is needed at all:
 
 ## Offering
 
-- `core` is auto-offered — every compilation unit is offered core's compiled
-  surface, and `core`'s own manifest declares its `core_host` dep. Float
-  math needs no offer at all: the members live on the float primitives
-  and the engine executes them
-  ([the float math surface](#the-float-math-surface)). The async pair is
-  an ordinary tree package: the host offers it
+- `builtin` is auto-mounted — every compilation unit is offered the
+  engine's own compiled surface, and the package name is reserved
+  against user packages. Float math needs no offer at all: the members
+  live on the float primitives and the engine executes them
+  ([the float math surface](#the-float-math-surface)). `futures` is an
+  ordinary tree package: the host offers it
   (`rut_native::tree_pkg(..)`) when the program's surface names it,
   and binds the bodies (`rut_std::async_host::pkg()`) on the chain
   ([embedding](embedding.md)).
@@ -684,7 +614,7 @@ For the common accumulator shape no builder is needed at all:
   `futures`, `http`) pull their decl pkg along (`deps`) — the embedder
   pairs the mount with the bodies (`rut_std::logger::pkg()` et al),
   exactly ink + `logger::pkg`. `json`, `flow`, and `sse` pull their
-  own plain deps the same way (`sse` is pure rut — `http` +
+  own wrapper-deps the same way (`sse` is pure rut — `http` +
   `futures` are its deps); there is no special compilation lane —
   every module links ([the compiler pipeline](compiler.md)).
 - Generic exports link on their own: instantiation happens where the

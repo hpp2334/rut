@@ -123,14 +123,14 @@ impl File {
         self.types().into_iter().find(|t| t.name() == name)
     }
 
-    /// the core package's import-gated `pub` surface names — its `pub`
+    /// the builtin package's import-gated `pub` surface names — its `pub`
     /// types (primitives excepted: they are ambient by kind), free fns,
     /// and module consts. Completion offers them only when the
     /// document's `use` names them, the same gate the compiler binds by.
-    /// A non-core file contributes nothing. DERIVED at read — never
+    /// A non-builtin file contributes nothing. DERIVED at read — never
     /// stored.
     pub(crate) fn pub_gated(&self) -> Vec<String> {
-        if self.stamp.module.as_deref() != Some(rut_driver::CORE_PKG) {
+        if self.stamp.module.as_deref() != Some(rut_driver::BUILTIN_PKG) {
             return Vec::new();
         }
         let mut out = Vec::new();

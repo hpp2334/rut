@@ -58,7 +58,7 @@ pub(crate) fn compile_graph(session: &Session, root_spec: &str) -> GraphOutput {
         Ok(mut p) => {
             // the rendered trace label is the USER's program (the entry
             // package), never the first post-order dependency (which is
-            // the engine's `core_host` host pkg in every world)
+            // the engine's `builtin` pkg in every world)
             p.name = root_spec.to_string();
             GraphOutput {
                 diags: units.diags,

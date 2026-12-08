@@ -660,8 +660,8 @@ fn use_graph_defs(
     }
     // no declaration in scope: a `pub use` re-export row of the dep is
     // the surface edge the compiler binds — its target is the answer.
-    // The core package's declared `pub const` re-exports ride too
-    // (`use core::{ NAN }` — law 3/9); an ordinary package's module
+    // The builtin package's declared `pub const` re-exports ride too
+    // (`use builtin::{ NAN }` — law 3/9); an ordinary package's module
     // const still carries no crossing row.
     if out.is_empty() {
         let asking = w.file(file).stamp.module.as_deref();

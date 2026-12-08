@@ -185,7 +185,7 @@ entry fn main() -> nil {
 fn runcontext_has_no_other_members() {
     let msg = one_diag(
         r#"
-use core::{ RunContext };
+use builtin::{ RunContext };
 
 async fn work() -> nil {
     let x = cx.bogus();
@@ -324,7 +324,7 @@ fn a_user_launcher_over_the_same_future_surface() {
     .expect("engine surface")
     .build();
     let src = r#"
-use core::{ Future };
+use builtin::{ Future };
 use my_engine::{ __launch };
 
 struct MyHandle {
@@ -375,7 +375,7 @@ entry fn main() -> nil {
 fn nullable_future_answer_does_not_widen_to_non_nullable() {
     let ds = diags_of(
         r#"
-use core::{ Future };
+use builtin::{ Future };
 use futures::{ select_all, completer, Completer, launch_future };
 
 async fn drive_plain(f: Future<(u32, str)>) -> i32 {
@@ -404,7 +404,7 @@ entry fn main() -> nil {
 fn nullable_future_answer_matches_its_own_element() {
     let ds = diags_of(
         r#"
-use core::{ Future };
+use builtin::{ Future };
 use futures::{ select_all, completer, Completer, launch_future };
 
 async fn drive_nullable(f: Future<(u32, ?str)>) -> i32 {

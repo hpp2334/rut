@@ -828,7 +828,7 @@ fn direct_deps_accumulate_across_roots() {
     );
 
     // the use tier's module names gate on the same seeded set:
-    // `use ⏐` offers the walked direct heads (+ ambient core) —
+    // `use ⏐` offers the walked direct heads (+ ambient builtin) —
     // never the transitive `gamma`
     let udoc = "use \nfn main() -> nil {\n}\n";
     take(pool.run_until(lsp.analyze(uri.clone(), udoc.to_string())));
@@ -839,7 +839,7 @@ fn direct_deps_accumulate_across_roots() {
         .iter()
         .map(|i| i["label"].as_str().unwrap_or(""))
         .collect();
-    for want in ["alpha", "beta", "core"] {
+    for want in ["alpha", "beta", "builtin"] {
         assert!(
             names.contains(&want),
             "the module name `{want}` offers: {names:?}"
@@ -1290,7 +1290,7 @@ const FLOW_PIN: &str = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c
 /// store-mounted at once. The pinning law this gate owns: the check
 /// lane must keep answering through the whole store-mounted world —
 /// the zips are STRICT-CLEAN (the manifest carries `name` + `deps`
-/// rows only), the float members and the `core::math` consts ride
+/// rows only), the float members and the `builtin::math` consts ride
 /// core. One grammar, store mounts included.
 const SEVEN_STD: &[(&str, &[u8])] = &[
     ("flow", include_bytes!("../../../dist/std/flow.zip")),
@@ -1371,9 +1371,9 @@ fn the_full_std_world_keeps_the_check_lane_alive() {
         "the doc's own diag surfaces through the std-carrying world: {a}"
     );
     // (b) the caller forms check clean: the float members (ambient —
-    // core auto-rides) and a core::math const (`use core::math::{ PI }`)
+    // core auto-rides) and a builtin::math const (`use builtin::math::{ PI }`)
     // plus a plain std use, over the SAME store-mounted world
-    let used = "use core::math::{ PI };\nuse ink::{ Logger };\nentry fn main() {\n    let log = Logger::new(\"w\");\n    log.info(f\"{4.0.sqrt()} {PI}\");\n}\n";
+    let used = "use builtin::math::{ PI };\nuse ink::{ Logger };\nentry fn main() {\n    let log = Logger::new(\"w\");\n    log.info(f\"{4.0.sqrt()} {PI}\");\n}\n";
     let a = take(pool.run_until(lsp.analyze(uri, used.to_string())));
     assert_eq!(
         a["diags"].as_array().unwrap().len(),

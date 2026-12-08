@@ -28,8 +28,9 @@ they are worth internalizing before any syntax:
   interface is the other kind of marker: a type designates itself by
   naming it.
 - **closed struct = engine value** — `Future<T>` and `RunContext` are
-  closed source structs in `core`: engine-minted, with private fields
-  and constructors, so no user spelling can become one.
+  closed `intrinsic struct`s in `builtin`: the compiler synthesizes
+  their hidden layout slot and the engine mints them, so no user
+  spelling can become one.
 
 And the corollaries that keep the model honest:
 
@@ -247,7 +248,7 @@ every other: scalars copy, ref-headed bindings share their slot (see
 The std's `Flow<E>` packages the shape with the adapters chained on —
 `pipe.filter(..).for_each(..)`,
 `ArrFlow::from_flow(pipe).collected()` — see
-[core and the swappable packages](../reference/stdlib.md).
+[builtin and the swappable packages](../reference/stdlib.md).
 
 ## Engine contracts are not interfaces
 
@@ -256,11 +257,11 @@ no member-set checks: the one bracket marker `[disposal]` designates a
 body method (one per struct, the signature checked against the
 contract — dispatched through a designated slot, never an itable
 lookup), and the async protocol
-lives on two closed source structs in `core`, `Future<T>` and
-`RunContext`. Module locality IS the wall: their private fields and
-constructors live in `core`, so a user type cannot BE one — the
-compiler is core's implementer, and it alone mints the frame-bearing
-future and the cx. See
+lives on two closed `intrinsic struct`s in `builtin`, `Future<T>` and
+`RunContext`. The intrinsic linkage IS the wall: their hidden layout
+slot belongs to the engine, and the compiler is builtin's implementer,
+so a user type cannot BE one — it alone mints the frame-bearing future
+and the cx. See
 [the async model](async-model.md),
 [interfaces](../reference/interfaces.md),
 and [the Rc heap](../reference/rc-heap.md).

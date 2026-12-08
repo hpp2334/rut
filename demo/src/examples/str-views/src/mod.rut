@@ -8,7 +8,7 @@
 // the 1-codepoint str back. Slicing a view flattens onto the root, so
 // views never chain.
 
-use core::{ encode_utf8 };
+use builtin::{ encode_utf8 };
 use ink::{ Logger };
 
 entry fn main() {

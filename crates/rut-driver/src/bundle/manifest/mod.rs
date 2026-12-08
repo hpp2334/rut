@@ -229,6 +229,24 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, ManifestError> {
         walk_top_lane(key, value, &mut declared_type, &mut m)?;
     }
     m.type_declared = declared_type;
+    // THE RESERVED NAME: `builtin` names the language's engine package.
+    // It rides every world by law; a user manifest cannot name it or
+    // declare a dep under it (first-mount-wins would otherwise let a
+    // user tree shadow the engine surface).
+    if m.name.as_deref() == Some(rut_core::sym::ENGINE_PKG) {
+        return Err(ManifestError(format!(
+            "`{}` is reserved — it names the language's engine package; choose another package name",
+            rut_core::sym::ENGINE_PKG
+        )));
+    }
+    for (table, rows) in [("deps", &m.deps), ("dev-deps", &m.dev_deps)] {
+        if rows.contains_key(rut_core::sym::ENGINE_PKG) {
+            return Err(ManifestError(format!(
+                "`{}` is reserved — the engine package rides every world; a `[{table}]` row cannot name it",
+                rut_core::sym::ENGINE_PKG
+            )));
+        }
+    }
     // D4: `deps` beside `dev-deps` under the same name is the
     // collision — a manifest error naming both rows — a pkg is either
     // pulled transitively or held for development, never both.

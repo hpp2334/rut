@@ -1,5 +1,5 @@
 //! The session — one instance per editing session (the language
-//! core's accumulated facts): ONE world of files (the prelude, the
+//! builtin's accumulated facts): ONE world of files (the prelude, the
 //! walked deps, the workspace pushes, the open documents), the walk
 //! lane's ledgers. The loop task owns this value exclusively (see
 //! [`crate::actor::event_loop`]); the host's `Lsp` is only the inbox handle,
@@ -68,9 +68,8 @@ pub(crate) struct Session {
 
 impl Session {
     /// the session as it boots — the engine's embedded tree pre-mounted
-    /// (`core`'s source files, root first, plus `core_host`'s host
-    /// surface; every other std pkg rides the dep lane like any
-    /// third-party lib), no session facts yet. The loop task owns this
+    /// (`builtin`'s source files, root first; every other std pkg rides the
+    /// dep lane like any third-party lib), no session facts yet. The loop task owns this
     /// value exclusively; both constructors (`new` the wasm face,
     /// `spawn_native` the native harness) hand a fresh one to
     /// [`event_loop::run`].

@@ -270,7 +270,7 @@ struct DropTag { log: opaque; tag: str;
 fn abort_after_park_disposes_locals_at_the_checkpoint() {
     let src = format!(
         r#"{DROPLOG}
-use core::{{ DisposalContext }};
+use builtin::{{ DisposalContext }};
 use ink_host::{{ create_logger, logger_log }};
 use futures::{{ launch_future, sleep, LaunchedFutureHandle }};
 
@@ -317,7 +317,7 @@ entry fn main() -> nil {{
 fn dispose_locals_fire_in_reverse_order_at_the_checkpoint() {
     let src = format!(
         r#"{DROPLOG}
-use core::{{ DisposalContext }};
+use builtin::{{ DisposalContext }};
 use ink_host::{{ create_logger, logger_log }};
 use futures::{{ launch_future, sleep, LaunchedFutureHandle }};
 
@@ -431,7 +431,7 @@ entry fn main() -> nil {
 #[test]
 fn a_bound_sleep_future_drives_and_aborts_through_the_box() {
     let src = r#"
-use core::{ Future };
+use builtin::{ Future };
 use ink_host::{ create_logger, logger_log };
 use futures::{ launch_future, sleep, LaunchedFutureHandle };
 

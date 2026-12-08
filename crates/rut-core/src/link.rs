@@ -891,6 +891,7 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                 host: f.host.map(nm),
                 type_params: f.type_params,
                 gated_origin: f.gated_origin,
+                linkage: f.linkage,
             });
         }
         for c in &m.surface.consts {
@@ -915,6 +916,7 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                 owner: t.owner.map(nm),
                 impls: t.impls.clone(),
                 gated_origin: t.gated_origin,
+                linkage: t.linkage,
             });
         }
         for g in &m.surface.fn_generics {

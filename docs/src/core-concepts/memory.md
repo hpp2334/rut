@@ -51,7 +51,7 @@ When a count reaches zero, destruction runs in a fixed order:
    `(self, cx: DisposalContext)`, the engine minting the cx — the
    engine pins the dying cell, queues the call, and the interpreter
    drains the queue at call boundaries. One marked member per struct;
-   `use core::{ DisposalContext }` brings the cx type in. Fields
+   `use builtin::{ DisposalContext }` brings the cx type in. Fields
    release after the body returns.
 2. **Fields release in declaration order**, recursively — a dying
    record's strings, arrays, and boxes release their own references, so
@@ -62,7 +62,7 @@ When a count reaches zero, destruction runs in a fixed order:
    GC" (see [the host boundary](host-boundary.md)).
 
 ```rut
-use core::{ DisposalContext };
+use builtin::{ DisposalContext };
 use ink::{ Logger };
 
 struct Connection {
@@ -111,11 +111,11 @@ anything alive**; `w.upgrade()` answers `?T` — the retained referent, or
 bound — `Weak<i32>` compiles and `Weak::new(3)` traps at runtime
 (*"weak needs a reference type"*) — and
 `Weak::new(nil)` traps. The name is **import-gated** — spell
-`use core::{ Weak };`, or the bare `Weak` diagnoses
-`` `Weak` is not in scope — `use core::{ Weak }` ``.
+`use builtin::{ Weak };`, or the bare `Weak` diagnoses
+`` `Weak` is not in scope — `use builtin::{ Weak }` ``.
 
 ```rut
-use core::{ Weak };
+use builtin::{ Weak };
 use ink::{ Logger };
 
 struct Model {

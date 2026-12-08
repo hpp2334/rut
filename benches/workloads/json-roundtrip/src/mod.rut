@@ -1,4 +1,4 @@
-use core::{ panic };
+use builtin::{ panic };
 use ink::{ Logger };
 use json::{ decode_json, encode_json };
 

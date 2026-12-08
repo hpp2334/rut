@@ -135,7 +135,7 @@
 //! ├── lib.rs, env.rs        public surface
 //! ├── actor/                event loop, defer queue, wire
 //! ├── session.rs            one method per request
-//! ├── load/                 dep walk, manifest and lock bridge, core tree
+//! ├── load/                 dep walk, manifest and lock bridge, builtin tree
 //! ├── feature/              analysis, check, code_action, hover, definition, references, rename, completion/, signature_help, inlay
 //! ├── resolve/              cursor, def, walk, scope, exports, member, mods, pkg, ty_infer
 //! ├── world/                World, File, Stamp, Lane, FileId, DeclMap, views/, ty.rs
@@ -157,7 +157,7 @@ mod actor;
 mod session;
 
 // ---- the load layer — how files enter the world: the dep walk, the
-// manifest and lock bridge, the core tree ----
+// manifest and lock bridge, the builtin tree ----
 mod load;
 
 // ---- the feature layer — one module per request family; the
@@ -322,10 +322,10 @@ impl Lsp {
     /// definitions at an LSP position — the doc index first, then the
     /// prelude + workspace; `null` when the doc is unknown, `[]` when nothing
     /// resolves. Targets carry the doc URI, a workspace origin, or a
-    /// prelude file's store-mirror spelling (`.rut/core/src/…` /
-    /// `.rut/core_host/src/…`, relative — the host anchors it at the real
-    /// rut home, and every copy must byte-match the embedded tree or the
-    /// row drops). The doc's file-module context is its own world entry's
+    /// prelude file's store-mirror spelling (`.rut/builtin/src/…`,
+    /// relative — the host anchors it at the real rut home, and every
+    /// copy must byte-match the embedded tree or the row drops). The
+    /// doc's file-module context is its own world entry's
     /// stamp — the mod-edge clicks and the own-package use lanes key on it.
     pub async fn definition(&self, uri: String, line: u32, ch: u32) -> String {
         self.text(|tx| {
@@ -567,7 +567,7 @@ impl Lsp {
     /// move for a mod-carrying package: the root at `""`, each child at
     /// its path). Returns the parsed file's own `mod` declarations —
     /// `{ "decls": [{ "name", "vis" }] }` — so the host's mount walk
-    /// reads its next hop from the core's parse (JS moves bytes, the
+    /// reads its next hop from the builtin's parse (JS moves bytes, the
     /// module parses; no JS-side rut parsing).
     ///
     /// The mode is the FILENAME DEFAULT (`mode_of(&uri)`) — the scan

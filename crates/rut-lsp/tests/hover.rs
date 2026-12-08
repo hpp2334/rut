@@ -102,7 +102,7 @@ fn body_method_hover_shows_the_modifier_prefix_verbatim() {
     // signature IS the whole prefix — the `[disposal]` marker (the one
     // left), `pub`, `async` ride the slice
     let mut s = S::boot();
-    let src = "use core::{ DisposalContext };\nstruct Ctx {\ninternal: opaque;\n\n[disposal] pub fn close(self, cx: DisposalContext) -> nil { return; }\npub async fn open(cap: i32) -> Self { return Self { internal: cap }; }\n}\nentry fn main() -> nil {\nlet c = Ctx::open(1);\n}\n";
+    let src = "use builtin::{ DisposalContext };\nstruct Ctx {\ninternal: opaque;\n\n[disposal] pub fn close(self, cx: DisposalContext) -> nil { return; }\npub async fn open(cap: i32) -> Self { return Self { internal: cap }; }\n}\nentry fn main() -> nil {\nlet c = Ctx::open(1);\n}\n";
     let md = markdown(s.hover_at("file:///t/hov.rut", src, "close", 1));
     assert!(
         md.contains("[disposal] pub fn close(self, cx: DisposalContext) -> nil"),
@@ -339,12 +339,12 @@ fn host_fn_surface_favors_own_methods() {
     // its use edge (the file-scope law: a bare `pub host fn` the
     // compile refuses hovers nothing)
     let mut s = S::boot();
-    s.index_file("core", "pub host fn concat_host(s: [str]) -> i32;\n");
-    let src = "use core::{ concat_host };\nfn main() -> i32 { return concat_host([]); }\n";
+    s.index_file("myhost", "pub host fn concat_host(s: [str]) -> i32;\n");
+    let src = "use myhost::{ concat_host };\nfn main() -> i32 { return concat_host([]); }\n";
     let h = s.hover_at("file:///t/hov.rut", src, "concat_host", 1);
     let md = markdown(h);
     assert!(md.contains("fn concat_host"), "{md}");
-    assert!(md.contains("core"), "{md}");
+    assert!(md.contains("myhost"), "{md}");
 }
 
 #[test]
@@ -355,7 +355,7 @@ fn str_join_hovers_as_a_primitive_type_method() {
     let src = "entry fn main() -> nil {\n    let s = str::join([\"a\", \"b\"]);\n}\n";
     let md = markdown(s.hover_in("file:///t/hov.rut", src, "str::join", 1, 5));
     assert!(md.contains("fn join(parts: [str]) -> str"), "{md}");
-    assert!(md.contains("core"), "the member's provenance: {md}");
+    assert!(md.contains("builtin"), "the member's provenance: {md}");
 }
 
 #[test]
@@ -1641,7 +1641,7 @@ fn declared_receiver_resolves_members() {
     // unbound shape). The member rides the binding's type.
     let mut s = S::boot();
     mount_counter_pkg(&mut s);
-    let doc = "mod m;\nuse m::{ Counter };\nuse core::{ is_same_type };\nentry fn main() -> i32 {\n    let q: Counter = m::mk(41);\n    if (is_same_type<Counter, Counter>()) { return q.bump(); }\n    return 0;\n}\n";
+    let doc = "mod m;\nuse m::{ Counter };\nuse builtin::{ is_same_type };\nentry fn main() -> i32 {\n    let q: Counter = m::mk(41);\n    if (is_same_type<Counter, Counter>()) { return q.bump(); }\n    return 0;\n}\n";
     let uri = "file:///ws/pkg/src/mod.rut";
     s.index_mod_at(uri, "pkg", "", doc);
     let md = markdown(s.hover_in(uri, doc, "q.bump();", 1, 2));
@@ -1908,7 +1908,7 @@ both_uri_shapes! {
         // annotation
         bump(
             &mut s,
-            "use m::{ Counter };\nuse core::{ is_same_type };\nfn k() -> i32 { let q: Counter = m::mk(41); if (is_same_type<Counter, Counter>()) { return q.bump(); } return 0; }\n",
+            "use m::{ Counter };\nuse builtin::{ is_same_type };\nfn k() -> i32 { let q: Counter = m::mk(41); if (is_same_type<Counter, Counter>()) { return q.bump(); } return 0; }\n",
             "q.bump()",
             2,
         );

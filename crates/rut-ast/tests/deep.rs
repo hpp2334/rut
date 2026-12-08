@@ -126,10 +126,10 @@ fn malformed_input_terminates() {
         "when (x) {",
         "fn f() { when (x) { 1 -> } }",
         "impl T for C {",
-        "use core::",
-        "use core::{",
-        "use core::{A,",
-        "use core::A",
+        "use builtin::",
+        "use builtin::{",
+        "use builtin::{A,",
+        "use builtin::A",
         "struct D { x",
         "enum E {",
         "fn f() -> nil { let ",
@@ -152,7 +152,7 @@ fn malformed_input_terminates() {
     // a few known shapes must produce diags
     for src in [
         "enum E {",
-        "use core::{",
+        "use builtin::{",
         "when (x) {",
         "fn f() -> nil { let ",
     ] {

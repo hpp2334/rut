@@ -121,8 +121,8 @@ the graph, the registration strings must spell the same tree.
 
 `Session::compile()` is the single terminal step. In order:
 
-1. **offer the core tree** — the embedded `core` lib and its
-   `core_host` host pkg; every unit is offered core's compiled surface;
+1. **mount the builtin surface** — the embedded `builtin` package;
+   every unit is offered the engine's compiled surface;
 2. **close the world** — every offered pkg mounts into the run's
    internal table; the program value already carried its packages, and
    every module links — nothing appends after the mount;
@@ -134,7 +134,7 @@ the graph, the registration strings must spell the same tree.
 4. **the closure check** — every `use` name in every offered source
    resolves against the offered world AND its consumer's own manifest
    (nameability is declaration-scoped: `deps` ∪ root
-   `dev-deps` ∪ `core`; a mounted-but-undeclared head is the dedicated
+   `dev-deps` ∪ `builtin`; a mounted-but-undeclared head is the dedicated
    D5 diagnostic, its host clause naming the builder doors for a hand
    offer); a miss is `Err(RunError)`, carrying the resolver's own
    diagnostic;
@@ -181,12 +181,12 @@ restamps the declaration. The composed program rides the run through
 `Session::builder().bundle(program)` (first mount wins per pkg name;
 the LAST bundle's root claims the default entrypoint).
 
-`core` is never offered by the embedder — every compile offers the
+`builtin` is never offered by the embedder — every compile mounts the
 embedded tree. The async pair and the other tree packages are ordinary
 tree packages: the host offers `rut_native::tree_pkg(..)` (a
 dep-free pkg) or the `dir_pkgs` closure when the program's surface
 needs them, and binds the matching `rut_std` builders on the chain
-([core and the swappable packages](stdlib.md)).
+([builtin and the swappable packages](stdlib.md)).
 
 ### Hand mounts carry a manifest
 
@@ -219,8 +219,8 @@ that does not parse returns as a span-0 diagnostic) — while plain
 names (`ink_host`, `ink`, `flow`,
 `async_host`, `futures`, `strbuild_host`, `strbuild`, `json`,
 `http_host`, `http` —
-`core` is auto-offered, its `core_host` rows engine-bound, so offering
-it is free by law), computed from the
+`builtin` is auto-mounted and its intrinsic rows are engine-bound, so
+offering it is free by law), computed from the
 world the host actually mounts. A `use` outside the declared set is D5.
 
 ## Url deps — the depot (`Depot` + `HttpRemote`)

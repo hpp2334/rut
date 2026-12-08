@@ -7,7 +7,7 @@
 // on the way out, `opaque::downcast<Future<nil>>` recovers the sleep
 // mint on the way in.
 //
-// `Future<T>` is core's CLOSED engine struct (v20): every async
+// `Future<T>` is builtin's CLOSED engine struct (v20): every async
 // producer — an `async fn` call, an `async { }` block, the engine
 // mints below — answers it, and `await` is the in-body consume.
 // `launch_future` is the other consume — the driving loop's trigger —
@@ -18,7 +18,7 @@
 // one-shot handoff becomes a `Future<T>` the whole await/select
 // vocabulary drives).
 
-use core::{ Future };
+use builtin::{ Future };
 use async_host::{ __launch, __abort, __sleep, __select2, __select_all, __completer, __resolve };
 
 // The launched future's receipt: the frame held by its cell (`?T` is

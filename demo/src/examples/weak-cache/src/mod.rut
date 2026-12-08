@@ -40,7 +40,7 @@ entry fn main() {
     log.info(f"held: {got != nil} id={got!.id()}");
     // `alive` is still a strong handle, and the cache holds a second:
     // dropping one would NOT free the cell — the other still retains it.
-    // The weak-edge spelling is `Weak<T>` (import-gated: `use core::{
+    // The weak-edge spelling is `Weak<T>` (import-gated: `use builtin::{
     // Weak }`), but this example keeps the strong-held cache: the hit
     // returns the stored cell, and the memory law stays the program's
     // (see node-cycle).

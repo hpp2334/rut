@@ -41,7 +41,6 @@ const PKGS: &[(&str, &str)] = &[
     ("http_host", "http_host"),
     ("strbuild_host", "strbuild_host"),
     ("async_host", "async_host"),
-    ("core", "core"),
     ("bench-cross", "bench_cross"),
 ];
 
@@ -405,26 +404,4 @@ fn a_concrete_struct_lib_serves_from_the_source_zip() {
             .is_mounted("strbuild_host"),
         "strbuild_host rides as a host body (rows under its bare-name scope)"
     );
-}
-
-#[test]
-fn ambient_std_and_a_url_std_zip_coexist() {
-    // the redundancy note, post-ambient-tier (Q2-3: nothing ambient-
-    // mounts — only declared rows mount; core still
-    // auto-offers): a url row naming core beside the tree's own core
-    // offer is a HARMLESS doubled mount of core (first-mount-wins —
-    // the same law as any duplicate) and custom hosts that offer none
-    // of the std get the rows from the zip
-    let (url, bytes) = artifact("core");
-    let base = rut_testkit::Scratch::new("std-cdn-core");
-    let mut table = BTreeMap::new();
-    table.insert(url.clone(), bytes.clone());
-    let diags = load_and_compile(
-        &base,
-        &format!("\"core\": {{\"url\": \"{url}\"}}"),
-        table,
-        "entry fn main() -> i32 {\n    return 7;\n}\n",
-    )
-    .expect("core loads");
-    assert!(diags.is_empty(), "{}", diags.join("; "));
 }

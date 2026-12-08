@@ -213,7 +213,7 @@ fn a_flow_consumer_runs_through_the_dependency_lane() {
 // ---------------------------------------------------------------------
 
 const FUTURES_CONSUMER: &str = r#"
-use core::{ Future };
+use builtin::{ Future };
 use ink::{ Logger };
 use futures::{ launch_future, sleep, select2, completer, Completer };
 
@@ -277,7 +277,7 @@ fn a_futures_consumer_runs_through_the_dependency_lane() {
 // ---------------------------------------------------------------------
 
 const HTTP_CONSUMER_TEMPLATE: &str = r#"
-use core::{ decode_utf8_lossy };
+use builtin::{ decode_utf8_lossy };
 use http::{ HttpClient };
 use futures::launch_future;
 use ink::{ Logger };
@@ -437,7 +437,7 @@ fn a_json_consumer_runs_through_the_dependency_lane() {
 // ---------------------------------------------------------------------
 
 const SEQUENCE_CONSUMER: &str = r#"
-use core::{ decode_utf8_lossy };
+use builtin::{ decode_utf8_lossy };
 use ink::{ Logger };
 
 entry fn main() {

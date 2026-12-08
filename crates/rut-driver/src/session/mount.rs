@@ -28,9 +28,8 @@ pub enum MountedBody {
     /// nothing to compile or run, but `rut dump` shows the AST.
     Source { text: String, is_decl: bool },
     /// a native/host module: no rut body — bodyless
-    /// functions the embedder binds at run time, and the host rows a
-    /// built-in host package binds (`core_host`).
-    /// The graph synthesizes a placeholder program from these rows.
+    /// functions the embedder binds at run time. The graph synthesizes a
+    /// placeholder program from these rows.
     Host {
         /// the declared rows — [`HostRow`] carries the mod path each
         /// row lives under (`""` = the pkg root's own surface),
@@ -40,7 +39,7 @@ pub enum MountedBody {
         /// the `.d.rut` root surface the rows lowered from — `Some`
         /// for a loaded `type = "host"` pkg (the rows' only carrier;
         /// the dep-side decl tables of phase 2 read the tree off it),
-        /// `None` for hand-built row sets (`core`, a `.host(..)` mount)
+        /// `None` for hand-built row sets (`builtin`, a `.host(..)` mount)
         root_surface: Option<String>,
     },
 }
@@ -146,12 +145,11 @@ pub struct Mounted {
     /// or the walk's own root). Pure diagnostic data: the uses
     /// diagnostic's later "pulled by `a`" clause reads it.
     pub mounted_by: Option<String>,
-    /// This pkg IS the engine-mounted core tree — set by the embedded
-    /// constructors alone ([`crate::core::core_pkg`] /
-    /// [`crate::core::core_host_pkg`]). The core-only exemptions'
-    /// identity key: a pkg merely NAMED `core`/`core_host` carries no
-    /// marker, the mount law refuses the claim, and the gates read the
-    /// marker — never the user-controlled spec string.
+    /// This pkg IS the engine-mounted builtin tree — set by the embedded
+    /// constructor alone ([`crate::builtin::builtin_pkg`]). The
+    /// engine-only exemptions' identity key: a pkg merely NAMED
+    /// `builtin` carries no marker, the mount law refuses the claim, and
+    /// the gates read the marker — never the user-controlled spec string.
     pub engine_core: bool,
 }
 
@@ -190,16 +188,15 @@ impl Mounted {
     /// variant's fingerprint diverges)
     pub(crate) fn is_engine_tree(&self) -> bool {
         let (files, root): (&[(&str, &str)], &str) = match self.spec.as_str() {
-            s if s == crate::core::CORE_PKG => (&crate::core::CORE_FILES[1..], "src/mod.rut"),
-            s if s == crate::core::CORE_HOST_PKG => {
-                (&crate::core::CORE_HOST_FILES[1..], "src/core.d.rut")
+            s if s == crate::builtin::BUILTIN_PKG => {
+                (&crate::builtin::BUILTIN_FILES[1..], "src/mod.rut")
             }
             _ => return false,
         };
         let Some(fp) = self.source_fingerprint(root) else {
             return false;
         };
-        fp == crate::core::source_fp(files)
+        fp == crate::builtin::source_fp(files)
     }
 
     /// The same pkg under another name — the mount lanes re-key their

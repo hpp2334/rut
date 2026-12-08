@@ -525,7 +525,7 @@ fn version_gate_rejects_stale_artifacts() {
     // the `StrBuf` boot type, the 7→8 declared-surface precedent); v9
     // was the orphan rule (the orphan-rule batch's
     // rejection addition, the 5→6 precedent); v8 was the err-channel
-    // phase 2 declared-surface change (`capture_stacktrace()` + the
+    // the capture surface (`StackTrace::capture`, the
     // `StackTrace` builtin struct + the `pos` span table);
     // v13 is the weak batch (`TyKind::Weak` + the two
     // Weak ops — new encoded vocabulary, the bump law); v14 is the
@@ -625,15 +625,19 @@ fn version_gate_rejects_stale_artifacts() {
     // one parameter short); v37 is the vocabulary amendment v3 — the
     // raw type-id word is `__builtin_typeof` (the `typeid` spelling
     // died), the type-position `typeof` lane is gone, and
-    // `core::ty::is_same_type` joins as the ungated static question
+    // `builtin::ty::is_same_type` joins as the ungated static question
     // (the `typeid`/`typeof` WELL_KNOWN rows leave the table, the
     // survivors renumber dense — a v36 artifact's float-member ids
     // decode two rows off); v38 is the manifest gate's origin marker —
     // the three re-export row kinds gain one bool (`gated_origin`),
-    // so a v37 artifact's rows decode without the bit
+    // so a v37 artifact's rows decode without the bit; v39 is the
+    // intrinsic surface byte — each `SurfaceFn` row gains one linkage
+    // byte at its tail (after `gated_origin`), each `SurfaceType` row
+    // one at its tail, so a v38 row decodes the byte as the next row's
+    // first byte
     assert_eq!(
-        VERSION, 38,
-        "the origin marker owns this VERSION bump (v37 is the vocabulary amendment v3's)"
+        VERSION, 39,
+        "the intrinsic surface byte owns this VERSION bump (v38 is the manifest gate's origin marker)"
     );
     let out = compiled(
         "gate",

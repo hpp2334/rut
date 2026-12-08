@@ -82,7 +82,7 @@ pub(crate) struct ModuleSet {
 /// same files the mount staged, re-parsed for their declaration
 /// rows (the host rows ride as [`DeclKind::HostFn`], so a qualified
 /// use validates against the path-carrying tree). A hand-built host
-/// body with no retained surface (`core`, a `.host(..)` mount)
+/// body with no retained surface (`builtin`, a `.host(..)` mount)
 /// collects no root unit — its rows carry no mod tree to speak of.
 pub(crate) fn collect_module_set(spec: &str, pkg: &Mounted) -> (ModuleSet, Vec<String>) {
     let mut problems: Vec<String> = Vec::new();

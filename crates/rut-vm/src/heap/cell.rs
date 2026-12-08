@@ -581,7 +581,7 @@ pub enum CellData {
 /// frame; for the innermost frame, the capture op itself).
 /// No name, no source position — capture is a raw walk of `vm.frames`
 /// and symbolication pays for the lookups only when someone reads them.
-/// A `TraceBox` (the `core_host` trace bindings' opaque payload) owns the
+/// A `TraceBox` (the `core` trace rows' opaque payload) owns the
 /// vector; the struct cell only holds the box.
 #[derive(Clone, Copy, Debug)]
 pub struct TraceFrame {

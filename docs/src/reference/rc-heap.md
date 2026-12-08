@@ -48,7 +48,7 @@ A type opts into destructor code by marking an inherent member
 for the marker's surface — the name is free, the bracket designates):
 
 ```rut
-use core::{ DisposalContext };
+use builtin::{ DisposalContext };
 use ink::{ Logger };
 
 struct Audit { pub log: Logger; pub n: i32;

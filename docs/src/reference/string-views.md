@@ -37,7 +37,7 @@ world
   one (the append fast path, the host crossing).
 
 ```rut
-use core::{ encode_utf8 };
+use builtin::{ encode_utf8 };
 use ink::{ Logger };
 
 entry fn main() {
@@ -76,7 +76,7 @@ gated to **owned, uniquely-referenced** cells. Concatenating a view
 copies its bytes out — `f"{view}!"` yields a fresh owned string, and
 the view (and its parent) are unchanged. No operation can ever mutate
 through a string view. The accumulator is linear in the total output —
-core ships no string-builder struct; a long-lived builder is the
+builtin ships no string-builder struct; a long-lived builder is the
 `strbuild` package's `StringBuilder` ([stdlib](stdlib.md)).
 
 ## Cost model

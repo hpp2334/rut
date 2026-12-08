@@ -76,10 +76,10 @@ The name prelude — the primitives and their members (the
 is **ambient**: no `use` needed. Everything a program *calls* —
 `panic`, the codec fns
 (`encode_utf8`/`decode_utf8`/`decode_utf8_lossy`),
-`capture_stacktrace` with its `StackTrace` struct, the constant
+`StackTrace` with its `StackTrace::capture()` entry, the constant
 `NAN` — plus every opt-in struct (the disposal context
 `DisposalContext`, the async pair, the weak reference `Weak`) —
-resolves only through `use core::{ .. }`, like any package name.
+resolves only through `use builtin::{ .. }`, like any package name.
 Package names from your manifest are imported the same way; an unused
 name in a `use` is a lint, not an error, while a name the target
 doesn't export is rejected at the use line itself —
@@ -202,7 +202,7 @@ dear rut, hello from a package
 Resolution walks `deps` recursively (a dep's own `deps` mount with
 it), with a cycle guard and first-mount-wins. The walk decides what is
 **mounted**; what a source may **name** is its own manifest's
-business: `deps` ∪ `core` (plus `dev-deps` at the
+business: `deps` ∪ `builtin` (plus `dev-deps` at the
 program root). A head that is mounted but undeclared — riding along on
 someone else's row — refuses with a dedicated diagnostic naming the
 mount edge and the row to add

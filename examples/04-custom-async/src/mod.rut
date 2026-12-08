@@ -80,7 +80,7 @@ struct AuditLog {
 // this frame's resume state, `cancelled()` the task's abort flag —
 // cancellation is DATA the frame reads, not an exception it catches.
 
-use core::{ Future };
+use builtin::{ Future };
 use futures::{ sleep };
 
 /// A staged producer as an async block: `steps` checkpoints, each

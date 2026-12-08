@@ -1,13 +1,13 @@
-//! The stack snapshot's engine half — the bodies behind the `core_host`
-//! trace rows (`capture_stacktrace`, `trace_len`, `trace_name`,
+//! The stack snapshot's engine half — the bodies behind the engine's
+//! `builtin` trace rows (the capture row, `trace_len`, `trace_name`,
 //! `trace_line`, `trace_col`, `trace_render`).
 //!
 //! Capture is a RAW frame walk (no names, no source, no symbolication);
 //! the readers symbolicate LAZILY, per index, against the loaded program
 //! (the interner for names, the position table for line/col), degrading
 //! to `0`/pc-only text when stripped. The payload is a [`TraceBox`] — a
-//! host box behind core's `StackTrace.h` opaque field; the engine's
-//! `core_host` bindings are its only readers.
+//! host box behind `StackTrace`'s hidden slot; the engine's `core` rows
+//! are its only readers.
 use super::*;
 use crate::heap::TraceFrame;
 
@@ -17,21 +17,18 @@ pub(crate) struct TraceBox {
     pub(crate) frames: Vec<TraceFrame>,
 }
 
-/// `capture_stacktrace()` — the frame walk. The ACTIVE frame is
+/// `StackTrace::capture` — the frame walk. The ACTIVE frame is
 /// innermost; each saved frame follows outward. O(depth) pushes, one
 /// payload allocation: pay-per-capture, opt-in at the raise site.
 ///
-/// The snapshot is the USER's call chain: capture is reached only
-/// through core's `capture_stacktrace` source wrapper, so the active
-/// frame (the function that called the `core_host` row) is always
-/// engine plumbing — dropped before snapshotting, along with any
-/// further core wrapper frames (`capture_raw`, when the inliner keeps
-/// it). Indices and depth therefore keep the pre-package shape.
+/// The intrinsic lowering calls this row directly from the user's
+/// function (there is no source wrapper), so the active frame IS the
+/// user's `StackTrace::capture()` caller — frame 0, at the call site.
+/// Nothing is skipped: the trace is the user's call chain.
 pub(crate) fn capture(vm: &Vm) -> Vec<TraceFrame> {
     let mut frames = Vec::with_capacity(vm.frames.len() + 1);
     // frame 0: the function executing the capture — its call site is
-    // this very crossing (both engines keep cur_pc pinned to it). It is
-    // the engine's capture entry, never user code.
+    // this very crossing (both engines keep cur_pc pinned to it).
     frames.push(TraceFrame {
         func: vm.cur_func,
         pc: vm.cur_pc,
@@ -44,32 +41,7 @@ pub(crate) fn capture(vm: &Vm) -> Vec<TraceFrame> {
             pc: f.pc.saturating_sub(1),
         });
     }
-    // the active frame is the engine's capture entry (unconditionally:
-    // core's wrapper is the only caller of the row, and a stripped
-    // program has no names to check)
-    frames.remove(0);
-    // a non-inlined core wrapper pair (`capture_stacktrace` ->
-    // `capture_raw`) is still plumbing: drop the leading engine frames
-    // by their surface spelling
-    let plumbing = frames
-        .iter()
-        .take_while(|f| {
-            let id = vm.prog.funcs[f.func as usize].name;
-            is_capture_frame(vm.prog.interner.name(id))
-        })
-        .count();
-    frames.drain(..plumbing);
     frames
-}
-
-/// The engine's capture entry frames, by their surface spelling (the
-/// linked program keeps the bare names; a qualified spelling is
-/// tolerated for a separately-compiled core).
-fn is_capture_frame(name: &str) -> bool {
-    matches!(
-        name,
-        "capture_stacktrace" | "capture_raw" | "core::capture_stacktrace" | "core::capture_raw"
-    )
 }
 
 /// The frame count (innermost first).

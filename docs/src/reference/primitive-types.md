@@ -42,14 +42,15 @@ and the `?[T]` `slice` window.
 and `str::join(parts: [str]) -> str`.
 `bytes` members: `len()`, `slice(from, to) -> bytes`; type-methods
 `bytes::zeroed(n) -> bytes`, `bytes::from(a: [u8]) -> bytes`, and
-`bytes::concat(a: bytes, b: bytes) -> bytes`. These are core's
-`primitive` items — the declared member sets on `primitive str` /
-`primitive bytes`, ambient by kind (no `use`). The text↔octet
+`bytes::concat(a: bytes, b: bytes) -> bytes`. These are builtin's
+`intrinsic primitive` items — the declared member sets on `intrinsic
+primitive str` / `intrinsic primitive bytes`, ambient by kind (no
+`use`). The text↔octet
 conversions are the **gated codec fns** — `encode_utf8(s) -> bytes`,
 `decode_utf8(b) -> (?str, ?str)` (strict: success `(str, nil)`,
 failure `(nil, "invalid UTF-8 at octet {i}")`), `decode_utf8_lossy(b)
 -> str` (U+FFFD substitution) — resolving only through
-`use core::{ .. }`.
+`use builtin::{ .. }`.
 
 `bytes` indexes and iterates like a sequence: `b[i]` is the octet
 (`u8`) and `for (x of b)` walks the octets. `b.slice(from, to)` mints
@@ -64,7 +65,7 @@ copy out.
 
 ## Keyed tables — `map<K, V>`
 
-`map<K, V>` is the one keyed collection: a core boot primitive, ambient
+`map<K, V>` is the one keyed collection: a builtin boot primitive, ambient
 by kind like `str`/`bytes` (no `use`, no host package, no embedder row).
 The key set is closed — `i8` `i16` `i32` `i64` `u8` `u16` `u32` `u64`
 `bool` `str` `bytes` — and checked at every concrete `map<K, V>`

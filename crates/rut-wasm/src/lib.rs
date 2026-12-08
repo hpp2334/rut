@@ -677,7 +677,7 @@ fn compile_playground(
                 .pkgs()
                 .iter()
                 .map(|p| p.name())
-                .filter(|s| *s != "core")
+                .filter(|s| *s != rut_core::sym::ENGINE_PKG)
                 .collect::<Vec<_>>(),
         ),
     };
@@ -1436,7 +1436,7 @@ entry fn main() -> (?str, str) {
 "#;
 
     const SOFT_PANIC: &str = r#"
-use core::{ panic };
+use builtin::{ panic };
 entry fn main() -> (?str, str) {
     panic("wiring drift");
     return (nil, ""); // unreachable: the panic above is the loud answer

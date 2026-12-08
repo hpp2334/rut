@@ -10,7 +10,7 @@
 // `bytes::from` octet feeds; the traces pin the plan's test names one
 // to one.
 
-use core::{ encode_utf8 };
+use builtin::{ encode_utf8 };
 use sse::{ SseParser, SseEvent };
 
 fn ev_text(e: ?SseEvent) -> str {

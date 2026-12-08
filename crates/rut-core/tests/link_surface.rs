@@ -73,6 +73,7 @@ fn unit(
         host: None,
         type_params: 0,
         gated_origin: false,
+        linkage: rut_core::binary::SurfaceLinkage::Plain,
     });
     p.surface.consts.push(SurfaceConst {
         name: p.interner.intern(const_name),
@@ -90,6 +91,7 @@ fn unit(
         owner: None,
         impls: Vec::new(),
         gated_origin: false,
+        linkage: rut_core::binary::SurfaceLinkage::Plain,
     });
     p
 }
@@ -111,6 +113,7 @@ fn the_merged_surface_is_the_union_of_the_units_rebased_rows() {
         host: None,
         type_params: 0,
         gated_origin: false,
+        linkage: rut_core::binary::SurfaceLinkage::Plain,
     });
 
     let out = link(vec![geo, app]).expect("link");

@@ -12,7 +12,7 @@
 // conversions can box the handles, but not across the package surface
 // (a package-local conformance does not cross).
 
-use core::{ panic };
+use builtin::{ panic };
 
 // ---- the store's eyes: the handles' CAPABILITY INTERFACES + the
 // shared members they observe. Conformance is DECLARED on each

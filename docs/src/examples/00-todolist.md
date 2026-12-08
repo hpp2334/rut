@@ -154,7 +154,7 @@ internal helper `at` is an ordinary `fn` and may speak in full types.
 
 ### The embedder: typed calls, budgets, and honest errors
 
-`examples/00-todolist/src/main.rs` mounts core, compiles in one call,
+`examples/00-todolist/src/main.rs` mounts the builtin surface, compiles in one call,
 verifies the binary, and
 then talks to the module through typed closures:
 

@@ -186,7 +186,6 @@ fn the_real_tree_host_pkgs_pack_and_load() {
     for (name, surface) in [
         ("ink_host", "ink_host.d.rut"),
         ("async_host", "engine.d.rut"),
-        ("core_host", "core.d.rut"),
     ] {
         let (_base, dir) = shim_tree_host("tree", name, surface);
         let bytes = pack_zip(&dir, &empty()).unwrap_or_else(|e| panic!("pack rut/{name}: {e}"));

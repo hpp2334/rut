@@ -2,10 +2,10 @@
  * Prepared cases. Each is self-contained — the host
  * provides the bundled `ink` package (the Logger) — the rest of the
  * slice (`flow`, `futures`, `async_host`, `strbuild`, `json`) mounts
- * too — the primitive `map` rides the core prelude, which is free of
+ * too — the primitive `map` rides the builtin prelude, which is free of
  * rows — and its `info` lines stream back as output. Float math is
  * the engine's own: the float primitives' members (`x.sqrt()`) and
- * core's `math` constants ride the prelude, no package.
+ * builtin's `math` constants ride the prelude, no package.
  *
  * Sources reflect TODAY's
  * surface — bindings share by reference (copy-by-value and
@@ -233,10 +233,10 @@ export const CASES: RutCase[] = [
     name: "stack trace",
     blurb: "the opt-in stack snapshot — raw frames innermost-first, lazy symbolication, the loud out-of-range trap",
     source: [
-      "use core::{ capture_stacktrace, StackTrace };",
+      "use builtin::{ StackTrace };",
       "use ink::{Logger};",
       "",
-      "// capture_stacktrace() is OPT-IN and cheap (a raw frame",
+      "// StackTrace::capture() is OPT-IN and cheap (a raw frame",
       "// walk, ~30 ns at depth 1): no names, no source at capture; the",
       "// members symbolicate lazily, per index, against the loaded program.",
       "//",
@@ -270,7 +270,7 @@ export const CASES: RutCase[] = [
       "    let p22 = 22;",
       "    let p23 = 23;",
       "    let p24 = 24;",
-      "    let st = capture_stacktrace();   // frame 0: the capture site",
+      "    let st = StackTrace::capture();  // frame 0: the capture site",
       "    return st;",
       "}",
       "fn b() -> StackTrace {",

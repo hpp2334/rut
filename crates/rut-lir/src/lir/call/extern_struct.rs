@@ -261,6 +261,33 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             aregs.push(self.last_reg);
         }
         self.subst = saved_subst;
+        // the v36 intrinsic table: an engine-implemented member lowers at
+        // the call site from the surface linkage (no body exists here)
+        if self.ctx.extern_inherents[ih].is_intrinsic {
+            let owner = dname.unwrap_or_else(|| self.ctx.types.type_at(rt).name);
+            match self.lower_intrinsic_method(
+                owner,
+                name,
+                Some(rreg),
+                &aregs,
+                &ptys[1..],
+                ret_ty,
+                sp,
+            ) {
+                Some(r) => return r,
+                None => {
+                    self.ctx.err(
+                        sp,
+                        format!(
+                            "`{}::{}` has no intrinsic lowering",
+                            self.ctx.name(owner),
+                            self.ctx.name(name)
+                        ),
+                    );
+                    return Err(());
+                }
+            }
+        }
         let dst = if ret_ty == TY_NIL {
             None
         } else {
@@ -807,6 +834,33 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 );
             }
         }
+        // the v36 intrinsic table: the static (type-qualified) member
+        // lowers from the surface linkage; `Weak::new` and
+        // `StackTrace::capture` are the members that arrive here.
+        if self.ctx.extern_inherents[ih].is_intrinsic {
+            let mname = self.ctx.extern_inherents[ih].methods[midx].name;
+            let owner =
+                dname.unwrap_or_else(|| self.ctx.types.type_at(self_ty.unwrap_or(TY_NIL)).name);
+            let (recv, cargs, cptys) = if takes_self && aregs.len() == proj.ptys.len() {
+                (Some(aregs[0]), &aregs[1..], &proj.ptys[1..])
+            } else {
+                (None, aregs.as_slice(), proj.ptys.as_slice())
+            };
+            match self.lower_intrinsic_method(owner, mname, recv, cargs, cptys, proj.ret, sp) {
+                Some(r) => return r,
+                None => {
+                    self.ctx.err(
+                        sp,
+                        format!(
+                            "`{}::{}` has no intrinsic lowering",
+                            self.ctx.name(owner),
+                            self.ctx.name(mname)
+                        ),
+                    );
+                    return Err(());
+                }
+            }
+        }
         // the mirror request carries no interface origins: the owner-side
         // body request never does (`compile_extern_method_call`'s rule),
         // and link keys the ledger on them — minting with origins here
@@ -833,35 +887,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             },
             sp.lo,
         );
-        // Only CORE's `Weak::new` consumes its argument: a package
-        // may export its own struct named `Weak`, and its `new` is an
-        // ordinary call (nulling a primitive argument's register
-        // would abort the VM). The declaring package is the identity,
-        // never the interned name text.
-        let core_weak = dname == Some(sym::WEAK)
-            && self
-                .ctx
-                .extern_origins
-                .get(&sym::WEAK)
-                .is_some_and(|owner| owner == "core");
-        if core_weak
-            && self.ctx.extern_inherents[ih].methods[midx].name == sym::NEW
-            && aregs.len() == 1
-        {
-            let null = self.emit_null(sp.lo);
-            self.emit(
-                Op::MovRef {
-                    dst: aregs[0],
-                    src: null,
-                },
-                sp.lo,
-            );
-            // the release's null register must not become the
-            // expression's value: restore the call's dst
-            if let Some(d) = dst {
-                self.last_reg = d;
-            }
-        }
         Ok(proj.ret)
     }
 }

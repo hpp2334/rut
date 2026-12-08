@@ -188,10 +188,11 @@ impl HostRegistry {
             installed_scopes: std::collections::HashSet::new(),
             wakes: HostWakes::shared(),
         };
-        // THE ENGINE IS A HOST: the VM seeds its own `core_host` package
-        // (the `core` package's stateful surface). An embedder never
-        // registers it; `verify_against` treats the scope as pre-bound.
-        let HostPkg { scope, rows } = super::native::core_host::pkg();
+        // THE ENGINE'S OWN ROWS: the VM seeds the `builtin` engine surface's
+        // native rows (the intrinsic table's host half). An embedder
+        // never registers them; `verify_against` treats the scope as
+        // pre-bound.
+        let HostPkg { scope, rows } = super::native::builtin::pkg();
         for (name, b) in rows {
             hosts.fns.insert(format!("{scope}::{name}"), b);
         }
@@ -272,10 +273,10 @@ impl HostRegistry {
             }
         }
         for name in self.fns.keys() {
-            // the engine's own host package is PRE-BOUND — an embedder
-            // never registers it, so an undeclared core_host row is not
-            // the embedder's surface lie
-            if name.split("::").next() == Some(super::native::core_host::SCOPE) {
+            // the engine's own rows are PRE-BOUND — an embedder never
+            // registers them, so an undeclared `builtin` row is not the
+            // embedder's surface lie
+            if name.split("::").next() == Some(super::native::builtin::SCOPE) {
                 continue;
             }
             if !expected.contains_key(name) {

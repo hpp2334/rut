@@ -2,7 +2,7 @@
 /// included — one node per kind, the linkage rides the modifier
 /// chain), or a type-body method (the owner derives from the parent
 /// struct decl).
-use rut_ast::{AnyHandle, Ast, FnNode, MethodDeclNode, ParamRef, StructNode, Vis};
+use rut_ast::{AnyHandle, Ast, FnNode, Linkage, MethodDeclNode, ParamRef, StructNode, Vis};
 
 use super::{doc_lines, param_names, sig_src};
 use crate::world::ty::Ty;
@@ -100,6 +100,16 @@ impl<'a> FnView<'a> {
         ay!(FnNode);
         ay!(MethodDeclNode);
         unreachable!("a fn view addresses a fn node")
+    }
+
+    /// the spelled linkage — `Plain` / `Host` / `Intrinsic`; a body
+    /// method answers `Plain` (the grammar spells no linkage on members)
+    pub(crate) fn linkage(&self) -> Linkage {
+        let ast = self.ast();
+        if let Some(d) = self.h.downcast::<FnNode>() {
+            return d.get(ast).linkage();
+        }
+        Linkage::Plain
     }
 
     /// the declared generic parameters, in order (`T`, `U` in

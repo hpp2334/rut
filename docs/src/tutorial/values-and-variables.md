@@ -232,11 +232,11 @@ surface.
 
 `bytes` is the binary primitive. `encode_utf8(s)` turns text into
 octets, `decode_utf8_lossy(b)` reads it back (invalid bytes yield
-U+FFFD) — gated core fns, imported with `use core::{ .. }` — while
+U+FFFD) — gated builtin fns, imported with `use builtin::{ .. }` — while
 `bytes::zeroed(n)` and `bytes::from(a)` build buffers directly:
 
 ```rut
-use core::{ decode_utf8_lossy, encode_utf8 };
+use builtin::{ decode_utf8_lossy, encode_utf8 };
 use ink::{ Logger };
 
 entry fn main() {

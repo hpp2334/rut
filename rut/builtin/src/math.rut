@@ -1,8 +1,8 @@
-// core/math.rut — the math CONSTANTS. Ordinary module consts over
+// builtin/math.rut — the math CONSTANTS. Ordinary module consts over
 // f64 literals: the family is f64-only — the width falls out of the
 // float members (`x.sqrt()`), never the constants. Like NAN one
 // module up (`codec.rut`), the names are not ambient: import-gated
-// `use core::math::{ PI }` or qualified `core::math::PI`.
+// `use builtin::math::{ PI }` or qualified `builtin::math::PI`.
 
 pub const PI: f64 = 3.141592653589793;
 pub const TAU: f64 = 6.283185307179586;

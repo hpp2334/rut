@@ -310,20 +310,21 @@ impl Vm {
     }
 
     /// `WeakNew` — the retired compiler-lowered construction. `Weak::new`
-    /// is core source now (`core_host::weak_new` over the `opaque(v)`
-    /// seal); the op is unreachable vocabulary retained only until the op
-    /// table drops it.
+    /// now lowers through the intrinsic table (`builtin::weak_new` over the
+    /// `opaque(v)` seal); the op is unreachable vocabulary retained only
+    /// until the op table drops it.
     #[inline(always)]
     pub(super) fn op_weak_new(&mut self, _dst: Reg, _src: Reg, _ty: TypeId) -> Result<(), Trap> {
         Err(Trap::new(
             TrapKind::Invalid,
-            "the weak ops are gone — `Weak::new` calls `core_host::weak_new`",
+            "the weak ops are gone — `Weak::new` calls `builtin::weak_new`",
         ))
     }
 
-    /// `WeakUpgrade` — the retired compiler-lowered member. Core's source
-    /// `Weak::upgrade` calls `core_host::weak_upgrade`; the op is
-    /// unreachable vocabulary retained only until the op table drops it.
+    /// `WeakUpgrade` — the retired compiler-lowered member. `Weak::upgrade`
+    /// lowers to `builtin::weak_upgrade` through the intrinsic table; the op
+    /// is unreachable vocabulary retained only until the op table drops
+    /// it.
     #[inline(always)]
     pub(super) fn op_weak_upgrade(
         &mut self,
@@ -333,7 +334,7 @@ impl Vm {
     ) -> Result<(), Trap> {
         Err(Trap::new(
             TrapKind::Invalid,
-            "the weak ops are gone — `Weak::upgrade` calls `core_host::weak_upgrade`",
+            "the weak ops are gone — `Weak::upgrade` calls `builtin::weak_upgrade`",
         ))
     }
 

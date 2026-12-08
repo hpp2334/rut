@@ -74,20 +74,30 @@ impl TokenType {
 /// The highlighting keyword set: the grammar's reserved words
 /// (`rut_ast::parser::is_reserved_kw`) plus the contextual/statement
 /// words the parser matches by text — the item introducers `mod`/`type`
-/// (item.rs:45/47), the boot item `primitive`, the statement words
-/// `break`/`continue` (stmt.rs), the numeric cast `as` (expr.rs), the
-/// path head `super` (frame.rs) — and the receiver `self`. Every word in the
-/// `matches!` list joins by TEXT for highlighting only: contextual in
-/// the grammar, never reserved — so a name or path may still legally
-/// carry one, and `owned_by_tokens` semantics then keep the token
-/// layer's keyword struct there (the AST pass skips token-owned texts,
-/// so no same-named name is reclassified). The corpus never spells an
-/// identifier with one, so the tradeoff costs nothing. `true`/`false`
-/// lex as `Tok::Bool` and are classified there (keyword constants).
+/// (item.rs:45/47), the boot item `primitive` and its `intrinsic`
+/// linkage, the statement words `break`/`continue` (stmt.rs), the
+/// numeric cast `as` (expr.rs), the path head `super` (frame.rs) — and
+/// the receiver `self`. Every word in the `matches!` list joins by TEXT
+/// for highlighting only: contextual in the grammar, never reserved —
+/// so a name or path may still legally carry one, and `owned_by_tokens`
+/// semantics then keep the token layer's keyword struct there (the AST
+/// pass skips token-owned texts, so no same-named name is reclassified).
+/// The corpus never spells an identifier with one, so the tradeoff costs
+/// nothing. `true`/`false` lex as `Tok::Bool` and are classified there
+/// (keyword constants).
 pub fn is_keyword(s: &str) -> bool {
     matches!(
         s,
-        "self" | "break" | "continue" | "as" | "super" | "entry" | "mod" | "type" | "primitive"
+        "self"
+            | "break"
+            | "continue"
+            | "as"
+            | "super"
+            | "entry"
+            | "mod"
+            | "type"
+            | "primitive"
+            | "intrinsic"
     ) || rut_ast::parser::is_reserved_kw(s)
 }
 
