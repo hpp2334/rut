@@ -11,14 +11,15 @@
 //! Output is a single JSON object on stdout:
 //!
 //! ```json
-//! {"workload":"sieve","iters":5,"compile_ms":1.2,"verify_ms":0.03,
-//!  "exec_ms":[3.1,2.9,...],"exec_min_ms":2.9,"exec_median_ms":3.0,
-//!  "fuel":123456,"heap_peak_bytes":4096,"trapped":null}
+//! {"workload":"sieve","checksum":"12345","iters":5,"compile_ms":1.2,
+//!  "verify_ms":0.03,"exec_ms":[3.1,2.9,...],"exec_min_ms":2.9,
+//!  "exec_median_ms":3.0,"fuel":123456,"heap_peak_bytes":4096,"trapped":null}
 //! ```
 //!
 //! Usage: `rut-bench-probe --workload <file.rut | module-dir> [--iters N]
 //! [--fuel N] [--heap-bytes N]`.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Instant;
 
@@ -238,6 +239,9 @@ fn main() {
     let mut fuel: u64 = 0;
     let mut heap_peak_bytes: u64 = 0;
     let mut trapped: Option<String> = None;
+    // the workloads log their final `CHECKSUM <value>` through `ink_host`;
+    // capture it so the runner can pin this lane like any runtime's stdout
+    let logs: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
 
     for _ in 0..args.iters {
         let mut hosts = rut_vm::interp::HostRegistry::new();
@@ -247,7 +251,11 @@ fn main() {
         // whose surface no mounted package declares (the `empty` dir
         // mounts nothing)
         if ctx.is_mounted("ink_host") {
-            hosts.install_host_pkg(&ctx, rut_std::logger::pkg(|_msg| {}));
+            let logs = Rc::clone(&logs);
+            hosts.install_host_pkg(
+                &ctx,
+                rut_std::logger::pkg(move |msg| logs.borrow_mut().push(msg.to_string())),
+            );
         }
         // the crossing-tax benchmark's nops (the crossing-fastpath plan,
         // phase 0) — same work-avoidance gate
@@ -267,8 +275,9 @@ fn main() {
             .build()
             .unwrap_or_else(|e| fail(format!("boot: {}", e.msg)));
         // the workloads log their final checksum through `ink_host`; the
-        // probe discards it (like the old `print: None`) so stdout stays a
-        // single JSON object. Bindings + contract happened pre-Vm above.
+        // sink above captures it for the JSON `checksum` field, so stdout
+        // stays a single JSON object. Bindings + contract happened
+        // pre-Vm above.
         let t = Instant::now();
         let res = vm.call::<_, ()>("main", ());
         exec_ms.push(t.elapsed().as_secs_f64() * 1e3);
@@ -280,12 +289,23 @@ fn main() {
         }
     }
 
+    // the last captured line is the final iteration's checksum (the
+    // workloads log `CHECKSUM <value>` once per run)
+    let checksum = logs.borrow().iter().rev().find_map(|line| {
+        line.split_once("CHECKSUM ")
+            .map(|(_, v)| v.trim().to_string())
+    });
+
     let min = exec_ms.iter().cloned().fold(f64::INFINITY, f64::min);
     let json = format!(
-        "{{\"workload\":\"{}\",\"iters\":{},\"compile_ms\":{:.4},\"verify_ms\":{:.4},\
+        "{{\"workload\":\"{}\",\"checksum\":{},\"iters\":{},\"compile_ms\":{:.4},\"verify_ms\":{:.4},\
          \"exec_ms\":[{}],\"exec_min_ms\":{:.4},\"exec_median_ms\":{:.4},\
          \"fuel\":{},\"heap_peak_bytes\":{},\"trapped\":{}}}",
         json_escape(&args.workload),
+        match &checksum {
+            Some(c) => format!("\"{}\"", json_escape(c)),
+            None => "null".to_string(),
+        },
         exec_ms.len(),
         compile_ms,
         verify_ms,

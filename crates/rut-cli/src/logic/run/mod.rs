@@ -97,7 +97,6 @@ fn run_program(
     let root = archive.root().to_string();
     let mut chain = rut_driver::Session::builder().bundle(archive);
     for pkg in [
-        rut_std::bench_cross::pkg(),
         rut_std::async_host::pkg(),
         rut_std::strbuild::pkg(),
         rut_std::http::pkg(),

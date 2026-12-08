@@ -74,8 +74,8 @@ Bodies bound by `run` (each rides the chain as a `.host(..)` binding):
 | chain step | purpose |
 |---|---|
 | `logger::pkg` (sink: stdout) | the logger; silent no-op unless the program uses `ink` |
-| `bench_cross::pkg()` | the crossing-benchmark rows |
 | `async_host::pkg()` | the async launchers |
+| `strbuild::pkg()` | the string-builder rows |
 | `http::pkg()` | the std HTTP lanes |
 
 Execution: the **designated entry fn** is called once with no

@@ -20642,7 +20642,7 @@ msgstr ""
 msgid "`ink_host`'s two rows, routed to a `FnMut(&str)` sink"
 msgstr ""
 
-#: src/reference/embedding.md:450
+#: src/reference/embedding.md:450 src/reference/cli.md:78
 msgid "`strbuild::pkg()`"
 msgstr ""
 
@@ -20652,7 +20652,7 @@ msgid ""
 "is charged against the embedder's heap budget"
 msgstr ""
 
-#: src/reference/embedding.md:451 src/reference/cli.md:78
+#: src/reference/embedding.md:451 src/reference/cli.md:77
 msgid "`async_host::pkg()`"
 msgstr ""
 
@@ -20677,7 +20677,7 @@ msgid ""
 "+ the readbacks, `stream::http_body`/`http_stream_next`)"
 msgstr ""
 
-#: src/reference/embedding.md:453 src/reference/cli.md:77
+#: src/reference/embedding.md:453
 msgid "`bench_cross::pkg()`"
 msgstr ""
 
@@ -28691,11 +28691,11 @@ msgid "the logger; silent no-op unless the program uses `ink`"
 msgstr ""
 
 #: src/reference/cli.md:77
-msgid "the crossing-benchmark rows"
+msgid "the async launchers"
 msgstr ""
 
 #: src/reference/cli.md:78
-msgid "the async launchers"
+msgid "the string-builder rows"
 msgstr ""
 
 #: src/reference/cli.md:81

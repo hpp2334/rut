@@ -28205,7 +28205,7 @@ msgstr "`logger::pkg(sink)`"
 msgid "`ink_host`'s two rows, routed to a `FnMut(&str)` sink"
 msgstr "`ink_host` 的两行，路由到一个 `FnMut(&str)` 汇点"
 
-#: src/reference/embedding.md:450
+#: src/reference/embedding.md:450 src/reference/cli.md:78
 msgid "`strbuild::pkg()`"
 msgstr "`strbuild::pkg()`"
 
@@ -28217,7 +28217,7 @@ msgstr ""
 "`strbuild` 之后的字符串构建器各行（[标准库](stdlib.md)）——增长按嵌入方的堆预"
 "算记账"
 
-#: src/reference/embedding.md:451 src/reference/cli.md:78
+#: src/reference/embedding.md:451 src/reference/cli.md:77
 msgid "`async_host::pkg()`"
 msgstr "`async_host::pkg()`"
 
@@ -28249,7 +28249,7 @@ msgstr ""
 "棵模块树——各行以作用域相对路径注册（`net::http_send` 与各读回、"
 "`stream::http_body`/`http_stream_next`）"
 
-#: src/reference/embedding.md:453 src/reference/cli.md:77
+#: src/reference/embedding.md:453
 msgid "`bench_cross::pkg()`"
 msgstr "`bench_cross::pkg()`"
 
@@ -38244,12 +38244,12 @@ msgid "the logger; silent no-op unless the program uses `ink`"
 msgstr "logger；除非程序使用 `ink`，否则是无声的空操作"
 
 #: src/reference/cli.md:77
-msgid "the crossing-benchmark rows"
-msgstr "跨越基准测试行"
-
-#: src/reference/cli.md:78
 msgid "the async launchers"
 msgstr "异步启动器"
+
+#: src/reference/cli.md:78
+msgid "the string-builder rows"
+msgstr "字符串构建器各行"
 
 #: src/reference/cli.md:81
 msgid ""
