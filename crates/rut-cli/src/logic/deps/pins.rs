@@ -2,7 +2,7 @@
 //!
 //! A missing lock is `Ok(empty)` — a project with no url deps needs no
 //! lock. A malformed lock is the path-targeted refusal. Callers keep
-//! their own policy over the answer: `Closure` captures the error,
+//! their own policy over the answer: `UrlDepClosure` captures the error,
 //! install's law pins treat it as empty, and nothing else parses
 //! `rut.lock` for pins.
 

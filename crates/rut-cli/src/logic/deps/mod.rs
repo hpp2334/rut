@@ -2,7 +2,7 @@
 //! dep store — one home per law.
 //!
 //! - [`walk`] is the ONE traversal of a project's manifests;
-//!   run/pack's `Closure` snapshot and install's resolver are two
+//!   run/pack's `UrlDepClosure` snapshot and install's resolver are two
 //!   visitors over it, never walks of their own.
 //! - [`pins`] is the ONE `rut.lock` reader; callers keep their own
 //!   policy over the answer (capture, treat as empty, propagate).

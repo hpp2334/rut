@@ -25,7 +25,7 @@ use std::path::Path;
 
 use rut_driver::{Depot, EntryMeta, FileDepot};
 
-use super::walk::Closure;
+use super::walk::UrlDepClosure;
 
 /// The dep store's ONE handle: the depot over the native disk at
 /// rut-native's [`rut_native::rut_home`]. The only production spelling
@@ -112,7 +112,7 @@ pub(crate) fn evict_poisoned(project: &Path, err: &str) -> Option<String> {
 /// set is ONE aggregated refusal naming the fix, not a first-miss
 /// mid-walk. The per-row hit check rides the depot's vouching read
 /// (`entry(spec, pin, url)` — the meta vouches, the full sha256).
-pub(crate) fn ensure_cached(closure: &Closure) -> Result<(), EnsureError> {
+pub(crate) fn ensure_cached(closure: &UrlDepClosure) -> Result<(), EnsureError> {
     // a malformed lock refuses with the walk's own message — the
     // "not cached" complaint would misname the problem
     if let Some(e) = &closure.lock_error {

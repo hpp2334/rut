@@ -1,8 +1,8 @@
 //! The ONE closure walk — a project's url-dep rows, manifest order,
 //! first-sight url dedupe.
 //!
-//! One traversal serves every lane: run/pack take a [`Closure`]
-//! snapshot through [`closure_of`], install drives its per-row resolver
+//! One traversal serves every lane: run/pack take a [`UrlDepClosure`]
+//! snapshot through [`UrlDepClosure::of`], install drives its per-row resolver
 //! as a [`UrlRows`] visitor through [`walk`]. The walk owns
 //! canonicalization, the visited/cycle guards, path-dep recursion,
 //! manifest order (`[deps]` then `[dev-deps]`), and the url dedupe —
@@ -22,7 +22,7 @@ use super::pins;
 /// lock's pins (url → [`pins::Pin`]). A malformed lock travels as
 /// [`Self::lock_error`] so the gate can refuse with the walk's own
 /// message instead of a misleading "not cached".
-pub(crate) struct Closure {
+pub(crate) struct UrlDepClosure {
     /// the closure's url rows in first-sight order — (spec, url)
     pub(crate) rows: Vec<(String, String)>,
     /// the root rut.lock's pins — url → pin row
@@ -38,31 +38,33 @@ pub(crate) trait UrlRows {
     fn url_row(&mut self, spec: &str, url: &str) -> Result<(), String>;
 }
 
-/// The url-dep closure pre-gate's snapshot for one project: the rows,
-/// the pins, and the lock's parse state. A walk error (no manifest, a
-/// bad manifest, a cycle) yields EMPTY rows — the packer diagnoses
-/// with its own message; a malformed lock is captured into
-/// `lock_error`.
-pub(crate) fn closure_of(project: &Path) -> Closure {
-    struct Collect(Vec<(String, String)>);
-    impl UrlRows for Collect {
-        fn url_row(&mut self, spec: &str, url: &str) -> Result<(), String> {
-            self.0.push((spec.to_string(), url.to_string()));
-            Ok(())
+impl UrlDepClosure {
+    /// The url-dep closure pre-gate's snapshot for one project: the
+    /// rows, the pins, and the lock's parse state. A walk error (no
+    /// manifest, a bad manifest, a cycle) yields EMPTY rows — the
+    /// packer diagnoses with its own message; a malformed lock is
+    /// captured into `lock_error`.
+    pub(crate) fn of(project: &Path) -> UrlDepClosure {
+        struct Collect(Vec<(String, String)>);
+        impl UrlRows for Collect {
+            fn url_row(&mut self, spec: &str, url: &str) -> Result<(), String> {
+                self.0.push((spec.to_string(), url.to_string()));
+                Ok(())
+            }
         }
-    }
-    let mut collect = Collect(Vec::new());
-    let rows = walk(project, &mut collect)
-        .map(|()| collect.0)
-        .unwrap_or_default();
-    let (pins, lock_error) = match pins::read(project) {
-        Ok(pins) => (pins, None),
-        Err(e) => (BTreeMap::new(), Some(e)),
-    };
-    Closure {
-        rows,
-        pins,
-        lock_error,
+        let mut collect = Collect(Vec::new());
+        let rows = walk(project, &mut collect)
+            .map(|()| collect.0)
+            .unwrap_or_default();
+        let (pins, lock_error) = match pins::read(project) {
+            Ok(pins) => (pins, None),
+            Err(e) => (BTreeMap::new(), Some(e)),
+        };
+        UrlDepClosure {
+            rows,
+            pins,
+            lock_error,
+        }
     }
 }
 

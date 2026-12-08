@@ -42,7 +42,7 @@ pub(crate) fn execute(
         // then the driver's packer (the walk, the dev tables, the
         // source-zip emission — the directory's only door) over the
         // store-as-depot. The packed source is what this run executes.
-        let closure = deps::walk::closure_of(p);
+        let closure = deps::walk::UrlDepClosure::of(p);
         if let Err(e) = deps::store::ensure_cached(&closure) {
             return Err(Failure::usage(deps::store::ensure_refusal("run", &e)));
         }

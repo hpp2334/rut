@@ -33,7 +33,7 @@ pub(crate) struct Report {
 pub(crate) fn execute(req: &Request<'_>) -> Result<Report, Failure> {
     let dir = req.dir;
     let p = Path::new(dir);
-    let closure = deps::walk::closure_of(p);
+    let closure = deps::walk::UrlDepClosure::of(p);
     if let Err(e) = deps::store::ensure_cached(&closure) {
         return Err(Failure::usage(deps::store::ensure_refusal("pack", &e)));
     }
