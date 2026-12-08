@@ -9,15 +9,15 @@ is VM data, not a script value.
 
 | Surface | Mechanism |
 |---|---|
-| `is_same_type<T, U>()` — the static type question | the compile-time type-identity fold (see [core::ty](#corety-the-ungated-question)) |
+| `is_same_type<T, U>()` — the static type question | the compile-time type-identity fold (see [builtin::ty](#corety-the-ungated-question)) |
 | `opaque::downcast<T>` recovery | the box's recorded runtime type (see [opaque — erasure and downcast](opaque.md)) |
 | host boundary checks | every crossing is checked against the declared parameter type |
 | diagnostics | stack traces and host tooling read the same descriptors |
 
-## `core::ty`: the ungated question
+## `builtin::ty`: the ungated question
 
 ```rut
-use core::{ is_same_type };
+use builtin::{ is_same_type };
 use ink::{ Logger };
 
 struct Point { pub x: i32; pub y: i32; }
@@ -48,7 +48,7 @@ same=true other=false
   member).
 - The raw type ids live one level down: `__builtin_typeof T` is the
   compiler's internal spelling (a `u32`), spellable only inside
-  `core` and `core_host` — user code asks the question
+  `builtin` — user code asks the question
   (`is_same_type`), it never reads the raw id. There is no
   parenthesized call form on the word: the operand is the type
   grammar itself.
@@ -123,13 +123,13 @@ with one spelling:
 - **Static** — `is_same_type<T, U>()`: the call folds to a constant
   per instantiation, and the if's dead-arm pruning takes over
   dispatch (a closed-union generic's per-member body is the shape —
-  see [core::ty](#corety-the-ungated-question) above).
+  see [builtin::ty](#corety-the-ungated-question) above).
 - **Erased** — `opaque::downcast<T>(o) != nil`: the box's runtime type
   is checked, and the match hands the payload back (see
   [opaque — erasure and downcast](opaque.md)).
-- **Reflective** — `core::reflect`'s `Value::get<T>()` answers on a
+- **Reflective** — `builtin::reflect`'s `Value::get<T>()` answers on a
   value: a concrete `T` recovers by effective type, an interface `T`
-  widens by declaration (`core::reflect` is a manifest-declared
+  widens by declaration (`builtin::reflect` is a manifest-declared
   gate); this page cites it rather than spelling it.
 
 There is no fourth spelling: the old `is` type test is gone —

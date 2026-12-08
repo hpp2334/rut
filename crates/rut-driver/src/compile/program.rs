@@ -764,13 +764,6 @@ fn compile_program_inner(
                     .map(|o| surface.names.name(o).to_string())
                     .unwrap_or_else(|| origin.clone());
                 ctx.add_extern_generic_fn(&site, id, owner, params.clone(), g.args.clone(), g.ret);
-                // `core::ty::is_same_type` rides the same core-origin +
-                // name key the bodyless rows do: the lir call-site fold
-                // keys on it (both type arguments concrete → the call
-                // IS the answer)
-                if *head == crate::builtin::BUILTIN_PKG && id == rut_core::sym::IS_SAME_TYPE {
-                    ctx.add_core_intrinsic(&site, id);
-                }
                 if let Some(file) = reexport_site(head, id) {
                     let owner = g
                         .owner

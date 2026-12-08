@@ -1,4 +1,4 @@
-//! The `core::reflect` core pins (phase 3B): every door of the
+//! The `builtin::reflect` core pins (phase 3B): every door of the
 //! reflect surface, probed end to end through the compiled-and-run
 //! program. json is NOT involved — each fixture spells a `dump(v:
 //! Value) -> str` renderer over the surface's own `Kind` walk, and the
@@ -112,7 +112,7 @@ fn probe_world(root_src: &str, dep_src: &str, entry: &str) -> String {
 /// mis-lowers today (a known language bug, unfixed here), and the
 /// pins must not ride it.
 const DUMP_LIB: &str = r#"
-use core::reflect::{ Value, Kind, type_of };
+use builtin::reflect::{ Value, Kind, type_of };
 
 // one decimal digit as a str
 fn dig(n: i32) -> str {

@@ -188,7 +188,7 @@ fn poisoned_cast_is_quiet() {
 /// want's own resolution failure is the one diag.
 #[test]
 fn poisoned_is_same_type_test_is_quiet() {
-    let src = "use core::{ is_same_type };\n\
+    let src = "use builtin::{ is_same_type };\n\
                entry fn main() {\n\
                \x20   if (is_same_type<Bogus, i32>()) {\n\
                \x20       let y = 1;\n\

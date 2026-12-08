@@ -802,7 +802,7 @@ fn map_in_a_generic_fn_class_and_alias() {
 #[test]
 fn the_type_question_and_the_erasure_lanes_see_the_map() {
     let n = run_i32(
-        "use core::{ is_same_type };\n\
+        "use builtin::{ is_same_type };\n\
          entry fn main() -> i32 {\n\
          \x20   let m = map<str, i32>{ \"a\": 7 };\n\
          \x20   if (!is_same_type<map<str, i32>, map<str, i32>>()) { return -1; }\n\

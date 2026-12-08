@@ -1704,7 +1704,6 @@ pub(crate) fn compile_host_thunk(ctx: &mut Ctx, fid: u32, thunk_name: IdentId) -
             regs: vec![],
             params,
             ret,
-            is_method: false,
             n_captures: 0,
             argv: vec![],
             labels: vec![],

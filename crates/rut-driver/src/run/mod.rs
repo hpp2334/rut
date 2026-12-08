@@ -202,15 +202,10 @@ pub(crate) fn host_pkg_ctx(pkgs: &[Mounted]) -> rut_vm::interp::HostPkgContext {
         // fingerprint diverges) never distills, so its rows can never
         // install themselves as the pre-bound core_host family
         let mut pkg = pkg.clone();
-        if !pkg.engine_core
-            && (pkg.spec == crate::builtin::BUILTIN_PKG)
-            && pkg.is_engine_tree()
-        {
+        if !pkg.engine_core && (pkg.spec == crate::builtin::BUILTIN_PKG) && pkg.is_engine_tree() {
             pkg.engine_core = true;
         }
-        if !pkg.engine_core
-            && (pkg.spec == crate::builtin::BUILTIN_PKG)
-        {
+        if !pkg.engine_core && (pkg.spec == crate::builtin::BUILTIN_PKG) {
             continue;
         }
         let _ = session.mount(pkg);
@@ -273,13 +268,7 @@ impl RutRun {
             host_pkgs,
             entrypoint,
         } = self;
-        // 1. a deferred offer refusal — an archive that decoded at
-        //    `Bundle::parse` but failed its per-world mount — surfaces
-        //    here, the chain's first fallible step
-        if let Some(e) = deferred.pop() {
-            return Err(e);
-        }
-        // 2. auto-offer the toolchain's builtin tree unless the embedder
+        // 1. auto-offer the toolchain's builtin tree unless the embedder
         //    offered the same name (first-pkg-wins override): `builtin` is
         //    the one engine surface compiled once per session
         let mut pkgs = pkgs;
@@ -289,7 +278,7 @@ impl RutRun {
                 crate::builtin::builtin_pkg(),
             );
         }
-        // 3. close the world, mount rows
+        // 2. close the world, mount rows
         let mut session = crate::session::Session::new();
         for (name, pkg) in pkgs {
             session

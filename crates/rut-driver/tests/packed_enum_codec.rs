@@ -149,7 +149,7 @@ entry fn main() {
 }
 
 /// The reflect half (the F33 family): a consumer importing
-/// `core::reflect` alongside json's generic entries crosses the pack
+/// `builtin::reflect` alongside json's generic entries crosses the pack
 /// boundary without the bodyless-stub verify trap — the lane reaches
 /// the entry's own decode outcome, exactly as the one-session
 /// directory lane does.
@@ -158,8 +158,8 @@ fn packed_reflect_import_survives_remount() {
     let dir = rut_testkit::Scratch::new("packed-reflect").join("app");
     write_world_reflect(
         &dir,
-        r#"use core::{ panic };
-use core::reflect::{ type_of, Value };
+        r#"use builtin::{ panic };
+use builtin::reflect::{ type_of, Value };
 use ink::{ Logger };
 use json::{ encode_json, decode_json };
 

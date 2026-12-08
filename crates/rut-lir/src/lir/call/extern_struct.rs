@@ -265,7 +265,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the call site from the surface linkage (no body exists here)
         if self.ctx.extern_inherents[ih].is_intrinsic {
             let owner = dname.unwrap_or_else(|| self.ctx.types.type_at(rt).name);
-            match self.lower_intrinsic_method(owner, name, Some(rreg), &aregs, &ptys, ret_ty, sp) {
+            match self.lower_intrinsic_method(
+                owner,
+                name,
+                Some(rreg),
+                &aregs,
+                &ptys[1..],
+                ret_ty,
+                sp,
+            ) {
                 Some(r) => return r,
                 None => {
                     self.ctx.err(
@@ -833,7 +841,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let mname = self.ctx.extern_inherents[ih].methods[midx].name;
             let owner =
                 dname.unwrap_or_else(|| self.ctx.types.type_at(self_ty.unwrap_or(TY_NIL)).name);
-            let (recv, cargs, cptys) = if has_self && aregs.len() == proj.ptys.len() {
+            let (recv, cargs, cptys) = if takes_self && aregs.len() == proj.ptys.len() {
                 (Some(aregs[0]), &aregs[1..], &proj.ptys[1..])
             } else {
                 (None, aregs.as_slice(), proj.ptys.as_slice())
@@ -879,3 +887,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             },
             sp.lo,
         );
+        Ok(proj.ret)
+    }
+}

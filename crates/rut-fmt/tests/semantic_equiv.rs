@@ -144,7 +144,7 @@ fn bool_ladder_and_type_question_survive_formatting() {
     probe(
         "bool-type-question",
         r#"
-use core::{ is_same_type };
+use builtin::{ is_same_type };
 use ink::{ Logger };
 struct Box {
     v: i32;

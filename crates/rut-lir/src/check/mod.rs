@@ -1217,10 +1217,10 @@ impl<'a> Ctx<'a> {
     }
 
     /// The `__builtin_*` namespace law: the compiler-internal words are
-    /// spellable only inside `core` and `core_host`. `Some(msg)` when
-    /// the name is a `__builtin_*` spelling outside them — the caller
-    /// puts it in place of its ordinary miss diagnostic (the keyword's
-    /// own lowering and every name terminal check it the same way).
+    /// spellable only inside the engine package. `Some(msg)` when the
+    /// name is a `__builtin_*` spelling outside it — the caller puts it
+    /// in place of its ordinary miss diagnostic (the keyword's own
+    /// lowering and every name terminal check it the same way).
     pub fn builtin_spelling_err(&self, n: IdentId) -> Option<String> {
         // the exemption follows the engine-mounted core tree's
         // identity (see core_host_reflect_spelling_err) — never the
@@ -1229,27 +1229,7 @@ impl<'a> Ctx<'a> {
             return None;
         }
         self.name(n).starts_with("__builtin_").then(|| {
-            "`__builtin_*` is a compiler builtin — only core and core_host may spell it".to_string()
-        })
-    }
-
-    /// The core_host reflect family's namespace law (the `__builtin_*`
-    /// law's twin): the raw identity rows are engine plumbing — the
-    /// spelling is core/core_host's alone (invariant 9: the u32 is the
-    /// compiler's/engine's internal representation). The manifest gate
-    /// governs `core::reflect`; this governs `core_host`'s
-    /// `reflect_*` family — a `builtin.reflect`-declared unit still
-    /// cannot spell the rows. `head` is the use row's spelled head
-    /// (`None` on a decl claim — a user's own `reflect_*` name is an
-    /// ordinary name).
-    pub fn core_host_reflect_spelling_err(&self, head: Option<&str>, n: IdentId) -> Option<String> {
-        if self.own_spec == "core" || self.own_spec == "core_host" {
-            return None;
-        }
-        let from_core_host = head.map(|h| h == "core_host").unwrap_or(false);
-        (from_core_host && self.name(n).starts_with("reflect_")).then(|| {
-            "`core_host::reflect_*` is engine plumbing — only core and core_host may spell it"
-                .to_string()
+            "`__builtin_*` is a compiler builtin — only `builtin` may spell it".to_string()
         })
     }
 
@@ -1265,13 +1245,13 @@ impl<'a> Ctx<'a> {
         head: IdentId,
         path: &[rut_ast::PathSeg],
     ) -> Option<String> {
-        if self.builtin_reflect || self.name(head) != "core" {
+        if self.builtin_reflect || self.name(head) != rut_core::sym::ENGINE_PKG {
             return None;
         }
         path.iter()
             .any(|s| self.name(s.name.ident) == "reflect")
             .then(|| {
-                "`core::reflect` is not in scope — declare `builtin: { reflect: true }` in rut.jsonc"
+                "`builtin::reflect` is not in scope — declare `builtin: { reflect: true }` in rut.jsonc"
                     .to_string()
             })
     }

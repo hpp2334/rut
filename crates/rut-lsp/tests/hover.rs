@@ -1641,7 +1641,7 @@ fn declared_receiver_resolves_members() {
     // unbound shape). The member rides the binding's type.
     let mut s = S::boot();
     mount_counter_pkg(&mut s);
-    let doc = "mod m;\nuse m::{ Counter };\nuse core::{ is_same_type };\nentry fn main() -> i32 {\n    let q: Counter = m::mk(41);\n    if (is_same_type<Counter, Counter>()) { return q.bump(); }\n    return 0;\n}\n";
+    let doc = "mod m;\nuse m::{ Counter };\nuse builtin::{ is_same_type };\nentry fn main() -> i32 {\n    let q: Counter = m::mk(41);\n    if (is_same_type<Counter, Counter>()) { return q.bump(); }\n    return 0;\n}\n";
     let uri = "file:///ws/pkg/src/mod.rut";
     s.index_mod_at(uri, "pkg", "", doc);
     let md = markdown(s.hover_in(uri, doc, "q.bump();", 1, 2));
@@ -1908,7 +1908,7 @@ both_uri_shapes! {
         // annotation
         bump(
             &mut s,
-            "use m::{ Counter };\nuse core::{ is_same_type };\nfn k() -> i32 { let q: Counter = m::mk(41); if (is_same_type<Counter, Counter>()) { return q.bump(); } return 0; }\n",
+            "use m::{ Counter };\nuse builtin::{ is_same_type };\nfn k() -> i32 { let q: Counter = m::mk(41); if (is_same_type<Counter, Counter>()) { return q.bump(); } return 0; }\n",
             "q.bump()",
             2,
         );

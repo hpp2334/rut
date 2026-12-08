@@ -148,7 +148,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         generics: &[TyRef],
         sp: rut_lexer::span::Span,
     ) -> Option<TcResult<TypeId>> {
-        if name != sym::IS_SAME_TYPE || !self.ctx.is_core_intrinsic(name) {
+        if name != sym::IS_SAME_TYPE {
             return None;
         }
         if generics.len() != 2 {
@@ -372,6 +372,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // they fall to the resolution miss at the bottom and
         // diagnose as the unknown names they are.
         if self.ctx.fn_is_here(name) {
+            // a local bodyless intrinsic fn (the engine package's own
+            // source calling its engine rows, e.g. `builtin::reflect`)
+            // lowers from the table/host lane — never the bodyless stub.
+            let local_intrinsic = self.ctx.fn_nodes.iter().any(|(n, h)| {
+                *n == name && h.get(self.ctx.ast).linkage() == rut_ast::Linkage::Intrinsic
+            });
+            if local_intrinsic {
+                if let Some(r) = self.lower_intrinsic_free(name, &args, sp) {
+                    return r;
+                }
+            }
             return self.compile_free_fn_call(name, generics, args, expected, sp);
         }
         // the static type question's fold rides FIRST: the bare

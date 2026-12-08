@@ -19,7 +19,7 @@ pub mod math;
 pub mod ty;
 // The reflection surface is the manifest-declared gate (`builtin:
 // { reflect: true }`): the module path IS the gated spelling — every
-// door goes through `core::reflect::..`, no root re-export stands
+// door goes through `builtin::reflect::..`, no root re-export stands
 // beside the gate.
 pub mod reflect;
 

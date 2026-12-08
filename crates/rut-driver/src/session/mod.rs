@@ -84,10 +84,7 @@ impl Session {
         // is). The claim itself is never refused: the lanes are
         // legitimate (the cut, the CDN artifact, a path dep), the
         // forgery just never gains the raw rows.
-        if !pkg.engine_core
-            && (pkg.spec == crate::builtin::BUILTIN_PKG)
-            && pkg.is_engine_tree()
-        {
+        if !pkg.engine_core && (pkg.spec == crate::builtin::BUILTIN_PKG) && pkg.is_engine_tree() {
             pkg.engine_core = true;
         }
         self.modules.insert(pkg.spec.clone(), pkg);

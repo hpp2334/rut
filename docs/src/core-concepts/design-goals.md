@@ -72,7 +72,7 @@ implementation — is fourfold, and each item has a structural answer:
    the handful of reserved words each name what to write instead
    (rut has no value operator at all: static type questions ask
    `core::ty::is_same_type`, and the compiler's internal
-   `__builtin_typeof` never leaves core/core_host). Nothing legacy can
+   `__builtin_typeof` never leaves the engine package (`builtin`)). Nothing legacy can
    accrete.
 
 2. **Conformance means implementing the world.** A compliant engine

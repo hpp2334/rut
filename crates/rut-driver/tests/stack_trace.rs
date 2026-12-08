@@ -512,7 +512,7 @@ fn stale_versions_reject_stale_artifacts() {
     // wire, and the `CallM` opcode (tag 16) is withdrawn (`Call` is
     // the one direct call); v37 the vocabulary amendment v3 — the raw
     // type-id word is `__builtin_typeof` (the `typeid` spelling died),
-    // the `typeof` lane is gone, and `core::ty::is_same_type` joins
+    // the `typeof` lane is gone, and `builtin::ty::is_same_type` joins
     // (the `typeid`/`typeof` WELL_KNOWN rows leave the table, the
     // survivors renumber dense); v38 the manifest gate's origin
     // marker — the three re-export row kinds gain one `gated_origin`

@@ -364,8 +364,80 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         sp: Span,
     ) -> Option<TcResult<TypeId>> {
         let name_text = self.ctx.name(name).to_string();
-        let e = entry(None, &name_text)?;
-        Some(self.run_intrinsic_free(e, args, sp))
+        if let Some(e) = entry(None, &name_text) {
+            return Some(self.run_intrinsic_free(e, args, sp));
+        }
+        let sig = self.local_intrinsic_sig(name)?;
+        Some(self.lower_intrinsic_host_free(&name_text, sig, args, sp))
+    }
+
+    /// The local (engine-package) bodyless intrinsic fn's signature. The
+    /// engine's own source calls its rows directly (e.g. `builtin`'s
+    /// `reflect.rut` doors); the declaration's linkage is the lane key.
+    fn local_intrinsic_sig(&mut self, name: IdentId) -> Option<(Vec<TypeId>, TypeId)> {
+        let (_, fnode) = self
+            .ctx
+            .fn_nodes
+            .iter()
+            .find(|(n, _)| *n == name)
+            .copied()?;
+        let fd = fnode.get(self.ctx.ast).clone();
+        if fd.linkage() != rut_ast::Linkage::Intrinsic || !fd.generics.is_empty() {
+            return None;
+        }
+        let callee_mod = self.ctx.mod_of(fnode.span(self.ctx.ast)).to_string();
+        let saved = std::mem::replace(&mut self.ctx.cur_mod, callee_mod);
+        let mut params = Vec::with_capacity(fd.params.len());
+        for p in &fd.params {
+            let t = self.ctx.param_ty(*p)?;
+            params.push(self.ctx.resolve_type(t, &[]));
+        }
+        let ret = fd
+            .ret
+            .map(|r| self.ctx.resolve_type(r, &[]))
+            .unwrap_or(TY_NIL);
+        self.ctx.cur_mod = saved;
+        Some((params, ret))
+    }
+
+    /// A host-backed intrinsic free fn: the engine's pre-bound row under
+    /// the engine scope. Arguments compile under their declared params.
+    fn lower_intrinsic_host_free(
+        &mut self,
+        host: &str,
+        (params, ret): (Vec<TypeId>, TypeId),
+        args: &[ExprRef],
+        sp: Span,
+    ) -> TcResult<TypeId> {
+        if args.len() != params.len() {
+            self.ctx.err(
+                sp,
+                format!(
+                    "`{host}` takes {} argument(s), {} given",
+                    params.len(),
+                    args.len()
+                ),
+            );
+            return Err(());
+        }
+        let mut aregs = Vec::with_capacity(args.len());
+        for (a, p) in args.iter().zip(params.iter()) {
+            let t = self.compile_expr(*a, Some(*p))?;
+            if !self.widens(t, *p) {
+                self.ctx.err(
+                    a.span(self.ctx.ast),
+                    format!(
+                        "argument is `{}`, `{}` expected",
+                        self.ctx.type_name(t),
+                        self.ctx.type_name(*p)
+                    ),
+                );
+            }
+            aregs.push(self.last_reg);
+        }
+        let dst = self.intrinsic_host_call(host, params, ret, &aregs, sp);
+        self.last_reg = dst;
+        Ok(ret)
     }
 
     fn run_intrinsic_free(

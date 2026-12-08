@@ -3779,6 +3779,8 @@ mod tests {
             scope: None,
             is_async: false,
             host: None,
+            type_params: 0,
+            gated_origin: false,
             linkage: SurfaceLinkage::Intrinsic,
         });
         p.surface.types = p.types.types[boot_len() as usize..].to_vec();
@@ -3791,6 +3793,7 @@ mod tests {
             scope: None,
             owner: None,
             impls: Vec::new(),
+            gated_origin: false,
             linkage: SurfaceLinkage::Intrinsic,
         });
         p.surface.names = p.interner.clone();

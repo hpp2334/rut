@@ -1,6 +1,6 @@
-# Reflection — core::reflect
+# Reflection — builtin::reflect
 
-`core::reflect` is a read-only view of the linked program's own
+`builtin::reflect` is a read-only view of the linked program's own
 tables: the type table (shape, fields, visibility dials), the
 interner's names, the heap's cells, the declaration-filled interface
 rows. There is no second metadata table and nothing registers at
@@ -12,7 +12,7 @@ walks a value's `pub` fields, decode builds one back (see
 ## The manifest gate
 
 Reflection reads the whole table, so the capability is opt-in per
-package: a pkg imports `core::reflect` only where its **own** manifest
+package: a pkg imports `builtin::reflect` only where its **own** manifest
 declares it. A `use` line without the declaration refuses at name
 resolution, and the diagnostic names the fix:
 
@@ -24,18 +24,18 @@ resolution, and the diagnostic names the fix:
 ```
 
 ```text
-`core::reflect` is not in scope — declare `builtin: { reflect: true }` in rut.jsonc
+`builtin::reflect` is not in scope — declare `builtin: { reflect: true }` in rut.jsonc
 ```
 
 The declaration lives at the import, and it does not travel: json
-declares the capability because its walker imports `core::reflect`,
+declares the capability because its walker imports `builtin::reflect`,
 while a package that merely uses json declares nothing — being
 reflected **by** json is not using reflect. The gate is a
 source-compile gate only: it never rides the wire, so a compiled
 bundle that already carries reflect calls works for every consumer.
 
 The static type question next door stays **ungated**:
-`core::ty::is_same_type<T, U>()` needs no declaration, because it
+`builtin::ty::is_same_type<T, U>()` needs no declaration, because it
 reads no table — the answer folds at compile time
 (see [Reified types and layout](reified-types.md)). Two doors, one
 rule: the door guards reading the program's tables; questions the
@@ -137,7 +137,7 @@ over a rut value — minted from a static value, read by kind, field,
 and recovery; it never adopts an erased `opaque` box:
 
 ```rut
-use core::reflect::{ Kind, Value };
+use builtin::reflect::{ Kind, Value };
 
 struct Point { pub x: i32; pub y: i32; }
 
@@ -206,7 +206,7 @@ lane: the compiled shape carries the field's **const bit, never the
 initializer's value**, so the view and the constructor are total.
 
 ```rut
-use core::reflect::{ type_of, Value };
+use builtin::reflect::{ type_of, Value };
 
 struct Step {
     pub const def: i32 = 4;
@@ -234,7 +234,7 @@ non-optional field must appear in the document, const fields included.
 both shapes:
 
 ```rut
-use core::reflect::{ Value };
+use builtin::reflect::{ Value };
 
 pub interface Shape {
     fn area(self) -> f64;
@@ -287,8 +287,8 @@ consumer's, the position is the door's key.
 
 The identity **value** has no public spelling: `__builtin_typeof T`
 is the compiler's internal word (a raw id), spellable only inside
-`core` and `core_host`. User code asks the two questions instead —
-`core::ty::is_same_type<T, U>()` (ungated, a folded constant) or
+`builtin`. User code asks the two questions instead —
+`builtin::ty::is_same_type<T, U>()` (ungated, a folded constant) or
 `reflect::type_of<T>()` (behind the gate, the `Type` handle whose
 `eq` compares identities). See
 [Reified types and layout](reified-types.md) for the static half.

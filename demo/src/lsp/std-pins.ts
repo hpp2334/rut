@@ -30,9 +30,9 @@ export interface StdPin {
 /** the six std source pkgs, in lock order (sorted by url; the demo omits `sse`) */
 export const STD_PINS: StdPin[] = [
   { name: "flow", url: stdZipUrl("flow"), sha256: "785025e1d2ec7f8111c7e7bbb6f83ea1c51ed304cd8ee3be681a3b2486dcff29" },
-  { name: "futures", url: stdZipUrl("futures"), sha256: "1cadbec5f3e96f313bb795f10fd7303d4a06896a8416b73e62f8535f53d6aa7b" },
-  { name: "http", url: stdZipUrl("http"), sha256: "afa548909ea11bb5e904178dabbe7955dedd15ffc46f12db95e0dcb5ca15748a" },
+  { name: "futures", url: stdZipUrl("futures"), sha256: "9e9a3a7506126a45c66310cc982f922a5a11c4dc2641ee15d5aece47c1fa5964" },
+  { name: "http", url: stdZipUrl("http"), sha256: "2a1f85726cb27b82f412be865c75335bf26cbe6a015f931c267f675d53d8c63f" },
   { name: "ink", url: stdZipUrl("ink"), sha256: "e061d91fd5e3038cb9c882247268e8fc0de2bdfbd914c39cf058769999cb2887" },
-  { name: "json", url: stdZipUrl("json"), sha256: "1154c468d33dfe03c0701e471cf07415b6ba6d13a0450c07bad9ff48703ffbcd" },
+  { name: "json", url: stdZipUrl("json"), sha256: "66aa488af2276e3677b758135843948afdeb54c1e38060bf5888e48ccb5453f4" },
   { name: "strbuild", url: stdZipUrl("strbuild"), sha256: "12cdce62b99386d05013f922010a0f16c34657c771aa5f099001a002befe73e8" },
 ];

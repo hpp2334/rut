@@ -625,7 +625,7 @@ fn version_gate_rejects_stale_artifacts() {
     // one parameter short); v37 is the vocabulary amendment v3 — the
     // raw type-id word is `__builtin_typeof` (the `typeid` spelling
     // died), the type-position `typeof` lane is gone, and
-    // `core::ty::is_same_type` joins as the ungated static question
+    // `builtin::ty::is_same_type` joins as the ungated static question
     // (the `typeid`/`typeof` WELL_KNOWN rows leave the table, the
     // survivors renumber dense — a v36 artifact's float-member ids
     // decode two rows off); v38 is the manifest gate's origin marker —

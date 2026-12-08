@@ -789,14 +789,6 @@ impl GraphCompiler<'_> {
             .resolve(spec)
             .map(|m| m.manifest.builtin.reflect)
             .unwrap_or(false);
-        // the core-only exemptions' identity key: THIS unit is the
-        // engine-mounted core tree (the marker the embedded
-        // constructors set — never the user-controlled spec string)
-        let engine_mounted = self
-            .session
-            .resolve(spec)
-            .map(|m| m.engine_core)
-            .unwrap_or(false);
         let mut ok = true;
         let mut own_uses: Vec<(String, String, String)> = Vec::new();
         // law 3's cross-package hand-off: an own module's `pub use` of a

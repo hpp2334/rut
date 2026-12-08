@@ -188,7 +188,9 @@ impl Mounted {
     /// variant's fingerprint diverges)
     pub(crate) fn is_engine_tree(&self) -> bool {
         let (files, root): (&[(&str, &str)], &str) = match self.spec.as_str() {
-            s if s == crate::builtin::BUILTIN_PKG => (&crate::builtin::BUILTIN_FILES[1..], "src/mod.rut"),
+            s if s == crate::builtin::BUILTIN_PKG => {
+                (&crate::builtin::BUILTIN_FILES[1..], "src/mod.rut")
+            }
             _ => return false,
         };
         let Some(fp) = self.source_fingerprint(root) else {

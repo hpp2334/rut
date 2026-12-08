@@ -376,7 +376,7 @@ entry fn main() -> nil {
 
 #[test]
 fn case6_interface_dispatch() {
-    let src = r#"use core::{ is_same_type };
+    let src = r#"use builtin::{ is_same_type };
 interface Shape {
     fn area(self) -> f32;
     fn name(self) -> str;

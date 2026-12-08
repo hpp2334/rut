@@ -236,7 +236,7 @@ user function is the same compile error — there is no deferred
 evaluation. The literal that survives becomes a constant-pool entry at
 emit.
 
-`__builtin_typeof T`, wherever it is spelled (core/core_host only),
+`__builtin_typeof T`, wherever it is spelled (the engine package (`builtin`) only),
 never executes: it folds to a constant from the type table. `debug` position folding and trace
 symbolication are covered in
 [Diagnostics, traces, and symbolication](diagnostics.md).
