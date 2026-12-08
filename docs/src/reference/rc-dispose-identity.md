@@ -66,9 +66,9 @@ closed tcp://edge
 - `cx: DisposalContext` is **engine-minted**, one per call. It is
   empty today — the parameter exists so the context can grow
   additively without ever touching the marker's signature.
-- `DisposalContext` is the **import-gated** core struct:
+- `DisposalContext` is the **import-gated** builtin `intrinsic struct`:
   `use builtin::{ DisposalContext };` brings it in
-  ([core and the swappable packages](stdlib.md)). Using it without the
+  ([builtin and the swappable packages](stdlib.md)). Using it without the
   use line diagnoses
   `` `DisposalContext` is not in scope — `use builtin::{ DisposalContext }` ``.
   The marker stands alone — there is no `Disposal` interface behind it

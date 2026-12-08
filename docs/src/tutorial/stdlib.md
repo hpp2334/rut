@@ -1,24 +1,23 @@
 # The standard library
 
-The standard library splits in two. **`core`** is the only true
-standard — a lib package whose source depends on the engine's
-`core_host` host package, auto-offered to every compilation unit. Its
-*ambient* half is the name prelude — exactly the primitive items:
-the primitives and their members, in scope in every
-compilation unit, no `use` needed. Everything a program *calls* —
-`panic`, the `str`↔`bytes` codec fns,
-`capture_stacktrace` — plus every opt-in struct is core's `pub`
-surface, **import-gated**: it
-resolves only through `use builtin::{ .. }`. Everything else is a set of
-**swappable packages** shipped in the toolchain tree — a program that
-wants one says so: a `use` line in the source and the package's
-`deps` row in its `rut.jsonc` ([project
+The standard library splits in two. **`builtin`** is the language's
+engine surface — one package of `intrinsic` declarations that the
+compiler implements, auto-mounted into every compilation unit and
+reserved against user packages. Its *ambient* half is the name prelude
+— exactly the primitive items: the primitives and their members, in
+scope in every compilation unit, no `use` needed. Everything a program
+*calls* — `panic`, the `str`↔`bytes` codec fns, `StackTrace::capture`
+— plus every opt-in struct is builtin's `pub` surface,
+**import-gated**: it resolves only through `use builtin::{ .. }`.
+Everything else is a set of **swappable packages** shipped in the
+toolchain tree — a program that wants one says so: a `use` line in the
+source and the package's `deps` row in its `rut.jsonc` ([project
 structure](../reference/project-structure.md)). Any of them can be
 replaced wholesale; the engine knows none of their names.
 
-The reference page is [core and the swappable packages](../reference/stdlib.md).
+The reference page is [builtin and the swappable packages](../reference/stdlib.md).
 
-## What's always there (`core`)
+## What's always there (`builtin`)
 
 ### Reporting and bugs
 
@@ -104,7 +103,7 @@ shape the `json` package's reader runs). See
 ### `bytes` members
 
 The text↔octet conversions are the gated codec fns — `encode_utf8`,
-`decode_utf8`, `decode_utf8_lossy` — imported like any `core` name:
+`decode_utf8`, `decode_utf8_lossy` — imported like any `builtin` name:
 
 ```rut
 use builtin::{ decode_utf8, decode_utf8_lossy, encode_utf8 };
@@ -150,7 +149,7 @@ once the referent died) — the memory stories live in
 
 ### The builder is a package
 
-Core has no string-building struct: the growable builder lives in the
+builtin has no string-building struct: the growable builder lives in the
 `strbuild` package ([the stdlib
 reference](../reference/stdlib.md#strbuild--the-builder)) —
 `use strbuild::{ StringBuilder }`. For the common accumulator shape you
@@ -159,9 +158,9 @@ the total output.
 
 ### One gated name
 
-`NAN` is core's one root constant, deliberately name-explicit:
+`NAN` is builtin's one root constant, deliberately name-explicit:
 `use builtin::{ NAN };`. The rest of the float family lives one module
-down, in core's `math` — `use builtin::math::{ PI }` or qualified
+down, in builtin's `math` — `use builtin::math::{ PI }` or qualified
 `builtin::math::PI`.
 
 ## `[T]` — the builtin sequence
@@ -474,7 +473,7 @@ entry fn main() {
     let last = v.pop();
     log.info(f"len={v.len()} last={last} first={v[0]}");
 
-    // arrays + str::join from core
+    // arrays + str::join from builtin
     let parts: [str] = ["rut", "runs"];
     log.info(f"joined={str::join(parts)}");
 
@@ -487,7 +486,7 @@ entry fn main() {
     log.info(s);
 
     // the float's own members — the width rides the receiver; the
-    // constants are core's module consts
+    // constants are builtin's module consts
     let d = 2.0f64.sqrt();
     let f = 2.0.sqrt();
     log.info(f"sqrt2 f64~{d} f32~{f} pi={PI}");

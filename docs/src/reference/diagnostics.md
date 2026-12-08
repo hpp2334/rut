@@ -66,10 +66,10 @@ naming the mount edge and the fix
 
 ### Capture — raw pcs, nothing else
 
-`capture_stacktrace() -> StackTrace` (core source over the `core_host`
-host row — import-gated like every core fn:
-`use builtin::{ capture_stacktrace, StackTrace }`) walks the frame stack
-and stores raw frames:
+`StackTrace::capture() -> StackTrace` (a builtin `intrinsic struct`
+member — import-gated like every builtin struct:
+`use builtin::{ StackTrace }`) walks the frame stack and stores raw
+frames:
 
 - the active frame innermost, then every saved frame outward, as
   `(func, call-site pc)` pairs — about 8 bytes per frame;
@@ -79,16 +79,17 @@ and stores raw frames:
   call site;
 - target-independent by construction — the same walk runs on wasm.
 
-The result lives behind a core-private `opaque` field holding a
+The result lives behind the intrinsic struct's hidden `opaque` slot
+(field 0, synthesized by the compiler) holding a
 dedicated immutable trace box: a snapshot, shared
 by handle, safe to store in error tuples. It takes no user impls, and a
 `StackTrace` is not a crossing type — **user code never passes one over
 the host boundary** ([The host boundary](../core-concepts/host-boundary.md)).
 
 ```rut
-// core/src/stacktrace.rut — the surface (bodies elided)
-pub struct StackTrace {
-    h: opaque;                        // core-private: the raw-frame box
+// builtin/src/stacktrace.rut — the surface (the engine hides the slot)
+pub intrinsic struct StackTrace {
+    pub fn capture() -> StackTrace;   // the capture entry
     pub fn len(self) -> i32;          // frame count (innermost first)
     pub fn name(self, i: i32) -> str; // frame i's function name
     pub fn line(self, i: i32) -> i32; // call-site line (0 when stripped)
@@ -160,13 +161,13 @@ the message, and (via `vm.fuel_used`, `heap_usage()`) the budget context
 
 ## Where the surfaces live
 
-- `panic(msg)` — the core intrinsic that raises (import-gated:
+- `panic(msg)` — the builtin intrinsic that raises (import-gated:
   `use builtin::{ panic }`);
   the `[disposal]` marker is the cleanup surface
   ([The Rc heap and destructors](rc-heap.md)).
-- `capture_stacktrace()` and the `StackTrace` struct — import-gated
-  core names: `use builtin::{ capture_stacktrace, StackTrace }`
-  ([core and the swappable
+- `StackTrace::capture()` and the `StackTrace` struct — import-gated
+  builtin names: `use builtin::{ StackTrace }`
+  ([builtin and the swappable
   packages](stdlib.md)).
 - The web runner surfaces the same data in its envelope: `"trap"` beside
   `"err"` ([Loading and the embed loop](loading.md)).

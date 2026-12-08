@@ -115,11 +115,11 @@ launched frame from there.
 
 Two boundaries to keep straight when you read this file:
 
-- **Futures are engine-minted only.** `Future<T>` is a closed source
-  struct in `core`: no public constructor, no contract a user type can
-  name on its head. Its
-  private field holds the engine's frame; the compiler is the struct's
-  one implementer, so a user type cannot BE a future.
+- **Futures are engine-minted only.** `Future<T>` is a closed
+  `intrinsic struct` in `builtin`: no public constructor, no contract a
+  user type can name on its head. The compiler synthesizes the hidden
+  layout slot that holds the engine's frame and is the struct's one
+  implementer, so a user type cannot BE a future.
 - **The file is parse-only** — nothing launches or drives it here.
   The runnable version of the same story is
   [06 — GitHub viewer CLI](06-github-viewer-cli.md), and the model

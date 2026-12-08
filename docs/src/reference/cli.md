@@ -153,11 +153,11 @@ The three created files, for `rut new hello` — all verbatim:
   "format_version": 1,
   "deps": [
     { "pkg": "flow",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/flow.zip",     "sha256": "785025e1d2ec7f8111c7e7bbb6f83ea1c51ed304cd8ee3be681a3b2486dcff29" },
-    { "pkg": "futures",  "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/futures.zip",  "sha256": "735d19bdbcda56c0170e402386d7f7089129f115fb5de7c5f477c5b76519ea5b" },
-    { "pkg": "http",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/http.zip",     "sha256": "afa548909ea11bb5e904178dabbe7955dedd15ffc46f12db95e0dcb5ca15748a" },
+    { "pkg": "futures",  "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/futures.zip",  "sha256": "768c2bf38ae19a44373398d9d71dd8d58ab7b8909a9289fcc6e8503bd34cbe20" },
+    { "pkg": "http",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/http.zip",     "sha256": "2a1f85726cb27b82f412be865c75335bf26cbe6a015f931c267f675d53d8c63f" },
     { "pkg": "ink",      "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/ink.zip",      "sha256": "e061d91fd5e3038cb9c882247268e8fc0de2bdfbd914c39cf058769999cb2887" },
-    { "pkg": "json",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/json.zip",     "sha256": "6c75337597e677953929476a9689cc20057b507aa3d29022457db0342120a22f" },
-    { "pkg": "sse",      "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/sse.zip",      "sha256": "29ff14b34956aca5c621dfd902f4e59947cfe937f39a86281f8462726806d205" },
+    { "pkg": "json",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/json.zip",     "sha256": "33e5561a1338fe33fdd8136179dcca7d8bb81c566da2f56846b116b947bd220d" },
+    { "pkg": "sse",      "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/sse.zip",      "sha256": "65d61f04f69b1ee5f48ce7425f2d9662fbed03f9941091b270a1c05dcc9d278a" },
     { "pkg": "strbuild", "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/strbuild.zip", "sha256": "12cdce62b99386d05013f922010a0f16c34657c771aa5f099001a002befe73e8" }
   ]
 }
@@ -203,12 +203,11 @@ path-targeted (`deps[1].sha256: must be 64 hex digits…`). An empty
 closure still writes the empty-deps lock: the record that the closure
 resolved to nothing.
 
-Every install (`--locked` included) also writes the **core mirror** —
-the two toolchain-embedded trees at `$RUT_HOME/core/` and
-`$RUT_HOME/core_host/`, byte-exact copies of the engine's embedded
-sources, which the editor's stdlib jumps resolve
-against: a missing or skewed copy drops those jumps (never a wrong
-one) until the next install heals it.
+Every install (`--locked` included) also writes the **builtin
+mirror** — the one toolchain-embedded tree at `$RUT_HOME/builtin/`,
+byte-exact copies of the engine's embedded sources, which the editor's
+stdlib jumps resolve against: a missing or skewed copy drops those
+jumps (never a wrong one) until the next install heals it.
 
 The streams: progress on **stderr**, summaries on **stdout** —
 
@@ -382,7 +381,7 @@ stdout.
   injects names the program did not declare: a program that never spells
   `use ink::` gets no logger; one that never offers the async packages
   has no launcher and `await` stays cold-poll inline
-  ([core and the swappable packages](stdlib.md)).
+  ([builtin and the swappable packages](stdlib.md)).
 - The HTTP lane is native-only: the CLI build carries it, wasm builds do
   not.
 - `run` on a module directory is the deployment path for development;

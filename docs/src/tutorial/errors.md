@@ -203,7 +203,7 @@ assert(total == expected, "checksum");  // abort when the condition is false
 ```
 
 A trap's message and a stack trace (opt-in via the gated
-`capture_stacktrace()` — `use builtin::{ capture_stacktrace, StackTrace }`)
+`StackTrace::capture()` — `use builtin::{ StackTrace }`)
 land in the host's diagnostics — see
 [diagnostics, traces, and symbolication](../reference/diagnostics.md).
 

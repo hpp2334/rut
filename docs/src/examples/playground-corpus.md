@@ -64,7 +64,7 @@ in front of a reader.
 
 Output goes through `ink`'s `Logger` (the `log.info` lines above) —
 the same logging surface the std packages use
-([core and the swappable packages](../reference/stdlib.md)).
+([builtin and the swappable packages](../reference/stdlib.md)).
 
 ## Code tour
 

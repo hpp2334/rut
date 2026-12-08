@@ -190,7 +190,7 @@ pipeline lives in the `Doc`.
   either. The face's deps (rut-lsp + the wasm trio) are the layer
   proof: it spells `rut_lsp::{Lsp, env::…}` and nothing else.
 - **The one-world law**: every file in the session's world — the
-  open doc, core's tree, the walked deps, the
+  open doc, builtin's tree, the walked deps, the
   workspace pushes — is
   one `File { doc, stamp, open, decls }` in one `World`
   (rut-lsp's `world/` — the store in its `mod.rs`, the per-node views
@@ -235,7 +235,7 @@ pipeline lives in the `Doc`.
   ├── lib.rs, env.rs        public surface
   ├── actor/                event loop, defer queue, wire
   ├── session.rs            one method per request
-  ├── load/                 dep walk, manifest and lock bridge, core tree
+  ├── load/                 dep walk, manifest and lock bridge, builtin tree
   ├── feature/              analysis, check, hover, definition, references, completion/, signature_help, inlay
   ├── resolve/              cursor, def, walk, scope, exports, member, mods, pkg, ty_infer
   ├── world/                World, File, Stamp, Lane, FileId, DeclMap, views/, ty.rs

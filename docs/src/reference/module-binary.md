@@ -38,8 +38,8 @@ pub struct Program {
 ```
 
 The `Surface` is the export record — functions, constants, types,
-interface declarations, inherent method surfaces, and the names `core`
-publishes. It is how a *using* module binds a *used*
+interface declarations, inherent method surfaces, and the names
+`builtin` publishes. It is how a *using* module binds a *used*
 module's members at compile time, and it is part of the wire format
 too — the surface section rides after `exports`, and decode validates
 every row against the tables above it.

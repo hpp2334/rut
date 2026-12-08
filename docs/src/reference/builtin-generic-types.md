@@ -102,7 +102,8 @@ type term that follows:
 
 ## `Weak<T>` — the weak reference
 
-`Weak<T>` is a core source struct whose private `opaque` field holds an
+`Weak<T>` is a builtin `intrinsic struct` whose hidden `opaque` slot
+(field 0, synthesized by the compiler) holds an
 *unretained* word to a
 referent — a weak never keeps anything alive. The name is
 **import-gated**: spell `use builtin::{ Weak };` or the bare `Weak`
@@ -138,7 +139,7 @@ entry fn main() {
 
 ## Keyed collections
 
-`map<K, V>` is the one keyed collection, and it is a **core primitive**,
+`map<K, V>` is the one keyed collection, and it is a **builtin primitive**,
 not a package struct — its literal/index/compound/pair forms, the closed
 key set, the `?V` aliasing law, and the unit map ("a set is
 `map<K, nil>`") live on

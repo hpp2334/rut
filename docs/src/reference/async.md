@@ -4,7 +4,7 @@ rut's concurrency is **pull-based**. An `async fn` compiles into the
 driven half of a hidden frame type — a **cold future** that only
 progresses when driven. There are no promises, no microtask queue, and
 no implicit scheduling: **the host owns time**. One noun (`Future<T>`,
-a core source struct), one consume law (`await` **or** launch —
+a builtin `intrinsic struct`), one consume law (`await` **or** launch —
 exactly one), one pender (`sleep`; an embedder may mount its own).
 
 | | Push (promises) | rut (poll) |
@@ -20,12 +20,13 @@ exactly one), one pender (`sleep`; an embedder may mount its own).
 Every async producer answers the **same** type: an `async fn` call, an
 `async { }` block, `sleep`, `select2`, `completer` — all `Future<..>`,
 so `await`/`select2`/`launch_future` never ask "which kind".
-`Future<T>` is a **closed** core source struct: its one field (`h`, the
-engine's `opaque` frame) is core-private, its mint constructor
-`fn from_frame(h: opaque)` is not `pub`, and it carries no public
-members — a user type cannot BE a future (the struct carries no
-user-visible contract to implement, and its only construction is the
-compiler's). The hidden
+`Future<T>` is a **closed** builtin `intrinsic struct`: the source
+declares no field and no constructor — the compiler synthesizes exactly
+one private `opaque` slot (field 0) into the compiled type and the
+carried surface, and the engine mints the struct by its type name +
+slot 0, sealing the frame there. It carries no public members — a user
+type cannot BE a future (the struct carries no user-visible contract to
+implement, and its only construction is the compiler's). The hidden
 frame is representation; the handle is the surface.
 
 ## `async fn`, `async { }`, and `await`
@@ -104,10 +105,10 @@ Rules:
 
 ## The cx protocol
 
-`RunContext` — a core source struct, injected by the weave, its private
-field holding the frame token — carries two reads, usable as plain data
-inside any async body. Both are host calls (`core_host`'s
-`run_checkpoint`/`run_cancelled`), so a checkpoint costs one native call:
+`RunContext` — a builtin `intrinsic struct`, injected by the weave —
+carries two reads, usable as plain data inside any async body. Both are
+compiler-lowered over the hidden slot (the engine's own internal rows),
+so a checkpoint costs one native call:
 
 | Read | Answers |
 |---|---|

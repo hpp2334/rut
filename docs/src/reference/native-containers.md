@@ -131,11 +131,11 @@ Guards live on the store entry and clear on return; to keep data, copy
 ## In-tree consumers
 
 - **the logger** — `ink_host`'s two host fns behind `ink`'s `Logger` wrapper
-  struct ([core and the swappable packages](stdlib.md)).
+  struct ([builtin and the swappable packages](stdlib.md)).
 - **keyed collections are primitives, not host state** —
   `map<K, V>` lives in the VM (the table, its hash words, and the key
   admission law are the engine's own), so there is no host package, no
   crossing, and no `opaque` key/value box. A set is `map<K, nil>`
   ([primitive types](primitive-types.md#keyed-tables--mapk-v)).
 - **`json`**'s container wrappers are json's own rut source over the
-  same packages ([core and the swappable packages](stdlib.md)).
+  same packages ([builtin and the swappable packages](stdlib.md)).

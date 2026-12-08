@@ -1,10 +1,15 @@
-# core and the swappable packages
+# builtin and the swappable packages
 
 The standard library splits in two:
 
-- **`core`** — the only standard. Ordinary rut source (a lib) over the
-  engine's `core_host` host pkg: auto-offered to every compilation unit,
-  so no manifest declares it and no run offers it.
+- **`builtin`** — the language's one engine surface. A single package,
+  embedded in the toolchain, mounted into every compilation unit, and
+  mirrored to the store (`$RUT_HOME/builtin/`). Its source IS its
+  surface: the boot primitives, the five intrinsic structs, the
+  intrinsic fns, `NAN`, and the math constants. The compiler is their
+  implementer; there is no second signature table and no second host
+  package. A user manifest may not name or depend on `builtin` — the
+  package name is reserved.
 - **the swappable packages** — in-tree rut/host packages that a module
   declares in its manifest `deps`
   ([project structure](project-structure.md)). The community may replace
@@ -14,30 +19,30 @@ Anything else — `gfx`, `imaging`, your own `my_map` — is an **embedder
 package**: a declaration file plus Rust bodies registered the same way
 ([embedding and native modules](embedding.md)).
 
-## core — the primitive set and its source
+## builtin — the primitive set and its source
 
-`core` is two packages, embedded in the toolchain and mirrored to the
-store (`$RUT_HOME/core/` and `$RUT_HOME/core_host/`):
+`builtin` is ONE package, embedded in the toolchain and mirrored to the
+store (`$RUT_HOME/builtin/`):
 
 | package | kind | carries |
 |---|---|---|
-| `core_host` | host pkg | the engine's stateful rows: `capture_stacktrace` + the `trace_*` reads, `weak_new`/`weak_upgrade`, `run_checkpoint`/`run_cancelled`, `disposal_context` — crossing primitives/`str`/`bytes`/`opaque`/`?T` only |
-| `core` | lib (rut source) | the primitives, the five structs, the intrinsic fns, and the float constants (`NAN` + the `math` family) — over `core_host` |
+| `builtin` | engine surface (rut source) | the primitives, the five intrinsic structs (`Future<T>`, `RunContext`, `DisposalContext`, `StackTrace`, `Weak<T>`), the intrinsic fns, and the constants (`NAN` + the `math` family); auto-mounted into every compilation unit |
 
-The **name prelude is exactly the primitive items**: `primitive str`,
-`primitive bytes`, `primitive opaque`, and the integer widths' bodies
-are a top-level item in core's source, ambient by kind, in scope in
-every compilation unit with no `use` needed — their member contracts
-included. (`typeid T` and `str(x)` are compiler syntax folded before
-name resolution — not prelude names.) Everything a program *calls* is
-core's `pub` surface and resolves only through `use builtin::{ .. }` — the
+The **name prelude is exactly the primitive items**: `intrinsic
+primitive str`, `intrinsic primitive bytes`, `intrinsic primitive
+opaque`, and the integer and float widths' bodies are top-level items
+in builtin's source, ambient by kind, in scope in every compilation
+unit with no `use` needed — their member contracts included. (`typeid T`
+and `str(x)` are compiler syntax folded before name resolution — not
+prelude names.) Everything a program *calls* is builtin's `pub`
+surface and resolves only through `use builtin::{ .. }` — the
 import-gated spellings: `panic`, the codec family
-(`encode_utf8`/`decode_utf8`/`decode_utf8_lossy`),
-`capture_stacktrace`, and the constant `NAN`, plus every opt-in
-struct — the stack snapshot `StackTrace`, the disposal context
-`DisposalContext`, the weak reference `Weak<T>`, and the async
-pair (`Future<T>`, `RunContext`). The engine's weave itself never
-needs the import, only source that spells the names (a `cx: T`
+(`encode_utf8`/`decode_utf8`/`decode_utf8_lossy`), `StackTrace` (whose
+`StackTrace::capture()` is the capture entry), and the constant `NAN`,
+plus every opt-in struct — the stack snapshot `StackTrace`, the
+disposal context `DisposalContext`, the weak reference `Weak<T>`, and
+the async pair (`Future<T>`, `RunContext`). The engine's weave itself
+never needs the import, only source that spells the names (a `cx: T`
 parameter, a launcher's `f: Future<T>`, a `downcast<Future<..>>`).
 The `[disposal]` marker needs
 NO import — the marker word is the designation, not a name. The
@@ -55,7 +60,7 @@ All import-gated — `use builtin::{ .. }` names them:
 | `encode_utf8(s: str) -> bytes` | the UTF-8 octets of `s` |
 | `decode_utf8(b: bytes) -> (?str, ?str)` | STRICT decode: success `(str, nil)`, failure `(nil, "invalid UTF-8 at octet {i}")` — exactly one leg non-nil |
 | `decode_utf8_lossy(b: bytes) -> str` | the lossy decode — invalid bytes yield U+FFFD |
-| `capture_stacktrace() -> StackTrace` | opt-in stack snapshot: raw frames only, symbols resolved lazily per access |
+| `StackTrace::capture() -> StackTrace` | opt-in stack snapshot (the `StackTrace` struct's own capture entry): raw frames only, symbols resolved lazily per access |
 | `str::from_code(n: u32) -> str` | the 1-codepoint string |
 
 `str::join(parts: [str]) -> str` is a `str` **type-method** — ambient
@@ -64,7 +69,7 @@ with the primitive, no `use` needed — joining the elements in one pass.
 ### Primitives and their members
 
 ```rut
-primitive str {
+intrinsic primitive str {
     fn len(self) -> i32;                     // codepoints
     fn code_at(self, i: i32) -> u32;         // the codepoint at index i
                                              // (traps out of bounds)
@@ -74,7 +79,7 @@ primitive str {
                                              // test the window
 }
 
-primitive bytes {
+intrinsic primitive bytes {
     fn len(self) -> i32;                     // octets
     fn slice(self, from: i32, to: i32) -> bytes; // O(1) view [from, to),
                                              // OCTET bounds — the result is
@@ -87,7 +92,7 @@ primitive bytes {
 // encode_utf8(s) -> bytes, decode_utf8(b) -> (?str, ?str) (strict),
 // decode_utf8_lossy(b) -> str — `use builtin::{ .. }` resolves them.
 
-primitive opaque {
+intrinsic primitive opaque {
     fn downcast<T>(o: Self) -> ?T;           // nil on mismatch; the checked recovery
 }
 ```
@@ -99,15 +104,16 @@ import-gated — `use builtin::{ Weak }`) ([opaque](opaque.md),
 
 ### Classes
 
-The five are plain source structs in `core`: a private field holds an
-`opaque` payload the engine mints, so user code cannot construct one.
-The engine (generated code included) is core's implementer and reaches
-the private constructors; `capture_stacktrace` is core source over the
-`core_host` row.
+The five are `intrinsic struct`s in `builtin`: the source declares no
+field and no public constructor, every member is bodiless
+(`pub fn ..;`), and the compiler lowers each member. The layout is the
+engine's — the compiler synthesizes exactly one private `opaque` slot
+(field 0) into the compiled type and the carried surface, so the source
+shows no field. The engine mints each struct by its type name + slot 0.
 
 | struct | members |
 |---|---|
-| `StackTrace` | `len() -> i32`, `name(i) -> str`, `line(i) -> i32`, `col(i) -> i32`, `render() -> str` — **import-gated** with `capture_stacktrace`: `use builtin::{ capture_stacktrace, StackTrace }` |
+| `StackTrace` | `StackTrace::capture()` plus `len() -> i32`, `name(i) -> str`, `line(i) -> i32`, `col(i) -> i32`, `render() -> str` — **import-gated**: `use builtin::{ StackTrace }` |
 | `Weak<T>` | `Weak::new(v)` (traps at runtime on nil and on a non-reference `T`), `upgrade() -> ?T` — `nil` once the referent died. **import-gated** — `use builtin::{ Weak }` |
 | `DisposalContext` | no public members — the engine-minted parameter of a `[disposal]` member; it exists so the context can grow without touching the marker's signature |
 
@@ -119,8 +125,8 @@ interface machinery behind them:
 | contract | spelling | notes |
 |---|---|---|
 | `[disposal]` | `fn <free>(self, cx: DisposalContext)` in the type's body | the cell-death contract: the engine calls it at refcount zero ([the Rc heap](rc-heap.md)); `DisposalContext` is **import-gated** — `use builtin::{ DisposalContext }`. The one marker — every other bracket word refuses: "`[fragile]` is not a designated surface — the only marker is `[disposal]`" |
-| `Future<T>` | a source struct — `core`'s private field holds the frame | every async producer's answer ([async and await](async.md)); **import-gated** — `use builtin::{ Future }` (a launcher's `f: Future<T>`, `downcast<Future<..>>`). No public constructor or user-writable members — the compiler mints it through core's private `from_frame` |
-| `RunContext` | a source struct — `checkpoint() -> u32`, `cancelled() -> bool`, host calls over the frame token | the cx the weave INJECTS into every async body; **import-gated** — `use builtin::{ RunContext }` (a `cx` probe's type). No public constructor — the compiler mints it per async call |
+| `Future<T>` | an `intrinsic struct` — the hidden slot holds the frame | every async producer's answer ([async and await](async.md)); **import-gated** — `use builtin::{ Future }` (a launcher's `f: Future<T>`, `downcast<Future<..>>`). No public constructor or user-writable members — the engine mints the struct by its type name + slot 0 |
+| `RunContext` | an `intrinsic struct` — `checkpoint() -> u32`, `cancelled() -> bool`, compiler-lowered over the hidden slot | the cx the weave INJECTS into every async body; **import-gated** — `use builtin::{ RunContext }` (a `cx` probe's type). No public constructor — the engine mints it per async call |
 
 The ENGINE weaves without any of them — async frames, the minted cx,
 and the fused `for..of` loops never consult user scope: a module that
@@ -140,8 +146,8 @@ Ambient like the primitives themselves: `x.wrapping_add(y)` needs no
 
 ### Constants
 
-The float constants are core's own — ordinary module consts over f64
-literals, no package anywhere. `NAN` rides core's root re-export,
+The float constants are builtin's own — ordinary module consts over f64
+literals, no second table anywhere. `NAN` rides builtin's root re-export,
 behind `use builtin::{NAN}`; the `math` family rides its module path —
 import-gated `use builtin::math::{ PI }` or qualified `builtin::math::PI`.
 The family is f64-only: the width falls out of the float members
@@ -167,7 +173,7 @@ declaration surface whose bodies the embedder binds.
 | `sse` | rut pkg (over `http` + `futures`) | the WHATWG `text/event-stream` surface — `EventSource` reconnects + `SseParser` |
 | `bench-cross` | host pkg | the crossing-tax benchmark rows |
 
-Keyed collections are **not** a package: `map<K, V>` is a core boot
+Keyed collections are **not** a package: `map<K, V>` is a builtin boot
 primitive — the literal/index/compound/pair forms, the closed key set,
 and the "a set is `map<K, nil>`" rule live on
 [Primitive types](primitive-types.md#keyed-tables--mapk-v).
@@ -315,8 +321,9 @@ entry fn main() {
 
 Float math is the float primitives' own ambient member surface — there
 is no package, no `use`, and no host binding anywhere. The members are
-declared on `primitive f32` / `primitive f64` in core's own source, the
-compiler lowers every call to a per-width native (`CallNat`) — the
+declared on `intrinsic primitive f32` / `intrinsic primitive f64` in
+builtin's own source, the compiler lowers every call to a per-width
+native (`CallNat`) — the
 width is the RECEIVER's, so `2.0f64.sqrt()` is the f64 row and
 `2.0.sqrt()` the f32 row (unsuffixed literals default f32) — and the
 engine executes the row exactly like every other native member
@@ -328,11 +335,11 @@ engine executes the row exactly like every other native member
 arguments and answer. `atan2`'s receiver is the `y` of `atan2(y, x)`;
 `fma` is the fused multiply-add; `signum` keeps the JS `Math.sign` law
 (`±0` stay `0`, NaN passes through). Constants: the `math` family is
-core's, spelled `use builtin::math::{ PI }` or qualified `builtin::math::PI`
+builtin's, spelled `use builtin::math::{ PI }` or qualified `builtin::math::PI`
 — f64-only, 14 rows (`PI`, `TAU`, `E`, `SQRT_2`, `LN_2`, `LN_10`,
 `LOG2_E`, `LOG10_E`, `INFINITY`, `NEG_INFINITY`, `EPSILON`, `MAX`,
 `MIN`, `MIN_POSITIVE` — `inf`/`-inf` for the non-finite pair; no f32
-constants exist). Integer numeric methods are core's too — every
+constants exist). Integer numeric methods are builtin's too — every
 primitive's members live on the primitive's own body.
 
 ### `json` — the serde package
@@ -406,7 +413,7 @@ member/element after the first requires one.
   primitive, so the wrappers' `use` heads resolve in every consumer's
   closure ([dependency kinds](dependency-kinds.md)).
 - The writer accumulates through `strbuild`'s `StringBuilder`; the reader
-  rides the core `code_at`/`starts_with` primitives and O(1) string
+  rides the builtin `code_at`/`starts_with` primitives and O(1) string
   views.
 
 ### `strbuild` — the builder
@@ -415,7 +422,7 @@ The builder is a host package now (the `ink`/`Logger` pattern): the
 `strbuild_host` decl pkg declares the five rows (`sb_new` / `sb_push` /
 `sb_push_code` / `sb_len` / `sb_finish`, registered under the
 pkg-name scope), and the `strbuild` package wraps them in the
-`StringBuilder` struct. Core ships no string-building machinery; offering
+`StringBuilder` struct. builtin ships no string-building machinery; offering
 strbuild pairs with the bodies:
 
 ```rut
@@ -588,12 +595,12 @@ For the common accumulator shape no builder is needed at all:
 
 ## Offering
 
-- `core` is auto-offered — every compilation unit is offered core's compiled
-  surface, and `core`'s own manifest declares its `core_host` dep. Float
-  math needs no offer at all: the members live on the float primitives
-  and the engine executes them
-  ([the float math surface](#the-float-math-surface)). The async pair is
-  an ordinary tree package: the host offers it
+- `builtin` is auto-mounted — every compilation unit is offered the
+  engine's own compiled surface, and the package name is reserved
+  against user packages. Float math needs no offer at all: the members
+  live on the float primitives and the engine executes them
+  ([the float math surface](#the-float-math-surface)). `futures` is an
+  ordinary tree package: the host offers it
   (`rut_native::tree_pkg(..)`) when the program's surface names it,
   and binds the bodies (`rut_std::async_host::pkg()`) on the chain
   ([embedding](embedding.md)).

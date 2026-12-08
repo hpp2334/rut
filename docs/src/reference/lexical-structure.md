@@ -70,12 +70,13 @@ Contextual words — ordinary identifiers elsewhere:
 | `as` | the numeric cast (`x as u32`) |
 | `super` | only inside `pub(super)` |
 | `break` / `continue` | loop control — exit the loop / next iteration (see [Control flow and when](control-flow.md)) |
-| `host` | a host pkg's row — `host fn` / `host struct`, declaration files only (see [Host fns and declaration files](host-fns.md)) |
+| `host` | the embedder's linkage — `host fn` / `host struct`, declaration files only (see [Host fns and declaration files](host-fns.md)) |
+| `intrinsic` | the engine's linkage — `intrinsic fn` / `intrinsic struct` / `intrinsic primitive`, legal only in `builtin` (see [Host fns and declaration files](host-fns.md)) |
 | `impl` | the head's interface clause — `struct C impl I, J { .. }` / `struct S impl I { .. }`, after the generics/`requires`; outside a type head the word is unclaimed (see [Interfaces and dispatch](interfaces.md)) |
-| `primitive` | core's ambient boot vocabulary — `primitive <boot> { .. }`, a top-level item legal only in `core` ([host fns](host-fns.md)) |
+| `primitive` | the boot vocabulary — `intrinsic primitive <boot> { .. }`, a top-level item legal only in `builtin` ([host fns](host-fns.md)) |
 | `disposal` | the one bracket marker — `[disposal] fn` designates a body method as the cell-death hook (before visibility: `[disposal] pub fn ..`); the set is closed and engine-owned, every other bracket word refused ([interfaces](interfaces.md)) |
 
-`panic(msg)` is an import-gated core fn — `use builtin::{ panic };`
+`panic(msg)` is an import-gated builtin fn — `use builtin::{ panic };`
 resolves it — not a keyword.
 
 There is NO reserved-word hard-ban left: every word the lexer scans is

@@ -117,8 +117,8 @@ end `.zip` — there is no second transport and no wire pair:
 
 ### The std tree on jsDelivr
 
-**Which kind, when.** The toolchain's standard packages (`core`,
-`ink`, `flow`, `json`, …) are consumed as **url rows pinned by the
+**Which kind, when.** The toolchain's swappable standard packages
+(`ink`, `flow`, `json`, …) are consumed as **url rows pinned by the
 project's `rut.lock`** from this CDN — that is the recommended import
 for everything the toolchain ships. A `path` row is for **your own
 local packages**: a sibling directory in the same project (the modules
@@ -199,13 +199,13 @@ B's mounted rows — but nameability belongs to the consumer's own
 manifest: a package may `use` exactly the heads it declares itself,
 
 ```text
-deps ∪ (dev-deps, only when the package is the program root) ∪ core
+deps ∪ (dev-deps, only when the package is the program root) ∪ builtin
 ```
 
-— and there is no ambient tier. `core` rides unconditionally (the
-graph threads core's compiled surface into every unit, and the resolver
-passes the `core` head without a row); every other head must be the consumer's
-own declaration. Over-declaring stays legal — the law bounds uses by
+— and there is no ambient tier. `builtin` rides unconditionally (the
+graph threads the engine's compiled surface into every unit, and the
+resolver passes the `builtin` head without a row); every other head
+must be the consumer's own declaration. Over-declaring stays legal — the law bounds uses by
 declarations, never declarations by uses — so a row naming a head the
 source never spells is inert.
 

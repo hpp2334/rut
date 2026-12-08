@@ -6,8 +6,8 @@ Each surface declaration has one implementer:
 |---|---|---|
 | `host fn` / `host struct` | the **embedding Rust** — a typed registration | the load-time contract (below) |
 | `entry fn` | a **lib's own rut source** — a body | nothing; the embedder looks the name up |
-| `primitive <boot> { .. }` | **core** — the ambient boot vocabulary, compiler-lowered | nothing; the decl is core's member contract |
-| a bodyless `pub fn` in `core` | **core's compiler lane** — a lowered intrinsic | nothing; the gate is the `use` line |
+| `intrinsic primitive <boot> { .. }` | the **compiler** — the ambient boot vocabulary | nothing; the decl is the primitive's member contract |
+| `intrinsic fn` / `intrinsic struct` | the **compiler** — a lowered intrinsic, legal only in `builtin` | nothing; the gate is the `use` line |
 
 rut→rut names resolve through use paths
 ([modules and visibility](modules-and-visibility.md)); host→rut entry
@@ -55,10 +55,11 @@ time; the compiler type-checks calls against them. A host pkg packs into a
 source zip like any dep — its `.d.rut` surface rides under `src/`
 ([source packages and the source zip](source-zip.md)).
 
-The engine itself is a host pkg: `core_host` carries the stateful rows
-(stack capture, weak cells, the run-context probes, the disposal token),
-and `core` beside it is an ordinary lib written over those rows
-([core and the swappable packages](stdlib.md)).
+The engine's own surface is not a host pkg: `builtin` is one package of
+`intrinsic` declarations — `intrinsic fn`, `intrinsic struct`, and
+`intrinsic primitive` — that the compiler implements. `host` stays the
+embedder's linkage; it is never used for the language's own rows
+([builtin and the swappable packages](stdlib.md)).
 
 ## The surface grammar
 
@@ -71,8 +72,9 @@ host struct Name { fields }           // flat record; every field a crossing
                                       // initializers — the shape IS the
                                       // whole surface
 
-// core's source only — the ambient boot vocabulary
-primitive str {                       // a top-level item; no visibility, and
+// builtin's source only — the engine surface
+intrinsic fn panic(msg: str) -> nil;  // compiler-lowered; no body
+intrinsic primitive str {             // a top-level item; no visibility, and
     fn len(self) -> i32;              // the name binds in every unit
     fn join(parts: [str]) -> str;     // a type-method (no `self`)
 }
@@ -92,9 +94,9 @@ Rules:
   loud load error: *a host surface declares `pub host fn` rows only;
   the host-surface const lane is gone (declare the constants in a lib
   module, as ordinary module consts)*. Constants are a lib's
-  vocabulary: core's `NAN` and the `math` family are the shape —
+  vocabulary: builtin's `NAN` and the `math` family are the shape —
   declared `pub const` in a module, bound through `use`
-  ([core and the swappable packages](stdlib.md)). The manifest's old
+  ([builtin and the swappable packages](stdlib.md)). The manifest's old
   `consts` table is retired too: the key refuses loudly on the ONE
   grammar, every lane (directory door, source-zip reader, zip boundary —
   nothing old mounts; stale bytes re-pack).
@@ -102,19 +104,25 @@ Rules:
   resolution as an unknown type — there is no `any` type to write.
   Seal polymorphic values with `opaque(v)` / `opaque::downcast<T>(v)`
   ([opaque](opaque.md)).
-- **`primitive` is core's boot vocabulary** — the one item only `core`
-  spells: `primitive str { .. }`, `primitive i32 { .. }`. It is a
-  top-level item, takes no visibility and no modifier, and its names
-  are ambient by kind. A `primitive` outside `core` is a compile error.
-- **A bodyless `pub fn` in core is a compiler-lowered intrinsic** —
+- **`intrinsic primitive` is builtin's boot vocabulary** — the one item
+  only `builtin` spells: `intrinsic primitive str { .. }`,
+  `intrinsic primitive i32 { .. }`. It is a top-level item, takes no
+  visibility and no modifier, and its names are ambient by kind. A bare
+  `primitive` or an `intrinsic primitive` outside `builtin` is a
+  compile error.
+- **An `intrinsic fn` in builtin is a compiler-lowered intrinsic** —
   `panic` and the codec family (`encode_utf8`, `decode_utf8`,
-  `decode_utf8_lossy`) are core source with no body; the compiler
-  lowers them and the gate is the `use` line. Outside `core` a
-  bodyless fn is a compile error: *a bodyless fn is core's intrinsic
-  surface — spell a body or declare a `host fn`*. Stateful engine
-  objects are the other lane: `core_host`'s `host fn` rows.
+  `decode_utf8_lossy`) are builtin source with no body; the compiler
+  lowers them and the gate is the `use` line. Outside `builtin` an
+  `intrinsic` declaration is a compile error, and an ordinary bodyless
+  fn is a compile error too: *a bodyless fn is builtin's intrinsic
+  surface — spell a body or declare a `host fn`*. The engine's
+  stateful members are the intrinsic structs' bodiless methods
+  (`StackTrace::capture`, `Weak::upgrade`, the `RunContext` probes) —
+  the compiler-owned lowering table implements them; no host row is
+  declared for the language's own surface.
 
-Core's `pub` names — the intrinsics and the structs — are **import-gated**:
+builtin's `pub` names — the intrinsics and the structs — are **import-gated**:
 they resolve only through `use builtin::{ .. }`, the way a package's names
 do. Using one without the use line is a resolution miss that names the
 fix, never a bare "unknown name":
@@ -123,12 +131,12 @@ fix, never a bare "unknown name":
 `Future` is not in scope — `use builtin::{ Future }`
 ```
 
-The engine's weave never consults the gate — it keys on core's
+The engine's weave never consults the gate — it keys on builtin's
 well-known symbols — so a module with no imports still iterates,
 awaits, and launches; only spelling a name in source gates. The
 ambient names (the primitive items) are the other set: vocabulary by
-kind, no `use` ever, and an unused name in a `use core` line stays a
-lint, not an error ([core and the swappable packages](stdlib.md)).
+kind, no `use` ever, and an unused name in a `use builtin` line stays a
+lint, not an error ([builtin and the swappable packages](stdlib.md)).
 
 - **`opaque` wraps native state; `host struct` is a record surface.**
   Native state crosses as an `opaque` handle, and rut wraps the handle in
@@ -343,7 +351,7 @@ headers) finds no slot: the disclosed best-effort law above. The
 contract and the embedder-side doors are in
 [embedding and native modules](embedding.md#the-std-http-lane--your-own-transport-pkg_over);
 the rut-side disclosures are in
-[core and the swappable packages](stdlib.md#async-http-and-sse).
+[builtin and the swappable packages](stdlib.md#async-http-and-sse).
 
 ## Declaration files as artifacts
 
