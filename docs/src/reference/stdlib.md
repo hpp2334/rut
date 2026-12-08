@@ -60,8 +60,12 @@ All import-gated — `use builtin::{ .. }` names them:
 | `encode_utf8(s: str) -> bytes` | the UTF-8 octets of `s` |
 | `decode_utf8(b: bytes) -> (?str, ?str)` | STRICT decode: success `(str, nil)`, failure `(nil, "invalid UTF-8 at octet {i}")` — exactly one leg non-nil |
 | `decode_utf8_lossy(b: bytes) -> str` | the lossy decode — invalid bytes yield U+FFFD |
-| `StackTrace::capture() -> StackTrace` | opt-in stack snapshot (the `StackTrace` struct's own capture entry): raw frames only, symbols resolved lazily per access |
 | `str::from_code(n: u32) -> str` | the 1-codepoint string |
+
+`StackTrace::capture() -> StackTrace` is the `StackTrace` struct's own
+capture entry — import the struct (`use builtin::{ StackTrace }`) and
+call the associated fn: raw frames only, symbols resolved lazily per
+access (see [Classes](#classes)).
 
 `str::join(parts: [str]) -> str` is a `str` **type-method** — ambient
 with the primitive, no `use` needed — joining the elements in one pass.

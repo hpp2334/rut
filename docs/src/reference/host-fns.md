@@ -115,8 +115,8 @@ Rules:
   `decode_utf8_lossy`) are builtin source with no body; the compiler
   lowers them and the gate is the `use` line. Outside `builtin` an
   `intrinsic` declaration is a compile error, and an ordinary bodyless
-  fn is a compile error too: *a bodyless fn is builtin's intrinsic
-  surface — spell a body or declare a `host fn`*. The engine's
+  fn is a compile error too: *a bodyless fn is the engine's — declare it
+  `intrinsic`, or spell a body*. The engine's
   stateful members are the intrinsic structs' bodiless methods
   (`StackTrace::capture`, `Weak::upgrade`, the `RunContext` probes) —
   the compiler-owned lowering table implements them; no host row is

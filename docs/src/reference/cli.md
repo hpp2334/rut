@@ -205,7 +205,7 @@ resolved to nothing.
 
 Every install (`--locked` included) also writes the **builtin
 mirror** — the one toolchain-embedded tree at `$RUT_HOME/builtin/`,
-byte-exact copies of the engine's embedded sources, which the editor's
+a byte-exact copy of the engine's embedded sources, which the editor's
 stdlib jumps resolve against: a missing or skewed copy drops those
 jumps (never a wrong one) until the next install heals it.
 

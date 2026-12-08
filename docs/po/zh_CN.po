@@ -820,13 +820,13 @@ msgid ""
 "dependency-kinds.md)), since every rut program is a module directory ([your "
 "first rut program](first-program.md))."
 msgstr ""
-"这个二进制内嵌了整个引擎：词法分析器、语法分析器、编译器、类型化字节码和VM。"
-"工具链的标准包（`builtin`、`ink`、`json`、`strbuild`……）以源码压缩包（source "
-"zip）的形式发布在jsDelivr 上——源码用你的工具链编译，所以被固定的压缩包绝不会"
-"像编译后 IR 那样过时。程序写下 `use ink::{ Logger};`，清单里的 `deps` 行就从 "
-"CDN 挂载这个包，固定值由项目的 `rut.lock`携带（[依赖种类](../reference/"
-"dependency-kinds.md)）；每个 rut 程序都是一个模块目录（[你的第一个 rut程序]"
-"(first-program.md)）。"
+"这个二进制内嵌了整个引擎：词法分析器、语法分析器、编译器、类型化字节码和 VM。"
+"引擎表面是 `builtin`（挂载进每个程序）；可换的标准包（`ink`、`json`、"
+"`strbuild`……）以源码压缩包（source zip）的形式发布在 jsDelivr 上——源码用你的"
+"工具链编译，所以被固定的压缩包绝不会像编译后 IR 那样过时。程序写下 `use ink::"
+"{ Logger };`，清单里的 `deps` 行就从 CDN 挂载这个包，固定值由项目的 "
+"`rut.lock` 携带（[依赖种类](../reference/dependency-kinds.md)）；每个 rut 程"
+"序都是一个模块目录（[你的第一个 rut 程序](first-program.md)）。"
 
 #: src/quick-start/installation.md:199
 msgid "Try it:"
@@ -5549,8 +5549,8 @@ msgid ""
 "diagnostics.md)."
 msgstr ""
 "陷阱的消息与栈追踪（可通过把守的 `StackTrace::capture()` 选择启用——`use "
-"builtin::{ StackTrace::capture, StackTrace }`）会进入宿主的诊断信息——参见[诊"
-"断、追踪与符号化](../reference/diagnostics.md)。"
+"builtin::{ StackTrace }`）会进入宿主的诊断信息——参见[诊断、追踪与符号化](../"
+"reference/diagnostics.md)。"
 
 #: src/tutorial/errors.md:210
 msgid "Erasure when you truly need it"
@@ -6745,10 +6745,10 @@ msgid ""
 "([project structure](../reference/project-structure.md)). Any of them can be "
 "replaced wholesale; the engine knows none of their names."
 msgstr ""
-"标准库一分为二。**`builtin`** 是唯一真正的标准——一个 lib 包，其源码依赖引擎"
-"的 `builtin` 宿主包，被自动 offer 给每个编译单元。它的_环境性的_一半是名字前"
-"奏——恰好是那些原语条目：原语及其成员，在每个编译单元内都在作用域中，无需 "
-"`use`。程序_调用_的一切——`panic`、`str`↔`bytes` 编解码 fn、"
+"标准库一分为二。**`builtin`** 是语言的引擎表面——一个由编译器实现的 "
+"`intrinsic` 声明组成的包，被自动挂载进每个编译单元并对用户包保留。它的_环境性"
+"_一半是名字前奏——恰好是那些原语条目：原语及其成员，在每个编译单元内都在作用域"
+"中，无需 `use`。程序_调用_的一切——`panic`、`str`↔`bytes` 编解码 fn、"
 "`StackTrace::capture`——外加每个可选结构体都是 builtin 的 `pub` 表面，**导入把"
 "守**：只能经 `use builtin::{ .. }` 解析。其余则是一组随工具链树分发的**可换包"
 "**——想用某个包的程序要明说：源码里写一行 `use`，在它的 `rut.jsonc` 里加一条 "
@@ -7027,10 +7027,10 @@ msgid ""
 "`builtin::math::PI`."
 msgstr ""
 "`NAN` 是 builtin 唯一根常量，刻意要求显式点名：`use builtin::{ NAN };`。浮点"
-"家族的其余成员住在低一层的模块里，位于builtin 的 `math`——`use builtin::math::"
-"{ PI }` 或限定名 `core::math::PI`。"
+"家族的其余成员住在低一层的模块里，位于 builtin 的 `math`——`use "
+"builtin::math::{ PI }` 或限定名 `builtin::math::PI`。"
 
-#: src/tutorial/stdlib.md:166 src/reference/stdlib.md:214
+#: src/tutorial/stdlib.md:166 src/reference/stdlib.md:218
 msgid "`[T]` — the builtin sequence"
 msgstr "`[T]` —— 内置序列"
 
@@ -7182,7 +7182,7 @@ msgstr ""
 "没有 set 类型，也没有集合字面量简写。构造拼写 `map<K, V>{}` 或 `map<K, "
 "V>::new()`；`with_capacity(n)` 仍是命名构造。"
 
-#: src/tutorial/stdlib.md:241 src/reference/stdlib.md:233
+#: src/tutorial/stdlib.md:241 src/reference/stdlib.md:237
 msgid "`flow` — the push pipeline"
 msgstr "`flow` —— 推送管线"
 
@@ -8812,7 +8812,9 @@ msgid ""
 "`intrinsic struct`s in `builtin`: the compiler synthesizes their hidden "
 "layout slot and the engine mints them, so no user spelling can become one."
 msgstr ""
-"**封闭结构体 = 引擎值**——`Future<T>` 与 `RunContext` 是 `builtin` 里的封闭 `intrinsic struct`：编译器合成它们的隐藏布局槽位，引擎铸造它们，因此任何用户拼写都无法成为其中之一。"
+"**封闭结构体 = 引擎值**——`Future<T>` 与 `RunContext` 是 `builtin` 里的封闭 "
+"`intrinsic struct`：编译器合成它们的隐藏布局槽位，引擎铸造它们，因此任何用户"
+"拼写都无法成为其中之一。"
 
 #: src/core-concepts/interfaces-and-dispatch.md:35
 msgid "And the corollaries that keep the model honest:"
@@ -9281,7 +9283,13 @@ msgid ""
 "cx. See [the async model](async-model.md), [interfaces](../reference/"
 "interfaces.md), and [the Rc heap](../reference/rc-heap.md)."
 msgstr ""
-"引擎自己的契约独立存在——没有多态机制，没有成员集检查：唯一的括号标记 `[disposal]` 指定一个主体方法（每个结构体一个，签名按契约检查——经指定槽位分派，绝不查 itable），async 协议则住在 `builtin` 的两个封闭 `intrinsic struct` 上，`Future<T>` 与 `RunContext`。intrinsic 链接就是那面墙：它们的隐藏布局槽位属于引擎，编译器是 builtin 的实现者，所以用户类型无法_成为_其中之一——只有它铸造携带帧的 future 与 cx。参见[异步模型](async-model.md)、[接口](../reference/interfaces.md)与[Rc 堆](../reference/rc-heap.md)。"
+"引擎自己的契约独立存在——没有多态机制，没有成员集检查：唯一的括号标记 "
+"`[disposal]` 指定一个主体方法（每个结构体一个，签名按契约检查——经指定槽位分"
+"派，绝不查 itable），async 协议则住在 `builtin` 的两个封闭 `intrinsic "
+"struct` 上，`Future<T>` 与 `RunContext`。intrinsic 链接就是那面墙：它们的隐藏"
+"布局槽位属于引擎，编译器是 builtin 的实现者，所以用户类型无法_成为_其中之一——"
+"只有它铸造携带帧的 future 与 cx。参见[异步模型](async-model.md)、[接口](../"
+"reference/interfaces.md)与[Rc 堆](../reference/rc-heap.md)。"
 
 #: src/core-concepts/interfaces-and-dispatch.md:268
 msgid "Equality is not an interface"
@@ -9338,7 +9346,11 @@ msgid ""
 "no microtask queue, and no implicit scheduling: **the host owns time**, and "
 "nothing runs unless the driving loop runs it."
 msgstr ""
-"rut 的并发是**拉取式**的，建立在一个名词上：`Future<T>`——`builtin` 里的一个封闭 `intrinsic struct`，仅由引擎铸造。调用 `async fn`（或求值一个 `async { }` 块）什么都不运行——它产出一个冷 future。future 在某物_驱动_它时才运行：另一个 async 体内的 `await`，或一次对 VM 队列的启动。没有 promise、没有微任务队列、没有隐式调度：**时间由宿主拥有**，除非驱动循环运行它，否则什么都不运行。"
+"rut 的并发是**拉取式**的，建立在一个名词上：`Future<T>`——`builtin` 里的一个封"
+"闭 `intrinsic struct`，仅由引擎铸造。调用 `async fn`（或求值一个 `async { }` "
+"块）什么都不运行——它产出一个冷 future。future 在某物_驱动_它时才运行：另一个 "
+"async 体内的 `await`，或一次对 VM 队列的启动。没有 promise、没有微任务队列、"
+"没有隐式调度：**时间由宿主拥有**，除非驱动循环运行它，否则什么都不运行。"
 
 #: src/core-concepts/async-model.md:11
 msgid "Pull, not push"
@@ -9684,7 +9696,7 @@ msgid ""
 "the [GitHub viewer CLI](../examples/06-github-viewer-cli.md) example shows a "
 "full program living inside this loop."
 msgstr ""
-"语言今天刻意保持核心词汇很小：启动、取消与等待。竞速（`select2` / "
+"语言今天刻意保持引擎词汇很小：启动、取消与等待。竞速（`select2` / "
 "`select_all`）与可手工完成的 future（`completer<T>()`）是架在同一批引擎行上的"
 "标准库表面——竞速的落败者经由普通的取消路径被取消。连接已启动 future 的值"
 "（`await handle`）可以解析但被编译设门，结构化作用域（一个在退出时取消其子任"
@@ -10421,7 +10433,16 @@ msgid ""
 "uses — the embedder binds them with one closure per future; see [the async "
 "model](async-model.md)."
 msgstr ""
-"引擎自己的表面并不坐在那条法则之外：`builtin` 是一个由 `intrinsic` 声明组成的包，由编译器实现。它的有状态成员（`StackTrace::capture`、`Weak::upgrade`、`RunContext` 探针、`DisposalContext` 令牌）是无主体的 intrinsic 结构体成员，由编译器拥有的表下降。五个结构体（`StackTrace`、`Weak<T>`、`Future<T>`、`RunContext`、`DisposalContext`）都不声明字段：编译器向编译后类型与携带的表面合成恰好一个私有 `opaque` 槽位（field 0），引擎按类型名 + 槽位 0 铸造。跨越集合是宿主包的法则，结构体从不跨越。builtin 的契约是对这些源码类型的拼写——`[disposal]` 标记与 intrinsic 成员——背后没有任何接口机器。async 条目（`pub host async fn`）像任何条目一样声明，并展开成驱动循环使用的一小组条目——嵌入方为每个 future 绑定一个闭包；见[异步模型](async-model.md)。"
+"引擎自己的表面并不坐在那条法则之外：`builtin` 是一个由 `intrinsic` 声明组成的"
+"包，由编译器实现。它的有状态成员（`StackTrace::capture`、`Weak::upgrade`、"
+"`RunContext` 探针、`DisposalContext` 令牌）是无主体的 intrinsic 结构体成员，"
+"由编译器拥有的表下降。五个结构体（`StackTrace`、`Weak<T>`、`Future<T>`、"
+"`RunContext`、`DisposalContext`）都不声明字段：编译器向编译后类型与携带的表面"
+"合成恰好一个私有 `opaque` 槽位（field 0），引擎按类型名 + 槽位 0 铸造。跨越集"
+"合是宿主包的法则，结构体从不跨越。builtin 的契约是对这些源码类型的拼写——"
+"`[disposal]` 标记与 intrinsic 成员——背后没有任何接口机器。async 条目（`pub "
+"host async fn`）像任何条目一样声明，并展开成驱动循环使用的一小组条目——嵌入方"
+"为每个 future 绑定一个闭包；见[异步模型](async-model.md)。"
 
 #: src/core-concepts/host-boundary.md:159
 msgid "Re-entrancy, traps, budgets"
@@ -12933,7 +12954,10 @@ msgid ""
 "the engine's frame and is the struct's one implementer, so a user type "
 "cannot BE a future."
 msgstr ""
-"**future 仅由引擎铸造。**`Future<T>` 是 `builtin` 里的封闭 `intrinsic struct`：没有公开构造器，没有用户类型能在自己头上点名的契约。编译器合成承载引擎帧的隐藏布局槽位，并且是这个结构体唯一的实现者，所以用户类型不能_成为_ future。"
+"**future 仅由引擎铸造。**`Future<T>` 是 `builtin` 里的封闭 `intrinsic "
+"struct`：没有公开构造器，没有用户类型能在自己头上点名的契约。编译器合成承载引"
+"擎帧的隐藏布局槽位，并且是这个结构体唯一的实现者，所以用户类型不能_成为_ "
+"future。"
 
 #: src/examples/04-custom-async.md:123
 msgid ""
@@ -14234,7 +14258,7 @@ msgid ""
 "(../reference/stdlib.md))."
 msgstr ""
 "输出经过 `ink` 的 `Logger`（上面的 `log.info` 行）——与 std 包所用相同的日志表"
-"面（[builtin 与可替换的包](../reference/stdlib.md)）。"
+"面（[builtin 与可换包](../reference/stdlib.md)）。"
 
 #: src/examples/playground-corpus.md:71
 msgid "A classic, whole"
@@ -14811,12 +14835,12 @@ msgid ""
 "the embedder's linkage — `host fn` / `host struct`, declaration files only "
 "(see [Host fns and declaration files](host-fns.md))"
 msgstr ""
-"一个宿主包的条目——`host fn` / `host struct`，仅限声明文件（见[宿主函数与声明"
-"文件](host-fns.md)）"
+"嵌入方的链接——`host fn` / `host struct`，仅限声明文件（见[宿主函数与声明文件]"
+"(host-fns.md)）"
 
 #: src/reference/lexical-structure.md:74
 msgid "`intrinsic`"
-msgstr "`interface`"
+msgstr "`intrinsic`"
 
 #: src/reference/lexical-structure.md:74
 msgid ""
@@ -14824,8 +14848,8 @@ msgid ""
 "primitive`, legal only in `builtin` (see [Host fns and declaration files]"
 "(host-fns.md))"
 msgstr ""
-"一个宿主包的条目——`host fn` / `host struct`，仅限声明文件（见[宿主函数与声明"
-"文件](host-fns.md)）"
+"引擎的链接——`intrinsic fn` / `intrinsic struct` / `intrinsic primitive`，仅"
+"在 `builtin` 中合法（见[宿主函数与声明文件](host-fns.md)）"
 
 #: src/reference/lexical-structure.md:75
 msgid "`impl`"
@@ -14850,8 +14874,8 @@ msgid ""
 "the boot vocabulary — `intrinsic primitive <boot> { .. }`, a top-level item "
 "legal only in `builtin` ([host fns](host-fns.md))"
 msgstr ""
-"builtin 的环境性引导词汇——`primitive <boot> { .. }`，仅在 `builtin` 中合法的"
-"顶层条目（[宿主函数](host-fns.md)）"
+"引导词汇——`intrinsic primitive <boot> { .. }`，仅在 `builtin` 中合法的顶层条"
+"目（[宿主函数](host-fns.md)）"
 
 #: src/reference/lexical-structure.md:77
 msgid "`disposal`"
@@ -14937,8 +14961,8 @@ msgid ""
 "use paths, module positions, enum members, associated fns, dep module paths: "
 "`use pkg::a::b::{ C }`, `Light::Green`, `Rect::new(..)`, `builtin::math::PI`"
 msgstr ""
-"use 路径、模块位置、枚举成员、关联函数、依赖模块路径：`use pkg::a::b::{ C}`、"
-"`Light::Green`、`Rect::new(..)`、`core::math::PI`"
+"use 路径、模块位置、枚举成员、关联函数、依赖模块路径：`use pkg::a::b::{ C }"
+"`、`Light::Green`、`Rect::new(..)`、`builtin::math::PI`"
 
 #: src/reference/lexical-structure.md:105
 msgid "`.`"
@@ -15166,9 +15190,10 @@ msgid ""
 "top-level item in builtin's source, taking no visibility."
 msgstr ""
 "`host fn` / `host struct` 声明是只有签名的原生表面：它们位于声明文件"
-"（`.d.rut`）中，绝不会以可执行体的形式出现在 `.rut` 里。引擎的 `builtin` 包正"
-"是这样一个宿主包；它旁边的 `builtin` 是普通源码。`primitive <boot> { .. }` "
-"是 builtin 的环境性引导词汇——builtin 源码里的一个顶层条目，不接受可见性。"
+"（`.d.rut`）中，绝不会以可执行体的形式出现在 `.rut` 里；`host` 是嵌入方的链"
+"接。引擎自己的表面是 `builtin`，其 `intrinsic` 声明由编译器实现。`intrinsic "
+"primitive <boot> { .. }` 是 builtin 的环境性引导词汇——builtin 源码里的一个顶"
+"层条目，不接受可见性。"
 
 #: src/reference/modules-and-visibility.md:36
 msgid "File modules (`mod`)"
@@ -15775,7 +15800,7 @@ msgstr ""
 msgid "form"
 msgstr "形式"
 
-#: src/reference/modules-and-visibility.md:366 src/reference/stdlib.md:125
+#: src/reference/modules-and-visibility.md:366 src/reference/stdlib.md:129
 #: src/reference/typed-bytecode.md:114
 msgid "spelling"
 msgstr "拼写"
@@ -16114,7 +16139,7 @@ msgstr "不可变、按内容比较的字节缓冲；引擎层面的 `u8` 数组
 msgid "seq"
 msgstr "序列"
 
-#: src/reference/primitive-types.md:15 src/reference/stdlib.md:393
+#: src/reference/primitive-types.md:15 src/reference/stdlib.md:397
 msgid "`[T]`"
 msgstr "`[T]`"
 
@@ -16148,7 +16173,7 @@ msgstr "可空"
 
 #: src/reference/primitive-types.md:17
 #: src/reference/builtin-generic-types.md:80
-#: src/reference/by-reference-and-nullable.md:70 src/reference/stdlib.md:392
+#: src/reference/by-reference-and-nullable.md:70 src/reference/stdlib.md:396
 msgid "`?T`"
 msgstr "`?T`"
 
@@ -16204,7 +16229,7 @@ msgid ""
 "bug, not data)"
 msgstr "码点索引 `i` 处的码点（越界即陷阱 —— 索引越界是 bug，而非数据问题）"
 
-#: src/reference/primitive-types.md:28 src/reference/stdlib.md:64
+#: src/reference/primitive-types.md:28 src/reference/stdlib.md:63
 msgid "`str::from_code(n: u32) -> str`"
 msgstr "`str::from_code(n: u32) -> str`"
 
@@ -16257,12 +16282,12 @@ msgstr ""
 "`str::join(parts: [str]) -> str`。`bytes` 成员：`len()`、`slice(from, to) -> "
 "bytes`；类型方法有 `bytes::zeroed(n) -> bytes`、`bytes::from(a: [u8]) -> "
 "bytes` 与 `bytes::concat(a: bytes, b: bytes) -> bytes`。这些是 builtin 的 "
-"`primitive` 条目——声明在 `primitive str` / `primitive bytes` 上的成员集，按种"
-"类是环境性的（无需 `use`）。文本↔八位组的转换是把守的编解码 fn——"
-"`encode_utf8(s) -> bytes`、`decode_utf8(b) -> (?str, ?str)`（严格：成功 "
-"`(str, nil)`，失败 `(nil, \"invalid UTF-8 at octet {i}\")`）、"
-"`decode_utf8_lossy(b) -> str`（U+FFFD 替换）——只能经 `use builtin::{ .. }` 解"
-"析。"
+"`intrinsic primitive` 条目——声明在 `intrinsic primitive str` / `intrinsic "
+"primitive bytes` 上的成员集，按种类是环境性的（无需 `use`）。文本↔八位组的转"
+"换是把守的编解码 fn——`encode_utf8(s) -> bytes`、`decode_utf8(b) -> (?str, ?"
+"str)`（严格：成功 `(str, nil)`，失败 `(nil, \"invalid UTF-8 at octet {i}"
+"\")`）、`decode_utf8_lossy(b) -> str`（U+FFFD 替换）——只能经 `use builtin::"
+"{ .. }` 解析。"
 
 #: src/reference/primitive-types.md:55
 msgid ""
@@ -16295,11 +16320,11 @@ msgid ""
 "are absent (no stable equality contract) and a record key is refused: encode "
 "a custom key canonically to `bytes`. `V` is any type."
 msgstr ""
-"`map<K, V>` 是唯一的键控集合：核心启动原语，像 `str`/`bytes` 一样按种类是环境"
-"性的（无需 `use`、无宿主包、无嵌入方行）。键集合是封闭的——`i8` `i16` `i32` "
-"`i64` `u8` `u16` `u32` `u64` `bool` `str` `bytes`——并在每个具体的 `map<K, "
-"V>` 形成时检查。浮点数缺席（没有稳定的相等契约），记录键被拒绝：把自定义键规"
-"范编码成 `bytes`。`V` 是任意类型。"
+"`map<K, V>` 是唯一的键控集合：builtin 的启动原语，像 `str`/`bytes` 一样按种类"
+"是环境性的（无需 `use`、无宿主包、无嵌入方行）。键集合是封闭的——`i8` `i16` "
+"`i32` `i64` `u8` `u16` `u32` `u64` `bool` `str` `bytes`——并在每个具体的 "
+"`map<K, V>` 形成时检查。浮点数缺席（没有稳定的相等契约），记录键被拒绝：把自"
+"定义键规范编码成 `bytes`。`V` 是任意类型。"
 
 #: src/reference/primitive-types.md:76
 msgid ""
@@ -16660,12 +16685,12 @@ msgstr "`a[i]`, `a[i] = x`"
 msgid "element access; out-of-bounds traps"
 msgstr "元素访问；越界陷阱"
 
-#: src/reference/builtin-generic-types.md:52 src/reference/stdlib.md:224
-#: src/reference/stdlib.md:453
+#: src/reference/builtin-generic-types.md:52 src/reference/stdlib.md:228
+#: src/reference/stdlib.md:457
 msgid "`len() -> i32`"
 msgstr "`len() -> i32`"
 
-#: src/reference/builtin-generic-types.md:52 src/reference/stdlib.md:224
+#: src/reference/builtin-generic-types.md:52 src/reference/stdlib.md:228
 msgid "the live element count"
 msgstr "实时元素计数"
 
@@ -16677,7 +16702,7 @@ msgstr "`for (x of a)`"
 msgid "snapshot iteration; `x` is the shared element"
 msgstr "快照迭代；`x` 是共享元素"
 
-#: src/reference/builtin-generic-types.md:54 src/reference/stdlib.md:225
+#: src/reference/builtin-generic-types.md:54 src/reference/stdlib.md:229
 msgid "`slice(from, to) -> ?[T]`"
 msgstr "`slice(from, to) -> ?[T]`"
 
@@ -16856,7 +16881,10 @@ msgid ""
 "builtin::{ Weak };` or the bare `Weak` diagnoses `` `Weak` is not in scope — "
 "`use builtin::{ Weak }` ``."
 msgstr ""
-"`Weak<T>` 是 builtin 的 `intrinsic struct`；编译器合成它的隐藏 `opaque` 槽位（field 0），其中持有一个指向所指的_未保留_（unretained）字——弱引用绝不会让任何东西存活。名字是**导入把守**的：拼写 `use builtin::{ Weak };`，否则裸写的 `Weak` 会诊断 `` `Weak` is not in scope — `use builtin::{ Weak }` ``。"
+"`Weak<T>` 是 builtin 的 `intrinsic struct`；编译器合成它的隐藏 `opaque` 槽位"
+"（field 0），其中持有一个指向所指的_未保留_（unretained）字——弱引用绝不会让任"
+"何东西存活。名字是**导入把守**的：拼写 `use builtin::{ Weak };`，否则裸写的 "
+"`Weak` 会诊断 `` `Weak` is not in scope — `use builtin::{ Weak }` ``。"
 
 #: src/reference/builtin-generic-types.md:112
 msgid ""
@@ -19842,7 +19870,7 @@ msgid ""
 "The marker stands alone — there is no `Disposal` interface behind it and no "
 "import for the bracket word itself."
 msgstr ""
-"`DisposalContext` 是**导入把守**的 builtin 结构体：`use builtin::"
+"`DisposalContext` 是**导入把守**的 builtin `intrinsic struct`：`use builtin::"
 "{ DisposalContext };` 把它引入（[builtin 与可换包](stdlib.md)）。不写 use 行"
 "就使用它会诊断 `` `DisposalContext` is not in scope — `use builtin::"
 "{ DisposalContext }` ``。标记独立存在——它背后没有 `Disposal` 接口，括号词本身"
@@ -20173,7 +20201,7 @@ msgid ""
 "are the `[disposal]` marker and the closed intrinsic structs below)."
 msgstr ""
 "接口可以在 `.d.rut` 声明文件中声明——只有签名，契合声明表面；builtin 不携带任"
-"何接口（引擎的契约是 `[disposal]` 标记与下文的封闭结构体）。"
+"何接口（引擎的契约是 `[disposal]` 标记与下文的封闭 intrinsic 结构体）。"
 
 #: src/reference/interfaces.md:54
 msgid "The `impl` clause — the declaration"
@@ -20560,8 +20588,9 @@ msgid ""
 "(`encode_json(JsonI64::new(64))` — see [builtin and the swappable packages]"
 "(stdlib.md))."
 msgstr ""
-"`dump(JsonI64(64))`——✓ 已拼写、可靠、逐次调用。标准库的 json 包为真场景拼的正"
-"是这个形状（`encode_json(JsonI64(64))`——参见[builtin 与可换包](stdlib.md)）。"
+"`dump(JsonI64::new(64))`——✓ 已拼写、可靠、逐次调用。标准库的 json 包为真场景"
+"拼的正是这个形状（`encode_json(JsonI64::new(64))`——参见[builtin 与可换包]"
+"(stdlib.md)）。"
 
 #: src/reference/interfaces.md:252
 msgid ""
@@ -20900,7 +20929,16 @@ msgid ""
 "in an async body — see [Async and await](async.md), [host fns and "
 "declaration files](host-fns.md), and [the Rc heap](rc-heap.md))."
 msgstr ""
-"**封闭的 async 结构体**——`Future<T>` 与 `RunContext` 是 `builtin` 里的 `intrinsic struct`，承载 async 协议。两者都对用户**封闭**：源码不声明字段，也没有构造器；编译器向编译后类型与携带的表面合成恰好一个私有 `opaque` 槽位（field 0），所以 intrinsic 链接让固有成员法则充当那面墙——用户类型不可能成为 future 或 cx。编译器是 builtin 的实现者：编织在每次 async 调用时铸造带帧的 `Future<T>` 与 cx。引擎编织从不需要它们——async 帧、铸造的 cx 与融合的 `for..of` 循环从不查询用户作用域；拼写名字的源码只能经 `use builtin::{ .. }` 解析它（启动器的 `f: Future<T>`、`downcast<Future<..>>`、async 体内的 `cx` 探针——见[异步与 await](async.md)、[宿主函数与声明文件](host-fns.md)与[Rc 堆](rc-heap.md)）。"
+"**封闭的 async 结构体**——`Future<T>` 与 `RunContext` 是 `builtin` 里的 "
+"`intrinsic struct`，承载 async 协议。两者都对用户**封闭**：源码不声明字段，也"
+"没有构造器；编译器向编译后类型与携带的表面合成恰好一个私有 `opaque` 槽位"
+"（field 0），所以 intrinsic 链接让固有成员法则充当那面墙——用户类型不可能成为 "
+"future 或 cx。编译器是 builtin 的实现者：编织在每次 async 调用时铸造带帧的 "
+"`Future<T>` 与 cx。引擎编织从不需要它们——async 帧、铸造的 cx 与融合的 "
+"`for..of` 循环从不查询用户作用域；拼写名字的源码只能经 `use builtin::{ .. }` "
+"解析它（启动器的 `f: Future<T>`、`downcast<Future<..>>`、async 体内的 `cx` 探"
+"针——见[异步与 await](async.md)、[宿主函数与声明文件](host-fns.md)与[Rc 堆]"
+"(rc-heap.md)）。"
 
 #: src/reference/interfaces.md:432
 msgid "Accepted debts"
@@ -23602,7 +23640,7 @@ msgstr ""
 "循环可能透过普通结构体字段（`next: ?Node` 反向指针）产生，也可能透过集合产"
 "生。"
 
-#: src/reference/weak-refs.md:24 src/reference/stdlib.md:117
+#: src/reference/weak-refs.md:24 src/reference/stdlib.md:121
 msgid "`Weak<T>`"
 msgstr "`Weak<T>`"
 
@@ -23613,7 +23651,9 @@ msgid ""
 "referent's slot word, **unretained**: a weak never keeps anything alive, and "
 "a path through a `Weak` does not close a strong cycle."
 msgstr ""
-"`Weak<T>` 是 builtin 的 `intrinsic struct`；编译器合成它的隐藏 `opaque` 槽位（field 0），其中持有弱侧单元——所指的槽字，**未保留**：弱引用绝不让任何东西存活，经 `Weak` 的路径不闭合强循环。"
+"`Weak<T>` 是 builtin 的 `intrinsic struct`；编译器合成它的隐藏 `opaque` 槽位"
+"（field 0），其中持有弱侧单元——所指的槽字，**未保留**：弱引用绝不让任何东西存"
+"活，经 `Weak` 的路径不闭合强循环。"
 
 #: src/reference/weak-refs.md:32
 msgid ""
@@ -24488,7 +24528,11 @@ msgid ""
 "`intrinsic struct`), one consume law (`await` **or** launch — exactly one), "
 "one pender (`sleep`; an embedder may mount its own)."
 msgstr ""
-"rut 的并发是**拉取式**的。`async fn` 编译成隐藏帧类型的被驱动半——一个只有被驱动才会前进的**冷 future**。没有 promise、没有微任务队列、没有隐式调度：**时间由宿主拥有**。一个名词（`Future<T>`，一个 builtin `intrinsic struct`），一条消费法则（`await` **或**启动——恰好一个），一个 pender（`sleep`；嵌入方可挂载自己的）。"
+"rut 的并发是**拉取式**的。`async fn` 编译成隐藏帧类型的被驱动半——一个只有被驱"
+"动才会前进的**冷 future**。没有 promise、没有微任务队列、没有隐式调度：**时间"
+"由宿主拥有**。一个名词（`Future<T>`，一个 builtin `intrinsic struct`），一条"
+"消费法则（`await` **或**启动——恰好一个），一个 pender（`sleep`；嵌入方可挂载"
+"自己的）。"
 
 #: src/reference/async.md:10
 msgid "Push (promises)"
@@ -24553,7 +24597,14 @@ msgid ""
 "the compiler's). The hidden frame is representation; the handle is the "
 "surface."
 msgstr ""
-"每个 async 生产者的回答都是**同一个**类型：`async fn` 调用、`async { }` 块、`sleep`、`select2`、`completer`——全是 `Future<..>`，因此 `await`/`select2`/`launch_future` 从不问“哪一种”。`Future<T>` 是一个**封闭的** builtin `intrinsic struct`：源码不声明字段，也没有构造器——编译器向编译后类型与携带的表面合成恰好一个私有 `opaque` 槽位（field 0），引擎按类型名 + 槽位 0 铸造该结构体，把帧封在那里。它不携带公开成员——用户类型不可能成为一个 future（这个结构体不携带任何用户可见的可实现契约，其唯一构造来自编译器）。隐藏帧是表示；句柄是表面。"
+"每个 async 生产者的回答都是**同一个**类型：`async fn` 调用、`async { }` 块、"
+"`sleep`、`select2`、`completer`——全是 `Future<..>`，因此 `await`/`select2`/"
+"`launch_future` 从不问“哪一种”。`Future<T>` 是一个**封闭的** builtin "
+"`intrinsic struct`：源码不声明字段，也没有构造器——编译器向编译后类型与携带的"
+"表面合成恰好一个私有 `opaque` 槽位（field 0），引擎按类型名 + 槽位 0 铸造该结"
+"构体，把帧封在那里。它不携带公开成员——用户类型不可能成为一个 future（这个结构"
+"体不携带任何用户可见的可实现契约，其唯一构造来自编译器）。隐藏帧是表示；句柄"
+"是表面。"
 
 #: src/reference/async.md:34
 msgid ""
@@ -24719,7 +24770,9 @@ msgid ""
 "lowered over the hidden slot (the engine's own internal rows), so a "
 "checkpoint costs one native call:"
 msgstr ""
-"`RunContext`——一个 builtin `intrinsic struct`，由编织注入——承载两个读操作，可在任何 async 体内当作普通数据使用。两者都由编译器在隐藏槽位下降（引擎自己的内部行），因此一次检查点付出一次原生调用："
+"`RunContext`——一个 builtin `intrinsic struct`，由编织注入——承载两个读操作，可"
+"在任何 async 体内当作普通数据使用。两者都由编译器在隐藏槽位下降（引擎自己的内"
+"部行），因此一次检查点付出一次原生调用："
 
 #: src/reference/async.md:113
 msgid "Answers"
@@ -25587,7 +25640,9 @@ msgid ""
 "whose state field in turn holds the host cell. The body is driven by `await` "
 "or `launch_future` exactly like any other future."
 msgstr ""
-"调用它**什么都不运行**：调用点铸造一个冷的 `builtin::Future<T>`，其隐藏 `opaque` 槽位（field 0）持有织入帧，而帧的状态字段反过来持有宿主单元。体的驱动方式与任何其它 future 完全相同——`await` 或 `launch_future`。"
+"调用它**什么都不运行**：调用点铸造一个冷的 `builtin::Future<T>`，其隐藏 "
+"`opaque` 槽位（field 0）持有织入帧，而帧的状态字段反过来持有宿主单元。体的驱"
+"动方式与任何其它 future 完全相同——`await` 或 `launch_future`。"
 
 #: src/reference/host-futures.md:27
 msgid ""
@@ -25686,7 +25741,9 @@ msgid ""
 "builtin's `intrinsic struct` `Future<T>`; the frame it seals is engine "
 "representation."
 msgstr ""
-"`T` 必须是跨越类型（`Ret`）。completer 本身以装盒并经 `opaque` 跨越——它就是织入帧在状态字段里持有的东西（[opaque——擦除与向下转型](opaque.md)）。调用者看到的句柄是 builtin 的 `intrinsic struct` `Future<T>`；它封住的帧是引擎表示。"
+"`T` 必须是跨越类型（`Ret`）。completer 本身以装盒并经 `opaque` 跨越——它就是织"
+"入帧在状态字段里持有的东西（[opaque——擦除与向下转型](opaque.md)）。调用者看到"
+"的句柄是 builtin 的 `intrinsic struct` `Future<T>`；它封住的帧是引擎表示。"
 
 #: src/reference/host-futures.md:50
 msgid ""
@@ -26183,8 +26240,8 @@ msgid ""
 "**mount the builtin surface** — the embedded `builtin` package; every unit "
 "is offered the engine's compiled surface;"
 msgstr ""
-"**offer builtin 树** —— 内嵌的 `builtin` lib 及其 `builtin` 宿主包；每个单元"
-"都被 offer builtin 的编译表面；"
+"**挂载 builtin 表面**——内嵌的 `builtin` 包；每个单元都被 offer 引擎的编译表"
+"面；"
 
 #: src/reference/embedding.md:126
 msgid ""
@@ -26408,9 +26465,9 @@ msgid ""
 "matching `rut_std` builders on the chain ([builtin and the swappable "
 "packages](stdlib.md))."
 msgstr ""
-"`builtin` 从不由嵌入方 offer——每次编译都 offer 内嵌的树。async 对与其他树包都"
-"是普通的树包：程序的表面需要它们时，宿主offer `rut_native::tree_pkg(..)`（一"
-"个无依赖的包）或 `dir_pkgs` 闭包，并在链上绑定对应的`rut_std` 构建器"
+"`builtin` 从不由嵌入方 offer——每次编译都挂载内嵌的树。async 对与其他树包都是"
+"普通的树包：程序的表面需要它们时，宿主 offer `rut_native::tree_pkg(..)`（一个"
+"无依赖的包）或 `dir_pkgs` 闭包，并在链上绑定对应的 `rut_std` 构建器"
 "（[builtin 与可换包](stdlib.md)）。"
 
 #: src/reference/embedding.md:197
@@ -26476,10 +26533,10 @@ msgid ""
 "mounts. A `use` outside the declared set is D5."
 msgstr ""
 "wasm Playground 以宿主侧默认值承载同一条法则：页面的编译车道接受随源码一起提"
-"交的可选消费者清单（jsonc）——wasm 引擎的`compile_manifest`（解析不了的清单会"
+"交的可选消费者清单（jsonc）——wasm 引擎的 `compile_manifest`（解析不了的清单会"
 "以 span-0 诊断返回）——而朴素的 `compile` 把程序的声明默认成被 offer 的库名集"
 "合（`ink_host`、`ink`、`flow`、`async_host`、`futures`、`strbuild_host`、"
-"`strbuild`、`json`、`http_host`、`http`——`builtin` 被自动 offer，其 `builtin`"
+"`strbuild`、`json`、`http_host`、`http`——`builtin` 被自动挂载，其 intrinsic "
 "行由引擎绑定，因此按法则 offer 它是免费的），从宿主实际挂载的世界计算而来。声"
 "明集合之外的 `use` 就是 D5。"
 
@@ -27346,7 +27403,7 @@ msgstr ""
 msgid "`bench_cross::pkg()`"
 msgstr "`bench_cross::pkg()`"
 
-#: src/reference/embedding.md:466 src/reference/stdlib.md:174
+#: src/reference/embedding.md:466 src/reference/stdlib.md:178
 msgid "the crossing-tax benchmark rows"
 msgstr "跨越税基准测试行"
 
@@ -28198,23 +28255,23 @@ msgstr "无；嵌入方按名字查找"
 
 #: src/reference/host-fns.md:9
 msgid "`intrinsic primitive <boot> { .. }`"
-msgstr "`primitive <boot> { .. }`"
+msgstr "`intrinsic primitive <boot> { .. }`"
 
 #: src/reference/host-fns.md:9
 msgid "the **compiler** — the ambient boot vocabulary"
-msgstr "**core** —— 环境性引导词汇，编译器下降"
+msgstr "**编译器**——环境性引导词汇"
 
 #: src/reference/host-fns.md:9
 msgid "nothing; the decl is the primitive's member contract"
-msgstr "无；声明是 builtin 的成员契约"
+msgstr "无；声明是原语的成员契约"
 
 #: src/reference/host-fns.md:10
 msgid "`intrinsic fn` / `intrinsic struct`"
-msgstr "`host fn` / `host struct`"
+msgstr "`intrinsic fn` / `intrinsic struct`"
 
 #: src/reference/host-fns.md:10
 msgid "the **compiler** — a lowered intrinsic, legal only in `builtin`"
-msgstr "**builtin 的编译器车道** —— 一个下降的 intrinsic"
+msgstr "**编译器**——一个下降的 intrinsic，仅在 `builtin` 中合法"
 
 #: src/reference/host-fns.md:10
 msgid "nothing; the gate is the `use` line"
@@ -28409,10 +28466,10 @@ msgid ""
 "nothing old mounts; stale bytes re-pack)."
 msgstr ""
 "**宿主表面上没有常量**——`.d.rut` 里的 `pub const` 是一个响亮的加载错误：_宿主"
-"表面只声明 `pub host fn`行；宿主表面 const 车道已经移除（请把常量声明在 lib "
-"模块里，作为普通模块常量）_。常量是 lib 的词汇：builtin 的 `NAN` 与`math` 家"
-"族就是这个形状——在模块里声明 `pub const`，经 `use` 绑定（[core与可换包]"
-"(stdlib.md)）。清单里旧的 `consts`表也已退役：该键在唯一语法上大声拒绝，每条"
+"表面只声明 `pub host fn` 行；宿主表面 const 车道已经移除（请把常量声明在 lib "
+"模块里，作为普通模块常量）_。常量是 lib 的词汇：builtin 的 `NAN` 与 `math` 家"
+"族就是这个形状——在模块里声明 `pub const`，经 `use` 绑定（[builtin 与可换包]"
+"(stdlib.md)）。清单里旧的 `consts` 表也已退役：该键在唯一语法上大声拒绝，每条"
 "车道都是如此（目录门、捆绑包读取器、zip 边界——任何老物都不再挂载；过时的字节"
 "重新打包）。"
 
@@ -28434,9 +28491,10 @@ msgid ""
 "its names are ambient by kind. A bare `primitive` or an `intrinsic "
 "primitive` outside `builtin` is a compile error."
 msgstr ""
-"**`primitive` 是 builtin 的引导词汇** —— 唯一只有 `builtin` 能拼写的条目："
-"`primitive str { .. }`、`primitive i32 { .. }`。它是一个顶层条目，不接受可见"
-"性与修饰符，其名字按种类是环境性的。`builtin` 之外的 `primitive` 是编译错误。"
+"**`intrinsic primitive` 是 builtin 的引导词汇**——唯一只有 `builtin` 能拼写的"
+"条目：`intrinsic primitive str { .. }`、`intrinsic primitive i32 { .. }`。它"
+"是一个顶层条目，不接受可见性与修饰符，其名字按种类是环境性的。裸写的 "
+"`primitive` 或 `builtin` 之外的 `intrinsic primitive` 是编译错误。"
 
 #: src/reference/host-fns.md:112
 msgid ""
@@ -28444,19 +28502,21 @@ msgid ""
 "and the codec family (`encode_utf8`, `decode_utf8`, `decode_utf8_lossy`) are "
 "builtin source with no body; the compiler lowers them and the gate is the "
 "`use` line. Outside `builtin` an `intrinsic` declaration is a compile error, "
-"and an ordinary bodyless fn is a compile error too: _a bodyless fn is "
-"builtin's intrinsic surface — spell a body or declare a `host fn`_. The "
-"engine's stateful members are the intrinsic structs' bodiless methods "
-"(`StackTrace::capture`, `Weak::upgrade`, the `RunContext` probes) — the "
-"compiler-owned lowering table implements them; no host row is declared for "
-"the language's own surface."
+"and an ordinary bodyless fn is a compile error too: _a bodyless fn is the "
+"engine's — declare it `intrinsic`, or spell a body_. The engine's stateful "
+"members are the intrinsic structs' bodiless methods (`StackTrace::capture`, "
+"`Weak::upgrade`, the `RunContext` probes) — the compiler-owned lowering "
+"table implements them; no host row is declared for the language's own "
+"surface."
 msgstr ""
-"**builtin 里的无体 `pub fn` 是编译器下降的 intrinsic** —— `panic` 与编解码家"
+"**builtin 里的 `intrinsic fn` 是编译器下降的 intrinsic**——`panic` 与编解码家"
 "族（`encode_utf8`、`decode_utf8`、`decode_utf8_lossy`）是没有函数体的 "
-"builtin 源码；编译器下降它们，把守的是 `use` 行。`builtin` 之外的无体 fn 是编"
-"译错误：_a bodyless fn is builtin's intrinsic surface — spell a body or "
-"declare a `host fn`_。有状态的引擎对象是另一条车道：`builtin` 的 `host fn` 条"
-"目。"
+"builtin 源码；编译器下降它们，把守的是 `use` 行。`builtin` 之外的 "
+"`intrinsic` 声明是编译错误，普通无体 fn 同样是编译错误：_a bodyless fn is "
+"the engine's — declare it `intrinsic`, or spell a body_。引擎的有状态成员是 "
+"intrinsic 结构体的无体方法（`StackTrace::capture`、`Weak::upgrade`、"
+"`RunContext` 探针）——由编译器拥有的下降表实现；语言自己的表面不声明任何宿主"
+"行。"
 
 #: src/reference/host-fns.md:124
 msgid ""
@@ -28465,9 +28525,9 @@ msgid ""
 "package's names do. Using one without the use line is a resolution miss that "
 "names the fix, never a bare \"unknown name\":"
 msgstr ""
-"Core 的 `pub` 名字——那些 intrinsic 与结构体——是**导入把守**的：只能经 `use "
-"builtin::{ .. }` 解析，就像包的名字一样。不写 use 行就使用其中一个，是一次会"
-"说出修法的解析失败，绝不是一句光秃秃的“unknown name”："
+"builtin 的 `pub` 名字——那些 intrinsic 与结构体——是**导入把守**的：只能经 "
+"`use builtin::{ .. }` 解析，就像包的名字一样。不写 use 行就使用其中一个，是一"
+"次会说出修法的解析失败，绝不是一句光秃秃的“unknown name”："
 
 #: src/reference/host-fns.md:133
 msgid ""
@@ -28516,7 +28576,7 @@ msgstr ""
 msgid "allowed"
 msgstr "允许"
 
-#: src/reference/host-fns.md:153 src/reference/stdlib.md:125
+#: src/reference/host-fns.md:153 src/reference/stdlib.md:129
 #: src/reference/compiler.md:25 src/reference/typed-bytecode.md:74
 msgid "notes"
 msgstr "说明"
@@ -28855,8 +28915,8 @@ msgid "emitted row"
 msgstr "生成行"
 
 #: src/reference/host-fns.md:321 src/reference/stdlib.md:57
-#: src/reference/stdlib.md:219 src/reference/stdlib.md:282
-#: src/reference/stdlib.md:447 src/reference/typed-bytecode.md:101
+#: src/reference/stdlib.md:223 src/reference/stdlib.md:286
+#: src/reference/stdlib.md:451 src/reference/typed-bytecode.md:101
 #: src/reference/project-structure.md:59 src/reference/cli.md:394
 #: src/reference/glossary.md:9
 msgid "meaning"
@@ -29380,8 +29440,8 @@ msgid ""
 "**`json`**'s container wrappers are json's own rut source over the same "
 "packages ([builtin and the swappable packages](stdlib.md))."
 msgstr ""
-"- **`json`** 的容器包装器是 json 自己的 rut 源码，架在同一批包之上（[builtin "
-"and the swappablepackages](stdlib.md)）。"
+"**`json`** 的容器包装器是 json 自己的 rut 源码，架在同一批包之上（[builtin 与"
+"可换包](stdlib.md)）。"
 
 #: src/reference/templates.md:3
 msgid ""
@@ -29665,15 +29725,14 @@ msgid ""
 "`builtin` is ONE package, embedded in the toolchain and mirrored to the "
 "store (`$RUT_HOME/builtin/`):"
 msgstr ""
-"`builtin` 是两个包，内嵌在工具链中并镜像到存储（`$RUT_HOME/core/` 与 "
-"`$RUT_HOME/builtin/`）："
+"`builtin` 是一个包，内嵌在工具链中并镜像到存储（`$RUT_HOME/builtin/`）："
 
-#: src/reference/stdlib.md:27 src/reference/stdlib.md:164
+#: src/reference/stdlib.md:27 src/reference/stdlib.md:168
 #: src/reference/project-structure.md:279
 msgid "package"
 msgstr "包"
 
-#: src/reference/stdlib.md:27 src/reference/stdlib.md:164
+#: src/reference/stdlib.md:27 src/reference/stdlib.md:168
 msgid "kind"
 msgstr "种类"
 
@@ -29687,7 +29746,7 @@ msgstr "`builtin`"
 
 #: src/reference/stdlib.md:29
 msgid "engine surface (rut source)"
-msgstr "lib（rut 源码）"
+msgstr "引擎表面（rut 源码）"
 
 #: src/reference/stdlib.md:29
 msgid ""
@@ -29696,8 +29755,9 @@ msgid ""
 "constants (`NAN` + the `math` family); auto-mounted into every compilation "
 "unit"
 msgstr ""
-"原语、五个结构体、intrinsic fn，以及浮点常量（`NAN` + `math` 家族）——建在 "
-"`builtin` 之上"
+"原语、五个 intrinsic 结构体（`Future<T>`、`RunContext`、`DisposalContext`、"
+"`StackTrace`、`Weak<T>`）、intrinsic fn，以及常量（`NAN` + `math` 家族）；被"
+"自动挂载进每个编译单元"
 
 #: src/reference/stdlib.md:31
 msgid ""
@@ -29780,20 +29840,21 @@ msgid "the lossy decode — invalid bytes yield U+FFFD"
 msgstr "有损解码——无效字节产出 U+FFFD"
 
 #: src/reference/stdlib.md:63
-msgid "`StackTrace::capture() -> StackTrace`"
-msgstr "`StackTrace::capture() -> StackTrace`"
-
-#: src/reference/stdlib.md:63
-msgid ""
-"opt-in stack snapshot (the `StackTrace` struct's own capture entry): raw "
-"frames only, symbols resolved lazily per access"
-msgstr "选择加入的栈快照：只有原始帧，符号在每次访问时惰性解析"
-
-#: src/reference/stdlib.md:64
 msgid "the 1-codepoint string"
 msgstr "单码点字符串"
 
-#: src/reference/stdlib.md:66
+#: src/reference/stdlib.md:65
+msgid ""
+"`StackTrace::capture() -> StackTrace` is the `StackTrace` struct's own "
+"capture entry — import the struct (`use builtin::{ StackTrace }`) and call "
+"the associated fn: raw frames only, symbols resolved lazily per access (see "
+"[Classes](#classes))."
+msgstr ""
+"`StackTrace::capture() -> StackTrace` 是 `StackTrace` 结构体自己的捕获入口——"
+"导入该结构体（`use builtin::{ StackTrace }`）并调用这个关联 fn：只存原始帧，"
+"符号按访问惰性解析（见 [Classes](#classes)）。"
+
+#: src/reference/stdlib.md:70
 msgid ""
 "`str::join(parts: [str]) -> str` is a `str` **type-method** — ambient with "
 "the primitive, no `use` needed — joining the elements in one pass."
@@ -29801,11 +29862,11 @@ msgstr ""
 "`str::join(parts: [str]) -> str` 是 `str` 的**类型方法**——与原语一样是环境性"
 "的，无需 `use`——一趟拼接所有元素。"
 
-#: src/reference/stdlib.md:69
+#: src/reference/stdlib.md:73
 msgid "Primitives and their members"
 msgstr "基本类型及其成员"
 
-#: src/reference/stdlib.md:71
+#: src/reference/stdlib.md:75
 msgid ""
 "```rut\n"
 "intrinsic primitive str {\n"
@@ -29873,7 +29934,7 @@ msgstr ""
 "}\n"
 "```"
 
-#: src/reference/stdlib.md:100
+#: src/reference/stdlib.md:104
 msgid ""
 "Construction keeps its forms: `opaque(v)` seals, `Weak::new(v)` wraps (the "
 "struct-method construction; the `Weak` name itself is import-gated — `use "
@@ -29883,11 +29944,11 @@ msgstr ""
 "`Weak` 这个名字本身是导入把守的——`use builtin::{ Weak }`）（[opaque]"
 "(opaque.md)、[弱引用](weak-refs.md)）。"
 
-#: src/reference/stdlib.md:105
+#: src/reference/stdlib.md:109
 msgid "Classes"
 msgstr "类"
 
-#: src/reference/stdlib.md:107
+#: src/reference/stdlib.md:111
 msgid ""
 "The five are `intrinsic struct`s in `builtin`: the source declares no field "
 "and no public constructor, every member is bodiless (`pub fn ..;`), and the "
@@ -29901,29 +29962,29 @@ msgstr ""
 "器向编译后类型与携带的表面合成恰好一个私有 `opaque` 槽位（field 0），所以源码"
 "看不到字段。引擎按类型名 + 槽位 0 铸造每个结构体。"
 
-#: src/reference/stdlib.md:114
+#: src/reference/stdlib.md:118
 msgid "struct"
 msgstr "结构体"
 
-#: src/reference/stdlib.md:114 src/reference/stdlib.md:388
+#: src/reference/stdlib.md:118 src/reference/stdlib.md:392
 msgid "members"
 msgstr "成员"
 
-#: src/reference/stdlib.md:116
+#: src/reference/stdlib.md:120
 msgid "`StackTrace`"
 msgstr "`StackTrace`"
 
-#: src/reference/stdlib.md:116
+#: src/reference/stdlib.md:120
 msgid ""
 "`StackTrace::capture()` plus `len() -> i32`, `name(i) -> str`, `line(i) -> "
 "i32`, `col(i) -> i32`, `render() -> str` — **import-gated**: `use builtin::"
 "{ StackTrace }`"
 msgstr ""
-"`len() -> i32`、`name(i) -> str`、`line(i) -> i32`、`col(i) -> i32`、"
-"`render() -> str` —— 与 `StackTrace::capture` 一同**导入把守**：`use "
-"builtin::{ StackTrace::capture, StackTrace }`"
+"`StackTrace::capture()` 与 `len() -> i32`、`name(i) -> str`、`line(i) -> "
+"i32`、`col(i) -> i32`、`render() -> str`——**导入把守**：`use builtin::"
+"{ StackTrace }`"
 
-#: src/reference/stdlib.md:117
+#: src/reference/stdlib.md:121
 msgid ""
 "`Weak::new(v)` (traps at runtime on nil and on a non-reference `T`), "
 "`upgrade() -> ?T` — `nil` once the referent died. **import-gated** — `use "
@@ -29932,11 +29993,11 @@ msgstr ""
 "`Weak::new(v)`（在 nil 与非引用 `T` 上运行时触发陷阱）、`upgrade() -> ?T`——所"
 "指者死亡后为 `nil`。**导入把守**——`use builtin::{ Weak }`"
 
-#: src/reference/stdlib.md:118
+#: src/reference/stdlib.md:122
 msgid "`DisposalContext`"
 msgstr "`DisposalContext`"
 
-#: src/reference/stdlib.md:118
+#: src/reference/stdlib.md:122
 msgid ""
 "no public members — the engine-minted parameter of a `[disposal]` member; it "
 "exists so the context can grow without touching the marker's signature"
@@ -29944,29 +30005,29 @@ msgstr ""
 "没有公开成员 —— `[disposal]` 成员的引擎铸造参数；它的存在是为了上下文可以增长"
 "而不必触碰标记的签名"
 
-#: src/reference/stdlib.md:120
+#: src/reference/stdlib.md:124
 msgid "Engine contracts — the marker and the async pair"
 msgstr "引擎契约——标记与 async 对"
 
-#: src/reference/stdlib.md:122
+#: src/reference/stdlib.md:126
 msgid ""
 "The engine's contracts are spellings on types, standing alone — no interface "
 "machinery behind them:"
 msgstr "引擎的契约是类型上的拼写，独立站立——背后没有接口机器："
 
-#: src/reference/stdlib.md:125
+#: src/reference/stdlib.md:129
 msgid "contract"
 msgstr "契约"
 
-#: src/reference/stdlib.md:127
+#: src/reference/stdlib.md:131
 msgid "`[disposal]`"
 msgstr "`[disposal]`"
 
-#: src/reference/stdlib.md:127
+#: src/reference/stdlib.md:131
 msgid "`fn <free>(self, cx: DisposalContext)` in the type's body"
 msgstr "类型主体中的 `fn <free>(self, cx: DisposalContext)`"
 
-#: src/reference/stdlib.md:127
+#: src/reference/stdlib.md:131
 msgid ""
 "the cell-death contract: the engine calls it at refcount zero ([the Rc heap]"
 "(rc-heap.md)); `DisposalContext` is **import-gated** — `use builtin::"
@@ -29978,36 +30039,38 @@ msgstr ""
 "的标记——任何其他括号词都会拒绝：\"`[fragile]` is not a designated surface — "
 "the only marker is `[disposal]`\""
 
-#: src/reference/stdlib.md:128
+#: src/reference/stdlib.md:132
 msgid "`Future<T>`"
 msgstr "`Future<T>`"
 
-#: src/reference/stdlib.md:128
+#: src/reference/stdlib.md:132
 msgid "an `intrinsic struct` — the hidden slot holds the frame"
-msgstr ""
-"一个 `intrinsic struct`——隐藏槽位持有帧"
+msgstr "一个 `intrinsic struct`——隐藏槽位持有帧"
 
-#: src/reference/stdlib.md:128
+#: src/reference/stdlib.md:132
 msgid ""
 "every async producer's answer ([async and await](async.md)); **import-"
 "gated** — `use builtin::{ Future }` (a launcher's `f: Future<T>`, "
 "`downcast<Future<..>>`). No public constructor or user-writable members — "
 "the engine mints the struct by its type name + slot 0"
 msgstr ""
-"每个 async 生产者的应答（[异步与 await](async.md)）；**导入把守**——`use builtin::{ Future }`（启动器的 `f: Future<T>`、`downcast<Future<..>>`）。没有公开构造器或用户可写的成员——引擎按类型名 + 槽位 0 铸造该结构体"
+"每个 async 生产者的应答（[异步与 await](async.md)）；**导入把守**——`use "
+"builtin::{ Future }`（启动器的 `f: Future<T>`、`downcast<Future<..>>`）。没有"
+"公开构造器或用户可写的成员——引擎按类型名 + 槽位 0 铸造该结构体"
 
-#: src/reference/stdlib.md:129
+#: src/reference/stdlib.md:133
 msgid "`RunContext`"
 msgstr "`RunContext`"
 
-#: src/reference/stdlib.md:129
+#: src/reference/stdlib.md:133
 msgid ""
 "an `intrinsic struct` — `checkpoint() -> u32`, `cancelled() -> bool`, "
 "compiler-lowered over the hidden slot"
 msgstr ""
-"一个 `intrinsic struct`——`checkpoint() -> u32`、`cancelled() -> bool`，由编译器在隐藏槽位下降"
+"一个 `intrinsic struct`——`checkpoint() -> u32`、`cancelled() -> bool`，由编译"
+"器在隐藏槽位下降"
 
-#: src/reference/stdlib.md:129
+#: src/reference/stdlib.md:133
 msgid ""
 "the cx the weave INJECTS into every async body; **import-gated** — `use "
 "builtin::{ RunContext }` (a `cx` probe's type). No public constructor — the "
@@ -30016,7 +30079,7 @@ msgstr ""
 "编织**注入**每个 async 体的 cx；**导入把守**——`use builtin::{ RunContext }`"
 "（`cx` 探针的类型）。没有公开构造器——编译器按每个 async 调用铸造它"
 
-#: src/reference/stdlib.md:131
+#: src/reference/stdlib.md:135
 msgid ""
 "The ENGINE weaves without any of them — async frames, the minted cx, and the "
 "fused `for..of` loops never consult user scope: a module that imports "
@@ -30026,11 +30089,11 @@ msgstr ""
 "从不查询用户作用域：一个不导入任何东西的模块仍然会迭代内建序列、await 与启"
 "动。"
 
-#: src/reference/stdlib.md:135
+#: src/reference/stdlib.md:139
 msgid "Numeric methods (per integer width `i8`–`u64`)"
 msgstr "数值方法（每个整数宽度 `i8`–`u64` 各有一套）"
 
-#: src/reference/stdlib.md:144
+#: src/reference/stdlib.md:148
 msgid ""
 "Ambient like the primitives themselves: `x.wrapping_add(y)` needs no `use`. "
 "The trap-on-overflow `+`/`-`/`*`/`<<` stay the default operators."
@@ -30038,11 +30101,11 @@ msgstr ""
 "像基本类型本身一样环境自带：`x.wrapping_add(y)` 不需要 `use`。溢出即陷阱的 "
 "`+`/`-`/`*`/`<<` 仍是默认运算符。"
 
-#: src/reference/stdlib.md:147
+#: src/reference/stdlib.md:151
 msgid "Constants"
 msgstr "常量"
 
-#: src/reference/stdlib.md:149
+#: src/reference/stdlib.md:153
 msgid ""
 "The float constants are builtin's own — ordinary module consts over f64 "
 "literals, no second table anywhere. `NAN` rides builtin's root re-export, "
@@ -30052,17 +30115,17 @@ msgid ""
 "(`x.sqrt()`), never the constants (the full list lives in [the float math "
 "surface](#the-float-math-surface))."
 msgstr ""
-"浮点常量是 builtin 自己的——基于 f64 字面量的普通模块常量，不涉及任何包。"
-"`NAN` 搭乘 builtin 的根再导出，在 `usecore::{NAN}` 之后；`math` 家族搭乘它的"
-"模块路径——经导入门控 `use builtin::math::{ PI }`，或用限定名"
-"`core::math::PI`。该家族仅f64：宽度由浮点成员（`x.sqrt()`）得出，绝不由常量得"
-"出（完整列表见[浮点数学表面](#the-float-math-surface)）。"
+"浮点常量是 builtin 自己的——基于 f64 字面量的普通模块常量，不涉及第二张表。"
+"`NAN` 搭乘 builtin 的根再导出，在 `use builtin::{NAN}` 之后；`math` 家族搭乘"
+"它的模块路径——经导入门控 `use builtin::math::{ PI }`，或用限定名 "
+"`builtin::math::PI`。该家族仅 f64：宽度由浮点成员（`x.sqrt()`）得出，绝不由常"
+"量得出（完整列表见[浮点数学表面](#the-float-math-surface)）。"
 
-#: src/reference/stdlib.md:157
+#: src/reference/stdlib.md:161
 msgid "The swappable set"
 msgstr "可换集合"
 
-#: src/reference/stdlib.md:159
+#: src/reference/stdlib.md:163
 msgid ""
 "A **rut pkg** below is an ordinary source package — every module links, and "
 "the published bundle form is compiled (there is no inline lane; see [the "
@@ -30073,19 +30136,19 @@ msgstr ""
 "有 inline 车道；见 [the compilerpipeline](compiler.md)）。**宿主包**是声明表"
 "面，其函数体由嵌入方绑定。"
 
-#: src/reference/stdlib.md:164 src/reference/stdlib.md:282
+#: src/reference/stdlib.md:168 src/reference/stdlib.md:286
 msgid "surface"
 msgstr "表面"
 
-#: src/reference/stdlib.md:166
+#: src/reference/stdlib.md:170
 msgid "`ink_host`"
 msgstr "`ink_host`"
 
-#: src/reference/stdlib.md:166 src/reference/stdlib.md:174
+#: src/reference/stdlib.md:170 src/reference/stdlib.md:178
 msgid "host pkg"
 msgstr "宿主包"
 
-#: src/reference/stdlib.md:166
+#: src/reference/stdlib.md:170
 msgid ""
 "`create_logger(name: str) -> opaque`, `logger_log(log: opaque, level: i32, "
 "msg: str)`"
@@ -30093,39 +30156,39 @@ msgstr ""
 "`create_logger(name: str) -> opaque`, `logger_log(log: opaque, level: i32, "
 "msg: str)`"
 
-#: src/reference/stdlib.md:167
+#: src/reference/stdlib.md:171
 msgid "`ink`"
 msgstr "`ink`"
 
-#: src/reference/stdlib.md:167
+#: src/reference/stdlib.md:171
 msgid "rut pkg (over `ink_host`)"
 msgstr "rut 包（包装 `ink_host`）"
 
-#: src/reference/stdlib.md:167
+#: src/reference/stdlib.md:171
 msgid "the `Logger` struct"
 msgstr "`Logger` 结构体"
 
-#: src/reference/stdlib.md:168 src/reference/project-structure.md:285
+#: src/reference/stdlib.md:172 src/reference/project-structure.md:285
 msgid "`flow`"
 msgstr "`flow`"
 
-#: src/reference/stdlib.md:168
+#: src/reference/stdlib.md:172
 msgid "rut pkg"
 msgstr "rut 包"
 
-#: src/reference/stdlib.md:168
+#: src/reference/stdlib.md:172
 msgid "the push pipeline (`Flow<E>`, the wrappers — no container dep)"
 msgstr "推送管线（`Flow<E>` 与各包装器——无容器依赖）"
 
-#: src/reference/stdlib.md:169 src/reference/project-structure.md:286
+#: src/reference/stdlib.md:173 src/reference/project-structure.md:286
 msgid "`json`"
 msgstr "`json`"
 
-#: src/reference/stdlib.md:169
+#: src/reference/stdlib.md:173
 msgid "rut pkg (`strbuild` as a dep)"
 msgstr "rut 包（以 `strbuild` 为依赖）"
 
-#: src/reference/stdlib.md:169
+#: src/reference/stdlib.md:173
 msgid ""
 "`encode_json` / `decode_json` / `decode_json_bytes` + the serde interfaces "
 "and the wrapper families (the keyed table is the `map` primitive)"
@@ -30133,72 +30196,72 @@ msgstr ""
 "`encode_json` / `decode_json` / `decode_json_bytes` + serde 接口与包装器家族"
 "（键控表即 `map` 原语）"
 
-#: src/reference/stdlib.md:170
+#: src/reference/stdlib.md:174
 msgid "`strbuild_host` / `strbuild`"
 msgstr "`strbuild_host` / `strbuild`"
 
-#: src/reference/stdlib.md:170 src/reference/stdlib.md:171
+#: src/reference/stdlib.md:174 src/reference/stdlib.md:175
 msgid "host pkg + rut pkg"
 msgstr "宿主包 + rut 包"
 
-#: src/reference/stdlib.md:170
+#: src/reference/stdlib.md:174
 msgid "the builder rows; the `StringBuilder` struct"
 msgstr "构建器各行；`StringBuilder` 结构体"
 
-#: src/reference/stdlib.md:171
+#: src/reference/stdlib.md:175
 msgid "`async_host` / `futures`"
 msgstr "`async_host` / `futures`"
 
-#: src/reference/stdlib.md:171
+#: src/reference/stdlib.md:175
 msgid "the launcher rows; `launch_future` / `sleep`"
 msgstr "启动器各行；`launch_future` / `sleep`"
 
-#: src/reference/stdlib.md:172
+#: src/reference/stdlib.md:176
 msgid "`http_host` / `http`"
 msgstr "`http_host` / `http`"
 
-#: src/reference/stdlib.md:172
+#: src/reference/stdlib.md:176
 msgid "host pkg (a mod-tree surface: `net/` + `stream/`) + rut pkg"
 msgstr "宿主包（一棵模块树表面：`net/` + `stream/`）+ rut 包"
 
-#: src/reference/stdlib.md:172 src/reference/cli.md:80
+#: src/reference/stdlib.md:176 src/reference/cli.md:80
 msgid "the std HTTP lanes"
 msgstr "标准 HTTP 链路"
 
-#: src/reference/stdlib.md:173 src/reference/project-structure.md:287
+#: src/reference/stdlib.md:177 src/reference/project-structure.md:287
 msgid "`sse`"
 msgstr "`sse`"
 
-#: src/reference/stdlib.md:173
+#: src/reference/stdlib.md:177
 msgid "rut pkg (over `http` + `futures`)"
 msgstr "rut 包（基于 `http` + `futures`）"
 
-#: src/reference/stdlib.md:173
+#: src/reference/stdlib.md:177
 msgid ""
 "the WHATWG `text/event-stream` surface — `EventSource` reconnects + "
 "`SseParser`"
 msgstr "WHATWG `text/event-stream` 表面——`EventSource` 重连 + `SseParser`"
 
-#: src/reference/stdlib.md:174
+#: src/reference/stdlib.md:178
 msgid "`bench-cross`"
 msgstr "`bench-cross`"
 
-#: src/reference/stdlib.md:176
+#: src/reference/stdlib.md:180
 msgid ""
 "Keyed collections are **not** a package: `map<K, V>` is a builtin boot "
 "primitive — the literal/index/compound/pair forms, the closed key set, and "
 "the \"a set is `map<K, nil>`\" rule live on [Primitive types](primitive-"
 "types.md#keyed-tables--mapk-v)."
 msgstr ""
-"键控集合**不是**包：`map<K, V>` 是核心启动原语——字面量/索引/复合/成对形式、封"
-"闭键集合以及“集合即 `map<K, nil>`”规则都在[原始类型](primitive-"
+"键控集合**不是**包：`map<K, V>` 是 builtin 的启动原语——字面量/索引/复合/成对"
+"形式、封闭键集合以及“集合即 `map<K, nil>`”规则都在[原始类型](primitive-"
 "types.md#keyed-tables--mapk-v)一页。"
 
-#: src/reference/stdlib.md:181
+#: src/reference/stdlib.md:185
 msgid "`ink_host` and `ink` — logging"
 msgstr "`ink_host` 与 `ink`——日志"
 
-#: src/reference/stdlib.md:183
+#: src/reference/stdlib.md:187
 msgid ""
 "There is no global output built-in. All logging goes through a used logger; "
 "the host owns the sink, and an uninstalled sink is a silent no-op — a script "
@@ -30207,7 +30270,7 @@ msgstr ""
 "没有全局输出内建。所有日志都经过一个被使用的 logger；汇点由宿主拥有，未安装的"
 "汇点是无声的空操作——脚本不可能意外刷屏嵌入式宿主的 stdout。"
 
-#: src/reference/stdlib.md:187
+#: src/reference/stdlib.md:191
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -30227,7 +30290,7 @@ msgstr ""
 "}\n"
 "```"
 
-#: src/reference/stdlib.md:200
+#: src/reference/stdlib.md:204
 msgid ""
 "`Logger::new(\"app\")` constructs through the struct's `new` struct method — "
 "construction is a method call."
@@ -30235,47 +30298,47 @@ msgstr ""
 "`Logger::new(\"app\")` 经由结构体的 `new` 结构体方法构造——构造就是一次方法调"
 "用。"
 
-#: src/reference/stdlib.md:203
+#: src/reference/stdlib.md:207
 msgid "method"
 msgstr "方法"
 
-#: src/reference/stdlib.md:203
+#: src/reference/stdlib.md:207
 msgid "level passed to `ink_host`"
 msgstr "传给 `ink_host` 的级别"
 
-#: src/reference/stdlib.md:205
+#: src/reference/stdlib.md:209
 msgid "`debug(msg)`"
 msgstr "`debug(msg)`"
 
-#: src/reference/stdlib.md:205
+#: src/reference/stdlib.md:209
 msgid "0"
 msgstr "0"
 
-#: src/reference/stdlib.md:206
+#: src/reference/stdlib.md:210
 msgid "`info(msg)` / `log(msg)`"
 msgstr "`info(msg)` / `log(msg)`"
 
-#: src/reference/stdlib.md:206 src/reference/frontend.md:107
+#: src/reference/stdlib.md:210 src/reference/frontend.md:107
 msgid "1"
 msgstr "1"
 
-#: src/reference/stdlib.md:207
+#: src/reference/stdlib.md:211
 msgid "`warn(msg)`"
 msgstr "`warn(msg)`"
 
-#: src/reference/stdlib.md:207 src/reference/frontend.md:108
+#: src/reference/stdlib.md:211 src/reference/frontend.md:108
 msgid "2"
 msgstr "2"
 
-#: src/reference/stdlib.md:208
+#: src/reference/stdlib.md:212
 msgid "`error(msg)`"
 msgstr "`error(msg)`"
 
-#: src/reference/stdlib.md:208 src/reference/frontend.md:109
+#: src/reference/stdlib.md:212 src/reference/frontend.md:109
 msgid "3"
 msgstr "3"
 
-#: src/reference/stdlib.md:210
+#: src/reference/stdlib.md:214
 msgid ""
 "Embedder side: `.pkg(rut_std::logger::pkg(|s| println!(\"{s}\")))` on the "
 "run chain ([embedding](embedding.md)). Offering `ink` pulls `ink_host` along "
@@ -30284,7 +30347,7 @@ msgstr ""
 "嵌入方一侧：在运行链上 `.pkg(rut_std::logger::pkg(|s| println!(\"{s}\")))`"
 "（[嵌入](embedding.md)）。offer `ink` 会经 `deps` 拉上 `ink_host`。"
 
-#: src/reference/stdlib.md:216
+#: src/reference/stdlib.md:220
 msgid ""
 "`[T]` is not a package: it is the one builtin sequence, growable in place "
 "([Built-in generic types](builtin-generic-types.md))."
@@ -30292,45 +30355,45 @@ msgstr ""
 "`[T]` 不是一个包：它是唯一的内置序列，就地增长（[内置泛型类型](builtin-"
 "generic-types.md)）。"
 
-#: src/reference/stdlib.md:219 src/reference/stdlib.md:447
+#: src/reference/stdlib.md:223 src/reference/stdlib.md:451
 msgid "member"
 msgstr "成员"
 
-#: src/reference/stdlib.md:221
+#: src/reference/stdlib.md:225
 msgid ""
 "literal `[a, b, c]`, repeat `[v; n]`, empty `let xs: [T] = [];` + `push`"
 msgstr "字面量 `[a, b, c]`、重复 `[v; n]`、空 `let xs: [T] = [];` + `push`"
 
-#: src/reference/stdlib.md:221
+#: src/reference/stdlib.md:225
 msgid "construction"
 msgstr "构造"
 
-#: src/reference/stdlib.md:222
+#: src/reference/stdlib.md:226
 msgid "`push(v) -> nil` / `pop() -> T`"
 msgstr "`push(v) -> nil` / `pop() -> T`"
 
-#: src/reference/stdlib.md:222
+#: src/reference/stdlib.md:226
 msgid "append; `pop` returns the removed element and **traps on empty**"
 msgstr "追加；`pop` 返回被移除的元素，且**对空触发陷阱**"
 
-#: src/reference/stdlib.md:223
+#: src/reference/stdlib.md:227
 msgid "`get`/`set` via `v[i]`, `for (x of v)`"
 msgstr "`get`/`set` via `v[i]`, `for (x of v)`"
 
-#: src/reference/stdlib.md:223
+#: src/reference/stdlib.md:227
 msgid ""
 "compiler-lowered; element reads/writes are plain `T`, and `for` snapshots "
 "the length at entry"
 msgstr "编译器降格；元素读写是普通 `T`，`for` 在进入时快照长度"
 
-#: src/reference/stdlib.md:225
+#: src/reference/stdlib.md:229
 msgid ""
 "compiler-lowered O(1) fixed-length window; stays attached on parent growth, "
 "and `push`/`pop` through it trap"
 msgstr ""
 "编译器下降的 O(1) 定长窗口；父数组增长时仍附着，透过它 `push`/`pop` 会陷阱"
 
-#: src/reference/stdlib.md:227
+#: src/reference/stdlib.md:231
 msgid ""
 "`[u8]` is the mutable byte builder: `bytes::from(a)` copies exactly the live "
 "octets into the immutable `bytes`; `bytes::zeroed(n)` allocates a zeroed "
@@ -30341,7 +30404,7 @@ msgstr ""
 "`bytes`；`bytes::zeroed(n)` 分配一个清零缓冲。`[T]` 没有声明成员，因此永远不"
 "能满足接口——`ArrFlow<T>` 与 `JsonArr<T>` 是它的带成员包装器。"
 
-#: src/reference/stdlib.md:235
+#: src/reference/stdlib.md:239
 msgid ""
 "`Flow<E>` chains the push contract: a drive is an `iterate`\\-shaped member "
 "(`pub fn iterate(self, emit: fn(E) -> bool)`), and a Flow wraps one drive in "
@@ -30353,7 +30416,7 @@ msgstr ""
 "阶段**一个闭包，绝不是每个元素。管线是清晰度档位；融合的内建循环仍是性能档"
 "位。"
 
-#: src/reference/stdlib.md:241
+#: src/reference/stdlib.md:245
 msgid ""
 "Entry and sink are **interfaces, adopted by naming them in the wrapping "
 "type's head `impl` list** (`struct VecFlow<T> impl IntoFlow<T>, FromFlow<T>` "
@@ -30378,7 +30441,7 @@ msgstr ""
 "集合是 `map<T, nil>`——没有集合包装器）。没有任何东西被自动插入：调用点每次都"
 "拼写包装器。"
 
-#: src/reference/stdlib.md:256
+#: src/reference/stdlib.md:260
 msgid ""
 "```rut\n"
 "use flow::{ Flow, IntoFlow, FromFlow, ArrFlow };\n"
@@ -30424,11 +30487,11 @@ msgstr ""
 "}\n"
 "```"
 
-#: src/reference/stdlib.md:284
+#: src/reference/stdlib.md:288
 msgid "`x.into_flow() -> Flow<E>`"
 msgstr "`x.into_flow() -> Flow<E>`"
 
-#: src/reference/stdlib.md:284
+#: src/reference/stdlib.md:288
 msgid ""
 "the entry — `IntoFlow<E>`'s member; `Flow` carries the identity row, the "
 "wrappers `ArrFlow<T>` / `StrFlow` / `BytesFlow` carry the rest"
@@ -30436,11 +30499,11 @@ msgstr ""
 "入口——`IntoFlow<E>` 的成员；`Flow` 携带恒等行，包装器 `ArrFlow<T>` / "
 "`StrFlow` / `BytesFlow` 携带其余"
 
-#: src/reference/stdlib.md:285
+#: src/reference/stdlib.md:289
 msgid "`ArrFlow<T>` / `StrFlow` / `BytesFlow`"
 msgstr "`ArrFlow<T>(arr)` / `StrFlow(s)` / `BytesFlow(b)`"
 
-#: src/reference/stdlib.md:285
+#: src/reference/stdlib.md:289
 msgid ""
 "the adapters — one-field wrappers over the container, the field module-"
 "private and minted inside `flow` (`from_flow` materializes the array one at "
@@ -30452,30 +30515,30 @@ msgstr ""
 "（`from_flow` 在汇点处把数组物化）；原语或裸容器无法携带成员，包装器可以——外"
 "部代码经 `into_flow()` / `FromFlow` 进入，绝不直接构造包装器"
 
-#: src/reference/stdlib.md:286
+#: src/reference/stdlib.md:290
 msgid "`map<R>(f: fn(E) -> R) -> Flow<R>`"
 msgstr "`map<R>(f: fn(E) -> R) -> Flow<R>`"
 
-#: src/reference/stdlib.md:286
+#: src/reference/stdlib.md:290
 msgid ""
 "transform — introduces a new type variable, so annotate the lambda or spell "
 "the type argument; a fn path infers"
 msgstr ""
 "变换——引入新的类型变量，因此请标注 lambda 或写明类型实参；具名 fn 可自动推断"
 
-#: src/reference/stdlib.md:287
+#: src/reference/stdlib.md:291
 msgid "`filter(p: fn(E) -> bool) -> Self`"
 msgstr "`filter(p: fn(E) -> bool) -> Self`"
 
-#: src/reference/stdlib.md:287
+#: src/reference/stdlib.md:291
 msgid "keep the elements the predicate admits"
 msgstr "保留谓词放行的元素"
 
-#: src/reference/stdlib.md:288
+#: src/reference/stdlib.md:292
 msgid "`take(n)` / `skip(n)`"
 msgstr "`take(n)` / `skip(n)`"
 
-#: src/reference/stdlib.md:288
+#: src/reference/stdlib.md:292
 msgid ""
 "the first `n` / everything after the first `n` — the counter is a record the "
 "drive mutates, so a drained stage stays drained"
@@ -30483,7 +30546,7 @@ msgstr ""
 "前 `n` 个 / 跳过前 `n` 个之后的全部——计数器是一个由 drive 改动的记录，耗尽的"
 "阶段保持耗尽"
 
-#: src/reference/stdlib.md:289
+#: src/reference/stdlib.md:293
 msgid ""
 "`count() -> i32` / `for_each(f)` / `fold<R>(init, f) -> R` / `enumerate() -> "
 "Flow<(i32, E)>`"
@@ -30491,15 +30554,15 @@ msgstr ""
 "`count() -> i32` / `for_each(f)` / `fold<R>(init, f) -> R` / `enumerate() -> "
 "Flow<(i32, E)>`"
 
-#: src/reference/stdlib.md:289
+#: src/reference/stdlib.md:293
 msgid "the one-drive consumers"
 msgstr "单次 drive 的消费者"
 
-#: src/reference/stdlib.md:290
+#: src/reference/stdlib.md:294
 msgid "`W<T>::from_flow(it: Flow<E>) -> W<T>`"
 msgstr "`W<T>::from_flow(it: Flow<E>) -> W<T>`"
 
-#: src/reference/stdlib.md:290
+#: src/reference/stdlib.md:294
 msgid ""
 "the sink — `FromFlow<E>`'s no-self member, carried by `ArrFlow<T>`; "
 "`collected()` unwraps the materialized container"
@@ -30507,11 +30570,11 @@ msgstr ""
 "汇点——`FromFlow<E>` 的无 self 成员，由 `ArrFlow<T>` 携带；`collected()` 解包"
 "实体化容器"
 
-#: src/reference/stdlib.md:291
+#: src/reference/stdlib.md:295
 msgid "`iterate(emit: fn(E) -> bool)`"
 msgstr "`iterate(emit: fn(E) -> bool)`"
 
-#: src/reference/stdlib.md:291
+#: src/reference/stdlib.md:295
 msgid ""
 "the raw drive — a plain `pub fn` member; `emit` returning `false` stops. Not "
 "a for-of target: `for..of` takes a sequence only — materialize the `[T]` "
@@ -30521,7 +30584,7 @@ msgstr ""
 "目标：`for..of` 只接受序列——物化出 `[T]`"
 "（`ArrFlow::from_flow(pipe).collected()`）再循环它"
 
-#: src/reference/stdlib.md:293
+#: src/reference/stdlib.md:297
 msgid ""
 "**Import the interfaces you spell and the pipeline type**: `use flow::"
 "{ Flow, IntoFlow, FromFlow }` — the use-both law names each one."
@@ -30529,7 +30592,7 @@ msgstr ""
 "**导入你拼写的接口与管线类型**：`use flow::{ Flow, IntoFlow, FromFlow }`——双"
 "侧 use 法则逐一点名。"
 
-#: src/reference/stdlib.md:296
+#: src/reference/stdlib.md:300
 msgid ""
 "**Deferred, documented**: a map sink is absent — a map is a primitive with "
 "no flow wrapper family (json's decode-only `JMap*` wrappers are the "
@@ -30541,11 +30604,11 @@ msgstr ""
 "解码 `JMap*` 包装器是此类家族会遵循的前例），而原语自己的成对迭代（`for "
 "(const (k, v) of m)`）就是遍历。管线承载元素流；键控表不经它们排空。"
 
-#: src/reference/stdlib.md:302
+#: src/reference/stdlib.md:306
 msgid "The float math surface"
 msgstr "浮点数学表面"
 
-#: src/reference/stdlib.md:304
+#: src/reference/stdlib.md:308
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -30577,7 +30640,7 @@ msgstr ""
 "}\n"
 "```"
 
-#: src/reference/stdlib.md:322
+#: src/reference/stdlib.md:326
 msgid ""
 "Float math is the float primitives' own ambient member surface — there is no "
 "package, no `use`, and no host binding anywhere. The members are declared on "
@@ -30601,27 +30664,27 @@ msgid ""
 "primitive's members live on the primitive's own body."
 msgstr ""
 "浮点数学是浮点原语自己的环境性成员表面——没有任何包、任何 `use`、任何宿主绑"
-"定。成员声明在 builtin 自己源码的 `primitivef32` / `primitive f64` 上，编译器"
-"把每次调用下降为逐宽度的原生调用（`CallNat`）——宽度属于接收者，因此"
-"`2.0f64.sqrt()` 是 f64 行，`2.0.sqrt()` 是 f32 行（无后缀字面量默认f32）——而"
-"引擎像执行其他任何原生成员一样执行这一行（`s.len()` 的车道）。成员（每个宽度 "
-"27 个）：`sqrt`、`floor`、`ceil`、`round`、`trunc`、`exp`、`ln`、`log2`、"
-"`log10`、`sin`、`cos`、`tan`、`asin`、`acos`、`atan`、`sinh`、`cosh`、"
-"`tanh`、`pow`、`atan2`、`hypot`、`copysign`、`fma`，加上浮点辅助成员 `abs`、"
-"`min`、`max`、`signum`——每一个都以接收者的宽度取其参数与答案。`atan2` 的接收"
-"者是`atan2(y, x)` 的 `y`；`fma` 是融合乘加；`signum` 保持 JS `Math.sign` 法则"
-"（`±0` 保持`0`，NaN 穿透）。常量：`math` 家族是 builtin 的，拼作 `use "
-"builtin::math::{ PI }` 或限定名`core::math::PI`——仅 f64，14 行（`PI`、`TAU`、"
-"`E`、`SQRT_2`、`LN_2`、`LN_10`、`LOG2_E`、`LOG10_E`、`INFINITY`、"
-"`NEG_INFINITY`、`EPSILON`、`MAX`、`MIN`、`MIN_POSITIVE`——非有限对用 `inf`/`-"
-"inf`；不存在 f32 常量）。整数数值方法也是 builtin 的——每个原语的成员都住在原"
-"语自己的主体上。"
+"定。成员声明在 builtin 自己源码的 `intrinsic primitive f32` / `intrinsic "
+"primitive f64` 上，编译器把每次调用下降为逐宽度的原生调用（`CallNat`）——宽度"
+"属于接收者，因此 `2.0f64.sqrt()` 是 f64 行，`2.0.sqrt()` 是 f32 行（无后缀字"
+"面量默认 f32）——而引擎像执行其他任何原生成员一样执行这一行（`s.len()` 的车"
+"道）。成员（每个宽度 27 个）：`sqrt`、`floor`、`ceil`、`round`、`trunc`、"
+"`exp`、`ln`、`log2`、`log10`、`sin`、`cos`、`tan`、`asin`、`acos`、`atan`、"
+"`sinh`、`cosh`、`tanh`、`pow`、`atan2`、`hypot`、`copysign`、`fma`，加上浮点"
+"辅助成员 `abs`、`min`、`max`、`signum`——每一个都以接收者的宽度取其参数与答"
+"案。`atan2` 的接收者是 `atan2(y, x)` 的 `y`；`fma` 是融合乘加；`signum` 保持 "
+"JS `Math.sign` 法则（`±0` 保持 `0`，NaN 穿透）。常量：`math` 家族是 builtin "
+"的，拼作 `use builtin::math::{ PI }` 或限定名 `builtin::math::PI`——仅 f64，"
+"14 行（`PI`、`TAU`、`E`、`SQRT_2`、`LN_2`、`LN_10`、`LOG2_E`、`LOG10_E`、"
+"`INFINITY`、`NEG_INFINITY`、`EPSILON`、`MAX`、`MIN`、`MIN_POSITIVE`——非有限对"
+"用 `inf`/`-inf`；不存在 f32 常量）。整数数值方法也是 builtin 的——每个原语的成"
+"员都住在原语自己的主体上。"
 
-#: src/reference/stdlib.md:345
+#: src/reference/stdlib.md:349
 msgid "`json` — the serde package"
 msgstr "`json`——serde 包"
 
-#: src/reference/stdlib.md:347
+#: src/reference/stdlib.md:351
 msgid ""
 "Pure rut, zero host fns — offering json adds no host bindings. Its container "
 "wrapper families are json's OWN source, and `strbuild` is the plain `dep` "
@@ -30631,7 +30694,7 @@ msgstr ""
 "自己的源码，`strbuild` 则是随行传递的普通 `dep`（[dependency kinds]"
 "(dependency-kinds.md)）。"
 
-#: src/reference/stdlib.md:361
+#: src/reference/stdlib.md:365
 msgid ""
 "The cursor law: a cursor speaks JSON grammar, width lives in the schema (the "
 "wrappers), and the entry owns the one terminal door. The reader and writer "
@@ -30646,7 +30709,7 @@ msgstr ""
 "`end_array`、`finish`、`error`）；前进拥有逗号，第一个之后的成员/元素必须有一"
 "个。"
 
-#: src/reference/stdlib.md:368
+#: src/reference/stdlib.md:372
 msgid ""
 "**The pair law**: `(?T, ?E)` with exactly one nil — success = `(value, "
 "nil)`, failure = `(nil, err)`. Encode reports through the sink: `fn "
@@ -30657,7 +30720,7 @@ msgstr ""
 "`(nil, err)`。编码通过 sink 报告：`fn encode(self, w: JsonWriter) -> nil`，必"
 "须失败的成员调用 `w.fail(kind)`；入口的 `finish()` 拥有终端配对。"
 
-#: src/reference/stdlib.md:372
+#: src/reference/stdlib.md:376
 msgid ""
 "**Direct decode**: no intermediate document; a type's `decode` reads its "
 "expectations straight off the cursor. A `JsonArr<Row>` decode grows one "
@@ -30667,7 +30730,7 @@ msgstr ""
 "次 `JsonArr<Row>` 解码用 `push` 长出一个 `[Row]`，恰好铸造程序需要的值，且只"
 "铸一次。"
 
-#: src/reference/stdlib.md:375
+#: src/reference/stdlib.md:379
 msgid ""
 "**Conformance is declared**: your type implements `JsonSerialize`/"
 "`JsonDeserialize` by naming the interface on its own head and spelling the "
@@ -30682,7 +30745,7 @@ msgstr ""
 "须 `use` 它们并点名它们。声明一次性证明；条目的 `T requires JsonSerialize` 约"
 "束读取它。"
 
-#: src/reference/stdlib.md:382
+#: src/reference/stdlib.md:386
 msgid ""
 "**The wrapper law**: primitives and bare containers never carry an `impl` "
 "clause — they have no member home. The wrapper families are the spelled, per-"
@@ -30695,36 +30758,36 @@ msgstr ""
 "`encode_json(JsonI64(64))`，绝不是 `encode_json(64)`——没有任何东西被自动插"
 "入，永远没有。"
 
-#: src/reference/stdlib.md:388
+#: src/reference/stdlib.md:392
 msgid "wrapper"
 msgstr "包装器"
 
-#: src/reference/stdlib.md:388
+#: src/reference/stdlib.md:392
 msgid "wraps"
 msgstr "包装的类型"
 
-#: src/reference/stdlib.md:390
+#: src/reference/stdlib.md:394
 msgid "`JsonI64` / `JsonF64` / `JsonBool` / `JsonStr`"
 msgstr "`JsonI64` / `JsonF64` / `JsonBool` / `JsonStr`"
 
-#: src/reference/stdlib.md:390
+#: src/reference/stdlib.md:394
 msgid "`i64` / `f64` / `bool` / `str`"
 msgstr "`i64` / `f64` / `bool` / `str`"
 
-#: src/reference/stdlib.md:390
+#: src/reference/stdlib.md:394
 msgid ""
 "both directions (`impl JsonSerialize, JsonDeserialize`); `get()` unwraps"
 msgstr "双向（`impl JsonSerialize, JsonDeserialize`）；`get()` 解包"
 
-#: src/reference/stdlib.md:391
+#: src/reference/stdlib.md:395
 msgid "`JsonU64`"
 msgstr "`JsonU64`"
 
-#: src/reference/stdlib.md:391
+#: src/reference/stdlib.md:395
 msgid "`u64`"
 msgstr "`u64`"
 
-#: src/reference/stdlib.md:391
+#: src/reference/stdlib.md:395
 msgid ""
 "decode-only — conformance is per-interface, so its head names "
 "`JsonDeserialize` alone (an out-of-`i64`\\-range producer has no encode "
@@ -30733,11 +30796,11 @@ msgstr ""
 "仅解码——实现按接口逐个声明，所以它的头只点名 `JsonDeserialize`（超出 `i64` 范"
 "围的生产者没有 encode 行）；`get()` 解包"
 
-#: src/reference/stdlib.md:392
+#: src/reference/stdlib.md:396
 msgid "`SOpt<T requires JsonSerialize \\| JsonDeserialize>`"
 msgstr "`SOpt<T requires JsonSerialize \\| JsonDeserialize>`"
 
-#: src/reference/stdlib.md:392
+#: src/reference/stdlib.md:396
 msgid ""
 "both; `nil` → `null`, `null` → `nil`; `get()` unwraps (admission needs ANY "
 "union member — `SOpt<JsonU64>` admits through `JsonDeserialize` — while the "
@@ -30748,32 +30811,32 @@ msgstr ""
 "——`SOpt<JsonU64>` 经 `JsonDeserialize` 获准——而 `encode` 成员才是只解码的 "
 "`T` 提供不了的那一个：`` `JsonU64` has no method `encode` ``）"
 
-#: src/reference/stdlib.md:393
+#: src/reference/stdlib.md:397
 msgid "`JsonArr<T requires JsonSerialize \\| JsonDeserialize>`"
 msgstr "`JsonArr<T requires JsonSerialize \\| JsonDeserialize>`"
 
-#: src/reference/stdlib.md:393
+#: src/reference/stdlib.md:397
 msgid "both; `to_arr()` unwraps"
 msgstr "双向；`to_arr()` 解包"
 
-#: src/reference/stdlib.md:394
+#: src/reference/stdlib.md:398
 msgid ""
 "`JMapStr<V>` / `JMapI64<V>` / `JMapBool<V>` / `JMapU64<V>` / `JMapBytes<V>`"
 msgstr ""
 "`JMapStr<V>` / `JMapI64<V>` / `JMapBool<V>` / `JMapU64<V>` / `JMapBytes<V>`"
 
-#: src/reference/stdlib.md:394
+#: src/reference/stdlib.md:398
 msgid "the primitive `map<K, V>` per key shape"
 msgstr "按键形态的原始 `map<K, V>`"
 
-#: src/reference/stdlib.md:394
+#: src/reference/stdlib.md:398
 msgid ""
 "decode-only; `to_map()` unwraps — `JMapBytes` answers the bytes-keys "
 "disclosure, and `{}` is a legal empty map"
 msgstr ""
 "仅解码；`to_map()` 解包——`JMapBytes` 应答 bytes 键的披露，`{}` 是合法的空 map"
 
-#: src/reference/stdlib.md:396
+#: src/reference/stdlib.md:400
 msgid ""
 "**Numbers**: `i64` accepts integer lexemes only (overflow/decimal lexeme = "
 "`WrongType`, never a silent wrap); `f64` parses IEEE-exact in the common "
@@ -30784,7 +30847,7 @@ msgstr ""
 "绕）；`f64` 在常见范围内按 IEEE 精确解析，范围之外误差 ±1 ulp（明示）；"
 "encode 通过 `w.number(f\"{v}\")` 渲染最短往返十进制。"
 
-#: src/reference/stdlib.md:400
+#: src/reference/stdlib.md:404
 msgid ""
 "**Depth**: capped at 128 both directions, recoverable "
 "(`DecodeErrorKind::Depth` / `EncodeErrorKind::Depth`)."
@@ -30792,7 +30855,7 @@ msgstr ""
 "**深度**：两个方向都以 128 封顶，可恢复（`DecodeErrorKind::Depth` / "
 "`EncodeErrorKind::Depth`）。"
 
-#: src/reference/stdlib.md:402
+#: src/reference/stdlib.md:406
 msgid ""
 "**Errors**: payloadless kind enums + fixed-field structs — `DecodeErrorKind "
 "{ Unexpected, Truncated, InvalidUtf8, WrongType, Depth, Trailing }`, "
@@ -30808,11 +30871,11 @@ msgstr ""
 "`expected`，encode 细节携带 `at` 和惰性构建的 `$.rows[3].name` 路径。"
 "`Misuse` 是数据，不是钳制：不平衡的栈、关闭错误种类、对象外的键，或悬空的键。"
 
-#: src/reference/stdlib.md:409
+#: src/reference/stdlib.md:413
 msgid "`decode_json_bytes` is strict UTF-8 (`InvalidUtf8`), never lossy."
 msgstr "`decode_json_bytes` 是严格 UTF-8（`InvalidUtf8`），绝不有损。"
 
-#: src/reference/stdlib.md:410
+#: src/reference/stdlib.md:414
 msgid ""
 "**Ownership**: json owns everything — the interfaces AND the container "
 "wrapper families (json's own source); `strbuild` is the plain `dep`, and the "
@@ -30825,7 +30888,7 @@ msgstr ""
 "的 `use` 头在每个消费者的闭包里都可解析（[dependency kinds](dependency-"
 "kinds.md)）。"
 
-#: src/reference/stdlib.md:415
+#: src/reference/stdlib.md:419
 msgid ""
 "The writer accumulates through `strbuild`'s `StringBuilder`; the reader "
 "rides the builtin `code_at`/`starts_with` primitives and O(1) string views."
@@ -30833,11 +30896,11 @@ msgstr ""
 "写入器经由 `strbuild` 的 `StringBuilder` 累积；读取器借助 builtin 的 "
 "`code_at`/`starts_with` 原语和 O(1) 字符串视图。"
 
-#: src/reference/stdlib.md:419
+#: src/reference/stdlib.md:423
 msgid "`strbuild` — the builder"
 msgstr "`strbuild`——构建器"
 
-#: src/reference/stdlib.md:421
+#: src/reference/stdlib.md:425
 msgid ""
 "The builder is a host package now (the `ink`/`Logger` pattern): the "
 "`strbuild_host` decl pkg declares the five rows (`sb_new` / `sb_push` / "
@@ -30851,7 +30914,7 @@ msgstr ""
 "用域注册），`strbuild` 包把它们包成 `StringBuilder` 结构体。builtin 不自带字"
 "符串构建机构；offer strbuild 与安装函数体配套："
 
-#: src/reference/stdlib.md:428
+#: src/reference/stdlib.md:432
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -30883,19 +30946,19 @@ msgstr ""
 "}\n"
 "```"
 
-#: src/reference/stdlib.md:449
+#: src/reference/stdlib.md:453
 msgid "`new()`"
 msgstr "`new()`"
 
-#: src/reference/stdlib.md:449
+#: src/reference/stdlib.md:453
 msgid "grow from small — `StringBuilder::new()` spells it"
 msgstr "从小处开始增长——`StringBuilder::new()` 拼写的就是它"
 
-#: src/reference/stdlib.md:450
+#: src/reference/stdlib.md:454
 msgid "`with_cap(cap: i32)`"
 msgstr "`with_cap(cap: i32)`"
 
-#: src/reference/stdlib.md:450
+#: src/reference/stdlib.md:454
 msgid ""
 "pre-size to an octet hint (negative traps; the hint is advisory — identical "
 "behavior for every cap)"
@@ -30903,35 +30966,35 @@ msgstr ""
 "按八位组提示预定尺寸（负数触发陷阱；提示仅供参考 —— 每个容量值的行为完全相"
 "同）"
 
-#: src/reference/stdlib.md:451
+#: src/reference/stdlib.md:455
 msgid "`append(self, value: str)`"
 msgstr "`append(self, value: str)`"
 
-#: src/reference/stdlib.md:451
+#: src/reference/stdlib.md:455
 msgid "amortized O(\\|s\\|), in place"
 msgstr "均摊 O(\\|s\\|)，就地追加"
 
-#: src/reference/stdlib.md:452
+#: src/reference/stdlib.md:456
 msgid "`append_code(self, cp: u32)`"
 msgstr "`append_code(self, cp: u32)`"
 
-#: src/reference/stdlib.md:452
+#: src/reference/stdlib.md:456
 msgid "one codepoint; invalid scalars mint U+FFFD"
 msgstr "一个码点；无效标量铸造 U+FFFD"
 
-#: src/reference/stdlib.md:453
+#: src/reference/stdlib.md:457
 msgid "codepoints so far, O(1)"
 msgstr "迄今为止的码点数，O(1)"
 
-#: src/reference/stdlib.md:454
+#: src/reference/stdlib.md:458
 msgid "`build() -> str`"
 msgstr "`build() -> str`"
 
-#: src/reference/stdlib.md:454
+#: src/reference/stdlib.md:458
 msgid "fresh immutable str; the builder keeps its buffer"
 msgstr "全新的不可变 str；构建器保留自己的缓冲区"
 
-#: src/reference/stdlib.md:456
+#: src/reference/stdlib.md:460
 msgid ""
 "Sharing is the default: appends through an alias (or a parameter) land in "
 "the caller's document; copies happen at exactly two engineered points — "
@@ -30945,7 +31008,7 @@ msgstr ""
 "方的堆预算（几何下一容量按记账收取），因此 wasm 的 4 MiB 上限对构建器增长的约"
 "束与对引擎分配完全一致。"
 
-#: src/reference/stdlib.md:463
+#: src/reference/stdlib.md:467
 msgid ""
 "Embedder side: `.pkg(rut_std::strbuild::pkg())` on the run chain. Offering "
 "`strbuild` pulls `strbuild_host` along (`deps`); offering `json` pulls both "
@@ -30955,7 +31018,7 @@ msgstr ""
 "经 `deps` 拉上 `strbuild_host`；offer `json` 两者都拉（它的写入器搭载在构建器"
 "上）。"
 
-#: src/reference/stdlib.md:467
+#: src/reference/stdlib.md:471
 msgid ""
 "For the common accumulator shape no builder is needed at all: `out = f\"{out}"
 "{t}\"` appends in place, linear in the total output ([f-strings](literals-"
@@ -30964,11 +31027,11 @@ msgstr ""
 "对常见的累加器形状，完全不需要构建器：`out = f\"{out}{t}\"` 就地追加，总输出"
 "量级为线性（[f 字符串](literals-and-inference.md)）。"
 
-#: src/reference/stdlib.md:471
+#: src/reference/stdlib.md:475
 msgid "`async`, `http`, and `sse`"
 msgstr "`async`、`http` 与 `sse`"
 
-#: src/reference/stdlib.md:473
+#: src/reference/stdlib.md:477
 msgid ""
 "`async_host` declares the engine rows (`__launch`, `__abort`, `__sleep`, "
 "`__sleep_yield`); `futures` restores the typed surface: `launch_future(f: "
@@ -30986,7 +31049,7 @@ msgstr ""
 "皆不 offer 的世界没有启动器（[已启动的 future](launched-futures.md)、[宿主 "
 "future](host-futures.md)）。"
 
-#: src/reference/stdlib.md:481
+#: src/reference/stdlib.md:485
 msgid ""
 "`http_host` declares the transport rows (three async, five sync readbacks) "
 "as a surface tree — `net/` carries the send + the response readbacks, "
@@ -31002,7 +31065,7 @@ msgstr ""
 "`Request` / `Response` / `ByteStream`（响应结构体旁边还有 `SendError` 详情结"
 "构体）——只在真正等待的点是异步的，而构造走 `HttpClient::new()`："
 
-#: src/reference/stdlib.md:490
+#: src/reference/stdlib.md:494
 msgid ""
 "```rut\n"
 "use http::{ HttpClient, ClientQueryMethod };\n"
@@ -31036,7 +31099,7 @@ msgstr ""
 "}\n"
 "```"
 
-#: src/reference/stdlib.md:506
+#: src/reference/stdlib.md:510
 msgid ""
 "`send` answers the **answer channel** — `(resp, err)`, exactly one side nil, "
 "always (json's law): success `(Response, nil)` — every status a program "
@@ -31058,7 +31121,7 @@ msgstr ""
 "`error()` 变为非 nil 并保持。reqwest 链路仅限原生构建；浏览器骑 `fetch`，任何"
 "嵌入方都能绑定自己的传输（[嵌入](embedding.md)）。"
 
-#: src/reference/stdlib.md:519
+#: src/reference/stdlib.md:523
 msgid ""
 "**Body xor stream — the one-shot law.** Each response's body is taken by "
 "exactly one lane: `await resp.body()` (the drain) or `resp.byte_stream()` "
@@ -31071,7 +31134,7 @@ msgstr ""
 "名的取用者退化：排干应答为空，第二次铸造应答一个死 reader，其 `next()` 是立即"
 "的 EOF——绝不是陷阱。"
 
-#: src/reference/stdlib.md:525
+#: src/reference/stdlib.md:529
 msgid ""
 "**Backpressure is real.** The stream lane is bounded: once ~1 MiB (64 × 16 "
 "KiB pump chunks) sits queued and unread, the producer parks — one chunk may "
@@ -31086,7 +31149,7 @@ msgstr ""
 "律；没有任何东西提前读取。排干依法豁免——它的答案就是整个响应体，门控在那里一"
 "无所获。"
 
-#: src/reference/stdlib.md:533
+#: src/reference/stdlib.md:537
 msgid ""
 "**Cancel is the wire-abort.** Cancelling the frame parked on a row future — "
 "a `select2`/`select_all` loser, or `LaunchedFutureHandle::abort()` "
@@ -31101,14 +31164,14 @@ msgstr ""
 "下，连接关闭，其余读取者退化为 `nil` 且 `read_error() == \"cancelled\"`——绝不"
 "是陷阱。已明示的边缘："
 
-#: src/reference/stdlib.md:542
+#: src/reference/stdlib.md:546
 msgid ""
 "cancel lands BETWEEN chunks — a blocking read already in flight still "
 "completes, and its bytes arrive as data;"
 msgstr ""
 "取消落在数据块之间——已在飞行中的阻塞式读取仍会完成，其字节作为数据到达；"
 
-#: src/reference/stdlib.md:544
+#: src/reference/stdlib.md:548
 msgid ""
 "a cancel before the headers (`send` still waiting) is best-effort: the "
 "worker runs to its blocking completion and the late response is simply never "
@@ -31117,7 +31180,7 @@ msgstr ""
 "响应头之前的取消（`send` 仍在等待）是尽力而为：worker 跑完它的阻塞式完成，迟"
 "到的响应只是永不入账；"
 
-#: src/reference/stdlib.md:547
+#: src/reference/stdlib.md:551
 msgid ""
 "only the frame parked directly on the row future carries the abort — a user "
 "wrapper cancelled above its `await` clears only its own pending edge; the "
@@ -31127,7 +31190,7 @@ msgstr ""
 "掉自己的 pending 边；行帧（这条线）继续运行（[宿主 future 桥](host-"
 "futures.md)）；"
 
-#: src/reference/stdlib.md:551
+#: src/reference/stdlib.md:555
 msgid ""
 "an abandoned stream — minted, never drained, never cancelled — parks its "
 "pump at the budget plateau: the connection and the ~1 MiB queue stay until "
@@ -31138,7 +31201,7 @@ msgstr ""
 "1 MiB 的队列会一直留到读取帧被取消或会话结束。有界，但不是免费的：不读的东西"
 "就取消它。"
 
-#: src/reference/stdlib.md:556
+#: src/reference/stdlib.md:560
 msgid ""
 "`sse` is pure rut over the bytes pair — no host rows of its own — with two "
 "deps: `http` (the client, for `EventSource`'s reconnects) and `futures` "
@@ -31168,7 +31231,7 @@ msgstr ""
 "`close()` 是你唯一的旋钮。**`EventSource::follow(client, url)` + "
 "`.header(name, value)` 链式拼写，`await src.next()` 应答 `?SseEvent`："
 
-#: src/reference/stdlib.md:574
+#: src/reference/stdlib.md:578
 msgid ""
 "```rut\n"
 "let src = EventSource::follow(client, url)\n"
@@ -31192,7 +31255,7 @@ msgstr ""
 "}\n"
 "```"
 
-#: src/reference/stdlib.md:585
+#: src/reference/stdlib.md:589
 msgid ""
 "The door laws: the reconnect delay is the last `retry:` seen, else the 3000 "
 "ms default; a reconnect that answers a status other than 200 ENDS the source "
@@ -31211,11 +31274,11 @@ msgstr ""
 "`retry_hint()` 是规范的缓冲与重连时间的可观测回读。对非 http 的字节源，"
 "`SseParser` 是同步引擎——`feed(chunk)` / `next()`——同一文法，没有连接。"
 
-#: src/reference/stdlib.md:596
+#: src/reference/stdlib.md:600
 msgid "Offering"
 msgstr "提供"
 
-#: src/reference/stdlib.md:598
+#: src/reference/stdlib.md:602
 msgid ""
 "`builtin` is auto-mounted — every compilation unit is offered the engine's "
 "own compiled surface, and the package name is reserved against user "
@@ -31227,15 +31290,14 @@ msgid ""
 "(embedding.md)). The `rut` CLI offers the tree packages a loose file names "
 "by `use` ([the rut CLI](cli.md))."
 msgstr ""
-"`builtin` 被自动 offer —— 每个编译单元都被 offer builtin 的编译表面，而 "
-"`builtin` 自己的清单声明了它的`builtin` 依赖。浮点数学完全不需要offer：成员住"
-"在浮点原语上，由引擎执行（[浮点数学表面](#the-float-math-surface)）。async对"
-"是普通的树包：程序的表面点名它时，宿主 offer 它"
-"（`rut_native::tree_pkg(..)`），并在链上绑定函数体"
+"`builtin` 被自动挂载——每个编译单元都被 offer 引擎自己的编译表面，而包名对用户"
+"包保留。浮点数学完全不需要 offer：成员住在浮点原语上，由引擎执行（[浮点数学表"
+"面](#the-float-math-surface)）。`futures` 是普通的树包：程序的表面点名它时，"
+"宿主 offer 它（`rut_native::tree_pkg(..)`），并在链上绑定函数体"
 "（`rut_std::async_host::pkg()`）（[嵌入](embedding.md)）。`rut` CLI 会 offer "
-"松散文件 `use`点名的树包（[rut CLI](cli.md)）。"
+"松散文件 `use` 点名的树包（[rut CLI](cli.md)）。"
 
-#: src/reference/stdlib.md:609
+#: src/reference/stdlib.md:613
 msgid ""
 "The rut packages over host rows (`ink`, `strbuild`, `futures`, `http`) pull "
 "their decl pkg along (`deps`) — the embedder pairs the mount with the bodies "
@@ -31250,7 +31312,7 @@ msgstr ""
 "自己的包装器依赖（`sse` 是纯 rut——`http` 与 `futures` 是它的依赖）；没有特殊"
 "编译车道——每个模块都链接（[the compiler pipeline](compiler.md)）。"
 
-#: src/reference/stdlib.md:616
+#: src/reference/stdlib.md:620
 msgid ""
 "Generic exports link on their own: instantiation happens where the body "
 "lives, consumers request it, and `[i64]` is one type program-wide ([the "
@@ -32194,9 +32256,9 @@ msgstr ""
 "const`——并**禁止函数体**：任何带花括号的 fn 体都以 _implementation in a "
 "declaration file_ 拒绝。声明文件里的 `struct` 合法：它声明字段与无体方法签名"
 "（`fn m(self);`），没有初始化器、函数体或括号标记。`host struct` 是宿主链接的"
-"记录表面（只有字段；方法是分开的 `host fn` 行）。`primitive` 行是 builtin 自"
-"己的启动词汇。实现模式以镜像消息拒绝 `host`。完整表面与函数体在加载期如何绑定"
-"见[宿主函数与声明文件](host-fns.md)。"
+"记录表面（只有字段；方法是分开的 `host fn` 行）。`intrinsic primitive` 行是 "
+"builtin 的启动词汇。实现模式以镜像消息拒绝 `host`。完整表面与函数体在加载期如"
+"何绑定见[宿主函数与声明文件](host-fns.md)。"
 
 #: src/reference/frontend.md:186
 msgid ""
@@ -35027,10 +35089,10 @@ msgid ""
 msgstr ""
 "世界以一个值挂载：`Session::builder().bundle(program)`（每个包名先挂载者胜；"
 "捆绑包根的包名占据默认入口）。宿主函数体走那唯一一道非捆绑门，`.host(hp)`——函"
-"数不是程序数据。`builtin` 每次编译都被 offer（它内嵌的 lib + `builtin` 宿主"
-"包）；闭包检查拒绝一个没有任何 offer 可解析的 `use` 名——也拒绝一个已挂载但消"
-"费方未声明的头（可命名性按声明划定：`deps` ∪ 根 `dev-deps` ∪ `builtin`；见[依"
-"赖种类](dependency-kinds.md)）。"
+"数不是程序数据。`builtin` 被挂载进每次编译（引擎包，对用户包保留）；闭包检查"
+"拒绝一个没有任何 offer 可解析的 `use` 名——也拒绝一个已挂载但消费方未声明的头"
+"（可命名性按声明划定：`deps` ∪ 根 `dev-deps` ∪ `builtin`；见[依赖种类]"
+"(dependency-kinds.md)）。"
 
 #: src/reference/loading.md:23
 msgid "3. compile the graph"
@@ -35505,9 +35567,9 @@ msgid ""
 "import-gated like every builtin struct: `use builtin::{ StackTrace }`) walks "
 "the frame stack and stores raw frames:"
 msgstr ""
-"`StackTrace::capture() -> StackTrace`（builtin 源码，写在 `builtin` 宿主条目"
-"之上——与每个 builtin fn 一样导入把守：`use builtin::{ StackTrace::capture, "
-"StackTrace }`）遍历帧栈并存储原始帧："
+"`StackTrace::capture() -> StackTrace`（一个 builtin `intrinsic struct` 成员——"
+"像每个 builtin 结构体一样导入把守：`use builtin::{ StackTrace }`）遍历帧栈并"
+"存储原始帧："
 
 #: src/reference/diagnostics.md:74
 msgid ""
@@ -35544,10 +35606,10 @@ msgid ""
 "one over the host boundary** ([The host boundary](../core-concepts/host-"
 "boundary.md))."
 msgstr ""
-"结果住在一个 builtin 私有的 `opaque` 字段之后，该字段持有一个专用的不可变 "
-"trace 盒：一个快照，按句柄共享，可安全存入错误元组。它不接受用户 impl，而 "
-"`StackTrace` 不是跨越类型——**用户代码从不把它传过宿主边界**（[宿主边界](../"
-"core-concepts/host-boundary.md)）。"
+"结果住在该 intrinsic 结构体的隐藏 `opaque` 槽位（field 0，由编译器合成）之"
+"后，该槽位持有一个专用的不可变 trace 盒：一个快照，按句柄共享，可安全存入错误"
+"元组。它不接受用户 impl，而 `StackTrace` 不是跨越类型——**用户代码从不把它传过"
+"宿主边界**（[宿主边界](../core-concepts/host-boundary.md)）。"
 
 #: src/reference/diagnostics.md:89
 msgid ""
@@ -35764,8 +35826,7 @@ msgid ""
 "(stdlib.md))."
 msgstr ""
 "`StackTrace::capture()` 与 `StackTrace` 结构体——导入把守的 builtin 名字："
-"`use builtin::{ StackTrace::capture, StackTrace }`（[builtin 与可换包]"
-"(stdlib.md)）。"
+"`use builtin::{ StackTrace }`（[builtin 与可换包](stdlib.md)）。"
 
 #: src/reference/diagnostics.md:173
 msgid ""
@@ -37298,9 +37359,9 @@ msgid ""
 "Every name still requires `use builtin::{ .. };` per [builtin and the "
 "swappable packages](stdlib.md)."
 msgstr ""
-"**`builtin` 无需 `deps` 行** —— 每个编译单元都被无条件 offer builtin 的编译表"
-"面（[builtin 与可换包](stdlib.md)）；builtin 自己的清单声明了它的 `builtin` "
-"依赖。每个名字仍须按 [builtin 与可换包](stdlib.md)拼 `use builtin::{ .. };`。"
+"**`builtin` 无需 `deps` 行**——每个编译单元都被无条件 offer 引擎的编译表面，且"
+"该包名对用户清单保留（[builtin 与可换包](stdlib.md)）。每个名字仍须按 "
+"[builtin 与可换包](stdlib.md) 拼 `use builtin::{ .. };`。"
 
 #: src/reference/project-structure.md:128
 msgid "Module trees"
@@ -37515,9 +37576,9 @@ msgid ""
 "compiler lowers; auto-mounted into every compilation unit, and reserved "
 "against user packages"
 msgstr ""
-"唯一的标准 lib——原语集合（`f32`/`f64` 上的浮点数学成员包括在内）、五个结构"
-"体、intrinsic fn 与浮点常量，用 rut写在 `builtin` 之上；被自动 offer 给每个编"
-"译单元"
+"语言的引擎表面——intrinsic 原语（包括 `f32`/`f64` 上的浮点数学成员）、五个 "
+"intrinsic 结构体、intrinsic fn 与常量，以 `intrinsic` 声明写在 rut 里，由编译"
+"器下降；被自动挂载进每个编译单元，并对用户包保留"
 
 #: src/reference/project-structure.md:282
 msgid "`ink_host`, `async_host`, `bench_cross`"
@@ -37867,12 +37928,12 @@ msgid ""
 "envelope, and an old tag's bytes are refused by this toolchain (re-pack, "
 "never load back)."
 msgstr ""
-"**哪种，何时。**工具链的标准包（`builtin`、`ink`、`flow`、`json`……）从这个 "
-"CDN 以**由项目 `rut.lock` 固定的 url 行**消费——这是工具链所发布一切物的推荐导"
-"入方式。`path` 行留给**你自己的本地包**：同一项目里的兄弟目录（模块教程里 "
-"`greet` 应用挂载 `../pkg` 就是这个形态）。标签随格式变化前进（如今是 `std-"
-"v26`）且永不重指向——锁固定值点名当前刀的信封，旧标签的字节会被本工具链拒绝"
-"（重新打包，绝不加载回来）。"
+"**哪种，何时。**工具链的可换标准包（`ink`、`flow`、`json`……）从这个 CDN 以**"
+"由项目 `rut.lock` 固定的 url 行**消费——这是工具链所发布一切物的推荐导入方式。"
+"`path` 行留给**你自己的本地包**：同一项目里的兄弟目录（模块教程里 `greet` 应"
+"用挂载 `../pkg` 就是这个形态）。标签随格式变化前进（如今是 `std-v26`）且永不"
+"重指向——锁固定值点名当前刀的信封，旧标签的字节会被本工具链拒绝（重新打包，绝"
+"不加载回来）。"
 
 #: src/reference/dependency-kinds.md:134
 msgid ""
@@ -38896,15 +38957,15 @@ msgstr ""
 #: src/reference/cli.md:206
 msgid ""
 "Every install (`--locked` included) also writes the **builtin mirror** — the "
-"one toolchain-embedded tree at `$RUT_HOME/builtin/`, byte-exact copies of "
+"one toolchain-embedded tree at `$RUT_HOME/builtin/`, a byte-exact copy of "
 "the engine's embedded sources, which the editor's stdlib jumps resolve "
 "against: a missing or skewed copy drops those jumps (never a wrong one) "
 "until the next install heals it."
 msgstr ""
-"每一次安装（`--locked` 也一样）还会写入 **builtin 镜像** —— `$RUT_HOME/core/"
-"` 与 `$RUT_HOME/builtin/` 处的两棵工具链内嵌树，引擎内嵌源码的逐字节一致副"
-"本，编辑器跳转标准库时的目标就解析到它们：副本缺失或错位时，这些跳转一律丢弃"
-"（绝不跳错），直到下一次安装自愈。"
+"每一次安装（`--locked` 也一样）还会写入 **builtin 镜像**——`$RUT_HOME/builtin/"
+"` 处唯一一棵工具链内嵌树，引擎内嵌源码的逐字节一致副本，编辑器跳转标准库时的"
+"目标就解析到它：副本缺失或错位时，这些跳转一律丢弃（绝不跳错），直到下一次安"
+"装自愈。"
 
 #: src/reference/cli.md:212
 msgid "The streams: progress on **stderr**, summaries on **stdout** —"
@@ -39682,8 +39743,8 @@ msgid ""
 "every unit automatically, like Go's runtime ([builtin and the swappable "
 "packages](stdlib.md))"
 msgstr ""
-"`builtin`（及其 `builtin` 宿主包）—— 被自动编译并 offer 给每个单元，类似 Go "
-"的运行时（[builtin 与可换包](stdlib.md)）"
+"`builtin`——引擎表面的 `intrinsic` 声明，被自动挂载进每个单元，类似 Go 的运行"
+"时（[builtin 与可换包](stdlib.md)）"
 
 #: src/reference/glossary.md:23
 msgid "host bindings"
