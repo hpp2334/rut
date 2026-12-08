@@ -2,140 +2,93 @@
 
 rut compiles deterministically: a declared closure is a pure input, and
 whole-program compilation is the **deterministic reference** — the same
-closure in ⇒ the byte-identical program out, on any machine, any day. A
-package **compiles** to an object (code + surface + templates); objects
-and their symbol tables form an **archive** — the `.rutbundle`, the
-sole publication unit. A consumer compiles its own source against the
-archive's surface; the **instantiate** stage materializes the generics
-the consumer spelled; the **linker** resolves and relocates —
-arithmetic only. A staged build is correct exactly when it equals the
-reference build.
+closure in ⇒ the byte-identical program out, on any machine, any day.
+
+**There is one compile, and it consumes source.** A package is never
+shipped compiled: the closure arrives as source (a directory, or a
+[source zip](source-zip.md) with every dep embedded), and the consumer's
+toolchain compiles the root and every dependency in one run. There is no
+object or archive publication model, no staged-versus-reference
+equivalence, and no artifact wire to stay compatible with.
 
 ## The pipeline
 
 ```text
-publish:  compile (pkg → object + surface + templates)
-          → emit declaration entry (generated mod.d.rut)
-          → archive (shade the closure)
-
-consume:  compile (app; validates `use` against the archive surface)
-          → instantiate (ledger hit | template substitution + repr refold)
-          → link (resolve + relocate — arithmetic only)
-          → load (mount, install host rows, rebase, verify, run)
+compile:     sources + manifests → one unit graph (lex/parse)
+check:       resolve + typecheck; every use resolves against the offered world
+LIR:         bodies compile (monomorphize), optimize, emit typed bytecode
+instantiate: only consumer-spelled generic shapes materialize — at their
+             declaring package, from that package's source
+link:        rebase + merge into one program — arithmetic only
+verify:      re-check every function before any code executes
+run:         boot the VM and drive the entry point
 ```
 
-| stage | side | what happens | more |
-|---|---|---|---|
-| compile | both | source → object: lex/parse, resolve, typecheck, monomorphize, optimize, encode | [The compiler pipeline](compiler.md) |
-| declaration entry | publish | the group's surface text, generated at pack — never hand-maintained | [Module bundles](bundles.md) |
-| archive | publish | the object set + symbol tables, shaded to the closure, one file | [Module bundles](bundles.md) |
-| instantiate | consume | the only consumer-side codegen: template substitution, ledger lookups, repr refolds — one row program-wide per shape | [The compiler pipeline](compiler.md) |
-| link | consume | scope resolution + relocation + merge — arithmetic only, never type-aware, never code-generating | [Loading and the embed loop](loading.md) |
-| load | consume | mount, install host rows, rebase the ids onto the loader's numbering, verify, run | [Loading and the embed loop](loading.md) |
+| stage | what happens | more |
+|---|---|---|
+| compile | the closure's sources become one unit graph | [The frontend](frontend.md) |
+| check | resolve + typecheck every unit; a `use` head, member, or type that does not bind is a compile diagnostic | [The compiler pipeline](compiler.md) |
+| LIR | bodies compile one at a time; generic instantiations are queued and compiled; the fixed optimizer runs; typed bytecode comes out | [The compiler pipeline](compiler.md) |
+| instantiate | the only consumer-side codegen: a consumer's spelling picks the concrete shape, and the body compiles where the declaration lives — one row program-wide | [The compiler pipeline](compiler.md) |
+| link | scope resolution + relocation + merge into one `Program` — arithmetic only, never type-aware, never code-generating | [Loading and the embed loop](loading.md) |
+| verify | the load verifier re-establishes every structural invariant before the first instruction | [Module binary and verification](module-binary.md) |
+| run | mount, install host rows, boot, drive | [Loading and the embed loop](loading.md) |
 
-The stages are the model's wiring, not the API's surface: embedders
-compose intent-level verbs — publish is `rut pack`
-([The rut CLI](cli.md)); consume is the run chain,
-`Session::builder().bundle(..).entrypoint(..).compile()`
-([Embedding and native modules](embedding.md)).
+The stages are the model's wiring, not the API's surface: a consumer
+composes intent-level verbs — a directory is packed to bytes in memory,
+a source zip is read as bytes, and both end at `Bundle::parse`; then
+`Session::builder().bundle(..).entrypoint(..).compile()` runs the compile
+chain ([Embedding and native modules](embedding.md)).
 
 **Compilation is use-driven.** The graph compiles the root and its
-transitive `use`s — a package mounted into the world but never named
-by a `use` compiles nothing. The staged lane reads the same law the
-other way: a compiled group the consumer's closure never uses cannot
-ride — the pack refuses it ([Module bundles](bundles.md)).
+transitive `use`s — a package mounted into the world but never named by a
+`use` compiles nothing. The same law runs the other way: a dependency
+whose names nobody spells is embedded in the source zip but contributes no
+body to the program.
 
-## The reference, and the equivalence contract
+## The determinism contract
 
-Two statements are the mode's contract:
+Whole-program compilation is a pure function of the declared closure:
+byte-identical everywhere, independent of caches, mounts, or how a
+consumer happens to spell its generics. Same source + same dependency
+versions + same compiler version ⇒ byte-identical output, and the packer's
+own determinism gives byte-identical zips. The compile determinism is what
+makes traces restorable by recompilation ([Diagnostics, traces, and
+symbolication](diagnostics.md)); the packer's determinism is what makes
+published source zips cacheable and pin-stable. The module binary's own
+serialization is the same law one level down
+([Module binary and verification](module-binary.md)).
 
-- **The reference is deterministic.** Whole-program compilation is a
-  pure function of the declared closure: byte-identical everywhere,
-  independent of caches, mounts, or how a consumer happens to spell
-  its generics. Same source + same dependency versions + same compiler
-  version ⇒ byte-identical output — this is what makes bundles
-  diffable and content-addressable
-  ([The compiler pipeline](compiler.md)).
-- **Staged equals reference.** A staged build — the archive-mounted
-  lane — is correct exactly when it produces what the reference build
-  would have for the same closure. The equivalence is pinned, not
-  assumed: goldens compile one closure through both lanes and compare
-  the results — the same run behavior, and identical bytes where the
-  lanes make bytes comparable.
+## Instantiation is lazy and source-owned
 
-The reference is also the widest dialect: it serves any source closure.
-A staged build *derives from* the reference and is licensed by the
-equivalence — it never produces more than the reference would.
+Only consumer-spelled shapes materialize. The generic body lives at its
+**declaring package** — its home — and the consumer's spelling lays out
+the concrete shape while the body compiles from the owner's source in the
+same whole-closure run. One row program-wide per shape, owner-anchored,
+nothing persisted: a linked library's `make() -> [i64]` and the
+consumer's own `[i64]` are one row, and the program carries one copy of
+each instantiation's code.
 
-## Instantiation is lazy
+A shape nobody spells compiles nowhere. That laziness is what keeps a
+consumer's one-off `JsonArr<Todo>` out of every other consumer's program.
 
-Only consumer-spelled shapes materialize. A compiled owner carries two
-things relevant here:
+## The surface a consumer compiles against
 
-- its **ledger** — the `(owner, decl, arguments)` rows its own pack
-  closure spelled (the pre-instantiated bodies), and
-- its **templates** — every exported generic decl compiled once
-  against `#<param>` placeholder rows, riding inside the binary
-  ([Module bundles](bundles.md)).
-
-At the consumer's instantiate stage, a request the ledger satisfies is
-a lookup; a shape the ledger misses monomorphizes from the template —
-one row program-wide, owner-anchored, indistinguishable from a
-pack-time one, nothing persisted. A shape nobody spells compiles
-nowhere: that laziness is what keeps a consumer's one-off `JsonArr<Todo>`
-out of every other consumer's program.
-
-## Two truths: linking and editing
-
-Every published group carries both truths, and neither contaminates
-the other:
-
-- The **object** (`mod.rutc`) is the *linking truth*: bodies plus the
-  surface on the wire. A consumer binds a compiled group's exports
-  from the binary alone
-  ([Module binary and verification](module-binary.md)).
-- The **declaration entry** (`mod.d.rut`) is the *editing truth*: the
-  group's surface text, **generated** at pack time from the validated
-  surface — never hand-maintained, so it cannot drift from what
-  links. This is universal (wire 13): every group carries exactly one.
-  A host group's entry IS its source (its tree riding the rows
-  envelope beside it); a compiled group's entry is rendered,
-  round-trip gated, and omitted under `--strip`.
-
-This is the TypeScript `.d.ts` pattern: ship the declaration beside
-the compiled code, generate it from the thing that links, and let the
-runtime ignore it. The loader never reads declaration entries of
-compiled groups; they ride for humans and tooling.
-
-## The editor's ladder
-
-Editor-facing data degrades gracefully — and nothing editor-facing is
-ever load-required:
-
-1. **Declaration entry (full)** — names, types, structure: the
-   editor's primary view of a dependency. Go-to-def on a dependency's
-   member lands on the declaration — the declaration is where the name
-   is published; the body is the owner's private code. The entry is
-   one Decl parse per group; a host tree's mod paths come off the
-   rows envelope riding beside the entry.
-2. **Object surface (names + types)** — the binary's own surface
-   section, always present, is the floor: tooling can read names and
-   signatures from the decoded object alone. It answers when the entry
-   is absent (old bundles, stripped packs).
-
-Stripping removes names for runtime privacy and carries a private
-sidecar to restore them ([Symbol stripping and `.rutsym`
-sidecars](symbol-stripping.md)); the surface rows the linker and the
-instantiation machinery consult survive by construction, so the
-ladder's floor holds on stripped bundles too.
+A dependency's surface — exported names, signatures, types, interface and
+inherent-method rows — is derived from that dependency's source as part
+of the same compile. A consumer's `use` heads, member sets, and types
+validate at compile time; a missing member is a compile diagnostic, never
+a link or load surprise. There is no separate "published surface" to
+drift from what compiles: the source is the interface, and a source zip
+carries it.
 
 ## Where to read more
 
 - [The compiler pipeline](compiler.md) — the compile stage, stage by
   stage.
-- [Module bundles](bundles.md) — the archive: layout, identities,
-  checks, the CDN lane.
-- [Module binary and verification](module-binary.md) — the object on
-  the wire.
+- [Source packages and the source zip](source-zip.md) — the one
+  artifact: layout, identities, the store, the CDN lane.
+- [Module binary and verification](module-binary.md) — the in-memory
+  program encoding and its verifier (not a file artifact).
 - [Loading and the embed loop](loading.md) — the consume tail: offer,
   link, verify, boot.

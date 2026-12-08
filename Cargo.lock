@@ -1189,7 +1189,6 @@ dependencies = [
  "rut-std",
  "rut-testkit",
  "rut-vm",
- "sha2",
 ]
 
 [[package]]
@@ -1255,7 +1254,6 @@ dependencies = [
  "rut-testkit",
  "serde",
  "serde_json",
- "sha2",
 ]
 
 [[package]]
@@ -1564,6 +1562,7 @@ dependencies = [
  "rut-native",
  "rut-testkit",
  "rut-vm",
+ "serde_json",
  "wasm-bindgen",
  "web-sys",
 ]

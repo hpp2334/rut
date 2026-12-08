@@ -229,14 +229,40 @@ fn page_state() -> Result<StateRc, String> {
 fn boot_page(rows: &str) -> Result<(), String> {
     // THE MIRROR (rut/rut.jsonc by hand — wasm has no filesystem):
     // every package the manifest names; the loader hands over the biz
-    // module's tree as the ROWS WIRE (the `rut.mods` codec: `""` = the
-    // root module, one row per mounted child — the same bytes a packed
-    // bundle rides). The grammar constructs: the rows parse, and the
-    // children map attaches to the pkg directly — a carried row no
-    // `mod` declares is the compile's own loud diag (the mount lane's
-    // undeclared-row law, surfaced where the compile reports it)
-    let (root, children) = rut_driver::mods::parse_rows(rows)
-        .map_err(|e| format!("the app's module rows did not parse: {e}"))?;
+    // module's tree as a JSON path→source map (`""` = the root, one
+    // entry per mounted child). The driver's mount core parses the root
+    // declarations and attaches the children — a carried path no `mod`
+    // declares is the compile's own loud diag.
+    let rows: std::collections::BTreeMap<String, String> = serde_json::from_str(rows)
+        .map_err(|e| format!("the app's module tree did not parse: {e}"))?;
+    let root = rows
+        .get("")
+        .cloned()
+        .ok_or_else(|| "the app's module tree has no root (`\"\"`) entry".to_string())?;
+    let mut read = |parent: &str, name: &str| -> Result<rut_driver::mods::ChildLookup, String> {
+        let child = if parent.is_empty() {
+            name.to_string()
+        } else {
+            format!("{parent}/{name}")
+        };
+        match rows.get(&child) {
+            Some(text) => Ok(rut_driver::mods::ChildLookup::Found {
+                text: text.clone(),
+                canon: child.clone(),
+                file: format!("{child}/mod.rut"),
+            }),
+            None => Ok(rut_driver::mods::ChildLookup::Missing),
+        }
+    };
+    let children = rut_driver::mods::mount_mod_children(
+        &root,
+        "biz",
+        rut_ast::parser::Mode::Impl,
+        "mod.rut",
+        &mut read,
+        &mut |_| {},
+    )
+    .map_err(|e| format!("the app's module tree did not mount: {e}"))?;
     // the SAME declaration the native mirror's `biz_pkg` states
     // (mount.rs): the manifest row set (ui + the std closure + the
     // structural `web` row) is what makes the app's crossings nameable

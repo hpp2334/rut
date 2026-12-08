@@ -580,9 +580,9 @@ fn version_gate_rejects_stale_artifacts() {
     // two live bases; the consumer attributes them to the scope below,
     // a structural spelling (`intern`) then leaves the table through
     // the wrong scope, and the VM dies at boot on an out-of-range type
-    // id. Refused with the standard version error; the recipe is `rut
-    // run --repack`, and a compiled `.rutbundle` dep re-packs at its
-    // source; v27 is a re-export is a surface row — the surface's fn
+    // id. Refused with the standard version error; the recipe is a
+    // recompile from source through the compile door (a stale artifact
+    // never loads — the source is the only input); v27 is a re-export is a surface row — the surface's fn
     // rows gain a declaring-unit scope tag and its type / generic-fn
     // rows gain an owner tag, so a `pub use` re-export binds like any
     // of the exporter's exports (a v26 row has no tag bytes: the

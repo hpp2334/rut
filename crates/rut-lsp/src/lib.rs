@@ -485,9 +485,8 @@ impl Lsp {
 
     /// parse one `rut.jsonc` — the dep-table JSON out (the module's
     /// identity, its entry sources with the mode each indexes in, and
-    /// its dep rows with the url rows' cache paths and lock-sourced
-    /// pins). A malformed manifest is the error envelope — the host
-    /// surfaces it as a hint.
+    /// its dep rows with the url rows' lock-sourced pins). A malformed
+    /// manifest is the error envelope — the host surfaces it as a hint.
     pub async fn parse_manifest(&self, text: String) -> String {
         self.text(|tx| {
             actor::event_loop::Msg::Cmd(actor::event_loop::Cmd::ParseManifest { text, tx })

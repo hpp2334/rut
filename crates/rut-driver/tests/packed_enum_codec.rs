@@ -4,7 +4,7 @@
 //! directory-compiled lane does.
 //!
 //! The lane under test is the tool's own temporary-run lane: the
-//! directory packs (`PackMode::Bin`), the archive remounts, a fresh
+//! directory packs (source zip), the zip remounts, a fresh
 //! session links it, verify gates it, and the entry runs. At the
 //! staged-copy rename's absence the packed enum's members spelled
 //! their neighbors' words — the consumer's own shapes mis-attributed
@@ -55,10 +55,10 @@ fn write_world_reflect(dir: &Path, body: &str) {
     std::fs::write(dir.join("src/mod.rut"), body).unwrap();
 }
 
-/// Pack the directory (Bin), remount the archive, link a fresh
+/// Pack the directory (source zip), remount the zip, link a fresh
 /// session over it, verify, run `main`, and answer the logger sink.
 fn packed_run(dir: &Path) -> Vec<String> {
-    let bytes = common::pack_bin(dir, &empty()).expect("pack");
+    let bytes = common::pack_zip(dir, &empty()).expect("pack");
     let archive = rut_driver::Bundle::parse(&bytes).expect("remount");
     let root = archive.root().to_string();
     let lines: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));

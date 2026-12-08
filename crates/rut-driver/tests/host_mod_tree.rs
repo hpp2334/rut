@@ -12,8 +12,8 @@
 //! - the loud missing-child error (a `mod NAME;` whose child isn't
 //!   mounted refuses — the parse-only silent drop is fixed);
 //! - path-qualified rows + the async row family expansion;
-//! - the bundle lane (the tree rides the `rut.mods` rows envelope;
-//!   a FLAT host pkg packs byte-identically — no rows entry);
+//! - the source-zip lane (the tree rides as FILES under `src/`;
+//!   a flat host pkg packs byte-identically);
 //! - flat compatibility: root rows still register (and bind through a
 //!   consumer's `use`) exactly as before.
 //!
@@ -25,7 +25,7 @@ mod common;
 
 use std::path::Path;
 
-use common::{empty, load_path, pack_bin, pkg_named};
+use common::{empty, load_path, pack_zip, pkg_named};
 use rut_core::types::{TY_BOOL, TY_OPAQUE, TY_STR};
 
 const MYHOST_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut/myhost");
@@ -354,8 +354,8 @@ fn the_registration_contract_speaks_the_path_spelling() {
 
 #[test]
 fn flat_host_pkgs_pack_byte_identically() {
-    // the writer's shape law: a flat host pkg (no mod children) writes
-    // NO rows entry — the bundle stays the two-entry shape,
+    // the writer's shape law: a flat host pkg (no mod children)
+    // carries just the manifest + its surface file under `src/`,
     // byte-deterministic (same input ⇒ same bytes)
     let flat_base = scratch("flat");
     let dir = make_pkg(
@@ -365,15 +365,15 @@ fn flat_host_pkgs_pack_byte_identically() {
             ("src/flat_host.d.rut", "pub host fn ping() -> bool;\n"),
         ],
     );
-    let bytes = pack_bin(&dir, &empty()).expect("pack");
-    let bundle = rut_driver::bundle::parse_bundle(&bytes).expect("parse the bundle");
-    let names: Vec<&str> = bundle.iter().map(|(n, _)| n.as_str()).collect();
+    let bytes = pack_zip(&dir, &empty()).expect("pack");
+    let entries = rut_driver::bundle::read_srczip(&bytes).expect("read the zip");
+    let names: Vec<&str> = entries.iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(
         names,
-        vec!["rut.jsonc", "mod.d.rut"],
-        "no rut.mods entry; the surface rides at the canonical name"
+        vec!["rut.jsonc", "src/flat_host.d.rut"],
+        "the surface file rides under src/; no rows entry exists"
     );
-    let again = pack_bin(&dir, &empty()).expect("repack");
+    let again = pack_zip(&dir, &empty()).expect("repack");
     assert_eq!(bytes, again, "deterministic");
     // and it loads back exactly as before: one flat row
     let loaded = rut_driver::Bundle::parse(&bytes).expect("load");
@@ -387,46 +387,50 @@ fn flat_host_pkgs_pack_byte_identically() {
 }
 
 #[test]
-fn a_host_tree_packs_into_the_rows_envelope_and_loads_back() {
-    // wire 13: the root surface rides VERBATIM (file-form edges, the
-    // directory's own bytes) and the tree rides the `rut.mods` rows
-    // envelope — structure lives in the rows, never in the grammar —
-    // and the archive reader mounts the envelope, the rows coming
-    // back path-qualified exactly as the file tree's
+fn a_host_tree_packs_as_source_files_and_loads_back() {
+    // the root surface and the nested children ride as FILES under
+    // `src/` (file-form edges, the directory's own bytes), and the zip
+    // reader mounts that tree, the rows coming back path-qualified
+    // exactly as the directory's
     let pack_base = scratch("pack");
     let dir = tree_world(&pack_base);
-    let bytes = pack_bin(&dir, &empty()).expect("pack");
-    let bundle = rut_driver::bundle::parse_bundle(&bytes).expect("parse the bundle");
-    let names: Vec<&str> = bundle.iter().map(|(n, _)| n.as_str()).collect();
+    let bytes = pack_zip(&dir, &empty()).expect("pack");
+    let entries = rut_driver::bundle::read_srczip(&bytes).expect("read the zip");
+    let names: Vec<&str> = entries.iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(
         names,
-        vec!["rut.jsonc", "mod.d.rut", "rut.mods"],
-        "the tree rides the rows envelope: {names:?}"
+        vec![
+            "rut.jsonc",
+            "src/myhost.d.rut",
+            "src/net/mod.d.rut",
+            "src/net/tls/mod.d.rut"
+        ],
+        "the tree rides as source files: {names:?}"
     );
-    let surface = bundle
+    let surface = entries
         .iter()
-        .find(|(n, _)| n == "mod.d.rut")
+        .find(|(n, _)| n == "src/myhost.d.rut")
         .map(|(_, b)| String::from_utf8_lossy(b).into_owned())
         .unwrap();
     assert!(
         surface.contains("pub mod net;"),
         "the root surface stays file-form: {surface}"
     );
-    let rows = bundle
+    let nested = entries
         .iter()
-        .find(|(n, _)| n == "rut.mods")
+        .find(|(n, _)| n == "src/net/mod.d.rut")
         .map(|(_, b)| String::from_utf8_lossy(b).into_owned())
         .unwrap();
     assert!(
-        rows.contains("mod tls;"),
-        "the nesting rides the envelope, path-keyed: {rows}"
+        nested.contains("mod tls;"),
+        "the nesting rides the files: {nested}"
     );
     let loaded = rut_driver::Bundle::parse(&bytes).expect("load");
     let m = pkg_named(&loaded, "myhost");
     assert_eq!(
         m.children().len(),
         2,
-        "the envelope's file modules mount: {:?}",
+        "the source file modules mount: {:?}",
         m.children().keys().collect::<Vec<_>>()
     );
     let ctx = host_ctx(&one_pkg_program(m));
@@ -440,7 +444,7 @@ fn a_host_tree_packs_into_the_rows_envelope_and_loads_back() {
     );
     assert_eq!(mounted, &want, "the rows come back path-qualified");
     // and the pack is deterministic
-    assert_eq!(bytes, pack_bin(&dir, &empty()).unwrap(), "deterministic");
+    assert_eq!(bytes, pack_zip(&dir, &empty()).unwrap(), "deterministic");
 }
 
 #[test]

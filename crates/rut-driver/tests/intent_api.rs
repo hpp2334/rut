@@ -1,14 +1,14 @@
-//! The intent-level public API (L6): the offered world is bundles and
+//! The intent-level public API (L6): the offered world is programs and
 //!       host bodies, over ONE compose door —
-//!       `Session::builder()..bundle(..)` and `.host(..)`. The archive
-//!       handle ([`rut_driver::Bundle`]) decodes + verifies once and
-//!       relocates + mounts per world; `Bundle::builder()` composes
-//!       ephemeral source without compiling; strip restore lives on the
-//!       handle; composed pkg data rides a second `.bundle(..)` (first
-//!       mount wins). The bundle CLONES — parse once, offer many.
+//!       `Session::builder()..bundle(..)` and `.host(..)`. The program
+//!       value ([`rut_driver::Bundle`]) parses a source zip once and
+//!       mounts its source; `Bundle::builder()` composes ephemeral
+//!       source without compiling; composed pkg data rides a second
+//!       `.bundle(..)` (first mount wins). The bundle CLONES — parse
+//!       once, offer many.
 
 mod common;
-use common::{empty, pack_bin};
+use common::{empty, pack_zip};
 
 use std::path::Path;
 
@@ -25,7 +25,7 @@ fn write(dir: &Path, rel: &str, text: &str) {
 }
 
 /// `util` — a linkable leaf pkg — plus an `app` that uses it: the
-/// smallest compiled archive with a dep group.
+/// smallest source-zip world with a dep group.
 fn util_world(tag: &str) -> rut_testkit::Scratch {
     let root = scratch(tag);
     let app = root.join("app");
@@ -50,23 +50,22 @@ fn util_world(tag: &str) -> rut_testkit::Scratch {
 }
 
 /// The flat text of the linked root program — the lane-equality probe
-/// (dir-compiled vs archive-mounted must spell the same program).
+/// (dir vs source-zip must spell the same program).
 fn linked_binary(compiled: &rut_driver::Compiled) -> Vec<u8> {
     rut_core::binary::encode(&rut_core::link::flatten(
         compiled.graph.program.clone().expect("linked"),
     ))
 }
 
-/// One run over the decoded handle: parse once, offer many. Two runs
-/// over ONE `Bundle` compile byte-identically, and the archive lane
-/// RUNS like the dir lane — the decode happened once, the relocation
-/// per world.
+/// One run over the parsed handle: parse once, offer many. Two runs
+/// over ONE `Bundle` compile byte-identically, and the source-zip lane
+/// RUNS like the dir lane.
 #[test]
 fn bundle_parse_once_offers_many_across_runs() {
     let root = util_world("reuse");
     let dir = root.join("app");
-    let bytes = pack_bin(&dir, &empty()).expect("pack the closure");
-    let bundle = rut_driver::Bundle::parse(&bytes).expect("decode + verify once");
+    let bytes = pack_zip(&dir, &empty()).expect("pack the closure");
+    let bundle = rut_driver::Bundle::parse(&bytes).expect("parse once");
 
     let dir_program = common::load(&dir, &empty()).expect("walk the dir");
     let dir_run = rut_driver::Session::builder()
@@ -77,25 +76,24 @@ fn bundle_parse_once_offers_many_across_runs() {
         .expect("the dir lane compiles");
     let mut last: Option<Vec<u8>> = None;
     for _ in 0..2 {
-        // the ONE door over the handle — clone per offer, every offer
-        // re-mounts per world (the decode happened once)
+        // the ONE door over the handle — clone per offer
         let compiled = rut_driver::Session::builder()
             .bundle(bundle.clone())
             .entrypoint("app")
             .build()
             .compile()
-            .expect("the archive lane compiles");
+            .expect("the source-zip lane compiles");
         let bin = linked_binary(&compiled);
         if let Some(prev) = &last {
             assert_eq!(&bin, prev, "each run of one handle is byte-identical");
         }
         last = Some(bin);
     }
-    // and the archive lane answers what the dir lane answers
+    // and the source-zip lane answers what the dir lane answers
     assert_eq!(
         run_entry(last.unwrap()),
         run_entry(linked_binary(&dir_run)),
-        "archive == dir, run for run"
+        "source zip == dir, run for run"
     );
 }
 
@@ -200,51 +198,4 @@ fn a_built_bundle_assembles_and_the_run_compiles() {
         linked_binary(&via_data),
         "one member, one program — the offer shape cannot matter"
     );
-}
-
-/// A decoded archive whose per-world mount refuses defers the error to
-/// `.compile()` — the chain stays fluent, the refusal stays loud. The
-/// construction: a doctored scope ledger (every row bumped off the
-/// binaries' own scopes) passes the decode gate — the ledger's shape
-/// is legal, every binary decodes, every fingerprint agrees — and
-/// refuses at the mount, where the rows must AGREE with what the
-/// binaries carry.
-#[test]
-fn a_mount_refusal_surfaces_at_compile_not_at_offer() {
-    let root = util_world("defer");
-    let dir = root.join("app");
-    let bytes = pack_bin(&dir, &empty()).expect("pack");
-    let doctored: Vec<(String, Vec<u8>)> = rut_driver::bundle::parse_bundle(&bytes)
-        .unwrap()
-        .into_iter()
-        .map(|(n, mut b)| {
-            if n == "rut.scopes" {
-                let text = std::str::from_utf8(&b).unwrap().to_string();
-                let mut out = String::new();
-                for line in text.lines() {
-                    if let Some((l, r)) = line.split_once('=') {
-                        let scope: u32 = l.trim().parse().unwrap();
-                        out.push_str(&format!(
-                            "{span} = {rest}\n",
-                            span = scope + 100,
-                            rest = r.trim()
-                        ));
-                    }
-                }
-                b = out.into_bytes();
-            }
-            (n, b)
-        })
-        .collect();
-    let sealed = rut_driver::bundle::write_bundle(&doctored).unwrap();
-    // the decode gate passes — the handle builds
-    let bundle = rut_driver::Bundle::parse(&sealed).expect("decode (the ledger's shape is legal)");
-    // the offer is infallible; the refusal surfaces at .compile()
-    let err = rut_driver::Session::builder()
-        .bundle(bundle)
-        .entrypoint("app")
-        .build()
-        .compile()
-        .expect_err("the doctored ledger refuses at the mount");
-    assert!(err.msg.contains("ledger"), "{err}");
 }

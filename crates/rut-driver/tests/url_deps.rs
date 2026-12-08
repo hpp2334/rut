@@ -1,4 +1,4 @@
-//! url deps — `[deps]` rows naming a remote `.rutbundle` url, the
+//! url deps — `[deps]` rows naming a remote `.zip` url, the
 //! rut.lock pin, and the closed-world depot. The layer split under
 //! test: the CALL SITE primes HOW the depot holds bytes (here: the
 //! fixture world — no network, no runtime dep), the WALK owns WHAT
@@ -6,19 +6,18 @@
 //! vouched at the depot door on every load (a miss is the loud
 //! install-first refusal; there is no fetch arm and no temp tree).
 //!
-//! Fixtures are real packed bundles (`pack_dir`, no net); the consumer
-//! worlds mount them through the primed depot, and their `rut.lock`
-//! pins the fixture urls (`common::write_lock`). Bundles stay CLOSED:
-//! no test fetches at bundle load, and the inert-url-row case proves
-//! the loader refuses rather than fetches.
+//! Fixtures are real packed source zips (the packer, no net); the
+//! consumer worlds mount them through the primed depot, and their
+//! `rut.lock` pins the fixture urls (`common::write_lock`). A source
+//! zip stays CLOSED: no test fetches at load, and the inert-url-row
+//! case proves the loader ignores rather than fetches.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
 mod common;
 use common::{
-    dep_dir, empty, load, load_packed, pack_bin, pack_bin_primed, pack_zip, packer, write_lock,
-    Table,
+    dep_dir, empty, load, load_packed, pack_zip, pack_zip_primed, packer, write_lock, Table,
 };
 
 use rut_driver::{Depot, Mode};
@@ -69,7 +68,7 @@ fn manifest(name: &str, _entry: &str, extra: &str) -> String {
     format!(r#"{{"name": "{name}"{extra}}}"#)
 }
 
-/// A plain linkable leaf pkg — packs to a one-group compiled bundle.
+/// A plain linkable leaf pkg — packs to a one-group source zip.
 fn leaf_world(tag: &str, name: &str, body: &str) -> rut_testkit::Scratch {
     let root = scratch(tag);
     let dir = root.join(name);
@@ -102,16 +101,16 @@ const DEEP_LAYOUT: &str = "pub mod grid;\npub fn span() -> i64 { return 5; }\n";
 const DEEP_GRID: &str = "pub fn deep() -> i64 { return 6; }\n";
 const DEEP_APP: &str = "use util::layout::grid::{deep};\nuse util::{twice};\nentry fn go() -> i64 {\n    return twice(21) + deep();\n}\n";
 
-/// Rewrite one archive entry (the manifest, say) and re-seal the
-/// container — the doctored-closure fixtures.
+/// Rewrite one source-zip entry (the manifest, say) and re-seal — the
+/// doctored-closure fixtures.
 fn resealed(bytes: &[u8], key: &str, text: &str) -> Vec<u8> {
-    let mut entries: Vec<(String, Vec<u8>)> = rut_driver::bundle::parse_bundle(bytes).unwrap();
+    let mut entries: Vec<(String, Vec<u8>)> = rut_driver::bundle::read_srczip(bytes).unwrap();
     for (n, b) in entries.iter_mut() {
         if n == key {
             *b = text.as_bytes().to_vec();
         }
     }
-    rut_driver::bundle::write_bundle(&entries).unwrap()
+    rut_driver::bundle::write_srczip(&entries).unwrap()
 }
 
 fn linked_binary(loaded: &rut_driver::Bundle) -> Vec<u8> {
@@ -188,8 +187,8 @@ fn run_entry<R: rut_vm::interp::Ret>(loaded: rut_driver::Bundle, entry: &str) ->
 #[test]
 fn url_dep_mounts_compiles_and_equals_the_dir_twin() {
     let root = leaf_world("happy", "util", UTIL_BODY);
-    let bytes = pack_bin(&root.join("util"), &empty()).expect("pack util");
-    let url = "https://fixtures.test/util.rutbundle";
+    let bytes = pack_zip(&root.join("util"), &empty()).expect("pack util");
+    let url = "https://fixtures.test/util.zip";
 
     let app = root.join("app");
     write(
@@ -212,11 +211,10 @@ fn url_dep_mounts_compiles_and_equals_the_dir_twin() {
     write_lock(&app, &table);
     let loaded = load(&app, &Table::from(table).depot()).expect("url load");
     assert_eq!(loaded.root(), "app");
-    // the url dep is a leaf: mounted, not walked — its body is the
-    // bundle's compiled root (no source text rides it)
+    // the url dep mounts as SOURCE — the zip carries the dep's tree
     assert!(
-        common::pkg_named(&loaded, "util").src().is_empty(),
-        "the url dep mounts the bundle's compiled root"
+        !common::pkg_named(&loaded, "util").src().is_empty(),
+        "the url dep mounts the zip's source"
     );
     assert_eq!(run_entry::<i64>(loaded, "go"), 42);
 
@@ -259,8 +257,8 @@ fn the_manifest_pin_retires_loudly_even_with_a_fetcher() {
     // law itself (mismatch naming both hashes) re-points at rut.lock
     // when the walk learns to read it.
     let root = leaf_world("pin", "util", UTIL_BODY);
-    let bytes = pack_bin(&root.join("util"), &empty()).expect("pack util");
-    let url = "https://fixtures.test/util.rutbundle";
+    let bytes = pack_zip(&root.join("util"), &empty()).expect("pack util");
+    let url = "https://fixtures.test/util.zip";
     let pin = rut_driver::EntryMeta::of("util", url, &bytes)
         .sha256()
         .to_string();
@@ -298,73 +296,33 @@ fn the_manifest_pin_retires_loudly_even_with_a_fetcher() {
 }
 
 #[test]
-fn name_vs_key_refuses() {
-    let root = leaf_world("namekey", "util", UTIL_BODY);
-    let bytes = pack_bin(&root.join("util"), &empty()).expect("pack util");
-    let url = "https://fixtures.test/util.rutbundle";
-
-    let app = root.join("app");
-    write(
-        &app,
-        "rut.jsonc",
-        &manifest(
-            "app",
-            "mod.rut",
-            &format!(r#", "deps": {{"not_util": {{"url": "{url}"}}}}"#),
-        ),
-    );
-    write(
-        &app,
-        "src/mod.rut",
-        "entry fn go() -> i64 {\n    return 1;\n}\n",
-    );
-
-    let mut table = BTreeMap::new();
-    table.insert(url.to_string(), bytes);
-    write_lock(&app, &table);
-    let err = load(&app, &Table::from(table).depot())
-        .unwrap_err()
-        .to_string();
-    assert!(
-        err.contains(&format!("dep `not_util` points at {url}")),
-        "{err}"
-    );
-    assert!(err.contains("the bundle names itself `util`"), "{err}");
-}
-
-#[test]
-fn bundle_stays_closed_no_fetch_at_bundle_load() {
-    // a url row inside an already-packed bundle is inert metadata: the
-    // closure law demands a group, the loader refuses — it NEVER
-    // fetches at bundle load (load_bundle_bytes owns no fetcher at all)
+fn a_source_zip_stays_closed_no_fetch_at_load() {
+    // a url row inside an already-packed source zip is inert metadata:
+    // the zip is closed, so the loader mounts only what the archive
+    // carries and NEVER fetches. The manifest is resealed inside the
+    // zip with a `ghost` url row; the root still loads (the ghost has
+    // no `use` site), and the consumer that mounts the zip by url sees
+    // no ghost pkg.
     let root = leaf_world("closed", "util", UTIL_BODY);
-    let bytes = pack_bin(&root.join("util"), &empty()).expect("pack util");
-    // the resealed manifest rides INSIDE the bundle — it carries the
-    // wire pair the pack door stamps (the version gate reads it)
+    let bytes = pack_zip(&root.join("util"), &empty()).expect("pack util");
     let doctored = resealed(
         &bytes,
         "rut.jsonc",
-        r#"{"format": "rutbundle", "format_version": 13, "name": "util", "deps": {"ghost": {"url": "https://fixtures.test/ghost.rutbundle"}}}"#,
+        r#"{"name": "util", "deps": {"ghost": {"url": "https://fixtures.test/ghost.zip"}}}"#,
     );
 
-    // the direct bundle lane: the decode gate passes (the handle
-    // builds); the missing group is the run chain's first fallible
-    // step (the deferred-offer law)
-    let err = rut_driver::Session::builder()
-        .bundle(rut_driver::Bundle::parse(&doctored).expect("the decode gate passes"))
-        .build()
-        .compile()
-        .unwrap_err()
-        .to_string();
+    // the direct lane: the zip loads; its url row fetches nothing
+    let loaded = rut_driver::Bundle::parse(&doctored).expect("the closed zip loads");
     assert!(
-        err.contains("the bundle is missing its `ghost` dependency group"),
-        "{err}"
+        loaded.pkgs().iter().all(|p| p.name() != "ghost"),
+        "the inert url row mounts no group: {:?}",
+        loaded.pkgs().iter().map(|p| p.name()).collect::<Vec<_>>()
     );
 
-    // the same law through the url mount door (gate 7): the consumer's
-    // fetcher only knows `util`'s bytes — a fetch for `ghost` would be
-    // the loudest possible failure, and the refusal names the group
-    let url = "https://fixtures.test/util.rutbundle";
+    // the same law through the url mount door: the consumer's depot
+    // only knows `util`'s bytes — a fetch for `ghost` would be the
+    // loudest possible failure, and nothing happens
+    let url = "https://fixtures.test/util.zip";
     let app = root.join("app");
     write(
         &app,
@@ -383,12 +341,10 @@ fn bundle_stays_closed_no_fetch_at_bundle_load() {
     let mut table = BTreeMap::new();
     table.insert(url.to_string(), doctored);
     write_lock(&app, &table);
-    let err = load(&app, &Table::from(table).depot())
-        .unwrap_err()
-        .to_string();
+    let walked = load(&app, &Table::from(table).depot()).expect("the zip dep mounts");
     assert!(
-        err.contains("the bundle is missing its `ghost` dependency group"),
-        "{err}"
+        walked.pkgs().iter().all(|p| p.name() != "ghost"),
+        "the inert url row mounted no group"
     );
 }
 
@@ -398,8 +354,8 @@ fn embedder_mount_outranks_the_url_dep() {
     // never overwrites the embedder's util — the walk skips a name
     // already in the session
     let root = leaf_world("firstwin", "util", UTIL_BODY);
-    let bytes = pack_bin(&root.join("util"), &empty()).expect("pack util");
-    let url = "https://fixtures.test/util.rutbundle";
+    let bytes = pack_zip(&root.join("util"), &empty()).expect("pack util");
+    let url = "https://fixtures.test/util.zip";
     let app = root.join("app");
     write(
         &app,
@@ -656,16 +612,15 @@ fn a_gutted_depot_tree_refuses_loudly() {
 }
 
 #[test]
-fn a_gutted_mod_child_is_a_ledger_row_and_the_bin_door_refuses() {
+fn a_gutted_mod_child_is_a_ledger_row_and_the_compile_names_it() {
     // one level deeper: the store entry's root and level-1 files ride,
     // but a declared mod grandchild's module file is GUTTED (the
     // `grid/` dir present, `grid/mod.rut` deleted). The depot vouches
     // (the meta is whole), the staged tree mounts, and the child
     // lookup RECORDS the mid-edit row — the walk is a pure depot
-    // reader and leaves the entry as found; the DOORS apply the
-    // policy: the source lane carries the row (the dep mounts
-    // childless at the gutted grandchild), the bin door refuses
-    // naming the gutted child.
+    // reader and leaves the entry as found. The source lane carries
+    // the row (the dep mounts childless at the gutted grandchild);
+    // the compile's use-site miss is the loud half.
     let root = scratch("zipdeepgut");
     let util = root.join("util");
     write(&util, "rut.jsonc", &manifest("util", "mod.rut", ""));
@@ -750,11 +705,17 @@ fn a_gutted_mod_child_is_a_ledger_row_and_the_bin_door_refuses() {
         vec!["layout"],
         "the gutted grandchild mounts childless"
     );
-    // THE BIN DOOR'S POLICY: the recorded row refuses the compiled wire
-    let err = pack_bin(&app, &depot).unwrap_err().to_string();
+    // the compile's closure check names the missing module (the
+    // ordinary unbound signal)
+    let out = rut_driver::Session::builder()
+        .bundle(program)
+        .build()
+        .compile()
+        .expect("the chain answers the diagnostic");
     assert!(
-        err.contains("`mod grid;` in layout/mod.rut — no `grid/mod.rut` beside it"),
-        "{err}"
+        out.graph.diags.iter().any(|d| d.msg.contains("grid")),
+        "{:?}",
+        out.graph.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
     );
     assert!(
         !app.join(".rut").exists(),
@@ -872,117 +833,13 @@ fn a_whole_deep_store_tree_mounts_from_the_store() {
     );
 }
 
-/// The archive source-group world: `codec` (interface + entries,
-/// dev-deps for its own build) packed INSIDE `zeta` as a declared-but-
-/// unused dep, so it rides the archive as a SOURCE group — the consumer
-/// sees codec as an ARCHIVE SOURCE GROUP.
-fn codec_world(tag: &str) -> (rut_testkit::Scratch, Vec<u8>, String) {
-    let root = scratch(tag);
-    write(
-        &root.join("gen"),
-        "rut.jsonc",
-        &manifest("gen", "mod.rut", ""),
-    );
-    write(
-        &root.join("gen"),
-        "src/mod.rut",
-        "pub struct Box<T> {\n    items: [T];\n\n    pub fn filled(v: T, n: i32) -> Self {\n        let items: [T] = [v; n];\n        return Self { items: items };\n    }\n\n    pub fn first(self) -> T {\n        return self.items[0];\n    }\n}\n",
-    );
-    // codec — the json shape: the interface and public names in the
-    // base, dev-deps for its own build
-    write(
-        &root.join("codec"),
-        "rut.jsonc",
-        &manifest(
-            "codec",
-            "mod.rut",
-            r#", "dev-deps": {"gen": {"path": "../gen"}}"#,
-        ),
-    );
-    write(
-        &root.join("codec"),
-        "src/mod.rut",
-        "pub interface Coded {\n    fn coded(self) -> str;\n}\n\npub struct CodedStr {\n    inner: str;\n\n    pub fn new(v: str) -> Self {\n        return Self { inner: v };\n    }\n\n    pub fn coded(self) -> str {\n        return self.inner;\n    }\n}\n\npub fn encode(s: str) -> str {\n    return CodedStr::new(s).coded();\n}\n",
-    );
-    // zeta — packs codec as a declared-but-unused (source) group
-    write(
-        &root.join("zeta"),
-        "rut.jsonc",
-        &manifest(
-            "zeta",
-            "mod.rut",
-            r#", "deps": {"codec": {"path": "../codec"}}"#,
-        ),
-    );
-    write(
-        &root.join("zeta"),
-        "src/mod.rut",
-        "pub fn ping() -> i32 {\n    return 7;\n}\n",
-    );
-    let bytes = pack_bin(&root.join("zeta"), &empty()).expect("pack zeta");
-    let url = "https://fixtures.test/zeta.rutbundle";
-    (root, bytes, url.to_string())
-}
-
-#[test]
-fn colliding_pack_numberings_namespace_per_archive() {
-    // two independently packed bundles whose ledgers assign the SAME
-    // scope number to DIFFERENT specs — the normal CDN case (every
-    // per-package bundle numbers its own closure) — share one session:
-    // each archive's rows shift into a fresh range and its binaries
-    // rebase with that map, so neither argues about a number. The
-    // consumer compiles over both, each dep resolving through its OWN
-    // archive's rows.
-    let a = leaf_world("leda", "util_a", UTIL_BODY);
-    let b = leaf_world(
-        "ledb",
-        "util_b",
-        "pub fn thrice(v: i64) -> i64 {\n    return v * 3;\n}\n",
-    );
-    let bytes_a = pack_bin(&a.join("util_a"), &empty()).expect("pack a");
-    let bytes_b = pack_bin(&b.join("util_b"), &empty()).expect("pack b");
-
-    let app = a.join("app");
-    write(
-        &app,
-        "rut.jsonc",
-        &manifest(
-            "app",
-            "mod.rut",
-            r#", "deps": {"util_a": {"url": "https://fixtures.test/a.rutbundle"}, "util_b": {"url": "https://fixtures.test/b.rutbundle"}}"#,
-        ),
-    );
-    write(
-        &app,
-        "src/mod.rut",
-        "use util_a::{twice};\nuse util_b::{thrice};\n\nentry fn go() -> i64 {\n    return twice(1) + thrice(2);\n}\n",
-    );
-
-    let mut table = BTreeMap::new();
-    table.insert("https://fixtures.test/a.rutbundle".to_string(), bytes_a);
-    table.insert("https://fixtures.test/b.rutbundle".to_string(), bytes_b);
-    write_lock(&app, &table);
-    let session = load(&app, &Table::from(table).depot())
-        .expect("colliding numberings namespace per archive");
-    assert!(
-        common::pkg_named(&session, "util_a").src().is_empty(),
-        "util_a mounts as a compiled body"
-    );
-    assert!(
-        common::pkg_named(&session, "util_b").src().is_empty(),
-        "util_b mounts as a compiled body"
-    );
-    // and the value semantics survive both rebases: 2*1 + 3*2 = 8
-    assert_eq!(run_entry::<i64>(session, "go"), 8);
-}
-
 #[test]
 fn sync_wrapper_records_url_dep_miss() {
-    // the DEPOT lane's no-bytes law (was: no fetcher, no future): a
-    // url row against an empty closed world RECORDS the miss — the
-    // partial program loads; the BIN door refuses naming the FIX
+    // the DEPOT lane's no-bytes law: a url row against an empty
+    // closed world RECORDS the miss — the partial program loads, the
+    // unbound use is the compile's NoModule signal
     let root = leaf_world("nofetch", "util", UTIL_BODY);
-    let url = "https://fixtures.test/util.rutbundle";
+    let url = "https://fixtures.test/util.zip";
     let app = root.join("app");
     write(
         &app,
@@ -1020,22 +877,13 @@ fn sync_wrapper_records_url_dep_miss() {
         "{:?}",
         missing[0].why()
     );
-    // the bin door applies the policy — the same install-first text
-    let err = pack_bin(&app, &empty()).unwrap_err().to_string();
-    assert!(
-        err.contains(&format!(
-            "dep `util` is declared by url (`{url}`) — it is not in the dep depot: \
-             run `rut install` first"
-        )),
-        "{err}"
-    );
 }
 
 #[test]
 fn pack_url_dep_rode_along_and_deterministic() {
     let root = leaf_world("pack", "util", UTIL_BODY);
-    let bytes = pack_bin(&root.join("util"), &empty()).expect("pack util");
-    let url = "https://fixtures.test/util.rutbundle";
+    let bytes = pack_zip(&root.join("util"), &empty()).expect("pack util");
+    let url = "https://fixtures.test/util.zip";
 
     let app = root.join("app");
     write(
@@ -1056,38 +904,39 @@ fn pack_url_dep_rode_along_and_deterministic() {
     let mut map = BTreeMap::new();
     map.insert(url.to_string(), bytes);
     write_lock(&app, &map);
-    let packed = pack_bin_primed(&app, &map).expect("pack");
+    let packed = pack_zip_primed(&app, &map).expect("pack");
     // determinism: the same world ⇒ the same bytes
-    let packed_again = pack_bin_primed(&app, &map).expect("pack again");
+    let packed_again = pack_zip_primed(&app, &map).expect("pack again");
     assert_eq!(
         packed, packed_again,
         "same inputs must pack byte-identically"
     );
 
-    // the rode-along group: the output carries util as a compiled group
-    // (re-encoded from THIS session's units, under its content
-    // identity), and the url row rode byte-for-byte inside its manifest
-    // (pinless — pins live in rut.lock, not in the manifest)
-    let names: Vec<String> = rut_driver::bundle::parse_bundle(&packed)
+    // the rode-along group: the output carries util's SOURCE tree under
+    // its content identity, and the rewritten manifest points inside
+    // (the external url row and the pin drop — pins live in rut.lock,
+    // never in a manifest)
+    let names: Vec<String> = rut_driver::bundle::read_srczip(&packed)
         .unwrap()
         .into_iter()
         .map(|(n, _)| n)
         .collect();
     assert!(
-        names.contains(&format!("{}/mod.rutc", dep_dir(&names, "util"))),
+        names.contains(&format!("{}/src/mod.rut", dep_dir(&names, "util"))),
         "{names:?}"
     );
-    assert!(names.contains(&"mod.rutc".to_string()), "{names:?}");
-    let out_manifest = rut_driver::bundle::parse_bundle(&packed)
+    assert!(names.contains(&"src/mod.rut".to_string()), "{names:?}");
+    let out_manifest = rut_driver::bundle::read_srczip(&packed)
         .unwrap()
         .into_iter()
         .find(|(n, _)| n == "rut.jsonc")
         .map(|(_, b)| String::from_utf8_lossy(&b).into_owned())
         .unwrap();
     assert!(
-        out_manifest.contains(&format!(r#""url": "{url}""#)),
+        out_manifest.contains(r#""path": "deps/util@"#),
         "{out_manifest}"
     );
+    assert!(!out_manifest.contains(url), "{out_manifest}");
     assert!(!out_manifest.contains("sha256"), "{out_manifest}");
 
     // the packed artifact runs, straight from the output bytes
@@ -1098,7 +947,7 @@ fn pack_url_dep_rode_along_and_deterministic() {
     // determinism across the two spellings too: the map primed the
     // depot, so the fetched shape answers the plain depot-lane pack's
     // bytes exactly
-    let via_depot = pack_bin(&app, &Table::from(map).depot()).expect("pack over the depot");
+    let via_depot = pack_zip(&app, &Table::from(map).depot()).expect("pack over the depot");
     assert_eq!(packed, via_depot);
 }
 
@@ -1201,94 +1050,13 @@ fn the_origin_rides_from_the_seam_through_the_yield() {
 }
 
 #[test]
-fn pack_refuses_archive_source_group_with_dev_deps() {
-    // v1 refusal: an archive-backed SOURCE group whose manifest still
-    // declares [dev-deps] dirs — those paths never crossed the pack
-    // boundary; the group's own-build closure cannot be reproduced
-    //
-    // ORDERING NOTE (the use-law enforcement phase): this app spells
-    // `use codec::{encode}` with NO codec row — undeclared today (the
-    // transitive zeta→codec edge), and the pack-side refusal fires
-    // before any use-law diagnostic exists. When the walked law's D5
-    // diagnostic lands, its refusal may fire FIRST here; the test's
-    // subject is the PACK-side dev-deps refusal — if the use-law
-    // precedes it, give `app` the `codec` path row (../codec, the
-    // fixture's own layout) and keep this test's subject intact.
-    let (root, bytes, url) = codec_world("devrefuse");
-    let app = root.join("app");
-    write(
-        &app,
-        "rut.jsonc",
-        &manifest(
-            "app",
-            "mod.rut",
-            &format!(r#", "deps": {{"gen": {{"path": "../gen"}}, "zeta": {{"url": "{url}"}}}}"#),
-        ),
-    );
-    write(
-        &app,
-        "src/mod.rut",
-        "use codec::{encode};\n\nentry fn go() -> str {\n    return encode(\"x\");\n}\n",
-    );
-
-    let mut map = BTreeMap::new();
-    map.insert(url, bytes);
-    write_lock(&app, &map);
-    let err = pack_bin_primed(&app, &map).unwrap_err().to_string();
-    // the dep mounts under its content identity — the message spells
-    // the mount key
-    assert!(
-        err.contains("packed dep `codec@")
-            && err.contains("` needs its own [dev-deps] directories"),
-        "{err}"
-    );
-    assert!(err.contains("vendor this dep"), "{err}");
-}
-
-#[test]
-fn pack_refuses_unused_compiled_url_dep() {
-    // v1 refusal: a declared-but-unused url dep — its compiled root
-    // cannot ride (the output's ledger would not carry its pack-time
-    // scopes), and the archive keeps no source to re-emit
-    let root = leaf_world("unused", "util", UTIL_BODY);
-    let bytes = pack_bin(&root.join("util"), &empty()).expect("pack util");
-    let url = "https://fixtures.test/util.rutbundle";
-    let app = root.join("app");
-    write(
-        &app,
-        "rut.jsonc",
-        &manifest(
-            "app",
-            "mod.rut",
-            &format!(r#", "deps": {{"util": {{"url": "{url}"}}}}"#),
-        ),
-    );
-    write(
-        &app,
-        "src/mod.rut",
-        "entry fn go() -> i64 {\n    return 1;\n}\n",
-    );
-
-    let mut map = BTreeMap::new();
-    map.insert(url.to_string(), bytes);
-    write_lock(&app, &map);
-    let err = pack_bin_primed(&app, &map).unwrap_err().to_string();
-    assert!(err.contains("compiled group `util`"), "{err}");
-    assert!(err.contains("cannot ride unpackaged"), "{err}");
-    assert!(err.contains("vendor this dep"), "{err}");
-}
-
-// ------------------------------------------------------------------
-// the lock law: rut.lock is the pin's only source (phase 2)
-
-#[test]
 fn an_unpinned_url_row_records_no_pin_and_never_reads_the_depot() {
     // the lock deleted / never committed: the walk records NoPin
     // BEFORE any depot read — the pin gate is the lock's, not the
     // depot's. The partial program loads; the ledger names the row.
     let root = leaf_world("unpinned", "util", UTIL_BODY);
-    let bytes = pack_bin(&root.join("util"), &empty()).expect("pack util");
-    let url = "https://fixtures.test/util.rutbundle";
+    let bytes = pack_zip(&root.join("util"), &empty()).expect("pack util");
+    let url = "https://fixtures.test/util.zip";
     let app = root.join("app");
     write(
         &app,
@@ -1329,18 +1097,6 @@ fn an_unpinned_url_row_records_no_pin_and_never_reads_the_depot() {
         "{:?}",
         missing[0].why()
     );
-
-    // the BIN door applies the policy: the recorded NoPin refuses with
-    // the install recipe
-    let err = pack_bin(&app, &Table::from(map).depot())
-        .unwrap_err()
-        .to_string();
-    assert!(
-        err.contains(&format!(
-            "dep `util` ({url}) is not pinned — rut.lock has no row for it: run `rut install`"
-        )),
-        "{err}"
-    );
 }
 
 #[test]
@@ -1348,11 +1104,10 @@ fn a_lock_pin_mismatch_names_both_hashes() {
     // the poisoned-cache law: through the DEPOT the mismatch is a miss
     // (the vouching read answers the lock's pin; a stale pin names no
     // held entry) — RECORDED on the source lane, the partial program
-    // loading; the pack lane rides the same depot door and the BIN
-    // door refuses the stale-pinned row with the install recipe.
+    // loading; the unbound use is the compile's signal.
     let root = leaf_world("lockpin", "util", UTIL_BODY);
-    let bytes = pack_bin(&root.join("util"), &empty()).expect("pack util");
-    let url = "https://fixtures.test/util.rutbundle";
+    let bytes = pack_zip(&root.join("util"), &empty()).expect("pack util");
+    let url = "https://fixtures.test/util.zip";
     let app = root.join("app");
     write(
         &app,
@@ -1393,17 +1148,6 @@ fn a_lock_pin_mismatch_names_both_hashes() {
         "{:?}",
         missing[0].why()
     );
-
-    // the pack lane rides the same depot door — the BIN door refuses
-    // the stale pin with the install recipe
-    let err = pack_bin(&app, &Table::from(table).depot())
-        .unwrap_err()
-        .to_string();
-    assert!(
-        err.contains("it is not in the dep depot"),
-        "the pack's depot lane refuses the stale pin: {err}"
-    );
-    assert!(err.contains("run `rut install`"), "{err}");
 }
 
 #[test]
@@ -1421,7 +1165,7 @@ fn a_malformed_lock_refuses_loudly_naming_the_file() {
     write(
         &app,
         "rut.lock",
-        r#"{"format": "rutlock", "format_version": 1, "deps": [{ "pkg": "util", "url": "https://x/u.rutbundle", "sha256": "nothex" }]}"#,
+        r#"{"format": "rutlock", "format_version": 1, "deps": [{ "pkg": "util", "url": "https://x/u.zip", "sha256": "nothex" }]}"#,
     );
 
     let err = load(&app, &empty()).unwrap_err().to_string();
@@ -1439,8 +1183,8 @@ fn the_computed_pins_validate_through_the_served_lock() {
     // depot primes the same pins, so every row vouches; the Packer +
     // the CLI-local lock wrapper take this over in Phase 4)
     let root = leaf_world("resolved", "util", UTIL_BODY);
-    let bytes = pack_bin(&root.join("util"), &empty()).expect("pack util");
-    let url = "https://fixtures.test/util.rutbundle";
+    let bytes = pack_zip(&root.join("util"), &empty()).expect("pack util");
+    let url = "https://fixtures.test/util.zip";
     let app = root.join("app");
     write(
         &app,

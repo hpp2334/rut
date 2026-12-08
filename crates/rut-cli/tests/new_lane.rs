@@ -369,9 +369,9 @@ impl BundleServer {
 #[test]
 fn scaffolded_project_runs_against_a_local_server() {
     // the wire: the whole FROZEN snapshot — the seven the manifest
-    // names, plus the host surfaces they can pull (bundles are closed,
-    // but the server answers whatever the graph asks). The tag is
-    // DERIVED from the scaffold's own lock (the cut advances it).
+    // names, plus the host surfaces they can pull (a source zip carries
+    // its closure; the server answers whatever the graph asks). The tag
+    // is DERIVED from the scaffold's own lock (the cut advances it).
     // This gate PROVES the pinned std world keeps working: the
     // envelope's zips are STRICT-CLEAN on the one grammar, current
     // pins intact
@@ -395,7 +395,7 @@ fn scaffolded_project_runs_against_a_local_server() {
     for e in std::fs::read_dir(&frozen).unwrap() {
         let e = e.unwrap();
         let n = e.file_name().to_string_lossy().into_owned();
-        if n.ends_with(".rutbundle") || n.ends_with(".zip") {
+        if n.ends_with(".zip") {
             payloads.insert(
                 e.file_name().to_string_lossy().into_owned(),
                 std::fs::read(e.path()).unwrap(),

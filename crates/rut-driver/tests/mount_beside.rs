@@ -6,13 +6,14 @@
 //! `rut_driver::mods::child_dir`; each lane's lookup reads it.
 //!
 //! One pin per lane: the FS walk (green — the reference), the pack
-//! gate, the source-zip read, and the bundle. A nested custom root
+//! gate, the hand-written source-zip read, and the directory packed to
+//! a source zip and parsed back. A nested custom root
 //! (`entry.type = "./app/mod.d.rut"`) records its children relative
 //! to the ROOT FILE's directory — the display law's form on the FS
 //! lane and the zip lane alike.
 
 mod common;
-use common::{empty, pack_bin, pack_zip};
+use common::{empty, pack_zip};
 
 use std::path::Path;
 
@@ -191,7 +192,7 @@ fn the_source_zip_lane_mounts_a_child_beside_a_single_file_parent() {
     for dir_form in [false, true] {
         let entries = zip_entries(dir_form);
         let bytes = rut_driver::bundle::write_srczip(&entries).expect("write the zip");
-        let program = rut_driver::Bundle::parse_srczip(&bytes)
+        let program = rut_driver::Bundle::parse(&bytes)
             .expect("the zip lane mounts the child beside its declaring file");
         let recs = records(&program);
         assert!(
@@ -231,7 +232,7 @@ fn a_nested_roots_child_records_the_display_form_on_the_zip_lane() {
         // the FS lane's form byte-for-byte
         let bytes =
             rut_driver::bundle::write_srczip(&nested_zip_entries(dir_form)).expect("write the zip");
-        let program = rut_driver::Bundle::parse_srczip(&bytes).expect("the nested root mounts");
+        let program = rut_driver::Bundle::parse(&bytes).expect("the nested root mounts");
         let zip_record = common::pkg_named(&program, "nested").children()["tool"]
             .file
             .clone();
@@ -243,11 +244,11 @@ fn a_nested_roots_child_records_the_display_form_on_the_zip_lane() {
 }
 
 #[test]
-fn the_bundle_lane_mounts_a_child_beside_a_single_file_parent() {
+fn the_packed_zip_lane_mounts_a_child_beside_a_single_file_parent() {
     for dir_form in [false, true] {
-        let root = proj(if dir_form { "bundle-dir" } else { "bundle" }, dir_form);
-        let bytes = pack_bin(&root.join("proj"), &empty()).expect("pack the bundle");
-        let program = rut_driver::Bundle::parse(&bytes).expect("load the bundle");
+        let root = proj(if dir_form { "packed-dir" } else { "packed" }, dir_form);
+        let bytes = pack_zip(&root.join("proj"), &empty()).expect("pack the source zip");
+        let program = rut_driver::Bundle::parse(&bytes).expect("load the source zip");
         let keys: Vec<&str> = common::pkg_named(&program, "proj")
             .children()
             .keys()
@@ -272,13 +273,9 @@ fn a_child_of_a_single_file_parent_mounts_on_every_lane() {
         // 2. the pack gate, then 3. the packed source zip
         let zip = pack_zip(&pkg, &empty()).expect("pack lane");
         assert_eq!(
-            run(rut_driver::Bundle::parse_srczip(&zip).expect("source-zip lane")),
+            run(rut_driver::Bundle::parse(&zip).expect("source-zip lane")),
             1,
             "source zip, dir_form={dir_form}"
         );
-        // 4. the compiled bundle
-        let bundle = pack_bin(&pkg, &empty()).expect("bundle lane");
-        let program = rut_driver::Bundle::parse(&bundle).expect("bundle walk");
-        assert_eq!(run(program), 1, "bundle, dir_form={dir_form}");
     }
 }

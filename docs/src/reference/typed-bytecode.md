@@ -187,7 +187,7 @@ them ([The compiler pipeline](compiler.md)).
   suspension is a plain `Ret`.
 
 The async plan rides the version gate like every surface change
-(v20 carried the closed `Future` struct) — bundles and binaries from
+(v20 carried the closed `Future` struct) — program values from
 different compiler versions are refused at the version byte. The driving loop that wakes
 these frames is [VM core](vm-core.md)'s scheduler; the surface semantics
 are [Async and await](async.md).

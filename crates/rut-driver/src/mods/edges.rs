@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use rut_ast::parser::{parse_with_recover, Mode};
 use rut_ast::{Ast, ItemRef, Vis};
 
-use super::rows::ModSource;
+use super::ModSource;
 
 /// What the FS/archive lane answers for one `mod` declaration's child
 /// lookup. The four cases ARE the diagnostics: found (with the file's
@@ -253,11 +253,10 @@ pub(crate) fn mod_edges_of(ast: &Ast) -> Vec<(String, Vis)> {
 /// error is the compile's loud half, and decl-walking a broken file
 /// would guess. A child the lookup cannot resolve RECORDS a
 /// [`MidMiss`] through `miss` and mounts childless the same way —
-/// the walk continues, and the doors apply the policy (the CLI's
-/// run/bin doors refuse on the recorded row, the editor reads it as
-/// a hint; the compile's use-site miss stays the loud half). The
-/// only remaining `Err` is a cycle.
-pub(crate) fn mount_mod_children(
+/// the walk continues, and the doors apply the policy (the run lane
+/// compiles and the unbound `use` is the loud half; the editor reads
+/// it as a hint). The only remaining `Err` is a cycle.
+pub fn mount_mod_children(
     root_text: &str,
     root_canon: &str,
     mode: Mode,

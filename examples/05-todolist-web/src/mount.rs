@@ -15,8 +15,8 @@
 //! package, the same mount properties the manifests state, everything
 //! `include_str!`/`include_bytes!` (the rut-wasm ink/ink_host
 //! precedent). Nothing here knows the app's SOURCE: the root's TREE
-//! crosses the ABI (loader.js hands over the module rows wire) and
-//! [`compile_app`] compiles it as the root.
+//! crosses the ABI (loader.js hands over the tree as a JSON
+//! path→source map) and [`compile_app`] compiles it as the root.
 //!
 //! `tests/mount_lane.rs` (the P3 proof) pins the two lanes to the same
 //! mounted-name set, the same host surface, and the same compiled
@@ -60,7 +60,7 @@ pub const WEB_D_RUT: &str = include_str!("../web/src/web.d.rut");
 
 // the url-dep mounts, from the COMMITTED CDN artifacts — the std-v26
 // SOURCE ZIPS the locks pin (the sha256 is law at the mount door).
-// THE OFFER LAW: the mirror mounts `Bundle::parse_srczip` per
+// THE OFFER LAW: the mirror mounts `Bundle::parse` per
 // artifact — the in-memory twin of the walk's cache lane over the
 // SAME bytes, so both lanes compile the same mounted programs
 // (mount_lane's byte pin; the old bundle twin's pack-closure
@@ -169,9 +169,9 @@ pub fn ui_pkg() -> Pkg {
 /// the `mod` declarations) plus its three children (`domain`/`world`
 /// pub — the probe's use paths cross — `app` private). This is the
 /// handed-over ABI TREE both the native mirror (mount_lane) and the
-/// wasm lane (loader.js's rows wire) compose. The pkg rides its real
-/// manifest (`biz_manifest`) — the root declares exactly what its
-/// modules `use`.
+/// wasm lane (loader.js's JSON path→source map) compose. The pkg rides
+/// its real manifest (`biz_manifest`) — the root declares exactly what
+/// its modules `use`.
 pub fn biz_pkg() -> Pkg {
     let mods: std::collections::BTreeMap<String, rut_driver::ModSource> = [
         child_mod("domain", rut_ast::Vis::Pub, BIZ_DOMAIN),
@@ -279,12 +279,8 @@ fn std_depot() -> rut_native::MemDepot {
         let artifact = url.rsplit('/').next().unwrap_or_default();
         let bytes = std::fs::read(dist.join(artifact))
             .unwrap_or_else(|e| panic!("the committed artifact is the depot — {artifact}: {e}"));
-        let tree = match rut_native::cache_ext(url) {
-            ".zip" => rut_driver::bundle::read_srczip(&bytes)
-                .unwrap_or_else(|e| panic!("unzip {artifact}: {e}")),
-            _ => rut_driver::bundle::parse_bundle(&bytes)
-                .unwrap_or_else(|e| panic!("parse {artifact}: {e}")),
-        };
+        let tree = rut_driver::bundle::read_srczip(&bytes)
+            .unwrap_or_else(|e| panic!("unzip {artifact}: {e}"));
         // the spec is the manifest's own key for the url — the lock's
         // `pkg` column names the same row (the dep key IS the first
         // collector's spec; these fixtures name them alike)
@@ -313,15 +309,14 @@ pub fn walk_dir(dir: &std::path::Path) -> Result<rut_driver::Bundle, String> {
     let depot = std_depot();
     let fs = rut_native::Disk::new();
     let key = dir.to_string_lossy().into_owned();
-    // the Source-mode pack stages the closure WITHOUT compiling (the
+    // the source pack stages the closure WITHOUT compiling (the
     // no-compile discovery lane's shape); the bytes parse back as the
     // program value
     let packed = rut_driver::Packer::builder(&fs, &depot)
-        .mode(rut_driver::PackMode::Source)
         .build()
         .pack(&key)
         .map_err(|e| e.to_string())?;
-    let walked = rut_driver::Bundle::parse_srczip(packed.bytes()).map_err(|e| e.to_string())?;
+    let walked = rut_driver::Bundle::parse(packed.bytes()).map_err(|e| e.to_string())?;
     let mut program = rut_driver::Bundle::builder();
     for p in walked.pkgs() {
         // the structural `web` row stamps onto the consumers that name

@@ -72,7 +72,7 @@ fn grammar_refusals() {
     // rut code beside the manifest — THE refusal
     let stray = stage(&[("rut.jsonc", "{}"), ("mod.rut", "x")]);
     assert!(validate_grammar(&stray).is_err());
-    // two manifests: the archive root's PLUS a dep's own — legal
+    // two manifests: the source-zip root's PLUS a dep's own — legal
     // (each package root carries one; the count law is about the
     // ROOT manifest existing)
     let two = stage(&[
@@ -86,25 +86,39 @@ fn grammar_refusals() {
     // slip shapes
     let slip = stage(&[("rut.jsonc", "{}"), ("../evil.rut", "x")]);
     assert!(validate_grammar(&slip).is_err());
-    // a rutbundle at the root
+    // a `.rutbundle` entry refuses at any depth: the source zip has no
+    // IR payload — a dep rides as a source tree
     let stray_bundle = stage(&[("rut.jsonc", "{}"), ("x.rutbundle", "ir")]);
-    assert!(validate_grammar(&stray_bundle).is_err());
+    let err = validate_grammar(&stray_bundle).unwrap_err();
+    assert!(
+        err.0.contains("not a source-zip payload"),
+        "the `.rutbundle` entry refusal: {err}"
+    );
+    let nested_bundle = stage(&[
+        ("rut.jsonc", "{}"),
+        ("deps/u@0123456789abcdef/rut.jsonc", "{}"),
+        ("deps/u@0123456789abcdef/u.rutbundle", "ir"),
+    ]);
+    assert!(
+        validate_grammar(&nested_bundle).is_err(),
+        "a nested `.rutbundle` refuses too"
+    );
 }
 
 const MANIFEST: &str = r#"{
   // ink — the logger package: rut source wrapping the `ink_host`
-  // host surface in the `Logger` struct. Publishes COMPILED.
+  // host surface in the `Logger` struct.
   "name": "ink",
     "deps": {
     "ink_host": {
       "path": "../ink_host"
     },
-    "widget": { "url": "https://cdn.example/widget.rutbundle" }
+    "widget": { "url": "https://cdn.example/widget.zip" }
   }
 }"#;
 
 #[test]
-fn rewrite_drops_wire_rows_and_paths_every_dep() {
+fn rewrite_paths_every_dep() {
     let mut idents = BTreeMap::new();
     idents.insert(
         "ink_host".to_string(),
@@ -115,8 +129,7 @@ fn rewrite_drops_wire_rows_and_paths_every_dep() {
         "deps/widget@b1b2c3d4e5f60718".to_string(),
     );
     let out = rewrite_for_zip(MANIFEST, &idents, &[]).unwrap();
-    assert!(!out.contains("rutbundle\""), "the wire rows drop: {out}");
-    assert!(!out.contains("format_version"), "{out}");
+    assert!(!out.contains("widget.zip\""), "the url rows drop: {out}");
     assert!(
         out.contains("// ink — the logger package"),
         "comments ride: {out}"

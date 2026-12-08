@@ -1,8 +1,8 @@
 //! The todolist shape through the binary: `use imp::{ .. };` beside
 //! `mod imp;` in the root — the own-package import lane — runs end to
-//! end and packs (the build lane). Both child spellings ride: the
-//! directory form (`imp/mod.rut`) and the single-file form (`imp.rut`);
-//! `pub` members only (import is no visibility bypass).
+//! end and packs (the source-zip build lane). Both child spellings ride:
+//! the directory form (`imp/mod.rut`) and the single-file form
+//! (`imp.rut`); `pub` members only (import is no visibility bypass).
 
 use std::path::Path;
 use std::process::Command;
@@ -20,8 +20,8 @@ fn write(dir: &Path, rel: &str, text: &str) {
 }
 
 /// `rut` as a pre-configured Command: $RUT_HOME pinned to the test's
-/// scratch home, so every spawn — the run-key cache and the dep store
-/// included — stays off the real `~/.rut`.
+/// scratch home, so every spawn — the dep store included — stays off
+/// the real `~/.rut`.
 fn rut_cmd(home: &Path) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_rut"));
     cmd.env("RUT_HOME", home);
@@ -95,7 +95,7 @@ fn the_todolist_shape_runs_and_packs() {
     );
 
     let out = rut_cmd(&home)
-        .args(["pack", dir.to_str().unwrap(), "--mode", "bin"])
+        .args(["pack", dir.to_str().unwrap()])
         .output()
         .expect("run rut pack");
     assert!(
@@ -103,14 +103,14 @@ fn the_todolist_shape_runs_and_packs() {
         "stderr: {}",
         String::from_utf8_lossy(&out.stderr)
     );
-    let bundle = root.join("todolist.rutbundle");
-    assert!(bundle.is_file(), "the bundle lands beside the dir");
+    let zip = root.join("todolist.zip");
+    assert!(zip.is_file(), "the source zip lands beside the dir");
 
-    // and the packed bundle runs too
+    // and the packed source zip runs too
     let out = rut_cmd(&home)
-        .args(["run", bundle.to_str().unwrap()])
+        .args(["run", zip.to_str().unwrap()])
         .output()
-        .expect("run rut run <bundle>");
+        .expect("run rut run <zip>");
     assert!(
         out.status.success(),
         "stderr: {}",
@@ -226,8 +226,10 @@ entry fn main() {
 }
 
 #[test]
-fn both_child_spellings_are_the_loud_ambiguity() {
-    // `imp/mod.rut` AND `imp.rut` — the loader refuses, naming both
+fn both_child_spellings_are_the_loud_stray_file() {
+    // `imp/mod.rut` AND `imp.rut` — the mount records the doubled
+    // spelling (the mid-edit ambiguity row) and the pack's stray-file
+    // gate refuses the undeclared `imp.rut`, naming it
     let home = rut_testkit::Scratch::new("cli-own-uses-home");
     let root = scratch("ambiguous");
     let dir = root.join("todolist");
@@ -243,10 +245,8 @@ fn both_child_spellings_are_the_loud_ambiguity() {
         .args(["run", dir.to_str().unwrap()])
         .output()
         .expect("run rut run <dir>");
-    assert!(!out.status.success(), "the ambiguous mount refuses");
+    assert!(!out.status.success(), "the doubled mount refuses");
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        stderr.contains("both `imp/mod.rut` and `imp.rut` exist"),
-        "{stderr}"
-    );
+    assert!(stderr.contains("nothing declares this module"), "{stderr}");
+    assert!(stderr.contains("src/imp.rut"), "{stderr}");
 }

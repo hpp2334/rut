@@ -1,8 +1,9 @@
-//! The decl root's CLI face: `rut pack <host-dir>` works (the bundle
-//! lands), `rut run <host.rutbundle>` refuses with intent (a host
-//! bundle carries a declaration surface — nothing to run), and
-//! `pack --strip` refuses on a host root (no programs, no sidecar).
-//! The mechanism tests are pinned driver-side (`decl_bundles.rs`).
+//! The decl root's CLI face: `rut pack <host-dir>` works (the source zip
+//! lands), `rut run <host.zip>` refuses with intent (a host package
+//! carries a declaration surface — nothing to run), and `rut install
+//! <host-dir>` works (its declaration surface is a legal package
+//! input). The mechanism tests are pinned driver-side
+//! (`decl_bundles.rs`).
 
 use std::path::Path;
 use std::process::Command;
@@ -20,8 +21,8 @@ fn write(dir: &Path, rel: &str, text: &str) {
 }
 
 /// `rut` as a pre-configured Command: $RUT_HOME pinned to the test's
-/// scratch home, so every spawn — the run-key cache and the dep store
-/// included — stays off the real `~/.rut`.
+/// scratch home, so every spawn — the dep store included — stays off
+/// the real `~/.rut`.
 fn rut_cmd(home: &Path) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_rut"));
     cmd.env("RUT_HOME", home);
@@ -45,14 +46,14 @@ fn host_world(tag: &str) -> rut_testkit::Scratch {
 }
 
 #[test]
-fn pack_a_host_dir_and_run_refuses_it() {
+fn pack_a_host_dir_run_refuses_the_zip_and_install_accepts_the_dir() {
     let home = rut_testkit::Scratch::new("cli-decl-home");
     let root = host_world("cliface");
     let dir = root.join("logger_host");
 
     // pack works, prints the output path
     let out = rut_cmd(&home)
-        .args(["pack", dir.to_str().unwrap(), "--mode", "bin"])
+        .args(["pack", dir.to_str().unwrap()])
         .output()
         .expect("run rut pack");
     assert!(
@@ -61,41 +62,34 @@ fn pack_a_host_dir_and_run_refuses_it() {
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
     );
-    let bundle = root.join("logger_host.rutbundle");
-    assert!(bundle.exists(), "the packed bundle lands");
-    assert!(String::from_utf8_lossy(&out.stdout).contains("logger_host.rutbundle"));
+    let zip = root.join("logger_host.zip");
+    assert!(zip.is_file(), "the packed source zip lands");
+    assert!(String::from_utf8_lossy(&out.stdout).contains("logger_host.zip"));
 
-    // `rut run` refuses with intent — nothing to run, bind the rows
+    // `rut run` on the host zip refuses with intent — nothing to run,
+    // bind the rows from the embedder
     let out = rut_cmd(&home)
-        .args(["run", bundle.to_str().unwrap()])
+        .args(["run", zip.to_str().unwrap()])
         .output()
         .expect("run rut run");
-    assert!(!out.status.success(), "a host bundle has nothing to run");
+    assert!(!out.status.success(), "a host package has nothing to run");
     let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("host package"), "{stderr}");
     assert!(stderr.contains("declaration surface"), "{stderr}");
     assert!(stderr.contains("nothing to run"), "{stderr}");
     assert!(stderr.contains("logger_host"), "{stderr}");
-}
 
-#[test]
-fn pack_strip_refuses_on_a_host_root() {
-    let home = rut_testkit::Scratch::new("cli-decl-home");
-    let root = host_world("clistrip");
+    // install accepts the declaration directory — its closure is empty
+    // (a host manifest refuses dep tables), and the source pack
+    // validates the surface
     let out = rut_cmd(&home)
-        .args([
-            "pack",
-            root.join("logger_host").to_str().unwrap(),
-            "--mode",
-            "bin",
-            "--strip",
-        ])
+        .args(["install", dir.to_str().unwrap()])
         .output()
-        .expect("run rut pack --strip");
-    assert!(!out.status.success(), "--strip has nothing to strip");
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("no symbols to strip"), "{stderr}");
+        .expect("run rut install");
     assert!(
-        !root.join("logger_host.rutsym").exists(),
-        "no sidecar is written"
+        out.status.success(),
+        "install must accept a host directory: stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
     );
 }

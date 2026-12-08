@@ -9,10 +9,10 @@ example:
 | [`00-todolist/`](00-todolist/) | `cargo run -p todolist` | an `entry fn` surface over a rut `struct` — the host drives CRUD through `opaque` handles, and the list is a builtin `[Todo]` |
 | [`01-sort/`](01-sort/) | `cargo run -p sort` | a sorting library behind one dispatcher entry; `Result` at the boundary, known-input gates |
 | [`02-digest/`](02-digest/) | `cargo run -p digests` | byte-level codecs and hashes (MD5/SHA/base64/CRC/FNV), the host as test oracle |
-| [`03-plugin/`](03-plugin/) | `cargo run -p plugin` | a module directory + [`.rutbundle`](../docs/src/reference/bundles.md) chat-moderator plugin; re-entrant `vm.call`, both `opaque` directions; the moderator's muted list is a builtin `[str]`, and the pack carries its own closure inside the published bundle |
+| [`03-plugin/`](03-plugin/) | `cargo run -p plugin` | a module directory + [source `.zip`](../docs/src/reference/source-zip.md) chat-moderator plugin; re-entrant `vm.call`, both `opaque` directions; the moderator's muted list is a builtin `[str]`, and the packed source zip carries its own closure |
 | [`04-custom-async/`](04-custom-async/) | parse-only — no runnable harness yet (the disclosed follow-up); the dir carries its `rut.jsonc` for the shape law | a user-written launcher (`launch_custom`) over the CLOSED builtin `Future` struct — per-checkpoint stats, cancellation probes read as data inside the async body (`cx.cancelled()`), resume state at each checkpoint (`cx.checkpoint()`). The engine mints every future (`async fn`/`async {}`/`sleep`); a user type cannot BE a future. `await` targets engine-woven futures — `select2`/`select_all` are the competition surface (`join` on a launched receipt is compile-gated in this build) |
-| [`05-todolist-web/`](05-todolist-web/) | `cargo test -p todolist-web` + `node tests/e2e-browser.mjs` | the full page app: a todolist with a simulated server (request table + per-kind `tim_after` latency) whose brain is pure rut — ten DOM/timer crossings over web_sys on wasm32, the fake-DOM twin as the cargo gate, a through-the-artifact e2e in node and Firefox headless; the wasm mirror takes the std source zips (`mount_bundle_bytes` over `include_bytes!` — the keyed table is the VM's primitive `map`, so no host group rides) |
-| [`06-github-viewer-cli/`](06-github-viewer-cli/) | `cargo run -p rgh -- --repo=… --ref=… list` | `rgh` — a GitHub viewer over the jsDelivr CDN whose brain is rut (`mod.rut`, an ASYNC free fn over the redesigned std `rut/http` lane): argv carving, the tree JSON decode, and the human-size formatter run in the VM; `send` resolves at headers, the list drains in one body await, the download walks the byte stream chunk by chunk through the sync `append_file` row; the embedder launches the brain (`boot` + `launch_future`), rides the engine's driving loop to idle, exits with the brain's i32; the offline suite rides the fixture lane keyed on method+URL with virtual-clock chunk arrival; the std closure mounts through the project manifest (`rut.jsonc` — the url carrier), with `http` riding the committed source zip (sha256-pinned) and the generic owners on path rows (the tree checkout is this example's hermetic test input; their zips would serve the shapes the same way — the source carries the template bodies) |
+| [`05-todolist-web/`](05-todolist-web/) | `cargo test -p todolist-web` + `node tests/e2e-browser.mjs` | the full page app: a todolist with a simulated server (request table + per-kind `tim_after` latency) whose brain is pure rut — ten DOM/timer crossings over web_sys on wasm32, the fake-DOM twin as the cargo gate, a through-the-artifact e2e in node and Firefox headless; the wasm mirror takes the std source zips (`read_srczip` over `include_bytes!` — the keyed table is the VM's primitive `map`, so no host group rides) |
+| [`06-github-viewer-cli/`](06-github-viewer-cli/) | `cargo run -p rgh -- --repo=… --ref=… list` | `rgh` — a GitHub viewer over the jsDelivr CDN whose brain is rut (`mod.rut`, an ASYNC free fn over the redesigned std `rut/http` lane): argv carving, the tree JSON decode, and the human-size formatter run in the VM; `send` resolves at headers, the list drains in one body await, the download walks the byte stream chunk by chunk through the sync `append_file` row; the embedder launches the brain (`boot` + `launch_future`), rides the engine's driving loop to idle, exits with the brain's i32; the offline suite rides the fixture lane keyed on method+URL with virtual-clock chunk arrival; the std closure mounts through the project manifest (`rut.jsonc` — the url carrier), with `http` riding the committed source zip (sha256-pinned) and the generic owners on path rows (the tree checkout is this example's hermetic test input; their zips would serve the shapes the same way — the source compiles the consumer-spelled shapes) |
 
 Every rut program here is a module dir with a `rut.jsonc` — the
 manifest is the deps carrier, and since the nameability law it is the
@@ -29,8 +29,8 @@ deps. Their embedders (`src/main.rs`,
 depot, the gates never touch the network) instead of in-code
 `mount_dir` calls — same host half, new mount lane. `03`'s plugin
 rides no third-party row: its `[str]` and pack closure are its own,
-and its pack lane reads the same primed depot, carrying that closure
-inside the plugin's own published bundle. `04`'s manifest is the
+and its pack lane reads the same primed depot, embedding that closure
+as source inside the plugin's own source zip. `04`'s manifest is the
 shape law alone: parse-only, nothing loads that dir yet.
 
 Short, self-contained programs — the classics — live in
@@ -50,19 +50,17 @@ project manifest is the only url carrier, and the embedder seeds the
 fetcher from it — [embedding](../docs/src/reference/embedding.md)).
 Only the CURRENT cut is committed: the `dist/std/` working mirror plus
 the `dist/std-vNN/` envelope of the latest tag. Old tags serve their
-own immutable commits, but this toolchain reads wire 13 only — stale
-bytes re-pack, they are never fetched back.
-The delivery is the engine's instantiation law: a compiled bundle
-carries its pack closure's instantiations in its ledger and its
-generic bodies as templates inside the binaries — so the
-CDN delivers **host surfaces**, **concrete-class
-libs** (`http` — 06 rides it), **and the generic owners** (`flow`,
-`json`, `futures` — the examples' `decode_json<[Row]>` and map
-shapes monomorphize from the templates at the link). And every
-bundle is CLOSED: a bundle-mounted json carries its `strbuild`
-group inside, so its walker rows resolve wherever it
-travels ([dependency kinds](../docs/src/reference/dependency-kinds.md),
-[module bundles](../docs/src/reference/bundles.md)).
+own immutable commits; every zip is source, so stale bytes simply
+recompile with the running toolchain instead of loading a stale IR
+artifact.
+The CDN delivers the **host surfaces**, the **concrete-class
+libs** (`http` — 06 rides it), and the **generic owners** (`flow`,
+`json`, `futures`) as source trees: the examples' `JsonArr<Todo>` and
+map shapes monomorphize when their source compiles at the link. And
+every packed source zip is CLOSED: a packed json carries its
+`strbuild` source tree under `deps/`, so its wrappers resolve wherever
+it travels ([dependency kinds](../docs/src/reference/dependency-kinds.md),
+[the source zip](../docs/src/reference/source-zip.md)).
 
 ## Packages and manifests — the two dep tables
 
@@ -94,8 +92,8 @@ grammar:
 }
 ```
 
-(every json consumer gets the whole surface; a packed json bundle is
-CLOSED — its `deps/` carries the strbuild group, so
+(every json consumer gets the whole surface; a packed json source zip
+is CLOSED — its `deps/` carries the strbuild source tree, so
 the wrappers' `use` heads resolve wherever json travels.)
 
 Decisions this batch landed, visible in the examples:
@@ -110,14 +108,13 @@ Decisions this batch landed, visible in the examples:
   the todolist-restructure batch — the example's packages mount
   separately under the manifest route, appkit proven dead by
   P1/P2/P3.)
-- **The pack door stamps the wire** — [`03-plugin`](03-plugin/)'s
+- **The pack door embeds the closure as source** — [`03-plugin`](03-plugin/)'s
   `plugin/rut.jsonc` is the plain directory grammar: no version pair
-  (the pair retired from directory manifests — the version lives in
-  the bundle container), and `rut pack` stamps
-  `format_version = 13` into the packed manifest at the pack door
-  ([bundles](../docs/src/reference/bundles.md)). Dep groups ride the
-  archive under their identity dirs; the loader accepts exactly 13
-  and refuses anything else.
+  (there is no format version to stamp), and `rut pack` writes one
+  deterministic source zip with every dep embedded as a source tree
+  under `deps/<name>@<fp16>/` and its rows rewritten to point inside
+  ([the source zip](../docs/src/reference/source-zip.md)). The load
+  door is one: `Bundle::parse` over those source bytes.
 
 Not here, on purpose: registry/index deps and version-range selection
 — `[deps]` resolves by exact name, not a package manager.
@@ -397,7 +394,7 @@ together:
   and stays (sticky) — never a trap; a failed completer is NOT the
   mid-read path.
 - **`http`** — the rut face over the handles (the ink pattern — a
-  rut struct over host rows, published compiled), ASYNC-ONLY and
+  rut struct over host rows, shipped as source), ASYNC-ONLY and
   unsuffixed: only the operations that really wait are async points;
   everything else is sync construction sugar. `HttpClient()`
   with the five verbs as BUILD sugars (`get`/`post`/`put`/`patch`/

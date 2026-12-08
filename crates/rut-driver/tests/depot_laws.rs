@@ -17,7 +17,7 @@ mod common;
 
 use common::memfs::MemFs;
 
-use rut_driver::{DepBody, Depot, EntryMeta, FileDepot};
+use rut_driver::{Depot, EntryMeta, FileDepot};
 
 /// a full 64-hex pin — the lock's shape (the tests never hash: the
 /// depot derives its own sha, and the pins here answer `entry`'s
@@ -25,7 +25,6 @@ use rut_driver::{DepBody, Depot, EntryMeta, FileDepot};
 const PIN: &str = "4197b14904bd9a5d8b0995d86b7d1b1e50d80e9cb1a1c1e6e2a5e8e9c0d1b2a3";
 const OTHER_PIN: &str = "2f6e6a20c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e";
 const ZIP_URL: &str = "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std/ink.zip";
-const BUNDLE_URL: &str = "https://example.com/futures.rutbundle";
 
 /// A tree entry — the unpack payload the tests put.
 fn tree(entries: &[(&str, &[u8])]) -> Vec<(String, Vec<u8>)> {
@@ -57,8 +56,7 @@ fn put_entry_roundtrips_and_vouches() {
     let meta = depot.put("ink", ZIP_URL, artifact, &entries).expect("put");
     assert_eq!(meta.name(), "ink");
     assert_eq!(meta.url(), ZIP_URL);
-    assert_eq!(meta.format(), "zip");
-    assert_eq!(meta.format_version(), 1);
+    assert_eq!(meta.format_version(), 2, "meta grammar v2");
     assert_eq!(meta.sha256().len(), 64);
     assert!(
         meta.sha256().chars().all(|c| c.is_ascii_hexdigit())
@@ -71,10 +69,12 @@ fn put_entry_roundtrips_and_vouches() {
         .entry("ink", meta.sha256(), ZIP_URL)
         .expect("the vouched entry answers");
     assert_eq!(entry.meta(), &meta, "the same record rides back");
-    match entry.body() {
-        DepBody::Source(got) => assert_eq!(got, &entries, "the tree rides back flat"),
-        b => panic!("a zip entry carries the Source tree, got {b:?}"),
-    }
+    assert_eq!(entry.tree(), entries.as_slice(), "the tree rides back flat");
+    assert_eq!(
+        entry.artifact_bytes(),
+        artifact.len(),
+        "the artifact's own length"
+    );
 
     // idempotent: the second put of the same bytes answers the same
     // meta and never disturbs the entry
@@ -84,17 +84,6 @@ fn put_entry_roundtrips_and_vouches() {
         depot.entry("ink", meta.sha256(), ZIP_URL).is_some(),
         "still held"
     );
-
-    // a compiled artifact's body is the artifact bytes
-    let bundle = b"the-compiled-wire";
-    let bmeta = depot.put("futures", BUNDLE_URL, bundle, &[]).expect("put");
-    let bentry = depot
-        .entry("futures", bmeta.sha256(), BUNDLE_URL)
-        .expect("the bundle entry answers");
-    match bentry.body() {
-        DepBody::Compiled(bytes) => assert_eq!(bytes, bundle, "the artifact rides back"),
-        b => panic!("a bundle entry carries the Compiled bytes, got {b:?}"),
-    }
 }
 
 #[test]
@@ -103,8 +92,7 @@ fn the_entry_answers_its_origin_key() {
     // the home-relative store key `deps/<name>@<pin16>`, computed
     // where the dir is (the pin16 cut stays INSIDE FileDepot; the key
     // arrives already cut — the same key `rut install` publishes to,
-    // asserted literally). The compiled flavor's PHYSICAL dir carries
-    // the wire tag; the origin is the bare pin16 cut either way.
+    // asserted literally).
     let mut fs = MemFs::new();
     let mut depot = FileDepot::at(&mut fs, "/store-home");
     let meta = depot
@@ -136,24 +124,6 @@ fn the_entry_answers_its_origin_key() {
             .all(|c| c.is_ascii_hexdigit() || c.is_ascii_lowercase() || c == '/' || c == '@'),
         "no uppercase hex, no wire tag: {}",
         entry.origin()
-    );
-
-    // the compiled flavor: the physical dir is wire-tagged
-    // (`<addr>.v<wire>` — see the layout pin), the origin stays the
-    // bare cut
-    let bmeta = depot.put("futures", BUNDLE_URL, b"wire", &[]).expect("put");
-    let bentry = depot
-        .entry("futures", bmeta.sha256(), BUNDLE_URL)
-        .expect("the bundle entry answers");
-    assert_eq!(
-        bentry.origin(),
-        format!("deps/futures@{}", &bmeta.sha256()[..16]),
-        "the origin is the bare pin16 cut for every artifact kind"
-    );
-    assert!(
-        !bentry.origin().contains(".v"),
-        "no wire tag in the origin: {}",
-        bentry.origin()
     );
 }
 
@@ -247,7 +217,6 @@ fn the_layout_lands_where_the_law_spells() {
     let mut fs = MemFs::new();
     let home = "/store-home";
     let ink_dir;
-    let bundle_addr;
     let gen_addr;
     {
         let mut depot = FileDepot::at(&mut fs, home);
@@ -261,17 +230,7 @@ fn the_layout_lands_where_the_law_spells() {
             .expect("put");
         ink_dir = format!("{home}/deps/{}", store_dir("ink", meta.sha256()));
 
-        // a `.rutbundle` url's entry carries the module-binary wire
-        // VERSION — a compiled dependency is served only to the
-        // toolchain that wrote it
-        let bmeta = depot.put("futures", BUNDLE_URL, b"wire", &[]).expect("put");
-        bundle_addr = format!(
-            "{home}/deps/{}.v{}",
-            store_dir("futures", bmeta.sha256()),
-            rut_core::binary::VERSION
-        );
-
-        // and the pin16 cut is the address's whole tail: a name +
+        // the pin16 cut is the address's whole tail: a name +
         // first-16-hex dir, lowercase (the lock stores lowercase; the
         // derivation refuses to depend on caller discipline)
         let upper = depot
@@ -285,15 +244,14 @@ fn the_layout_lands_where_the_law_spells() {
         gen_addr = format!("{home}/deps/{}@{}", "gen", &upper.sha256()[..16]);
     }
     // back on the fake (the depot's borrow ended): the layout the API
-    // exposes NONE of — the fs sees keys, the trait face stays CRUD
+    // exposes NONE of — the fs sees keys, the trait face stays CRUD.
+    // ONE artifact kind: `artifact.zip`, the bare address, one body.
     let mut laid = fs.keys_under(&format!("{home}/deps"));
     laid.sort();
     let mut want = vec![
         format!("{ink_dir}/artifact.zip"),
         format!("{ink_dir}/meta.json"),
         format!("{ink_dir}/unpack/src/mod.rut"),
-        format!("{bundle_addr}/artifact.rutbundle"),
-        format!("{bundle_addr}/meta.json"),
         format!("{gen_addr}/artifact.zip"),
         format!("{gen_addr}/meta.json"),
         format!("{gen_addr}/unpack/src/mod.rut"),
@@ -301,9 +259,8 @@ fn the_layout_lands_where_the_law_spells() {
     want.sort();
     assert_eq!(laid, want, "the layout");
     assert!(
-        laid.iter()
-            .all(|k| !k.contains("futures@") || k.contains(".v")),
-        "no bare-address bundle entry ever lands: {laid:?}"
+        laid.iter().all(|k| !k.contains(".v")),
+        "no wire tag in any address: {laid:?}"
     );
     assert_eq!(
         fs.file(&format!("{ink_dir}/meta.json")).map(|b| b[0]),
@@ -316,7 +273,8 @@ fn the_layout_lands_where_the_law_spells() {
 fn the_meta_renders_today_bytes_exactly() {
     // to_json's bytes are FileDepot's private file format — pinned
     // through the put the depot lays (the wire is byte-stable: fixed
-    // field order, 2-space indent, trailing newline)
+    // field order, 2-space indent, trailing newline; meta grammar v2
+    // carries no artifact-kind field)
     let mut fs = MemFs::new();
     let home = "/store-home";
     let mut depot = FileDepot::at(&mut fs, home);
@@ -335,40 +293,39 @@ fn the_meta_renders_today_bytes_exactly() {
         ))
         .expect("the meta laid");
     let want = format!(
-        "{{\n  \"name\": \"ink\",\n  \"url\": \"{ZIP_URL}\",\n  \"sha256\": \"{}\",\n  \"format\": \"zip\",\n  \"format_version\": 1\n}}\n",
+        "{{\n  \"name\": \"ink\",\n  \"url\": \"{ZIP_URL}\",\n  \"sha256\": \"{}\",\n  \"format_version\": 2\n}}\n",
         meta.sha256()
     );
     assert_eq!(laid, want.as_bytes(), "the meta renders today's bytes");
+    assert!(!want.contains("\"format\""), "no artifact-kind field");
 
     // the grammar refuses what it does not spell — today's texts,
     // verbatim
     let err = EntryMeta::parse("[]").unwrap_err();
     assert_eq!(err.to_string(), "meta.json: expected a JSON object");
-    for bad in [
-        r#"{"name":"n","url":"u","sha256":"0","format":"zip"}"#,
-        r#"{"name":"n","url":"u","sha256":"0","format":"zip","format_version":"1"}"#,
-        r#"{"name":"n","url":"u","sha256":"0","format":"zip","format_version":2}"#,
-    ] {
-        let err = EntryMeta::parse(bad).unwrap_err();
-        assert!(err.to_string().contains("format_version"), "{err}");
-    }
-    let err = EntryMeta::parse(r#"{"url":"u","sha256":"0","format":"zip","format_version":1}"#)
-        .unwrap_err();
+    let err = EntryMeta::parse(r#"{"name":"n","url":"u","sha256":"0"}"#).unwrap_err();
+    assert!(err.to_string().contains("format_version"), "{err}");
+    let err = EntryMeta::parse(r#"{"url":"u","sha256":"0","format_version":2}"#).unwrap_err();
     assert_eq!(err.to_string(), "meta.json: missing 'name'");
     let err =
-        EntryMeta::parse(r#"{"name":3,"url":"u","sha256":"0","format":"zip","format_version":1}"#)
-            .unwrap_err();
+        EntryMeta::parse(r#"{"name":3,"url":"u","sha256":"0","format_version":2}"#).unwrap_err();
     assert_eq!(
         err.to_string(),
         "meta.json: expected a string for 'name', found 3"
     );
-    let err = EntryMeta::parse(
-        r#"{"name":"n","url":"u","sha256":"nothex","format":"zip","format_version":1}"#,
-    )
-    .unwrap_err();
+    let err = EntryMeta::parse(r#"{"name":"n","url":"u","sha256":"nothex","format_version":2}"#)
+        .unwrap_err();
     assert_eq!(
         err.to_string(),
         "meta.json: sha256: must be 64 hex digits, found 'nothex'"
+    );
+    // a FOREIGN grammar version refuses at the one-line gate
+    let err =
+        EntryMeta::parse(r#"{"name":"n","url":"u","sha256":"0","format_version":3}"#).unwrap_err();
+    assert!(
+        err.to_string()
+            .contains("format_version: expected 2, found 3"),
+        "{err}"
     );
 
     // the canonical bytes parse to the same shape (uppercase input
@@ -376,7 +333,7 @@ fn the_meta_renders_today_bytes_exactly() {
     let parsed = EntryMeta::parse(&want).expect("the canonical meta parses");
     assert_eq!(parsed, meta);
     let upper = format!(
-        r#"{{"name":"ink","url":"{ZIP_URL}","sha256":"{}","format":"zip","format_version":1}}"#,
+        r#"{{"name":"ink","url":"{ZIP_URL}","sha256":"{}","format_version":2}}"#,
         PIN.to_ascii_uppercase()
     );
     let parsed = EntryMeta::parse(&upper).expect("uppercase hex normalizes");
@@ -385,7 +342,7 @@ fn the_meta_renders_today_bytes_exactly() {
 
 #[test]
 fn a_garbage_tree_refuses_before_anything_lands() {
-    // archive-relative keys only — the bundle-key law at the write
+    // archive-relative keys only — the entry-key law at the write
     // boundary; a `..` entry poisons the put. The ENTRY never lands
     // (the tmp sibling the failed pass left behind is a stale tmp —
     // the next put's pre-clear removes it, the same law the CLI's
@@ -537,10 +494,11 @@ fn a_corrupted_dir_self_heals_at_the_same_address() {
             .entry("ink", meta.sha256(), ZIP_URL)
             .expect("the entry vouches after the repair");
         assert_eq!(healed.meta(), &meta, "the same record rides back");
-        match healed.body() {
-            DepBody::Source(got) => assert_eq!(got, &entries, "the tree rides back flat"),
-            b => panic!("a zip entry carries the Source tree, got {b:?}"),
-        }
+        assert_eq!(
+            healed.tree(),
+            entries.as_slice(),
+            "the tree rides back flat"
+        );
     }
     assert_eq!(
         fs.file(&meta_key).map(|b| b[0]),

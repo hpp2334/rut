@@ -6,9 +6,9 @@ of [00-todolist](../00-todolist), [01-sort](../01-sort), and
 `plugin/rut.jsonc` names the module (`plugin`), `plugin/src/mod.rut` is
 the whole plugin (adapter + business logic), `src/lib.rs` is the
 embedder SDK, and `src/main.rs` drives a scripted run through **both
-load forms** — the directory and a **compiled** `.rutbundle` packed
+load forms** — the directory and a source `.zip` packed
 from it at runtime
-([bundles](../../docs/src/reference/bundles.md)). This is the first
+([the source zip](../../docs/src/reference/source-zip.md)). This is the first
 example built on **re-entrant `vm.call`**
 ([embedding](../../docs/src/reference/embedding.md)) — and the first
 where **both opaque directions** meet:
@@ -37,12 +37,12 @@ RUT biz (the Moderator impl, same file)  →  pure logic + emit, no entry fn
 Neither business layer touches the crossing protocol. `Moderator` holds
 the bus handle and speaks through one private `say(topic, payload)`;
 `Plugin` exposes `join`/`msg`/`tick`/`shutdown` and dispatches through
-one `fire`. The plugin publishes compiled: the manifest is the plain
-directory grammar and the same directory packs unchanged — the pack
-door stamps `format_version` 13 into the packed manifest; linkable
-pkgs ride `.rutc`, host pkgs ride source. And it is NOT generic-free:
+one per-arity dispatcher family. The plugin packs unchanged: the manifest is the plain
+directory grammar, and `rut pack` writes one deterministic source zip
+whose `deps/` area carries the whole dependency closure as source
+(here `server`). And it is NOT generic-free:
 the muted list is a consumer-spelled builtin `[str]`, so the plugin's
-own closure rides inside the published bundle.
+own shape compiles from the same source it ships.
 
 ## The round trip
 
@@ -73,18 +73,18 @@ cargo run -p plugin
 ```
 
 The transcript prints at the end, followed by the packed-form run: the
-same directory packed to a compiled `.rutbundle` in temp, loaded
+same directory packed to a source zip in temp, loaded
 back, and driven through the identical run — the printed
 "identical" line is the round-trip proof. `tests/session.rs` asserts the transcript exactly,
 proves every line crossed the nested render (`emits == renders`), and
-gates the bundle form: round-trip equality, byte-determinism, and the
-refusal gates (unknown `format_version`, CRC corruption).
+gates the source-zip form: transcript equality, byte-determinism, and
+the refusal gates (a truncated zip, a non-zip file, a non-`.zip` path).
 
 The same loader drives the CLI for any self-contained module (this
 example's host fns live in the embedder, so it needs `cargo run`):
 
 ```
 rut run path/to/mod            # a module directory (rut.jsonc)
-rut pack path/to/mod           # -> mod.rutbundle
-rut run path/to/mod.rutbundle  # the packed form
+rut pack path/to/mod           # -> mod.zip
+rut run path/to/mod.zip        # the packed source form
 ```

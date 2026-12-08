@@ -82,19 +82,13 @@ pub struct RenameAnswer {
 
 /// where a dep row's bytes live. The tag spells the manifest's own
 /// spelling (`kind: "path" | "url"`); the url row carries the pin the
-/// lock supplied (`null` when unpinned — the honest refusal) and the
-/// Rust-computed cache path (JS never hashes URLs).
+/// lock supplied (`null` when unpinned — the honest refusal). The
+/// editor mounts the dep store's `unpack/` tree for a url row.
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum DepSource {
-    Path {
-        dir: String,
-    },
-    Url {
-        url: String,
-        sha256: Option<String>,
-        cache_path: String,
-    },
+    Path { dir: String },
+    Url { url: String, sha256: Option<String> },
 }
 
 /// one dep row (`deps` / `dev-deps`).
@@ -130,7 +124,6 @@ pub struct DepTable {
 pub struct MissingDep {
     pub url: String,
     pub sha256: Option<String>,
-    pub cache_path: String,
 }
 
 /// `resolve_deps`'s answer — the walk's refused url rows. Mounted
@@ -150,7 +143,6 @@ impl From<&crate::load::dep_walk::WalkOut> for WalkOut {
                 .map(|m| MissingDep {
                     url: m.url.clone(),
                     sha256: m.sha256.clone(),
-                    cache_path: m.cache_path.clone(),
                 })
                 .collect(),
         }
@@ -170,14 +162,9 @@ impl From<&crate::load::manifest::DepSource> for DepSource {
     fn from(s: &crate::load::manifest::DepSource) -> DepSource {
         match s {
             crate::load::manifest::DepSource::Path { dir } => DepSource::Path { dir: dir.clone() },
-            crate::load::manifest::DepSource::Url {
-                url,
-                sha256,
-                cache_path,
-            } => DepSource::Url {
+            crate::load::manifest::DepSource::Url { url, sha256 } => DepSource::Url {
                 url: url.clone(),
                 sha256: sha256.clone(),
-                cache_path: cache_path.clone(),
             },
         }
     }

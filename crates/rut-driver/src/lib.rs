@@ -1,5 +1,5 @@
 //! Pipeline driver: Ast ─► resolve ─► typecheck (fused with
-//! body compilation, M1) ─► LIR ─► binary emit. The embedder door is
+//! body compilation, M1) ─► LIR. The embedder door is
 //! the RUN CHAIN — the only compile door: compose a frozen program
 //! ([`Bundle::parse`] over packed bytes, or [`Bundle::builder`]), hand
 //! it to `Session::builder()..bundle(..)..host(..)..build()`, and
@@ -7,11 +7,12 @@
 //! diagnostics and the dump via [`Compiled::ir_dump`]). PROVABLY PURE:
 //! no fs, no paths, no net, no env anywhere in this crate (the grep
 //! gate) — the project tree reads through the [`Fs`] seam, the deps
-//! through the [`Depot`] seam, and a directory becomes a program
+//! through the [`Depot`] seam, and a directory becomes a source zip
 //! through the packer's one door:
 //! `Packer::builder(&fs, &depot)..build()..pack(dir)` → the bytes →
-//! [`Bundle::parse`]. The real filesystem, the wire, and the env law
-//! live in `rut-native`.
+//! [`Bundle::parse`]. The code is source-only: a dep rides as a source
+//! tree, never as an IR artifact. The real filesystem, the wire, and
+//! the env law live in `rut-native`.
 
 // the seams — WALL 1 (the filesystem) and WALL 2 (the dep depot)
 pub(crate) mod depot;
@@ -56,26 +57,24 @@ pub use core::{
 /// The dep depot contract — where deps are put and read back with
 /// their metadata: [`FileDepot`] over an [`Fs`] seam (the layout's
 /// one home, keys private), [`EntryMeta`] (the vouching record), and
-/// the CRUD face every dep crossing spells.
-pub use depot::{DepBody, DepEntry, Depot, DepotError, EntryMeta, FileDepot};
+/// the CRUD face every dep crossing spells. One body: the source tree.
+pub use depot::{DepEntry, Depot, DepotError, EntryMeta, FileDepot};
 pub use fs::{Fs, FsError, Stat};
 pub use graph::GraphOutput;
 /// The pin ledger: `rut.lock` parses and renders through here —
 /// one lock per walk root, beside the root `rut.jsonc`.
 pub use lock::{parse_lock, render_lock, LockError, LockFile, LockRow};
-/// The mod-tree law's public face — exactly the children-map record
-/// and the `rut.mods` grammar (the discovery machinery — the probe
-/// family and the decl-row collector — is the walk's own, crate
-/// internal).
-pub use mods::{parse_rows, ModSource};
+/// The mod-tree law's public face — the mounted child record. The
+/// discovery machinery (the probe family, the decl-row collector, the
+/// mount core) is the walk's own, crate internal.
+pub use mods::ModSource;
 /// The pack lane's error currency — everything else in `pack` is the
 /// packer's sealed assembly ([`Packer`] is the door).
 pub use pack::PackError;
 /// The packer — the directory's one door: [`Packer::builder`] takes
-/// the two seams, the knobs (`mode`/`strip`) ride the builder, and
-/// `pack(dir)` answers [`Packed`] (the bytes — parse them back with
-/// [`Bundle::parse`]).
-pub use pack::{PackMode, Packed, Packer, PackerBuilder};
+/// the two seams and `pack(dir)` answers [`Packed`] (the source-zip
+/// bytes — parse them back with [`Bundle::parse`]).
+pub use pack::{Packed, Packer, PackerBuilder};
 /// THE PROGRAM VALUE — the frozen program closure: [`Bundle`]
 /// (parse/builder + the reads), [`BundleBuilder`] (the compose lane),
 /// [`Pkg`] (+ [`PkgBuilder`]) and [`MissingDep`] (the recorded-miss

@@ -183,15 +183,14 @@ impl PrimeStore {
 
 /// the vouching meta's bytes — the CONSUMING half of the store's
 /// verification contract (the module doc has the whole story).
-/// Byte-stable: fixed field order (`name`/`url`/`sha256`/`format`/
+/// Byte-stable: fixed field order (`name`/`url`/`sha256`/
 /// `format_version`), 2-space indent, trailing newline — the shape
 /// the walk's `EntryMeta::parse` reads and the driver's own render
-/// lays on disk.
+/// lays on disk (grammar v2, no artifact-kind field).
 fn meta_json(name: &str, url: &str, sha256: &str) -> String {
     let field = |v: &str| json_string(v);
     format!(
-        "{{\n  \"name\": {},\n  \"url\": {},\n  \"sha256\": {},\n  \"format\": \"zip\",\n  \
-         \"format_version\": 1\n}}\n",
+        "{{\n  \"name\": {},\n  \"url\": {},\n  \"sha256\": {},\n  \"format_version\": 2\n}}\n",
         field(name),
         field(url),
         field(sha256),

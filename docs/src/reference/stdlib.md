@@ -152,8 +152,8 @@ The family is f64-only: the width falls out of the float members
 ## The swappable set
 
 A **rut pkg** below is an ordinary source package — every module
-links, and the published bundle form is compiled (there is no inline
-lane; see [the compiler pipeline](compiler.md)). A **host pkg** is the
+links, and it publishes as a source zip that the consumer compiles
+(there is no inline lane; see [the compiler pipeline](compiler.md)). A **host pkg** is the
 declaration surface whose bodies the embedder binds.
 
 | package | kind | surface |

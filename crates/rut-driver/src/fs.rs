@@ -13,17 +13,29 @@
 pub struct Stat {
     name: String,
     is_dir: bool,
+    is_symlink: bool,
 }
 
 impl Stat {
     /// The impl-side constructor — every [`Fs`] impl (native or a
     /// test fake) builds its `list` yield through this door; the
     /// fields stay private (a call site can never poke a record it
-    /// did not build).
+    /// did not build). A plain entry is never a symlink.
     pub fn new(name: impl Into<String>, is_dir: bool) -> Stat {
         Stat {
             name: name.into(),
             is_dir,
+            is_symlink: false,
+        }
+    }
+
+    /// The impl-side constructor for a symbolic link — the UNFOLLOWED
+    /// type (`is_dir` is false for every link, even one to a dir).
+    pub fn symlink(name: impl Into<String>) -> Stat {
+        Stat {
+            name: name.into(),
+            is_dir: false,
+            is_symlink: true,
         }
     }
 
@@ -35,6 +47,12 @@ impl Stat {
     /// whether the entry itself is a directory (the UNFOLLOWED type)
     pub fn is_dir(&self) -> bool {
         self.is_dir
+    }
+
+    /// whether the entry itself is a symbolic link (the UNFOLLOWED
+    /// type) — the pack refuses a directory link by name
+    pub fn is_symlink(&self) -> bool {
+        self.is_symlink
     }
 }
 

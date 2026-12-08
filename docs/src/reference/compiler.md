@@ -3,7 +3,7 @@
 Compilation is AOT, in-process, and deterministic. There is no JIT and no
 deoptimization: whatever the checker proves is final, and the emitted
 bytecode is the whole story. The model around this stage — the
-deterministic reference, the archive, instantiate + link — is
+deterministic reference, instantiation, and link — is
 [The compilation model](compilation-model.md).
 
 ```
@@ -209,6 +209,7 @@ engine ABI). The full protocol lives in
 Same source + same dependency versions + same compiler version ⇒
 byte-identical output. Serialization is ordered and little-endian
 everywhere, and the graph compiles dependencies in a fixed post-order
-before flattening. This is what makes compile caches content-addressable,
-bundles diffable, and trace restoration by recompilation possible
+before flattening. This is what makes compiled programs
+content-addressable, packed source zips pin-stable, and trace
+restoration by recompilation possible
 ([Diagnostics, traces, and symbolication](diagnostics.md)).

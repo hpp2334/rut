@@ -23,7 +23,6 @@ fn load(base: &Path) -> Result<rut_driver::Bundle, rut_driver::RunError> {
     let mut depot_fs = rut_native::Disk::new();
     let depot = rut_driver::FileDepot::at(&mut depot_fs, &rut_native::rut_home());
     let packed = rut_driver::Packer::builder(&fs, &depot)
-        .mode(rut_driver::PackMode::Bin)
         .build()
         .pack(&key)
         .map_err(|e| rut_driver::RunError::law(e.to_string()))?;

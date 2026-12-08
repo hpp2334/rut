@@ -4,9 +4,9 @@
 //! the OFFER lane the hosts and tests ride — the walked pkgs for
 //! someone else's program (a mount-only yield: source and host bodies,
 //! no compile, no emission — exactly the shape a hand-mounted world
-//! composes against). [`dir_pkgs`] rides that Packer — the
-//! Source-mode pack stages the closure without compiling, and
-//! [`rut_driver::Bundle::parse_srczip`] answers the program value.
+//! composes against). [`dir_pkgs`] rides that Packer — the source pack
+//! stages the closure without compiling, and
+//! [`rut_driver::Bundle::parse`] answers the program value.
 
 use std::path::PathBuf;
 
@@ -50,9 +50,9 @@ pub fn tree_pkg(name: &str) -> Result<rut_driver::Pkg, RunError> {
 /// its `[deps]` — walked as program pkgs for someone else's program
 /// over an empty [`MemDepot`] (url rows are the loud install-first
 /// refusal — these tree/fixture dirs carry `path` rows only). The law's
-/// own shape: the Source-mode pack stages the closure WITHOUT
-/// compiling (sources, manifest rows, the rewritten dep groups), and
-/// [`rut_driver::Bundle::parse_srczip`] answers the program value —
+/// own shape: the source pack stages the closure WITHOUT compiling
+/// (sources, manifest rows, the rewritten dep groups), and
+/// [`rut_driver::Bundle::parse`] answers the program value —
 /// source bodies, mount-only semantics. `Bundle::root` names the root
 /// pkg; fold `program.pkgs()` into a `Bundle::builder()` to compose.
 pub fn dir_pkgs(dir: &std::path::Path) -> Result<rut_driver::Bundle, RunError> {
@@ -60,9 +60,8 @@ pub fn dir_pkgs(dir: &std::path::Path) -> Result<rut_driver::Bundle, RunError> {
     let key = dir.to_string_lossy().into_owned();
     let depot = MemDepot::new();
     let packed = rut_driver::Packer::builder(&fs, &depot)
-        .mode(rut_driver::PackMode::Source)
         .build()
         .pack(&key)
         .map_err(|e| RunError::law(e.to_string()))?;
-    rut_driver::Bundle::parse_srczip(packed.bytes())
+    rut_driver::Bundle::parse(packed.bytes())
 }

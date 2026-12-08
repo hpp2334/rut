@@ -17,13 +17,12 @@ pub enum ResolveError {
     #[error("cannot resolve `{spec}` — no module with that name is mounted; declare it in your `rut.jsonc` `deps`")]
     NoModule { spec: String },
     /// several identities of one bare name are mounted (coexistence) —
-    /// a bare `use` head cannot name one; the ledger row lane binds
-    /// compiled consumers exactly, and a source consumer must arrive
+    /// a bare `use` head cannot name one; a source consumer arrives
     /// through its own dep row
     #[error(
         "cannot resolve `{spec}` — {n} identities of that name are mounted ({list}); \
-         a bare use head is ambiguous under coexistence — mount one of them under its bare name \
-         or bind through the bundle's scope ledger"
+         a bare use head is ambiguous under coexistence — mount one of them under its bare name, \
+         or declare the dep row your consumer reaches it through"
     )]
     Ambiguous {
         spec: String,
@@ -51,7 +50,7 @@ pub enum ResolveError {
 
 impl ResolveError {
     /// D5's two renderings of the mount edge and the fix. A walked
-    /// (or archive-group) consumer names its puller and the jsonc row
+    /// (or source-zip group) consumer names its puller and the jsonc row
     /// to add; a hand-mounted one (no `mounted_by` edge) gets the
     /// STRUCTURAL spelling — the host builds manifests in memory, so
     /// the fix names the builder doors, never a file.

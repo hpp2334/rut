@@ -1,15 +1,11 @@
 #!/usr/bin/env node
 /**
- * Cut the std release: pack the SOURCE ZIPS — the dist/std-vNN/
- * envelope AND the dist/std/ working mirror (the path the lock urls
- * serve; a stale mirror is publish poison — the publish's CDN verify
- * would compare fresh pins against stale bytes) — and re-pin the two
- * template carriers. The std CDN lane is source zips only — the
- * .rutbundle bin lane is RETIRED and its committed envelopes are
- * GONE (the old dist/std-v8..v16/ dirs and the dist/std/*.rutbundle
- * mirrors were purged; their bytes refuse at this toolchain's doors,
- * and git history holds the old pack script). Nothing here rewrites
- * the current envelope.
+ * Cut the std release: pack the SOURCE ZIPS — the only package
+ * artifact — into the dist/std-vNN/ envelope AND the dist/std/
+ * working mirror (the path the lock urls serve; a stale mirror is
+ * publish poison — the publish's CDN verify would compare fresh pins
+ * against stale bytes) — and re-pin the two template carriers.
+ * Nothing here rewrites the current envelope.
  *
  * THREE ACTS, ONE BOUNDARY: this script CUTS (pack the zips + re-pin
  * crates/rut-cli/template/rut.{jsonc,lock}) and STOPS — no git. A
@@ -19,8 +15,7 @@
  *
  * THE LOCK IS THE CARRIER: the pkg set, the urls and the live tag are
  * read from crates/rut-cli/template/rut.lock — no pkg table, no sha
- * table, no tag constant here (that duplication is exactly how the
- * bin lane rotted).
+ * table, no tag constant here.
  *
  * TAGS ARE ALWAYS DERIVED (dense, advancing): the cut takes
  * `git tag -l "std-v*"`'s max + 1. Derivation counts TAGS, not dist
@@ -189,8 +184,7 @@ function nextTag() {
   return `std-v${max + 1}`;
 }
 
-/** Pack one source zip — `--mode source` spelled explicitly for
- *  loudness (it is also the default). */
+/** Pack one source zip — the only package artifact. */
 function packZip(pkg, outAbs) {
   run("cargo", [
     "run",
@@ -202,8 +196,6 @@ function packZip(pkg, outAbs) {
     path.join("rut", pkg),
     "-o",
     path.relative(ROOT, outAbs),
-    "--mode",
-    "source",
   ]);
 }
 

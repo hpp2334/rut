@@ -87,13 +87,14 @@ imports, and a symbol table for backtraces. Its properties matter more
 than its layout:
 
 - **Deterministic.** The same sources plus the same dependency versions
-  produce byte-identical binaries, so artifacts are cacheable by
-  content hash and shippable instead of sources.
-- **Self-describing but strippable.** Names and source spans are
-  retained for traces by default; a release build can strip them, and a
-  sidecar map file (keyed by content hash) can restore symbolication
-  later. See the reference on
-  [diagnostics](../reference/diagnostics.md).
+  produce byte-identical binaries. This is the compiler/VM value format —
+  a same-process handoff (the wasm engine's compile→run) — not a package
+  artifact; packages travel as source zips.
+- **Self-describing, never shipped.** Names and source spans are retained
+  for traces. The binary is never written to disk as a package and no
+  loader accepts it from disk: there is no strip lane and no sidecar map;
+  symbolication comes from compiling the source with the running toolchain.
+  See the reference on [diagnostics](../reference/diagnostics.md).
 - **Link-time identity.** Type ids are module-local at rest and rebased
   into the VM's global table at link, where the interface tables merge
   by name. Cross-module interface-typed calls specialize per
@@ -101,7 +102,7 @@ than its layout:
   [interfaces and dispatch](interfaces-and-dispatch.md) holds across module
   boundaries.
 - **Little-endian everywhere**, by law — every serialized word, so
-  artifacts are platform-independent by construction rather than by
+  the value format is platform-independent by construction rather than by
   luck.
 
 ## Verification at load

@@ -1,20 +1,20 @@
-//! The compiled-dependency lane at std scale: the std packages this
-//! lane covers (`flow futures http ink json strbuild`) are
-//! compiled path dependencies of a consumer that exercises each the way
-//! a user does, and the loaded result runs. The builtin `[T]` sequence
-//! surface gets its own consumer over the compiled `ink` dep. The lane:
-//! `rut install` compiles the dep tree into a scratch store, `rut run
-//! --no-cache` mounts the deps' compiled binaries inside the closure
-//! archive and drives them — the toolchain reads what it writes, for
-//! the whole swappable set. The futures row is this file's phase-1 pin
-//! (the book's `launch_future(async { .. })` shape), grown to the
-//! package's full launcher surface.
+//! The std dependency lane at std scale: the std packages this lane
+//! covers (`flow futures http ink json strbuild`) are source path
+//! dependencies of a consumer that exercises each the way a user does,
+//! and the loaded result runs. The builtin `[T]` sequence surface gets
+//! its own consumer over the `ink` dep. The lane: `rut install`
+//! resolves the dep tree into a scratch store, `rut run` packs the
+//! consumer's source closure (deps embedded) and drives it — the
+//! toolchain reads what it writes, for the whole swappable set. The
+//! futures row is this file's phase-1 pin (the book's
+//! `launch_future(async { .. })` shape), grown to the package's full
+//! launcher surface.
 
 use std::path::Path;
 use std::process::Command;
 
 fn scratch(tag: &str) -> rut_testkit::Scratch {
-    rut_testkit::Scratch::new(&format!("cli-compileddep-{tag}"))
+    rut_testkit::Scratch::new(&format!("cli-stddep-{tag}"))
 }
 
 fn write(dir: &Path, rel: &str, text: &str) {
@@ -29,8 +29,8 @@ fn rut() -> &'static str {
     env!("CARGO_BIN_EXE_rut")
 }
 
-/// `rut <args>` with a fresh scratch rut home — the run cache and the
-/// dep store both live under it; nothing ever touches `~/.rut`.
+/// `rut <args>` with a fresh scratch rut home — the dep store lives
+/// under it; nothing ever touches `~/.rut`.
 fn rut_run(home: &Path, args: &[&str]) -> (i32, String, String) {
     let out = Command::new(rut())
         .env("RUT_HOME", home)
@@ -55,9 +55,8 @@ fn repo_pkg(pkg: &str) -> String {
 
 /// The dependency lane, end to end: a consumer app whose manifest
 /// declares `deps` as path rows on the repo's `rut/<pkg>` sources,
-/// `rut install`ed into a scratch store (the deps compile there), then
-/// `rut run --no-cache` (the compiled dep binaries mount inside the
-/// closure archive and drive).
+/// `rut install`ed into a scratch store, then `rut run` (the source
+/// closure packs with its deps embedded and drives).
 fn dep_lane_run(tag: &str, deps: &[&str], src: &str) -> (i32, String, String) {
     let root = scratch(tag);
     let dir = root.join("app");
@@ -74,7 +73,7 @@ fn dep_lane_run(tag: &str, deps: &[&str], src: &str) -> (i32, String, String) {
     let home = root.join("home");
     let (code, _out, err) = rut_run(&home, &["install", dir.to_str().unwrap()]);
     assert_eq!(code, 0, "install: {err}");
-    rut_run(&home, &["run", "--no-cache", dir.to_str().unwrap()])
+    rut_run(&home, &["run", dir.to_str().unwrap()])
 }
 
 /// The consumer's stdout equals these lines, exit 0 — the logger
@@ -88,7 +87,7 @@ fn expect_lines(tag: &str, deps: &[&str], src: &str, want: &[&str]) {
 
 // ---------------------------------------------------------------------
 // the float members — ambient on the float primitives (no package,
-// the width is the receiver's), riding beside the compiled `ink` dep.
+// the width is the receiver's), riding beside the `ink` dep.
 // The consumer spells the book's shape: the same member family at
 // both widths — `(x*x + y*y).sqrt()` the f64 row, `2.0.sqrt()` the
 // f32 row (unsuffixed literals default f32) — plus the binary and
@@ -432,9 +431,9 @@ fn a_json_consumer_runs_through_the_dependency_lane() {
 // sequence — the builtin `[T]` surface through the lane (`docs/src/
 // reference/builtin-generic-types.md`): push/pop/index/for-of on
 // `[i32]`, repeat + for-of on `[str]`, and `bytes::from([u8])`. The
-// consumer rides the compiled `ink` dep; the sequence itself is the
+// consumer rides the `ink` dep; the sequence itself is the
 // engine's, so this pin proves the CLI store/run lane keeps the builtin
-// surface working beside the compiled packages.
+// surface working beside the packaged deps.
 // ---------------------------------------------------------------------
 
 const SEQUENCE_CONSUMER: &str = r#"

@@ -1,22 +1,18 @@
 {
   // plugin/ — the moderator module (one directory is one module).
   //
-  // The manifest is the plain directory grammar: the bundle wire pair
-  // retired from it (the version lives in the bundle container), and
-  // `rut pack --mode bin plugin/` STAMPS the pair into the packed
-  // manifest at the pack door — so the same directory packs to a
-  // compiled `.rutbundle` unchanged, with linkable deps riding as
-  // `.rutc` groups and splice-needed deps (server's host surface) as
-  // source groups.
+  // The manifest is the plain directory grammar: no wire pair, no
+  // compiled payload. `rut pack plugin/` writes one deterministic source
+  // zip — this manifest and `src/` at its root, the whole dependency
+  // closure embedded as source trees under `deps/<name>@<fp16>/` — so
+  // the packed form is closed and loads without touching the network.
   //
   // THE PATH ROW: `server` is the sibling module this plugin's surface
-  // rides. Every lane here rides the driver's packer over the two
-  // seams: the path rows are walked from this checkout — the plugin's
-  // own source compiles from the tree at the link. The pack's
-  // rode-along law carries the server group inside the plugin's own
-  // bundle, so the packed form stays closed.
+  // rides. The packer walks path rows from this checkout and embeds the
+  // server source (its host surface) inside the output; the plugin's
+  // own source compiles from the tree at the link.
   "name": "plugin",
-    "deps": {
+  "deps": {
     "server": {
       "path": "../server"
     }

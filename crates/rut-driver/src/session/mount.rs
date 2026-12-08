@@ -15,23 +15,18 @@ use crate::bundle::{Entry, Manifest};
 use crate::mods::ModSource;
 
 /// What a mounted pkg's body IS. The graph dispatches on this:
-/// a source body compiles (and may splice), a compiled body pushes as
-/// decoded, a host body synthesizes its placeholder program.
+/// a source body compiles (and may splice), a host body synthesizes
+/// its placeholder program.
 #[derive(Clone, Debug)]
 #[allow(clippy::large_enum_variant)]
-// the payloads ARE the enum: decoded bundles move as values
-// through the graph — boxing would churn every construction/match
-// for a size win the graph never sees
+// the payloads ARE the enum: bundles move as values through the graph —
+// boxing would churn every construction/match for a size win the graph
+// never sees
 pub enum MountedBody {
     /// a `.rut` body — compile it. `is_decl` marks a declaration-mode
     /// pkg (a `.d.rut` surface parsed as its own unit):
     /// nothing to compile or run, but `rut dump` shows the AST.
     Source { text: String, is_decl: bool },
-    /// a decoded `.rutc` program (a compiled bundle's payload): the
-    /// body already exists — the graph assigns it a fresh scope,
-    /// rebases its packed ids, and pushes it. The loader's decode gate
-    /// (version + surface verification) has passed.
-    Compiled(rut_core::binary::Program),
     /// a native/host module: no rut body — bodyless
     /// functions the embedder binds at run time, and the host rows a
     /// built-in host package binds (`core_host`).
@@ -124,15 +119,8 @@ pub struct Mounted {
     /// the exact package name — bare `[a-zA-Z0-9_]+`
     pub spec: String,
     pub entry: Entry,
-    /// the body: `.rut` source, a decoded `.rutc`, or the native rows
+    /// the body: `.rut` source, or the native rows
     pub body: MountedBody,
-    /// The mounted bundle's own scope ledger — the pack-time module set
-    /// (this root plus its groups), already namespaced into this
-    /// session's numbering. The compiled walk's dep list: v21's
-    /// split-pack root carries no foreign references (its bodies ride as
-    /// source), so the binary's foreign scan sees none of these. Empty
-    /// for source, host, and decl-root mounts.
-    pub bundle_scopes: Vec<(rut_core::id::ScopeId, String)>,
     /// The pkg's mounted file modules (the `mod` tree's children),
     /// keyed by mod path (`"layout"`, `"layout/grid"`) — the loader
     /// mounts them by DECLARATION (`mod NAME;` resolves against
@@ -153,8 +141,8 @@ pub struct Mounted {
     /// self-build allowlist reads its own `dev-deps` back later.
     pub manifest: Manifest,
     /// The first-mount edge: WHO pulled this pkg into the world — the
-    /// parent spec whose dep row declared it (a dir walk), the archive
-    /// root whose group it rides (a bundle), or `None` (a hand offer,
+    /// parent spec whose dep row declared it (a dir walk), the source-zip
+    /// root whose group it rides, or `None` (a hand offer,
     /// or the walk's own root). Pure diagnostic data: the uses
     /// diagnostic's later "pulled by `a`" clause reads it.
     pub mounted_by: Option<String>,
@@ -214,6 +202,9 @@ impl Mounted {
         fp == crate::core::source_fp(files)
     }
 
+    /// The same pkg under another name — the mount lanes re-key their
+    /// yield to the name they mount it under (a walked pkg by its
+    /// spec, a root by the manifest's `name`).
     pub fn named(mut self, spec: &str) -> Mounted {
         self.spec = spec.to_string();
         self
@@ -321,15 +312,17 @@ fn srczip_mods(
     )
 }
 
-/// Mount one package under `prefix` — the archive root (`""`), or an
+/// Mount one package under `prefix` — the source-zip root (`""`), or an
 /// embedded `deps/<name>@<fp16>/` group (`spec` then carries the
-/// identity spelling, `mounted_by` the declaring pkg). The tree
-/// mounts by DECLARATION over the entries
-/// ([`crate::mods::mount_mod_children`] with a lookup resolving the
-/// two child spellings against the archive), and the embedded groups
-/// recurse with their identity VERIFIED — `fp16_of_tree` over the
-/// group's own files must equal the directory's spelling (the
-/// packer's half of the law).
+/// group's row key, `mounted_by` the declaring pkg). The tree mounts by
+/// DECLARATION over the entries ([`crate::mods::mount_mod_children`]
+/// with a lookup resolving the two child spellings against the
+/// archive), and the embedded groups' identities are VERIFIED —
+/// `fp16_of_tree` over the group's own files must equal the directory's
+/// spelling (the packer's half of the law). The archive's groups stage
+/// LEVEL BY LEVEL: a package's own dep rows mount before any
+/// grandchild's, so first-mount-wins resolves a duplicate key at the
+/// shallowest declaring package.
 pub(crate) fn stage_srczip(
     entries: &[(String, Vec<u8>)],
     prefix: &str,
@@ -337,10 +330,41 @@ pub(crate) fn stage_srczip(
     mounted_by: Option<String>,
     pkgs: &mut Vec<Mounted>,
 ) -> Result<(), String> {
+    let mut queue: Vec<(String, Option<String>, Option<String>)> =
+        vec![(prefix.to_string(), spec, mounted_by)];
+    let mut cursor = 0;
+    while cursor < queue.len() {
+        let (at, key, by) = queue[cursor].clone();
+        cursor += 1;
+        // first mount wins: a row key already mounted in this archive does
+        // not mount twice (and its subtree was queued from the first row)
+        if let Some(key) = &key {
+            if pkgs.iter().any(|p| p.spec == *key) {
+                continue;
+            }
+        }
+        let (my_spec, groups) = stage_package(entries, &at, key, by, pkgs)?;
+        for (group, group_prefix) in groups {
+            queue.push((group_prefix, Some(group), Some(my_spec.clone())));
+        }
+    }
+    Ok(())
+}
+
+/// Mount one package's own pkg at `prefix` and answer its declared
+/// groups as `(row key, absolute group prefix)` — identity-verified,
+/// not yet mounted; [`stage_srczip`] queues them.
+fn stage_package(
+    entries: &[(String, Vec<u8>)],
+    prefix: &str,
+    spec: Option<String>,
+    mounted_by: Option<String>,
+    pkgs: &mut Vec<Mounted>,
+) -> Result<(String, Vec<(String, String)>), String> {
     let manifest_text = zip_text(entries, &format!("{prefix}rut.jsonc"))
         .ok_or_else(|| format!("{prefix}: the archive carries no rut.jsonc"))?;
-    // the zip boundary parses on the ONE grammar (the stamped wire
-    // pair is legal-optional)
+    // the zip boundary parses on the ONE grammar (the manifest grammar
+    // has no wire pair)
     let manifest = crate::bundle::parse_manifest(&manifest_text)
         .map_err(|e| format!("{prefix}rut.jsonc: {e}"))?;
     let name = manifest
@@ -421,7 +445,6 @@ pub(crate) fn stage_srczip(
                     text: root_text,
                     is_decl,
                 },
-                bundle_scopes: Vec::new(),
                 mods,
                 manifest: crate::bundle::Manifest::default(),
                 mounted_by: None,
@@ -444,23 +467,21 @@ pub(crate) fn stage_srczip(
                 .map(|p| (key.clone(), p.clone()))
         })
         .collect();
-    let my_spec = spec.clone().unwrap_or_else(|| name.clone());
+    let my_spec = spec.unwrap_or_else(|| name.clone());
     let pkg = Mounted {
         manifest,
         mounted_by,
         ..pkg.named(&my_spec)
     };
     pkgs.push(pkg);
+    let mut staged = Vec::new();
     for (key, path) in groups {
         // identity is the directory's own spelling — read, never
-        // hand-typed — and the group's bytes must vouch for it. THE
-        // IDENTITY INPUT is flavor-matched to the packer's staging:
-        // a SOURCE group's own files (the rewritten manifest + `src/`
-        // — the group's embedded `deps/` subtree rides the archive but
-        // is not part of the fingerprint) hash tree-flavored; a
-        // COMPILED group stages as ONE `.rutbundle` artifact whose
-        // wire fingerprint hashes the ARCHIVE's ride files (the
-        // packer hashed the bundle's own entries)
+        // hand-typed — and the group's bytes must vouch for it: the
+        // group's own files (the rewritten manifest + `src/` — the
+        // group's embedded `deps/` subtree rides the archive but is not
+        // part of the fingerprint) hash tree-flavored, exactly as the
+        // packer staged them.
         let id = path.rsplit('/').next().unwrap_or_default();
         let Some((dname, fp)) = crate::bundle::identity::parse_identity(id) else {
             return Err(format!(
@@ -478,68 +499,18 @@ pub(crate) fn stage_srczip(
                 "{prefix}: dep `{key}` names {path} — the archive carries no such group"
             ));
         }
-        // ONE decode per artifact: a COMPILED group's `.rutbundle`
-        // parses ONCE through the program value — the wire-fingerprint
-        // check reads the handle's entries, the mount rides its walked
-        // yield. A SOURCE group hashes its own files tree-flavored.
-        let compiled = if files.len() == 1 && files[0].0.ends_with(".rutbundle") {
-            Some(crate::program::Bundle::parse(&files[0].1).map_err(|e| {
-                format!("{prefix}: dep `{key}` names {path} — the artifact does not parse: {e}")
-            })?)
-        } else {
-            None
-        };
-        let computed = match &compiled {
-            // the COMPILED staging: the group carries the dep's
-            // artifact verbatim — the identity is the bundle's WIRE
-            // fingerprint (the packer hashed the archive's ride files)
-            Some(program) => crate::bundle::identity::fp16_of(program.entries(), ""),
-            // the SOURCE staging: the group's own files, tree-flavored
-            None => {
-                let own: Vec<(String, Vec<u8>)> = files
-                    .iter()
-                    .filter(|(rel, _)| !rel.starts_with("deps/"))
-                    .cloned()
-                    .collect();
-                crate::bundle::identity::fp16_of_tree(&own)
-            }
-        };
+        let own: Vec<(String, Vec<u8>)> = files
+            .iter()
+            .filter(|(rel, _)| !rel.starts_with("deps/"))
+            .cloned()
+            .collect();
+        let computed = crate::bundle::identity::fp16_of_tree(&own);
         if computed != fp {
             return Err(format!(
                 "{prefix}: dep `{key}` — the identity {dname}@{fp} does not match the group's bytes (@{computed})"
             ));
         }
-        if let Some(program) = compiled {
-            // the COMPILED group: the artifact IS the dep — the decode
-            // above carried its own gate (the container CRC, the
-            // version gate, every group's decode) and the scope
-            // rebasing rides the program value; mount its walked yield
-            // (root + its groups) under the group's CONTENT IDENTITY.
-            // The two spellings coexist by law: a bare `use` head
-            // resolves the bare mount its own row staged (the per-row
-            // binding law), the identity ride dedups per identity
-            // (first mount wins) so the same artifact routed twice
-            // mounts once
-            let walked = program.walk().map_err(|e| e.to_string())?;
-            for p in walked.pkgs {
-                if pkgs.iter().any(|m| m.spec == p.spec) {
-                    continue;
-                }
-                pkgs.push(p);
-            }
-            continue;
-        }
-        // the SOURCE group's root mounts under the ROW's key — the
-        // bare, source-facing spelling (a bare `use` head resolves its
-        // own row's mount first). The identity stays in the directory
-        // layout; the fp verification above keeps the anti-tamper law
-        stage_srczip(
-            entries,
-            &group_prefix,
-            Some(key),
-            Some(my_spec.clone()),
-            pkgs,
-        )?;
+        staged.push((key, group_prefix));
     }
-    Ok(())
+    Ok((my_spec, staged))
 }

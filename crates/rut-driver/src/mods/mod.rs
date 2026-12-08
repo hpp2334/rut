@@ -15,10 +15,10 @@
 //! - `mount_mod_children` — the compile's recording door over the
 //!   core: parses the root and collects the [`ModSource`] rows, and
 //!   turns a lookup miss into a recorded [`MidMiss`] row (the walk's
-//!   ledger carries it; the doors — the CLI's run/bin pack, the
+//!   ledger carries it; the doors — the CLI's run/pack, the
 //!   editor — apply the policy; only a cycle stays the loud error).
-//!   The walk's FS lane, the archive mount in `session::mount`, and
-//!   the rows staging in `pack::staging` mount through it. The flavor
+//!   The walk's FS lane and the source-zip mount in `session::mount`
+//!   mount through it. The flavor
 //!   rides the caller: a lib body tree speaks Impl and mounts
 //!   `NAME/mod.rut`; a Decl surface tree (a `type = "host"` pkg's
 //!   `.d.rut` set) speaks Decl and mounts `NAME/mod.d.rut`. Each
@@ -30,23 +30,42 @@
 //!   are NEVER spliced into the parent's AST) and its declarations are
 //!   collected with the mod path attached — the plumbing phase 3
 //!   (resolution/visibility) gates on.
-//! - the `rut.mods` rows codec — the bundle envelope's additive
-//!   section: a package's module set as path-keyed source rows
-//!   (`""` = root, `"layout"` = child). The writer's shape law: a pkg
-//!   with no mod children writes no `rut.mods` entry (byte-identical
-//!   pack, the freshness gate proves it).
 //!
 //! No fs, no net, no `Path` — the crate purity law. The FS probes
-//! live in the pack flow's walk; the archive reads in the session's
+//! live in the pack flow's walk; the source-zip reads in the session's
 //! mount staging.
 
 mod collect;
 mod edges;
-mod rows;
 
-pub use edges::{child_dir, mount_edges, Child, ChildLookup, Edge, MidMiss, Refusal};
-pub use rows::{parse_rows, ModSource};
+use rut_ast::Vis;
+
+/// One mounted file module (a `mod` child). The root file never rides
+/// here — it is the pkg's body text; this map holds the tree's
+/// children keyed by mod path (`"layout"`, `"layout/grid"`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModSource {
+    /// mod path relative to the pkg root — bare `[a-zA-Z0-9_]+`
+    /// segments joined with `/`, never empty (the root is the body)
+    pub path: String,
+    /// the declaring edge's visibility (`mod` vs `pub mod`) — carried
+    /// faithfully; the crossing gate itself is phase 3
+    pub vis: Vis,
+    /// the file's text
+    pub text: String,
+    /// the file's ROOT-RELATIVE path — the record the lane lays down
+    /// where it mounts the file: the file lane from the found file's
+    /// path relative to the root file's directory (`imp.rut`,
+    /// `m/a/b.rut`, `imp/mod.rut`), the zip
+    /// lane by stripping the source prefix; the source-zip/in-memory
+    /// lanes keep the directory form (`<path>/mod.rut`). The display
+    /// law ([`rut_lir::check::display`]) answers it verbatim.
+    pub file: String,
+}
+
+pub use edges::{
+    child_dir, mount_edges, mount_mod_children, Child, ChildLookup, Edge, MidMiss, Refusal,
+};
 
 pub(crate) use collect::{collect_module_set, DeclKind, DeclRow};
-pub(crate) use edges::{child_probes, mount_mod_children};
-pub(crate) use rows::{mount_rows, parse_rows_text, rows_json, ROWS_NAME};
+pub(crate) use edges::child_probes;

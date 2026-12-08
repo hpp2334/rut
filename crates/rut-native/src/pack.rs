@@ -7,21 +7,16 @@
 
 use std::path::{Path, PathBuf};
 
-/// The conventional pack output: `<dirname>.zip` for a source pack,
-/// `<dirname>.rutbundle` for a bin pack — a sibling of the directory
-/// (`demo/mod` → `demo/mod.zip`). A relative spell that has no
-/// basename (`.`) resolves first, so the artifact names the directory
-/// (`todolist.zip`), never a dot-shape.
-pub fn default_out_path(dir: &Path, mode: rut_driver::PackMode) -> PathBuf {
-    let ext = match mode {
-        rut_driver::PackMode::Source => "zip",
-        rut_driver::PackMode::Bin => "rutbundle",
-    };
+/// The conventional pack output: `<dirname>.zip` — a sibling of the
+/// directory (`demo/mod` → `demo/mod.zip`). A relative spell that has
+/// no basename (`.`) resolves first, so the artifact names the
+/// directory (`todolist.zip`), never a dot-shape.
+pub fn default_out_path(dir: &Path) -> PathBuf {
     let named = |d: &Path| -> Option<PathBuf> {
         let stem = d.file_name()?.to_string_lossy();
-        Some(d.with_file_name(format!("{stem}.{ext}")))
+        Some(d.with_file_name(format!("{stem}.zip")))
     };
     named(dir)
         .or_else(|| std::fs::canonicalize(dir).ok().and_then(|d| named(&d)))
-        .unwrap_or_else(|| dir.with_file_name(format!("out.{ext}")))
+        .unwrap_or_else(|| dir.with_file_name("out.zip"))
 }

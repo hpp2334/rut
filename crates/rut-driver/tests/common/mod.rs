@@ -4,12 +4,11 @@
 //! misses, the pin gate by construction), the load helper over the
 //! editor's dep-walk doors, and the PACK helpers over the driver's
 //! [`Packer`](rut_driver::Packer) — the pack shapes the lanes' tests
-//! spell (`pack_bin`/`pack_zip`/`pack_opts`, plus the depot-priming
-//! sugar `pack_bin_primed`/`pack_zip_primed`). The layer split under
-//! test everywhere it is used: the CALL SITE primes HOW the depot
-//! holds bytes (here: the committed fixture bytes), the PACKER owns
-//! WHAT they are — the pin is lock law, vouched at the depot door on
-//! every load.
+//! spell (`pack_zip`, plus the depot-priming sugar
+//! `pack_zip_primed`). The layer split under test everywhere it is
+//! used: the CALL SITE primes HOW the depot holds bytes (here: the
+//! committed fixture bytes), the PACKER owns WHAT they are — the pin
+//! is lock law, vouched at the depot door on every load.
 
 // Each test binary compiles this module separately — a helper another
 // binary uses looks dead here.
@@ -71,7 +70,8 @@ impl Table {
     /// sans its artifact extension: the `pkg` column [`write_lock`]
     /// writes, the manifest dep key the fixtures use), the sha the
     /// put derives (the bytes' hash — the same value the lock pins),
-    /// the tree the artifact's staged entries. A different sha misses.
+    /// the tree the source zip's staged entries. A different sha
+    /// misses.
     pub fn depot(&self) -> rut_native::MemDepot {
         let mut depot = rut_native::MemDepot::new();
         for (url, bytes) in &self.0 {
@@ -112,19 +112,8 @@ pub(crate) fn packer<'a>(
     rut_driver::Packer::builder(fs, depot)
 }
 
-/// The plain BIN pack — the directory packed as a `.rutbundle` over
-/// `depot` (a url miss is the loud install-first refusal).
-pub fn pack_bin(dir: &Path, depot: &dyn Depot) -> Result<Vec<u8>, PackError> {
-    let fs = rut_native::Disk::new();
-    packer(&fs, depot)
-        .mode(rut_driver::PackMode::Bin)
-        .build()
-        .pack(&dir.to_string_lossy())
-        .map(|p| p.bytes().to_vec())
-}
-
-/// The plain SOURCE-ZIP pack — the directory packed as the rewritten
-/// source zip over `depot`.
+/// The SOURCE-ZIP pack — the directory packed as the source zip over
+/// `depot` (the one artifact kind).
 pub fn pack_zip(dir: &Path, depot: &dyn Depot) -> Result<Vec<u8>, PackError> {
     let fs = rut_native::Disk::new();
     packer(&fs, depot)
@@ -133,50 +122,23 @@ pub fn pack_zip(dir: &Path, depot: &dyn Depot) -> Result<Vec<u8>, PackError> {
         .map(|p| p.bytes().to_vec())
 }
 
-/// The BIN pack with the strip knob spelled (the pair: bytes +
-/// sidecar).
-pub fn pack_opts(
-    dir: &Path,
-    depot: &dyn Depot,
-    strip: bool,
-) -> Result<(Vec<u8>, Option<Vec<u8>>), PackError> {
-    let fs = rut_native::Disk::new();
-    packer(&fs, depot)
-        .mode(rut_driver::PackMode::Bin)
-        .strip(strip)
-        .build()
-        .pack(&dir.to_string_lossy())
-        .map(|p| (p.bytes().to_vec(), p.symtab().map(|s| s.to_vec())))
-}
-
-/// The BIN pack over a depot PRIMED from a bytes map — depot-priming
-/// sugar (the pack lane itself takes only a depot; the bytes-injection
-/// seam died with the packer's homecoming). The map's rows prime the
-/// closed world, then the plain pack runs.
-pub fn pack_bin_primed(dir: &Path, map: &BTreeMap<String, Vec<u8>>) -> Result<Vec<u8>, PackError> {
-    pack_bin(dir, &Table::from(map).depot())
-}
-
-/// The SOURCE-ZIP pack over a depot primed from a bytes map (the same
-/// sugar, zip flavor).
+/// The SOURCE-ZIP pack over a depot primed from a bytes map (the depot
+/// priming sugar: the map's rows prime the closed world, then the plain
+/// pack runs).
 pub fn pack_zip_primed(dir: &Path, map: &BTreeMap<String, Vec<u8>>) -> Result<Vec<u8>, PackError> {
     pack_zip(dir, &Table::from(map).depot())
 }
 
 /// The staged tree a dep artifact rides: a source zip's entries via
-/// the driver's pure reader (CRC, grammar, zip64 all enforced), a
-/// bundle's entries via the container codec.
-pub fn tree_of(url: &str, bytes: &[u8]) -> Vec<(String, Vec<u8>)> {
-    match rut_native::cache_ext(url) {
-        ".zip" => rut_driver::bundle::read_srczip(bytes).expect("unzip the source zip"),
-        _ => rut_driver::bundle::parse_bundle(bytes).expect("parse the bundle"),
-    }
+/// the driver's pure reader (CRC, grammar, zip64 all enforced).
+pub fn tree_of(_url: &str, bytes: &[u8]) -> Vec<(String, Vec<u8>)> {
+    rut_driver::bundle::read_srczip(bytes).expect("unzip the source zip")
 }
 
-/// The load lane: the fixture dir's whole closure packed (Source mode
-/// — the no-compile staging, the root's `[dev-deps]` staged with it)
-/// and parsed back as the program value; url rows served by `depot` —
-/// a miss is RECORDED on the pack's answer, the program loads partial.
+/// The load lane: the fixture dir's whole closure packed as a source
+/// zip and parsed back as the program value; url rows served by
+/// `depot` — a miss is RECORDED on the pack's answer, the program
+/// loads partial.
 pub fn load(
     dir: &Path,
     depot: &dyn rut_driver::Depot,
@@ -193,18 +155,17 @@ pub fn load_packed(
     let fs = rut_native::Disk::new();
     let key = dir.to_string_lossy().into_owned();
     let packed = rut_driver::Packer::builder(&fs, depot)
-        .mode(rut_driver::PackMode::Source)
         .build()
         .pack(&key)
         .map_err(|e| rut_driver::RunError::law(e.to_string()))?;
     let missing = packed.missing().to_vec();
-    let program = rut_driver::Bundle::parse_srczip(packed.bytes())?;
+    let program = rut_driver::Bundle::parse(packed.bytes())?;
     Ok((program, missing))
 }
 
 /// The two-shape load: a module directory packed + parsed over
-/// `depot`, a `.rutbundle` decoded (bundles are closed — the depot
-/// never enters). A loose file is neither shape: the loud refusal.
+/// `depot`, a source-zip `.zip` parsed directly. A loose file (or any
+/// other extension) is neither shape: the loud refusal.
 pub fn load_path(
     path: &Path,
     depot: &dyn rut_driver::Depot,
@@ -212,34 +173,37 @@ pub fn load_path(
     if path.is_dir() {
         return load(path, depot);
     }
-    if path.extension().is_some_and(|e| e == "rutbundle") {
+    if path.extension().is_some_and(|e| e == "zip") {
         let bytes = std::fs::read(path).map_err(|e| {
             rut_driver::RunError::law(format!("cannot read {}: {e}", path.display()))
         })?;
         return rut_driver::Bundle::parse(&bytes);
     }
     Err(rut_driver::RunError::law(format!(
-        "{} is neither a module directory (no `rut.jsonc`) nor a `.rutbundle`",
+        "{} is neither a module directory (no `rut.jsonc`) nor a source zip (`.zip`)",
         path.display()
     )))
 }
 
-/// The archive group a named pkg rode under — `deps/<name>@<fp16>`:
-/// tests derive the identity dir from the packed entry names (the fp16
-/// is the content's, never a constant here).
+/// The archive group a named pkg rode under — `deps/<name>@<fp16>`,
+/// nested under its declaring package's own group when the closure is
+/// deeper than one level (`deps/<m>@<fp16>/deps/<s>@<fp16>`). Tests
+/// derive the identity dir from the packed entry names (the fp16 is the
+/// content's, never a constant here).
 #[allow(dead_code)]
 pub fn dep_dir(names: &[String], pkg: &str) -> String {
-    let comp = names
-        .iter()
-        .filter_map(|n| {
-            let comp = n.strip_prefix("deps/")?.split('/').next()?;
-            rut_driver::bundle::parse_identity(comp)
-                .filter(|(n, _)| *n == pkg)
-                .map(|_| comp.to_string())
-        })
-        .next()
-        .unwrap_or_else(|| panic!("no deps/ group for `{pkg}` in the archive"));
-    format!("deps/{comp}")
+    for n in names {
+        let comps: Vec<&str> = n.split('/').collect();
+        for (i, comp) in comps.iter().enumerate() {
+            if i == 0 || comps[i - 1] != "deps" {
+                continue;
+            }
+            if rut_driver::bundle::parse_identity(comp).is_some_and(|(n, _)| n == pkg) {
+                return comps[..=i].join("/");
+            }
+        }
+    }
+    panic!("no deps/ group for `{pkg}` in the archive");
 }
 
 /// The program pkg whose mount key spells `name` — a bare root or an

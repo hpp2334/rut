@@ -37,8 +37,13 @@ impl rut_driver::Fs for Disk {
                 continue; // dot entries skipped, std-faithful
             }
             // the UNFOLLOWED type — a symlink to a dir is not a dir
-            let is_dir = entry.file_type()?.is_dir();
-            out.push(rut_driver::Stat::new(name, is_dir));
+            let ft = entry.file_type()?;
+            let stat = if ft.is_symlink() {
+                rut_driver::Stat::symlink(name)
+            } else {
+                rut_driver::Stat::new(name, ft.is_dir())
+            };
+            out.push(stat);
         }
         Ok(out)
     }

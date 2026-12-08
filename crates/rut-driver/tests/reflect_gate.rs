@@ -507,7 +507,6 @@ fn the_compiled_dep_lane_gates_the_reexport_origin() {
     let bytes = {
         let fs = rut_native::Disk::new();
         rut_driver::Packer::builder(&fs, &rut_native::MemDepot::new())
-            .mode(rut_driver::PackMode::Bin)
             .build()
             .pack(&dep.to_string_lossy())
             .expect("pack")
@@ -517,7 +516,7 @@ fn the_compiled_dep_lane_gates_the_reexport_origin() {
     let loaded = rut_driver::Bundle::parse(&bytes).expect("load");
 
     // the undeclared consumer: the re-exported names refuse at the
-    // binding (the marker rode the compiled surface)
+    // binding (the marker rides the source surface)
     let refused = loaded
         .pkgs()
         .iter()

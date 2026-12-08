@@ -14,8 +14,8 @@ rut→rut names resolve through use paths
 points are `entry fn` ([loading and the embed loop](loading.md)).
 
 Surfaces live in **declaration files** — `.d.rut` — so compiling rut code
-never requires any Rust, and a published package can ship its compiled
-bodies plus a hand-written surface.
+never requires any Rust, and a host pkg ships its surface as plain source
+that any consumer compiles and any embedder binds.
 
 ## Host pkgs
 
@@ -52,7 +52,8 @@ Consumers reach a host pkg two ways:
 
 The loader lowers the declared signatures into the mounted surface at load
 time; the compiler type-checks calls against them. A host pkg packs into a
-`.rutbundle` like any dep ([module bundles](bundles.md)).
+source zip like any dep — its `.d.rut` surface rides under `src/`
+([source packages and the source zip](source-zip.md)).
 
 The engine itself is a host pkg: `core_host` carries the stateful rows
 (stack capture, weak cells, the run-context probes, the disposal token),
@@ -95,7 +96,7 @@ Rules:
   declared `pub const` in a module, bound through `use`
   ([core and the swappable packages](stdlib.md)). The manifest's old
   `consts` table is retired too: the key refuses loudly on the ONE
-  grammar, every lane (directory door, bundle reader, zip boundary —
+  grammar, every lane (directory door, source-zip reader, zip boundary —
   nothing old mounts; stale bytes re-pack).
 - **`any` is not in the language.** An `any` spelling fails at
   resolution as an unknown type — there is no `any` type to write.
@@ -346,39 +347,37 @@ the rut-side disclosures are in
 
 ## Declaration files as artifacts
 
-A published package ships:
+A published package ships source:
 
 | artifact | role |
 |---|---|
-| `mod.rutc` | the compiled module binary: bodies + the surface, the linking truth ([module binary and verification](module-binary.md)) |
-| `mod.d.rut` | the surface text — hand-written, editable, publishable (humans, LSP); documentation only, never the loader's source of truth |
+| `src/**.rut` | the body source — compiled by the consumer's own toolchain ([source packages and the source zip](source-zip.md)) |
+| `src/**.d.rut` | the surface text — hand-written, editable, publishable (humans, LSP); for a host pkg it IS the package (no body), for a lib pkg it documents a surface derived from the body |
 
-- The surface rides the binary: a consumer binds `p`'s exports from
-  `mod.rutc` alone. Nothing is rebuilt from `.d.rut` text — member-to-fn
-  ids, interface-table indices, and host rows are not derivable
-  from text without guesswork.
-- Link compares the consumer's bound surface against the binary's
-  export table — a pure data compare. Drift is a load error naming
-  both modules, never a runtime surprise.
-- Publishing is not encryption: bodies are compiled and local names are
-  stripped (`--release` drops member-name strings), but code is
-  recoverable with effort. What publishing guarantees is API discipline.
+- A body package's surface is derived from its source at consumer
+  compile: the declarations are the source's own `pub` rows, and a
+  consumer's use, member set, and types validate there. There is no
+  separate compiled surface to drift from what compiles.
+- A host pkg has no body: its `.d.rut` text IS the interface the
+  consumer compiles against, and the embedder binds the bodies at the
+  chain's `.host(..)` step. A declared-but-unbound row is a boot error.
+- Publishing is not encryption: a package is shared as source, and local
+  names are visible by construction. What publishing guarantees is API
+  discipline — the surface is the `pub` set.
 
 ## Surface resolution during compilation
 
-When module `M` uses package `p`, the compiler resolves `p`'s surface,
-first hit wins:
+When module `M` uses package `p`, the compiler resolves `p`'s surface
+from what the world mounted:
 
-1. **source** — `p`'s rut source on the source path: compile it normally;
-2. **bundle** — a mounted `.rutbundle`: its compiled `.rutc` (bodies +
-   surface on the wire) — or its bundled source for a splice-needed
-   group; explicit mounts outrank stray sources, never dev source;
-3. **host registry** — for host pkgs, the `.d.rut` the embedder ships
+1. **source** — `p`'s rut source on the source path: compile it normally
+   (the ordinary lane — a directory or an embedded source-zip tree);
+2. **host registry** — for host pkgs, the `.d.rut` the embedder ships
    beside the registered implementation.
 
-Bodies resolve only at link/run. Compiling `M` against a package whose
-implementation is absent is legal and complete — checking passes; only
-running requires the bodies.
+Bodies resolve only at link/run for host rows. Compiling `M` against a
+host package is legal and complete — checking passes; only running
+requires the bodies to be bound.
 
 ## End-to-end shape
 

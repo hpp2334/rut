@@ -6,7 +6,7 @@
 //! while the emitting handler is still parked mid-op.
 //!
 //! The plugin loads twice from the same source: as a module **directory**
-//! (`plugin/rut.jsonc`) and as a packed **`.rutbundle`** produced by
+//! (`plugin/rut.jsonc`) and as a packed **`.zip`** produced by
 //! the driver's packer (`Packer::builder(&fs, &depot)`) — the two
 //! forms of one contract. Both run the identical scripted session; the
 //! transcript printed at the end is what `tests/session.rs` asserts.
@@ -61,10 +61,7 @@ fn prime_cache() {
         let artifact = url.rsplit('/').next().unwrap_or_default();
         let bytes = std::fs::read(dist.join(artifact))
             .unwrap_or_else(|e| panic!("the committed artifact is the depot — {artifact}: {e}"));
-        let tree = match rut_native::cache_ext(url) {
-            ".zip" => rut_driver::bundle::read_srczip(&bytes).expect("unzip the source zip"),
-            _ => rut_driver::bundle::parse_bundle(&bytes).expect("parse the bundle"),
-        };
+        let tree = rut_driver::bundle::read_srczip(&bytes).expect("unzip the source zip");
         use rut_driver::Depot as _;
         depot
             .put(spec, url, &bytes, &tree)
@@ -98,23 +95,22 @@ fn main() {
         let mut depot_fs = rut_native::Disk::new();
         let depot = FileDepot::at(&mut depot_fs, &plugin::cache_root().to_string_lossy());
         rut_driver::Packer::builder(&fs, &depot)
-            .mode(rut_driver::PackMode::Bin)
             .build()
             .pack(&dir.to_string_lossy())
             .expect("pack the plugin dir")
             .bytes()
             .to_vec()
     };
-    let bundle = std::env::temp_dir().join("rut-03-plugin-demo.rutbundle");
-    std::fs::write(&bundle, &bytes).unwrap();
-    let mut p = plugin::Plugin::load(&bundle, &limits()).unwrap();
+    let zip = std::env::temp_dir().join("rut-03-plugin-demo.zip");
+    std::fs::write(&zip, &bytes).unwrap();
+    let mut p = plugin::Plugin::load(&zip, &limits()).unwrap();
     let total = session(&mut p);
     println!();
     println!(
         "== packed form ({} -> {} bytes, written to {}) ==",
         dir.display(),
         bytes.len(),
-        bundle.display()
+        zip.display()
     );
     println!(
         "transcript identical to the directory form: {}",

@@ -358,10 +358,13 @@ async function depWalkChecks(log) {
                 name: 'flow',
                 url,
                 sha256: pin,
-                format: 'zip',
-                format_version: 1,
+                format_version: 2,
             }),
         );
+        // the store entry carries its pinned bytes beside the unpacked
+        // tree (`artifact.zip`); the dep walk reads the tree, the depot
+        // answers the artifact count from this file
+        fs.writeFileSync(join(depDir, 'artifact.zip'), Buffer.from('fixture source zip'));
         fs.writeFileSync(join(depDir, 'unpack', 'rut.jsonc'), JSON.stringify({ name: 'flow' }));
         fs.writeFileSync(
             join(depDir, 'unpack', 'src', 'mod.rut'),

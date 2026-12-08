@@ -238,14 +238,15 @@ fn resolve_row(
 /// `rut install <dir> [--locked]` — resolve the closure's url deps and
 /// pin them: warm the store cache-first (sequential), then either
 /// write `<dir>/rut.lock` (plain) or verify the existing one
-/// (`--locked`). Not a directory (incl. a `.rutbundle`) ⇒ exit 2:
-/// bundles are closed — there is nothing to install.
+/// (`--locked`). Not a directory ⇒ exit 2: a package is a directory
+/// carrying its manifest.
 pub(crate) fn install(args: &InstallArgs) {
     let dir = args.dir.as_str();
     let p = Path::new(dir);
     if !p.is_dir() {
         eprintln!(
-            "install: {dir} is not a module directory (a `.rutbundle` is closed — nothing to install)"
+            "install: {dir} is not a module directory (give a package directory carrying a \
+             `rut.jsonc` manifest)"
         );
         std::process::exit(2);
     }
@@ -412,14 +413,14 @@ impl rut_driver::Fs for ResolvedLockFs<'_> {
     }
 }
 
-/// The plain lane: warm the store with progress, mount-validate the
-/// graph against the COMPUTED pins (install never writes a lock over
-/// garbage bytes — a 200 HTML error page dies at the same mount doors
-/// every load dies at), then atomically write `rut.lock` and report
-/// the row diff vs the existing lock. The validation pass requires NO
-/// existing lock — the computed pins travel injected (the
-/// chicken-and-egg lane). An empty closure still writes an
-/// empty-deps lock: the record that the closure resolved to nothing.
+/// The plain lane: warm the store with progress, validate the closure
+/// against the COMPUTED pins (install never writes a lock over garbage
+/// bytes — a 200 HTML error page dies at the same doors every load dies
+/// at; the source pack is the validation), then atomically write
+/// `rut.lock` and report the row diff vs the existing lock. The
+/// validation pass requires NO existing lock — the computed pins travel
+/// injected (the chicken-and-egg lane). An empty closure still writes
+/// an empty-deps lock: the record that the closure resolved to nothing.
 fn install_plain(p: &Path) {
     let remote = cache::get_remote();
     let got = match progress_loop("install", p, &remote, false) {
@@ -436,15 +437,18 @@ fn install_plain(p: &Path) {
         got.hits,
         got.bytes,
     );
-    // the validate-before-publish lane: the driver's packer mounts the
-    // closure against the COMPUTED pins (install never writes a lock
-    // over garbage bytes — a 200 HTML error page dies at the same
-    // mount doors every load dies at; the compile IS the validation).
-    // The store IS the depot here — every resolved row was published
-    // (or hit) above, so `FileDepot::entry` answers each one; a miss
-    // is the validation's refusal. The computed pins ride a
-    // CLI-local [`ResolvedLockFs`] — the rendered resolved `rut.lock`
-    // served around the real fs, the pins-override host act.
+    // the validate-before-publish lane: the driver's packer walks the
+    // closure against the COMPUTED pins and emits its source zip — the
+    // pack validates the manifest, the closure walk, the pin door, and
+    // the source-zip grammar (a 200 HTML error page dies here, at the
+    // same doors every load dies at). Codegen is the first run's job,
+    // so a package that parses but fails compilation installs (the run
+    // reports the diagnostic). The store IS the depot here — every
+    // resolved row was published (or hit) above, so `FileDepot::entry`
+    // answers each one; a miss is the validation's refusal. The
+    // computed pins ride a CLI-local [`ResolvedLockFs`] — the rendered
+    // resolved `rut.lock` served around the real fs, the pins-override
+    // host act.
     {
         // the resolved pins as the lock the packer travels with: the
         // rows' specs ARE the store addresses' left half (the lock
@@ -470,10 +474,7 @@ fn install_plain(p: &Path) {
             root: key.clone(),
             lock: rut_driver::render_lock(&lock),
         };
-        let packed = rut_driver::Packer::builder(&vfs, &depot)
-            .mode(rut_driver::PackMode::Bin)
-            .build()
-            .pack(&key);
+        let packed = rut_driver::Packer::builder(&vfs, &depot).build().pack(&key);
         if let Err(e) = packed {
             eprintln!("install: {e}");
             cache::evict_poisoned_cache(p, &e.to_string());

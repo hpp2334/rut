@@ -23,7 +23,7 @@ path = "src/lib.rs"
 # else here drives normalize → lex → parse by hand (production src
 # spells the parser lane only inside doc/doc.rs; the corpus tests
 # pin the same grammar through the public door, tests/corpus.rs).
-# rut-driver carries the manifest/bundle bytes; rut-core the checker's
+# rut-driver carries the manifest/source-zip bytes; rut-core the checker's
 # run chain. rut-lir is the mod laws' one home (`check::{mod_head,
 # mod_walk, mod_walk_pub, vis_crosses, mod_tree_from}`) — the resolve
 # adapters call the shared laws, no walk is spelled twice here.
@@ -31,16 +31,13 @@ rut-lexer = { path = "../rut-lexer" }
 rut-ast = { path = "../rut-ast" }
 rut-core = { path = "../rut-core" }
 rut-lir = { path = "../rut-lir" }
-# the manifest/bundle bridge (`deps`): parse_manifest + the STORE-only
+# the manifest bridge (`deps`): parse_manifest + the STORE-only source
 # zip reader live here, and the crate is wasm32-clean (rut-wasm already
 # builds it for the shim) — pure bytes in, values out
 rut-driver = { path = "../rut-driver" }
 # LSP values — the same crate tower-lsp-server re-exports; the queries
 # produce them whole and `wire` serializes them for the ABI
 ls-types = "0.0.6"
-# the url-dep cache filename (`.rut/cache/<sha256(url)>.rutbundle`) is
-# computed Rust-side — JS never hashes URLs; pure Rust, wasm-clean
-sha2 = "0.10"
 serde = { version = "1", features = ["derive"] } # user-approved: the `wire` structs derive Serialize (serde_json's own backend; no runtime beyond the derive)
 serde_json = "1" # user-approved: serializes the ls-types values over the ABI
 # the actor seam: the event loop's mpsc inbox + oneshot replies ride

@@ -1,21 +1,21 @@
-//! The zip mechanics layer: pure archive plumbing over the `zip`
-//! crate. This module knows nothing about rut or bundles — it fixes
+//! The source-zip mechanics layer: pure archive plumbing over the
+//! `zip` crate. This module knows nothing about rut packages — it fixes
 //! the DETERMINISTIC knobs once (STORE entries, the 1980-01-01 DOS
 //! epoch timestamp, no extra fields, no zip64 on write, entry order
 //! as given) and reads archives back verbatim: central-directory
 //! order, CRC verified in-read, every entry riding through — the
-//! layer has no opinion on names. The format's policy (which names
-//! are legal, which methods the format accepts, how far back the
-//! zip64 refusal reaches) lives one layer up, in `container`.
+//! layer has no opinion on names. The source-zip grammar (which names
+//! are legal, which methods the reader accepts, how far back the
+//! zip64 refusal reaches) lives one layer up, in `srczip`.
 
 use std::io::{Cursor, Read, Write};
 
-/// One entry read back out of an archive: its name, the compression
-/// method exactly as the directory spells it (STORE is 0), its payload.
+/// One entry read back out of an archive: its name and payload. The
+/// compression method is read separately ([`entry_methods`]) before any
+/// payload decodes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ZipEntry {
     pub(crate) name: String,
-    pub(crate) method: u16,
     pub(crate) bytes: Vec<u8>,
 }
 
@@ -90,11 +90,6 @@ pub(crate) fn read_archive(data: &[u8]) -> Result<Vec<ZipEntry>, ZipLayerError> 
         let name = std::str::from_utf8(file.name_raw())
             .map_err(|_| ZipLayerError::Corrupt("entry name is not UTF-8".into()))?
             .to_string();
-        // the wire spells the raw method id; the zip crate deprecated
-        // the only accessor that produces it (the enum's constants
-        // don't round-trip to ids)
-        #[allow(deprecated)]
-        let method = file.compression().to_u16();
         let mut bytes = Vec::new();
         file.read_to_end(&mut bytes).map_err(|e| {
             // the CRC reader flags a checksum miss as InvalidData
@@ -104,11 +99,7 @@ pub(crate) fn read_archive(data: &[u8]) -> Result<Vec<ZipEntry>, ZipLayerError> 
                 ZipLayerError::Corrupt(e.to_string())
             }
         })?;
-        out.push(ZipEntry {
-            name,
-            method,
-            bytes,
-        });
+        out.push(ZipEntry { name, bytes });
     }
     Ok(out)
 }

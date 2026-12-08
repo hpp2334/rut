@@ -7,8 +7,8 @@
 //! - [`dep_table`] parses one manifest into a [`DepTable`]: the
 //!   module's own identity (`name`, entry sources with the mode each
 //!   indexes in) plus its dep rows (`deps`, `dev-deps`), each a `path`
-//!   directory or a `url` bundle with the `.rut/cache/` cache path
-//!   computed here. The pin is NOT the manifest's business —
+//!   directory or a `url` source zip mounted from the dep store's
+//!   `unpack/` tree. The pin is NOT the manifest's business —
 //!   [`lock_pins`] reads `rut.lock` (the walk root's ledger) and
 //!   [`dep_table_pinned`] stamps its rows onto the url rows.
 //! - [`mount_file`] mounts one dep source file under its stamp (the
@@ -20,7 +20,7 @@
 //! (The archive unpack lane is GONE from this crate: production mounts
 //! the store trees pre-unpacked — `rut install` lays the `unpack/`
 //! dirs and the walk mounts directories — so the editor never parses
-//! bytes; the zip/bundle codecs are rut-driver's own gated lane. The
+//! bytes; the source-zip codec is rut-driver's own gated lane. The
 //! test-only unpack surface that used to live here was removed with
 //! the unit-test tree that pinned it.)
 
@@ -28,7 +28,6 @@ use rut_driver::bundle::manifest::parse_manifest;
 use rut_driver::bundle::Manifest;
 
 use crate::doc::Mode;
-use sha2::{Digest, Sha256};
 
 use crate::world::{File, Stamp};
 
@@ -42,20 +41,14 @@ pub struct EntrySource {
 }
 
 /// Where a dep row's bytes live: a directory beside the manifest, or a
-/// remote `.rutbundle` pinned by its sha256 (the pin lock-sourced —
-/// `rut.lock` at the dep-walk root, never the manifest). The cache
-/// path is computed HERE (`.rut/cache/<sha256(url)>.rutbundle`) — the
-/// faces never hash URLs.
+/// remote source zip pinned by its sha256 (the pin lock-sourced —
+/// `rut.lock` at the dep-walk root, never the manifest). The editor
+/// mounts the store's `unpack/` tree for a url row — never a cache
+/// file; the address is derived at the walk door.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DepSource {
-    Path {
-        dir: String,
-    },
-    Url {
-        url: String,
-        sha256: Option<String>,
-        cache_path: String,
-    },
+    Path { dir: String },
+    Url { url: String, sha256: Option<String> },
 }
 
 /// One dep row (`deps` / `dev-deps`).
@@ -86,18 +79,6 @@ pub struct DepTable {
     pub dev_deps: Vec<DepRow>,
 }
 
-/// The cache path for a url dep — `.rut/cache/<sha256(url)>.<ext>`,
-/// relative to the workspace root the face shares with the CLI; the
-/// extension follows the url's own artifact kind (`.zip` = source
-/// transport, `.rutbundle` = compiled) — the remote's naming law.
-pub fn cache_path(url: &str) -> String {
-    let hex: String = Sha256::digest(url.as_bytes())
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    format!(".rut/cache/{hex}{}", rut_driver::bundle::cache_ext(url))
-}
-
 /// One dep row from a parsed descriptor map. `deps` rows may be path-
 /// or url-sourced; `dev-deps` descriptors are path-only by
 /// grammar (a url there refused at parse) — the url arm simply never
@@ -109,7 +90,6 @@ fn dep_row(name: &str, desc: &std::collections::BTreeMap<String, String>) -> Dep
         (_, Some(url)) => DepSource::Url {
             url: url.clone(),
             sha256: None,
-            cache_path: cache_path(url),
         },
         (Some(dir), _) => DepSource::Path { dir: dir.clone() },
         _ => DepSource::Path { dir: String::new() },
@@ -123,8 +103,9 @@ fn dep_row(name: &str, desc: &std::collections::BTreeMap<String, String>) -> Dep
 /// Parse one `rut.jsonc` (JSONC: comments + trailing commas legal)
 /// into the editor's dep table. A malformed manifest is the error —
 /// the faces surface it as a hint, never silent bytes. ONE grammar,
-/// every lane — the directory door, the store tree, the archive's own
-/// manifest; the wire pair a packed manifest carries is legal-optional.
+/// every lane — the directory door, the store tree, the source zip's
+/// own manifest; the strict-keys law refuses every unknown key (the
+/// old wire pair included).
 pub fn dep_table(manifest_text: &str) -> Result<DepTable, String> {
     let m: Manifest = parse_manifest(manifest_text).map_err(|e| e.to_string())?;
     dep_table_of(m)

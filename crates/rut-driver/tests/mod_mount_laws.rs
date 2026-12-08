@@ -1,19 +1,21 @@
-//! The mod-mount laws — the `rut.mods` rows grammar and the
-//! collection's laws through the run chain. The mount machinery's own
-//! pins (declaration-order discovery, the two child spellings, the
-//! loud ambiguity, the cycle guard) live in `mods.rs`'s fixture suite
-//! — the FS lane the walk actually runs — and the host-tree flavor in
+//! The mod-mount laws — the collection's consumer-side laws through the
+//! run chain. The mount machinery's own pins (declaration-order
+//! discovery, the two child spellings, the loud ambiguity, the cycle
+//! guard) live in `mods.rs`'s fixture suite — the FS lane the walk
+//! actually runs — and the host-tree flavor in
 //! `host_mod_tree.rs`/`host_mod_uses.rs`; the discovery machinery
-//! itself is the walk's (crate internal since Phase 8). This file
-//! keeps the grammar door ([`parse_rows`]) and the collection's
-//! consumer-side laws: what the decl rows gathered is what a use
-//! binds, and the collection's loud half surfaces as the compile's
-//! span-0 diagnostics.
+//! itself is the walk's (crate internal). This file keeps the
+//! collection's consumer-side laws: what the decl rows gathered is what
+//! a use binds, and the collection's loud half surfaces as the compile's
+//! span-0 diagnostics. The `rut.mods` rows grammar died with the
+//! compiled wire; the scenarios below ride the host tree as source
+//! files through the Pkg builder (and the source-zip host tests in
+//! `decl_sources.rs`/`host_mod_tree.rs`).
 
 use std::collections::BTreeMap;
 
 use rut_ast::Vis;
-use rut_driver::mods::{parse_rows, ModSource};
+use rut_driver::mods::ModSource;
 use rut_driver::{Mode, Pkg};
 
 /// The consumer compile: the dep world mounted beside an `app` that
@@ -89,31 +91,6 @@ fn myhost() -> Pkg {
     )
     .expect("the host tree lowers")
     .build()
-}
-
-#[test]
-fn rows_round_trip_and_laws() {
-    // the `rut.mods` grammar's refusals — the parse door stays the
-    // rows' public face (the write side is the packer's; the round
-    // trip through a packed pkg rides `mods.rs`'s
-    // `a_mod_package_packs_rows_and_loads_the_same_tree`)
-    let err = parse_rows(r#"{"layout": "x"}"#).unwrap_err();
-    assert!(err.contains("no `\"\"` row"), "{err}");
-    let err = parse_rows(r#"{"": "x", "a/b/": "y"}"#).unwrap_err();
-    assert!(err.contains("is not a module path"), "{err}");
-    let err = parse_rows(r#"{"": "x", "a": 3}"#).unwrap_err();
-    assert!(err.contains("expected the module's source text"), "{err}");
-    // a carried-but-undeclared row: the grammar's loud half names the
-    // carried file at parse (the compile-side twin — a hand-composed
-    // children map with an undeclared ghost — is pinned in mods.rs)
-    let err = parse_rows(
-        r#"{"": "mod a;\n", "a": "pub fn one() -> i32 { return 1; }\n", "b": "pub fn two() -> i32 { return 2; }\n"}"#,
-    )
-    .expect_err("an undeclared carried row refuses at parse");
-    assert!(
-        err.contains("`b/mod.rut` is carried but no `mod b;` declares it"),
-        "{err}"
-    );
 }
 
 #[test]

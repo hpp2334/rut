@@ -125,9 +125,9 @@ fn output(out: Output) -> (i32, String, String) {
     )
 }
 
-/// Pack one leaf pkg (`name`, `body`) into bundle bytes — the served
-/// payload.
-fn leaf_bundle(tag: &str, name: &str, body: &str) -> Vec<u8> {
+/// Pack one leaf pkg (`name`, `body`) into source-zip bytes — the
+/// served payload.
+fn leaf_zip(tag: &str, name: &str, body: &str) -> Vec<u8> {
     let root = scratch(tag);
     let dir = root.join(name);
     write(&dir, "rut.jsonc", &manifest(name, ""));
@@ -135,7 +135,6 @@ fn leaf_bundle(tag: &str, name: &str, body: &str) -> Vec<u8> {
     let fs = rut_native::Disk::new();
     let depot = rut_native::MemDepot::new();
     rut_driver::Packer::builder(&fs, &depot)
-        .mode(rut_driver::PackMode::Bin)
         .build()
         .pack(&dir.to_string_lossy())
         .expect("pack the leaf")
@@ -156,15 +155,15 @@ fn lockfile_for(home: &Path, project: &Path) -> PathBuf {
 
 #[test]
 fn a_second_install_waits_for_the_holder_then_proceeds() {
-    let bytes = leaf_bundle(
+    let bytes = leaf_zip(
         "holder leaf",
         "util",
         "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
     );
     let mut payloads = BTreeMap::new();
-    payloads.insert("util.rutbundle".to_string(), bytes.clone());
+    payloads.insert("util.zip".to_string(), bytes.clone());
     let server = TestServer::serve(payloads);
-    let url = server.url("util.rutbundle");
+    let url = server.url("util.zip");
 
     let root = scratch("holder world");
     let app = root.join("app");

@@ -242,6 +242,21 @@ pipeline lives in the `Doc`.
   └── doc/                  Document, classifier, symbols, line index
   ```
 
+## Source-only program law: one artifact, source compiles
+
+The source zip is the ONLY package artifact. A program — in the tree, in
+the store, on the wire — is source: `rut pack <dir>` writes one
+deterministic zip (`rut.jsonc` + `src/` + the whole closure under
+`deps/<name>@<fp16>/` with its rows rewritten to point inside),
+`rut run` accepts a directory or that `.zip` and compiles it in-process
+(there is no run cache), and the store keeps `artifact.zip` under the
+bare `<name>@<pin16>` address (meta `format_version` 2). There is no
+compiled wire, no `.rutbundle`, no `.rutc`, and no symbol sidecar — no
+tool loads IR bytes; the driver's ONE load door is
+`rut_driver::Bundle::parse` over a source zip. Do not reintroduce a
+compiled lane: new behavior goes through the source zip (see
+`docs/src/reference/source-zip.md`).
+
 ## Browser drives: use `agent-browser`, not hand-rolled WebDriver
 
 When a task needs a REAL browser (driving the demo playground, the
@@ -311,11 +326,11 @@ Delivery is THREE ACTS with one boundary — no script ever types `git commit`:
    lock urls serve), and re-pins `crates/rut-cli/template/rut.jsonc`
    (url token swap) + `template/rut.lock` (regenerated). It prints a
    NEXT banner and STOPS before git.
-2. **Review + commit (a HUMAN act)**: read `git diff` — 16 binary zips
+2. **Review + commit (a HUMAN act)**: read `git diff` — 14 source zips
    (the `dist/std-vNN/` envelope + the `dist/std/` mirror) + 2 text
    files — and commit. This is the review point.
 3. **Publish**: `node scripts/publish-std.cjs` — the gates, then
-   `git tag -a <tag>` + push, then a jsDelivr sha-verify of all eight urls,
+   `git tag -a <tag>` + push, then a jsDelivr sha-verify of all seven urls,
    then the e2e: `rut new → install → run` against a scratch `RUT_HOME`
    (the proof never touches a real store — install fills
    `$RUT_HOME/deps`, run/pack read it cache-only) must print
@@ -331,12 +346,17 @@ git writes); `node scripts/publish-std.cjs --dry-run` runs the publish
 gates and PRINTS the tag + push without doing them (it still derives the
 tag from origin).
 
-History: the `.rutbundle` bin lane is retired and old envelopes are
+History: the source zip is the ONLY package artifact. Std ships source
+zips — seven of them (`flow`, `futures`, `http`, `ink`, `json`, `sse`,
+`strbuild`; `calc`/`calc_host` died with the float-math law) — and no
+tool loads IR bytes: there is no compiled wire, no `.rutbundle`, no
+`.rutc`, and no symbol sidecar, so every program and every dep compiles
+from source with the running toolchain. The old compiled envelopes are
 GONE — the `dist/std-v8`…`std-v16/` dirs and the `dist/std/*.rutbundle`
 mirrors were purged. The only committed envelope is the current cut:
 `dist/std-vNN/` + the `dist/std/` zip mirror. Old tags serve their own
-immutable commits, but this toolchain reads wire 13 only — stale bytes
-re-pack, they never load back. The old pack script lives in git history.
+immutable commits; stale source bytes re-pack, they never load back.
+The old pack script lives in git history.
 
 ## VS Code extension — `npm run release` (build → gates → pack)
 

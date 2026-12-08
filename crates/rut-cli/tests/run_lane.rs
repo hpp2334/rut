@@ -1,10 +1,11 @@
 //! The run lane's door through the binary: `rut run` accepts a module
-//! directory (`rut.jsonc`) or a packed `.rutbundle` — an explicit
+//! directory (`rut.jsonc`) or a packed source zip (`.zip`) — an explicit
 //! allowlist, checked up front. A loose `.rut` file is not a runnable
 //! unit (exit 2, the allowlist message), a `.d.rut` is refused as the
 //! surface it is (its own pointed message), and a typo/non-rut path
 //! never gets past the door. The positive side: the same dir and its
-//! packed bundle both run end to end.
+//! packed source zip both run end to end — and every run compiles; no
+//! cache is written anywhere.
 
 use std::path::Path;
 use std::process::Command;
@@ -22,8 +23,8 @@ fn write(dir: &Path, rel: &str, text: &str) {
 }
 
 /// `rut` as a pre-configured Command: $RUT_HOME pinned to the test's
-/// scratch home, so every spawn — the run-key cache and the dep store
-/// included — stays off the real `~/.rut`.
+/// scratch home, so every spawn — the dep store included — stays off
+/// the real `~/.rut`.
 fn rut_cmd(home: &Path) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_rut"));
     cmd.env("RUT_HOME", home);
@@ -40,7 +41,7 @@ fn hello_world(tag: &str) -> rut_testkit::Scratch {
 }
 
 #[test]
-fn run_accepts_a_module_dir_and_its_packed_bundle() {
+fn run_accepts_a_module_dir_and_its_packed_zip() {
     let home = rut_testkit::Scratch::new("cli-runlane-home");
     let root = hello_world("positive");
     let dir = root.join("hello");
@@ -56,7 +57,7 @@ fn run_accepts_a_module_dir_and_its_packed_bundle() {
     );
 
     let out = rut_cmd(&home)
-        .args(["pack", dir.to_str().unwrap(), "--mode", "bin"])
+        .args(["pack", dir.to_str().unwrap()])
         .output()
         .expect("run rut pack");
     assert!(
@@ -64,13 +65,13 @@ fn run_accepts_a_module_dir_and_its_packed_bundle() {
         "stderr: {}",
         String::from_utf8_lossy(&out.stderr)
     );
-    let bundle = root.join("hello.rutbundle");
-    assert!(bundle.is_file(), "the bundle lands beside the dir");
+    let zip = root.join("hello.zip");
+    assert!(zip.is_file(), "the source zip lands beside the dir");
 
     let out = rut_cmd(&home)
-        .args(["run", bundle.to_str().unwrap()])
+        .args(["run", zip.to_str().unwrap()])
         .output()
-        .expect("run rut run <bundle>");
+        .expect("run rut run <zip>");
     assert!(
         out.status.success(),
         "stderr: {}",
@@ -94,6 +95,55 @@ fn run_defaults_to_the_working_directory() {
         "stderr: {}",
         String::from_utf8_lossy(&out.stderr)
     );
+}
+
+/// Every run compiles the source it was given and writes no cache:
+/// after a successful run nothing lands under `$RUT_HOME/run`, and a
+/// second run reads the CURRENT source (an edited closure's diagnostic
+/// surfaces — a cached artifact would have run clean).
+#[test]
+fn a_run_creates_no_cache_and_a_second_run_compiles_again() {
+    let home = rut_testkit::Scratch::new("cli-runlane-home");
+    let root = hello_world("no-cache");
+    let dir = root.join("hello");
+
+    let out = rut_cmd(&home)
+        .args(["run", dir.to_str().unwrap()])
+        .output()
+        .expect("run rut run <dir>");
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        !home.join("run").exists(),
+        "a run creates no $RUT_HOME/run directory — there is no run cache"
+    );
+
+    // the second run compiles again: break the source, and the fresh
+    // compile's diagnostic refuses the run
+    write(
+        &dir,
+        "src/mod.rut",
+        "entry fn main() {\n    let n: Bogus = 10;\n}\n",
+    );
+    let out = rut_cmd(&home)
+        .args(["run", dir.to_str().unwrap()])
+        .output()
+        .expect("run rut run <edited dir>");
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "the second run compiles the edited source: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("unknown type `Bogus`"),
+        "the fresh compile's diagnostic: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(!home.join("run").exists(), "still no run cache");
 }
 
 #[test]
@@ -126,7 +176,7 @@ fn a_loose_file_is_not_a_runnable_unit() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("not a runnable unit"), "{stderr}");
     assert!(stderr.contains("rut.jsonc"), "{stderr}");
-    assert!(stderr.contains(".rutbundle"), "{stderr}");
+    assert!(stderr.contains(".zip"), "{stderr}");
 }
 
 #[test]
@@ -267,9 +317,8 @@ fn a_dangling_entry_value_is_a_usage_error() {
 
 // ---- diagnostics name file, line, and column ----
 
-/// A parse error in the ROOT file renders rustc-style against the
-/// owning pkg's spec: `--> hello:2:13`, the 1-based line and char
-/// column, with the caret line under the offending text.
+/// A parse error in the ROOT file refuses the run with the parse
+/// diagnostic.
 #[test]
 fn a_root_parse_error_refuses_the_run_with_the_diagnostics() {
     let home = rut_testkit::Scratch::new("cli-runlane-home");
@@ -287,20 +336,13 @@ fn a_root_parse_error_refuses_the_run_with_the_diagnostics() {
         .expect("run rut run <broken root>");
     assert_eq!(out.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&out.stderr);
-    // the run chain's answer is the pack lane's one-line flatten (the
-    // diagnostics joined with "; " — law item 10's re-pin: the
-    // `-->`/caret rendering rode the walked-source gate, which the
-    // packer's homecoming sealed)
     assert!(
         stderr.contains("unexpected character `@`"),
         "the parse diagnostics refuse the run: {stderr}"
     );
 }
 
-/// A parse error inside a mounted `mod` child refuses the run — the
-/// child's diagnostic rides the pack lane's flatten (the `spec/path`
-/// label rode the walked-source gate, which the packer's homecoming
-/// sealed; law item 10's re-pin).
+/// A parse error inside a mounted `mod` child refuses the run.
 #[test]
 fn an_error_in_a_mod_child_refuses_the_run() {
     let home = rut_testkit::Scratch::new("cli-runlane-home");
@@ -329,10 +371,7 @@ fn an_error_in_a_mod_child_refuses_the_run() {
     );
 }
 
-/// A parse error in a DEP refuses the run — the dep's diagnostic
-/// rides the pack lane's flatten (the dep's own spec label rode the
-/// walked-source gate, which the packer's homecoming sealed; law
-/// item 10's re-pin).
+/// A parse error in a DEP refuses the run.
 #[test]
 fn an_error_in_a_dep_refuses_the_run() {
     let home = rut_testkit::Scratch::new("cli-runlane-home");
@@ -371,9 +410,6 @@ fn an_error_in_a_dep_refuses_the_run() {
 /// diagnoses (`missing return`) and `rut run` exits 1 — the diagnostic
 /// aborts the run BEFORE the entry executes, so the caller never reads
 /// the never-written answer register (the old null-reference crash).
-/// The message rides the pack lane's flatten now (the rustc-style
-/// `-->` position line rode the walked-source gate, which the
-/// packer's homecoming sealed; law item 10's re-pin).
 #[test]
 fn a_missing_return_diagnoses_and_aborts_before_the_entry_runs() {
     let home = rut_testkit::Scratch::new("cli-runlane-home");
@@ -400,12 +436,11 @@ fn a_missing_return_diagnoses_and_aborts_before_the_entry_runs() {
 
 /// THE POLICY LAW's observable through the CLI's own door: a declared
 /// child mod with no file behind it no longer refuses at the pack-time
-/// mount (the walk records the mid-edit row and continues); the BIN
-/// door refuses on the non-empty ledger — a broken project still
-/// exits non-zero, naming the missing child, its declaring file, and
-/// the expectation.
+/// mount (the walk records the mid-edit row and continues) — the run
+/// does not add a second refusal for the ledger; the program compiles
+/// and the unbound `use` is the normal `NoModule` diagnostic.
 #[test]
-fn a_missing_child_mod_refuses_the_run_naming_the_child() {
+fn a_missing_child_mod_is_the_normal_unbound_use_diagnostic() {
     let home = rut_testkit::Scratch::new("cli-runlane-home-missing-child");
     let root = scratch("missing-child");
     let dir = root.join("app");
@@ -413,14 +448,94 @@ fn a_missing_child_mod_refuses_the_run_naming_the_child() {
     write(
         &dir,
         "src/mod.rut",
-        "mod util;\nentry fn main() -> nil { return; }\n",
+        "use util::{seven};\nmod util;\nentry fn main() -> nil { return; }\n",
     );
     let out = rut_cmd(&home)
         .args(["run", dir.to_str().unwrap()])
         .output()
         .expect("run rut run <missing child>");
-    assert_eq!(out.status.code(), Some(1), "the broken project refuses");
+    assert_eq!(out.status.code(), Some(1), "the unbound use refuses");
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("`mod util;`"), "{stderr}");
-    assert!(stderr.contains("no `util/mod.rut` beside it"), "{stderr}");
+    assert!(
+        stderr.contains("cannot resolve `util`"),
+        "the resolver's NoModule diagnostic, never a ledger refusal: {stderr}"
+    );
+}
+
+/// A generic instantiation crossing a path-dep package line runs — the
+/// closure is packed from source and compiled in the run lane.
+#[test]
+fn a_generic_path_dep_closure_runs() {
+    let root = scratch("generic-path");
+    let gen = root.join("gen");
+    write(&gen, "rut.jsonc", r#"{"name": "gen"}"#);
+    write(
+        &gen,
+        "src/mod.rut",
+        r#"pub struct Box<T> {
+    v: T,
+
+
+    pub fn new(v: T) -> Self {
+        return Self { v };
+    }
+
+    pub fn get(self) -> T {
+        return self.v;
+    }
+}
+
+"#,
+    );
+    let app = root.join("app");
+    write(
+        &app,
+        "rut.jsonc",
+        r#"{"name": "app", "deps": {"gen": {"path": "../gen"}}}"#,
+    );
+    write(
+        &app,
+        "src/mod.rut",
+        r#"use gen::Box;
+
+entry fn main() -> nil {
+    let b: Box<i64> = Box::new(42);
+    let n = b.get();
+    return;
+}
+"#,
+    );
+    let home = root.join("home");
+    let out = rut_cmd(&home)
+        .args(["run", app.to_str().unwrap()])
+        .output()
+        .expect("run rut run <generic path dep>");
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+/// The run door's help names exactly the two accepted shapes, and the
+/// top-level help names the same: a package directory or a packed
+/// source zip — no compiled archive, no bin mode.
+#[test]
+fn the_help_names_only_directories_and_zips() {
+    let out = Command::new(env!("CARGO_BIN_EXE_rut"))
+        .args(["run", "--help"])
+        .output()
+        .expect("rut run --help");
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(text.contains("directory"), "{text}");
+    assert!(text.contains(".zip"), "{text}");
+    assert!(!text.contains("--symbols"), "{text}");
+    assert!(!text.contains("--no-cache"), "{text}");
+
+    let out = Command::new(env!("CARGO_BIN_EXE_rut"))
+        .args(["--help"])
+        .output()
+        .expect("rut --help");
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(text.contains("source zip"), "{text}");
 }

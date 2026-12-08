@@ -22,11 +22,12 @@
 //! no-collapse regression (one poison elem — the tuple keeps its
 //! shape and still destructures), the unknown container head (the
 //! failure cascades nowhere — args and uses stay quiet), and the
-//! pack gate (a diag-carrying unit refuses the pack — no `Err` ever
-//! encodes into bundle bytes).
+//! compile gate (a diag-carrying unit reports its poison at
+//! `compile()`; the source pack stages bytes without compiling — no
+//! `Err` ever encodes into a program).
 
 mod common;
-use common::{empty, pack_bin};
+use common::{empty, pack_zip};
 
 use rut_ast::parser::Mode;
 use rut_lexer::diag::Diag;
@@ -495,14 +496,14 @@ fn unknown_container_head_cascades_nowhere() {
     );
 }
 
-/// The pack/export gate (the no-`Err`-encodes law): a unit carrying
-/// any diagnostic refuses the pack — the poison row can never reach
-/// bundle bytes. The gate is the compile arm in the pack lane
-/// (`crates/rut-driver/src/pack/mod.rs`):
-/// `!units.diags.is_empty()` answers the refusal before any binary
-/// is emitted.
+/// The compile/export gate (the no-`Err`-encodes law): a unit carrying
+/// any diagnostic reports it at the compile door — the source pack no
+/// longer compiles (it is a staging lane), so the source zip itself
+/// succeeds and the poison row surfaces from `compile()`. The gate is
+/// the compile arm: `graph.diags` carries the refusal before any
+/// program is linked.
 #[test]
-fn pack_refuses_a_diag_carrying_unit() {
+fn compile_reports_a_diag_carrying_unit() {
     let d = rut_testkit::Scratch::new("err-poison-pack");
     std::fs::create_dir_all(d.join("src")).unwrap();
     std::fs::write(d.join("rut.jsonc"), r#"{"name": "poison"}"#).unwrap();
@@ -511,10 +512,19 @@ fn pack_refuses_a_diag_carrying_unit() {
         "entry fn main() {\n    let n: Bogus = 10;\n}\n",
     )
     .unwrap();
-    let err = pack_bin(&d, &empty()).expect_err("a diag-carrying unit refuses the pack");
-    let text = err.to_string();
+    let bytes = pack_zip(&d, &empty()).expect("the source pack succeeds — it does not compile");
+    let program = rut_driver::Bundle::parse(&bytes).expect("the zip mounts");
+    let out = rut_driver::Session::builder()
+        .bundle(program)
+        .build()
+        .compile()
+        .expect("the compile carries the diags");
     assert!(
-        text.contains("pack: unknown type `Bogus`"),
-        "the refusal names the unit's diag: {text}"
+        out.graph
+            .diags
+            .iter()
+            .any(|d| d.msg.contains("unknown type `Bogus`")),
+        "the compile names the unit's diag: {:?}",
+        out.graph.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
     );
 }

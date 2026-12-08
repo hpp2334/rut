@@ -19,7 +19,7 @@
 //!   row renders D5's host clause).
 
 mod common;
-use common::{empty, pack_bin};
+use common::{empty, pack_zip};
 
 use std::path::Path;
 
@@ -293,7 +293,7 @@ fn bundle_world(tag: &str) -> (rut_testkit::Scratch, Vec<u8>) {
         "src/mod.rut",
         "use u::{leaf};\npub fn twice() -> i32 { return leaf() * 2; }\n",
     );
-    let bytes = pack_bin(&app, &empty()).expect("pack");
+    let bytes = pack_zip(&app, &empty()).expect("pack");
     (root, bytes)
 }
 
@@ -335,7 +335,7 @@ fn bundle_group_with_the_row_stripped_is_d5() {
     // the same archive, but the group's declaration row stripped
     // post-load (the pkg is pure data — the offer is the test's):
     // the source group's use of `u` is now mounted-but-undeclared →
-    // D5, and the mount edge names the archive root
+    // D5, and the mount edge names the source-zip root
     let (_root, bytes) = bundle_world("bundle-d5");
     let loaded = rut_driver::Bundle::parse(&bytes).expect("load");
     // groups mount under their content identity — match by the bare
@@ -372,10 +372,11 @@ fn bundle_group_with_the_row_stripped_is_d5() {
 }
 
 #[test]
-fn the_pack_lane_refuses_through_the_same_resolver() {
-    // the pack walk has no run chain — its closure is `compile_units`,
-    // whose use loops gate on the same `resolve_use`: an undeclared
-    // transitive use is the D5 PackError, `pack: ` prefixed
+fn the_compile_door_refuses_through_the_same_resolver() {
+    // the source pack stages, it does not compile — the run chain's
+    // closure is `compile_units`, whose use loops gate on the same
+    // `resolve_use`: an undeclared transitive use is the D5 refusal at
+    // the compile door
     let root = world("pack-d5", &[("a", "../a")], &[("b", "../b")], &[]);
     write(
         &root.join("app"),
@@ -393,7 +394,13 @@ fn the_pack_lane_refuses_through_the_same_resolver() {
         "rut.jsonc",
         r#"{"name": "a", "deps": {"b": {"path": "../b"}}}"#,
     );
-    let err = pack_bin(&root.join("app"), &empty())
+    let bytes = pack_zip(&root.join("app"), &empty()).expect("the source pack succeeds");
+    let program = rut_driver::Bundle::parse(&bytes).expect("load");
+    let err = rut_driver::Session::builder()
+        .bundle(program)
+        .entrypoint("app")
+        .build()
+        .compile()
         .unwrap_err()
         .to_string();
     assert!(

@@ -7,7 +7,6 @@
 //! free compile door and no free dump fn are public.
 
 pub(crate) mod dump;
-pub(crate) mod material;
 pub(crate) mod program;
 pub(crate) mod seeds;
 

@@ -12,7 +12,7 @@ use std::path::Path;
 use rut_driver::Mode;
 
 mod common;
-use common::{dep_dir, empty, pack_bin};
+use common::{dep_dir, empty, pack_zip};
 
 fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver::GraphOutput {
     match c {
@@ -439,50 +439,24 @@ fn packaged_generic_owner_serves_consumer_requests() {
          }\n",
     );
 
-    let bytes = pack_bin(&app, &empty()).expect("pack");
-    // the generic lib rode compiled — and, the delivery law (v22), its
-    // generic bodies ride as template rows INSIDE the binary, so
-    // consumer-spelled shapes stay servable at load
-    let names: Vec<String> = rut_driver::bundle::parse_bundle(&bytes)
+    let bytes = pack_zip(&app, &empty()).expect("pack");
+    // the generic lib rode as SOURCE — the consumer compiles it with
+    // its own toolchain, so consumer-spelled shapes monomorphize at
+    // the link
+    let names: Vec<String> = rut_driver::bundle::read_srczip(&bytes)
         .unwrap()
         .into_iter()
         .map(|(n, _)| n)
         .collect();
     let pairz_dir = dep_dir(&names, "pairz");
     assert!(
-        names.contains(&format!("{pairz_dir}/mod.rutc")),
-        "{names:?}"
+        names.contains(&format!("{pairz_dir}/src/mod.rut")),
+        "the generic lib's source tree rides: {names:?}"
     );
-    // v22 — the delivery law: no source rides; the generic bodies are
-    // template rows inside the binary
-    assert!(
-        !names.contains(&format!("{pairz_dir}/mod.rut")),
-        "{names:?}"
-    );
-    // and the pack-time closure's instantiation is IN the binary's ledger
-    {
-        let group = rut_driver::bundle::parse_bundle(&bytes)
-            .unwrap()
-            .into_iter()
-            .find(|(n, _)| n == &format!("{pairz_dir}/mod.rutc"))
-            .unwrap()
-            .1;
-        let prog = rut_core::binary::decode(&group).expect("decode");
-        assert!(
-            prog.inst_types
-                .iter()
-                .any(|r| prog.interner.name(r.decl) == "Pair"),
-            "the seeded instantiation rides the binary: {:?}",
-            prog.inst_types
-                .iter()
-                .map(|r| prog.interner.name(r.decl))
-                .collect::<Vec<_>>()
-        );
-    }
 
-    // a consumer session over the bundle: its request resolves against
-    // the ledger — assignment and the type question hold across the
-    // package boundary
+    // a consumer session over the source zip: its request resolves
+    // against the source — assignment and the type question hold
+    // across the package boundary
     let session = with_extra(
         &rut_driver::Bundle::parse(&bytes).expect("load"),
         source_pkg(
@@ -504,11 +478,10 @@ fn packaged_generic_owner_serves_consumer_requests() {
     let got: i64 = run_entry(&session, "consumer", "go2");
     assert_eq!(got, 6, "the packaged instantiation served the consumer");
 
-    // a request the binary's ledger lacks used to refuse — now the
-    // delivery law (v22) answers it: the lib packed ALONE carries its
-    // generic bodies as templates, so the consumer-spelled shape
-    // monomorphizes at the link and runs
-    let standalone = pack_bin(&pairz, &empty()).expect("the lib packs alone");
+    // a request the packed closure lacked answers the same way: the
+    // lib packed ALONE carries its source, so the consumer-spelled
+    // shape monomorphizes at the link and runs
+    let standalone = pack_zip(&pairz, &empty()).expect("the lib packs alone");
     let lone = rut_driver::Bundle::parse(&standalone).expect("load");
     let lone = with_extra(
         &lone,
@@ -533,11 +506,10 @@ fn packaged_generic_owner_serves_consumer_requests() {
     );
 }
 
-/// The pack walk seeds a generic dep from its consumers: the same
-/// directory packs byte-identically (the canonical, sorted request
-/// order), and the ledger rows ride sorted.
+/// A generic dep travels as source: the dir world and the source-zip
+/// world compile the same linked program.
 #[test]
-fn compiled_bundle_matches_the_directory_with_a_generic_lib() {
+fn source_zip_matches_the_directory_with_a_generic_lib() {
     let root = scratch("equiv");
     let pairz = root.join("pairz");
     write(
@@ -575,10 +547,10 @@ fn compiled_bundle_matches_the_directory_with_a_generic_lib() {
         assert!(g.diags.is_empty(), "{:?}", g.diags);
         rut_core::binary::encode(&g.program.expect("linked"))
     };
-    let bytes = pack_bin(&app, &empty()).expect("pack");
+    let bytes = pack_zip(&app, &empty()).expect("pack");
     let session = rut_driver::Bundle::parse(&bytes).expect("load");
     let g = graph_of(compiled_world(&session, session.root()));
     assert!(g.diags.is_empty(), "{:?}", g.diags);
-    let from_bundle = rut_core::binary::encode(&g.program.expect("linked"));
-    assert_eq!(from_dir, from_bundle, "dir and bundle compile identically");
+    let from_zip = rut_core::binary::encode(&g.program.expect("linked"));
+    assert_eq!(from_dir, from_zip, "dir and source zip compile identically");
 }

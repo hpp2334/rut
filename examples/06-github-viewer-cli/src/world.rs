@@ -101,7 +101,6 @@ pub fn load_project() -> Result<rut_driver::Bundle, String> {
     let mut depot_fs = rut_native::Disk::new();
     let depot = rut_driver::FileDepot::at(&mut depot_fs, &rut_native::rut_home());
     let packed = rut_driver::Packer::builder(&fs, &depot)
-        .mode(rut_driver::PackMode::Bin)
         .build()
         .pack(&key)
         .map_err(|e| e.to_string())?;

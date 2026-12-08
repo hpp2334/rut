@@ -60,28 +60,11 @@ use crate::bundle::{valid_mount_key, ManifestError};
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Session {
     modules: BTreeMap<String, Mounted>,
-    /// A mounted compiled bundle's pack-time scope ledger (scope →
-    /// the spec that owned it when the closure was packed, engine
-    /// mounts included). A decoded program's foreign ids spell these
-    /// pack-time scopes; the graph's compiled-mount arm resolves each
-    /// through this table to the module to ensure — a reference with no
-    /// row is a load error (refuse, never guess).
-    bundle_scopes: BTreeMap<rut_core::id::ScopeId, String>,
 }
 
 impl Session {
     pub(crate) fn new() -> Session {
         Session::default()
-    }
-
-    /// THE ARCHIVE LANE's probe: does any mounted module ride a
-    /// COMPILED body? A graph over such a session mounts compiled
-    /// archives and remounts them — the identity law's lane (see
-    /// `GraphCompiler::will_pack`).
-    pub(crate) fn mounts_compiled(&self) -> bool {
-        self.modules
-            .values()
-            .any(|m| matches!(m.body, MountedBody::Compiled(_)))
     }
 
     /// Mount a pkg. Its `spec` is a mount key — a bare package name or
@@ -224,7 +207,7 @@ impl Session {
     /// own manifest's `deps` table, plus `dev-deps` when
     /// the consumer IS the program root. Read off `pkg.manifest` (the
     /// STRUCTURAL form every producer stamps — the walk's jsonc read, a
-    /// bundle's in-archive manifest, a host's `Mounted::manifest(..)` /
+    /// parsed source zip's manifest, a host's `Mounted::manifest(..)` /
     /// `parse_manifest(..)`), never jsonc text: a stamped pkg is the
     /// one mechanism, and hosts build worlds where no file exists.
     fn declares(&self, consumer: &str, head: &str, root: &str) -> bool {
@@ -288,39 +271,6 @@ impl Session {
             }
         }
         ctx
-    }
-
-    /// Record one row of a compiled bundle's pack-time scope ledger
-    /// (the archive reader answers every `rut.scopes` row at decode —
-    /// the ledger's one read).
-    pub(crate) fn record_bundle_scope(&mut self, scope: rut_core::id::ScopeId, spec: &str) {
-        self.bundle_scopes.insert(scope, spec.to_string());
-    }
-
-    /// The spec a pack-time scope belonged to, per the mounted ledger.
-    pub(crate) fn bundle_scope(&self, scope: rut_core::id::ScopeId) -> Option<&str> {
-        self.bundle_scopes.get(&scope).map(String::as_str)
-    }
-
-    /// The first free scope number above every recorded ledger row — a
-    /// freshly mounted archive's namespace base (`None` when the
-    /// numbering space is exhausted). Boot owns 0 and passes through
-    /// every map; each archive's rows shift above everything recorded
-    /// so far, so two independently packed bundles can share one
-    /// session without their pack-time numberings ever arguing.
-    pub(crate) fn bundle_scope_next_base(&self) -> Option<rut_core::id::ScopeId> {
-        let max = self
-            .bundle_scopes
-            .keys()
-            .copied()
-            .max()
-            .unwrap_or(rut_core::id::BOOT_SCOPE);
-        let next = max.checked_add(1)?;
-        if next as u32 > rut_core::id::MAX_SCOPE {
-            None
-        } else {
-            Some(next)
-        }
     }
 
     /// The mounted pkgs, spec order.

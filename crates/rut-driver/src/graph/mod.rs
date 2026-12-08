@@ -9,16 +9,14 @@
 //! no splice, no second compilation model.
 //!
 //! The dispatch is on the mounted [`MountedBody`]: a source body takes
-//! the compile path, a host body synthesizes its placeholder program,
-//! and a compiled body (a bundle's decoded `.rutc`) is pushed after
-//! a fresh-scope rebase of its packed ids.
+//! the compile path, a host body synthesizes its placeholder program.
 //!
 //! Programs are pushed in post-order, so the link order registers every
 //! scope before a dependent references it.
 //!
 //! The post-compile chain is three stages: **instantiate**
-//! ([`instantiate`] — the consumer-side codegen: template
-//! monomorphization, ledger lookups, the repr refolds), **link**
+//! ([`instantiate`] — the consumer-side codegen: the source owner's
+//! reseed with the requesters' descriptors), **link**
 //! ([`rut_core::link`] — scope resolution, relocation, merge;
 //! arithmetic only), and **verify** (the load gate's final pass,
 //! `rut_vm::verify`, after link).
@@ -78,37 +76,18 @@ pub(crate) fn compile_graph(session: &Session, root_spec: &str) -> GraphOutput {
     }
 }
 
-/// Per-package compile results — [`compile_graph`]'s walk, exposed for
-/// the packer: the pushed programs in post-order, and each linked
-/// module's own program and scope.
+/// Per-package compile results — [`compile_graph`]'s walk.
 pub(crate) struct Units {
     pub diags: Vec<Diag>,
     /// every pushed program, post-order (compile_graph links these)
     pub programs: Vec<Program>,
-    /// each ensured-and-linked module: spec → (index into `programs`, scope)
-    pub linked: HashMap<String, (usize, rut_core::ScopeId)>,
     /// `true` when the root produced a program (the walk succeeded)
     pub ok: bool,
-    /// the exported generics whose templates could not lower as
-    /// instantiation-independent bodies — `(owner, decl, construct)`.
-    /// FATAL at pack (the pinned stability law).
-    pub template_failures: Vec<(String, String, String)>,
 }
 
 /// Compile (or mount) every module in `root_spec`'s use closure — the
 /// packer's view of [`compile_graph`].
 pub(crate) fn compile_units(session: &Session, root_spec: &str) -> Units {
-    compile_units_inner(session, root_spec, false)
-}
-
-/// The PACKER's compile: the graph feeds the archive emission — the
-/// identity law applies unconditionally (the emitted ids must decode
-/// under the mount's ledger alone).
-pub(crate) fn compile_units_for_pack(session: &Session, root_spec: &str) -> Units {
-    compile_units_inner(session, root_spec, true)
-}
-
-fn compile_units_inner(session: &Session, root_spec: &str, will_pack: bool) -> Units {
     let mut c = GraphCompiler {
         session,
         next_scope: 1,
@@ -117,7 +96,6 @@ fn compile_units_inner(session: &Session, root_spec: &str, will_pack: bool) -> U
         visiting: HashSet::new(),
         diags: Vec::new(),
         unit_src: HashMap::new(),
-        in_flight: HashMap::new(),
         body_kind: HashMap::new(),
         requests: Vec::new(),
         seed_pool: HashMap::new(),
@@ -126,27 +104,16 @@ fn compile_units_inner(session: &Session, root_spec: &str, will_pack: bool) -> U
         dep_decls: HashMap::new(),
         dep_problems: HashMap::new(),
         root: root_spec.to_string(),
-        template_failures: Vec::new(),
-        staged_scopes: HashMap::new(),
-        will_pack,
     };
-    // the archive lane's gate: a session riding compiled archives (or
-    // the packer's emission lane) puts the graph on the identity law
-    // (see `GraphCompiler::will_pack`) — known BEFORE the walk, so the
-    // root's own compile claims under the same law
-    c.will_pack = will_pack || session.mounts_compiled();
     let ok = c.ensure(root_spec).is_some();
     // instantiate: resolve every consumer request against its owner —
-    // template monomorphization, ledger lookups, repr refolds — before
-    // the programs reach the link merge
+    // the source owner's reseed — before the programs reach the link
+    // merge
     c.resolve_requests();
-    let template_failures = std::mem::take(&mut c.template_failures);
-    let (diags, programs, linked) = c.finish();
+    let (diags, programs) = c.finish();
     Units {
         diags,
         programs,
-        linked,
         ok,
-        template_failures,
     }
 }

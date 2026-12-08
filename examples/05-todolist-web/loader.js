@@ -46,11 +46,11 @@ await glue.default(); // instantiate the module (the glue's init)
 const w = glue.initSync();
 const enc = new TextEncoder();
 // The app source is the biz MODULE TREE: the root module plus its
-// mounted children, fetched and packed into the ROWS WIRE — the same
-// `rut.mods` codec a packed bundle rides (`""` = the root, one row per
-// mounted child). The browser has no manifest reader; this list IS the
-// manifest's `mod` declarations, the same duty src/mount.rs's mirror
-// lane carries natively.
+// mounted children, fetched into a JSON path→source map (`""` = the
+// root, one entry per mounted child). The browser has no manifest
+// reader; the driver's mount core parses the root's `mod` declarations
+// and attaches the children, the same duty src/mount.rs's mirror lane
+// carries natively.
 const BIZ_TREE = {
   "": "./rut/biz/src/mod.rut",
   domain: "./rut/biz/src/domain/mod.rut",
