@@ -116,7 +116,7 @@ fn load_compile_run(
     program = program.pkg(
         rut_native::tree_pkg("strbuild_host").expect("the toolchain tree's rut/strbuild_host"),
     );
-    let root = loaded.root().to_string();
+    let root = loaded.pkg_name().to_string();
     let g = rut_driver::Session::builder()
         .bundle(program.build())
         .entrypoint(&root)

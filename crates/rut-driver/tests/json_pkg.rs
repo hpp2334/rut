@@ -42,7 +42,7 @@ fn vm_at(dir: &str) -> Vm {
         // the host BODY bindings are not program data — they ride the
         // one non-bundle door
         .host(rut_std::strbuild::pkg())
-        .entrypoint(loaded.root())
+        .entrypoint(loaded.pkg_name())
         .build()
         .compile()
         .expect("compile the walk");

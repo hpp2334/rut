@@ -61,7 +61,7 @@ fn run_entry<R: rut_vm::interp::Ret>(loaded: rut_driver::Bundle, entry: &str) ->
     for p in loaded.pkgs().iter().cloned() {
         program = program.pkg(p);
     }
-    let root = loaded.root().to_string();
+    let root = loaded.pkg_name().to_string();
     let g = rut_driver::Session::builder()
         .bundle(program.build())
         .entrypoint(&root)
@@ -142,7 +142,7 @@ fn a_source_zip_dep_packs_mounts_and_runs() {
     let mut map = BTreeMap::new();
     map.insert(url.to_string(), zip.clone());
     let loaded = load(&app, &Table::from(map).depot()).expect("mount the zip dep");
-    assert_eq!(loaded.root(), "app");
+    assert_eq!(loaded.pkg_name(), "app");
     let answer: i64 = run_entry(loaded, "go");
     assert_eq!(answer, 42);
 }

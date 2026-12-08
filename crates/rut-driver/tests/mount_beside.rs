@@ -114,7 +114,7 @@ fn nested_zip_entries(dir_form: bool) -> Vec<(String, Vec<u8>)> {
 }
 
 fn run(program: rut_driver::Bundle) -> i32 {
-    let root = program.root().to_string();
+    let root = program.pkg_name().to_string();
     let c = rut_driver::Session::builder()
         .bundle(program)
         .entrypoint(&root)

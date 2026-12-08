@@ -71,7 +71,7 @@ fn the_default_root_is_discovered_without_an_entry_type() {
         ],
     );
     let loaded = load_path(&dir, &empty()).expect("loads");
-    assert_eq!(loaded.root(), "flat_host");
+    assert_eq!(loaded.pkg_name(), "flat_host");
     let flat_host = pkg_named(&loaded, "flat_host");
     assert!(flat_host.children().is_empty());
     let rows = rows_of(flat_host);

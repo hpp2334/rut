@@ -47,7 +47,7 @@ fn source_zip_mounts_from_bytes_and_runs() {
     // the mount: bytes in, no fs — the source tree stages once, the
     // program's reads answer what mounted
     let bundle = rut_driver::Bundle::parse(&bytes).expect("load");
-    assert_eq!(bundle.root(), "app");
+    assert_eq!(bundle.pkg_name(), "app");
     // the root and its dep mounted as SOURCE bodies — the packed source
     // is the body. The embedded group mounts under its ROW KEY (the
     // declaring manifest's `deps` spelling), so the lookup goes by name
@@ -76,7 +76,7 @@ fn source_zip_mounts_from_bytes_and_runs() {
     );
     let g = rut_driver::Session::builder()
         .bundle(program.build())
-        .entrypoint(bundle.root())
+        .entrypoint(bundle.pkg_name())
         .build()
         .compile()
         .expect("compile the walk");

@@ -60,7 +60,7 @@ fn write_world_reflect(dir: &Path, body: &str) {
 fn packed_run(dir: &Path) -> Vec<String> {
     let bytes = common::pack_zip(dir, &empty()).expect("pack");
     let archive = rut_driver::Bundle::parse(&bytes).expect("remount");
-    let root = archive.root().to_string();
+    let root = archive.pkg_name().to_string();
     let lines: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
     let sink = lines.clone();
     let compiled = rut_driver::Session::builder()

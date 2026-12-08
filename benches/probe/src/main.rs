@@ -140,14 +140,14 @@ fn main() {
         // world (a bench workload carries no url rows)
         let loaded =
             offer_pkgs(path).unwrap_or_else(|e| fail(format!("load {}: {e}", path.display())));
-        let root = loaded.root().to_string();
+        let pkg_name = loaded.pkg_name().to_string();
         let mut program = rut_driver::Bundle::builder();
         for p in loaded.pkgs() {
             program = program.pkg(p.clone());
         }
         let compiled = rut_driver::Session::builder()
             .bundle(program.build())
-            .entrypoint(&root)
+            .entrypoint(&pkg_name)
             .build()
             .compile()
             .unwrap_or_else(|e| fail(format!("compile: {e}")));

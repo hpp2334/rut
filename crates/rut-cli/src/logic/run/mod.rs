@@ -94,7 +94,7 @@ fn run_program(
     // labels (source bodies carry text) — read before the program moves
     // into the chain
     let sources = program_sources(&archive);
-    let root = archive.root().to_string();
+    let pkg_name = archive.pkg_name().to_string();
     let mut chain = rut_driver::Session::builder().bundle(archive);
     for pkg in [
         rut_std::async_host::pkg(),
@@ -105,7 +105,7 @@ fn run_program(
     }
     chain = chain.host(rut_std::logger::pkg(log));
     let compiled = chain
-        .entrypoint(&root)
+        .entrypoint(&pkg_name)
         .build()
         .compile()
         .map_err(|e| Failure::runtime(e.to_string()))?;

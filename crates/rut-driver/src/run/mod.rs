@@ -60,12 +60,12 @@ pub use crate::program::Bundle;
 pub(crate) use crate::session::{Mounted, MountedBody};
 
 /// A walk's yield: the pkgs in the closure (root included) and the
-/// root's name — mount them to a run through [`RutRun::mount`], one
+/// root package's name — mount them to a run through [`RutRun::mount`], one
 /// pkg at a time (or offer a whole [`Bundle`] with [`RutRun::pkg`]).
 #[derive(Clone, Debug)]
 pub(crate) struct Walk {
     pub pkgs: Vec<Mounted>,
-    pub root: String,
+    pub pkg_name: String,
 }
 
 /// What one offer IS — the classification of the offered package, the
@@ -409,7 +409,7 @@ impl SessionBuilder {
             self.run = self.run.mount(p);
         }
         if !self.explicit {
-            self.default_entrypoint = Some(walk.root);
+            self.default_entrypoint = Some(walk.pkg_name);
         }
         self
     }

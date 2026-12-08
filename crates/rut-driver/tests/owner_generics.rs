@@ -543,13 +543,13 @@ fn source_zip_matches_the_directory_with_a_generic_lib() {
     );
     let dir_loaded = common::load(&app, &empty()).expect("dir load");
     let from_dir = {
-        let g = graph_of(compiled_world(&dir_loaded, dir_loaded.root()));
+        let g = graph_of(compiled_world(&dir_loaded, dir_loaded.pkg_name()));
         assert!(g.diags.is_empty(), "{:?}", g.diags);
         rut_core::binary::encode(&g.program.expect("linked"))
     };
     let bytes = pack_zip(&app, &empty()).expect("pack");
     let session = rut_driver::Bundle::parse(&bytes).expect("load");
-    let g = graph_of(compiled_world(&session, session.root()));
+    let g = graph_of(compiled_world(&session, session.pkg_name()));
     assert!(g.diags.is_empty(), "{:?}", g.diags);
     let from_zip = rut_core::binary::encode(&g.program.expect("linked"));
     assert_eq!(from_dir, from_zip, "dir and source zip compile identically");

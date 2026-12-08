@@ -47,7 +47,7 @@ fn vm_with_heap(heap_limit_bytes: u64) -> Vm {
         .build();
     let g = rut_driver::Session::builder()
         .bundle(program)
-        .entrypoint(loaded.root())
+        .entrypoint(loaded.pkg_name())
         .build()
         .compile()
         .expect("compile the walk");

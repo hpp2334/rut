@@ -484,10 +484,10 @@ fn make_fixture() -> WebHost<FakeDom> {
         .cloned()
         .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
         .build();
-    let root = loaded.root().to_string();
+    let pkg_name = loaded.pkg_name().to_string();
     let compiled = rut_driver::Session::builder()
         .bundle(program)
-        .entrypoint(&root)
+        .entrypoint(&pkg_name)
         .build()
         .compile()
         .expect("the fixture compiles");

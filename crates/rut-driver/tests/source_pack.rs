@@ -55,7 +55,7 @@ fn linked_binary(loaded: &rut_driver::Bundle) -> Vec<u8> {
     for p in loaded.pkgs().iter().cloned() {
         program = program.pkg(p);
     }
-    let root = loaded.root().to_string();
+    let root = loaded.pkg_name().to_string();
     let g = rut_driver::Session::builder()
         .bundle(program.build())
         .entrypoint(&root)
@@ -340,7 +340,7 @@ fn packs_the_dep_graph_and_loads_it_by_name() {
     let zip = base.join("main.zip");
     std::fs::write(&zip, &bytes).unwrap();
     let session = load_path(&zip, &empty()).unwrap();
-    assert_eq!(session.root(), "main");
+    assert_eq!(session.pkg_name(), "main");
     assert_eq!(
         pkg_named(&session, "main").src(),
         "use m::{ four };\nentry fn main() -> i32 { return four(); }\n",
@@ -411,7 +411,7 @@ fn the_directory_manifest_speaks_jsonc() {
     )
     .unwrap();
     let loaded = load_path(&dir, &empty()).unwrap();
-    let root = loaded.root();
+    let root = loaded.pkg_name();
     assert_eq!(root, "mod");
 }
 
@@ -479,7 +479,7 @@ fn a_packed_re_export_loads_when_the_re_exporter_owns_no_fn() {
     for p in loaded.pkgs().iter().cloned() {
         program = program.pkg(p);
     }
-    let root = loaded.root().to_string();
+    let root = loaded.pkg_name().to_string();
     let g = rut_driver::Session::builder()
         .bundle(program.build())
         .entrypoint(&root)

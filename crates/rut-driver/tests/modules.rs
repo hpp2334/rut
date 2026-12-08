@@ -362,7 +362,7 @@ fn loads_a_directory_graph() {
         .cloned()
         .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
         .build();
-    let root = loaded.root().to_string();
+    let root = loaded.pkg_name().to_string();
     let out = rut_driver::Session::builder()
         .bundle(program)
         .entrypoint(&root)

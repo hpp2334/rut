@@ -29,7 +29,7 @@ fn one_pkg_program(pkg: &rut_driver::Pkg) -> rut_driver::Bundle {
 fn ink_host_loads_from_disk_with_its_name_scope() {
     let loaded =
         load_path(std::path::Path::new(INK_HOST_DIR), &empty()).expect("rut/ink_host loads");
-    assert_eq!(loaded.root(), "ink_host");
+    assert_eq!(loaded.pkg_name(), "ink_host");
     let m = pkg_named(&loaded, "ink_host");
     // a host pkg is a host body — no rut source: the demand-side ctx
     // partitions it (a decl source unit would not mount a scope)
@@ -52,7 +52,7 @@ fn ink_host_loads_from_disk_with_its_name_scope() {
 #[test]
 fn server_loads_from_disk() {
     let loaded = load_path(std::path::Path::new(SERVER_DIR), &empty()).expect("server loads");
-    assert_eq!(loaded.root(), "server");
+    assert_eq!(loaded.pkg_name(), "server");
     let m = pkg_named(&loaded, "server");
     let rows = one_pkg_program(m)
         .host_pkg_ctx()
@@ -180,7 +180,7 @@ fn a_lib_surfaces_host_fns_are_refused_with_the_fix() {
         ],
     );
     let loaded = load_path(&dir, &empty()).unwrap();
-    assert_eq!(loaded.root(), "s");
+    assert_eq!(loaded.pkg_name(), "s");
     assert_eq!(
         pkg_named(&loaded, "s").mode(),
         Mode::Decl,
@@ -205,7 +205,7 @@ fn the_surface_only_dev_state_mounts_as_a_decl_unit() {
         ],
     );
     let loaded = load_path(&dir, &empty()).unwrap();
-    assert_eq!(loaded.root(), "s");
+    assert_eq!(loaded.pkg_name(), "s");
     let m = pkg_named(&loaded, "s");
     let program = one_pkg_program(m);
     assert_eq!(

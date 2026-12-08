@@ -53,8 +53,8 @@ pub fn tree_pkg(name: &str) -> Result<rut_driver::Pkg, RunError> {
 /// own shape: the source pack stages the closure WITHOUT compiling
 /// (sources, manifest rows, the rewritten dep groups), and
 /// [`rut_driver::Bundle::parse`] answers the program value —
-/// source bodies, mount-only semantics. `Bundle::root` names the root
-/// pkg; fold `program.pkgs()` into a `Bundle::builder()` to compose.
+/// source bodies, mount-only semantics. `Bundle::pkg_name` names the root
+/// package; fold `program.pkgs()` into a `Bundle::builder()` to compose.
 pub fn dir_pkgs(dir: &std::path::Path) -> Result<rut_driver::Bundle, RunError> {
     let fs = Disk::new();
     let key = dir.to_string_lossy().into_owned();

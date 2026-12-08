@@ -53,10 +53,10 @@ fn vm() -> (rut_vm::interp::Vm, OpaqueRef) {
     // builtin `[T]` is the whole surface), the walk yields the pkgs —
     // then the chain (the core prelude auto-offers at `.compile()`)
     let loaded = load();
-    let root = loaded.root().to_string();
+    let pkg_name = loaded.pkg_name().to_string();
     let compiled = rut_driver::Session::builder()
         .bundle(loaded)
-        .entrypoint(&root)
+        .entrypoint(&pkg_name)
         .build()
         .compile()
         .expect("compile the module dir");
