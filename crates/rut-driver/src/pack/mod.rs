@@ -3,7 +3,7 @@
 //! gates, the closure walk (the DISCOVERY engine, `walk` — over the
 //! [`Fs`] and [`Depot`] seams), the dev tables, and the SOURCE ZIP
 //! emission — the FS half of the reads lives in `dir`. A program's
-//! origins are the wire ([`crate::Bundle::parse`]) and hands
+//! origins are the packed source zip ([`crate::Bundle::parse`]) and hands
 //! ([`crate::Bundle::builder`]); a DIRECTORY becomes a program by
 //! packing it and parsing the bytes back. Same input directory ⇒
 //! byte-identical artifact.
@@ -18,15 +18,15 @@
 //! rows on [`Packed::missing`] — no fetch lane exists here.
 //!
 //! Groups stage at `deps/<name>@<fp16>/` — the package's CONTENT
-//! IDENTITY, fingerprinted over its own staged source set (the four
-//! canonical names among the staged entries, fixed order, absent
-//! skipped). Same source ⇒ same identity: a repack of the same group
+//! IDENTITY, fingerprinted over its own staged source set (the rewritten
+//! manifest plus every `src/**/*.rut`, sorted). Same source ⇒ same
+//! identity: a repack of the same group
 //! lands at the same dirname, and two identities of one name coexist
 //! side by side.
 //!
 //! Refusals (never guesses): cycles and name collisions — the graph's
 //! own laws, surfaced as pack errors. Source sharing stays what it
-//! always was outside bundles: a directory (`rut run <dir>`).
+//! always was outside a package: a directory (`rut run <dir>`).
 
 mod dir;
 mod error;

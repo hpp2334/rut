@@ -236,7 +236,7 @@ toolchain's packages ride in as url deps from the std tree's jsDelivr
 CDN, pinned by each walk root's committed `rut.lock`
 ([dependency kinds](../reference/dependency-kinds.md)). The wasm lane
 mounts the same packages by hand as a mirror (the app's own tree
-crossing the ABI as the module-rows wire), and a test pins both lanes
+crossing the ABI as a JSON path→source map), and a test pins both lanes
 to byte-identical binaries.
 
 ## Takeaways

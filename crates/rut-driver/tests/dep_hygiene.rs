@@ -335,7 +335,7 @@ fn bundle_group_with_the_row_stripped_is_d5() {
     // the same archive, but the group's declaration row stripped
     // post-load (the pkg is pure data — the offer is the test's):
     // the source group's use of `u` is now mounted-but-undeclared →
-    // D5, and the mount edge names the archive root
+    // D5, and the mount edge names the source-zip root
     let (_root, bytes) = bundle_world("bundle-d5");
     let loaded = rut_driver::Bundle::parse(&bytes).expect("load");
     // groups mount under their content identity — match by the bare

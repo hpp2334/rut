@@ -14,7 +14,7 @@ pub mod identity;
 pub mod manifest;
 pub mod srczip;
 
-/// The archive mechanics layer — pure zip plumbing over the `zip`
+/// The zip mechanics layer — pure zip plumbing over the `zip`
 /// crate, no rut knowledge. Private: the source-zip reader and writer
 /// ([`srczip`]) are this module's only consumers.
 mod zip;

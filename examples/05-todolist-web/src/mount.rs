@@ -15,8 +15,8 @@
 //! package, the same mount properties the manifests state, everything
 //! `include_str!`/`include_bytes!` (the rut-wasm ink/ink_host
 //! precedent). Nothing here knows the app's SOURCE: the root's TREE
-//! crosses the ABI (loader.js hands over the module rows wire) and
-//! [`compile_app`] compiles it as the root.
+//! crosses the ABI (loader.js hands over the tree as a JSON
+//! path→source map) and [`compile_app`] compiles it as the root.
 //!
 //! `tests/mount_lane.rs` (the P3 proof) pins the two lanes to the same
 //! mounted-name set, the same host surface, and the same compiled
@@ -169,9 +169,9 @@ pub fn ui_pkg() -> Pkg {
 /// the `mod` declarations) plus its three children (`domain`/`world`
 /// pub — the probe's use paths cross — `app` private). This is the
 /// handed-over ABI TREE both the native mirror (mount_lane) and the
-/// wasm lane (loader.js's rows wire) compose. The pkg rides its real
-/// manifest (`biz_manifest`) — the root declares exactly what its
-/// modules `use`.
+/// wasm lane (loader.js's JSON path→source map) compose. The pkg rides
+/// its real manifest (`biz_manifest`) — the root declares exactly what
+/// its modules `use`.
 pub fn biz_pkg() -> Pkg {
     let mods: std::collections::BTreeMap<String, rut_driver::ModSource> = [
         child_mod("domain", rut_ast::Vis::Pub, BIZ_DOMAIN),

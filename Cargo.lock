@@ -1562,6 +1562,7 @@ dependencies = [
  "rut-native",
  "rut-testkit",
  "rut-vm",
+ "serde_json",
  "wasm-bindgen",
  "web-sys",
 ]

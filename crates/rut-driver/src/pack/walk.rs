@@ -722,7 +722,7 @@ fn dir_key_dir(dir: &str) -> String {
 
 /// The mount key a dep directory mounts under — the shared derivation
 /// the walk and the pack lanes agree on: a directory named
-/// `<name>@<fp16>` (an identity dir — the wire group loop's law,
+/// `<name>@<fp16>` (an identity dir — the identity-dir rule,
 /// dir-flavored) mounts under its identity, a plain name under the
 /// row's bare key.
 pub(crate) fn mount_key_for(dep_dir: &str, spec: &str) -> String {
@@ -797,7 +797,7 @@ fn resolve_table(
             )));
         }
         // the mount key: a dep directory named `<name>@<fp16>` — an
-        // IDENTITY dir, the wire group loop's law, dir-flavored —
+        // IDENTITY dir, the identity-dir rule, dir-flavored —
         // mounts under its identity (two versions of one name coexist
         // side by side); a plain name mounts bare. The name-vs-key
         // gate reads the identity's name half either way.

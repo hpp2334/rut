@@ -339,17 +339,18 @@ fn a_symlinked_child_dir_is_not_descended() {
     )
     .unwrap();
     // the walk never descends the link (the mount records `b` as a
-    // missing child), and the source pack's collector — which reads
-    // entries by their UNFOLLOWED type — refuses to read the linked
-    // name as a file: the linked dir never enters the tree
+    // missing child), and the source pack's collector refuses a
+    // symbolic link to a directory by name — a directory link never
+    // enters the tree, and the refusal is the pointed tree law, not a
+    // raw `Is a directory`
     let err = common::load_packed(&pkg, &empty())
         .map(|_| ())
         .unwrap_err()
         .to_string();
     assert!(err.contains("src/a/b"), "{err}");
     assert!(
-        err.contains("Is a directory"),
-        "the link was never descended: {err}"
+        err.contains("symbolic link to a directory"),
+        "the link is refused by name: {err}"
     );
 }
 

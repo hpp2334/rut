@@ -374,7 +374,7 @@ fn collect_url_node(
         .map(|(_, b)| String::from_utf8_lossy(b).into_owned())
         .ok_or_else(|| {
             PackError::law(format!(
-                "pack: {url}: no `{MANIFEST_NAME}` at the archive root"
+                "pack: {url}: no `{MANIFEST_NAME}` at the source-zip root"
             ))
         })?;
     let dm = parse_manifest(&manifest_text)?;
@@ -412,6 +412,20 @@ fn collect_files_under(
     let entries = fs.list(at).map_err(|e| fs_err(at, e))?;
     for stat in entries {
         let child = join(at, stat.name());
+        // a link to a DIRECTORY never enters the source tree: the
+        // unfollowed read fails with the opaque `Is a directory`, so
+        // refuse it by name. A link to a FILE is read like the file it
+        // names (the mount's cycle guard relies on the aliasing).
+        if stat.is_symlink() {
+            if let Err(FsError::Io(e)) = fs.read(&child) {
+                if e.kind() == std::io::ErrorKind::IsADirectory {
+                    return Err(PackError::law(format!(
+                        "pack: {child}: a symbolic link to a directory never enters the source tree \
+                         — replace it with a real directory or delete it"
+                    )));
+                }
+            }
+        }
         if stat.is_dir() {
             collect_files_under(fs, &child, root, out)?;
         } else {

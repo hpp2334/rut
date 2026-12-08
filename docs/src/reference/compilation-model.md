@@ -52,10 +52,11 @@ Whole-program compilation is a pure function of the declared closure:
 byte-identical everywhere, independent of caches, mounts, or how a
 consumer happens to spell its generics. Same source + same dependency
 versions + same compiler version ⇒ byte-identical output, and the packer's
-own determinism gives byte-identical zips. This is what makes published
-source zips cacheable and pin-stable, and traces restorable by
-recompilation ([Diagnostics, traces, and symbolication](diagnostics.md));
-the module binary's own serialization is the same law one level down
+own determinism gives byte-identical zips. The compile determinism is what
+makes traces restorable by recompilation ([Diagnostics, traces, and
+symbolication](diagnostics.md)); the packer's determinism is what makes
+published source zips cacheable and pin-stable. The module binary's own
+serialization is the same law one level down
 ([Module binary and verification](module-binary.md)).
 
 ## Instantiation is lazy and source-owned

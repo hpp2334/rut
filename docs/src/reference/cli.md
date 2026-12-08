@@ -125,8 +125,8 @@ The three created files, for `rut new hello` — all verbatim:
   //
   // THE STD SET: all seven swappable std libs, each a COMMITTED
   // source zip (dist/std, jsDelivr-served at the std-v26 tag) —
-  // source compiles with YOUR toolchain, so a zip never goes stale
-  // the way compiled IR does.
+  // source compiles with YOUR toolchain, so the zip never goes stale:
+  // there is no compiled artifact to fall out of date.
   // The pins live in `rut.lock` beside this file (machine-generated:
   // the scaffold wrote them; `rut install` re-pins after a dep edit —
   // the sha256 key is retired from manifest rows). Unused deps are

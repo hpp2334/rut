@@ -52,10 +52,10 @@ const EXAMPLE = path.dirname(HERE); // examples/05-todolist-web
 const ROOT = path.resolve(EXAMPLE, "..", "..");
 const WASM = path.join(ROOT, "target", "wasm32-unknown-unknown", "release", "todolist_web.wasm");
 // the app source is the biz MODULE TREE: the root module plus its
-// mounted children, packed into the ROWS WIRE — the same `rut.mods`
-// codec loader.js spells (`""` = the root, one row per mounted child;
-// the two-package law retired the single app.rut this file used to
-// read, the multi-lib splice the phase before that)
+// mounted children, as a JSON path→source map — the map loader.js
+// spells (`""` = the root, one entry per mounted child); the
+// two-package law retired the single app.rut this file used to read,
+// the multi-lib splice the phase before that
 const BIZ_TREE = {
   "": "rut/biz/src/mod.rut",
   domain: "rut/biz/src/domain/mod.rut",
@@ -251,7 +251,7 @@ async function tier1(gluePath) {
   // the fake globals satisfy. setAttribute("id") indexes by id — the
   // real DOM's own law, and the app's ui_get contract.
   const byId = new Map();
-  struct FakeElement {
+  class FakeElement {
     constructor(tag) {
       this.tagName = tag.toUpperCase();
       this.children = [];
@@ -284,8 +284,8 @@ async function tier1(gluePath) {
     }
     fire(type) { for (const cb of this.listeners.get(type) ?? []) cb(); }
   }
-  struct HTMLInputElement extends FakeElement {}
-  struct Window {}
+  class HTMLInputElement extends FakeElement {}
+  class Window {}
   byId.set("app", new FakeElement("div"));
   globalThis.HTMLInputElement = HTMLInputElement;
   globalThis.Window = Window;
@@ -312,8 +312,8 @@ async function tier1(gluePath) {
   expect(readEnvelope(w) === "pump before boot", "last_error carries the envelope message");
   expect(readEnvelope(w) === "", "last_error reads once, then null");
 
-  // boot the REAL app tree (the loader fetches the rows wire; we
-  // hand the same rows over through the same alloc/write/boot path)
+  // boot the REAL app tree (the loader fetches the JSON path→source
+  // map; we hand the same map over through the same alloc/write/boot path)
   const src = Buffer.from(APP_ROWS, "utf8");
   const ptr = w.rut_web_alloc(src.length);
   new Uint8Array(w.memory.buffer, ptr, src.length).set(src);

@@ -83,7 +83,7 @@ source text by design; a partially translated book is a valid book.
 | instantiation independence | 实例化独立 | the separate-compilation contract → 分离编译契约；the same substitution ⇒ the same body, one row program-wide → 同一替换必得同一代码体，全程序一行；consumer spelling picks shapes, never changes bodies → 消费方拼写挑选形状，绝不改变代码体；no standard word — describe, don't brand → 无标准词——描述而不造词 |
 | deterministic reference mode | 确定性参考模式 | whole-program compilation → 全程序编译；the contract, not a fallback → 是契约，不是退路；byte-identical everywhere → 任何机器、任何日期都字节一致 |
 | archive | 归档 | the source zip is THE archive now — `rut pack <dir>` writes one deterministic `.zip`（uber-jar / Go `.a` semantics → uber-jar / Go `.a` 语义）；the one publication unit → 唯一的发布单元；shade the closure → 收纳闭包；the retired `.rutbundle` archive → 已退役的 `.rutbundle` 归档（仅历史语境） |
-| source zip | 源码压缩包 | the `.zip` source transport（stays code 的部分：`.zip`、`rut.jsonc`、`src/`、`deps/<name>@<fp16>/`）；a package directory packed for travel → 为旅行打包的包目录；compiles with the consumer's toolchain → 用消费方的工具链编译；never goes stale the way compiled IR does → 绝不像编译后 IR 那样过时；the publication lane → 发布车道 |
+| source zip | 源码压缩包 | the `.zip` source transport（stays code 的部分：`.zip`、`rut.jsonc`、`src/`、`deps/<name>@<fp16>/`）；a package directory packed for travel → 为旅行打包的包目录；compiles with the consumer's toolchain → 用消费方的工具链编译；no compiled artifact to go stale → 没有会过时的编译工件；the publication lane → 发布车道 |
 | source transport | 源码传输 | the ONE url-dep kind — the `.zip`：url 的扩展名即种类，non-`.zip` urls refuse at parse（非 `.zip` 的 url 在解析处拒绝）；zips are closed → 压缩包是封闭的（`rut install` 绝不走进去，锁只保留直接行）；compiled wire (RETIRED) → 编译线（已废止）——随编译工件一同退役，仅历史语境 |
 | tree flavor | 树风味 | the content identity's ONE input set：被改写的清单 + `src/**.rut` 源码；same source ⇒ same identity → 同一源码即同一标识；wire flavor (RETIRED) → 线风味（已废止）——随编译线退役，仅历史语境 |
 | object file (RETIRED) | 目标文件（已废止） | there is no object file and no `mod.rutc` — the compiled object retired with the wire，仅历史语境 |
@@ -96,11 +96,11 @@ source text by design; a partially translated book is a valid book.
 | pre-instantiated bodies (RETIRED) | 预实例化代码体（已废止） | no pre-instantiation exists — 每个消费方拼写的形状都在同一次整闭包编译中从源码编译；仅历史语境 |
 | auto-offered core / prelude | 自动 offer 的 core / prelude | like Go's runtime → 类似 Go 的运行时（`core` 与 `core_host` 自动 offer 给每次编译） |
 | host bindings | 宿主绑定 | host pkg / rows（FFI）→ 宿主包及其行 |
-| template | 模板 | the string template surface — `f"..."` 字面量编译为模板构造（literal chunks + boxed values），不是预渲染文本；the wire's template windows (RETIRED) → 编译线的模板窗口（已废止） |
+| template | 模板 | the string template surface — `f"..."` 字面量编译为模板构造（literal chunks + boxed values），不是预渲染文本；the compiled artifact's template windows are retired while the in-memory binary's template window stays → 编译工件的模板窗口已废止，内存内二进制的模板窗口保留 |
 | scope ledger (RETIRED) | 作用域台账（已废止） | `rut.scopes` and pack-time scopes retired with the compiled wire；仅历史语境（逃生路是消费者自己的 `deps` 行） |
 | rebase | 重定基 | packed ids rebase onto the loader's numbering |
-| symbol stripping | 符号剥离 | compile-time name/position stripping stays a property of the in-memory module binary; the shipped `--strip` lane retired with the artifact → 随工件退役（仅历史语境） |
-| sidecar (RETIRED) | 旁车（已废止） | the `.rutsym` sidecar retired with the compiled wire — no shipped stripped artifact carries one；仅历史语境（the-vm.md 的理论性说法除外） |
+| symbol stripping | 符号剥离 | the shipped `--strip` lane and `rut-core::strip` retired with the compiled artifact — no strip capability remains；仅历史语境 |
+| sidecar (RETIRED) | 旁车（已废止） | the `.rutsym` sidecar retired with the compiled wire — no shipped stripped artifact carries one；仅历史语境 |
 | symbol table | 符号表 | the private restore half; not a secret |
 | mangled name | 改名后的名称 | the strip's rename — `%N` stays code；动词 mangle → 改名 |
 | keep-set | 保留集 | names that never rename（host ABI、exports、pkg specs） |
@@ -157,7 +157,7 @@ context; after that, use the zh-CN rendering alone.
    identifiers, type names, field/method names, keywords, numeric
    literals, and URLs stay byte-identical: `rut`, `opaque`,
    `opaque::downcast<T>`, `entry fn main`, `rut.jsonc`, `.d.rut`,
-   `rc`, `spawn`, CLI verbs (`rut run`, `rut build`,
+   `mod.rut`, `mod.d.rut`, `rc`, `spawn`, CLI verbs (`rut run`, `rut build`,
    `rut check`, `rut fmt`, `rut doc`, …), package names (`core`,
    `ink`, `nmapset`, …).
 2. **Product and tool names stay unchanged**: mdbook, mdbook-i18n-helpers,
@@ -198,7 +198,7 @@ context; after that, use the zh-CN rendering alone.
 | single-file form | 单文件形式 | the `NAME.rut` child spelling beside the declaring file; mounts at the logical mod path `NAME` exactly as the directory would |
 | both spellings | 两种拼法 | both forms present is the loud ambiguity — keep one |
 | root module | 根模块 | the package's `src/mod.rut` under its `src/` shell (the manifest stays at the package root) |
-| src shell | `src/` 壳 | a package's module tree lives under `src/` beside the manifest: root `src/mod.rut` (host default `src/mod.d.rut`), children beside the declaring file inside the shell; directory grammar only — the wire keeps the canonical `mod.rut` names |
+| src shell | `src/` 壳 | a package's module tree lives under `src/` beside the manifest: root `src/mod.rut` (host default `src/mod.d.rut`), children beside the declaring file inside the shell; directory grammar only — the source zip keeps the canonical `mod.rut` names |
 | module tree | 模块树 | the mounted file-module set of a package |
 | qualified position | 限定位置 | the `::`-spelled intra-package reference（`layout::Column` stays code）；dot → 点号（`.` 只拼值访问） |
 | use path | use 路径 | the `::`-spelled import path（`use` 为代码） |
@@ -208,7 +208,7 @@ context; after that, use the zh-CN rendering alone.
 | mount | 挂载 | mounting is declared, not discovered → 挂载由声明决定，而非目录发现 |
 | declarations are the graph | 声明即图 | the `mod` decls ARE the module set — never a directory listing |
 | repealed | 已废除 | a retired manifest key refuses loudly → 被废除的键会大声拒绝并给出修复方法 |
-| module rows (RETIRED) | 模块行（已废止） | the `rut.mods` envelope section retired with the compiled wire — 声明行现在由 `mod` 声明与文件模块携带；仅历史语境 |
+| module rows (RETIRED) | 模块行（已废止） | the `rut.mods` envelope section retired with the compiled wire（仅历史语境）——声明行现在由 `mod` 声明与文件模块携带；the in-memory binary's module rows stay → 内存内二进制的模块行保留 |
 | riding source | 承载源码 | generic-source riding：the source that serves consumer-spelled shapes |
 | run chain | 运行链 | `Session::builder()..compile()` 的组合 —— `Bundle` → `Session` → `Compiled` → `Vm` 一值贯通 |
 | auto-ride / auto-offer | 自动承载 / 自动 offer | core 在 `.compile()` 中自动承载（riding → 承载）；除非已 offer 了名为 `core` 的包 |

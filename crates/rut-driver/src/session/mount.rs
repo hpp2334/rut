@@ -135,8 +135,8 @@ pub struct Mounted {
     /// self-build allowlist reads its own `dev-deps` back later.
     pub manifest: Manifest,
     /// The first-mount edge: WHO pulled this pkg into the world — the
-    /// parent spec whose dep row declared it (a dir walk), the archive
-    /// root whose group it rides (a bundle), or `None` (a hand offer,
+    /// parent spec whose dep row declared it (a dir walk), the source-zip
+    /// root whose group it rides, or `None` (a hand offer,
     /// or the walk's own root). Pure diagnostic data: the uses
     /// diagnostic's later "pulled by `a`" clause reads it.
     pub mounted_by: Option<String>,
@@ -253,7 +253,7 @@ fn srczip_mods(
     )
 }
 
-/// Mount one package under `prefix` — the archive root (`""`), or an
+/// Mount one package under `prefix` — the source-zip root (`""`), or an
 /// embedded `deps/<name>@<fp16>/` group (`spec` then carries the
 /// group's row key, `mounted_by` the declaring pkg). The tree mounts by
 /// DECLARATION over the entries ([`crate::mods::mount_mod_children`]
@@ -304,8 +304,8 @@ fn stage_package(
 ) -> Result<(String, Vec<(String, String)>), String> {
     let manifest_text = zip_text(entries, &format!("{prefix}rut.jsonc"))
         .ok_or_else(|| format!("{prefix}: the archive carries no rut.jsonc"))?;
-    // the zip boundary parses on the ONE grammar (the stamped wire
-    // pair is legal-optional)
+    // the zip boundary parses on the ONE grammar (the manifest grammar
+    // has no wire pair)
     let manifest = crate::bundle::parse_manifest(&manifest_text)
         .map_err(|e| format!("{prefix}rut.jsonc: {e}"))?;
     let name = manifest

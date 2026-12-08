@@ -2173,8 +2173,8 @@ fn compile_program_inner(
     // surface snapshot + seed attach + the seed scans: their bodies mint
     // type rows, and a row minted before the snapshot would shift every
     // later local and stale the ids a consumer already bound — the
-    // committed-envelope law (a bundle's surface must keep byte-matching
-    // this compile). Appended tail ids cross no surface; `ensure_inst`
+    // surface must keep byte-matching this compile). Appended tail ids
+    // cross no surface; `ensure_inst`
     // dedups, so a private fn an earlier root's call site already
     // reached compiles exactly once.
     //
@@ -2569,8 +2569,8 @@ fn compile_program_inner(
         } else {
             // the window could not lower as placeholder-stable bodies:
             // drop it WHOLE (funcs back to the window start, the
-            // window's ledger rows with it) — an ordinary directory
-            // compile is untouched
+            // window's ledger rows with it). The drop is local to this
+            // window — an ordinary directory compile is untouched.
             ctx.funcs.truncate(template_first_fid as usize);
             template_end_fid = ctx.funcs.len() as u32;
             ctx.ledger_fns.truncate(pre_fns);

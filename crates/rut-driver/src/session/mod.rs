@@ -193,7 +193,7 @@ impl Session {
     /// own manifest's `deps` table, plus `dev-deps` when
     /// the consumer IS the program root. Read off `pkg.manifest` (the
     /// STRUCTURAL form every producer stamps — the walk's jsonc read, a
-    /// bundle's in-archive manifest, a host's `Mounted::manifest(..)` /
+    /// parsed source zip's manifest, a host's `Mounted::manifest(..)` /
     /// `parse_manifest(..)`), never jsonc text: a stamped pkg is the
     /// one mechanism, and hosts build worlds where no file exists.
     fn declares(&self, consumer: &str, head: &str, root: &str) -> bool {

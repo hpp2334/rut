@@ -23,20 +23,22 @@ pub const DECL_ROOT_MODULE: &str = "src/mod.d.rut";
 
 /// A spelled surface's manifest-relative path under the package's
 /// `src/` shell: `entry.type` resolves inside the module directory
-/// (`./calc.d.rut` → `src/calc.d.rut`). The archive keeps the ONE
-/// canonical wire names — this shell lives in the directory grammar
+/// (`./calc.d.rut` → `src/calc.d.rut`). The source zip keeps the ONE
+/// canonical `mod.rut` names — this shell lives in the directory grammar
 /// only.
 pub fn src_rel(rel: &str) -> String {
     format!("src/{}", rel.strip_prefix("./").unwrap_or(rel))
 }
 
 /// Entry-key normalization: `./x.rut` → `x.rut`; anything reaching
-/// outside the archive root is refused (entries are archive-relative).
+/// outside the source-zip root is refused (entries are zip-relative).
 /// The one door for source-zip and depot tree keys.
 pub fn entry_key(rel: &str) -> Result<String, String> {
     let key = rel.strip_prefix("./").unwrap_or(rel);
     if key.starts_with('/') || key.split('/').any(|p| p == "..") {
-        return Err(format!("source-zip entry `{rel}` escapes the archive root"));
+        return Err(format!(
+            "source-zip entry `{rel}` escapes the source-zip root"
+        ));
     }
     Ok(key.to_string())
 }

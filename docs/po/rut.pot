@@ -7459,7 +7459,7 @@ msgstr ""
 msgid "// per-op budget\n"
 msgstr ""
 
-#: src/core-concepts/the-vm.md:20 src/core-concepts/the-vm.md:149
+#: src/core-concepts/the-vm.md:20 src/core-concepts/the-vm.md:150
 #: src/reference/resource-limits.md:12 src/reference/vm-core.md:17
 #: src/reference/vm-core.md:113
 msgid "// cadence field; nothing gates on it today\n"
@@ -7552,19 +7552,21 @@ msgstr ""
 #: src/core-concepts/the-vm.md:89
 msgid ""
 "**Deterministic.** The same sources plus the same dependency versions "
-"produce byte-identical binaries, so artifacts are cacheable by content hash "
-"and shippable instead of sources."
+"produce byte-identical binaries. This is the compiler/VM value format — a "
+"same-process handoff (the wasm engine's compile→run) — not a package "
+"artifact; packages travel as source zips."
 msgstr ""
 
-#: src/core-concepts/the-vm.md:92
+#: src/core-concepts/the-vm.md:93
 msgid ""
-"**Self-describing but strippable.** Names and source spans are retained for "
-"traces by default; a release build can strip them, and a sidecar map file "
-"(keyed by content hash) can restore symbolication later. See the reference "
-"on [diagnostics](../reference/diagnostics.md)."
+"**Self-describing, never shipped.** Names and source spans are retained for "
+"traces. The binary is never written to disk as a package and no loader "
+"accepts it from disk: there is no strip lane and no sidecar map; "
+"symbolication comes from compiling the source with the running toolchain. "
+"See the reference on [diagnostics](../reference/diagnostics.md)."
 msgstr ""
 
-#: src/core-concepts/the-vm.md:97
+#: src/core-concepts/the-vm.md:98
 msgid ""
 "**Link-time identity.** Type ids are module-local at rest and rebased into "
 "the VM's global table at link, where the interface tables merge by name. "
@@ -7573,17 +7575,17 @@ msgid ""
 "dispatch](interfaces-and-dispatch.md) holds across module boundaries."
 msgstr ""
 
-#: src/core-concepts/the-vm.md:103
+#: src/core-concepts/the-vm.md:104
 msgid ""
-"**Little-endian everywhere**, by law — every serialized word, so artifacts "
-"are platform-independent by construction rather than by luck."
+"**Little-endian everywhere**, by law — every serialized word, so the value "
+"format is platform-independent by construction rather than by luck."
 msgstr ""
 
-#: src/core-concepts/the-vm.md:107
+#: src/core-concepts/the-vm.md:108
 msgid "Verification at load"
 msgstr ""
 
-#: src/core-concepts/the-vm.md:109
+#: src/core-concepts/the-vm.md:110
 msgid ""
 "Loading re-checks each function before anything executes: register operands "
 "against the signature, operand pools and jump targets in range, type "
@@ -7594,7 +7596,7 @@ msgid ""
 "rejected before any script runs."
 msgstr ""
 
-#: src/core-concepts/the-vm.md:117
+#: src/core-concepts/the-vm.md:118
 msgid ""
 "Module-level `const` initialization is folded at compile time: an `Int`, "
 "`Float`, `Str`, or `Bool` literal becomes a constant in the binary, and any "
@@ -7603,11 +7605,11 @@ msgid ""
 "loading a module runs nothing."
 msgstr ""
 
-#: src/core-concepts/the-vm.md:123
+#: src/core-concepts/the-vm.md:124
 msgid "The interpreter loop and traps"
 msgstr ""
 
-#: src/core-concepts/the-vm.md:125
+#: src/core-concepts/the-vm.md:126
 msgid ""
 "Execution is a decode-dispatch loop over frames. A frame is the function's "
 "code, a program counter, its typed register file, and (for async frames) the "
@@ -7616,7 +7618,7 @@ msgid ""
 "the itable."
 msgstr ""
 
-#: src/core-concepts/the-vm.md:131
+#: src/core-concepts/the-vm.md:132
 msgid ""
 "Failure is a **trap**, not an exception and not a Rust panic: integer "
 "overflow on the plain operators, a `nil` deref, an out-of-bounds index, a "
@@ -7627,26 +7629,26 @@ msgid ""
 "boundary](host-boundary.md))."
 msgstr ""
 
-#: src/core-concepts/the-vm.md:140 src/reference/vm-core.md:107
+#: src/core-concepts/the-vm.md:141 src/reference/vm-core.md:107
 msgid "Budgets"
 msgstr ""
 
-#: src/core-concepts/the-vm.md:142
+#: src/core-concepts/the-vm.md:143
 msgid ""
 "Two knobs make it safe to run third-party code: a **heap budget** and "
 "**fuel**. Both are set at construction, and fuel is the one live budget "
 "(`Vm::add_fuel`):"
 msgstr ""
 
-#: src/core-concepts/the-vm.md:147
+#: src/core-concepts/the-vm.md:148
 msgid "// one unit per op, counts down\n"
 msgstr ""
 
-#: src/core-concepts/the-vm.md:148
+#: src/core-concepts/the-vm.md:149
 msgid "// checked at every allocation\n"
 msgstr ""
 
-#: src/core-concepts/the-vm.md:152
+#: src/core-concepts/the-vm.md:153
 msgid ""
 "Fuel is a cheap per-op tick — one unit decremented and checked on every op — "
 "and the heap budget is charged per allocation. The heap limit has no live "
@@ -7657,7 +7659,7 @@ msgid ""
 "limits](../reference/resource-limits.md))."
 msgstr ""
 
-#: src/core-concepts/the-vm.md:160
+#: src/core-concepts/the-vm.md:161
 msgid ""
 "Exhaustion is **resumable**: the trap parks the frame exactly where it was — "
 "the frame _is_ the loop state — so the host can add fuel and resume; a heap "
@@ -7667,24 +7669,24 @@ msgid ""
 "proof."
 msgstr ""
 
-#: src/core-concepts/the-vm.md:166
+#: src/core-concepts/the-vm.md:167
 msgid ""
 "The heap check runs _before_ any write, so an out-of-memory failure leaves "
 "the heap byte-identical (see [memory](memory.md))."
 msgstr ""
 
-#: src/core-concepts/the-vm.md:169
+#: src/core-concepts/the-vm.md:170
 msgid ""
 "Native functions run outside the fuel budget — a hanging native is a host "
 "bug by contract, so keep native bodies non-blocking (there is no interrupt "
 "lane to preempt one)."
 msgstr ""
 
-#: src/core-concepts/the-vm.md:173
+#: src/core-concepts/the-vm.md:174
 msgid "Why no JIT is viable"
 msgstr ""
 
-#: src/core-concepts/the-vm.md:175
+#: src/core-concepts/the-vm.md:176
 msgid ""
 "A JS engine's speed is its JIT, and the JIT exists to speculate about "
 "polymorphic property loads. rut has no polymorphic loads: field access is by "
@@ -7698,7 +7700,7 @@ msgid ""
 "bytecode alone."
 msgstr ""
 
-#: src/core-concepts/the-vm.md:187
+#: src/core-concepts/the-vm.md:188
 msgid ""
 "The full tables and laws live in the reference: [typed "
 "bytecode](../reference/typed-bytecode.md), [the module binary and "
@@ -9527,7 +9529,7 @@ msgid ""
 "in as url deps from the std tree's jsDelivr CDN, pinned by each walk root's "
 "committed `rut.lock` ([dependency kinds](../reference/dependency-kinds.md)). "
 "The wasm lane mounts the same packages by hand as a mirror (the app's own "
-"tree crossing the ABI as the module-rows wire), and a test pins both lanes "
+"tree crossing the ABI as a JSON path→source map), and a test pins both lanes "
 "to byte-identical binaries."
 msgstr ""
 
@@ -23381,18 +23383,19 @@ msgid ""
 "byte-identical everywhere, independent of caches, mounts, or how a consumer "
 "happens to spell its generics. Same source + same dependency versions + same "
 "compiler version ⇒ byte-identical output, and the packer's own determinism "
-"gives byte-identical zips. This is what makes published source zips "
-"cacheable and pin-stable, and traces restorable by recompilation "
-"([Diagnostics, traces, and symbolication](diagnostics.md)); the module "
-"binary's own serialization is the same law one level down ([Module binary "
-"and verification](module-binary.md))."
+"gives byte-identical zips. The compile determinism is what makes traces "
+"restorable by recompilation ([Diagnostics, traces, and "
+"symbolication](diagnostics.md)); the packer's determinism is what makes "
+"published source zips cacheable and pin-stable. The module binary's own "
+"serialization is the same law one level down ([Module binary and "
+"verification](module-binary.md))."
 msgstr ""
 
-#: src/reference/compilation-model.md:61
+#: src/reference/compilation-model.md:62
 msgid "Instantiation is lazy and source-owned"
 msgstr ""
 
-#: src/reference/compilation-model.md:63
+#: src/reference/compilation-model.md:64
 msgid ""
 "Only consumer-spelled shapes materialize. The generic body lives at its "
 "**declaring package** — its home — and the consumer's spelling lays out the "
@@ -23403,17 +23406,17 @@ msgid ""
 "instantiation's code."
 msgstr ""
 
-#: src/reference/compilation-model.md:71
+#: src/reference/compilation-model.md:72
 msgid ""
 "A shape nobody spells compiles nowhere. That laziness is what keeps a "
 "consumer's one-off `JsonArr<Todo>` out of every other consumer's program."
 msgstr ""
 
-#: src/reference/compilation-model.md:74
+#: src/reference/compilation-model.md:75
 msgid "The surface a consumer compiles against"
 msgstr ""
 
-#: src/reference/compilation-model.md:76
+#: src/reference/compilation-model.md:77
 msgid ""
 "A dependency's surface — exported names, signatures, types, interface and "
 "inherent-method rows — is derived from that dependency's source as part of "
@@ -23423,27 +23426,27 @@ msgid ""
 "compiles: the source is the interface, and a source zip carries it."
 msgstr ""
 
-#: src/reference/compilation-model.md:84
+#: src/reference/compilation-model.md:85
 msgid "Where to read more"
 msgstr ""
 
-#: src/reference/compilation-model.md:86
+#: src/reference/compilation-model.md:87
 msgid "[The compiler pipeline](compiler.md) — the compile stage, stage by stage."
 msgstr ""
 
-#: src/reference/compilation-model.md:88
+#: src/reference/compilation-model.md:89
 msgid ""
 "[Source packages and the source zip](source-zip.md) — the one artifact: "
 "layout, identities, the store, the CDN lane."
 msgstr ""
 
-#: src/reference/compilation-model.md:90
+#: src/reference/compilation-model.md:91
 msgid ""
 "[Module binary and verification](module-binary.md) — the in-memory program "
 "encoding and its verifier (not a file artifact)."
 msgstr ""
 
-#: src/reference/compilation-model.md:92
+#: src/reference/compilation-model.md:93
 msgid ""
 "[Loading and the embed loop](loading.md) — the consume tail: offer, link, "
 "verify, boot."
@@ -27852,22 +27855,20 @@ msgstr ""
 #: src/reference/dependency-kinds.md:284
 msgid ""
 "A bare `use` head stays exact while one identity spells the name; under "
-"several, it refuses naming them all (message paraphrased — its emitted "
-"second clause still spells the retired ledger lane; in a source world the "
-"escape is your own `deps` row):"
+"several, it refuses naming them all (the emitted message):"
 msgstr ""
 
-#: src/reference/dependency-kinds.md:294
+#: src/reference/dependency-kinds.md:293
 msgid ""
 "— mount the one you mean through your own `deps` row under its bare name "
 "([source packages and the source zip](source-zip.md))."
 msgstr ""
 
-#: src/reference/dependency-kinds.md:297
+#: src/reference/dependency-kinds.md:296
 msgid "Interplay"
 msgstr ""
 
-#: src/reference/dependency-kinds.md:299
+#: src/reference/dependency-kinds.md:298
 msgid ""
 "**Dev-deps are invisible to packed consumers.** A packed package carries its "
 "closure; a consumer packing _their_ app never pulls the package's dev table "
@@ -27875,7 +27876,7 @@ msgid ""
 "consumer worlds ([source packages and the source zip](source-zip.md))."
 msgstr ""
 
-#: src/reference/dependency-kinds.md:304
+#: src/reference/dependency-kinds.md:303
 msgid ""
 "**Declared conformance travels on the surface.** A consumer's own types "
 "implement json's interfaces by naming them on their own heads; a used type's "
@@ -27885,7 +27886,7 @@ msgid ""
 "cross."
 msgstr ""
 
-#: src/reference/dependency-kinds.md:310
+#: src/reference/dependency-kinds.md:309
 msgid ""
 "**The LSP is advisory.** The language server embeds the toolchain packages' "
 "sources, never parses manifests, indexes every dep it can reach (any depth, "
@@ -27895,11 +27896,11 @@ msgid ""
 "law."
 msgstr ""
 
-#: src/reference/dependency-kinds.md:317
+#: src/reference/dependency-kinds.md:316
 msgid "Consuming a toolchain package"
 msgstr ""
 
-#: src/reference/dependency-kinds.md:319
+#: src/reference/dependency-kinds.md:318
 msgid ""
 "```jsonc\n"
 "// an app that wants json's whole surface\n"
@@ -27912,7 +27913,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/dependency-kinds.md:328
+#: src/reference/dependency-kinds.md:327
 msgid ""
 "One row is the whole story: the zip is closed, and json's own `deps` — "
 "`strbuild` — ride inside it as embedded trees, so every wrapper family "
@@ -28189,8 +28190,8 @@ msgid ""
 "  //\n"
 "  // THE STD SET: all seven swappable std libs, each a COMMITTED\n"
 "  // source zip (dist/std, jsDelivr-served at the std-v26 tag) —\n"
-"  // source compiles with YOUR toolchain, so a zip never goes stale\n"
-"  // the way compiled IR does.\n"
+"  // source compiles with YOUR toolchain, so the zip never goes stale:\n"
+"  // there is no compiled artifact to fall out of date.\n"
 "  // The pins live in `rut.lock` beside this file (machine-generated:\n"
 "  // the scaffold wrote them; `rut install` re-pins after a dep edit —\n"
 "  // the sha256 key is retired from manifest rows). Unused deps are\n"

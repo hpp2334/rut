@@ -72,7 +72,7 @@ fn grammar_refusals() {
     // rut code beside the manifest — THE refusal
     let stray = stage(&[("rut.jsonc", "{}"), ("mod.rut", "x")]);
     assert!(validate_grammar(&stray).is_err());
-    // two manifests: the archive root's PLUS a dep's own — legal
+    // two manifests: the source-zip root's PLUS a dep's own — legal
     // (each package root carries one; the count law is about the
     // ROOT manifest existing)
     let two = stage(&[

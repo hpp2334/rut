@@ -316,9 +316,9 @@ examples/05-todolist-web/
   packages, `pub(pkg)` shares inside the package, plain private stays
   in the declaring file — a name private to `store/mod.rut` is visible
   to nothing outside it, not even ui's own `components`. The mirror
-  (`src/mount.rs`) and the wasm lane (`loader.js`'s rows wire) spell
-  the same tree by hand, and `tests/mount_lane.rs` pins manifest-lane
-  and mirror-lane binaries byte-identical through the tree.
+  (`src/mount.rs`) and the wasm lane (`loader.js`'s JSON path→source
+  map) spell the same tree by hand, and `tests/mount_lane.rs` pins
+  manifest-lane and mirror-lane binaries byte-identical through the tree.
 
 * **the manifest route.** The native lane mounts the DIRECTORY:
   the Loader over `rut/biz` reads `rut/biz/rut.jsonc` and runs the
@@ -440,7 +440,7 @@ retired; freshness is the read's job now.
 | `src/fake_dom.rs` | the host twin: a HashMap element tree with the same semantics (appendChild moves) + a virtual timer clock |
 | `src/host.rs` | the native page owner (boot/fire/advance/pump) |
 | `src/mount.rs` | the run's mount — TWO LANES over one closure: `rut_native::load_dir_with` on `rut/biz` (native) and the per-package `mirror_pkgs` mirror (wasm); both offer `web.d.rut` by hand (`web_pkg`) |
-| `index.html` / `loader.js` | the page shell: a static `#app` root + ~50 lines of JS that fetch the biz module's tree and hand over the ROWS WIRE (the `rut.mods` codec — the manifest's `mod` declarations, mirrored); the stylesheet keys ONLY lowered tokens |
+| `index.html` / `loader.js` | the page shell: a static `#app` root + ~50 lines of JS that fetch the biz module's tree and hand it over as a JSON path→source map (the manifest's `mod` declarations, mirrored); the stylesheet keys ONLY lowered tokens |
 | `gen/` | wasm-bindgen's generated browser glue (gitignored) — produced by the build recipe below, never committed |
 | `tests/store.rs` | the store's laws, DOM-free over `tests/store_probe/` (18: the 9 machine laws + the 8 atom twins + the foreign-container guard) |
 | `tests/todolist_app.rs` | the twin gate: 18 scripted runs asserting the tree AND the turn order on the lowered DOM |

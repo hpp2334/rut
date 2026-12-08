@@ -63,7 +63,9 @@ pub struct ModSource {
     pub file: String,
 }
 
-pub use edges::{child_dir, mount_edges, Child, ChildLookup, Edge, MidMiss, Refusal};
+pub use edges::{
+    child_dir, mount_edges, mount_mod_children, Child, ChildLookup, Edge, MidMiss, Refusal,
+};
 
 pub(crate) use collect::{collect_module_set, DeclKind, DeclRow};
-pub(crate) use edges::{child_probes, mount_mod_children};
+pub(crate) use edges::child_probes;

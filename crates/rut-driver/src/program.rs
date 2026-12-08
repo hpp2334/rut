@@ -364,7 +364,7 @@ impl PkgBuilder {
         }
     }
 
-    /// The `mod` children (from `parse_rows`).
+    /// The `mod` children (the mounted tree).
     pub fn children(mut self, children: BTreeMap<String, crate::mods::ModSource>) -> PkgBuilder {
         self.inner.mods = children;
         self

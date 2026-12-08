@@ -1,6 +1,6 @@
-//! The `.zip` source transport — the directory grammar over the wire.
+//! The `.zip` source transport — the directory grammar over the zip.
 //! A source zip is a package directory packed for travel: `rut.jsonc`
-//! at the archive root, the module tree under `src/`, and every dep
+//! at the source-zip root, the module tree under `src/`, and every dep
 //! riding embedded under `deps/<name>@<fp16>/` as its own source tree
 //! (`rut.jsonc` + `src/`). There is ONE artifact — the source tree.
 //! The published manifest's `[deps]` rows all spell `path` into that
@@ -11,7 +11,7 @@
 //!
 //! - **Placement** (`validate_grammar`): `.rut` code lives ONLY
 //!   under a `src/` shell; `rut.jsonc` only at a package root
-//!   (the archive root or `deps/<identity>/`); a compiled IR artifact
+//!   (the source-zip root or `deps/<identity>/`); a compiled IR artifact
 //!   is never a source-zip payload. Everything else rides inert
 //!   (README, LICENSE, tooling droppings — nothing reads them).
 //! - **Slip + hygiene**: no absolute paths, no `..`, no backslashes,
@@ -106,7 +106,7 @@ pub fn write_srczip(entries: &[(String, Vec<u8>)]) -> Result<Vec<u8>, SrcZipErro
     zip::write_archive(entries).map_err(policy)
 }
 
-/// The placement grammar: exactly one `rut.jsonc` at the archive root;
+/// The placement grammar: exactly one `rut.jsonc` at the source-zip root;
 /// every entry either rides a package root's three legal shapes
 /// (`rut.jsonc`, `src/…`, `deps/<identity>/…`) or is inert. A `.rut`
 /// outside any `src/` shell is THE refusal (the whole point of the
@@ -115,7 +115,7 @@ pub fn validate_grammar(entries: &[(String, Vec<u8>)]) -> Result<(), SrcZipError
     let roots = entries.iter().filter(|(n, _)| n == MANIFEST_NAME).count();
     if roots != 1 {
         return Err(SrcZipError(format!(
-            "a source zip carries exactly one `{MANIFEST_NAME}` at the archive root (found {roots})"
+            "a source zip carries exactly one `{MANIFEST_NAME}` at the source-zip root (found {roots})"
         )));
     }
     for (name, _) in entries {
@@ -125,7 +125,7 @@ pub fn validate_grammar(entries: &[(String, Vec<u8>)]) -> Result<(), SrcZipError
 }
 
 /// One entry's placement, walked component by component: a package
-/// root (the archive root, or inside some `deps/<identity>/`) may
+/// root (the source-zip root, or inside some `deps/<identity>/`) may
 /// carry `rut.jsonc`, descend into `src/` (anything legal under it),
 /// descend into `deps/<identity>/` (recursively a package root), or an
 /// inert file. A compiled IR artifact is never a source-zip payload:

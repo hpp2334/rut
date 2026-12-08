@@ -58,8 +58,7 @@ pub(crate) use crate::session::{Mounted, MountedBody};
 
 /// A walk's yield: the pkgs in the closure (root included) and the
 /// root's name — mount them to a run through [`RutRun::mount`], one
-/// pkg at a time (or offer a decoded archive whole with
-/// [`RutRun::pkg`]).
+/// pkg at a time (or offer a whole [`Bundle`] with [`RutRun::pkg`]).
 #[derive(Clone, Debug)]
 pub(crate) struct Walk {
     pub pkgs: Vec<Mounted>,
@@ -72,7 +71,7 @@ pub(crate) struct Walk {
 /// `SessionBuilder::bundle(..)` (a whole program) + `.host(..)` (the
 /// bodies).
 #[allow(clippy::large_enum_variant)]
-// the payloads ARE the enum: decoded bundles move as values
+// the payloads ARE the enum: whole program values move as values
 // through the graph — boxing would churn every construction/match
 // for a size win the graph never sees
 pub(crate) enum Offer<'a> {
@@ -231,8 +230,8 @@ impl RutRun {
     /// classification: the walks' yield (the pack flow's discovery
     /// engine, [`crate::run::Walk`]) and the hand mounts' builder shape
     /// (`Mounted::source(..).manifest(..)`, `Mounted::host(..)`)
-    /// enter the run here — byte carriers (a decoded archive, an
-    /// assembled source member) offer through [`RutRun::pkg`]
+    /// enter the run here — whole program values (a parsed [`Bundle`],
+    /// an assembled source member) offer through [`RutRun::pkg`]
     /// instead. First offer wins, exactly like the classification.
     pub(crate) fn mount(mut self, pkg: Mounted) -> Self {
         self.pkgs.entry(pkg.spec.clone()).or_insert(pkg);
@@ -308,9 +307,8 @@ impl RutRun {
             // written in
             let layout_for =
                 |from: &str| crate::graph::mod_inputs_of(pkg, vec![(0, from.to_string())]);
-            // the root's own uses — a source body's parse (compiled
-            // bodies carry no source; the flat shape is exactly
-            // today's check)
+            // the root's own uses — a source body's parse (every mounted
+            // body is source; the flat shape is exactly today's check)
             if let MountedBody::Source { text, is_decl } = &pkg.body {
                 let mode = if *is_decl { Mode::Decl } else { Mode::Impl };
                 // the recovering entry: the closure check wants the
@@ -329,8 +327,8 @@ impl RutRun {
                 }
             }
             // the mounted mod tree's files are units too: their `use`
-            // statements join the same closure check — whatever the
-            // body kind (a compiled root's children still ride source)
+            // statements join the same closure check — every mounted
+            // body is source
             for m in pkg.mods.values() {
                 // recovering: a file beside its syntax diags still
                 // joins the closure check

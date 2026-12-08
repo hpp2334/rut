@@ -16,7 +16,7 @@
   // url row too — so the path rows
   // are a CHOICE, not a wall: the tree checkout is this example's
   // hermetic test input (the fixture lane mounts them from the tree, the
-  // url lane seeds http only). See docs/src/reference/bundles.md (the
+  // url lane seeds http only). See docs/src/reference/source-zip.md (the
   // std-CDN section).
   //
   // THE APP'S OWN HOST PKG: `rgh_host` (this project's CLI-I/O rows) is

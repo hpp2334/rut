@@ -282,13 +282,12 @@ identity can never collide with a bare package name
 ([source packages and the source zip](source-zip.md)).
 
 A bare `use` head stays exact while one identity spells the name;
-under several, it refuses naming them all (message paraphrased — its
-emitted second clause still spells the retired ledger lane; in a source
-world the escape is your own `deps` row):
+under several, it refuses naming them all (the emitted message):
 
 ```text
 cannot resolve `util` — 2 identities of that name are mounted (`util@0123…`, `util@4567…`);
-a bare use head is ambiguous under coexistence — mount one of them under its bare name
+a bare use head is ambiguous under coexistence — mount one of them under its bare name, or
+declare the dep row your consumer reaches it through
 ```
 
 — mount the one you mean through your own `deps` row under its bare name
