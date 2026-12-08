@@ -1,4 +1,4 @@
-// core/codec.rut — the compiler-lowered intrinsic surface. A bodyless
+// builtin/codec.rut — the compiler-lowered intrinsic surface. A bodyless
 // `intrinsic fn` is legal only in the engine package: the compiler
 // lowers it by name (the host declaration lane cannot spell
 // `decode_utf8`'s tuple answer). `NAN` is an ordinary declared const

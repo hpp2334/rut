@@ -599,7 +599,7 @@ fn compile_program_inner(
     // (`reflect::Value`) is the legible origin at the lay
     let reflect_type_binds: std::collections::HashSet<(String, rut_core::IdentId)> = use_bindings
         .iter()
-        .filter(|b| b.head == crate::core::CORE_PKG && b.composed.starts_with("reflect::"))
+        .filter(|b| b.head == crate::builtin::BUILTIN_PKG && b.composed.starts_with("reflect::"))
         .map(|b| (b.file.clone(), b.leaf))
         .collect();
     // a re-exported struct carries its DECLARING unit's inherent rows too
@@ -621,7 +621,7 @@ fn compile_program_inner(
     };
     // the integer primitives' numeric methods: the lowering table is
     // compiler-owned (`rut_core::binary::prim_methods`), ambient on the
-    // primitive — `x.wrapping_add(y)` needs no `use`. The core source's
+    // primitive — `x.wrapping_add(y)` needs no `use`. The builtin source's
     // `primitive` bodies declare the same member set; the checker
     // validates the two against each other.
     for (prim, n, i) in rut_core::binary::prim_methods() {
@@ -631,7 +631,7 @@ fn compile_program_inner(
     }
     for (dep_scope, surface, _tmap, origin, head) in trait_maps.iter() {
         let dep_scope = *dep_scope;
-        // the `use core::{ X }` miss hint derives from the compiled core
+        // the `use builtin::{ X }` miss hint derives from the compiled builtin
         // surface's gated `pub` names
         if *head == sym::ENGINE_PKG {
             for f in &surface.funcs {
@@ -678,19 +678,8 @@ fn compile_program_inner(
             let row_scope = f.scope.unwrap_or(dep_scope);
             for (site, id) in sites {
                 bound_sites.insert((site.clone(), id));
-                // the core_host reflect family's namespace law (the
-                // binding half): the raw engine rows bind only inside
-                // the engine-mounted core tree — the exemption is the
-                // identity marker, never the spec string
-                if *head == crate::core::CORE_HOST_PKG
-                    && text.starts_with("reflect_")
-                    && !ctx.engine_core
-                {
-                    diags.push(Diag::new(Span::new(0, 0), super::CORE_HOST_ROWS_MSG));
-                    continue;
-                }
                 // the manifest gate's origin law: a row re-laid from
-                // core's reflect module IS the capability — the
+                // builtin's reflect module IS the capability — the
                 // importing unit binds it only when its OWN manifest
                 // declares it (whatever spelling brought the row in)
                 if f.gated_origin && !builtin_reflect {
@@ -710,10 +699,10 @@ fn compile_program_inner(
                 );
                 if let Some(file) = reexport_site(head, id) {
                     // the manifest gate's origin law: a row re-laid from
-                    // core's reflect module carries the gate (propagated
+                    // builtin's reflect module carries the gate (propagated
                     // through a chain's own marker)
                     let gated_origin = f.gated_origin
-                        || (*head == crate::core::CORE_PKG && text.starts_with("reflect::"));
+                        || (*head == crate::builtin::BUILTIN_PKG && text.starts_with("reflect::"));
                     reexport_fns.push((
                         file,
                         id,
@@ -779,7 +768,7 @@ fn compile_program_inner(
                 // name key the bodyless rows do: the lir call-site fold
                 // keys on it (both type arguments concrete → the call
                 // IS the answer)
-                if *head == crate::core::CORE_PKG && id == rut_core::sym::IS_SAME_TYPE {
+                if *head == crate::builtin::BUILTIN_PKG && id == rut_core::sym::IS_SAME_TYPE {
                     ctx.add_core_intrinsic(&site, id);
                 }
                 if let Some(file) = reexport_site(head, id) {
@@ -789,7 +778,7 @@ fn compile_program_inner(
                         .unwrap_or_else(|| ctx.intern(origin));
                     // the manifest gate's origin law (the fns lay's twin)
                     let gated_origin = g.gated_origin
-                        || (*head == crate::core::CORE_PKG && text.starts_with("reflect::"));
+                        || (*head == crate::builtin::BUILTIN_PKG && text.starts_with("reflect::"));
                     reexport_generic_fns.push((
                         file,
                         id,
@@ -805,15 +794,15 @@ fn compile_program_inner(
                 }
             }
         }
-        // core's const stays USE-GATED: the primitive names ride the
+        // builtin's const stays USE-GATED: the primitive names ride the
         // name prelude ambient by kind, its const does not — `NAN` is
-        // `use core::{NAN}` explicit. Other pkgs' consts bind where
+        // `use builtin::{NAN}` explicit. Other pkgs' consts bind where
         // their use was written (a lib module const rides its own
         // pkg's surface row; a host surface carries none — the
         // host-const lane died with calc_host). A `pub use`
         // const binding is a RE-EXPORT EDGE: the row also rides this
         // unit's own surface, spelled by the importing file's mod path
-        // (`math::PI` for a `pub use core::math::{ PI }` in
+        // (`math::PI` for a `pub use builtin::math::{ PI }` in
         // `math.rut`) — self-contained rows (consts are
         // f64-manifest rows, so the type is the universal `f64`, never
         // a scope-packed id).
@@ -837,7 +826,7 @@ fn compile_program_inner(
             let text = surface.names.name(t.name);
             let scope = t.scope.unwrap_or(dep_scope);
             let ty_id = rut_core::pack(scope, t.local);
-            // the weave's well-known core struct: the cx injection reads
+            // the weave's well-known builtin struct: the cx injection reads
             // declared-conformance rows cross for EVERY exported type, not
             // only names this file binds: a factory's return type can carry
             // a generic instantiation the consumer never spells.
@@ -867,15 +856,15 @@ fn compile_program_inner(
             if !t.is_generic {
                 ctx.add_extern_impls(ty_id, &t.impls);
             }
-            // the weave's well-known core struct: the cx injection reads
-            // the compiled core surface (no engine-minted special row),
+            // the weave's well-known builtin struct: the cx injection reads
+            // the compiled builtin surface (no engine-minted special row),
             // whether or not this file spelled the name
             if *head == sym::ENGINE_PKG
                 && text == rut_core::sym::text(rut_core::sym::RUN_CONTEXT).unwrap_or_default()
             {
                 ctx.run_context_ty = Some(ty_id);
             }
-            // core's `Future<T>` template: the weave mints struct
+            // builtin's `Future<T>` template: the weave mints struct
             // instances without a source `use`, so the template is
             // recorded whether or not this file spelled the name
             if *head == sym::ENGINE_PKG
@@ -951,11 +940,11 @@ fn compile_program_inner(
                         .collect();
                     // the manifest gate's origin law for TYPE rows: the
                     // legible origin is the re-exporter's own use
-                    // binding (the composed path names core::reflect —
+                    // binding (the composed path names builtin::reflect —
                     // core's type rows spell bare names), plus a
                     // chain's carried marker
                     let gated_origin = t.gated_origin
-                        || (*head == crate::core::CORE_PKG
+                        || (*head == crate::builtin::BUILTIN_PKG
                             && reflect_type_binds.contains(&(file.clone(), id)));
                     reexport_types.push((
                         file.clone(),
@@ -1194,7 +1183,7 @@ fn compile_program_inner(
             // core carries no `reflect` module — every qualified
             // spelling misses at the walk, exactly as the use lines do
             // (the checker's gate carries the message)
-            if !builtin_reflect && head.as_str() == crate::core::CORE_PKG {
+            if !builtin_reflect && head.as_str() == crate::builtin::BUILTIN_PKG {
                 tree.children.remove(&ctx.intern("reflect"));
             }
             // the pkg-name root binds AMBIENT: the fully-qualified
@@ -2740,7 +2729,7 @@ fn compile_program_inner(
     // A module's `pub` decl crosses the surface MOD-QUALIFIED
     // (`codec::panic`, `stacktrace::StackTrace`). A root `pub use
     // stacktrace::{ StackTrace }` lays the ROOT spelling on the same
-    // surface — the name a consumer's `use core::{ StackTrace }`
+    // surface — the name a consumer's `use builtin::{ StackTrace }`
     // binds. The rows are clones of the declaring module's rows, never
     // re-compiled.
     //

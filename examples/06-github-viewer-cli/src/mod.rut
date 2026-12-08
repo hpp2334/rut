@@ -26,7 +26,7 @@
 // crosses a `rgh_host` row, and every byte that enters (the HTTP
 // bodies) crosses the std `rut/http` lane.
 
-use core::{ decode_utf8, encode_utf8, panic };
+use builtin::{ decode_utf8, encode_utf8, panic };
 use json::{ DecodeErrorKind, DecodeJsonError, JsonReader, JsonWriter };
 use futures::{ launch_future };
 use http::{ HttpClient, Response };

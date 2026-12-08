@@ -2,10 +2,10 @@
  * Prepared cases. Each is self-contained — the host
  * provides the bundled `ink` package (the Logger) — the rest of the
  * slice (`flow`, `futures`, `async_host`, `strbuild`, `json`) mounts
- * too — the primitive `map` rides the core prelude, which is free of
+ * too — the primitive `map` rides the builtin prelude, which is free of
  * rows — and its `info` lines stream back as output. Float math is
  * the engine's own: the float primitives' members (`x.sqrt()`) and
- * core's `math` constants ride the prelude, no package.
+ * builtin's `math` constants ride the prelude, no package.
  *
  * Sources reflect TODAY's
  * surface — bindings share by reference (copy-by-value and
@@ -233,7 +233,7 @@ export const CASES: RutCase[] = [
     name: "stack trace",
     blurb: "the opt-in stack snapshot — raw frames innermost-first, lazy symbolication, the loud out-of-range trap",
     source: [
-      "use core::{ StackTrace };",
+      "use builtin::{ StackTrace };",
       "use ink::{Logger};",
       "",
       "// StackTrace::capture() is OPT-IN and cheap (a raw frame",

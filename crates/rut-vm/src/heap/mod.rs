@@ -47,7 +47,7 @@ pub struct Heap {
 
 const CELL_OVERHEAD: u64 = 24; // header + Rc box approximation
 
-/// The weak side cell's opaque payload (the `core::weak_new`
+/// The weak side cell's opaque payload (the `builtin::weak_new`
 /// rows' box): the referent's raw slot word, UNRETAINED, plus the
 /// referent's own runtime type so `weak_upgrade` seals the recovery box
 /// under it. Referent death nulls `referent` through the arena's weak
@@ -554,7 +554,7 @@ impl Heap {
         self.mint(0, CellData::Closure { func, captures }, n * 8)
     }
 
-    /// A `Weak<T>` side cell — the `core::weak_new` payload: the
+    /// A `Weak<T>` side cell — the `builtin::weak_new` payload: the
     /// referent's raw slot word (tagged for store entries), UNRETAINED
     /// (a weak never keeps its referent alive), plus the referent's
     /// runtime type (what `weak_upgrade` seals the recovery box under).

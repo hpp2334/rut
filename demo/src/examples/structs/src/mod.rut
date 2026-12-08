@@ -21,7 +21,7 @@
 // declared initializer — that initializer is the field's one writer;
 // methods only read it.
 
-use core::{ panic };
+use builtin::{ panic };
 use ink::{ Logger };
 
 struct Counter {

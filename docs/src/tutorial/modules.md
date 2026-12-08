@@ -79,7 +79,7 @@ is **ambient**: no `use` needed. Everything a program *calls* —
 `capture_stacktrace` with its `StackTrace` struct, the constant
 `NAN` — plus every opt-in struct (the disposal context
 `DisposalContext`, the async pair, the weak reference `Weak`) —
-resolves only through `use core::{ .. }`, like any package name.
+resolves only through `use builtin::{ .. }`, like any package name.
 Package names from your manifest are imported the same way; an unused
 name in a `use` is a lint, not an error, while a name the target
 doesn't export is rejected at the use line itself —

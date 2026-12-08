@@ -41,7 +41,7 @@ pub fn matches_pkg(f: &File, pkg: &str) -> bool {
 /// The `Option<String>` stamp comparison: an unowned asking file keeps
 /// only unowned rows. THE SURVIVING CROSSINGS the compiler itself
 /// spells: the CORE package's declared `pub const` is its import-gated
-/// surface (`use core::math::{ PI }` — law 3), and the mount's word
+/// surface (`use builtin::math::{ PI }` — law 3), and the mount's word
 /// for a host file is the Decl mode (a mount stamps the mode it
 /// parsed with), so a Decl-mode file's rows answer every asker — the
 /// lib-over-host use lane (`ink`/`strbuild`/`http`/`futures`); a host
@@ -50,7 +50,7 @@ pub fn matches_pkg(f: &File, pkg: &str) -> bool {
 /// pkg's module const import errors naming the law above.
 pub fn same_pkg(asking: Option<&str>, f: &File) -> bool {
     f.stamp.mode == crate::doc::Mode::Decl
-        || f.stamp.module.as_deref() == Some(rut_driver::CORE_PKG)
+        || f.stamp.module.as_deref() == Some(rut_driver::BUILTIN_PKG)
         || f.stamp.module.as_deref() == asking
 }
 

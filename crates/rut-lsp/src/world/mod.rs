@@ -191,7 +191,7 @@ pub(crate) struct World {
 
 impl World {
     /// the world as it boots — the engine's embedded tree pre-mounted
-    /// (`core`'s source files, root first; every other std pkg rides the
+    /// (`builtin`'s source files, root first; every other std pkg rides the
     /// dep lane like any third-party lib)
     pub(crate) fn new(prelude: Vec<File>) -> World {
         let mut by_origin = HashMap::new();

@@ -273,7 +273,7 @@ fn run_logged(src: &str) -> (rut_vm::interp::Vm, Vec<String>) {
 #[test]
 fn ref_retain_and_transfer() {
     let src = r#"
-use core::{ DisposalContext };
+use builtin::{ DisposalContext };
 struct A {
     n: i32 = 0;
     [disposal] fn release(self, cx: DisposalContext) {

@@ -148,7 +148,7 @@ export class Runner {
         {
           mode: "wasm",
           banner:
-            "live — rut.wasm · the playground slice: ink, flow, futures, async_host, strbuild, json, http (the fetch lane) mounted; the core prelude rides free — float math (`x.sqrt()`, the `core::math` consts) is the engine's own",
+            "live — rut.wasm · the playground slice: ink, flow, futures, async_host, strbuild, json, http (the fetch lane) mounted; the builtin prelude rides free — float math (`x.sqrt()`, the `builtin::math` consts) is the engine's own",
         },
         api,
       );

@@ -963,8 +963,8 @@ pub mod rut_new {
 /// exactly as `rut install` writes it — `$RUT_HOME/core/`, spelled
 /// `.rut/…` (the host-relative shape the locate doors vouch)
 pub fn put_core_tree(io: &mut MemIo) {
-    for (rel, src) in rut_driver::CORE_FILES {
-        io.put(&format!(".rut/{}/{rel}", rut_driver::CORE_MIRROR), src);
+    for (rel, src) in rut_driver::BUILTIN_FILES {
+        io.put(&format!(".rut/{}/{rel}", rut_driver::BUILTIN_MIRROR), src);
     }
 }
 

@@ -23,7 +23,7 @@ use rut_lexer::span::Span;
 
 use rut_ast::{Ast, ItemRef, Vis};
 
-use crate::compile::{Seeds, CORE_HOST_ROWS_MSG, REFLECT_GATE_MSG};
+use crate::compile::{Seeds, REFLECT_GATE_MSG};
 use crate::session::{MountedBody, Session};
 
 /// A resolved module: the claim ticket into the walk's tables — the
@@ -162,7 +162,7 @@ impl<'a> GraphCompiler<'a> {
     /// The declaration-gated ensure — the use law at the graph (D5's
     /// compile-side half). Consumer `spec` may ensure and bind only
     /// the heads its manifest declares (`deps` plus the
-    /// program root's `dev-deps`; `core` rides unconditionally): a
+    /// program root's `dev-deps`; `builtin` rides unconditionally): a
     /// mounted-but-undeclared head is D5, diagnosed in place, the unit
     /// fails; an unmounted one is `ensure`'s own resolve error
     /// (NoModule — the same resolver text either way, so the miss
@@ -178,7 +178,7 @@ impl<'a> GraphCompiler<'a> {
     /// The native-module path: no rut body — synthesize
     /// a placeholder program whose bodyless funcs the embedder
     /// implements. Intrinsics (compiler-lowered) ride the same
-    /// surface. `core` rides it too: no funcs, just the native
+    /// surface. `builtin` rides it too: no funcs, just the native
     /// type/trait/fn names of the prelude.
     fn ensure_host(&mut self, spec: &str) -> Option<Unit> {
         let module = self.session.resolve(spec).ok()?;
@@ -414,10 +414,10 @@ impl<'a> GraphCompiler<'a> {
             self.ensure_use(spec, &dep)?;
             uses.push(dep);
         }
-        // the mounted core tree rides every compilation unit: the name
+        // the mounted builtin tree rides every compilation unit: the name
         // prelude is exactly the primitive items, so primitive names
-        // need no `use` (a `use core::{ .. }` statement stays legal but
-        // redundant for them), while core's `pub` names bind only when
+        // need no `use` (a `use builtin::{ .. }` statement stays legal but
+        // redundant for them), while builtin's `pub` names bind only when
         // the module's use named them — the binding loops read each
         // row's ambient bit.
         if spec != rut_core::sym::ENGINE_PKG
@@ -1043,14 +1043,14 @@ impl GraphCompiler<'_> {
             // nameability gate already answered above
             let dep_name = head_text;
             // the manifest gate (the read-the-table capability):
-            // `core::reflect` resolves only where the importing pkg's
+            // `builtin::reflect` resolves only where the importing pkg's
             // own manifest declares `builtin.reflect` — reflection
             // reads the linked program's whole table, so the
             // capability is declared at the import, reviewable as one
             // manifest diff. Source-compile only, never the wire: a
             // compiled artifact already carries the calls, and a
             // declaring dep's own units pass on their own manifest.
-            if dep_name == crate::core::CORE_PKG
+            if dep_name == crate::builtin::BUILTIN_PKG
                 && !self
                     .session
                     .resolve(spec)
@@ -1061,25 +1061,6 @@ impl GraphCompiler<'_> {
             {
                 self.diags.extend(attribute_diags(
                     vec![Diag::new(span, REFLECT_GATE_MSG)],
-                    spec,
-                    layout,
-                ));
-                ok = false;
-                continue;
-            }
-            // the core_host reflect family's namespace law (the use
-            // line): the raw identity rows are engine plumbing — the
-            // spelling is core/core_host's alone, flag or no flag (the
-            // manifest gate governs core::reflect; this governs
-            // core_host's family)
-            if dep_name == crate::core::CORE_HOST_PKG
-                && !engine_mounted
-                && names
-                    .iter()
-                    .any(|n| ast.name(n.ident).starts_with("reflect_"))
-            {
-                self.diags.extend(attribute_diags(
-                    vec![Diag::new(span, CORE_HOST_ROWS_MSG)],
                     spec,
                     layout,
                 ));
@@ -1111,16 +1092,16 @@ impl GraphCompiler<'_> {
                         continue;
                     };
                     // no root rows to read (a hand-built host surface
-                    // like `core` collects no root unit) — nothing
+                    // like `builtin` collects no root unit) — nothing
                     // validates here
                     let Some(rows) = table.get("") else { continue };
                     for n in names {
                         let text = ast.name(n.ident);
                         match rows.iter().find(|d| d.name == text) {
-                            None if dep_name == crate::core::CORE_PKG => {
+                            None if dep_name == crate::builtin::BUILTIN_PKG => {
                                 bad.push(Diag::new(
                                     span,
-                                    format!("`{text}` is not part of `core`'s exported surface"),
+                                    format!("`{text}` is not part of `builtin`'s exported surface"),
                                 ));
                             }
                             None => bad.push(Diag::new(
@@ -1274,7 +1255,7 @@ impl GraphCompiler<'_> {
         if depth > 8 || path.len() < 2 {
             return false;
         }
-        if path[0] == crate::core::CORE_PKG {
+        if path[0] == crate::builtin::BUILTIN_PKG {
             return path[1] == "reflect";
         }
         let Some(table) = self.dep_mod_table(&path[0]) else {

@@ -1,4 +1,4 @@
-//! `core` is a package: the engine surface compiled once per session,
+//! `builtin` is a package: the engine surface compiled once per session,
 //! its rows lowered by the compiler's intrinsic table. This gate proves
 //! the compiled surface — the five intrinsic structs, the codec fns,
 //! `NAN` — the hidden-slot law, the source-literal ban, and the two
@@ -8,7 +8,7 @@
 
 use rut_ast::parser::Mode;
 
-/// One source pkg over the auto core — the chain's graph. Closure and
+/// One source pkg over the auto builtin — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
 fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
     graph_of(
@@ -55,18 +55,18 @@ fn run_main(src: &str) -> i32 {
 }
 
 #[test]
-fn core_compiles_clean_and_exports_the_surface() {
-    // every public core name binds through `use core::{ .. }`: the
+fn builtin_compiles_clean_and_exports_the_surface() {
+    // every public builtin name binds through `use builtin::{ .. }`: the
     // structs, the stack snapshot pair, the codec intrinsics, and NAN
     let out = compiled(
         "app_main",
-        "use core::{ StackTrace, Weak, Future, RunContext, DisposalContext, \
+        "use builtin::{ StackTrace, Weak, Future, RunContext, DisposalContext, \
          panic, encode_utf8, decode_utf8, decode_utf8_lossy, NAN };\n\
          entry fn main() -> i32 { return 0; }\n",
     );
     assert!(
         out.diags.is_empty(),
-        "core compiles clean and every public name binds: {:?}",
+        "builtin compiles clean and every public name binds: {:?}",
         out.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
     );
 }
@@ -88,7 +88,7 @@ fn str_join_is_a_type_method_and_runs() {
 #[test]
 fn nan_is_declared_and_not_equal_to_itself() {
     assert_eq!(
-        run_main("use core::{ NAN };\nentry fn main() -> i32 {\n    if (NAN != NAN) { return 3; }\n    return 0;\n}\n"),
+        run_main("use builtin::{ NAN };\nentry fn main() -> i32 {\n    if (NAN != NAN) { return 3; }\n    return 0;\n}\n"),
         3
     );
 }
@@ -98,7 +98,7 @@ fn weak_i32_compiles_and_traps_in_new() {
     // the no-bound law: `Weak<i32>` type-checks; the engine's
     // `weak_new` row traps on a non-reference referent at run time
     let err = vm_for(
-        "use core::{ Weak };\n\
+        "use builtin::{ Weak };\n\
          entry fn main() -> i32 { let w = Weak::new(3); return 0; }\n",
     )
     .call::<_, i32>("main", ())
@@ -133,7 +133,7 @@ fn intrinsic_is_the_engine_packages_linkage_only() {
         let out = compiled("app_main", src);
         assert!(
             out.diags.iter().any(|d| d.msg
-                == "`intrinsic` is the engine package's linkage — only `core` may spell it"),
+                == "`intrinsic` is the engine package's linkage — only `builtin` may spell it"),
             "`intrinsic {what}` in a user package must be refused: {:?}",
             out.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
         );
@@ -142,7 +142,7 @@ fn intrinsic_is_the_engine_packages_linkage_only() {
 
 #[test]
 fn a_plain_bodyless_fn_names_the_explicit_lane() {
-    // the old implicit "bodyless fn in core" lane is gone: a user's
+    // the old implicit "bodyless fn in builtin" lane is gone: a user's
     // bodyless fn is told the one spelling it could have used.
     let out = compiled(
         "app_main",
@@ -174,29 +174,29 @@ fn retired_names_are_ordinary_unknown_names() {
 
     let out = compiled(
         "app_main",
-        "use core::{ Option };\n\
+        "use builtin::{ Option };\n\
          entry fn main() -> i32 { let x = Option.some(1); return 0; }\n",
     );
     assert!(
         out.diags.iter().any(|d| d
             .msg
-            .contains("`Option` is not part of `core`'s exported surface")),
+            .contains("`Option` is not part of `builtin`'s exported surface")),
         "diags: {:?}",
         out.diags
     );
 }
 
 #[test]
-fn string_join_is_not_part_of_cores_surface() {
+fn string_join_is_not_part_of_builtins_surface() {
     let out = compiled(
         "app_main",
-        "use core::{ string_join };\n\
+        "use builtin::{ string_join };\n\
          entry fn main() -> i32 { return 0; }\n",
     );
     assert!(
         out.diags.iter().any(|d| d
             .msg
-            .contains("`string_join` is not part of `core`'s exported surface")),
+            .contains("`string_join` is not part of `builtin`'s exported surface")),
         "diags: {:?}",
         out.diags
     );
@@ -205,7 +205,7 @@ fn string_join_is_not_part_of_cores_surface() {
 #[test]
 fn own_assert_helper_still_resolves() {
     let err = vm_for(
-        "use core::{ panic };\n\
+        "use builtin::{ panic };\n\
          fn assert(c: bool, m: str) { if (!c) { panic(m); } }\n\
          fn check(total: i32) { assert(total == 42, \"checksum failed\"); }\n\
          entry fn main() -> i32 { check(7); return 0; }\n",
@@ -216,7 +216,7 @@ fn own_assert_helper_still_resolves() {
     assert_eq!(err.msg, "checksum failed");
 
     let v = vm_for(
-        "use core::{ panic };\n\
+        "use builtin::{ panic };\n\
          fn assert(c: bool, m: str) { if (!c) { panic(m); } }\n\
          entry fn main() -> i32 { assert(1 == 1, \"never\"); return 5; }\n",
     )
@@ -258,7 +258,7 @@ fn named(p: &rut_core::binary::Program, base: &str) -> Vec<String> {
 fn the_five_engine_structs_carry_one_hidden_private_opaque_slot() {
     let out = compiled(
         "app_main",
-        "use core::{ StackTrace, Weak, Future, RunContext, DisposalContext };\n\
+        "use builtin::{ StackTrace, Weak, Future, RunContext, DisposalContext };\n\
          fn probe(s: StackTrace, w: Weak<i32>, f: Future<i32>, cx: RunContext, d: DisposalContext) -> i32 {\n\
              return 0;\n\
          }\n\
@@ -321,7 +321,7 @@ fn the_engine_types_have_no_source_constructor() {
         let out = compiled(
             "app_main",
             &format!(
-                "use core::{{ StackTrace, RunContext, Future }};\n\
+                "use builtin::{{ StackTrace, RunContext, Future }};\n\
                  entry fn main() -> i32 {{ {src} return 0; }}\n"
             ),
         );
@@ -339,7 +339,7 @@ fn the_engine_types_have_no_source_constructor() {
 fn the_engine_types_expose_no_source_field() {
     let out = compiled(
         "app_main",
-        "use core::{ StackTrace };\n\
+        "use builtin::{ StackTrace };\n\
          fn peek(s: StackTrace) -> i32 { return s.h; }\n\
          entry fn main() -> i32 { return 0; }\n",
     );
@@ -359,7 +359,7 @@ fn the_engine_types_expose_no_source_field() {
 fn stacktrace_capture_is_the_one_capture_entry_and_lowers_to_the_engine_row() {
     let out = compiled(
         "app_main",
-        "use core::{ StackTrace };\n\
+        "use builtin::{ StackTrace };\n\
          fn go() -> i32 {\n\
              let t = StackTrace::capture();\n\
              return t.len();\n\
@@ -384,7 +384,7 @@ fn stacktrace_capture_is_the_one_capture_entry_and_lowers_to_the_engine_row() {
         p.funcs
             .get(*func as usize)
             .and_then(|f| f.host_id)
-            .is_some_and(|id| p.interner.name(id) == "core::capture_stacktrace")
+            .is_some_and(|id| p.interner.name(id) == "builtin::capture_stacktrace")
     });
     assert!(called, "capture lowers to the engine row: {:?}", go.code);
     assert!(

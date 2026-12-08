@@ -23,8 +23,8 @@
 /// declaration the engine implements spells `intrinsic`, and that
 /// linkage is legal only under this package (the checker's package
 /// gate). The store mirror and the embedded tree answer the same
-/// name; Phase 5 flips the value to `builtin`.
-pub const ENGINE_PKG: &str = "core";
+/// name; the name is reserved against user manifests.
+pub const ENGINE_PKG: &str = "builtin";
 
 /// An interned name — an index into an [`Interner`]. Ids below
 /// `WELL_KNOWN.len()` are the pre-interned well-known table and are
@@ -218,7 +218,7 @@ pub const WELL_KNOWN: &[&str] = &[
     // `str.encode`/`bytes.decode` members' named, import-gated
     // replacements (the ambient-vocabulary law: `prelude` is
     // vocabulary, gated `pub` is action; a conversion a program CALLS
-    // resolves through `use core::{ .. }`). Appended at the END
+    // resolves through `use builtin::{ .. }`). Appended at the END
     // (interner ids are wire vocabulary — append-only, never
     // renumbered).
     "encode_utf8",       // ENCODE_UTF8
@@ -334,7 +334,7 @@ pub const JOIN: IdentId = IdentId(30);
 pub const FROM: IdentId = IdentId(31);
 pub const ZEROED: IdentId = IdentId(32);
 pub const FROM_CODE: IdentId = IdentId(33);
-// core's numeric-method names (the integer prims' `primitive` bodies) + `NAN`, core's first const — well-known so every interner
+// builtin's numeric-method names (the integer prims' `primitive` bodies) + `NAN`, builtin's first const — well-known so every interner
 // agrees on the method-table keys
 pub const WRAPPING_ADD: IdentId = IdentId(34);
 pub const WRAPPING_SUB: IdentId = IdentId(35);
@@ -481,7 +481,7 @@ pub const REMOVE: IdentId = IdentId(93);
 pub const WITH_CAPACITY: IdentId = IdentId(94);
 
 /// The text of a well-known id, if it is one — the bridge back to text at
-/// host-facing boundaries (e.g. mounting `core` into a `Session`).
+/// host-facing boundaries (e.g. mounting `builtin` into a `Session`).
 pub fn text(id: IdentId) -> Option<&'static str> {
     WELL_KNOWN.get(id.0 as usize).copied()
 }

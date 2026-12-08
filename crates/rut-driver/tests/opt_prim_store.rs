@@ -525,7 +525,7 @@ fn version_gate_rejects_stale_artifacts() {
     // the `StrBuf` boot type, the 7→8 declared-surface precedent); v9
     // was the orphan rule (the orphan-rule batch's
     // rejection addition, the 5→6 precedent); v8 was the err-channel
-    // phase 2 declared-surface change (`capture_stacktrace()` + the
+    // the capture surface (`StackTrace::capture`, the
     // `StackTrace` builtin struct + the `pos` span table);
     // v13 is the weak batch (`TyKind::Weak` + the two
     // Weak ops — new encoded vocabulary, the bump law); v14 is the

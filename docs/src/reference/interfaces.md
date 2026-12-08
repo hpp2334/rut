@@ -425,7 +425,7 @@ frame-bearing `Future<T>` and the cx per async call. The ENGINE weaves
 without them — async frames,
 the minted cx, and the fused `for..of` loops never consult user
 scope; source that SPELLS a name resolves it only through
-`use core::{ .. }` (a launcher's `f: Future<T>`,
+`use builtin::{ .. }` (a launcher's `f: Future<T>`,
 `downcast<Future<..>>`, a `cx` probe in an async body — see
 [Async and await](async.md), [host fns and declaration
 files](host-fns.md), and [the Rc heap](rc-heap.md)).

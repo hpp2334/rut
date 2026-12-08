@@ -1,4 +1,4 @@
-// core/run_context.rut — the cx protocol. The engine injects the binding
+// builtin/run_context.rut — the cx protocol. The engine injects the binding
 // `cx` into every async body; the members are the compiler's intrinsic
 // lowering over the hidden slot (one native call per checkpoint,
 // accepted).

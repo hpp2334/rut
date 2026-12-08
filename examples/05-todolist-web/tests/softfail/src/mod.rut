@@ -10,7 +10,7 @@
 // through the REAL pump and proves the boundary between data and drift:
 // a returned err leaves the page alive and the container usable; a
 // panic still kills the pump.
-use core::{ panic };
+use builtin::{ panic };
 
 struct Tally { pub hits: i64 = 0 }
 

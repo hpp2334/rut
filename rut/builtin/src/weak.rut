@@ -1,4 +1,4 @@
-// core/weak.rut — the weak reference. The engine's weak rows own the
+// builtin/weak.rut — the weak reference. The engine's weak rows own the
 // payload behind the hidden slot; the compiler lowers both members at
 // the call site. `Weak<T>` has no bound: a non-reference `T` compiles
 // and traps at run time in `Weak::new` (and a nil referent traps the

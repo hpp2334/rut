@@ -86,7 +86,7 @@ entry fn main() {
   // 0036 text is pinned here, byte for byte, on the wasm32 build.
   let pad = "";
   for (let i = 0; i < 25; i++) pad += `    let p${i} = ${i};\n`;
-  const src = `use core::{ StackTrace };
+  const src = `use builtin::{ StackTrace };
 use ink::{ Logger };
 fn c_big() -> str {
 ${pad}    let t = StackTrace::capture();
@@ -124,7 +124,7 @@ entry fn main() -> nil {
   }
 
   // the loud boundary, same on wasm32: out-of-range index traps
-  const loud = `use core::{ StackTrace };
+  const loud = `use builtin::{ StackTrace };
 fn grab() -> i32 {
     let t = StackTrace::capture();
     return t.name(9).len();

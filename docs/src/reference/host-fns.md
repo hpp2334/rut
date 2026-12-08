@@ -115,12 +115,12 @@ Rules:
   objects are the other lane: `core_host`'s `host fn` rows.
 
 Core's `pub` names — the intrinsics and the structs — are **import-gated**:
-they resolve only through `use core::{ .. }`, the way a package's names
+they resolve only through `use builtin::{ .. }`, the way a package's names
 do. Using one without the use line is a resolution miss that names the
 fix, never a bare "unknown name":
 
 ```text
-`Future` is not in scope — `use core::{ Future }`
+`Future` is not in scope — `use builtin::{ Future }`
 ```
 
 The engine's weave never consults the gate — it keys on core's

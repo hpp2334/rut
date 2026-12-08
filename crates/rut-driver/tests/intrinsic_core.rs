@@ -1,15 +1,16 @@
 //! The intrinsic type law, the surface flag, and the lowering table,
-//! proven on a small shadowing engine surface.
+//! proven on a small engine surface.
 //!
-//! `tests/data/intrinsic_core` is a package named `core` that shadows the
-//! embedded core in the test `Session`. It declares
+//! `tests/data/intrinsic_core/src/mod.rut` is a hand-built `builtin`
+//! package offered to a test `Session` (a package record, never a user
+//! manifest — the reserved name refuses manifests). It declares
 //! `pub intrinsic struct RunContext { pub fn checkpoint(self) -> u32; }`.
 //! The pins:
 //!
 //! - the compiled type carries exactly one PRIVATE `opaque` slot (the
 //!   hidden-layout law; the source declared none);
 //! - a consumer's `cx.checkpoint()` lowers to `GetF 0` + the engine's
-//!   `core::run_checkpoint` host row (the one-home lowering law);
+//!   `builtin::run_checkpoint` host row (the one-home lowering law);
 //! - a source literal of the intrinsic type is refused everywhere;
 //! - the surface linkage byte round-trips `Intrinsic` (v36);
 //! - a v35 artifact is refused at the version gate.
@@ -20,21 +21,22 @@ use rut_core::ops::Op;
 use rut_core::types::{FieldVis, TyKind, TY_OPAQUE};
 
 const CONSUMER: &str = "\
-use core::{ RunContext };\n\
+use builtin::{ RunContext };\n\
 fn probe(cx: RunContext) -> u32 {\n\
     return cx.checkpoint();\n\
 }\n\
 entry fn main() -> i32 { return 0; }\n";
 
-/// The fixture `core` pkg (the shadowing surface) walked from disk.
-fn core_pkg() -> rut_driver::Pkg {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/intrinsic_core");
-    let fixture = rut_native::dir_pkgs(&dir).expect("the intrinsic_core fixture walks");
-    fixture
-        .pkgs()
-        .first()
-        .expect("the fixture mounts one package")
-        .clone()
+/// The fixture `builtin` pkg (the small engine surface) — a hand-built
+/// package: `builtin` is reserved against user manifests, so the fixture
+/// rides the compose lane, never the walk.
+fn builtin_pkg() -> rut_driver::Pkg {
+    rut_driver::Pkg::builder(
+        "builtin",
+        include_str!("data/intrinsic_core/src/mod.rut"),
+        Mode::Impl,
+    )
+    .build()
 }
 
 fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver::GraphOutput {
@@ -50,10 +52,10 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
     }
 }
 
-/// Compile the consumer over the shadowing fixture core.
+/// Compile the consumer over the fixture builtin.
 fn compiled(src: &str) -> rut_driver::GraphOutput {
     let bundle = rut_driver::BundleBuilder::module("app", src, Mode::Impl)
-        .pkg(core_pkg())
+        .pkg(builtin_pkg())
         .build();
     graph_of(
         rut_driver::Session::builder()
@@ -63,19 +65,19 @@ fn compiled(src: &str) -> rut_driver::GraphOutput {
     )
 }
 
-/// Compile the fixture core alone — the surface-flag round-trip source.
-fn core_program() -> rut_core::binary::Program {
-    let bundle = rut_driver::Bundle::builder().pkg(core_pkg()).build();
+/// Compile the fixture builtin alone — the surface-flag round-trip source.
+fn builtin_program() -> rut_core::binary::Program {
+    let bundle = rut_driver::Bundle::builder().pkg(builtin_pkg()).build();
     let out = graph_of(
         rut_driver::Session::builder()
             .bundle(bundle)
-            .entrypoint("core")
+            .entrypoint("builtin")
             .build()
             .compile(),
     );
     assert!(
         out.diags.is_empty(),
-        "the fixture core compiles clean: {:?}",
+        "the fixture builtin compiles clean: {:?}",
         out.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
     );
     out.program.expect("linked program")
@@ -87,7 +89,7 @@ fn name_of(p: &rut_core::binary::Program, id: rut_core::IdentId) -> String {
 
 #[test]
 fn the_compiled_intrinsic_type_carries_one_private_opaque_slot() {
-    let p = core_program();
+    let p = builtin_program();
     let row = p
         .types
         .types
@@ -133,7 +135,7 @@ fn a_consumer_call_lowers_to_slot_zero_plus_the_host_row() {
         p.funcs
             .get(*func as usize)
             .and_then(|f| f.host_id)
-            .is_some_and(|id| name_of(&p, id) == "core::run_checkpoint")
+            .is_some_and(|id| name_of(&p, id) == "builtin::run_checkpoint")
     });
     assert!(
         host_called,
@@ -145,7 +147,7 @@ fn a_consumer_call_lowers_to_slot_zero_plus_the_host_row() {
 #[test]
 fn a_source_literal_of_an_intrinsic_type_is_refused() {
     let out = compiled(
-        "use core::{ RunContext };\n\
+        "use builtin::{ RunContext };\n\
          fn bad() -> RunContext {\n\
              return RunContext { };\n\
          }\n\
@@ -165,7 +167,7 @@ fn a_source_literal_of_an_intrinsic_type_is_refused() {
 
 #[test]
 fn the_surface_flag_round_trips_and_v35_is_refused() {
-    let p = core_program();
+    let p = builtin_program();
     let bytes = rut_core::binary::encode(&p);
     let decoded = rut_core::binary::decode(&bytes).expect("decode");
     let row = decoded

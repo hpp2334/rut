@@ -1,5 +1,5 @@
 //! `StackTrace::capture()` + the `StackTrace` intrinsic struct
-//! (`rut/core/src/stacktrace.rut`). The struct's hidden slot carries the
+//! (`rut/builtin/src/stacktrace.rut`). The struct's hidden slot carries the
 //! engine's opaque trace handle. The pins here:
 //!
 //! - the frame walk: RAW frames, innermost first, `[c, b, a]` order at
@@ -122,7 +122,7 @@ fn pad(n: usize) -> String {
 /// The three-deep chain, each body padded past the inline budget.
 /// Line numbers are load-bearing (pinned below).
 fn chain_src() -> String {
-    let mut s = String::from("use core::{ StackTrace };\n"); // line 1
+    let mut s = String::from("use builtin::{ StackTrace };\n"); // line 1
     s.push_str("fn c_big() -> str {\n"); // line 2
     s.push_str(&pad(25)); // lines 3..27
     s.push_str("    let t = StackTrace::capture();\n"); // line 28, col 13
@@ -146,7 +146,7 @@ fn capture_lowers_to_the_engine_row() {
         .bundle(
             rut_driver::BundleBuilder::module(
                 "test",
-                "use core::{ StackTrace };\nfn go() -> i32 {\n    let t = StackTrace::capture();\n    return t.len();\n}\nentry fn main() -> i32 {\n    return go();\n}\n",
+                "use builtin::{ StackTrace };\nfn go() -> i32 {\n    let t = StackTrace::capture();\n    return t.len();\n}\nentry fn main() -> i32 {\n    return go();\n}\n",
                 Mode::Impl,
             )
             .build(),
@@ -156,9 +156,9 @@ fn capture_lowers_to_the_engine_row() {
         .expect("the module composes");
     assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
     // the capture lowers from the intrinsic table: the call site mints
-    // the struct over the engine's `core::capture_stacktrace` row; the
+    // the struct over the engine's `builtin::capture_stacktrace` row; the
     // member is `StackTrace::len`, which reads the hidden slot and calls
-    // the `core::trace_len` row
+    // the `builtin::trace_len` row
     let p = out.graph.program.expect("linked program");
     let go = p
         .funcs
@@ -182,8 +182,8 @@ fn capture_lowers_to_the_engine_row() {
     assert_eq!(
         hosts,
         vec![
-            "core::capture_stacktrace".to_string(),
-            "core::trace_len".to_string(),
+            "builtin::capture_stacktrace".to_string(),
+            "builtin::trace_len".to_string(),
         ],
         "the two engine rows: {:?}",
         go.code
@@ -195,7 +195,7 @@ fn frame_names_order_and_depth_are_exact() {
     // a_big -> b_big -> c_big captures: [c_big, b_big, a_big, main],
     // names EXACT, depth exact — innermost first
     let full = {
-        let mut s2 = String::from("use core::{ StackTrace };\nfn c_big() -> i32 {\n");
+        let mut s2 = String::from("use builtin::{ StackTrace };\nfn c_big() -> i32 {\n");
         s2.push_str(&pad(25));
         s2.push_str("    let t = StackTrace::capture();\n");
         s2.push_str("    if (t.len() != 4) { return 10; }\n"); // c,b,a,main
@@ -250,7 +250,7 @@ fn members_report_positions_individually() {
     // line(i)/col(i) — the lazy per-index path — agree with render()'s
     // positions: frame 0 = the capture site, frame 1 = the call in main
     let main_call_line = 36; // counted: 1 use + 2 sig + 26 pad + 28 capture + 4 ifs + 33 ret + 34 brace + 35 sig + 36 call
-    let mut sum = String::from("use core::{ StackTrace };\n"); // line 1
+    let mut sum = String::from("use builtin::{ StackTrace };\n"); // line 1
     sum.push_str("fn c_big() -> i32 {\n"); // line 2
     sum.push_str(&pad(25)); // lines 3..27
     sum.push_str("    let t = StackTrace::capture();\n"); // line 28, col 13
@@ -270,7 +270,7 @@ fn members_report_positions_individually() {
 fn out_of_range_index_traps_loud() {
     // `grab` is tiny, so it checker-inlines into main — the trace has one
     // frame (see the inline-law test); the LOUD part is what's pinned:
-    let src = "use core::{ StackTrace };\nfn grab() -> i32 {\n    let t = StackTrace::capture();\n    return t.name(5).len();\n}\nentry fn main() -> i32 {\n    return grab();\n}\n";
+    let src = "use builtin::{ StackTrace };\nfn grab() -> i32 {\n    let t = StackTrace::capture();\n    return t.name(5).len();\n}\nentry fn main() -> i32 {\n    return grab();\n}\n";
     let (_flat, mut vm) = compile_vm(src);
     let err = vm.call::<_, i32>("main", ()).unwrap_err();
     assert_eq!(err.kind, rut_vm::TrapKind::IndexOutOfBounds);
@@ -286,7 +286,7 @@ fn out_of_range_index_traps_loud() {
     );
 
     // a negative index is out of range too — the index is a bug, not data
-    let src = "use core::{ StackTrace };\nfn grab() -> i32 {\n    let t = StackTrace::capture();\n    return t.line(-1);\n}\nentry fn main() -> i32 {\n    return grab();\n}\n";
+    let src = "use builtin::{ StackTrace };\nfn grab() -> i32 {\n    let t = StackTrace::capture();\n    return t.line(-1);\n}\nentry fn main() -> i32 {\n    return grab();\n}\n";
     let (_flat, mut vm) = compile_vm(src);
     let err = vm.call::<_, i32>("main", ()).unwrap_err();
     assert_eq!(err.kind, rut_vm::TrapKind::IndexOutOfBounds);
@@ -298,7 +298,7 @@ fn prim_and_ref_member_paths_flow() {
     // len/line/col are prims (arithmetic works), name is a str (content
     // compares), the trace itself is a shared cell (passes through a
     // call argument by reference and stays readable on both sides)
-    let src = r#"use core::{ StackTrace };
+    let src = r#"use builtin::{ StackTrace };
 fn read(t: StackTrace, side: i32) -> i32 {
     let p0 = 0;
     let p1 = 1;
@@ -374,7 +374,7 @@ fn capture_reflects_the_pipelines_frames_the_inline_law() {
     // statements): the capture inside it reports the frame it LANDED in
     // — `main` — with the ORIGINAL capture-site position. The trace is
     // the pipeline's truth, not the source's shape.
-    let src = "use core::{ StackTrace };\nfn tiny() -> i32 {\n    let t = StackTrace::capture();\n    if (t.len() != 1) { return 1; }\n    if (t.name(0) != \"main\") { return 2; }\n    if (t.line(0) != 3) { return 3; }\n    if (t.col(0) != 13) { return 4; }\n    return 5;\n}\nentry fn main() -> i32 {\n    return tiny();\n}\n";
+    let src = "use builtin::{ StackTrace };\nfn tiny() -> i32 {\n    let t = StackTrace::capture();\n    if (t.len() != 1) { return 1; }\n    if (t.name(0) != \"main\") { return 2; }\n    if (t.line(0) != 3) { return 3; }\n    if (t.col(0) != 13) { return 4; }\n    return 5;\n}\nentry fn main() -> i32 {\n    return tiny();\n}\n";
     assert_eq!(run_main(src), 5);
 }
 
@@ -382,7 +382,7 @@ fn capture_reflects_the_pipelines_frames_the_inline_law() {
 fn recursion_pads_every_frame() {
     // each recursive activation is a real frame; the padded body keeps
     // the checker inliner out so the count is the source's shape
-    let mut src = String::from("use core::{ StackTrace };\nfn down(n: i32) -> i32 {\n");
+    let mut src = String::from("use builtin::{ StackTrace };\nfn down(n: i32) -> i32 {\n");
     src.push_str(&pad(25));
     src.push_str("    if (n == 0) {\n        let t = StackTrace::capture();\n        return t.len() * 100 + t.name(0).len();\n    }\n");
     src.push_str("    return down(n - 1);\n");
@@ -440,7 +440,7 @@ fn render_degrades_when_stripped() {
 fn discarded_capture_releases_cleanly() {
     // `StackTrace::capture();` as a statement: the minted cell releases
     // (no leak), the run stays green under a tight heap budget
-    let mut src = String::from("use core::{ StackTrace };\nfn noiser() -> i32 {\n");
+    let mut src = String::from("use builtin::{ StackTrace };\nfn noiser() -> i32 {\n");
     src.push_str(&pad(25));
     src.push_str("    StackTrace::capture();\n");
     src.push_str("    return 3;\n");

@@ -385,7 +385,7 @@ const SNIPPETS = [
     // (`owned_by_tokens` — `opaque` stays the boot primitive's builtin type).
     {
         name: 'use opaque stays builtin',
-        src: 'use core::{ opaque };',
+        src: 'use builtin::{ opaque };',
         text: 'opaque',
         scope: 'storage.type.builtin.rut',
     },
@@ -394,13 +394,13 @@ const SNIPPETS = [
     // unchanged beneath it.
     {
         name: 'pub use prefix stays keyword',
-        src: 'pub use core::math::{ PI };',
+        src: 'pub use builtin::math::{ PI };',
         text: 'pub',
         scope: 'keyword.other.rut',
     },
     {
         name: 'pub use imported const shape',
-        src: 'pub use core::math::{ PI };',
+        src: 'pub use builtin::math::{ PI };',
         text: 'PI',
         scope: 'entity.name.type.rut',
     },
@@ -490,7 +490,9 @@ async function main() {
             checkCodeWord(tok, bad, 'str', 'storage.type.primitive.rut', 'M3 primitive');
             checkCodeWord(tok, bad, 'bytes', 'storage.type.primitive.rut', 'M3 primitive');
             checkCodeWord(tok, bad, 'opaque', 'storage.type.builtin.rut', 'M3 boot primitive');
-            checkCodeWord(tok, bad, 'builtin', 'keyword.other.rut', 'M8 decl head');
+            // `builtin` is the engine PACKAGE name, not a decl-head
+            // keyword: on the use tier it is a namespace
+            // (`use builtin::{ .. }`), so no keyword check applies.
         }
         // M4: every code-position `?` is the nullable prefix (RFC 0044 — prefix
         // only; corpus has no other `?` shape).

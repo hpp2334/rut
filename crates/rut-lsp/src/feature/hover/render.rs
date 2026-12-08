@@ -228,9 +228,9 @@ pub(crate) fn binding_markdown(b: &Binding, name: &str, ty: Option<Ty>) -> Strin
 }
 
 /// M7 — the numeric/bool primitives have no surface decl to index
-/// (`str`/`bytes`/`opaque` do, through core's `primitive`
+/// (`str`/`bytes`/`opaque` do, through builtin's `primitive`
 /// statements, and those keep their rich hover): synthesize the static
-/// blurb from rut-core's documented surface. Truthful constants only;
+/// blurb from rut-builtin's documented surface. Truthful constants only;
 /// `None` for names this table doesn't own
 pub(crate) fn render_primitive(name: &str) -> Option<String> {
     let body = match name {
@@ -241,11 +241,11 @@ pub(crate) fn render_primitive(name: &str) -> Option<String> {
             ));
         }
         "f32" => format!(
-            "{}\n\nIEEE-754 binary32 — the unsuffixed float default\n\nliterals `1.0`, `1.0f32`; the float math members are compiler-lowered (declared on the primitive's own body in core's `primitives.rut`); the constants are `core::math::{{ .. }}`",
+            "{}\n\nIEEE-754 binary32 — the unsuffixed float default\n\nliterals `1.0`, `1.0f32`; the float math members are compiler-lowered (declared on the primitive's own body in builtin's `primitives.rut`); the constants are `builtin::math::{{ .. }}`",
             code_block("f32")
         ),
         "f64" => format!(
-            "{}\n\nIEEE-754 binary64 — double precision\n\nliterals `1.0f64`; the float math members are compiler-lowered (declared on the primitive's own body in core's `primitives.rut`); the constants are `core::math::{{ .. }}`",
+            "{}\n\nIEEE-754 binary64 — double precision\n\nliterals `1.0f64`; the float math members are compiler-lowered (declared on the primitive's own body in builtin's `primitives.rut`); the constants are `builtin::math::{{ .. }}`",
             code_block("f64")
         ),
         "i8" => prim_line(name, "signed", 8, "-128 ..= 127"),
@@ -268,7 +268,7 @@ pub(crate) fn render_primitive(name: &str) -> Option<String> {
 
 fn prim_line(name: &str, signedness: &str, bits: u32, range: &str) -> String {
     format!(
-        "{}\n\n{signedness} {bits}-bit integer — {range}\n\nliterals `0`, `0{name}`; the `wrapping_*` / `saturating_*` / `checked_*` members are compiler-lowered (declared on the primitive's own body in core's `primitives.rut`)",
+        "{}\n\n{signedness} {bits}-bit integer — {range}\n\nliterals `0`, `0{name}`; the `wrapping_*` / `saturating_*` / `checked_*` members are compiler-lowered (declared on the primitive's own body in builtin's `primitives.rut`)",
         code_block(name)
     )
 }

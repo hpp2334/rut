@@ -1,4 +1,4 @@
-// core/disposal.rut — the cell-death context. The engine's drain mints
+// builtin/disposal.rut — the cell-death context. The engine's drain mints
 // the struct over the hidden slot; the surface has no members and no
 // constructor.
 pub intrinsic struct DisposalContext {}

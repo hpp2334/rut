@@ -640,10 +640,12 @@ impl Vm {
 
     /// The disposal drain's `DisposalContext`: the intrinsic struct,
     /// minted with its hidden slot 0 holding a fresh [`DisposeBox`] token
-    /// (the `core::disposal_context()` payload).
+    /// (the `builtin::disposal_context()` payload).
     fn mint_disposal_context(&self) -> Result<Slot, Trap> {
         let ty = self.find_class(DISPOSAL_CONTEXT_TYPE)?;
-        let token = self.heap.alloc_host_box(native::core::DisposeBox, None)?;
+        let token = self
+            .heap
+            .alloc_host_box(native::builtin::DisposeBox, None)?;
         let n = match self.prog.types.kind(ty) {
             TyKind::Data { fields } if !fields.is_empty() => fields.len(),
             _ => 1,

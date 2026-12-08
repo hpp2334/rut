@@ -49,7 +49,7 @@ conversions are the **gated codec fns** — `encode_utf8(s) -> bytes`,
 `decode_utf8(b) -> (?str, ?str)` (strict: success `(str, nil)`,
 failure `(nil, "invalid UTF-8 at octet {i}")`), `decode_utf8_lossy(b)
 -> str` (U+FFFD substitution) — resolving only through
-`use core::{ .. }`.
+`use builtin::{ .. }`.
 
 `bytes` indexes and iterates like a sequence: `b[i]` is the octet
 (`u8`) and `for (x of b)` walks the octets. `b.slice(from, to)` mints

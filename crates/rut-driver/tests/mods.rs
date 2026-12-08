@@ -2480,7 +2480,7 @@ fn other_file_binding_names_the_module() {
 #[test]
 fn core_fns_are_gated_per_file() {
     // the flipped law (the ambient-vocabulary flip): the fns resolve
-    // only through each FILE's own `use core::{ .. }` — the ambient
+    // only through each FILE's own `use builtin::{ .. }` — the ambient
     // bit is the vocabulary law, and a child module needs its own use
     // (dep names bind per file; core's gated names are no different)
     let pkgs = vec![
@@ -2490,7 +2490,7 @@ fn core_fns_are_gated_per_file() {
             vec![(
                 "child",
                 Vis::Pub,
-                "use core::{ panic };\npub fn go() -> i32 {\n    let s = str::join([\"a\", \"b\"]);\n    if (s != \"ab\") { panic(\"join diverged\"); }\n    return 9;\n}\n",
+                "use builtin::{ panic };\npub fn go() -> i32 {\n    let s = str::join([\"a\", \"b\"]);\n    if (s != \"ab\") { panic(\"join diverged\"); }\n    return 9;\n}\n",
             )],
         ),
     ];
@@ -2890,7 +2890,7 @@ fn marked_members_resolve_in_their_own_module() {
     // struct lives in `a`, and a later `b` data decl must not
     // steal the resolution context
     let root = "mod a;\nmod b;\nentry fn main() -> i32 { return 0; }\n";
-    let a = "use core::{ DisposalContext };\n             pub struct Row { pub n: i32; }\n             pub struct A { pub n: i32; [disposal] pub fn close(self, cx: DisposalContext) { } }\n             pub struct Rows { pub fn iterate(self, emit: fn(Row) -> bool) { emit(Row { n: 1 }); } }\n";
+    let a = "use builtin::{ DisposalContext };\n             pub struct Row { pub n: i32; }\n             pub struct A { pub n: i32; [disposal] pub fn close(self, cx: DisposalContext) { } }\n             pub struct Rows { pub fn iterate(self, emit: fn(Row) -> bool) { emit(Row { n: 1 }); } }\n";
     let b = "pub struct B { pub n: i32; }\n";
     let ds = compile_with_diags(
         &[modpkg(

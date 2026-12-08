@@ -9,7 +9,7 @@
 // positions and lowers through `lowering::lower`.
 
 use web::{ ui_get, ui_create, ui_set_text, ui_attr, ui_append, ui_remove, ui_set_input_value, ui_listen };
-use core::{ panic };
+use builtin::{ panic };
 
 // T1Root — the patch state with its framework-private tables — the
 // mount, the listener registry, the keyed diff, and retirement. The

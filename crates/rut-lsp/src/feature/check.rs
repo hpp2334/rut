@@ -26,7 +26,7 @@
 //! its (module, mod_path)-stamped file indexes; a lib body composes as
 //! a `Pkg::builder` + its mod tree, a host surface (a `.d.rut` group)
 //! lowers through `Pkg::host_surface` into real host rows (so `use
-//! ink_host::{ create_logger }` binds and type-checks); `core` never
+//! ink_host::{ create_logger }` binds and type-checks); `builtin` never
 //! composes (the engine compiles and auto-offers the embedded tree, and
 //! first-pkg-wins would let a
 //! def-store group replace it); a group that refuses to assemble
@@ -65,7 +65,7 @@ pub struct FileSrc {
 /// mod_path)-stamped file joins its module's group (first-wins per mod
 /// path — a re-walk or a bundle twin never doubles a file). Unstamped
 /// files (plain workspace entries, the server's scan) are nobody's
-/// package and stay out; `core` stays out (the engine compiles and
+/// package and stay out; `builtin` stays out (the engine compiles and
 /// auto-offers the embedded tree). Group order follows
 /// first appearance — deterministic
 /// runs; pkgs mount namespace-free, always (the mechanism died — module
@@ -78,7 +78,7 @@ pub fn groups_from_files(w: &World) -> Vec<PkgFiles> {
         let Some(module) = f.stamp.module.clone() else {
             continue;
         };
-        if module == rut_driver::CORE_PKG {
+        if module == rut_driver::BUILTIN_PKG {
             continue;
         }
         let path = f.stamp.mod_path.clone().unwrap_or_default();
@@ -317,7 +317,7 @@ fn degraded_diags(group: &PkgFiles, doc_pkg: &str) -> Option<Vec<Diag>> {
 }
 
 /// One file's degraded parse copy: every `use` naming a head the
-/// degraded world cannot offer — not `core` (the engine auto-offers
+/// degraded world cannot offer — not `builtin` (the engine auto-offers
 /// the compiled tree), not a head the doc's own package claims (the
 /// shared law `rut_lir::check::mod_head` over the group's mod-path
 /// table) — is blanked: its bytes become spaces, newlines kept. Byte-preserving

@@ -267,7 +267,7 @@ Consequences:
   names, and a chain of re-exports collapses to the original declaration.
   A module `const` rides the same edge — the row lands on the
   re-exporting module's surface (core's `pub use codec::{ NAN }` is
-  the shape; `use core::{ NAN }` resolves through it).
+  the shape; `use builtin::{ NAN }` resolves through it).
 - **The editor reads the edge.** Re-exported names complete through
   the module (`use mid::{ ⏐` offers `helper`, the detail naming the
   edge), and the imported names carry the re-export visibility.
@@ -329,7 +329,7 @@ needed for them. `str(x)` is compiler syntax folded
 before name resolution — not a prelude name (`__builtin_typeof` is
 the compiler's internal word, spellable only inside core/core_host). Everything a program
 *calls* is `core`'s `pub` surface and resolves only through
-`use core::{ .. }`: the gated names — `panic`,
+`use builtin::{ .. }`: the gated names — `panic`,
 the codec fns
 (`encode_utf8`/`decode_utf8`/`decode_utf8_lossy`),
 `capture_stacktrace` — plus every opt-in struct and the constant
@@ -440,7 +440,7 @@ declaration head, and `let` is not a module-scope item.
 > head*: inside a body, `const x = e;` is the shallow reassignment
 > opt-out; at module scope, the same keyword declares the load-time
 > constant. A dependency's module consts are ordinary load-time
-> constants: a `use` names them (core's `use core::{ NAN }`), and a
+> constants: a `use` names them (core's `use builtin::{ NAN }`), and a
 > `pub use` of one is a re-export edge on the exporter's surface —
 > there is no separate host-surface const spelling (a `.d.rut`
 > declares `pub host fn` rows only; see [Host fns and declaration

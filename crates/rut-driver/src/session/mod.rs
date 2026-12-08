@@ -23,7 +23,7 @@
 //! mount lookup) and [`Session::resolve_use`] — the USE door, which
 //! adds the nameability law on top: a mounted head passes only when
 //! the consumer DECLARES it (its manifest's `deps`, plus the
-//! program root's `dev-deps`; `core` rides unconditionally). The
+//! program root's `dev-deps`; `builtin` rides unconditionally). The
 //! mounted-but-undeclared miss is D5, the dedicated diagnostic. The
 //! sibling [`Session::own_use_head`] answers the own-package lane: a
 //! use head that is no declared dep may name the consumer's OWN
@@ -85,7 +85,7 @@ impl Session {
         // legitimate (the cut, the CDN artifact, a path dep), the
         // forgery just never gains the raw rows.
         if !pkg.engine_core
-            && (pkg.spec == crate::core::CORE_PKG || pkg.spec == crate::core::CORE_HOST_PKG)
+            && (pkg.spec == crate::builtin::BUILTIN_PKG)
             && pkg.is_engine_tree()
         {
             pkg.engine_core = true;
@@ -156,7 +156,7 @@ impl Session {
     /// [`ResolveError::NoModule`] shape; a MOUNTED head passes
     /// only when `consumer` DECLARES it — [`Session::declares`]'s
     /// allowlist — otherwise D5, the dedicated
-    /// mounted-but-undeclared diagnostic. `core` passes
+    /// mounted-but-undeclared diagnostic. `builtin` passes
     /// unconditionally: the graph already rides the prelude into every
     /// unit. `root` is the program root's spec — the one consumer whose
     /// `dev-deps` are nameable (dev tables mount only for a self-build).

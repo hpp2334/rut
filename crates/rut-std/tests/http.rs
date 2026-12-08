@@ -21,7 +21,7 @@ const PKG_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut");
 /// The awaits deliver (the answer lane): send at headers, body as
 /// the drain, stream reads per chunk.
 const SRC: &str = r#"
-use core::{ encode_utf8 };
+use builtin::{ encode_utf8 };
 use http::{ HttpClient, ClientQueryMethod };
 use http_host::net::{ http_status, http_err, http_read_err };
 use futures::launch_future;
@@ -297,7 +297,7 @@ fn a_mid_read_death_is_data_never_a_trap() {
 #[test]
 fn the_body_lane_answers_the_short_drain_after_a_mid_read_death() {
     let src = r#"
-use core::{ encode_utf8 };
+use builtin::{ encode_utf8 };
 use http::HttpClient;
 use futures::launch_future;
 use ink_host::{ create_logger, logger_log };
@@ -380,7 +380,7 @@ entry fn boot(url: str) -> nil {
 #[test]
 fn the_one_shot_law_degrades_second_takers() {
     let src = r#"
-use core::{ encode_utf8 };
+use builtin::{ encode_utf8 };
 use http::HttpClient;
 use futures::launch_future;
 use ink_host::{ create_logger, logger_log };
@@ -508,7 +508,7 @@ entry fn boot(url: str) -> nil {
 #[test]
 fn the_builder_walks_every_verb_and_header() {
     let src = r#"
-use core::{ encode_utf8 };
+use builtin::{ encode_utf8 };
 use http::{ HttpClient, ClientQueryMethod };
 use futures::launch_future;
 use ink_host::{ create_logger, logger_log };
@@ -824,7 +824,7 @@ fn a_cancelled_stream_read_aborts_the_wire() {
     });
     let url = format!("http://{addr}/abort");
     let src = r#"
-use core::{ encode_utf8 };
+use builtin::{ encode_utf8 };
 use http_host::net::{ http_send, http_read_err, http_resp_stream };
 use http_host::stream::{ http_stream_next };
 use futures::{ launch_future, sleep, LaunchedFutureHandle };

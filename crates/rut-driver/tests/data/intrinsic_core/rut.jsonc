@@ -1,6 +1,0 @@
-{
-  // intrinsic_core/ — a package named `core` that shadows the embedded
-  // core in a test Session, so the intrinsic type law (hidden slot 0, no
-  // source literal, the lowering table) is proven on a small surface.
-  "name": "core"
-}

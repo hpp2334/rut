@@ -120,7 +120,7 @@ pub enum Nat {
     /// recv = the backing array, args = [from, to, live_len]; the result
     /// is an `ArrView` cell the caller boxes as the `?[T]`
     ArrSlice,
-    /// `capture_stacktrace()`: the
+    /// `StackTrace::capture`: the
     /// frame walk — RAW frames into a fresh `StackTrace` cell at dst,
     /// no recv, no args
     CaptureTrace,

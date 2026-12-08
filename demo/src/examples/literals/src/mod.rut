@@ -2,7 +2,7 @@
 // (`[0.0f32; 1024]`).
 // Arrays `[a, b, c]` are shared heap cells (`[T]`, growable in place);
 // a repeat `[v; n]` is the zeroed/filled form. Both carry the
-// engine-woven iteration contract (`Iterable`, `iterate` in core), so
+// engine-woven iteration contract (`Iterable`, `iterate` in builtin), so
 // `a[i]`, `a.len()` and `for (x of a)` lower through the same shape.
 // `bytes` is the binary primitive — `bytes(64)` zeroes a 64-octet
 // buffer; see the bytes example for encode/decode/clone.

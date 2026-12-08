@@ -11,7 +11,7 @@
 // Plus the hover/completion smoke the survey demanded: a `?T` hover
 // (the RFC 0043 alias rendering phase 1 fixed), member hover/completion
 // through a `?Circle` let-binding (the ty_head fix), and the ambient
-// core completion (the prelude's plain bare rows) — all against the
+// builtin completion (the prelude's plain bare rows) — all against the
 // shipped binary.
 //
 // Phase 2 (lsp-features) adds the DEFINITION round trips: request
@@ -43,7 +43,7 @@
 // (rut.indexFile / rut.indexModAt / rut.parseManifest), and the dep
 // pull (set_env + rut.resolve_deps — the read-only walk over the
 // injected env). The std-zips phase then moved std OFF the ambient
-// wasm onto the dep lane for good: the core prelude is the ONE
+// wasm onto the dep lane for good: the builtin prelude is the ONE
 // ambient index, every other std pkg reaches the editor exactly the
 // way `rut new` scaffolds it — a manifest row, a lock pin, and the
 // global store — which this gate serves through a synthesized STORE
@@ -324,7 +324,7 @@ async function main() {
 
     // ---- the ambient lane is the PRELUDE's VOCABULARY (the
     // ambient-vocabulary law; std rides the dep
-    // lane now): a lone projectless doc gets the ambient core rows —
+    // lane now): a lone projectless doc gets the ambient builtin rows —
     // `opaque` completes PLAIN (no import edit rides the item) — while
     // every FN and the opt-in classes (panic, StackTrace, Weak) are
     // GATED: no bare offer, the row rides only once the doc's `use`
@@ -346,14 +346,14 @@ async function main() {
         // the ambient VOCABULARY row stays a PLAIN bare offer (`opaque`
         // binds in every unit — no import edit on it)
         const hit = bareItems.find((i) => i.label === 'opaque');
-        if (!hit) bad.push(`bare completion lacks the ambient core row 'opaque'`);
+        if (!hit) bad.push(`bare completion lacks the ambient builtin row 'opaque'`);
         else if ((hit.additionalTextEdits || []).length !== 0) {
-            bad.push(`ambient core row 'opaque' must complete plain, no import edit`);
+            bad.push(`ambient builtin row 'opaque' must complete plain, no import edit`);
         }
         // the gated rows: action is import-gated — no bare offer
         for (const absent of ['panic', 'StackTrace', 'Weak']) {
             if (labels.includes(absent))
-                bad.push(`bare completion offers the gated core row '${absent}' — the fns gate`);
+                bad.push(`bare completion offers the gated builtin row '${absent}' — the fns gate`);
         }
         // std is NOT ambient: none of its names complete for a doc that
         // declares no deps
@@ -373,8 +373,8 @@ async function main() {
     // asserted, so a stale mirror cannot serve quietly) and the
     // unpack/ tree carrying the repo sources the zips pack. The urls
     // and pins derive from the CLI template's own pin table, so a std
-    // re-cut moves this gate with it. The embedded core tree's mirror
-    // rows (`.rut/core/…`) join the deps rows — the store copies
+    // re-cut moves this gate with it. The embedded builtin tree's mirror
+    // rows (`.rut/builtin/…`) join the deps rows — the store copies
     // `rut install` writes, byte-equal to the embed. ----
     const stdZipPath = (name) => path.join(REPO, 'dist', 'std', `${name}.zip`);
     const stdPins = (() => {
@@ -464,13 +464,13 @@ async function main() {
                 fs.readFileSync(path.join(REPO, 'rut', name, 'src', 'mod.rut'), 'utf8'),
             );
         }
-        // the embedded core tree's MIRROR rows: `rut install` writes the
-        // package under the store root (`.rut/core/…` — the
+        // the embedded builtin tree's MIRROR rows: `rut install` writes the
+        // package under the store root (`.rut/builtin/…` — the
         // store-relative spelling every host anchors at the real rut
         // home), and its bytes are the repo's own tree — what the locate
         // doors vouch the embed against (any drifted copy drops the
         // jumps, never a wrong one)
-        for (const pkg of ['core']) {
+        for (const pkg of ['builtin']) {
             const dir = path.join(REPO, 'rut', pkg);
             files.set(
                 `.rut/${pkg}/rut.jsonc`,
@@ -1072,22 +1072,22 @@ async function main() {
         smokes++;
     }
 
-    // ---- the SHIPPED-BYTES pins (the core tree's store mirror through
+    // ---- the SHIPPED-BYTES pins (the builtin tree's store mirror through
     // the wasm the editor loads — the native twins live in
     // crates/rut-lsp/tests/prelude.rs:
-    // definition_on_a_core_name_jumps_to_the_vouched_store_mirror /
+    // definition_on_a_builtin_name_jumps_to_the_vouched_store_mirror /
     // a_drifted_mirror_drops_the_jump). The store fixture lays the
     // tree's files — the mirror `rut install` writes, byte-equal to the
-    // embed — so definition on a core name answers its real source file
-    // with the declaring range; a skewed copy drops every core jump (the
+    // embed — so definition on a builtin name answers its real source file
+    // with the declaring range; a skewed copy drops every builtin jump (the
     // vouch is the law through the shipped bytes too). ----
     {
-        const CORE_MIRROR = '.rut/core/src/stacktrace.rut';
+        const BUILTIN_MIRROR = '.rut/builtin/src/stacktrace.rut';
         const coreReal = fs
-            .readFileSync(path.join(REPO, 'rut', 'core', 'src', 'stacktrace.rut'), 'utf8')
+            .readFileSync(path.join(REPO, 'rut', 'builtin', 'src', 'stacktrace.rut'), 'utf8')
             .replace(/\r\n/g, '\n');
         const jump =
-            'use core::{ StackTrace };\nfn probe() -> nil {\n    let t = StackTrace();\n}\n';
+            'use builtin::{ StackTrace };\nfn probe() -> nil {\n    let t = StackTrace();\n}\n';
         const jumpAt = () => identAt(jump, /let t = StackTrace\(\);/, 'StackTrace');
         const uri = 'file:///ws/e2e-core-mirror.rut';
         const a = await std.analyze(uri, jump);
@@ -1097,12 +1097,12 @@ async function main() {
             );
         }
         const want = {
-            uri: CORE_MIRROR,
+            uri: BUILTIN_MIRROR,
             range: identAt(coreReal, /^pub intrinsic struct StackTrace \{/, 'StackTrace'),
             len: 'StackTrace'.length,
         };
         const locs = await std.definition(uri, ...jumpAt());
-        if (locs.length !== 1 || locs[0].uri !== CORE_MIRROR) {
+        if (locs.length !== 1 || locs[0].uri !== BUILTIN_MIRROR) {
             bad.push(
                 `store-mirror jump lost the store target (got ${JSON.stringify(locs.map((l) => l.uri))})`,
             );
@@ -1114,7 +1114,7 @@ async function main() {
         // the COMPANION pin: the SAME fixture with only the mirror row
         // skewed — the jump drops and the hint names the fix
         const drifted = new Map(stdStoreFiles);
-        drifted.set(CORE_MIRROR, '// a version-skewed copy\n');
+        drifted.set(BUILTIN_MIRROR, '// a version-skewed copy\n');
         const notes = [];
         const skew = await RutLsp.load(fs.readFileSync(WASM_PATH), {
             ...makeStdEnv(drifted),

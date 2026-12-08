@@ -29,7 +29,7 @@
 //! 1. any deferred offer refusal surfaces (an archive that decoded at
 //!    `Bundle::parse` but failed its per-world mount — a scope-ledger
 //!    mismatch, an ambiguous identity rebind);
-//! 2. auto-offer the toolchain's core tree (`core`) UNLESS a pkg of that
+//! 2. auto-offer the toolchain's builtin tree (`builtin`) UNLESS a pkg of that
 //!    name was offered (first-pkg-wins override; the §0.14 law made
 //!    literal);
 //! 3. close the world, mount rows — the offered pkgs mount into the
@@ -203,13 +203,13 @@ pub(crate) fn host_pkg_ctx(pkgs: &[Mounted]) -> rut_vm::interp::HostPkgContext {
         // install themselves as the pre-bound core_host family
         let mut pkg = pkg.clone();
         if !pkg.engine_core
-            && (pkg.spec == crate::core::CORE_PKG || pkg.spec == crate::core::CORE_HOST_PKG)
+            && (pkg.spec == crate::builtin::BUILTIN_PKG)
             && pkg.is_engine_tree()
         {
             pkg.engine_core = true;
         }
         if !pkg.engine_core
-            && (pkg.spec == crate::core::CORE_PKG || pkg.spec == crate::core::CORE_HOST_PKG)
+            && (pkg.spec == crate::builtin::BUILTIN_PKG)
         {
             continue;
         }
@@ -279,12 +279,15 @@ impl RutRun {
         if let Some(e) = deferred.pop() {
             return Err(e);
         }
-        // 2. auto-offer the toolchain's core tree unless the embedder
-        //    offered the same name (first-pkg-wins override): `core` is
+        // 2. auto-offer the toolchain's builtin tree unless the embedder
+        //    offered the same name (first-pkg-wins override): `builtin` is
         //    the one engine surface compiled once per session
         let mut pkgs = pkgs;
-        if !pkgs.contains_key(crate::core::CORE_PKG) {
-            pkgs.insert(crate::core::CORE_PKG.to_string(), crate::core::core_pkg());
+        if !pkgs.contains_key(crate::builtin::BUILTIN_PKG) {
+            pkgs.insert(
+                crate::builtin::BUILTIN_PKG.to_string(),
+                crate::builtin::builtin_pkg(),
+            );
         }
         // 3. close the world, mount rows
         let mut session = crate::session::Session::new();

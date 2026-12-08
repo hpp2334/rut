@@ -1,7 +1,7 @@
-// core/ty.rut — the static type question's ungated home. Identity
+// builtin/ty.rut — the static type question's ungated home. Identity
 // comparison never reads the linked program's tables (it answers at
 // compile time), so it rides NO manifest gate — the manifest gate is
-// the read-the-table face (`core::reflect`), not this word. The body
+// the read-the-table face (`builtin::reflect`), not this word. The body
 // is the honest spec, and it is also the template lane's path: a call
 // the site-fold cannot answer (a template placeholder argument) rides
 // the ordinary generic call into this body, whose `==` walks the

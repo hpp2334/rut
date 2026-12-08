@@ -606,7 +606,7 @@ fn every_admitted_key_lane_round_trips() {
 #[test]
 fn a_bytes_key_matches_a_view_key_by_content() {
     let n = run_i32(
-        "use core::{ encode_utf8 };\n\
+        "use builtin::{ encode_utf8 };\n\
          entry fn main() -> i32 {\n\
          \x20   let b = encode_utf8(\"alpha\");\n\
          \x20   let m = map<bytes, i32>{ b: 7 };\n\

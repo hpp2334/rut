@@ -35,7 +35,7 @@ Destructors are implemented, not attached. A type opts in with one
 designates):
 
 ```rut
-use core::{ DisposalContext };
+use builtin::{ DisposalContext };
 use ink::{ Logger };
 
 struct Conn { pub log: Logger; pub url: str;
@@ -67,10 +67,10 @@ closed tcp://edge
   empty today — the parameter exists so the context can grow
   additively without ever touching the marker's signature.
 - `DisposalContext` is the **import-gated** core struct:
-  `use core::{ DisposalContext };` brings it in
+  `use builtin::{ DisposalContext };` brings it in
   ([core and the swappable packages](stdlib.md)). Using it without the
   use line diagnoses
-  `` `DisposalContext` is not in scope — `use core::{ DisposalContext }` ``.
+  `` `DisposalContext` is not in scope — `use builtin::{ DisposalContext }` ``.
   The marker stands alone — there is no `Disposal` interface behind it
   and no import for the bracket word itself.
 - One marked member per struct, by the marker's own law — there is no
@@ -92,7 +92,7 @@ wrapper struct and no mint-site bookkeeping, just the body member.
 demotes any handle to a non-keeping reference:
 
 ```rut
-use core::{ Weak };
+use builtin::{ Weak };
 use ink::{ Logger };
 
 struct Tile { pub v: i32; }

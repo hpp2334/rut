@@ -124,7 +124,7 @@ pub(crate) fn members_for<'a>(
     // the member-vis gate (the compiler's law mirrored): a CLASS's
     // fields + methods declared in the type's own body gate; enum
     // variants are the enum lane's rows, and the builtin/primitive
-    // surfaces are compiler-lowered (core's plain-`fn` rows keep
+    // surfaces are compiler-lowered (builtin's plain-`fn` rows keep
     // completing)
     let record = ty.form() == TyForm::Struct;
     let mut rows: Vec<MemberRow<'a>> = Vec::new();
@@ -167,7 +167,7 @@ pub(crate) fn members_for<'a>(
 /// mounted-but-undeclared package (the D5 diagnostic) — so a
 /// transitive-only module never rides the plain offer (a plain
 /// offer the compile would reject is a trap). The ambient prelude
-/// rides unconditionally on its origin (`core` — D5's ambient
+/// rides unconditionally on its origin (`builtin` — D5's ambient
 /// arm). The set threads LIVE — the state-derived
 /// [`Stamp`](crate::world::Stamp) facts, never the state itself.
 pub(crate) fn use_exports<'a>(
@@ -204,7 +204,7 @@ pub(crate) fn use_exports<'a>(
     let Some(pkg) = before.first() else {
         // `use <cursor>`: the world's module names — every NAMED
         // package the document may NAME (the auto-import tier's
-        // `direct` gate, mirrored byte-for-byte in spirit: the core
+        // `direct` gate, mirrored byte-for-byte in spirit: the builtin
         // package passes, every other name must be a row of the
         // document's own manifest; the unnamed/stem-derived workspace
         // files stay out). A tree package speaks once, at its root.
@@ -215,7 +215,7 @@ pub(crate) fn use_exports<'a>(
             let Some(module) = f.stamp.module.as_deref() else {
                 continue;
             };
-            let direct = module == rut_driver::CORE_PKG || direct_deps.contains(module);
+            let direct = module == rut_driver::BUILTIN_PKG || direct_deps.contains(module);
             if !direct || seen.contains(&module) {
                 continue;
             }
@@ -257,7 +257,7 @@ pub(crate) fn walked_surface<'a>(
     pkg: &str,
     interior: &[String],
 ) -> (String, Vec<ExportRow<'a>>) {
-    // the import is the gate-opener, so the core `pub` gate does not
+    // the import is the gate-opener, so the builtin `pub` gate does not
     // bind here (this IS the use that names them)
     let scoped: Vec<FileId> = w
         .chain(file)

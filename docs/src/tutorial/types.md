@@ -215,7 +215,7 @@ The pieces:
   function — it can check arguments and refuse:
 
 ```rut
-use core::{ panic };
+use builtin::{ panic };
 use ink::{ Logger };
 
 struct Rect {
@@ -315,7 +315,7 @@ resource that needs explicit cleanup.
 ## Put it together
 
 ```rut
-use core::{ panic };
+use builtin::{ panic };
 use ink::{ Logger };
 
 struct Counter {

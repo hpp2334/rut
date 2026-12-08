@@ -188,11 +188,11 @@ impl HostRegistry {
             installed_scopes: std::collections::HashSet::new(),
             wakes: HostWakes::shared(),
         };
-        // THE ENGINE'S OWN ROWS: the VM seeds the `core` engine surface's
+        // THE ENGINE'S OWN ROWS: the VM seeds the `builtin` engine surface's
         // native rows (the intrinsic table's host half). An embedder
         // never registers them; `verify_against` treats the scope as
         // pre-bound.
-        let HostPkg { scope, rows } = super::native::core::pkg();
+        let HostPkg { scope, rows } = super::native::builtin::pkg();
         for (name, b) in rows {
             hosts.fns.insert(format!("{scope}::{name}"), b);
         }
@@ -274,9 +274,9 @@ impl HostRegistry {
         }
         for name in self.fns.keys() {
             // the engine's own rows are PRE-BOUND — an embedder never
-            // registers them, so an undeclared `core` row is not the
+            // registers them, so an undeclared `builtin` row is not the
             // embedder's surface lie
-            if name.split("::").next() == Some(super::native::core::SCOPE) {
+            if name.split("::").next() == Some(super::native::builtin::SCOPE) {
                 continue;
             }
             if !expected.contains_key(name) {

@@ -118,7 +118,7 @@ the fix — comments are the prose now.
   core's compiled surface unconditionally
   ([core and the swappable packages](stdlib.md)); core's own manifest
   declares its `core_host` dep. Every name still requires
-  `use core::{ .. };` per
+  `use builtin::{ .. };` per
   [core and the swappable packages](stdlib.md).
 
 ## Module trees

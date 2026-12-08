@@ -1,4 +1,4 @@
-// core/future.rut — the async handle's surface. The engine's frame
+// builtin/future.rut — the async handle's surface. The engine's frame
 // bridge is compiler-lowered: the weave mints the cell, seals the frame
 // in the hidden slot, and `await` reads that slot. The source declares
 // no field and no constructor.

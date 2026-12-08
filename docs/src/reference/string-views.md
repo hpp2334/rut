@@ -37,7 +37,7 @@ world
   one (the append fast path, the host crossing).
 
 ```rut
-use core::{ encode_utf8 };
+use builtin::{ encode_utf8 };
 use ink::{ Logger };
 
 entry fn main() {

@@ -9,7 +9,7 @@
 //
 // THE LAW:
 //   A cursor speaks JSON grammar. The shape comes from the reflection
-//   (`core::reflect`'s kind walk). The entry owns the one terminal
+//   (`builtin::reflect`'s kind walk). The entry owns the one terminal
 //   door.
 //
 // Corollaries, all binding:
@@ -40,7 +40,7 @@
 // success = (value, nil), failure = (nil, err). json polices the pair
 // on ITSELF through the pkg test suite; the engine never does.
 //
-// THE REFLECTION LAW: the standard shape comes from `core::reflect`
+// THE REFLECTION LAW: the standard shape comes from `builtin::reflect`
 // (the walker's kind walk over the linked program's own tables — pub
 // fields in declaration order, arrays, maps, enums, the leaf widths);
 // the custom shape is an `OverriddenJsonCodec` declaration (encode
@@ -100,8 +100,8 @@
 // (the walker reads and builds it through the reflect doors). No
 // container dependency: no pouch, no nmapset.
 
-use core::{ decode_utf8 };
-use core::reflect::{ Kind, Type, Value, type_of };
+use builtin::{ decode_utf8 };
+use builtin::reflect::{ Kind, Type, Value, type_of };
 use strbuild::{ StringBuilder };
 
 // ---- errors (kind enum + fixed-field struct) ----

@@ -1,4 +1,4 @@
-// core/reflect.rut — core::reflect: the linked program's own tables,
+// builtin/reflect.rut — builtin::reflect: the linked program's own tables,
 // read-only. Ordinary core source, zero magic: every door is an
 // ordinary method body, and all engine traffic rides this module's
 // intrinsic `reflect_*` rows (opaque + prims + str cross the boundary;

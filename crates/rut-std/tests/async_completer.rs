@@ -75,7 +75,7 @@ fn run_main(src: &str) -> Result<(), String> {
 #[test]
 fn a_partial_completer_mints_and_resolves() {
     let src = r#"
-use core::{ Future };
+use builtin::{ Future };
 use futures::{ launch_future, completer, Completer };
 
 async fn waiter(f: Future<?str>) -> i32 {
@@ -97,7 +97,7 @@ entry fn main() -> nil {
 #[test]
 fn a_str_completer_still_mints_and_resolves() {
     let src = r#"
-use core::{ Future };
+use builtin::{ Future };
 use futures::{ launch_future, completer, Completer };
 
 async fn waiter(f: Future<str>) -> i32 {

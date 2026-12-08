@@ -6,7 +6,7 @@
 // by literal, everywhere (module-level `const` initializers included).
 
 use ink::{ Logger };
-use core::math::{ PI };
+use builtin::math::{ PI };
 
 struct Point {
     pub x: f32;

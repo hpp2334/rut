@@ -68,7 +68,7 @@ naming the mount edge and the fix
 
 `capture_stacktrace() -> StackTrace` (core source over the `core_host`
 host row — import-gated like every core fn:
-`use core::{ capture_stacktrace, StackTrace }`) walks the frame stack
+`use builtin::{ capture_stacktrace, StackTrace }`) walks the frame stack
 and stores raw frames:
 
 - the active frame innermost, then every saved frame outward, as
@@ -161,11 +161,11 @@ the message, and (via `vm.fuel_used`, `heap_usage()`) the budget context
 ## Where the surfaces live
 
 - `panic(msg)` — the core intrinsic that raises (import-gated:
-  `use core::{ panic }`);
+  `use builtin::{ panic }`);
   the `[disposal]` marker is the cleanup surface
   ([The Rc heap and destructors](rc-heap.md)).
 - `capture_stacktrace()` and the `StackTrace` struct — import-gated
-  core names: `use core::{ capture_stacktrace, StackTrace }`
+  core names: `use builtin::{ capture_stacktrace, StackTrace }`
   ([core and the swappable
   packages](stdlib.md)).
 - The web runner surfaces the same data in its envelope: `"trap"` beside

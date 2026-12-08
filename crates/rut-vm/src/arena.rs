@@ -182,7 +182,7 @@ impl Arena {
         if let Some(boxes) = self.weak_lists.borrow_mut().remove(&word) {
             for b in boxes {
                 // a weak side cell is an Opaque store entry (the
-                // `core::weak_new` payload); its referent is the
+                // `builtin::weak_new` payload); its referent is the
                 // interior-mutable word the upgrade reads
                 let Some(entry) = store::store_entry(Slot { r: b }) else {
                     continue;

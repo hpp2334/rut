@@ -30,13 +30,13 @@ keeps anything alive, and a path through a `Weak` does not close a
 strong cycle.
 
 `Weak` is core's `pub` surface: spell
-`use core::{ Weak };` to bring the struct in
+`use builtin::{ Weak };` to bring the struct in
 ([core and the swappable packages](stdlib.md)). A bare `Weak` does not
 compile — the diagnostic is
-`` `Weak` is not in scope — `use core::{ Weak }` ``.
+`` `Weak` is not in scope — `use builtin::{ Weak }` ``.
 
 ```rut
-use core::{ Weak };
+use builtin::{ Weak };
 use ink::{ Logger };
 
 struct Node {
@@ -83,7 +83,7 @@ node 1
   `upgrade()` answers `nil`. Bind the value first:
 
   ```rut
-  use core::{ Weak };
+  use builtin::{ Weak };
   use ink::{ Logger };
 
   struct Payload { pub n: i32; }
@@ -123,7 +123,7 @@ user code** — before the dispose pin, before payload teardown. A
 dispose body that calls `upgrade()` sees `nil`, with no window:
 
 ```rut
-use core::{ DisposalContext, Weak };
+use builtin::{ DisposalContext, Weak };
 
 struct Node  { child: ?Node; }
 struct Child { back: ?Weak<Node>; 

@@ -610,7 +610,7 @@ fn impl_mode_round_trips_a_generic_primitive() {
 #[test]
 fn impl_mode_round_trips_a_primitive_float() {
     // the float math surface re-prints verbatim — the bodies are
-    // ordinary primitive members (core's `primitives.rut` shape)
+    // ordinary primitive members (builtin's `primitives.rut` shape)
     let src = "intrinsic primitive f64 {\n\
                fn sqrt(self) -> f64;\n\
                fn pow(self, y: f64) -> f64;\n\

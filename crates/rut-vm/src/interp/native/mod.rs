@@ -1,13 +1,13 @@
 //! `CallNat` natives, split by domain: `str.rs` holds
 //! the string/formatting natives, `array.rs` the sequence
 //! length/window/push/pop, `bytes.rs` the buffer copy + join, and
-//! `core.rs` the engine's built-in host rows (the trace snapshot, the
+//! `builtin.rs` the engine's built-in host rows (the trace snapshot, the
 //! weak side cell, the cx token, the disposal token).
 use super::*;
 
 mod array;
+pub(super) mod builtin;
 mod bytes;
-pub(super) mod core;
 mod float;
 mod map;
 mod reflect;
@@ -106,7 +106,7 @@ impl Vm {
             | Nat::F32Min
             | Nat::F32Max
             | Nat::F32Signum => self.call_float_nat(nat, recv, args, dst),
-            // The trace family moved behind the engine's `core` rows:
+            // The trace family moved behind the engine's `builtin` rows:
             // the compiler emits the host call, never a native. These
             // arms are unreachable vocabulary retained only until the op
             // table drops them.
@@ -117,7 +117,7 @@ impl Vm {
             | Nat::TraceCol
             | Nat::TraceRender => Err(Trap::new(
                 TrapKind::Invalid,
-                "the trace natives are `core` rows now — the compiler emits the host call",
+                "the trace natives are `builtin` rows now — the compiler emits the host call",
             )),
         }
     }

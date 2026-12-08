@@ -293,7 +293,7 @@ impl<'a> Ctx<'a> {
     /// The engine-minted `RunContext` cx record: one hidden slot —
     /// the frame edge — laid out per `rut_core::async_frame`. The NAME
     /// is core's intrinsic-struct spelling
-    /// (`rut/core/src/run_context.rut`), so the weave's injected `cx`
+    /// (`rut/builtin/src/run_context.rut`), so the weave's injected `cx`
     /// binding and the struct's members all land on this one type; its
     /// members inline as field ops in the weave and in user bodies
     /// alike.
@@ -455,7 +455,7 @@ impl<'a> Ctx<'a> {
                     return TY_OPAQUE;
                 }
                 // `Future<T>` is core's intrinsic struct for the engine's
-                // async handle: bound through `use core::{ Future }`, the
+                // async handle: bound through `use builtin::{ Future }`, the
                 // resolver instantiates the struct at the element (the
                 // weave's ABI). Exactly one parameter.
                 if name == sym::FUTURE

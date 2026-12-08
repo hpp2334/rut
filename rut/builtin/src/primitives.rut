@@ -1,4 +1,4 @@
-// core/primitives.rut — the boot primitive set. `intrinsic primitive
+// builtin/primitives.rut — the boot primitive set. `intrinsic primitive
 // <boot> { .. }` is ambient by kind: a member call needs no `use`, and
 // the name is the language's own vocabulary (never a package import).
 // The members are lowered by rut-lir; the checker validates each

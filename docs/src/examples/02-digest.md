@@ -59,7 +59,7 @@ rut — no host, no manifest — so it runs on its own, here checked
 against the algorithm's canonical test value:
 
 ```rut
-use core::{ encode_utf8 };
+use builtin::{ encode_utf8 };
 use ink::{ Logger };
 
 entry fn crc32(data: bytes) -> u32 {

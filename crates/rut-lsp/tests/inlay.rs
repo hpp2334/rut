@@ -618,7 +618,7 @@ fn the_http_chain_prices_through_the_real_members() {
     let mut s = S::boot();
     let http = include_str!("../../../rut/http/src/mod.rut");
     s.index_mod_at("rut/http/src/mod.rut", "http", "", http);
-    let src = "use core::{ decode_utf8_lossy };\nuse http::HttpClient;\nasync fn go(client: HttpClient, url: str) -> str {\n    const req = client.get(url).build();\n    let (resp, err) = await req.send();\n    if (err != nil) { return \"\"; }\n    const r = resp!;\n    const b = await resp!.body();\n    const s = decode_utf8_lossy(b);\n    return s;\n}\nasync fn drain(r: Response) -> str {\n    const b = await r.body();\n    const s = decode_utf8_lossy(b);\n    return s;\n}\n";
+    let src = "use builtin::{ decode_utf8_lossy };\nuse http::HttpClient;\nasync fn go(client: HttpClient, url: str) -> str {\n    const req = client.get(url).build();\n    let (resp, err) = await req.send();\n    if (err != nil) { return \"\"; }\n    const r = resp!;\n    const b = await resp!.body();\n    const s = decode_utf8_lossy(b);\n    return s;\n}\nasync fn drain(r: Response) -> str {\n    const b = await r.body();\n    const s = decode_utf8_lossy(b);\n    return s;\n}\n";
     let uri = "file:///t/main.rut";
     let hs = s.inlay_all(uri, src);
     assert_eq!(

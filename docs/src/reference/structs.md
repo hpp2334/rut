@@ -284,7 +284,7 @@ A struct method returning `Self` is the conventional constructor —
 syntax. A struct method can validate and refuse:
 
 ```rut
-use core::{ panic };
+use builtin::{ panic };
 use ink::{ Logger };
 
 struct Rect {

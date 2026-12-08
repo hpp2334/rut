@@ -308,7 +308,7 @@ fn origin_dir_prefixes(root: &str, of: &str) -> bool {
 /// TO the package root file's DIRECTORY — `file:///ws/app/src/mod.rut`
 /// plus `file:///ws/app/src/imp.rut` answers `imp.rut`, the dep walk's
 /// rooted plain paths the same. A non-path origin (the prelude's
-/// `core`, a store key) names no directory, so no relative path
+/// `builtin`, a store key) names no directory, so no relative path
 /// exists: `None`, and the display law answers its bare form.
 pub(crate) fn root_relative(root_origin: &str, origin: &str) -> Option<String> {
     fn path(origin: &str) -> &str {
@@ -351,7 +351,7 @@ pub(crate) fn display_of_single(w: &World, f: &File, child: &str) -> String {
 /// relative to the package root file's directory — the fact
 /// [`display_of`] answers, derived ONCE for both consumers (the
 /// world's own `mod_files` record and the render). A directory-form
-/// origin, `core` and a store key contribute none, so the bare law
+/// origin, `builtin` and a store key contribute none, so the bare law
 /// stands in.
 fn record_of(root: Option<&File>, f: &File) -> Option<String> {
     root.and_then(|root| root_relative(&root.stamp.origin, &f.stamp.origin))

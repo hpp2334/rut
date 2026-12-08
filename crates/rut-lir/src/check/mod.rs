@@ -871,7 +871,7 @@ pub struct Ctx<'a> {
     /// no text, so its names carry their exporter's spec here
     pub extern_origins: std::collections::HashMap<IdentId, String>,
     /// core's import-gated `pub` names, keyed by IdentId — a
-    /// resolution miss that hits it names the fix: `use core::{ Name }`.
+    /// resolution miss that hits it names the fix: `use builtin::{ Name }`.
     /// Filled from the compiled core surface's exported rows.
     pub pub_core: std::collections::HashSet<IdentId>,
     /// every value-lane name the mounted dep surfaces EXPORT (fns,
@@ -1202,7 +1202,7 @@ impl<'a> Ctx<'a> {
 
     /// The `core` not-in-scope diagnostic: an import-gated core `pub`
     /// name names the fix exactly —
-    /// `` `Disposal` is not in scope — `use core::{ Disposal }` ``.
+    /// `` `Disposal` is not in scope — `use builtin::{ Disposal }` ``.
     /// `None` when `n` is not one — the caller keeps its ordinary
     /// message (retired names are ordinary identifiers: they fall to
     /// the caller's plain unknown-name diagnostic). Every core name
@@ -1212,7 +1212,7 @@ impl<'a> Ctx<'a> {
     pub fn not_in_core_scope(&self, n: IdentId) -> Option<String> {
         self.pub_core.contains(&n).then(|| {
             let name = self.name(n).to_string();
-            format!("`{name}` is not in scope — `use core::{{ {name} }}`")
+            format!("`{name}` is not in scope — `use builtin::{{ {name} }}`")
         })
     }
 

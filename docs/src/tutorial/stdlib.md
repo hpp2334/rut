@@ -9,7 +9,7 @@ compilation unit, no `use` needed. Everything a program *calls* —
 `panic`, the `str`↔`bytes` codec fns,
 `capture_stacktrace` — plus every opt-in struct is core's `pub`
 surface, **import-gated**: it
-resolves only through `use core::{ .. }`. Everything else is a set of
+resolves only through `use builtin::{ .. }`. Everything else is a set of
 **swappable packages** shipped in the toolchain tree — a program that
 wants one says so: a `use` line in the source and the package's
 `deps` row in its `rut.jsonc` ([project
@@ -23,7 +23,7 @@ The reference page is [core and the swappable packages](../reference/stdlib.md).
 ### Reporting and bugs
 
 ```rut
-use core::{ panic };
+use builtin::{ panic };
 
 panic("Rect: negative extents");       // abort with a message
 ```
@@ -32,7 +32,7 @@ panic("Rect: negative extents");       // abort with a message
 over `panic` ([bugs, not flow](errors.md#panic-for-bugs-not-for-flow)):
 
 ```rut
-use core::{ panic };
+use builtin::{ panic };
 
 fn assert(c: bool, m: str) { if (!c) { panic(m); } }
 assert(total == expected, "checksum"); // abort when false
@@ -66,7 +66,7 @@ way. Pick per call site: a checksum wraps, a length checks.
 ### `str` members
 
 ```rut
-use core::{ encode_utf8 };
+use builtin::{ encode_utf8 };
 use ink::{ Logger };
 
 entry fn main() {
@@ -107,7 +107,7 @@ The text↔octet conversions are the gated codec fns — `encode_utf8`,
 `decode_utf8`, `decode_utf8_lossy` — imported like any `core` name:
 
 ```rut
-use core::{ decode_utf8, decode_utf8_lossy, encode_utf8 };
+use builtin::{ decode_utf8, decode_utf8_lossy, encode_utf8 };
 use ink::{ Logger };
 
 entry fn main() {
@@ -160,9 +160,9 @@ the total output.
 ### One gated name
 
 `NAN` is core's one root constant, deliberately name-explicit:
-`use core::{ NAN };`. The rest of the float family lives one module
-down, in core's `math` — `use core::math::{ PI }` or qualified
-`core::math::PI`.
+`use builtin::{ NAN };`. The rest of the float family lives one module
+down, in core's `math` — `use builtin::math::{ PI }` or qualified
+`builtin::math::PI`.
 
 ## `[T]` — the builtin sequence
 
@@ -346,7 +346,7 @@ the builder appends into one growable cell and copies once, at
 
 ```rut
 use ink::{ Logger };
-use core::math::{ PI };
+use builtin::math::{ PI };
 
 entry fn main() {
     let log = Logger::new("math");
@@ -455,9 +455,9 @@ byte streams — in [async: futures and await](async.md).
 ## Put it together
 
 ```rut
-use core::{ panic };
+use builtin::{ panic };
 use strbuild::{ StringBuilder };
-use core::math::{ PI };
+use builtin::math::{ PI };
 use ink::{ Logger };
 
 // assert is plain rut code now: the helper a package writes over panic

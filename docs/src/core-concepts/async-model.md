@@ -49,7 +49,7 @@ The rules:
   `RunContext`) in every async body; an async fn's parameters are
   ordinary values. It carries the frame edge: `checkpoint()` reads the
   resume state, `cancelled()` reads the frame's abort flag. The
-  `RunContext` struct is core's, import-gated (`use core::{
+  `RunContext` struct is core's, import-gated (`use builtin::{
   RunContext }`) — the weave itself never needs the import, only
   source that names the struct does.
 - **Calling does not run.** `async fn f(..) -> T` answers a

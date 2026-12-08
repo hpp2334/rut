@@ -496,7 +496,7 @@ fn mount_mod_tree(
             }
         }
     };
-    // the core's Err — a cyclic mount (the chain repeats a canonical
+    // the builtin's Err — a cyclic mount (the chain repeats a canonical
     // identity) or a failing read — ends this package's walk with ONE
     // hint naming the reason
     if let Err(e) = mount_edges(root_edges, &mut read, &mut visit) {
@@ -509,7 +509,7 @@ fn mount_mod_tree(
 }
 
 /// the index door's reply — the pushed file's own `mod` declarations,
-/// as the mount core's edge rows (the name, the declared vis)
+/// as the mount builtin's edge rows (the name, the declared vis)
 fn mod_edges(decls: Vec<crate::actor::wire::ModDecl>) -> Vec<(String, Vis)> {
     decls
         .into_iter()

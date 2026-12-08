@@ -1,7 +1,7 @@
 //! The load layer — how files ENTER the world: the read-only dep walk
 //! ([`dep_walk`], the extension's manifest walk moved into the crate),
-//! the manifest and lock bridge ([`manifest`]), and the engine's core
-//! tree ([`prelude`], core mounted at boot). Pure reads
+//! the manifest and lock bridge ([`manifest`]), and the engine's builtin
+//! tree ([`prelude`], builtin mounted at boot). Pure reads
 //! over the injected host environment — the layer never names the
 //! features above it; the session calls down into it.
 

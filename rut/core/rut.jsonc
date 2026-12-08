@@ -1,8 +1,0 @@
-{
-  // core/ — the language's own package. The engine surface is ONE
-  // package: the primitive set is ambient by kind, the engine's rows
-  // are `intrinsic` declarations lowered by the compiler, and every
-  // other name is core's `pub` surface, resolved through
-  // `use core::{ .. }`.
-  "name": "core"
-}

@@ -36,7 +36,7 @@ fn map_hovers_as_the_core_primitive() {
     ] {
         assert!(md.contains(member), "the contract row `{member}`: {md}");
     }
-    assert!(md.contains(".rut/core/src/primitives.rut"), "{md}");
+    assert!(md.contains(".rut/builtin/src/primitives.rut"), "{md}");
 }
 
 #[test]
@@ -84,11 +84,17 @@ entry fn main() -> nil {
     // the head spelling
     let hits = s.def_in(URI, src, "type Ages = map<str, i32>", 1, 12);
     assert_eq!(hits.len(), 1, "{hits:?}");
-    assert_eq!(hits[0]["uri"], ".rut/core/src/primitives.rut", "{hits:?}");
+    assert_eq!(
+        hits[0]["uri"], ".rut/builtin/src/primitives.rut",
+        "{hits:?}"
+    );
     // the member row through the alias receiver
     let hits = s.def_in(URI, src, "t.put", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
-    assert_eq!(hits[0]["uri"], ".rut/core/src/primitives.rut", "{hits:?}");
+    assert_eq!(
+        hits[0]["uri"], ".rut/builtin/src/primitives.rut",
+        "{hits:?}"
+    );
 }
 
 #[test]

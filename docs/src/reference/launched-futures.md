@@ -61,7 +61,7 @@ frame parked on a host future only observes the flag when the loop
 drives it again.
 
 ```rut
-use core::{ DisposalContext };
+use builtin::{ DisposalContext };
 
 struct Drops {
     n: u32;
@@ -148,7 +148,7 @@ beside it — the primitive that turns a plain callback into a future the
 whole `await`/`select2` vocabulary drives:
 
 ```rut
-use core::{ Future };
+use builtin::{ Future };
 use ink::{ Logger };
 use futures::{ completer, Completer, launch_future, sleep };
 

@@ -4,7 +4,7 @@
 // `next` — everything else (the client, the five verbs, the builder
 // chain, `build`, the response readbacks, the reader mint) is sync
 // construction sugar. NO `text()` (callers await `body()` then decode —
-// `decode_utf8`/`decode_utf8_lossy`, the gated core fns); NO
+// `decode_utf8`/`decode_utf8_lossy`, the gated builtin fns); NO
 // query/params struct; NO `_async` suffixes anywhere.
 //
 // THE SHAPE: the verbs hand back a `RequestBuilder`; `build()` freezes
@@ -45,7 +45,7 @@
 // the sticky `read_error()` goes non-nil and stays. Cancellation is
 // best-effort (a worker thread finishes its blocking read; the late
 // result is discarded — disclosed).
-use core::{ encode_utf8, Future };
+use builtin::{ encode_utf8, Future };
 use http_host::net::{ http_send, http_status, http_err, http_read_err, http_resp_stream };
 use http_host::stream::{ http_body, http_stream_next };
 use strbuild::{ StringBuilder };

@@ -111,7 +111,7 @@ const FRAGMENTS: &[&str] = &[
     "pub ",
     "struct ",
     "impl ",
-    "use core::{ };",
+    "use builtin::{ };",
 ];
 
 fn piece<'a>(rng: &mut Rng, text: &'a str) -> &'a str {

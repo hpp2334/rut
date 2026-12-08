@@ -1,9 +1,9 @@
-//! The ambient-vocabulary law: core's AMBIENT layer is vocabulary —
+//! The ambient-vocabulary law: builtin's AMBIENT layer is vocabulary —
 //! the boot primitives and their member contracts (the erasure
 //! primitive's statics are `opaque(..)` / `opaque::downcast<T>`) —
 //! with no `use` needed. EVERY fn is action and import-gated, and so
 //! is every opt-in struct (`StackTrace`, `Weak`, the async pair): a
-//! bare spelling names the `use core::{ .. }` fix. The type-name
+//! bare spelling names the `use builtin::{ .. }` fix. The type-name
 //! string itself is `opaque` since phase 2 (interner/boot/
 //! crossing in lockstep); the old boot/free call spellings are gone
 //! (their removal is pinned in `the_old_spellings_are_gone` below).
@@ -89,7 +89,7 @@ fn the_ambient_prelude_binds_the_vocabulary_beyond_the_gated_names() {
 
 /// The import-gated core names (core's `pub` surface):
 /// EVERY fn and every opt-in struct resolves ONLY through
-/// `use core::{ .. }` — the bare spelling names the fix exactly —
+/// `use builtin::{ .. }` — the bare spelling names the fix exactly —
 /// while the engine's weave never consults user scope: the fused
 /// `for..of` over `[i32]` above and every launched host frame
 /// run with no import at all. The trait ERA is gone: `impl I for T`
@@ -106,16 +106,16 @@ fn the_gated_names_require_the_import() {
         ("struct C { }\nimpl Iterable<i32> for C { fn iterate(self, emit: fn(i32) -> bool) { } }\nentry fn main() -> i32 { for (let v of C { }) { } return 0; }\n", "expected a declaration, found `impl`"),
         ("fn f(cx: RunContext) -> i32 { return cx.checkpoint() as i32; }\nentry fn main() -> i32 { return f(nil); }\n", "`RunContext` is not in scope"),
         ("fn make() -> ?Future<nil> { return nil; }\nentry fn main() -> i32 { let f = make(); return 0; }\n", "`Future` is not in scope"),
-        ("use core::{ Future };\nfn make() -> ?Future<nil> { return nil; }\nentry fn main() -> i32 { let f = make(); return 0; }\n", ""),
+        ("use builtin::{ Future };\nfn make() -> ?Future<nil> { return nil; }\nentry fn main() -> i32 { let f = make(); return 0; }\n", ""),
         // the ambient-vocabulary flip: EVERY fn gates, the snapshot
         // struct with it — the miss spells the exact use fix
-        ("entry fn main() -> i32 { panic(\"x\"); return 0; }\n", "`panic` is not in scope — `use core::{ panic }`"),
+        ("entry fn main() -> i32 { panic(\"x\"); return 0; }\n", "`panic` is not in scope — `use builtin::{ panic }`"),
         ("entry fn main() -> i32 { let s = string_join([\"a\", \"b\"]); return s.len() as i32; }\n", "unknown function `string_join`"),
         // the free `capture_stacktrace` fn is gone: the capture entry is
         // the type method, so the old spelling is an unknown fn
         ("entry fn main() -> i32 { let t = capture_stacktrace(); return t.len(); }\n", "unknown function `capture_stacktrace`"),
-        ("fn f(t: StackTrace) -> i32 { return t.len(); }\nentry fn main() -> i32 { return f(nil); }\n", "`StackTrace` is not in scope — `use core::{ StackTrace }`"),
-        ("entry fn main() -> i32 { let b = encode_utf8(\"\"); return b.len(); }\n", "`encode_utf8` is not in scope — `use core::{ encode_utf8 }`"),
+        ("fn f(t: StackTrace) -> i32 { return t.len(); }\nentry fn main() -> i32 { return f(nil); }\n", "`StackTrace` is not in scope — `use builtin::{ StackTrace }`"),
+        ("entry fn main() -> i32 { let b = encode_utf8(\"\"); return b.len(); }\n", "`encode_utf8` is not in scope — `use builtin::{ encode_utf8 }`"),
     ] {
         let out = compile(src);
         if !name.is_empty() {
@@ -138,7 +138,7 @@ fn the_gated_names_require_the_import() {
 
     // with the imports: the gated fns compile and run
     let v = run_main(
-        "use core::{ panic };\n\
+        "use builtin::{ panic };\n\
          entry fn main() -> i32 {\n\
              let s = str::join([\"a\", \"b\"]);\n\
              if (s != \"ab\") { panic(\"join diverged\"); }\n\
@@ -151,7 +151,7 @@ fn the_gated_names_require_the_import() {
     // either — the member call is ordinary code (v31: the designated
     // `[iterable]` member is gone, for-of takes a sequence only)
     let v = run_main(
-        "use core::{ Future };\n         struct CountUp { n: i32 = 0; \n fn new(n: i32) -> Self { return Self { n: n }; } \n\n             fn iterate(self, emit: fn(i32) -> bool) {\n                 for (let i = 1; i <= self.n; i += 1) { if (!emit(i)) { return; } }\n             }\n         }\n         struct Acc { total: i32 = 0; }\n         entry fn main() -> i32 {\n             let acc: ?Acc = Acc { };\n             CountUp::new(4).iterate(fn (v: i32) -> bool { acc!.total = acc!.total + v; return true; });\n             return acc!.total;\n         }\n",
+        "use builtin::{ Future };\n         struct CountUp { n: i32 = 0; \n fn new(n: i32) -> Self { return Self { n: n }; } \n\n             fn iterate(self, emit: fn(i32) -> bool) {\n                 for (let i = 1; i <= self.n; i += 1) { if (!emit(i)) { return; } }\n             }\n         }\n         struct Acc { total: i32 = 0; }\n         entry fn main() -> i32 {\n             let acc: ?Acc = Acc { };\n             CountUp::new(4).iterate(fn (v: i32) -> bool { acc!.total = acc!.total + v; return true; });\n             return acc!.total;\n         }\n",
     );
     assert_eq!(v, 10);
 }

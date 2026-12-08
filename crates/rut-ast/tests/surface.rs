@@ -3,7 +3,7 @@
 //! `pub host struct Location { .. }`), and `intrinsic primitive <boot>
 //! { .. }` is the ambient boot vocabulary — a TOP-LEVEL item, ambient
 //! by kind, taking no visibility and no modifiers. A bodyless `pub fn`
-//! is core's compiler-lowered intrinsic surface: legal in an
+//! is builtin's compiler-lowered intrinsic surface: legal in an
 //! implementation file as well as a declaration file.
 //! `builtin`/`prelude` are gone.
 
@@ -338,7 +338,7 @@ fn primitive_parses_as_a_top_level_item() {
 #[test]
 fn a_zero_member_primitive_parses() {
     // an empty body stays legal grammar (bool/nil declare no members
-    // in core)
+    // in builtin)
     let (doc, diags) = parse("intrinsic primitive f64 { }\n", Mode::Impl);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
@@ -750,7 +750,7 @@ fn declaration_struct_refuses_bracket_markers() {
     );
 }
 
-// ---- the bodiless fn (Decl + core's Impl intrinsic) ----
+// ---- the bodiless fn (Decl + builtin's Impl intrinsic) ----
 
 #[test]
 fn bodiless_signatures_parse_clean_in_both_modes() {
@@ -772,13 +772,13 @@ fn bodiless_signatures_parse_clean_in_both_modes() {
     );
     assert!(f.closed, "the `;` closed the signature");
 
-    // Impl mode: a bodyless `pub fn` is core's compiler-lowered
-    // intrinsic surface (the checker restricts it to `core`).
+    // Impl mode: a bodyless `pub fn` is builtin's compiler-lowered
+    // intrinsic surface (the checker restricts it to `builtin`).
     let (doc, diags) = parse("pub fn panic(msg: str) -> nil;\n", Mode::Impl);
     let ast = doc.ast();
     assert!(
         diags.is_empty(),
-        "a core intrinsic signature must parse clean: {diags:?}"
+        "a builtin intrinsic signature must parse clean: {diags:?}"
     );
     let items = ast.root().items(ast);
     let ItemRef::Fn(fh) = items[0] else {
@@ -965,31 +965,27 @@ fn host_fn_terminates_on_malformed() {
     }
 }
 
-/// The toolchain's surface files are conformance material: `rut/core`
-/// is ordinary SOURCE (Impl mode; `core.d.rut` is gone), the host
+/// The toolchain's surface files are conformance material: `rut/builtin`
+/// is ordinary SOURCE (Impl mode; a declaration file is gone), the host
 /// packages' declaration files parse in Decl mode, and the corpus
 /// parses clean like the examples do.
 #[test]
 fn std_surface_parses_clean() {
     let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../rut");
-    // core is a lib whose source tree is the surface — no declaration
-    // file at its root
-    let core_decl = root.join("core/src/core.d.rut");
+    // builtin is a lib whose source tree is the surface — no
+    // declaration file at its root
+    let decl = root.join("builtin/src/core.d.rut");
     assert!(
-        !core_decl.exists(),
-        "rut/core/src/core.d.rut is gone — core is a source tree"
+        !decl.exists(),
+        "rut/builtin is a source tree — no declaration file at its root"
     );
     assert!(
-        root.join("core/src/mod.rut").exists(),
-        "the core source tree landed"
-    );
-    assert!(
-        !root.join("core_host").exists(),
-        "rut/core_host is gone — the engine surface is the one `core` package"
+        root.join("builtin/src/mod.rut").exists(),
+        "the builtin source tree landed"
     );
     // the capture entry is the type method, spelled in the engine
     // surface (the free `capture_stacktrace` fn does not exist)
-    let stacktrace = std::fs::read_to_string(root.join("core/src/stacktrace.rut")).unwrap();
+    let stacktrace = std::fs::read_to_string(root.join("builtin/src/stacktrace.rut")).unwrap();
     let (doc, diags) = parse(&stacktrace, Mode::Impl);
     assert!(diags.is_empty(), "stacktrace.rut parses clean: {diags:?}");
     let printed = AstPrinter::text_of(doc.ast(), doc.text(doc.span()));

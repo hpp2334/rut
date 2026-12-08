@@ -380,7 +380,7 @@ fn boxed_opt_mint_unchanged() {
 #[test]
 fn disposal_record_keeps_its_mint_plain_struct_still_elides() {
     let disposal_src = r#"
-        use core::{ DisposalContext };
+        use builtin::{ DisposalContext };
         struct A { pub n: i32 = 0; 
  [disposal] fn dispose_a(self, cx: DisposalContext) { } }
         entry fn main() -> i32 {

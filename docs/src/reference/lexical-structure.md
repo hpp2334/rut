@@ -75,7 +75,7 @@ Contextual words — ordinary identifiers elsewhere:
 | `primitive` | core's ambient boot vocabulary — `primitive <boot> { .. }`, a top-level item legal only in `core` ([host fns](host-fns.md)) |
 | `disposal` | the one bracket marker — `[disposal] fn` designates a body method as the cell-death hook (before visibility: `[disposal] pub fn ..`); the set is closed and engine-owned, every other bracket word refused ([interfaces](interfaces.md)) |
 
-`panic(msg)` is an import-gated core fn — `use core::{ panic };`
+`panic(msg)` is an import-gated core fn — `use builtin::{ panic };`
 resolves it — not a keyword.
 
 There is NO reserved-word hard-ban left: every word the lexer scans is
@@ -100,7 +100,7 @@ Two separators, one law:
 
 | token | role | spells |
 |---|---|---|
-| `::` | the path separator — segments of any **name-resolution** path | use paths, module positions, enum members, associated fns, dep module paths: `use pkg::a::b::{ C }`, `Light::Green`, `Rect::new(..)`, `core::math::PI` |
+| `::` | the path separator — segments of any **name-resolution** path | use paths, module positions, enum members, associated fns, dep module paths: `use pkg::a::b::{ C }`, `Light::Green`, `Rect::new(..)`, `builtin::math::PI` |
 | `.` | **value access** on an expression | fields, instance methods, tuple indices: `p.x`, `v.push(..)`, `t.0` |
 
 A path never spells `.`; a value access never spells `::`. Qualified

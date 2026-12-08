@@ -1,10 +1,10 @@
-//! The engine's embedded core tree — `core`, the ambient package. The
-//! engine auto-offers the compiled core package to every compilation
+//! The engine's embedded builtin tree — `builtin`, the ambient package. The
+//! engine auto-offers the compiled builtin package to every compilation
 //! unit; the editor keeps the same tree in the world so every name
-//! resolves to its real source file (`core`'s `mod.rut` + children).
+//! resolves to its real source file (`builtin`'s `mod.rut` + children).
 //!
 //! The tree mirrors to the store exactly as `rut install` writes it
-//! (`$RUT_HOME/core/`, spelled `.rut/…` here so every host anchors them
+//! (`$RUT_HOME/builtin/`, spelled `.rut/…` here so every host anchors them
 //! at the real rut home). Each mounted file carries its OWN store-path
 //! origin — the world keys files per origin — while the bare package
 //! name rides the `module` stamp. The locate doors VOUCH every embedded
@@ -13,7 +13,7 @@
 
 use crate::env;
 use crate::world::{File, Lane, Stamp};
-use rut_driver::{CORE_FILES, CORE_MIRROR, CORE_PKG};
+use rut_driver::{BUILTIN_FILES, BUILTIN_MIRROR, BUILTIN_PKG};
 
 /// one embedded file's store-relative path — `.rut/` + the package
 /// mirror dir + the file's own relative path
@@ -23,20 +23,20 @@ pub(crate) fn store_path(mirror: &str, rel: &str) -> String {
 
 /// every embedded file's store-relative path (the tree's rows)
 fn mirror_paths() -> impl Iterator<Item = String> {
-    CORE_FILES
+    BUILTIN_FILES
         .iter()
-        .map(|(rel, _)| store_path(CORE_MIRROR, rel))
+        .map(|(rel, _)| store_path(BUILTIN_MIRROR, rel))
 }
 
 /// does `uri` name one of the embedded tree's store copies? The locate
-/// vouch keys on this set — a jump into any real core file rides the
+/// vouch keys on this set — a jump into any real builtin file rides the
 /// same store guard.
 pub(crate) fn is_mirror_path(uri: &str) -> bool {
     mirror_paths().any(|p| p == uri)
 }
 
 /// the store mirror's vouch — EVERY embedded file's copy must byte-equal
-/// the tree's bytes, or the locate doors drop the core rows: a wrong jump
+/// the tree's bytes, or the locate doors drop the builtin rows: a wrong jump
 /// is worse than none (the dep store's own meta-vouch law). No env at
 /// all: no copies to vouch, the rows drop.
 pub(crate) fn mirror_ok(io: Option<&dyn env::Io>) -> bool {
@@ -44,10 +44,10 @@ pub(crate) fn mirror_ok(io: Option<&dyn env::Io>) -> bool {
         return false;
     };
     let copied = |rel: &str, src: &str| {
-        io.read(&store_path(CORE_MIRROR, rel))
+        io.read(&store_path(BUILTIN_MIRROR, rel))
             .is_some_and(|bytes| bytes == src.as_bytes())
     };
-    CORE_FILES.iter().all(|(rel, src)| copied(rel, src))
+    BUILTIN_FILES.iter().all(|(rel, src)| copied(rel, src))
 }
 
 /// the file-module path a source file sits at: `src/mod.rut` is the
@@ -67,7 +67,7 @@ fn mod_path_of(rel: &str) -> Option<String> {
 /// file's module path, and the parse mode the store path's filename
 /// convention names.
 fn tree_file(lane: Lane, pkg: &str, rel: &str, src: &str, mod_path: Option<String>) -> File {
-    let path = store_path(CORE_MIRROR, rel);
+    let path = store_path(BUILTIN_MIRROR, rel);
     File::from_src(
         Stamp {
             lane,
@@ -81,14 +81,14 @@ fn tree_file(lane: Lane, pkg: &str, rel: &str, src: &str, mod_path: Option<Strin
     )
 }
 
-/// the prelude's world files — the core tree's source files (root first,
+/// the prelude's world files — the builtin tree's source files (root first,
 /// so `files[0]` stays the package root). The manifest rows are store
 /// files, not world files, and stay out of the index.
 pub fn index() -> Vec<File> {
-    let mut core: Vec<File> = CORE_FILES
+    let mut core: Vec<File> = BUILTIN_FILES
         .iter()
         .filter(|(rel, _)| rel.ends_with(".rut"))
-        .map(|(rel, src)| tree_file(Lane::Prelude, CORE_PKG, rel, src, mod_path_of(rel)))
+        .map(|(rel, src)| tree_file(Lane::Prelude, BUILTIN_PKG, rel, src, mod_path_of(rel)))
         .collect();
     // the root module leads (`files[0]` is the package root by law)
     if let Some(root) = core

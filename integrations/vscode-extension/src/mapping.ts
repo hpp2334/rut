@@ -23,8 +23,8 @@ import type {
 // parses as-is; a walk origin (the crate's `/`-joined rooted string —
 // absolute, or the global store's `.rut/…` spelling) resolves
 // through the same env path law (`..` collapses, the store anchors at
-// the real `$RUT_HOME`) — a core tree jump target is that file's own
-// store mirror (`.rut/core/…`, the copies `rut install` writes), so
+// the real `$RUT_HOME`) — a builtin tree jump target is that file's own
+// store mirror (`.rut/builtin/…`, the copies `rut install` writes), so
 // the same anchoring serves it. Nowhere to
 // resolve: dropped
 // (never a wrong jump). A FULLY dropped answer — the wasm resolved

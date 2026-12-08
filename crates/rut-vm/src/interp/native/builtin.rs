@@ -1,10 +1,10 @@
 //! The engine surface's native rows — the host half of the intrinsic
-//! lowering table, registered under the `core` scope.
+//! lowering table, registered under the `builtin` scope.
 //!
-//! The `core` package declares the surface as `intrinsic` items
-//! (`rut/core/src/*.rut`); the bodies live HERE, in the VM:
+//! The `builtin` package declares the surface as `intrinsic` items
+//! (`rut/builtin/src/*.rut`); the bodies live HERE, in the VM:
 //! [`HostRegistry::new`](super::host::HostRegistry) seeds the rows, so an
-//! embedder never registers them, and `verify_against` treats the `core`
+//! embedder never registers them, and `verify_against` treats the `builtin`
 //! scope as pre-bound.
 //!
 //! The payloads are the opaque boxes the hidden slot carries:
@@ -224,7 +224,7 @@ mod tests {
     };
     use std::rc::Rc;
 
-    /// A program carrying one engine frame type and the core
+    /// A program carrying one engine frame type and the builtin
     /// `Future<i32>` struct row — the two shapes the mint/unbox lane
     /// trades in.
     fn future_vm() -> (Vm, u32, u32) {
@@ -331,10 +331,10 @@ mod tests {
         assert_eq!(vm.heap.arena_store().live(), 0, "no box survives");
     }
 
-    /// The `core` scope is seeded by the VM and pre-bound: an embedder's
+    /// The `builtin` scope is seeded by the VM and pre-bound: an embedder's
     /// empty surface does not make it a "surface lie".
     #[test]
-    fn the_core_scope_is_pre_bound() {
+    fn the_builtin_scope_is_pre_bound() {
         let hosts = HostRegistry::new();
         hosts.verify_against(&ExpectedHostFns::new());
     }

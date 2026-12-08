@@ -655,7 +655,7 @@ fn a_star_at_the_use_leaf_is_refused_at_the_star() {
             false,
         ),
         ("pub use pkg::*;\n", Mode::Impl, vec!["pkg"], true),
-        ("pub use core::*;\n", Mode::Decl, vec!["core"], true),
+        ("pub use builtin::*;\n", Mode::Decl, vec!["builtin"], true),
     ] {
         let (doc, diags) = parse(src, mode);
         let ast = doc.ast();
@@ -851,7 +851,7 @@ fn pub_use_parses_with_the_reexport_vis() {
         }
     }
     // Decl-mode files parse it too (a `.d.rut` surface may re-export)
-    let (doc, diags) = parse("pub use core::{ opaque };\n", Mode::Decl);
+    let (doc, diags) = parse("pub use builtin::{ opaque };\n", Mode::Decl);
     let ast = doc.ast();
     assert!(diags.is_empty(), "{diags:?}");
     match ast.root().items(ast)[0] {

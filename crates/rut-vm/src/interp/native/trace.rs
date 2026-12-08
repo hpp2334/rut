@@ -1,5 +1,5 @@
 //! The stack snapshot's engine half — the bodies behind the engine's
-//! `core` trace rows (`capture_stacktrace`, `trace_len`, `trace_name`,
+//! `builtin` trace rows (the capture row, `trace_len`, `trace_name`,
 //! `trace_line`, `trace_col`, `trace_render`).
 //!
 //! Capture is a RAW frame walk (no names, no source, no symbolication);
@@ -17,7 +17,7 @@ pub(crate) struct TraceBox {
     pub(crate) frames: Vec<TraceFrame>,
 }
 
-/// `capture_stacktrace()` — the frame walk. The ACTIVE frame is
+/// `StackTrace::capture` — the frame walk. The ACTIVE frame is
 /// innermost; each saved frame follows outward. O(depth) pushes, one
 /// payload allocation: pay-per-capture, opt-in at the raise site.
 ///

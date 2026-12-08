@@ -21,7 +21,7 @@ Rules:
   ([the host boundary](../core-concepts/host-boundary.md)).
 - Arity 0–8.
 - Calling one **runs nothing**: the call site mints a cold
-  `core::Future<T>` whose private `opaque` field holds the woven frame,
+  `builtin::Future<T>` whose private `opaque` field holds the woven frame,
   whose state field in turn holds the host cell. The body is
   driven by `await` or `launch_future` exactly like any other future.
 - The declared name itself is **never dispatched** — calling through it
@@ -97,7 +97,7 @@ Rut side, the closure's own surface is invisible — callers see a
 normal async fn (the cx is injected, never spelled):
 
 ```rut
-use core::{ encode_utf8 };
+use builtin::{ encode_utf8 };
 use futures::{ launch_future, sleep };
 
 // `fetch` is the host's async fn (the mypkg::fetch row family above);

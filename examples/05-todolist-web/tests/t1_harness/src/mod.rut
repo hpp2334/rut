@@ -17,7 +17,7 @@ use ui::components::{
     live, col, row, card, spacer, field, check,
     text, done, title, pending, muted, btn, quiet,
 };
-use core::{ panic };
+use builtin::{ panic };
 //
 // The "biz" half of this harness is tur's law: every listening widget
 // CARRIES its event mutation (on_click/on_input), the framework runs

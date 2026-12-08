@@ -369,7 +369,7 @@ pub struct Surface {
 /// The integer primitives' numeric-method lowering table: `(receiver
 /// prim, method name, intrinsic)` — one row per (prim × op). The
 /// members are declared on the integer `primitive` bodies in
-/// `rut/core/src/primitives.rut`; the checker validates the source
+/// `rut/builtin/src/primitives.rut`; the checker validates the source
 /// member set against this table and rut-lir expands the call inline
 /// off the receiver's width. AMBIENT like the primitives themselves.
 pub fn prim_methods() -> Vec<(crate::types::TypeId, IdentId, crate::ops::Intrinsic)> {
@@ -735,7 +735,7 @@ pub const MAGIC: &[u8; 4] = b"RUTC";
 /// shape's `(T, bool)` lowering and are rejected with the standard version
 /// error
 /// v8: the StackTrace surface — the
-/// `capture_stacktrace()` builtin fn + the `StackTrace` builtin struct
+/// the intrinsic surface: `StackTrace::capture` + the struct
 /// (the member contract), a declared-surface change (the 6→7
 /// precedent); the func table also serializes `pos` (pc → line/col)
 /// beside `spans`, so stale v7 artifacts are rejected with the standard
