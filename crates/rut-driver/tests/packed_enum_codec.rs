@@ -8,10 +8,9 @@
 //! session links it, verify gates it, and the entry runs. At the
 //! staged-copy rename's absence the packed enum's members spelled
 //! their neighbors' words — the consumer's own shapes mis-attributed
-//! across the boundary. (The custom-codec's DECODE half — the reader
-//! crossing into the consumer's `of_json` body — rides a separate law
-//! and is NOT pinned here: it still answers the standard record shape
-//! on this lane.)
+//! across the boundary, and the custom codec's lanes round-trip through
+//! the consumer's own `of_json` — the encode and the decode dispatch
+//! the consumer's bodies both ways.
 
 use std::cell::RefCell;
 use std::path::Path;
@@ -97,6 +96,56 @@ fn packed_run(dir: &Path) -> Vec<String> {
     let out = lines.borrow().clone();
     assert!(!out.is_empty(), "the entry must log");
     out
+}
+
+/// The consumer's OWN custom codec crosses the pack boundary BOTH
+/// ways: the encode emits the consumer's `[x, y]` array spelling
+/// (never the standard record object), and the decode dispatches the
+/// consumer's own `of_json` body through the identity law's runtime
+/// fallbacks.
+#[test]
+fn packed_custom_codec_survives_remount() {
+    let dir = rut_testkit::Scratch::new("packed-codec").join("app");
+    write_world(
+        &dir,
+        r#"use json::{ encode_json, decode_json, OverriddenJsonCodec, EncodeJsonError, DecodeJsonError, JsonReader, JsonWriter };
+use ink::{ Logger };
+
+struct Point2 impl OverriddenJsonCodec {
+    pub x: i32;
+    pub y: i32;
+    pub fn new(x: i32, y: i32) -> Point2 { return Point2 { x: x, y: y }; }
+    pub fn to_json(self, w: JsonWriter) -> ?EncodeJsonError {
+        w.begin_array();
+        w.number(f"{self.x}");
+        w.number(f"{self.y}");
+        w.end_array();
+        return w.error();
+    }
+    pub fn of_json(r: JsonReader) -> (?Point2, ?DecodeJsonError) {
+        r.begin_array();
+        let more_x = r.more();
+        let x = if (more_x) { r.int() } else { 0i64 };
+        let more_y = r.more();
+        let y = if (more_y) { r.int() } else { 0i64 };
+        r.end_array();
+        if (r.error() != nil) { return (nil, r.error()!); }
+        return (Point2::new(x as i32, y as i32), nil);
+    }
+}
+
+entry fn main() {
+    let log = Logger::new("f32");
+    let (p, e) = encode_json(Point2::new(3, 4));
+    if (e != nil) { log.info("enc-failed"); return; }
+    let (back, e2) = decode_json<Point2>(p!);
+    if (e2 != nil) { log.info("dec-failed"); return; }
+    log.info(f"{p!} back={back!.x},{back!.y}");
+}
+"#,
+    );
+    let out = packed_run(&dir);
+    assert_eq!(out, vec![r#"[3,4] back=3,4"#]);
 }
 
 /// The reflect half (the F33 family): a consumer importing

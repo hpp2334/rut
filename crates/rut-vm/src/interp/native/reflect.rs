@@ -442,9 +442,34 @@ fn reflect_value_get_row(vm: &mut Vm, v: OpaqueRef, want: u32) -> Result<Option<
     let (slot, eff) = effective_of(vm, Slot { r: v.ptr() })?;
     let hit = match vm.prog.types.kind(want).clone() {
         rut_core::types::TyKind::IfaceObj { iface_id } => {
-            vm.prog.type_impls.binary_search(&(eff, iface_id)).is_ok()
+            // THE IDENTITY LAW'S LAST MILE: the registry's pairs and the
+            // values' tags may spell two units' rows for ONE
+            // instantiation — different dense ids, identical spellings
+            // (the owner's staged copy vs the requester's own
+            // declaration). The exact pair answers first; the miss falls
+            // back to the LAYOUT LAW (the same law verify's record check
+            // and the dispatch's argument gate apply): the pair whose
+            // row spells the same name answers — the carried copy's
+            // layout IS the declaration's layout.
+            let exact = vm.prog.type_impls.binary_search(&(eff, iface_id)).is_ok();
+            let hit = if exact {
+                true
+            } else {
+                vm.prog.type_impls.iter().any(|&(r, i)| {
+                    i == iface_id
+                        && crate::verify::spelling_same(&vm.prog.types, &vm.prog.interner, eff, r)
+                })
+            };
+            hit
         }
-        _ => eff == want,
+        // a CONCRETE want (the decoded payload's `v!.get<T>()`): the
+        // payload may spell the home's carried copy while `T` spells the
+        // requester's own declaration row — the same two-spelling shape.
+        // The layout law decides.
+        _ => {
+            eff == want
+                || crate::verify::spelling_same(&vm.prog.types, &vm.prog.interner, eff, want)
+        }
     };
     if !hit {
         return Ok(None);
@@ -867,7 +892,40 @@ fn reflect_dispatch_row(
         .and_then(|f| *f)
     {
         Some(f) => f,
-        None => return Ok(None),
+        // THE IDENTITY LAW'S LAST MILE (the decode's half): the target
+        // row may spell an owner's carried copy while the fill landed on
+        // the requester's own declaration row (the T2b lay skips
+        // consumer-local members in the owner's unit). The exact row
+        // answers first; the miss falls back to the row whose name
+        // spells the same — the carried copy's layout IS the
+        // declaration's layout, and the redirected fill's body is the
+        // home's own member.
+        None => {
+            let wanted_name = vm.prog.types.types[t as usize].name;
+            let mut found = None;
+            for (i, row) in vm.prog.vtables.iter().enumerate() {
+                if i == t as usize {
+                    continue;
+                }
+                let spelled = vm
+                    .prog
+                    .types
+                    .types
+                    .get(i)
+                    .is_some_and(|other| other.name == wanted_name);
+                if !spelled {
+                    continue;
+                }
+                if let Some(f) = row.get(slot as usize).and_then(|f| *f) {
+                    found = Some(f);
+                    break;
+                }
+            }
+            match found {
+                Some(f) => f,
+                None => return Ok(None),
+            }
+        }
     };
     if vm.prog.funcs[fid as usize].host_id.is_some() {
         return Err(Trap::new(
