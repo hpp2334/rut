@@ -1,13 +1,11 @@
 //! the `rut` binary — run / new / install / pack / fmt / dump.
 
-mod cache;
-mod dump;
-mod fmt;
-mod install;
-mod install_lock;
-mod new;
-mod pack;
-mod run;
+mod cmd;
+mod logic;
+
+#[cfg(test)]
+#[path = "../tests/support/mod.rs"]
+mod test_support;
 
 use clap::Parser;
 
@@ -16,33 +14,33 @@ use clap::Parser;
 #[derive(Parser)]
 #[command(
     name = "rut",
-    version = new::full_version(),
+    version = logic::new::full_version(),
     subcommand_required = true,
     arg_required_else_help = true
 )]
 enum Cli {
     /// compile and run a package directory or a packed source zip (`.zip`)
-    Run(run::RunArgs),
+    Run(cmd::run::RunArgs),
     /// scaffold a hello-world module directory (the std set as deps)
-    New(new::NewArgs),
+    New(cmd::new::NewArgs),
     /// resolve the url deps and pin them in rut.lock
-    Install(install::InstallArgs),
+    Install(cmd::install::InstallArgs),
     /// the source formatter — canonical house layout, rewrite in place
-    Fmt(fmt::FmtArgs),
+    Fmt(cmd::fmt::FmtArgs),
     /// pack a package directory into a deterministic source zip
     /// (`<dir>.zip`)
-    Pack(pack::PackArgs),
+    Pack(cmd::pack::PackArgs),
     /// the AST + IR readbacks for one file
-    Dump(dump::DumpArgs),
+    Dump(cmd::dump::DumpArgs),
 }
 
 fn main() {
     match Cli::parse() {
-        Cli::Run(a) => run::run(&a),
-        Cli::New(a) => new::new(&a),
-        Cli::Install(a) => install::install(&a),
-        Cli::Fmt(a) => fmt::fmt(&a),
-        Cli::Pack(a) => pack::pack(&a),
-        Cli::Dump(a) => dump::dump(&a),
+        Cli::Run(a) => cmd::run::run(&a),
+        Cli::New(a) => cmd::new::new(&a),
+        Cli::Install(a) => cmd::install::install(&a),
+        Cli::Fmt(a) => cmd::fmt::fmt(&a),
+        Cli::Pack(a) => cmd::pack::pack(&a),
+        Cli::Dump(a) => cmd::dump::dump(&a),
     }
 }

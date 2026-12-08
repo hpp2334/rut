@@ -1,26 +1,38 @@
-//! the `dump` subcommand: the AST + IR readbacks for one file.
+//! The dump domain: the AST + IR readbacks for one file. The operation
+//! answers the whole `== AST == … == IR == …` text in its [`Report`];
+//! diagnostics ride [`Failure`]s, so the face owns the streams and the
+//! exit code.
+
+use std::path::Path;
+
+use crate::logic::Failure;
 
 /// The module name the single-source lane mounts under — the label the
 /// graph's own diags carry (`--> main:2:11`).
 const MODULE: &str = "main";
 
-/// the `dump` arg surface.
-#[derive(clap::Args)]
-pub(crate) struct DumpArgs {
-    /// the `.rut` file to dump
-    path: String,
+/// One dump request: the `.rut` file.
+pub(crate) struct Request<'a> {
+    pub(crate) path: &'a str,
 }
 
-pub(crate) fn dump(args: &DumpArgs) {
-    let path = args.path.as_str();
-    let src = load(path);
+/// What one dump read back: the AST render, then the IR render.
+pub(crate) struct Report {
+    pub(crate) text: String,
+}
+
+/// `rut dump <file.rut>` — load, parse, compile, and render the two
+/// readbacks; a read refusal is usage, a parse/compile/graph diagnostic
+/// is runtime.
+pub(crate) fn execute(req: &Request<'_>) -> Result<Report, Failure> {
+    let path = req.path;
+    let src = load(path)?;
     // the recovering entry: always a tree; the AST render slices the
     // Doc's own normalized text (the artifact law)
     let p = rut_ast::parser::parse_with_recover(src.clone(), mode_of(path));
     let ast_dump = rut_ast::AstPrinter::text_of(p.ast(), p.text(p.span()));
     if !p.ast().is_clean() {
-        print!("{}", render(&src, p.ast().errors()));
-        std::process::exit(1);
+        return Err(Failure::runtime(render(&src, p.ast().errors())));
     }
     let compiled = match rut_driver::Session::builder()
         .bundle(rut_driver::BundleBuilder::module(MODULE, &src, mode_of(path)).build())
@@ -31,27 +43,21 @@ pub(crate) fn dump(args: &DumpArgs) {
         // a shape/closure refusal is one span-0 diagnostic (the old
         // envelope's only channel, kept)
         Err(e) => {
-            print!(
-                "{}",
-                render(
-                    &src,
-                    &[rut_lexer::diag::Diag::new(
-                        rut_lexer::span::Span::new(0, 0),
-                        e.msg
-                    )],
-                )
-            );
-            std::process::exit(1);
+            return Err(Failure::runtime(render(
+                &src,
+                &[rut_lexer::diag::Diag::new(
+                    rut_lexer::span::Span::new(0, 0),
+                    e.msg,
+                )],
+            )));
         }
     };
     if !compiled.graph.diags.is_empty() {
-        print!("{}", render(&src, &compiled.graph.diags));
-        std::process::exit(1);
+        return Err(Failure::runtime(render(&src, &compiled.graph.diags)));
     }
-    println!("== AST ==");
-    print!("{ast_dump}");
-    println!("== IR ==");
-    print!("{}", compiled.ir_dump());
+    Ok(Report {
+        text: format!("== AST ==\n{ast_dump}== IR ==\n{}", compiled.ir_dump()),
+    })
 }
 
 /// Render the diag list against the loaded text. The compile diags are
@@ -69,20 +75,15 @@ fn render(src: &str, diags: &[rut_lexer::diag::Diag]) -> String {
     rut_lexer::diag::render_diags_grouped(diags, &sources, None)
 }
 
-fn load(path: &str) -> String {
-    // one file is one module unit — there is no include form (
-    // use paths are inter-module), so loading is a plain read
-    match std::fs::read_to_string(std::path::Path::new(path)) {
-        Ok(src) => src,
-        Err(e) => {
-            eprintln!("cannot read {path}: {e}");
-            std::process::exit(2);
-        }
-    }
+/// One file is one module unit — there is no include form (use paths
+/// are inter-module), so loading is a plain read.
+fn load(path: &str) -> Result<String, Failure> {
+    std::fs::read_to_string(Path::new(path))
+        .map_err(|e| Failure::usage(format!("cannot read {path}: {e}")))
 }
 
-/// `.d.rut` parses in declaration mode — a surface, not a
-/// runnable module. The mode rides the parse AND the mount:
+/// `.d.rut` parses in declaration mode — a surface, not a runnable
+/// module. The mode rides the parse AND the mount:
 /// [`rut_driver::BundleBuilder::module`]'s `mode` parameter carries it
 /// into the graph mount, so the surface mounts Decl rather than being
 /// refused as an implementation file.

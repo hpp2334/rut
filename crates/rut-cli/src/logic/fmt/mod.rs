@@ -1,24 +1,34 @@
-//! the `fmt` subcommand: canonical house layout over the AST reprint.
+//! The fmt domain: canonical house layout over the AST reprint —
+//! comments recovered and reattached verbatim, style from the nearest
+//! ancestor `rut.jsonc`'s `[style]` block. Default: rewrite in place.
+//! `--check`: write nothing and report the drift. The operation answers
+//! `Result<Report, Failure>`; the face owns the summary lines and the
+//! drift exit code.
 
-/// the `fmt` arg surface.
-#[derive(clap::Args)]
-pub(crate) struct FmtArgs {
-    /// the `.rut` file or directory tree to format
-    path: String,
-    /// write nothing; exit 1 when anything would change
-    #[arg(long)]
-    check: bool,
+use std::path::{Path, PathBuf};
+
+use crate::logic::Failure;
+
+/// One format request: the file or directory tree and the check switch.
+pub(crate) struct Request<'a> {
+    pub(crate) path: &'a str,
+    pub(crate) check: bool,
 }
 
-/// `rut fmt <file.rut | dir> [--check]` — the source formatter: canonical house layout over the AST reprint, comments recovered
-/// and reattached verbatim, style from the nearest ancestor `rut.jsonc`'s
-/// `[style]` block. Default: rewrite in place. `--check`: write nothing,
-/// exit 1 when anything would change.
-pub(crate) fn fmt(args: &FmtArgs) {
-    let path = args.path.as_str();
-    let check = args.check;
-    let p = std::path::Path::new(path);
-    let mut files: Vec<std::path::PathBuf> = Vec::new();
+/// What one format run saw: every file visited and the ones that were
+/// (or, under `--check`, would be) changed.
+pub(crate) struct Report {
+    pub(crate) files: usize,
+    pub(crate) changed: Vec<String>,
+}
+
+/// `rut fmt <file.rut | dir> [--check]` — walk the tree, format each
+/// file, rewrite in place (or only report, under `--check`).
+pub(crate) fn execute(req: &Request<'_>) -> Result<Report, Failure> {
+    let path = req.path;
+    let check = req.check;
+    let p = Path::new(path);
+    let mut files: Vec<PathBuf> = Vec::new();
     if p.is_dir() {
         let mut stack = vec![p.to_path_buf()];
         while let Some(dir) = stack.pop() {
@@ -36,8 +46,7 @@ pub(crate) fn fmt(args: &FmtArgs) {
         }
         files.sort();
         if files.is_empty() {
-            eprintln!("fmt: no .rut files under {path}");
-            std::process::exit(2);
+            return Err(Failure::usage(format!("fmt: no .rut files under {path}")));
         }
     } else {
         files.push(p.to_path_buf());
@@ -48,15 +57,16 @@ pub(crate) fn fmt(args: &FmtArgs) {
         let src = match std::fs::read_to_string(f) {
             Ok(s) => s,
             Err(e) => {
-                eprintln!("fmt: cannot read {}: {e}", f.display());
-                std::process::exit(2);
+                return Err(Failure::usage(format!(
+                    "fmt: cannot read {}: {e}",
+                    f.display()
+                )));
             }
         };
         let style = match style_for(f) {
             Ok(s) => s,
             Err(e) => {
-                eprintln!("fmt: {}: {e}", f.display());
-                std::process::exit(1);
+                return Err(Failure::runtime(format!("fmt: {}: {e}", f.display())));
             }
         };
         let mode = if f.to_string_lossy().ends_with(".d.rut") {
@@ -70,55 +80,45 @@ pub(crate) fn fmt(args: &FmtArgs) {
                     changed.push(f.display().to_string());
                     if !check {
                         if let Err(msg) = readback(&out, mode) {
-                            eprintln!("fmt: {}: {msg}", f.display());
-                            std::process::exit(1);
+                            return Err(Failure::runtime(format!("fmt: {}: {msg}", f.display())));
                         }
                         if let Err(e) = std::fs::write(f, &out) {
-                            eprintln!("fmt: cannot write {}: {e}", f.display());
-                            std::process::exit(2);
+                            return Err(Failure::usage(format!(
+                                "fmt: cannot write {}: {e}",
+                                f.display()
+                            )));
                         }
                     }
                 }
             }
             Err(diags) => {
-                eprintln!(
-                    "fmt: {} refuses — the source does not parse clean:",
-                    f.display()
-                );
                 let label = f.display().to_string();
                 let mut sources = std::collections::BTreeMap::new();
                 sources.insert(label.clone(), src.as_str());
-                eprint!(
-                    "{}",
-                    rut_lexer::diag::render_diags_grouped(&diags, &sources, Some(&label))
+                let mut text = format!(
+                    "fmt: {} refuses — the source does not parse clean:\n",
+                    f.display()
                 );
-                std::process::exit(1);
+                text.push_str(&rut_lexer::diag::render_diags_grouped(
+                    &diags,
+                    &sources,
+                    Some(&label),
+                ));
+                return Err(Failure::runtime(text));
             }
         }
     }
-    if check {
-        if changed.is_empty() {
-            println!("fmt: {} file(s) formatted", files.len());
-        } else {
-            for c in &changed {
-                println!("unformatted: {c}");
-            }
-            std::process::exit(1);
-        }
-    } else if changed.is_empty() {
-        println!("fmt: {} file(s) already formatted", files.len());
-    } else {
-        for c in &changed {
-            println!("formatted: {c}");
-        }
-    }
+    Ok(Report {
+        files: files.len(),
+        changed,
+    })
 }
 
 /// The write door: rut fmt never writes what it cannot read back —
 /// the formatted text is re-parsed and must come back clean before
 /// anything lands on disk. `Err` is the refusal line's tail; the
-/// caller prints it labeled `fmt: <file>: ` and exits non-zero, so
-/// the file stays untouched.
+/// caller labels it `fmt: <file>: ` and exits non-zero, so the file
+/// stays untouched.
 fn readback(out: &str, mode: rut_ast::parser::Mode) -> Result<(), &'static str> {
     let doc = rut_ast::parser::parse_with_recover(out.to_string(), mode);
     if doc.ast().is_clean() {
@@ -130,7 +130,7 @@ fn readback(out: &str, mode: rut_ast::parser::Mode) -> Result<(), &'static str> 
 
 /// the style for a file: the nearest ancestor `rut.jsonc`'s `[style]`
 /// block, parsed and validated by the fmt crate; no manifest → defaults
-fn style_for(f: &std::path::Path) -> Result<rut_fmt::Style, String> {
+fn style_for(f: &Path) -> Result<rut_fmt::Style, String> {
     let mut dir = f.parent().map(|d| d.to_path_buf()).unwrap_or_default();
     loop {
         let manifest = dir.join("rut.jsonc");

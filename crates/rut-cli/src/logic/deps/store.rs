@@ -1,7 +1,6 @@
-//! The global dep store's CLI lanes: the store-backed reads run/pack
-//! go through, install's verify-then-publish (through the driver's
-//! depot), poisoned-entry eviction, and the install-first gate.
-//! Nothing cache-first lives here: a run always compiles its sources.
+//! The global dep store's CLI lanes: the one handle, install's
+//! verify-then-publish (through the driver's depot), the poisoned-entry
+//! eviction, and the install-first gate.
 //!
 //! The store lives at `$RUT_HOME/deps/<name>@<sha256[:16]>/` (the
 //! home is rut-native's `rut_home()` — the env law's one door; the
@@ -22,10 +21,18 @@
 //! the misses first (one refusal naming the whole missing set, the
 //! CLI's own UX); the packer's depot lane is the structural gate.
 
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use rut_driver::{Depot, FileDepot};
+use rut_driver::{Depot, EntryMeta, FileDepot};
+
+use super::walk::Closure;
+
+/// The dep store's ONE handle: the depot over the native disk at
+/// rut-native's [`rut_native::rut_home`]. The only production spelling
+/// of `FileDepot::at` for the dep store.
+pub(crate) fn depot(fs: &mut rut_native::Disk) -> FileDepot<'_> {
+    FileDepot::at(fs, &rut_native::rut_home())
+}
 
 /// The GET door for the two lanes whose JOB is downloading: the wire
 /// armed ([`HttpRemote::online`](rut_native::HttpRemote::online)'s
@@ -38,140 +45,6 @@ pub(crate) fn get_remote() -> rut_native::HttpRemote {
     rut_native::HttpRemote::online()
 }
 
-/// One project's url-dep closure for the run/pack pre-gate: the rows
-/// (spec, url — collect order, the lock's `pkg` law) plus the root
-/// lock's pins (url → sha256). A malformed lock travels as
-/// [`Self::lock_error`] so the gate can refuse with the walk's own
-/// message instead of a misleading "not cached". The enumeration is
-/// the CLI's own (the resolve lane's law — it reads each manifest as
-/// it resolves; the driver's collector was a second walk over the
-/// same bytes and died with the packer's homecoming).
-pub(crate) struct Closure {
-    /// the closure's url rows in collect order — (spec, url)
-    pub(crate) rows: Vec<(String, String)>,
-    /// the root rut.lock's pins — url → sha256
-    pub(crate) pins: BTreeMap<String, String>,
-    /// the lock could not be parsed (its path-targeted message) —
-    /// None when there is no lock or it parses
-    pub(crate) lock_error: Option<String>,
-}
-
-impl Closure {
-    fn of_project(project: &Path) -> Closure {
-        // the rows: no manifest / bad manifest ⇒ empty — the packer
-        // diagnoses with its own message
-        let rows = collect_url_rows(project).unwrap_or_default();
-        // the pins: the ONE lock per walk root
-        let lock_path = project.join("rut.lock");
-        let (pins, lock_error) = match std::fs::read_to_string(&lock_path) {
-            Err(_) => (BTreeMap::new(), None), // no lock ⇒ no pins
-            Ok(text) => match rut_driver::parse_lock(&text) {
-                Ok(lock) => (
-                    lock.deps()
-                        .iter()
-                        .map(|r| (r.url.clone(), r.sha256.clone()))
-                        .collect(),
-                    None,
-                ),
-                Err(e) => (
-                    BTreeMap::new(),
-                    Some(format!("{}: {e}", lock_path.display())),
-                ),
-            },
-        };
-        Closure {
-            rows,
-            pins,
-            lock_error,
-        }
-    }
-}
-
-/// The url-dep closure pre-gate's snapshot for one project — the
-/// rows + pins + the lock's parse state.
-pub(crate) fn closure_of(project: &Path) -> Closure {
-    Closure::of_project(project)
-}
-
-/// The closure's url-dep rows — `(spec, url)` — the CLI's own
-/// enumeration (the resolve lane's law): the root manifest + every
-/// path-dep manifest's `[deps]`/`[dev-deps]` url rows, url deps are
-/// leaves, the recursion depth-first and cycle-guarded by canonical
-/// dirs (the CLI is host-side; its keys are real paths). Deduped by
-/// url (the identity): the FIRST spec in collect order wins (the
-/// lock's `pkg` column — display only). The manifest read rides the
-/// ONE grammar door ([`rut_driver::bundle::parse_manifest`]); the
-/// retired-name refusal spells the walk's own text.
-pub(crate) fn collect_url_rows(project: &Path) -> Result<Vec<(String, String)>, String> {
-    let mut out = Vec::new();
-    let mut seen = std::collections::BTreeSet::new();
-    let mut visiting = Vec::new();
-    collect_url_rows_walk(project, &mut visiting, &mut seen, &mut out)?;
-    Ok(out)
-}
-
-fn collect_url_rows_walk(
-    dir: &Path,
-    visiting: &mut Vec<PathBuf>,
-    seen: &mut std::collections::BTreeSet<String>,
-    out: &mut Vec<(String, String)>,
-) -> Result<(), String> {
-    let canonical = dir
-        .canonicalize()
-        .map_err(|e| format!("{}: {e}", dir.display()))?;
-    if visiting.contains(&canonical) {
-        return Err(format!(
-            "cyclic use: `{}` is already being scanned for url deps",
-            dir.display()
-        ));
-    }
-    visiting.push(canonical);
-    let manifest = read_manifest(dir)?;
-    for table in [&manifest.deps, &manifest.dev_deps] {
-        for (spec, desc) in table {
-            if let Some(url) = desc.get("url") {
-                if seen.insert(url.clone()) {
-                    out.push((spec.clone(), url.clone()));
-                }
-            } else if let Some(rel) = desc.get("path") {
-                let dep_dir = dir.join(rel);
-                collect_url_rows_walk(&dep_dir, visiting, seen, out)?;
-            }
-        }
-    }
-    visiting.pop();
-    Ok(())
-}
-
-/// Read a directory's `rut.jsonc` — the one grammar, the retired-name
-/// refusal riding the read (the walk's own texts, spelled host-side:
-/// the CLI's keys are real paths).
-pub(crate) fn read_manifest(dir: &Path) -> Result<rut_driver::bundle::Manifest, String> {
-    let key = dir.join(rut_driver::bundle::MANIFEST_NAME);
-    let bytes = match std::fs::read(&key) {
-        Ok(bytes) => bytes,
-        Err(missing) => {
-            let retired = dir.join("rut.json");
-            if retired.is_file() {
-                return Err(format!(
-                    "{} found — the manifest is `{}` (JSONC: comments and \
-                     trailing commas legal) since wire 9; re-name the file or re-pack the directory",
-                    retired.display(),
-                    rut_driver::bundle::MANIFEST_NAME,
-                ));
-            }
-            return Err(format!("cannot read {}: {missing}", key.display()));
-        }
-    };
-    let text = String::from_utf8(bytes).map_err(|_| {
-        format!(
-            "cannot read {}: stream did not contain valid UTF-8",
-            key.display()
-        )
-    })?;
-    rut_driver::bundle::parse_manifest(&text).map_err(|e| e.to_string())
-}
-
 /// The extracted tree for an artifact's bytes: a source zip's entries
 /// via rut-driver's pure reader (CRC, grammar, zip64 all enforced) —
 /// laid verbatim under `unpack/`. install's one helper: the tree it
@@ -181,6 +54,29 @@ pub(crate) fn unpack_entries(url: &str, bytes: &[u8]) -> Result<Vec<(String, Vec
     rut_driver::bundle::read_srczip(bytes).map_err(|e| format!("{url}: {e}"))
 }
 
+/// Publish one artifact into the store: the tree derived from its
+/// bytes, then the depot's `put` (the sha derives inside; the returned
+/// meta is the verify). The ONE publish lane — install and the test
+/// fixtures both spell it through this door.
+pub(crate) fn publish(
+    depot: &mut FileDepot<'_>,
+    spec: &str,
+    url: &str,
+    bytes: &[u8],
+) -> Result<EntryMeta, String> {
+    let tree = unpack_entries(url, bytes)?;
+    depot
+        .put(spec, url, bytes, &tree)
+        .map_err(|e| e.to_string())
+}
+
+/// Why the install-first gate refused: the lock itself did not parse,
+/// or the named url rows are not in the store yet.
+pub(crate) enum EnsureError {
+    Lock(String),
+    Missing(Vec<(String, String)>),
+}
+
 /// The eviction law: a dep whose BYTES fail their mount gate names the
 /// url — the walk's `origin` is the url, and the pack failure carries
 /// the walk's refusal (`pack: {url}: {message}`) — the lock row that
@@ -188,33 +84,26 @@ pub(crate) fn unpack_entries(url: &str, bytes: &[u8]) -> Result<Vec<(String, Vec
 /// lock-referenced (stale unreferenced entries were never eviction's
 /// business) — and the depot evicts it entry-precise
 /// (`remove(row.pkg, row.sha256, url)`); the next install re-fetches.
-/// Idempotent: any other error evicts nothing.
-pub(crate) fn evict_poisoned_cache(project: &std::path::Path, err: &str) {
-    let Ok(text) = std::fs::read_to_string(project.join("rut.lock")) else {
-        return;
-    };
-    let Ok(lock) = rut_driver::parse_lock(&text) else {
-        return;
-    };
+/// Answers the evicted url when one was removed (the caller prints the
+/// line — this lane prints nothing), `None` for any other error.
+pub(crate) fn evict_poisoned(project: &Path, err: &str) -> Option<String> {
+    let text = std::fs::read_to_string(project.join("rut.lock")).ok()?;
+    let lock = rut_driver::parse_lock(&text).ok()?;
     // the mount gate's refusal opens with the url (`{url}: {message}`
     // — the walk's origin is the url it vouched; the pack prefix rides
     // in front). The lock row that pins the url names the entry.
-    let hit = lock
+    let row = lock
         .deps()
         .iter()
-        .find(|r| err.contains(&format!("{}: ", r.url)));
-    let Some(row) = hit else {
-        return;
-    };
-    let url = row.url.as_str();
+        .find(|r| err.contains(&format!("{}: ", r.url)))?;
+    let url = row.url.clone();
     let mut fs = rut_native::Disk::new();
-    let mut depot = FileDepot::at(&mut fs, &rut_native::rut_home());
-    if matches!(depot.remove(&row.pkg, &row.sha256, url), Ok(true)) {
-        eprintln!("evicted the poisoned cache entry for {url} — it re-fetches on the next install");
+    let mut depot = depot(&mut fs);
+    if matches!(depot.remove(&row.pkg, &row.sha256, &url), Ok(true)) {
+        return Some(url);
     }
+    None
 }
-
-// ── the install-first gate ───────────────────────────────────────────
 
 /// The install-first gate: every url dep of the closure must already
 /// sit in the store — run/pack never download. `Ok(())` when the
@@ -223,160 +112,55 @@ pub(crate) fn evict_poisoned_cache(project: &std::path::Path, err: &str) {
 /// set is ONE aggregated refusal naming the fix, not a first-miss
 /// mid-walk. The per-row hit check rides the depot's vouching read
 /// (`entry(spec, pin, url)` — the meta vouches, the full sha256).
-pub(crate) fn ensure_deps_cached(cmd: &str, closure: &Closure) -> Result<(), String> {
+pub(crate) fn ensure_cached(closure: &Closure) -> Result<(), EnsureError> {
     // a malformed lock refuses with the walk's own message — the
     // "not cached" complaint would misname the problem
     if let Some(e) = &closure.lock_error {
-        return Err(e.clone());
+        return Err(EnsureError::Lock(e.clone()));
     }
     let mut fs = rut_native::Disk::new();
-    let depot = FileDepot::at(&mut fs, &rut_native::rut_home());
-    let missing: Vec<&(String, String)> = closure
+    let depot = depot(&mut fs);
+    let missing: Vec<(String, String)> = closure
         .rows
         .iter()
         .filter(|(spec, url)| match closure.pins.get(url) {
-            Some(pin) => depot.entry(spec, pin, url).is_none(),
+            Some(pin) => depot.entry(spec, &pin.sha256, url).is_none(),
             None => true, // no pin ⇒ no derivable address ⇒ not cached
         })
+        .cloned()
         .collect();
     if missing.is_empty() {
         return Ok(());
     }
-    let mut msg = format!(
-        "{cmd}: {} url dep{} not in the global dep store — run `rut install` first:",
-        missing.len(),
-        if missing.len() == 1 { "" } else { "s" },
-    );
-    for (spec, url) in &missing {
-        msg.push_str(&format!("\n  - {spec} — {url}"));
+    Err(EnsureError::Missing(missing))
+}
+
+/// The gate's refusal text: the lock error unchanged, or the ONE
+/// aggregated "not in the global dep store" block naming the fix.
+pub(crate) fn ensure_refusal(cmd: &str, err: &EnsureError) -> String {
+    match err {
+        EnsureError::Lock(text) => text.clone(),
+        EnsureError::Missing(rows) => {
+            let mut msg = format!(
+                "{cmd}: {} url dep{} not in the global dep store — run `rut install` first:",
+                rows.len(),
+                if rows.len() == 1 { "" } else { "s" },
+            );
+            for (spec, url) in rows {
+                msg.push_str(&format!("\n  - {spec} — {url}"));
+            }
+            msg
+        }
     }
-    Err(msg)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rut_driver::EntryMeta;
 
-    fn scratch(tag: &str) -> rut_testkit::Scratch {
-        rut_testkit::Scratch::new(&format!("cli-cache-{tag}"))
-    }
-
-    /// A temp `$RUT_HOME` for the test's lifetime — the store lanes
-    /// never touch the real `~/.rut`. Mutating the process env here is
-    /// safe under nextest's one-process-per-test model (the suite's
-    /// runner), which is the only runner this repo uses.
-    #[allow(dead_code)] // the FIELD is never read — holding it is the point
-    struct Home(rut_testkit::Scratch);
-    impl Home {
-        fn new(tag: &str) -> Home {
-            let d = scratch(tag);
-            std::env::set_var("RUT_HOME", &*d);
-            Home(d)
-        }
-    }
-    impl Drop for Home {
-        fn drop(&mut self) {
-            std::env::remove_var("RUT_HOME");
-        }
-    }
-
-    fn write(dir: &std::path::Path, rel: &str, text: &str) {
-        let p = dir.join(rel);
-        if let Some(parent) = p.parent() {
-            std::fs::create_dir_all(parent).unwrap();
-        }
-        std::fs::write(p, text).unwrap();
-    }
-
-    // ---- the layout twins (observation only) ----
-    //
-    // The address law is `FileDepot`'s private layout; the prod lanes
-    // never spell it (the depot owns the reads). These fixtures spell
-    // it only to OBSERVE what the depot laid — the same twins the
-    // url-deps suite keeps.
-
-    /// `<name>@<sha256[:16]>` — the pin IS the address, lowercase.
-    fn store_dir(name: &str, pin: &str) -> String {
-        let pin = pin.to_ascii_lowercase();
-        format!("{name}@{}", &pin[..pin.len().min(16)])
-    }
-
-    /// `<rut_home>/deps` — the store root.
-    fn store_root() -> PathBuf {
-        PathBuf::from(rut_native::rut_home()).join("deps")
-    }
-
-    /// The store dir for one pinned row: `<deps>/<spec>@<pin16>/`.
-    fn store_dep_dir(spec: &str, pin: &str) -> PathBuf {
-        store_root().join(store_dir(spec, pin))
-    }
-
-    /// A dep dir's meta, parsed — `None` on any absence or parse
-    /// refusal.
-    fn store_meta_of(dir: &std::path::Path) -> Option<EntryMeta> {
-        let text = std::fs::read_to_string(dir.join("meta.json")).ok()?;
-        EntryMeta::parse(&text).ok()
-    }
-
-    /// The depot's vouching read over the real home — the staged tree
-    /// (the read lane's twin of the store hit: the meta vouches, the
-    /// reader never re-hashes).
-    fn store_hit(spec: &str, url: &str, pin: &str) -> Option<Vec<(String, Vec<u8>)>> {
-        let mut fs = rut_native::Disk::new();
-        let depot = FileDepot::at(&mut fs, &rut_native::rut_home());
-        depot.entry(spec, pin, url).map(|e| e.tree().to_vec())
-    }
-
-    /// A leaf package packed through the one packer — the served
-    /// source zip.
-    fn leaf_zip(tag: &str, name: &str, body: &str) -> Vec<u8> {
-        let dir = scratch(tag);
-        write(&dir, "rut.jsonc", &format!(r#"{{"name": "{name}"}}"#));
-        write(&dir, "src/mod.rut", body);
-        let fs = rut_native::Disk::new();
-        let depot = rut_native::MemDepot::new();
-        rut_driver::Packer::builder(&fs, &depot)
-            .build()
-            .pack(&dir.to_string_lossy())
-            .expect("pack the leaf")
-            .bytes()
-            .to_vec()
-    }
-
-    /// A project whose lock pins `rows` — the eviction law's input
-    /// (the poisoning entry is always lock-referenced).
-    fn locked_project(tag: &str, rows: &[(&str, &str, &str)]) -> rut_testkit::Scratch {
-        let dir = scratch(tag);
-        write(&dir, "rut.jsonc", r#"{"name": "app"}"#);
-        write(&dir, "src/mod.rut", "entry fn main() -> nil { return; }\n");
-        let lock = rut_driver::LockFile::from_rows(
-            rows.iter()
-                .map(|(pkg, url, sha)| rut_driver::LockRow {
-                    pkg: (*pkg).into(),
-                    url: (*url).into(),
-                    sha256: (*sha).into(),
-                })
-                .collect(),
-        );
-        write(&dir, "rut.lock", &rut_driver::render_lock(&lock));
-        dir
-    }
-
-    /// The publish lane as install spells it: the tree derived from
-    /// the artifact bytes, then the depot's `put` (the sha derives
-    /// inside; the returned meta is the verify).
-    fn publish(
-        depot: &mut FileDepot<'_>,
-        spec: &str,
-        url: &str,
-        bytes: &[u8],
-    ) -> Result<EntryMeta, String> {
-        let tree = unpack_entries(url, bytes)?;
-        depot
-            .put(spec, url, bytes, &tree)
-            .map_err(|e| e.to_string())
-    }
+    use crate::test_support::{
+        leaf_zip, locked_project, store_dep_dir, store_hit, store_meta_of, store_root, Home,
+    };
 
     // ---- the store publish / hit laws ----
 
@@ -391,7 +175,7 @@ mod tests {
         let pin = EntryMeta::of("util", url, &bytes).sha256().to_string();
         {
             let mut fs = rut_native::Disk::new();
-            let mut depot = FileDepot::at(&mut fs, &rut_native::rut_home());
+            let mut depot = depot(&mut fs);
             let meta = publish(&mut depot, "util", url, &bytes).expect("publish");
             // the sha derives in the put — and the caller's verify is
             // the returned meta against the resolved pin
@@ -442,7 +226,7 @@ mod tests {
         // rename either
         {
             let mut fs = rut_native::Disk::new();
-            let mut depot = FileDepot::at(&mut fs, &rut_native::rut_home());
+            let mut depot = depot(&mut fs);
             let bad = publish(&mut depot, "bad", url, b"definitely not a source zip");
             assert!(bad.is_err(), "{bad:?}");
         }
@@ -462,7 +246,7 @@ mod tests {
         let project = locked_project("idempotent-lock", &[("util", url, &pin)]);
         {
             let mut fs = rut_native::Disk::new();
-            let mut depot = FileDepot::at(&mut fs, &rut_native::rut_home());
+            let mut depot = depot(&mut fs);
             publish(&mut depot, "util", url, &bytes).expect("first publish");
         }
         let artifact = store_dep_dir("util", &pin).join("artifact.zip");
@@ -473,7 +257,7 @@ mod tests {
         // the artifact untouched
         {
             let mut fs = rut_native::Disk::new();
-            let mut depot = FileDepot::at(&mut fs, &rut_native::rut_home());
+            let mut depot = depot(&mut fs);
             publish(&mut depot, "util", url, &bytes).expect("idempotent");
         }
         assert_eq!(
@@ -489,18 +273,18 @@ mod tests {
         std::fs::write(&artifact, b"garbage").unwrap();
         {
             let mut fs = rut_native::Disk::new();
-            let mut depot = FileDepot::at(&mut fs, &rut_native::rut_home());
+            let mut depot = depot(&mut fs);
             publish(&mut depot, "util", url, &bytes).expect("the vouch still skips");
         }
         assert_eq!(std::fs::read(&artifact).unwrap(), b"garbage");
         let err = format!(
             "dep `util` — sha256 pin mismatch for {url}: rut.lock pins {pin}, the fetched bytes hash to deadbeef"
         );
-        evict_poisoned_cache(&project, &err);
+        evict_poisoned(&project, &err);
         assert!(!store_dep_dir("util", &pin).exists(), "evicted");
         {
             let mut fs = rut_native::Disk::new();
-            let mut depot = FileDepot::at(&mut fs, &rut_native::rut_home());
+            let mut depot = depot(&mut fs);
             publish(&mut depot, "util", url, &bytes).expect("re-publish after eviction");
         }
         assert_eq!(std::fs::read(&artifact).unwrap(), bytes, "healed");
@@ -511,7 +295,7 @@ mod tests {
         std::fs::write(&meta_path, b"not json at all").unwrap();
         {
             let mut fs = rut_native::Disk::new();
-            let mut depot = FileDepot::at(&mut fs, &rut_native::rut_home());
+            let mut depot = depot(&mut fs);
             publish(&mut depot, "util", url, &bytes).expect("republish over the corrupt meta");
         }
         assert_eq!(std::fs::read(&artifact).unwrap(), bytes);
@@ -537,7 +321,7 @@ mod tests {
         let pin = EntryMeta::of("ink", url, &zip).sha256().to_string();
         {
             let mut fs = rut_native::Disk::new();
-            let mut depot = FileDepot::at(&mut fs, &rut_native::rut_home());
+            let mut depot = depot(&mut fs);
             publish(&mut depot, "ink", url, &zip).expect("publish");
         }
 
@@ -567,7 +351,7 @@ mod tests {
         );
         // and the depot answers the entry — the staged tree
         let mut fs = rut_native::Disk::new();
-        let depot = FileDepot::at(&mut fs, &rut_native::rut_home());
+        let depot = depot(&mut fs);
         let entry = depot.entry("ink", &pin, url).expect("the depot vouches");
         assert!(
             entry.tree().iter().any(|(path, _)| path == "src/mod.rut"),
@@ -596,7 +380,7 @@ mod tests {
         let other = EntryMeta::of("gen", other_url, &gen).sha256().to_string();
         {
             let mut fs = rut_native::Disk::new();
-            let mut depot = FileDepot::at(&mut fs, &rut_native::rut_home());
+            let mut depot = depot(&mut fs);
             publish(&mut depot, "util", url, &util).unwrap();
             publish(&mut depot, "gen", other_url, &gen).unwrap();
         }
@@ -607,7 +391,7 @@ mod tests {
         );
 
         // a non-pin error evicts nothing
-        evict_poisoned_cache(&project, "some unrelated failure");
+        evict_poisoned(&project, "some unrelated failure");
         assert!(store_dep_dir("util", &pin).is_dir());
 
         // the pin error's phrase (the mount door's exact law) names the
@@ -617,7 +401,7 @@ mod tests {
         let err = format!(
             "dep `util` — sha256 pin mismatch for {url}: rut.lock pins {pin}, the fetched bytes hash to deadbeef"
         );
-        evict_poisoned_cache(&project, &err);
+        assert_eq!(evict_poisoned(&project, &err).as_deref(), Some(url));
         assert!(
             !store_dep_dir("util", &pin).exists(),
             "the poisoned dir is gone"
