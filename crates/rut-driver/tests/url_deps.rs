@@ -118,7 +118,7 @@ fn linked_binary(loaded: &rut_driver::Bundle) -> Vec<u8> {
     for p in loaded.pkgs().iter().cloned() {
         program = program.pkg(p);
     }
-    let root = loaded.root().to_string();
+    let root = loaded.pkg_name().to_string();
     let g = rut_driver::Session::builder()
         .bundle(program.build())
         .entrypoint(&root)
@@ -148,7 +148,7 @@ fn run_entry<R: rut_vm::interp::Ret>(loaded: rut_driver::Bundle, entry: &str) ->
     program = program.pkg(
         rut_native::tree_pkg("strbuild_host").expect("the toolchain tree's rut/strbuild_host"),
     );
-    let root = loaded.root().to_string();
+    let root = loaded.pkg_name().to_string();
     let g = rut_driver::Session::builder()
         .bundle(program.build())
         .entrypoint(&root)
@@ -210,7 +210,7 @@ fn url_dep_mounts_compiles_and_equals_the_dir_twin() {
     table.insert(url.to_string(), bytes.clone());
     write_lock(&app, &table);
     let loaded = load(&app, &Table::from(table).depot()).expect("url load");
-    assert_eq!(loaded.root(), "app");
+    assert_eq!(loaded.pkg_name(), "app");
     // the url dep mounts as SOURCE — the zip carries the dep's tree
     assert!(
         !common::pkg_named(&loaded, "util").src().is_empty(),
@@ -379,7 +379,7 @@ fn embedder_mount_outranks_the_url_dep() {
     table.insert(url.to_string(), bytes);
     write_lock(&app, &table);
     let walked = load(&app, &Table::from(table).depot()).expect("mount");
-    assert_eq!(walked.root(), "app");
+    assert_eq!(walked.pkg_name(), "app");
     // the compile closes the world; the closure check would name a
     // wrong winner, so just compile the offered world's root
     for p in walked.pkgs().iter().cloned() {
@@ -387,7 +387,7 @@ fn embedder_mount_outranks_the_url_dep() {
     }
     let g = rut_driver::Session::builder()
         .bundle(program.build())
-        .entrypoint(walked.root())
+        .entrypoint(walked.pkg_name())
         .build()
         .compile()
         .expect("compile the offered world");
@@ -455,7 +455,7 @@ fn embedder_offer_mounts_the_store_unpack_tree() {
     let mut depot_fs = rut_native::Disk::new();
     let depot = home.depot(&mut depot_fs);
     let walked = load(&app, &depot).expect("mount the zip dep");
-    assert_eq!(walked.root(), "app");
+    assert_eq!(walked.pkg_name(), "app");
     let util = walked
         .pkgs()
         .iter()
@@ -801,7 +801,7 @@ fn a_whole_deep_store_tree_mounts_from_the_store() {
     let mut depot_fs = rut_native::Disk::new();
     let depot = home.depot(&mut depot_fs);
     let walked = load(&app, &depot).expect("the whole deep tree mounts from the depot");
-    assert_eq!(walked.root(), "app");
+    assert_eq!(walked.pkg_name(), "app");
     let util = walked
         .pkgs()
         .iter()
@@ -941,7 +941,7 @@ fn pack_url_dep_rode_along_and_deterministic() {
 
     // the packed artifact runs, straight from the output bytes
     let session = rut_driver::Bundle::parse(&packed).expect("load");
-    assert_eq!(session.root(), "app");
+    assert_eq!(session.pkg_name(), "app");
     assert_eq!(run_entry::<i64>(session, "go"), 42);
 
     // determinism across the two spellings too: the map primed the

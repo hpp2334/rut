@@ -104,7 +104,7 @@ fn compile_root(dir: &Path, src: &str) -> Result<rut_driver::GraphOutput, String
         .cloned()
         .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
         .build();
-    let root = loaded.root().to_string();
+    let root = loaded.pkg_name().to_string();
     rut_driver::Session::builder()
         .bundle(program)
         .entrypoint(&root)
@@ -311,7 +311,7 @@ fn bundle_group_names_its_declared_in_archive_dep() {
         .cloned()
         .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
         .build();
-    let root = loaded.root().to_string();
+    let root = loaded.pkg_name().to_string();
     let c = rut_driver::Session::builder()
         .bundle(program)
         .entrypoint(&root)
@@ -358,7 +358,7 @@ fn bundle_group_with_the_row_stripped_is_d5() {
         .into_iter()
         .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
         .build();
-    let root = loaded.root().to_string();
+    let root = loaded.pkg_name().to_string();
     let err = rut_driver::Session::builder()
         .bundle(program)
         .entrypoint(&root)

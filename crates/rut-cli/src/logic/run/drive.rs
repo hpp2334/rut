@@ -1,9 +1,15 @@
 //! the VM drive: boot on the compiled run, call the entry, drive to
 //! idle through the engine's protocol.
 
+use crate::logic::Failure;
+
 /// Boot the VM, call the designated entry fn, then run the engine's
 /// driving protocol ([`rut_vm::interp::Vm::run_until_idle`]) to idle.
-pub(crate) fn run_entry(compiled: rut_driver::Compiled, entry: &str, fuel: Option<u64>) {
+pub(crate) fn run_entry(
+    compiled: rut_driver::Compiled,
+    entry: &str,
+    fuel: Option<u64>,
+) -> Result<(), Failure> {
     let limits = rut_vm::interp::Limits {
         fuel,
         heap_limit_bytes: Some(64 * 1024 * 1024),
@@ -11,26 +17,15 @@ pub(crate) fn run_entry(compiled: rut_driver::Compiled, entry: &str, fuel: Optio
     };
     // the installs rode the chain (`.pkg(..)`); the compiled run
     // carries the joined registry — the builder door takes it whole
-    let mut vm = match rut_vm::interp::Vm::builder()
+    let mut vm = rut_vm::interp::Vm::builder()
         .compiled(compiled)
         .limits(limits)
         .build()
-    {
-        Ok(vm) => vm,
-        Err(e) => {
-            eprintln!("boot: {}", e.msg);
-            std::process::exit(1);
-        }
-    };
+        .map_err(|e| Failure::runtime(format!("boot: {}", e.msg)))?;
     // (the host bindings were installed against the rows snapshot at
     // `.compile()`; the registry came back on `Compiled`)
-    match vm.call::<_, ()>(entry, ()) {
-        Ok(_) => {}
-        Err(t) => {
-            eprintln!("trap: {} — {}", t.name(), t.msg);
-            std::process::exit(1);
-        }
-    }
+    vm.call::<_, ()>(entry, ())
+        .map_err(|t| Failure::runtime(format!("trap: {} — {}", t.name(), t.msg)))?;
     // the async driving loop, the engine's protocol at the
     // [`rut_vm::interp::Wait::Block`] policy — the native embedder's
     // lane: drain the ready queue, advance the virtual clock to the
@@ -40,8 +35,7 @@ pub(crate) fn run_entry(compiled: rut_driver::Compiled, entry: &str, fuel: Optio
     // that never completes hangs the run by law (the wait-forever
     // law — no budget, no hang guard; best-effort cancellation is
     // the disclosed contract).
-    if let Err(t) = vm.run_until_idle(rut_vm::interp::Wait::Block) {
-        eprintln!("trap: {} — {}", t.name(), t.msg);
-        std::process::exit(1);
-    }
+    vm.run_until_idle(rut_vm::interp::Wait::Block)
+        .map_err(|t| Failure::runtime(format!("trap: {} — {}", t.name(), t.msg)))?;
+    Ok(())
 }

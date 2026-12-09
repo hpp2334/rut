@@ -95,7 +95,7 @@ fn host_root_packs_and_loads_back() {
     // load: the root mounts as the pkg's host rows
     let session = rut_driver::Bundle::parse(&bytes).expect("load");
     assert!(session.is_host(), "the root's manifest says host");
-    assert_eq!(session.root(), "logger_host");
+    assert_eq!(session.pkg_name(), "logger_host");
     let rows = host_ctx(pkg_named(&session, "logger_host"))
         .rows_of("logger_host")
         .expect("the decl root mounts as host rows")
@@ -137,7 +137,7 @@ fn consumer_compiles_against_a_decl_source_zip_url_dep() {
     table.insert(url.to_string(), bytes.clone());
     write_lock(&app, &table);
     let session = load(&app, &common::Table::from(table).depot()).expect("url load");
-    assert_eq!(session.root(), "app");
+    assert_eq!(session.pkg_name(), "app");
     assert!(
         host_ctx(pkg_named(&session, "logger_host")).is_mounted("logger_host"),
         "the root mounting as host rows"
@@ -199,7 +199,7 @@ fn the_real_tree_host_pkgs_pack_and_load() {
         let session =
             rut_driver::Bundle::parse(&bytes).unwrap_or_else(|e| panic!("load rut/{name}: {e}"));
         assert!(session.is_host(), "rut/{name}: the root says host");
-        assert_eq!(session.root(), name);
+        assert_eq!(session.pkg_name(), name);
         // every real host pkg mounts its rows under the bare-name scope
         let mounted = host_ctx(pkg_named(&session, name)).is_mounted(name);
         assert!(mounted, "rut/{name}: the root mounts as host rows");
@@ -344,7 +344,7 @@ fn std_then_a_decl_source_zip_consumer_runs_the_pattern() {
     program = program.pkg(
         rut_native::tree_pkg("strbuild_host").expect("the toolchain tree's rut/strbuild_host"),
     );
-    let root = session.root().to_string();
+    let root = session.pkg_name().to_string();
     let g = rut_driver::Session::builder()
         .bundle(program.build())
         .entrypoint(&root)

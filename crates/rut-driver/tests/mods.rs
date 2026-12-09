@@ -79,7 +79,7 @@ fn load(dir: &Path) -> rut_driver::Bundle {
 }
 
 fn run_main(program: rut_driver::Bundle) -> i64 {
-    let root = program.root().to_string();
+    let root = program.pkg_name().to_string();
     let c = rut_driver::Session::builder()
         .bundle(program)
         .entrypoint(&root)
@@ -110,7 +110,7 @@ fn run_main(program: rut_driver::Bundle) -> i64 {
 fn mod_tree_mounts_two_levels_and_runs() {
     let root = world("two-levels", false);
     let loaded = load(&root.join("pkg"));
-    assert_eq!(loaded.root(), "pkg");
+    assert_eq!(loaded.pkg_name(), "pkg");
     let pkg = loaded
         .pkgs()
         .iter()
@@ -404,7 +404,7 @@ fn a_broken_child_file_is_diagnosed_at_its_own_file() {
     // edges); the compile still names the broken file
     write(&pkg, "src/layout/grid/mod.rut", "pub fn broken( {{\n");
     let program = load(&root.join("pkg"));
-    let root = program.root().to_string();
+    let root = program.pkg_name().to_string();
     let compiled = rut_driver::Session::builder()
         .bundle(program)
         .entrypoint(&root)
@@ -474,7 +474,7 @@ fn a_mod_files_uses_join_the_closure_check() {
         "pub mod grid;\nuse nosuch::{Thing};\npub fn span() -> i32 { return 1; }\n",
     );
     let program = load(&pkg);
-    let root = program.root().to_string();
+    let root = program.pkg_name().to_string();
     let err = rut_driver::Session::builder()
         .bundle(program)
         .entrypoint(&root)
@@ -1841,7 +1841,7 @@ fn member_visibility_fields_cross_package_runs() {
         load(app, &Table::from(map).depot()).expect("mount the dep zip")
     };
     let run_go = |program: rut_driver::Bundle| -> i32 {
-        let root = program.root().to_string();
+        let root = program.pkg_name().to_string();
         let g = rut_driver::Session::builder()
             .bundle(program)
             .entrypoint(&root)
@@ -1896,7 +1896,7 @@ fn member_visibility_fields_cross_package_runs() {
         &root,
     );
     let loaded = mount(&app, &zip);
-    let program_root = loaded.root().to_string();
+    let program_root = loaded.pkg_name().to_string();
     let g = rut_driver::Session::builder()
         .bundle(loaded)
         .entrypoint(&program_root)
@@ -1919,7 +1919,7 @@ fn member_visibility_fields_cross_package_runs() {
         &root,
     );
     let loaded = mount(&app, &zip);
-    let program_root = loaded.root().to_string();
+    let program_root = loaded.pkg_name().to_string();
     let g = rut_driver::Session::builder()
         .bundle(loaded)
         .entrypoint(&program_root)

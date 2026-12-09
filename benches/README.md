@@ -3567,17 +3567,18 @@ this section is the only committed artifact.
   `rut run <dir>` and the dir's `[deps]` resolve through the module
    loader (`docs/src/reference/loading.md`) — currently the `nmapset`
   workloads (`nmapset-int`, `nmapset-str`, `nmap-hashset`,
-  `nmap-knucleotide`, which pull the `nmap` host pkg through the
-  pkg's own `[deps]`; also the dir twins `kmer-view`, `strview`, and
+  `nmap-knucleotide`; also the dir twins `kmer-view`, `strview`, and
   the record-valued `refvals` row, the same way — the experimental
   `refcolumn` twin was reverted with its batch's verdict),
-  `json-decode` (it mounts `ink` for the logger), and `crossing-nop` (it
-  mounts `bench-cross`, the phase-0 crossing-tax pkg). The bench
-  runtimes install the host halves the workloads mount (the logger)
-  as usual;
-  `rut-bench-probe` additionally binds the nmap and bench-cross hosts
-  only when the program's dep graph declares them (the
-  host-surface check is exact in both directions — `docs/src/reference/module-binary.md`).
+  `json-decode`, and `crossing-nop` (all mount `ink` for the logger,
+  whose `ink_host` bodies the CLI binds). `crossing-nop` additionally
+  mounts `bench-cross`, the phase-0 crossing-tax host pkg, which the
+  CLI deliberately does not bind — its rut lane is probe-only (the
+  in-process probe installs the pkg on the mount check; wall/RSS are
+  blank and the checksum comes from the probe). The probe binds the
+  bodies a workload mounts (logger, strbuild, bench-cross) only when
+  its dep graph declares them (the host-surface check is exact in both
+  directions — `docs/src/reference/module-binary.md`).
 - The map rows' JS twins carry small adaptations: JS
   `Map`/`Set` have no insert-or-replace primitive, so the add-vs-
   replace split costs one extra `has` probe per put compared with

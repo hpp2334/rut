@@ -49,7 +49,7 @@ fn a_dep_pair_composes_through_pkgs_and_the_reads_answer() {
         .manifest(rut_driver::Manifest::lib("app", &["util"]))
         .pkg(rut_driver::Pkg::builder("util", UTIL, rut_ast::parser::Mode::Impl).build())
         .build();
-    assert_eq!(program.root(), "app");
+    assert_eq!(program.pkg_name(), "app");
     assert_eq!(program.pkgs().len(), 2, "the root, then the dep");
     assert_eq!(program.pkgs()[0].name(), "app");
     assert_eq!(program.pkgs()[0].src(), APP);
@@ -108,7 +108,7 @@ fn a_parsed_bundle_answers_the_program_reads_and_the_demand_side() {
     let bytes = pack_zip(&dir, &empty()).expect("pack the host pkg");
     let program = rut_driver::Bundle::parse(&bytes).expect("the decl root parses");
     assert!(program.is_host());
-    assert_eq!(program.root(), "host");
+    assert_eq!(program.pkg_name(), "host");
     assert_eq!(program.pkgs().len(), 1);
     assert_eq!(program.pkgs()[0].name(), "host");
     assert_eq!(

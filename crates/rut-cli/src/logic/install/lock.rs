@@ -13,18 +13,21 @@
 //! a kernel-owned ADVISORY lock on a STABLE file — created if
 //! missing, never renamed or deleted (locking rut.lock itself would
 //! be broken by its own tmp+rename write). A second install WAITS
-//! (announced to stderr, bounded by a deadline — never an open-ended
-//! block), then proceeds; a crashed or Ctrl-C'd holder releases
-//! automatically because the lock rides the fd, so there is no
+//! (announced through the caller's sink, bounded by a deadline — never
+//! an open-ended block), then proceeds; a crashed or Ctrl-C'd holder
+//! releases automatically because the lock rides the fd, so there is no
 //! stale-lock cleanup code anywhere. The lockfile's CONTENT is
 //! advisory-only — the holder's pid, start time, and command, what a
 //! waiter announces and a deadline failure names.
 
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use fd_lock::{RwLock, RwLockWriteGuard};
+
+use crate::logic::{Event, Sink};
 
 /// The production wait: how long a second install keeps trying before
 /// failing loudly — ten minutes, never an open-ended block.
@@ -37,6 +40,15 @@ const POLL: Duration = Duration::from_millis(250);
 /// the path law lives here (rut-native's [`rut_native::rut_home`] is
 /// the `$RUT_HOME` resolution).
 const LOCKS_DIR: &str = "locks";
+
+/// The command line the face handed down for the holder line — the
+/// `logic/` tier never reads argv; the face records it once.
+static COMMAND: OnceLock<String> = OnceLock::new();
+
+/// Record the invoked command for the holder line (advisory content).
+pub(crate) fn record_command(command: String) {
+    let _ = COMMAND.set(command);
+}
 
 /// `<rut_home>/locks/<sha256(canonical project path)[:16]>.lock` —
 /// the per-project INSTALL lock: `rut install`'s kernel-enforced
@@ -88,15 +100,15 @@ fn would_retry(e: &std::io::Error) -> bool {
 /// needs its lock pinned for the process's lifetime — one lock per
 /// run, so `Box::leak` (the tiny allocation rides to process exit).
 #[derive(Debug)]
-pub(crate) struct InstallLock {
+pub(crate) struct Guard {
     #[allow(dead_code)] // the FIELD is never read — holding it is the point
     guard: RwLockWriteGuard<'static, std::fs::File>,
 }
 
 /// Acquire the project's install lock with the production wait
 /// (10 minutes, the contention announced on first try).
-pub(crate) fn acquire(project_dir: &Path) -> Result<InstallLock, String> {
-    acquire_with_deadline(project_dir, WAIT)
+pub(crate) fn acquire(project_dir: &Path, events: &mut dyn Sink) -> Result<Guard, String> {
+    acquire_with_deadline(project_dir, WAIT, events)
 }
 
 /// The acquisition itself, deadline-parameterized so tests wait ~100 ms
@@ -110,7 +122,8 @@ pub(crate) fn acquire(project_dir: &Path) -> Result<InstallLock, String> {
 pub(crate) fn acquire_with_deadline(
     project_dir: &Path,
     timeout: Duration,
-) -> Result<InstallLock, String> {
+    events: &mut dyn Sink,
+) -> Result<Guard, String> {
     let canonical = project_dir
         .canonicalize()
         .map_err(|e| format!("{}: {e}", project_dir.display()))?;
@@ -146,10 +159,9 @@ pub(crate) fn acquire_with_deadline(
             }
             if !announced {
                 announced = true;
-                eprintln!(
-                    "rut: waiting — another install holds this project ({})",
-                    holder_summary(&path)
-                );
+                events.event(Event::LockWaiting {
+                    holder: holder_summary(&path),
+                });
             }
             std::thread::sleep(POLL.min(timeout - start.elapsed()));
         }
@@ -169,14 +181,15 @@ pub(crate) fn acquire_with_deadline(
     if let Err(e) = write_holder(&guard, &info) {
         return Err(format!("{}: cannot record the holder: {e}", path.display()));
     }
-    Ok(InstallLock { guard })
+    Ok(Guard { guard })
 }
 
 /// The one line a holder truncates into the lockfile — advisory
 /// content, read by waiters: the pid, the start time (`HH:MM`, UTC —
-/// std has no local-time story), and the command as invoked.
+/// std has no local-time story), and the command as invoked (the face
+/// records it; empty when a test drives the lock directly).
 fn holder_info() -> String {
-    let command = std::env::args().collect::<Vec<_>>().join(" ");
+    let command = COMMAND.get().map(String::as_str).unwrap_or("");
     format!(
         "pid={} started={} command={command}\n",
         std::process::id(),
@@ -227,29 +240,13 @@ fn holder_summary(path: &Path) -> String {
 mod tests {
     use super::*;
 
-    /// A temp `$RUT_HOME` for the test's lifetime — the lock lanes
-    /// never touch the real `~/.rut`. Mutating the process env here is
-    /// safe under nextest's one-process-per-test model (the suite's
-    /// runner), which is the only runner this repo uses.
-    struct Home(rut_testkit::Scratch);
+    use crate::test_support::{scratch, Home};
 
-    impl Home {
-        fn new(tag: &str) -> Home {
-            let d = rut_testkit::Scratch::new(&format!("cli-lock-{tag}"));
-            std::env::set_var("RUT_HOME", &*d);
-            Home(d)
-        }
-    }
+    /// The lock tests drive acquisition directly; no output escapes.
+    struct Noop;
 
-    impl Drop for Home {
-        fn drop(&mut self) {
-            std::env::remove_var("RUT_HOME");
-        }
-    }
-
-    /// A scratch project dir (canonicalize needs it to exist).
-    fn project(tag: &str) -> rut_testkit::Scratch {
-        rut_testkit::Scratch::new(&format!("cli-lock-proj-{tag}"))
+    impl Sink for Noop {
+        fn event(&mut self, _event: Event) {}
     }
 
     /// The lockfile a project's install lock rides — this lane's own
@@ -267,14 +264,15 @@ mod tests {
 
     #[test]
     fn the_lock_lands_with_holder_info() {
-        let _home = Home::new("holder-info");
-        let dir = project("holder-info");
+        let home = Home::new("holder-info");
+        let dir = scratch("lock-proj-holder-info");
 
-        let _held = acquire_with_deadline(&dir, SOON).expect("an uncontended lock acquires");
+        let _held =
+            acquire_with_deadline(&dir, SOON, &mut Noop).expect("an uncontended lock acquires");
         let path = lockfile(&dir);
         assert!(path.is_file(), "{}: the lockfile lands", path.display());
         assert!(
-            path.starts_with(_home.0.join(LOCKS_DIR)),
+            path.starts_with(home.dir().join(LOCKS_DIR)),
             "the lockfile lives under $RUT_HOME/locks"
         );
         let text = std::fs::read_to_string(&path).unwrap();
@@ -289,9 +287,9 @@ mod tests {
     #[test]
     fn a_second_open_conflicts_until_the_guard_drops() {
         let _home = Home::new("double-fd");
-        let dir = project("double-fd");
+        let dir = scratch("lock-proj-double-fd");
 
-        let held = acquire_with_deadline(&dir, SOON).expect("acquire");
+        let held = acquire_with_deadline(&dir, SOON, &mut Noop).expect("acquire");
         let path = lockfile(&dir);
         // the SAME process, a SECOND open of the same lockfile: flock
         // conflicts are per open-file-description, so this open sees
@@ -319,10 +317,10 @@ mod tests {
     #[test]
     fn the_deadline_error_names_the_holder() {
         let _home = Home::new("deadline");
-        let dir = project("deadline");
+        let dir = scratch("lock-proj-deadline");
 
-        let _held = acquire_with_deadline(&dir, SOON).expect("the first acquire");
-        let err = acquire_with_deadline(&dir, Duration::from_millis(100))
+        let _held = acquire_with_deadline(&dir, SOON, &mut Noop).expect("the first acquire");
+        let err = acquire_with_deadline(&dir, Duration::from_millis(100), &mut Noop)
             .expect_err("the second acquire must hit its deadline");
         // the error names the holder the first acquirer wrote — pid,
         // start time, command — so the failure is actionable
@@ -341,13 +339,13 @@ mod tests {
     #[test]
     fn different_projects_never_contend() {
         let _home = Home::new("parallel");
-        let a = project("parallel-a");
-        let b = project("parallel-b");
+        let a = scratch("lock-proj-parallel-a");
+        let b = scratch("lock-proj-parallel-b");
 
         // both held at once — different projects run in parallel (the
         // derivation gives them different lockfiles)
-        let _a = acquire_with_deadline(&a, SOON).expect("project A acquires");
-        let _b = acquire_with_deadline(&b, SOON).expect("project B acquires beside A");
+        let _a = acquire_with_deadline(&a, SOON, &mut Noop).expect("project A acquires");
+        let _b = acquire_with_deadline(&b, SOON, &mut Noop).expect("project B acquires beside A");
         assert_ne!(lockfile(&a), lockfile(&b));
     }
 
@@ -355,15 +353,16 @@ mod tests {
     #[test]
     fn symlinked_spellings_share_one_lock() {
         let _home = Home::new("symlink");
-        let dir = project("symlink");
+        let dir = scratch("lock-proj-symlink");
         let alias = dir.join("alias-of-symlink");
         let _ = std::fs::remove_file(&alias);
         std::os::unix::fs::symlink(&*dir, &alias).unwrap();
 
         // the canonicalization law: the alias resolves to the same
         // project, so it CONTENDS on the same lockfile
-        let _held = acquire_with_deadline(&dir, SOON).expect("the dir spelling acquires");
-        let err = acquire_with_deadline(&alias, Duration::from_millis(100))
+        let _held =
+            acquire_with_deadline(&dir, SOON, &mut Noop).expect("the dir spelling acquires");
+        let err = acquire_with_deadline(&alias, Duration::from_millis(100), &mut Noop)
             .expect_err("the alias spelling contends");
         assert!(
             err.contains(&format!("pid={}", std::process::id())),

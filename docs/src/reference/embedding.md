@@ -160,7 +160,7 @@ directory and answers the program value directly:
 
 | lane | what it does |
 |---|---|
-| `rut_native::dir_pkgs(dir)` | the closure: `[deps]` recursion (cycle guard, first-mount-wins, name-mismatch is an error), the lock pins vouched at the depot door, url rows served by the depot — a miss is the loud install-first refusal. Answers a `rut_driver::Bundle` (the frozen program; `.pkgs()` the members, `.root()` the root's name). |
+| `rut_native::dir_pkgs(dir)` | the closure: `[deps]` recursion (cycle guard, first-mount-wins, name-mismatch is an error), the lock pins vouched at the depot door, url rows served by the depot — a miss is the loud install-first refusal. Answers a `rut_driver::Bundle` (the frozen program; `.pkgs()` the members, `.pkg_name()` the root package's name). |
 | `rut_native::tree_pkg(name)` | one toolchain-tree package (`rut/flow`, `rut/async_host`, …) as a `rut_driver::Pkg`. A pkg whose `[deps]` pull a closure is refused — offer the whole closure (`dir_pkgs`) instead, never a silently-truncated world. |
 
 **The program value** — [`rut_driver::Bundle`] — has two origins:

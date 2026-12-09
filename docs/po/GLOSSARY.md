@@ -218,7 +218,7 @@ context; after that, use the zh-CN rendering alone.
 | riding source | 承载源码 | generic-source riding：the source that serves consumer-spelled shapes |
 | run chain | 运行链 | `Session::builder()..compile()` 的组合 —— `Bundle` → `Session` → `Compiled` → `Vm` 一值贯通 |
 | auto-ride / auto-offer | 自动承载 / 自动 offer | `builtin` 在 `.compile()` 中自动挂载（riding → 承载）；除非已 offer 了名为 `builtin` 的包（该名字对用户包保留） |
-| yield | 产出 | a walk's yield → 遍历的产出（`Walk { pkgs, root }`） |
+| yield | 产出 | a walk's yield → 遍历的产出（`Walk { pkgs, pkg_name }`） |
 | world | 世界 | the walk's world → 遍历的世界；close the world → 收束世界；the consumer's world → 消费者的世界 |
 | named record | 具名记录 | user struct/class rows; never cross → 具名记录永不跨越 |
 | anonymous tuple | 匿名元组 | the `(T, ..)` spelling crosses field-by-field → 匿名元组逐字段跨越 |

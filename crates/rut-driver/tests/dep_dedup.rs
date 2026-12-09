@@ -199,7 +199,7 @@ fn same_name_two_identities_one_program() {
     for p in loaded.pkgs().iter().cloned() {
         program = program.pkg(p);
     }
-    let root = loaded.root().to_string();
+    let root = loaded.pkg_name().to_string();
     let g = rut_driver::Session::builder()
         .bundle(program.build())
         .entrypoint(&root)
@@ -311,7 +311,7 @@ fn same_identity_via_two_routes_mounts_once() {
     for p in loaded.pkgs().iter().cloned() {
         program = program.pkg(p);
     }
-    let root = loaded.root().to_string();
+    let root = loaded.pkg_name().to_string();
     let g = rut_driver::Session::builder()
         .bundle(program.build())
         .entrypoint(&root)
@@ -353,7 +353,7 @@ fn run_main(loaded: rut_driver::Bundle) -> i64 {
     for p in loaded.pkgs().iter().cloned() {
         program = program.pkg(p);
     }
-    let root = loaded.root().to_string();
+    let root = loaded.pkg_name().to_string();
     let g = rut_driver::Session::builder()
         .bundle(program.build())
         .entrypoint(&root)
@@ -395,7 +395,7 @@ fn t10_sibling_imports_of_a_shared_inline_pkg_compile() {
     // `appkit` workaround retires as a NECESSITY (it stays legal; the
     // example is another lane's property and is not touched).
     let loaded = load("cons_sibs").expect("mount");
-    assert_eq!(loaded.root(), "cons_sibs");
+    assert_eq!(loaded.pkg_name(), "cons_sibs");
     assert_eq!(
         run_main(loaded),
         16,

@@ -23,7 +23,7 @@ fn source_zip_mounts_the_real_std_json() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../dist/std/json.zip");
     let bytes = std::fs::read(path).expect("the committed std envelope");
     let program = rut_driver::Bundle::parse(&bytes).expect("the real zip mounts");
-    assert_eq!(program.root(), "json");
+    assert_eq!(program.pkg_name(), "json");
     let mut specs: Vec<&str> = program.pkgs().iter().map(|p| p.name()).collect();
     specs.sort_unstable();
     assert_eq!(

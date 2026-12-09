@@ -1,7 +1,7 @@
 //! THE PROGRAM VALUE — a program closure as a FROZEN value: the two
 //! origins are the WIRE ([`Bundle::parse`], a packed SOURCE ZIP) and
 //! HANDS ([`Bundle::builder`] — the compose lane, [`Pkg`] rows its open
-//! record). Reads only: `pkgs()`/`root()`/`is_host()`/
+//! record). Reads only: `pkgs()`/`pkg_name()`/`is_host()`/
 //! [`Bundle::expected_host_fns`]. The run consumes it through
 //! `Session::builder()` (the run module's compose door).
 //!
@@ -24,7 +24,7 @@ use std::collections::BTreeMap;
 #[derive(Debug, Clone)]
 pub struct Bundle {
     pkgs: Vec<Pkg>,
-    root: String,
+    pkg_name: String,
 }
 
 /// One recorded miss — why a declared dep or child mod did not
@@ -122,19 +122,19 @@ impl Bundle {
         let mut mounted = Vec::new();
         crate::session::stage_srczip(&entries, "", None, None, &mut mounted)
             .map_err(RunError::law)?;
-        let root = mounted
+        let pkg_name = mounted
             .first()
             .map(|p| crate::bundle::identity::mount_name(&p.spec).to_string())
             .unwrap_or_default();
         let pkgs = mounted.into_iter().map(Pkg::from_mounted).collect();
-        Ok(Bundle { pkgs, root })
+        Ok(Bundle { pkgs, pkg_name })
     }
 
     /// The compose lane's entry — the standard builder door: start
     /// here, set the root module, add pkgs, freeze.
     pub fn builder() -> BundleBuilder {
         BundleBuilder {
-            root: None,
+            pkg_name: None,
             pkgs: Vec::new(),
         }
     }
@@ -146,11 +146,11 @@ impl Bundle {
         &self.pkgs
     }
 
-    /// The root pkg's name — a parsed zip's manifest name, a built
-    /// bundle's `module(..)` spelling. It claims the run's default
+    /// The program's root package name — a parsed zip's manifest name, a
+    /// built bundle's `module(..)` spelling. It claims the run's default
     /// entrypoint (`Session::builder().bundle(..)`).
-    pub fn root(&self) -> &str {
-        &self.root
+    pub fn pkg_name(&self) -> &str {
+        &self.pkg_name
     }
 
     /// The binding contract's DEMAND side — the host fns this
@@ -177,7 +177,7 @@ impl Bundle {
     pub(crate) fn walk(&self) -> Walk {
         Walk {
             pkgs: self.pkgs.iter().map(|p| p.inner.clone()).collect(),
-            root: self.root.clone(),
+            pkg_name: self.pkg_name.clone(),
         }
     }
 
@@ -187,7 +187,7 @@ impl Bundle {
     pub fn is_host(&self) -> bool {
         self.pkgs
             .iter()
-            .find(|p| p.inner.spec == self.root)
+            .find(|p| p.inner.spec == self.pkg_name)
             .is_some_and(|p| p.inner.manifest.pkg_type == PkgType::Host)
     }
 }
@@ -197,7 +197,7 @@ impl Bundle {
 /// aggregates them (first-add wins); `.build()` freezes into a
 /// [`Bundle`].
 pub struct BundleBuilder {
-    root: Option<String>,
+    pkg_name: Option<String>,
     pkgs: Vec<Pkg>,
 }
 
@@ -210,7 +210,7 @@ impl BundleBuilder {
     pub fn module(name: &str, src: &str, mode: Mode) -> BundleBuilder {
         let pkg = PkgBuilder::new(name, src, mode).build();
         BundleBuilder {
-            root: Some(name.to_string()),
+            pkg_name: Some(name.to_string()),
             pkgs: vec![pkg],
         }
     }
@@ -221,11 +221,11 @@ impl BundleBuilder {
     /// door).
     pub fn manifest(self, m: crate::bundle::Manifest) -> BundleBuilder {
         let mut pkgs = self.pkgs;
-        if let Some(root) = self.root.as_deref() {
-            if let Some(slot) = pkgs.iter_mut().find(|p| p.inner.spec == root) {
+        if let Some(pkg_name) = self.pkg_name.as_deref() {
+            if let Some(slot) = pkgs.iter_mut().find(|p| p.inner.spec == pkg_name) {
                 slot.inner.manifest = m;
                 return BundleBuilder {
-                    root: self.root,
+                    pkg_name: self.pkg_name,
                     pkgs,
                 };
             }
@@ -244,17 +244,17 @@ impl BundleBuilder {
             pkgs.push(pkg);
         }
         BundleBuilder {
-            root: self.root,
+            pkg_name: self.pkg_name,
             pkgs,
         }
     }
 
     /// Freeze — the fixed program.
     pub fn build(self) -> Bundle {
-        let root = self.root.unwrap_or_default();
+        let pkg_name = self.pkg_name.unwrap_or_default();
         Bundle {
             pkgs: self.pkgs,
-            root,
+            pkg_name,
         }
     }
 }
