@@ -35,10 +35,8 @@ fn main() {
     // core prelude auto-offers at `.compile()`), verify, drive
     let program =
         load(std::path::Path::new(env!("CARGO_MANIFEST_DIR"))).expect("load the module dir");
-    let pkg_name = program.pkg_name().to_string();
     let compiled = rut_driver::Session::builder()
         .bundle(program)
-        .entrypoint(&pkg_name)
         .build()
         .compile()
         .expect("compile the module dir");

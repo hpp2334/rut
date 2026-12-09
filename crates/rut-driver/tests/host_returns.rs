@@ -183,10 +183,10 @@ fn run_app(src: &str, some: bool) -> (i64, u64) {
                 .manifest(rut_driver::Manifest::lib("app", &["rets"]))
                 .build(),
         )
+        .root("app")
         .build();
     let compiled = rut_driver::Session::builder()
         .bundle(program)
-        .entrypoint("app")
         .build()
         .compile()
         .unwrap();

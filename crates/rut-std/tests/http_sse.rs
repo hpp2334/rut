@@ -150,7 +150,6 @@ fn boot(
     let ctx = bundle.host_pkg_ctx();
     let compiled = rut_driver::Session::builder()
         .bundle(bundle)
-        .entrypoint("app")
         .build()
         .compile()
         .unwrap();

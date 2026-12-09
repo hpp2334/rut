@@ -102,11 +102,9 @@ impl Plugin {
         // Offering a std head would DECLARE its host fns, and the
         // install-time contract (below) would rightly demand their
         // bodies.
-        let pkg_name = program.pkg_name().to_string();
         let compiled = rut_driver::Session::builder()
             .bundle(program)
             .host(install())
-            .entrypoint(&pkg_name)
             .build()
             .compile()
             .map_err(|e| Trap::new(TrapKind::Invalid, e.to_string()))?;

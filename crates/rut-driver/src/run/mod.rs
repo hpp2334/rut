@@ -5,10 +5,9 @@
 //! stages stay internal). Bundles ride the compose door,
 //! [`SessionBuilder::bundle`] — the frozen program ([`Bundle::parse`]
 //! over packed source-zip bytes, or `Bundle::builder()`) mounts whole,
-//! its root claiming the default entrypoint; host bodies ride
+//! its root claiming the entrypoint; host bodies ride
 //! [`SessionBuilder::host`] (`rut_vm::HostPkg`), the ONE non-bundle
-//! door because functions are not program data. An explicit
-//! [`SessionBuilder::entrypoint`] outranks every bundle root.
+//! door because functions are not program data.
 //!
 //! ```ignore
 //! let bundle = rut_driver::Bundle::parse(&bytes)?;   // the source zip
@@ -300,7 +299,7 @@ impl RutRun {
         //    is the dev arm's key (only the ROOT may name its
         //    `dev-deps`), so it must be known here.
         let root = entrypoint.ok_or_else(|| {
-            RunError::law("no entrypoint — the run needs .entrypoint(..) to name the root pkg")
+            RunError::law("no entrypoint — .bundle(..) a rooted program to name the root pkg")
         })?;
         if session.resolve(&root).is_err() {
             return Err(RunError::law(format!(
@@ -376,11 +375,7 @@ pub struct Session {
 impl Session {
     /// The compose lane's entry — the standard builder door.
     pub fn builder() -> SessionBuilder {
-        SessionBuilder {
-            run: RutRun::new(),
-            default_entrypoint: None,
-            explicit: false,
-        }
+        SessionBuilder { run: RutRun::new() }
     }
 
     /// Compile the fixed world — the one terminal.
@@ -389,27 +384,25 @@ impl Session {
     }
 }
 
-/// The run's compose lane — mount bundles, offer hosts, claim the
-/// entrypoint, freeze.
+/// The run's compose lane — mount bundles, offer hosts, freeze.
+/// The entrypoint is the BUNDLE's root (`Bundle::pkg_name`); there is
+/// no session-level override.
 pub struct SessionBuilder {
     run: RutRun,
-    /// the last bundle's root — the default entrypoint
-    default_entrypoint: Option<String>,
-    /// an explicit `.entrypoint(..)` outranks every bundle root
-    explicit: bool,
 }
 
 impl SessionBuilder {
-    /// Mount a whole program's pkgs (first-mount wins; its `root`
-    /// claims the default entrypoint — the last bundle's root wins,
-    /// an explicit `.entrypoint(..)` outranks both).
+    /// Mount a whole program's pkgs (first-mount wins; a rooted
+    /// bundle's root claims the entrypoint — with several, the last
+    /// rooted bundle wins). An unrooted compose (rows-only worlds the
+    /// embedder inspects) mounts without claiming an entrypoint.
     pub fn bundle(mut self, bundle: Bundle) -> SessionBuilder {
         let walk = bundle.walk();
         for p in walk.pkgs {
             self.run = self.run.mount(p);
         }
-        if !self.explicit {
-            self.default_entrypoint = Some(walk.pkg_name);
+        if !walk.pkg_name.is_empty() {
+            self.run = self.run.entrypoint(&walk.pkg_name);
         }
         self
     }
@@ -422,22 +415,8 @@ impl SessionBuilder {
         self
     }
 
-    /// Override the entrypoint (the last bundle's root is the default).
-    pub fn entrypoint(mut self, name: &str) -> SessionBuilder {
-        self.run = self.run.entrypoint(name);
-        self.default_entrypoint = Some(name.to_string());
-        self.explicit = true;
-        self
-    }
-
     /// Freeze — the fixed run.
     pub fn build(self) -> Session {
-        let mut run = self.run;
-        if !self.explicit {
-            if let Some(root) = self.default_entrypoint {
-                run = run.entrypoint(&root);
-            }
-        }
-        Session { run }
+        Session { run: self.run }
     }
 }

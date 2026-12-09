@@ -102,12 +102,13 @@ fn compile_root(dir: &Path, src: &str) -> Result<rut_driver::GraphOutput, String
         .pkgs()
         .iter()
         .cloned()
-        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .fold(
+            rut_driver::Bundle::builder().root(loaded.pkg_name()),
+            |b, p| b.pkg(p),
+        )
         .build();
-    let root = loaded.pkg_name().to_string();
     rut_driver::Session::builder()
         .bundle(program)
-        .entrypoint(&root)
         .build()
         .compile()
         .map(|c| c.graph)
@@ -309,12 +310,13 @@ fn bundle_group_names_its_declared_in_archive_dep() {
         .pkgs()
         .iter()
         .cloned()
-        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .fold(
+            rut_driver::Bundle::builder().root(loaded.pkg_name()),
+            |b, p| b.pkg(p),
+        )
         .build();
-    let root = loaded.pkg_name().to_string();
     let c = rut_driver::Session::builder()
         .bundle(program)
-        .entrypoint(&root)
         .build()
         .compile()
         .expect("the declared bundle compiles");
@@ -356,12 +358,13 @@ fn bundle_group_with_the_row_stripped_is_d5() {
         .collect();
     let program = pkgs
         .into_iter()
-        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .fold(
+            rut_driver::Bundle::builder().root(loaded.pkg_name()),
+            |b, p| b.pkg(p),
+        )
         .build();
-    let root = loaded.pkg_name().to_string();
     let err = rut_driver::Session::builder()
         .bundle(program)
-        .entrypoint(&root)
         .build()
         .compile()
         .unwrap_err();
@@ -398,7 +401,6 @@ fn the_compile_door_refuses_through_the_same_resolver() {
     let program = rut_driver::Bundle::parse(&bytes).expect("load");
     let err = rut_driver::Session::builder()
         .bundle(program)
-        .entrypoint("app")
         .build()
         .compile()
         .unwrap_err()
@@ -428,9 +430,9 @@ fn hand_world_without_a_row_is_d5_host_clause() {
             rut_driver::Bundle::builder()
                 .pkg(rut_driver::Pkg::builder("b", B_SRC, Mode::Impl).build())
                 .pkg(rut_driver::Pkg::builder("c", C_USES_B, Mode::Impl).build())
+                .root("c")
                 .build(),
         )
-        .entrypoint("c")
         .build()
         .compile()
         .unwrap_err()
@@ -458,9 +460,9 @@ fn manifest_lib_fills_the_tables_structurally() {
             rut_driver::Bundle::builder()
                 .pkg(rut_driver::Pkg::builder("b", B_SRC, Mode::Impl).build())
                 .pkg(c)
+                .root("c")
                 .build(),
         )
-        .entrypoint("c")
         .build()
         .compile()
         .expect("the declared hand world compiles");
@@ -487,9 +489,9 @@ fn parse_manifest_stamps_the_same_law() {
                         .manifest(m)
                         .build(),
                 )
+                .root("c")
                 .build(),
         )
-        .entrypoint("c")
         .build()
         .compile()
         .expect("the parsed declaration declares");
@@ -518,9 +520,9 @@ fn over_declaration_stays_legal() {
                     .manifest(rut_driver::Manifest::lib("c", &["b"]))
                     .build(),
                 )
+                .root("c")
                 .build(),
         )
-        .entrypoint("c")
         .build()
         .compile()
         .expect("declared-unused is legal");
@@ -549,7 +551,6 @@ fn core_names_no_row() {
             )
             .build(),
         )
-        .entrypoint("solo")
         .build()
         .compile()
         .expect("core is free");

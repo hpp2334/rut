@@ -66,11 +66,10 @@ fn vm_with_surface(pkg_dir: &str) -> Vm {
             .manifest(rut_driver::Manifest::lib("app", &["bench_cross"]))
             .build(),
     );
-    let program = program.build();
+    let program = program.root("app").build();
     let ctx = program.host_pkg_ctx();
     let compiled = rut_driver::Session::builder()
         .bundle(program)
-        .entrypoint("app")
         .build()
         .compile()
         .unwrap();

@@ -30,12 +30,11 @@ fn run(src: &str) -> Result<Vec<String>, String> {
             .manifest(rut_driver::Manifest::lib("probe", &["ink", "futures"]))
             .build(),
     );
-    let program = program.build();
+    let program = program.root("probe").build();
     // the world's rows snapshot the installs answer to
     let ctx = program.host_pkg_ctx();
     let compiled = rut_driver::Session::builder()
         .bundle(program)
-        .entrypoint("probe")
         .build()
         .compile()
         .map_err(|e| format!("compile: {e}"))?;

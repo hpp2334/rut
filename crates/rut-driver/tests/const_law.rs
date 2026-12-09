@@ -48,13 +48,13 @@ fn program(src: &str) -> rut_driver::Bundle {
                 .manifest(rut_driver::Manifest::lib("test", &["ink"]))
                 .build(),
         )
+        .root("test")
         .build()
 }
 
 fn compile(src: &str) -> Result<rut_driver::Compiled, rut_driver::RunError> {
     rut_driver::Session::builder()
         .bundle(program(src))
-        .entrypoint("test")
         .build()
         .compile()
 }
@@ -524,7 +524,7 @@ fn async_pkgs(src: &str) -> Vec<Pkg> {
 fn async_program(pkgs: &[Pkg]) -> rut_driver::Bundle {
     pkgs.iter()
         .cloned()
-        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .fold(rut_driver::Bundle::builder().root("app"), |b, p| b.pkg(p))
         .build()
 }
 
@@ -533,7 +533,6 @@ fn async_setup(src: &str) -> (rut_vm::interp::Vm, Rc<RefCell<Vec<String>>>) {
     let expected = async_program(&pkgs).expected_host_fns();
     let compiled = rut_driver::Session::builder()
         .bundle(async_program(&pkgs))
-        .entrypoint("app")
         .build()
         .compile()
         .unwrap();
@@ -573,7 +572,6 @@ fn async_diags_of(src: &str) -> Vec<String> {
     let pkgs = async_pkgs(src);
     rut_driver::Session::builder()
         .bundle(async_program(&pkgs))
-        .entrypoint("app")
         .build()
         .compile()
         .unwrap()

@@ -21,7 +21,7 @@ const INK_HOST_DECL: &str = include_str!("../../../rut/ink_host/src/ink_host.d.r
 fn program_of(pkgs: &[Pkg]) -> rut_driver::Bundle {
     pkgs.iter()
         .cloned()
-        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .fold(rut_driver::Bundle::builder().root("app"), |b, p| b.pkg(p))
         .build()
 }
 
@@ -46,7 +46,6 @@ fn setup(src: &str) -> (Vm, Rc<RefCell<Vec<String>>>) {
     let expected = program_of(&pkgs).expected_host_fns();
     let compiled = rut_driver::Session::builder()
         .bundle(program_of(&pkgs))
-        .entrypoint("app")
         .build()
         .compile()
         .unwrap();
@@ -597,7 +596,6 @@ entry fn main() -> nil {
     let expected = program_of(&pkgs).expected_host_fns();
     let compiled = rut_driver::Session::builder()
         .bundle(program_of(&pkgs))
-        .entrypoint("app")
         .build()
         .compile()
         .unwrap();

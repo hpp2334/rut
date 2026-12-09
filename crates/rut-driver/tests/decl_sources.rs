@@ -336,18 +336,15 @@ fn std_then_a_decl_source_zip_consumer_runs_the_pattern() {
     table.insert(url.to_string(), bytes);
     write_lock(&app, &table);
     let session = load(&app, &common::Table::from(table).depot()).expect("load");
-    let mut program = session
-        .pkgs()
-        .iter()
-        .cloned()
-        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p));
+    let mut program = session.pkgs().iter().cloned().fold(
+        rut_driver::Bundle::builder().root(session.pkg_name()),
+        |b, p| b.pkg(p),
+    );
     program = program.pkg(
         rut_native::tree_pkg("strbuild_host").expect("the toolchain tree's rut/strbuild_host"),
     );
-    let root = session.pkg_name().to_string();
     let g = rut_driver::Session::builder()
         .bundle(program.build())
-        .entrypoint(&root)
         .build()
         .compile()
         .expect("compile the walk");

@@ -69,11 +69,10 @@ fn setup(src: &str) -> (Vm, std::rc::Rc<std::cell::RefCell<Vec<String>>>) {
             .manifest(rut_driver::Manifest::lib("app", &["flow", "ink"]))
             .build(),
     );
-    let program = program.build();
+    let program = program.root("app").build();
     let ctx = program.host_pkg_ctx();
     let compiled = rut_driver::Session::builder()
         .bundle(program)
-        .entrypoint("app")
         .build()
         .compile()
         .unwrap();
@@ -507,9 +506,9 @@ entry fn main() -> nil {
         ))
         .build(),
     );
+    program = program.root("app");
     let out = rut_driver::Session::builder()
         .bundle(program.build())
-        .entrypoint("app")
         .build()
         .compile()
         .unwrap();
@@ -569,9 +568,9 @@ entry fn main() -> nil {
         ))
         .build(),
     );
+    program = program.root("app");
     let out = rut_driver::Session::builder()
         .bundle(program.build())
-        .entrypoint("app")
         .build()
         .compile()
         .unwrap();

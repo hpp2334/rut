@@ -36,10 +36,10 @@ fn compile(src: &str, module: &str) -> rut_driver::Compiled {
             .manifest(rut_driver::Manifest::lib(module, &["ink"]))
             .build(),
     );
+    program = program.root(module);
     match rut_driver::Session::builder()
         .bundle(program.build())
         .host(rut_std::logger::pkg(|_msg| {}))
-        .entrypoint(module)
         .build()
         .compile()
     {

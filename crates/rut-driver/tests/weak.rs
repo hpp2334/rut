@@ -168,7 +168,9 @@ fn run_logged(src: &str) -> (Vec<String>, Option<String>) {
                 world
                     .iter()
                     .cloned()
-                    .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+                    .fold(rut_driver::Bundle::builder().root("app_main"), |b, p| {
+                        b.pkg(p)
+                    })
                     .pkg(
                         // the root DECLARES its uses structurally (ink; the
                         // logger use is appended above)
@@ -178,7 +180,6 @@ fn run_logged(src: &str) -> (Vec<String>, Option<String>) {
                     )
                     .build(),
             )
-            .entrypoint("app_main")
             .build()
             .compile(),
     );
@@ -468,8 +469,7 @@ entry fn main() -> i32 {
     );
     let out = graph_of(
         rut_driver::Session::builder()
-            .bundle(program.build())
-            .entrypoint("app_main")
+            .bundle(program.root("app_main").build())
             .build()
             .compile(),
     );
@@ -861,10 +861,13 @@ fn user_struct_named_weak_is_an_ordinary_call() {
     )
     .manifest(rut_driver::Manifest::lib("app_main", &["wk"]))
     .build();
-    let program = rut_driver::Bundle::builder().pkg(wk).pkg(app).build();
+    let program = rut_driver::Bundle::builder()
+        .pkg(wk)
+        .pkg(app)
+        .root("app_main")
+        .build();
     let c = rut_driver::Session::builder()
         .bundle(program)
-        .entrypoint("app_main")
         .build()
         .compile()
         .expect("compiles");

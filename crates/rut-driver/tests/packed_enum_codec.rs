@@ -60,12 +60,10 @@ fn write_world_reflect(dir: &Path, body: &str) {
 fn packed_run(dir: &Path) -> Vec<String> {
     let bytes = common::pack_zip(dir, &empty()).expect("pack");
     let archive = rut_driver::Bundle::parse(&bytes).expect("remount");
-    let root = archive.pkg_name().to_string();
     let lines: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
     let sink = lines.clone();
     let compiled = rut_driver::Session::builder()
         .bundle(archive)
-        .entrypoint(&root)
         .host(rut_std::logger::pkg(move |m| {
             sink.borrow_mut().push(m.to_string());
         }))

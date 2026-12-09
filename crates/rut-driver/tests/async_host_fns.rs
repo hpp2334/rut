@@ -118,7 +118,7 @@ impl Fixture {
 fn program_of(pkgs: &[Pkg]) -> rut_driver::Bundle {
     pkgs.iter()
         .cloned()
-        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .fold(rut_driver::Bundle::builder().root("app"), |b, p| b.pkg(p))
         .build()
 }
 
@@ -149,7 +149,6 @@ fn setup(src: &str) -> (Vm, Rc<RefCell<Vec<String>>>, Rc<Fixture>) {
     );
     let compiled = rut_driver::Session::builder()
         .bundle(program_of(&pkgs))
-        .entrypoint("app")
         .build()
         .compile()
         .unwrap();
@@ -647,7 +646,6 @@ entry fn main() -> nil {
     );
     let compiled = rut_driver::Session::builder()
         .bundle(program_of(&pkgs))
-        .entrypoint("app")
         .build()
         .compile()
         .unwrap();
@@ -766,7 +764,6 @@ fn threaded_session(app: &str) -> (Vm, Rc<RefCell<Vec<String>>>) {
     );
     let compiled = rut_driver::Session::builder()
         .bundle(program_of(&pkgs))
-        .entrypoint("app")
         .build()
         .compile()
         .unwrap();

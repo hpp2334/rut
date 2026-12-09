@@ -522,7 +522,9 @@ fn the_compiled_dep_lane_gates_the_reexport_origin() {
         .pkgs()
         .iter()
         .cloned()
-        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .fold(rut_driver::Bundle::builder().root("consumer"), |b, p| {
+            b.pkg(p)
+        })
         .pkg(
             rut_driver::Pkg::builder(
                 "consumer",
@@ -538,7 +540,6 @@ fn the_compiled_dep_lane_gates_the_reexport_origin() {
         .build();
     let g = rut_driver::Session::builder()
         .bundle(refused)
-        .entrypoint("consumer")
         .build()
         .compile();
     let diags = match g {
@@ -565,7 +566,9 @@ fn the_compiled_dep_lane_gates_the_reexport_origin() {
         .pkgs()
         .iter()
         .cloned()
-        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .fold(rut_driver::Bundle::builder().root("consumer"), |b, p| {
+            b.pkg(p)
+        })
         .pkg(
             rut_driver::Pkg::builder(
                 "consumer",
@@ -588,7 +591,6 @@ fn the_compiled_dep_lane_gates_the_reexport_origin() {
         .build();
     let g = rut_driver::Session::builder()
         .bundle(allowed)
-        .entrypoint("consumer")
         .build()
         .compile()
         .expect("compile");

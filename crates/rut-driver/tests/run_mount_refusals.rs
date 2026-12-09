@@ -42,9 +42,9 @@ fn malformed_specifier_refuses_the_mount() {
             .bundle(
                 rut_driver::Bundle::builder()
                     .pkg(rut_driver::Pkg::builder(spec, "", Mode::Impl).build())
+                    .root(spec)
                     .build(),
             )
-            .entrypoint("app")
             .build()
             .compile()
             .expect_err("a non-package-name spec refuses the mount")

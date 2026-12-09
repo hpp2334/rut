@@ -51,14 +51,12 @@ fn make_dir(base: &Path) -> PathBuf {
 }
 
 fn linked_binary(loaded: &rut_driver::Bundle) -> Vec<u8> {
-    let mut program = rut_driver::Bundle::builder();
+    let mut program = rut_driver::Bundle::builder().root(loaded.pkg_name());
     for p in loaded.pkgs().iter().cloned() {
         program = program.pkg(p);
     }
-    let root = loaded.pkg_name().to_string();
     let g = rut_driver::Session::builder()
         .bundle(program.build())
-        .entrypoint(&root)
         .build()
         .compile()
         .expect("compile the walk");
@@ -475,14 +473,12 @@ fn a_packed_re_export_loads_when_the_re_exporter_owns_no_fn() {
         Err(e) => panic!("LOAD REFUSED: {e}"),
     };
     // the program runs on the loaded bundle: `main` answers f's 7
-    let mut program = rut_driver::Bundle::builder();
+    let mut program = rut_driver::Bundle::builder().root(loaded.pkg_name());
     for p in loaded.pkgs().iter().cloned() {
         program = program.pkg(p);
     }
-    let root = loaded.pkg_name().to_string();
     let g = rut_driver::Session::builder()
         .bundle(program.build())
-        .entrypoint(&root)
         .build()
         .compile()
         .expect("compile the loaded walk");
@@ -547,7 +543,6 @@ fn the_source_zip_carries_the_src_tree_and_the_child_miss_ledger() {
     let program = rut_driver::Bundle::parse(packed.bytes()).expect("the zip mounts");
     let out = rut_driver::Session::builder()
         .bundle(program)
-        .entrypoint("pkg")
         .build()
         .compile()
         .expect("the chain answers the diagnostic");

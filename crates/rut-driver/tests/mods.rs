@@ -79,10 +79,8 @@ fn load(dir: &Path) -> rut_driver::Bundle {
 }
 
 fn run_main(program: rut_driver::Bundle) -> i64 {
-    let root = program.pkg_name().to_string();
     let c = rut_driver::Session::builder()
         .bundle(program)
-        .entrypoint(&root)
         .build()
         .compile()
         .expect("compile the walk");
@@ -288,7 +286,6 @@ fn a_missing_child_is_a_ledger_row_and_the_compile_names_it() {
     );
     let out = rut_driver::Session::builder()
         .bundle(program)
-        .entrypoint("pkg")
         .build()
         .compile()
         .expect("the chain answers the diagnostic");
@@ -382,8 +379,7 @@ fn collection_gathers_every_file_with_its_mod_path() {
     .manifest(pkg.manifest().clone())
     .build();
     let c = rut_driver::Session::builder()
-        .bundle(rut_driver::Bundle::builder().pkg(pkg).build())
-        .entrypoint("pkg")
+        .bundle(rut_driver::Bundle::builder().pkg(pkg).root("pkg").build())
         .build()
         .compile()
         .expect("the collected rows bind the qualified use");
@@ -404,10 +400,8 @@ fn a_broken_child_file_is_diagnosed_at_its_own_file() {
     // edges); the compile still names the broken file
     write(&pkg, "src/layout/grid/mod.rut", "pub fn broken( {{\n");
     let program = load(&root.join("pkg"));
-    let root = program.pkg_name().to_string();
     let compiled = rut_driver::Session::builder()
         .bundle(program)
-        .entrypoint(&root)
         .build()
         .compile()
         .expect("the compile carries the diags");
@@ -450,8 +444,7 @@ fn a_mounted_module_nothing_declares_is_named_at_compile() {
         .manifest(pkg.manifest().clone())
         .build();
     let c = rut_driver::Session::builder()
-        .bundle(rut_driver::Bundle::builder().pkg(pkg).build())
-        .entrypoint("pkg")
+        .bundle(rut_driver::Bundle::builder().pkg(pkg).root("pkg").build())
         .build()
         .compile()
         .expect("compile carries the diags");
@@ -474,10 +467,8 @@ fn a_mod_files_uses_join_the_closure_check() {
         "pub mod grid;\nuse nosuch::{Thing};\npub fn span() -> i32 { return 1; }\n",
     );
     let program = load(&pkg);
-    let root = program.pkg_name().to_string();
     let err = rut_driver::Session::builder()
         .bundle(program)
-        .entrypoint(&root)
         .build()
         .compile()
         .unwrap_err()
@@ -772,7 +763,7 @@ fn compile_with_diags(pkgs: &[rut_driver::Pkg], entry: &str) -> Vec<String> {
 /// [`compile_with_diags`] with the spans kept — the "at the call" half
 /// of a diagnostic's law is unreadable through the messages alone.
 fn compile_with_diags_spanned(pkgs: &[rut_driver::Pkg], entry: &str) -> Vec<rut_lexer::diag::Diag> {
-    let mut program = rut_driver::Bundle::builder();
+    let mut program = rut_driver::Bundle::builder().root(entry);
     // the hand world declares loosely: every pkg names every other
     // (the law bounds uses by declarations, never declarations by
     // uses — these tests pin visibility/positions, not nameability)
@@ -789,7 +780,6 @@ fn compile_with_diags_spanned(pkgs: &[rut_driver::Pkg], entry: &str) -> Vec<rut_
     }
     let c = rut_driver::Session::builder()
         .bundle(program.build())
-        .entrypoint(entry)
         .build()
         .compile()
         .expect("compile carries the diags");
@@ -811,7 +801,7 @@ fn assert_diag_at(src: &str, d: &rut_lexer::diag::Diag, needle: &str) {
 }
 
 fn run_main_pkgs(pkgs: &[rut_driver::Pkg], entry: &str) -> i64 {
-    let mut program = rut_driver::Bundle::builder();
+    let mut program = rut_driver::Bundle::builder().root(entry);
     // the same loose table as [`compile_with_diags`]
     for p in pkgs {
         let heads: Vec<&str> = pkgs
@@ -826,7 +816,6 @@ fn run_main_pkgs(pkgs: &[rut_driver::Pkg], entry: &str) -> i64 {
     }
     let c = rut_driver::Session::builder()
         .bundle(program.build())
-        .entrypoint(entry)
         .build()
         .compile()
         .expect("compile the walk");
@@ -1841,10 +1830,8 @@ fn member_visibility_fields_cross_package_runs() {
         load(app, &Table::from(map).depot()).expect("mount the dep zip")
     };
     let run_go = |program: rut_driver::Bundle| -> i32 {
-        let root = program.pkg_name().to_string();
         let g = rut_driver::Session::builder()
             .bundle(program)
-            .entrypoint(&root)
             .build()
             .compile()
             .expect("compile the walk");
@@ -1896,10 +1883,8 @@ fn member_visibility_fields_cross_package_runs() {
         &root,
     );
     let loaded = mount(&app, &zip);
-    let program_root = loaded.pkg_name().to_string();
     let g = rut_driver::Session::builder()
         .bundle(loaded)
-        .entrypoint(&program_root)
         .build()
         .compile()
         .expect("compile carries the diags");
@@ -1919,10 +1904,8 @@ fn member_visibility_fields_cross_package_runs() {
         &root,
     );
     let loaded = mount(&app, &zip);
-    let program_root = loaded.pkg_name().to_string();
     let g = rut_driver::Session::builder()
         .bundle(loaded)
-        .entrypoint(&program_root)
         .build()
         .compile()
         .expect("compile carries the diags");
@@ -2744,9 +2727,9 @@ fn anchor_no_longer_feeds_the_child() {
                 .with_manifest(rut_driver::Manifest::lib(p.name(), &heads)),
         );
     }
+    program = program.root("app");
     let c = rut_driver::Session::builder()
         .bundle(program.build())
-        .entrypoint("app")
         .build()
         .compile()
         .expect("compile carries the diags");

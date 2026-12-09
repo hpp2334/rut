@@ -82,11 +82,10 @@ fn vm_with_surface(kept_str: Rc<RefCell<String>>) -> Vm {
             .manifest(rut_driver::Manifest::lib("app", &["fastlane"]))
             .build(),
     );
-    let program = program.build();
+    let program = program.root("app").build();
     let expected = program.expected_host_fns();
     let compiled = rut_driver::Session::builder()
         .bundle(program)
-        .entrypoint("app")
         .build()
         .compile()
         .unwrap();

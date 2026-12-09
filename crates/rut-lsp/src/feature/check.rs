@@ -271,8 +271,7 @@ fn compile_world(world: Vec<Pkg>, doc_pkg: &str) -> Option<Vec<Diag>> {
     }
     Some(
         rut_driver::Session::builder()
-            .bundle(program.build())
-            .entrypoint(doc_pkg)
+            .bundle(program.root(doc_pkg).build())
             .build()
             .compile()
             .ok()?

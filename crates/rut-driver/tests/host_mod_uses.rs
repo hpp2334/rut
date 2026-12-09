@@ -81,11 +81,11 @@ fn compile(host: rut_driver::Pkg, src: &str) -> rut_driver::GraphOutput {
                 .manifest(rut_driver::Manifest::lib("app", &[&head]))
                 .build(),
         )
+        .root("app")
         .build();
     graph_of(
         rut_driver::Session::builder()
             .bundle(program)
-            .entrypoint("app")
             .build()
             .compile(),
     )
@@ -287,11 +287,11 @@ fn a_qualified_host_call_runs_the_registered_body() {
             .manifest(rut_driver::Manifest::lib("app", &["myhost"]))
             .build(),
         )
+        .root("app")
         .build();
     let compiled = rut_driver::Session::builder()
         .bundle(program)
         .host(pkg.build())
-        .entrypoint("app")
         .build()
         .compile()
         .expect("compiles");
@@ -358,10 +358,10 @@ fn an_async_mod_row_binds_through_the_qualified_spelling() {
         .manifest(rut_driver::Manifest::lib("app", &["fixture", "futures"]))
         .build(),
     );
+    program = program.root("app");
     let out = graph_of(
         rut_driver::Session::builder()
             .bundle(program.build())
-            .entrypoint("app")
             .build()
             .compile(),
     );

@@ -146,14 +146,13 @@ fn book_blocks_compile_and_run() {
                     .manifest(rut_driver::Manifest::lib("main", &heads))
                     .build(),
             );
-            let program = program.build();
+            let program = program.root("main").build();
             // the rows snapshot the installs answer to (the offered
             // world's rows — main carries none)
             let ctx = program.host_pkg_ctx();
 
             let compiled = match rut_driver::Session::builder()
                 .bundle(program)
-                .entrypoint("main")
                 .build()
                 .compile()
             {

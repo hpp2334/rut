@@ -317,7 +317,7 @@ pub fn walk_dir(dir: &std::path::Path) -> Result<rut_driver::Bundle, String> {
         .pack(&key)
         .map_err(|e| e.to_string())?;
     let walked = rut_driver::Bundle::parse(packed.bytes()).map_err(|e| e.to_string())?;
-    let mut program = rut_driver::Bundle::builder();
+    let mut program = rut_driver::Bundle::builder().root(walked.pkg_name());
     for p in walked.pkgs() {
         // the structural `web` row stamps onto the consumers that name
         // it — their rut.jsonc cannot carry the pathless descriptor
@@ -380,6 +380,9 @@ pub fn offer(
 /// The walked program's pkgs, cloned into a fresh compose lane.
 fn clone_pkgs(program: &rut_driver::Bundle) -> rut_driver::Bundle {
     let mut out = rut_driver::Bundle::builder();
+    if !program.pkg_name().is_empty() {
+        out = out.root(program.pkg_name());
+    }
     for p in program.pkgs() {
         out = out.pkg(p.clone());
     }
@@ -419,8 +422,7 @@ pub fn expected_host_fns(program: &rut_driver::Bundle) -> rut_vm::interp::Expect
 pub fn compile_root_pkg(run: SessionBuilder, pkg: Pkg) -> Result<Compiled, String> {
     let spec = pkg.name().to_string();
     let compiled = run
-        .bundle(rut_driver::Bundle::builder().pkg(pkg).build())
-        .entrypoint(&spec)
+        .bundle(rut_driver::Bundle::builder().pkg(pkg).root(&spec).build())
         .build()
         .compile()
         .map_err(|e| format!("the app does not compile: {e}"))?;
@@ -437,14 +439,7 @@ pub fn compile_app(run: SessionBuilder) -> Result<Compiled, String> {
 /// pkg (the mount-order law: the root mounts first; a composed program
 /// carries its root there).
 pub fn compile_walk(program: &rut_driver::Bundle) -> Result<Compiled, String> {
-    let root = program
-        .pkgs()
-        .first()
-        .expect("the walked world mounts its root first")
-        .name()
-        .to_string();
     let compiled = offer(rut_driver::Session::builder(), program)?
-        .entrypoint(&root)
         .build()
         .compile()
         .map_err(|e| format!("the app does not compile: {e}"))?;

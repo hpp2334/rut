@@ -99,10 +99,10 @@ fn graph(modules: &[(&str, &str)]) -> GraphOutput {
         );
     }
     let (root, _) = modules.last().expect("root module");
+    program = program.root(root);
     graph_of(
         rut_driver::Session::builder()
             .bundle(program.build())
-            .entrypoint(root)
             .build()
             .compile(),
     )
@@ -210,11 +210,11 @@ fn consumer_type_rides_the_owner_anchored_walker() {
             .manifest(rut_driver::Manifest::lib("main", &["json"]))
             .build(),
         )
+        .root("main")
         .build();
     let g = graph_of(
         rut_driver::Session::builder()
             .bundle(program)
-            .entrypoint("main")
             .build()
             .compile(),
     );

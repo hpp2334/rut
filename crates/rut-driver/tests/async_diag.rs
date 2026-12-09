@@ -21,10 +21,10 @@ fn graph_diags(src: &str) -> Vec<rut_lexer::diag::Diag> {
             .manifest(rut_driver::Manifest::lib("app", &["futures"]))
             .build(),
     )
+    .root("app")
     .build();
     let compiled = rut_driver::Session::builder()
         .bundle(program)
-        .entrypoint("app")
         .build()
         .compile()
         .unwrap();
@@ -351,9 +351,9 @@ entry fn main() -> nil {
                         .manifest(rut_driver::Manifest::lib("app", &["my_engine"]))
                         .build(),
                 )
+                .root("app")
                 .build(),
         )
-        .entrypoint("app")
         .build()
         .compile()
         .unwrap();

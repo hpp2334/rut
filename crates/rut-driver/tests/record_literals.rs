@@ -39,7 +39,7 @@ fn modpkg(spec: &str, root: &str, mods: Vec<(&str, Vis, &str)>) -> Pkg {
 }
 
 fn diags(pkgs: &[Pkg], entry: &str) -> Vec<String> {
-    let mut program = rut_driver::Bundle::builder();
+    let mut program = rut_driver::Bundle::builder().root(entry);
     for p in pkgs {
         let heads: Vec<&str> = pkgs
             .iter()
@@ -53,7 +53,6 @@ fn diags(pkgs: &[Pkg], entry: &str) -> Vec<String> {
     }
     rut_driver::Session::builder()
         .bundle(program.build())
-        .entrypoint(entry)
         .build()
         .compile()
         .expect("compile carries the diags")

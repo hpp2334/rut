@@ -84,11 +84,10 @@ fn session(dropped: &Rc<Cell<bool>>) -> rut_vm::interp::Vm {
             .manifest(rut_driver::Manifest::lib("app_boxes", &["boxes"]))
             .build(),
     );
-    let program = program.build();
+    let program = program.root("app_boxes").build();
     let expected = program.expected_host_fns();
     let compiled = rut_driver::Session::builder()
         .bundle(program)
-        .entrypoint("app_boxes")
         .build()
         .compile()
         .unwrap();
@@ -289,11 +288,10 @@ entry fn churn(n: i64) -> nil {
             .manifest(rut_driver::Manifest::lib("churn", &["strbuild_host"]))
             .build(),
     );
-    let program = program.build();
+    let program = program.root("churn").build();
     let ctx = program.host_pkg_ctx();
     let compiled = rut_driver::Session::builder()
         .bundle(program)
-        .entrypoint("churn")
         .build()
         .compile()
         .unwrap();

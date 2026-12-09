@@ -58,10 +58,9 @@ fn compile_child(src: &str, kinds: &str) -> rut_driver::GraphOutput {
     let pkg = Pkg::builder("test", src, Mode::Impl)
         .children(BTreeMap::from([("kinds".to_string(), child)]))
         .build();
-    let program = rut_driver::Bundle::builder().pkg(pkg).build();
+    let program = rut_driver::Bundle::builder().pkg(pkg).root("test").build();
     match rut_driver::Session::builder()
         .bundle(program)
-        .entrypoint("test")
         .build()
         .compile()
     {

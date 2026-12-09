@@ -114,14 +114,12 @@ fn resealed(bytes: &[u8], key: &str, text: &str) -> Vec<u8> {
 }
 
 fn linked_binary(loaded: &rut_driver::Bundle) -> Vec<u8> {
-    let mut program = rut_driver::Bundle::builder();
+    let mut program = rut_driver::Bundle::builder().root(loaded.pkg_name());
     for p in loaded.pkgs().iter().cloned() {
         program = program.pkg(p);
     }
-    let root = loaded.pkg_name().to_string();
     let g = rut_driver::Session::builder()
         .bundle(program.build())
-        .entrypoint(&root)
         .build()
         .compile()
         .expect("compile the walk");
@@ -140,18 +138,15 @@ fn linked_binary(loaded: &rut_driver::Bundle) -> Vec<u8> {
 
 /// Mount (the host surface offered) + compile + flatten + run one entry.
 fn run_entry<R: rut_vm::interp::Ret>(loaded: rut_driver::Bundle, entry: &str) -> R {
-    let mut program = loaded
-        .pkgs()
-        .iter()
-        .cloned()
-        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p));
+    let mut program = loaded.pkgs().iter().cloned().fold(
+        rut_driver::Bundle::builder().root(loaded.pkg_name()),
+        |b, p| b.pkg(p),
+    );
     program = program.pkg(
         rut_native::tree_pkg("strbuild_host").expect("the toolchain tree's rut/strbuild_host"),
     );
-    let root = loaded.pkg_name().to_string();
     let g = rut_driver::Session::builder()
         .bundle(program.build())
-        .entrypoint(&root)
         .build()
         .compile()
         .expect("compile the walk");
@@ -385,9 +380,9 @@ fn embedder_mount_outranks_the_url_dep() {
     for p in walked.pkgs().iter().cloned() {
         program = program.pkg(p);
     }
+    program = program.root(walked.pkg_name());
     let g = rut_driver::Session::builder()
         .bundle(program.build())
-        .entrypoint(walked.pkg_name())
         .build()
         .compile()
         .expect("compile the offered world");

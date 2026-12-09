@@ -70,7 +70,6 @@ fn bundle_parse_once_offers_many_across_runs() {
     let dir_program = common::load(&dir, &empty()).expect("walk the dir");
     let dir_run = rut_driver::Session::builder()
         .bundle(dir_program)
-        .entrypoint("app")
         .build()
         .compile()
         .expect("the dir lane compiles");
@@ -79,7 +78,6 @@ fn bundle_parse_once_offers_many_across_runs() {
         // the ONE door over the handle — clone per offer
         let compiled = rut_driver::Session::builder()
             .bundle(bundle.clone())
-            .entrypoint("app")
             .build()
             .compile()
             .expect("the source-zip lane compiles");
@@ -143,10 +141,10 @@ fn pkg_host_offers_the_host_bodies() {
                     .build(),
                 )
                 .pkg(surface)
+                .root("app")
                 .build(),
         )
         .host(sample)
-        .entrypoint("app")
         .build()
         .compile()
         .expect("host rows bind");
@@ -183,13 +181,11 @@ fn a_built_bundle_assembles_and_the_run_compiles() {
     // assembly, never compilation: the handle carries text, not bytes
     let via_handle = rut_driver::Session::builder()
         .bundle(inline)
-        .entrypoint("app")
         .build()
         .compile()
         .expect("the run compiles the member");
     let via_data = rut_driver::Session::builder()
         .bundle(rut_driver::BundleBuilder::module("app", src, rut_driver::Mode::Impl).build())
-        .entrypoint("app")
         .build()
         .compile()
         .expect("the data-door offer compiles");

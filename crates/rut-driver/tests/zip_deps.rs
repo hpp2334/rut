@@ -57,14 +57,12 @@ fn host_pkg(dir: &Path, name: &str) {
 }
 
 fn run_entry<R: rut_vm::interp::Ret>(loaded: rut_driver::Bundle, entry: &str) -> R {
-    let mut program = rut_driver::Bundle::builder();
+    let mut program = rut_driver::Bundle::builder().root(loaded.pkg_name());
     for p in loaded.pkgs().iter().cloned() {
         program = program.pkg(p);
     }
-    let root = loaded.pkg_name().to_string();
     let g = rut_driver::Session::builder()
         .bundle(program.build())
-        .entrypoint(&root)
         .build()
         .compile()
         .expect("compile the walk");

@@ -71,6 +71,7 @@ fn dir_lane() -> rut_driver::GraphOutput {
                 .manifest(rut_driver::Manifest::lib("app", &[]))
                 .build(),
         )
+        .root("app")
         .build();
     compile(program)
 }
@@ -87,7 +88,6 @@ fn packed_lane(tag: &str) -> rut_driver::GraphOutput {
 fn compile(program: rut_driver::Bundle) -> rut_driver::GraphOutput {
     let c = rut_driver::Session::builder()
         .bundle(program)
-        .entrypoint("app")
         .build()
         .compile()
         .expect("the consumer compiles");

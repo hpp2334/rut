@@ -28,9 +28,9 @@ fn run_graph(modules: &[(&str, &str)]) -> i32 {
         );
     }
     let (root, _) = modules.last().expect("root");
+    program = program.root(root);
     let g = rut_driver::Session::builder()
         .bundle(program.build())
-        .entrypoint(root)
         .build()
         .compile()
         .expect("compile the graph");
@@ -70,9 +70,9 @@ fn compile_expect_err(modules: &[(&str, &str)]) -> Vec<String> {
         );
     }
     let (root, _) = modules.last().expect("root");
+    program = program.root(root);
     let g = rut_driver::Session::builder()
         .bundle(program.build())
-        .entrypoint(root)
         .build()
         .compile()
         .expect("compile the graph");

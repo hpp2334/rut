@@ -133,13 +133,12 @@ impl PkgComp {
 }
 
 fn graph_of(pkgs: Vec<rut_driver::Pkg>, root: &str) -> rut_driver::GraphOutput {
-    let mut program = rut_driver::Bundle::builder();
+    let mut program = rut_driver::Bundle::builder().root(root);
     for p in pkgs {
         program = program.pkg(p);
     }
     match rut_driver::Session::builder()
         .bundle(program.build())
-        .entrypoint(root)
         .build()
         .compile()
     {

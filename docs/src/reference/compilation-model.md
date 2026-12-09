@@ -37,7 +37,7 @@ run:         boot the VM and drive the entry point
 The stages are the model's wiring, not the API's surface: a consumer
 composes intent-level verbs — a directory is packed to bytes in memory,
 a source zip is read as bytes, and both end at `Bundle::parse`; then
-`Session::builder().bundle(..).entrypoint(..).compile()` runs the compile
+`Session::builder().bundle(..).compile()` runs the compile
 chain ([Embedding and native modules](embedding.md)).
 
 **Compilation is use-driven.** The graph compiles the root and its

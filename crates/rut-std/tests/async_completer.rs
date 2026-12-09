@@ -23,7 +23,7 @@ fn run_main(src: &str) -> Result<(), String> {
         .pkgs()
         .iter()
         .cloned()
-        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .fold(rut_driver::Bundle::builder().root("app"), |b, p| b.pkg(p))
         .pkg(
             rut_driver::Pkg::builder("app", src, Mode::Impl)
                 .manifest(rut_driver::Manifest::lib("app", &["futures"]))
@@ -34,7 +34,6 @@ fn run_main(src: &str) -> Result<(), String> {
     let ctx = bundle.host_pkg_ctx();
     let compiled = rut_driver::Session::builder()
         .bundle(bundle)
-        .entrypoint("app")
         .build()
         .compile()
         .map_err(|e| e.msg)?;

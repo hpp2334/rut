@@ -108,18 +108,15 @@ fn load_compile_run(
     std::fs::write(app.join("src/mod.rut"), src).unwrap();
     write_lock(&app, &table);
     let loaded = load(&app, &Table::from(table).depot()).map_err(|e| e.to_string())?;
-    let mut program = loaded
-        .pkgs()
-        .iter()
-        .cloned()
-        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p));
+    let mut program = loaded.pkgs().iter().cloned().fold(
+        rut_driver::Bundle::builder().root(loaded.pkg_name()),
+        |b, p| b.pkg(p),
+    );
     program = program.pkg(
         rut_native::tree_pkg("strbuild_host").expect("the toolchain tree's rut/strbuild_host"),
     );
-    let root = loaded.pkg_name().to_string();
     let g = rut_driver::Session::builder()
         .bundle(program.build())
-        .entrypoint(&root)
         .build()
         .compile()
         .map_err(|e| e.to_string())?;
@@ -341,11 +338,10 @@ fn a_concrete_struct_lib_serves_from_the_source_zip() {
     let session = load(&app, &Table::from(table).depot()).expect("strbuild zip loads");
     // the builder's host rows demand bodies — the embedder half
     // (the core prelude auto-rides)
-    let mut world = session
-        .pkgs()
-        .iter()
-        .cloned()
-        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p));
+    let mut world = session.pkgs().iter().cloned().fold(
+        rut_driver::Bundle::builder().root(session.pkg_name()),
+        |b, p| b.pkg(p),
+    );
     world = world.pkg(
         rut_native::tree_pkg("strbuild_host").expect("the toolchain tree's rut/strbuild_host"),
     );
@@ -354,15 +350,8 @@ fn a_concrete_struct_lib_serves_from_the_source_zip() {
     let mut hosts = rut_vm::interp::HostRegistry::new();
     hosts.install_host_pkg(&ctx, rut_std::strbuild::pkg());
     hosts.verify_against(&ctx.flatten());
-    let root = world
-        .pkgs()
-        .first()
-        .expect("the walked world mounts its root first")
-        .name()
-        .to_string();
     let g = rut_driver::Session::builder()
         .bundle(world)
-        .entrypoint(&root)
         .build()
         .compile()
         .expect("compile the walk");

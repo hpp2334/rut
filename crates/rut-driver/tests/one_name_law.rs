@@ -122,11 +122,10 @@ fn compile_with_diags(pkgs: &[Pkg], entry: &str) -> Vec<String> {
             p.clone()
                 .with_manifest(rut_driver::Manifest::lib(p.name(), &heads))
         })
-        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .fold(rut_driver::Bundle::builder().root(entry), |b, p| b.pkg(p))
         .build();
     let c = rut_driver::Session::builder()
         .bundle(program)
-        .entrypoint(entry)
         .build()
         .compile()
         .expect("compile carries the diags");
@@ -145,11 +144,10 @@ fn run_main_pkgs(pkgs: &[Pkg], entry: &str) -> i64 {
             p.clone()
                 .with_manifest(rut_driver::Manifest::lib(p.name(), &heads))
         })
-        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .fold(rut_driver::Bundle::builder().root(entry), |b, p| b.pkg(p))
         .build();
     let c = rut_driver::Session::builder()
         .bundle(program)
-        .entrypoint(entry)
         .build()
         .compile()
         .expect("compile the walk");

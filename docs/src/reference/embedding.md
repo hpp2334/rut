@@ -92,7 +92,6 @@ rut_vm::pkg_fn!(server, "emit", (OpaqueRef, &str, &str) -> (),
 let compiled = rut_driver::Session::builder()
     /* ..bundles + hosts.. */
     .host(server.build())
-    .entrypoint("app")
     .build()
     .compile()?;
 ```
@@ -169,7 +168,7 @@ the PACKED ZIP and HANDS:
 | door | what it is |
 |---|---|
 | `Bundle::parse(&bytes)` | a packed **source zip** staged as source pkgs — the one load door: unpacks, validates, identity-checks every embedded dep, nothing compiled; the handle CLONES — parse once, offer many, every offer re-mounts per world |
-| `Bundle::builder()` — `BundleBuilder::module(name, src, mode)` / `.manifest(m)` / `.pkg(pkg)` / `.build()` | composed pkgs — assembly only, never compiles; the run compiles the member when it is offered |
+| `Bundle::builder()` — `BundleBuilder::module(name, src, mode)` / `.root(name)` / `.manifest(m)` / `.pkg(pkg)` / `.build()` | composed pkgs — assembly only, never compiles; the run compiles the member when it is offered |
 | `.pkg(Pkg::builder(name, src, mode).children(rows).manifest(m).build())` | one package — the open record: source body, mounted mod tree, declaration |
 | `.pkg(Pkg::host_surface(name, text, file, children)?.build())` | a `.d.rut` surface lowered to host rows — the compose door over the lowering; `Err` is the loud refusal |
 
@@ -179,7 +178,7 @@ the PACKED ZIP and HANDS:
 (a walked identity key to its bare name-half), `with_manifest(m)`
 restamps the declaration. The composed program rides the run through
 `Session::builder().bundle(program)` (first mount wins per pkg name;
-the LAST bundle's root claims the default entrypoint).
+the LAST rooted bundle claims the entrypoint).
 
 `builtin` is never offered by the embedder — every compile mounts the
 embedded tree. The async pair and the other tree packages are ordinary
@@ -312,10 +311,10 @@ compiled surface to bind and no template lane to miss.
 
 | API | Meaning |
 |---|---|
-| `Session::builder()` | the compose lane: `.bundle(program)` (first mount wins per pkg name; the LAST bundle's root claims the default entrypoint), `.host(host_pkg)` (the binding lane — the ONE non-bundle door), `.entrypoint(name)` (outranks every bundle root), `.build()`, `.compile()` ([the law](#the-compile-law)) |
+| `Session::builder()` | the compose lane: `.bundle(program)` (first mount wins per pkg name; the last rooted bundle claims the entrypoint), `.host(host_pkg)` (the binding lane — the ONE non-bundle door), `.build()`, `.compile()` ([the law](#the-compile-law)) |
 | `Compiled { graph, hosts }` | the linked graph (diags inside — check `graph.diags` before trusting `graph.program`), the host registry every `.host(..)` pkg installed, and `Compiled::ir_dump()` — the record's own IR read |
 | `Bundle::parse(&bytes)` | unpack + validate a packed source zip ONCE (placement grammar, dep identity) — the handle CLONES (parse once, offer many) |
-| `Bundle::builder()` / `BundleBuilder::module / manifest / pkg / build` | the compose lane over HANDS: `module(name, src, mode)` starts the root; `.pkg(Pkg)` adds a package; `.build()` freezes |
+| `Bundle::builder()` / `BundleBuilder::module / root / manifest / pkg / build` | the compose lane over HANDS: `module(name, src, mode)` starts a source root, `.root(name)` designates an added package as the root; `.pkg(Pkg)` adds a package; `.build()` freezes (the root's manifest rides the bundle) |
 | `Pkg::builder(name, src, mode)` / `.children(rows)` / `.manifest(m)` / `.build()` | the open record — a source body, its mounted mod tree, its declaration |
 | `Pkg::host_surface(name, text, file, children)` | a `.d.rut` surface lowered to host rows (`children` = the mounted `mod` tree — a declared child with no mounted `NAME/mod.d.rut` is a loud error; registration is path-qualified, `pkg::net::connect`); `Err` is the loud refusal |
 | `Pkg` reads | `name()` (the mount spec) · `src()` · `mode()` · `children()` · `manifest()`; `named(name)` renames (a walked identity key to its bare half), `with_manifest(m)` restamps the declaration |

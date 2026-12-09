@@ -202,9 +202,8 @@ and the live smoke read:
 
 ```rust
 let (loaded, rgh_host) = load_rgh()?;          // the walk + the example-local rows
-let pkg_name = loaded.pkg_name().to_string();
 
-let mut program = rut_driver::Bundle::builder();
+let mut program = rut_driver::Bundle::builder().root(loaded.pkg_name());
 for p in loaded.pkgs() {
     program = program.pkg(p.clone());
 }
@@ -223,7 +222,7 @@ let mut chain = rut_driver::Session::builder().bundle(program);
 for hp in world::host_pkgs(rut_std::http::pkg()) {
     chain = chain.host(hp);
 }
-let compiled = chain.entrypoint(&pkg_name).build().compile()?;
+let compiled = chain.build().compile()?;
 ```
 
 The walk pulls json's own `deps` along — `strbuild` — so
