@@ -63,9 +63,9 @@ fn classics_run_clean() {
                 program = program.pkg(p.clone());
             }
         }
+        program = program.root("main");
         let out = match rut_driver::Session::builder()
             .bundle(program.build())
-            .entrypoint("main")
             .build()
             .compile()
         {

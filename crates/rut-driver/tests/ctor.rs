@@ -78,10 +78,10 @@ fn graph(modules: &[(&str, &str)]) -> rut_driver::GraphOutput {
         );
     }
     let (root, _) = modules.last().expect("root module");
+    program = program.root(root);
     graph_of(
         rut_driver::Session::builder()
             .bundle(program.build())
-            .entrypoint(root)
             .build()
             .compile(),
     )

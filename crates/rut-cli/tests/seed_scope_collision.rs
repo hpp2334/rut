@@ -36,9 +36,9 @@ fn compile_graph(modules: &[(&str, &str)]) -> rut_core::binary::Program {
         );
     }
     let (root, _) = modules.last().expect("root");
+    let program = program.root(root);
     let g = rut_driver::Session::builder()
         .bundle(program.build())
-        .entrypoint(root)
         .build()
         .compile()
         .expect("compile the graph");

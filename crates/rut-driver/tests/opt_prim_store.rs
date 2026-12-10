@@ -47,7 +47,6 @@ fn compile_world(program: rut_driver::Bundle) -> rut_driver::GraphOutput {
     graph_of(
         rut_driver::Session::builder()
             .bundle(program)
-            .entrypoint("app_main")
             .build()
             .compile(),
     )
@@ -87,7 +86,6 @@ fn run_main(app_src: &str) -> i64 {
 fn ir_dump(app_src: &str) -> String {
     let compiled = rut_driver::Session::builder()
         .bundle(world_with(app_src))
-        .entrypoint("app_main")
         .build()
         .compile()
         .expect("compose");

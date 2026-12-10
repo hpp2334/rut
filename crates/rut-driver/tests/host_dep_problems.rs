@@ -50,8 +50,7 @@ fn a_host_dep_collection_problem_surfaces_in_the_graph_diags() {
     .manifest(Manifest::lib("app", &["myhost"]))
     .build();
     let compiled = Session::builder()
-        .bundle(Bundle::builder().pkg(host).pkg(app).build())
-        .entrypoint("app")
+        .bundle(Bundle::builder().pkg(host).pkg(app).root("app").build())
         .build()
         .compile()
         .expect("the compile carries the diags, it does not fail them away");
@@ -104,8 +103,7 @@ fn a_coherent_host_dep_stays_quiet() {
     .manifest(Manifest::lib("app", &["myhost"]))
     .build();
     let compiled = Session::builder()
-        .bundle(Bundle::builder().pkg(host).pkg(app).build())
-        .entrypoint("app")
+        .bundle(Bundle::builder().pkg(host).pkg(app).root("app").build())
         .build()
         .compile()
         .expect("compiles");

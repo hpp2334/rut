@@ -87,11 +87,10 @@ fn session(fuel: Option<u64>, invocations: &Rc<Cell<u32>>) -> rut_vm::interp::Vm
             .manifest(rut_driver::Manifest::lib("app_re", &["re"]))
             .build(),
     );
-    let program = program.build();
+    let program = program.root("app_re").build();
     let expected = program.expected_host_fns();
     let compiled = rut_driver::Session::builder()
         .bundle(program)
-        .entrypoint("app_re")
         .build()
         .compile()
         .unwrap();

@@ -46,10 +46,9 @@ fn setup(src: &str) -> (Vm, Rc<RefCell<Vec<String>>>) {
         .bundle(
             pkgs.iter()
                 .cloned()
-                .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+                .fold(rut_driver::Bundle::builder().root("app"), |b, p| b.pkg(p))
                 .build(),
         )
-        .entrypoint("app")
         .build()
         .compile()
         .unwrap();

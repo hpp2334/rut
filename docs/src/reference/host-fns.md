@@ -198,7 +198,6 @@ rut_vm::pkg_fn!(logger, "emit", (OpaqueRef, &str, &str) -> (),
 let compiled = rut_driver::Session::builder()
     /* ..bundles.. */
     .host(logger.build())
-    .entrypoint("app")
     .build()
     .compile()?;
 ```

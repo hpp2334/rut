@@ -112,7 +112,7 @@ fn http_world(app_src: &str) -> rut_driver::Bundle {
             ))
             .build(),
     );
-    program.build()
+    program.root("app").build()
 }
 
 /// compile + boot the probe world: the program, the rows snapshot the
@@ -129,7 +129,6 @@ fn boot(
     let (program, ctx) = http_program(SRC);
     let compiled = rut_driver::Session::builder()
         .bundle(program)
-        .entrypoint("app")
         .build()
         .compile()
         .unwrap();
@@ -324,7 +323,6 @@ entry fn boot(url: str) -> nil {
     let (program, ctx) = http_program(src);
     let compiled = rut_driver::Session::builder()
         .bundle(program)
-        .entrypoint("app")
         .build()
         .compile()
         .unwrap();
@@ -444,7 +442,6 @@ entry fn boot(url: str) -> nil {
     let (program, ctx) = http_program(src);
     let compiled = rut_driver::Session::builder()
         .bundle(program)
-        .entrypoint("app")
         .build()
         .compile()
         .unwrap();
@@ -539,7 +536,6 @@ entry fn boot() -> nil {
     let (program, ctx) = http_program(src);
     let compiled = rut_driver::Session::builder()
         .bundle(program)
-        .entrypoint("app")
         .build()
         .compile()
         .unwrap();
@@ -723,7 +719,6 @@ entry fn boot_stream(url: str) -> nil {
     let (program, ctx) = http_program(stream_src);
     let compiled = rut_driver::Session::builder()
         .bundle(program)
-        .entrypoint("app")
         .build()
         .compile()
         .unwrap();
@@ -869,7 +864,6 @@ entry fn boot_abort(url: str) -> nil {
     let (program, ctx) = http_program(src);
     let compiled = rut_driver::Session::builder()
         .bundle(program)
-        .entrypoint("app")
         .build()
         .compile()
         .unwrap();

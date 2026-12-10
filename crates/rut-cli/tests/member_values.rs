@@ -40,7 +40,7 @@ fn bundle_with(src: &str, children: &[(&str, &str)]) -> rut_driver::Bundle {
             .manifest(rut_driver::Manifest::lib("app", &["ink"]))
             .build(),
     );
-    program.build()
+    program.root("app").build()
 }
 
 /// A used struct / used enum live in a mounted package (`libx`), so the
@@ -83,14 +83,13 @@ fn bundle_dep(app_src: &str) -> rut_driver::Bundle {
             .manifest(rut_driver::Manifest::lib("app", &["ink", "libx"]))
             .build(),
     );
-    program.build()
+    program.root("app").build()
 }
 
 fn diags_dep(src: &str) -> Vec<String> {
     let program = bundle_dep(src);
     match rut_driver::Session::builder()
         .bundle(program)
-        .entrypoint("app")
         .build()
         .compile()
     {
@@ -103,7 +102,6 @@ fn setup_bundle(program: rut_driver::Bundle) -> (Vm, std::rc::Rc<std::cell::RefC
     let ctx = program.host_pkg_ctx();
     let compiled = rut_driver::Session::builder()
         .bundle(program)
-        .entrypoint("app")
         .build()
         .compile()
         .expect("the module composes");
@@ -176,7 +174,6 @@ fn diags(src: &str) -> Vec<String> {
     let program = bundle(src);
     match rut_driver::Session::builder()
         .bundle(program)
-        .entrypoint("app")
         .build()
         .compile()
     {
@@ -189,7 +186,6 @@ fn diags_with(src: &str, children: &[(&str, &str)]) -> Vec<String> {
     let program = bundle_with(src, children);
     match rut_driver::Session::builder()
         .bundle(program)
-        .entrypoint("app")
         .build()
         .compile()
     {

@@ -500,12 +500,11 @@ fn boot_src(
             ))
             .build(),
     );
-    let program = program.build();
+    let program = program.root("app").build();
     // the world's rows snapshot the installs answer to
     let ctx = program.host_pkg_ctx();
     let compiled = rut_driver::Session::builder()
         .bundle(program)
-        .entrypoint("app")
         .build()
         .compile()
         .unwrap();

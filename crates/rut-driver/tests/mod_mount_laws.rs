@@ -33,10 +33,10 @@ fn compiled_with(deps: &[Pkg], consumer_src: &str) -> rut_driver::GraphOutput {
                 .manifest(rut_driver::Manifest::lib("app", &[&head]))
                 .build(),
         )
+        .root("app")
         .build();
     match rut_driver::Session::builder()
         .bundle(program)
-        .entrypoint("app")
         .build()
         .compile()
     {
@@ -201,8 +201,7 @@ fn a_source_tree_collects_exactly_as_before() {
     )]))
     .build();
     let compiled = rut_driver::Session::builder()
-        .bundle(rut_driver::Bundle::builder().pkg(app).build())
-        .entrypoint("app")
+        .bundle(rut_driver::Bundle::builder().pkg(app).root("app").build())
         .build()
         .compile()
         .expect("the source tree compiles");

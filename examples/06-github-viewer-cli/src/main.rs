@@ -65,8 +65,7 @@ fn main() {
             std::process::exit(2);
         }
     };
-    let pkg_name = loaded.pkg_name().to_string();
-    let mut program = rut_driver::Bundle::builder();
+    let mut program = rut_driver::Bundle::builder().root(loaded.pkg_name());
     for p in loaded.pkgs() {
         program = program.pkg(p.clone());
     }
@@ -90,7 +89,7 @@ fn main() {
     for hp in world::host_pkgs(rut_std::http::pkg()) {
         chain = chain.host(hp);
     }
-    let compiled = match chain.entrypoint(&pkg_name).build().compile() {
+    let compiled = match chain.build().compile() {
         Ok(c) => c,
         Err(e) => {
             eprintln!("rgh: {e}");

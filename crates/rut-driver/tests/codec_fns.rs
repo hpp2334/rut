@@ -14,7 +14,6 @@ fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
     graph_of(
         rut_driver::Session::builder()
             .bundle(rut_driver::BundleBuilder::module(spec, src, Mode::Impl).build())
-            .entrypoint(spec)
             .build()
             .compile(),
     )

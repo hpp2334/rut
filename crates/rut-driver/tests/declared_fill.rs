@@ -74,9 +74,9 @@ fn linked(modules: &[(&str, &str)]) -> rut_driver::Compiled {
         );
     }
     let (root, _) = modules.last().expect("root module");
+    program = program.root(root);
     let compiled = rut_driver::Session::builder()
         .bundle(program.build())
-        .entrypoint(root)
         .build()
         .compile()
         .expect("the world links");

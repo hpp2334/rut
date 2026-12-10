@@ -28,12 +28,15 @@ hosts.register::<_, (i32, i32), Opaque<Canvas>, _>(
 // every declared row the world mounts has a binding — BEFORE any
 // script runs. `verify_against` checks both directions, now — the
 // demand side reads off the program value
-let world = rut_driver::Bundle::builder().pkg(gfx.clone()).build();
+let world = rut_driver::Bundle::builder()
+    .root("app")                    // the entry package's name
+    .pkg(app)                       // the program pkg (source elided)
+    .pkg(gfx.clone())               // the host surface it mounts
+    .build();
 hosts.verify_against(&world.expected_host_fns())?;
 
 let compiled = rut_driver::Session::builder()
     .bundle(world)
-    .entrypoint("app")
     .build()
     .compile()?;
 

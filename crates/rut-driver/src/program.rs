@@ -1,7 +1,7 @@
 //! THE PROGRAM VALUE — a program closure as a FROZEN value: the two
 //! origins are the WIRE ([`Bundle::parse`], a packed SOURCE ZIP) and
 //! HANDS ([`Bundle::builder`] — the compose lane, [`Pkg`] rows its open
-//! record). Reads only: `pkgs()`/`pkg_name()`/`is_host()`/
+//! record). Reads only: `pkgs()`/`pkg_name()`/`manifest()`/`is_host()`/
 //! [`Bundle::expected_host_fns`]. The run consumes it through
 //! `Session::builder()` (the run module's compose door).
 //!
@@ -10,7 +10,7 @@
 //! door folds.)
 
 use super::RunError;
-use crate::bundle::PkgType;
+use crate::bundle::{Manifest, PkgType};
 use crate::run::Walk;
 use crate::session::{Mounted, MountedBody};
 use crate::Mode;
@@ -23,8 +23,13 @@ use std::collections::BTreeMap;
 /// else. Reads only.
 #[derive(Debug, Clone)]
 pub struct Bundle {
-    pkgs: Vec<Pkg>,
+    /// the ROOT package's parsed `rut.jsonc` — the bundle's kind and
+    /// dep tables live here
+    manifest: Manifest,
+    /// the ROOT pkg's mount name — the run's entrypoint (a parsed
+    /// root's manifest name; a hand pkg's compose spelling)
     pkg_name: String,
+    pkgs: Vec<Pkg>,
 }
 
 /// One recorded miss — why a declared dep or child mod did not
@@ -126,8 +131,16 @@ impl Bundle {
             .first()
             .map(|p| crate::bundle::identity::mount_name(&p.spec).to_string())
             .unwrap_or_default();
+        let manifest = mounted
+            .first()
+            .map(|p| p.manifest.clone())
+            .unwrap_or_default();
         let pkgs = mounted.into_iter().map(Pkg::from_mounted).collect();
-        Ok(Bundle { pkgs, pkg_name })
+        Ok(Bundle {
+            manifest,
+            pkg_name,
+            pkgs,
+        })
     }
 
     /// The compose lane's entry — the standard builder door: start
@@ -146,11 +159,17 @@ impl Bundle {
         &self.pkgs
     }
 
-    /// The program's root package name — a parsed zip's manifest name, a
-    /// built bundle's `module(..)` spelling. It claims the run's default
-    /// entrypoint (`Session::builder().bundle(..)`).
+    /// The program's root package name — the root pkg's mount spelling.
+    /// It claims the run's entrypoint (`Session::builder().bundle(..)`).
     pub fn pkg_name(&self) -> &str {
         &self.pkg_name
+    }
+
+    /// The ROOT package's parsed `rut.jsonc` — the bundle's kind and
+    /// dep tables. A bundle without a designated root carries the empty
+    /// manifest and an empty `pkg_name`; a run refuses to compile it.
+    pub fn manifest(&self) -> &Manifest {
+        &self.manifest
     }
 
     /// The binding contract's DEMAND side — the host fns this
@@ -185,10 +204,7 @@ impl Bundle {
     /// the embedding Rust binds, never a program (the run lane's door
     /// refuses it; an embedder may still mount the rows).
     pub fn is_host(&self) -> bool {
-        self.pkgs
-            .iter()
-            .find(|p| p.inner.spec == self.pkg_name)
-            .is_some_and(|p| p.inner.manifest.pkg_type == PkgType::Host)
+        self.manifest.pkg_type == PkgType::Host
     }
 }
 
@@ -213,6 +229,16 @@ impl BundleBuilder {
             pkg_name: Some(name.to_string()),
             pkgs: vec![pkg],
         }
+    }
+
+    /// Designate the ROOT pkg by name — its mount name becomes the
+    /// bundle's entrypoint and its parsed manifest rides the bundle
+    /// ([`Bundle::manifest`]). The pkg itself is added through
+    /// [`BundleBuilder::pkg`]/[`BundleBuilder::module`] (before or after
+    /// this call); `.build()` enforces the name.
+    pub fn root(mut self, name: &str) -> BundleBuilder {
+        self.pkg_name = Some(name.to_string());
+        self
     }
 
     /// The ROOT pkg's manifest — the program's own dep tables
@@ -249,12 +275,34 @@ impl BundleBuilder {
         }
     }
 
-    /// Freeze — the fixed program.
+    /// Freeze — the fixed program. The root pkg's manifest IS the
+    /// bundle's manifest; a rootless compose yields the empty manifest
+    /// (a run refuses it — only host-fn inspection reads such a bundle).
     pub fn build(self) -> Bundle {
-        let pkg_name = self.pkg_name.unwrap_or_default();
+        let BundleBuilder { pkg_name, pkgs } = self;
+        let (pkg_name, manifest) = match pkg_name {
+            Some(name) => {
+                let root = pkgs
+                    .iter()
+                    .find(|p| p.inner.spec == name)
+                    .unwrap_or_else(|| {
+                        panic!(
+                            "BundleBuilder::root(`{name}`) names no added pkg — add it with \
+                             .pkg(..) or .module(..)"
+                        )
+                    });
+                let mut manifest = root.inner.manifest.clone();
+                if manifest.name.is_none() {
+                    manifest.name = Some(name.clone());
+                }
+                (name, manifest)
+            }
+            None => (String::new(), Manifest::default()),
+        };
         Bundle {
-            pkgs: self.pkgs,
+            manifest,
             pkg_name,
+            pkgs,
         }
     }
 }

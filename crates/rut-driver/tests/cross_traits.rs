@@ -61,10 +61,10 @@ fn graph(modules: &[(&str, &str)]) -> GraphOutput {
         );
     }
     let (root, _) = modules.last().expect("root module");
+    let program = program.root(root);
     graph_of(
         rut_driver::Session::builder()
             .bundle(program.build())
-            .entrypoint(root)
             .build()
             .compile(),
     )
@@ -89,9 +89,9 @@ fn linked(modules: &[(&str, &str)]) -> rut_driver::Compiled {
         );
     }
     let (root, _) = modules.last().expect("root module");
+    let program = program.root(root);
     let compiled = rut_driver::Session::builder()
         .bundle(program.build())
-        .entrypoint(root)
         .build()
         .compile()
         .expect("the world links");

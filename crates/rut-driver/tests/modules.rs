@@ -215,9 +215,9 @@ fn graph_compiles_and_links_uses_in_order() {
                         .manifest(rut_driver::Manifest::lib("app_main", &["math"]))
                         .build(),
                     )
+                    .root("app_main")
                     .build(),
             )
-            .entrypoint("app_main")
             .build()
             .compile(),
     );
@@ -280,9 +280,9 @@ fn graph_threads_a_type_through_a_chain() {
                         ))
                         .build(),
                     )
+                    .root("app_main")
                     .build(),
             )
-            .entrypoint("app_main")
             .build()
             .compile(),
     );
@@ -360,12 +360,13 @@ fn loads_a_directory_graph() {
         .pkgs()
         .iter()
         .cloned()
-        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .fold(
+            rut_driver::Bundle::builder().root(loaded.pkg_name()),
+            |b, p| b.pkg(p),
+        )
         .build();
-    let root = loaded.pkg_name().to_string();
     let out = rut_driver::Session::builder()
         .bundle(program)
-        .entrypoint(&root)
         .build()
         .compile()
         .expect("compile_dir");
@@ -423,9 +424,9 @@ fn consumer_uses_gen_box() {
                         .manifest(rut_driver::Manifest::lib("app_main", &["gen"]))
                         .build(),
                     )
+                    .root("app_main")
                     .build(),
             )
-            .entrypoint("app_main")
             .build()
             .compile(),
     );

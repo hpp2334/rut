@@ -44,14 +44,15 @@ fn ink_diags(app_src: &str) -> Vec<Diag> {
         .iter()
         .cloned()
         .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p));
-    let program = program.pkg(
-        rut_driver::Pkg::builder("app", app_src, Mode::Impl)
-            .manifest(rut_driver::Manifest::lib("app", &["ink"]))
-            .build(),
-    );
+    let program = program
+        .pkg(
+            rut_driver::Pkg::builder("app", app_src, Mode::Impl)
+                .manifest(rut_driver::Manifest::lib("app", &["ink"]))
+                .build(),
+        )
+        .root("app");
     match rut_driver::Session::builder()
         .bundle(program.build())
-        .entrypoint("app")
         .build()
         .compile()
     {

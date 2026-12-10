@@ -73,16 +73,17 @@ fn compiled_world(
         .iter()
         .cloned()
         .fold(
-            rut_driver::Bundle::builder().pkg(
-                rut_native::tree_pkg("strbuild_host")
-                    .expect("the toolchain tree's rut/strbuild_host"),
-            ),
+            rut_driver::Bundle::builder()
+                .pkg(
+                    rut_native::tree_pkg("strbuild_host")
+                        .expect("the toolchain tree's rut/strbuild_host"),
+                )
+                .root(root),
             |b, p| b.pkg(p),
         )
         .build();
     rut_driver::Session::builder()
         .bundle(program)
-        .entrypoint(root)
         .build()
         .compile()
 }

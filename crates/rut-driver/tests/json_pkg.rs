@@ -34,7 +34,10 @@ fn vm_at(dir: &str) -> Vm {
         .pkgs()
         .iter()
         .cloned()
-        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .fold(
+            rut_driver::Bundle::builder().root(loaded.pkg_name()),
+            |b, p| b.pkg(p),
+        )
         .pkg(rut_native::tree_pkg("strbuild_host").expect("the toolchain tree's rut/strbuild_host"))
         .build();
     let compiled = rut_driver::Session::builder()
@@ -42,7 +45,6 @@ fn vm_at(dir: &str) -> Vm {
         // the host BODY bindings are not program data — they ride the
         // one non-bundle door
         .host(rut_std::strbuild::pkg())
-        .entrypoint(loaded.pkg_name())
         .build()
         .compile()
         .expect("compile the walk");

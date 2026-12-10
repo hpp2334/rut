@@ -220,10 +220,10 @@ fn run_logged(src: &str) -> (rut_vm::interp::Vm, Vec<String>) {
                 .manifest(rut_driver::Manifest::lib("app_main", &["ink"]))
                 .build(),
         )
+        .root("app_main")
         .build();
     let compiled = rut_driver::Session::builder()
         .bundle(program)
-        .entrypoint("app_main")
         .build()
         .compile()
         .unwrap();

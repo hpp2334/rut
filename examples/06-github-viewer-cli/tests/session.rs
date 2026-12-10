@@ -131,8 +131,12 @@ fn compile_brain(src: &str, extra_hosts: Vec<rut_vm::HostPkg>) -> rut_driver::Co
         chain = chain.host(hp);
     }
     let compiled = chain
-        .bundle(rut_driver::Bundle::builder().pkg(brain(src)).build())
-        .entrypoint("rgh")
+        .bundle(
+            rut_driver::Bundle::builder()
+                .pkg(brain(src))
+                .root("rgh")
+                .build(),
+        )
         .build()
         .compile()
         .expect("compile the brain");

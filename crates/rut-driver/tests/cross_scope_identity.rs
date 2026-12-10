@@ -40,9 +40,9 @@ fn graph(modules: &[(&str, &str)]) -> rut_driver::GraphOutput {
         );
     }
     let (root, _) = modules.last().expect("root");
+    program = program.root(root);
     match rut_driver::Session::builder()
         .bundle(program.build())
-        .entrypoint(root)
         .build()
         .compile()
     {

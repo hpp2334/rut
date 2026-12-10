@@ -195,14 +195,12 @@ fn same_name_two_identities_one_program() {
     );
     let loaded = common::load(&app, &common::Table::from(map).depot()).expect("the diamond loads");
     // and the program runs over BOTH (v1 answers 7, v2 answers 9)
-    let mut program = rut_driver::Bundle::builder();
+    let mut program = rut_driver::Bundle::builder().root(loaded.pkg_name());
     for p in loaded.pkgs().iter().cloned() {
         program = program.pkg(p);
     }
-    let root = loaded.pkg_name().to_string();
     let g = rut_driver::Session::builder()
         .bundle(program.build())
-        .entrypoint(&root)
         .build()
         .compile()
         .expect("compile the diamond");
@@ -307,14 +305,12 @@ fn same_identity_via_two_routes_mounts_once() {
     );
     let loaded =
         common::load(&app, &common::Table::from(map).depot()).expect("the shared-dep world loads");
-    let mut program = rut_driver::Bundle::builder();
+    let mut program = rut_driver::Bundle::builder().root(loaded.pkg_name());
     for p in loaded.pkgs().iter().cloned() {
         program = program.pkg(p);
     }
-    let root = loaded.pkg_name().to_string();
     let g = rut_driver::Session::builder()
         .bundle(program.build())
-        .entrypoint(&root)
         .build()
         .compile()
         .expect("compile");
@@ -349,14 +345,12 @@ fn same_identity_via_two_routes_mounts_once() {
 
 /// Compile, flatten, verify, and run `main` — the i64 result.
 fn run_main(loaded: rut_driver::Bundle) -> i64 {
-    let mut program = rut_driver::Bundle::builder();
+    let mut program = rut_driver::Bundle::builder().root(loaded.pkg_name());
     for p in loaded.pkgs().iter().cloned() {
         program = program.pkg(p);
     }
-    let root = loaded.pkg_name().to_string();
     let g = rut_driver::Session::builder()
         .bundle(program.build())
-        .entrypoint(&root)
         .build()
         .compile()
         .expect("compile the walk");
@@ -539,11 +533,11 @@ entry fn main() -> i64 {
                 .manifest(rut_driver::Manifest::lib("app", &["wrap"]))
                 .build(),
         )
+        .root("app")
         .build();
     let g = graph_of(
         rut_driver::Session::builder()
             .bundle(program)
-            .entrypoint("app")
             .build()
             .compile(),
     );
@@ -681,9 +675,9 @@ entry fn main() -> i64 {
                             .manifest(rut_driver::Manifest::lib("app", &["wrap", "held"]))
                             .build(),
                     )
+                    .root("app")
                     .build(),
             )
-            .entrypoint("app")
             .build()
             .compile(),
     );

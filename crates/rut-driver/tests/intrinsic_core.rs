@@ -67,11 +67,13 @@ fn compiled(src: &str) -> rut_driver::GraphOutput {
 
 /// Compile the fixture builtin alone — the surface-flag round-trip source.
 fn builtin_program() -> rut_core::binary::Program {
-    let bundle = rut_driver::Bundle::builder().pkg(builtin_pkg()).build();
+    let bundle = rut_driver::Bundle::builder()
+        .pkg(builtin_pkg())
+        .root("builtin")
+        .build();
     let out = graph_of(
         rut_driver::Session::builder()
             .bundle(bundle)
-            .entrypoint("builtin")
             .build()
             .compile(),
     );

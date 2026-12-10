@@ -73,9 +73,9 @@ fn graph_of(app_src: &str) -> rut_driver::GraphOutput {
                         .manifest(rut_driver::Manifest::lib("app", &[DEP]))
                         .build(),
                 )
+                .root("app")
                 .build(),
         )
-        .entrypoint("app")
         .build()
         .compile()
     {
@@ -259,9 +259,9 @@ fn reexport_graph_of(reexport: bool, app_src: &str) -> rut_driver::GraphOutput {
                         .manifest(rut_driver::Manifest::lib("app", &["mid"]))
                         .build(),
                 )
+                .root("app")
                 .build(),
         )
-        .entrypoint("app")
         .build()
         .compile()
     {
@@ -344,9 +344,9 @@ fn a_qualified_leaf_reads_the_re_exported_row_of_the_walked_module() {
                     .manifest(rut_driver::Manifest::lib("app", &["mid"]))
                     .build(),
                 )
+                .root("app")
                 .build(),
         )
-        .entrypoint("app")
         .build()
         .compile()
     {
@@ -388,8 +388,7 @@ fn own_graph_of(root_src: &str, modules: &[(&str, String)]) -> rut_driver::Graph
         )
         .build();
     match rut_driver::Session::builder()
-        .bundle(rut_driver::Bundle::builder().pkg(pkg).build())
-        .entrypoint("app")
+        .bundle(rut_driver::Bundle::builder().pkg(pkg).root("app").build())
         .build()
         .compile()
     {
@@ -598,9 +597,9 @@ fn a_pub_use_of_a_dependency_name_inside_the_own_lane_binds() {
                     .build(),
                 )
                 .pkg(app)
+                .root("app")
                 .build(),
         )
-        .entrypoint("app")
         .build()
         .compile()
     {
@@ -630,7 +629,7 @@ fn std_graph_of(app_src: &str) -> rut_driver::GraphOutput {
         .pkgs()
         .iter()
         .cloned()
-        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .fold(rut_driver::Bundle::builder().root("app"), |b, p| b.pkg(p))
         .pkg(
             rut_driver::Pkg::builder("app", app_src, Mode::Impl)
                 .manifest(rut_driver::Manifest::lib("app", &["ink"]))
@@ -639,7 +638,6 @@ fn std_graph_of(app_src: &str) -> rut_driver::GraphOutput {
         .build();
     match rut_driver::Session::builder()
         .bundle(program)
-        .entrypoint("app")
         .build()
         .compile()
     {
@@ -727,9 +725,9 @@ fn cross_chain_graph(
                         .manifest(rut_driver::Manifest::lib("app", &["midx"]))
                         .build(),
                 )
+                .root("app")
                 .build(),
         )
-        .entrypoint("app")
         .build()
         .compile()
     {

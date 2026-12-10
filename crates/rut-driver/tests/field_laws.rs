@@ -192,8 +192,7 @@ fn pkg_diags(pkgs: &[Pkg], entry: &str) -> Vec<String> {
         );
     }
     rut_driver::Session::builder()
-        .bundle(program.build())
-        .entrypoint(entry)
+        .bundle(program.root(entry).build())
         .build()
         .compile()
         .expect("compile carries the diags")

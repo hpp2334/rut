@@ -338,10 +338,10 @@ fn the_registration_contract_speaks_the_path_spelling() {
         .manifest(rut_driver::Manifest::lib("app", &["myhost"]))
         .build(),
     );
+    program = program.root("app");
     let compiled = rut_driver::Session::builder()
         .bundle(program.build())
         .host(pkg.build())
-        .entrypoint("app")
         .build()
         .compile()
         .expect("the installer joins the path-qualified rows");
@@ -494,10 +494,10 @@ fn the_same_leaf_name_in_two_mods_is_legal() {
         .manifest(rut_driver::Manifest::lib("app", &["duo"]))
         .build(),
     );
+    program = program.root("app");
     let compiled = rut_driver::Session::builder()
         .bundle(program.build())
         .host(pkg.build())
-        .entrypoint("app")
         .build()
         .compile()
         .expect("both leaves install");
@@ -533,9 +533,9 @@ fn ensure_host_synthesizes_the_path_qualified_surface() {
         .manifest(rut_driver::Manifest::lib("app", &["myhost"]))
         .build(),
     );
+    program = program.root("app");
     let compiled = rut_driver::Session::builder()
         .bundle(program.build())
-        .entrypoint("app")
         .build()
         .compile()
         .expect("compiles");

@@ -167,10 +167,10 @@ fn compile(src: &str, module: &str) -> rut_driver::Compiled {
     for p in pkgs.pkgs() {
         program = program.pkg(p.clone());
     }
+    program = program.root(module);
     rut_driver::Session::builder()
         .bundle(program.build())
         .host(rut_std::logger::pkg(|_msg| {}))
-        .entrypoint(module)
         .build()
         .compile()
         .expect("compile the case")
@@ -1435,11 +1435,10 @@ entry fn main() -> nil {
         .manifest(rut_driver::Manifest::lib("app_main", &["ink", "ink_host"]))
         .build(),
     );
-    let program = program.build();
+    let program = program.root("app_main").build();
     let ctx = program.host_pkg_ctx();
     let out = rut_driver::Session::builder()
         .bundle(program)
-        .entrypoint("app_main")
         .build()
         .compile()
         .expect("compile the walk");
@@ -1505,11 +1504,10 @@ entry fn main() -> nil {
         .manifest(rut_driver::Manifest::lib("app_main", &["ink", "ink_host"]))
         .build(),
     );
-    let program = program.build();
+    let program = program.root("app_main").build();
     let ctx = program.host_pkg_ctx();
     let out = rut_driver::Session::builder()
         .bundle(program)
-        .entrypoint("app_main")
         .build()
         .compile()
         .expect("compile the walk");
@@ -2847,9 +2845,9 @@ fn dbg_digest() {
             .manifest(rut_driver::Manifest::lib("digests", &["json"]))
             .build(),
     );
+    program = program.root("digests");
     let out = rut_driver::Session::builder()
         .bundle(program.build())
-        .entrypoint("digests")
         .build()
         .compile()
         .expect("compile digests");

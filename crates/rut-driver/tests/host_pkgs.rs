@@ -85,9 +85,9 @@ fn a_consumer_compiles_against_a_loaded_host_pkg() {
                 .manifest(rut_driver::Manifest::lib("app", &["server"]))
                 .build(),
         );
+        program = program.root("app");
         rut_driver::Session::builder()
             .bundle(program.build())
-            .entrypoint("app")
             .build()
             .compile()
             .unwrap()
@@ -235,9 +235,9 @@ fn the_surface_only_dev_state_mounts_as_a_decl_unit() {
         .manifest(rut_driver::Manifest::lib("app", &["s"]))
         .build(),
     );
+    world = world.root("app");
     let out = rut_driver::Session::builder()
         .bundle(world.build())
-        .entrypoint("app")
         .build()
         .compile()
         .unwrap();
@@ -573,10 +573,10 @@ fn a_missing_installer_panics_naming_the_pkg_and_blanket_installs_boot_clean() {
             .manifest(rut_driver::Manifest::lib("app", &["ink_host", "server"]))
             .build(),
         )
+        .root("app")
         .build();
     let compiled = rut_driver::Session::builder()
         .bundle(program.clone())
-        .entrypoint("app")
         .build()
         .compile()
         .unwrap();
