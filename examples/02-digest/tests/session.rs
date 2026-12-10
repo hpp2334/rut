@@ -85,8 +85,8 @@ fn session(fuel: u64, heap: u64) -> rut_vm::interp::Vm {
         heap_limit_bytes: Some(heap),
         interrupt_every: 1024,
     };
-    rut_vm::interp::Vm::builder()
-        .compiled(compiled)
+    rut_vm::interp::Vm::new_from_compiled(compiled)
+        .expect("compiled parts")
         .limits(limits)
         .build()
         .unwrap()

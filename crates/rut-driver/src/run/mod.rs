@@ -16,7 +16,7 @@
 //!     .host(rut_std::math::pkg())                    // the host bodies
 //!     .build()
 //!     .compile()?;
-//! let mut vm = Vm::builder().compiled(compiled).build()?;
+//! let mut vm = Vm::new_from_compiled(compiled)?.build()?;
 //! ```
 //!
 //! Ephemeral source rides a source bundle: `Bundle::builder()`
@@ -128,7 +128,7 @@ impl std::error::Error for RunError {}
 /// A composed, compiled run: the linked graph (diags inside — check
 /// [`GraphOutput::diags`] before trusting [`GraphOutput::program`]) and
 /// the host registry every `.host(..)` pkg installed. Feeds the VM:
-/// `Vm::builder().compiled(compiled).build()`.
+/// `Vm::new_from_compiled(compiled)?.build()`.
 pub struct Compiled {
     pub graph: GraphOutput,
     pub hosts: rut_vm::interp::HostRegistry,

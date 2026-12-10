@@ -124,10 +124,8 @@ impl Plugin {
             .map_err(|m| Trap::new(TrapKind::Invalid, m))?;
         // the .d.rut surface and the bound bodies agreed at the install
         // (a mismatch panics THERE, never mid-run)
-        let mut vm = Vm::builder()
-            .compiled(compiled)
-            .limits(limits.clone())
-            .build()
+        let mut vm = Vm::new_from_compiled(compiled)
+            .and_then(|b| b.limits(limits.clone()).build())
             .map_err(|e| Trap::new(TrapKind::Invalid, e.msg))?;
 
         // the handshake: bus in, state out

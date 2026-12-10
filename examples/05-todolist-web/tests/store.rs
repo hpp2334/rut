@@ -69,8 +69,8 @@ fn vm() -> (Vm, OpaqueRef) {
     hosts::install_web_hosts(&mut compiled.hosts, &shared);
     compiled.hosts.verify_against(&expected);
 
-    let mut v = Vm::builder()
-        .compiled(compiled)
+    let mut v = Vm::new_from_compiled(compiled)
+        .expect("compiled parts")
         .limits(mount::limits())
         .build()
         .expect("the vm boots");

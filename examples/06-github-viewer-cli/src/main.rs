@@ -182,10 +182,8 @@ fn main() {
     // host rows must have a binding with the declared signature
     compiled2.hosts.verify_against(&expected);
 
-    let mut vm = match rut_vm::interp::Vm::builder()
-        .compiled(compiled2)
-        .limits(limits)
-        .build()
+    let mut vm = match rut_vm::interp::Vm::new_from_compiled(compiled2)
+        .and_then(|b| b.limits(limits).build())
     {
         Ok(vm) => vm,
         Err(e) => {

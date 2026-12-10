@@ -59,8 +59,8 @@ fn make_host() -> (WebHost<FakeDom>, OpaqueRef) {
     hosts::install_web_hosts(&mut compiled.hosts, &shared);
     compiled.hosts.verify_against(&expected);
 
-    let vm = Vm::builder()
-        .compiled(compiled)
+    let vm = Vm::new_from_compiled(compiled)
+        .expect("compiled parts")
         .limits(mount::limits())
         .build()
         .expect("the vm boots");
@@ -498,8 +498,8 @@ fn make_fixture() -> WebHost<FakeDom> {
     state::bind_weak_sink(&slot, &shared);
     shared.borrow_mut().dom.seed_page("div", "app");
 
-    let vm = Vm::builder()
-        .compiled(compiled)
+    let vm = Vm::new_from_compiled(compiled)
+        .expect("compiled parts")
         .limits(mount::limits())
         .build()
         .expect("the vm boots");

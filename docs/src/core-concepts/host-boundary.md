@@ -40,7 +40,7 @@ let compiled = rut_driver::Session::builder()
     .build()
     .compile()?;
 
-let mut vm = Vm::builder().compiled(compiled).limits(limits).hosts(hosts).build()?;
+let mut vm = Vm::new_from_compiled(compiled)?.limits(limits).hosts(hosts).build()?;
 vm.call::<_, ()>("main", ())?;      // an entry point
 vm.run_until_idle(rut_vm::interp::Wait::Block)?;   // idle or trap
 ```

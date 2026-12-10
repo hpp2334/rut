@@ -71,8 +71,8 @@ let limits = rut_vm::interp::Limits {
     heap_limit_bytes: Some(64 * 1024 * 1024),
     interrupt_every: 1024,       // construct-time; nothing gates on it today
 };
-let mut vm = rut_vm::interp::Vm::builder()
-    .compiled(compiled)          // the run's product; also .limits/.hosts
+let mut vm = rut_vm::interp::Vm::new_from_compiled(compiled)?
+    .limits(limits)              // the budget is the caller's, not the run's
     .build()?;
 let answer: i64 = vm.call("compute", (41,))?;
 ```
@@ -335,7 +335,7 @@ lives in `rut-native`.
 
 | API | Meaning |
 |---|---|
-| `Vm::builder()` | the construction door: `.compiled(x)` (anything `IntoVmParts` — the driver's `Compiled`) or `.program(rc)` for embedders holding a compiled `Program` value, each plus `.limits(l)` / `.hosts(registry)`, ending at `.build() -> Result<Vm, VmError>`. Unset limits ⇒ `Limits::default()` — uncapped, the mechanism law; explicit setters win over the compiled parts |
+| `Vm::builder()` | the construction door: `.program(rc)` for embedders holding a compiled `Program` value, or `Vm::new_from_compiled(x)` (anything `IntoVmParts` — the driver's `Compiled`) seeding a builder, each plus `.limits(l)` / `.hosts(registry)`, ending at `.build() -> Result<Vm, VmError>`. Unset limits ⇒ `Limits::default()` — uncapped, the mechanism law; explicit setters win over the seeded parts |
 | `HostRegistry::new()` | an empty binding table (the raw lane) |
 | `HostPkg::new(scope)` | a pkg builder; rows register under bare names or scope-relative paths (`"net::connect"` — a row under the pkg's `mod net` tree; the scope itself is never part of the row name) and the scope prefixes once, at the install |
 | `pkg_fn!` / `pkg_async_fn!` | the builder's sugar: one spelling → one row / the five-row async family (the spelling may carry the mod path: `"net::send"` → `net::send__start` et al) |

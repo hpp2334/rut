@@ -224,7 +224,8 @@ const TY_ANY: TypeId = u32::MAX;
 const DISPOSAL_CONTEXT_TYPE: &str = "DisposalContext";
 
 impl Vm {
-    /// The construction door — `Vm::builder().program(..)/.compiled(..)..build()`.
+    /// The construction door — `Vm::builder().program(..)..build()` for
+    /// the raw shape, `Vm::new_from_compiled(..)` for a compiled value.
     /// `Vm::new` is crate-internal; every embedder boots through the
     /// builder ([`builder`]).
     pub fn builder() -> crate::interp::VmBuilder {
