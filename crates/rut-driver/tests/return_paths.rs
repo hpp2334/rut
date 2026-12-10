@@ -62,7 +62,10 @@ fn run_ok(src: &str) {
         "diags: {:?}",
         compiled.graph.diags
     );
-    let mut vm = Vm::builder().compiled(compiled).build().expect("vm");
+    let mut vm = Vm::new_from_compiled(compiled)
+        .expect("compiled parts")
+        .build()
+        .expect("vm");
     vm.call::<_, ()>("main", ()).expect("run");
 }
 

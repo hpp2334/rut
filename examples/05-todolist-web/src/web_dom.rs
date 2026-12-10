@@ -280,8 +280,8 @@ fn boot_page(rows: &str) -> Result<(), String> {
     // the mirror's own offer)
     crate::hosts::install_web_hosts(&mut compiled.hosts, &state);
 
-    let mut vm = rut_vm::interp::Vm::builder()
-        .compiled(compiled)
+    let mut vm = rut_vm::interp::Vm::new_from_compiled(compiled)
+        .map_err(|e| format!("vm boot: {}", e.msg))?
         .limits(crate::mount::limits())
         .build()
         .map_err(|e| format!("vm boot: {}", e.msg))?;

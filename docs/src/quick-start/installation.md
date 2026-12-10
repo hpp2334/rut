@@ -96,8 +96,8 @@ fn main() -> Result<(), String> {
         std::process::exit(1);
     }
     // 2. boot the VM — `Limits::default()` is uncapped
-    let mut vm = Vm::builder()
-        .compiled(compiled)
+    let mut vm = Vm::new_from_compiled(compiled)
+        .map_err(|e| e.msg)?
         .limits(Limits::default())
         .hosts(HostRegistry::new())
         .build()

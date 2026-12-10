@@ -17,8 +17,8 @@ pub(crate) fn run_entry(
     };
     // the installs rode the chain (`.pkg(..)`); the compiled run
     // carries the joined registry — the builder door takes it whole
-    let mut vm = rut_vm::interp::Vm::builder()
-        .compiled(compiled)
+    let mut vm = rut_vm::interp::Vm::new_from_compiled(compiled)
+        .map_err(|e| RunError::Boot(e.msg))?
         .limits(limits)
         .build()
         .map_err(|e| RunError::Boot(e.msg))?;

@@ -27036,8 +27036,8 @@ msgid "// construct-time; nothing gates on it today\n"
 msgstr "// 构造期设定；今天不约束任何东西\n"
 
 #: src/reference/embedding.md:75
-msgid "// the run's product; also .limits/.hosts\n"
-msgstr "// the run's product; also .limits/.hosts\n"
+msgid "// the budget is the caller's, not the run's\n"
+msgstr ""
 
 #: src/reference/embedding.md:77
 msgid "\"compute\""
@@ -27646,8 +27646,8 @@ msgid ""
 "lane — the ONE non-bundle door), `.build()`, `.compile()` ([the law](#the-"
 "compile-law))"
 msgstr ""
-"组合车道：`.bundle(program)`（每个包名先挂载者胜；最后一个有根的捆绑包认领"
-"入口）、`.host(host_pkg)`（绑定车道——唯一一扇非捆绑包门）、`.build()`、"
+"组合车道：`.bundle(program)`（每个包名先挂载者胜；最后一个有根的捆绑包认领入"
+"口）、`.host(host_pkg)`（绑定车道——唯一一扇非捆绑包门）、`.build()`、"
 "`.compile()`（[法则](#the-compile-law)）"
 
 #: src/reference/embedding.md:315
@@ -27673,7 +27673,8 @@ msgstr ""
 #: src/reference/embedding.md:317
 msgid ""
 "`Bundle::builder()` / `BundleBuilder::module / root / manifest / pkg / build`"
-msgstr "`Bundle::builder()` / `BundleBuilder::module / root / manifest / pkg / build`"
+msgstr ""
+"`Bundle::builder()` / `BundleBuilder::module / root / manifest / pkg / build`"
 
 #: src/reference/embedding.md:317
 msgid ""
@@ -27818,18 +27819,19 @@ msgid "`Vm::builder()`"
 msgstr "`Vm::builder()`"
 
 #: src/reference/embedding.md:338
-#, fuzzy
 msgid ""
-"the construction door: `.compiled(x)` (anything `IntoVmParts` — the driver's "
-"`Compiled`) or `.program(rc)` for embedders holding a compiled `Program` "
-"value, each plus `.limits(l)` / `.hosts(registry)`, ending at `.build() -> "
-"Result<Vm, VmError>`. Unset limits ⇒ `Limits::default()` — uncapped, the "
-"mechanism law; explicit setters win over the compiled parts"
+"the construction door: `.program(rc)` for embedders holding a compiled "
+"`Program` value, or `Vm::new_from_compiled(x)` (anything `IntoVmParts` — the "
+"driver's `Compiled`) seeding a builder, each plus `.limits(l)` / "
+"`.hosts(registry)`, ending at `.build() -> Result<Vm, VmError>`. Unset "
+"limits ⇒ `Limits::default()` — uncapped, the mechanism law; explicit setters "
+"win over the seeded parts"
 msgstr ""
-"构造门：`.compiled(x)`（任何 `IntoVmParts`——driver 的 `Compiled`）或给持有解"
-"码二进制的嵌入方的 `.program(rc)`，各自可加 `.limits(l)` / "
-"`.hosts(registry)`，止于 `.build() -> Result<Vm, VmError>`。未设的限额 ⇒ "
-"`Limits::default()`——不封顶，机制法则；显式设置器胜过编译部件"
+"构造门：给持有编译后 `Program` 值的嵌入方 `.program(rc)`，或用 "
+"`Vm::new_from_compiled(x)`（任何 `IntoVmParts`——driver 的 `Compiled`）初始化"
+"一个构建器，各自可加 `.limits(l)` / `.hosts(registry)`，止于 "
+"`.build() -> Result<Vm, VmError>`。未设的限额 ⇒ `Limits::default()`——不封顶，"
+"机制法则；显式设置器胜过初始化的部件"
 
 #: src/reference/embedding.md:339
 msgid "`HostRegistry::new()`"
@@ -35370,12 +35372,12 @@ msgstr ""
 
 #: src/reference/vm-core.md:129
 msgid ""
-"`Vm::builder().compiled(c).limits(l).build()` takes the limits "
+"`Vm::new_from_compiled(c)?.limits(l).build()` takes the limits "
 "(`.limits(..)` on the builder, or the parts a `Compiled` hands over); unset "
 "limits mean unbounded fuel and heap — embedders that need budgets pass them "
 "explicitly ([Resource limits and fuel](resource-limits.md))."
 msgstr ""
-"`Vm::builder().compiled(c).limits(l).build()` 取限额（构建器上的 "
+"`Vm::new_from_compiled(c)?.limits(l).build()` 取限额（构建器上的 "
 "`.limits(..)`，或 `Compiled` 递来的部件）；未设的限额意味着燃料与堆都不封顶——"
 "需要预算的嵌入方显式传递（[资源限额与燃料](resource-limits.md)）。"
 
@@ -35591,11 +35593,11 @@ msgid ""
 "`builtin`; [Dependency kinds](dependency-kinds.md))."
 msgstr ""
 "世界以一个值挂载：`Session::builder().bundle(program)`（每个包名先挂载者胜；"
-"捆绑包的根包命名入口）。宿主函数体走那唯一一道非捆绑门，`.host(hp)`——函数不"
-"是程序数据。`builtin` 被挂载进每次编译（引擎包，对用户包保留）；闭包检查拒绝"
-"一个没有任何 offer 可解析的 `use` 名——也拒绝一个已挂载但消费方未声明的头"
-"（可命名性按声明划定：`deps` ∪ 根 `dev-deps` ∪ `builtin`；见[依赖种类]"
-"(dependency-kinds.md)）。"
+"捆绑包的根包命名入口）。宿主函数体走那唯一一道非捆绑门，`.host(hp)`——函数不是"
+"程序数据。`builtin` 被挂载进每次编译（引擎包，对用户包保留）；闭包检查拒绝一"
+"个没有任何 offer 可解析的 `use` 名——也拒绝一个已挂载但消费方未声明的头（可命"
+"名性按声明划定：`deps` ∪ 根 `dev-deps` ∪ `builtin`；见[依赖种类](dependency-"
+"kinds.md)）。"
 
 #: src/reference/loading.md:23
 msgid "3. compile the graph"
@@ -35640,12 +35642,12 @@ msgstr "5. 校验 + 启动"
 #: src/reference/loading.md:25
 msgid ""
 "The load verifier re-checks every function ([Module binary and verification]"
-"(module-binary.md)); `Vm::builder().compiled(compiled).build()` joins the "
+"(module-binary.md)); `Vm::new_from_compiled(compiled)?.build()` joins the "
 "program's host thunks against the `Compiled`'s `HostRegistry` — a declared-"
 "but-unbound host fn is a boot error."
 msgstr ""
 "加载校验器重查每个函数（[模块二进制与校验](module-binary.md)）；"
-"`Vm::builder().compiled(compiled).build()` 把程序的宿主 thunk 与 `Compiled` "
+"`Vm::new_from_compiled(compiled)?.build()` 把程序的宿主 thunk 与 `Compiled` "
 "的 `HostRegistry` 联结 —— 声明而未绑定的宿主函数是启动错误。"
 
 #: src/reference/loading.md:27
@@ -35773,8 +35775,8 @@ msgstr ""
 "在任何 offer 之前"
 
 #: src/reference/loading.md:55
-msgid "`Vm::builder().compiled(c).limits(l).hosts(r).build()`"
-msgstr "`Vm::builder().compiled(c).limits(l).hosts(r).build()`"
+msgid "`Vm::new_from_compiled(c)?.limits(l).hosts(r).build()`"
+msgstr "`Vm::new_from_compiled(c)?.limits(l).hosts(r).build()`"
 
 #: src/reference/loading.md:55
 msgid ""
@@ -39412,6 +39414,22 @@ msgstr ""
 "引擎内部词汇——seeds、reseed、graph walk、dev 表——可能出现在源码注释与追踪输出"
 "里。它们不是模型的一部分，本书回避它们。"
 
+#~ msgid "// the run's product; also .limits/.hosts\n"
+#~ msgstr "// the run's product; also .limits/.hosts\n"
+
+#, fuzzy
+#~ msgid ""
+#~ "the construction door: `.compiled(x)` (anything `IntoVmParts` — the "
+#~ "driver's `Compiled`) or `.program(rc)` for embedders holding a compiled "
+#~ "`Program` value, each plus `.limits(l)` / `.hosts(registry)`, ending at "
+#~ "`.build() -> Result<Vm, VmError>`. Unset limits ⇒ `Limits::default()` — "
+#~ "uncapped, the mechanism law; explicit setters win over the compiled parts"
+#~ msgstr ""
+#~ "构造门：`.compiled(x)`（任何 `IntoVmParts`——driver 的 `Compiled`）或给持有"
+#~ "解码二进制的嵌入方的 `.program(rc)`，各自可加 `.limits(l)` / "
+#~ "`.hosts(registry)`，止于 `.build() -> Result<Vm, VmError>`。未设的限额 ⇒ "
+#~ "`Limits::default()`——不封顶，机制法则；显式设置器胜过编译部件"
+
 #~ msgid "Symbol stripping and `.rutsym` sidecars"
 #~ msgstr "符号剥离与 `.rutsym` 旁车"
 
@@ -40282,18 +40300,6 @@ msgstr ""
 #~ msgstr ""
 #~ "目录的唯一门：`Packer::builder(&fs, &depot)` 接两道接缝，`.mode(..)`/"
 #~ "`.strip(..)` 搭建器，`pack(dir)` 应答 `Packed`（字节）"
-
-#~ msgid ""
-#~ "the construction door: `.compiled(x)` (anything `IntoVmParts` — the "
-#~ "driver's `Compiled`) or `.program(rc)` for embedders holding a decoded "
-#~ "binary, each plus `.limits(l)` / `.hosts(registry)`, ending at `.build() "
-#~ "-> Result<Vm, VmError>`. Unset limits ⇒ `Limits::default()` — uncapped, "
-#~ "the mechanism law; explicit setters win over the compiled parts"
-#~ msgstr ""
-#~ "构造门：`.compiled(x)`（任何 `IntoVmParts`——driver 的 `Compiled`）或给持有"
-#~ "解码二进制的嵌入方的 `.program(rc)`，各自可加 `.limits(l)` / "
-#~ "`.hosts(registry)`，止于 `.build() -> Result<Vm, VmError>`。未设的限额 ⇒ "
-#~ "`Limits::default()`——不封顶，机制法则；显式设置器胜过编译部件"
 
 #~ msgid ""
 #~ "[03 — Plugin](../examples/03-plugin.md): a Rust chat server driving a rut "

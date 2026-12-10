@@ -126,7 +126,7 @@ pub struct Limits {
   field that today gates nothing — there is no host-requested stop and no
   preemption point. Native (host) bodies run outside the fuel budget and
   are expected to be fast.
-- `Vm::builder().compiled(c).limits(l).build()` takes the limits
+- `Vm::new_from_compiled(c)?.limits(l).build()` takes the limits
   (`.limits(..)` on the builder, or the parts a `Compiled` hands
   over); unset limits mean unbounded fuel and heap — embedders that
   need budgets pass them explicitly

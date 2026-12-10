@@ -35,8 +35,8 @@ fn make_host() -> WebHost<FakeDom> {
     hosts::install_web_hosts(&mut compiled.hosts, &shared);
     compiled.hosts.verify_against(&expected);
 
-    let vm = Vm::builder()
-        .compiled(compiled)
+    let vm = Vm::new_from_compiled(compiled)
+        .expect("compiled parts")
         .limits(mount::limits())
         .build()
         .expect("the vm boots");
@@ -318,8 +318,8 @@ fn rfc0025_declared_but_unbound_panics_at_verify() {
 fn rfc0025_declared_but_unbound_is_a_vm_construction_error() {
     let loaded = mounted_probe();
     let compiled = mount::compile_walk(&loaded).expect("the harness compiles");
-    let err = match Vm::builder()
-        .compiled(compiled)
+    let err = match Vm::new_from_compiled(compiled)
+        .expect("compiled parts")
         .limits(mount::limits())
         .hosts(HostRegistry::new())
         .build()

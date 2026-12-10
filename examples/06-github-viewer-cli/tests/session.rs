@@ -231,8 +231,8 @@ fn boot(
     });
     // the decl ↔ the bodies
     hosts.verify_against(&expected);
-    let vm = Vm::builder()
-        .compiled(compiled)
+    let vm = Vm::new_from_compiled(compiled)
+        .expect("compiled parts")
         .limits(limits)
         .build()
         .unwrap();
@@ -918,8 +918,8 @@ fn the_one_shot_law_degrades_second_takers() {
     });
     // the decl ↔ the bodies
     hosts.verify_against(&expected);
-    let mut vm = Vm::builder()
-        .compiled(compiled)
+    let mut vm = Vm::new_from_compiled(compiled)
+        .expect("compiled parts")
         .limits(limits)
         .build()
         .unwrap();
@@ -1044,8 +1044,8 @@ fn live_smoke_over_the_real_cdn() {
     });
     // the decl ↔ the bodies
     hosts.verify_against(&expected);
-    let mut vm = Vm::builder()
-        .compiled(compiled)
+    let mut vm = Vm::new_from_compiled(compiled)
+        .expect("compiled parts")
         .limits(limits)
         .build()
         .unwrap();

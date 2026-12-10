@@ -19680,7 +19680,7 @@ msgid "// construct-time; nothing gates on it today\n"
 msgstr ""
 
 #: src/reference/embedding.md:75
-msgid "// the run's product; also .limits/.hosts\n"
+msgid "// the budget is the caller's, not the run's\n"
 msgstr ""
 
 #: src/reference/embedding.md:77
@@ -20302,11 +20302,12 @@ msgstr ""
 
 #: src/reference/embedding.md:338
 msgid ""
-"the construction door: `.compiled(x)` (anything `IntoVmParts` — the driver's "
-"`Compiled`) or `.program(rc)` for embedders holding a compiled `Program` "
-"value, each plus `.limits(l)` / `.hosts(registry)`, ending at `.build() -> "
-"Result<Vm, VmError>`. Unset limits ⇒ `Limits::default()` — uncapped, the "
-"mechanism law; explicit setters win over the compiled parts"
+"the construction door: `.program(rc)` for embedders holding a compiled "
+"`Program` value, or `Vm::new_from_compiled(x)` (anything `IntoVmParts` — the "
+"driver's `Compiled`) seeding a builder, each plus `.limits(l)` / "
+"`.hosts(registry)`, ending at `.build() -> Result<Vm, VmError>`. Unset "
+"limits ⇒ `Limits::default()` — uncapped, the mechanism law; explicit setters "
+"win over the seeded parts"
 msgstr ""
 
 #: src/reference/embedding.md:339
@@ -26480,7 +26481,7 @@ msgstr ""
 
 #: src/reference/vm-core.md:129
 msgid ""
-"`Vm::builder().compiled(c).limits(l).build()` takes the limits "
+"`Vm::new_from_compiled(c)?.limits(l).build()` takes the limits "
 "(`.limits(..)` on the builder, or the parts a `Compiled` hands over); unset "
 "limits mean unbounded fuel and heap — embedders that need budgets pass them "
 "explicitly ([Resource limits and fuel](resource-limits.md))."
@@ -26683,7 +26684,7 @@ msgstr ""
 #: src/reference/loading.md:25
 msgid ""
 "The load verifier re-checks every function ([Module binary and "
-"verification](module-binary.md)); `Vm::builder().compiled(compiled).build()` "
+"verification](module-binary.md)); `Vm::new_from_compiled(compiled)?.build()` "
 "joins the program's host thunks against the `Compiled`'s `HostRegistry` — a "
 "declared-but-unbound host fn is a boot error."
 msgstr ""
@@ -26793,7 +26794,7 @@ msgid ""
 msgstr ""
 
 #: src/reference/loading.md:55
-msgid "`Vm::builder().compiled(c).limits(l).hosts(r).build()`"
+msgid "`Vm::new_from_compiled(c)?.limits(l).hosts(r).build()`"
 msgstr ""
 
 #: src/reference/loading.md:55

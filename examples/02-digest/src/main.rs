@@ -134,8 +134,8 @@ fn main() {
         heap_limit_bytes: Some(64 * 1024 * 1024),
         interrupt_every: 1024,
     };
-    let mut vm = rut_vm::interp::Vm::builder()
-        .compiled(compiled)
+    let mut vm = rut_vm::interp::Vm::new_from_compiled(compiled)
+        .expect("compiled parts")
         .limits(limits)
         .build()
         .unwrap();

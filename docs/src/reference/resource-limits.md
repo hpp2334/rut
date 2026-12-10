@@ -56,7 +56,7 @@ refunded (the accounting overcounts rather than undercounts).
 let limits = Limits { fuel: Some(1_000_000),
                       heap_limit_bytes: Some(64 * 1024 * 1024),
                       interrupt_every: 1024 };  // no-op today — nothing gates on it
-let mut vm = Vm::builder().compiled(compiled).limits(limits).build()?;
+let mut vm = Vm::new_from_compiled(compiled)?.limits(limits).build()?;
 
 match vm.call::<_, ()>("main", ()) {
     Err(t) if t.name() == "OutOfFuel" => {

@@ -54,7 +54,10 @@ fn run_main(src: &str) -> i32 {
         "diags: {:?}",
         compiled.graph.diags
     );
-    let mut vm = Vm::builder().compiled(compiled).build().expect("vm");
+    let mut vm = Vm::new_from_compiled(compiled)
+        .expect("compiled parts")
+        .build()
+        .expect("vm");
     vm.call::<_, i32>("main", ()).expect("run")
 }
 

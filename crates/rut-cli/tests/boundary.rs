@@ -73,8 +73,8 @@ fn entry_vm(src: &str) -> rut_vm::interp::Vm {
     // the bindings, BEFORE the Vm — offer = declare, the install rides
     // the chain's registry
 
-    rut_vm::interp::Vm::builder()
-        .compiled(out)
+    rut_vm::interp::Vm::new_from_compiled(out)
+        .expect("compiled parts")
         .limits(limits)
         .build()
         .expect("vm")

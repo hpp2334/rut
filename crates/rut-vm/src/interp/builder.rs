@@ -1,23 +1,22 @@
-//! The VM's construction door — `Vm::builder()` and the
-//! [`IntoVmParts`] seam. `Vm::new` is crate-internal now; every
-//! construction goes through the builder:
+//! The VM's construction door — `Vm::builder()`, the
+//! [`IntoVmParts`] seam, and the compiled-value constructor. `Vm::new`
+//! is crate-internal now; every construction goes through the builder:
 //!
 //! ```ignore
 //! let vm = Vm::builder()
-//!     .compiled(compiled)   // anything IntoVmParts (the driver's Compiled)
+//!     .program(program)     // the raw shape's head
 //!     .limits(limits)       // unset ⇒ Limits::default() — uncapped
 //!     .hosts(registry)
 //!     .build()?;
 //! ```
 //!
-//! Two construction shapes, one door: `.program(..)` (+ the raw
-//! `.limits`/`.hosts`) for embedders holding a decoded
-//! [`Program`], and `.compiled(..)` for anything that hands over its
-//! parts as a value — the driver's `RutRun::new()..compile()` product
-//! implements [`IntoVmParts`] (the seam trait is defined HERE, in
-//! rut-vm, and implemented there — the orphan-legal direction). A
-//! `.compiled(..)` part fills whichever of the four the source
-//! provided; the explicit setters always win.
+//! A value that hands over its parts as a whole — the driver's
+//! `RutRun::new()..compile()` product — seeds a builder through
+//! [`Vm::new_from_compiled`]; `.limits(..)`/`.hosts(..)` on the
+//! returned builder override the seeded values. The seam trait is
+//! defined HERE, in rut-vm, and implemented in the driver (the
+//! orphan-legal direction): rut-driver depends on rut-vm, so `Vm`
+//! cannot name `Compiled` — the trait is the bridge.
 
 use std::rc::Rc;
 
@@ -56,9 +55,9 @@ pub struct VmParts {
     pub hosts: HostRegistry,
 }
 
-/// The seam: hand the builder a `VmParts`. Defined in rut-vm,
-/// implemented by the driver (for its `Compiled`) — the value flows
-/// compile → boot without the driver ever naming `Vm`'s fields.
+/// The seam: hand over a [`VmParts`]. Defined in rut-vm, implemented by
+/// the driver (for its `Compiled`) — the value flows compile → boot
+/// without the driver ever naming `Vm`'s fields.
 pub trait IntoVmParts {
     fn into_vm_parts(self) -> Result<VmParts, VmError>;
 }
@@ -68,23 +67,12 @@ pub trait IntoVmParts {
 /// means its default.
 #[derive(Default)]
 pub struct VmBuilder {
-    parts: Option<Result<VmParts, VmError>>,
     program: Option<Rc<Program>>,
     limits: Option<Limits>,
     hosts: Option<HostRegistry>,
 }
 
 impl VmBuilder {
-    /// Take the three parts from a value that implements
-    /// [`IntoVmParts`] (the driver's `Compiled`). Explicit
-    /// `.limits`/`.hosts` calls override the taken values;
-    /// the program cannot be overridden by `.program` after this (the
-    /// compiled product IS the program's owner).
-    pub fn compiled(mut self, parts: impl IntoVmParts) -> Self {
-        self.parts = Some(parts.into_vm_parts());
-        self
-    }
-
     /// The program to boot — the raw shape's head.
     pub fn program(mut self, program: Rc<Program>) -> Self {
         self.program = Some(program);
@@ -108,29 +96,30 @@ impl VmBuilder {
     /// must resolve against the registry, so a declared-but-unbound fn
     /// is a construction error, never a mid-run trap.
     pub fn build(self) -> Result<Vm, VmError> {
-        let mut program = self.program;
-        let mut limits = self.limits;
-        let mut hosts = self.hosts;
-        if let Some(parts) = self.parts {
-            let parts = parts?;
-            if program.is_none() {
-                program = Some(parts.program);
-            }
-            if limits.is_none() {
-                limits = Some(parts.limits);
-            }
-            if hosts.is_none() {
-                hosts = Some(parts.hosts);
-            }
-        }
-        let program = program.ok_or_else(|| {
-            VmError::new("no program — the builder needs .program(..) or .compiled(..)")
+        let program = self.program.ok_or_else(|| {
+            VmError::new("no program — the builder needs .program(..) or .new_from_compiled(..)")
         })?;
         Vm::new(
             program,
-            &limits.unwrap_or_default(),
-            hosts.unwrap_or_default(),
+            &self.limits.unwrap_or_default(),
+            self.hosts.unwrap_or_default(),
         )
         .map_err(|t| VmError { msg: t.msg })
+    }
+}
+
+impl Vm {
+    /// Seed a builder from a value that hands over its parts — the
+    /// driver's `Compiled`. The conversion runs HERE, eagerly: a
+    /// compiled value with no program is an error now, not at
+    /// `.build()`. `.limits(..)`/`.hosts(..)` on the returned builder
+    /// override the seeded values.
+    pub fn new_from_compiled(parts: impl IntoVmParts) -> Result<VmBuilder, VmError> {
+        let parts = parts.into_vm_parts()?;
+        Ok(VmBuilder {
+            program: Some(parts.program),
+            limits: Some(parts.limits),
+            hosts: Some(parts.hosts),
+        })
     }
 }
