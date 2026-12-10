@@ -1,7 +1,9 @@
 //! The logic tier: operations that compute and return — no argv, no
-//! stdout/stderr, no exit. An operation answers `Result<_, Failure>`;
-//! what must be reported while work is running travels as [`Event`]s
-//! through the caller's [`Sink`]. `deps` answers `Result`/`String`.
+//! stdout/stderr, no exit. Each domain answers `Result<_, XError>` where
+//! `XError` is its thiserror enum (`RunError`, `InstallError`, …); the
+//! face maps the enum's class to an exit code through [`Failure`]. What
+//! must be reported while work is running travels as [`Event`]s through
+//! the caller's [`Sink`]. `deps` answers `Result`/`String`.
 
 pub(crate) mod deps;
 pub(crate) mod dump;
@@ -12,14 +14,18 @@ pub(crate) mod pack;
 pub(crate) mod run;
 
 /// Why an operation stopped. The face maps Usage → 2, Runtime → 1.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FailureKind {
     Usage,
     Runtime,
 }
 
 /// The operation's refusal: the exact stderr block (trailing newline
-/// included), plus the class the face turns into an exit code.
+/// included), plus the class the face turns into an exit code. The
+/// domain enums (`RunError`, `InstallError`, …) derive thiserror and
+/// convert here; this struct is the face's one exit boundary.
+#[derive(Debug, thiserror::Error)]
+#[error("{text}")]
 pub(crate) struct Failure {
     pub(crate) kind: FailureKind,
     pub(crate) text: String,

@@ -1,6 +1,6 @@
 //! the invocation designation: which `entry fn` the run calls.
 
-use crate::logic::Failure;
+use super::RunError;
 
 /// The entry-fn set of the root module. Exactly one `entry fn` runs
 /// the program; several require `--entry <name>`; none is nothing to
@@ -9,7 +9,7 @@ use crate::logic::Failure;
 pub(crate) fn designate(
     entry: Option<String>,
     prog: &rut_core::binary::Program,
-) -> Result<String, Failure> {
+) -> Result<String, RunError> {
     let entries: Vec<String> = prog
         .exports
         .iter()
@@ -18,28 +18,23 @@ pub(crate) fn designate(
     match entry {
         Some(name) => {
             if !entries.contains(&name) {
-                return Err(Failure::runtime(match entries.as_slice() {
-                    [] => format!(
-                        "run: no `entry fn {name}` — this program declares no entry fns at all"
-                    ),
-                    _ => format!(
-                        "run: no `entry fn {name}` — this program's entry fns: {}",
-                        entries.join(", ")
-                    ),
-                }));
+                return Err(match entries.as_slice() {
+                    [] => RunError::NoSuchEntryEmpty { name },
+                    _ => RunError::NoSuchEntry {
+                        name,
+                        entries: entries.join(", "),
+                    },
+                });
             }
             Ok(name)
         }
         None => match entries.as_slice() {
             [one] => Ok(one.clone()),
-            [] => Err(Failure::runtime(
-                "no `entry fn` — nothing to run (declare one: `entry fn main() { .. }`)",
-            )),
-            many => Err(Failure::runtime(format!(
-                "{} entry fns ({}) — name one with `--entry <fn>`",
-                many.len(),
-                many.join(", ")
-            ))),
+            [] => Err(RunError::NoEntry),
+            many => Err(RunError::ManyEntries {
+                count: many.len(),
+                names: many.join(", "),
+            }),
         },
     }
 }

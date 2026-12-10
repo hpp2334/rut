@@ -14,6 +14,9 @@ path = "src/main.rs"
 # hand-rolled door served fine at 3 flags, but -h/--help and honest
 # parse errors earn it)
 clap = { version = "4.5", features = ["derive"] }
+# the refusal types: one thiserror enum per domain — the message lives
+# on the variant, the face maps the class to an exit code
+thiserror = { workspace = true }
 # the per-project install lock's primitive: flock on Unix, LockFileEx
 # on Windows — a kernel-owned advisory lock the OS releases when the
 # holder dies (no stale-lock cleanup code)
