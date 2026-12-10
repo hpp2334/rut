@@ -1,7 +1,7 @@
 //! The install domain: resolve the closure's url deps and fill the
 //! GLOBAL dep store — depot-hit first, else GET → verify → unpack →
 //! publish — and write `rut.lock`, the pin ledger the walk travels
-//! with. The operation answers `Result<(), Failure>`; every line
+//! with. The operation answers `Result<(), InstallError>`; every line
 //! travels as an [`Event`] through the caller's [`Sink`].
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -11,6 +11,39 @@ use rut_driver::{LockFile, LockRow};
 
 use super::deps::store;
 use super::{Event, Failure, Sink};
+
+/// Why an install refused. Every arm is usage (exit 2); the inner
+/// `String` arms are the shared helpers' own texts, prefixed here.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum InstallError {
+    #[error("install: {dir} is not a module directory (give a package directory carrying a `rut.jsonc` manifest)")]
+    NotDir { dir: String },
+    #[error("install: {0}")]
+    Inner(String),
+    #[error("install: cannot write {path}: {source}")]
+    Write {
+        path: String,
+        source: std::io::Error,
+    },
+    #[error("install: no rut.lock in {path} — run `rut install` first")]
+    NoLock { path: String },
+    #[error("install: {path}: {why}")]
+    LockParse { path: String, why: String },
+    #[error("{0}")]
+    Refusal(String),
+}
+
+impl From<String> for InstallError {
+    fn from(text: String) -> InstallError {
+        InstallError::Inner(text)
+    }
+}
+
+impl From<InstallError> for Failure {
+    fn from(e: InstallError) -> Failure {
+        Failure::usage(e.to_string())
+    }
+}
 
 mod lock;
 mod mirror;
@@ -35,29 +68,27 @@ pub(crate) fn record_command(command: String) {
 /// `<dir>/rut.lock` (plain) or verify the existing one (`--locked`).
 /// Not a directory ⇒ usage: a package is a directory carrying its
 /// manifest.
-pub(crate) fn execute(req: &Request<'_>, events: &mut dyn Sink) -> Result<(), Failure> {
+pub(crate) fn execute(req: &Request<'_>, events: &mut dyn Sink) -> Result<(), InstallError> {
     let dir = req.dir;
     let p = Path::new(dir);
     if !p.is_dir() {
-        return Err(Failure::usage(format!(
-            "install: {dir} is not a module directory (give a package directory carrying a \
-             `rut.jsonc` manifest)"
-        )));
+        return Err(InstallError::NotDir {
+            dir: dir.to_string(),
+        });
     }
     // the per-project mutex, acquired ONCE at entry — every mode, before
     // any download or rut.lock write. The guard rides this scope (Drop
     // releases; process death releases too — the kernel owns the lock),
     // and nothing below ever re-acquires (flock is non-reentrant): a
     // concurrent install on this project waits, announced, then proceeds.
-    let _install_lock =
-        lock::acquire(p, events).map_err(|e| Failure::usage(format!("install: {e}")))?;
+    let _install_lock = lock::acquire(p, events)?;
     if req.locked {
         install_locked(p, events)?;
     } else {
         install_plain(p, events)?;
     }
     cleanup_legacy_unpack(p, events);
-    mirror::write_builtin_mirror().map_err(|e| Failure::usage(format!("install: {e}")))?;
+    mirror::write_builtin_mirror()?;
     Ok(())
 }
 
@@ -165,10 +196,9 @@ impl rut_driver::Fs for ResolvedLockFs<'_> {
 /// validation pass requires NO existing lock — the computed pins travel
 /// injected (the chicken-and-egg lane). An empty closure still writes
 /// an empty-deps lock: the record that the closure resolved to nothing.
-fn install_plain(p: &Path, events: &mut dyn Sink) -> Result<(), Failure> {
+fn install_plain(p: &Path, events: &mut dyn Sink) -> Result<(), InstallError> {
     let remote = store::get_remote();
-    let got = progress_loop(p, &remote, false, events)
-        .map_err(|e| Failure::usage(format!("install: {e}")))?;
+    let got = progress_loop(p, &remote, false, events)?;
     events.event(Event::Resolved {
         rows: got.rows.len(),
         downloaded: got.downloaded,
@@ -269,17 +299,17 @@ fn install_plain(p: &Path, events: &mut dyn Sink) -> Result<(), Failure> {
     // write/rename on one tmp path and tear the file
     let tmp = lock_path.with_file_name(format!(".rut.lock.tmp.{}", std::process::id()));
     if let Err(e) = std::fs::write(&tmp, &text) {
-        return Err(Failure::usage(format!(
-            "install: cannot write {}: {e}",
-            tmp.display()
-        )));
+        return Err(InstallError::Write {
+            path: tmp.display().to_string(),
+            source: e,
+        });
     }
     if let Err(e) = std::fs::rename(&tmp, &lock_path) {
         let _ = std::fs::remove_file(&tmp);
-        return Err(Failure::usage(format!(
-            "install: cannot write {}: {e}",
-            lock_path.display()
-        )));
+        return Err(InstallError::Write {
+            path: lock_path.display().to_string(),
+            source: e,
+        });
     }
     events.event(Event::LockWritten {
         rows: got.rows.len(),
@@ -294,14 +324,14 @@ fn install_plain(p: &Path, events: &mut dyn Sink) -> Result<(), Failure> {
 /// line into the block the face prints: master evicts here and nowhere
 /// else on install (a failed GET is not a poisoned entry), so the
 /// recovery door would over-evict if it owned this lane.
-fn pack_failure(project: &Path, err: &str) -> Failure {
+fn pack_failure(project: &Path, err: &str) -> InstallError {
     let mut text = format!("install: {err}");
     if let Some(url) = store::evict_poisoned(project, err) {
         text.push_str(&format!(
             "\nevicted the poisoned cache entry for {url} — it re-fetches on the next install"
         ));
     }
-    Failure::usage(text)
+    InstallError::Refusal(text)
 }
 
 /// The `--locked` lane: verify the closure against the existing lock —
@@ -318,10 +348,10 @@ fn pack_failure(project: &Path, err: &str) -> Failure {
 /// `+` row's bytes publish under their own content hash (the address
 /// is content-derived, so the entry stays truthful — it is simply
 /// never what the lock pins).
-fn install_locked(p: &Path, events: &mut dyn Sink) -> Result<(), Failure> {
+fn install_locked(p: &Path, events: &mut dyn Sink) -> Result<(), InstallError> {
     // the pre-check's rows ride the ONE closure walk (the same walk the
     // resolve pass drives — no second traversal)
-    let rows = collect_rows(p).map_err(|e| Failure::usage(format!("install: {e}")))?;
+    let rows = collect_rows(p)?;
     let lock_path = p.join("rut.lock");
     let lock_text = match std::fs::read_to_string(&lock_path) {
         Ok(t) => t,
@@ -331,17 +361,17 @@ fn install_locked(p: &Path, events: &mut dyn Sink) -> Result<(), Failure> {
             return Ok(());
         }
         Err(_) => {
-            return Err(Failure::usage(format!(
-                "install: no rut.lock in {} — run `rut install` first",
-                p.display()
-            )));
+            return Err(InstallError::NoLock {
+                path: p.display().to_string(),
+            });
         }
     };
-    let lock = rut_driver::parse_lock(&lock_text)
-        .map_err(|e| Failure::usage(format!("install: {}: {e}", lock_path.display())))?;
+    let lock = rut_driver::parse_lock(&lock_text).map_err(|e| InstallError::LockParse {
+        path: lock_path.display().to_string(),
+        why: e.to_string(),
+    })?;
     let remote = store::get_remote();
-    let got = progress_loop(p, &remote, true, events)
-        .map_err(|e| Failure::usage(format!("install: {e}")))?;
+    let got = progress_loop(p, &remote, true, events)?;
     let closure_urls: BTreeSet<&str> = got.rows.iter().map(|(_, u)| u.as_str()).collect();
     let mut drift = got.drift;
     for row in lock.deps() {
@@ -355,7 +385,7 @@ fn install_locked(p: &Path, events: &mut dyn Sink) -> Result<(), Failure> {
             text.push_str(line);
             text.push('\n');
         }
-        return Err(Failure::usage(text));
+        return Err(InstallError::Refusal(text));
     }
     events.event(Event::Verified {
         rows: got.rows.len(),

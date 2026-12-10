@@ -2,12 +2,51 @@
 //! comments recovered and reattached verbatim, style from the nearest
 //! ancestor `rut.jsonc`'s `[style]` block. Default: rewrite in place.
 //! `--check`: write nothing and report the drift. The operation answers
-//! `Result<Report, Failure>`; the face owns the summary lines and the
+//! `Result<Report, FmtError>`; the face owns the summary lines and the
 //! drift exit code.
 
 use std::path::{Path, PathBuf};
 
 use crate::logic::Failure;
+
+/// Why a format run refused: a read/write/no-file refusal is usage; a
+/// style/readback/parse refusal is runtime.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum FmtError {
+    #[error("fmt: no .rut files under {path}")]
+    NoFiles { path: String },
+    #[error("fmt: cannot read {path}: {source}")]
+    Read {
+        path: String,
+        source: std::io::Error,
+    },
+    #[error("fmt: {path}: {why}")]
+    Style { path: String, why: String },
+    #[error("fmt: {path}: {why}")]
+    Readback { path: String, why: &'static str },
+    #[error("fmt: cannot write {path}: {source}")]
+    Write {
+        path: String,
+        source: std::io::Error,
+    },
+    #[error("{0}")]
+    Refuses(String),
+}
+
+impl From<FmtError> for Failure {
+    fn from(e: FmtError) -> Failure {
+        let usage = matches!(
+            &e,
+            FmtError::NoFiles { .. } | FmtError::Read { .. } | FmtError::Write { .. }
+        );
+        let text = e.to_string();
+        if usage {
+            Failure::usage(text)
+        } else {
+            Failure::runtime(text)
+        }
+    }
+}
 
 /// One format request: the file or directory tree and the check switch.
 pub(crate) struct Request<'a> {
@@ -24,7 +63,7 @@ pub(crate) struct Report {
 
 /// `rut fmt <file.rut | dir> [--check]` — walk the tree, format each
 /// file, rewrite in place (or only report, under `--check`).
-pub(crate) fn execute(req: &Request<'_>) -> Result<Report, Failure> {
+pub(crate) fn execute(req: &Request<'_>) -> Result<Report, FmtError> {
     let path = req.path;
     let check = req.check;
     let p = Path::new(path);
@@ -46,7 +85,9 @@ pub(crate) fn execute(req: &Request<'_>) -> Result<Report, Failure> {
         }
         files.sort();
         if files.is_empty() {
-            return Err(Failure::usage(format!("fmt: no .rut files under {path}")));
+            return Err(FmtError::NoFiles {
+                path: path.to_string(),
+            });
         }
     } else {
         files.push(p.to_path_buf());
@@ -57,16 +98,19 @@ pub(crate) fn execute(req: &Request<'_>) -> Result<Report, Failure> {
         let src = match std::fs::read_to_string(f) {
             Ok(s) => s,
             Err(e) => {
-                return Err(Failure::usage(format!(
-                    "fmt: cannot read {}: {e}",
-                    f.display()
-                )));
+                return Err(FmtError::Read {
+                    path: f.display().to_string(),
+                    source: e,
+                });
             }
         };
         let style = match style_for(f) {
             Ok(s) => s,
             Err(e) => {
-                return Err(Failure::runtime(format!("fmt: {}: {e}", f.display())));
+                return Err(FmtError::Style {
+                    path: f.display().to_string(),
+                    why: e,
+                });
             }
         };
         let mode = if f.to_string_lossy().ends_with(".d.rut") {
@@ -79,14 +123,17 @@ pub(crate) fn execute(req: &Request<'_>) -> Result<Report, Failure> {
                 if out != src {
                     changed.push(f.display().to_string());
                     if !check {
-                        if let Err(msg) = readback(&out, mode) {
-                            return Err(Failure::runtime(format!("fmt: {}: {msg}", f.display())));
+                        if let Err(why) = readback(&out, mode) {
+                            return Err(FmtError::Readback {
+                                path: f.display().to_string(),
+                                why,
+                            });
                         }
                         if let Err(e) = std::fs::write(f, &out) {
-                            return Err(Failure::usage(format!(
-                                "fmt: cannot write {}: {e}",
-                                f.display()
-                            )));
+                            return Err(FmtError::Write {
+                                path: f.display().to_string(),
+                                source: e,
+                            });
                         }
                     }
                 }
@@ -104,7 +151,7 @@ pub(crate) fn execute(req: &Request<'_>) -> Result<Report, Failure> {
                     &sources,
                     Some(&label),
                 ));
-                return Err(Failure::runtime(text));
+                return Err(FmtError::Refuses(text));
             }
         }
     }

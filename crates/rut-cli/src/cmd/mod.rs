@@ -14,8 +14,9 @@ use std::path::Path;
 use crate::logic::{self, FailureKind};
 
 /// The one exit door: print the operation's stderr block, then exit by
-/// its class (usage → 2, runtime → 1).
-pub(crate) fn fail(f: logic::Failure) -> ! {
+/// its class (usage → 2, runtime → 1). Any domain error converts in.
+pub(crate) fn fail(f: impl Into<logic::Failure>) -> ! {
+    let f = f.into();
     eprint!("{}", f.text);
     exit_by(f.kind)
 }
@@ -24,7 +25,8 @@ pub(crate) fn fail(f: logic::Failure) -> ! {
 /// url the text names — the eviction line, then exit. The eviction line
 /// stays byte-identical: "evicted the poisoned cache entry for {url} —
 /// it re-fetches on the next install".
-pub(crate) fn fail_with_recovery(project: &Path, f: logic::Failure) -> ! {
+pub(crate) fn fail_with_recovery(project: &Path, f: impl Into<logic::Failure>) -> ! {
+    let f = f.into();
     match logic::deps::store::evict_poisoned(project, &f.text) {
         Some(url) => {
             eprint!("{}", f.text);

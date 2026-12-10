@@ -25,6 +25,31 @@ use std::path::Path;
 
 use crate::logic::Failure;
 
+/// Why a scaffold refused. Every arm is usage (exit 2).
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum NewError {
+    #[error("new: `{name}` is not a legal package name — [a-zA-Z0-9_]+, non-empty")]
+    BadName { name: String },
+    #[error("new: `{dir}` already has a `{file}` — refusing to overwrite")]
+    Exists { dir: String, file: &'static str },
+    #[error("new: cannot create {path}: {source}")]
+    Create {
+        path: String,
+        source: std::io::Error,
+    },
+    #[error("new: cannot write {path}: {source}")]
+    Write {
+        path: String,
+        source: std::io::Error,
+    },
+}
+
+impl From<NewError> for Failure {
+    fn from(e: NewError) -> Failure {
+        Failure::usage(e.to_string())
+    }
+}
+
 /// The scaffolded manifest — `__NAME__` rides twice (header + name row).
 const MANIFEST_TEMPLATE: &str = include_str!("../../../template/rut.jsonc");
 
@@ -90,7 +115,7 @@ fn std_pin() -> String {
 /// basename and obeys the manifest law — refused, never sanitized; an
 /// existing `rut.jsonc`, `src/mod.rut`, or `rut.lock` is never
 /// clobbered; other pre-existing files are left alone.
-pub(crate) fn execute(req: &Request<'_>) -> Result<Report, Failure> {
+pub(crate) fn execute(req: &Request<'_>) -> Result<Report, NewError> {
     let dir = req.dir;
     let p = Path::new(dir);
     let name = p
@@ -100,21 +125,23 @@ pub(crate) fn execute(req: &Request<'_>) -> Result<Report, Failure> {
     // the manifest law: [a-zA-Z0-9_]+, non-empty — the same charset as
     // dep keys (`rut_driver::bundle::valid_spec`). Refuse, never sanitize.
     if !rut_driver::bundle::valid_spec(&name) {
-        return Err(Failure::usage(format!(
-            "new: `{name}` is not a legal package name — [a-zA-Z0-9_]+, non-empty"
-        )));
+        return Err(NewError::BadName { name });
     }
     // refuse to clobber: a dir that already carries any file of the
     // trio keeps it — other pre-existing files are fine
     for file in ["rut.jsonc", "src/mod.rut", "rut.lock"] {
         if p.join(file).exists() {
-            return Err(Failure::usage(format!(
-                "new: `{dir}` already has a `{file}` — refusing to overwrite"
-            )));
+            return Err(NewError::Exists {
+                dir: dir.to_string(),
+                file,
+            });
         }
     }
     if let Err(e) = std::fs::create_dir_all(p) {
-        return Err(Failure::usage(format!("new: cannot create {dir}: {e}")));
+        return Err(NewError::Create {
+            path: dir.to_string(),
+            source: e,
+        });
     }
     for (file, text) in [
         ("rut.jsonc", manifest_text(&name)),
@@ -124,17 +151,17 @@ pub(crate) fn execute(req: &Request<'_>) -> Result<Report, Failure> {
         let path = p.join(file);
         if let Some(parent) = path.parent() {
             if let Err(e) = std::fs::create_dir_all(parent) {
-                return Err(Failure::usage(format!(
-                    "new: cannot create {}: {e}",
-                    parent.display()
-                )));
+                return Err(NewError::Create {
+                    path: parent.display().to_string(),
+                    source: e,
+                });
             }
         }
         if let Err(e) = std::fs::write(&path, text) {
-            return Err(Failure::usage(format!(
-                "new: cannot write {}: {e}",
-                path.display()
-            )));
+            return Err(NewError::Write {
+                path: path.display().to_string(),
+                source: e,
+            });
         }
     }
     Ok(Report {

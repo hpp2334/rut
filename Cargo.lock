@@ -1189,6 +1189,7 @@ dependencies = [
  "rut-std",
  "rut-testkit",
  "rut-vm",
+ "thiserror",
 ]
 
 [[package]]

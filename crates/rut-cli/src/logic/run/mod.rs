@@ -3,7 +3,7 @@
 //! compile through the host chain, verify, and drive. There is no run
 //! cache: every run compiles the sources it was given.
 //!
-//! The operation answers `Result<(), Failure>`; the program's own
+//! The operation answers `Result<(), RunError>`; the program's own
 //! stdout is the caller's `log` callback (an owned `'static` closure —
 //! the logger host owns its sink for the VM's lifetime). Nothing here
 //! prints.
@@ -15,6 +15,78 @@ use std::path::Path;
 
 use crate::logic::deps;
 use crate::logic::{Failure, Sink};
+
+/// Why a run refused. The message lives on the variant; the `From`
+/// impl maps each variant to the face's exit class.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum RunError {
+    /// the install-first gate's preformatted block
+    #[error("{0}")]
+    Gate(String),
+    /// the packer refused the directory
+    #[error("run: {0}")]
+    Pack(String),
+    /// the input could not be read
+    #[error("run: cannot read {path}: {source}")]
+    Read {
+        path: String,
+        source: std::io::Error,
+    },
+    /// the source zip did not parse
+    #[error("run: {path}: {why}")]
+    Parse { path: String, why: String },
+    /// a host package is a declaration surface, not a program
+    #[error("run: {path} is a host package — it carries a declaration surface, nothing to run; bind its rows from the embedder (`Session::builder().host(..)` — the binding lane)")]
+    Host { path: String },
+    /// the compile refused
+    #[error("{0}")]
+    Compile(String),
+    /// the compile carried diagnostics (the rendered block)
+    #[error("{0}")]
+    Diags(String),
+    /// the compile emitted no binary
+    #[error("no program emitted")]
+    NoProgram,
+    /// the verifier refused the linked program
+    #[error("verify: {0}")]
+    Verify(String),
+    /// `--entry` named a fn the program does not declare (no entry fns)
+    #[error("run: no `entry fn {name}` — this program declares no entry fns at all")]
+    NoSuchEntryEmpty { name: String },
+    /// `--entry` named a fn the program does not declare
+    #[error("run: no `entry fn {name}` — this program's entry fns: {entries}")]
+    NoSuchEntry { name: String, entries: String },
+    /// the program declares no entry fn
+    #[error("no `entry fn` — nothing to run (declare one: `entry fn main() {{ .. }}`)")]
+    NoEntry,
+    /// several entry fns and no designation
+    #[error("{count} entry fns ({names}) — name one with `--entry <fn>`")]
+    ManyEntries { count: usize, names: String },
+    /// the VM refused to boot
+    #[error("boot: {0}")]
+    Boot(String),
+    /// the VM trapped
+    #[error("trap: {name} — {msg}")]
+    Trap { name: String, msg: String },
+}
+
+impl From<RunError> for Failure {
+    fn from(e: RunError) -> Failure {
+        let usage = matches!(
+            &e,
+            RunError::Gate(_)
+                | RunError::Read { .. }
+                | RunError::Parse { .. }
+                | RunError::Host { .. }
+        );
+        let text = e.to_string();
+        if usage {
+            Failure::usage(text)
+        } else {
+            Failure::runtime(text)
+        }
+    }
+}
 
 /// One run request: the input path, the optional entry designation and
 /// overload budget.
@@ -33,7 +105,7 @@ pub(crate) fn execute(
     req: &Request<'_>,
     _events: &mut dyn Sink,
     log: impl FnMut(&str) + 'static,
-) -> Result<(), Failure> {
+) -> Result<(), RunError> {
     let path = req.path;
     let p = Path::new(path);
     let bytes = if p.is_dir() {
@@ -44,7 +116,7 @@ pub(crate) fn execute(
         // store-as-depot. The packed source is what this run executes.
         let closure = deps::walk::UrlDepClosure::of(p);
         if let Err(e) = deps::store::ensure_cached(&closure) {
-            return Err(Failure::usage(deps::store::ensure_refusal("run", &e)));
+            return Err(RunError::Gate(deps::store::ensure_refusal("run", &e)));
         }
         let fs = rut_native::Disk::new();
         let mut depot_fs = rut_native::Disk::new();
@@ -54,15 +126,20 @@ pub(crate) fn execute(
             .pack(&p.to_string_lossy())
         {
             Ok(packed) => packed.bytes().to_vec(),
-            Err(e) => return Err(Failure::runtime(format!("run: {e}"))),
+            Err(e) => return Err(RunError::Pack(e.to_string())),
         }
     } else {
         // the packed lane: the zip's bytes decode straight into the
         // program value (the source-zip grammar is the only one)
-        std::fs::read(p).map_err(|e| Failure::usage(format!("run: cannot read {path}: {e}")))?
+        std::fs::read(p).map_err(|e| RunError::Read {
+            path: path.to_string(),
+            source: e,
+        })?
     };
-    let archive = rut_driver::Bundle::parse(&bytes)
-        .map_err(|e| Failure::usage(format!("run: {path}: {e}")))?;
+    let archive = rut_driver::Bundle::parse(&bytes).map_err(|e| RunError::Parse {
+        path: path.to_string(),
+        why: e.to_string(),
+    })?;
     refuse_host(&archive, path)?;
     run_program(archive, req.entry.clone(), req.fuel, log)
 }
@@ -70,13 +147,11 @@ pub(crate) fn execute(
 /// The host-shape spelling of the refusal, for the lane that holds the
 /// decoded program: a host package's root is its `mod.d.rut` surface —
 /// nothing to run.
-fn refuse_host(archive: &rut_driver::Bundle, path: &str) -> Result<(), Failure> {
+fn refuse_host(archive: &rut_driver::Bundle, path: &str) -> Result<(), RunError> {
     if archive.is_host() {
-        return Err(Failure::usage(format!(
-            "run: {path} is a host package — it carries a declaration surface, nothing to run; \
-             bind its rows from the embedder \
-             (`Session::builder().host(..)` — the binding lane)"
-        )));
+        return Err(RunError::Host {
+            path: path.to_string(),
+        });
     }
     Ok(())
 }
@@ -89,7 +164,7 @@ fn run_program(
     entry: Option<String>,
     fuel: Option<u64>,
     log: impl FnMut(&str) + 'static,
-) -> Result<(), Failure> {
+) -> Result<(), RunError> {
     // the program's own source pkgs back the diag renderer's file
     // labels (source bodies carry text) — read before the program moves
     // into the chain
@@ -106,23 +181,23 @@ fn run_program(
     let compiled = chain
         .build()
         .compile()
-        .map_err(|e| Failure::runtime(e.to_string()))?;
+        .map_err(|e| RunError::Compile(e.to_string()))?;
     if !compiled.graph.diags.is_empty() {
         let borrowed: std::collections::BTreeMap<String, &str> = sources
             .iter()
             .map(|(k, v)| (k.clone(), v.as_str()))
             .collect();
-        return Err(Failure::runtime(rut_lexer::diag::render_diags_grouped(
+        return Err(RunError::Diags(rut_lexer::diag::render_diags_grouped(
             &compiled.graph.diags,
             &borrowed,
             None,
         )));
     }
     if compiled.graph.program.is_none() {
-        return Err(Failure::runtime("no program emitted"));
+        return Err(RunError::NoProgram);
     }
     if let Err(e) = rut_vm::verify::verify(compiled.graph.program.as_ref().unwrap()) {
-        return Err(Failure::runtime(format!("verify: {e}")));
+        return Err(RunError::Verify(e.to_string()));
     }
     let prog = compiled
         .graph
