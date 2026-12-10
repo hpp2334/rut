@@ -13,7 +13,7 @@ create-missing = false
 default-theme = "ayu"
 preferred-dark-theme = "ayu"
 git-repository-url = "https://github.com/hpp2334/rut"
-edit-url-template = "https://github.com/hpp2334/rut/edit/master/docs/{path}"
+edit-url-template = "https://github.com/hpp2334/rut/edit/main/docs/{path}"
 # rut code coloring (integrations/rut-highlightjs). theme/rut-highlight.js
 # is a byte-copy of the integration's generated register.js (its single
 # source of truth is src/grammar.js): regen with

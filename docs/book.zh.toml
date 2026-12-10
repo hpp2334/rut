@@ -48,7 +48,7 @@ after = ["links"]
 default-theme = "ayu"
 preferred-dark-theme = "ayu"
 git-repository-url = "https://github.com/hpp2334/rut"
-edit-url-template = "https://github.com/hpp2334/rut/edit/master/docs/{path}"
+edit-url-template = "https://github.com/hpp2334/rut/edit/main/docs/{path}"
 # The SAME additional asset set as the en book (see docs/book.toml for
 # the highlight shims / run buttons story — rut-highlight.js AND
 # jsonc-highlight.js ship on both editions) plus the language toggle,

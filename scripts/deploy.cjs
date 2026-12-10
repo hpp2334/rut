@@ -54,7 +54,7 @@
  *   -h, --help
  *
  * The branch the Pages project treats as PRODUCTION (and thus what the
- * custom domain serves) defaults to `master`; override with
+ * custom domain serves) defaults to `main`; override with
  * RUT_PAGES_PRODUCTION_BRANCH.
  *
  * Auth (either):
@@ -62,7 +62,7 @@
  *   multiple accounts) — the non-interactive/CI path, or
  *   `npx wrangler login` once — the interactive OAuth path.
  *
- * Deploys from the Pages project's PRODUCTION branch (usually `master`)
+ * Deploys from the Pages project's PRODUCTION branch (usually `main`)
  * go live on the custom domain; any other branch lands as a preview
  * deployment at <hash>.<project>.pages.dev.
  */
@@ -134,9 +134,9 @@ const project = takeValue("--project") ?? process.env.RUT_PAGES_PROJECT ?? defau
 const dist = path.resolve(ROOT, takeValue("--dist") ?? process.env.RUT_PAGES_DIST ?? defaultDist);
 const branch = takeValue("--branch") ?? process.env.RUT_PAGES_BRANCH ?? gitBranch() ?? "main";
 // which branch the Pages project serves the custom domain from
-// (this repo deploys from `master`; the project was created with
-// --production-branch=master — override here if that ever changes)
-const productionBranch = process.env.RUT_PAGES_PRODUCTION_BRANCH ?? "master";
+// (this repo deploys from `main`; the Pages projects' production
+// branch must be set to main to match — override here if that changes)
+const productionBranch = process.env.RUT_PAGES_PRODUCTION_BRANCH ?? "main";
 const isProduction = branch === productionBranch;
 
 function gitBranch() {

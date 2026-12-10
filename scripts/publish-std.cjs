@@ -265,7 +265,7 @@ gateRow("working tree clean");
 
 // 2. HEAD is pushed — jsDelivr serves repo files at the ref, so an
 // unpushed HEAD would tag bytes the CDN cannot serve. A real publish
-// requires the merged master; --dry-run is allowed on any pushed branch
+// requires the merged main; --dry-run is allowed on any pushed branch
 // (its proof is the tag the lane would print, not the merge state).
 if (dryRun) {
   const branch = gitOut(["rev-parse", "--abbrev-ref", "HEAD"]).trim();
@@ -288,14 +288,14 @@ if (dryRun) {
   }
   gateRow(`--dry-run HEAD is pushed on ${branch} (@{u}..HEAD empty)`);
 } else {
-  const unpushed = gitOut(["log", "origin/master..HEAD"]);
+  const unpushed = gitOut(["log", "origin/main..HEAD"]);
   if (unpushed.trim() !== "") {
     die(
-      `HEAD is not pushed (origin/master..HEAD holds ${unpushed.trim().split("\n").length} commit(s)) — ` +
+      `HEAD is not pushed (origin/main..HEAD holds ${unpushed.trim().split("\n").length} commit(s)) — ` +
         "git push first: jsDelivr serves repo files at the ref, the pushed HEAD is the wire"
     );
   }
-  gateRow("HEAD is pushed (origin/master..HEAD empty)");
+  gateRow("HEAD is pushed (origin/main..HEAD empty)");
 }
 
 // 3. the tag story is coherent: absent locally AND on origin, numerically

@@ -106,7 +106,7 @@ aligned with no high-priority issues (4d). Phases run strictly sequentially
 | Invoked without the user explicitly asking for this skill BY NAME | Abort before touching anything: interrupt any dispatched worker sessions, leave the tree for review, report — then implement directly in-session or ask the user. |
 | No plan found anywhere | Abort before touching anything; report where you looked. |
 | Ambiguous phase boundaries/ordering | Best-effort split, record assumptions in the run log, proceed. |
-| Current branch is `master` (precondition gate) | Branch off the LATEST master before any phase starts: `git fetch origin master` then `git checkout -b batch-plan-impl/<yyyymmdd> origin/master` (fall back to local `master` if no `origin` or the fetch fails); re-checkout fails → pick `batch-plan-impl/<yyyymmdd>-<hhmm>`. Record the new branch in the run log, proceed. Never run the batch on `master`. |
+| Current branch is `main` (precondition gate) | Branch off the LATEST main before any phase starts: `git fetch origin main` then `git checkout -b batch-plan-impl/<yyyymmdd> origin/main` (fall back to local `main` if no `origin` or the fetch fails); re-checkout fails → pick `batch-plan-impl/<yyyymmdd>-<hhmm>`. Record the new branch in the run log, proceed. Never run the batch on `main`. |
 | Dirty working tree | `git stash push --include-untracked -m "batch-plan-impl: auto-stash <date>"`, record in run log, proceed. |
 | Phase FAILED (no commit / not pushed / dirty tree / outcome != succeeded) | Retry the phase ONCE with a fresh session and the same prompt. |
 | PARALLEL: one task failed, siblings fine | Retry ONLY the failed task once (fresh session, same prompt + updated landed-state); siblings proceed untouched. |
@@ -188,19 +188,19 @@ Give it a **NEW FINDINGS** section, filled after every phase (4f).
 
 ### 3. Preconditions
 
-**Branch gate — never start the batch on `master`.** Before any phase runs,
-make sure the current branch is NOT `master`. If it is, branch off the
-LATEST master and continue there:
+**Branch gate — never start the batch on `main`.** Before any phase runs,
+make sure the current branch is NOT `main`. If it is, branch off the
+LATEST main and continue there:
 
 ```sh
-git branch --show-current       # must NOT print "master" — record as $BRANCH
+git branch --show-current       # must NOT print "main" — record as $BRANCH
 ```
 
-If it printed `master`:
+If it printed `main`:
 
 ```sh
-git fetch origin master         # latest master; fall back to local `master` if no origin/fetch fails
-git checkout -b batch-plan-impl/<yyyymmdd> origin/master   # or `git checkout -b batch-plan-impl/<yyyymmdd> master`
+git fetch origin main           # latest main; fall back to local `main` if no origin/fetch fails
+git checkout -b batch-plan-impl/<yyyymmdd> origin/main   # or `git checkout -b batch-plan-impl/<yyyymmdd> main`
 ```
 
 Record the new branch name in the run log; later `git push` rides the

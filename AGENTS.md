@@ -304,7 +304,7 @@ acceptance):
   that public URL directly, which is the closest thing to what the
   room will see.
 - Deployed target: `cd demo && npm run deploy` ships the playground to
-  Cloudflare Pages (production from `master`):
+  Cloudflare Pages (production from `main`):
   <https://playground.rut.hpp2334.com>.
 
 ## Std publishing (pack → commit → publish)
