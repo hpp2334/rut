@@ -86,10 +86,6 @@ fn classics_run_clean() {
             failures.push(format!("{name}: no binary emitted"));
             continue;
         };
-        if let Err(e) = rut_vm::verify::verify(&prog) {
-            failures.push(format!("{name}: verify: {e}"));
-            continue;
-        }
         let limits = rut_vm::interp::Limits {
             fuel: Some(5_000_000),
             heap_limit_bytes: Some(4 * 1024 * 1024),

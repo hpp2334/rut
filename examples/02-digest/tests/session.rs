@@ -79,7 +79,6 @@ fn session(fuel: u64, heap: u64) -> rut_vm::interp::Vm {
             .collect::<Vec<_>>()
             .join("\n")
     );
-    rut_vm::verify::verify(compiled.graph.program.as_ref().expect("no binary emitted")).unwrap();
     let limits = rut_vm::interp::Limits {
         fuel: Some(fuel),
         heap_limit_bytes: Some(heap),

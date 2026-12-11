@@ -107,7 +107,6 @@ fn linked(modules: &[(&str, &str)]) -> rut_driver::Compiled {
 /// `main`'s return.
 fn run_main(p: rut_core::binary::Program) -> i32 {
     let flat = rut_core::link::flatten(p);
-    rut_vm::verify::verify(&flat).expect("verify");
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(4 * 1024 * 1024),

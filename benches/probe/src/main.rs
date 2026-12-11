@@ -4,15 +4,16 @@
 //! The cross-runtime runner (`benches/run.mjs`) treats rut like any other
 //! runtime: it spawns `rut run <file>` and measures process wall time and
 //! peak RSS. This probe adds what a subprocess cannot see — the compile /
-//! decode+verify / execute split, fuel used (RFC 0040), and the VM-heap
-//! high-water mark (RFC 0039). It compiles the workload ONCE, then runs
-//! `main` on a fresh `Vm` per iteration and reports min/median exec time.
+//! execute split, fuel used (RFC 0040), and the VM-heap high-water mark
+//! (RFC 0039). It compiles the workload ONCE, then runs `main` on a fresh
+//! `Vm` per iteration and reports min/median exec time. (The load gate
+//! rides every build — there is no separate verify stage to time.)
 //!
 //! Output is a single JSON object on stdout:
 //!
 //! ```json
 //! {"workload":"sieve","checksum":"12345","iters":5,"compile_ms":1.2,
-//!  "verify_ms":0.03,"exec_ms":[3.1,2.9,...],"exec_min_ms":2.9,
+//!  "exec_ms":[3.1,2.9,...],"exec_min_ms":2.9,
 //!  "exec_median_ms":3.0,"fuel":123456,"heap_peak_bytes":4096,"trapped":null}
 //! ```
 //!
@@ -222,11 +223,6 @@ fn main() {
     };
     let compile_ms = t0.elapsed().as_secs_f64() * 1e3;
 
-    // ---- decode + verify (load) ----
-    let t1 = Instant::now();
-    rut_vm::verify::verify(&prog).unwrap_or_else(|e| fail(format!("verify: {e}")));
-    let verify_ms = t1.elapsed().as_secs_f64() * 1e3;
-
     // ---- execute `main` on a fresh VM per iteration ----
     let limits = Limits {
         fuel: args.fuel,
@@ -297,7 +293,7 @@ fn main() {
 
     let min = exec_ms.iter().cloned().fold(f64::INFINITY, f64::min);
     let json = format!(
-        "{{\"workload\":\"{}\",\"checksum\":{},\"iters\":{},\"compile_ms\":{:.4},\"verify_ms\":{:.4},\
+        "{{\"workload\":\"{}\",\"checksum\":{},\"iters\":{},\"compile_ms\":{:.4},\
          \"exec_ms\":[{}],\"exec_min_ms\":{:.4},\"exec_median_ms\":{:.4},\
          \"fuel\":{},\"heap_peak_bytes\":{},\"trapped\":{}}}",
         json_escape(&args.workload),
@@ -307,7 +303,6 @@ fn main() {
         },
         exec_ms.len(),
         compile_ms,
-        verify_ms,
         exec_ms
             .iter()
             .map(|v| format!("{v:.4}"))

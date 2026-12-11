@@ -42,7 +42,6 @@ fn run(src: &str) -> Result<Vec<String>, String> {
         return Err(format!("compile: {}", compiled.graph.diags[0].msg));
     }
     let prog = compiled.graph.program.as_ref().ok_or("no binary emitted")?;
-    rut_vm::verify::verify(prog).map_err(|e| format!("verify: {e}"))?;
     let prog = prog.clone();
 
     let mut hosts = HostRegistry::new();

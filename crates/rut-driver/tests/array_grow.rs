@@ -32,7 +32,6 @@ fn make_vm(src: &str) -> rut_vm::interp::Vm {
     let out = compile(src);
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let prog = rut_core::link::flatten(out.program.expect("program"));
-    rut_vm::verify::verify(&prog).expect("verify");
     let limits = rut_vm::interp::Limits {
         fuel: Some(50_000_000),
         heap_limit_bytes: Some(64 * 1024 * 1024),
@@ -233,7 +232,6 @@ fn run_logged(src: &str) -> (rut_vm::interp::Vm, Vec<String>) {
         compiled.graph.diags
     );
     let prog = compiled.graph.program.expect("linked program");
-    rut_vm::verify::verify(&prog).expect("verify");
     let lines: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
     let sink = lines.clone();
     let ctx = world

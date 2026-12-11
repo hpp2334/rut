@@ -36,7 +36,6 @@ fn vm_for(src: &str) -> rut_vm::interp::Vm {
     let out = compiled("app_main", src);
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let prog = out.program.expect("linked program");
-    rut_vm::verify::verify(&prog).expect("verify");
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),

@@ -50,7 +50,6 @@ fn vm_at(dir: &str) -> Vm {
             .join("\n")
     );
     let flat = rut_core::link::flatten(compiled.graph.program.expect("linked program"));
-    rut_vm::verify::verify(&flat).expect("verify");
     let mut hosts = rut_vm::interp::HostRegistry::new();
     // the closure's declared rows: the async set, strbuild (the http
     // face's StringBuilder), and the http rows over a never-fired

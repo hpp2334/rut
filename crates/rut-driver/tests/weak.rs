@@ -94,7 +94,6 @@ fn run_main(src: &str) -> i32 {
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let prog = out.program.expect("linked program");
     let flat = rut_core::link::flatten(prog);
-    rut_vm::verify::verify(&flat).expect("verify");
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
@@ -115,7 +114,6 @@ fn run_trap(src: &str) -> Option<String> {
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let prog = out.program.expect("linked program");
     let flat = rut_core::link::flatten(prog);
-    rut_vm::verify::verify(&flat).expect("verify");
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
@@ -189,7 +187,6 @@ fn run_logged(src: &str) -> (Vec<String>, Option<String>) {
         rut_lexer::diag::render_diags(&combined, &out.diags)
     );
     let prog = out.program.expect("linked program");
-    rut_vm::verify::verify(&prog).expect("verify");
     let lines: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
     let sink = lines.clone();
     let ctx = world
@@ -475,7 +472,6 @@ entry fn main() -> i32 {
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let prog = out.program.expect("linked program");
-    rut_vm::verify::verify(&prog).expect("verify");
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
@@ -782,7 +778,6 @@ entry fn main() -> i32 {{
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let prog = out.program.expect("linked program");
     let flat = rut_core::link::flatten(prog);
-    rut_vm::verify::verify(&flat).expect("verify");
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
@@ -816,7 +811,6 @@ entry fn main() -> i32 {{
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let prog = out.program.expect("linked program");
     let flat = rut_core::link::flatten(prog);
-    rut_vm::verify::verify(&flat).expect("verify");
     // a budget the boot + Tile cannot both fit beside the WeakNew mint
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
@@ -873,7 +867,6 @@ fn user_struct_named_weak_is_an_ordinary_call() {
         .expect("compiles");
     assert!(c.graph.diags.is_empty(), "{:?}", c.graph.diags);
     let flat = rut_core::link::flatten(c.graph.program.expect("linked"));
-    rut_vm::verify::verify(&flat).expect("verify");
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),

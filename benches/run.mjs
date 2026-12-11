@@ -6,8 +6,8 @@
 //
 // For every runtime it measures end-to-end process wall time and peak RSS
 // (via GNU /usr/bin/time, when available). For rut it additionally runs
-// benches/probe (rut-bench-probe) to split compile / decode+verify / execute,
-// and to read the VM-heap high-water mark (RFC 0039).
+// benches/probe (rut-bench-probe) to split compile / execute, and to read
+// the VM-heap high-water mark (RFC 0039).
 //
 // Usage:
 //   node benches/run.mjs [options]
@@ -442,11 +442,10 @@ function renderCrossTable(rows) {
 }
 
 function renderRutTable(rows) {
-  const head = ["workload", "compile", "verify", "exec median", "fuel", "VM heap peak", "trap"];
+  const head = ["workload", "compile", "exec median", "fuel", "VM heap peak", "trap"];
   const body = rows.map((r) => [
     r.workload,
     fmtMs(r.compile_ms),
-    fmtMs(r.verify_ms),
     fmtMs(r.exec_median_ms),
     r.fuel != null ? String(r.fuel) : "—",
     fmtBytes(r.heap_peak_bytes),

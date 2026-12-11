@@ -34,7 +34,6 @@ fn world(root: &str, src: &str, deps: &[(&str, &str)]) -> rut_driver::GraphOutpu
 
 fn run(p: rut_core::binary::Program, entry: &str) -> i32 {
     let prog = rut_core::link::flatten(p);
-    rut_vm::verify::verify(&prog).expect("verify");
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(prog))
         .limits(rut_vm::interp::Limits::default())

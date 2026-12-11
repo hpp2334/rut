@@ -520,7 +520,6 @@ fn boot_src(
             .join("\n")
     );
     let prog = compiled.graph.program.expect("compile");
-    rut_vm::verify::verify(&prog).unwrap();
     let sink = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
     let mut hosts = rut_vm::interp::HostRegistry::new();
     let sink2 = sink.clone();

@@ -173,10 +173,6 @@ fn book_blocks_compile_and_run() {
                 failures.push(format!("{rel}#{n}: no binary emitted"));
                 continue;
             };
-            if let Err(e) = rut_vm::verify::verify(&prog) {
-                failures.push(format!("{rel}#{n}: verify: {e}"));
-                continue;
-            }
 
             // the budgets the playground test pins (5M fuel / 4 MiB heap)
             let lines: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));

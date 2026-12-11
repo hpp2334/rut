@@ -467,14 +467,13 @@ fn checked(compiled: Compiled) -> Result<Compiled, String> {
     Ok(compiled)
 }
 
-/// The binary half of a compiled run: encode → decode → verify — the
-/// same bytes a run lane would cross.
-pub fn verified(compiled: &Compiled) -> Result<Program, String> {
+/// The binary half of a compiled run: encode → decode — the same bytes
+/// a run lane would cross. The load gate is the VM builder's now, so
+/// this helper only proves the wire decodes.
+pub fn decoded(compiled: &Compiled) -> Result<Program, String> {
     let prog = compiled.graph.program.as_ref().expect("checked() ran");
     let bin = rut_core::binary::encode(prog);
-    let prog = rut_core::binary::decode(&bin).map_err(|e| format!("binary decode: {e}"))?;
-    rut_vm::verify::verify(&prog).map_err(|e| format!("verify: {e}"))?;
-    Ok(prog)
+    rut_core::binary::decode(&bin).map_err(|e| format!("binary decode: {e}"))
 }
 
 /// The twin's budgets (survey §5.5 — the 00-todolist numbers; each turn

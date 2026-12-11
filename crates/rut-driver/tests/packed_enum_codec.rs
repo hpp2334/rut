@@ -83,7 +83,6 @@ fn packed_run(dir: &Path) -> Vec<String> {
             .join("\n")
     );
     let prog = compiled.graph.program.expect("linked program");
-    rut_vm::verify::verify(&prog).expect("verify");
     let mut vm = rut_vm::interp::Vm::builder()
         .program(Rc::new(prog))
         .hosts(compiled.hosts)

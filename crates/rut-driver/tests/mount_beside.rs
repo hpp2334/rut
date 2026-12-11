@@ -129,7 +129,6 @@ fn run(program: rut_driver::Bundle) -> i32 {
             .collect::<Vec<_>>()
     );
     let flat = rut_core::link::flatten(c.graph.program.expect("linked program"));
-    rut_vm::verify::verify(&flat).expect("verify");
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))
         .limits(rut_vm::interp::Limits {

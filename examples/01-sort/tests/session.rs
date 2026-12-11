@@ -68,7 +68,6 @@ fn vm() -> (rut_vm::interp::Vm, OpaqueRef) {
             .collect::<Vec<_>>()
             .join("\n")
     );
-    rut_vm::verify::verify(compiled.graph.program.as_ref().expect("no binary emitted")).unwrap();
     let limits = rut_vm::interp::Limits {
         fuel: Some(5_000_000),
         heap_limit_bytes: Some(8 * 1024 * 1024),

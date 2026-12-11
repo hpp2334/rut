@@ -69,7 +69,6 @@ fn run_entry(src: &str, entry: &str) -> i64 {
     );
     let prog = out.program.expect("linked program");
     let flat = rut_core::link::flatten(prog);
-    rut_vm::verify::verify(&flat).expect("verify");
     let limits = rut_vm::interp::Limits {
         fuel: Some(20_000_000),
         heap_limit_bytes: Some(64 * 1024 * 1024),

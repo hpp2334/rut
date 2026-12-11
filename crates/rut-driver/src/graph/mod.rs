@@ -18,8 +18,9 @@
 //! ([`instantiate`] — the consumer-side codegen: the source owner's
 //! reseed with the requesters' descriptors), **link**
 //! ([`rut_core::link`] — scope resolution, relocation, merge;
-//! arithmetic only), and **verify** (the load gate's final pass,
-//! `rut_vm::verify`, after link).
+//! arithmetic only), and **verify** (the load gate, run by the VM's
+//! builder — `Vm::builder()…build()` — not an embedder call, after
+//! link).
 
 mod compiler;
 mod instantiate;

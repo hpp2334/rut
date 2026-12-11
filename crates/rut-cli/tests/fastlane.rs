@@ -101,7 +101,6 @@ fn vm_with_surface(kept_str: Rc<RefCell<String>>) -> Vm {
             .join("\n")
     );
     let prog = compiled.graph.program.expect("compile");
-    rut_vm::verify::verify(&prog).unwrap();
     let limits = rut_vm::interp::Limits {
         fuel: Some(20_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),

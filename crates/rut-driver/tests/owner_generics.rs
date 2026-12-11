@@ -112,7 +112,6 @@ fn run_entry<R: rut_vm::interp::Ret>(world: &rut_driver::Bundle, root: &str, ent
     let g = graph_of(compiled_world(world, root));
     assert!(g.diags.is_empty(), "{:?}", g.diags);
     let flat = rut_core::link::flatten(g.program.expect("linked program"));
-    rut_vm::verify::verify(&flat).expect("verify");
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),

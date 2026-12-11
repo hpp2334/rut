@@ -103,7 +103,6 @@ fn session(dropped: &Rc<Cell<bool>>) -> rut_vm::interp::Vm {
             .join("\n")
     );
     let prog = compiled.graph.program.expect("compile");
-    rut_vm::verify::verify(&prog).unwrap();
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(4 * 1024 * 1024),
@@ -307,7 +306,6 @@ entry fn churn(n: i64) -> nil {
             .join("\n")
     );
     let prog = compiled.graph.program.unwrap();
-    rut_vm::verify::verify(&prog).unwrap();
     let limits = rut_vm::interp::Limits {
         fuel: Some(10_000_000),
         heap_limit_bytes: Some(8 * 1024 * 1024),

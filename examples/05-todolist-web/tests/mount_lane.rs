@@ -73,13 +73,13 @@ fn the_manifest_lane_and_the_mirror_lane_agree() {
     // programs is what "the manifest is the truth, the mirror is its
     // mirror" means when it is TRUE.
     let from_manifest =
-        mount::verified(&mount::compile_walk(&manifest).expect("the manifest lane compiles"))
-            .expect("the manifest lane's binary verifies");
-    let from_mirror = mount::verified(
+        mount::decoded(&mount::compile_walk(&manifest).expect("the manifest lane compiles"))
+            .expect("the manifest lane's binary decodes");
+    let from_mirror = mount::decoded(
         &mount::compile_app(mount::mirror_run().expect("the mirror mounts"))
             .expect("the mirror lane compiles"),
     )
-    .expect("the mirror lane's binary verifies");
+    .expect("the mirror lane's binary decodes");
     assert_eq!(
         rut_core::binary::encode(&from_manifest),
         rut_core::binary::encode(&from_mirror),

@@ -31,7 +31,6 @@ fn run_main(src: &str) -> i32 {
     let out = compile(src);
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let prog = rut_core::link::flatten(out.program.expect("program"));
-    rut_vm::verify::verify(&prog).expect("verify");
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(4 * 1024 * 1024),
@@ -86,7 +85,6 @@ entry fn main() -> i32 {
         out.diags
     );
     let prog = rut_core::link::flatten(out.program.expect("program"));
-    rut_vm::verify::verify(&prog).expect("verify");
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(prog))
         .hosts(rut_vm::interp::HostRegistry::new())
@@ -142,7 +140,6 @@ entry fn main() -> i32 {
         out.diags
     );
     let prog = rut_core::link::flatten(out.program.expect("program"));
-    rut_vm::verify::verify(&prog).expect("verify");
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(prog))
         .hosts(rut_vm::interp::HostRegistry::new())

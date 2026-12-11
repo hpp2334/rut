@@ -196,9 +196,6 @@ fn run_program(
     if compiled.graph.program.is_none() {
         return Err(RunError::NoProgram);
     }
-    if let Err(e) = rut_vm::verify::verify(compiled.graph.program.as_ref().unwrap()) {
-        return Err(RunError::Verify(e.to_string()));
-    }
     let prog = compiled
         .graph
         .program
