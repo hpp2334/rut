@@ -120,8 +120,6 @@ impl Plugin {
                     .join("\n"),
             ));
         }
-        rut_vm::verify::verify(compiled.graph.program.as_ref().expect("checked above"))
-            .map_err(|m| Trap::new(TrapKind::Invalid, m))?;
         // the .d.rut surface and the bound bodies agreed at the install
         // (a mismatch panics THERE, never mid-run)
         let mut vm = Vm::new_from_compiled(compiled)

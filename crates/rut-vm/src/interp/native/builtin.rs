@@ -216,13 +216,12 @@ pub(crate) fn pkg() -> HostPkg {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::interp::{ExpectedHostFns, HostRegistry, Limits, Vm};
+    use crate::interp::{ExpectedHostFns, HostRegistry, Vm};
     use rut_core::binary::Program;
     use rut_core::sym::Interner;
     use rut_core::types::{
         FieldInfo, FieldVis, RutType, TyKind, TypeTable, TY_BOOL, TY_NIL, TY_OPAQUE, TY_STR, TY_U32,
     };
-    use std::rc::Rc;
 
     /// A program carrying one engine frame type and the builtin
     /// `Future<i32>` struct row — the two shapes the mint/unbox lane
@@ -291,7 +290,7 @@ mod tests {
             types,
             ..Program::default()
         };
-        let vm = Vm::new(Rc::new(prog), &Limits::default(), HostRegistry::new()).unwrap();
+        let vm = crate::testing::boot(prog, HostRegistry::new());
         (vm, frame_ty, future_ty)
     }
 

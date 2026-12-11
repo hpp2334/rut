@@ -71,7 +71,6 @@ fn run_returns(src: &str) -> Result<i64, String> {
             .join("; "));
     }
     let prog = rut_core::link::flatten(out.program.expect("linked program"));
-    rut_vm::verify::verify(&prog).expect("verify");
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(prog))
         .limits(rut_vm::interp::Limits {
@@ -153,7 +152,6 @@ fn run_main_pkgs(pkgs: &[Pkg], entry: &str) -> i64 {
         .expect("compile the walk");
     assert!(c.graph.diags.is_empty(), "{:?}", c.graph.diags);
     let flat = rut_core::link::flatten(c.graph.program.expect("linked program"));
-    rut_vm::verify::verify(&flat).expect("verify");
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))
         .limits(rut_vm::interp::Limits {

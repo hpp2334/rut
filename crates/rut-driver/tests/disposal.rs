@@ -75,7 +75,6 @@ fn run_logged(src: &str) -> (rut_vm::interp::Vm, Vec<String>) {
         compiled.graph.diags
     );
     let prog = compiled.graph.program.expect("linked program");
-    rut_vm::verify::verify(&prog).expect("verify");
     let lines: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
     let sink = lines.clone();
     let ctx = world
@@ -261,7 +260,6 @@ entry fn main() -> i32 { let a = A { n: 9 }; return a.n; }
     assert!(out.diags.is_empty(), "diags: {:?}", out.diags);
     let bytes = rut_core::binary::encode(out.program.as_ref().expect("encoded module"));
     let prog = rut_core::link::flatten(rut_core::binary::decode(&bytes).expect("decode"));
-    rut_vm::verify::verify(&prog).expect("verify");
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),

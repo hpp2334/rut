@@ -106,7 +106,6 @@ fn session(fuel: Option<u64>, invocations: &Rc<Cell<u32>>) -> rut_vm::interp::Vm
             .join("\n")
     );
     let prog = compiled.graph.program.expect("compile");
-    rut_vm::verify::verify(&prog).unwrap();
     let limits = rut_vm::interp::Limits {
         fuel,
         heap_limit_bytes: Some(4 * 1024 * 1024),

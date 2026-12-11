@@ -254,7 +254,6 @@ mod tests {
         FieldInfo, FieldVis, RutType, TypeTable, TY_BOOL, TY_I32, TY_NIL, TY_STR,
     };
     use rut_core::{sym, IdentId};
-    use std::rc::Rc;
 
     /// A VM over a hand-built type table: one dummy func whose register
     /// types feed `store_result`'s ref test, and `reg_ty`-typed slots.
@@ -277,7 +276,7 @@ mod tests {
             funcs: vec![f],
             ..Program::default()
         };
-        let mut vm = Vm::new(Rc::new(prog), &Limits::default(), HostRegistry::new()).unwrap();
+        let mut vm = crate::testing::boot(prog, crate::interp::HostRegistry::new());
         vm.cur_regs = vec![Slot::null(); reg_ty.len()];
         vm
     }

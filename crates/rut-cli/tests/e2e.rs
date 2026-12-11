@@ -76,7 +76,6 @@ fn run_case_keep_vm(
         rut_lexer::diag::render_diags(&combined, &out.graph.diags)
     );
     let prog = out.graph.program.expect("program");
-    rut_vm::verify::verify(&prog).expect("verify");
     let lines: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
     let sink = lines.clone();
     let limits = rut_vm::interp::Limits {
@@ -903,7 +902,6 @@ fn entry_vm(src: &str) -> rut_vm::interp::Vm {
         rut_lexer::diag::render_diags(src, &out.graph.diags)
     );
     let prog = out.graph.program.as_ref().expect("program").clone();
-    rut_vm::verify::verify(&prog).expect("verify");
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(4 * 1024 * 1024),
@@ -1448,7 +1446,6 @@ entry fn main() -> nil {
         out.graph.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
     );
     let prog = out.graph.program.expect("program");
-    rut_vm::verify::verify(&prog).expect("verify");
 
     let lines: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
     let sink = lines.clone();
@@ -1517,7 +1514,6 @@ entry fn main() -> nil {
         out.graph.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
     );
     let prog = out.graph.program.expect("program");
-    rut_vm::verify::verify(&prog).expect("verify");
 
     let lines: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
     let sink = lines.clone();

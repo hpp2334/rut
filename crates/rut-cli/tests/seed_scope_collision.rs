@@ -56,7 +56,6 @@ fn compile_graph(modules: &[(&str, &str)]) -> rut_core::binary::Program {
 }
 
 fn run_entry(prog: rut_core::binary::Program, entry: &str) -> i32 {
-    rut_vm::verify::verify(&prog).expect("verify");
     let mut vm = rut_vm::interp::Vm::builder()
         .program(Rc::new(prog))
         .hosts(rut_vm::interp::HostRegistry::new())

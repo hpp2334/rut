@@ -89,7 +89,6 @@ fn run_lines(src: &str) -> Vec<String> {
         compiled.graph.diags
     );
     let prog = rut_core::link::flatten(compiled.graph.program.expect("program"));
-    rut_vm::verify::verify(&prog).expect("verify");
     let lines = Rc::new(RefCell::new(Vec::<String>::new()));
     let sink = lines.clone();
     let ctx = world()
@@ -543,7 +542,6 @@ fn async_setup(src: &str) -> (rut_vm::interp::Vm, Rc<RefCell<Vec<String>>>) {
     );
     let prog = compiled.graph.program.expect("linked program");
     let flat = rut_core::link::flatten(prog);
-    rut_vm::verify::verify(&flat).expect("verify");
     let sink = Rc::new(RefCell::new(Vec::<String>::new()));
     let sink2 = sink.clone();
     let ctx = async_program(&pkgs).host_pkg_ctx();

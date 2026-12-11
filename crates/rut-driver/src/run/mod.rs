@@ -44,9 +44,9 @@
 //!    instantiates every consumer request against its owner (template
 //!    monomorphization, ledger lookups, repr refolds), then the merge
 //!    links — scope resolution, relocation, arithmetic only. Verify is
-//!    the load gate: the final pass AFTER link (`rut_vm::verify`), run
-//!    by the embedder's load path. Shape/closure failures are
-//!    `Err(RunError)`; compile diagnostics ride INSIDE
+//!    the load gate: the final pass AFTER link, run by the VM's builder
+//!    (`Vm::builder()…build()`) — no embedder call. Shape/closure
+//!    failures are `Err(RunError)`; compile diagnostics ride INSIDE
 //!    [`Compiled::graph`] exactly as they always did.
 
 use std::collections::BTreeMap;

@@ -215,7 +215,6 @@ fn same_name_two_identities_one_program() {
             .join("; ")
     );
     let flat = rut_core::link::flatten(g.graph.program.expect("linked"));
-    rut_vm::verify::verify(&flat).expect("verify");
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))
         .limits(rut_vm::interp::Limits {
@@ -325,7 +324,6 @@ fn same_identity_via_two_routes_mounts_once() {
             .join("; ")
     );
     let flat = rut_core::link::flatten(g.graph.program.expect("linked"));
-    rut_vm::verify::verify(&flat).expect("verify");
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))
         .limits(rut_vm::interp::Limits {
@@ -365,7 +363,6 @@ fn run_main(loaded: rut_driver::Bundle) -> i64 {
             .join("\n")
     );
     let flat = rut_core::link::flatten(g.graph.program.expect("linked program"));
-    rut_vm::verify::verify(&flat).expect("verify");
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
@@ -548,8 +545,6 @@ entry fn main() -> i64 {
     // consumers request instantiations — the chain's law is behavior
     // (it runs), plus the single-instantiation ledger proving the
     // bodies materialized once
-    let flat = rut_core::link::flatten(chain.clone());
-    rut_vm::verify::verify(&flat).expect("verify");
     let insts: Vec<String> = chain
         .inst_fns
         .iter()
@@ -695,7 +690,6 @@ entry fn main() -> i64 {
     // ledger's cell rows are unique)
     let chain = g.program.expect("linked program");
     let flat = rut_core::link::flatten(chain);
-    rut_vm::verify::verify(&flat).expect("verify");
     let insts: Vec<String> = flat
         .inst_fns
         .iter()

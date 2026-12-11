@@ -7,7 +7,7 @@ use rut_core::binary::{FuncCode, Program};
 use rut_core::ops::Op;
 use rut_core::types::{Repr, TyKind, TY_U8};
 
-pub fn verify(prog: &Program) -> Result<(), String> {
+pub(crate) fn verify(prog: &Program) -> Result<(), String> {
     let ntypes = prog.types.types.len() as u32;
     // the declared-conformance pairs: both halves name real table rows
     for &(ty, iface) in &prog.type_impls {

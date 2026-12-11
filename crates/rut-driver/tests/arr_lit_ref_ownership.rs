@@ -32,7 +32,6 @@ fn run_main(src: &str) -> i32 {
     let out = compile(src);
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let prog = rut_core::link::flatten(out.program.expect("program"));
-    rut_vm::verify::verify(&prog).expect("verify");
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(4 * 1024 * 1024),

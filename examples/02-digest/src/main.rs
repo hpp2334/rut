@@ -128,7 +128,6 @@ fn main() {
         .compile()
         .expect("compile the module dir");
     assert!(compiled.graph.diags.is_empty());
-    rut_vm::verify::verify(compiled.graph.program.as_ref().expect("no binary emitted")).unwrap();
     let limits = rut_vm::interp::Limits {
         fuel: Some(50_000_000),
         heap_limit_bytes: Some(64 * 1024 * 1024),

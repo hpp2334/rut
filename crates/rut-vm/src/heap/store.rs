@@ -436,22 +436,9 @@ impl<T: HostPayload> Opaque<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::bare_vm;
     use std::cell::Cell;
     use std::rc::Rc;
-
-    /// A bare Vm: the store laws here ride the boot types table only.
-    fn bare_vm() -> crate::interp::Vm {
-        let prog = rut_core::binary::Program {
-            types: rut_core::types::TypeTable::boot(),
-            ..rut_core::binary::Program::default()
-        };
-        crate::interp::Vm::new(
-            Rc::new(prog),
-            &crate::interp::Limits::default(),
-            crate::interp::HostRegistry::new(),
-        )
-        .expect("bare vm")
-    }
 
     struct Counted {
         fin: Rc<Cell<bool>>,

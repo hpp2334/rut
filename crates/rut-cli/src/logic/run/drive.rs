@@ -16,12 +16,16 @@ pub(crate) fn run_entry(
         interrupt_every: 1024,
     };
     // the installs rode the chain (`.pkg(..)`); the compiled run
-    // carries the joined registry — the builder door takes it whole
+    // carries the joined registry — the builder door takes it whole and
+    // gates the program before any `Vm` exists
     let mut vm = rut_vm::interp::Vm::new_from_compiled(compiled)
         .map_err(|e| RunError::Boot(e.msg))?
         .limits(limits)
         .build()
-        .map_err(|e| RunError::Boot(e.msg))?;
+        .map_err(|e| match e.kind {
+            rut_vm::VmErrorKind::Verify => RunError::Verify(e.msg),
+            rut_vm::VmErrorKind::Boot => RunError::Boot(e.msg),
+        })?;
     // (the host bindings were installed against the rows snapshot at
     // `.compile()`; the registry came back on `Compiled`)
     vm.call::<_, ()>(entry, ()).map_err(|t| RunError::Trap {
@@ -43,4 +47,48 @@ pub(crate) fn run_entry(
             msg: t.msg,
         })?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rut_core::binary::{FuncCode, Program};
+    use rut_core::types::{TypeTable, TY_NIL};
+    use rut_core::IdentId;
+
+    /// The builder's gate refusal keeps the CLI's own class — the
+    /// verifier's message surfaces under `verify:`.
+    #[test]
+    fn a_gate_refusal_is_the_verify_class() {
+        let types = TypeTable::boot();
+        let out_of_range = types.types.len() as u32 + 9;
+        let prog = Program {
+            types,
+            funcs: vec![FuncCode {
+                name: IdentId(0),
+                params: Vec::new(),
+                ret: TY_NIL,
+                n_captures: 0,
+                regs: vec![out_of_range],
+                argv: Vec::new(),
+                labels: Vec::new(),
+                code: Vec::new(),
+                spans: Vec::new(),
+                pos: Vec::new(),
+                host_id: None,
+            }],
+            ..Program::default()
+        };
+        let compiled = rut_driver::Compiled {
+            graph: rut_driver::GraphOutput {
+                diags: Vec::new(),
+                program: Some(prog),
+            },
+            hosts: rut_vm::interp::HostRegistry::new(),
+        };
+        match run_entry(compiled, "main", None) {
+            Err(RunError::Verify(msg)) => assert!(msg.contains("out of range"), "{msg}"),
+            other => panic!("a gate refusal must be RunError::Verify, got {other:?}"),
+        }
+    }
 }

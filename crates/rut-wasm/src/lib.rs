@@ -145,9 +145,6 @@ impl RutEngine {
             Ok(p) => p,
             Err(e) => return run_envelope(&[], Some(&e), None, 0, 0, false),
         };
-        if let Err(e) = rut_vm::verify::verify(&prog) {
-            return run_envelope(&[], Some(&e), None, 0, 0, false);
-        }
         *self.output.borrow_mut() = Vec::new();
         let limits = rut_vm::interp::Limits {
             fuel: if fuel == 0 { None } else { Some(fuel) },

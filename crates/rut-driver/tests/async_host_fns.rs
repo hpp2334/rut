@@ -159,7 +159,6 @@ fn setup(src: &str) -> (Vm, Rc<RefCell<Vec<String>>>, Rc<Fixture>) {
     );
     let prog = compiled.graph.program.expect("linked program");
     let flat = rut_core::link::flatten(prog);
-    rut_vm::verify::verify(&flat).expect("verify");
     let sink = Rc::new(RefCell::new(Vec::<String>::new()));
     let sink2 = sink.clone();
     let ctx = program_of(&pkgs).host_pkg_ctx();
@@ -656,7 +655,6 @@ entry fn main() -> nil {
     );
     let prog = compiled.graph.program.expect("linked program");
     let flat = rut_core::link::flatten(prog);
-    rut_vm::verify::verify(&flat).expect("verify");
     let sink = Rc::new(RefCell::new(Vec::<String>::new()));
     let sink2 = sink.clone();
     let ctx = program_of(&pkgs).host_pkg_ctx();
@@ -774,7 +772,6 @@ fn threaded_session(app: &str) -> (Vm, Rc<RefCell<Vec<String>>>) {
     );
     let prog = compiled.graph.program.expect("linked program");
     let flat = rut_core::link::flatten(prog);
-    rut_vm::verify::verify(&flat).expect("verify");
     let sink = Rc::new(RefCell::new(Vec::<String>::new()));
     let sink2 = sink.clone();
     let ctx = program_of(&pkgs).host_pkg_ctx();

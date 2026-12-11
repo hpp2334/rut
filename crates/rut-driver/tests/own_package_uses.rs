@@ -171,7 +171,6 @@ fn rendered(src: &str, g: &rut_driver::GraphOutput) -> String {
 fn run_main(g: rut_driver::GraphOutput, expected: i64) {
     assert!(g.diags.is_empty(), "zero diagnostics: {:?}", msgs(&g));
     let flat = rut_core::link::flatten(g.program.expect("linked program"));
-    rut_vm::verify::verify(&flat).expect("verify");
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),

@@ -171,7 +171,6 @@ fn boot(
     let sinks = Sinks::default();
     let (http_pkg, fx) = rut_std::http::pkg_with(fix);
     let mut compiled = compile_brain(SRC, world::host_pkgs(http_pkg));
-    rut_vm::verify::verify(compiled.graph.program.as_ref().expect("no binary")).unwrap();
     let expected = world::expected();
 
     let limits = rut_vm::interp::Limits {
@@ -875,7 +874,6 @@ fn the_one_shot_law_degrades_second_takers() {
         ))
     });
     let mut compiled = compile_brain(ONESHOT_SRC, world::host_pkgs(http_pkg));
-    rut_vm::verify::verify(compiled.graph.program.as_ref().expect("no binary")).unwrap();
     let expected = world::expected();
     let limits = rut_vm::interp::Limits {
         fuel: Some(4_000_000),
@@ -1001,7 +999,6 @@ fn live_smoke_over_the_real_cdn() {
     // driving loop
     let sinks = Sinks::default();
     let mut compiled = compile_brain(SRC, world::host_pkgs(rut_std::http::pkg()));
-    rut_vm::verify::verify(compiled.graph.program.as_ref().expect("no binary")).unwrap();
     let expected = world::expected();
     let limits = rut_vm::interp::Limits {
         fuel: Some(250_000_000),

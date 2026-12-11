@@ -993,20 +993,7 @@ macro_rules! register {
 #[cfg(test)]
 mod fast_lane_tests {
     use super::*;
-    use std::rc::Rc;
-
-    /// A bare Vm: the fast `read` never touches the program tables (that
-    /// is the point), so an empty program serves every test here. The
-    /// boot types table is installed anyway — the CHECKED twin resolves
-    /// `expect_kind` through it, which is exactly the work the fast lane
-    /// skips.
-    fn bare_vm() -> Vm {
-        let prog = rut_core::binary::Program {
-            types: rut_core::types::TypeTable::boot(),
-            ..rut_core::binary::Program::default()
-        };
-        Vm::new(Rc::new(prog), &Limits::default(), HostRegistry::new()).expect("bare vm")
-    }
+    use crate::testing::bare_vm;
 
     /// Drive the adapter itself (the HostSlot code pointer shape): box
     /// the body, call its `entry` with the given snapshot. `F` solves
@@ -1250,7 +1237,7 @@ mod return_lane_tests {
         thunk.ret = ret;
         thunk.argv = vec![];
         prog.funcs.push(thunk);
-        Vm::new(Rc::new(prog), &Limits::default(), registry).expect("vm")
+        crate::testing::boot(prog, registry)
     }
 
     #[test]

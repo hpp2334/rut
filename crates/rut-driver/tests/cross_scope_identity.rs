@@ -69,7 +69,6 @@ fn run_main(modules: &[(&str, &str)]) -> i32 {
             .join("\n")
     );
     let prog = rut_core::link::flatten(g.program.expect("program"));
-    rut_vm::verify::verify(&prog).expect("verify");
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(prog))
         .hosts(rut_vm::interp::HostRegistry::new())

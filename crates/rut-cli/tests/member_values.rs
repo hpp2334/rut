@@ -118,7 +118,6 @@ fn setup_bundle(program: rut_driver::Bundle) -> (Vm, std::rc::Rc<std::cell::RefC
     );
     let prog = compiled.graph.program.expect("linked program");
     let flat = rut_core::link::flatten(prog);
-    rut_vm::verify::verify(&flat).expect("verify");
     let lines = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
     let sink = lines.clone();
     let mut hosts = HostRegistry::new();

@@ -273,7 +273,6 @@ fn run_main(src: &str) -> i32 {
     let out = compile(src);
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let prog = rut_core::link::flatten(out.program.expect("program"));
-    rut_vm::verify::verify(&prog).expect("verify");
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(4 * 1024 * 1024),
@@ -394,7 +393,6 @@ fn struct_vtable_fill_survives_the_link() {
     assert!(fname.contains("m"), "the fill names the member: {fname}");
 
     // and the cross-module call runs end-to-end
-    rut_vm::verify::verify(&linked).expect("verify");
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(4 * 1024 * 1024),
@@ -477,7 +475,6 @@ fn pub_struct_methods_cross_private_ones_stay_home() {
 
 fn run_main_src(p: rut_core::binary::Program) -> i32 {
     let prog = rut_core::link::flatten(p);
-    rut_vm::verify::verify(&prog).expect("verify");
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(prog))
         .limits(rut_vm::interp::Limits::default())

@@ -65,7 +65,6 @@ fn run_main(app_src: &str) -> i64 {
             .join("\n")
     );
     let prog = out.program.expect("linked program");
-    rut_vm::verify::verify(&prog).expect("verify");
     let limits = rut_vm::interp::Limits {
         fuel: Some(50_000_000),
         heap_limit_bytes: Some(64 * 1024 * 1024),
@@ -471,7 +470,6 @@ fn prim_store_release_walk_skips_element_slots() {
     "#;
     let out = compile_world(world_with(src));
     let prog = out.program.expect("linked program");
-    rut_vm::verify::verify(&prog).expect("verify");
     let limits = rut_vm::interp::Limits {
         fuel: Some(50_000_000),
         heap_limit_bytes: Some(64 * 1024 * 1024),

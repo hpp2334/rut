@@ -51,7 +51,6 @@ fn main() {
             .collect::<Vec<_>>()
             .join("; ")
     );
-    rut_vm::verify::verify(compiled.graph.program.as_ref().expect("no binary emitted")).unwrap();
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(4 * 1024 * 1024),

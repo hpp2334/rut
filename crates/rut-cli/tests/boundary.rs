@@ -64,7 +64,6 @@ fn entry_vm(src: &str) -> rut_vm::interp::Vm {
         "unexpected diags:\n{}",
         rut_lexer::diag::render_diags(&with_logger_use(src), &out.graph.diags)
     );
-    rut_vm::verify::verify(out.graph.program.as_ref().expect("program")).expect("verify");
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(4 * 1024 * 1024),

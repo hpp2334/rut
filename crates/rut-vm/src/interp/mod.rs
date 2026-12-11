@@ -1777,34 +1777,7 @@ impl Vm {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rut_core::binary::Program;
-    use rut_core::types::TypeTable;
-
-    /// An empty program — no funcs, no consts, just the boot type table.
-    fn empty_vm() -> Vm {
-        let prog = Program {
-            name: "test".into(),
-            scope: 0,
-            interner: Default::default(),
-            surface: Default::default(),
-            types: TypeTable::boot(),
-            ifaces: Vec::new(),
-            iface_slots: Vec::new(),
-            type_impls: Vec::new(),
-            vtables: Vec::new(),
-            disposal_impls: Vec::new(),
-            consts: Vec::new(),
-            funcs: Vec::new(),
-            exports: Vec::new(),
-            inst_types: Vec::new(),
-            inst_fns: Vec::new(),
-            templates: Vec::new(),
-            template_stubs: Vec::new(),
-            template_first_fid: 0,
-            template_end_fid: 0,
-        };
-        Vm::new(Rc::new(prog), &Limits::default(), HostRegistry::new()).unwrap()
-    }
+    use crate::testing::bare_vm;
 
     // ---- the driving protocol's door-level tests (the plan's
     // Phase-4 matrix is its own session; these pin the DOORS on a
@@ -1814,6 +1787,7 @@ mod tests {
 
     mod idle_tests {
         use super::*;
+        use crate::testing::boot;
         use rut_core::async_frame as af;
         use rut_core::binary::{FuncCode, IfaceDesc, IfaceMethod, Program};
         use rut_core::ops::{Op, NOREG};
@@ -1821,7 +1795,6 @@ mod tests {
             FieldInfo, FieldVis, PrimTy, Repr, RutType, TyKind, TypeId, TY_BOOL, TY_I32, TY_I64,
             TY_NIL, TY_OPAQUE,
         };
-        use std::rc::Rc;
         use std::sync::mpsc;
         use std::time::{Duration, Instant};
 
@@ -2244,7 +2217,7 @@ mod tests {
                     }
                 );
 
-                let mut vm = Vm::new(Rc::new(prog), &Limits::default(), hosts).expect("fixture vm");
+                let mut vm = boot(prog, hosts);
 
                 // ---- the frame mint (the call site's shape): `__start`
                 // answers the state cell; the cold frame arms it ----
@@ -2313,7 +2286,7 @@ mod tests {
         /// true.
         #[test]
         fn wait_hosts_answers_the_parked_wake_and_the_pre_park_settle() {
-            let vm = empty_vm();
+            let vm = bare_vm();
             let wakes = vm.host_wakes();
             wakes.bump();
             assert!(
@@ -2335,7 +2308,7 @@ mod tests {
         /// and does not hang.
         #[test]
         fn wait_hosts_timeout_answers_false_without_hanging() {
-            let vm = empty_vm();
+            let vm = bare_vm();
             let t0 = Instant::now();
             assert!(
                 !vm.wait_hosts(Some(Duration::from_millis(50))),
@@ -2413,7 +2386,7 @@ mod tests {
                 "a settle inside the call drains without parking"
             );
 
-            let mut vm = empty_vm();
+            let mut vm = bare_vm();
             assert_eq!(
                 vm.run_until_idle(Wait::NonBlock).expect("clean run"),
                 Idle::Drained,

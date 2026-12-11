@@ -40,7 +40,6 @@ fn vm_for(src: &str) -> rut_vm::interp::Vm {
     let out = graph_of(src, true);
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let prog = out.program.expect("linked program");
-    rut_vm::verify::verify(&prog).expect("verify");
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
@@ -449,7 +448,6 @@ fn reexport_imports_answer_when_the_importer_declares() {
     ));
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let prog = out.program.expect("linked program");
-    rut_vm::verify::verify(&prog).expect("verify");
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
@@ -596,7 +594,6 @@ fn the_compiled_dep_lane_gates_the_reexport_origin() {
         .expect("compile");
     assert!(g.graph.diags.is_empty(), "{:?}", g.graph.diags);
     let flat = rut_core::link::flatten(g.graph.program.expect("linked"));
-    rut_vm::verify::verify(&flat).expect("verify");
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),

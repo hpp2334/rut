@@ -107,12 +107,8 @@ fn main() {
         );
         std::process::exit(1);
     }
-    let Some(ref prog) = compiled.graph.program else {
+    if compiled.graph.program.is_none() {
         eprintln!("rgh: no binary emitted");
-        std::process::exit(1);
-    };
-    if let Err(e) = rut_vm::verify::verify(prog) {
-        eprintln!("rgh: verify: {e}");
         std::process::exit(1);
     }
 

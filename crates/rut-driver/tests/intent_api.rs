@@ -100,7 +100,6 @@ fn run_entry(binary: Vec<u8>) -> i64 {
     let flat = rut_core::link::flatten(
         rut_core::binary::decode(&binary).expect("decode the linked binary"),
     );
-    rut_vm::verify::verify(&flat).expect("verify");
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))
         .limits(rut_vm::interp::Limits::default())

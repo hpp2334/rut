@@ -81,7 +81,6 @@ fn source_zip_mounts_from_bytes_and_runs() {
         .expect("compile the walk");
     assert!(g.graph.diags.is_empty(), "{:?}", g.graph.diags);
     let flat = rut_core::link::flatten(g.graph.program.expect("linked program"));
-    rut_vm::verify::verify(&flat).expect("verify");
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(4 * 1024 * 1024),

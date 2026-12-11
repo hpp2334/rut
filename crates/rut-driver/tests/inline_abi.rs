@@ -77,7 +77,6 @@ fn run_main(src: &str) -> i32 {
     let out = compile(src);
     assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
     let prog = rut_core::link::flatten(out.graph.program.expect("program"));
-    rut_vm::verify::verify(&prog).expect("verify");
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(8 * 1024 * 1024),
@@ -203,7 +202,6 @@ fn cross_module_member_call_binds_the_exporters_fn() {
         fname.contains("m"),
         "the linked callee is the dep's member: {fname}"
     );
-    rut_vm::verify::verify(&linked).expect("verify");
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(4 * 1024 * 1024),
