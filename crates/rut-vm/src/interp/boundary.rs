@@ -21,6 +21,7 @@ use rut_core::types::{
 use super::*;
 use crate::heap::OpaqueRef;
 use crate::host::Opaque;
+use crate::host::Value;
 
 /// A rut → Rust conversion: read a slot under its declared type.
 /// `declared` is program-relative (the export's/field's own id), so the
@@ -454,7 +455,7 @@ impl Ret for Value {
         "Value"
     }
     fn from_slot(vm: &Vm, slot: Slot, declared: TypeId) -> Result<Self, Trap> {
-        Ok(super::util::slot_to_value(
+        Ok(crate::host::convert::slot_to_value(
             slot, declared, &vm.prog, &vm.heap,
         ))
     }

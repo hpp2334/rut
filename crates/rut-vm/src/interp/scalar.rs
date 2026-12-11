@@ -287,6 +287,6 @@ pub(super) fn trunc_to(v: i64, p: PrimTy) -> i64 {
 }
 
 #[inline(always)]
-pub(super) fn fits(v: i64, p: PrimTy) -> bool {
+pub(crate) fn fits(v: i64, p: PrimTy) -> bool {
     trunc_to(v, p) == v
 }

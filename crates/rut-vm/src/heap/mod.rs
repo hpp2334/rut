@@ -18,7 +18,6 @@ pub mod map;
 mod slot;
 pub(crate) mod store;
 mod trap;
-mod value;
 
 pub use arena::OpaqueRef;
 pub(crate) use arena::{release_ref_slot, Arena, ReleasePlan};
@@ -33,7 +32,6 @@ pub(crate) use map::{KeyKind, KeyRef, KeyVal, MapTable};
 pub use slot::Slot;
 pub use store::HostPayload;
 pub use trap::{Trap, TrapKind};
-pub use value::Value;
 
 // ---- accounting (check BEFORE any write) ----
 

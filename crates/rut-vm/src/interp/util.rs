@@ -1,64 +1,7 @@
-//! Free helpers: host-boundary `Slot`↔`Value` conversion and the
-//! sequence/sum accessors used by the op bodies.
+//! Free helpers: the sequence/sum accessors used by the op bodies (the
+//! host `Slot`↔`Value` conversion lives in the host ring,
+//! `host::convert`).
 use super::*;
-
-pub(super) fn slot_to_value(v: Slot, ty: TypeId, prog: &Program, heap: &Heap) -> Value {
-    use rut_core::types::TyKind;
-    match prog.types.kind(ty) {
-        TyKind::Prim(PrimTy::F32) | TyKind::Prim(PrimTy::F64) => Value::F64(unsafe { v.f }),
-        TyKind::Prim(PrimTy::Bool) => Value::Bool(v.as_bool()),
-        TyKind::Prim(_) | TyKind::Nil => Value::I64(unsafe { v.i }),
-        TyKind::Str => Value::Str(cell_of(v).as_str().to_string()),
-        // bytes is the one sequence that crosses
-        TyKind::Bytes => Value::Bytes(cell_of(v).bytes_copy()),
-        // an `opaque` box crosses as its handle: the handle owns a fresh
-        // arena reference; the pending slot reference is released by do_ret
-        TyKind::Opaque => {
-            let p = unsafe { v.r };
-            debug_assert!(!p.is_null(), "opaque slot without a cell");
-            Value::Opaque(heap.opaque_handle(p))
-        }
-        // `?T` crosses NIL-FLATTENED:
-        // the null slot IS absence (`Value::Nil` — nil is the one absence,
-        // the zero value for a nullable is `ConstRaw 0`), and a
-        // some-slot is the MakeOpt box: decode its payload as T. A
-        // legitimately-absent value and a soft failure are told apart by
-        // the err channel beside them, never by a second nil.
-        TyKind::Opt { elem } => {
-            if unsafe { v.r.is_null() } {
-                Value::Nil
-            } else {
-                let cell = cell_of(v);
-                if let CellData::Record { fields } = &cell.data {
-                    if let Some(inner) = fields.borrow().get(0) {
-                        return slot_to_value(inner, *elem, prog, heap);
-                    }
-                }
-                debug_assert!(false, "opt slot without a payload box");
-                Value::Nil
-            }
-        }
-        // tuples cross field-by-field
-        TyKind::Data { fields } => {
-            let cell = cell_of(v);
-            let mut out = Vec::with_capacity(fields.len());
-            if let CellData::Record { fields: slots } = &cell.data {
-                let sb = slots.borrow();
-                for (i, f) in fields.iter().enumerate() {
-                    if let Some(sv) = sb.get(i) {
-                        out.push(slot_to_value(sv, f.ty, prog, heap));
-                    }
-                }
-            }
-            Value::Tuple(out)
-        }
-        _ => Value::I64(unsafe { v.i }),
-    }
-}
-
-pub(super) fn value_kind_name(v: &Value) -> &'static str {
-    v.kind_name()
-}
 
 pub(super) fn seq_get(cell: &crate::heap::CellVal, i: i64) -> Result<Slot, Trap> {
     // the hot path first: a plain array — ONE unsigned compare folds the

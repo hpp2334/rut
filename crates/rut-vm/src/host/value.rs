@@ -1,5 +1,5 @@
 //! The tagged `Value` for the host boundary.
-use super::*;
+use crate::heap::OpaqueRef;
 
 // ---- the tagged Value exists only at the host boundary ----
 

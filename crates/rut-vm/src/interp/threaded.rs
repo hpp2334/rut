@@ -30,7 +30,12 @@ macro_rules! unreachable_op {
 
 macro_rules! int_arith {
     ($name:ident, $variant:ident, $OP:expr, $WRAP:expr) => {
-        unsafe fn $name(&mut self, op: &Op, regs: *mut Slot, pc: u32) -> Result<Flow<Value>, Trap> {
+        unsafe fn $name(
+            &mut self,
+            op: &Op,
+            regs: *mut Slot,
+            pc: u32,
+        ) -> Result<Flow<RootRet>, Trap> {
             let Op::$variant { prim, dst, a, b } = op else {
                 unreachable_op!(concat!(stringify!($name), ": unexpected op"))
             };
@@ -45,7 +50,12 @@ macro_rules! int_arith {
 
 macro_rules! float_arith {
     ($name:ident, $variant:ident, $FOP:expr) => {
-        unsafe fn $name(&mut self, op: &Op, regs: *mut Slot, pc: u32) -> Result<Flow<Value>, Trap> {
+        unsafe fn $name(
+            &mut self,
+            op: &Op,
+            regs: *mut Slot,
+            pc: u32,
+        ) -> Result<Flow<RootRet>, Trap> {
             let Op::$variant { prim, dst, a, b } = op else {
                 unreachable_op!(concat!(stringify!($name), ": unexpected op"))
             };
@@ -60,7 +70,12 @@ macro_rules! float_arith {
 
 macro_rules! bitop {
     ($name:ident, $variant:ident, $OP:expr) => {
-        unsafe fn $name(&mut self, op: &Op, regs: *mut Slot, pc: u32) -> Result<Flow<Value>, Trap> {
+        unsafe fn $name(
+            &mut self,
+            op: &Op,
+            regs: *mut Slot,
+            pc: u32,
+        ) -> Result<Flow<RootRet>, Trap> {
             let Op::$variant { prim, dst, a, b } = op else {
                 unreachable_op!(concat!(stringify!($name), ": unexpected op"))
             };
@@ -75,7 +90,12 @@ macro_rules! bitop {
 
 macro_rules! cmpi {
     ($name:ident, $variant:ident, $OP:expr) => {
-        unsafe fn $name(&mut self, op: &Op, regs: *mut Slot, pc: u32) -> Result<Flow<Value>, Trap> {
+        unsafe fn $name(
+            &mut self,
+            op: &Op,
+            regs: *mut Slot,
+            pc: u32,
+        ) -> Result<Flow<RootRet>, Trap> {
             let Op::$variant { prim, dst, a, b } = op else {
                 unreachable_op!(concat!(stringify!($name), ": unexpected op"))
             };
@@ -90,7 +110,12 @@ macro_rules! cmpi {
 
 macro_rules! cmpf {
     ($name:ident, $variant:ident, $OP:expr) => {
-        unsafe fn $name(&mut self, op: &Op, regs: *mut Slot, pc: u32) -> Result<Flow<Value>, Trap> {
+        unsafe fn $name(
+            &mut self,
+            op: &Op,
+            regs: *mut Slot,
+            pc: u32,
+        ) -> Result<Flow<RootRet>, Trap> {
             let Op::$variant { dst, a, b } = op else {
                 unreachable_op!(concat!(stringify!($name), ": unexpected op"))
             };
@@ -126,7 +151,7 @@ impl Vm {
 }
 
 impl Machine for Vm {
-    type Out = Value;
+    type Out = RootRet;
     type Err = Trap;
     type Word = Slot;
 
@@ -176,7 +201,7 @@ impl Machine for Vm {
         )
     }
 
-    unsafe fn op_mov(&mut self, op: &Op, regs: *mut Slot, pc: u32) -> Result<Flow<Value>, Trap> {
+    unsafe fn op_mov(&mut self, op: &Op, regs: *mut Slot, pc: u32) -> Result<Flow<RootRet>, Trap> {
         let Op::Mov { dst, src } = op else {
             unreachable_op!("op_mov: unexpected op")
         };
@@ -189,7 +214,7 @@ impl Machine for Vm {
         op: &Op,
         regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<Value>, Trap> {
+    ) -> Result<Flow<RootRet>, Trap> {
         let Op::ConstRaw { dst, bits } = op else {
             unreachable_op!("op_constraw: unexpected op")
         };
@@ -197,7 +222,7 @@ impl Machine for Vm {
         Ok(Flow::Next(pc + 1))
     }
 
-    unsafe fn op_not(&mut self, op: &Op, regs: *mut Slot, pc: u32) -> Result<Flow<Value>, Trap> {
+    unsafe fn op_not(&mut self, op: &Op, regs: *mut Slot, pc: u32) -> Result<Flow<RootRet>, Trap> {
         let Op::Not { dst, a } = op else {
             unreachable_op!("op_not: unexpected op")
         };
@@ -212,7 +237,7 @@ impl Machine for Vm {
     int_arith!(op_wsubi, WSubI, { IOP_SUB }, true);
     int_arith!(op_wmuli, WMulI, { IOP_MUL }, true);
 
-    unsafe fn op_lti(&mut self, op: &Op, regs: *mut Slot, pc: u32) -> Result<Flow<Value>, Trap> {
+    unsafe fn op_lti(&mut self, op: &Op, regs: *mut Slot, pc: u32) -> Result<Flow<RootRet>, Trap> {
         let Op::LtI { prim, dst, a, b } = op else {
             unreachable_op!("op_lti: unexpected op")
         };
@@ -244,7 +269,7 @@ impl Machine for Vm {
     cmpi!(op_lei, LeI, { COP_LE });
     cmpi!(op_gei, GeI, { COP_GE });
 
-    unsafe fn op_negi(&mut self, op: &Op, regs: *mut Slot, pc: u32) -> Result<Flow<Value>, Trap> {
+    unsafe fn op_negi(&mut self, op: &Op, regs: *mut Slot, pc: u32) -> Result<Flow<RootRet>, Trap> {
         let Op::NegI { prim, dst, a } = op else {
             unreachable_op!("op_negi: unexpected op")
         };
@@ -257,7 +282,7 @@ impl Machine for Vm {
     float_arith!(op_divf, DivF, { FOP_DIV });
     float_arith!(op_modf, ModF, { FOP_MOD });
 
-    unsafe fn op_negf(&mut self, op: &Op, regs: *mut Slot, pc: u32) -> Result<Flow<Value>, Trap> {
+    unsafe fn op_negf(&mut self, op: &Op, regs: *mut Slot, pc: u32) -> Result<Flow<RootRet>, Trap> {
         let Op::NegF { prim, dst, a } = op else {
             unreachable_op!("op_negf: unexpected op")
         };
@@ -274,7 +299,7 @@ impl Machine for Vm {
     cmpf!(op_lef, LeF, { COP_LE });
     cmpf!(op_gef, GeF, { COP_GE });
 
-    unsafe fn op_br(&mut self, op: &Op, regs: *mut Slot, _pc: u32) -> Result<Flow<Value>, Trap> {
+    unsafe fn op_br(&mut self, op: &Op, regs: *mut Slot, _pc: u32) -> Result<Flow<RootRet>, Trap> {
         let Op::Br {
             cond,
             then_t,
@@ -288,7 +313,12 @@ impl Machine for Vm {
         Ok(Flow::Next(target))
     }
 
-    unsafe fn op_jmp(&mut self, op: &Op, _regs: *mut Slot, _pc: u32) -> Result<Flow<Value>, Trap> {
+    unsafe fn op_jmp(
+        &mut self,
+        op: &Op,
+        _regs: *mut Slot,
+        _pc: u32,
+    ) -> Result<Flow<RootRet>, Trap> {
         let Op::Jmp { target } = op else {
             unreachable_op!("op_jmp: unexpected op")
         };
@@ -300,7 +330,7 @@ impl Machine for Vm {
         _op: &Op,
         _regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<Value>, Trap> {
+    ) -> Result<Flow<RootRet>, Trap> {
         Ok(Flow::Next(pc + 1))
     }
 
@@ -311,7 +341,7 @@ impl Machine for Vm {
         op: &Op,
         regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<Value>, Trap> {
+    ) -> Result<Flow<RootRet>, Trap> {
         let Op::ArrGet {
             dst,
             arr,
@@ -355,7 +385,7 @@ impl Machine for Vm {
         op: &Op,
         regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<Value>, Trap> {
+    ) -> Result<Flow<RootRet>, Trap> {
         let Op::ArrSet {
             arr,
             idx,
@@ -391,7 +421,7 @@ impl Machine for Vm {
         op: &Op,
         regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<Value>, Trap> {
+    ) -> Result<Flow<RootRet>, Trap> {
         let Op::ArrGetF {
             dst,
             obj,
@@ -455,7 +485,7 @@ impl Machine for Vm {
         op: &Op,
         regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<Value>, Trap> {
+    ) -> Result<Flow<RootRet>, Trap> {
         let Op::ArrSetF {
             obj,
             field,
@@ -504,7 +534,7 @@ impl Machine for Vm {
         Ok(Flow::Next(pc + 1))
     }
 
-    unsafe fn op_getf(&mut self, op: &Op, regs: *mut Slot, pc: u32) -> Result<Flow<Value>, Trap> {
+    unsafe fn op_getf(&mut self, op: &Op, regs: *mut Slot, pc: u32) -> Result<Flow<RootRet>, Trap> {
         let Op::GetF {
             dst,
             obj,
@@ -553,7 +583,7 @@ impl Machine for Vm {
         Ok(Flow::Next(pc + 1))
     }
 
-    unsafe fn op_setf(&mut self, op: &Op, regs: *mut Slot, pc: u32) -> Result<Flow<Value>, Trap> {
+    unsafe fn op_setf(&mut self, op: &Op, regs: *mut Slot, pc: u32) -> Result<Flow<RootRet>, Trap> {
         let Op::SetF {
             obj,
             field,
@@ -587,7 +617,12 @@ impl Machine for Vm {
 
     // ---- calls / ret (frame change => Redispatch) ----
 
-    unsafe fn op_call(&mut self, op: &Op, _regs: *mut Slot, pc: u32) -> Result<Flow<Value>, Trap> {
+    unsafe fn op_call(
+        &mut self,
+        op: &Op,
+        _regs: *mut Slot,
+        pc: u32,
+    ) -> Result<Flow<RootRet>, Trap> {
         let Op::Call {
             func,
             argv_off,
@@ -621,7 +656,7 @@ impl Machine for Vm {
         op: &Op,
         _regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<Value>, Trap> {
+    ) -> Result<Flow<RootRet>, Trap> {
         let Op::CallI {
             slot,
             argv_off,
@@ -641,7 +676,7 @@ impl Machine for Vm {
         op: &Op,
         _regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<Value>, Trap> {
+    ) -> Result<Flow<RootRet>, Trap> {
         let Op::CallFn {
             fval,
             argv_off,
@@ -661,7 +696,7 @@ impl Machine for Vm {
         op: &Op,
         _regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<Value>, Trap> {
+    ) -> Result<Flow<RootRet>, Trap> {
         let Op::CallNat {
             nat,
             recv,
@@ -680,7 +715,7 @@ impl Machine for Vm {
         Ok(Flow::Next(pc + 1))
     }
 
-    unsafe fn op_ret(&mut self, op: &Op, regs: *mut Slot, _pc: u32) -> Result<Flow<Value>, Trap> {
+    unsafe fn op_ret(&mut self, op: &Op, regs: *mut Slot, _pc: u32) -> Result<Flow<RootRet>, Trap> {
         let Op::Ret { val } = op else {
             unreachable_op!("op_ret: unexpected op")
         };
@@ -698,7 +733,12 @@ impl Machine for Vm {
     // dispatched without the bail round-trip. They read `self.cur_regs`,
     // which aliases the `regs` pointer, so the shared heap helpers apply. ----
 
-    unsafe fn op_movref(&mut self, op: &Op, regs: *mut Slot, pc: u32) -> Result<Flow<Value>, Trap> {
+    unsafe fn op_movref(
+        &mut self,
+        op: &Op,
+        regs: *mut Slot,
+        pc: u32,
+    ) -> Result<Flow<RootRet>, Trap> {
         let Op::MovRef { dst, src } = op else {
             unreachable_op!("op_movref: unexpected op")
         };
@@ -710,7 +750,12 @@ impl Machine for Vm {
         Ok(Flow::Next(pc + 1))
     }
 
-    unsafe fn op_const(&mut self, op: &Op, regs: *mut Slot, pc: u32) -> Result<Flow<Value>, Trap> {
+    unsafe fn op_const(
+        &mut self,
+        op: &Op,
+        regs: *mut Slot,
+        pc: u32,
+    ) -> Result<Flow<RootRet>, Trap> {
         let Op::Const { dst, k } = op else {
             unreachable_op!("op_const: unexpected op")
         };
@@ -727,7 +772,12 @@ impl Machine for Vm {
         Ok(Flow::Next(pc + 1))
     }
 
-    unsafe fn op_strcmp(&mut self, op: &Op, regs: *mut Slot, pc: u32) -> Result<Flow<Value>, Trap> {
+    unsafe fn op_strcmp(
+        &mut self,
+        op: &Op,
+        regs: *mut Slot,
+        pc: u32,
+    ) -> Result<Flow<RootRet>, Trap> {
         let Op::StrCmp { eq, dst, a, b } = op else {
             unreachable_op!("op_strcmp: unexpected op")
         };
@@ -742,7 +792,7 @@ impl Machine for Vm {
         op: &Op,
         regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<Value>, Trap> {
+    ) -> Result<Flow<RootRet>, Trap> {
         let Op::ArrayCmp { eq, dst, a, b } = op else {
             unreachable_op!("op_arraycmp: unexpected op")
         };
@@ -752,7 +802,12 @@ impl Machine for Vm {
         Ok(Flow::Next(pc + 1))
     }
 
-    unsafe fn op_refeq(&mut self, op: &Op, regs: *mut Slot, pc: u32) -> Result<Flow<Value>, Trap> {
+    unsafe fn op_refeq(
+        &mut self,
+        op: &Op,
+        regs: *mut Slot,
+        pc: u32,
+    ) -> Result<Flow<RootRet>, Trap> {
         let Op::RefEq { eq, dst, a, b } = op else {
             unreachable_op!("op_refeq: unexpected op")
         };
@@ -768,7 +823,7 @@ impl Machine for Vm {
         op: &Op,
         regs: *mut Slot,
         _pc: u32,
-    ) -> Result<Flow<Value>, Trap> {
+    ) -> Result<Flow<RootRet>, Trap> {
         let Op::BrTable {
             idx,
             table_off,
@@ -796,7 +851,7 @@ impl Machine for Vm {
         op: &Op,
         regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<Value>, Trap> {
+    ) -> Result<Flow<RootRet>, Trap> {
         let Op::NewCell { dst, ty } = op else {
             unreachable_op!("op_newcell: unexpected op")
         };
@@ -816,7 +871,7 @@ impl Machine for Vm {
         op: &Op,
         _regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<Value>, Trap> {
+    ) -> Result<Flow<RootRet>, Trap> {
         let Op::MakeRecord {
             dst,
             ty,
@@ -830,7 +885,7 @@ impl Machine for Vm {
         Ok(Flow::Next(pc + 1))
     }
 
-    unsafe fn op_own(&mut self, op: &Op, regs: *mut Slot, pc: u32) -> Result<Flow<Value>, Trap> {
+    unsafe fn op_own(&mut self, op: &Op, regs: *mut Slot, pc: u32) -> Result<Flow<RootRet>, Trap> {
         let Op::Own { dst, src, ty } = op else {
             unreachable_op!("op_own: unexpected op")
         };
@@ -845,7 +900,12 @@ impl Machine for Vm {
         Ok(Flow::Next(pc + 1))
     }
 
-    unsafe fn op_arrnew(&mut self, op: &Op, regs: *mut Slot, pc: u32) -> Result<Flow<Value>, Trap> {
+    unsafe fn op_arrnew(
+        &mut self,
+        op: &Op,
+        regs: *mut Slot,
+        pc: u32,
+    ) -> Result<Flow<RootRet>, Trap> {
         let Op::ArrNew { dst, ty, len, repr } = op else {
             unreachable_op!("op_arrnew: unexpected op")
         };
@@ -869,7 +929,7 @@ impl Machine for Vm {
         op: &Op,
         _regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<Value>, Trap> {
+    ) -> Result<Flow<RootRet>, Trap> {
         let Op::ArrLit {
             dst,
             ty,
@@ -888,7 +948,7 @@ impl Machine for Vm {
         op: &Op,
         regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<Value>, Trap> {
+    ) -> Result<Flow<RootRet>, Trap> {
         let Op::EnumNew { dst, ty, member } = op else {
             unreachable_op!("op_enumnew: unexpected op")
         };
@@ -900,7 +960,12 @@ impl Machine for Vm {
         Ok(Flow::Next(pc + 1))
     }
 
-    unsafe fn op_tidof(&mut self, op: &Op, regs: *mut Slot, pc: u32) -> Result<Flow<Value>, Trap> {
+    unsafe fn op_tidof(
+        &mut self,
+        op: &Op,
+        regs: *mut Slot,
+        pc: u32,
+    ) -> Result<Flow<RootRet>, Trap> {
         let Op::TidOf { dst, obj } = op else {
             unreachable_op!("op_tidof: unexpected op")
         };
@@ -910,7 +975,12 @@ impl Machine for Vm {
         Ok(Flow::Next(pc + 1))
     }
 
-    unsafe fn op_unbox(&mut self, op: &Op, regs: *mut Slot, pc: u32) -> Result<Flow<Value>, Trap> {
+    unsafe fn op_unbox(
+        &mut self,
+        op: &Op,
+        regs: *mut Slot,
+        pc: u32,
+    ) -> Result<Flow<RootRet>, Trap> {
         let Op::Unbox { dst, box_, ty } = op else {
             unreachable_op!("op_unbox: unexpected op")
         };
@@ -939,7 +1009,7 @@ impl Machine for Vm {
         Ok(Flow::Next(pc + 1))
     }
 
-    unsafe fn op_box(&mut self, op: &Op, regs: *mut Slot, pc: u32) -> Result<Flow<Value>, Trap> {
+    unsafe fn op_box(&mut self, op: &Op, regs: *mut Slot, pc: u32) -> Result<Flow<RootRet>, Trap> {
         let Op::Box { dst, val, ty } = op else {
             unreachable_op!("op_box: unexpected op")
         };
@@ -959,7 +1029,7 @@ impl Machine for Vm {
         op: &Op,
         regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<Value>, Trap> {
+    ) -> Result<Flow<RootRet>, Trap> {
         let Op::MakeClosure {
             dst,
             func,
@@ -991,7 +1061,12 @@ impl Machine for Vm {
         Ok(Flow::Next(pc + 1))
     }
 
-    unsafe fn op_panic(&mut self, op: &Op, regs: *mut Slot, _pc: u32) -> Result<Flow<Value>, Trap> {
+    unsafe fn op_panic(
+        &mut self,
+        op: &Op,
+        regs: *mut Slot,
+        _pc: u32,
+    ) -> Result<Flow<RootRet>, Trap> {
         let Op::Panic { msg } = op else {
             unreachable_op!("op_panic: unexpected op")
         };
@@ -1001,7 +1076,7 @@ impl Machine for Vm {
         Err(Trap::new(TrapKind::Panic, m))
     }
 
-    unsafe fn op_conv(&mut self, op: &Op, regs: *mut Slot, pc: u32) -> Result<Flow<Value>, Trap> {
+    unsafe fn op_conv(&mut self, op: &Op, regs: *mut Slot, pc: u32) -> Result<Flow<RootRet>, Trap> {
         let Op::Conv { dst, src, from, to } = op else {
             unreachable_op!("op_conv: unexpected op")
         };
@@ -1015,7 +1090,7 @@ impl Machine for Vm {
         op: &Op,
         regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<Value>, Trap> {
+    ) -> Result<Flow<RootRet>, Trap> {
         let Op::StrCodeAt { dst, s, idx } = op else {
             unreachable_op!("op_strcodeat: unexpected op")
         };

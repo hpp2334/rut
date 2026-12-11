@@ -8,7 +8,7 @@
 use super::*;
 
 impl Vm {
-    pub(super) fn run_loop(&mut self) -> Result<Value, Trap> {
+    pub(super) fn run_loop(&mut self) -> Result<RootRet, Trap> {
         loop {
             let pc = self.cur_pc;
             let len = self.prog.funcs[self.cur_func as usize].code.len() as u32;
@@ -28,10 +28,10 @@ impl Vm {
     }
 
     /// Execute exactly one op with the match interpreter. Returns
-    /// `Some(value)` if this was the root `ret`.
-    pub(super) fn step_one(&mut self) -> Result<Option<Value>, Trap> {
+    /// `Some(root)` if this was the root `ret`.
+    pub(super) fn step_one(&mut self) -> Result<Option<RootRet>, Trap> {
         if !self.running {
-            return Ok(Some(Value::Nil));
+            return Ok(Some(RootRet::Captured));
         }
         let prog = Rc::clone(&self.prog);
         let Some(op) = prog.funcs[self.cur_func as usize]
@@ -195,8 +195,8 @@ impl Vm {
         Ok(None)
     }
 
-    /// Execute `Ret`: returns Some(Value) if this was the root frame.
-    pub(super) fn do_ret(&mut self, val: Slot) -> Option<Value> {
+    /// Execute `Ret`: returns the root answer if this was the root frame.
+    pub(super) fn do_ret(&mut self, val: Slot) -> Option<RootRet> {
         let ret_ty = self.prog.funcs[self.cur_func as usize].ret;
         let func = self.cur_func;
         let dst = self.cur_ret_dst;
@@ -240,13 +240,14 @@ impl Vm {
                 // through `root_ret_slot`
                 if self.root_ret_raw {
                     self.root_ret_slot = Some(val);
-                    return Some(Value::Nil); // the dummy the raw lane ignores
+                    return Some(RootRet::Captured);
                 }
-                let out = slot_to_value(val, ret_ty, &self.prog, &self.heap);
-                if is_ref {
-                    self.heap.release(val);
-                }
-                Some(out)
+                // the caller owns the pending reference (the caller-
+                // release law): decode nothing here
+                Some(RootRet::Value {
+                    slot: val,
+                    ty: ret_ty,
+                })
             }
         }
     }

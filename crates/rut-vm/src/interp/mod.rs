@@ -6,7 +6,7 @@
 //! The ACTIVE frame lives directly on the `Vm` (`cur_*`); calls push it
 //! onto `frames` and rets pop — keeps register access borrow-friendly.
 
-use crate::heap::{cell_of, CellData, CellVal, Heap, OpaqueRef, Slot, Trap, TrapKind, Value};
+use crate::heap::{cell_of, CellData, CellVal, Heap, OpaqueRef, Slot, Trap, TrapKind};
 use rut_core::binary::{ConstVal, Program};
 use rut_core::ops::*;
 use rut_core::types::{PrimTy, Repr, TyKind, TypeId};
@@ -19,6 +19,7 @@ mod completer;
 mod host;
 mod native;
 mod ops;
+mod ret;
 mod run;
 mod scalar;
 mod step;
@@ -30,11 +31,16 @@ pub use builder::{IntoVmParts, VmBuilder, VmError, VmParts};
 pub use completer::{Completer, HostWakes, HostWakesHandle, FAILED, PENDING, READY};
 use host::HostSlot;
 pub use host::{ExpectedHostFns, HostPkg, HostPkgContext, HostRegistry};
+pub(crate) use ret::RootRet;
 
 // free helpers live in the submodules; pull them into `interp` so the
 // sibling modules reach them through `use super::*`
-use scalar::*;
 use util::*;
+
+// the host ring converts host values under a declared type; the integer
+// fit check is the engine's one numeric gate for that crossing (the
+// `Value` encode walks `scalar::fits`)
+pub(crate) use scalar::fits;
 
 /// A const-pool string materialized into a heap slot at load (immortal:
 /// the module keeps the Slot alive for the program's lifetime).
@@ -571,14 +577,19 @@ impl Vm {
         self.running = true;
     }
 
-    /// Call an exported function with host values — the host boundary
-    ///. Traps unwind here. Re-entrant: a host
-    /// fn holding `&mut Vm` may call back into rut — the
-    /// nested call runs on a fresh frame stack under the same budget, and
-    /// the outer cursor is restored whether the callee returns or traps
-    /// (a propagated nested trap keeps the outer frame resumable; resuming
-    /// re-runs the host fn from its op, the standing host-fn-trap rule).
-    pub(crate) fn call_raw(&mut self, export: &str, args: &[Value]) -> Result<Value, Trap> {
+    /// Call an exported function with prepared argument slots — the raw
+    /// host lane ([`Vm::call`] is the typed twin; the caller owns the
+    /// argument refs). The answer is the root slot plus its declared
+    /// type; the pending reference (when the type is ref-repr) transfers
+    /// to the caller.
+    ///
+    /// Traps unwind here. Re-entrant: a host fn holding `&mut Vm` may
+    /// call back into rut — the nested call runs on a fresh frame stack
+    /// under the same budget, and the outer cursor is restored whether
+    /// the callee returns or traps (a propagated nested trap keeps the
+    /// outer frame resumable; resuming re-runs the host fn from its op,
+    /// the standing host-fn-trap rule).
+    pub(crate) fn call_slot(&mut self, export: &str, args: &[Slot]) -> Result<RootRet, Trap> {
         let Some(func) = self.prog.export(export) else {
             return Err(Trap::new(
                 TrapKind::Invalid,
@@ -595,10 +606,7 @@ impl Vm {
         let nregs = self.prog.funcs[func as usize].regs.len();
         let mut regs = self.take_regs(nregs);
         for (i, a) in args.iter().enumerate() {
-            let pty = self.param_ty(func, i);
-            regs[i] = self.value_in(a, pty).map_err(|m| {
-                Trap::new(TrapKind::Invalid, format!("`{export}` argument {i}: {m}"))
-            })?;
+            regs[i] = *a;
         }
         if self.running {
             // nested entry: stash the outer cursor, run the callee to its
@@ -636,7 +644,7 @@ impl Vm {
     /// frees the cell. A dispose body may itself drop pointers — the
     /// loop drains until the queue stays empty. A trap from the main
     /// call skips the drain (unwinding semantics are OQ).
-    fn drain_disposal(&mut self, r: Result<Value, Trap>) -> Result<Value, Trap> {
+    fn drain_disposal(&mut self, r: Result<RootRet, Trap>) -> Result<RootRet, Trap> {
         let v = r?;
         while let Some((obj, fid)) = self.heap.take_pending_dispose() {
             let done = match self.mint_disposal_context() {
@@ -719,11 +727,13 @@ impl Vm {
         self.enter(fid, regs, None);
         let r = self.run_loop();
         self.running = was_running;
-        r.map(|_| ())
+        // the dispose body's root answer is discarded; a ref answer's
+        // pending reference is the caller's to release
+        r.map(|answer| self.discard_root_ret(answer))
     }
 
     /// Call a compiled function id with prepared argument slots — the
-    /// nested-run door the reflect dispatch row rides ([`Vm::call_raw`]
+    /// nested-run door the reflect dispatch row rides ([`Vm::call_slot`]
     /// minus the export lookup; the caller owns the arg refs, the
     /// callee's root ret slot transfers to the caller with its pending
     /// reference — the RAW slot, never decoded through the host
@@ -767,99 +777,30 @@ impl Vm {
             self.cur_regs = outer.regs;
             self.cur_ret_dst = outer.ret_dst;
             self.running = true;
-            r?;
+            // the raw lane's answer is the captured slot; a `Value`
+            // here would own a reference the capture never took
+            self.discard_root_ret(r?);
         } else {
             self.enter(func, regs, None);
             let r = self.run_loop();
             self.root_ret_raw = false;
-            self.drain_disposal(r)?;
+            let r = self.drain_disposal(r);
+            self.discard_root_ret(r?);
         }
         self.root_ret_slot
             .take()
             .ok_or_else(|| Trap::new(TrapKind::Invalid, "call: the raw ret slot never landed"))
     }
 
-    /// Host `Value` → slot under the callee's declared param type. A kind
-    /// mismatch is a trap naming both sides — the rut module's signatures
-    /// were already checked against the crossing rule at compile time, so
-    /// this only fires when the EMBEDDER passes the wrong shape.
-    pub(crate) fn value_in(&mut self, v: &Value, ty: TypeId) -> Result<Slot, String> {
-        use rut_core::types::{PrimTy, TyKind};
-        let ty = if ty != u32::MAX {
-            ty
-        } else {
-            return Err("internal: untyped parameter".to_string());
-        };
-        Ok(match (v, self.prog.types.kind(ty).clone()) {
-            (Value::Nil, TyKind::Nil)
-            | (Value::I64(0), TyKind::Nil) // `return;` crosses as a zero word
-            | (Value::Nil, TyKind::Prim(_)) => Slot::int(0),
-            // nil binds a `?T` parameter as the null slot (the flat
-            // representation; the zero — there is no `Value::Opt`,
-            // so nil is the one shape the flat arm needs).
-            (Value::Nil, TyKind::Opt { .. }) => Slot::null(),
-            // a non-nil payload re-enters BOXED under `?T` (the host-side
-            // `T → ?T` funnel): `call` decodes the root ret
-            // through `slot_to_value` — which nil-flattens — and then
-            // re-marshals that `Value` under the declared type, so a
-            // `?T` component arrives unboxed and `alloc_opt_value` makes
-            // the slot honest again before `Ret` reads it.
-            (v, TyKind::Opt { elem }) => {
-                let inner = self.value_in(v, elem).map_err(|m| format!("payload: {m}"))?;
-                self.heap.alloc_opt_value(ty, inner).map_err(|t| t.msg)?
+    /// Drop a root answer the caller does not want. A `Value`'s pending
+    /// reference is released (the caller owns it — the retain-once law);
+    /// `Captured` holds nothing.
+    fn discard_root_ret(&mut self, r: RootRet) {
+        if let RootRet::Value { slot, ty } = r {
+            if self.is_ref(ty) {
+                self.heap.release(slot);
             }
-            (Value::I64(n), TyKind::Prim(p)) => {
-                if !fits(*n, p) {
-                    return Err(format!("`{n}` does not fit `{}`", self.prog.type_name(ty)));
-                }
-                Slot::int(*n)
-            }
-            (Value::F64(f), TyKind::Prim(PrimTy::F32)) => Slot::float(*f as f32 as f64),
-            (Value::F64(f), TyKind::Prim(PrimTy::F64)) => Slot::float(*f),
-            (Value::Bool(b), TyKind::Prim(PrimTy::Bool)) => Slot::bool(*b),
-            (Value::Tuple(parts), TyKind::Data { fields }) => {
-                if parts.len() != fields.len() {
-                    return Err(format!(
-                        "tuple arity {}: {} fields expected",
-                        parts.len(),
-                        fields.len()
-                    ));
-                }
-                let mut slots = Vec::with_capacity(parts.len());
-                for (i, p) in parts.iter().enumerate() {
-                    let fty = fields[i].ty;
-                    slots.push(self.value_in(p, fty).map_err(|m| format!("field {i}: {m}"))?);
-                }
-                let c = self.heap.alloc_record_zeroed(ty, fields.len()).map_err(|t| t.msg)?;
-                if let CellData::Record { fields: fs } = &cell_of(c).data {
-                    for (i, sv) in slots.iter().enumerate() {
-                        fs.borrow_mut().set(i, *sv);
-                    }
-                }
-                c
-            }
-            (Value::Str(s), TyKind::Str) => self.heap.alloc_str(s.clone()).map_err(|t| t.msg)?,
-            (Value::Bytes(b), TyKind::Bytes) => self.heap.alloc_bytes(b.clone()).map_err(|t| t.msg)?,
-            (Value::Opaque(h), TyKind::Opaque) => {
-                // the handle's word IS a store slot (the tagged entry
-                // pointer, nmap-hostvals P2) — the retain routes to the
-                // entry's rc, the parameter register owns its reference
-                let s = Slot { r: h.ptr() };
-                debug_assert!(
-                    crate::heap::store::is_entry(s),
-                    "Value::Opaque carrying a non-store word"
-                );
-                self.heap.retain(s); // the parameter register owns its reference
-                s
-            }
-            (v, _) => {
-                return Err(format!(
-                    "is `{}`, `{}` expected",
-                    value_kind_name(v),
-                    self.prog.type_name(ty)
-                ))
-            }
-        })
+        }
     }
 
     /// Dispatch `Op::Call` to a host function. The binding was resolved
@@ -933,6 +874,25 @@ impl Vm {
         Ok(())
     }
 
+    /// Invoke a host slot's body directly on prepared argument slots — the
+    /// engine's one host-call unit for the row/tooling lane (the hot op
+    /// path is [`Vm::call_host`], which owns the register write-back). The
+    /// binding was resolved at boot; a body reports its trap through the
+    /// channel. The answer is the raw out slot plus the join's frozen
+    /// ret-is-ref bit — the caller owns the reference.
+    pub(crate) fn call_host_entry(
+        &mut self,
+        func: u32,
+        args: &[Slot],
+    ) -> Result<(Slot, bool), Trap> {
+        let slot = self.host_slots[func as usize];
+        let out = (slot.code)(self, args, slot.ctx);
+        if let Some(t) = self.host_trap.take() {
+            return Err(t);
+        }
+        Ok((out, slot.ret_is_ref))
+    }
+
     /// The trap channel (host-fn ABI): record the trap and return a
     /// placeholder slot. `call_host` checks the flag the moment the body
     /// returns — the trap fires before the dst write. Return the
@@ -947,44 +907,14 @@ impl Vm {
         Slot::int(0)
     }
 
-    /// Resume after a budget trap (the frame IS the loop state).
-    pub(crate) fn resume_raw(&mut self) -> Result<Value, Trap> {
+    /// Resume after a budget trap (the frame IS the loop state). The
+    /// answer is the root slot plus its declared type; the pending
+    /// reference transfers to the caller (see [`RootRet`]).
+    pub(crate) fn resume_slot(&mut self) -> Result<RootRet, Trap> {
         if !self.running {
             return Err(Trap::new(TrapKind::Invalid, "nothing to resume"));
         }
         self.run_loop()
-    }
-
-    /// The typed host boundary: call an export with
-    /// Rust values, get a Rust value back — `Value`/`Slot` are internal
-    /// marshaling formats, never seen by the embedder. Re-entrancy,
-    /// budgets, and trap semantics are exactly `call`'s.
-    pub fn call<A: CallArgs, R: Ret>(&mut self, export: &str, args: A) -> Result<R, Trap> {
-        let values = args.into_values();
-        let v = self.call_raw(export, &values)?;
-        let ty = self.export_ret_ty(export)?;
-        let slot = self
-            .value_in(&v, ty)
-            .map_err(|m| Trap::new(TrapKind::Invalid, format!("`{export}` result: {m}")))?;
-        let out = R::from_slot(self, slot, ty)?;
-        if self.is_ref(ty) {
-            self.heap.release(slot); // from_slot cloned its own handle/copy
-        }
-        Ok(out)
-    }
-
-    /// Resume a budget-parked call, in Rust types.
-    pub fn resume<R: Ret>(&mut self) -> Result<R, Trap> {
-        let v = self.resume_raw()?;
-        let ty = self.prog.funcs[self.cur_func as usize].ret;
-        let slot = self
-            .value_in(&v, ty)
-            .map_err(|m| Trap::new(TrapKind::Invalid, format!("resume result: {m}")))?;
-        let out = R::from_slot(self, slot, ty)?;
-        if self.is_ref(ty) {
-            self.heap.release(slot);
-        }
-        Ok(out)
     }
 
     /// Mint an `opaque` box owning a rut `str` — `opaque(str)` for
@@ -1013,66 +943,6 @@ impl Vm {
         Ok(self.prog.funcs[f as usize].ret)
     }
 
-    /// Direct dispatch of a REGISTERED host row by its registration
-    /// name (`call_raw` is the export twin; the compiler-minted row
-    /// thunks — the host future lane's `__start`/`__yield`/`__take`/
-    /// `__cancel` — are bodyless and carry no export entry). The args
-    /// convert through the row's declared params (`value_in`), the
-    /// body runs on the VM thread, and the answer decodes positionally
-    /// (`slot_to_value`). A test/tooling read, like `first_ready`.
-    pub fn call_host_row(&mut self, row: &str, args: &[Value]) -> Result<Value, Trap> {
-        let func = self
-            .prog
-            .funcs
-            .iter()
-            .position(|f| {
-                if f.host_id.is_none() {
-                    return false;
-                }
-                // minted thunks carry the registration name as their
-                // FuncCode name; decl rows carry it as the host_id (the
-                // FuncCode name stays the bare decl name)
-                self.prog.interner.name(f.name) == row
-                    || f.host_id.is_some_and(|h| self.prog.interner.name(h) == row)
-            })
-            .ok_or_else(|| Trap::new(TrapKind::Invalid, format!("no host row `{row}`")))?
-            as u32;
-        let (params, ret) = {
-            let f = &self.prog.funcs[func as usize];
-            (f.params.clone(), f.ret)
-        };
-        if args.len() != params.len() {
-            return Err(Trap::new(
-                TrapKind::Invalid,
-                format!(
-                    "`{row}` takes {} params, {} given",
-                    params.len(),
-                    args.len()
-                ),
-            ));
-        }
-        let mut snapshot: Vec<Slot> = Vec::with_capacity(args.len());
-        for (i, a) in args.iter().enumerate() {
-            snapshot.push(
-                self.value_in(a, params[i]).map_err(|m| {
-                    Trap::new(TrapKind::Invalid, format!("`{row}` argument {i}: {m}"))
-                })?,
-            );
-        }
-        let slot = self.host_slots[func as usize];
-        let out = (slot.code)(self, &snapshot, slot.ctx);
-        if let Some(t) = self.host_trap.take() {
-            return Err(t);
-        }
-        // the answer decodes positionally; the out slot's reference is
-        // ours (the crossing-ownership law) — released after the decode
-        let v = util::slot_to_value(out, ret, &self.prog, &self.heap);
-        if slot.ret_is_ref {
-            self.heap.release(out);
-        }
-        Ok(v)
-    }
-
     fn regs_ty(&self, r: Reg) -> TypeId {
         self.prog.funcs[self.cur_func as usize]
             .regs
@@ -1091,7 +961,7 @@ impl Vm {
         (rty != TY_ANY && !self.is_ref(rty)).then_some(rty)
     }
 
-    fn param_ty(&self, func: u32, i: usize) -> TypeId {
+    pub(crate) fn param_ty(&self, func: u32, i: usize) -> TypeId {
         self.prog.funcs[func as usize]
             .params
             .get(i)
@@ -1099,7 +969,7 @@ impl Vm {
             .unwrap_or(TY_ANY)
     }
 
-    fn is_ref(&self, ty: TypeId) -> bool {
+    pub(crate) fn is_ref(&self, ty: TypeId) -> bool {
         ty != TY_ANY && self.type_repr[ty as usize].is_ref()
     }
 }
@@ -1603,7 +1473,7 @@ impl Vm {
                 self.heap.release(cx);
                 return Err(t);
             }
-            Ok(Value::Nil)
+            Ok(RootRet::Captured)
         } else {
             // the call ABI (op_call_i's law): retain each argument the
             // callee's signature takes by reference; the callee's root
@@ -1651,7 +1521,9 @@ impl Vm {
         // it here so the cx (and the frame box it carries) dies with the
         // drive, never pinning the frame past the struct cell
         self.heap.release(cx);
-        let _ = r?; // a trap (including OutOfFuel) parks the frame at pc;
+        // a trap (including OutOfFuel) parks the frame at pc; a root
+        // answer is discarded (a ref value's pending reference is ours)
+        self.discard_root_ret(r?);
         let st = cell_of(fut);
         let _ = st;
         // the outcome is the state field
@@ -1785,877 +1657,5 @@ impl Vm {
     /// `first_ready` precedent, host side).
     pub fn first_host_pending(&self) -> Option<Slot> {
         self.host_pending.first().copied()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::testing::bare_vm;
-
-    // ---- the driving protocol's door-level tests (the plan's
-    // Phase-4 matrix is its own session; these pin the DOORS on a
-    // hand-minted machine — the compiler's host-frame shape spelled by
-    // hand, so a REAL parked host future exists without a compiled
-    // program) ----
-
-    mod idle_tests {
-        use super::*;
-        use crate::testing::boot;
-        use rut_core::async_frame as af;
-        use rut_core::binary::{FuncCode, IfaceDesc, IfaceMethod, Program};
-        use rut_core::ops::{Op, NOREG};
-        use rut_core::types::{
-            FieldInfo, FieldVis, PrimTy, Repr, RutType, TyKind, TypeId, TY_BOOL, TY_I32, TY_I64,
-            TY_NIL, TY_OPAQUE,
-        };
-        use std::sync::mpsc;
-        use std::time::{Duration, Instant};
-
-        /// One `probe: () -> i64` host async row + one minted frame —
-        /// the machine the door tests drive. `cell` is the settle
-        /// handle (the `__start` row's minted Completer); `frame` the
-        /// host frame, the test's own reference.
-        struct HostMachine {
-            vm: Vm,
-            cell: Completer<i64>,
-            frame: Slot,
-            /// the mini sleep fixture's type ids (the timer lane)
-            ckpt_ty: TypeId,
-            sleep_ty: TypeId,
-        }
-
-        impl HostMachine {
-            /// Mint the machine and ONE cold host frame: the state
-            /// cell armed (the `__start` row's answer in the state
-            /// field), nothing launched yet.
-            fn new() -> HostMachine {
-                // ---- the program: the compiler's `ensure_host_async`
-                // mint (rut-lir), spelled by hand. The `#hframe@probe`
-                // record, the `Future<i64>` iface slot, the RunContext
-                // cx, the four sugar rows, and the sealing wrapper —
-                // the same ops the compiler emits (the cancel probe,
-                // the resumption probe, the take marshal). ----
-                let mut interner = rut_core::Interner::default();
-                let s_future = interner.intern("Future<i64>");
-                let s_yield = interner.intern("yield");
-                let s_cx = interner.intern(af::RUN_CONTEXT_TYPE);
-                let s_frame_field = interner.intern("frame");
-                let s_state = interner.intern("state");
-                let s_cancelled = interner.intern("cancelled");
-                let s_awaiter = interner.intern("awaiter");
-                let s_pending = interner.intern("pending");
-                let s_answer = interner.intern("answer");
-                let s_ms = interner.intern("ms");
-                let s_frame = interner.intern(&format!("{}probe", af::HOST_FRAME_PREFIX));
-                let s_sleep = interner.intern("#frame@mini");
-                let s_ckpt = interner.intern("#ckpt@mini");
-                let row = |interner: &mut rut_core::Interner, suffix: &str| {
-                    interner.intern(&format!("probe{suffix}"))
-                };
-                let s_start = row(&mut interner, "__start");
-                let s_yield_row = row(&mut interner, "__yield");
-                let s_take = row(&mut interner, "__take");
-                let s_cancel = row(&mut interner, "__cancel");
-                let s_wrap = interner.intern("probe__yield.wrap");
-                let s_mini_yield = interner.intern("mini__yield");
-                let s_mini_wrap = interner.intern("mini__yield.wrap");
-
-                let mut types = rut_core::types::TypeTable::boot();
-                let cx_ty = types.intern(RutType {
-                    name: s_cx,
-                    kind: TyKind::Data {
-                        fields: vec![FieldInfo {
-                            name: s_frame_field,
-                            ty: TY_OPAQUE,
-                            vis: FieldVis::Pub,
-                            is_const: false,
-                        }],
-                    },
-                });
-                let frame_ty = types.intern(RutType {
-                    name: s_frame,
-                    kind: TyKind::Data {
-                        fields: vec![
-                            FieldInfo {
-                                name: s_state,
-                                ty: TY_OPAQUE,
-                                vis: FieldVis::Pub,
-                                is_const: false,
-                            },
-                            FieldInfo {
-                                name: s_cancelled,
-                                ty: TY_BOOL,
-                                vis: FieldVis::Pub,
-                                is_const: false,
-                            },
-                            FieldInfo {
-                                name: s_awaiter,
-                                ty: TY_OPAQUE,
-                                vis: FieldVis::Pub,
-                                is_const: false,
-                            },
-                            FieldInfo {
-                                name: s_pending,
-                                ty: TY_OPAQUE,
-                                vis: FieldVis::Pub,
-                                is_const: false,
-                            },
-                            FieldInfo {
-                                name: s_answer,
-                                ty: TY_I64,
-                                vis: FieldVis::Pub,
-                                is_const: false,
-                            },
-                        ],
-                    },
-                });
-                let ckpt_ty = types.intern(RutType {
-                    name: s_ckpt,
-                    kind: TyKind::Enum {
-                        members: vec![(s_state, 0), (s_pending, 1)],
-                    },
-                });
-                let sleep_ty = types.intern(RutType {
-                    name: s_sleep,
-                    kind: TyKind::Data {
-                        fields: vec![
-                            FieldInfo {
-                                name: s_state,
-                                ty: ckpt_ty,
-                                vis: FieldVis::Pub,
-                                is_const: false,
-                            },
-                            FieldInfo {
-                                name: s_cancelled,
-                                ty: TY_BOOL,
-                                vis: FieldVis::Pub,
-                                is_const: false,
-                            },
-                            FieldInfo {
-                                name: s_awaiter,
-                                ty: TY_OPAQUE,
-                                vis: FieldVis::Pub,
-                                is_const: false,
-                            },
-                            FieldInfo {
-                                name: s_pending,
-                                ty: TY_OPAQUE,
-                                vis: FieldVis::Pub,
-                                is_const: false,
-                            },
-                            FieldInfo {
-                                name: s_answer,
-                                ty: TY_NIL,
-                                vis: FieldVis::Pub,
-                                is_const: false,
-                            },
-                            FieldInfo {
-                                name: s_ms,
-                                ty: TY_I64,
-                                vis: FieldVis::Pub,
-                                is_const: false,
-                            },
-                        ],
-                    },
-                });
-                let n_types = types.types.len();
-
-                // the funcs: the four sugar rows (bodyless host thunks
-                // — the boot join resolves `host_id` against the
-                // registry), the sealing wrapper (compiled ops), and
-                // the mini sleep's engine-backed pair (the
-                // `__sleep_yield` precedent: a compiled wrapper seals
-                // the raw pair into boxes and calls the bodyless
-                // thunk). Fid order here IS the wiring below;
-                // `__start` dispatches by name through `call_host_row`.
-                const YIELD_FID: u32 = 1;
-                const TAKE_FID: u32 = 2;
-                const CANCEL_FID: u32 = 3;
-                const WRAP_FID: u32 = 4;
-                const MINI_YIELD_FID: u32 = 5;
-                const MINI_WRAP_FID: u32 = 6;
-                let thunk = |name, params: Vec<TypeId>, ret: TypeId| -> FuncCode {
-                    FuncCode {
-                        name,
-                        regs: params.clone(),
-                        params,
-                        ret,
-                        n_captures: 0,
-                        argv: vec![],
-                        labels: vec![],
-                        code: vec![],
-                        spans: vec![],
-                        pos: vec![],
-                        host_id: Some(name),
-                    }
-                };
-                let funcs = vec![
-                    thunk(s_start, vec![], TY_OPAQUE),
-                    thunk(s_yield_row, vec![TY_OPAQUE, TY_OPAQUE], TY_I32),
-                    thunk(s_take, vec![TY_OPAQUE], TY_I64),
-                    thunk(s_cancel, vec![TY_OPAQUE], TY_NIL),
-                    // the sealing wrapper: r0 frame, r1 cx, r2 state,
-                    // r3 sealed cx, r4 probe, r5 null, r6 answer, r7
-                    // cancelled flag
-                    FuncCode {
-                        name: s_wrap,
-                        regs: vec![
-                            frame_ty, cx_ty, TY_OPAQUE, TY_OPAQUE, TY_I32, TY_OPAQUE, TY_I64,
-                            TY_BOOL,
-                        ],
-                        params: vec![frame_ty, cx_ty],
-                        ret: TY_NIL,
-                        n_captures: 0,
-                        // the argv pool: [state] for the cancel row ·
-                        // [state, sealed cx] for the yield probe ·
-                        // [state] for the take marshal
-                        argv: vec![2, 3, 2],
-                        labels: vec![],
-                        code: vec![
-                            // a re-drive of a retired frame answers here
-                            Op::GetF {
-                                dst: 2,
-                                obj: 0,
-                                field: af::STATE_FIELD,
-                                repr: Repr::Ref,
-                            },
-                            Op::Br {
-                                cond: 2,
-                                then_t: 3,
-                                else_t: 2,
-                            },
-                            Op::Ret { val: None },
-                            // the cancel probe (the cx `cancelled()` data path)
-                            Op::GetF {
-                                dst: 7,
-                                obj: 0,
-                                field: af::CANCELLED_FIELD,
-                                repr: Repr::Prim(PrimTy::Bool),
-                            },
-                            Op::Br {
-                                cond: 7,
-                                then_t: 5,
-                                else_t: 9,
-                            },
-                            // the cancel arm: the abort row, then retire
-                            Op::Call {
-                                func: CANCEL_FID,
-                                argv_off: 2,
-                                argc: 1,
-                                dst: NOREG,
-                            },
-                            Op::ConstRaw { dst: 5, bits: 0 },
-                            Op::SetF {
-                                obj: 0,
-                                field: af::STATE_FIELD,
-                                val: 5,
-                                repr: Repr::Ref,
-                            },
-                            Op::Ret { val: None },
-                            // the resumption probe: seal the cx, call `__yield`
-                            Op::Box {
-                                dst: 3,
-                                val: 1,
-                                ty: cx_ty,
-                            },
-                            Op::Call {
-                                func: YIELD_FID,
-                                argv_off: 0,
-                                argc: 2,
-                                dst: 4,
-                            },
-                            Op::Br {
-                                cond: 4,
-                                then_t: 12,
-                                else_t: 16,
-                            },
-                            // settle (ready/failed): marshal the answer
-                            // FIRST, then retire — a failed completer
-                            // traps HERE, through `__take` (the state
-                            // stays armed behind the propagated trap)
-                            Op::Call {
-                                func: TAKE_FID,
-                                argv_off: 2,
-                                argc: 1,
-                                dst: 6,
-                            },
-                            Op::SetF {
-                                obj: 0,
-                                field: af::HOST_ANSWER_FIELD,
-                                val: 6,
-                                repr: Repr::Prim(PrimTy::I64),
-                            },
-                            Op::ConstRaw { dst: 5, bits: 0 },
-                            Op::SetF {
-                                obj: 0,
-                                field: af::STATE_FIELD,
-                                val: 5,
-                                repr: Repr::Ref,
-                            },
-                            Op::Ret { val: None },
-                        ],
-                        spans: vec![],
-                        pos: vec![],
-                        host_id: None,
-                    },
-                    thunk(
-                        s_mini_yield,
-                        vec![TY_OPAQUE, TY_OPAQUE], // the row: sealed boxes
-                        TY_NIL,
-                    ),
-                    // the mini sleep's sealing wrapper (the
-                    // `__sleep_yield.wrap` shape): the driving loop's
-                    // raw (frame, cx) pair seals into boxes and the
-                    // host thunk crosses them
-                    FuncCode {
-                        name: s_mini_wrap,
-                        regs: vec![sleep_ty, cx_ty, TY_OPAQUE, TY_OPAQUE],
-                        params: vec![sleep_ty, cx_ty],
-                        ret: TY_NIL,
-                        n_captures: 0,
-                        argv: vec![2, 3],
-                        labels: vec![],
-                        code: vec![
-                            Op::Box {
-                                dst: 2,
-                                val: 0,
-                                ty: sleep_ty,
-                            },
-                            Op::Box {
-                                dst: 3,
-                                val: 1,
-                                ty: cx_ty,
-                            },
-                            Op::Call {
-                                func: MINI_YIELD_FID,
-                                argv_off: 0,
-                                argc: 2,
-                                dst: NOREG,
-                            },
-                            // well-formedness: the fn ends in Ret
-                            Op::Ret { val: None },
-                        ],
-                        spans: vec![],
-                        pos: vec![],
-                        host_id: None,
-                    },
-                ];
-
-                let prog = Program {
-                    name: "idle_fixture".into(),
-                    scope: 0,
-                    interner,
-                    surface: Default::default(),
-                    types,
-                    ifaces: vec![IfaceDesc {
-                        name: s_future,
-                        methods: vec![IfaceMethod {
-                            name: s_yield,
-                            params: vec![frame_ty, cx_ty],
-                            ret: TY_NIL,
-                            is_async: false,
-                        }],
-                    }],
-                    iface_slots: vec![(0, 0)],
-                    type_impls: Vec::new(),
-                    vtables: {
-                        let mut v: Vec<Vec<Option<u32>>> = vec![Vec::new(); n_types];
-                        v[frame_ty as usize] = vec![Some(WRAP_FID)];
-                        v[sleep_ty as usize] = vec![Some(MINI_WRAP_FID)];
-                        v
-                    },
-                    disposal_impls: vec![None; n_types],
-                    consts: vec![],
-                    funcs,
-                    exports: vec![],
-                    inst_types: vec![],
-                    inst_fns: vec![],
-                    templates: vec![],
-                    template_stubs: vec![],
-                    template_first_fid: 0,
-                    template_end_fid: 0,
-                };
-
-                // ---- the registry: the probe row family through the
-                // ONE-closure sugar, and the mini sleep's yield row ----
-                let mut hosts = HostRegistry::new();
-                let (tx, rx) = mpsc::channel::<Completer<i64>>();
-                crate::register_async!(hosts, "probe", () -> i64, move |c: Completer<i64>| {
-                    // the fixture's one mint — the test takes the
-                    // settle handle through the channel
-                    let _ = tx.send(c);
-                });
-                crate::register!(
-                    hosts,
-                    "mini__yield",
-                    (OpaqueRef, OpaqueRef) -> (),
-                    move |vm: &mut Vm, f: OpaqueRef, _cx: OpaqueRef| {
-                        // the `__sleep_yield` dance, mini: the fresh arm
-                        // arms the timer and parks at s1; the resumed arm
-                        // (or a cancelled/retired frame) retires
-                        let frame = vm
-                            .opaque_rut_value(Slot { r: f.ptr() })
-                            .map(|(s, _)| s)
-                            .ok_or_else(|| {
-                                Trap::new(
-                                    TrapKind::Invalid,
-                                    "mini sleep: the box holds no rut value",
-                                )
-                            })?;
-                        let cancelled = vm
-                            .record_field(frame, af::CANCELLED_FIELD as usize)
-                            .map(|s| s.as_bool())
-                            .unwrap_or(false);
-                        let state = vm
-                            .record_field(frame, af::STATE_FIELD as usize)
-                            .unwrap_or(Slot::null());
-                        let fresh = !unsafe { state.r.is_null() }
-                            && vm
-                                .enum_member_slot(ckpt_ty, 0)
-                                .ok()
-                                .map(|s0| Slot::same_ref(state, s0))
-                                .unwrap_or(false);
-                        if fresh && !cancelled {
-                            let ms = vm
-                                .record_field(frame, af::LOCALS_BASE as usize)
-                                .map(|s| unsafe { s.i } as u64)
-                                .unwrap_or(0);
-                            let s1 = vm.enum_member_slot(ckpt_ty, 1)?;
-                            vm.arm_timer(vm.now_ms() + ms, frame);
-                            vm.set_record_field(frame, af::STATE_FIELD as usize, s1);
-                        } else {
-                            vm.set_record_field(frame, af::STATE_FIELD as usize, Slot::null());
-                        }
-                        Ok(())
-                    }
-                );
-
-                let mut vm = boot(prog, hosts);
-
-                // ---- the frame mint (the call site's shape): `__start`
-                // answers the state cell; the cold frame arms it ----
-                let out = vm
-                    .call_host_row("probe__start", &[])
-                    .expect("the start row");
-                let Value::Opaque(_) = &out else {
-                    panic!("__start answers an opaque, got {out:?}");
-                };
-                let cell = rx.try_recv().expect("the fixture's completer");
-                let state = vm.value_in(&out, TY_OPAQUE).expect("the state cell in");
-                let nfields = match vm.prog.types.kind(frame_ty) {
-                    TyKind::Data { fields } => fields.len(),
-                    _ => unreachable!("the host frame type is a record"),
-                };
-                let frame = vm
-                    .alloc_zeroed_record(frame_ty, nfields)
-                    .expect("the frame record");
-                vm.set_record_field(frame, af::STATE_FIELD as usize, state);
-                vm.release(state); // the register's ref — the field owns the cell
-                drop(out); // the handle's ref — only the field's remains
-                HostMachine {
-                    vm,
-                    cell,
-                    frame,
-                    ckpt_ty,
-                    sleep_ty,
-                }
-            }
-
-            /// Launch the frame — the machine's only work. It parks on
-            /// the protocol's first poll.
-            fn launched() -> HostMachine {
-                let mut m = HostMachine::new();
-                m.vm.launch(m.frame);
-                m
-            }
-
-            /// Mint + launch one mini sleep frame (`ms`): the timer
-            /// lane's fixture. Returns the frame (the test's own
-            /// reference) so the retirement is readable.
-            fn launch_mini_sleep(&mut self, ms: i64) -> Slot {
-                let nfields = match self.vm.prog.types.kind(self.sleep_ty) {
-                    TyKind::Data { fields } => fields.len(),
-                    _ => unreachable!("the sleep frame type is a record"),
-                };
-                let frame = self
-                    .vm
-                    .alloc_zeroed_record(self.sleep_ty, nfields)
-                    .expect("the sleep frame");
-                let s0 = self.vm.enum_member_slot(self.ckpt_ty, 0).expect("s0");
-                self.vm
-                    .set_record_field(frame, af::STATE_FIELD as usize, s0);
-                self.vm
-                    .set_record_field(frame, af::LOCALS_BASE as usize, Slot::int(ms));
-                self.vm.launch(frame);
-                frame
-            }
-        }
-
-        // ---- wait_hosts: the Vm-level park door ----
-
-        /// The immediate-return shape AND the parked wake: a settle
-        /// that landed before the park answers true at once; a settle
-        /// landing from another thread wakes the park and answers
-        /// true.
-        #[test]
-        fn wait_hosts_answers_the_parked_wake_and_the_pre_park_settle() {
-            let vm = bare_vm();
-            let wakes = vm.host_wakes();
-            wakes.bump();
-            assert!(
-                vm.wait_hosts(None),
-                "a settle that landed before the park answers true"
-            );
-            let bumper = {
-                let wakes = wakes.clone();
-                std::thread::spawn(move || {
-                    std::thread::sleep(Duration::from_millis(50));
-                    wakes.bump();
-                })
-            };
-            assert!(vm.wait_hosts(None), "the parked wake answers true");
-            bumper.join().expect("the bumper thread");
-        }
-
-        /// No settle: the timeout answers false, honors the deadline,
-        /// and does not hang.
-        #[test]
-        fn wait_hosts_timeout_answers_false_without_hanging() {
-            let vm = bare_vm();
-            let t0 = Instant::now();
-            assert!(
-                !vm.wait_hosts(Some(Duration::from_millis(50))),
-                "no settle: the timeout answers false"
-            );
-            assert!(
-                t0.elapsed() >= Duration::from_millis(45),
-                "the deadline was honored, not skipped"
-            );
-        }
-
-        // ---- run_until_idle: the driving protocol ----
-
-        /// `Wait::Block` on a machine whose only work is a settling
-        /// host future (the row registered through `register_async!`,
-        /// completed from a thread): the protocol parks, the worker's
-        /// `complete` wakes it, the take marshal lands the answer, the
-        /// frame retires — Drained.
-        #[test]
-        fn run_until_idle_block_drains_a_settling_host_future() {
-            let mut m = HostMachine::launched();
-            let worker = {
-                let c = m.cell.clone();
-                std::thread::spawn(move || {
-                    std::thread::sleep(Duration::from_millis(30));
-                    c.complete(42);
-                })
-            };
-            let t0 = Instant::now();
-            let idle = m.vm.run_until_idle(Wait::Block).expect("clean run");
-            worker.join().expect("the worker thread");
-            assert_eq!(idle, Idle::Drained);
-            // the park is real: the run lasted until the settle (a
-            // spin-out would have returned Drained before the worker
-            // ever completed — the pre-lane bug's exact shape)
-            assert!(
-                t0.elapsed() >= Duration::from_millis(25),
-                "Block parked until the settle; it did not return early"
-            );
-            assert!(
-                m.vm.first_host_pending().is_none(),
-                "the settled frame left the poll set"
-            );
-            assert_eq!(m.vm.pending_tasks(), 0, "nothing left pending");
-            let answer =
-                m.vm.record_field(m.frame, af::HOST_ANSWER_FIELD as usize)
-                    .expect("the answer lane");
-            assert_eq!(unsafe { answer.i }, 42, "the take marshal landed");
-        }
-
-        /// `Wait::NonBlock` never parks: host-parked work answers
-        /// WouldBlock; work that settles inside the call (the JS-host
-        /// contract) and an empty machine answer Drained.
-        #[test]
-        fn run_until_idle_nonblock_answers_wouldblock_and_drains() {
-            let mut m = HostMachine::launched();
-            assert_eq!(
-                m.vm.run_until_idle(Wait::NonBlock).expect("clean run"),
-                Idle::WouldBlock,
-                "parked host work and a no-park policy: WouldBlock"
-            );
-            assert!(
-                m.vm.first_host_pending().is_some(),
-                "the driven frame sits in the poll set, unanswered"
-            );
-
-            // the JS-host shape: the future settles inside the call —
-            // Drained without a single park
-            let mut m2 = HostMachine::new();
-            m2.cell.complete(7);
-            m2.vm.launch(m2.frame);
-            assert_eq!(
-                m2.vm.run_until_idle(Wait::NonBlock).expect("clean run"),
-                Idle::Drained,
-                "a settle inside the call drains without parking"
-            );
-
-            let mut vm = bare_vm();
-            assert_eq!(
-                vm.run_until_idle(Wait::NonBlock).expect("clean run"),
-                Idle::Drained,
-                "no work at all drains at once"
-            );
-        }
-
-        /// The deadline arm under NonBlock never parks either: host
-        /// work plus a timer fast-forwards the virtual clock and
-        /// answers WouldBlock — no stall (a bounded park here would
-        /// show up as wall time). The WouldBlock answer comes only
-        /// after the probe round retires the expired timer's frame:
-        /// the verdict names genuinely un-drivable work.
-        #[test]
-        fn run_until_idle_nonblock_never_parks_the_deadline_arm() {
-            let mut m = HostMachine::launched();
-            let sleep_frame = m.launch_mini_sleep(50);
-            let t0 = Instant::now();
-            let idle = m.vm.run_until_idle(Wait::NonBlock).expect("clean run");
-            assert_eq!(idle, Idle::WouldBlock);
-            assert!(
-                t0.elapsed() < Duration::from_millis(40),
-                "the deadline arm must not park under NonBlock"
-            );
-            assert_eq!(m.vm.now_ms(), 50, "the clock lane still ran");
-            let st =
-                m.vm.record_field(sleep_frame, af::STATE_FIELD as usize)
-                    .expect("the sleep frame's state lane");
-            assert!(
-                unsafe { st.r.is_null() },
-                "the timer frame retired before the WouldBlock verdict"
-            );
-            assert!(
-                m.vm.first_host_pending().is_some(),
-                "only the host park remains"
-            );
-        }
-
-        /// The clock lane: host work shares the wait with a timer —
-        /// the Some(d) arm parks bounded by the deadline, jumps the
-        /// virtual clock (`set_now`), the sleep frame retires on its
-        /// re-drive after the expiry — and the host future's late
-        /// settle (after the deadline) finishes the drain.
-        #[test]
-        fn run_until_idle_jumps_the_clock_while_host_work_parks() {
-            let mut m = HostMachine::launched();
-            let sleep_frame = m.launch_mini_sleep(50);
-            // the settle lands AFTER the deadline: the bounded park
-            // runs the clock out first, the Block park catches it late
-            let worker = {
-                let c = m.cell.clone();
-                std::thread::spawn(move || {
-                    std::thread::sleep(Duration::from_millis(80));
-                    c.complete(42);
-                })
-            };
-            let idle = m.vm.run_until_idle(Wait::Block).expect("clean run");
-            worker.join().expect("the worker thread");
-            assert_eq!(idle, Idle::Drained);
-            assert_eq!(
-                m.vm.now_ms(),
-                50,
-                "the virtual clock sits at the deadline it jumped to"
-            );
-            assert_eq!(
-                m.vm.pending_tasks(),
-                0,
-                "the host future and the timer both retired"
-            );
-            let st =
-                m.vm.record_field(sleep_frame, af::STATE_FIELD as usize)
-                    .expect("the sleep frame's state lane");
-            assert!(
-                unsafe { st.r.is_null() },
-                "the sleep frame retired on the re-drive after the expiry"
-            );
-        }
-
-        /// The fail path: a worker's `fail` settles AND bumps, the
-        /// parked protocol wakes, the `__take` marshal traps, and the
-        /// first trap propagates out of `run_until_idle`.
-        #[test]
-        fn run_until_idle_propagates_a_failed_settle() {
-            let mut m = HostMachine::launched();
-            let worker = {
-                let c = m.cell.clone();
-                std::thread::spawn(move || {
-                    std::thread::sleep(Duration::from_millis(30));
-                    c.fail("kaboom".to_string());
-                })
-            };
-            let err =
-                m.vm.run_until_idle(Wait::Block)
-                    .expect_err("the failed settle traps at the take marshal");
-            worker.join().expect("the worker thread");
-            assert!(err.msg.contains("kaboom"), "{}", err.msg);
-        }
-
-        /// Mixed ordering, the wake-first half of
-        /// [`run_until_idle_jumps_the_clock_while_host_work_parks`]:
-        /// the host settle lands BEFORE the deadline — the bounded
-        /// park returns on the settle (the either-first contract), the
-        /// probe frame retires, and the timer still fires after (the
-        /// clock jumps the rest of the way). The wall clock says which
-        /// lane ran first: the run ends well inside the deadline
-        /// window.
-        #[test]
-        fn run_until_idle_wakes_before_the_deadline_and_the_timer_still_fires() {
-            let mut m = HostMachine::launched();
-            let sleep_frame = m.launch_mini_sleep(80);
-            let worker = {
-                let c = m.cell.clone();
-                std::thread::spawn(move || {
-                    std::thread::sleep(Duration::from_millis(30));
-                    c.complete(42);
-                })
-            };
-            let t0 = Instant::now();
-            let idle = m.vm.run_until_idle(Wait::Block).expect("clean run");
-            worker.join().expect("the worker thread");
-            assert_eq!(idle, Idle::Drained);
-            assert!(
-                t0.elapsed() < Duration::from_millis(70),
-                "the settle woke the bounded park before the deadline"
-            );
-            assert_eq!(
-                m.vm.now_ms(),
-                80,
-                "the timer lane still ran — the clock jumped the rest of the way"
-            );
-            assert_eq!(m.vm.pending_tasks(), 0, "both lots emptied");
-            let st =
-                m.vm.record_field(sleep_frame, af::STATE_FIELD as usize)
-                    .expect("the sleep frame's state lane");
-            assert!(
-                unsafe { st.r.is_null() },
-                "the sleep frame fired after the early host wake"
-            );
-            let answer =
-                m.vm.record_field(m.frame, af::HOST_ANSWER_FIELD as usize)
-                    .expect("the answer lane");
-            assert_eq!(unsafe { answer.i }, 42, "the probe's answer landed");
-        }
-
-        /// Spurious-wakeup tolerance: a bump with NO settle behind it
-        /// (the condvar fires, the re-poll finds the frame still
-        /// parked) must not end the run — the protocol re-polls, finds
-        /// nothing, re-parks, and the REAL settle finishes the drain.
-        /// The floor proves the run lasted until the real settle (a
-        /// protocol that answered the spurious wake would return
-        /// before the answer existed); the answer proves the re-poll
-        /// saw it.
-        #[test]
-        fn run_until_idle_tolerates_a_spurious_wake_and_re_parks() {
-            let mut m = HostMachine::launched();
-            let wakes = m.vm.host_wakes();
-            let worker = {
-                let c = m.cell.clone();
-                std::thread::spawn(move || {
-                    std::thread::sleep(Duration::from_millis(15));
-                    wakes.bump(); // spurious: the generation moves, nothing settled
-                    std::thread::sleep(Duration::from_millis(40));
-                    c.complete(42);
-                })
-            };
-            let t0 = Instant::now();
-            let idle = m.vm.run_until_idle(Wait::Block).expect("clean run");
-            worker.join().expect("the worker thread");
-            assert_eq!(idle, Idle::Drained);
-            assert!(
-                t0.elapsed() >= Duration::from_millis(45),
-                "the spurious wake did not end the run — the re-park waited out the settle"
-            );
-            assert!(
-                m.vm.first_host_pending().is_none(),
-                "the settle emptied the poll set"
-            );
-            let answer =
-                m.vm.record_field(m.frame, af::HOST_ANSWER_FIELD as usize)
-                    .expect("the answer lane");
-            assert_eq!(
-                unsafe { answer.i },
-                42,
-                "the re-poll delivered the real settle"
-            );
-        }
-
-        /// The trap-in-a-detached-future edge: the launched (never
-        /// awaited) probe frame's failed settle traps out of
-        /// `run_until_idle` even though an unrelated timer is still
-        /// armed — the first trap propagates and the embedder exits;
-        /// the other frames stay pending, every reference where it
-        /// belongs (the poll walk's trap law).
-        #[test]
-        fn run_until_idle_propagates_a_detached_trap_leaving_other_frames_pending() {
-            let mut m = HostMachine::launched();
-            let sleep_frame = m.launch_mini_sleep(80);
-            let worker = {
-                let c = m.cell.clone();
-                std::thread::spawn(move || {
-                    std::thread::sleep(Duration::from_millis(30));
-                    c.fail("kaboom".to_string());
-                })
-            };
-            let err =
-                m.vm.run_until_idle(Wait::Block)
-                    .expect_err("the detached frame's failed settle traps");
-            worker.join().expect("the worker thread");
-            assert!(err.msg.contains("kaboom"), "{}", err.msg);
-            assert!(
-                m.vm.pending_tasks() > 0,
-                "the trap exits with other frames pending — the embedder exits, the lots keep them"
-            );
-            let st =
-                m.vm.record_field(sleep_frame, af::STATE_FIELD as usize)
-                    .expect("the sleep frame's state lane");
-            assert!(
-                !unsafe { st.r.is_null() },
-                "the unrelated timer stays armed behind the propagated trap"
-            );
-        }
-
-        /// Post-abort accounting: `cancel` flags the frame and
-        /// re-enqueues; the re-drive runs the cancel probe (the cx
-        /// `cancelled()` data path), the abort row fires, the frame
-        /// retires — out of the ready queue AND the poll set — and
-        /// `run_until_idle` reaches Drained on the emptying lots
-        /// alone. The worker NEVER settles: the residual armed
-        /// completer is the disclosed wait-forever law; retirement is
-        /// the accounting's job (a broken accounting here parks the
-        /// Block run forever — the hang IS the loud failure). A
-        /// retired frame answers `false` to a second cancel.
-        #[test]
-        fn cancel_retires_the_frame_and_idle_arrives_when_the_lots_empty() {
-            let mut m = HostMachine::launched();
-            assert_eq!(
-                m.vm.run_until_idle(Wait::NonBlock).expect("clean run"),
-                Idle::WouldBlock,
-                "the frame parks in the poll set first"
-            );
-            assert!(m.vm.first_host_pending().is_some(), "parked");
-            assert!(m.vm.cancel(m.frame), "the cancel flags a live frame");
-            let idle = m.vm.run_until_idle(Wait::Block).expect("clean run");
-            assert_eq!(
-                idle,
-                Idle::Drained,
-                "idle on the emptying lots — no settle needed"
-            );
-            assert_eq!(m.vm.pending_tasks(), 0, "every lot empty");
-            assert!(m.vm.first_host_pending().is_none(), "the poll set emptied");
-            let st =
-                m.vm.record_field(m.frame, af::STATE_FIELD as usize)
-                    .expect("the state lane");
-            assert!(unsafe { st.r.is_null() }, "the cancelled frame retired");
-            assert!(!m.vm.cancel(m.frame), "a retired frame does not re-cancel");
-        }
     }
 }

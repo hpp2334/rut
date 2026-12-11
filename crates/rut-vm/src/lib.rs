@@ -11,8 +11,8 @@ pub(crate) mod verify;
 #[cfg(test)]
 pub(crate) mod testing;
 
-pub use heap::{HostPayload, OpaqueRef, Slot, Trap, TrapKind, Value};
-pub use host::Opaque;
+pub use heap::{HostPayload, OpaqueRef, Slot, Trap, TrapKind};
+pub use host::{Opaque, Value};
 pub use interp::{
     builder::{IntoVmParts, VmBuilder, VmError, VmErrorKind, VmParts},
     Completer, HostPkg, HostPkgContext, HostWakes, HostWakesHandle, FAILED, PENDING, READY,
