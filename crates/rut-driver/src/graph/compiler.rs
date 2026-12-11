@@ -549,14 +549,15 @@ impl<'a> GraphCompiler<'a> {
             if id == u32::MAX {
                 continue;
             }
-            let s = rut_core::scope_of(id);
+            let sid = rut_core::PackedId::from_bits(id);
+            let s = sid.scope();
             if s == owner_scope {
                 continue;
             }
-            if s == rut_core::BOOT_SCOPE {
+            if sid.is_boot() {
                 continue;
             }
-            let l = rut_core::local_of(id);
+            let l = sid.local();
             if out.contains_key(&(s, l)) {
                 continue;
             }

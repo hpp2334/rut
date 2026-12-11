@@ -100,10 +100,11 @@ fn respell_surface_ty(
     own_scope: rut_core::ScopeId,
     dep_scope: rut_core::ScopeId,
 ) -> TypeId {
-    if rut_core::id::scope_of(t) == own_scope && own_scope != dep_scope {
-        return rut_core::pack(dep_scope, rut_core::id::local_of(t));
+    let t = rut_core::PackedId::from_bits(t);
+    if t.scope() == own_scope && own_scope != dep_scope {
+        return rut_core::PackedId::pack(dep_scope, t.local()).bits();
     }
-    t
+    t.bits()
 }
 
 /// A compiled module. `program` still carries scope-qualified ids — the
@@ -667,7 +668,7 @@ fn compile_program_inner(
                 .map(|t| {
                     (
                         t.name,
-                        rut_core::pack(t.scope.unwrap_or(dep_scope), t.local),
+                        rut_core::PackedId::pack(t.scope.unwrap_or(dep_scope), t.local).bits(),
                     )
                 })
                 .collect();
@@ -689,7 +690,7 @@ fn compile_program_inner(
                 ctx.add_extern_fn(
                     &site,
                     id,
-                    rut_core::pack(row_scope, f.local),
+                    rut_core::PackedId::pack(row_scope, f.local).bits(),
                     f.params.clone(),
                     ret2,
                     f.is_async,
@@ -818,7 +819,7 @@ fn compile_program_inner(
         for t in &surface.type_exports {
             let text = surface.names.name(t.name);
             let scope = t.scope.unwrap_or(dep_scope);
-            let ty_id = rut_core::pack(scope, t.local);
+            let ty_id = rut_core::PackedId::pack(scope, t.local).bits();
             // the weave's well-known builtin struct: the cx injection reads
             // declared-conformance rows cross for EVERY exported type, not
             // only names this file binds: a factory's return type can carry
@@ -922,7 +923,7 @@ fn compile_program_inner(
                         .iter()
                         .map(|&p| ctx.intern(surface.names.name(p)))
                         .collect();
-                    let template_row = rut_core::pack(scope, t.local);
+                    let template_row = rut_core::PackedId::pack(scope, t.local).bits();
                     ctx.add_extern_generic(id, owner.clone(), params, template_row);
                 }
                 if let Some(file) = reexport_site(head, id) {
@@ -1000,9 +1001,10 @@ fn compile_program_inner(
         // row carries the TEMPLATE (placeholder signatures, fn local
         // zero) — the call site substitutes and requests. The rows'
         // ids (target, params, rets) spell the EXPORTER'S own scope
-        // verbatim — re-spelled here to pack(dep_scope, local), the
-        // same law the type exports speak, or two linked pkgs (each
-        // compiling as its own scope 1) collide on their ids.
+        // verbatim — re-spelled here to
+        // `PackedId::pack(dep_scope, local).bits()`, the same law the
+        // type exports speak, or two linked pkgs (each compiling as its
+        // own scope 1) collide on their ids.
         //
         // A unit that binds no struct surface compiles to the same bytes
         // whether or not the prelude is mounted.
@@ -1018,7 +1020,7 @@ fn compile_program_inner(
                 // spells its declaring unit (and the method locals belong
                 // to THAT unit's fn table)
                 let target2 = respell_surface_ty(ih.target, own_scope, dep_scope);
-                let row_scope = rut_core::scope_of(target2);
+                let row_scope = rut_core::PackedId::from_bits(target2).scope();
                 let methods: Vec<rut_core::binary::SurfaceMethod> = ih
                     .methods
                     .iter()
@@ -1030,7 +1032,7 @@ fn compile_program_inner(
                             .map(|p| respell_surface_ty(*p, own_scope, dep_scope))
                             .collect(),
                         ret: respell_surface_ty(m.ret, own_scope, dep_scope),
-                        local: rut_core::pack(row_scope, m.local),
+                        local: rut_core::PackedId::pack(row_scope, m.local).bits(),
                         marker: m.marker,
                         generics: m
                             .generics
@@ -1044,7 +1046,10 @@ fn compile_program_inner(
                 let is_intrinsic = surface
                     .type_exports
                     .iter()
-                    .find(|t| rut_core::pack(t.scope.unwrap_or(dep_scope), t.local) == target2)
+                    .find(|t| {
+                        rut_core::PackedId::pack(t.scope.unwrap_or(dep_scope), t.local).bits()
+                            == target2
+                    })
                     .is_some_and(|t| t.linkage == rut_core::binary::SurfaceLinkage::Intrinsic);
                 ctx.add_extern_inherent(target2, methods, is_intrinsic);
                 // the struct's declaring pkg anchors the mirror requests
@@ -1055,7 +1060,10 @@ fn compile_program_inner(
                 let owner = surface
                     .type_exports
                     .iter()
-                    .find(|t| rut_core::pack(t.scope.unwrap_or(dep_scope), t.local) == target2)
+                    .find(|t| {
+                        rut_core::PackedId::pack(t.scope.unwrap_or(dep_scope), t.local).bits()
+                            == target2
+                    })
                     .and_then(|t| t.owner)
                     .map(|o| surface.names.name(o).to_string())
                     .unwrap_or_else(|| origin.clone());
@@ -1112,13 +1120,13 @@ fn compile_program_inner(
                     .map(|t| {
                         (
                             t.name,
-                            rut_core::pack(t.scope.unwrap_or(dep_scope), t.local),
+                            rut_core::PackedId::pack(t.scope.unwrap_or(dep_scope), t.local).bits(),
                         )
                     })
                     .collect();
                 let ret2 = ctx.respell_future_ret(f.ret, &exports);
                 let row = rut_lir::check::ExternFn {
-                    func: rut_core::pack(f.scope.unwrap_or(dep_scope), f.local),
+                    func: rut_core::PackedId::pack(f.scope.unwrap_or(dep_scope), f.local).bits(),
                     params: f.params.clone(),
                     ret: ret2,
                     is_async: f.is_async,
@@ -1826,7 +1834,7 @@ fn compile_program_inner(
         for (name, d) in &ctx.datas {
             surface.type_exports.push(rut_core::binary::SurfaceType {
                 name: *name,
-                local: rut_core::local_of(d.ty),
+                local: rut_core::PackedId::from_bits(d.ty).local(),
                 is_generic: !d.generics.is_empty(),
                 params: if d.generics.is_empty() {
                     Vec::new()
@@ -1843,7 +1851,7 @@ fn compile_program_inner(
         for (name, e) in &ctx.enums {
             surface.type_exports.push(rut_core::binary::SurfaceType {
                 name: *name,
-                local: rut_core::local_of(e.ty),
+                local: rut_core::PackedId::from_bits(e.ty).local(),
                 is_generic: false,
                 params: Vec::new(),
                 scope: None,
@@ -1860,13 +1868,13 @@ fn compile_program_inner(
         // A boot target (`pub type Meters = i64;`) keeps the shared boot
         // scope — its id needs no rebase.
         for (name, ty) in ctx.alias_exports() {
-            let scope = rut_core::scope_of(ty);
+            let id = rut_core::PackedId::from_bits(ty);
             surface.type_exports.push(rut_core::binary::SurfaceType {
                 name,
-                local: rut_core::local_of(ty),
+                local: id.local(),
                 is_generic: false,
                 params: Vec::new(),
-                scope: (scope == rut_core::BOOT_SCOPE).then_some(scope),
+                scope: id.is_boot().then_some(id.scope()),
                 owner: None,
                 impls: Vec::new(),
                 gated_origin: false,
@@ -2827,7 +2835,7 @@ fn compile_program_inner(
             .cloned()
         {
             if !surface.type_exports.iter().any(|t| t.name == new_name) {
-                let ty_id = rut_core::pack(row.scope.unwrap_or(scope), row.local);
+                let ty_id = rut_core::PackedId::pack(row.scope.unwrap_or(scope), row.local).bits();
                 let mut row = row;
                 row.name = new_name;
                 surface.type_exports.push(row);

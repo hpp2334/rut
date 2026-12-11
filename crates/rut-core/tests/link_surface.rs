@@ -7,10 +7,10 @@
 //! validation accepting the merged vocabulary.
 
 use rut_core::binary::{decode, encode, FuncCode, Program, SurfaceConst, SurfaceFn, SurfaceType};
-use rut_core::id::pack;
 use rut_core::link::link;
 use rut_core::ops::Op;
 use rut_core::types::{FieldInfo, FieldVis, RutType, TyKind, TypeTable, TY_F64, TY_I32};
+use rut_core::PackedId;
 
 /// A dense one-type unit: `main` plus one exported fn over the type,
 /// with a hand-built surface. The rows spell the unit's packed
@@ -43,7 +43,7 @@ fn unit(
             }],
         },
     });
-    let packed_ty = pack(scope, 0);
+    let packed_ty = PackedId::pack(scope, 0).bits();
     let main = p.interner.intern("main");
     let fname = p.interner.intern(export);
     for name in [main, fname] {
@@ -127,7 +127,7 @@ fn the_merged_surface_is_the_union_of_the_units_rebased_rows() {
     let origin = out.interner.lookup("origin").expect("origin survived");
     let mk = out.interner.lookup("mk").expect("mk survived");
     let reorigin = out.interner.lookup("reorigin").expect("reorigin survived");
-    let geo_point = pack(7, 0); // geo's Point, in the merged blocks
+    let geo_point = PackedId::pack(7, 0).bits(); // geo's Point, in the merged blocks
     assert_eq!(out.surface.funcs.len(), 3, "one row per unit export");
     assert_eq!(out.surface.funcs[0].name, origin);
     assert_eq!(
@@ -228,7 +228,9 @@ fn declared_conformance_pairs_merge_and_relay_through_the_global_iface() {
             }],
         });
         p.surface.types = p.types.types[TypeTable::boot().types.len()..].to_vec();
-        p.surface.type_exports[0].impls.push(pack(scope, 1));
+        p.surface.type_exports[0]
+            .impls
+            .push(PackedId::pack(scope, 1).bits());
         p.type_impls.push((TypeTable::boot().types.len() as u32, 0));
         // the declared pair's fill: link refuses a declared pair whose
         // row is unfilled (the declared-fill law's completeness check),

@@ -589,7 +589,7 @@ pub fn float_member_args(nat: crate::ops::Nat) -> u8 {
 /// interned pkg spec), the declared struct/struct name, the concrete type
 /// arguments, and the program-local row the instantiation interned into.
 /// `args` are `TypeId`s into this program's table — foreign arguments
-/// keep their declaring scope (`pack(scope, local)`), which is what makes
+/// keep their declaring scope (`PackedId::pack(scope, local)`), which is what makes
 /// the key comparable across programs (both sides spell the requester's
 /// block the same way).
 #[derive(Clone, Debug, PartialEq)]
@@ -1827,8 +1827,9 @@ fn decode_templates(
     // must land inside a carried scope block)
     let ntypes = surface.types.len();
     let ty = |t: TypeId| -> Result<(), String> {
-        let scope = crate::scope_of(t);
-        if scope == crate::id::BOOT_SCOPE {
+        let id = crate::id::PackedId::from_bits(t);
+        let scope = id.scope();
+        if id.is_boot() {
             if (t as usize) < TypeTable::boot().types.len() {
                 return Ok(());
             }
@@ -1836,7 +1837,7 @@ fn decode_templates(
         }
         match surface.scope_blocks.iter().find(|&&(b, _)| b == scope) {
             Some(&(_, off)) => {
-                let dense = off as u64 + crate::local_of(t) as u64;
+                let dense = off as u64 + id.local() as u64;
                 if dense < ntypes as u64 {
                     Ok(())
                 } else {
@@ -2158,8 +2159,9 @@ fn validate_surface(
         }
     }
     let ty = |t: TypeId| -> Result<(), String> {
-        let scope = crate::scope_of(t);
-        if scope == crate::id::BOOT_SCOPE {
+        let id = crate::id::PackedId::from_bits(t);
+        let scope = id.scope();
+        if id.is_boot() {
             if (t as usize) < boot {
                 return Ok(());
             }
@@ -2167,7 +2169,7 @@ fn validate_surface(
         }
         match s.scope_blocks.iter().find(|&&(b, _)| b == scope) {
             Some(&(_, off)) => {
-                let dense = off as u64 + crate::local_of(t) as u64;
+                let dense = off as u64 + id.local() as u64;
                 if dense < types_len as u64 {
                     Ok(())
                 } else {
@@ -2230,7 +2232,7 @@ fn validate_surface(
             // spell `Some(BOOT_SCOPE)`, a `pub use` row its declaring unit):
             // validate through the same packed-id door as every other type
             // reference, not against this program's carried block.
-            Some(scope) => ty(crate::id::pack(scope, t.local))?,
+            Some(scope) => ty(crate::id::PackedId::pack(scope, t.local).bits())?,
             None => {
                 if t.local as usize >= types_len {
                     let tname = s.names.name(t.name);
@@ -3720,12 +3722,13 @@ mod tests {
             name: obj_name,
             kind: TyKind::IfaceObj { iface_id: 0 },
         });
-        let obj_packed = crate::id::pack(7, obj - boot_len());
+        let obj_packed = crate::id::PackedId::pack(7, obj - boot_len()).bits();
         // the receiver IS params[0]: the interface member's receiver is
         // its own object type
         p.ifaces[0].methods[0].params = vec![obj_packed];
         p.ifaces[0].methods[0].is_async = true;
-        p.type_impls.push((crate::id::pack(7, 0), 0));
+        p.type_impls
+            .push((crate::id::PackedId::pack(7, 0).bits(), 0));
         p.surface.types = p.types.types[boot_len() as usize..].to_vec();
         p.surface.scope_blocks.push((7, 0));
         p.surface.type_exports.push(SurfaceType {
@@ -3752,7 +3755,10 @@ mod tests {
         });
         p.surface.names = p.interner.clone();
         let q = decode(&encode(&p)).expect("decode");
-        assert_eq!(q.type_impls, vec![(crate::id::pack(7, 0), 0)]);
+        assert_eq!(
+            q.type_impls,
+            vec![(crate::id::PackedId::pack(7, 0).bits(), 0)]
+        );
         assert_eq!(q.surface.type_exports[0].impls, vec![obj_packed]);
         // the receiver rides the signature: params[0] is the object row
         assert_eq!(

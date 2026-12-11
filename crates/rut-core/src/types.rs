@@ -4,7 +4,7 @@
 
 pub type TypeId = u32;
 
-use crate::id::{local_of, pack, scope_of, ScopeId, BOOT_SCOPE};
+use crate::id::{PackedId, ScopeId, BOOT_SCOPE};
 use crate::sym::{self, IdentId};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -328,7 +328,7 @@ pub struct RutType {
 pub struct TypeTable {
     pub types: Vec<RutType>,
     /// When set, NEW rows intern into the OWN scope directly
-    /// (`pack(scope, dense - own_base)`), never attributed to a foreign
+    /// (`PackedId::pack(scope, dense - own_base).bits()`), never attributed to a foreign
     /// block that happens to sit above the own block (a reseed's seed
     /// rows do exactly that). The fresh compile leaves it off — its own
     /// block is the topmost anyway.
@@ -442,12 +442,13 @@ impl TypeTable {
         if !self.packed {
             return id;
         }
+        let id = PackedId::from_bits(id);
         let base = self
             .scope_base
-            .get(scope_of(id) as usize)
+            .get(id.scope() as usize)
             .copied()
             .unwrap_or(0);
-        base + local_of(id)
+        base + id.local()
     }
 
     /// Pack a dense index into this table's id space. Handles multi-scope
@@ -465,14 +466,14 @@ impl TypeTable {
     /// registered).
     pub fn id_for_pub_checked(&self, dense: u32) -> Option<TypeId> {
         if dense < self.boot_len {
-            return Some(pack(BOOT_SCOPE, dense));
+            return Some(PackedId::pack(BOOT_SCOPE, dense).bits());
         }
         let s = self.scope_of_dense(dense);
         let base = self.scope_base.get(s as usize).copied().unwrap_or(0);
         if base > dense {
             return None;
         }
-        Some(pack(s, dense - base))
+        Some(PackedId::pack(s, dense - base).bits())
     }
 
     fn id_for(&self, dense: u32) -> TypeId {
@@ -480,11 +481,11 @@ impl TypeTable {
             return dense;
         }
         if dense < self.boot_len {
-            return pack(BOOT_SCOPE, dense);
+            return PackedId::pack(BOOT_SCOPE, dense).bits();
         }
         let s = self.scope_of_dense(dense);
         let base = self.scope_base.get(s as usize).copied().unwrap_or(0);
-        pack(s, dense - base)
+        PackedId::pack(s, dense - base).bits()
     }
 
     /// Which scope's block contains a non-boot dense index: the greatest
@@ -662,7 +663,7 @@ impl TypeTable {
                 // table appends everything from the own base upward as
                 // this unit's block
                 if self.own_attribution && i as u32 >= own_base {
-                    return pack(self.scope, i as u32 - own_base);
+                    return PackedId::pack(self.scope, i as u32 - own_base).bits();
                 }
                 return self.id_for(i as u32);
             }
@@ -670,7 +671,7 @@ impl TypeTable {
         let d = self.types.len() as u32;
         self.types.push(ty);
         if self.own_attribution {
-            return pack(self.scope, d - own_base);
+            return PackedId::pack(self.scope, d - own_base).bits();
         }
         self.id_for(d)
     }
@@ -702,7 +703,7 @@ impl TypeTable {
                 .get(self.scope as usize)
                 .copied()
                 .unwrap_or(self.boot_len);
-            return pack(self.scope, d - own_base);
+            return PackedId::pack(self.scope, d - own_base).bits();
         }
         self.id_for(d)
     }
@@ -753,7 +754,7 @@ impl TypeTable {
             // row at or above the own block under own attribution
             // re-spells into the own scope
             return Some(if self.own_attribution && i as u32 >= own_base {
-                pack(self.scope, i as u32 - own_base)
+                PackedId::pack(self.scope, i as u32 - own_base).bits()
             } else {
                 self.id_for(i as u32)
             });
@@ -991,8 +992,17 @@ mod tests {
         // exactly one copy of each block: dep (2 rows), x, y — nothing else
         assert_eq!(t.types.len(), boot + 4, "one block per scope");
         // a structural spelling of a carried row resolves through ITS scope
-        assert_eq!(t.intern(row(&mut names, "dep_b")), pack(2, 1));
-        assert_eq!(t.intern(row(&mut names, "x_own")), pack(3, 0));
-        assert_eq!(t.intern(row(&mut names, "y_own")), pack(4, 0));
+        assert_eq!(
+            t.intern(row(&mut names, "dep_b")),
+            PackedId::pack(2, 1).bits()
+        );
+        assert_eq!(
+            t.intern(row(&mut names, "x_own")),
+            PackedId::pack(3, 0).bits()
+        );
+        assert_eq!(
+            t.intern(row(&mut names, "y_own")),
+            PackedId::pack(4, 0).bits()
+        );
     }
 }

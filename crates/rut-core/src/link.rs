@@ -249,11 +249,11 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                 return id;
             }
             if packed {
-                let s = crate::id::scope_of(id);
-                if s == crate::id::BOOT_SCOPE {
-                    crate::id::local_of(id)
+                let id = crate::id::PackedId::from_bits(id);
+                if id.is_boot() {
+                    id.local()
                 } else {
-                    final_type_base.get(&s).copied().unwrap_or(0) + crate::id::local_of(id)
+                    final_type_base.get(&id.scope()).copied().unwrap_or(0) + id.local()
                 }
             } else if id < m_boot {
                 id
@@ -519,11 +519,12 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
             if let Some(&g) = plan.fn_redirect.get(&f) {
                 return g;
             }
-            if crate::id::scope_of(f) == crate::id::BOOT_SCOPE {
+            let id = crate::id::PackedId::from_bits(f);
+            if id.is_boot() {
                 plan.renumber.get(&f).copied().unwrap_or(f) + func_off
             } else {
-                let scope = crate::id::scope_of(f);
-                let local = crate::id::local_of(f);
+                let scope = id.scope();
+                let local = id.local();
                 if let Some(&g) = final_fn_pos.get(&(scope, local)) {
                     return g;
                 }
@@ -547,11 +548,11 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                 return g;
             }
             if packed {
-                let s = crate::id::scope_of(id);
-                if s == crate::id::BOOT_SCOPE {
-                    crate::id::local_of(id)
+                let id = crate::id::PackedId::from_bits(id);
+                if id.is_boot() {
+                    id.local()
                 } else {
-                    final_type_base.get(&s).copied().unwrap_or(0) + crate::id::local_of(id)
+                    final_type_base.get(&id.scope()).copied().unwrap_or(0) + id.local()
                 }
             } else if id < m_boot {
                 id
@@ -878,7 +879,7 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
         }
         for f in &m.surface.funcs {
             let local = match f.scope {
-                Some(s) => map_func(crate::id::pack(s, f.local)),
+                Some(s) => map_func(crate::id::PackedId::pack(s, f.local).bits()),
                 None => map_func(f.local),
             };
             out.surface.funcs.push(SurfaceFn {
