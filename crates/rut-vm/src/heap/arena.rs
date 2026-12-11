@@ -9,8 +9,8 @@
 //! `OpaqueRef` is the host-facing handle: it owns one arena
 //! reference and holds the shared arena, so it can outlive the `Vm`.
 
-use crate::heap::store::{self, OpaqueEntry, Store};
-use crate::heap::{blocks::Blocks, CellData, CellVal, Heap, HeapAcct, Slot, WeakBox};
+use super::store::{self, OpaqueEntry, Store};
+use super::{blocks::Blocks, CellData, CellVal, Heap, HeapAcct, Slot, WeakBox};
 use rut_core::binary::FuncCode;
 use rut_core::types::{TyKind, TypeId, TypeTable};
 use std::cell::{Cell, RefCell};

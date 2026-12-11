@@ -7,26 +7,33 @@
 //! arena is a later milestone; the observable contract — deterministic
 //! destruction, identity, `Trap::OutOfMemory` before any write — holds).
 
-use crate::arena::{release_ref_slot, Arena, ReleasePlan};
 use rut_core::types::{PrimTy, TyKind, TypeId, TypeTable};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+mod arena;
 pub(crate) mod blocks;
 mod cell;
 pub mod map;
+mod slot;
 pub(crate) mod store;
 mod trap;
 mod value;
 
-pub use crate::arena::OpaqueRef;
+pub use arena::OpaqueRef;
+pub(crate) use arena::{release_ref_slot, Arena, ReleasePlan};
 pub(crate) use blocks::Blocks;
 
-pub use cell::{cell, cell_of, ArrData, ArrKind, CellData, CellVal, Slots, StrVal, TraceFrame};
+pub use cell::{ArrData, ArrKind, CellData, CellVal, Slots, StrVal, TraceFrame};
+// `cell` is the unsafe sibling of `cell_of`; no site names it yet, but the
+// heap keeps the pair as one accessor surface.
+#[allow(unused_imports)]
+pub(crate) use cell::{cell, cell_of};
 pub(crate) use map::{KeyKind, KeyRef, KeyVal, MapTable};
-pub use store::{HostPayload, Opaque};
+pub use slot::Slot;
+pub use store::HostPayload;
 pub use trap::{Trap, TrapKind};
-pub use value::{Slot, Value};
+pub use value::Value;
 
 // ---- accounting (check BEFORE any write) ----
 

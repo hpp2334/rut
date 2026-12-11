@@ -6,8 +6,7 @@
 //! The ACTIVE frame lives directly on the `Vm` (`cur_*`); calls push it
 //! onto `frames` and rets pop — keeps register access borrow-friendly.
 
-use crate::arena::OpaqueRef;
-use crate::heap::{cell_of, CellData, CellVal, Heap, Slot, Trap, TrapKind, Value};
+use crate::heap::{cell_of, CellData, CellVal, Heap, OpaqueRef, Slot, Trap, TrapKind, Value};
 use rut_core::binary::{ConstVal, Program};
 use rut_core::ops::*;
 use rut_core::types::{PrimTy, Repr, TyKind, TypeId};
@@ -306,7 +305,7 @@ impl Vm {
         }
         let heap = Heap::new(
             limits.heap_limit_bytes,
-            crate::arena::ReleasePlan::build(&prog.types, &prog.funcs),
+            crate::heap::ReleasePlan::build(&prog.types, &prog.funcs),
             prog.disposal_impls.clone(),
         );
         let mut const_slots = Vec::with_capacity(prog.consts.len());
@@ -510,6 +509,21 @@ impl Vm {
     /// heap over the run, for embedding/benching hosts.
     pub fn heap_peak(&self) -> u64 {
         self.heap.peak_bytes()
+    }
+
+    /// The rut-visible runtime type of a value slot (a Rut box answers
+    /// its payload type, a host box `TY_OPAQUE`, a cell its own type).
+    pub fn value_ty(&self, s: Slot) -> TypeId {
+        self.effective_ty(s)
+    }
+
+    /// A sequence cell's elements, copied. `None` on a non-sequence or
+    /// a store/nil slot.
+    pub fn seq_items_copy(&self, s: Slot) -> Option<Vec<Slot>> {
+        if unsafe { s.r.is_null() } || crate::heap::store::store_entry(s).is_some() {
+            return None;
+        }
+        cell_of(s).seq_items_copy()
     }
 
     pub fn add_fuel(&mut self, n: u64) {

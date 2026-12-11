@@ -16,7 +16,7 @@
 //! cx rows recover it. `panic` and the codec family are intrinsic fns
 //! lowered by the compiler, never rows here.
 use super::*;
-use crate::heap::Opaque;
+use crate::host::Opaque;
 use crate::interp::native::trace::{self, TraceBox};
 use rut_core::async_frame::{CANCELLED_FIELD, STATE_FIELD};
 

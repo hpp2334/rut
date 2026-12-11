@@ -32,7 +32,6 @@
 //! compiler-minted sealing wrapper boxes the raw frame and the
 //! `RunContext` struct, so those bodies unbox the frame directly.
 
-use rut_vm::heap::cell_of;
 use rut_vm::interp::{HostPkg, Vm};
 use rut_vm::{OpaqueRef, Slot, Trap, TrapKind};
 
@@ -196,7 +195,7 @@ fn box_answer_for_field(vm: &Vm, field_ty: u32, raw: Slot) -> Result<Slot, Trap>
 /// it in the frame's answer lane, retire. The caller cancels the
 /// still-live loser.
 fn settle_select2(vm: &Vm, frame: Slot, idx: u32, winner: Slot) -> Result<(), Trap> {
-    let sel_ty = cell_of(frame).ty;
+    let sel_ty = vm.value_ty(frame);
     let composite = answer_ty_of(vm, sel_ty)?;
     let field_ty = match vm.prog.types.kind(composite) {
         rut_core::types::TyKind::Data { fields } => {
@@ -246,8 +245,8 @@ fn mint_select2(vm: &Vm, a: Slot, b: Slot) -> Result<OpaqueRef, Trap> {
     // surface; the frame is the engine representation)
     let a_frame = child_frame(vm, a, "__select2")?;
     let b_frame = child_frame(vm, b, "__select2")?;
-    let a_ans = vm.prog.type_name(answer_ty_of(vm, cell_of(a_frame).ty)?);
-    let b_ans = vm.prog.type_name(answer_ty_of(vm, cell_of(b_frame).ty)?);
+    let a_ans = vm.prog.type_name(answer_ty_of(vm, vm.value_ty(a_frame))?);
+    let b_ans = vm.prog.type_name(answer_ty_of(vm, vm.value_ty(b_frame))?);
     let composite = format!("Either2<{a_ans}, {b_ans}>");
     let frame_ty = find_ty(vm, &format!("{}{}>", af::SELECT2_FRAME_PREFIX, composite))?;
     let fut_obj = find_ty(vm, &format!("Future<{composite}>"))?;
@@ -465,8 +464,7 @@ pub fn pkg() -> HostPkg {
         let (cohort_slot, _cohort_ty) = vm
             .opaque_rut_value(Slot { r: cohort.ptr() })
             .ok_or_else(|| Trap::new(TrapKind::Invalid, "async engine: `__select_all` received a box that holds no rut value"))?;
-        let members = cell_of(cohort_slot)
-            .seq_items_copy()
+        let members = vm.seq_items_copy(cohort_slot)
             .ok_or_else(|| Trap::new(TrapKind::Invalid, "async engine: `__select_all` takes a `[Future<T>]` cohort"))?;
         let first = *members.first().ok_or_else(|| {
             Trap::new(
@@ -475,7 +473,7 @@ pub fn pkg() -> HostPkg {
             )
         })?;
         let first_frame = child_frame(vm, first, "__select_all")?;
-        let t_ans = vm.prog.type_name(answer_ty_of(vm, cell_of(first_frame).ty)?);
+        let t_ans = vm.prog.type_name(answer_ty_of(vm, vm.value_ty(first_frame))?);
         let frame_ty = find_ty(vm, &format!("{}{}>", af::SELECT_ALL_FRAME_PREFIX, t_ans))?;
         let fut_obj = find_ty(vm, &format!("Future<(u32, {t_ans})>"))?;
         let ckpt = find_ty(vm, af::SELECT_ALL_CKPT)?;
@@ -516,7 +514,7 @@ pub fn pkg() -> HostPkg {
         let members = if unsafe { cohort.r.is_null() } {
             Vec::new()
         } else {
-            cell_of(cohort).seq_items_copy().unwrap_or_default()
+            vm.seq_items_copy(cohort).unwrap_or_default()
         };
         // the members are core `Future<T>` struct cells; every arm below
         // drives the FRAME behind each struct
@@ -640,7 +638,7 @@ pub fn pkg() -> HostPkg {
 /// winner's index and answer, store it in the frame's answer lane,
 /// retire. The caller cancels the other still-live members.
 fn settle_select_all(vm: &Vm, frame: Slot, idx: u32, winner: Slot) -> Result<(), Trap> {
-    let sel_ty = cell_of(frame).ty;
+    let sel_ty = vm.value_ty(frame);
     let composite = answer_ty_of(vm, sel_ty)?;
     let nfields = match vm.prog.types.kind(composite) {
         rut_core::types::TyKind::Data { fields } => fields.len(),

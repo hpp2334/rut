@@ -19,8 +19,8 @@ use rut_core::types::{
 };
 
 use super::*;
-use crate::arena::OpaqueRef;
-use crate::heap::Opaque;
+use crate::heap::OpaqueRef;
+use crate::host::Opaque;
 
 /// A rut → Rust conversion: read a slot under its declared type.
 /// `declared` is program-relative (the export's/field's own id), so the
@@ -1171,7 +1171,7 @@ mod fast_lane_tests {
     #[test]
     fn the_box_payload_token_still_traps_on_a_wrong_t() {
         let mut vm = bare_vm();
-        let boxed = crate::heap::Opaque::alloc(&mut vm, 7i64).expect("alloc");
+        let boxed = crate::host::Opaque::alloc(&mut vm, 7i64).expect("alloc");
         let slot = Slot {
             r: boxed.handle().ptr(),
         };
@@ -1345,7 +1345,7 @@ mod return_lane_tests {
         let mut hosts = HostRegistry::new();
         crate::register!(hosts, "t::probe", () -> Option<Opaque<i64>>,
             move |vm: &mut Vm| {
-                let b = crate::heap::Opaque::alloc(vm, 7i64)?;
+                let b = crate::host::Opaque::alloc(vm, 7i64)?;
                 p2.set(b.handle().ptr() as usize);
                 Ok(Some(b))
             },
