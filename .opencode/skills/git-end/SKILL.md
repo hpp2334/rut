@@ -1,0 +1,242 @@
+---
+name: Git End
+description: EXPLICIT USER REQUEST ONLY — finish the CURRENT branch by rebasing it onto the latest main and squash-merging it into main as one linear commit. Use only when the user asks for this by name ("use git-end") or in their own words ("rebase and squash-merge this branch"); never infer it from "finish", "merge", or a branch merely being ready. It demands a clean tree and a non-main branch; fetches `origin main` (or the sole remote's main; stops if a configured remote cannot be fetched, uses local `main` only in a remote-less repo); fast-forwards local main when the remote is ahead, uses local main when it is ahead, stops when they diverge; rebases with `--rebase-merges`; squash-merges on main using the supplied message, else a single commit's message, else one asked question; verifies the squash commit is single-parent and its tree equals the branch tip; then reports every sha. It never pushes, deletes the branch, runs gates, resolves conflicts (a conflict aborts the rebase), or bypasses hooks.
+---
+
+# Git End
+
+## Invocation gate
+
+Run only when the user explicitly asks to **end the current branch** this
+way — by the skill's name ("use git-end") or by describing exactly this
+ritual ("rebase this onto latest main and squash-merge it"). It is
+destructive to the local `main` pointer and rewrites the branch's base;
+convenience words ("finish", "land it", "merge") without the explicit
+ask are not enough. If the ask is ambiguous, ask one question before
+touching anything.
+
+The invocation may carry the squash commit message, e.g.
+`use git-end — feat(lang): the one-name law`. If present, that text is
+the commit message; use it verbatim.
+
+## The law
+
+**Rebase, then squash; `main` moves once, forward.**
+
+1. **The current branch is the subject.** It must be a real branch —
+   not detached, not `main` — with a clean working tree. This skill never
+   stashes, never commits your other work, and never resolves conflicts.
+2. **"Latest main" is the newest main that exists locally.** After a
+   bounded fetch, local `main` may be fast-forwarded to the fetched
+   `<remote>/main`; when local `main` is ahead, it is already the
+   newest; when the two diverge, the skill stops — reconciling `main`
+   is a human act.
+3. **The rebase happens on the feature branch, onto `main`.** Use
+   `--rebase-merges` so merge commits on the branch cannot silently drop
+   content. Any conflict aborts the rebase and restores the branch.
+4. **The squash merge happens on `main`, as exactly one commit.** The
+   commit's parent is the pre-merge `main`; the commit's tree must equal
+   the rebased branch tip's tree. No merge commit, no second commit.
+5. **The skill never pushes, never deletes the branch, and never skips
+   hooks.** The branch tip is preserved; the local-only result and its
+   shas are reported so the user decides what happens next.
+
+## Workflow
+
+### 1. Preflight (read-only, no mutations)
+
+From the current CWD:
+
+```sh
+git rev-parse --show-toplevel              # must succeed
+BRANCH=$(git symbolic-ref --quiet --short HEAD)   # empty = detached
+test "$BRANCH" != "main"                   # on main = nothing to end
+git status --porcelain                     # must be empty
+git show-ref --verify --quiet refs/heads/main      # local main must exist
+```
+
+Stop and report, without changing anything, when:
+
+- the directory is not a git repository, or HEAD is detached;
+- the current branch is `main`;
+- the working tree is dirty (staged, unstaged or untracked). Do NOT
+  stash — tell the user to commit or stash and rerun;
+- a rebase, merge, cherry-pick or revert is already in progress
+  (`MERGE_HEAD`, `CHERRY_PICK_HEAD`, `REVERT_HEAD`, or an existing
+  `rebase-merge/` / `rebase-apply/` under `git rev-parse --git-path`);
+- local `main` does not exist;
+- another worktree has `main` checked out (`git worktree list
+  --porcelain`): switching to it here would fail. Report that path.
+
+Record the pre-rebase tip now — it is the branch's recovery point:
+
+```sh
+OLD_TIP=$(git rev-parse HEAD)
+```
+
+### 2. Resolve the latest main
+
+```sh
+git remote                       # origin if present, else the sole remote
+timeout 60 git fetch "$REMOTE" main   # bounded: auth/network must not stall
+git rev-parse --verify --quiet "$REMOTE/main^{commit}"
+```
+
+- **No remote configured** → `main` is local; record that this repo has
+  no remote and continue.
+- **A remote is selected but the fetch fails, or it has no `main`** →
+  stop and report. Do not claim "latest" from a stale ref.
+- `<remote>/main` exists → compare it with local `main`:
+
+| Relation | Action |
+| --- | --- |
+| `main` is an ancestor of `<remote>/main` (or equal) | Fast-forward local `main` to `<remote>/main`: `git branch -f main "$REMOTE/main"` (refuses if checked out elsewhere — then stop). |
+| `<remote>/main` is an ancestor of local `main` | Local is ahead (unpushed); keep it. Record "local main is N commits ahead of `<remote>/main`". |
+| Diverged (neither is an ancestor) | Stop and report; a human must reconcile `main`. |
+
+Pin the integration target once, after any fast-forward:
+
+```sh
+MAIN_SHA=$(git rev-parse main)
+```
+
+Ancestry checks: `git merge-base --is-ancestor <a> <b>` (exit 0 = `a`
+is an ancestor of `b`).
+
+### 3. Settle the squash commit message
+
+Resolve it **before** any rebase, so a missing message stops with the
+repository untouched:
+
+1. A message carried in the invocation → use it verbatim.
+2. Else, if the branch is exactly one commit ahead of `main`
+   (`git rev-list --count main..HEAD` = 1) → use that commit's full
+   message (`git log -1 --format=%B`).
+3. Else ask one question with the question tool, showing the branch's
+   commit subjects (`git log --format='%h %s' main..HEAD`). The answer is
+   the squash message, subject first, optional body after a blank line.
+   A blank/declined answer stops the run — never invent a message.
+
+Do not invent changelog prose: the message is the user's voice, and the
+body they give (or the single commit's message) is used exactly.
+
+### 4. Rebase the current branch onto main
+
+```sh
+git rebase --rebase-merges "$MAIN_SHA"
+```
+
+- **Conflict or any rebase failure:** capture the unmerged paths
+  (`git diff --name-only --diff-filter=U`), run `git rebase --abort`,
+  verify `git rev-parse HEAD` is back at `OLD_TIP`, and stop with the
+  paths in the report. Never hand-resolve a conflict here.
+- **Success:** `REBASED_TIP=$(git rev-parse HEAD)`, and record what is
+  about to land (`SQUASHED_COUNT=$(git rev-list --count
+  "$MAIN_SHA".."$REBASED_TIP")`, `SUBJECTS=$(git log
+  --format='%h %s' "$MAIN_SHA".."$REBASED_TIP")`). Then stop and report
+  "nothing to squash" if either:
+  - `SQUASHED_COUNT` is 0 (the rebase dropped every commit as already
+    upstream), or
+  - `git diff --quiet main HEAD` succeeds (the branch's tree already
+    matches `main` — e.g. its content was squash-merged before).
+  In both cases the branch was rebased; no merge is attempted, and the
+  branch is not reset.
+
+### 5. Squash-merge onto main
+
+The tree is clean and the current branch is the rebased one. Keep the
+message resolved in step 3 exactly — a quoted heredoc preserves its
+newlines.
+
+```sh
+test -z "$(git status --porcelain)"          # still clean before switching
+git switch main
+test "$(git rev-parse main)" = "$MAIN_SHA"   # main did not move
+git merge --squash "$BRANCH"                 # stages, does not commit
+```
+
+Then check the staged result, and commit only when it is non-empty:
+
+```sh
+git diff --cached --quiet && echo "nothing staged"   # handle as "nothing to land"
+git commit -F - <<'MSG'
+<the resolved message, verbatim>
+MSG
+```
+
+Handle the three failure shapes, each restoring `main` to `MAIN_SHA`
+with `git reset --hard "$MAIN_SHA"`:
+
+- the merge itself fails (conflict / unstaged state) — capture the
+  conflicted paths first;
+- `git diff --cached --quiet` succeeds — nothing new to land (already
+  applied);
+- the commit fails (hook rejection, signing failure) — report the hook
+  output's first failure line. **Never pass `--no-verify`,
+  `--no-gpg-sign`, or otherwise bypass a hook.** The branch tip still
+  holds the work.
+
+On success, record `NEW_SHA=$(git rev-parse HEAD)`.
+
+### 6. Verify, then report
+
+Run every check; a failure is reported, never repaired by rewriting:
+
+```sh
+test "$(git rev-parse "$NEW_SHA^")" = "$MAIN_SHA"       # single parent = pre-merge main
+test "$(git rev-list --count --merges "$MAIN_SHA..$NEW_SHA")" = 0
+git diff --quiet "$BRANCH" "$NEW_SHA"                   # landed tree == branch tree
+git status --porcelain                                   # clean
+```
+
+If the tree comparison fails (typically a formatting hook changed the
+content), report the divergence with `git diff --stat "$BRANCH" "$NEW_SHA"`
+and leave the commit in place — do not reset or amend it. Hooks that
+created leftover untracked files are reported untouched.
+
+Report:
+
+```text
+Branch:    <BRANCH>  (pre-rebase tip <OLD_TIP> → rebased tip <REBASED_TIP>)
+Main:      <MAIN_SHA> → <NEW_SHA>  (single squash commit)
+Squashed:  <SQUASHED_COUNT> commits — <SUBJECTS>
+Message:   <first line used>
+Remote:    local main is <N> ahead of <remote>/main; NOT pushed
+Tree:      main tree == branch tip tree; working tree clean
+Not done:  no push, no branch deletion, no gate run, no conflict resolution
+```
+
+## Decision table
+
+| Observation | Action |
+| --- | --- |
+| Invocation lacks the explicit end-this-branch ask | Ask one clarifying question; touch nothing. |
+| Detached HEAD, or current branch is `main` | Stop, report. |
+| Dirty working tree | Stop; never stash; ask the user to commit/stash and rerun. |
+| Rebase/merge/cherry-pick/revert in progress | Stop, report. |
+| Local `main` missing | Stop, report. |
+| `main` checked out in another worktree | Stop, name the worktree path. |
+| No remote configured | Use local `main`; record it. |
+| Configured remote's fetch fails, or it has no `main` | Stop; stale main is not "latest". |
+| Local main behind `<remote>/main` | Fast-forward local main, then rebase onto it. |
+| Local main ahead of `<remote>/main` | Use local main; record the unpushed count. |
+| Local main and `<remote>/main` diverged | Stop; human reconciliation required. |
+| Multiple commits and no message supplied | Ask once; blank answer = stop, untouched. |
+| Rebase conflict/failure | Record unmerged paths, `git rebase --abort`, stop. |
+| Rebase leaves nothing ahead / tree already matches main | Report "nothing to squash"; do not merge or reset. |
+| Squash stages nothing | `git reset --hard "$MAIN_SHA"` on main, stop. |
+| Commit hook/signing fails | `git reset --hard "$MAIN_SHA"` on main, stop; branch preserved. |
+| Post-merge tree check fails | Report the diff; leave the landed commit alone. |
+| User asks for a push in the same breath | Out of scope: finish locally, report, let the user push explicitly. |
+
+## Out of scope
+
+- Pushing `main` (or the branch), tagging, or opening/reviewing PRs.
+- Deleting or renaming the feature branch; rewriting or amending the
+  squash commit.
+- Resolving rebase or merge conflicts, stash handling, or touching a
+  dirty tree.
+- Running the gates (`cargo fmt`, clippy, nextest, book, pack-std …);
+  the caller confirms the branch is green before ending it.
+- Editing source, docs, plans, or `~/.opencode/plan/QUEUE.md`.
+- Worktrees/clones/`cd`: the ritual happens in the current worktree.
