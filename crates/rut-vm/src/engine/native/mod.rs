@@ -2,7 +2,7 @@
 //! the string/formatting natives, `array.rs` the sequence
 //! length/window/push/pop, `bytes.rs` the buffer copy + join. The trace
 //! snapshot and the engine's built-in host rows now live with their host
-//! ring homes (`interp::trace`, `host::builtin`).
+//! ring homes (`engine::trace`, `host::builtin`).
 use super::*;
 
 mod array;

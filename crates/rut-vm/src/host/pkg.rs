@@ -9,9 +9,9 @@ use std::collections::BTreeMap;
 
 use rut_core::types::TypeId;
 
+use crate::engine::Ctx;
 use crate::host::handler::HostHandler;
 use crate::host::registry::{ExpectedHostFns, HostBinding};
-use crate::interp::host_abi::Ctx;
 
 /// One host pkg's binding set. Rows register under UNPREFIXED names —
 /// bare (`"connect"`) or scope-relative path-qualified

@@ -2,9 +2,11 @@
 //! minted `#hframe@probe` frame, and the mini sleep fixture's timer lane —
 //! the compiler's `ensure_host_async` mint spelled by hand, so a REAL
 //! parked host future exists without a compiled program.
+use crate::engine::Vm;
 use crate::heap::{OpaqueRef, Slot, Trap, TrapKind};
+use crate::host::completer::Completer;
 use crate::host::convert::value_in;
-use crate::interp::{Completer, HostRegistry, Vm};
+use crate::host::registry::HostRegistry;
 use crate::testing::boot;
 use crate::Value;
 use rut_core::async_frame as af;

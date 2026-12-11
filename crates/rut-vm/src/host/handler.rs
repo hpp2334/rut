@@ -9,12 +9,12 @@ use rut_core::types::{
     TY_U32, TY_U64, TY_U8,
 };
 
+use crate::engine::Ctx;
+use crate::engine::Vm;
 use crate::heap::{cell_of, OpaqueRef, Slot, Trap, TrapKind};
 use crate::host::registry::HostSig;
 use crate::host::ret::{bytes_view, expect_kind, narrow_i64, Ret};
 use crate::host::Opaque;
-use crate::interp::host_abi::Ctx;
-use crate::interp::Vm;
 
 // ---- the magic handler: the fn's Rust shape IS
 // the .d.rut row — params/ret derive the signature, the adapter IS the

@@ -2,7 +2,7 @@
 //! retires the frame, and `run_until_idle` reaches `Drained` on the
 //! emptying lots alone.
 use super::fixture::HostMachine;
-use crate::interp::{Idle, Wait};
+use crate::engine::{Idle, Wait};
 use rut_core::async_frame as af;
 
 /// Post-abort accounting: `cancel` flags the frame and

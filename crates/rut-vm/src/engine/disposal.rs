@@ -11,8 +11,8 @@
 
 use rut_core::types::{TyKind, TypeId};
 
+use crate::engine::{RootRet, Vm};
 use crate::heap::{Slot, Trap, TrapKind};
-use crate::interp::{RootRet, Vm};
 
 /// The disposal struct's surface spelling — core's `DisposalContext`
 /// (the engine mints it per `[disposal]` call).

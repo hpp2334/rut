@@ -2,7 +2,7 @@
 //! parked-wake shapes, and `run_until_idle`'s deadline jump (with host work
 //! sharing the wait, and the settle-first ordering).
 use super::fixture::HostMachine;
-use crate::interp::{Idle, Wait};
+use crate::engine::{Idle, Wait};
 use crate::testing::bare_vm;
 use rut_core::async_frame as af;
 use std::time::{Duration, Instant};

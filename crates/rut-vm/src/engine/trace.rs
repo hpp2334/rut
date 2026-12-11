@@ -9,8 +9,8 @@
 //! host box behind `StackTrace`'s hidden slot; the engine's `core` rows
 //! are its only readers.
 
+use crate::engine::Vm;
 use crate::heap::{TraceFrame, Trap, TrapKind};
-use crate::interp::Vm;
 
 /// The `TraceBox` payload: the captured frames, innermost first, and
 /// nothing else (symbolication is per-read against the loaded program).

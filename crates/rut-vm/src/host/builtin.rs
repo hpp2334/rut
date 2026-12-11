@@ -8,7 +8,7 @@
 //! `builtin` scope as pre-bound.
 //!
 //! The payloads are the opaque boxes the hidden slot carries:
-//! [`TraceBox`](crate::interp::trace::TraceBox) (the raw frame walk),
+//! [`TraceBox`](crate::engine::trace::TraceBox) (the raw frame walk),
 //! [`WeakBox`](crate::heap::WeakBox) (a weak side cell), [`DisposeBox`]
 //! (a drain token). The async lane's `FrameBox` (`Future`'s slot) and
 //! `CtxBox` (`RunContext`'s slot) are the store's RUT-value boxes over
@@ -18,12 +18,12 @@
 
 use rut_core::async_frame::{CANCELLED_FIELD, STATE_FIELD};
 
+use crate::engine::disposal::DisposeBox;
+use crate::engine::trace::{self, TraceBox};
+use crate::engine::Vm;
 use crate::heap::{OpaqueRef, Slot, Trap, TrapKind};
 use crate::host::pkg::HostPkg;
 use crate::host::Opaque;
-use crate::interp::disposal::DisposeBox;
-use crate::interp::trace::{self, TraceBox};
-use crate::interp::Vm;
 
 /// The package's registration scope — the manifest name.
 pub(crate) const SCOPE: &str = rut_core::sym::ENGINE_PKG;

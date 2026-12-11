@@ -17,10 +17,10 @@ use rut_core::types::{
     TY_OPT_BYTES, TY_OPT_OPAQUE, TY_OPT_STR, TY_STR, TY_U16, TY_U32, TY_U64, TY_U8,
 };
 
+use crate::engine::Vm;
 use crate::heap::{cell_of, CellData, OpaqueRef, Slot, Trap, TrapKind};
 use crate::host::Opaque;
 use crate::host::Value;
-use crate::interp::Vm;
 
 /// A rut → Rust conversion: read a slot under its declared type.
 /// `declared` is program-relative (the export's/field's own id), so the

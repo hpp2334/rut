@@ -6,9 +6,9 @@ use std::any::Any;
 use std::cell::Cell;
 use std::marker::PhantomData;
 
+use crate::engine::Vm;
 use crate::heap::store::{OpaqueEntry, BORROW_MUT};
 use crate::heap::{Heap, HostPayload, OpaqueRef, Trap, TrapKind};
-use crate::interp::Vm;
 
 /// The host's typed view over a store entry: `alloc`
 /// news any `'static` Rust value into the store (no finalize hook —

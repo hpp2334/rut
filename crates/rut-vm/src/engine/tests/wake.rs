@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use crate::interp::wake::HostWakes;
+use crate::engine::wake::HostWakes;
 use crate::interp::{Completer, FAILED, READY};
 
 /// bump() increments the generation, and a waiter parked on the

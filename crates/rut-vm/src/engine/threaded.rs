@@ -159,7 +159,7 @@ impl Machine for Vm {
         let f = &self.prog.funcs[self.cur_func as usize];
         ThreadState {
             code: f.code.as_ptr(),
-            tags: self.op_tags[self.cur_func as usize].as_ptr(),
+            tags: self.image.op_tags[self.cur_func as usize].as_ptr(),
             regs: self.cur_regs.as_mut_ptr(),
             pc: self.cur_pc,
             fuel: self
@@ -195,7 +195,7 @@ impl Machine for Vm {
         let f = &self.prog.funcs[self.cur_func as usize];
         (
             f.code.as_ptr(),
-            self.op_tags[self.cur_func as usize].as_ptr(),
+            self.image.op_tags[self.cur_func as usize].as_ptr(),
             self.cur_regs.as_mut_ptr(),
             self.cur_pc,
         )

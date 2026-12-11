@@ -7,10 +7,10 @@ use rut_core::types::{
     FieldInfo, FieldVis, RutType, TyKind, TypeTable, TY_BOOL, TY_NIL, TY_OPAQUE, TY_STR, TY_U32,
 };
 
+use crate::engine::Vm;
 use crate::heap::Slot;
 use crate::host::builtin::{weak_new_row, weak_upgrade_row};
 use crate::host::registry::{ExpectedHostFns, HostRegistry};
-use crate::interp::Vm;
 
 /// A program carrying one engine frame type and the builtin
 /// `Future<i32>` struct row — the two shapes the mint/unbox lane

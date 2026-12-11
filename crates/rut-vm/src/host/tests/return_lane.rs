@@ -11,11 +11,11 @@ use rut_core::types::{
     TypeId, TY_BYTES, TY_I32, TY_NIL, TY_OPT_BYTES, TY_OPT_OPAQUE, TY_OPT_STR, TY_STR,
 };
 
+use crate::engine::Vm;
 use crate::heap::{OpaqueRef, Slot, Trap};
 use crate::host::registry::HostRegistry;
 use crate::host::ret::Ret;
 use crate::host::Opaque;
-use crate::interp::Vm;
 
 /// `unwrap_err` for the trap channel (the fast-lane tests' helper)
 fn err_of<T>(r: Result<T, Trap>) -> Trap {

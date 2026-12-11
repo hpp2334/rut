@@ -2,7 +2,7 @@
 //! arm, spurious-wake tolerance, and the trap paths (a failed settle and a
 //! detached future's failure leaving other frames pending).
 use super::fixture::HostMachine;
-use crate::interp::{Idle, Wait};
+use crate::engine::{Idle, Wait};
 use rut_core::async_frame as af;
 use std::time::{Duration, Instant};
 

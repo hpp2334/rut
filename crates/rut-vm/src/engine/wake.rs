@@ -1,5 +1,5 @@
 //! The machine's wake cell: a generation counter that answers "a host future
-//! settled since you last looked". Every [`Completer`](crate::interp::Completer)
+//! settled since you last looked". Every `Completer`
 //! is wired to the ONE cell of its machine (the registry's, carried onto the
 //! `Vm`) — a `complete`/`fail` bumps the generation and notifies AFTER the
 //! settle, so a driving loop that parks on [`HostWakes::wait_since`] wakes
@@ -13,13 +13,13 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 /// The machine's wake cell: a generation counter that answers "a host
-/// future settled since you last looked". Every [`Completer`](crate::interp::Completer) is wired
+/// future settled since you last looked". Every `Completer` is wired
 /// to the ONE cell of its machine (the registry's, carried onto the
-/// [`Vm`](crate::interp::Vm) — a `complete`/`fail` bumps the generation and notifies
+/// [`Vm`](crate::engine::Vm) — a `complete`/`fail` bumps the generation and notifies
 /// AFTER the settle, so a driving loop that parks on
 /// [`HostWakes::wait_since`] wakes only to work worth doing (the
 /// run-waits-host-futures lane's substrate; the driving protocol is
-/// [`Vm::run_until_idle`](crate::interp::Vm::run_until_idle)).
+/// [`Vm::run_until_idle`](crate::engine::Vm::run_until_idle)).
 ///
 /// One cell per machine, shared by every host future in it — a future
 /// settling without a bump is structurally impossible (the old

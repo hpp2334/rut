@@ -7,9 +7,9 @@ use std::sync::Arc;
 
 use rut_core::binary::Program;
 
+use crate::engine::Vm;
 use crate::host::completer::Completer;
 use crate::host::registry::HostRegistry;
-use crate::interp::Vm;
 
 /// One cell per machine: the registry's Arc and the Vm's Arc are
 /// the same object — the builder carries the registry's cell onto

@@ -3,12 +3,12 @@
 //! ref traps, the borrows' cell-kind match, the owned copies, the prim
 //! bit-fidelity — and the fast/checked split itself.
 
+use crate::engine::Ctx;
+use crate::engine::Vm;
 use crate::heap::OpaqueRef;
 use crate::heap::{Slot, Trap, TrapKind};
 use crate::host::handler::{Fallible, HostHandler, HostParam, Infallible};
 use crate::host::Opaque;
-use crate::interp::host_abi::Ctx;
-use crate::interp::Vm;
 use crate::testing::bare_vm;
 
 /// Drive the adapter itself (the HostSlot code pointer shape): box

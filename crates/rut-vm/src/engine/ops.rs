@@ -405,7 +405,7 @@ impl Vm {
         let c = self.heap.alloc_record_zeroed(ty, vals.len())?;
         if let CellData::Record { fields } = &cell_of(c).data {
             let mut fb = fields.borrow_mut();
-            for &i in &self.data_ref_fields[ty as usize] {
+            for &i in &self.image.data_ref_fields[ty as usize] {
                 let v = self.cur_regs[vals[i as usize] as usize];
                 self.heap.retain(v);
             }
@@ -631,7 +631,7 @@ impl Vm {
         // drops the array's reference at cell death. Opt-prim stores are
         // never ref-typed, and `alloc_array`'s Opt arm still declines the
         // incoming references.
-        if elem != TY_ANY && self.type_repr[elem as usize].is_ref() {
+        if elem != TY_ANY && self.image.type_repr[elem as usize].is_ref() {
             for &e in elems {
                 let v = self.cur_regs[e as usize];
                 self.heap.retain(v);

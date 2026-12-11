@@ -2,7 +2,7 @@
 //! settle that lands inside the call drains, and the deadline arm never
 //! parks (the wasm lane's contract).
 use super::fixture::HostMachine;
-use crate::interp::{Idle, Wait};
+use crate::engine::{Idle, Wait};
 use crate::testing::bare_vm;
 use rut_core::async_frame as af;
 use std::time::{Duration, Instant};

@@ -1,9 +1,9 @@
 //! The host pkg builders' contract tests: scope prefixing, the one-installer
 //! law, the declared/bound checks, and the async family expansion.
 
+use crate::engine::Vm;
 use crate::host::pkg::{HostPkg, HostPkgContext};
 use crate::host::registry::HostRegistry;
-use crate::interp::Vm;
 
 /// The declared shape of a pkg world: one scope with two rows
 /// (every row the pkg declares MUST be bound by its installer).

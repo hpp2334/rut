@@ -9,8 +9,8 @@
 //! only fires when the EMBEDDER passes the wrong shape).
 
 use super::Value;
+use crate::engine::{fits, Vm};
 use crate::heap::{cell_of, CellData, Heap, Slot};
-use crate::interp::{fits, Vm};
 use rut_core::binary::Program;
 use rut_core::types::{PrimTy, TyKind, TypeId};
 

@@ -6,8 +6,8 @@
 //! the VM trades in (threaded op handlers, vtables): a code pointer, a state
 //! word, and the frozen `is_ref` bit for the refcount law.
 
+use crate::engine::Vm;
 use crate::heap::Slot;
-use crate::interp::Vm;
 
 pub type Ctx = *const ();
 pub type HostCode = fn(&mut Vm, &[Slot], Ctx) -> Slot;

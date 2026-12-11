@@ -6,9 +6,9 @@
 //! the no-zero-value law) and never widen a match: the law is exact —
 //! the type id, plus the opt box (`Value::of_opt` is the one mint).
 
+use crate::engine::Vm;
 use crate::heap::{cell_of, CellData, KeyKind, KeyRef, KeyVal, OpaqueRef, Slot, Trap, TrapKind};
 use crate::host::pkg::HostPkg;
-use crate::interp::Vm;
 use rut_core::types::{arr_elem_repr, FieldVis, TypeId, TY_NIL, TY_OPAQUE};
 
 /// The kind ordinal a `TyKind` maps to — the order `Kind` spells in
@@ -284,13 +284,13 @@ fn reflect_value_at_row(vm: &mut Vm, v: OpaqueRef, i: i32) -> Result<Option<Opaq
     }
     if arr_elem_repr(&vm.prog.types, elem).opt_prim().is_some() {
         // a `[?prim]` backing: the mint answers the box or the flat nil
-        let minted = crate::interp::util::opt_elem_get(&vm.heap, cell, i as i64, elem)?;
+        let minted = crate::engine::util::opt_elem_get(&vm.heap, cell, i as i64, elem)?;
         if unsafe { minted.r }.is_null() {
             return Ok(None);
         }
         return Ok(Some(vm.seal_opaque(minted, elem)?));
     }
-    let item = match crate::interp::util::seq_get(cell, i as i64) {
+    let item = match crate::engine::util::seq_get(cell, i as i64) {
         Ok(s) => s,
         Err(_) => return Ok(None),
     };
@@ -459,7 +459,7 @@ fn reflect_value_get_row(vm: &mut Vm, v: OpaqueRef, want: u32) -> Result<Option<
             } else {
                 vm.prog.type_impls.iter().any(|&(r, i)| {
                     i == iface_id
-                        && crate::verify::spelling_same(&vm.prog.types, &vm.prog.interner, eff, r)
+                        && crate::image::spelling_same(&vm.prog.types, &vm.prog.interner, eff, r)
                 })
             };
             hit
@@ -469,8 +469,7 @@ fn reflect_value_get_row(vm: &mut Vm, v: OpaqueRef, want: u32) -> Result<Option<
         // requester's own declaration row — the same two-spelling shape.
         // The layout law decides.
         _ => {
-            eff == want
-                || crate::verify::spelling_same(&vm.prog.types, &vm.prog.interner, eff, want)
+            eff == want || crate::image::spelling_same(&vm.prog.types, &vm.prog.interner, eff, want)
         }
     };
     if !hit {
@@ -506,7 +505,7 @@ fn value_views(vm: &Vm, box_slot: Slot, what: &str) -> Result<Vec<(Slot, TypeId)
     };
     let mut out = Vec::with_capacity(n);
     for i in 0..n as i64 {
-        let item = crate::interp::util::seq_get(cell, i)?;
+        let item = crate::engine::util::seq_get(cell, i)?;
         let h = vm.record_field(item, 0).ok_or_else(|| {
             Trap::new(TrapKind::Invalid, "reflect: the Value view is short a slot")
         })?;
@@ -602,7 +601,7 @@ fn reflect_map_row(vm: &mut Vm, t: u32, pairs: OpaqueRef) -> Result<Option<Opaqu
     };
     let build = |vm: &mut Vm| -> Result<bool, Trap> {
         for i in 0..n as i64 {
-            let pair = crate::interp::util::seq_get(cell, i)?;
+            let pair = crate::engine::util::seq_get(cell, i)?;
             // each half is a `Value` record; the box rides its field 0
             let half = |vm: &Vm, pair: Slot, f: usize| -> Result<Slot, Trap> {
                 let value = vm.record_field(pair, f).ok_or_else(|| {
@@ -960,7 +959,7 @@ fn reflect_dispatch_row(
         // the raw-id equality alone would refuse the toolchain's own
         // carried copies
         if payload_ty != params[i]
-            && !crate::verify::spelling_same(
+            && !crate::image::spelling_same(
                 &vm.prog.types,
                 &vm.prog.interner,
                 payload_ty,

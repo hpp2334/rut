@@ -3,11 +3,12 @@
 //! other way. Its residents are the tagged wire type ([`value::Value`]), its
 //! slot conversion ([`convert`]), the typed boundary ([`ret`], [`args`],
 //! [`handler`]), the registry/pkg builders ([`registry`], [`pkg`]), the
-//! completer ([`completer`]), the typed call doors ([`call`]), the host's
-//! typed view over a store entry ([`opaque::Opaque`]), and the engine-owned
-//! rows ([`builtin`], [`reflect`]).
+//! completer ([`completer`]), the typed call doors ([`call`]), the boot
+//! door and host join ([`boot`]), the host's typed view over a store entry
+//! ([`opaque::Opaque`]), and the engine-owned rows ([`builtin`], [`reflect`]).
 
 pub(crate) mod args;
+pub(crate) mod boot;
 pub(crate) mod builtin;
 pub(crate) mod call;
 pub(crate) mod completer;

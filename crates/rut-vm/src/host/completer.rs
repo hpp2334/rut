@@ -31,11 +31,11 @@ use std::sync::{Arc, Mutex};
 
 use rut_core::types::{TypeId, TY_OPAQUE};
 
+use crate::engine::HostWakesHandle;
+use crate::engine::Vm;
 use crate::heap::{Slot, Trap, TrapKind};
 use crate::host::ret::{expect_kind, Ret};
 use crate::host::Opaque;
-use crate::interp::wake::HostWakesHandle;
-use crate::interp::Vm;
 
 /// The probe's wire values — `<name>__yield`'s answer and the
 /// completer's state word.

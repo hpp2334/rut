@@ -26,7 +26,7 @@ impl Vm {
     /// materializes, both operands' window bytes copy out (views
     /// flatten to owned). recv = the first operand, args = [the
     /// second], dst = the fresh buffer.
-    pub(in crate::interp) fn nat_bytes_concat(
+    pub(in crate::engine) fn nat_bytes_concat(
         &mut self,
         recv: Option<Reg>,
         args: &[Reg],
@@ -51,7 +51,7 @@ impl Vm {
     /// explicit, import-gated name; the strict decode rides
     /// `Op::DecodeUtf8`, which needs the error channel a nat cannot
     /// carry). recv = the bytes, no args.
-    pub(in crate::interp) fn nat_decode_utf8_lossy(
+    pub(in crate::engine) fn nat_decode_utf8_lossy(
         &mut self,
         recv: Option<Reg>,
         dst: Option<Reg>,

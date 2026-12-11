@@ -14,10 +14,10 @@ use std::collections::{BTreeMap, HashMap};
 
 use rut_core::types::TypeId;
 
+use crate::engine::{Ctx, HostCode};
+use crate::engine::{HostWakes, HostWakesHandle};
 use crate::host::handler::HostHandler;
 use crate::host::pkg::{HostPkg, HostPkgContext};
-use crate::interp::host_abi::{Ctx, HostCode};
-use crate::interp::wake::{HostWakes, HostWakesHandle};
 
 /// A binding's signature — a fixed array, no heap: max host arity 8 is
 /// the boundary's own law (tuples cap at arity 8). DERIVED from the

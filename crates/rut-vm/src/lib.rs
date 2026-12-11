@@ -1,12 +1,15 @@
 //! rut-vm — the execution crate: the RC heap with Slot /
-//! Value / Trap, the load-time verifier (RFC
-//! 0033 §2), and the interpreter with fuel+heap budgets.
+//! Value / Trap, the load-time verifier (now the image's gate), and the
+//! interpreter with fuel+heap budgets.
+//!
+//! Four rings behind two public faces: `heap` (the value vocabulary) and
+//! [`interp`] (the machine API). `image`, `engine`, and `host` are private.
 
+mod engine;
 pub mod heap;
-pub mod interp;
-
 mod host;
-pub(crate) mod verify;
+mod image;
+pub mod interp;
 
 #[cfg(test)]
 pub(crate) mod testing;
@@ -14,6 +17,6 @@ pub(crate) mod testing;
 pub use heap::{HostPayload, OpaqueRef, Slot, Trap, TrapKind};
 pub use host::{Opaque, Value};
 pub use interp::{
-    builder::{IntoVmParts, VmBuilder, VmError, VmErrorKind, VmParts},
-    Completer, HostPkg, HostPkgContext, HostWakes, HostWakesHandle, FAILED, PENDING, READY,
+    Completer, HostPkg, HostPkgContext, HostWakes, HostWakesHandle, IntoVmParts, VmBuilder,
+    VmError, VmErrorKind, VmParts, FAILED, PENDING, READY,
 };
