@@ -116,7 +116,7 @@ fn a_future_frame_dies_with_its_struct_cell() {
         base,
         "the frame died WITH the struct cell (no leaked frame reference)"
     );
-    assert_eq!(vm.heap.arena_store().live(), 0, "no box survives");
+    assert_eq!(vm.heap.opaque_live(), 0, "no box survives");
 }
 
 /// The `builtin` scope is seeded by the VM and pre-bound: an embedder's

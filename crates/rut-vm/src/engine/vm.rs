@@ -159,13 +159,6 @@ impl Vm {
         self.heap.charge_public(bytes)
     }
 
-    /// Take the trap the last host body recorded — the test-visible twin of
-    /// the dispatch check (`call_host`/`call_host_entry` take it themselves).
-    #[cfg(test)]
-    pub(crate) fn take_host_trap(&mut self) -> Option<Trap> {
-        self.host_trap.take()
-    }
-
     /// The virtual clock (deterministic tests: hosts advance it; the
     /// sleep future's yield arms deadlines against it).
     pub fn now_ms(&self) -> u64 {

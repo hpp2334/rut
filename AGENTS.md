@@ -242,6 +242,44 @@ pipeline lives in the `Doc`.
   └── doc/                  Document, classifier, symbols, line index
   ```
 
+## rut-vm rings: heap ← image ← engine ← host
+
+`crates/rut-vm` is four rings behind two public faces (`heap` — the
+value vocabulary, `interp` — the machine API); the heap face is the
+ring-0 vocabulary, the other three rings are private:
+
+- `heap/` (ring 0) owns bytes and death: `Slot`, `Trap`, cells, the
+  arena, blocks, the keyed table, the opaque store, the `Heap`
+  manager. It never names `Program`, `Image`, `Vm`, or a host type.
+- `image/` (ring 1) turns a `Program` into the precomputed executable
+  image. It owns the load gate: `Image::build` verifies first, then
+  precomputes (`type_repr`, `ref_regs`, `data_ref_fields`, `op_tags`,
+  the async scans). It never names `Vm`.
+- `engine/` (ring 2) is the machine: `Vm`, frames, op bodies,
+  natives, the async driving loop, disposal, traces, and the raw
+  `RootRet`. It speaks `Slot` only — never `Value`, `Ret`,
+  `HostRegistry`, `HostPkg`, `Completer`, or `Opaque<T>`.
+- `host/` (ring 3) is the embedder ABI: `Value`, the typed boundary,
+  the registry/pkg/completer, the engine-owned rows, the boot join,
+  and the builder.
+
+Dependencies point one way: `heap` ← `image` ← `engine` ← `host`.
+`interp.rs` is the machine face (`pub use` only, never a ring).
+`engine`/`host` are private modules; `heap` exposes only the value
+vocabulary.
+
+**The load gate law:** no `Image` and no `Vm` exists over an
+unverified `Program`. `Image::build` runs the `pub(crate)` verifier
+first; `Vm::boot` only takes an `Image`; the builder is the only load
+door. There is no public `verify` function — an embedder calls
+`Vm::builder()…build()` and cannot forget the gate. A refusal carries
+`VmErrorKind::Verify`, a boot failure `VmErrorKind::Boot`.
+
+Within a ring, one file is one concern and `mod.rs` is a surface
+(module decls + re-exports + the ring's primary type) — never a
+catch-all. Tests are sibling files (`tests.rs`/`tests/`), never
+inline in a production file.
+
 ## Source-only program law: one artifact, source compiles
 
 The source zip is the ONLY package artifact. A program — in the tree, in

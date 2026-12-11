@@ -47,7 +47,7 @@ fn finalize_runs_before_the_box_drop_at_rc0() {
     drop(b);
     assert!(fin.get(), "the finalize hook ran at entry death");
     assert!(dropped.get(), "the payload's Drop ran with it");
-    assert_eq!(vm.heap.arena_store().live(), 0, "the entry is gone");
+    assert_eq!(vm.heap.opaque_live(), 0, "the entry is gone");
 }
 
 #[test]
@@ -67,7 +67,7 @@ fn plain_alloc_still_drops_deterministically_without_a_hook() {
         dropped.get(),
         "plain alloc: the Box's own Drop is the destructor"
     );
-    assert_eq!(vm.heap.arena_store().live(), 0);
+    assert_eq!(vm.heap.opaque_live(), 0);
 }
 
 #[test]
@@ -77,9 +77,9 @@ fn the_view_holds_an_rc_and_clones_share_the_entry() {
     let c = b.clone();
     assert_eq!(b.handle(), c.handle(), "identity: the same entry");
     drop(b);
-    assert_eq!(vm.heap.arena_store().live(), 1, "c still pins the entry");
+    assert_eq!(vm.heap.opaque_live(), 1, "c still pins the entry");
     drop(c);
-    assert_eq!(vm.heap.arena_store().live(), 0, "rc-0 frees the entry");
+    assert_eq!(vm.heap.opaque_live(), 0, "rc-0 frees the entry");
 }
 
 #[test]
@@ -138,9 +138,9 @@ fn rut_entry_death_releases_the_held_cell() {
     let boxed = vm.heap.alloc_opaque(s, rut_core::types::TY_STR).unwrap();
     let h = vm.heap.opaque_handle_take(unsafe { boxed.r });
     let minted = vm.heap_usage() - base;
-    assert_eq!(vm.heap.arena_store().live(), 1);
+    assert_eq!(vm.heap.opaque_live(), 1);
     drop(h);
-    assert_eq!(vm.heap.arena_store().live(), 0, "the entry died");
+    assert_eq!(vm.heap.opaque_live(), 0, "the entry died");
     assert_eq!(
         vm.heap_usage(),
         base,

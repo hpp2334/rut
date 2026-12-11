@@ -1,5 +1,6 @@
 //! The host ring's test modules.
 
+mod boot;
 mod builtin;
 mod completer;
 mod drive;

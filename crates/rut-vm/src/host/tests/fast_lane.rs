@@ -3,25 +3,57 @@
 //! ref traps, the borrows' cell-kind match, the owned copies, the prim
 //! bit-fidelity — and the fast/checked split itself.
 
-use crate::engine::Ctx;
+use rut_core::binary::{FuncCode, Program};
+use rut_core::types::{TypeId, TypeTable, TY_I64, TY_NIL, TY_OPAQUE};
+
 use crate::engine::Vm;
 use crate::heap::OpaqueRef;
 use crate::heap::{Slot, Trap, TrapKind};
-use crate::host::handler::{Fallible, HostHandler, HostParam, Infallible};
+use crate::host::handler::HostParam;
+use crate::host::registry::HostRegistry;
 use crate::host::Opaque;
 use crate::testing::bare_vm;
 
-/// Drive the adapter itself (the HostSlot code pointer shape): box
-/// the body, call its `entry` with the given snapshot. `F` solves
-/// the fallibility marker, so both adapter families get exercised.
-fn entry_of<F, P, R, K>(vm: &mut Vm, f: F, slots: &[Slot]) -> Slot
-where
-    F: HostHandler<(P,), R, K>,
-{
-    let boxed = Box::new(f);
-    let ctx = &*boxed as *const F as Ctx;
-    std::mem::forget(boxed); // test-scoped leak: ctx must stay live
-    F::entry(vm, slots, ctx)
+/// A VM whose `funcs[1]`/`funcs[2]` are host thunks (`t::f`/`t::g`),
+/// each taking one `param` and answering `i64`; `funcs[0]` is a trivial
+/// returning caller frame. The bodies are joined from `hosts`.
+fn vm_with_pair(param: TypeId, hosts: HostRegistry) -> Vm {
+    let mut prog = Program {
+        types: TypeTable::boot(),
+        ..Program::default()
+    };
+    let host_f = prog.interner.intern("t::f");
+    let host_g = prog.interner.intern("t::g");
+    let main = FuncCode {
+        name: prog.interner.intern("main"),
+        params: Vec::new(),
+        ret: TY_NIL,
+        n_captures: 0,
+        regs: Vec::new(),
+        argv: Vec::new(),
+        labels: Vec::new(),
+        code: vec![rut_core::ops::Op::Ret { val: None }],
+        spans: Vec::new(),
+        pos: Vec::new(),
+        host_id: None,
+    };
+    prog.funcs.push(main);
+    for (name, host) in [("f", host_f), ("g", host_g)] {
+        prog.funcs.push(FuncCode {
+            name: prog.interner.intern(name),
+            params: vec![param],
+            ret: TY_I64,
+            n_captures: 0,
+            regs: Vec::new(),
+            argv: Vec::new(),
+            labels: Vec::new(),
+            code: Vec::new(),
+            spans: Vec::new(),
+            pos: Vec::new(),
+            host_id: Some(host),
+        });
+    }
+    crate::testing::boot(prog, hosts)
 }
 
 #[test]
@@ -104,27 +136,22 @@ fn a_nil_ref_param_still_traps() {
 
 #[test]
 fn the_nil_trap_fires_through_both_adapters() {
-    // the full entry shape: fallible AND infallible bodies, one nil
-    // snapshot slot — the macro plumbing reports the fast read's Err
+    // the full crossing: fallible AND infallible bodies, one nil argument
+    // snapshot — `call_host_entry` reports the fast read's trap
     fn fallible_body(_vm: &mut Vm, _b: OpaqueRef) -> Result<i64, Trap> {
         Ok(1)
     }
     fn infallible_body(_vm: &mut Vm, _b: OpaqueRef) -> i64 {
         1
     }
-    let mut vm = bare_vm();
-    let out = entry_of::<_, OpaqueRef, i64, Fallible>(&mut vm, fallible_body, &[Slot::null()]);
-    let t = vm
-        .take_host_trap()
-        .expect("fallible adapter reports the nil");
+    let mut hosts = HostRegistry::new();
+    crate::register!(hosts, "t::f", (OpaqueRef,) -> i64, fallible_body);
+    crate::register!(hosts, "t::g", (OpaqueRef,) -> i64, infallible_body);
+    let mut vm = vm_with_pair(TY_OPAQUE, hosts);
+    let t = err_of(vm.call_host_entry(1, &[Slot::null()]));
     assert_eq!(t.kind, TrapKind::NilDeref, "{}", t.msg);
-    let _ = out;
-    let out = entry_of::<_, OpaqueRef, i64, Infallible>(&mut vm, infallible_body, &[Slot::null()]);
-    let t = vm
-        .take_host_trap()
-        .expect("infallible adapter reports the nil");
+    let t = err_of(vm.call_host_entry(2, &[Slot::null()]));
     assert_eq!(t.kind, TrapKind::NilDeref, "{}", t.msg);
-    let _ = out;
 }
 
 #[test]
@@ -135,12 +162,17 @@ fn the_adapters_cross_a_prim_through_the_fast_lane() {
     fn infallible_id(_vm: &mut Vm, x: i64) -> i64 {
         x
     }
-    let mut vm = bare_vm();
-    let out = entry_of::<_, i64, i64, Fallible>(&mut vm, fallible_id, &[Slot::int(-404)]);
-    assert!(vm.take_host_trap().is_none());
+    let mut hosts = HostRegistry::new();
+    crate::register!(hosts, "t::f", (i64,) -> i64, fallible_id);
+    crate::register!(hosts, "t::g", (i64,) -> i64, infallible_id);
+    let mut vm = vm_with_pair(TY_I64, hosts);
+    let (out, _) = vm
+        .call_host_entry(1, &[Slot::int(-404)])
+        .expect("the fallible adapter crosses");
     assert_eq!(unsafe { out.i }, -404);
-    let out = entry_of::<_, i64, i64, Infallible>(&mut vm, infallible_id, &[Slot::int(i64::MIN)]);
-    assert!(vm.take_host_trap().is_none());
+    let (out, _) = vm
+        .call_host_entry(2, &[Slot::int(i64::MIN)])
+        .expect("the infallible adapter crosses");
     assert_eq!(unsafe { out.i }, i64::MIN);
 }
 

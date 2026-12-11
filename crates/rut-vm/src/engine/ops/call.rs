@@ -1,0 +1,128 @@
+//! Call op bodies: the direct call, the interface call, and the closure
+//! call. The pool span IS the callee's parameter list, so one uniform copy
+//! loop covers every direct call.
+use super::*;
+
+impl Vm {
+    /// The op's operand span, sliced from the CURRENT function's pool —
+    /// ops address their argument lists by `(off, argc)`.
+    #[inline(always)]
+    pub(in crate::engine) fn cur_argv<'p>(
+        &self,
+        prog: &'p Program,
+        off: u32,
+        argc: u16,
+    ) -> &'p [Reg] {
+        &prog.funcs[self.cur_func as usize].argv[off as usize..off as usize + argc as usize]
+    }
+
+    /// `Call` — shared by `step` and the `run_loop` fast path.
+    /// The pool span IS the callee's parameter list (a method's
+    /// receiver is `argv[0]`), so one uniform copy loop covers every
+    /// direct call.
+    #[inline(always)]
+    pub(in crate::engine) fn op_call(&mut self, func: u32, argv_off: u32, argc: u16, dst: Reg) {
+        let prog = Rc::clone(&self.prog);
+        let args = self.cur_argv(&prog, argv_off, argc);
+        let nregs = self.prog.funcs[func as usize].regs.len();
+        let mut regs = self.take_regs(nregs);
+        for (i, &a) in args.iter().enumerate() {
+            regs[i] = self.cur_regs[a as usize];
+            if self.is_ref(self.param_ty(func, i)) {
+                self.heap.retain(regs[i]);
+            }
+        }
+        self.enter(func, regs, reg_opt(dst));
+    }
+
+    /// `CallI` — shared by `step` and the `run_loop` fast path; the
+    /// receiver is `argv[0]`.
+    #[inline(always)]
+    pub(in crate::engine) fn op_call_i(
+        &mut self,
+        slot: u32,
+        argv_off: u32,
+        argc: u16,
+        dst: Reg,
+    ) -> Result<(), Trap> {
+        let prog = Rc::clone(&self.prog);
+        let args = self.cur_argv(&prog, argv_off, argc);
+        let recv = args[0];
+        let ty = self
+            .scalar_recv_ty(recv)
+            .unwrap_or_else(|| self.effective_ty(self.cur_regs[recv as usize]));
+        let fid = self
+            .prog
+            .vtables
+            .get(ty as usize)
+            .and_then(|v| v.get(slot as usize))
+            .and_then(|f| *f)
+            .ok_or_else(|| {
+                Trap::new(
+                    TrapKind::Invalid,
+                    format!(
+                        "no impl for interface slot {slot} on {} — the declared-fill law was violated: a declared pair shipped without its row (link checks this at boot, so this trap is unreachable in a sound build)",
+                        self.prog.type_name(ty)
+                    ),
+                )
+            })?;
+        // an engine-backed thunk: a bodyless FuncCode whose
+        // `host_id` names the registered body — the sleep future's
+        // `Future::yield`. Run the host crossing; there is no frame to
+        // enter (the same law `Op::Call` applies to host fns).
+        if self.prog.funcs[fid as usize].host_id.is_some() {
+            return self.call_host(fid, argv_off, argc, dst);
+        }
+        let nregs = self.prog.funcs[fid as usize].regs.len();
+        let mut regs = self.take_regs(nregs);
+        for (i, &a) in args.iter().enumerate() {
+            regs[i] = self.cur_regs[a as usize];
+            if self.is_ref(self.param_ty(fid, i)) {
+                self.heap.retain(regs[i]);
+            }
+        }
+        self.enter(fid, regs, reg_opt(dst));
+        Ok(())
+    }
+
+    /// `CallFn` — shared by `step` and the `run_loop` fast path. Reads the
+    /// captures by reference (no per-call `Vec` clone).
+    #[inline(always)]
+    pub(in crate::engine) fn op_call_fn(
+        &mut self,
+        fval: Reg,
+        argv_off: u32,
+        argc: u16,
+        dst: Reg,
+    ) -> Result<(), Trap> {
+        let prog = Rc::clone(&self.prog);
+        let args = self.cur_argv(&prog, argv_off, argc);
+        let cell = cell_of(self.cur_regs[fval as usize]);
+        let (fid, captures): (u32, &[Slot]) = match &cell.data {
+            CellData::Closure { func, captures } => (*func, captures.as_slice()),
+            _ => return Err(Trap::new(TrapKind::Invalid, "call on non-closure")),
+        };
+        let nparams = self.prog.funcs[fid as usize].params.len();
+        let ncaptures = self.prog.funcs[fid as usize].n_captures as usize;
+        let declared = nparams.saturating_sub(ncaptures);
+        let nregs = self.prog.funcs[fid as usize].regs.len();
+        let mut regs = self.take_regs(nregs);
+        for (i, &a) in args.iter().enumerate().take(declared) {
+            regs[i] = self.cur_regs[a as usize];
+            if self.is_ref(self.param_ty(fid, i)) {
+                self.heap.retain(regs[i]);
+            }
+        }
+        for (i, &c) in captures.iter().enumerate() {
+            if declared + i < regs.len() {
+                regs[declared + i] = c;
+                let ty = self.param_ty(fid, declared + i);
+                if self.is_ref(ty) {
+                    self.heap.retain(c);
+                }
+            }
+        }
+        self.enter(fid, regs, reg_opt(dst));
+        Ok(())
+    }
+}

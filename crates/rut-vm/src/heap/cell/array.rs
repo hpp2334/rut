@@ -1,101 +1,7 @@
-//! Heap cells: `CellVal`/`CellData`, the inline `Slots` buffer,
-//! the packed element store, and the raw `cell`/`cell_of` accessors.
+//! Array payloads: the compact element store (`ArrKind`/`ArrData`) and the
+//! sequence/bytes accessors on a cell.
 use super::*;
-
-// ---- cells ----
-
-pub struct CellVal {
-    pub ty: TypeId,
-    pub data: CellData,
-    /// intrusive strong count; `u32::MAX`
-    /// marks an immortal enum singleton
-    pub(crate) refs: Cell<u32>,
-    /// accounted bytes, refunded on release
-    pub(crate) bytes: u32,
-}
-
-/// Payload slots for a record/array cell: small payloads live inline in
-/// the cell, larger ones spill to the heap.
-/// This removes the per-record `Vec` allocation for the common small
-/// struct.
-const INLINE_SLOTS: usize = 4;
-
-pub enum Slots {
-    Inline { len: u8, data: [Slot; INLINE_SLOTS] },
-    Heap(Vec<Slot>),
-}
-
-impl Slots {
-    pub fn zeroed(n: usize) -> Slots {
-        if n <= INLINE_SLOTS {
-            Slots::Inline {
-                len: n as u8,
-                data: [Slot::null(); INLINE_SLOTS],
-            }
-        } else {
-            Slots::Heap(vec![Slot::null(); n])
-        }
-    }
-    pub fn from_vec(v: Vec<Slot>) -> Slots {
-        if v.len() <= INLINE_SLOTS {
-            let mut data = [Slot::null(); INLINE_SLOTS];
-            let len = v.len() as u8;
-            for (i, s) in v.into_iter().enumerate() {
-                data[i] = s;
-            }
-            Slots::Inline { len, data }
-        } else {
-            Slots::Heap(v)
-        }
-    }
-    pub fn len(&self) -> usize {
-        match self {
-            Slots::Inline { len, .. } => *len as usize,
-            Slots::Heap(v) => v.len(),
-        }
-    }
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-    /// The slots as a contiguous slice — both variants store them
-    /// back-to-back, so iteration needs no per-variant handling.
-    pub fn as_slice(&self) -> &[Slot] {
-        match self {
-            Slots::Inline { len, data } => &data[..*len as usize],
-            Slots::Heap(v) => v,
-        }
-    }
-    pub fn get(&self, i: usize) -> Option<Slot> {
-        match self {
-            Slots::Inline { len, data } => {
-                if i < *len as usize {
-                    Some(data[i])
-                } else {
-                    None
-                }
-            }
-            Slots::Heap(v) => v.get(i).copied(),
-        }
-    }
-    pub fn set(&mut self, i: usize, v: Slot) -> Option<Slot> {
-        match self {
-            Slots::Inline { len, data } => {
-                if i < *len as usize {
-                    let old = data[i];
-                    data[i] = v;
-                    Some(old)
-                } else {
-                    None
-                }
-            }
-            Slots::Heap(items) => {
-                let old = *items.get(i)?;
-                items[i] = v;
-                Some(old)
-            }
-        }
-    }
-}
+use rut_core::types::{PrimTy, TyKind, TypeId, TypeTable};
 
 /// Compact element storage for a sequence cell ("flat for
 /// primitive elem"). Sub-slot-width primitives pack to their machine
@@ -468,166 +374,12 @@ impl ArrData {
     }
 }
 
-/// A `str` payload: the engine's own UTF-8 octets plus the ASCII-ness,
-/// cached once at allocation. `str` is a `char` sequence, but the common
-/// case is all-ASCII — and then the char index equals the byte index, so
-/// `s[i]` / `for..of` is O(1) instead of re-decoding the UTF-8 prefix
-/// every step.
-///
-/// The engine owns the UTF-8 invariant rather than a type: the octets are
-/// valid UTF-8 by construction (every source is a `&str`, a literal, or a
-/// `render`), and appending valid UTF-8 to valid UTF-8 stays valid. So
-/// `as_str` asserts the invariant instead of re-checking it, and the
-/// byte-level accessors (`as_bytes`, `char_len`) are the primary path.
-///
-/// The octets live in a VM-owned block (`heap::blocks`): the
-/// cell's slot in the arena stays fixed-size; the variable part is a
-/// block the release path frees with the cell. Blocks never move,
-/// so `as_bytes` can hand out `&[u8]` into the store.
-pub struct StrVal {
-    /// the payload block — `len` octets valid, `cap` octets usable; freed
-    /// by the release path (never by `Drop` glue: freeing needs the
-    /// `&Arena` the release walk already holds)
-    pub(crate) block: *mut u8,
-    /// valid octets in the block
-    pub(crate) len: u32,
-    /// usable octets — cached from the block header so the append gate
-    /// stays on the cell's cache line (the block may live pages away)
-    pub(crate) cap: u32,
-    pub ascii: bool,
-}
-
-impl StrVal {
-    /// The valid octets. Blocks never move, so the slice is valid for the
-    /// cell's lifetime (the same contract as the `&'static CellVal` it
-    /// hangs off).
-    pub fn bytes(&self) -> &[u8] {
-        unsafe { std::slice::from_raw_parts(self.block, self.len as usize) }
-    }
-    /// In-place append — the caller (Heap::append_bytes) has already
-    /// grown the block and owns the accounting.
-    #[inline(always)]
-    pub(crate) unsafe fn append(&mut self, extra: &[u8]) {
-        unsafe {
-            std::ptr::copy_nonoverlapping(
-                extra.as_ptr(),
-                self.block.add(self.len as usize),
-                extra.len(),
-            );
-        }
-        self.len += extra.len() as u32;
-        self.ascii = self.ascii && extra.is_ascii();
-    }
-}
-
-pub enum CellData {
-    Str(StrVal),
-    Array {
-        elem: TypeId,
-        items: RefCell<ArrData>,
-    },
-    /// the keyed table `map<K, V>` — a reference cell like `Array`.
-    /// `key_ty`/`val_ty` are the static halves the natives read back
-    /// (`val_ty = None` is the unit map, `map<K, nil>`); the table
-    /// itself holds the Rust-side keys and the stored `?V` boxes. The
-    /// table is boxed so the cell stays one fixed-size record (the
-    /// `CellVal` size guard).
-    Map {
-        key_ty: TypeId,
-        val_ty: Option<TypeId>,
-        table: RefCell<Box<MapTable>>,
-    },
-    /// str slice view: a window into an OWNED str cell,
-    /// retained by `parent`. `off`/`len` are byte offsets into the
-    /// parent's block; codepoint bounds were resolved to bytes at
-    /// creation, and view-of-view flattens onto the root, so `parent`
-    /// is always an owned `Str`.
-    StrView {
-        parent: Slot,
-        off: u32,
-        len: u32,
-        ascii: bool,
-    },
-    /// array window: a fixed-length view over a backing
-    /// `Array` cell, retained by `parent`. Element `i` of the window is
-    /// element `off + i` of the parent — WRITES GO THROUGH (the `*T`
-    /// aliasing law): the window is a pointer, not a copy. Fixed-length
-    /// by construction; `push`/`pop` on a window trap.
-    ArrView {
-        parent: Slot,
-        off: u32,
-        len: u32,
-    },
-    /// enum member — immortal singleton per (ty, member)
-    Enum {
-        member: u32,
-    },
-    /// struct/struct instance — the payload as one slot per field
-    Record {
-        fields: RefCell<Slots>,
-    },
-    /// closure value — v1 captures by value. The callee's
-    /// signature (`params`/`ret`/capture types) is static program data in
-    /// `prog.funcs[func]`; the cell carries only the function id and the
-    /// per-instance captured values, so it stays small.
-    Closure {
-        func: u32,
-        captures: Vec<Slot>,
-    },
-}
-
-/// One captured frame — the `RawFrame`, rut-only shape: the
-/// frame's function id and the CALL-SITE pc (the op that pushed the
-/// frame; for the innermost frame, the capture op itself).
-/// No name, no source position — capture is a raw walk of `vm.frames`
-/// and symbolication pays for the lookups only when someone reads them.
-/// A `TraceBox` (the `core` trace rows' opaque payload) owns the
-/// vector; the struct cell only holds the box.
-#[derive(Clone, Copy, Debug)]
-pub struct TraceFrame {
-    pub func: u32,
-    pub pc: u32,
-}
-
 impl CellVal {
-    /// The text as a `&str`. The engine maintains the UTF-8 invariant
-    /// itself (see `StrVal`), so this asserts it instead of re-checking it;
-    /// byte-level callers should prefer `as_bytes`.
-    pub fn as_str(&self) -> &str {
-        match &self.data {
-            CellData::Str(v) => unsafe { std::str::from_utf8_unchecked(v.bytes()) },
-            CellData::StrView {
-                parent, off, len, ..
-            } => {
-                // the view retains the parent, so the window is live
-                unsafe {
-                    std::str::from_utf8_unchecked(
-                        &cell_of(*parent).as_bytes()[*off as usize..*off as usize + *len as usize],
-                    )
-                }
-            }
-            _ => "",
-        }
-    }
-    /// The raw UTF-8 octets of a `str` cell — empty for any other shape.
-    pub fn as_bytes(&self) -> &[u8] {
-        match &self.data {
-            CellData::Str(v) => v.bytes(),
-            CellData::StrView {
-                parent, off, len, ..
-            } => {
-                let p = cell_of(*parent).as_bytes();
-                &p[*off as usize..*off as usize + *len as usize]
-            }
-            _ => &[],
-        }
-    }
     /// The octets of a `bytes` cell as a BORROWED window — the key probe
     /// path (no per-crossing copy; `bytes` is immutable in the language,
     /// so the block cannot move under the borrow). A window reads through
     /// to its backing array. `None` for any other shape.
     pub fn bytes_ref(&self) -> Option<&[u8]> {
-        use crate::heap::ArrKind;
         match &self.data {
             CellData::Array { items, .. } => {
                 let b = items.borrow();
@@ -652,24 +404,6 @@ impl CellVal {
                 }
             }
             _ => None,
-        }
-    }
-    /// The number of `char`s: the byte length when all-ASCII (the flag is
-    /// computed once at allocation), else a UTF-8 scan.
-    pub fn char_len(&self) -> usize {
-        match &self.data {
-            CellData::Str(v) if v.ascii => v.len as usize,
-            CellData::StrView { len, ascii, .. } if *ascii => *len as usize,
-            CellData::Str(_) | CellData::StrView { .. } => self.as_str().chars().count(),
-            _ => 0,
-        }
-    }
-    /// True when this `str` is all-ASCII, so a char index is a byte index.
-    pub fn str_ascii(&self) -> bool {
-        match &self.data {
-            CellData::Str(v) => v.ascii,
-            CellData::StrView { ascii, .. } => *ascii,
-            _ => false,
         }
     }
     /// The raw octets of a `bytes` cell — `bytes` is a `u8` array at the
@@ -742,13 +476,6 @@ impl CellVal {
                 CellData::Array { items, .. } => Some((items, *off, *len)),
                 _ => None,
             },
-            _ => None,
-        }
-    }
-    /// Option/Result payload: (tag 0=some/ok 1=none/err, payload)
-    pub fn as_enum_member(&self) -> Option<u32> {
-        match &self.data {
-            CellData::Enum { member } => Some(*member),
             _ => None,
         }
     }
@@ -839,29 +566,4 @@ impl CellVal {
             _ => &[],
         }
     }
-    pub fn record_get(&self, field: u32) -> Option<Slot> {
-        match &self.data {
-            CellData::Record { fields } => fields.borrow().get(field as usize),
-            _ => None,
-        }
-    }
 }
-/// # Safety
-///
-/// `s` must hold a live cell pointer.
-// `cell` is the unsafe sibling of `cell_of`; the heap keeps the pair as one
-// accessor surface, though no site names this one yet.
-#[allow(dead_code)]
-pub(crate) unsafe fn cell<'a>(s: Slot) -> &'a CellVal {
-    unsafe { &*s.r }
-}
-
-pub(crate) fn cell_of(s: Slot) -> &'static CellVal {
-    unsafe { &*s.r }
-}
-
-/// Every cell is one fixed-size record, so its size is set by the largest
-/// `CellData` variant. Guard it at compile time: a bulky variant silently
-/// taxes every allocation in the arena. `Closure` is deliberately
-/// minimal — its signature lives in `prog.funcs`, not the cell.
-const _: () = assert!(std::mem::size_of::<CellVal>() <= 72);
