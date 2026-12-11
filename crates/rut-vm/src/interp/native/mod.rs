@@ -1,18 +1,15 @@
 //! `CallNat` natives, split by domain: `str.rs` holds
 //! the string/formatting natives, `array.rs` the sequence
-//! length/window/push/pop, `bytes.rs` the buffer copy + join, and
-//! `builtin.rs` the engine's built-in host rows (the trace snapshot, the
-//! weak side cell, the cx token, the disposal token).
+//! length/window/push/pop, `bytes.rs` the buffer copy + join. The trace
+//! snapshot and the engine's built-in host rows now live with their host
+//! ring homes (`interp::trace`, `host::builtin`).
 use super::*;
 
 mod array;
-pub(super) mod builtin;
 mod bytes;
 mod float;
 mod map;
-mod reflect;
 mod str;
-mod trace;
 
 impl Vm {
     // ---- natives (named things are natives, not ops) ----

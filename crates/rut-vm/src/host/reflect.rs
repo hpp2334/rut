@@ -5,9 +5,11 @@
 //! rows are read-only over rut values (construction mints whole values,
 //! the no-zero-value law) and never widen a match: the law is exact —
 //! the type id, plus the opt box (`Value::of_opt` is the one mint).
-use super::*;
-use crate::heap::{cell_of, KeyKind, KeyRef, KeyVal};
-use rut_core::types::{arr_elem_repr, FieldVis, TY_NIL, TY_OPAQUE};
+
+use crate::heap::{cell_of, CellData, KeyKind, KeyRef, KeyVal, OpaqueRef, Slot, Trap, TrapKind};
+use crate::host::pkg::HostPkg;
+use crate::interp::Vm;
+use rut_core::types::{arr_elem_repr, FieldVis, TypeId, TY_NIL, TY_OPAQUE};
 
 /// The kind ordinal a `TyKind` maps to — the order `Kind` spells in
 /// `reflect.rut` (`kind_of_code`). `Interface` is type-side only; the
@@ -989,7 +991,7 @@ fn reflect_dispatch_row(
 }
 
 /// Build the engine's reflect rows — the `core_host` pkg appends them.
-pub(super) fn rows(pkg: &mut crate::interp::HostPkg) {
+pub(super) fn rows(pkg: &mut HostPkg) {
     crate::pkg_fn!(pkg, "reflect_value_ty", (OpaqueRef,) -> u32, reflect_value_ty_row);
     crate::pkg_fn!(pkg, "reflect_value_kind", (OpaqueRef,) -> i32, reflect_value_kind_row);
     crate::pkg_fn!(

@@ -7,9 +7,11 @@
 //! reference to this caller (the retain-once-before-frame-release law).
 
 use crate::heap::{Slot, Trap, TrapKind};
+use crate::host::args::CallArgs;
 use crate::host::convert::{slot_to_value, value_in};
+use crate::host::ret::Ret;
 use crate::host::Value;
-use crate::interp::{CallArgs, Ret, RootRet, Vm};
+use crate::interp::{RootRet, Vm};
 
 impl Vm {
     /// The typed host boundary: call an export with Rust values, get a

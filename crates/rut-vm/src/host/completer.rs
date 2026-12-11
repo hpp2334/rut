@@ -24,113 +24,24 @@
 //! `wakes` field holds the machine's own `Arc<HostWakes>` — state and
 //! cell travel together; the rut cells are minted by `__take`/
 //! `into_slot` on the VM thread. `std::thread` appears only in
-//! embedder closures, never here (this file's own `wakes_tests` play
-//! the embedder's worker — they are the exception, not machinery).
+//! embedder closures, never here (`interp/tests/wake.rs` plays the
+//! embedder's worker — those are the exception, not machinery).
 
-use std::sync::{Arc, Condvar, Mutex};
-use std::time::{Duration, Instant};
+use std::sync::{Arc, Mutex};
 
 use rut_core::types::{TypeId, TY_OPAQUE};
 
-use super::boundary::{expect_kind, Ret};
-use super::{Trap, TrapKind, Vm};
-use crate::heap::Slot;
-use crate::Opaque;
+use crate::heap::{Slot, Trap, TrapKind};
+use crate::host::ret::{expect_kind, Ret};
+use crate::host::Opaque;
+use crate::interp::wake::HostWakesHandle;
+use crate::interp::Vm;
+
 /// The probe's wire values — `<name>__yield`'s answer and the
 /// completer's state word.
 pub const PENDING: i32 = 0;
 pub const READY: i32 = 1;
 pub const FAILED: i32 = 2;
-
-/// The machine's wake cell: a generation counter that answers "a host
-/// future settled since you last looked". Every [`Completer`] is wired
-/// to the ONE cell of its machine (the registry's, carried onto the
-/// [`Vm`]) — a `complete`/`fail` bumps the generation and notifies
-/// AFTER the settle, so a driving loop that parks on
-/// [`HostWakes::wait_since`] wakes only to work worth doing (the
-/// run-waits-host-futures lane's substrate; the driving protocol is
-/// [`Vm::run_until_idle`](super::Vm::run_until_idle)).
-///
-/// One cell per machine, shared by every host future in it — a future
-/// settling without a bump is structurally impossible (the old
-/// detached `Completer::new` is gone; `with_wake` is the only mint).
-#[derive(Default)]
-pub struct HostWakes {
-    mx: Mutex<u64>,
-    cv: Condvar,
-}
-
-/// The shared handle — an `Arc` clone is the wiring every completer
-/// carries.
-pub type HostWakesHandle = Arc<HostWakes>;
-
-impl HostWakes {
-    /// The canonical mint: a fresh cell, already shared. The registry
-    /// owns the machine's; tests mint their own.
-    pub fn shared() -> HostWakesHandle {
-        Arc::new(HostWakes::default())
-    }
-
-    /// One settle happened. Locks, increments, unlocks, notifies — the
-    /// notify is OUTSIDE the lock (a woken waiter must be able to
-    /// re-acquire the mutex without racing the bumper).
-    pub fn bump(&self) {
-        let mut g = self.mx.lock().expect("host wakes");
-        *g += 1;
-        drop(g);
-        self.cv.notify_all();
-    }
-
-    /// The current generation — the counter is observable (the saved
-    /// epoch a waiter parks against).
-    pub fn generation(&self) -> u64 {
-        *self.mx.lock().expect("host wakes")
-    }
-
-    /// Park until the generation moves past `seen`; answers the
-    /// generation after the waking bump. Spurious wakeups re-park (the
-    /// `while` is the condvar contract).
-    pub fn wait_since(&self, seen: u64) -> u64 {
-        let mut g = self.mx.lock().expect("host wakes");
-        while *g <= seen {
-            g = self.cv.wait(g).expect("host wakes");
-        }
-        *g
-    }
-
-    /// [`Self::wait_since`] with a deadline: park until the generation moves
-    /// past `seen` or `timeout` elapses — answers whether a settle
-    /// fired. `None` waits forever (the condvar's plain `wait`; the
-    /// driving protocol's `Wait::Block` arm). The caller supplies the
-    /// epoch it last observed (the driving turn's pre-poll snapshot),
-    /// so a settle that landed between the last poll and this park
-    /// answers at once — the signal never precedes the settle, and a
-    /// pre-park settle is never lost. Spurious wakeups re-park (the
-    /// `while` is the condvar contract); on the timeout path the
-    /// deadline is honored against the clock (a spurious wake re-waits
-    /// only the remainder, never the whole budget), and a deadline
-    /// that runs out with no settle answers `false` — the caller
-    /// re-polls regardless.
-    pub fn wait_since_for(&self, seen: u64, timeout: Option<Duration>) -> bool {
-        let mut g = self.mx.lock().expect("host wakes");
-        let deadline = timeout.map(|t| Instant::now() + t);
-        while *g <= seen {
-            match deadline {
-                Some(d) => {
-                    let now = Instant::now();
-                    if now >= d {
-                        break; // the clock ran out with no settle
-                    }
-                    let (guard, _) = self.cv.wait_timeout(g, d - now).expect("host wakes");
-                    g = guard;
-                }
-                None => g = self.cv.wait(g).expect("host wakes"),
-            }
-        }
-        *g > seen
-    }
-}
-
 /// The shared state: atomics + a Mutex slot + the machine's wake
 /// cell — the ONLY thing a worker thread touches (the thread law).
 struct Inner<T> {
@@ -294,7 +205,6 @@ impl<T: Ret + 'static> Ret for Completer<T> {
         boxed.handle().clone().into_slot(vm)
     }
 }
-
 /// The registration sugar for the host future lane — the mirror of
 /// [`register!`](crate::register) for `pub host async fn` rows. ONE
 /// closure (plus an optional abort hook) becomes the row family the
@@ -625,142 +535,4 @@ macro_rules! __register_async_start {
             },
         );
     };
-}
-
-// ---- the wake substrate's own tests (the thread law's disclosed
-// exception: these play the embedder's worker) ----
-
-#[cfg(test)]
-mod wakes_tests {
-    use super::*;
-    use crate::interp::HostRegistry;
-    use std::rc::Rc;
-    use std::time::Duration;
-
-    /// bump() increments the generation, and a waiter parked on the
-    /// current epoch wakes exactly when the NEXT bump lands (its
-    /// answer names the epoch it woke on — an immediate-return bug
-    /// would answer the stale one).
-    #[test]
-    fn bump_moves_the_generation_and_wakes_a_parked_waiter() {
-        let wakes = HostWakes::shared();
-        assert_eq!(wakes.generation(), 0, "a fresh cell starts at 0");
-        wakes.bump();
-        assert_eq!(wakes.generation(), 1, "one bump, one generation");
-
-        // park a waiter on the CURRENT generation; it may only answer
-        // once the next bump moves past it
-        let waiter = {
-            let wakes = wakes.clone();
-            std::thread::spawn(move || wakes.wait_since(1))
-        };
-        std::thread::sleep(Duration::from_millis(50)); // let it park
-        wakes.bump();
-        assert_eq!(
-            waiter.join().expect("the waiter thread"),
-            2,
-            "the parked waiter woke on the bump and saw its generation"
-        );
-        assert_eq!(wakes.generation(), 2);
-    }
-
-    /// The settle-then-signal order: a worker completes; a waiter that
-    /// parks AFTER the completion never blocks — the generation
-    /// already moved, so `wait_since` on any pre-settle epoch returns
-    /// immediately (the immediate-return shape the driving loop's
-    /// race-free re-check rides).
-    #[test]
-    fn the_settle_precedes_the_signal_and_a_late_waiter_never_blocks() {
-        let wakes = HostWakes::shared();
-        let c: Completer<u64> = Completer::with_wake(wakes.clone());
-
-        // the worker settles from another thread; the join proves the
-        // settle AND its bump are done before the waiter arrives
-        let worker = {
-            let c = c.clone();
-            std::thread::spawn(move || c.complete(7))
-        };
-        worker.join().expect("the worker thread");
-
-        assert_eq!(c.poll(), READY, "the settle landed");
-        assert_eq!(wakes.generation(), 1, "one settle, one bump");
-        // the immediate-return shape: parking on a pre-settle epoch
-        // answers at once — the signal did not precede the settle
-        assert_eq!(wakes.wait_since(0), 1);
-        // and the answer the signal woke for is actually there
-        assert_eq!(c.take_result().expect("the answer"), 7);
-    }
-
-    /// A `fail` settles AND bumps — a failed host future wakes the
-    /// machine too (the await must trap, not hang).
-    #[test]
-    fn fail_settles_and_bumps() {
-        let wakes = HostWakes::shared();
-        let c: Completer<u64> = Completer::with_wake(wakes.clone());
-        c.fail("wire dead".to_string());
-        assert_eq!(c.poll(), FAILED);
-        assert_eq!(wakes.generation(), 1, "a failure is a settle");
-        match c.take_result() {
-            Err(trap) => assert!(trap.msg.contains("wire dead")),
-            Ok(_) => panic!("a failed completer traps"),
-        }
-    }
-
-    /// One cell per machine: the registry's Arc and the Vm's Arc are
-    /// the same object — the builder carries the registry's cell onto
-    /// the machine, so every host future minted through the sugars
-    /// bumps the cell the driving loop parks on.
-    #[test]
-    fn one_cell_per_machine_the_registry_and_the_vm_share_it() {
-        let hosts = HostRegistry::new();
-        let registry_wakes = hosts.wakes();
-        let prog = rut_core::binary::Program {
-            types: rut_core::types::TypeTable::boot(),
-            ..rut_core::binary::Program::default()
-        };
-        let vm = Vm::builder()
-            .program(Rc::new(prog))
-            .hosts(hosts)
-            .build()
-            .expect("bare vm");
-        assert!(
-            Arc::ptr_eq(&registry_wakes, &vm.host_wakes()),
-            "the registry's wake cell IS the machine's"
-        );
-    }
-
-    /// A sugar-minted cell is wired: the exact mint the sugars'
-    /// `__start` rows emit — `Completer::with_wake(vm.host_wakes())` —
-    /// rides the machine's cell, so a body that settles its handed
-    /// completer from a worker bumps the SAME Arc the registry handed
-    /// the Vm. (The macro expansion itself is compile-checked by the
-    /// registration tests; dispatch needs a compiled program, which is
-    /// the driver tests' lane.)
-    #[test]
-    fn a_sugar_minted_completer_bumps_the_machines_cell() {
-        let hosts = HostRegistry::new();
-        let machine_wakes = hosts.wakes();
-        let prog = rut_core::binary::Program {
-            types: rut_core::types::TypeTable::boot(),
-            ..rut_core::binary::Program::default()
-        };
-        let vm = Vm::builder()
-            .program(Rc::new(prog))
-            .hosts(hosts)
-            .build()
-            .expect("bare vm");
-
-        // the sugar's `__start` mint, verbatim
-        let c: Completer<i64> = Completer::with_wake(vm.host_wakes());
-        assert_eq!(machine_wakes.generation(), 0, "nothing settled yet");
-
-        // the body hands a clone to its worker; the worker settles
-        let w = c.clone();
-        std::thread::spawn(move || w.complete(5));
-
-        // the MACHINE's cell moved — the driving loop's park would wake
-        assert_eq!(machine_wakes.wait_since(0), 1);
-        assert_eq!(c.poll(), READY);
-        assert_eq!(c.take_result().expect("the answer"), 5);
-    }
 }

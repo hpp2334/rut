@@ -3,7 +3,7 @@
 //! `host::convert`).
 use super::*;
 
-pub(super) fn seq_get(cell: &crate::heap::CellVal, i: i64) -> Result<Slot, Trap> {
+pub(crate) fn seq_get(cell: &crate::heap::CellVal, i: i64) -> Result<Slot, Trap> {
     // the hot path first: a plain array — ONE unsigned compare folds the
     // negative and overflow checks, then a direct element read
     if let CellData::Array { items, .. } = &cell.data {
@@ -198,7 +198,7 @@ fn opt_lookup<'a>(
 /// `ArrGet{repr: OptPrim}` — decode element `i`, minting a fresh opt value
 /// for non-nil (the mint's rc=1 IS the destination's reference).
 #[inline]
-pub(super) fn opt_elem_get(
+pub(crate) fn opt_elem_get(
     heap: &Heap,
     cell: &CellVal,
     i: i64,

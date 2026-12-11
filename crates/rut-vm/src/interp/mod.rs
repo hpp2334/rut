@@ -13,10 +13,9 @@ use rut_core::types::{PrimTy, Repr, TyKind, TypeId};
 use std::rc::Rc;
 use std::time::Duration;
 
-mod boundary;
 pub mod builder;
-mod completer;
-mod host;
+pub(crate) mod disposal;
+pub(crate) mod host_abi;
 mod native;
 mod ops;
 mod ret;
@@ -24,14 +23,22 @@ mod run;
 mod scalar;
 mod step;
 mod threaded;
-mod util;
+pub(crate) mod trace;
+pub(crate) mod util;
+pub(crate) mod wake;
 
-pub use boundary::{CallArg, CallArgs, Ret};
+#[cfg(test)]
+mod tests;
+
+pub use crate::host::args::{CallArg, CallArgs};
+pub use crate::host::completer::{Completer, FAILED, PENDING, READY};
+pub use crate::host::pkg::{HostPkg, HostPkgContext};
+pub use crate::host::registry::{ExpectedHostFns, HostRegistry};
+pub use crate::host::ret::Ret;
+use crate::interp::host_abi::HostSlot;
 pub use builder::{IntoVmParts, VmBuilder, VmError, VmParts};
-pub use completer::{Completer, HostWakes, HostWakesHandle, FAILED, PENDING, READY};
-use host::HostSlot;
-pub use host::{ExpectedHostFns, HostPkg, HostPkgContext, HostRegistry};
 pub(crate) use ret::RootRet;
+pub use wake::{HostWakes, HostWakesHandle};
 
 // free helpers live in the submodules; pull them into `interp` so the
 // sibling modules reach them through `use super::*`
@@ -224,10 +231,6 @@ const FOP_MOD: i32 = 4;
 
 const TY_ANY: TypeId = u32::MAX;
 
-/// The disposal struct's surface spelling — core's `DisposalContext`
-/// (the engine mints it per `[disposal]` call).
-const DISPOSAL_CONTEXT_TYPE: &str = "DisposalContext";
-
 impl Vm {
     /// The construction door — `Vm::builder().program(..)..build()` for
     /// the raw shape, `Vm::new_from_compiled(..)` for a compiled value.
@@ -300,11 +303,7 @@ impl Vm {
                             .copied()
                             .unwrap_or(Repr::Any)
                             .is_ref();
-                    host_slots.push(HostSlot {
-                        code: b.code,
-                        ctx: b.ctx,
-                        ret_is_ref,
-                    });
+                    host_slots.push(HostSlot::new(b.code, b.ctx, ret_is_ref));
                 }
                 None => host_slots.push(HostSlot::NEVER),
             }
@@ -638,100 +637,6 @@ impl Vm {
         }
     }
 
-    /// Run queued `dispose` calls after a successful root call: each
-    /// call receives the pinned cell as `self` and a freshly minted
-    /// `DisposalContext`; the pin's release afterwards is what finally
-    /// frees the cell. A dispose body may itself drop pointers — the
-    /// loop drains until the queue stays empty. A trap from the main
-    /// call skips the drain (unwinding semantics are OQ).
-    fn drain_disposal(&mut self, r: Result<RootRet, Trap>) -> Result<RootRet, Trap> {
-        let v = r?;
-        while let Some((obj, fid)) = self.heap.take_pending_dispose() {
-            let done = match self.mint_disposal_context() {
-                Ok(cx) => {
-                    let d = self.run_dispose(fid, obj, cx);
-                    self.heap.release(cx);
-                    d
-                }
-                Err(e) => Err(e),
-            };
-            self.heap.release(obj);
-            done?;
-        }
-        Ok(v)
-    }
-
-    /// The disposal drain's `DisposalContext`: the intrinsic struct,
-    /// minted with its hidden slot 0 holding a fresh [`DisposeBox`] token
-    /// (the `builtin::disposal_context()` payload).
-    fn mint_disposal_context(&self) -> Result<Slot, Trap> {
-        let ty = self.find_class(DISPOSAL_CONTEXT_TYPE)?;
-        let token = self
-            .heap
-            .alloc_host_box(native::builtin::DisposeBox, None)?;
-        let n = match self.prog.types.kind(ty) {
-            TyKind::Data { fields } if !fields.is_empty() => fields.len(),
-            _ => 1,
-        };
-        let mut fields = vec![Slot::null(); n];
-        fields[0] = token;
-        match self.heap.alloc_record(ty, fields) {
-            Ok(c) => Ok(c),
-            Err(e) => {
-                self.heap.release(token);
-                Err(e)
-            }
-        }
-    }
-
-    /// Find a compiled core struct by its surface name (`RunContext`,
-    /// `DisposalContext`) — the name may carry its module path.
-    fn find_class(&self, name: &str) -> Result<TypeId, Trap> {
-        self.prog
-            .types
-            .types
-            .iter()
-            .enumerate()
-            .find(|(_, t)| {
-                matches!(t.kind, TyKind::Data { .. }) && {
-                    let n = self.prog.interner.name(t.name);
-                    n == name || n.rsplit("::").next() == Some(name)
-                }
-            })
-            .map(|(i, _)| i as TypeId)
-            .ok_or_else(|| {
-                Trap::new(
-                    TrapKind::Invalid,
-                    format!("the program has no `{name}` struct — core must be mounted"),
-                )
-            })
-    }
-
-    /// Call one `dispose` with the dying cell as `self` and the minted
-    /// cx as its second argument — the same frame machine, run to
-    /// completion. The call ABI's rc law: each argument the signature
-    /// takes by reference is retained here and released by the callee's
-    /// root ret (a trap parks the frame holding its own refs).
-    fn run_dispose(&mut self, fid: u32, obj: Slot, cx: Slot) -> Result<(), Trap> {
-        let nregs = self.prog.funcs[fid as usize].regs.len();
-        let mut regs = self.take_regs(nregs);
-        regs[0] = obj;
-        regs[1] = cx;
-        for (i, &s) in [obj, cx].iter().enumerate() {
-            if self.is_ref(self.param_ty(fid, i)) {
-                self.heap.retain(s);
-            }
-        }
-        let was_running = self.running;
-        self.running = false;
-        self.enter(fid, regs, None);
-        let r = self.run_loop();
-        self.running = was_running;
-        // the dispose body's root answer is discarded; a ref answer's
-        // pending reference is the caller's to release
-        r.map(|answer| self.discard_root_ret(answer))
-    }
-
     /// Call a compiled function id with prepared argument slots — the
     /// nested-run door the reflect dispatch row rides ([`Vm::call_slot`]
     /// minus the export lookup; the caller owns the arg refs, the
@@ -905,6 +810,13 @@ impl Vm {
     pub(crate) fn trap_taken(&mut self, t: Trap) -> Slot {
         self.host_trap = Some(t);
         Slot::int(0)
+    }
+
+    /// Take the trap the last host body recorded — the test-visible twin of
+    /// the dispatch check (`call_host`/`call_host_entry` take it themselves).
+    #[cfg(test)]
+    pub(crate) fn take_host_trap(&mut self) -> Option<Trap> {
+        self.host_trap.take()
     }
 
     /// Resume after a budget trap (the frame IS the loop state). The
