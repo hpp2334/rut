@@ -1,6 +1,6 @@
 ---
 name: Batch Plan Implementation
-description: EXPLICIT USER REQUEST ONLY — run this skill solely when the user asks for it BY NAME (e.g. "use batch-plan-impl"); a bare "go"/"execute the plan", or the existence of an approved batch-format plan, does NOT authorize it (implement directly in the current session instead). Once explicitly invoked: execute a multi-phase/step plan unattended — the orchestrator first switches its own session's model (keeping build mode) to main.complex from models.jsonc, then creates one headless OpenCode session per task, each pinned to main.balance (a phase has one task, or several PARALLEL tasks when the plan splits it so), and dispatches their prompts, while a small watch-only subagent on main.balance polls every 60s (all sessions of the phase), relays prepared context notes between tasks when triggered, verifies the commits+push, and reports; after each phase a plan-alignment review subagent — pinned to main.balance, like every dispatched session — reviews the landed diff against the plan, and any misalignment or high-priority issue is dispatched back to the phase session as a fix round, the review→fix loop repeating until the review reports ALIGNED with no high-priority issues; continue phase by phase until the plan is done. No user interaction once legitimately invoked: decide autonomously, retry once, never delete sessions.
+description: EXPLICIT USER REQUEST ONLY — run this skill solely when the user asks for it BY NAME (e.g. "use batch-plan-impl"); a bare "go"/"execute the plan", or the existence of an approved batch-format plan, does NOT authorize it (implement directly in the current session instead). Once explicitly invoked: execute a multi-phase/step plan unattended — the orchestrator first switches its own session's model (keeping build mode) to main.complex from models.jsonc, then creates one headless OpenCode session per task, each pinned to main.balance (a phase has one task, or several PARALLEL tasks when the plan splits it so), and dispatches their prompts, while a small watch-only subagent on main.balance polls every 60s (all sessions of the phase), relays prepared context notes between tasks when triggered, verifies the commits+push, and reports; after each phase a plan-alignment review subagent — pinned to main.balance, like every dispatched session — reviews the landed diff against the plan, and any misalignment or high-priority issue is dispatched back to the phase session as a fix round, the review→fix loop repeating until the review reports ALIGNED with no high-priority issues; after each green phase, if remote main advanced, the phase's worker session (never the reviewer) rebases the batch branch onto latest main and force-pushes; continue phase by phase until the plan is done. No user interaction once legitimately invoked: decide autonomously, retry once, never delete sessions.
 ---
 
 # Batch Plan Implementation
@@ -44,14 +44,18 @@ and verifies the results. When a phase's sessions are done and pushed, a
 dispatched session — reviews the landed code against the
 plan; misalignment or high-priority issues go back to the working session
 as a fix round, and the review→fix loop repeats until the review reports
-aligned with no high-priority issues (4d). Phases run strictly sequentially
-— parallelism lives INSIDE a phase, never across phases.
+aligned with no high-priority issues (4d). When a phase closes green, the
+orchestrator runs the main-sync gate (4g): if remote main advanced, the
+phase's worker session — never the reviewer — rebases the batch branch onto
+latest main, force-pushes, and the batch continues from the rebased tip.
+Phases run strictly sequentially — parallelism lives INSIDE a phase, never
+across phases.
 
 ## Division of labor
 
 | Actor | Does | Never does |
 | --- | --- | --- |
-| You (orchestrator) | plan parsing, session create, prompt dispatch (phase + fix-round), subagent spawn, batch control, authoring relay notes (4p) | implement a phase itself, delete a session |
+| You (orchestrator) | plan parsing, session create, prompt dispatch (phase + fix-round + main-sync rebase round), subagent spawn, batch control, authoring relay notes (4p) | implement a phase itself, delete a session |
 | Subagent (one per phase, small prompt) | poll 60s across ALL the phase's sessions, detect stall/timeout, relay orchestrator-authored context notes between task sessions when their trigger fires, verify commits + push + clean tree, extract summaries, report | create sessions, author task instructions or relay notes, edit files, commit, delete sessions |
 | Review subagent (one per review round, `general` agent) | read-only plan-alignment review (4d): diff vs the phase's plan text, verdict + prioritized issue list; may read files and run builds/tests | edit files, commit, push, create sessions, message phase sessions |
 
@@ -95,6 +99,11 @@ aligned with no high-priority issues (4d). Phases run strictly sequentially
   the phase's plan text. Misalignment or ANY high-priority issue loops back
   to the working session as a fix round; the loop exits only on
   `VERDICT: ALIGNED` + `HIGH: none`.
+- **Main-sync between phases (4g)**: after each green phase the orchestrator
+  checks remote main for drift; when `origin/main` advanced, the phase's
+  WORKER session rebases the branch onto it and force-pushes — never the
+  review subagent (read-only), never the orchestrator itself — and the
+  original workflow continues from the rebased tip.
 - **Switch your session's MODEL to `main.complex` first**, **keeping the
   `build` agent/mode**, so all orchestration reasoning runs on it (see
   step 0).
@@ -117,6 +126,9 @@ aligned with no high-priority issues (4d). Phases run strictly sequentially
 | Review loop makes no progress (fix round lands an empty diff / no new commit, or two consecutive rounds return an identical HIGH set) | Anti-deadlock guard — the loop's only forced exit besides success: treat as STALLED, retry the round ONCE; still stuck → stop the batch, record it. |
 | Review subagent itself fails (no verdict / crashes / times out) | Retry the review ONCE with a fresh subagent; if it still fails, record the skipped gate and continue to the next phase, flagging the phase in the final report. |
 | Phase fails after retry | **Stop the batch** — later phases likely depend on it. Leave everything for review. |
+| Remote main advanced after a green phase (4g drift count > 0) | Dispatch a rebase round to the phase's WORKER session (never the review subagent), watch it, continue the original workflow from the rebased tip when green. |
+| Main-sync rebase round not green after one retry | Disable the 4g gate for the rest of the batch, record the divergence + the worker's conflict report, continue on the unrebased branch (the phase's work is green and pushed; the divergence is resolved at merge time); flag it in the final report. |
+| No `origin` remote or `git fetch origin main` fails at the 4g check | Skip the sync, record it, continue. |
 | A phase surfaces a defect OUTSIDE every plan's scope | Record it as a finding at the phase's end (4f), with its evidence. Never fix it inside the batch; name its candidate home; continue. |
 | Anything else unexpected | Choose the least destructive option, record it, keep going if safe. |
 
@@ -408,8 +420,9 @@ HIGH items.
 Phase succeeded only when ALL hold: `STATUS: DONE`, `OUTCOME: succeeded`,
 at least one commit, `PUSHED: yes`, clean tree, **and the review loop of 4d
 has closed** (`VERDICT: ALIGNED`, `HIGH: none`). Then leave the sessions
-as-is, record the phase's findings (4f), and start the next phase (back to
-4a).
+as-is, record the phase's findings (4f), run the main-sync gate (4g) — it
+runs after EVERY green phase, the last one included (before the final
+report) — and start the next phase (back to 4a, from the post-sync tip).
 
 Otherwise (FAILED / STALLED / TIMEOUT): retry ONCE per policy (fresh session,
 same prompt; interrupt first if stalled). Retry succeeds → continue. Retry
@@ -446,6 +459,73 @@ finding is never fixed inside the batch: fixing one needs a plan — propose
 it in the run log's follow-up list, and write that plan only when the user
 asks.
 
+#### g. Main-sync gate — rebase the branch onto latest main (you)
+
+After a phase closes green (4e) — after EVERY green phase, the last one
+included (there it runs before the final report) — sync the batch branch
+with remote main before the batch moves on. The rebase ask goes to the
+phase's WORKER session: never the review subagent (read-only), never the
+orchestrator.
+
+```sh
+# Drift check — skip and record if there is no `origin` or the fetch fails:
+git fetch origin main
+git rev-list --count HEAD..origin/main   # 0 => branch already current
+```
+
+Count 0 (or check skipped): nothing to do — continue the original workflow
+(next phase via 4a, or the final report via step 5). Count > 0: dispatch a
+REBASE ROUND to the same session `$SID` that implemented the phase (in a
+parallel phase: the task session that landed the branch's current tip). A
+rebase round is a worker round — it gets a watcher and the mechanical
+gates, but NO review round: the phase's review (4d) already closed, and
+the round's contract is "reviewed intent preserved on top of the new
+main", enforced by the prompt and a test re-run.
+
+```sh
+# rebase<n>.txt content:
+#   Phase <n> landed and passed review, but remote main advanced while the
+#   batch ran — re-sync the branch. This is a rebase round, NOT new work.
+#
+#   1. If a rebase is already in progress (git status shows one), return to
+#      the pushed state first: git rebase --abort.
+#   2. git fetch origin main
+#   3. git rebase origin/main
+#   4. Resolve any conflicts so the branch's landed phases keep their
+#      reviewed intent on top of the new main. If a conflict cannot be
+#      resolved faithfully, git rebase --abort and REPORT it — never guess,
+#      never merge main in, never drop a batch commit.
+#   5. If any conflict was resolved, re-run the tests you ran for the phase
+#      to verify the integration.
+#   6. Push the rewritten history: git push --force-with-lease (a plain
+#      push is rejected after a rebase; add -u <remote> <branch> only if
+#      the branch has no upstream yet).
+#   7. Finish with a summary: what main brought in, which commits replayed,
+#      conflicts resolved (if any), test results, and NEW FINDINGS —
+#      defects or inconsistencies you noticed OUTSIDE the batch's scope
+#      (file:line + one line each, with the evidence; do not fix them),
+#      or "none".
+```
+
+Dispatch it via `POST /api/session/$SID/prompt` (build the payload with
+`jq -n --rawfile` into `rebase<n>.json`), record the new `$SINCE`, and
+spawn a watcher with the 4c template: fill `$PROJECT_DIR`, `$SID`, the new
+`$SINCE`, the phase number `<n>`, and the SAME `$BASE` the phase's rounds
+used — after a rebase `git log $BASE..HEAD` lists main's incoming commits
+beside the replayed batch commits (subjects preserved by the rebase); that
+is expected, not a failure. The rebase round is green only when
+`OUTCOME: succeeded`, `PUSHED: yes` (no `[ahead`), `DIRTY: no`.
+
+- Green → record the round in the run log (new HEAD, what main brought in,
+  conflicts resolved), append its NEW FINDINGS (4f rules), and continue the
+  original workflow — the next phase starts from the rebased tip.
+- Not green → retry ONCE in the same session (interrupt first if STALLED,
+  re-dispatch the same prompt). Still not green → disable the main-sync
+  gate for the rest of the batch, record the divergence and the worker's
+  conflict report as findings, and continue on the current (unrebased)
+  branch — the phase's work is green and pushed; the divergence is
+  resolved at merge time. Flag it in the final report (step 5).
+
 ### 4p. Parallel task phases (a phase with several tasks)
 
 When the plan splits a phase into tasks T1..Tn:
@@ -469,9 +549,8 @@ When the plan splits a phase into tasks T1..Tn:
    authors the follow-up.
 4. **Completion**: all tasks green → the whole-phase review loop of 4d (one
    reviewer on `$BALANCE_REF`, fix rounds routed per scope) → record findings
-   (4f) → next phase. A
-   failed task retries alone (policy table). Sibling pushes may land
-   mid-flight — expected.
+   (4f) → the main-sync gate (4g) → next phase. A failed task retries alone
+   (policy table). Sibling pushes may land mid-flight — expected.
 
 ### Writing parallel-friendly plans
 
@@ -499,10 +578,15 @@ Batch plan complete: <k>/<N> phases done (base <BASE> -> HEAD <short hash>)
   1. <title>  ✓ <commit> pushed, review passed (r<N> rounds)   ses_xxx
   2. <title>  ✗ STALLED in review round 2 (retried once, failed)   ses_yyy — left untouched
 New findings recorded (run log, NEW FINDINGS): <F1 … — one line each, or "none">
+Main sync (4g): <"no drift detected" | "rebased after phase <n> (force-pushed)" | "DISABLED after phase <n> (<reason>)">
 Overall: git diff --stat <BASE>..HEAD
-Autonomous decisions: <auto-stash hash, retry counts, review-round counts, skipped gates, assumptions made>
+Autonomous decisions: <auto-stash hash, retry counts, review-round counts, rebase rounds, skipped gates, assumptions made>
 All sessions were kept (never deleted) — resume any of them from the session list.
 ```
+
+If a main-sync rebase (4g) rewrote the branch mid-batch, `git diff --stat
+<BASE>..HEAD` also contains what main brought in — the Main sync line above
+says so.
 
 ## Quick command reference
 
@@ -511,7 +595,8 @@ All sessions were kept (never deleted) — resume any of them from the session l
 | Switch own model to plan model | you | `opencode api post /api/session/$SELF/model --data '{"model":{"providerID":"<p>","id":"<m>"}}'` (agent stays `build`) |
 | Resolve model refs (step 0/3) | you | `sed 's://.*$::' models.jsonc \| jq -r '.main.complex, .main.balance'` |
 | Create session (pinned model) | you | `opencode api post /api/session --data "$(jq -n --arg t "..." --arg d "$PROJECT_DIR" --arg m "$MODEL_JSON" '{title:$t,location:{directory:$d},model:($m\|fromjson)}')"` |
-| Dispatch prompt (phase OR fix round) | you | `opencode api post /api/session/$SID/prompt --data "$(cat payload.json)"` |
+| Dispatch prompt (phase, fix round, OR rebase round) | you | `opencode api post /api/session/$SID/prompt --data "$(cat payload.json)"` |
+| Check main drift (4g) | you | `git fetch origin main && git rev-list --count HEAD..origin/main` (0 = in sync) |
 | Review subagent model | you | pin `model: "$BALANCE_REF"` in the subagent tool call — `main.balance`, like every dispatched session |
 | Poll newest message | subagent | `opencode api session.message.list --param sessionID=$SID --param order=desc --param limit=1` |
 | Done when | subagent | newest msg `type=="idle"` and `time.created > $SINCE` |
