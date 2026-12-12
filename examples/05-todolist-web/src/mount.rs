@@ -88,10 +88,10 @@ const BIZ_APP: &str = include_str!("../rut/biz/src/app/mod.rut");
 
 /// One mounted child module — the mirror's `mod NAME;` edge, spelled
 /// as the loader would mount it (the vis carried faithfully).
-fn child_mod(path: &str, vis: rut_ast::Vis, text: &str) -> (String, rut_driver::ModSource) {
+fn child_mod(path: &str, vis: rut_ast::Vis, text: &str) -> (String, rut_compiler::ModSource) {
     (
         path.to_string(),
-        rut_driver::ModSource {
+        rut_compiler::ModSource {
             path: path.to_string(),
             vis,
             text: text.to_string(),
@@ -151,7 +151,7 @@ pub(crate) fn biz_manifest() -> rut_driver::Manifest {
 /// rides its real manifest (`ui_manifest`) — the mirror states the
 /// same declaration the walk reads.
 pub fn ui_pkg() -> Pkg {
-    let mods: std::collections::BTreeMap<String, rut_driver::ModSource> = [
+    let mods: std::collections::BTreeMap<String, rut_compiler::ModSource> = [
         child_mod("store", rut_ast::Vis::Pub, UI_STORE),
         child_mod("widget", rut_ast::Vis::Pub, UI_WIDGET),
         child_mod("lowering", rut_ast::Vis::Pub, UI_LOWERING),
@@ -173,7 +173,7 @@ pub fn ui_pkg() -> Pkg {
 /// its real manifest (`biz_manifest`) — the root declares exactly what
 /// its modules `use`.
 pub fn biz_pkg() -> Pkg {
-    let mods: std::collections::BTreeMap<String, rut_driver::ModSource> = [
+    let mods: std::collections::BTreeMap<String, rut_compiler::ModSource> = [
         child_mod("domain", rut_ast::Vis::Pub, BIZ_DOMAIN),
         child_mod("world", rut_ast::Vis::Pub, BIZ_WORLD),
         child_mod("app", rut_ast::Vis::Self_, BIZ_APP),

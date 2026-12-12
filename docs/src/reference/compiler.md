@@ -8,11 +8,11 @@ deterministic reference, instantiation, and link — is
 
 ```
 source ─► lex/parse (rut-ast)                            [The frontend](frontend.md)
-      ─► resolve + typecheck (rut-lir/check)
-      ─► monomorphize + compile bodies (rut-lir/lir)
+      ─► resolve + typecheck (rut-compiler/check)
+      ─► monomorphize + compile bodies (rut-compiler/lir)
       ─► optimize (fold, inline, CSE/LICM, peephole, SROA)
       ─► FuncCode — typed register bytecode       [Typed bytecode](typed-bytecode.md)
-      ─► link + flatten (rut-driver/link)               [Loading](loading.md)
+      ─► link + flatten (rut-compiler/link)             [Loading](loading.md)
       ─► encode (rut-ir/binary)                       [Module binary](module-binary.md)
 ```
 
@@ -25,13 +25,13 @@ publishes a signature surface, never code.
 | stage | crate | in → out | notes |
 |---|---|---|---|
 | lex + parse | `rut-ast` | source → AST + diags | flat arena, no recursion |
-| collect | `rut-lir/check/collect` | AST → types, interfaces | per-module symbol tables |
-| resolve | `rut-lir/check/resolve` | paths → symbols | imports, `Self`, visibility, use-path routing |
-| typecheck | `rut-lir/check` (`Ctx`) | expressions → `TyId`s | bidirectional inference, fused with body compilation |
-| monomorphize | `rut-lir/check/inst` | generic calls → instantiations | a work queue; HIR contains no generic code |
-| compile bodies | `rut-lir/lir` (`FnCompiler`) | instantiations → `FuncCode` | one function at a time |
-| optimize | `rut-lir/lir` (`peephole`, `sroa`, …) | `FuncCode` → `FuncCode` | fixed pipeline, no flags |
-| link + flatten | `rut-driver/link` | modules → one `Program` | type-id rebase, interface-table merge |
+| collect | `rut-compiler/check/collect` | AST → types, interfaces | per-module symbol tables |
+| resolve | `rut-compiler/check/resolve` | paths → symbols | imports, `Self`, visibility, use-path routing |
+| typecheck | `rut-compiler/check` (`Ctx`) | expressions → `TyId`s | bidirectional inference, fused with body compilation |
+| monomorphize | `rut-compiler/check/inst` | generic calls → instantiations | a work queue; HIR contains no generic code |
+| compile bodies | `rut-compiler/lir` (`FnCompiler`) | instantiations → `FuncCode` | one function at a time |
+| optimize | `rut-compiler/lir` (`peephole`, `sroa`, …) | `FuncCode` → `FuncCode` | fixed pipeline, no flags |
+| link + flatten | `rut-compiler/link` | modules → one `Program` | type-id rebase, interface-table merge |
 | encode | `rut-ir/binary` | `Program` → bytes | versioned, little-endian, hash-stable |
 
 The middle stages are deliberately **one crate**: the checker's

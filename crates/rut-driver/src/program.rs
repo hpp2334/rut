@@ -12,8 +12,8 @@
 use super::RunError;
 use crate::bundle::{Manifest, PkgType};
 use crate::run::Walk;
-use crate::session::{Mounted, MountedBody};
 use crate::Mode;
+use rut_compiler::{Mounted, MountedBody};
 use std::collections::BTreeMap;
 
 /// A program closure as a FROZEN value — the capsule law, taken to
@@ -125,8 +125,7 @@ impl Bundle {
         let entries =
             crate::bundle::read_srczip(bytes).map_err(|e| RunError::law(format!("srczip: {e}")))?;
         let mut mounted = Vec::new();
-        crate::session::stage_srczip(&entries, "", None, None, &mut mounted)
-            .map_err(RunError::law)?;
+        crate::run::stage_srczip(&entries, "", None, None, &mut mounted).map_err(RunError::law)?;
         let pkg_name = mounted
             .first()
             .map(|p| crate::bundle::identity::mount_name(&p.spec).to_string())
@@ -336,9 +335,9 @@ impl Pkg {
         name: &str,
         src: &str,
         origin: &str,
-        children: BTreeMap<String, crate::mods::ModSource>,
+        children: BTreeMap<String, rut_compiler::ModSource>,
     ) -> Result<PkgBuilder, String> {
-        let mut inner = crate::decl::lower_decl_module(src, &children, origin)?;
+        let mut inner = rut_compiler::decl::lower_decl_module(src, &children, origin)?;
         inner.spec = name.to_string();
         Ok(PkgBuilder { inner })
     }
@@ -379,7 +378,7 @@ impl Pkg {
     }
 
     /// the mounted mod tree's children, keyed by mod path
-    pub fn children(&self) -> &BTreeMap<String, crate::mods::ModSource> {
+    pub fn children(&self) -> &BTreeMap<String, rut_compiler::ModSource> {
         &self.inner.mods
     }
 
@@ -413,7 +412,7 @@ impl PkgBuilder {
     }
 
     /// The `mod` children (the mounted tree).
-    pub fn children(mut self, children: BTreeMap<String, crate::mods::ModSource>) -> PkgBuilder {
+    pub fn children(mut self, children: BTreeMap<String, rut_compiler::ModSource>) -> PkgBuilder {
         self.inner.mods = children;
         self
     }

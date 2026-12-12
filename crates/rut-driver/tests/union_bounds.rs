@@ -21,7 +21,7 @@ use rut_driver::Mode;
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
-fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
+fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
     graph_of(
         rut_driver::Session::builder()
             .bundle(rut_driver::BundleBuilder::module(spec, src, Mode::Impl).build())
@@ -30,10 +30,10 @@ fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
     )
 }
 
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver::GraphOutput {
+fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compiler::GraphOutput {
     match c {
         Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
+        Err(e) => rut_compiler::GraphOutput {
             diags: vec![rut_ast::lexer::diag::Diag::new(
                 rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
@@ -43,7 +43,7 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
     }
 }
 
-fn compile_app(src: &str) -> rut_driver::GraphOutput {
+fn compile_app(src: &str) -> rut_compiler::GraphOutput {
     compiled("app", src)
 }
 
@@ -68,7 +68,7 @@ fn run_entry(src: &str, entry: &str) -> i64 {
             .join("\n")
     );
     let prog = out.program.expect("linked program");
-    let flat = rut_driver::link::flatten(prog);
+    let flat = rut_compiler::link::flatten(prog);
     let limits = rut_vm::interp::Limits {
         fuel: Some(20_000_000),
         heap_limit_bytes: Some(64 * 1024 * 1024),

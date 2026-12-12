@@ -370,7 +370,7 @@ pub struct Surface {
 /// prim, method name, intrinsic)` — one row per (prim × op). The
 /// members are declared on the integer `primitive` bodies in
 /// `rut/builtin/src/primitives.rut`; the checker validates the source
-/// member set against this table and rut-lir expands the call inline
+/// member set against this table and rut-compiler expands the call inline
 /// off the receiver's width. AMBIENT like the primitives themselves.
 pub fn prim_methods() -> Vec<(crate::types::TypeId, IdentId, crate::ops::Intrinsic)> {
     use crate::ops::Intrinsic::*;
@@ -469,7 +469,7 @@ pub fn is_lowered_prim_member(prim: IdentId, member: IdentId) -> bool {
 /// The float primitives' numeric-method lowering table: `(receiver
 /// prim, member) -> the per-width native`. ONE home — the checker
 /// validates the `primitive f32`/`f64` bodies' declared members
-/// against it (`is_lowered_prim_member`) and rut-lir lowers the
+/// against it (`is_lowered_prim_member`) and rut-compiler lowers the
 /// receiver call off it. AMBIENT like the primitives themselves; the
 /// width rides the answered `Nat` (the f32 slot is widened at rest).
 /// The row order is the surface order: the 18 unary libm members,

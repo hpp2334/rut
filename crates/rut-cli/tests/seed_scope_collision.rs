@@ -52,7 +52,7 @@ fn compile_graph(modules: &[(&str, &str)]) -> rut_ir::binary::Program {
             .collect::<Vec<_>>()
             .join("\n")
     );
-    rut_driver::link::flatten(g.graph.program.expect("program"))
+    rut_compiler::link::flatten(g.graph.program.expect("program"))
 }
 
 fn run_entry(prog: rut_ir::binary::Program, entry: &str) -> i32 {

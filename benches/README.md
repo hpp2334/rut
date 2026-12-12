@@ -2013,7 +2013,7 @@ sidecar)? Searched the RFCs and the compiler honestly:
   `Repr::OptPrim / OptPrimRaw / OptPrimLoad(PrimTy)` are chosen from the
   resolved element type at op-lowering (`rut-ir/src/types.rs`), and
   generic-class methods monomorphize per instantiation
-  (`rut-lir/src/lir/mod.rs`, "monomorphized per instantiation"). The
+  (`rut-compiler/src/lir/mod.rs`, "monomorphized per instantiation"). The
   machinery that would execute a dual-mode design is real, but no surface
   syntax routes a user generic's prim-ness into a body branch.
 
@@ -2520,7 +2520,7 @@ menu.
 one copy escape of the sharing law — and the `zeroed(n)`/`from([u8])`
 type-methods; `bytes::from([u8])` mints). Element assignment is a
 **compile-time diagnostic** ("`str`/`bytes` are immutable — element
-assignment is not allowed", `rut-lir/src/lir/slice.rs`), not a trap;
+assignment is not allowed", `rut-compiler/src/lir/slice.rs`), not a trap;
 there is no push/set/truncate/resize anywhere on the type. **§0.3's
 gate is CLEARED in the strong direction: bytes views would be sound**
 by the same immutability argument str views lean on. The batch still
@@ -3834,7 +3834,7 @@ The err-channel batch's engine result (the batch's own design
 record): the
 `(T, err)` answer pair is a `MakeRecord` heap mint, the census showed
 the mint's survivors are ~69% return-family pairs, and phase 1 deleted
-the hot shape — `ret_round` in `rut-lir`'s SROA family (post-inline):
+the hot shape — `ret_round` in `rut-compiler`'s SROA family (post-inline):
 a mint whose register rides single-def `mov`/`movref` copies and is
 read only by destructuring `GetF`s is consumed; prim pairs unbox
 entirely, a ref component costs one retain at the handoff. Pure

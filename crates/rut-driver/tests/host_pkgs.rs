@@ -588,7 +588,7 @@ fn a_missing_installer_panics_naming_the_pkg_and_blanket_installs_boot_clean() {
         "{:?}",
         compiled.graph.diags
     );
-    let prog = std::rc::Rc::new(rut_driver::link::flatten(
+    let prog = std::rc::Rc::new(rut_compiler::link::flatten(
         compiled.graph.program.expect("linked"),
     ));
     let limits = Limits::default();

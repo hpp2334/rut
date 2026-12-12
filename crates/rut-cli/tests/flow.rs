@@ -88,7 +88,7 @@ fn setup(src: &str) -> (Vm, std::rc::Rc<std::cell::RefCell<Vec<String>>>) {
             .join("\n")
     );
     let prog = compiled.graph.program.expect("linked program");
-    let flat = rut_driver::link::flatten(prog);
+    let flat = rut_compiler::link::flatten(prog);
     let lines = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
     let sink = lines.clone();
     let mut hosts = HostRegistry::new();

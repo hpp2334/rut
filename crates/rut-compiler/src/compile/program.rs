@@ -20,7 +20,7 @@ type TraitMapRow<'a> = (
     String,
     String,
 );
-use rut_lir::check::{Ctx, FnKey, Inst, AMBIENT_SITE};
+use crate::check::{Ctx, FnKey, Inst, AMBIENT_SITE};
 
 use super::seeds::Seeds;
 use super::REFLECT_GATE_MSG;
@@ -110,7 +110,7 @@ pub(crate) struct ProgramOutput {
     /// the instantiation requests this unit routed to declaring
     /// packages (owner-anchored generics): `(owner, decl, args)` — the
     /// graph resolves them after the walk
-    pub(crate) requests: Vec<rut_lir::check::InstRequest>,
+    pub(crate) requests: Vec<crate::check::InstRequest>,
 }
 
 /// The pre lane's one entry: the caller hands a pre-parsed module (the
@@ -136,7 +136,7 @@ pub(crate) fn compile_program_pre(
     uses: &[(rut_ir::ScopeId, rut_ir::binary::Surface, String, String)],
     allow_uses: bool,
     seeds: &Seeds<'_>,
-    mods: &rut_lir::check::ModInputs,
+    mods: &crate::check::ModInputs,
     own_uses: &[(String, String, String)],
     foreign_uses: &[(String, String, Vec<String>)],
     dep_decls: &[(
@@ -196,7 +196,7 @@ fn compile_program_inner(
     uses: &[(rut_ir::ScopeId, rut_ir::binary::Surface, String, String)],
     allow_uses: bool,
     seeds: &Seeds<'_>,
-    mods: &rut_lir::check::ModInputs,
+    mods: &crate::check::ModInputs,
     own_uses: &[(String, String, String)],
     foreign_uses: &[(String, String, Vec<String>)],
     dep_decls: &[(
@@ -591,7 +591,7 @@ fn compile_program_inner(
     // (`reflect::Value`) is the legible origin at the lay
     let reflect_type_binds: std::collections::HashSet<(String, rut_ir::IdentId)> = use_bindings
         .iter()
-        .filter(|b| b.head == crate::builtin::BUILTIN_PKG && b.composed.starts_with("reflect::"))
+        .filter(|b| b.head == sym::ENGINE_PKG && b.composed.starts_with("reflect::"))
         .map(|b| (b.file.clone(), b.leaf))
         .collect();
     // a re-exported struct carries its DECLARING unit's inherent rows too
@@ -686,7 +686,7 @@ fn compile_program_inner(
                     // builtin's reflect module carries the gate (propagated
                     // through a chain's own marker)
                     let gated_origin = f.gated_origin
-                        || (*head == crate::builtin::BUILTIN_PKG && text.starts_with("reflect::"));
+                        || (*head == sym::ENGINE_PKG && text.starts_with("reflect::"));
                     reexport_fns.push((
                         file,
                         id,
@@ -755,7 +755,7 @@ fn compile_program_inner(
                         .unwrap_or_else(|| ctx.intern(origin));
                     // the manifest gate's origin law (the fns lay's twin)
                     let gated_origin = g.gated_origin
-                        || (*head == crate::builtin::BUILTIN_PKG && text.starts_with("reflect::"));
+                        || (*head == sym::ENGINE_PKG && text.starts_with("reflect::"));
                     reexport_generic_fns.push((
                         file,
                         id,
@@ -857,7 +857,7 @@ fn compile_program_inner(
                     .owner
                     .map(|o| surface.names.name(o).to_string())
                     .unwrap_or_else(|| origin.clone());
-                ctx.future_generic = Some(rut_lir::check::ExternGeneric {
+                ctx.future_generic = Some(crate::check::ExternGeneric {
                     owner,
                     params,
                     template: ty_id,
@@ -921,7 +921,7 @@ fn compile_program_inner(
                     // core's type rows spell bare names), plus a
                     // chain's carried marker
                     let gated_origin = t.gated_origin
-                        || (*head == crate::builtin::BUILTIN_PKG
+                        || (*head == sym::ENGINE_PKG
                             && reflect_type_binds.contains(&(file.clone(), id)));
                     reexport_types.push((
                         file.clone(),
@@ -1064,9 +1064,9 @@ fn compile_program_inner(
         // member row.
         fn insert(
             frozen: &rut_ir::Interner,
-            tree: &mut rut_lir::check::DepMod,
+            tree: &mut crate::check::DepMod,
             path: &[&str],
-            lay: impl FnOnce(&mut rut_lir::check::DepMod),
+            lay: impl FnOnce(&mut crate::check::DepMod),
         ) {
             let mut m = tree;
             for seg in path {
@@ -1079,7 +1079,7 @@ fn compile_program_inner(
         }
         for (dep_scope, surface, _tmap, origin, head) in trait_maps.iter() {
             let dep_scope = *dep_scope;
-            let mut tree = rut_lir::check::DepMod::default();
+            let mut tree = crate::check::DepMod::default();
             let mut has_rows = false;
             for f in &surface.funcs {
                 let text = surface.names.name(f.name);
@@ -1096,7 +1096,7 @@ fn compile_program_inner(
                     .map(|t| (t.name, rut_ir::pack(t.scope.unwrap_or(dep_scope), t.local)))
                     .collect();
                 let ret2 = ctx.respell_future_ret(f.ret, &exports);
-                let row = rut_lir::check::ExternFn {
+                let row = crate::check::ExternFn {
                     func: rut_ir::pack(f.scope.unwrap_or(dep_scope), f.local),
                     params: f.params.clone(),
                     ret: ret2,
@@ -1123,7 +1123,7 @@ fn compile_program_inner(
                     .iter()
                     .map(|&p| ctx.intern(surface.names.name(p)))
                     .collect();
-                let row = rut_lir::check::ExternGenericFn {
+                let row = crate::check::ExternGenericFn {
                     owner: origin.clone(),
                     params,
                     args: g.args.clone(),
@@ -1155,7 +1155,7 @@ fn compile_program_inner(
             // core carries no `reflect` module — every qualified
             // spelling misses at the walk, exactly as the use lines do
             // (the checker's gate carries the message)
-            if !builtin_reflect && head.as_str() == crate::builtin::BUILTIN_PKG {
+            if !builtin_reflect && head.as_str() == sym::ENGINE_PKG {
                 tree.children.remove(&ctx.intern("reflect"));
             }
             // the pkg-name root binds AMBIENT: the fully-qualified
@@ -2381,7 +2381,7 @@ fn compile_program_inner(
     // loud refusal).
     let mut enumerated: std::collections::HashSet<IdentId> = std::collections::HashSet::new();
     if !surface.fn_generics.is_empty() {
-        let mut seeds: Vec<rut_lir::check::Inst> = Vec::new();
+        let mut seeds: Vec<crate::check::Inst> = Vec::new();
         for g in &surface.fn_generics {
             let Some((local_name, node)) = resolve_local_fn(&ctx, g.name) else {
                 continue;
@@ -2430,8 +2430,8 @@ fn compile_program_inner(
                 // FnKey::Free resolution walks `fn_nodes` by that id,
                 // and a surface-qualified key misses it (the silent
                 // empty-body lane: "unknown fn — already diagnosed")
-                seeds.push(rut_lir::check::Inst {
-                    key: rut_lir::check::FnKey::Free(local_name),
+                seeds.push(crate::check::Inst {
+                    key: crate::check::FnKey::Free(local_name),
                     subst,
                     iface_origins: vec![],
                 });

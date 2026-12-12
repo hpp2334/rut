@@ -1,7 +1,7 @@
 // builtin/primitives.rut — the boot primitive set. `intrinsic primitive
 // <boot> { .. }` is ambient by kind: a member call needs no `use`, and
 // the name is the language's own vocabulary (never a package import).
-// The members are lowered by rut-lir; the checker validates each
+// The members are lowered by rut-compiler; the checker validates each
 // declared member against that lowering table.
 //
 // `bool`/`nil` declare no member body; the float primitives declare

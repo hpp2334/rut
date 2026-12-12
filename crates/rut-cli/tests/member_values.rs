@@ -26,7 +26,7 @@ fn bundle_with(src: &str, children: &[(&str, &str)]) -> rut_driver::Bundle {
     for (name, text) in children {
         map.insert(
             name.to_string(),
-            rut_driver::ModSource {
+            rut_compiler::ModSource {
                 path: name.to_string(),
                 vis: rut_ast::Vis::Self_,
                 text: text.to_string(),
@@ -117,7 +117,7 @@ fn setup_bundle(program: rut_driver::Bundle) -> (Vm, std::rc::Rc<std::cell::RefC
             .join("\n")
     );
     let prog = compiled.graph.program.expect("linked program");
-    let flat = rut_driver::link::flatten(prog);
+    let flat = rut_compiler::link::flatten(prog);
     let lines = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
     let sink = lines.clone();
     let mut hosts = HostRegistry::new();

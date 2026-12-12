@@ -14,10 +14,10 @@ use rut_driver::Mode;
 mod common;
 use common::{dep_dir, empty, pack_zip};
 
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver::GraphOutput {
+fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compiler::GraphOutput {
     match c {
         Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
+        Err(e) => rut_compiler::GraphOutput {
             diags: vec![rut_ast::lexer::diag::Diag::new(
                 rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
@@ -111,7 +111,7 @@ fn session_of(modules: &[(&str, &str, bool)]) -> rut_driver::Bundle {
 fn run_entry<R: rut_vm::interp::Ret>(world: &rut_driver::Bundle, root: &str, entry: &str) -> R {
     let g = graph_of(compiled_world(world, root));
     assert!(g.diags.is_empty(), "{:?}", g.diags);
-    let flat = rut_driver::link::flatten(g.program.expect("linked program"));
+    let flat = rut_compiler::link::flatten(g.program.expect("linked program"));
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
@@ -314,7 +314,7 @@ entry fn go2() -> i64 {
 
     // ONE body set: every `Cell<i64>` instantiation fn appears once
     // across the whole program
-    let flat = rut_driver::link::flatten(p);
+    let flat = rut_compiler::link::flatten(p);
     // two distinct functions may legitimately share a leaf name across
     // packages (the engine's capture row); a
     // DUPLICATE here is one name with the same signature appearing twice

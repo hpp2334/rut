@@ -3,7 +3,7 @@
 //! (the induction variable is genuinely reassigned — the one dedicated
 //! diag), the flag rides the AST (`ForOf` `is_const`), the dump shows
 //! it, the span stays the whole statement. (The reassign LAW itself is
-//! rut-lir's — here the flag only flows.)
+//! rut-compiler's — here the flag only flows.)
 
 mod common;
 

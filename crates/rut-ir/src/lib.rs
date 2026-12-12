@@ -1,6 +1,6 @@
 //! rut-ir — what a program IS: the name table ([`sym`]), the
 //! [`types`] table, typed bytecode [`ops`], the module [`binary`],
-//! the async frame convention, scope ids. rut-lir / rut-driver emit
+//! the async frame convention, scope ids. rut-compiler / rut-driver emit
 //! these; rut-vm loads, verifies, and runs them; names are the one
 //! vocabulary every stage shares.
 

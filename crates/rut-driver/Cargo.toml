@@ -3,7 +3,7 @@ name = "rut-driver"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "the pipeline driver — the run chain: `Session` → parse → check/LIR → binary; the link pass; the CLI and wasm entry point"
+description = "the run-chain door — `Session` stages the world (source zips, the packer, the builtin tree) and drives `rut-compiler`'s engine to a binary; the CLI and wasm entry point"
 
 [lib]
 name = "rut_driver"
@@ -12,7 +12,9 @@ path = "src/lib.rs"
 [dependencies]
 rut-ir = { path = "../rut-ir" }
 rut-ast = { path = "../rut-ast" }
-rut-lir = { path = "../rut-lir" }
+# the pure engine — check + LIR, the graph compiler, the mount table,
+# the link pass; this crate stages the world and calls it
+rut-compiler = { path = "../rut-compiler" }
 rut-vm = { path = "../rut-vm" }
 # the source-zip format — a module of this crate (`bundle/`), not a
 # separate crate: serde_json parses the manifest grammar, zip carries the
@@ -28,6 +30,9 @@ thiserror = { workspace = true }
 sha2 = "0.10"
 
 [dev-dependencies]
+# the moved engine's faces the tests spell (`rut_compiler::{…}`) — a
+# dev-cycle driver↔compiler is legal Cargo
+rut-compiler = { path = "../rut-compiler" }
 # the walk moved out — its gates load real directories through it
 rut-native = { path = "../rut-native" }
 rut-std = { path = "../rut-std" }

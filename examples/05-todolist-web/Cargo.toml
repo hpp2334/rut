@@ -13,6 +13,7 @@ crate-type = ["cdylib", "rlib"]
 rut-ir = { path = "../../crates/rut-ir" }
 rut-ast = { path = "../../crates/rut-ast" }
 rut-driver = { path = "../../crates/rut-driver" }
+rut-compiler = { path = "../../crates/rut-compiler" }
 # no `http` feature: the page never wires — its walks ride the
 # depot over the build-time cache (primed via `Depot::put`), so the
 # wasm32 graph carries neither reqwest

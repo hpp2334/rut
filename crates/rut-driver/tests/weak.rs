@@ -43,7 +43,7 @@ use std::rc::Rc;
 
 use rut_driver::Mode;
 
-fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
+fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
     graph_of(
         rut_driver::Session::builder()
             .bundle(rut_driver::BundleBuilder::module(spec, src, Mode::Impl).build())
@@ -55,7 +55,7 @@ fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
 /// [`compiled`] with the host surface offered: core auto-rides, the
 /// surface is an ordinary pkg).
 #[allow(dead_code)]
-fn compiled_std(spec: &str, src: &str) -> rut_driver::GraphOutput {
+fn compiled_std(spec: &str, src: &str) -> rut_compiler::GraphOutput {
     graph_of(
         rut_driver::Session::builder()
             // the root DECLARES its host-surface use (the structural form; the
@@ -75,10 +75,10 @@ fn compiled_std(spec: &str, src: &str) -> rut_driver::GraphOutput {
 }
 
 #[allow(dead_code)]
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver::GraphOutput {
+fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compiler::GraphOutput {
     match c {
         Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
+        Err(e) => rut_compiler::GraphOutput {
             diags: vec![rut_ast::lexer::diag::Diag::new(
                 rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
@@ -93,7 +93,7 @@ fn run_main(src: &str) -> i32 {
     let out = compiled("app_main", src);
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let prog = out.program.expect("linked program");
-    let flat = rut_driver::link::flatten(prog);
+    let flat = rut_compiler::link::flatten(prog);
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
@@ -113,7 +113,7 @@ fn run_trap(src: &str) -> Option<String> {
     let out = compiled("app_main", src);
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let prog = out.program.expect("linked program");
-    let flat = rut_driver::link::flatten(prog);
+    let flat = rut_compiler::link::flatten(prog);
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
@@ -777,7 +777,7 @@ entry fn main() -> i32 {{
     let out = compiled("app_main", &src);
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let prog = out.program.expect("linked program");
-    let flat = rut_driver::link::flatten(prog);
+    let flat = rut_compiler::link::flatten(prog);
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
@@ -810,7 +810,7 @@ entry fn main() -> i32 {{
     let out = compiled("app_main", &src);
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let prog = out.program.expect("linked program");
-    let flat = rut_driver::link::flatten(prog);
+    let flat = rut_compiler::link::flatten(prog);
     // a budget the boot + Tile cannot both fit beside the WeakNew mint
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
@@ -866,7 +866,7 @@ fn user_struct_named_weak_is_an_ordinary_call() {
         .compile()
         .expect("compiles");
     assert!(c.graph.diags.is_empty(), "{:?}", c.graph.diags);
-    let flat = rut_driver::link::flatten(c.graph.program.expect("linked"));
+    let flat = rut_compiler::link::flatten(c.graph.program.expect("linked"));
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),

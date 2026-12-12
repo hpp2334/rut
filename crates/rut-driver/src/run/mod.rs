@@ -32,7 +32,7 @@
 //!    name was offered (first-pkg-wins override; the §0.14 law made
 //!    literal);
 //! 3. close the world, mount rows — the offered pkgs mount into the
-//!    crate-internal table;
+//!    engine's mount table (`rut_compiler::session::Session`);
 //! 3. the host registry: every `.host(..)` pkg installs against the
 //!    rows snapshot (the context is internal now — a wiring drift is
 //!    the loud panic, exactly as before);
@@ -53,10 +53,16 @@ use std::collections::BTreeMap;
 
 use rut_ast::parser::Mode;
 
-use crate::compile::dump::ir_dump_of;
-use crate::graph::{compile_graph, GraphOutput};
 pub use crate::program::Bundle;
-pub(crate) use crate::session::{Mounted, MountedBody};
+use rut_compiler::compile::ir_dump_of;
+use rut_compiler::graph::{compile_graph, GraphOutput};
+use rut_compiler::{Mounted, MountedBody};
+
+// the mount act's staging half — source-zip bytes in, the engine's
+// staged rows out ([`stage_srczip`; the row vocabulary is
+// `rut_compiler`'s public input face)
+pub(crate) mod mount;
+pub(crate) use mount::stage_srczip;
 
 /// A walk's yield: the pkgs in the closure (root included) and the
 /// root package's name — mount them to a run through [`RutRun::mount`], one
@@ -188,28 +194,84 @@ pub(crate) struct RutRun {
 }
 
 /// The mounted host pkgs' declared rows, partitioned by registration
-/// scope — the snapshot `.compile()` installs against, for hosts that
-/// build registries OUTSIDE the chain (a bench probe's fresh `Vm` per
-/// iteration, a raw-row host's `verify_against`). Pure: data in,
-/// snapshot out.
+/// scope — the run chain's distillation of its mount knowledge into
+/// the vm-side value `HostRegistry::install_host_pkg`
+/// checks against. (Was the engine-side mount table's method; the VM
+/// vocabulary cannot cross into the pure compiler, so the walk lives
+/// beside its only callers.) One walk replaces the whole helper family:
+/// scope = spec (the registration naming has no override), each row
+/// carries its `(params, ret)` keyed by its scope-relative name
+/// (`name` at the root, `path::name` under a module — the full
+/// registration string is `scope::<rel>`), and async rows expand
+/// into their family (`__start` params→opaque, `__yield`
+/// opaque,opaque→i32, `__take` opaque→ret, `__cancel` opaque→nil)
+/// onto that same qualified name, exactly as
+/// `register_async!`'s emitter spells them. Snapshot semantics:
+/// build once per boot lane; rebuild if mounts change after.
+pub(crate) fn host_pkg_context<'a>(
+    modules: impl Iterator<Item = (&'a String, &'a Mounted)>,
+) -> rut_vm::interp::HostPkgContext {
+    use rut_ir::types::{TY_I32, TY_NIL, TY_OPAQUE};
+    let mut ctx = rut_vm::interp::HostPkgContext::default();
+    for (spec, m) in modules {
+        let MountedBody::Host { host_funcs, .. } = &m.body else {
+            continue; // only host bodies declare host rows
+        };
+        // the registration scope is the pkg's BARE name (the same
+        // spelling `ensure_host` registers under — an identity-
+        // keyed group's rows land where the embedder's registry
+        // spells them)
+        let scope = crate::bundle::mount_name(spec);
+        for row in host_funcs {
+            let rel = row.rel_name();
+            ctx.declare(scope, &rel, row.params.clone(), row.ret);
+            if !row.is_async {
+                continue;
+            }
+            // the row family (the weave's wire, phase 4): start
+            // answers the state cell (the Completer box, `opaque`),
+            // yield is the resumption probe, take marshals the
+            // answer through the decl's own return type, cancel is
+            // the best-effort abort arm
+            ctx.declare(
+                scope,
+                &format!("{rel}__start"),
+                row.params.clone(),
+                TY_OPAQUE,
+            );
+            ctx.declare(
+                scope,
+                &format!("{rel}__yield"),
+                vec![TY_OPAQUE, TY_OPAQUE],
+                TY_I32,
+            );
+            ctx.declare(scope, &format!("{rel}__take"), vec![TY_OPAQUE], row.ret);
+            ctx.declare(scope, &format!("{rel}__cancel"), vec![TY_OPAQUE], TY_NIL);
+        }
+    }
+    ctx
+}
+
+/// The distillation over a staged pkg list (the
+/// `Bundle::expected_host_fns` lane): dedup last-wins by mount key
+/// over the engine's mount table, the builtin filter applied, then
+/// the same walk.
 pub(crate) fn host_pkg_ctx(pkgs: &[Mounted]) -> rut_vm::interp::HostPkgContext {
-    let mut session = crate::session::Session::new();
+    let mut session = rut_compiler::session::Session::new();
     for pkg in pkgs {
         // the toolchain's own names are the engine's: the identity law
-        // (Session::mount's) applies at the distillation door too — the
+        // (the mount lane's) applies at the distillation door too — the
         // engine's own bytes ADOPT the marker; a forged variant (its
         // fingerprint diverges) never distills, so its rows can never
         // install themselves as the pre-bound core_host family
         let mut pkg = pkg.clone();
-        if !pkg.engine_core && (pkg.spec == crate::builtin::BUILTIN_PKG) && pkg.is_engine_tree() {
-            pkg.engine_core = true;
-        }
+        crate::builtin::adopt_engine_marker(&mut pkg);
         if !pkg.engine_core && (pkg.spec == crate::builtin::BUILTIN_PKG) {
             continue;
         }
         let _ = session.mount(pkg);
     }
-    session.host_pkg_context()
+    host_pkg_context(session.modules())
 }
 
 impl RutRun {
@@ -277,16 +339,20 @@ impl RutRun {
                 crate::builtin::builtin_pkg(),
             );
         }
-        // 2. close the world, mount rows
-        let mut session = crate::session::Session::new();
+        // 2. close the world, mount rows — the engine marker adopts
+        //    at the mount lane (the byte-identity law lives beside the
+        //    embedded tree), then the engine's table holds the rows
+        let mut session = rut_compiler::session::Session::new();
         for (name, pkg) in pkgs {
+            let mut pkg = pkg;
+            crate::builtin::adopt_engine_marker(&mut pkg);
             session
                 .register_module(&name, pkg)
                 .map_err(|e| RunError::law(e.to_string()))?;
         }
         // 3. HostRegistry + install every `.host(..)` pkg against the rows
         //    snapshot (a wiring drift panics — the contract, unchanged)
-        let ctx = session.host_pkg_context();
+        let ctx = host_pkg_context(session.modules());
         let mut hosts = rut_vm::interp::HostRegistry::new();
         for hp in host_pkgs {
             hosts.install_host_pkg(&ctx, hp);
@@ -316,7 +382,7 @@ impl RutRun {
             // own-package lane's walk starts at the file the use is
             // written in
             let layout_for =
-                |from: &str| crate::graph::mod_inputs_of(pkg, vec![(0, from.to_string())]);
+                |from: &str| rut_compiler::graph::mod_inputs_of(pkg, vec![(0, from.to_string())]);
             // the root's own uses — a source body's parse (every mounted
             // body is source; the flat shape is exactly today's check)
             if let MountedBody::Source { text, is_decl } = &pkg.body {
@@ -328,7 +394,8 @@ impl RutRun {
                 let p = rut_ast::parser::parse_with_recover(text.to_string(), mode);
                 if p.ast().is_clean() {
                     let layout = layout_for("");
-                    for name in crate::graph::dep_use_heads(&session, spec, &root, &layout, p.ast())
+                    for name in
+                        rut_compiler::graph::dep_use_heads(&session, spec, &root, &layout, p.ast())
                     {
                         if let Err(e) = session.resolve_use(spec, &name, &root) {
                             return Err(RunError::law(e.to_string()));
@@ -347,7 +414,9 @@ impl RutRun {
                     continue; // the compile reports the syntax
                 }
                 let layout = layout_for(&m.path);
-                for name in crate::graph::dep_use_heads(&session, spec, &root, &layout, p.ast()) {
+                for name in
+                    rut_compiler::graph::dep_use_heads(&session, spec, &root, &layout, p.ast())
+                {
                     if let Err(e) = session.resolve_use(spec, &name, &root) {
                         return Err(RunError::law(format!("`{}` ({}): {e}", pkg.spec, m.path)));
                     }

@@ -4,7 +4,7 @@
 //! surface doors the features read through ([`scope`], [`exports`],
 //! [`member`]), the package identity ([`pkg`]), the display-side
 //! inference ([`ty_infer`]), and the adapters that carry the world's
-//! stamped files into rut-lir's pure mod laws ([`mods`]). Every
+//! stamped files into rut-compiler's pure mod laws ([`mods`]). Every
 //! language law has ONE home; the features above (hover, definition,
 //! references) classify, resolve, and render — they never walk on
 //! their own.

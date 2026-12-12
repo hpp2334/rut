@@ -217,7 +217,7 @@ fn own_use_head(w: &World, file: FileId, head: &str) -> Option<String> {
     doc.mods()
         .iter()
         .any(|m| m.name() == head)
-        .then(|| rut_lir::check::child_path(crate::resolve::mods::mod_path_of(doc), head))
+        .then(|| rut_compiler::check::child_path(crate::resolve::mods::mod_path_of(doc), head))
 }
 
 /// the module an intra-package use path lands on: the start module
@@ -253,7 +253,7 @@ fn reexport_row(
 }
 
 /// The DECLARING module when `module` re-exports `name` — law 5's one
-/// walk (`rut_lir::check::reexport_edge`), the world's rows carried
+/// walk (`rut_compiler::check::reexport_edge`), the world's rows carried
 /// in. `None` = no row (the name is the module's own business) or the
 /// edge cycles / leaves the package (cross-package edges are the
 /// surface's business, never a path chase).
@@ -266,14 +266,14 @@ pub(crate) fn reexport_declaring(
 ) -> Option<String> {
     reexport_row(w, pkg, prefer, module, name)?;
     let tree = crate::resolve::mods::mod_tree(w, pkg, prefer);
-    match rut_lir::check::reexport_edge(
+    match rut_compiler::check::reexport_edge(
         &tree,
         pkg.unwrap_or(""),
         |m, n| reexport_row(w, pkg, prefer, m, n),
         module,
         name,
     ) {
-        rut_lir::check::ReexportEdge::Declaring(d) if d != module => Some(d),
+        rut_compiler::check::ReexportEdge::Declaring(d) if d != module => Some(d),
         _ => None,
     }
 }
@@ -382,7 +382,7 @@ fn declaring_file(w: &World, pkg: Option<&str>, prefer: FileId, cur: FileId, nam
 /// module; a cycle binds nothing, and a row that names a DEPENDENCY is
 /// law 3's surface edge — [`reexport_target_files`] follows it to the
 /// declaring package's decl) — visible
-/// from the importing file ([`rut_lir::check::vis_crosses`] —
+/// from the importing file ([`rut_compiler::check::vis_crosses`] —
 /// `import is no visibility bypass`; the compiler's own-use binding
 /// reads the same walk and then the TARGET module's decl tables:
 /// `fn_in`/`const_in`/`resolve_qualified_leaf_ty`). A module name is no
@@ -409,7 +409,7 @@ fn leaf_scope<'a>(
     let from = w.file(file).stamp.mod_path.as_deref().unwrap_or("");
     let def_mod = crate::resolve::mods::mod_path_of(w.file(cur));
     let mut rows = decl_rows_visible(w.file(cur), name, |vis| {
-        rut_lir::check::vis_crosses(from, def_mod, vis)
+        rut_compiler::check::vis_crosses(from, def_mod, vis)
     });
     // law 3's cross-package hand-off: the walked module's row names a
     // DEPENDENCY (the compiler hands the binding to that surface) — the
@@ -687,7 +687,7 @@ pub(crate) fn type_via_imports<'a>(w: &'a World, file: FileId, name: &str) -> Op
 /// do; a cross-package path stays decls-only — the re-export edge is
 /// a USE row's (the surface owns it), never a path chased across the
 /// boundary — with the leaves tier-gated by visibility:
-/// [`rut_lir::check::vis_crosses`] against the reading file
+/// [`rut_compiler::check::vis_crosses`] against the reading file
 /// intra-package, `pub`-only cross-package, ambient rows passing. A
 /// head the file does not bind answers NONE — never the flat sweep.
 pub(crate) fn qualified_scope<'a>(
@@ -730,7 +730,7 @@ pub(crate) fn qualified_scope<'a>(
             || if cross {
                 vis == Vis::Pub
             } else {
-                rut_lir::check::vis_crosses(from, def_mod, vis)
+                rut_compiler::check::vis_crosses(from, def_mod, vis)
             }
     };
     scope.types.retain(|t| gate(t.vis(), t.ambient()));
@@ -781,7 +781,7 @@ fn module_head(w: &World, file: FileId, head: &str, is_ty: bool) -> Option<(File
     //    unstamped-doc shape (no doc context: the edge's own
     //    record walks, the unnamed-owner law finds the child)
     if doc.mods().iter().any(|m| m.name() == head) {
-        let child = rut_lir::check::child_path(crate::resolve::mods::mod_path_of(doc), head);
+        let child = rut_compiler::check::child_path(crate::resolve::mods::mod_path_of(doc), head);
         if let Some(f) = module_at(w, file, doc.stamp.module.as_deref(), &child) {
             return Some((f, HeadSrc::Own));
         }
@@ -870,7 +870,8 @@ fn module_hop(w: &World, file: FileId, cur: FileId, seg: &str) -> Option<FileId>
     if !w.file(cur).mods().iter().any(|m| m.name() == seg) {
         return None;
     }
-    let child = rut_lir::check::child_path(crate::resolve::mods::mod_path_of(w.file(cur)), seg);
+    let child =
+        rut_compiler::check::child_path(crate::resolve::mods::mod_path_of(w.file(cur)), seg);
     module_at(w, file, w.file(cur).stamp.module.as_deref(), &child)
 }
 

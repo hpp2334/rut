@@ -6,7 +6,7 @@
 //! record rides the wire — encode → decode round-trips it, the surface
 //! validation accepting the merged vocabulary.
 
-use rut_driver::link::link;
+use rut_compiler::link::link;
 use rut_ir::binary::{decode, encode, FuncCode, Program, SurfaceConst, SurfaceFn, SurfaceType};
 use rut_ir::id::pack;
 use rut_ir::ops::Op;

@@ -214,11 +214,11 @@ pipeline lives in the `Doc`.
   makes the inverted walk a local change when one arrives. The world
   mutates in place per mount/sync/close — rebuilt never.
 - **No mirrors**: the language laws rut-lsp lives by have ONE home,
-  in the compiler's crates — `rut_lir::check::{vis_crosses, mod_head,
-  mod_walk, mod_walk_pub, display}` (visibility, the mod-tree mount
-  laws, the display-path law: a diagnostic names a module's file by its
-  root-relative path) and
-  `rut_driver::mods::mount_edges` (the mount core). An LSP copy of
+  in the compiler's crates — `rut_compiler::check::{vis_crosses,
+  mod_head, mod_walk, mod_walk_pub, display}` (visibility, the
+  mod-tree mount laws, the display-path law: a diagnostic names a
+  module's file by its root-relative path) and
+  `rut_compiler::mods::mount_edges` (the mount core). An LSP copy of
   any of them is forbidden: the adapters in `resolve::mods` carry the
   world's stamped files INTO the pure walks; they never re-spell a
   law beside it.
@@ -230,7 +230,7 @@ pipeline lives in the `Doc`.
 - **Downward only**: the crate layers point one way — `lib`/`actor` →
   `session` → `load`/`feature` → `resolve` → `world` → `doc` →
   (`rut-ast`), with `world` allowed to call the shared
-  laws in `rut-lir`/`rut-driver`. A lower layer never names a higher
+  laws in `rut-compiler`/`rut-driver`. A lower layer never names a higher
   one:
   ```text
   src/

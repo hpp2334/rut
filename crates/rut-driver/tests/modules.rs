@@ -8,7 +8,7 @@ use rut_ast::parser::Mode;
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
-fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
+fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
     graph_of(
         rut_driver::Session::builder()
             .bundle(rut_driver::BundleBuilder::module(spec, src, Mode::Impl).build())
@@ -17,10 +17,10 @@ fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
     )
 }
 
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver::GraphOutput {
+fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compiler::GraphOutput {
     match c {
         Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
+        Err(e) => rut_compiler::GraphOutput {
             diags: vec![rut_ast::lexer::diag::Diag::new(
                 rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
@@ -34,7 +34,7 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
 /// the root's manifest names the heads it uses (the nameability law)
 /// and the graph builds each dep's surface from its source, linking
 /// internally.
-fn world(root: &str, src: &str, deps: &[(&str, &str)]) -> rut_driver::GraphOutput {
+fn world(root: &str, src: &str, deps: &[(&str, &str)]) -> rut_compiler::GraphOutput {
     let names: Vec<&str> = deps.iter().map(|(n, _)| *n).collect();
     let mut program = rut_driver::BundleBuilder::module(root, src, Mode::Impl)
         .manifest(rut_driver::Manifest::lib(root, &names));
@@ -537,7 +537,7 @@ fn a_tuple_does_not_forge_a_record() {
 fn the_widening_lane_carries_no_debug_probe() {
     let src = std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../rut-lir/src/lir/call/mod.rs"
+        "/../rut-compiler/src/lir/call/mod.rs"
     ))
     .expect("the lir widening source is readable");
     assert!(

@@ -50,8 +50,9 @@
 //! consumer manifest (the `deps` object).
 //!
 //! The dep kinds: `deps` is today's transitively-mounted table;
-//! `dev-deps` mounts only while building the pkg itself (the loader's
-//! law — the run never sees a dev table). The grammar carries only
+//! `dev-deps` mounts only while building/testing
+//! the pkg itself (the loader's law — the run never sees a dev table).
+//! The grammar carries only
 //! these two dep tables: `peer-deps` (the presence-mounted peer kind)
 //! and `inline` are RETIRED — a manifest carrying either refuses as
 //! the unknown key it now is (the strict-keys law).
@@ -74,6 +75,15 @@
 //! (`"_comment"`) RETIRED with the JSONC cutover — an `_`-key refuses
 //! loudly naming the fix; and duplicate keys are last-wins (standard
 //! JSON semantics — the grammar adds no machinery).
+//!
+//! The DATA lives in the pure compiler ([`rut_compiler::manifest`] —
+//! the staged rows carry it and the mount table reads the dep tables
+//! off it); this module is the TEXT half — the one grammar that
+//! parses jsonc into those types (serde_json stays driver-side; the
+//! compiler's dependency line is exactly `rut-ast` + `rut-ir`).
+//! ONE grammar, every lane: the directory door, the source-zip
+//! boundary — the same value laws everywhere, no compat parameter,
+//! nothing grandfathered.
 
 mod descriptor;
 mod expect;
@@ -82,122 +92,13 @@ mod expect;
 pub(crate) mod jsonc;
 pub(crate) mod walk;
 
-use std::collections::BTreeMap;
-
 use serde_json::Value;
 use walk::{syntax_error, underscore_refused, walk_top_lane};
 
-use thiserror::Error;
-
-/// A module's entry: the `.d.rut` surface path, relative to the module
-/// directory — the ONLY entry key the grammar keeps. The body is
-/// `mod.rut` beside the manifest (the root module), never a manifest
-/// key.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Entry {
-    /// `.d.rut` surface path — the declaration/type half
-    pub type_path: Option<String>,
-}
-
-/// The pkg's kind. `lib` is the ordinary rut package (a source body,
-/// deps allowed, no host rows); `host` is a pure declaration surface
-/// the embedding Rust binds at run time. Absent `type` ⇒ `lib` —
-/// a host pkg SPELLS itself (refuse, never guess).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum PkgType {
-    #[default]
-    Lib,
-    Host,
-}
-
-/// The `builtin` table — the manifest-declared engine capabilities.
-/// `reflect` (default false) gates `core::reflect`: the reflection
-/// surface reads the linked program's whole table, so a pkg declares
-/// the capability explicitly (one manifest diff, reviewable); the
-/// undeclared spelling is the name-resolution miss. Source-compile
-/// only — never the wire (a compiled artifact already carries the
-/// calls).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Builtin {
-    /// `builtin: { reflect: true }` — the pkg may `use core::reflect::..`
-    pub reflect: bool,
-}
-
-/// A parsed manifest — either a module manifest (`name` + `entry`) or
-/// a consumer manifest (`deps`), or both.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Manifest {
-    pub name: Option<String>,
-    /// `type = "lib" | "host"` — the declared kind; absent ⇒ [`PkgType::Lib`]
-    pub pkg_type: PkgType,
-    /// was `type` spelled? The no-inference law keys on it: an
-    /// `entry.type`-only pkg with no declared kind and no `mod.rut`
-    /// body is the ambiguity (the loader lanes refuse, naming both
-    /// fixes — the manifest text alone cannot see the file)
-    pub type_declared: bool,
-    pub entry: Entry,
-    /// `deps` — exact specifier → descriptor: exactly one source key,
-    /// `path` (a directory) or `url` (a remote source zip — the url's
-    /// path must end `.zip`). The old `sha256` pin key is retired from
-    /// the grammar (pins live in `rut.lock`): the grammar refuses it.
-    /// Kept for the host to resolve; the run does not read the
-    /// filesystem or the network.
-    pub deps: BTreeMap<String, BTreeMap<String, String>>,
-    /// `dev-deps` — mounted ONLY when building/testing
-    /// the pkg itself (the program root), never in a consumer's world.
-    /// Descriptors: `path` (string) — nothing else (dev presence is
-    /// name-based at the root).
-    pub dev_deps: BTreeMap<String, BTreeMap<String, String>>,
-    /// `style` — the pkg's formatter knobs (the rut-fmt batch): flat
-    /// `"key": "value"` rows read by the fmt crate's consumer, which
-    /// validates the keys and parses the values (the manifest layer
-    /// stays schema-free like the deps tables). Unknown keys are
-    /// ignored (the forward-compat rule); unknown VALUES trip the
-    /// formatter tool, never the loader.
-    pub style: BTreeMap<String, String>,
-    /// `builtin` — the manifest-declared engine capabilities
-    /// ([`Builtin`]; absent table ⇒ every flag false)
-    pub builtin: Builtin,
-}
-
-impl Manifest {
-    /// The structural constructor for hand worlds (tests, examples,
-    /// hosts building a world in memory): a `type = "lib"` manifest
-    /// named `name` whose `deps` table carries one PRESENCE-ONLY row
-    /// per entry of `deps` — an empty descriptor map. This bypasses
-    /// the json grammar, so the empty map is legal HERE only:
-    /// `rut.jsonc` text still refuses a pathless descriptor (the
-    /// grammar's own law, untouched). The row says "this pkg declares
-    /// that head" — nothing more; a walked dep's rows keep their
-    /// source descriptors.
-    pub fn lib(name: &str, deps: &[&str]) -> Manifest {
-        Manifest {
-            name: Some(name.to_string()),
-            pkg_type: PkgType::Lib,
-            deps: deps
-                .iter()
-                .map(|d| (d.to_string(), BTreeMap::new()))
-                .collect(),
-            ..Default::default()
-        }
-    }
-}
-
-/// A malformed manifest — a load error, never a runtime trap.
-#[derive(Clone, Debug, PartialEq, Eq, Error)]
-#[error("{0}")]
-pub struct ManifestError(pub String);
-
-/// A bare package name: `[a-zA-Z0-9_]+`, non-empty. The same charset
-/// governs manifest `name` values and dep-table keys.
-pub fn valid_spec(spec: &str) -> bool {
-    !spec.is_empty() && spec.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-}
-
-/// The top-level shape of the `_`-key retirement: the path IS the key.
-fn underscore_refused_top(key: &str) -> ManifestError {
-    underscore_refused("manifest", key)
-}
+// the manifest DATA — one home in the pure compiler; the grammar's
+// siblings (walk, descriptor, expect) import these through `super::`,
+// and the crate's `bundle::…` spellings re-export through here
+pub use rut_compiler::manifest::{valid_spec, Builtin, Entry, Manifest, ManifestError, PkgType};
 
 /// Parse the manifest: **JSONC** syntax (comments + trailing commas,
 /// stripped by `jsonc::strip` before the parser sees them — the
@@ -207,10 +108,6 @@ fn underscore_refused_top(key: &str) -> ManifestError {
 /// values are descriptor objects. Unknown top-level keys refuse loudly
 /// naming the key. Syntax errors keep the `line N:` prefix (the
 /// ORIGINAL file's line); value laws are path-targeted.
-///
-/// ONE grammar, every lane: the directory door, the source-zip
-/// boundary — the same value laws everywhere, no compat parameter,
-/// nothing grandfathered.
 pub fn parse_manifest(text: &str) -> Result<Manifest, ManifestError> {
     let plain = jsonc::strip(text);
     let root: Value = serde_json::from_str(&plain).map_err(|e| syntax_error(&e))?;
@@ -286,4 +183,9 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, ManifestError> {
     // ambiguity — the MOUNT DOORS refuse it, naming both fixes (the
     // manifest text alone cannot see the file)
     Ok(m)
+}
+
+/// The top-level shape of the `_`-key retirement: the path IS the key.
+fn underscore_refused_top(key: &str) -> ManifestError {
+    underscore_refused("manifest", key)
 }

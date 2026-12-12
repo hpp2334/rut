@@ -138,9 +138,9 @@ fn ty_text(ast: &Ast, t: TyRef) -> String {
 /// parse failures and non-crossing signatures are load errors. The
 /// mounted tree rides the pkg (`Mounted::mods`) and the root text rides
 /// the body (`root_surface`) — the bundle lane and the phase-2 dep
-/// tables read both. Crate-internal since the seal: the compose door
-/// is `Pkg::host_surface`.
-pub(crate) fn lower_decl_module(
+/// tables read both. The compose door is one crate up: the driver's
+/// `Pkg::host_surface` spells this.
+pub fn lower_decl_module(
     src: &str,
     children: &BTreeMap<String, ModSource>,
     origin: &str,
@@ -349,7 +349,7 @@ fn join_path(path: &str, name: &str) -> String {
 /// carrying mods), while an implementation body refuses `host` text
 /// at parse — so `host fn` rows under a mounted tree can only ever
 /// come from the host lane's own lowering.
-pub(crate) fn refuse_host_rows(src: &str, origin: &str) -> Result<(), String> {
+pub fn refuse_host_rows(src: &str, origin: &str) -> Result<(), String> {
     // the probe borrows — clone to move into the parse
     let p = parse_with_recover(src.to_string(), Mode::Decl);
     if !p.ast().is_clean() {

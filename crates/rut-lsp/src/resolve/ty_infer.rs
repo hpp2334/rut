@@ -1,6 +1,6 @@
 //! Display-side type inference — the resolver family's inference half:
 //! surface only what the AST + these heuristics derive, never wire
-//! rut-lir in. `init_ty`'s three shapes (`Type.new(..)`, struct
+//! rut-compiler in. `init_ty`'s three shapes (`Type.new(..)`, struct
 //! literals, string literals) extend to what the survey §4.1 names:
 //! field reads, unique fn-call results, chained method calls via ret
 //! types, indexing, casts, and the literal defaults (unsuffixed ints
@@ -14,7 +14,7 @@
 //! structural match walk the shape, never the text.
 //!
 //! The Future family types here too, text-level rules mirroring the
-//! engine's own laws (real typing stays rut-lir's lane): a call to an
+//! engine's own laws (real typing stays rut-compiler's lane): a call to an
 //! `async` fn answers `Future<R>` (`R` = written ret, `nil` when
 //! unwritten — the sugar law), an `async { }` block mints
 //! `Future<T>` (T from the body's valued returns, the weave's founds

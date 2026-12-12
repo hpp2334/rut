@@ -23,7 +23,7 @@ impl<'a> GraphCompiler<'a> {
     /// argument spellings through the requester's table. The sort order
     /// of these keys is the resolution order: deterministic for the same
     /// source, byte-stable for the same pack.
-    fn request_key(&self, requester: &str, r: &rut_lir::check::InstRequest) -> String {
+    fn request_key(&self, requester: &str, r: &crate::check::InstRequest) -> String {
         let Some((idx, _)) = self.done.get(requester).map(|u| (u.idx, ())) else {
             return format!("{}#?", r.owner);
         };
@@ -132,11 +132,7 @@ impl<'a> GraphCompiler<'a> {
     /// One seed's argument list in the OWNER's id space: the seed's args
     /// name the requester's registered block rows, which the recompile
     /// registers verbatim — the ids carry over untouched.
-    fn reseed_source_owner(
-        &mut self,
-        owner: &str,
-        seeds: &[(String, rut_lir::check::InstRequest)],
-    ) {
+    fn reseed_source_owner(&mut self, owner: &str, seeds: &[(String, crate::check::InstRequest)]) {
         let Some((idx, scope)) = self.done.get(owner).map(|u| (u.idx, u.scope)) else {
             return;
         };

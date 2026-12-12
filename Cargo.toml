@@ -6,7 +6,7 @@ members = [
     "crates/rut-vm-threaded",
     "crates/rut-std",
     "crates/rut-ast",
-    "crates/rut-lir",
+    "crates/rut-compiler",
     "crates/rut-driver",
     "crates/rut-native",
     "crates/rut-fmt",

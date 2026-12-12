@@ -11,9 +11,9 @@
 use std::collections::BTreeMap;
 
 use crate::bundle::Manifest;
-use crate::mods::ModSource;
-use crate::session::{Mounted, MountedBody};
 use rut_ast::Vis;
+use rut_compiler::mods::ModSource;
+use rut_compiler::{Mounted, MountedBody};
 
 /// The package name of the language's own lib — the one home is
 /// [`rut_ir::sym::ENGINE_PKG`].
@@ -64,6 +64,67 @@ pub(crate) fn source_fp(files: &[(&str, &str)]) -> String {
             .map(|(p, t)| ((*p).to_string(), (*t).as_bytes().to_vec()))
             .collect::<Vec<_>>(),
     )
+}
+
+/// A mounted pkg's source-tree fingerprint — the mount law's identity
+/// key: for a lib, the root body (`src/mod.rut`) plus every
+/// declared child's file; for a host pkg, its root surface. Files
+/// are length-framed and sorted by the identity hasher's
+/// `fp16_of_tree`. The manifest is not part of the identity (its
+/// parsed form is what rides; the gate's own flag reads it).
+/// `None` when the body carries no source (a compiled group mounts
+/// under its identity, never a reserved bare name). (Was a method on
+/// the staged row; it hashes bytes, so it lives beside the embedded
+/// tree — the pure compiler cannot spell sha256.)
+fn source_fingerprint(pkg: &Mounted, root: &str) -> Option<String> {
+    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    match &pkg.body {
+        MountedBody::Source {
+            text,
+            is_decl: false,
+        } => {
+            files.push((root.to_string(), text.clone().into_bytes()));
+        }
+        MountedBody::Host { root_surface, .. } => {
+            files.push((root.to_string(), root_surface.clone()?.into_bytes()));
+        }
+        _ => return None,
+    }
+    for m in pkg.mods.values() {
+        files.push((format!("src/{}", m.file), m.text.clone().into_bytes()));
+    }
+    Some(crate::bundle::identity::fp16_of_tree(&files))
+}
+
+/// Is this pkg byte-identical to the engine's embedded tree of its
+/// own name? (the mount law's adoption key — a walk/pack/store
+/// door carrying the REAL bytes gains the marker; a forged
+/// variant's fingerprint diverges)
+fn is_engine_tree(pkg: &Mounted) -> bool {
+    let (files, root): (&[(&str, &str)], &str) = match pkg.spec.as_str() {
+        s if s == BUILTIN_PKG => (&BUILTIN_FILES[1..], "src/mod.rut"),
+        _ => return false,
+    };
+    let Some(fp) = source_fingerprint(pkg, root) else {
+        return false;
+    };
+    fp == source_fp(files)
+}
+
+/// The core-only exemptions' identity law, at the mount lane: a pkg
+/// claiming `builtin` gains the engine marker only by carrying the
+/// ENGINE tree's own bytes (the std cut and the store mirror do; a
+/// forged variant's fingerprint diverges and the variant mounts
+/// non-exempt — the gates treat it as what it is). The claim itself is
+/// never refused: the lanes are legitimate (the cut, the CDN artifact,
+/// a path dep), the forgery just never gains the raw rows. The run
+/// chain calls this on every pkg just before it mounts into the
+/// engine's table (the marker is SET data there — the compiler cannot
+/// see the embedded bytes).
+pub(crate) fn adopt_engine_marker(pkg: &mut Mounted) {
+    if !pkg.engine_core && (pkg.spec == BUILTIN_PKG) && is_engine_tree(pkg) {
+        pkg.engine_core = true;
+    }
 }
 
 /// The mounted `builtin` lib: its root body, its declared child modules,

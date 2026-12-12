@@ -6,6 +6,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use rut_ast::lexer::diag::Diag;
 use rut_ir::binary::Program;
+use rut_ir::sym;
 
 /// `finish`'s decomposed walk: diags and pushed programs.
 type GraphOut = (Vec<Diag>, Vec<Program>);
@@ -53,10 +54,10 @@ pub(super) struct GraphCompiler<'a> {
     /// instantiation requests routed to declaring packages, with the
     /// requesting unit's spec (its program holds the argument rows the
     /// seed blocks copy)
-    pub(super) requests: Vec<(String, rut_lir::check::InstRequest)>,
+    pub(super) requests: Vec<(String, crate::check::InstRequest)>,
     /// accumulated seeds per owner across resolution rounds (a second
     /// recompile must keep the first round's seeds)
-    pub(super) seed_pool: HashMap<String, Vec<(String, rut_lir::check::InstRequest)>>,
+    pub(super) seed_pool: HashMap<String, Vec<(String, crate::check::InstRequest)>>,
     /// request keys already routed to a seed pool: a re-seeded owner's
     /// own mirrors re-emit the same rows every recompile, and feeding
     /// them back would loop the resolution forever
@@ -91,7 +92,7 @@ pub(super) struct UnitSrc {
     pub(super) bound: Vec<(rut_ir::ScopeId, rut_ir::binary::Surface, String, String)>,
     /// the file-module layout the unit compiled with (phase 3) — the
     /// replay must reassemble the same module tree
-    pub(super) layout: rut_lir::check::ModInputs,
+    pub(super) layout: crate::check::ModInputs,
     /// the own-package use bindings the unit validated with — the
     /// replay re-binds the same bare names to their target modules
     pub(super) own_uses: Vec<(String, String, String)>,
@@ -211,7 +212,7 @@ impl<'a> GraphCompiler<'a> {
             // half of a mount key, so an identity-keyed group (a
             // `deps/` group) registers under the same rows the
             // embedder's registry spells
-            let host_scope = crate::bundle::mount_name(spec);
+            let host_scope = crate::identity::mount_name(spec);
             // host functions obey the same crossing rule as `entry fn`
             //
             let boot_tt = rut_ir::types::TypeTable::boot();
@@ -601,11 +602,11 @@ impl<'a> GraphCompiler<'a> {
 /// validation owns the diagnostics, this is the ensure-list /
 /// closure-check split. `layout` maps each use statement's span to
 /// its file (the own walk's start).
-pub(crate) fn dep_use_heads(
+pub fn dep_use_heads(
     session: &Session,
     spec: &str,
     root: &str,
-    layout: &rut_lir::check::ModInputs,
+    layout: &crate::check::ModInputs,
     ast: &Ast,
 ) -> Vec<String> {
     // the module names this file DECLARES (`mod NAME;`): a declared edge
@@ -665,13 +666,13 @@ fn cycle_spelling(chain: &[String]) -> String {
 
 /// The file-module inputs a compilation resolves against (phase 3):
 /// the concatenated text's file ranges plus the scope tree built from
-/// the pkg's mounted module set — [`rut_lir::check::mod_tree_from`] is
+/// the pkg's mounted module set — [`crate::check::mod_tree_from`] is
 /// the one law (each child's parent segment implies the edge; `mod`
 /// vs `pub mod` rides the edge's vis).
-pub(crate) fn mod_inputs_of(
+pub fn mod_inputs_of(
     module: &crate::session::Mounted,
     files: Vec<(u32, String)>,
-) -> rut_lir::check::ModInputs {
+) -> crate::check::ModInputs {
     // the mounted children's records ride their `ModSource` (the file
     // lane's root-relative path, the rows/archive lanes' directory
     // form); the ROOT names the root's OWN file: the entry's spelled
@@ -680,7 +681,7 @@ pub(crate) fn mod_inputs_of(
     // convention's own spelling when the manifest names none)
     let root_file: String = match module.entry.type_path.as_deref() {
         Some(tp) => {
-            let rel = crate::bundle::src_rel(tp);
+            let rel = crate::manifest::src_rel(tp);
             rel.strip_prefix("src/").unwrap_or(&rel).to_string()
         }
         None => match &module.body {
@@ -696,9 +697,9 @@ pub(crate) fn mod_inputs_of(
     mod_files
         .entry(String::new())
         .or_insert_with(|| Some(root_file));
-    rut_lir::check::ModInputs {
+    crate::check::ModInputs {
         files,
-        scopes: rut_lir::check::mod_tree_from(
+        scopes: crate::check::mod_tree_from(
             module.mods.iter().map(|(path, m)| (path.as_str(), m.vis)),
         )
         .scopes,
@@ -716,7 +717,7 @@ pub(crate) fn mod_inputs_of(
 pub(super) fn attribute_diags(
     diags: impl IntoIterator<Item = Diag>,
     spec: &str,
-    layout: &rut_lir::check::ModInputs,
+    layout: &crate::check::ModInputs,
 ) -> Vec<Diag> {
     diags
         .into_iter()
@@ -775,7 +776,7 @@ impl GraphCompiler<'_> {
         &mut self,
         spec: &str,
         ast: &Ast,
-        layout: &rut_lir::check::ModInputs,
+        layout: &crate::check::ModInputs,
     ) -> Option<IfaceRespell> {
         let dep_heads = dep_use_heads(self.session, spec, &self.root, layout, ast);
         let mut dep_heads = dep_heads;
@@ -863,7 +864,7 @@ impl GraphCompiler<'_> {
                 // intra-package namespaces, the LEAF visibility-gates)
                 let start = own_head.expect("own lane checked above");
                 let segs_txt: Vec<&str> = path[1..].iter().map(|seg| ast.name(seg.ident)).collect();
-                let at = match rut_lir::check::mod_walk(layout, &start, &segs_txt) {
+                let at = match crate::check::mod_walk(layout, &start, &segs_txt) {
                     Ok(at) => at,
                     Err((i, cur)) => {
                         // attributed like every compile diag: the
@@ -947,7 +948,7 @@ impl GraphCompiler<'_> {
                                     ),
                                 ));
                             }
-                            Some(d) if !rut_lir::check::vis_crosses(&from, &at, d.vis) => {
+                            Some(d) if !crate::check::vis_crosses(&from, &at, d.vis) => {
                                 bad.push(Diag::new(
                                     span,
                                     format!(
@@ -975,11 +976,11 @@ impl GraphCompiler<'_> {
                                         })
                                         .and_then(|r| r.path.clone())
                                 };
-                                match rut_lir::check::reexport_edge(layout, spec, row, &at, text) {
-                                    rut_lir::check::ReexportEdge::Declaring(target) => {
+                                match crate::check::reexport_edge(layout, spec, row, &at, text) {
+                                    crate::check::ReexportEdge::Declaring(target) => {
                                         own_uses.push((from.clone(), text.to_string(), target));
                                     }
-                                    rut_lir::check::ReexportEdge::Foreign(head) => {
+                                    crate::check::ReexportEdge::Foreign(head) => {
                                         // the row's full path is the target's
                                         // exporting spelling: its head is the
                                         // dependency, its interior the walked
@@ -996,7 +997,7 @@ impl GraphCompiler<'_> {
                                             path,
                                         ));
                                     }
-                                    rut_lir::check::ReexportEdge::Cycle(chain) => {
+                                    crate::check::ReexportEdge::Cycle(chain) => {
                                         let spelling = cycle_spelling(&chain);
                                         if cycle_reported.insert(spelling) {
                                             let through = chain
@@ -1041,7 +1042,7 @@ impl GraphCompiler<'_> {
             // manifest diff. Source-compile only, never the wire: a
             // compiled artifact already carries the calls, and a
             // declaring dep's own units pass on their own manifest.
-            if dep_name == crate::builtin::BUILTIN_PKG
+            if dep_name == sym::ENGINE_PKG
                 && !self
                     .session
                     .resolve(spec)
@@ -1089,7 +1090,7 @@ impl GraphCompiler<'_> {
                     for n in names {
                         let text = ast.name(n.ident);
                         match rows.iter().find(|d| d.name == text) {
-                            None if dep_name == crate::builtin::BUILTIN_PKG => {
+                            None if dep_name == sym::ENGINE_PKG => {
                                 bad.push(Diag::new(
                                     span,
                                     format!("`{text}` is not part of `builtin`'s exported surface"),
@@ -1132,19 +1133,19 @@ impl GraphCompiler<'_> {
             // declared dep the head resolved to. Mod-path validation
             // walks only declared heads.
             // walk the mod path, one `pub mod` edge per segment — the
-            // shared law [`rut_lir::check::mod_walk_pub`] is the one
+            // shared law [`crate::check::mod_walk_pub`] is the one
             // home (the dep's scope tree rides in; `Err` names the
             // failing index and WHY, the walked path rebuilding from
             // the segments before it)
             let dep_tree = crate::graph::mod_inputs_of(pkg, Vec::new());
             let segs_txt: Vec<&str> = path[1..].iter().map(|seg| ast.name(seg.ident)).collect();
-            let at = match rut_lir::check::mod_walk_pub(&dep_tree, "", &segs_txt) {
+            let at = match crate::check::mod_walk_pub(&dep_tree, "", &segs_txt) {
                 Ok(at) => at,
                 Err((i, miss)) => {
                     let seg_text = segs_txt[i];
                     let walked = segs_txt[..i].join("/");
                     match miss {
-                        rut_lir::check::PubMiss::NotModule if dep_tree.is_flat() => {
+                        crate::check::PubMiss::NotModule if dep_tree.is_flat() => {
                             self.diags.push(Diag::new(
                                 Span::new(0, 0),
                                 format!(
@@ -1153,7 +1154,7 @@ impl GraphCompiler<'_> {
                                 ),
                             ));
                         }
-                        rut_lir::check::PubMiss::NotModule => {
+                        crate::check::PubMiss::NotModule => {
                             self.diags.push(Diag::new(
                                 Span::new(0, 0),
                                 format!(
@@ -1163,7 +1164,7 @@ impl GraphCompiler<'_> {
                                 ),
                             ));
                         }
-                        rut_lir::check::PubMiss::NotPub => {
+                        crate::check::PubMiss::NotPub => {
                             self.diags.push(Diag::new(
                                 Span::new(0, 0),
                                 format!(
@@ -1246,7 +1247,7 @@ impl GraphCompiler<'_> {
         if depth > 8 || path.len() < 2 {
             return false;
         }
-        if path[0] == crate::builtin::BUILTIN_PKG {
+        if path[0] == sym::ENGINE_PKG {
             return path[1] == "reflect";
         }
         let Some(table) = self.dep_mod_table(&path[0]) else {

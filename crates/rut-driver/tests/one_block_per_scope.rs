@@ -98,7 +98,7 @@ entry fn main() -> i32 {
 }
 ";
 
-fn graph(modules: &[(&str, &str)]) -> rut_driver::GraphOutput {
+fn graph(modules: &[(&str, &str)]) -> rut_compiler::GraphOutput {
     let mut program = rut_driver::Bundle::builder();
     for (spec, src) in modules {
         let heads: Vec<&str> = modules
@@ -120,7 +120,7 @@ fn graph(modules: &[(&str, &str)]) -> rut_driver::GraphOutput {
         .compile()
     {
         Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
+        Err(e) => rut_compiler::GraphOutput {
             diags: vec![rut_ast::lexer::diag::Diag::new(
                 rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
@@ -130,7 +130,7 @@ fn graph(modules: &[(&str, &str)]) -> rut_driver::GraphOutput {
     }
 }
 
-fn diags_of(g: &rut_driver::GraphOutput) -> String {
+fn diags_of(g: &rut_compiler::GraphOutput) -> String {
     g.diags
         .iter()
         .map(|d| d.msg.clone())
@@ -141,7 +141,7 @@ fn diags_of(g: &rut_driver::GraphOutput) -> String {
 fn run_main(modules: &[(&str, &str)]) -> i32 {
     let g = graph(modules);
     assert!(g.diags.is_empty(), "{}", diags_of(&g));
-    let prog = rut_driver::link::flatten(g.program.expect("program"));
+    let prog = rut_compiler::link::flatten(g.program.expect("program"));
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(prog))
         .hosts(rut_vm::interp::HostRegistry::new())
@@ -161,7 +161,7 @@ const WORLD: &[(&str, &str)] = &[
 fn a_re_shipped_block_registers_once_per_scope() {
     let g = graph(WORLD);
     assert!(g.diags.is_empty(), "{}", diags_of(&g));
-    let prog = rut_driver::link::flatten(g.program.expect("program"));
+    let prog = rut_compiler::link::flatten(g.program.expect("program"));
     // the entry's own closure: a function-typed register of its own
     let main = prog
         .funcs

@@ -113,7 +113,7 @@ fn run_case_keep_vm(
 
 /// The demo-envelope lane over the case world: the same compile, plus
 /// the AST dumps + IR render a `CompileOutput` carries (the dump tests).
-fn compile_out(src: &str, module: &str) -> rut_driver::CompileOutput {
+fn compile_out(src: &str, module: &str) -> rut_compiler::CompileOutput {
     let combined = with_logger_use(src);
     // the recovering ENTRY is the recover choice — always a tree; the
     // dumps slice the Doc's own normalized text
@@ -122,7 +122,7 @@ fn compile_out(src: &str, module: &str) -> rut_driver::CompileOutput {
     let ast_dump = rut_ast::AstPrinter::text_of(p.ast(), p.text(p.span()));
     let ast_json = rut_ast::AstPrinter::json_of(p.ast());
     if !diags.is_empty() {
-        return rut_driver::CompileOutput {
+        return rut_compiler::CompileOutput {
             diags,
             ast_dump,
             ast_json,
@@ -133,7 +133,7 @@ fn compile_out(src: &str, module: &str) -> rut_driver::CompileOutput {
     let compiled = compile(src, module);
     let ir_dump = compiled.ir_dump();
     let binary = compiled.graph.program.as_ref().map(rut_ir::binary::encode);
-    rut_driver::CompileOutput {
+    rut_compiler::CompileOutput {
         diags: compiled.graph.diags,
         ast_dump,
         ast_json,

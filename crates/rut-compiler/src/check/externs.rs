@@ -44,7 +44,7 @@ impl<'a> Ctx<'a> {
     /// the primitive's own `primitive` body declares —
     /// `(method name → receiver prim, lowering id)`.
     /// AMBIENT — primitive receivers resolve their methods without a
-    /// `use`; rut-lir expands the call inline.
+    /// `use`; the body compiler expands the call inline.
     pub fn add_builtin_impl(
         &mut self,
         name: IdentId,

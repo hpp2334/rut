@@ -1,9 +1,10 @@
 //! The compile pipeline — the engine room: every unit compiles here
-//! ([`program`]'s pre lane: parse → check → LIR, one unit per mounted
-//! file), the seed types ([`seeds`]) stage the merged world's
-//! surfaces, and [`dump`] renders the IR pane. All of it sits behind
-//! the run chain — `Session::builder()..build()..compile()` is the
-//! one compile door, and [`Compiled::ir_dump`] the one dump read; no
+//! (`program`'s pre lane: parse → check → LIR, one unit per mounted
+//! file), the seed types (`seeds`) stage the merged world's
+//! surfaces, and `dump` renders the IR pane. All of it sits behind
+//! the run chain one crate up — `Session::builder()..build()..compile()`
+//! (the driver's) is the one compile door, and the driver's
+//! `Compiled::ir_dump` the one dump read; no
 //! free compile door and no free dump fn are public.
 
 pub(crate) mod dump;
@@ -18,6 +19,10 @@ pub(crate) const REFLECT_GATE_MSG: &str =
 
 pub(crate) use program::compile_program_pre;
 pub(crate) use seeds::{SeedGroup, Seeds};
+
+/// The IR pane renderer — the driver's `Compiled::ir_dump` spells it
+/// over the linked program's funcs + interner.
+pub use dump::ir_dump_of;
 
 use rut_ast::lexer::diag::Diag;
 

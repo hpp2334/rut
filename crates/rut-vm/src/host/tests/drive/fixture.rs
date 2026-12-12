@@ -33,7 +33,7 @@ impl HostMachine {
     /// field), nothing launched yet.
     pub(super) fn new() -> HostMachine {
         // ---- the program: the compiler's `ensure_host_async`
-        // mint (rut-lir), spelled by hand. The `#hframe@probe`
+        // mint (rut-compiler), spelled by hand. The `#hframe@probe`
         // record, the `Future<i64>` iface slot, the RunContext
         // cx, the four sugar rows, and the sealing wrapper —
         // the same ops the compiler emits (the cancel probe,

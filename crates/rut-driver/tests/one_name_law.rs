@@ -29,7 +29,8 @@
 
 use rut_ast::parser::Mode;
 use rut_ast::Vis;
-use rut_driver::{ModSource, Pkg};
+use rut_compiler::ModSource;
+use rut_driver::Pkg;
 
 // ---- flat single-file harness (the same-file law) ----------------------
 
@@ -37,14 +38,14 @@ use rut_driver::{ModSource, Pkg};
 /// shape refusals come back as one span-0 diagnostic. The law tests
 /// exercise name binding, and the ambient-shadow test needs the engine
 /// name present.
-fn compile(src: &str) -> rut_driver::GraphOutput {
+fn compile(src: &str) -> rut_compiler::GraphOutput {
     match rut_driver::Session::builder()
         .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
         .build()
         .compile()
     {
         Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
+        Err(e) => rut_compiler::GraphOutput {
             diags: vec![rut_ast::lexer::diag::Diag::new(
                 rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
@@ -70,7 +71,7 @@ fn run_returns(src: &str) -> Result<i64, String> {
             .collect::<Vec<_>>()
             .join("; "));
     }
-    let prog = rut_driver::link::flatten(out.program.expect("linked program"));
+    let prog = rut_compiler::link::flatten(out.program.expect("linked program"));
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(prog))
         .limits(rut_vm::interp::Limits {
@@ -151,7 +152,7 @@ fn run_main_pkgs(pkgs: &[Pkg], entry: &str) -> i64 {
         .compile()
         .expect("compile the walk");
     assert!(c.graph.diags.is_empty(), "{:?}", c.graph.diags);
-    let flat = rut_driver::link::flatten(c.graph.program.expect("linked program"));
+    let flat = rut_compiler::link::flatten(c.graph.program.expect("linked program"));
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))
         .limits(rut_vm::interp::Limits {

@@ -4,10 +4,10 @@
 
 use rut_ast::parser::Mode;
 
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver::GraphOutput {
+fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compiler::GraphOutput {
     match c {
         Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
+        Err(e) => rut_compiler::GraphOutput {
             diags: vec![rut_ast::lexer::diag::Diag::new(
                 rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
@@ -17,7 +17,7 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
     }
 }
 
-fn world(root: &str, src: &str, deps: &[(&str, &str)]) -> rut_driver::GraphOutput {
+fn world(root: &str, src: &str, deps: &[(&str, &str)]) -> rut_compiler::GraphOutput {
     let names: Vec<&str> = deps.iter().map(|(n, _)| *n).collect();
     let mut program = rut_driver::BundleBuilder::module(root, src, Mode::Impl)
         .manifest(rut_driver::Manifest::lib(root, &names));
@@ -33,7 +33,7 @@ fn world(root: &str, src: &str, deps: &[(&str, &str)]) -> rut_driver::GraphOutpu
 }
 
 fn run(p: rut_ir::binary::Program, entry: &str) -> i32 {
-    let prog = rut_driver::link::flatten(p);
+    let prog = rut_compiler::link::flatten(p);
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(prog))
         .limits(rut_vm::interp::Limits::default())

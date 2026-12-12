@@ -17,23 +17,23 @@
 //!   turns a lookup miss into a recorded [`MidMiss`] row (the walk's
 //!   ledger carries it; the doors — the CLI's run/pack, the
 //!   editor — apply the policy; only a cycle stays the loud error).
-//!   The walk's FS lane and the source-zip mount in `session::mount`
-//!   mount through it. The flavor
+//!   The walk's FS lane and the source-zip mount staging (one crate
+//!   up, the driver's) mount through it. The flavor
 //!   rides the caller: a lib body tree speaks Impl and mounts
 //!   `NAME/mod.rut`; a Decl surface tree (a `type = "host"` pkg's
 //!   `.d.rut` set) speaks Decl and mounts `NAME/mod.d.rut`. Each
 //!   child has TWO spellings: the directory form (`NAME/<child
 //!   file>`) first, else the single-file form (`NAME.rut` beside the
 //!   declaring file); both present is the recorded ambiguity row.
-//! - `collect_module_set` — the driver-side collection: every
+//! - `collect_module_set` — the compile lane's collection: every
 //!   mounted file parses to its own `ItemKind::Module` root (children
 //!   are NEVER spliced into the parent's AST) and its declarations are
 //!   collected with the mod path attached — the plumbing phase 3
 //!   (resolution/visibility) gates on.
 //!
 //! No fs, no net, no `Path` — the crate purity law. The FS probes
-//! live in the pack flow's walk; the source-zip reads in the session's
-//! mount staging.
+//! live in the pack flow's walk; the source-zip reads in the driver's
+//! staging lane, one crate up.
 
 mod collect;
 mod edges;
@@ -59,7 +59,7 @@ pub struct ModSource {
     /// `m/a/b.rut`, `imp/mod.rut`), the zip
     /// lane by stripping the source prefix; the source-zip/in-memory
     /// lanes keep the directory form (`<path>/mod.rut`). The display
-    /// law ([`rut_lir::check::display`]) answers it verbatim.
+    /// law ([`crate::check::display`]) answers it verbatim.
     pub file: String,
 }
 
@@ -68,4 +68,4 @@ pub use edges::{
 };
 
 pub(crate) use collect::{collect_module_set, DeclKind, DeclRow};
-pub(crate) use edges::child_probes;
+pub use edges::child_probes;

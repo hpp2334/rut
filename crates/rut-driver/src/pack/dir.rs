@@ -16,7 +16,7 @@ use crate::depot::Depot;
 use crate::fs::{join, normalize, Fs, FsError};
 use crate::pack::walk::{mount_key_for, read_lock, walk_dir, World, MANIFEST_RETIRED};
 use crate::pack::{rewrite_dev_deps_for_zip, PackError};
-use crate::session::Mounted;
+use rut_compiler::Mounted;
 
 // ---------------------------------------------------------------------
 // the seam reads
@@ -500,7 +500,7 @@ fn validate_tree(
     // gate B — every `src/**.rut` is mounted: the root file, the
     // spelled surface, or a declared child's file. The child's answer
     // is the RECORD the mount laid down beside its declaring file
-    // (`crate::mods::child_dir`) — never a mod path re-derived
+    // (`rut_compiler::mods::child_dir`) — never a mod path re-derived
     // from the file's shape, which reads `m/b.rut` as `m/b` and refuses
     // a single-file parent's child mounted at `m/a/b`
     let surface_rel = manifest
@@ -516,7 +516,7 @@ fn validate_tree(
     // `src/mod.rut`, so its records are already `src/`-relative and no
     // prefix applies — the kind row the walk reads decides, never the
     // surface path's shape. The derivation itself is the one home
-    // (`crate::mods::child_dir`), the same rule every mounting lane
+    // (`rut_compiler::mods::child_dir`), the same rule every mounting lane
     // reads.
     let root_src_rel = match manifest.pkg_type {
         PkgType::Host => surface_rel
@@ -524,7 +524,7 @@ fn validate_tree(
             .and_then(|rel| rel.strip_prefix("src/")),
         PkgType::Lib => None,
     };
-    let root_dir = match root_src_rel.map(crate::mods::child_dir) {
+    let root_dir = match root_src_rel.map(rut_compiler::mods::child_dir) {
         Some(dir) if !dir.is_empty() => format!("{dir}/"),
         _ => String::new(),
     };

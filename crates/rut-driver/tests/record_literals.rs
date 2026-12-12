@@ -15,7 +15,7 @@
 
 use rut_ast::parser::Mode;
 use rut_ast::Vis;
-use rut_driver::mods::ModSource;
+use rut_compiler::ModSource;
 use rut_driver::Pkg;
 
 fn modpkg(spec: &str, root: &str, mods: Vec<(&str, Vis, &str)>) -> Pkg {

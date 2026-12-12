@@ -10,7 +10,7 @@ use rut_ast::parser::Mode;
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
-fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
+fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
     graph_of(
         rut_driver::Session::builder()
             .bundle(rut_driver::BundleBuilder::module(spec, src, Mode::Impl).build())
@@ -19,10 +19,10 @@ fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
     )
 }
 
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver::GraphOutput {
+fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compiler::GraphOutput {
     match c {
         Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
+        Err(e) => rut_compiler::GraphOutput {
             diags: vec![rut_ast::lexer::diag::Diag::new(
                 rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
@@ -35,14 +35,14 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic. These tests
 /// exercise impl semantics, not use discipline.
-fn compile(src: &str) -> rut_driver::GraphOutput {
+fn compile(src: &str) -> rut_compiler::GraphOutput {
     match rut_driver::Session::builder()
         .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
         .build()
         .compile()
     {
         Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
+        Err(e) => rut_compiler::GraphOutput {
             diags: vec![rut_ast::lexer::diag::Diag::new(
                 rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
@@ -56,7 +56,7 @@ fn compile(src: &str) -> rut_driver::GraphOutput {
 /// the root's manifest names the heads it uses (the nameability law)
 /// and the graph builds each dep's surface from its source, linking
 /// internally.
-fn world(root: &str, src: &str, deps: &[(&str, &str)]) -> rut_driver::GraphOutput {
+fn world(root: &str, src: &str, deps: &[(&str, &str)]) -> rut_compiler::GraphOutput {
     let names: Vec<&str> = deps.iter().map(|(n, _)| *n).collect();
     let mut program = rut_driver::BundleBuilder::module(root, src, Mode::Impl)
         .manifest(rut_driver::Manifest::lib(root, &names));
@@ -272,7 +272,7 @@ fn reassignment_invalidates_a_stale_origin() {
 fn run_main(src: &str) -> i32 {
     let out = compile(src);
     assert!(out.diags.is_empty(), "{:?}", out.diags);
-    let prog = rut_driver::link::flatten(out.program.expect("program"));
+    let prog = rut_compiler::link::flatten(out.program.expect("program"));
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(4 * 1024 * 1024),
@@ -474,7 +474,7 @@ fn pub_struct_methods_cross_private_ones_stay_home() {
 }
 
 fn run_main_src(p: rut_ir::binary::Program) -> i32 {
-    let prog = rut_driver::link::flatten(p);
+    let prog = rut_compiler::link::flatten(p);
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(prog))
         .limits(rut_vm::interp::Limits::default())

@@ -225,14 +225,15 @@ rut/
 │   │                     #   flat arena AST + dumper, and the frame
 │   │                     #   machine (src/parser: Mode::Impl
 │   │                     #   | Mode::Decl)
-│   ├── rut-lir/          # the fused middle end: check/ (resolve,
-│   │                     #   typecheck, monomorphize) + lir/ (bodies,
-│   │                     #   peephole, SROA, async lowering)
+│   ├── rut-compiler/     # the compiler: check/ (resolve, typecheck,
+│   │                     #   monomorphize) + lir/ (bodies, peephole,
+│   │                     #   SROA, async lowering), then link (the
+│   │                     #   terminal pass); the dep graph, mods, decl
 │   ├── rut-ir/           # the IR: sym, types, ops, binary,
 │   │                     #   async_frame, id — what a program IS
 │   ├── rut-vm/           # heap, interpreter, verifier, driving loop
 │   ├── rut-vm-threaded/  # tail-call threaded dispatch (nightly `become`)
-│   ├── rut-driver/       # the run chain: Bundle, Session, Compiled; bundles, dep graph, decl
+│   ├── rut-driver/       # the run chain: Bundle, Session, Compiled; bundles, pack, the store
 │   ├── rut-native/       # the host half: Disk, MemDepot, HttpRemote, dir_pkgs, rut_home
 │   ├── rut-fmt/          # the formatter
 │   ├── rut-std/          # host bodies: log, strbuild, http, async
@@ -252,9 +253,10 @@ rut/
 ```
 
 Dependency line: `rut-ast (lexer + tree + grammar) ← rut-driver →
-rut-lir → rut-ir ← rut-vm` (link is the driver's pass; the VM never
-links; `rut-vm-threaded` behind the vm; the driver sits on the vm's
-`HostPkgContext`/`HostRegistry` for the install law), `rut-native`
+rut-compiler → rut-ir ← rut-vm` (link is the compiler's terminal pass;
+the VM never links; `rut-vm-threaded` behind the vm; the driver sits
+on the vm's `HostPkgContext`/`HostRegistry` for the install law),
+`rut-native`
 beside the driver (it depends on the driver, never the reverse — the
 driver is provably pure: no fs, no net, no `std::path`), hosts
 (`rut-std`, `rut-wasm`) on top, and `rut-cli`/`demo` above those.

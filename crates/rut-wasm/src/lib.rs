@@ -58,7 +58,7 @@ use std::rc::Rc;
 
 // the positional driver decode (`Ret for Value`) — the run envelope's
 // entry-err reader; aliased so the host's own JSON never collides
-use rut_driver::CompileOutput;
+use rut_compiler::CompileOutput;
 use rut_vm::Value as RutValue;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -437,13 +437,13 @@ impl rut_std::http::HttpBackend for NoFetchBackend {
 /// filesystem on wasm32): the map attaches to the pkg compose door
 /// directly, the records the Decl flavor's directory-form spelling
 /// (every embedded child is a `pub mod`).
-fn mount_children(children: &[(&str, &str)]) -> BTreeMap<String, rut_driver::ModSource> {
+fn mount_children(children: &[(&str, &str)]) -> BTreeMap<String, rut_compiler::ModSource> {
     children
         .iter()
         .map(|(p, t)| {
             (
                 p.to_string(),
-                rut_driver::ModSource {
+                rut_compiler::ModSource {
                     path: p.to_string(),
                     vis: rut_ast::Vis::Pub,
                     text: t.to_string(),
@@ -492,7 +492,7 @@ macro_rules! std_pkg {
     ($name:literal, $($child:literal => $file:literal),+ $(,)?) => {{
         let children = BTreeMap::from([$((
             $child.to_string(),
-            rut_driver::ModSource {
+            rut_compiler::ModSource {
                 path: $child.to_string(),
                 vis: rut_ast::Vis::Pub,
                 text: include_str!(concat!(
@@ -535,7 +535,7 @@ macro_rules! std_pkg {
 fn compile_playground(
     src: &str,
     manifest_text: Option<&str>,
-) -> (rut_driver::CompileOutput, rut_vm::interp::HostPkgContext) {
+) -> (rut_compiler::CompileOutput, rut_vm::interp::HostPkgContext) {
     // the string lane's own render: the tree UI's structured AST rides
     // every envelope, diags or not — the recovering ENTRY is the
     // recover choice; always a tree
@@ -794,7 +794,7 @@ fn base64(bytes: &[u8]) -> String {
 
 /// The compile envelope writer: diags, the AST tree, the IR render, and
 /// the base64 binary — the shape both compile lanes answer.
-fn compile_envelope(out: rut_driver::CompileOutput) -> String {
+fn compile_envelope(out: rut_compiler::CompileOutput) -> String {
     let mut json = String::from("{\"diags\":[");
     for (i, d) in out.diags.iter().enumerate() {
         if i > 0 {

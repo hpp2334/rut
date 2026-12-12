@@ -84,7 +84,7 @@ pub enum BitOp {
 /// the integer primitives' own `primitive` bodies declare and the frontend expands
 /// inline at the method call (`x.wrapping_add(y)`) instead of calling —
 /// wrapping, saturating and checked integer arithmetic. The id travels in
-/// the module surface (no `FuncCode`); `rut-lir` owns the lowering,
+/// the module surface (no `FuncCode`); `rut-compiler` owns the lowering,
 /// keyed off the receiver's primitive width.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Intrinsic {

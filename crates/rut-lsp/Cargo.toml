@@ -25,12 +25,12 @@ path = "src/lib.rs"
 # spells the parser lane only inside doc/doc.rs; the corpus tests
 # pin the same grammar through the public door, tests/corpus.rs).
 # rut-driver carries the manifest/source-zip bytes; rut-ir the checker's
-# run chain. rut-lir is the mod laws' one home (`check::{mod_head,
+# run chain. rut-compiler is the mod laws' one home (`check::{mod_head,
 # mod_walk, mod_walk_pub, vis_crosses, mod_tree_from}`) — the resolve
 # adapters call the shared laws, no walk is spelled twice here.
 rut-ast = { path = "../rut-ast" }
 rut-ir = { path = "../rut-ir" }
-rut-lir = { path = "../rut-lir" }
+rut-compiler = { path = "../rut-compiler" }
 # the manifest bridge (`deps`): parse_manifest + the STORE-only source
 # zip reader live here, and the crate is wasm32-clean (rut-wasm already
 # builds it for the shim) — pure bytes in, values out

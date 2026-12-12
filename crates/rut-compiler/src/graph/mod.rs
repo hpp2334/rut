@@ -1,4 +1,4 @@
-//! Mounted-graph compilation — the driver half.
+//! Mounted-graph compilation — the graph compiler.
 //!
 //! Walks a root module's `use` statements through a [`Session`]. Every
 //! module compiles under its own scope and LINKS: its `Surface` binds
@@ -8,16 +8,16 @@
 //! (owner-anchored generics). No source crosses a boundary — there is
 //! no splice, no second compilation model.
 //!
-//! The dispatch is on the mounted [`MountedBody`]: a source body takes
+//! The dispatch is on the mounted [`MountedBody`](crate::session::MountedBody): a source body takes
 //! the compile path, a host body synthesizes its placeholder program.
 //!
 //! Programs are pushed in post-order, so the link order registers every
 //! scope before a dependent references it.
 //!
 //! The post-compile chain is three stages: **instantiate**
-//! ([`instantiate`] — the consumer-side codegen: the source owner's
+//! (`instantiate` — the consumer-side codegen: the source owner's
 //! reseed with the requesters' descriptors), **link**
-//! ([`crate::link`] — scope resolution, relocation, merge;
+//! ([`link`](mod@crate::link) — scope resolution, relocation, merge;
 //! arithmetic only), and **verify** (the load gate, run by the VM's
 //! builder — `Vm::builder()…build()` — not an embedder call, after
 //! link).
@@ -26,7 +26,7 @@ mod compiler;
 mod instantiate;
 mod seeds;
 
-pub(crate) use compiler::{dep_use_heads, mod_inputs_of};
+pub use compiler::{dep_use_heads, mod_inputs_of};
 
 use compiler::GraphCompiler;
 use seeds::build_seed_groups;
@@ -47,7 +47,7 @@ pub struct GraphOutput {
 }
 
 /// Compile `root_spec` and its transitive uses from `session`.
-pub(crate) fn compile_graph(session: &Session, root_spec: &str) -> GraphOutput {
+pub fn compile_graph(session: &Session, root_spec: &str) -> GraphOutput {
     let units = compile_units(session, root_spec);
     if !units.ok {
         return GraphOutput {

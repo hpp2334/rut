@@ -16,7 +16,7 @@ pub(super) fn build_seed_groups<'a>(
     programs: &'a [Program],
     done: &HashMap<String, Unit>,
     owner: &str,
-    seeds: &'a [(String, rut_lir::check::InstRequest)],
+    seeds: &'a [(String, crate::check::InstRequest)],
 ) -> Vec<crate::compile::SeedGroup<'a>> {
     // one seed group per requester: the descriptor closure of every
     // request's arguments, sparse at the requester's locals

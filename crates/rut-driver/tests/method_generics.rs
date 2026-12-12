@@ -18,14 +18,14 @@ const INK_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut/ink");
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
-fn compile(src: &str) -> rut_driver::GraphOutput {
+fn compile(src: &str) -> rut_compiler::GraphOutput {
     match rut_driver::Session::builder()
         .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
         .build()
         .compile()
     {
         Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
+        Err(e) => rut_compiler::GraphOutput {
             diags: vec![rut_ast::lexer::diag::Diag::new(
                 rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
@@ -73,7 +73,7 @@ fn run_returns(src: &str) -> Result<i32, String> {
             .collect::<Vec<_>>()
             .join("; "));
     }
-    let prog = rut_driver::link::flatten(out.program.expect("linked program"));
+    let prog = rut_compiler::link::flatten(out.program.expect("linked program"));
     let limits = Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(4 * 1024 * 1024),

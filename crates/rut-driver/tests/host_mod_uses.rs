@@ -24,8 +24,8 @@ use std::collections::BTreeMap;
 use rut_vm::interp::Vm;
 use rut_vm::HostPkg;
 
-fn mod_source(path: &str, vis: rut_ast::Vis, text: &str) -> rut_driver::ModSource {
-    rut_driver::ModSource {
+fn mod_source(path: &str, vis: rut_ast::Vis, text: &str) -> rut_compiler::ModSource {
+    rut_compiler::ModSource {
         path: path.to_string(),
         vis,
         text: text.to_string(),
@@ -58,10 +58,10 @@ fn myhost() -> rut_driver::Pkg {
         .build()
 }
 
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver::GraphOutput {
+fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compiler::GraphOutput {
     match c {
         Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
+        Err(e) => rut_compiler::GraphOutput {
             diags: vec![rut_ast::lexer::diag::Diag::new(
                 rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
@@ -71,7 +71,7 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
     }
 }
 
-fn compile(host: rut_driver::Pkg, src: &str) -> rut_driver::GraphOutput {
+fn compile(host: rut_driver::Pkg, src: &str) -> rut_compiler::GraphOutput {
     let head = host.name().to_string();
     let program = rut_driver::Bundle::builder()
         .pkg(host)
@@ -300,7 +300,7 @@ fn a_qualified_host_call_runs_the_registered_body() {
         "{:?}",
         compiled.graph.diags
     );
-    let prog = std::rc::Rc::new(rut_driver::link::flatten(
+    let prog = std::rc::Rc::new(rut_compiler::link::flatten(
         compiled.graph.program.expect("linked"),
     ));
     let mut vm = rut_vm::interp::Vm::builder()

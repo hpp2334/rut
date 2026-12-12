@@ -314,7 +314,7 @@ pub(crate) fn walked_surface<'a>(
             if m.vis() != Vis::Pub {
                 continue;
             }
-            let child = rut_lir::check::child_path(&path, m.name());
+            let child = rut_compiler::check::child_path(&path, m.name());
             rows.push(ExportRow::Mod(m, child));
         }
         for t in f.types() {

@@ -24,10 +24,10 @@ const SIBS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/sibs");
 mod common;
 use common::{empty, pack_zip, pack_zip_primed};
 
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver::GraphOutput {
+fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compiler::GraphOutput {
     match c {
         Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
+        Err(e) => rut_compiler::GraphOutput {
             diags: vec![rut_ast::lexer::diag::Diag::new(
                 rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
@@ -41,7 +41,7 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
 /// the root's manifest names the heads it uses (the nameability law)
 /// and the graph builds each dep's surface from its source, linking
 /// internally.
-fn world(root: &str, src: &str, deps: &[(&str, &str)]) -> rut_driver::GraphOutput {
+fn world(root: &str, src: &str, deps: &[(&str, &str)]) -> rut_compiler::GraphOutput {
     let names: Vec<&str> = deps.iter().map(|(n, _)| *n).collect();
     let mut program = rut_driver::BundleBuilder::module(root, src, Mode::Impl)
         .manifest(rut_driver::Manifest::lib(root, &names));
@@ -214,7 +214,7 @@ fn same_name_two_identities_one_program() {
             .collect::<Vec<_>>()
             .join("; ")
     );
-    let flat = rut_driver::link::flatten(g.graph.program.expect("linked"));
+    let flat = rut_compiler::link::flatten(g.graph.program.expect("linked"));
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))
         .limits(rut_vm::interp::Limits {
@@ -323,7 +323,7 @@ fn same_identity_via_two_routes_mounts_once() {
             .collect::<Vec<_>>()
             .join("; ")
     );
-    let flat = rut_driver::link::flatten(g.graph.program.expect("linked"));
+    let flat = rut_compiler::link::flatten(g.graph.program.expect("linked"));
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))
         .limits(rut_vm::interp::Limits {
@@ -362,7 +362,7 @@ fn run_main(loaded: rut_driver::Bundle) -> i64 {
             .collect::<Vec<_>>()
             .join("\n")
     );
-    let flat = rut_driver::link::flatten(g.graph.program.expect("linked program"));
+    let flat = rut_compiler::link::flatten(g.graph.program.expect("linked program"));
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
@@ -689,7 +689,7 @@ entry fn main() -> i64 {
     // the two generic exports' bodies materialized once each (the
     // ledger's cell rows are unique)
     let chain = g.program.expect("linked program");
-    let flat = rut_driver::link::flatten(chain);
+    let flat = rut_compiler::link::flatten(chain);
     let insts: Vec<String> = flat
         .inst_fns
         .iter()

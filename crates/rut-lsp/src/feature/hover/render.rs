@@ -423,7 +423,7 @@ fn render_decl(w: &World, file: FileId, d: &Def) -> Option<String> {
     if let Some(mh) = node.downcast::<ModDeclNode>() {
         let md_node = mh.get(ast);
         let m = ModView { file: di, h: *node };
-        let child = rut_lir::check::child_path(
+        let child = rut_compiler::check::child_path(
             crate::resolve::mods::mod_path_of(di),
             ast.name(md_node.name.ident),
         );
@@ -507,7 +507,8 @@ fn module_of_edge(
     let ast = w.file(parent).doc.ast();
     let mh = edge.downcast::<ModDeclNode>()?;
     let name = ast.name(mh.get(ast).name.ident);
-    let child = rut_lir::check::child_path(crate::resolve::mods::mod_path_of(w.file(parent)), name);
+    let child =
+        rut_compiler::check::child_path(crate::resolve::mods::mod_path_of(w.file(parent)), name);
     let target = if w.file(asker).stamp.mod_path.as_deref() == Some(child.as_str()) {
         asker
     } else {

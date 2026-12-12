@@ -1,12 +1,12 @@
 [package]
-name = "rut-lir"
+name = "rut-compiler"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "the fused middle-end — resolve + typecheck with body compilation producing LIR bytecode"
+description = "the pure engine — multi ASTs in, one linked IR program out: check + LIR, the graph compiler, the mount table, the link pass"
 
 [lib]
-name = "rut_lir"
+name = "rut_compiler"
 path = "src/lib.rs"
 
 [dependencies]

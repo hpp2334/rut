@@ -11,7 +11,7 @@ use rut_ast::parser::Mode;
 /// One source pkg over the auto core, optionally declaring the
 /// reflect capability. Closure and shape refusals come back as one
 /// span-0 diagnostic.
-fn graph_of(src: &str, reflect: bool) -> rut_driver::GraphOutput {
+fn graph_of(src: &str, reflect: bool) -> rut_compiler::GraphOutput {
     let manifest = rut_driver::Manifest {
         builtin: rut_driver::Builtin { reflect },
         ..rut_driver::Manifest::lib("app", &[])
@@ -26,7 +26,7 @@ fn graph_of(src: &str, reflect: bool) -> rut_driver::GraphOutput {
         .compile()
     {
         Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
+        Err(e) => rut_compiler::GraphOutput {
             diags: vec![rut_ast::lexer::diag::Diag::new(
                 rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
@@ -398,14 +398,14 @@ fn reexport_world(
         .build()
 }
 
-fn graph_of_world(world: rut_driver::Bundle) -> rut_driver::GraphOutput {
+fn graph_of_world(world: rut_driver::Bundle) -> rut_compiler::GraphOutput {
     match rut_driver::Session::builder()
         .bundle(world)
         .build()
         .compile()
     {
         Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
+        Err(e) => rut_compiler::GraphOutput {
             diags: vec![rut_ast::lexer::diag::Diag::new(
                 rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
@@ -593,7 +593,7 @@ fn the_compiled_dep_lane_gates_the_reexport_origin() {
         .compile()
         .expect("compile");
     assert!(g.graph.diags.is_empty(), "{:?}", g.graph.diags);
-    let flat = rut_driver::link::flatten(g.graph.program.expect("linked"));
+    let flat = rut_compiler::link::flatten(g.graph.program.expect("linked"));
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),

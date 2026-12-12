@@ -7,14 +7,14 @@ use rut_ast::parser::Mode;
 /// shape refusals come back as one span-0 diagnostic. These tests
 /// exercise generic monomorphization, not use discipline — the
 /// prelude is used, never ambient.
-fn compile(src: &str) -> rut_driver::GraphOutput {
+fn compile(src: &str) -> rut_compiler::GraphOutput {
     match rut_driver::Session::builder()
         .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
         .build()
         .compile()
     {
         Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
+        Err(e) => rut_compiler::GraphOutput {
             diags: vec![rut_ast::lexer::diag::Diag::new(
                 rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,

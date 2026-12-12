@@ -1,5 +1,5 @@
 //! The semantic diagnostics lane (B1+B2) — "check package → per-file
-//! diagnostics": the compiler's checker (rut-lir, through the driver's
+//! diagnostics": the compiler's checker (rut-compiler, through the driver's
 //! graph walk) runs over the document's package and its dep closure;
 //! every diagnostic carries the file stamp the graph lane lays down
 //! (`spec` for a pkg's root module, `spec/mod-path` for a child), so
@@ -39,7 +39,8 @@ use crate::doc::Diag;
 use crate::world::World;
 use ls_types::Diagnostic;
 use rut_ast::{ItemRef, Vis};
-use rut_driver::{Manifest, ModSource, Mode, Pkg};
+use rut_compiler::ModSource;
+use rut_driver::{Manifest, Mode, Pkg};
 
 /// One assembled package's file modules, keyed by mod path (`""` = the
 /// pkg root's module file).
@@ -318,7 +319,7 @@ fn degraded_diags(group: &PkgFiles, doc_pkg: &str) -> Option<Vec<Diag>> {
 /// One file's degraded parse copy: every `use` naming a head the
 /// degraded world cannot offer — not `builtin` (the engine auto-offers
 /// the compiled tree), not a head the doc's own package claims (the
-/// shared law `rut_lir::check::mod_head` over the group's mod-path
+/// shared law `rut_compiler::check::mod_head` over the group's mod-path
 /// table) — is blanked: its bytes become spaces, newlines kept. Byte-preserving
 /// by construction, so every span the degraded run reports indexes the
 /// same offsets the mapping table's ORIGINAL texts hold — never a
@@ -342,8 +343,10 @@ fn blank_dangling_heads(
         };
         let head = ast.name(head.ident);
         if head == rut_ir::sym::ENGINE_PKG
-            || rut_lir::check::mod_head(
-                &rut_lir::check::mod_tree_from(group.files.keys().map(|p| (p.as_str(), Vis::Pub))),
+            || rut_compiler::check::mod_head(
+                &rut_compiler::check::mod_tree_from(
+                    group.files.keys().map(|p| (p.as_str(), Vis::Pub)),
+                ),
                 &group.module,
                 path,
                 head,
@@ -372,7 +375,7 @@ fn blank_dangling_heads(
 /// relative path answers the law's bare form, never a stale literal.
 fn child_file(root_uri: &str, path: &str, uri: &str) -> String {
     crate::resolve::mods::root_relative(root_uri, uri)
-        .unwrap_or_else(|| rut_lir::check::display(path, None))
+        .unwrap_or_else(|| rut_compiler::check::display(path, None))
 }
 
 /// The world's pkgs: a lib body mounts as `Mounted::source` + its mod tree;

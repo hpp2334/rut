@@ -1180,6 +1180,7 @@ dependencies = [
  "clap",
  "fd-lock",
  "rut-ast",
+ "rut-compiler",
  "rut-driver",
  "rut-fmt",
  "rut-ir",
@@ -1191,12 +1192,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "rut-compiler"
+version = "0.2.0"
+dependencies = [
+ "rut-ast",
+ "rut-driver",
+ "rut-ir",
+ "rut-vm",
+]
+
+[[package]]
 name = "rut-driver"
 version = "0.2.0"
 dependencies = [
  "rut-ast",
+ "rut-compiler",
  "rut-ir",
- "rut-lir",
  "rut-native",
  "rut-std",
  "rut-testkit",
@@ -1223,25 +1234,15 @@ name = "rut-ir"
 version = "0.2.0"
 
 [[package]]
-name = "rut-lir"
-version = "0.2.0"
-dependencies = [
- "rut-ast",
- "rut-driver",
- "rut-ir",
- "rut-vm",
-]
-
-[[package]]
 name = "rut-lsp"
 version = "0.2.0"
 dependencies = [
  "futures",
  "ls-types",
  "rut-ast",
+ "rut-compiler",
  "rut-driver",
  "rut-ir",
- "rut-lir",
  "rut-testkit",
  "serde",
  "serde_json",
@@ -1274,6 +1275,7 @@ dependencies = [
  "js-sys",
  "reqwest",
  "rut-ast",
+ "rut-compiler",
  "rut-driver",
  "rut-ir",
  "rut-native",
@@ -1308,6 +1310,7 @@ name = "rut-wasm"
 version = "0.2.0"
 dependencies = [
  "rut-ast",
+ "rut-compiler",
  "rut-driver",
  "rut-ir",
  "rut-native",
@@ -1546,6 +1549,7 @@ version = "0.1.0"
 dependencies = [
  "js-sys",
  "rut-ast",
+ "rut-compiler",
  "rut-driver",
  "rut-ir",
  "rut-native",

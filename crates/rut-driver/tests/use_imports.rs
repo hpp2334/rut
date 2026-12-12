@@ -30,7 +30,7 @@ fn dep_pkg() -> rut_driver::Pkg {
     )
     .children(BTreeMap::from([(
         "sub".to_string(),
-        rut_driver::ModSource {
+        rut_compiler::ModSource {
             path: "sub".to_string(),
             vis: Vis::Pub,
             text: "pub fn one() -> i32 { return 1; }\n".to_string(),
@@ -43,14 +43,14 @@ fn dep_pkg() -> rut_driver::Pkg {
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
 #[allow(dead_code)] // only the version-gate suite needs the bare lane
-fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
+fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
     match rut_driver::Session::builder()
         .bundle(rut_driver::BundleBuilder::module(spec, src, Mode::Impl).build())
         .build()
         .compile()
     {
         Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
+        Err(e) => rut_compiler::GraphOutput {
             diags: vec![rut_ast::lexer::diag::Diag::new(
                 rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
@@ -63,7 +63,7 @@ fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
 /// `app` over [`dep_pkg`]: the root DECLARES its dep (the structural
 /// manifest); the chain's graph diags come back (a closure refusal as
 /// one span-0 diagnostic).
-fn graph_of(app_src: &str) -> rut_driver::GraphOutput {
+fn graph_of(app_src: &str) -> rut_compiler::GraphOutput {
     match rut_driver::Session::builder()
         .bundle(
             rut_driver::Bundle::builder()
@@ -80,7 +80,7 @@ fn graph_of(app_src: &str) -> rut_driver::GraphOutput {
         .compile()
     {
         Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
+        Err(e) => rut_compiler::GraphOutput {
             diags: vec![rut_ast::lexer::diag::Diag::new(
                 rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
@@ -90,13 +90,13 @@ fn graph_of(app_src: &str) -> rut_driver::GraphOutput {
     }
 }
 
-fn msgs(g: &rut_driver::GraphOutput) -> Vec<String> {
+fn msgs(g: &rut_compiler::GraphOutput) -> Vec<String> {
     g.diags.iter().map(|d| d.msg.clone()).collect()
 }
 
 /// The rendered arrow for a root-file diag: the diag's file is the
 /// spec, the source under it is the app's own text.
-fn rendered(src: &str, g: &rut_driver::GraphOutput) -> String {
+fn rendered(src: &str, g: &rut_compiler::GraphOutput) -> String {
     rut_ast::lexer::diag::render_diags_grouped(
         &g.diags,
         &BTreeMap::from([("app".to_string(), src)]),
@@ -156,7 +156,7 @@ fn a_valid_flat_import_compiles_and_the_name_runs() {
                entry fn main() -> i32 { return half(10); }\n";
     let g = graph_of(src);
     assert!(g.diags.is_empty(), "zero diagnostics: {:?}", msgs(&g));
-    let flat = rut_driver::link::flatten(g.program.expect("linked program"));
+    let flat = rut_compiler::link::flatten(g.program.expect("linked program"));
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
@@ -231,7 +231,7 @@ fn a_flat_leaf_binds_the_module_for_qualified_access() {
 /// The re-export chain: `util` (the source), `mid` (re-exports `util`'s
 /// `helper` — `pub use` or private, per `reexport`), and `app` (imports
 /// the name flat off `mid`). `mid`'s own manifest declares `util`.
-fn reexport_graph_of(reexport: bool, app_src: &str) -> rut_driver::GraphOutput {
+fn reexport_graph_of(reexport: bool, app_src: &str) -> rut_compiler::GraphOutput {
     let mid_root = if reexport {
         "pub use util::{ helper };\n"
     } else {
@@ -265,7 +265,7 @@ fn reexport_graph_of(reexport: bool, app_src: &str) -> rut_driver::GraphOutput {
         .compile()
     {
         Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
+        Err(e) => rut_compiler::GraphOutput {
             diags: vec![rut_ast::lexer::diag::Diag::new(
                 rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
@@ -314,7 +314,7 @@ fn a_qualified_leaf_reads_the_re_exported_row_of_the_walked_module() {
         .manifest(rut_driver::Manifest::lib("mid", &["util"]))
         .children(BTreeMap::from([(
             "sub".to_string(),
-            rut_driver::ModSource {
+            rut_compiler::ModSource {
                 path: "sub".to_string(),
                 vis: rut_ast::Vis::Pub,
                 text: "pub use util::{ helper };\n".to_string(),
@@ -350,7 +350,7 @@ fn a_qualified_leaf_reads_the_re_exported_row_of_the_walked_module() {
         .compile()
     {
         Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
+        Err(e) => rut_compiler::GraphOutput {
             diags: vec![rut_ast::lexer::diag::Diag::new(
                 rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
@@ -367,7 +367,7 @@ fn a_qualified_leaf_reads_the_re_exported_row_of_the_walked_module() {
 /// One own-package program: the root consumer plus its mounted module
 /// files (`a` the declarations, `b`/`c` the re-export hops). Every
 /// module is a `pub mod` child, single-file form.
-fn own_graph_of(root_src: &str, modules: &[(&str, String)]) -> rut_driver::GraphOutput {
+fn own_graph_of(root_src: &str, modules: &[(&str, String)]) -> rut_compiler::GraphOutput {
     let pkg = rut_driver::Pkg::builder("app", root_src, Mode::Impl)
         .children(
             modules
@@ -375,7 +375,7 @@ fn own_graph_of(root_src: &str, modules: &[(&str, String)]) -> rut_driver::Graph
                 .map(|(path, text)| {
                     (
                         (*path).to_string(),
-                        rut_driver::ModSource {
+                        rut_compiler::ModSource {
                             path: (*path).to_string(),
                             vis: Vis::Pub,
                             text: text.clone(),
@@ -392,7 +392,7 @@ fn own_graph_of(root_src: &str, modules: &[(&str, String)]) -> rut_driver::Graph
         .compile()
     {
         Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
+        Err(e) => rut_compiler::GraphOutput {
             diags: vec![rut_ast::lexer::diag::Diag::new(
                 rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
@@ -403,8 +403,8 @@ fn own_graph_of(root_src: &str, modules: &[(&str, String)]) -> rut_driver::Graph
 }
 
 /// Run a compiled own-package program's `main` and answer its `i32`.
-fn run_main_i32(g: &rut_driver::GraphOutput) -> i32 {
-    let flat = rut_driver::link::flatten(g.program.clone().expect("linked program"));
+fn run_main_i32(g: &rut_compiler::GraphOutput) -> i32 {
+    let flat = rut_compiler::link::flatten(g.program.clone().expect("linked program"));
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
@@ -575,7 +575,7 @@ fn a_pub_use_of_a_dependency_name_inside_the_own_lane_binds() {
         .manifest(rut_driver::Manifest::lib("app", &["somepkg"]))
         .children(BTreeMap::from([(
             "b".to_string(),
-            rut_driver::ModSource {
+            rut_compiler::ModSource {
                 path: "b".to_string(),
                 vis: Vis::Pub,
                 text: "pub use somepkg::{ f };\n".to_string(),
@@ -602,7 +602,7 @@ fn a_pub_use_of_a_dependency_name_inside_the_own_lane_binds() {
         .compile()
     {
         Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
+        Err(e) => rut_compiler::GraphOutput {
             diags: vec![rut_ast::lexer::diag::Diag::new(
                 rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
@@ -618,7 +618,7 @@ fn a_pub_use_of_a_dependency_name_inside_the_own_lane_binds() {
 
 /// The toolchain tree's ink walk (`rut/ink`): the pkg plus its
 /// `ink_host` dep; only the root's closure compiles.
-fn std_graph_of(app_src: &str) -> rut_driver::GraphOutput {
+fn std_graph_of(app_src: &str) -> rut_compiler::GraphOutput {
     let tree = rut_native::dir_pkgs(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/ink"),
     )
@@ -640,7 +640,7 @@ fn std_graph_of(app_src: &str) -> rut_driver::GraphOutput {
         .compile()
     {
         Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
+        Err(e) => rut_compiler::GraphOutput {
             diags: vec![rut_ast::lexer::diag::Diag::new(
                 rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
@@ -693,7 +693,7 @@ fn cross_chain_graph(
     midx_root: &str,
     midx_mods: &[(&str, String)],
     app: &str,
-) -> rut_driver::GraphOutput {
+) -> rut_compiler::GraphOutput {
     let midx = rut_driver::Pkg::builder("midx", midx_root, Mode::Impl)
         .manifest(rut_driver::Manifest::lib("midx", &["utilx"]))
         .children(
@@ -702,7 +702,7 @@ fn cross_chain_graph(
                 .map(|(sub, text)| {
                     (
                         (*sub).to_string(),
-                        rut_driver::ModSource {
+                        rut_compiler::ModSource {
                             path: (*sub).to_string(),
                             vis: Vis::Pub,
                             text: text.clone(),
@@ -730,7 +730,7 @@ fn cross_chain_graph(
         .compile()
     {
         Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
+        Err(e) => rut_compiler::GraphOutput {
             diags: vec![rut_ast::lexer::diag::Diag::new(
                 rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,

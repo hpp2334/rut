@@ -17,7 +17,7 @@ use rut_driver::Mode;
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
-fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
+fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
     graph_of(
         rut_driver::Session::builder()
             .bundle(rut_driver::BundleBuilder::module(spec, src, Mode::Impl).build())
@@ -26,10 +26,10 @@ fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
     )
 }
 
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver::GraphOutput {
+fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compiler::GraphOutput {
     match c {
         Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
+        Err(e) => rut_compiler::GraphOutput {
             diags: vec![rut_ast::lexer::diag::Diag::new(
                 rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
@@ -215,7 +215,7 @@ entry fn main() -> i32 { let a = A { n: 9 }; return 0; }
         "a user type, not a boot id"
     );
     // the linked program keeps the row and the VM releases cleanly
-    let flat = rut_driver::link::flatten(prog);
+    let flat = rut_compiler::link::flatten(prog);
     assert!(flat.disposal_impls.iter().filter(|f| f.is_some()).count() >= 1);
 }
 
@@ -259,7 +259,7 @@ entry fn main() -> i32 { let a = A { n: 9 }; return a.n; }
     let out = compiled("app_main", &with);
     assert!(out.diags.is_empty(), "diags: {:?}", out.diags);
     let bytes = rut_ir::binary::encode(out.program.as_ref().expect("encoded module"));
-    let prog = rut_driver::link::flatten(rut_ir::binary::decode(&bytes).expect("decode"));
+    let prog = rut_compiler::link::flatten(rut_ir::binary::decode(&bytes).expect("decode"));
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),

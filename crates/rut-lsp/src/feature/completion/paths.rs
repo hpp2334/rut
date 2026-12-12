@@ -254,7 +254,7 @@ pub(super) fn position_path_completions(
     let mut out: Vec<CompletionOut> = Vec::new();
     // the walkable children — any declared edge (intra-package)
     for m in scope_file.mods() {
-        let child = rut_lir::check::child_path(&path, m.name());
+        let child = rut_compiler::check::child_path(&path, m.name());
         push_item(
             &mut out,
             CompletionOut::plain(
@@ -266,7 +266,7 @@ pub(super) fn position_path_completions(
         );
     }
     for t in scope_file.types() {
-        if !rut_lir::check::vis_crosses(from, &path, t.vis()) {
+        if !rut_compiler::check::vis_crosses(from, &path, t.vis()) {
             continue;
         }
         push_item(
@@ -283,7 +283,7 @@ pub(super) fn position_path_completions(
         );
     }
     for f in scope_file.fns() {
-        if f.owner().is_some() || !rut_lir::check::vis_crosses(from, &path, f.vis()) {
+        if f.owner().is_some() || !rut_compiler::check::vis_crosses(from, &path, f.vis()) {
             continue;
         }
         push_item(
@@ -297,7 +297,7 @@ pub(super) fn position_path_completions(
         );
     }
     for l in scope_file.consts() {
-        if !rut_lir::check::vis_crosses(from, &path, l.vis()) {
+        if !rut_compiler::check::vis_crosses(from, &path, l.vis()) {
             continue;
         }
         push_item(
@@ -316,7 +316,7 @@ pub(super) fn position_path_completions(
     // The cap law picks the icon until real resolution (same as the
     // use classifier)
     for u in scope_file.uses() {
-        if !rut_lir::check::vis_crosses(from, &path, u.vis()) {
+        if !rut_compiler::check::vis_crosses(from, &path, u.vis()) {
             continue;
         }
         let src = u.path().join("::");

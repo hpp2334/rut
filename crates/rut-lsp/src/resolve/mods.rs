@@ -1,5 +1,5 @@
 //! File modules in the editor index — the adapters that carry the
-//! world's stamped files into rut-lir's pure mod laws (the editor face
+//! world's stamped files into rut-compiler's pure mod laws (the editor face
 //! of the phase-3 semantic core).
 //!
 //! A package's files are keyed by the (module, mod_path) pair:
@@ -16,19 +16,19 @@
 //! Declarations are the graph, exactly as the loader mounts them —
 //! nothing here reads a directory listing.
 //!
-//! The WALKS are rut-lir's, one home each — this module builds the
+//! The WALKS are rut-compiler's, one home each — this module builds the
 //! tree ([`mod_tree`]) and calls the law:
-//! - the own-package head → `rut_lir::check::mod_head`
+//! - the own-package head → `rut_compiler::check::mod_head`
 //!   ([`position_head`]);
 //! - the intra-package interior walk (any declared edge; the LEAF
-//!   members tier-gate by visibility — `rut_lir::check::vis_crosses`)
-//!   → `rut_lir::check::mod_walk` ([`position_walk`]);
+//!   members tier-gate by visibility — `rut_compiler::check::vis_crosses`)
+//!   → `rut_compiler::check::mod_walk` ([`position_walk`]);
 //! - the cross-package walk (every edge `pub` — a bare `mod`/`pub(pkg)`
-//!   child never crosses) → `rut_lir::check::mod_walk_pub`
+//!   child never crosses) → `rut_compiler::check::mod_walk_pub`
 //!   ([`use_walk`]).
 
 use rut_ast::Vis;
-use rut_lir::check::{child_path, parent_of, ModInputs, ModScope};
+use rut_compiler::check::{child_path, parent_of, ModInputs, ModScope};
 
 use crate::world::{File, FileId, World};
 
@@ -113,7 +113,7 @@ fn mod_edges(f: &File, path: &str) -> std::collections::BTreeMap<String, (String
 }
 
 /// The mod tree the world's stamped files spell for `pkg` — the
-/// [`ModInputs`] rut-lir's pure laws walk. One scope row per file
+/// [`ModInputs`] rut-compiler's pure laws walk. One scope row per file
 /// module: a stamped file keys its `stamp.mod_path`, a flat named
 /// file (`mod_path` `None`) speaks for the package's root
 /// ([`matches_mod`]'s law). The store order answers everywhere —
@@ -223,7 +223,7 @@ pub(crate) fn mod_tree(w: &World, pkg: Option<&str>, prefer: FileId) -> ModInput
 /// the reading file's module or of one of its ancestors (nearest
 /// wins; any declared edge walks — visibility gates the LEAF members,
 /// not the head), else the package's own name names the root module.
-/// rut-lir's [`ModInputs`]-walking `mod_head` is the one home; this
+/// rut-compiler's [`ModInputs`]-walking `mod_head` is the one home; this
 /// reads the doc's stamp into it ([`mod_tree`] keys the tree off the
 /// same stamp, so this is exactly the pair the face knows). A doc
 /// with no mod path is in no package — the own lane answers nothing
@@ -232,12 +232,12 @@ pub(crate) fn position_head(w: &World, file: FileId, head: &str) -> Option<Strin
     let doc = w.file(file);
     let from = doc.stamp.mod_path.clone()?;
     let pkg = doc.stamp.module.as_deref();
-    rut_lir::check::mod_head(&mod_tree(w, pkg, file), pkg.unwrap_or(""), &from, head)
+    rut_compiler::check::mod_head(&mod_tree(w, pkg, file), pkg.unwrap_or(""), &from, head)
 }
 
 /// The intra-package interior walk — each further segment must be a
 /// declared child of the module the walk stands at (any edge vis; the
-/// LEAF members tier-gate). rut-lir's `mod_walk` over the world's
+/// LEAF members tier-gate). rut-compiler's `mod_walk` over the world's
 /// tree; `None` = a segment does not resolve — the caller offers
 /// nothing rather than wrong names.
 pub(crate) fn position_walk(
@@ -248,16 +248,16 @@ pub(crate) fn position_walk(
     segs: &[String],
 ) -> Option<String> {
     let segs: Vec<&str> = segs.iter().map(String::as_str).collect();
-    rut_lir::check::mod_walk(&mod_tree(w, pkg, file), start, &segs).ok()
+    rut_compiler::check::mod_walk(&mod_tree(w, pkg, file), start, &segs).ok()
 }
 
 /// The CROSS-PACKAGE walk — as [`position_walk`], and every edge must
-/// be `pub` (rut-lir's `mod_walk_pub`; a bare `mod`/`pub(pkg)` child
+/// be `pub` (rut-compiler's `mod_walk_pub`; a bare `mod`/`pub(pkg)` child
 /// never crosses). `None` = a segment does not resolve or is not
 /// `pub` — the caller offers nothing rather than wrong names.
 pub(crate) fn use_walk(w: &World, pkg: &str, file: FileId, segs: &[String]) -> Option<String> {
     let segs: Vec<&str> = segs.iter().map(String::as_str).collect();
-    rut_lir::check::mod_walk_pub(&mod_tree(w, Some(pkg), file), "", &segs).ok()
+    rut_compiler::check::mod_walk_pub(&mod_tree(w, Some(pkg), file), "", &segs).ok()
 }
 
 /// The file that speaks for `pkg`'s ROOT module: the first stamped
@@ -336,7 +336,7 @@ pub fn display_of(w: &World, pkg: Option<&str>, child: &str) -> String {
             f,
         )
     });
-    rut_lir::check::display(child, file.as_deref())
+    rut_compiler::check::display(child, file.as_deref())
 }
 
 /// [`display_of`] over ONE resolved file — the render's shape (the
@@ -344,7 +344,7 @@ pub fn display_of(w: &World, pkg: Option<&str>, child: &str) -> String {
 /// file; the law's bare form when the file carries no path fact).
 pub(crate) fn display_of_single(w: &World, f: &File, child: &str) -> String {
     let file = record_of(root_file(w, f.stamp.module.as_deref(), &f.stamp.origin), f);
-    rut_lir::check::display(child, file.as_deref())
+    rut_compiler::check::display(child, file.as_deref())
 }
 
 /// The display record a mounted file carries: its origin's path

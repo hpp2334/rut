@@ -59,6 +59,8 @@ http-wasm = [
 # the decl↔body contract tests: mount `rut/http_host`,
 # compile a probe, `verify_against` — dev-deps never propagate
 rut-driver = { path = "../rut-driver" }
+# the link pass's `flatten` the async tests spell
+rut-compiler = { path = "../rut-compiler" }
 rut-native = { path = "../rut-native" }
 rut-ast = { path = "../rut-ast" }
 

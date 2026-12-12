@@ -60,7 +60,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet};
 
 use rut_ast::Vis;
-use rut_driver::mods::{mount_edges, Child, ChildLookup, Edge, Refusal};
+use rut_compiler::mods::{mount_edges, Child, ChildLookup, Edge, Refusal};
 
 use crate::doc::{mode_of, Document, Mode};
 use crate::env::Io;

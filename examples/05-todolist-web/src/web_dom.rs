@@ -239,22 +239,22 @@ fn boot_page(rows: &str) -> Result<(), String> {
         .get("")
         .cloned()
         .ok_or_else(|| "the app's module tree has no root (`\"\"`) entry".to_string())?;
-    let mut read = |parent: &str, name: &str| -> Result<rut_driver::mods::ChildLookup, String> {
+    let mut read = |parent: &str, name: &str| -> Result<rut_compiler::mods::ChildLookup, String> {
         let child = if parent.is_empty() {
             name.to_string()
         } else {
             format!("{parent}/{name}")
         };
         match rows.get(&child) {
-            Some(text) => Ok(rut_driver::mods::ChildLookup::Found {
+            Some(text) => Ok(rut_compiler::mods::ChildLookup::Found {
                 text: text.clone(),
                 canon: child.clone(),
                 file: format!("{child}/mod.rut"),
             }),
-            None => Ok(rut_driver::mods::ChildLookup::Missing),
+            None => Ok(rut_compiler::mods::ChildLookup::Missing),
         }
     };
-    let children = rut_driver::mods::mount_mod_children(
+    let children = rut_compiler::mods::mount_mod_children(
         &root,
         "biz",
         rut_ast::parser::Mode::Impl,

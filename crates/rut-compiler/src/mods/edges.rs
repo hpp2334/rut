@@ -61,7 +61,7 @@ pub fn child_dir(parent_file: &str) -> &str {
 /// (`<dir>/NAME/<child_file>`) and the single-file form
 /// (`<dir>/NAME.rut`). `child_file` is the caller's flavor (`mod.rut`
 /// for a lib body tree, `mod.d.rut` for a host surface tree).
-pub(crate) fn child_probes(parent_file: &str, name: &str, child_file: &str) -> (String, String) {
+pub fn child_probes(parent_file: &str, name: &str, child_file: &str) -> (String, String) {
     let dir = child_dir(parent_file);
     let stem = if dir.is_empty() {
         name.to_string()
@@ -106,7 +106,7 @@ pub enum Child {
 }
 
 /// One recorded child-mount miss — the row the ledger door receives
-/// ([`crate::MissWhy::MidEdit`]'s payload, spelled here so the mount
+/// (the driver's `MissWhy::MidEdit` payload, spelled here so the mount
 /// core stays program-free). The walk's ledger stores it; the doors
 /// render it.
 pub struct MidMiss {
@@ -271,7 +271,7 @@ pub fn mount_mod_children(
     let root_edges = mod_edges_of(p.ast());
     let mut out = BTreeMap::new();
     // the declaring file's RECORD, by mod path — the refusal messages
-    // name it ([`rut_lir::check::display`]): the root speaks the
+    // name it ([`crate::check::display`]): the root speaks the
     // directory form, each cleanly parsed child its own root-relative
     // path
     let mut files: BTreeMap<String, String> =
@@ -348,7 +348,7 @@ pub fn mount_mod_children(
                 };
                 miss(MidMiss {
                     name: name.to_string(),
-                    declaring: rut_lir::check::display(parent, parent_file),
+                    declaring: crate::check::display(parent, parent_file),
                     expected,
                 });
                 (Child::Childless, true)

@@ -214,7 +214,7 @@ fn the_pair_keys_and_the_single_file_display() {
 }
 }
 
-// ---- the display-path law: the editor's facts ride rut-lir's one law ----
+// ---- the display-path law: the editor's facts ride rut-compiler's one law ----
 
 #[test]
 fn the_editors_squiggle_names_the_file_the_compiler_names() {

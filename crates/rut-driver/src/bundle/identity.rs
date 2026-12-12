@@ -18,10 +18,10 @@
 //! bare name OR an identity). The packer computes the fingerprint from
 //! the staged tree it is about to emit.
 
-use crate::bundle::manifest::valid_spec;
+use rut_compiler::identity as strings;
 
 /// The `deps/` directory groups ride under — ONE level, every group.
-pub const DEPS_DIR: &str = "deps";
+pub use strings::DEPS_DIR;
 
 /// The hex sha256 of `bytes` — the pin law's arithmetic, the crate's
 /// one hasher (`pub(crate)`: only the crate composes it). The public
@@ -45,6 +45,13 @@ pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
 /// the same `identity`/`parse_identity` machinery. The manifest is
 /// the REWRITTEN one when the caller stages a publication (the fp
 /// fingerprints what rides).
+///
+/// The identity STRINGS (`identity`, `parse_identity`, `is_identity`,
+/// `valid_mount_key`, `mount_name`) are one home lower — the pure
+/// compiler's `rut_compiler::identity` (the mount table's resolve
+/// laws enforce them there); this module keeps only the hashing half,
+/// and re-exports the strings so the crate's `bundle::identity::…`
+/// spellings hold.
 pub fn fp16_of_tree(files: &[(String, Vec<u8>)]) -> String {
     use sha2::{Digest, Sha256};
     let mut sorted: Vec<&(String, Vec<u8>)> = files.iter().collect();
@@ -64,38 +71,4 @@ pub fn fp16_of_tree(files: &[(String, Vec<u8>)]) -> String {
     s
 }
 
-/// The identity string: `name@fp16`.
-pub fn identity(name: &str, fp16: &str) -> String {
-    format!("{name}@{fp16}")
-}
-
-/// The identity-shape law: `<name>@<16 lowercase hex>` with `name` a
-/// bare package name — answers the two halves. `valid_spec` alone no
-/// longer suffices for anything that may carry an identity.
-pub fn parse_identity(s: &str) -> Option<(&str, &str)> {
-    let (name, fp) = s.split_once('@')?;
-    if !valid_spec(name) || fp.len() != 16 || !fp.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return None;
-    }
-    if fp.bytes().any(|b| b.is_ascii_uppercase()) {
-        return None;
-    }
-    Some((name, fp))
-}
-
-/// Is `s` identity-shaped?
-pub fn is_identity(s: &str) -> bool {
-    parse_identity(s).is_some()
-}
-
-/// A mount table key: a bare package name or a content identity.
-pub fn valid_mount_key(s: &str) -> bool {
-    valid_spec(s) || is_identity(s)
-}
-
-/// The bare name a mount key spells — the name-part of an identity,
-/// else the key itself (diagnostics, host-row registration scopes,
-/// name-vs-key gates all spell the bare name).
-pub fn mount_name(key: &str) -> &str {
-    parse_identity(key).map(|(n, _)| n).unwrap_or(key)
-}
+pub use strings::{identity, is_identity, mount_name, parse_identity, valid_mount_key};

@@ -10,16 +10,17 @@ use std::collections::BTreeMap;
 
 use rut_ast::parser::Mode;
 use rut_ast::Vis;
-use rut_driver::{ModSource, Pkg};
+use rut_compiler::ModSource;
+use rut_driver::Pkg;
 
-fn compile(src: &str) -> rut_driver::GraphOutput {
+fn compile(src: &str) -> rut_compiler::GraphOutput {
     match rut_driver::Session::builder()
         .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
         .build()
         .compile()
     {
         Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
+        Err(e) => rut_compiler::GraphOutput {
             diags: vec![rut_ast::lexer::diag::Diag::new(
                 rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
@@ -48,7 +49,7 @@ fn assert_clean(src: &str) {
 
 /// A root source plus one child `kinds` module — the imported-alias
 /// fixture (`use kinds::{ Ages }`).
-fn compile_child(src: &str, kinds: &str) -> rut_driver::GraphOutput {
+fn compile_child(src: &str, kinds: &str) -> rut_compiler::GraphOutput {
     let child = ModSource {
         path: "kinds".to_string(),
         vis: Vis::Pub,
@@ -65,7 +66,7 @@ fn compile_child(src: &str, kinds: &str) -> rut_driver::GraphOutput {
         .compile()
     {
         Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
+        Err(e) => rut_compiler::GraphOutput {
             diags: vec![rut_ast::lexer::diag::Diag::new(
                 rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
@@ -75,10 +76,10 @@ fn compile_child(src: &str, kinds: &str) -> rut_driver::GraphOutput {
     }
 }
 
-fn vm_of(out: rut_driver::GraphOutput) -> rut_vm::interp::Vm {
+fn vm_of(out: rut_compiler::GraphOutput) -> rut_vm::interp::Vm {
     assert!(out.diags.is_empty(), "diags: {:?}", out.diags);
     let prog = out.program.expect("linked program");
-    let flat = rut_driver::link::flatten(prog);
+    let flat = rut_compiler::link::flatten(prog);
     rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))
         .limits(rut_vm::interp::Limits {
@@ -98,7 +99,7 @@ fn run_i32(src: &str) -> i32 {
     make_vm(src).call::<_, i32>("main", ()).expect("run")
 }
 
-fn run_i32_of(out: rut_driver::GraphOutput) -> i32 {
+fn run_i32_of(out: rut_compiler::GraphOutput) -> i32 {
     vm_of(out).call::<_, i32>("main", ()).expect("run")
 }
 

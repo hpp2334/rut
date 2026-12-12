@@ -29,7 +29,7 @@
 use std::path::Path;
 
 use rut_ast::Vis;
-use rut_driver::mods::ModSource;
+use rut_compiler::ModSource;
 use rut_driver::{Mode, Pkg};
 
 mod common;
@@ -85,7 +85,7 @@ fn run_main(program: rut_driver::Bundle) -> i64 {
         .compile()
         .expect("compile the walk");
     assert!(c.graph.diags.is_empty(), "{:?}", c.graph.diags);
-    let flat = rut_driver::link::flatten(c.graph.program.expect("linked program"));
+    let flat = rut_compiler::link::flatten(c.graph.program.expect("linked program"));
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))
         .limits(rut_vm::interp::Limits {
@@ -822,7 +822,7 @@ fn run_main_pkgs(pkgs: &[rut_driver::Pkg], entry: &str) -> i64 {
         .compile()
         .expect("compile the walk");
     assert!(c.graph.diags.is_empty(), "{:?}", c.graph.diags);
-    let flat = rut_driver::link::flatten(c.graph.program.expect("linked program"));
+    let flat = rut_compiler::link::flatten(c.graph.program.expect("linked program"));
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))
         .limits(rut_vm::interp::Limits {
@@ -1841,7 +1841,7 @@ fn member_visibility_fields_cross_package_runs() {
             "{:?}",
             g.graph.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
         );
-        let flat = rut_driver::link::flatten(g.graph.program.expect("linked program"));
+        let flat = rut_compiler::link::flatten(g.graph.program.expect("linked program"));
         let mut vm = rut_vm::interp::Vm::builder()
             .program(std::rc::Rc::new(flat))
             .limits(rut_vm::interp::Limits {

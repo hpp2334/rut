@@ -483,7 +483,7 @@ fn a_packed_re_export_loads_when_the_re_exporter_owns_no_fn() {
         .compile()
         .expect("compile the loaded walk");
     assert!(g.graph.diags.is_empty(), "{:?}", g.graph.diags);
-    let flat = rut_driver::link::flatten(g.graph.program.expect("linked program"));
+    let flat = rut_compiler::link::flatten(g.graph.program.expect("linked program"));
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),

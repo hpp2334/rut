@@ -16,7 +16,8 @@
 use std::collections::BTreeMap;
 
 use rut_ast::Vis;
-use rut_driver::{Bundle, Manifest, ModSource, Mode, Pkg, Session};
+use rut_compiler::ModSource;
+use rut_driver::{Bundle, Manifest, Mode, Pkg, Session};
 
 #[test]
 fn a_host_dep_collection_problem_surfaces_in_the_graph_diags() {

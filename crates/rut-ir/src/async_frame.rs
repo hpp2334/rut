@@ -1,5 +1,5 @@
 //! The engine frame-cell convention — the ONE layout law the
-//! compiler's weave (`rut-lir`) and the driving loop (`rut-vm`) share.
+//! compiler's weave (`rut-compiler`) and the driving loop (`rut-vm`) share.
 //!
 //! An async fn compiles into a hidden `TyKind::Data` frame type whose
 //! record cell carries the coroutine state in FIXED fields; every body

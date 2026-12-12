@@ -217,7 +217,7 @@ fn a_consumer_spelled_shape_compiles_from_a_source_zip_gen() {
     )
     .expect("the CDN-gen world loads");
     assert!(diags.is_empty(), "{}", diags.join("; "));
-    let prog = rut_driver::link::flatten(program.expect("linked"));
+    let prog = rut_compiler::link::flatten(program.expect("linked"));
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(4 * 1024 * 1024),

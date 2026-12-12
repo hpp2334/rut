@@ -64,7 +64,7 @@ fn app_dir(tag: &str) -> rut_testkit::Scratch {
 }
 
 /// The dir lane: the app compiles as source.
-fn dir_lane() -> rut_driver::GraphOutput {
+fn dir_lane() -> rut_compiler::GraphOutput {
     let program = rut_driver::Bundle::builder()
         .pkg(
             rut_driver::Pkg::builder("app", TODO_APP, Mode::Impl)
@@ -78,14 +78,14 @@ fn dir_lane() -> rut_driver::GraphOutput {
 
 /// The source-zip lane: the whole closure packed, parsed back,
 /// compiled, run.
-fn packed_lane(tag: &str) -> rut_driver::GraphOutput {
+fn packed_lane(tag: &str) -> rut_compiler::GraphOutput {
     let app = app_dir(tag);
     let bytes = pack_zip(&app, &empty()).expect("pack the app closure");
     let program = rut_driver::Bundle::parse(&bytes).expect("parse the packed closure");
     compile(program)
 }
 
-fn compile(program: rut_driver::Bundle) -> rut_driver::GraphOutput {
+fn compile(program: rut_driver::Bundle) -> rut_compiler::GraphOutput {
     let c = rut_driver::Session::builder()
         .bundle(program)
         .build()
@@ -104,9 +104,9 @@ fn compile(program: rut_driver::Bundle) -> rut_driver::GraphOutput {
     c.graph
 }
 
-fn run(graph: &rut_driver::GraphOutput, tag: &str) -> i32 {
+fn run(graph: &rut_compiler::GraphOutput, tag: &str) -> i32 {
     let prog = graph.program.clone().expect("linked");
-    let flat = rut_driver::link::flatten(prog);
+    let flat = rut_compiler::link::flatten(prog);
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))
         .limits(rut_vm::interp::Limits {

@@ -15,13 +15,13 @@
 use std::collections::BTreeMap;
 
 use rut_ast::Vis;
-use rut_driver::mods::ModSource;
+use rut_compiler::ModSource;
 use rut_driver::{Mode, Pkg};
 
 /// The consumer compile: the dep world mounted beside an `app` that
 /// declares the LAST dep (its own head), the standard harness fold (a
 /// chain refusal becomes the span-0 diag the graph lanes carry).
-fn compiled_with(deps: &[Pkg], consumer_src: &str) -> rut_driver::GraphOutput {
+fn compiled_with(deps: &[Pkg], consumer_src: &str) -> rut_compiler::GraphOutput {
     let head = deps.last().expect("a dep world").name().to_string();
     let mut program = rut_driver::Bundle::builder();
     for dep in deps {
@@ -41,7 +41,7 @@ fn compiled_with(deps: &[Pkg], consumer_src: &str) -> rut_driver::GraphOutput {
         .compile()
     {
         Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
+        Err(e) => rut_compiler::GraphOutput {
             diags: vec![rut_ast::lexer::diag::Diag::new(
                 rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,

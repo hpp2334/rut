@@ -24,7 +24,7 @@
 //! that answers the cross-file questions lives one layer down in
 //! `resolve` (`scope`, `exports`, `member`, `pkg`, `ty_infer`), the
 //! file-module namespace walk in `resolve::mods` — the adapters over
-//! rut-lir's pure laws. The layers above spell this one — never the
+//! rut-compiler's pure laws. The layers above spell this one — never the
 //! reverse.
 
 pub(crate) mod decls;

@@ -39,7 +39,7 @@ fn vm_for(src: &str) -> rut_vm::interp::Vm {
         .compile()
         .expect("compile");
     assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
-    let prog = rut_driver::link::flatten(out.graph.program.expect("linked"));
+    let prog = rut_compiler::link::flatten(out.graph.program.expect("linked"));
     let limits = rut_vm::interp::Limits {
         fuel: Some(4_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
@@ -88,7 +88,7 @@ fn probe_world(root_src: &str, dep_src: &str, entry: &str) -> String {
         .compile()
         .expect("compile");
     assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
-    let prog = rut_driver::link::flatten(out.graph.program.expect("linked"));
+    let prog = rut_compiler::link::flatten(out.graph.program.expect("linked"));
     let limits = rut_vm::interp::Limits {
         fuel: Some(4_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),

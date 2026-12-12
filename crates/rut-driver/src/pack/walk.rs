@@ -40,11 +40,11 @@ use crate::bundle::{
 };
 use crate::depot::Depot;
 use crate::fs::{join, normalize, Fs, FsError};
-use crate::mods::{child_dir, mount_mod_children, ChildLookup, MidMiss, ModSource};
 use crate::program::{MissWhy, MissingDep};
 use crate::run::RunError;
-use crate::session::{Mounted, MountedBody};
 use crate::Mode;
+use rut_compiler::mods::{child_dir, mount_mod_children, ChildLookup, MidMiss, ModSource};
+use rut_compiler::{Mounted, MountedBody};
 
 use super::LoadError;
 
@@ -615,8 +615,8 @@ fn load_entry_module(
                 miss,
             )
             .map_err(|e| LoadError::law(format!("{dir}: {e}")))?;
-            let mut m =
-                crate::decl::lower_decl_module(&src_text, &mods, &key).map_err(LoadError::law)?;
+            let mut m = rut_compiler::decl::lower_decl_module(&src_text, &mods, &key)
+                .map_err(LoadError::law)?;
             m.entry = manifest.entry.clone();
             m.manifest = manifest.clone();
             Ok(m)
@@ -628,7 +628,7 @@ fn load_entry_module(
             if let Some(rel) = &manifest.entry.type_path {
                 let key = join(dir, &src_rel(rel));
                 let src_text = read_source_text(fs, &key)?;
-                crate::decl::refuse_host_rows(&src_text, &key).map_err(LoadError::law)?;
+                rut_compiler::decl::refuse_host_rows(&src_text, &key).map_err(LoadError::law)?;
                 surface_only = Some(src_text);
             }
             // the body: `src/mod.rut` — the root module, always.

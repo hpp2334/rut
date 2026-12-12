@@ -4,11 +4,9 @@ use rut_ir::ops::{Op, NOREG};
 
 /// irDump — the demo page's IR pane: per-function typed
 /// register tables and op listings. Names resolve through the program's
-/// interner. Crate-internal: the read is [`crate::Compiled::ir_dump`].
-pub(crate) fn ir_dump_of(
-    funcs: &[rut_ir::binary::FuncCode],
-    interner: &rut_ir::Interner,
-) -> String {
+/// interner. The read door is one crate up: the driver's
+/// `Compiled::ir_dump` spells this over the linked program.
+pub fn ir_dump_of(funcs: &[rut_ir::binary::FuncCode], interner: &rut_ir::Interner) -> String {
     let mut out = String::new();
     for (i, f) in funcs.iter().enumerate() {
         if f.code.is_empty() {

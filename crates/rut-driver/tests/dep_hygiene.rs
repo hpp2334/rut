@@ -95,7 +95,7 @@ fn load(dir: &Path) -> rut_driver::Bundle {
 
 /// Compile the world's `app` root AS WRITTEN (tests overwrite
 /// `app/src/mod.rut` before this) — the run chain's verdict.
-fn compile_root(dir: &Path, src: &str) -> Result<rut_driver::GraphOutput, String> {
+fn compile_root(dir: &Path, src: &str) -> Result<rut_compiler::GraphOutput, String> {
     write(&dir.join("app"), "src/mod.rut", src);
     let loaded = load(&dir.join("app"));
     let program = loaded

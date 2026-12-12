@@ -26,6 +26,8 @@ wasm-bindgen = "0.2"
 # the old `http` feature moved to rut-native); this graph loads
 # url-free projects and bundles only, so it never needs a wire
 rut-driver = { path = "../rut-driver" }
+# the moved engine faces (`CompileOutput`, `ModSource`) answer here
+rut-compiler = { path = "../rut-compiler" }
 rut-ir = { path = "../rut-ir" }
 rut-vm = { path = "../rut-vm" }
 # the fetch lane rides with the engine (the playground's `use http::`

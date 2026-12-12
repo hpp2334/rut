@@ -32,7 +32,7 @@ msgid "Your first rut program"
 msgstr "你的第一个 rut 程序"
 
 #: src/SUMMARY.md:11 src/quick-start/playground.md:1
-#: src/reference/project-structure.md:295
+#: src/reference/project-structure.md:297
 msgid "The playground"
 msgstr "Playground"
 
@@ -30594,7 +30594,7 @@ msgstr ""
 "`builtin` 是一个包，内嵌在工具链中并镜像到存储（`$RUT_HOME/builtin/`）："
 
 #: src/reference/stdlib.md:27 src/reference/stdlib.md:168
-#: src/reference/project-structure.md:281
+#: src/reference/project-structure.md:283
 msgid "package"
 msgstr "包"
 
@@ -30606,7 +30606,7 @@ msgstr "种类"
 msgid "carries"
 msgstr "承载"
 
-#: src/reference/stdlib.md:29 src/reference/project-structure.md:283
+#: src/reference/stdlib.md:29 src/reference/project-structure.md:285
 msgid "`builtin`"
 msgstr "`builtin`"
 
@@ -31034,7 +31034,7 @@ msgstr "rut 包（包装 `ink_host`）"
 msgid "the `Logger` struct"
 msgstr "`Logger` 结构体"
 
-#: src/reference/stdlib.md:172 src/reference/project-structure.md:287
+#: src/reference/stdlib.md:172 src/reference/project-structure.md:289
 msgid "`flow`"
 msgstr "`flow`"
 
@@ -31046,7 +31046,7 @@ msgstr "rut 包"
 msgid "the push pipeline (`Flow<E>`, the wrappers — no container dep)"
 msgstr "推送管线（`Flow<E>` 与各包装器——无容器依赖）"
 
-#: src/reference/stdlib.md:173 src/reference/project-structure.md:288
+#: src/reference/stdlib.md:173 src/reference/project-structure.md:290
 msgid "`json`"
 msgstr "`json`"
 
@@ -31094,7 +31094,7 @@ msgstr "宿主包（一棵模块树表面：`net/` + `stream/`）+ rut 包"
 msgid "the std HTTP lanes"
 msgstr "标准 HTTP 链路"
 
-#: src/reference/stdlib.md:177 src/reference/project-structure.md:289
+#: src/reference/stdlib.md:177 src/reference/project-structure.md:291
 msgid "`sse`"
 msgstr "`sse`"
 
@@ -33335,8 +33335,8 @@ msgid "collect"
 msgstr "收集"
 
 #: src/reference/compiler.md:28
-msgid "`rut-lir/check/collect`"
-msgstr "`rut-lir/check/collect`"
+msgid "`rut-compiler/check/collect`"
+msgstr "`rut-compiler/check/collect`"
 
 #: src/reference/compiler.md:28
 msgid "AST → types, interfaces"
@@ -33351,8 +33351,8 @@ msgid "resolve"
 msgstr "解析"
 
 #: src/reference/compiler.md:29
-msgid "`rut-lir/check/resolve`"
-msgstr "`rut-lir/check/resolve`"
+msgid "`rut-compiler/check/resolve`"
+msgstr "`rut-compiler/check/resolve`"
 
 #: src/reference/compiler.md:29
 msgid "paths → symbols"
@@ -33367,8 +33367,8 @@ msgid "typecheck"
 msgstr "类型检查"
 
 #: src/reference/compiler.md:30
-msgid "`rut-lir/check` (`Ctx`)"
-msgstr "`rut-lir/check` (`Ctx`)"
+msgid "`rut-compiler/check` (`Ctx`)"
+msgstr "`rut-compiler/check` (`Ctx`)"
 
 #: src/reference/compiler.md:30
 msgid "expressions → `TyId`s"
@@ -33383,8 +33383,8 @@ msgid "monomorphize"
 msgstr "单态化"
 
 #: src/reference/compiler.md:31
-msgid "`rut-lir/check/inst`"
-msgstr "`rut-lir/check/inst`"
+msgid "`rut-compiler/check/inst`"
+msgstr "`rut-compiler/check/inst`"
 
 #: src/reference/compiler.md:31
 msgid "generic calls → instantiations"
@@ -33399,8 +33399,8 @@ msgid "compile bodies"
 msgstr "编译函数体"
 
 #: src/reference/compiler.md:32
-msgid "`rut-lir/lir` (`FnCompiler`)"
-msgstr "`rut-lir/lir` (`FnCompiler`)"
+msgid "`rut-compiler/lir` (`FnCompiler`)"
+msgstr "`rut-compiler/lir` (`FnCompiler`)"
 
 #: src/reference/compiler.md:32
 msgid "instantiations → `FuncCode`"
@@ -33415,8 +33415,8 @@ msgid "optimize"
 msgstr "优化"
 
 #: src/reference/compiler.md:33
-msgid "`rut-lir/lir` (`peephole`, `sroa`, …)"
-msgstr "`rut-lir/lir` (`peephole`, `sroa`, …)"
+msgid "`rut-compiler/lir` (`peephole`, `sroa`, …)"
+msgstr "`rut-compiler/lir` (`peephole`, `sroa`, …)"
 
 #: src/reference/compiler.md:33
 msgid "`FuncCode` → `FuncCode`"
@@ -33431,8 +33431,8 @@ msgid "link + flatten"
 msgstr "链接 + 展平"
 
 #: src/reference/compiler.md:34
-msgid "`rut-driver/link`"
-msgstr "`rut-driver/link`"
+msgid "`rut-compiler/link`"
+msgstr "`rut-compiler/link`"
 
 #: src/reference/compiler.md:34
 msgid "modules → one `Program`"
@@ -37202,58 +37202,54 @@ msgstr ""
 msgid "The toolchain tree"
 msgstr "工具链树"
 
-#: src/reference/project-structure.md:254
+#: src/reference/project-structure.md:255
 msgid ""
-"Dependency line: `rut-ast (lexer + tree + grammar) ← rut-driver → rut-lir → "
-"rut-ir ← rut-vm` (link is the driver's pass; the VM never links; `rut-vm-"
-"threaded` behind the vm; the driver sits on the vm's `HostPkgContext`/"
-"`HostRegistry` for the install law), `rut-native` beside the driver (it "
-"depends on the driver, never the reverse — the driver is provably pure: no "
-"fs, no net, no `std::path`), hosts (`rut-std`, `rut-wasm`) on top, and `rut-"
-"cli`/`demo` above those. `rut-lsp` sits on the frontend crates — tokens, "
-"diagnostics, and symbols need no VM — plus the driver's pure core for "
-"manifest and bundle parsing (the dep tables behind the editor's dep walk). "
-"It is the language core, and its layers point downward only — the actor's "
-"event loop, then the session's one method per request, then the load lanes "
-"and the queries (`analysis`, `completion`, `definition`, `check`, and the "
-"rest), then the resolver and the world — all the way to the classifier: the "
-"SEALED `doc` module (a private `mod` hides even its own `pub` items), which "
-"sits on the frontend crates for the same reason — so a feature cannot land "
-"on one and miss the other, and embedders take the core without an editor at "
-"all. `rut-lsp-wasm` is the thin wasm-bindgen face over that core: every "
-"exported method delegates onto the `Lsp` handle, so the extension and the "
-"playground bundle the face with no second implementation to keep in step."
+"Dependency line: `rut-ast (lexer + tree + grammar) ← rut-driver → rut-"
+"compiler → rut-ir ← rut-vm` (link is the compiler's terminal pass; the VM "
+"never links; `rut-vm-threaded` behind the vm; the driver sits on the vm's "
+"`HostPkgContext`/`HostRegistry` for the install law), `rut-native` beside "
+"the driver (it depends on the driver, never the reverse — the driver is "
+"provably pure: no fs, no net, no `std::path`), hosts (`rut-std`, `rut-wasm`) "
+"on top, and `rut-cli`/`demo` above those. `rut-lsp` sits on the frontend "
+"crates — tokens, diagnostics, and symbols need no VM — plus the driver's "
+"pure core for manifest and bundle parsing (the dep tables behind the "
+"editor's dep walk). It is the language core, and its layers point downward "
+"only — the actor's event loop, then the session's one method per request, "
+"then the load lanes and the queries (`analysis`, `completion`, `definition`, "
+"`check`, and the rest), then the resolver and the world — all the way to the "
+"classifier: the SEALED `doc` module (a private `mod` hides even its own "
+"`pub` items), which sits on the frontend crates for the same reason — so a "
+"feature cannot land on one and miss the other, and embedders take the core "
+"without an editor at all. `rut-lsp-wasm` is the thin wasm-bindgen face over "
+"that core: every exported method delegates onto the `Lsp` handle, so the "
+"extension and the playground bundle the face with no second implementation "
+"to keep in step."
 msgstr ""
-"依赖线：`rut-ast (lexer + tree + grammar) ← rut-driver → rut-lir → rut-ir ← "
-"rut-vm`（link 是驱动层的编译遍；VM 绝不链接；`rut-vm-threaded` 在 vm 之后；"
-"驱动层坐在 vm 的 `HostPkgContext`/`HostRegistry` 上以落安装法则），"
-"`rut-native` 在驱动层旁（它依赖驱动层，绝不"
-"反向 —— 驱动层可证纯净：无 fs、无网络、无 `std::path`），宿主（`rut-std`、"
-"`rut-wasm`）在其上，`rut-cli`/`demo` 再其上。`rut-lsp` 坐在前端 crate 上 —— "
-"token、诊断与符号不需要 VM —— 再加上驱动层的纯净核心做清单与捆绑包解析（编辑"
-"器 deps 遍历背后的依赖表）。它是语言核心，其分层只向下 —— 先是 actor 的事件循"
-"环，再是 session 的每请求一方法，然后是 load 车道与各查询（`analysis`、"
-"`completion`、`definition`、`check` 等），再是解析器与世界 —— 一路直抵分类"
-"器：即封闭的 `doc` 模块（私有的 `mod` 声明把它封住 —— 连它自己的 `pub` 条目也"
-"对外不可见），出于同样的原因坐在前端 crate 上 —— 一项特性不可能落到其一而错过"
-"其二，嵌入方根本不需要编辑器也能取用这个核心。`rut-lsp-wasm` 是架在这个核心之"
-"上的薄薄 wasm-bindgen 面：每个导出方法都委托到 `Lsp` 句柄上，因此扩展与 "
-"Playground 打包的是这个面，没有需要同步的第二个实现。"
+"依赖线：`rut-ast (lexer + tree + grammar) ← rut-driver → rut-compiler → rut-ir ← r"
+"ut-vm`（link 是编译器的最后一道编译遍；VM 绝不链接；`rut-vm-threaded` 在 vm 之后；驱动层坐在 vm 的 `HostPkg"
+"Context`/`HostRegistry` 上以落安装法则），`rut-native` 在驱动层旁（它依赖驱动层，绝不反向 —— 驱动层可证纯净：无 f"
+"s、无网络、无 `std::path`），宿主（`rut-std`、`rut-wasm`）在其上，`rut-cli`/`demo` 再其上。`rut-lsp"
+"` 坐在前端 crate 上 —— token、诊断与符号不需要 VM —— 再加上驱动层的纯净核心做清单与捆绑包解析（编辑器 deps 遍历背后的依赖表）"
+"。它是语言核心，其分层只向下 —— 先是 actor 的事件循环，再是 session 的每请求一方法，然后是 load 车道与各查询（`analysis`"
+"、`completion`、`definition`、`check` 等），再是解析器与世界 —— 一路直抵分类器：即封闭的 `doc` 模块（私有的 `m"
+"od` 声明把它封住 —— 连它自己的 `pub` 条目也对外不可见），出于同样的原因坐在前端 crate 上 —— 一项特性不可能落到其一而错过其二，嵌入"
+"方根本不需要编辑器也能取用这个核心。`rut-lsp-wasm` 是架在这个核心之上的薄薄 wasm-bindgen 面：每个导出方法都委托到 `Lsp` "
+"句柄上，因此扩展与 Playground 打包的是这个面，没有需要同步的第二个实现。"
 
-#: src/reference/project-structure.md:276
+#: src/reference/project-structure.md:278
 msgid "The in-tree packages"
 msgstr "树内包"
 
-#: src/reference/project-structure.md:278
+#: src/reference/project-structure.md:280
 msgid ""
 "`rut/` carries the standard and swappable packages the CLI offers on demand:"
 msgstr "`rut/` 收纳 CLI 按需 offer 的标准与可换包："
 
-#: src/reference/project-structure.md:281
+#: src/reference/project-structure.md:283
 msgid "shape"
 msgstr "形状"
 
-#: src/reference/project-structure.md:283
+#: src/reference/project-structure.md:285
 msgid ""
 "the language's engine surface — the intrinsic primitives (the float math "
 "members on `f32`/`f64` included), the five intrinsic structs, the intrinsic "
@@ -37265,19 +37261,19 @@ msgstr ""
 "intrinsic 结构体、intrinsic fn 与常量，以 `intrinsic` 声明写在 rut 里，由编译"
 "器下降；被自动挂载进每个编译单元，并对用户包保留"
 
-#: src/reference/project-structure.md:284
+#: src/reference/project-structure.md:286
 msgid "`ink_host`, `async_host`, `bench_cross`"
 msgstr "`ink_host`、`async_host`、`bench_cross`"
 
-#: src/reference/project-structure.md:284
+#: src/reference/project-structure.md:286
 msgid "host pkgs — flat `.d.rut` surfaces; bodies live in `rut-std`"
 msgstr "宿主包——扁平的 `.d.rut` 表面；函数体住在 `rut-std`"
 
-#: src/reference/project-structure.md:285
+#: src/reference/project-structure.md:287
 msgid "`http_host`"
 msgstr "`http_host`"
 
-#: src/reference/project-structure.md:285
+#: src/reference/project-structure.md:287
 msgid ""
 "host pkg, the surface-tree pilot — the default `src/mod.d.rut` root over the "
 "std HTTP rows, `net/` + `stream/` mods ([project structure](#host-surface-"
@@ -37286,17 +37282,17 @@ msgstr ""
 "宿主包，表面树试点 —— std HTTP 行之上的默认 `src/mod.d.rut` 根，`net/` + "
 "`stream/` 两个 mod（[项目结构](#host-surface-trees)）；函数体在 `rut-std`"
 
-#: src/reference/project-structure.md:286
+#: src/reference/project-structure.md:288
 msgid "`ink`, `http`, `strbuild`, `futures`"
 msgstr "`ink`, `http`, `strbuild`, `futures`"
 
-#: src/reference/project-structure.md:286
+#: src/reference/project-structure.md:288
 msgid ""
 "rut structs over host rows (published compiled — methods cross on the "
 "surface's inherent rows)"
 msgstr "架在宿主行上的 rut 结构体（以编译发布——方法经表面的固有行跨越）"
 
-#: src/reference/project-structure.md:287
+#: src/reference/project-structure.md:289
 msgid ""
 "the push pipeline (`Flow<E>`; its `ArrFlow` wrapper over the builtin `[T]` — "
 "a set is `map<K, nil>`)"
@@ -37304,7 +37300,7 @@ msgstr ""
 "推式流水线（`Flow<E>`；其 `ArrFlow` 包装器架在内置 `[T]` 上——集合是 `map<K, "
 "nil>`）"
 
-#: src/reference/project-structure.md:288
+#: src/reference/project-structure.md:290
 msgid ""
 "the serde pkg — owns the wrapper families over `[T]` and the primitive "
 "`map<K, V>`, plain `deps` ([Dependency kinds](dependency-kinds.md))"
@@ -37312,14 +37308,14 @@ msgstr ""
 "serde 包——拥有 `[T]` 与原始 `map<K, V>` 之上的包装器家族，普通 `deps`"
 "（[Dependency kinds](dependency-kinds.md)）"
 
-#: src/reference/project-structure.md:289
+#: src/reference/project-structure.md:291
 msgid ""
 "the pure-rut event-stream pkg (over `http` + `futures`) — `EventSource` "
 "reconnects + `SseParser`"
 msgstr ""
 "基于 `http` + `futures` 的纯 rut 事件流包——`EventSource` 重连 + `SseParser`"
 
-#: src/reference/project-structure.md:291
+#: src/reference/project-structure.md:293
 msgid ""
 "Nothing in the engine knows the swappable packages' names — deps are "
 "resolved by name from manifests; a host may replace the non-`builtin` set "
@@ -37328,7 +37324,7 @@ msgstr ""
 "引擎不知道任何可替换包的名字——deps 按名字从清单解析；宿主可以把非 `builtin` "
 "集合整体换掉（[Embedding and nativemodules](embedding.md)）。"
 
-#: src/reference/project-structure.md:297
+#: src/reference/project-structure.md:299
 msgid ""
 "`demo/` is a React + rspack + TypeScript page over the wasm build. The wasm "
 "ABI is two calls — `compile(src)` returning diagnostics, an AST dump, an IR "

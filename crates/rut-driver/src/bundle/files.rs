@@ -3,7 +3,10 @@
 //! bytes; the collectors only ever read manifest-named paths, never
 //! list directories. The file-reading half (a directory's `rut.jsonc`,
 //! a package's source file set, the output-path suggestion) lives in
-//! rut-native — the native host's crate.
+//! rut-native — the native host's crate. `src_rel` — the `entry.type`
+//! path normalizer — is one home lower (the pure compiler's manifest
+//! data; the staged rows' entry reads it), re-exported here so the
+//! crate's `bundle::src_rel` spelling holds.
 
 /// The manifest's file name — ONE name, no fallback lane: a directory
 /// is one module and its manifest is `rut.jsonc` (JSONC: comments and
@@ -21,14 +24,7 @@ pub const ROOT_MODULE: &str = "src/mod.rut";
 /// canonical root name).
 pub const DECL_ROOT_MODULE: &str = "src/mod.d.rut";
 
-/// A spelled surface's manifest-relative path under the package's
-/// `src/` shell: `entry.type` resolves inside the module directory
-/// (`./calc.d.rut` → `src/calc.d.rut`). The source zip keeps the ONE
-/// canonical `mod.rut` names — this shell lives in the directory grammar
-/// only.
-pub fn src_rel(rel: &str) -> String {
-    format!("src/{}", rel.strip_prefix("./").unwrap_or(rel))
-}
+pub use rut_compiler::manifest::src_rel;
 
 /// Entry-key normalization: `./x.rut` → `x.rut`; anything reaching
 /// outside the source-zip root is refused (entries are zip-relative).

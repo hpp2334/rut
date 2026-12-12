@@ -80,7 +80,7 @@ mod tests {
             ..Program::default()
         };
         let compiled = rut_driver::Compiled {
-            graph: rut_driver::GraphOutput {
+            graph: rut_compiler::GraphOutput {
                 diags: Vec::new(),
                 program: Some(prog),
             },

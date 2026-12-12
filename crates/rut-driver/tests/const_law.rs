@@ -59,10 +59,10 @@ fn compile(src: &str) -> Result<rut_driver::Compiled, rut_driver::RunError> {
         .compile()
 }
 
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver::GraphOutput {
+fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compiler::GraphOutput {
     match c {
         Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
+        Err(e) => rut_compiler::GraphOutput {
             diags: vec![rut_ast::lexer::diag::Diag::new(
                 rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
@@ -88,7 +88,7 @@ fn run_lines(src: &str) -> Vec<String> {
         "unexpected diags:\n{:?}",
         compiled.graph.diags
     );
-    let prog = rut_driver::link::flatten(compiled.graph.program.expect("program"));
+    let prog = rut_compiler::link::flatten(compiled.graph.program.expect("program"));
     let lines = Rc::new(RefCell::new(Vec::<String>::new()));
     let sink = lines.clone();
     let ctx = world()
@@ -541,7 +541,7 @@ fn async_setup(src: &str) -> (rut_vm::interp::Vm, Rc<RefCell<Vec<String>>>) {
         compiled.graph.diags
     );
     let prog = compiled.graph.program.expect("linked program");
-    let flat = rut_driver::link::flatten(prog);
+    let flat = rut_compiler::link::flatten(prog);
     let sink = Rc::new(RefCell::new(Vec::<String>::new()));
     let sink2 = sink.clone();
     let ctx = async_program(&pkgs).host_pkg_ctx();

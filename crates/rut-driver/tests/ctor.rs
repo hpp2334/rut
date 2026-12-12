@@ -22,14 +22,14 @@ use rut_vm::interp::{HostRegistry, Limits, Vm};
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic. These tests
 /// exercise construction, not use discipline.
-fn compile(src: &str) -> rut_driver::GraphOutput {
+fn compile(src: &str) -> rut_compiler::GraphOutput {
     match rut_driver::Session::builder()
         .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
         .build()
         .compile()
     {
         Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
+        Err(e) => rut_compiler::GraphOutput {
             diags: vec![rut_ast::lexer::diag::Diag::new(
                 rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
@@ -45,10 +45,10 @@ fn diags_of(src: &str) -> Vec<String> {
 
 /// The chain's graph: closure and shape refusals come back as one
 /// span-0 diagnostic.
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver::GraphOutput {
+fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compiler::GraphOutput {
     match c {
         Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
+        Err(e) => rut_compiler::GraphOutput {
             diags: vec![rut_ast::lexer::diag::Diag::new(
                 rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
@@ -59,7 +59,7 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
 }
 
 /// A multi-pkg graph (the last module is the root).
-fn graph(modules: &[(&str, &str)]) -> rut_driver::GraphOutput {
+fn graph(modules: &[(&str, &str)]) -> rut_compiler::GraphOutput {
     // the hand world declares loosely: every pkg names every other
     // (the law bounds uses by declarations, never declarations by
     // uses — a suite-wide loose table is this helper's deliberate
@@ -88,7 +88,7 @@ fn graph(modules: &[(&str, &str)]) -> rut_driver::GraphOutput {
 }
 
 /// run a linked graph's `main` (i64 through the typed boundary).
-fn run_graph(g: &rut_driver::GraphOutput) -> Result<i64, String> {
+fn run_graph(g: &rut_compiler::GraphOutput) -> Result<i64, String> {
     if !g.diags.is_empty() {
         return Err(g
             .diags

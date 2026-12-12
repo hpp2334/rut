@@ -6,7 +6,7 @@
 //! itable fills (global iface ids, one slot per member), and the use
 //! statement governs which names the call site sees.
 
-use rut_driver::GraphOutput;
+use rut_compiler::GraphOutput;
 use rut_driver::Mode;
 
 /// The shapes library: the interface AND both satisfying types live
@@ -29,10 +29,10 @@ pub fn describe(s: Shape) -> f64 {
 }
 ";
 
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver::GraphOutput {
+fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compiler::GraphOutput {
     match c {
         Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
+        Err(e) => rut_compiler::GraphOutput {
             diags: vec![rut_ast::lexer::diag::Diag::new(
                 rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
@@ -106,7 +106,7 @@ fn linked(modules: &[(&str, &str)]) -> rut_driver::Compiled {
 /// Compile a graph's linked program down to a runnable VM and answer
 /// `main`'s return.
 fn run_main(p: rut_ir::binary::Program) -> i32 {
-    let flat = rut_driver::link::flatten(p);
+    let flat = rut_compiler::link::flatten(p);
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(4 * 1024 * 1024),

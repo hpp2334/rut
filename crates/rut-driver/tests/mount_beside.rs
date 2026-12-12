@@ -3,7 +3,7 @@
 //! child at the parent FILE's directory — `src/m/b.rut` (or
 //! `src/m/b/mod.rut`) — never under a directory named after the
 //! parent's mod path (`src/m/a/b/…`). The rule has one home,
-//! `rut_driver::mods::child_dir`; each lane's lookup reads it.
+//! `rut_compiler::mods::child_dir`; each lane's lookup reads it.
 //!
 //! One pin per lane: the FS walk (green — the reference), the pack
 //! gate, the hand-written source-zip read, and the directory packed to
@@ -128,7 +128,7 @@ fn run(program: rut_driver::Bundle) -> i32 {
             .map(|d| d.msg.clone())
             .collect::<Vec<_>>()
     );
-    let flat = rut_driver::link::flatten(c.graph.program.expect("linked program"));
+    let flat = rut_compiler::link::flatten(c.graph.program.expect("linked program"));
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))
         .limits(rut_vm::interp::Limits {

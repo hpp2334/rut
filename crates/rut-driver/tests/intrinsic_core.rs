@@ -39,10 +39,10 @@ fn builtin_pkg() -> rut_driver::Pkg {
     .build()
 }
 
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver::GraphOutput {
+fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compiler::GraphOutput {
     match c {
         Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
+        Err(e) => rut_compiler::GraphOutput {
             diags: vec![rut_ast::lexer::diag::Diag::new(
                 rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
@@ -53,7 +53,7 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
 }
 
 /// Compile the consumer over the fixture builtin.
-fn compiled(src: &str) -> rut_driver::GraphOutput {
+fn compiled(src: &str) -> rut_compiler::GraphOutput {
     let bundle = rut_driver::BundleBuilder::module("app", src, Mode::Impl)
         .pkg(builtin_pkg())
         .build();

@@ -168,7 +168,7 @@ pub mod env;
 
 // ---- the resolver layer — the caret's one classification, the one
 // walk to declarations, the scope/surface doors, and the adapters
-// over rut-lir's pure mod laws (the one home; the mirrors are gone).
+// over rut-compiler's pure mod laws (the one home; the mirrors are gone).
 // The features spell `crate::resolve::…`. ----
 mod resolve;
 

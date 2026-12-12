@@ -544,7 +544,7 @@ fn ensure_host_synthesizes_the_path_qualified_surface() {
         "{:?}",
         compiled.graph.diags
     );
-    let prog = rut_driver::link::flatten(compiled.graph.program.expect("linked"));
+    let prog = rut_compiler::link::flatten(compiled.graph.program.expect("linked"));
     let mut host_rows: Vec<(String, String)> = prog
         .funcs
         .iter()

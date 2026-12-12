@@ -45,7 +45,7 @@ fn compile(src: &str, module: &str) -> rut_driver::Compiled {
     {
         Ok(c) => c,
         Err(e) => rut_driver::Compiled {
-            graph: rut_driver::GraphOutput {
+            graph: rut_compiler::GraphOutput {
                 diags: vec![rut_ast::lexer::diag::Diag::new(
                     rut_ast::lexer::span::Span::new(0, 0),
                     e.msg,

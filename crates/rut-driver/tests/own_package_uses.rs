@@ -17,16 +17,17 @@
 use std::collections::BTreeMap;
 
 use rut_ast::Vis;
-use rut_driver::{ModSource, Mode};
+use rut_compiler::ModSource;
+use rut_driver::Mode;
 
-fn mod_source(path: &str, vis: Vis, text: &str) -> rut_driver::ModSource {
+fn mod_source(path: &str, vis: Vis, text: &str) -> rut_compiler::ModSource {
     mod_file_source(path, vis, text, "mod.rut")
 }
 
 /// The single-file flavor: the loader mounted `NAME.rut`, and the
 /// diagnostics spell that physical name. The directory form records
 /// the lane's root-relative path (`<path>/mod.rut`).
-fn mod_file_source(path: &str, vis: Vis, text: &str, file: &str) -> rut_driver::ModSource {
+fn mod_file_source(path: &str, vis: Vis, text: &str, file: &str) -> rut_compiler::ModSource {
     let record = if file == "mod.rut" || file == "mod.d.rut" {
         if path.is_empty() {
             file.to_string()
@@ -36,7 +37,7 @@ fn mod_file_source(path: &str, vis: Vis, text: &str, file: &str) -> rut_driver::
     } else {
         file.to_string()
     };
-    rut_driver::ModSource {
+    rut_compiler::ModSource {
         path: path.to_string(),
         vis,
         text: text.to_string(),
@@ -132,7 +133,7 @@ impl PkgComp {
     }
 }
 
-fn graph_of(pkgs: Vec<rut_driver::Pkg>, root: &str) -> rut_driver::GraphOutput {
+fn graph_of(pkgs: Vec<rut_driver::Pkg>, root: &str) -> rut_compiler::GraphOutput {
     let mut program = rut_driver::Bundle::builder().root(root);
     for p in pkgs {
         program = program.pkg(p);
@@ -143,7 +144,7 @@ fn graph_of(pkgs: Vec<rut_driver::Pkg>, root: &str) -> rut_driver::GraphOutput {
         .compile()
     {
         Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
+        Err(e) => rut_compiler::GraphOutput {
             diags: vec![rut_ast::lexer::diag::Diag::new(
                 rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
@@ -153,13 +154,13 @@ fn graph_of(pkgs: Vec<rut_driver::Pkg>, root: &str) -> rut_driver::GraphOutput {
     }
 }
 
-fn msgs(g: &rut_driver::GraphOutput) -> Vec<String> {
+fn msgs(g: &rut_compiler::GraphOutput) -> Vec<String> {
     g.diags.iter().map(|d| d.msg.clone()).collect()
 }
 
 /// The rendered arrow for a root-file diag: the diag's file is the
 /// spec, the source under it is the app's own text.
-fn rendered(src: &str, g: &rut_driver::GraphOutput) -> String {
+fn rendered(src: &str, g: &rut_compiler::GraphOutput) -> String {
     rut_ast::lexer::diag::render_diags_grouped(
         &g.diags,
         &BTreeMap::from([("app".to_string(), src)]),
@@ -168,9 +169,9 @@ fn rendered(src: &str, g: &rut_driver::GraphOutput) -> String {
 }
 
 /// Compile, link, verify, and run `main` — the answer back.
-fn run_main(g: rut_driver::GraphOutput, expected: i64) {
+fn run_main(g: rut_compiler::GraphOutput, expected: i64) {
     assert!(g.diags.is_empty(), "zero diagnostics: {:?}", msgs(&g));
-    let flat = rut_driver::link::flatten(g.program.expect("linked program"));
+    let flat = rut_compiler::link::flatten(g.program.expect("linked program"));
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),

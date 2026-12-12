@@ -55,7 +55,7 @@ fn setup(src: &str) -> (Vm, Rc<RefCell<Vec<String>>>) {
         compiled.graph.diags
     );
     let prog = compiled.graph.program.expect("linked program");
-    let flat = rut_driver::link::flatten(prog);
+    let flat = rut_compiler::link::flatten(prog);
     let sink = Rc::new(RefCell::new(Vec::<String>::new()));
     let sink2 = sink.clone();
     let ctx = program_of(&pkgs).host_pkg_ctx();
@@ -604,7 +604,7 @@ entry fn main() -> nil {
         compiled.graph.diags
     );
     let prog = compiled.graph.program.expect("linked program");
-    let flat = rut_driver::link::flatten(prog);
+    let flat = rut_compiler::link::flatten(prog);
     // white-box: the KIT's frame row (the wrapper mints its cells) is
     // in the merged table with a FILLED Future yield slot (the woven
     // driven half), and the `#start@fetch` wrapper rode the fn table

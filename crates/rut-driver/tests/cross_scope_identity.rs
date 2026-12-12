@@ -25,7 +25,7 @@
 
 use rut_driver::Mode;
 
-fn graph(modules: &[(&str, &str)]) -> rut_driver::GraphOutput {
+fn graph(modules: &[(&str, &str)]) -> rut_compiler::GraphOutput {
     let mut program = rut_driver::Bundle::builder();
     for (spec, src) in modules {
         let heads: Vec<&str> = modules
@@ -47,7 +47,7 @@ fn graph(modules: &[(&str, &str)]) -> rut_driver::GraphOutput {
         .compile()
     {
         Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
+        Err(e) => rut_compiler::GraphOutput {
             diags: vec![rut_ast::lexer::diag::Diag::new(
                 rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
@@ -68,7 +68,7 @@ fn run_main(modules: &[(&str, &str)]) -> i32 {
             .collect::<Vec<_>>()
             .join("\n")
     );
-    let prog = rut_driver::link::flatten(g.program.expect("program"));
+    let prog = rut_compiler::link::flatten(g.program.expect("program"));
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(prog))
         .hosts(rut_vm::interp::HostRegistry::new())

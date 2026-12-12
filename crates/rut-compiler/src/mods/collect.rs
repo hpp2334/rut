@@ -1,4 +1,4 @@
-//! The driver-side collection (the compile lane's plumbing): every
+//! The compile lane's collection (the mod law's consumer half): every
 //! mounted file parses to its own module root and its declarations
 //! are collected with the mod path attached.
 
@@ -212,7 +212,7 @@ pub(crate) fn collect_module_set(spec: &str, pkg: &Mounted) -> (ModuleSet, Vec<S
                 format!("{parent}/{name}")
             };
             if !pkg.mods.contains_key(&child) {
-                let file = rut_lir::check::display(parent, file_of(parent));
+                let file = crate::check::display(parent, file_of(parent));
                 problems.push(format!(
                     "`mod {name};` in `{spec}`'s {file} — no `{child}` module is mounted \
                      (the loader mounts `{child}/{child_file}` beside it)"
@@ -246,8 +246,8 @@ pub(crate) fn collect_module_set(spec: &str, pkg: &Mounted) -> (ModuleSet, Vec<S
             problems.push(format!(
                 "`{spec}`'s `{}` is mounted but no `mod {name};` declares it — \
                  declarations are the graph: spell `mod {name};` in {}",
-                rut_lir::check::display(path, mounted),
-                rut_lir::check::display(&parent, file_of(&parent)),
+                crate::check::display(path, mounted),
+                crate::check::display(&parent, file_of(&parent)),
             ));
         }
     }
