@@ -81,8 +81,8 @@ fn the_manifest_lane_and_the_mirror_lane_agree() {
     )
     .expect("the mirror lane's binary decodes");
     assert_eq!(
-        rut_ir::binary::encode(&from_manifest),
-        rut_ir::binary::encode(&from_mirror),
+        rut_ir::wire::encode(&from_manifest),
+        rut_ir::wire::encode(&from_mirror),
         "the two lanes compiled different programs — the mirror drifted"
     );
 }

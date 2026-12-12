@@ -485,7 +485,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // the float math surface (the primitive law): `x.sqrt()` on
             // an `f64`/`f32` receiver — ambient like the integers'
             // numeric methods, lowered to the per-width `Nat` off the
-            // ONE table (`rut_ir::binary::float_member`), the width
+            // ONE table (`rut_ir::prim::float_member`), the width
             // riding the receiver. The receiver is compiled once above;
             // its register is reused, so a side-effecting receiver
             // still evaluates exactly once.
@@ -495,7 +495,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 } else {
                     sym::F64
                 };
-                let Some(nat) = rut_ir::binary::float_member(prim_id, name) else {
+                let Some(nat) = rut_ir::prim::float_member(prim_id, name) else {
                     let who = recv_name(self.ctx, recv);
                     self.ctx.err(sp, format!(
                         "`{}` has no method `{}` — its members are the float math surface: sqrt/floor/ceil/round/trunc/exp/ln/log2/log10/sin/cos/tan/asin/acos/atan/sinh/cosh/tanh/abs/signum/pow/atan2/hypot/copysign/fma/min/max (compiler-lowered; receiver `{who}`)",
@@ -507,7 +507,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // the signature: the receiver's width is every
                 // argument's width (the arity data rides the table's
                 // lane — `float_member_args`)
-                let want = rut_ir::binary::float_member_args(nat) as usize;
+                let want = rut_ir::prim::float_member_args(nat) as usize;
                 if args.len() != want {
                     let call = member_call_shape(self.ctx, name, want);
                     let count = match want {

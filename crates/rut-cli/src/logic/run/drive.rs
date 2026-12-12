@@ -52,7 +52,7 @@ pub(crate) fn run_entry(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rut_ir::binary::{FuncCode, Program};
+    use rut_ir::program::{FuncCode, Program};
     use rut_ir::types::{TypeTable, TY_NIL};
     use rut_ir::IdentId;
 

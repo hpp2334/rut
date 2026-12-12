@@ -433,7 +433,7 @@ fn weave_async_body_infer(
     let Pools { argv, labels, .. } = pools;
     let regs = c.regs;
     let cx_ty = c.ctx.run_context_ty();
-    let fc = rut_ir::binary::FuncCode {
+    let fc = rut_ir::program::FuncCode {
         name,
         params: vec![layout.frame_ty, cx_ty],
         ret: TY_NIL,
@@ -1564,7 +1564,7 @@ pub(crate) fn compile_host_thunk(ctx: &mut Ctx, fid: u32, thunk_name: IdentId) -
             })
             .copied()
             .expect("the sleep thunk is ensured before its wrapper compiles");
-        let fc = rut_ir::binary::FuncCode {
+        let fc = rut_ir::program::FuncCode {
             name: thunk_name,
             regs: vec![frame_ty, cx_ty, TY_OPAQUE, TY_OPAQUE],
             params: vec![frame_ty, cx_ty],
@@ -1605,7 +1605,7 @@ pub(crate) fn compile_host_thunk(ctx: &mut Ctx, fid: u32, thunk_name: IdentId) -
         // the host thunk: params spell the ROW — both crossings are
         // `opaque` boxes (the wrapper sealed them); `host_id` routes the
         // registry to the registered body
-        let fc = rut_ir::binary::FuncCode {
+        let fc = rut_ir::program::FuncCode {
             name: thunk_name,
             regs: vec![TY_OPAQUE, TY_OPAQUE],
             params: vec![TY_OPAQUE, TY_OPAQUE],
@@ -1640,7 +1640,7 @@ pub(crate) fn compile_host_thunk(ctx: &mut Ctx, fid: u32, thunk_name: IdentId) -
                 .get(&thunk_key)
                 .copied()
                 .expect("the yield thunk is ensured before its wrapper compiles");
-            let fc = rut_ir::binary::FuncCode {
+            let fc = rut_ir::program::FuncCode {
                 name: thunk_name,
                 regs: vec![TY_OPAQUE, cx_ty, TY_OPAQUE, TY_OPAQUE],
                 params: vec![TY_OPAQUE, cx_ty],
@@ -1679,7 +1679,7 @@ pub(crate) fn compile_host_thunk(ctx: &mut Ctx, fid: u32, thunk_name: IdentId) -
         }
         let thunk = ctx.intern(&format!("async_host::{row}"));
         if thunk_name == thunk {
-            let fc = rut_ir::binary::FuncCode {
+            let fc = rut_ir::program::FuncCode {
                 name: thunk_name,
                 regs: vec![TY_OPAQUE, TY_OPAQUE],
                 params: vec![TY_OPAQUE, TY_OPAQUE],
@@ -1699,7 +1699,7 @@ pub(crate) fn compile_host_thunk(ctx: &mut Ctx, fid: u32, thunk_name: IdentId) -
     // the intrinsic table's native rows (v36): a bodyless
     // `FuncCode` whose `host_id` names the engine's pre-bound row.
     if let Some((params, ret)) = ctx.native_thunks.get(&thunk_name).cloned() {
-        let fc = rut_ir::binary::FuncCode {
+        let fc = rut_ir::program::FuncCode {
             name: thunk_name,
             regs: vec![],
             params,
@@ -1836,7 +1836,7 @@ pub(crate) fn ensure_host_async(
             subst: vec![],
             iface_origins: vec![],
         });
-        ctx.funcs[fid as usize] = rut_ir::binary::FuncCode {
+        ctx.funcs[fid as usize] = rut_ir::program::FuncCode {
             name: id,
             regs: params.clone(),
             params,
@@ -1956,7 +1956,7 @@ pub(crate) fn ensure_host_async(
         },
         Op::Ret { val: None },
     ];
-    ctx.funcs[wfid as usize] = rut_ir::binary::FuncCode {
+    ctx.funcs[wfid as usize] = rut_ir::program::FuncCode {
         name: wrap_id,
         regs: vec![
             frame_ty, cx_ty, TY_OPAQUE, TY_OPAQUE, TY_I32, TY_OPAQUE, ret_ty, TY_BOOL,
@@ -2202,7 +2202,7 @@ impl<'a> Ctx<'a> {
         code.push(Op::Ret { val: Some(fut) });
         let sname = self.intern(&format!("{}{}", af::START_PREFIX, self.name(name)));
         let sfid = self.funcs.len() as u32;
-        self.funcs.push(rut_ir::binary::FuncCode {
+        self.funcs.push(rut_ir::program::FuncCode {
             name: sname,
             regs,
             params,

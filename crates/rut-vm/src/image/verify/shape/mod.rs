@@ -1,8 +1,8 @@
 //! Op-shape checks by family. `mod.rs` is the dispatch: control flow and
 //! calls go to `call`, data shapes to `data`, scalar shapes to `scalar`;
 //! every shape without a dedicated check falls through.
-use rut_ir::binary::{FuncCode, Program};
 use rut_ir::ops::Op;
+use rut_ir::program::{FuncCode, Program};
 
 mod call;
 mod data;

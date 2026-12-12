@@ -140,7 +140,7 @@ impl RutEngine {
         // retired first, and the accumulated output resets with it
         *self.parked.borrow_mut() = None;
         *self.net_err.borrow_mut() = None;
-        let decode_result = rut_ir::binary::decode(bin);
+        let decode_result = rut_ir::wire::decode(bin);
         let prog = match decode_result {
             Ok(p) => p,
             Err(e) => return run_envelope(&[], Some(&e), None, 0, 0, false),
@@ -699,7 +699,7 @@ fn compile_playground(
                     ast_json,
                     ast_dump: String::new(),
                     ir_dump,
-                    binary: c.graph.program.map(|p| rut_ir::binary::encode(&p)),
+                    binary: c.graph.program.map(|p| rut_ir::wire::encode(&p)),
                 },
                 ctx,
             )

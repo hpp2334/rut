@@ -501,7 +501,7 @@ fn prim_store_release_walk_skips_element_slots() {
 /// misread).
 #[test]
 fn version_gate_rejects_stale_artifacts() {
-    use rut_ir::binary::{decode, VERSION};
+    use rut_ir::wire::{decode, VERSION};
     // v12 is the char exorcism (nmap-hostvals batch phase 1: the
     // enumerated `char` finishes dying — the char prim tag (11) is
     // withdrawn from `PrimTy`, const tag 3 (`ConstVal::Char`) is
@@ -648,7 +648,7 @@ fn version_gate_rejects_stale_artifacts() {
             .collect::<Vec<_>>()
             .join("\n")
     );
-    let bytes = rut_ir::binary::encode(out.program.as_ref().expect("encoded module"));
+    let bytes = rut_ir::wire::encode(out.program.as_ref().expect("encoded module"));
     assert!(decode(&bytes).is_ok(), "current artifacts decode");
 
     let mut stale = bytes.clone();

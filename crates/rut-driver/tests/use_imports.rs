@@ -852,8 +852,8 @@ fn a_re_exported_name_binds_across_packages() {
         "use midx::{ f };\nentry fn main() -> i32 { return f(); }\n",
     );
     assert_eq!(
-        rut_ir::binary::encode(&once.program.expect("linked")),
-        rut_ir::binary::encode(&twice.program.expect("linked")),
+        rut_ir::wire::encode(&once.program.expect("linked")),
+        rut_ir::wire::encode(&twice.program.expect("linked")),
         "the same source packs byte-identically"
     );
 }
@@ -884,10 +884,10 @@ fn a_stale_artifact_refuses() {
     // STANDARD version error — a v26 bundle (this bump's immediate
     // predecessor) never loads back; stale bytes re-pack at source.
     let out = compiled("gate", "entry fn main() -> i32 { return 0; }");
-    let mut bytes = rut_ir::binary::encode(out.program.as_ref().expect("a clean compile encodes"));
+    let mut bytes = rut_ir::wire::encode(out.program.as_ref().expect("a clean compile encodes"));
     // MAGIC (4 bytes) then the version u32
     bytes[4..8].copy_from_slice(&26u32.to_le_bytes());
-    let err = match rut_ir::binary::decode(&bytes) {
+    let err = match rut_ir::wire::decode(&bytes) {
         Ok(_) => panic!("a v26 bundle decoded; the wire bump must refuse it"),
         Err(e) => e,
     };
@@ -895,7 +895,7 @@ fn a_stale_artifact_refuses() {
         err,
         format!(
             "unsupported module binary version 26 — this toolchain reads {} only; re-pack the directory",
-            rut_ir::binary::VERSION
+            rut_ir::wire::VERSION
         ),
         "the STANDARD version error"
     );

@@ -3,7 +3,7 @@ name = "rut-ir"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "the rut IR — what a program IS: the name table (sym), the RutType table, typed bytecode ops, the module binary, the async frame convention, scope ids"
+description = "the rut IR — what a program IS: the name table (sym), the RutType table, typed bytecode ops, the program artifact + surface vocabulary, the prim member tables, the RUTC value wire, the async frame convention, scope ids"
 
 [lib]
 name = "rut_ir"

@@ -31,11 +31,14 @@
 //! graph lane's `instantiate`), and the final sanity pass after link
 //! is the `verify` stage (the load gate, `rut-vm`'s `verify`).
 
-use rut_ir::binary::{
-    ConstVal, FuncCode, IfaceDesc, IfaceMethod, InstFn, InstFnKind, InstTy, Program, SurfaceConst,
-    SurfaceFn, SurfaceGenericFn, SurfaceIface, SurfaceInherent, SurfaceMethod, SurfaceType,
-};
 use rut_ir::ops::Op;
+use rut_ir::program::{
+    ConstVal, FuncCode, IfaceDesc, IfaceMethod, InstFn, InstFnKind, InstTy, Program,
+};
+use rut_ir::surface::{
+    SurfaceConst, SurfaceFn, SurfaceGenericFn, SurfaceIface, SurfaceInherent, SurfaceMethod,
+    SurfaceType,
+};
 use rut_ir::sym::IdentId;
 use rut_ir::types::{RutType, TyKind, TypeId, TypeTable};
 
@@ -63,7 +66,7 @@ pub fn flatten(prog: Program) -> Program {
 ///
 /// The merged record carries its SURFACE: every unit's exported rows
 /// ride the merge (funcs, consts, type exports, the carried blocks —
-/// the whole [`Surface`](rut_ir::binary::Surface)), rebased into the
+/// the whole [`Surface`](rut_ir::surface::Surface)), rebased into the
 /// record's own vocabularies and concatenated in link order, no dedup
 /// (two units may export one name — `exports` keeps both, so does the
 /// surface). Names re-intern into the merged interner; fn locals
@@ -74,7 +77,7 @@ pub fn flatten(prog: Program) -> Program {
 /// spellings, which the carried `scope_blocks` (offsets shifted into
 /// the concatenated descriptors) keep resolvable — the one vocabulary
 /// the wire validates. A consumer reads a linked program's exported
-/// names straight off [`Program::surface`](rut_ir::binary::Program::surface).
+/// names straight off [`Program::surface`](rut_ir::program::Program::surface).
 pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
     if modules.is_empty() {
         return Err(LinkError("link: no modules".into()));
@@ -1210,8 +1213,8 @@ fn remap_op(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rut_ir::binary::FuncCode;
     use rut_ir::ops::Op;
+    use rut_ir::program::FuncCode;
     use rut_ir::types::{FieldInfo, FieldVis, TY_I32};
 
     fn module(name: &str, with_point: bool) -> Program {

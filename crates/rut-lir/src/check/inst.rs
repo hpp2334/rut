@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::lir::FnCompiler;
-use rut_ir::binary::FuncCode;
+use rut_ir::program::FuncCode;
 
 impl<'a> Ctx<'a> {
     // ---- monomorphization driver (generic calls enter the
@@ -50,9 +50,9 @@ impl<'a> Ctx<'a> {
                     None => self.own_spec.clone(),
                 };
                 let owner = self.intern(&origin);
-                self.ledger_fns.push(rut_ir::binary::InstFn {
+                self.ledger_fns.push(rut_ir::program::InstFn {
                     owner,
-                    kind: rut_ir::binary::InstFnKind::Free {
+                    kind: rut_ir::program::InstFnKind::Free {
                         name: n,
                         subst,
                         origins,
@@ -69,9 +69,9 @@ impl<'a> Ctx<'a> {
                     None => self.owner_of_data(data),
                 };
                 let owner = self.intern(&owner);
-                self.ledger_fns.push(rut_ir::binary::InstFn {
+                self.ledger_fns.push(rut_ir::program::InstFn {
                     owner,
-                    kind: rut_ir::binary::InstFnKind::Method {
+                    kind: rut_ir::program::InstFnKind::Method {
                         data,
                         name,
                         subst,
@@ -82,9 +82,9 @@ impl<'a> Ctx<'a> {
             }
             FnKey::HostThunk(n) => {
                 let owner = self.intern(&self.own_spec.clone());
-                self.ledger_fns.push(rut_ir::binary::InstFn {
+                self.ledger_fns.push(rut_ir::program::InstFn {
                     owner,
-                    kind: rut_ir::binary::InstFnKind::HostThunk { name: n },
+                    kind: rut_ir::program::InstFnKind::HostThunk { name: n },
                     fid,
                 });
             }

@@ -61,7 +61,7 @@ fn linked_binary(loaded: &rut_driver::Bundle) -> Vec<u8> {
         .compile()
         .expect("compile the walk");
     assert!(g.graph.diags.is_empty(), "{:?}", g.graph.diags);
-    rut_ir::binary::encode(&g.graph.program.expect("linked program"))
+    rut_ir::wire::encode(&g.graph.program.expect("linked program"))
 }
 
 #[test]

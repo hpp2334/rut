@@ -80,8 +80,8 @@ fn uses_and_links_a_function() {
     assert!(calls_add, "app calls math::add");
 
     // binary round-trips
-    let bytes = rut_ir::binary::encode(&linked);
-    let back = rut_ir::binary::decode(&bytes).expect("decode");
+    let bytes = rut_ir::wire::encode(&linked);
+    let back = rut_ir::wire::decode(&bytes).expect("decode");
     assert_eq!(back.funcs.len(), linked.funcs.len());
 }
 
@@ -139,7 +139,7 @@ fn uses_and_links_a_type() {
     assert_eq!(point_ids.len(), 1, "Point appears exactly once");
     let point = point_ids[0];
     // app's own funcs are appended after geo's (main, origin)
-    let app: Vec<&rut_ir::binary::FuncCode> = linked.funcs.iter().skip(2).collect();
+    let app: Vec<&rut_ir::program::FuncCode> = linked.funcs.iter().skip(2).collect();
     let made = app.iter().flat_map(|f| &f.code).any(|op| {
         matches!(
             op,
@@ -179,7 +179,7 @@ fn binary_round_trips_the_whole_surface() {
             && (0..p.types.types.len() as u32).any(|i| p.type_name(i) == "Point"),
         "the linked world carries geo's members"
     );
-    let back = rut_ir::binary::decode(&rut_ir::binary::encode(&p)).expect("decode");
+    let back = rut_ir::wire::decode(&rut_ir::wire::encode(&p)).expect("decode");
     assert_eq!(back.funcs.len(), p.funcs.len(), "every fn rides");
     assert_eq!(
         back.types.types.len(),
@@ -235,8 +235,8 @@ fn graph_compiles_and_links_uses_in_order() {
             .any(|op| matches!(op, rut_ir::ops::Op::Call { func, .. } if *func as usize == seven))
     });
     assert!(calls_seven);
-    let bytes = rut_ir::binary::encode(&p);
-    assert!(rut_ir::binary::decode(&bytes).is_ok());
+    let bytes = rut_ir::wire::encode(&p);
+    assert!(rut_ir::wire::decode(&bytes).is_ok());
 }
 
 #[test]

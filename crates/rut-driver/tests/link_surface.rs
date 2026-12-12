@@ -7,10 +7,12 @@
 //! validation accepting the merged vocabulary.
 
 use rut_driver::link::link;
-use rut_ir::binary::{decode, encode, FuncCode, Program, SurfaceConst, SurfaceFn, SurfaceType};
 use rut_ir::id::pack;
 use rut_ir::ops::Op;
+use rut_ir::program::{FuncCode, Program};
+use rut_ir::surface::{SurfaceConst, SurfaceFn, SurfaceType};
 use rut_ir::types::{FieldInfo, FieldVis, RutType, TyKind, TypeTable, TY_F64, TY_I32};
+use rut_ir::wire::{decode, encode};
 
 /// A dense one-type unit: `main` plus one exported fn over the type,
 /// with a hand-built surface. The rows spell the unit's packed
@@ -73,7 +75,7 @@ fn unit(
         host: None,
         type_params: 0,
         gated_origin: false,
-        linkage: rut_ir::binary::SurfaceLinkage::Plain,
+        linkage: rut_ir::surface::SurfaceLinkage::Plain,
     });
     p.surface.consts.push(SurfaceConst {
         name: p.interner.intern(const_name),
@@ -91,7 +93,7 @@ fn unit(
         owner: None,
         impls: Vec::new(),
         gated_origin: false,
-        linkage: rut_ir::binary::SurfaceLinkage::Plain,
+        linkage: rut_ir::surface::SurfaceLinkage::Plain,
     });
     p
 }
@@ -113,7 +115,7 @@ fn the_merged_surface_is_the_union_of_the_units_rebased_rows() {
         host: None,
         type_params: 0,
         gated_origin: false,
-        linkage: rut_ir::binary::SurfaceLinkage::Plain,
+        linkage: rut_ir::surface::SurfaceLinkage::Plain,
     });
 
     let out = link(vec![geo, app]).expect("link");
@@ -208,7 +210,7 @@ fn one_unit_links_to_its_own_rebased_surface() {
 
 #[test]
 fn declared_conformance_pairs_merge_and_relay_through_the_global_iface() {
-    use rut_ir::binary::{IfaceDesc, IfaceMethod};
+    use rut_ir::program::{IfaceDesc, IfaceMethod};
     use rut_ir::types::TY_NIL;
 
     fn with_impl(mut p: Program, scope: u16) -> Program {

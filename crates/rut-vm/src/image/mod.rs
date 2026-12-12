@@ -7,7 +7,7 @@
 //! translation the engine used to do at boot. Ring 1 names the program
 //! and the type table, never the machine.
 
-use rut_ir::binary::Program;
+use rut_ir::program::Program;
 use rut_ir::types::{Repr, TyKind, TypeId};
 
 mod verify;

@@ -204,7 +204,7 @@ pub enum Nat {
     // register holds an f64) — the width rides the op, never the
     // value, exactly the `AddF { prim }` law. The one execution home
     // is `rut-vm`'s `native/float.rs`; the one lowering table is
-    // `rut_ir::binary::float_member`.
+    // `rut_ir::prim::float_member`.
     /// `x.sqrt()` through `x.signum()` — the f64 rows: the Rust method
     /// on the widened slot (`pow` → `powf`, `fma` → `mul_add`,
     /// `signum` keeps the JS `Math.sign` law). recv = the receiver,

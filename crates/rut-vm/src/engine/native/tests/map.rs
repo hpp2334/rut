@@ -3,7 +3,7 @@
 use super::*;
 use crate::heap::map::{hash_bytes, hash_payload};
 use crate::heap::{cell_of, CellData};
-use rut_ir::binary::{FuncCode, Program};
+use rut_ir::program::{FuncCode, Program};
 use rut_ir::types::{FieldInfo, FieldVis, RutType, TypeTable, TY_BOOL, TY_I32, TY_NIL, TY_STR};
 use rut_ir::{sym, IdentId};
 

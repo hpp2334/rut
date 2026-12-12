@@ -133,7 +133,7 @@ fn linked_binary(loaded: &rut_driver::Bundle) -> Vec<u8> {
             .collect::<Vec<_>>()
             .join("\n")
     );
-    rut_ir::binary::encode(&g.graph.program.expect("linked program"))
+    rut_ir::wire::encode(&g.graph.program.expect("linked program"))
 }
 
 /// Mount (the host surface offered) + compile + flatten + run one entry.

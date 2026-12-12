@@ -32,7 +32,7 @@ fn world(root: &str, src: &str, deps: &[(&str, &str)]) -> rut_driver::GraphOutpu
     )
 }
 
-fn run(p: rut_ir::binary::Program, entry: &str) -> i32 {
+fn run(p: rut_ir::program::Program, entry: &str) -> i32 {
     let prog = rut_driver::link::flatten(p);
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(prog))

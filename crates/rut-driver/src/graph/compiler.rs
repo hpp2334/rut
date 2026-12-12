@@ -5,7 +5,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use rut_ast::lexer::diag::Diag;
-use rut_ir::binary::Program;
+use rut_ir::program::Program;
 
 /// `finish`'s decomposed walk: diags and pushed programs.
 type GraphOut = (Vec<Diag>, Vec<Program>);
@@ -88,7 +88,7 @@ pub(super) struct GraphCompiler<'a> {
 pub(super) struct UnitSrc {
     pub(super) text: String,
     pub(super) is_decl: bool,
-    pub(super) bound: Vec<(rut_ir::ScopeId, rut_ir::binary::Surface, String, String)>,
+    pub(super) bound: Vec<(rut_ir::ScopeId, rut_ir::surface::Surface, String, String)>,
     /// the file-module layout the unit compiled with (phase 3) — the
     /// replay must reassemble the same module tree
     pub(super) layout: rut_lir::check::ModInputs,
@@ -205,7 +205,7 @@ impl<'a> GraphCompiler<'a> {
             }
         }
         {
-            use rut_ir::binary::{FuncCode, Program};
+            use rut_ir::program::{FuncCode, Program};
             // the host-fn registration scope IS the package NAME (the
             // registration naming has no override) — the bare name
             // half of a mount key, so an identity-keyed group (a
@@ -239,7 +239,7 @@ impl<'a> GraphCompiler<'a> {
             }
             let scope = self.next_scope;
             self.next_scope += 1;
-            let mut surface = rut_ir::binary::Surface::default();
+            let mut surface = rut_ir::surface::Surface::default();
             let mut funcs = Vec::new();
             for (i, row) in host_funcs.iter().enumerate() {
                 // the registration name: `pkg::path::name` through the
@@ -257,7 +257,7 @@ impl<'a> GraphCompiler<'a> {
                 // compiler's own lane (the call site prepends the ids),
                 // never a value the caller passes
                 let value_params = row.params[row.type_params..].to_vec();
-                surface.funcs.push(rut_ir::binary::SurfaceFn {
+                surface.funcs.push(rut_ir::surface::SurfaceFn {
                     name: surface.names.intern(&qual),
                     params: value_params,
                     ret: row.ret,
@@ -271,7 +271,7 @@ impl<'a> GraphCompiler<'a> {
                     // from it, so `register_async!`'s one literal stays
                     // the source of truth on both sides
                     host: Some(surface.names.intern(&host)),
-                    linkage: rut_ir::binary::SurfaceLinkage::Host,
+                    linkage: rut_ir::surface::SurfaceLinkage::Host,
                 });
                 funcs.push(FuncCode {
                     name: surface.names.intern(&qual),
@@ -431,7 +431,8 @@ impl<'a> GraphCompiler<'a> {
         // law gates each head first (declared, not merely mounted).
         // Each surface rides its mount key (`origin`, the owner
         // anchor) AND the spelled head (the per-file binding key).
-        let mut bound: Vec<(rut_ir::ScopeId, rut_ir::binary::Surface, String, String)> = Vec::new();
+        let mut bound: Vec<(rut_ir::ScopeId, rut_ir::surface::Surface, String, String)> =
+            Vec::new();
         let mut bound_scopes = HashSet::new();
         for dep in &uses {
             let dep_unit = self.ensure_use(spec, dep)?;

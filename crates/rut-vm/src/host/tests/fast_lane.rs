@@ -3,7 +3,7 @@
 //! ref traps, the borrows' cell-kind match, the owned copies, the prim
 //! bit-fidelity — and the fast/checked split itself.
 
-use rut_ir::binary::{FuncCode, Program};
+use rut_ir::program::{FuncCode, Program};
 use rut_ir::types::{TypeId, TypeTable, TY_I64, TY_NIL, TY_OPAQUE};
 
 use crate::engine::Vm;

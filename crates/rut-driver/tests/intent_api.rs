@@ -52,7 +52,7 @@ fn util_world(tag: &str) -> rut_testkit::Scratch {
 /// The flat text of the linked root program — the lane-equality probe
 /// (dir vs source-zip must spell the same program).
 fn linked_binary(compiled: &rut_driver::Compiled) -> Vec<u8> {
-    rut_ir::binary::encode(&rut_driver::link::flatten(
+    rut_ir::wire::encode(&rut_driver::link::flatten(
         compiled.graph.program.clone().expect("linked"),
     ))
 }
@@ -97,9 +97,8 @@ fn bundle_parse_once_offers_many_across_runs() {
 
 /// Boot a linked binary and call its entry — the run-behavior probe.
 fn run_entry(binary: Vec<u8>) -> i64 {
-    let flat = rut_driver::link::flatten(
-        rut_ir::binary::decode(&binary).expect("decode the linked binary"),
-    );
+    let flat =
+        rut_driver::link::flatten(rut_ir::wire::decode(&binary).expect("decode the linked binary"));
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))
         .limits(rut_vm::interp::Limits::default())

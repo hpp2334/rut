@@ -11,7 +11,7 @@
 
 use super::store::{self, OpaqueEntry, Store};
 use super::{blocks::Blocks, CellData, CellVal, Heap, HeapAcct, Slot, WeakBox};
-use rut_ir::binary::FuncCode;
+use rut_ir::program::FuncCode;
 use rut_ir::types::{TyKind, TypeId, TypeTable};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};

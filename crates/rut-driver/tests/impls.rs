@@ -473,7 +473,7 @@ fn pub_struct_methods_cross_private_ones_stay_home() {
     );
 }
 
-fn run_main_src(p: rut_ir::binary::Program) -> i32 {
+fn run_main_src(p: rut_ir::program::Program) -> i32 {
     let prog = rut_driver::link::flatten(p);
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(prog))

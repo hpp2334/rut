@@ -104,7 +104,7 @@ impl<'a> Ctx<'a> {
                 .map(|&p| self.subst_carried_sig(p, base_id, id, &env))
                 .collect();
             let ret = self.subst_carried_sig(tm.ret, base_id, id, &env);
-            methods.push(rut_ir::binary::IfaceMethod {
+            methods.push(rut_ir::program::IfaceMethod {
                 name: tm.name,
                 params,
                 ret,
@@ -172,7 +172,7 @@ impl<'a> Ctx<'a> {
         let cx = self.run_context_ty();
         self.ifaces.push(IfaceDesc {
             name: tname,
-            methods: vec![rut_ir::binary::IfaceMethod {
+            methods: vec![rut_ir::program::IfaceMethod {
                 name: sym::YIELD,
                 params: vec![cx],
                 ret: TY_NIL,

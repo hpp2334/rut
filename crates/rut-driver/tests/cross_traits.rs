@@ -105,7 +105,7 @@ fn linked(modules: &[(&str, &str)]) -> rut_driver::Compiled {
 
 /// Compile a graph's linked program down to a runnable VM and answer
 /// `main`'s return.
-fn run_main(p: rut_ir::binary::Program) -> i32 {
+fn run_main(p: rut_ir::program::Program) -> i32 {
     let flat = rut_driver::link::flatten(p);
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
@@ -122,9 +122,9 @@ fn run_main(p: rut_ir::binary::Program) -> i32 {
 }
 
 fn iface_of<'p>(
-    p: &'p rut_ir::binary::Program,
+    p: &'p rut_ir::program::Program,
     name: &str,
-) -> Option<(u32, &'p rut_ir::binary::IfaceDesc)> {
+) -> Option<(u32, &'p rut_ir::program::IfaceDesc)> {
     p.ifaces
         .iter()
         .enumerate()
@@ -132,7 +132,7 @@ fn iface_of<'p>(
         .map(|(i, t)| (i as u32, t))
 }
 
-fn type_of(p: &rut_ir::binary::Program, name: &str) -> Option<u32> {
+fn type_of(p: &rut_ir::program::Program, name: &str) -> Option<u32> {
     (0..p.types.types.len() as u32).find(|&i| p.type_name(i) == name)
 }
 

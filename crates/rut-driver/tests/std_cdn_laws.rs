@@ -89,7 +89,7 @@ fn load_compile_run(
 ) -> Result<
     (
         Vec<String>,
-        Option<rut_ir::binary::Program>,
+        Option<rut_ir::program::Program>,
         rut_driver::Bundle,
     ),
     String,
@@ -300,7 +300,7 @@ fn the_packed_gen_compiles_deterministically() {
         .expect("the determinism world loads");
         assert!(diags.is_empty(), "{}", diags.join("; "));
         let prog = program.expect("linked");
-        outs.push(rut_ir::binary::encode(&prog));
+        outs.push(rut_ir::wire::encode(&prog));
     }
     assert_eq!(
         outs[0], outs[1],

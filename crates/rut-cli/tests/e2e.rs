@@ -132,7 +132,7 @@ fn compile_out(src: &str, module: &str) -> rut_driver::CompileOutput {
     }
     let compiled = compile(src, module);
     let ir_dump = compiled.ir_dump();
-    let binary = compiled.graph.program.as_ref().map(rut_ir::binary::encode);
+    let binary = compiled.graph.program.as_ref().map(rut_ir::wire::encode);
     rut_driver::CompileOutput {
         diags: compiled.graph.diags,
         ast_dump,

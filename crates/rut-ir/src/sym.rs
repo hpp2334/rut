@@ -431,7 +431,7 @@ pub const OPT_OPAQUE: IdentId = IdentId(87);
 // dense.)
 // the float math surface — the `primitive f32`/`f64` bodies' member
 // names (the float members' one lowering table is
-// `crate::binary::float_member`); appended: ids are wire vocabulary
+// `crate::prim::float_member`); appended: ids are wire vocabulary
 pub const SQRT: IdentId = IdentId(95);
 pub const FLOOR: IdentId = IdentId(96);
 pub const CEIL: IdentId = IdentId(97);

@@ -91,7 +91,7 @@ fn run_main(src: &str) -> i32 {
 }
 
 /// Compile for inspection: returns the flattened program + a ready Vm.
-fn compile_vm(src: &str) -> (rut_ir::binary::Program, rut_vm::interp::Vm) {
+fn compile_vm(src: &str) -> (rut_ir::program::Program, rut_vm::interp::Vm) {
     let out = compiled("app_main", src);
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let flat = rut_driver::link::flatten(out.program.expect("linked program"));
@@ -464,9 +464,9 @@ fn stale_versions_reject_stale_artifacts() {
     // v8 was the declared-surface change (the 6→7 precedent): a v7
     // header is rejected with the standard version error
     let mut bytes = Vec::new();
-    bytes.extend_from_slice(rut_ir::binary::MAGIC);
+    bytes.extend_from_slice(rut_ir::wire::MAGIC);
     bytes.extend_from_slice(&7u32.to_le_bytes());
-    let err = rut_ir::binary::decode(&bytes).unwrap_err();
+    let err = rut_ir::wire::decode(&bytes).unwrap_err();
     assert!(err.contains("unsupported module binary version 7"), "{err}");
     // and a fresh compile round-trips under v29 (surfaces on the wire
     // since v16; v17 added the owner-anchored instantiation ledger,
@@ -515,7 +515,7 @@ fn stale_versions_reject_stale_artifacts() {
     // linkage byte at its tail (after `gated_origin`)
     let out = compiled("app_main", "entry fn main() -> i32 { return 4; }");
     let prog = out.program.expect("program");
-    let bytes = rut_ir::binary::encode(&prog);
+    let bytes = rut_ir::wire::encode(&prog);
     assert_eq!(&bytes[4..8], &39u32.to_le_bytes(), "the header carries v39");
-    assert!(rut_ir::binary::decode(&bytes).is_ok());
+    assert!(rut_ir::wire::decode(&bytes).is_ok());
 }

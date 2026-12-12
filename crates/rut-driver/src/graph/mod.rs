@@ -35,7 +35,7 @@ use std::collections::{HashMap, HashSet};
 
 use rut_ast::lexer::diag::Diag;
 use rut_ast::lexer::span::Span;
-use rut_ir::binary::Program;
+use rut_ir::program::Program;
 
 use crate::session::Session;
 

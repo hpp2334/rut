@@ -33,8 +33,8 @@ fn boot(src: &str) -> Result<rut_vm::interp::Vm, String> {
             .collect::<Vec<_>>()
             .join("; "));
     }
-    let bin = rut_ir::binary::encode(compiled.graph.program.as_ref().expect("no binary"));
-    let prog = rut_ir::binary::decode(&bin).expect("decode");
+    let bin = rut_ir::wire::encode(compiled.graph.program.as_ref().expect("no binary"));
+    let prog = rut_ir::wire::decode(&bin).expect("decode");
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(4 * 1024 * 1024),
@@ -224,11 +224,11 @@ fn double_compile_of_one_source_emits_identical_bytes() {
     let src = "interface Read<T> { fn peek(self) -> u32; }\n               struct Src2<T> impl Read<T> { id: u32; \n\n                   pub fn peek(self) -> u32 { return self.id; }\n               }\n                              pub fn read_id<T>(a: Read<T>) -> u32 {\n                   return a.peek();\n               }\n               struct W {\n                   a$: Src2<i64>;\n                   b$: Src2<str>;\n                   c$: Src2<f64>;\n                   d$: Src2<bool>;\n               }\n               entry fn main() -> u32 {\n                   let w = W { a$: Src2 { id: 1 }, b$: Src2 { id: 2 }, c$: Src2 { id: 3 }, d$: Src2 { id: 4 } };\n                   let a: Read<i64> = w.a$;\n                   let b: Read<str> = w.b$;\n                   let c: Read<f64> = w.c$;\n                   let d: Read<bool> = w.d$;\n                   let total: u32 = 0;\n                   total = total + read_id(a);\n                   total = total + read_id(b);\n                   total = total + read_id(c);\n                   total = total + read_id(d);\n                   return total;\n               }\n";
     let first = compile(src);
     assert!(first.diags.is_empty(), "{:?}", first.diags);
-    let bin1 = rut_ir::binary::encode(&first.program.expect("first program"));
+    let bin1 = rut_ir::wire::encode(&first.program.expect("first program"));
     for round in 2..=4 {
         let again = compile(src);
         assert!(again.diags.is_empty(), "round {round}: {:?}", again.diags);
-        let bin = rut_ir::binary::encode(&again.program.expect("program"));
+        let bin = rut_ir::wire::encode(&again.program.expect("program"));
         assert_eq!(bin1, bin, "compile #{round} diverged from compile #1");
     }
     // canonicalization must not move semantics: the dispatch still runs

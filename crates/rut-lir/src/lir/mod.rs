@@ -6,8 +6,8 @@
 use crate::check::{Capture, Ctx, FnKey, Inst, TcResult};
 use rut_ast::lexer::span::Span;
 use rut_ast::*;
-use rut_ir::binary::ConstVal;
 use rut_ir::ops::*;
+use rut_ir::program::ConstVal;
 use rut_ir::sym;
 use rut_ir::types::*;
 use std::collections::HashMap;

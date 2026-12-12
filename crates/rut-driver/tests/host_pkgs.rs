@@ -422,13 +422,13 @@ fn an_undeclared_binding_panics_early() {
 fn the_vm_new_join_refuses_an_unbound_thunk() {
     // a program with ONE host thunk; an empty registry cannot boot it —
     // the error names the fn (declared ⊆ bound, at boot)
-    let mut prog = rut_ir::binary::Program {
+    let mut prog = rut_ir::program::Program {
         types: rut_ir::types::TypeTable::boot(),
-        ..rut_ir::binary::Program::default()
+        ..rut_ir::program::Program::default()
     };
     let fname = prog.interner.intern("probe");
     let host_key = prog.interner.intern("server::probe");
-    prog.funcs.push(rut_ir::binary::FuncCode {
+    prog.funcs.push(rut_ir::program::FuncCode {
         name: fname,
         params: vec![TY_STR],
         ret: TY_NIL,

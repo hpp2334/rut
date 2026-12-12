@@ -8,7 +8,7 @@ use rut_ast::lexer::diag::Diag;
 use rut_ast::lexer::span::Span;
 use rut_ast::lexer::token::{FloatSuffix, IntSuffix};
 use rut_ast::*;
-use rut_ir::binary::{ConstVal, FuncCode, IfaceDesc};
+use rut_ir::program::{ConstVal, FuncCode, IfaceDesc};
 use rut_ir::types::*;
 use rut_ir::{sym, Interner};
 
@@ -920,8 +920,8 @@ pub struct Ctx<'a> {
     pub seeded_impl_methods: Vec<(String, TypeId, String)>,
     /// the instantiation ledger rows this unit minted (type + fn) —
     /// copied onto the Program for link's unification
-    pub ledger_types: Vec<rut_ir::binary::InstTy>,
-    pub ledger_fns: Vec<rut_ir::binary::InstFn>,
+    pub ledger_types: Vec<rut_ir::program::InstTy>,
+    pub ledger_fns: Vec<rut_ir::program::InstFn>,
     /// The template window (v22): the (parameter, `#<param>` placeholder
     /// row) pairs of the generic decl whose TEMPLATE the pass is
     /// compiling. Inside the window, a bound-member call the placeholder
@@ -1023,7 +1023,7 @@ pub struct ExternInherent {
     pub target: TypeId,
     /// (name, argument types with the receiver excluded, return, fn
     /// local, instance-vs-struct, the method's own generic parameters)
-    pub methods: Vec<rut_ir::binary::SurfaceMethod>,
+    pub methods: Vec<rut_ir::surface::SurfaceMethod>,
     /// the type row's v36 linkage flag — an `intrinsic` type's members
     /// lower at the call site from the compiler's table
     pub is_intrinsic: bool,
@@ -2332,7 +2332,7 @@ impl<'a> Ctx<'a> {
     pub fn surface_method_takes_self(
         &self,
         target: TypeId,
-        m: &rut_ir::binary::SurfaceMethod,
+        m: &rut_ir::surface::SurfaceMethod,
     ) -> bool {
         let Some(&p0) = m.params.first() else {
             return false;
