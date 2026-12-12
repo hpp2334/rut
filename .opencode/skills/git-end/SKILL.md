@@ -1,6 +1,6 @@
 ---
 name: Git End
-description: EXPLICIT USER REQUEST ONLY — finish the CURRENT branch by rebasing it onto the latest main and squash-merging it into main as one linear commit. Use only when the user asks for this by name ("use git-end") or in their own words ("rebase and squash-merge this branch"); never infer it from "finish", "merge", or a branch merely being ready. It demands a clean tree and a non-main branch; fetches `origin main` (or the sole remote's main; stops if a configured remote cannot be fetched, uses local `main` only in a remote-less repo); fast-forwards local main when the remote is ahead, uses local main when it is ahead, stops when they diverge; rebases with `--rebase-merges`; squash-merges on main using the supplied message, else a single commit's message, else one asked question; verifies the squash commit is single-parent and its tree equals the branch tip; then reports every sha. It never pushes, deletes the branch, runs gates, resolves conflicts (a conflict aborts the rebase), or bypasses hooks.
+description: EXPLICIT USER REQUEST ONLY — finish the CURRENT branch by rebasing it onto the latest main and squash-merging it into main as one linear commit. Use only when the user asks for this by name ("use git-end") or in their own words ("rebase and squash-merge this branch"); never infer it from "finish", "merge", or a branch merely being ready. It demands a clean tree and a non-main branch; fetches `origin main` (or the sole remote's main; stops if a configured remote cannot be fetched, uses local `main` only in a remote-less repo); fast-forwards local main when the remote is ahead, uses local main when it is ahead, stops when they diverge; rebases with `--rebase-merges`; squash-merges on main using the supplied message, else a single commit's message, else one asked question; verifies the squash commit is single-parent and its tree equals the branch tip; then pushes the verified commit to the remote's main as its final act (a rejected push stops the run — never a force; a remote-less repo records local-only). It never deletes the branch, runs gates, resolves conflicts (a conflict aborts the rebase), or bypasses hooks.
 ---
 
 # Git End
@@ -37,9 +37,11 @@ the commit message; use it verbatim.
 4. **The squash merge happens on `main`, as exactly one commit.** The
    commit's parent is the pre-merge `main`; the commit's tree must equal
    the rebased branch tip's tree. No merge commit, no second commit.
-5. **The skill never pushes, never deletes the branch, and never skips
-   hooks.** The branch tip is preserved; the local-only result and its
-   shas are reported so the user decides what happens next.
+5. **The skill pushes verified `main` once, never deletes the branch,
+   and never skips hooks.** The push is a plain fast-forward of
+   `<remote>/main` — never a force; a rejection (the remote moved
+   mid-ritual) stops the run with the landed commit intact, remote
+   reconciliation a human act. The branch tip is preserved.
 
 ## Workflow
 
@@ -178,7 +180,7 @@ with `git reset --hard "$MAIN_SHA"`:
 
 On success, record `NEW_SHA=$(git rev-parse HEAD)`.
 
-### 6. Verify, then report
+### 6. Verify, push, then report
 
 Run every check; a failure is reported, never repaired by rewriting:
 
@@ -192,7 +194,23 @@ git status --porcelain                                   # clean
 If the tree comparison fails (typically a formatting hook changed the
 content), report the divergence with `git diff --stat "$BRANCH" "$NEW_SHA"`
 and leave the commit in place — do not reset or amend it. Hooks that
-created leftover untracked files are reported untouched.
+created leftover untracked files are reported untouched. **Do not push
+a commit whose checks failed.**
+
+With every check green, push — a plain, bounded push of the single
+squash commit:
+
+```sh
+timeout 60 git push "$REMOTE" main   # skip the whole block when no remote exists
+```
+
+- **Push rejected** (the remote moved after step 2's fetch — a
+  non-fast-forward refusal): report the rejection's first line
+  verbatim, leave the landed commit and the branch untouched, and
+  stop. Never force-push, never pull or rebase the squash commit onto
+  the remote — reconciling remote `main` is a human act.
+- **No remote configured** (step 2): skip the push and record
+  "local-only" in the report.
 
 Report:
 
@@ -201,9 +219,11 @@ Branch:    <BRANCH>  (pre-rebase tip <OLD_TIP> → rebased tip <REBASED_TIP>)
 Main:      <MAIN_SHA> → <NEW_SHA>  (single squash commit)
 Squashed:  <SQUASHED_COUNT> commits — <SUBJECTS>
 Message:   <first line used>
-Remote:    local main is <N> ahead of <remote>/main; NOT pushed
+Remote:    pushed <remote>/main → <NEW_SHA>   (or: push REJECTED — <first
+           rejection line>, landed commit left local; or: local-only — no
+           remote configured)
 Tree:      main tree == branch tip tree; working tree clean
-Not done:  no push, no branch deletion, no gate run, no conflict resolution
+Not done:  no branch deletion, no gate run, no conflict resolution
 ```
 
 ## Decision table
@@ -226,12 +246,13 @@ Not done:  no push, no branch deletion, no gate run, no conflict resolution
 | Rebase leaves nothing ahead / tree already matches main | Report "nothing to squash"; do not merge or reset. |
 | Squash stages nothing | `git reset --hard "$MAIN_SHA"` on main, stop. |
 | Commit hook/signing fails | `git reset --hard "$MAIN_SHA"` on main, stop; branch preserved. |
-| Post-merge tree check fails | Report the diff; leave the landed commit alone. |
-| User asks for a push in the same breath | Out of scope: finish locally, report, let the user push explicitly. |
+| Post-merge tree check fails | Report the diff; leave the landed commit alone — do NOT push it. |
+| Push rejected (remote moved mid-ritual) | Report the refusal verbatim; landed commit stays local; never force. |
 
 ## Out of scope
 
-- Pushing `main` (or the branch), tagging, or opening/reviewing PRs.
+- Pushing the feature branch, tagging, or opening/reviewing PRs
+  (pushing MAIN is the ritual's final act, step 6).
 - Deleting or renaming the feature branch; rewriting or amending the
   squash commit.
 - Resolving rebase or merge conflicts, stash handling, or touching a
