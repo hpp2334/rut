@@ -1,7 +1,7 @@
 //! Deep copy (`own`): value semantics per type kind — handles are shared,
 //! aggregates are re-minted, and every ref-typed child is retained once.
 use super::*;
-use rut_core::types::{TyKind, TypeTable};
+use rut_ir::types::{TyKind, TypeTable};
 
 impl Heap {
     /// Clone a value deeply (`own(x)`): shallow for handles —

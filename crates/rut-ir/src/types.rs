@@ -205,7 +205,7 @@ pub fn arr_elem_repr(table: &TypeTable, elem: TypeId) -> Repr {
 /// The per-field visibility dial a type descriptor's rows carry
 /// (`TyKind::Data`'s fields): the declaring source's member dial,
 /// stamped at collection, copied by every mirror/instantiation rebuild,
-/// and riding the binary wire with the row. rut-core has no AST dep, so
+/// and riding the binary wire with the row. rut-ir has no AST dep, so
 /// this is the descriptor's own spelling of the AST's `Vis` — the
 /// compiler converts at its boundary. The gate reads it when the unit
 /// holds no decl for the record (a used struct, a mirror instantiation):
@@ -933,7 +933,7 @@ mod tests {
         assert_eq!(p.type_name(TY_ERR), "<err>");
     }
 
-    /// Every rut-core door answers the poison row without panicking —
+    /// Every rut-ir door answers the poison row without panicking —
     /// the honest degrades (no cell, the `Any` repr, never crosses).
     #[test]
     fn doors_answer_the_err_row() {

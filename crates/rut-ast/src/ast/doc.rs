@@ -12,7 +12,7 @@
 //! sliced on demand — the artifact law. `lines(src)` yields borrowed
 //! views; wire types own their copies at their own boundary.
 
-use rut_lexer::span::Span;
+use crate::lexer::span::Span;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CommentData {

@@ -27,7 +27,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         generics: Vec<TyRef>,
         args: Vec<ExprRef>,
         _expected: Option<TypeId>,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<TypeId> {
         // the decl name may be a struct (generics substitute) or an
         // enum (concrete — the empty substitution)
@@ -314,7 +314,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         aregs: &[u16],
         ptys: &[TypeId],
         ret_ty: TypeId,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> bool {
         let _ = (
             dname,
@@ -347,7 +347,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         aregs: &[u16],
         ptys: &[TypeId],
         ret_ty: TypeId,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> bool {
         const MAX_STMTS: usize = 24;
         const MAX_DEPTH: usize = 4;

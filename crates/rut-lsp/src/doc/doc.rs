@@ -20,12 +20,12 @@
 //! artifact law: the tree carries no text) — every span indexes it.
 use std::cell::OnceCell;
 
+use rut_ast::lexer::diag::Diag;
+use rut_ast::lexer::source::Edit;
+use rut_ast::lexer::span::Span;
+use rut_ast::lexer::token::Token;
 use rut_ast::parser::Mode;
 use rut_ast::{AnyHandle, Ast, Doc};
-use rut_lexer::diag::Diag;
-use rut_lexer::source::Edit;
-use rut_lexer::span::Span;
-use rut_lexer::token::Token;
 
 use super::line_index::LineIndex;
 use super::{classify, symbols, Symbol, TokenType};

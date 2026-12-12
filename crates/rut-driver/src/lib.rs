@@ -33,6 +33,11 @@ mod compile;
 pub(crate) mod graph;
 pub(crate) mod session;
 
+// the compile/link half — the mechanical link pass (relocation and
+// merge, arithmetic only); instantiate's semantic work is the graph
+// lane above
+pub mod link;
+
 // the vocabulary — the bundle format, the mod-tree law, the decl
 // surface, the lock grammar
 pub mod builtin;
@@ -58,6 +63,10 @@ pub use compile::CompileOutput;
 pub use depot::{DepEntry, Depot, DepotError, EntryMeta, FileDepot};
 pub use fs::{Fs, FsError, Stat};
 pub use graph::GraphOutput;
+/// The link pass's public face — [`link`](mod@link) (merge module
+/// binaries into one program) and [`LinkError`];
+/// [`link::flatten`] is the single-module form.
+pub use link::{link, LinkError};
 /// The pin ledger: `rut.lock` parses and renders through here —
 /// one lock per walk root, beside the root `rut.jsonc`.
 pub use lock::{parse_lock, render_lock, LockError, LockFile, LockRow};

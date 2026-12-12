@@ -89,7 +89,7 @@ fn load_compile_run(
 ) -> Result<
     (
         Vec<String>,
-        Option<rut_core::binary::Program>,
+        Option<rut_ir::binary::Program>,
         rut_driver::Bundle,
     ),
     String,
@@ -217,7 +217,7 @@ fn a_consumer_spelled_shape_compiles_from_a_source_zip_gen() {
     )
     .expect("the CDN-gen world loads");
     assert!(diags.is_empty(), "{}", diags.join("; "));
-    let prog = rut_core::link::flatten(program.expect("linked"));
+    let prog = rut_driver::link::flatten(program.expect("linked"));
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(4 * 1024 * 1024),
@@ -300,7 +300,7 @@ fn the_packed_gen_compiles_deterministically() {
         .expect("the determinism world loads");
         assert!(diags.is_empty(), "{}", diags.join("; "));
         let prog = program.expect("linked");
-        outs.push(rut_core::binary::encode(&prog));
+        outs.push(rut_ir::binary::encode(&prog));
     }
     assert_eq!(
         outs[0], outs[1],

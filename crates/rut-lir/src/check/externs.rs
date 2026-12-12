@@ -49,7 +49,7 @@ impl<'a> Ctx<'a> {
         &mut self,
         name: IdentId,
         prim: TypeId,
-        intrinsic: rut_core::ops::Intrinsic,
+        intrinsic: rut_ir::ops::Intrinsic,
     ) {
         self.builtin_impls
             .entry(name)
@@ -60,7 +60,7 @@ impl<'a> Ctx<'a> {
     /// The lowering of `name` on a receiver of primitive type `recv`, if
     /// core's numeric-method table declares it (the methods the
     /// primitive's own body spells).
-    pub fn builtin_impl(&self, name: IdentId, recv: TypeId) -> Option<rut_core::ops::Intrinsic> {
+    pub fn builtin_impl(&self, name: IdentId, recv: TypeId) -> Option<rut_ir::ops::Intrinsic> {
         self.builtin_impls
             .get(&name)?
             .iter()
@@ -156,13 +156,13 @@ impl<'a> Ctx<'a> {
     pub fn add_extern_iface_decl(
         &mut self,
         name: Option<IdentId>,
-        desc: &rut_core::binary::SurfaceIface,
+        desc: &rut_ir::binary::SurfaceIface,
         surface_names: &Interner,
     ) -> u32 {
         let tname = self.intern(surface_names.name(desc.name));
         let mut methods = Vec::with_capacity(desc.methods.len());
         for m in &desc.methods {
-            methods.push(rut_core::binary::IfaceMethod {
+            methods.push(rut_ir::binary::IfaceMethod {
                 name: self.intern(surface_names.name(m.name)),
                 params: m.params.clone(),
                 ret: m.ret,
@@ -276,7 +276,7 @@ impl<'a> Ctx<'a> {
             self.inst_data.insert(ty, (base, args.clone()));
             let owner_text = owner;
             let owner = self.intern(&owner_text);
-            self.ledger_types.push(rut_core::binary::InstTy {
+            self.ledger_types.push(rut_ir::binary::InstTy {
                 owner,
                 decl: base,
                 args: args.clone(),
@@ -450,7 +450,7 @@ impl<'a> Ctx<'a> {
     pub fn add_extern_inherent(
         &mut self,
         target: TypeId,
-        methods: Vec<rut_core::binary::SurfaceMethod>,
+        methods: Vec<rut_ir::binary::SurfaceMethod>,
         is_intrinsic: bool,
     ) {
         if methods.is_empty() {

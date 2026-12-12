@@ -6,7 +6,7 @@
 //! byte of an unterminated block comment inside an f-string hole
 //! included.
 
-use rut_lexer::lexer::lex_normalized;
+use rut_ast::lexer::lexer::lex_normalized;
 
 #[test]
 fn the_line_table_counts_the_last_newline_inside_a_hole_comment() {

@@ -12,7 +12,7 @@ impl Vm {
     pub(in crate::engine) fn effective_ty(&self, s: Slot) -> TypeId {
         if let Some(e) = crate::heap::store::store_entry(s) {
             return match &e.e {
-                crate::heap::store::OpaqueEntry::Host(_) => rut_core::types::TY_OPAQUE,
+                crate::heap::store::OpaqueEntry::Host(_) => rut_ir::types::TY_OPAQUE,
                 crate::heap::store::OpaqueEntry::Rut(r) => r.val_ty,
             };
         }
@@ -25,7 +25,7 @@ impl Vm {
     pub(crate) fn tid_ty(&self, s: Slot) -> TypeId {
         if let Some(e) = crate::heap::store::store_entry(s) {
             if let crate::heap::store::OpaqueEntry::Host(_) = &e.e {
-                return rut_core::types::HOST_BOX_TID;
+                return rut_ir::types::HOST_BOX_TID;
             }
         }
         self.effective_ty(s)

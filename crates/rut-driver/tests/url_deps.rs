@@ -133,7 +133,7 @@ fn linked_binary(loaded: &rut_driver::Bundle) -> Vec<u8> {
             .collect::<Vec<_>>()
             .join("\n")
     );
-    rut_core::binary::encode(&g.graph.program.expect("linked program"))
+    rut_ir::binary::encode(&g.graph.program.expect("linked program"))
 }
 
 /// Mount (the host surface offered) + compile + flatten + run one entry.
@@ -160,7 +160,7 @@ fn run_entry<R: rut_vm::interp::Ret>(loaded: rut_driver::Bundle, entry: &str) ->
             .collect::<Vec<_>>()
             .join("\n")
     );
-    let flat = rut_core::link::flatten(g.graph.program.expect("linked program"));
+    let flat = rut_driver::link::flatten(g.graph.program.expect("linked program"));
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),

@@ -27,17 +27,17 @@
 //! relocation and merge (arithmetic only, no type knowledge, no
 //! codegen). The semantic work — template monomorphization, the
 //! instantiation-ledger lookups, the repr-dependent refolds — is the
-//! `instantiate` stage's (the driver's consumer-side codegen,
-//! `rut-driver`'s graph lane), and the final sanity pass after link is
-//! the `verify` stage (the load gate, `rut-vm`'s `verify`).
+//! `instantiate` stage's (the driver's consumer-side codegen, the
+//! graph lane's `instantiate`), and the final sanity pass after link
+//! is the `verify` stage (the load gate, `rut-vm`'s `verify`).
 
-use crate::binary::{
+use rut_ir::binary::{
     ConstVal, FuncCode, IfaceDesc, IfaceMethod, InstFn, InstFnKind, InstTy, Program, SurfaceConst,
     SurfaceFn, SurfaceGenericFn, SurfaceIface, SurfaceInherent, SurfaceMethod, SurfaceType,
 };
-use crate::ops::Op;
-use crate::sym::IdentId;
-use crate::types::{RutType, TyKind, TypeId, TypeTable};
+use rut_ir::ops::Op;
+use rut_ir::sym::IdentId;
+use rut_ir::types::{RutType, TyKind, TypeId, TypeTable};
 
 /// A link failure — a load error, never a runtime trap.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -63,7 +63,7 @@ pub fn flatten(prog: Program) -> Program {
 ///
 /// The merged record carries its SURFACE: every unit's exported rows
 /// ride the merge (funcs, consts, type exports, the carried blocks —
-/// the whole [`Surface`](crate::binary::Surface)), rebased into the
+/// the whole [`Surface`](rut_ir::binary::Surface)), rebased into the
 /// record's own vocabularies and concatenated in link order, no dedup
 /// (two units may export one name — `exports` keeps both, so does the
 /// surface). Names re-intern into the merged interner; fn locals
@@ -74,7 +74,7 @@ pub fn flatten(prog: Program) -> Program {
 /// spellings, which the carried `scope_blocks` (offsets shifted into
 /// the concatenated descriptors) keep resolvable — the one vocabulary
 /// the wire validates. A consumer reads a linked program's exported
-/// names straight off [`Program::surface`](crate::binary::Program::surface).
+/// names straight off [`Program::surface`](rut_ir::binary::Program::surface).
 pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
     if modules.is_empty() {
         return Err(LinkError("link: no modules".into()));
@@ -129,9 +129,9 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
     // spell the requesters' `(scope, local)` ids, and post-order emits
     // the owner BEFORE the requesters, whose blocks the incremental
     // walk has not reached yet).
-    let mut final_type_base: std::collections::HashMap<crate::id::ScopeId, u32> =
+    let mut final_type_base: std::collections::HashMap<rut_ir::id::ScopeId, u32> =
         std::collections::HashMap::new();
-    final_type_base.insert(crate::id::BOOT_SCOPE, 0);
+    final_type_base.insert(rut_ir::id::BOOT_SCOPE, 0);
     {
         let mut cursor = out.types.types.len() as u32;
         // the scopes a reseed STAGED rows under (the IR lane's phase B
@@ -142,9 +142,9 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
         // base 0 — the boot prefix. The staged rows are copied inside
         // the staging module's segment at the staged block's offset; its
         // merged base is that offset.
-        let owned: std::collections::HashSet<crate::id::ScopeId> =
+        let owned: std::collections::HashSet<rut_ir::id::ScopeId> =
             modules.iter().map(|m| m.types.scope).collect();
-        let mut staged: Vec<(crate::id::ScopeId, u32)> = Vec::new();
+        let mut staged: Vec<(rut_ir::id::ScopeId, u32)> = Vec::new();
         for m in modules.iter() {
             let packed = m.types.packed;
             let m_boot = if packed {
@@ -164,8 +164,8 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
             if packed {
                 final_type_base.insert(m.types.scope, cursor);
                 for (s, &b) in m.types.scope_base.iter().enumerate() {
-                    let s = s as crate::id::ScopeId;
-                    if s == crate::id::BOOT_SCOPE
+                    let s = s as rut_ir::id::ScopeId;
+                    if s == rut_ir::id::BOOT_SCOPE
                         || s == m.types.scope
                         || b == 0
                         || b <= own_base
@@ -186,9 +186,9 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
 
     let mut claim_ty: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
     let mut claim_fn: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
-    let mut func_base_plan: std::collections::HashMap<crate::id::ScopeId, u32> =
+    let mut func_base_plan: std::collections::HashMap<rut_ir::id::ScopeId, u32> =
         std::collections::HashMap::new();
-    func_base_plan.insert(crate::id::BOOT_SCOPE, 0);
+    func_base_plan.insert(rut_ir::id::BOOT_SCOPE, 0);
     let mut func_off_plan: u32 = 0;
     let mut type_cursor = out.types.types.len() as u32;
     #[derive(Default)]
@@ -249,11 +249,11 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                 return id;
             }
             if packed {
-                let s = crate::id::scope_of(id);
-                if s == crate::id::BOOT_SCOPE {
-                    crate::id::local_of(id)
+                let s = rut_ir::id::scope_of(id);
+                if s == rut_ir::id::BOOT_SCOPE {
+                    rut_ir::id::local_of(id)
                 } else {
-                    final_type_base.get(&s).copied().unwrap_or(0) + crate::id::local_of(id)
+                    final_type_base.get(&s).copied().unwrap_or(0) + rut_ir::id::local_of(id)
                 }
             } else if id < m_boot {
                 id
@@ -424,9 +424,9 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
     // Every scope's final linked FUNCTION base, from the settled plans
     // (the same forward-reference law as the type bases above: a
     // reseeded owner's seed-impl calls aim at the requesters' fns).
-    let mut final_func_base: std::collections::HashMap<crate::id::ScopeId, u32> =
+    let mut final_func_base: std::collections::HashMap<rut_ir::id::ScopeId, u32> =
         std::collections::HashMap::new();
-    final_func_base.insert(crate::id::BOOT_SCOPE, 0);
+    final_func_base.insert(rut_ir::id::BOOT_SCOPE, 0);
     {
         let mut cursor = 0u32;
         for (m, plan) in modules.iter().zip(plans.iter()) {
@@ -438,7 +438,7 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
     // global slot. A dropped mirror closes the gap (the owner module's
     // renumber), and a foreign surface's scope-qualified fn id must land
     // on the compacted position — the raw local would aim past it.
-    let mut final_fn_pos: std::collections::HashMap<(crate::id::ScopeId, u32), u32> =
+    let mut final_fn_pos: std::collections::HashMap<(rut_ir::id::ScopeId, u32), u32> =
         std::collections::HashMap::new();
     for (m, plan) in modules.iter().zip(plans.iter()) {
         let base = final_func_base[&m.scope];
@@ -519,11 +519,11 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
             if let Some(&g) = plan.fn_redirect.get(&f) {
                 return g;
             }
-            if crate::id::scope_of(f) == crate::id::BOOT_SCOPE {
+            if rut_ir::id::scope_of(f) == rut_ir::id::BOOT_SCOPE {
                 plan.renumber.get(&f).copied().unwrap_or(f) + func_off
             } else {
-                let scope = crate::id::scope_of(f);
-                let local = crate::id::local_of(f);
+                let scope = rut_ir::id::scope_of(f);
+                let local = rut_ir::id::local_of(f);
                 if let Some(&g) = final_fn_pos.get(&(scope, local)) {
                     return g;
                 }
@@ -547,11 +547,11 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                 return g;
             }
             if packed {
-                let s = crate::id::scope_of(id);
-                if s == crate::id::BOOT_SCOPE {
-                    crate::id::local_of(id)
+                let s = rut_ir::id::scope_of(id);
+                if s == rut_ir::id::BOOT_SCOPE {
+                    rut_ir::id::local_of(id)
                 } else {
-                    final_type_base.get(&s).copied().unwrap_or(0) + crate::id::local_of(id)
+                    final_type_base.get(&s).copied().unwrap_or(0) + rut_ir::id::local_of(id)
                 }
             } else if id < m_boot {
                 id
@@ -654,14 +654,14 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                     return Some(i);
                 }
                 // a used block's dense index -> its scope -> global base
-                let mut owner: Option<(crate::id::ScopeId, u32)> = None;
+                let mut owner: Option<(rut_ir::id::ScopeId, u32)> = None;
                 for (s, &b) in m.types.scope_base.iter().enumerate() {
-                    if s == crate::id::BOOT_SCOPE as usize || b < m_boot || b > i {
+                    if s == rut_ir::id::BOOT_SCOPE as usize || b < m_boot || b > i {
                         continue;
                     }
                     match owner {
                         Some((_, best)) if best > b => {}
-                        _ => owner = Some((s as crate::id::ScopeId, b)),
+                        _ => owner = Some((s as rut_ir::id::ScopeId, b)),
                     }
                 }
                 let (s, b) = owner?;
@@ -878,7 +878,7 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
         }
         for f in &m.surface.funcs {
             let local = match f.scope {
-                Some(s) => map_func(crate::id::pack(s, f.local)),
+                Some(s) => map_func(rut_ir::id::pack(s, f.local)),
                 None => map_func(f.local),
             };
             out.surface.funcs.push(SurfaceFn {
@@ -1065,7 +1065,7 @@ fn remap_kind(
         TyKind::Data { fields } => TyKind::Data {
             fields: fields
                 .iter()
-                .map(|f| crate::types::FieldInfo {
+                .map(|f| rut_ir::types::FieldInfo {
                     name: nm(f.name),
                     ty: map(f.ty),
                     vis: f.vis,
@@ -1210,9 +1210,9 @@ fn remap_op(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::binary::FuncCode;
-    use crate::ops::Op;
-    use crate::types::{FieldInfo, FieldVis, TY_I32};
+    use rut_ir::binary::FuncCode;
+    use rut_ir::ops::Op;
+    use rut_ir::types::{FieldInfo, FieldVis, TY_I32};
 
     fn module(name: &str, with_point: bool) -> Program {
         let mut p = Program {

@@ -8,7 +8,7 @@ use super::RunError;
 /// convention to fall back to.
 pub(crate) fn designate(
     entry: Option<String>,
-    prog: &rut_core::binary::Program,
+    prog: &rut_ir::binary::Program,
 ) -> Result<String, RunError> {
     let entries: Vec<String> = prog
         .exports

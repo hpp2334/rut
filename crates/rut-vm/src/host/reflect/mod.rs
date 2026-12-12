@@ -17,28 +17,28 @@ mod value;
 use crate::engine::Vm;
 use crate::heap::{cell_of, CellData, OpaqueRef, Slot, Trap, TrapKind};
 use crate::host::pkg::HostPkg;
-use rut_core::types::TypeId;
+use rut_ir::types::TypeId;
 
 /// The kind ordinal a `TyKind` maps to — the order `Kind` spells in
 /// `reflect.rut` (`kind_of_code`). `Interface` is type-side only; the
 /// value side resolves a seal to the payload cell's exact type first.
 fn kind_code(vm: &Vm, t: TypeId) -> i32 {
-    use rut_core::types::TyKind;
+    use rut_ir::types::TyKind;
     let k = vm.prog.types.kind(t);
     match k {
         TyKind::Nil => 0,
         TyKind::Prim(p) => match p {
-            rut_core::types::PrimTy::Bool => 1,
-            rut_core::types::PrimTy::I8 => 2,
-            rut_core::types::PrimTy::I16 => 3,
-            rut_core::types::PrimTy::I32 => 4,
-            rut_core::types::PrimTy::I64 => 5,
-            rut_core::types::PrimTy::U8 => 6,
-            rut_core::types::PrimTy::U16 => 7,
-            rut_core::types::PrimTy::U32 => 8,
-            rut_core::types::PrimTy::U64 => 9,
-            rut_core::types::PrimTy::F32 => 10,
-            rut_core::types::PrimTy::F64 => 11,
+            rut_ir::types::PrimTy::Bool => 1,
+            rut_ir::types::PrimTy::I8 => 2,
+            rut_ir::types::PrimTy::I16 => 3,
+            rut_ir::types::PrimTy::I32 => 4,
+            rut_ir::types::PrimTy::I64 => 5,
+            rut_ir::types::PrimTy::U8 => 6,
+            rut_ir::types::PrimTy::U16 => 7,
+            rut_ir::types::PrimTy::U32 => 8,
+            rut_ir::types::PrimTy::U64 => 9,
+            rut_ir::types::PrimTy::F32 => 10,
+            rut_ir::types::PrimTy::F64 => 11,
         },
         TyKind::Str => 12,
         TyKind::Bytes => 13,
@@ -68,7 +68,7 @@ fn effective_of(vm: &Vm, box_slot: Slot) -> Result<(Slot, TypeId), Trap> {
     })?;
     let ty = if matches!(
         vm.prog.types.kind(val_ty),
-        rut_core::types::TyKind::IfaceObj { .. }
+        rut_ir::types::TyKind::IfaceObj { .. }
     ) {
         cell_of(slot).ty
     } else {

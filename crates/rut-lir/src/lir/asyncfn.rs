@@ -36,8 +36,8 @@
 //! drop path in reverse binding order).
 
 use super::*;
-use rut_core::async_frame as af;
-use rut_core::ops::Op;
+use rut_ir::async_frame as af;
+use rut_ir::ops::Op;
 
 type Layout = crate::check::AsyncLayout;
 
@@ -91,7 +91,7 @@ pub(crate) fn ensure_layout(
             vis: FieldVis::Pub,
             is_const: false,
         },
-        // the ANSWER lane (rut-core/async_frame::ANSWER_FIELD): a
+        // the ANSWER lane (rut-ir/async_frame::ANSWER_FIELD): a
         // completing frame stores its value here before retiring the
         // state field; the awaiting frame's resume arm reads it
         FieldInfo {
@@ -433,7 +433,7 @@ fn weave_async_body_infer(
     let Pools { argv, labels, .. } = pools;
     let regs = c.regs;
     let cx_ty = c.ctx.run_context_ty();
-    let fc = rut_core::binary::FuncCode {
+    let fc = rut_ir::binary::FuncCode {
         name,
         params: vec![layout.frame_ty, cx_ty],
         ret: TY_NIL,
@@ -639,7 +639,7 @@ fn emit_drop_path(c: &mut FnCompiler, sp_lo: u32) {
 pub(crate) fn compile_await(
     c: &mut FnCompiler,
     expr: ExprRef,
-    sp: rut_lexer::span::Span,
+    sp: rut_ast::lexer::span::Span,
 ) -> TcResult<TypeId> {
     let Some(frame) = c.async_frame.as_ref().map(|f| AsyncFrameView {
         frame_reg: f.frame_reg,
@@ -906,7 +906,7 @@ pub(crate) fn compile_async_call(
     fd: &FnNode,
     args: &[ExprRef],
     _expected: Option<TypeId>,
-    sp: rut_lexer::span::Span,
+    sp: rut_ast::lexer::span::Span,
 ) -> TcResult<TypeId> {
     let sp_lo = sp.lo;
     if !fd.generics.is_empty() {
@@ -1003,7 +1003,7 @@ pub(crate) fn compile_async_block(
     c: &mut FnCompiler,
     node: Handle<AsyncBlockNode>,
     expected: Option<TypeId>,
-    sp: rut_lexer::span::Span,
+    sp: rut_ast::lexer::span::Span,
 ) -> TcResult<TypeId> {
     let body = node.get(c.ctx.ast).body;
     // expected flow-in: a `Future<elem>` context names the answer
@@ -1323,7 +1323,7 @@ pub(crate) fn ensure_select_future(
     ctx: &mut Ctx,
     a_ans: TypeId,
     b_ans: TypeId,
-    sp: rut_lexer::span::Span,
+    sp: rut_ast::lexer::span::Span,
 ) -> TcResult<()> {
     if ctx.select_minted.contains_key(&(a_ans, b_ans)) {
         return Ok(());
@@ -1378,7 +1378,7 @@ pub(crate) fn ensure_select_future(
 pub(crate) fn ensure_select_all_future(
     ctx: &mut Ctx,
     t_ans: TypeId,
-    _sp: rut_lexer::span::Span,
+    _sp: rut_ast::lexer::span::Span,
 ) -> TcResult<()> {
     if ctx.select_all_minted.contains_key(&t_ans) {
         return Ok(());
@@ -1535,14 +1535,14 @@ pub(crate) fn compile_host_thunk(ctx: &mut Ctx, fid: u32, thunk_name: IdentId) -
             .types
             .iter()
             .enumerate()
-            .find(|(_, t)| ctx.interner.name(t.name) == rut_core::async_frame::SLEEP_FRAME)
+            .find(|(_, t)| ctx.interner.name(t.name) == rut_ir::async_frame::SLEEP_FRAME)
             .map(|(i, _)| i as TypeId);
         let cx = ctx
             .types
             .types
             .iter()
             .enumerate()
-            .find(|(_, t)| ctx.interner.name(t.name) == rut_core::async_frame::RUN_CONTEXT_TYPE)
+            .find(|(_, t)| ctx.interner.name(t.name) == rut_ir::async_frame::RUN_CONTEXT_TYPE)
             .map(|(i, _)| i as TypeId);
         let (frame_ty, cx_ty) = match (frame, cx) {
             (Some(f), Some(c)) => (f, c),
@@ -1564,7 +1564,7 @@ pub(crate) fn compile_host_thunk(ctx: &mut Ctx, fid: u32, thunk_name: IdentId) -
             })
             .copied()
             .expect("the sleep thunk is ensured before its wrapper compiles");
-        let fc = rut_core::binary::FuncCode {
+        let fc = rut_ir::binary::FuncCode {
             name: thunk_name,
             regs: vec![frame_ty, cx_ty, TY_OPAQUE, TY_OPAQUE],
             params: vec![frame_ty, cx_ty],
@@ -1605,7 +1605,7 @@ pub(crate) fn compile_host_thunk(ctx: &mut Ctx, fid: u32, thunk_name: IdentId) -
         // the host thunk: params spell the ROW — both crossings are
         // `opaque` boxes (the wrapper sealed them); `host_id` routes the
         // registry to the registered body
-        let fc = rut_core::binary::FuncCode {
+        let fc = rut_ir::binary::FuncCode {
             name: thunk_name,
             regs: vec![TY_OPAQUE, TY_OPAQUE],
             params: vec![TY_OPAQUE, TY_OPAQUE],
@@ -1640,7 +1640,7 @@ pub(crate) fn compile_host_thunk(ctx: &mut Ctx, fid: u32, thunk_name: IdentId) -
                 .get(&thunk_key)
                 .copied()
                 .expect("the yield thunk is ensured before its wrapper compiles");
-            let fc = rut_core::binary::FuncCode {
+            let fc = rut_ir::binary::FuncCode {
                 name: thunk_name,
                 regs: vec![TY_OPAQUE, cx_ty, TY_OPAQUE, TY_OPAQUE],
                 params: vec![TY_OPAQUE, cx_ty],
@@ -1679,7 +1679,7 @@ pub(crate) fn compile_host_thunk(ctx: &mut Ctx, fid: u32, thunk_name: IdentId) -
         }
         let thunk = ctx.intern(&format!("async_host::{row}"));
         if thunk_name == thunk {
-            let fc = rut_core::binary::FuncCode {
+            let fc = rut_ir::binary::FuncCode {
                 name: thunk_name,
                 regs: vec![TY_OPAQUE, TY_OPAQUE],
                 params: vec![TY_OPAQUE, TY_OPAQUE],
@@ -1699,7 +1699,7 @@ pub(crate) fn compile_host_thunk(ctx: &mut Ctx, fid: u32, thunk_name: IdentId) -
     // the intrinsic table's native rows (v36): a bodyless
     // `FuncCode` whose `host_id` names the engine's pre-bound row.
     if let Some((params, ret)) = ctx.native_thunks.get(&thunk_name).cloned() {
-        let fc = rut_core::binary::FuncCode {
+        let fc = rut_ir::binary::FuncCode {
             name: thunk_name,
             regs: vec![],
             params,
@@ -1836,7 +1836,7 @@ pub(crate) fn ensure_host_async(
             subst: vec![],
             iface_origins: vec![],
         });
-        ctx.funcs[fid as usize] = rut_core::binary::FuncCode {
+        ctx.funcs[fid as usize] = rut_ir::binary::FuncCode {
             name: id,
             regs: params.clone(),
             params,
@@ -1956,7 +1956,7 @@ pub(crate) fn ensure_host_async(
         },
         Op::Ret { val: None },
     ];
-    ctx.funcs[wfid as usize] = rut_core::binary::FuncCode {
+    ctx.funcs[wfid as usize] = rut_ir::binary::FuncCode {
         name: wrap_id,
         regs: vec![
             frame_ty, cx_ty, TY_OPAQUE, TY_OPAQUE, TY_I32, TY_OPAQUE, ret_ty, TY_BOOL,
@@ -1994,7 +1994,7 @@ pub(crate) fn compile_host_async_call(
     ef: &crate::check::ExternFn,
     args: &[ExprRef],
     _expected: Option<TypeId>,
-    sp: rut_lexer::span::Span,
+    sp: rut_ast::lexer::span::Span,
 ) -> TcResult<TypeId> {
     let sp_lo = sp.lo;
     let layout = ensure_host_async(c.ctx, name, ef)?;
@@ -2202,7 +2202,7 @@ impl<'a> Ctx<'a> {
         code.push(Op::Ret { val: Some(fut) });
         let sname = self.intern(&format!("{}{}", af::START_PREFIX, self.name(name)));
         let sfid = self.funcs.len() as u32;
-        self.funcs.push(rut_core::binary::FuncCode {
+        self.funcs.push(rut_ir::binary::FuncCode {
             name: sname,
             regs,
             params,
@@ -2316,7 +2316,7 @@ pub(crate) fn compile_crossed_async_call(
     ef: &crate::check::ExternFn,
     args: &[ExprRef],
     _expected: Option<TypeId>,
-    sp: rut_lexer::span::Span,
+    sp: rut_ast::lexer::span::Span,
 ) -> TcResult<TypeId> {
     let sp_lo = sp.lo;
     if args.len() != ef.params.len() {

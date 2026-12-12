@@ -6,7 +6,7 @@
 //! `WrapShlI`, compares, guarded division, `OptSome`/`OptNone`),
 //! monomorphic per primitive width, so the VM needs no new opcodes. The
 //! width comes from the RECEIVER's primitive type — the method table is
-//! `rut_core::binary::prim_methods`, ambient on the primitives (no
+//! `rut_ir::binary::prim_methods`, ambient on the primitives (no
 //! `use`), and the core source's `primitive` bodies declare the same set. `saturating_*`/`checked_*` run on the
 //! *wrapping* result plus a branchless overflow test.
 

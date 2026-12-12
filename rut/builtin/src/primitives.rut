@@ -200,7 +200,7 @@ intrinsic primitive f32 {
 
 // The keyed table: the language's one ambient map. A set is the unit map
 // `map<K, nil>`; there is no set type. The compiler's lowering table
-// (`rut_core::binary::is_lowered_prim_member`) admits exactly these
+// (`rut_ir::binary::is_lowered_prim_member`) admits exactly these
 // members.
 intrinsic primitive map<K, V> {
     fn new() -> Self;

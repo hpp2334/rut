@@ -146,7 +146,7 @@ pub(crate) fn execute(req: &Request<'_>) -> Result<Report, FmtError> {
                     "fmt: {} refuses — the source does not parse clean:\n",
                     f.display()
                 );
-                text.push_str(&rut_lexer::diag::render_diags_grouped(
+                text.push_str(&rut_ast::lexer::diag::render_diags_grouped(
                     &diags,
                     &sources,
                     Some(&label),

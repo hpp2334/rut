@@ -1,8 +1,8 @@
 //! Document symbols — the outline tree, lsp-free so it stays testable
 //! without a protocol dependency.
 
+use rut_ast::lexer::span::Span;
 use rut_ast::{Ast, EnumMemberNode, FieldDeclNode, FieldRef, ItemRef, MethodDeclNode, MethodRef};
-use rut_lexer::span::Span;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SymKind {

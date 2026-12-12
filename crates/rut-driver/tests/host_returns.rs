@@ -4,8 +4,8 @@
 //! identity, and cross back through compiled rut — the Some/nil shapes,
 //! the minted boxes, and the exact heap balance.
 
-use rut_core::types::{TY_BYTES, TY_I64, TY_OPT_BYTES, TY_OPT_OPAQUE, TY_OPT_STR};
 use rut_driver::Mode;
+use rut_ir::types::{TY_BYTES, TY_I64, TY_OPT_BYTES, TY_OPT_OPAQUE, TY_OPT_STR};
 use std::collections::BTreeMap;
 
 /// The host-decl surface under test: one row per new answer lane.
@@ -196,7 +196,7 @@ fn run_app(src: &str, some: bool) -> (i64, u64) {
         compiled.graph.diags
     );
     let prog = compiled.graph.program.expect("linked program");
-    let flat = rut_core::link::flatten(prog);
+    let flat = rut_driver::link::flatten(prog);
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),

@@ -116,7 +116,7 @@ pub(crate) fn edits(
 
 /// the new-name gate — one lexer identifier, not a reserved word.
 fn validate_name(new_name: &str) -> Result<(), String> {
-    if !rut_lexer::lexer::is_ident(new_name) {
+    if !rut_ast::lexer::lexer::is_ident(new_name) {
         return Err(format!("rut: '{new_name}' is not a valid identifier"));
     }
     if rut_ast::parser::is_reserved_kw(new_name) {

@@ -1,9 +1,9 @@
 //! The engine-owned builtin rows' tests: the future-frame lifetime, the
 //! pre-bound `builtin` scope, and the weak side cell's two laws.
 
-use rut_core::binary::Program;
-use rut_core::sym::Interner;
-use rut_core::types::{
+use rut_ir::binary::Program;
+use rut_ir::sym::Interner;
+use rut_ir::types::{
     FieldInfo, FieldVis, RutType, TyKind, TypeTable, TY_BOOL, TY_NIL, TY_OPAQUE, TY_STR, TY_U32,
 };
 
@@ -24,7 +24,7 @@ fn future_vm() -> (Vm, u32, u32) {
     let pending = interner.intern("pending");
     let answer = interner.intern("answer");
     let h = interner.intern("h");
-    let frame_name = interner.intern(rut_core::async_frame::FRAME_PREFIX);
+    let frame_name = interner.intern(rut_ir::async_frame::FRAME_PREFIX);
     let frame_ty = types.intern(RutType {
         name: frame_name,
         kind: TyKind::Data {
@@ -148,7 +148,7 @@ fn a_weak_over_a_primitive_traps() {
     let (mut vm, _, _) = future_vm();
     let boxed = vm
         .heap
-        .alloc_opaque(Slot::int(3), rut_core::types::TY_I32)
+        .alloc_opaque(Slot::int(3), rut_ir::types::TY_I32)
         .unwrap();
     let v = vm.heap.opaque_handle_take(unsafe { boxed.r });
     let err = weak_new_row(&mut vm, v).unwrap_err();

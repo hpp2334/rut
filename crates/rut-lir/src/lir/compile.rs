@@ -404,7 +404,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let (code, spans, pools) = peephole::run(code, spans, c.pools, &c.ctx.types, &c.regs);
         let Pools { argv, labels, .. } = pools;
         let regs = c.regs;
-        let fc = rut_core::binary::FuncCode {
+        let fc = rut_ir::binary::FuncCode {
             name: fn_name,
             params: param_tys,
             ret: ret_ty,
@@ -604,7 +604,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let (code, spans, pools) = peephole::run(code, spans, c.pools, &c.ctx.types, &c.regs);
         let Pools { argv, labels, .. } = pools;
         let regs = c.regs;
-        let fc = rut_core::binary::FuncCode {
+        let fc = rut_ir::binary::FuncCode {
             name: c.ctx.intern(&format!("lambda@{}", lambda_node.index())),
             params: param_tys,
             ret: ret_ty,

@@ -5,14 +5,14 @@
 //! grafted at allocation, exact spans), and every member list fences
 //! its broken regions as ErrorNodes beside the survivors.
 
+use crate::lexer::span::Span;
+use crate::lexer::token::Tok;
 use crate::{
     AliasNode, BlockNode, DocData, EnumNode, FieldDeclNode, FieldRef, FnNode, Handle, IdentId,
     InterfaceNode, Linkage, MemberRef, MethodDeclNode, MethodRef, ModDeclNode, ModKind,
     ModifierNode, ModuleConstNode, ParamNode, ParamRef, PrimitiveNode, SelfParamNode, StructNode,
     TyRef, UseNode,
 };
-use rut_lexer::span::Span;
-use rut_lexer::token::Tok;
 
 use crate::parser::expr::{ExprFrame, ExprMode};
 use crate::parser::frame::{pub_scope, Done, Frame, PubFrame, Step};

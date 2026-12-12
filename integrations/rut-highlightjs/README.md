@@ -88,7 +88,7 @@ prose and code disagree the code wins:
   a literal). `opaque` is added on top: a real contextual primitive type
   (the erasure box, declared `primitive opaque`) even though the table
   doesn't list it.
-- **literal syntax** — `crates/rut-lexer/src/lexer.rs`: `r"…"`, `f"…"`
+- **literal syntax** — `crates/rut-ast/src/lexer/lexer.rs`: `r"…"`, `f"…"`
   (`{{`/`}}` escapes; string literals inside a hole are a lex error,
   so holes highlight expressions only), escapes `\t \n \r \b \f \\ \"
   \' \0 \u{…}`, `_` digit separators, `0x`/`0b`/`0o` radices (either

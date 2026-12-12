@@ -1,7 +1,7 @@
 //! Control-flow and call shape checks: jump/branch targets, call targets and
 //! arity, interface slots, and closure targets.
-use rut_core::binary::{FuncCode, Program};
-use rut_core::ops::Op;
+use rut_ir::binary::{FuncCode, Program};
+use rut_ir::ops::Op;
 
 pub(super) fn check(prog: &Program, f: &FuncCode, op: &Op) -> Result<(), String> {
     match op {

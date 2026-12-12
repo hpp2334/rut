@@ -52,9 +52,9 @@ pub(crate) fn run_entry(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rut_core::binary::{FuncCode, Program};
-    use rut_core::types::{TypeTable, TY_NIL};
-    use rut_core::IdentId;
+    use rut_ir::binary::{FuncCode, Program};
+    use rut_ir::types::{TypeTable, TY_NIL};
+    use rut_ir::IdentId;
 
     /// The builder's gate refusal keeps the CLI's own class — the
     /// verifier's message surfaces under `verify:`.

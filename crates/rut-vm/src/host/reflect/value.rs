@@ -2,7 +2,7 @@
 //! at, entries, get, and the nil/unwrap/len/enum reads.
 use crate::engine::Vm;
 use crate::heap::{cell_of, CellData, KeyVal, OpaqueRef, Slot, Trap, TrapKind};
-use rut_core::types::{arr_elem_repr, FieldVis, TypeId, TY_NIL, TY_OPAQUE};
+use rut_ir::types::{arr_elem_repr, FieldVis, TypeId, TY_NIL, TY_OPAQUE};
 
 use super::{effective_of, kind_code, map_parts_of, seal_view};
 
@@ -16,7 +16,7 @@ fn value_pair_ty(vm: &Vm) -> Result<TypeId, Trap> {
         .types
         .iter()
         .enumerate()
-        .find(|(_, t)| matches!(t.kind, rut_core::types::TyKind::Data { .. })
+        .find(|(_, t)| matches!(t.kind, rut_ir::types::TyKind::Data { .. })
             && vm.prog.interner.name(t.name) == "(Value, Value)")
         .map(|(i, _)| i as TypeId)
         .ok_or_else(|| {
@@ -75,7 +75,7 @@ pub(super) fn reflect_value_field_row(
 ) -> Result<Option<OpaqueRef>, Trap> {
     let (slot, ty) = effective_of(vm, Slot { r: v.ptr() })?;
     let fields = match vm.prog.types.kind(ty) {
-        rut_core::types::TyKind::Data { fields } => fields.clone(),
+        rut_ir::types::TyKind::Data { fields } => fields.clone(),
         _ => return Ok(None),
     };
     if i < 0 || i as usize >= fields.len() {
@@ -103,7 +103,7 @@ pub(super) fn reflect_value_set_field_row(
 ) -> Result<bool, Trap> {
     let (slot, ty) = effective_of(vm, Slot { r: v.ptr() })?;
     let fields = match vm.prog.types.kind(ty) {
-        rut_core::types::TyKind::Data { fields } => fields.clone(),
+        rut_ir::types::TyKind::Data { fields } => fields.clone(),
         _ => return Ok(false),
     };
     if i < 0 || i as usize >= fields.len() {
@@ -124,8 +124,8 @@ pub(super) fn reflect_value_set_field_row(
 pub(super) fn reflect_value_is_nil_row(vm: &mut Vm, v: OpaqueRef) -> Result<bool, Trap> {
     let (slot, ty) = effective_of(vm, Slot { r: v.ptr() })?;
     Ok(match vm.prog.types.kind(ty) {
-        rut_core::types::TyKind::Nil => true,
-        rut_core::types::TyKind::Opt { .. } => unsafe { slot.r }.is_null(),
+        rut_ir::types::TyKind::Nil => true,
+        rut_ir::types::TyKind::Opt { .. } => unsafe { slot.r }.is_null(),
         _ => false,
     })
 }
@@ -138,7 +138,7 @@ pub(super) fn reflect_value_unwrap_row(
 ) -> Result<Option<OpaqueRef>, Trap> {
     let (slot, ty) = effective_of(vm, Slot { r: v.ptr() })?;
     match vm.prog.types.kind(ty).clone() {
-        rut_core::types::TyKind::Opt { elem } => {
+        rut_ir::types::TyKind::Opt { elem } => {
             if unsafe { slot.r }.is_null() {
                 return Ok(None);
             }
@@ -147,7 +147,7 @@ pub(super) fn reflect_value_unwrap_row(
             })?;
             Ok(Some(seal_view(vm, payload, elem)?))
         }
-        rut_core::types::TyKind::Opaque => {
+        rut_ir::types::TyKind::Opaque => {
             let (inner, _inner_ty) = vm.opaque_rut_value(slot).ok_or_else(|| {
                 Trap::new(
                     TrapKind::Invalid,
@@ -166,7 +166,7 @@ pub(super) fn reflect_value_enum_member_row(
 ) -> Result<Option<String>, Trap> {
     let (slot, ty) = effective_of(vm, Slot { r: v.ptr() })?;
     let (members, member) = match vm.prog.types.kind(ty) {
-        rut_core::types::TyKind::Enum { members } => (members, cell_of(slot).as_enum_member()),
+        rut_ir::types::TyKind::Enum { members } => (members, cell_of(slot).as_enum_member()),
         _ => return Ok(None),
     };
     let Some(member) = member else {
@@ -182,18 +182,18 @@ pub(super) fn reflect_value_enum_member_row(
 pub(super) fn reflect_value_len_row(vm: &mut Vm, v: OpaqueRef) -> Result<Option<OpaqueRef>, Trap> {
     let (slot, ty) = effective_of(vm, Slot { r: v.ptr() })?;
     let n = match vm.prog.types.kind(ty) {
-        rut_core::types::TyKind::Array { .. } => match &cell_of(slot).data {
+        rut_ir::types::TyKind::Array { .. } => match &cell_of(slot).data {
             CellData::Array { items, .. } => items.borrow().len() as i64,
             CellData::ArrView { len, .. } => *len as i64,
             _ => return Ok(None),
         },
-        rut_core::types::TyKind::Map { .. } => {
+        rut_ir::types::TyKind::Map { .. } => {
             let (_, _, table) = map_parts_of(slot)?;
             table.borrow().len() as i64
         }
         _ => return Ok(None),
     };
-    let boxed = vm.seal_opaque(Slot::int(n), rut_core::types::TY_I32)?;
+    let boxed = vm.seal_opaque(Slot::int(n), rut_ir::types::TY_I32)?;
     Ok(Some(boxed))
 }
 
@@ -209,7 +209,7 @@ pub(super) fn reflect_value_at_row(
 ) -> Result<Option<OpaqueRef>, Trap> {
     let (slot, ty) = effective_of(vm, Slot { r: v.ptr() })?;
     let elem = match vm.prog.types.kind(ty) {
-        rut_core::types::TyKind::Array { elem } => *elem,
+        rut_ir::types::TyKind::Array { elem } => *elem,
         _ => return Ok(None),
     };
     let cell = cell_of(slot);
@@ -248,7 +248,7 @@ pub(super) fn reflect_value_entries_row(
     v: OpaqueRef,
 ) -> Result<Option<OpaqueRef>, Trap> {
     let (slot, ty) = effective_of(vm, Slot { r: v.ptr() })?;
-    if !matches!(vm.prog.types.kind(ty), rut_core::types::TyKind::Map { .. }) {
+    if !matches!(vm.prog.types.kind(ty), rut_ir::types::TyKind::Map { .. }) {
         return Ok(None);
     }
     let (key_ty, val_ty, table) = map_parts_of(slot)?;
@@ -260,7 +260,7 @@ pub(super) fn reflect_value_entries_row(
             // the key half: a fresh cell under the map's `K` (no stored
             // key cell exists to hand out), sealed as the key's view
             let key_slot = match &key {
-                KeyVal::Bits(word) if *key_ty == rut_core::types::TY_BOOL => Slot::bool(*word != 0),
+                KeyVal::Bits(word) if *key_ty == rut_ir::types::TY_BOOL => Slot::bool(*word != 0),
                 KeyVal::Bits(word) => Slot::int(*word as i64),
                 KeyVal::Str(s) => vm.heap.alloc_str(s.clone())?,
                 KeyVal::Bytes(b) => vm.heap.alloc_bytes(b.clone())?,
@@ -329,7 +329,7 @@ fn find_array_of(vm: &Vm, elem: TypeId) -> Result<TypeId, Trap> {
         .types
         .iter()
         .enumerate()
-        .find(|(_, t)| matches!(&t.kind, rut_core::types::TyKind::Array { elem: e } if *e == elem))
+        .find(|(_, t)| matches!(&t.kind, rut_ir::types::TyKind::Array { elem: e } if *e == elem))
         .map(|(i, _)| i as TypeId)
         .ok_or_else(|| {
             Trap::new(
@@ -361,7 +361,7 @@ pub(super) fn reflect_value_get_row(
 ) -> Result<Option<OpaqueRef>, Trap> {
     let (slot, eff) = effective_of(vm, Slot { r: v.ptr() })?;
     let hit = match vm.prog.types.kind(want).clone() {
-        rut_core::types::TyKind::IfaceObj { iface_id } => {
+        rut_ir::types::TyKind::IfaceObj { iface_id } => {
             // THE IDENTITY LAW'S LAST MILE: the registry's pairs and the
             // values' tags may spell two units' rows for ONE
             // instantiation — different dense ids, identical spellings

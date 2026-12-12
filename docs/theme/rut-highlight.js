@@ -23,7 +23,7 @@
  *   - primitive types: `is_primitive_ty` in the same file; `opaque` is
  *     added on top — a real contextual primitive type (the erasure box,
  *     declared `primitive opaque`) that the table doesn't list.
- *   - literals: `crates/rut-lexer/src/lexer.rs` — `"…"` with `\t \n \r
+ *   - literals: `crates/rut-ast/src/lexer/lexer.rs` — `"…"` with `\t \n \r
  *     \b \f \\ \" \' \0 \u{…}` escapes, `r"…"` raw (no escapes; the
  *     `r#"…"#` hash levels are multi-line), `f"…"` format strings with
  *     `{hole}` expressions (`{{`/`}}` are literal braces, string

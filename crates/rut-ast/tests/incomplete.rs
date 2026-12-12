@@ -7,9 +7,9 @@
 mod common;
 
 use common::parse;
+use rut_ast::lexer::span::Span;
 use rut_ast::parser::Mode;
 use rut_ast::{AnyHandle, ExprRef, ItemRef, MethodNode, StmtRef, TyRef, UseNode};
-use rut_lexer::span::Span;
 
 fn let_init_of(src: &str) -> (rut_ast::Doc, ExprRef) {
     let (doc, diags) = parse(src, Mode::Impl);
@@ -157,7 +157,10 @@ fn a_missing_member_is_a_partial_method_node_at_the_cursor() {
 /// the shared shape: the rung init of the FIRST let, the fn's stmt
 /// list, and the dot's own byte (the consumer's cursor probe).
 /// `recv_dot` is the receiver-plus-dot spelling to locate (`"obj."`)
-fn trailing_dot_rung(src: &str, recv_dot: &str) -> (rut_ast::Doc, Vec<rut_lexer::diag::Diag>, u32) {
+fn trailing_dot_rung(
+    src: &str,
+    recv_dot: &str,
+) -> (rut_ast::Doc, Vec<rut_ast::lexer::diag::Diag>, u32) {
     let (doc, diags) = parse(src, Mode::Impl);
     let ast = doc.ast();
     let Some(ItemRef::Fn(h)) = ast.root().items(ast).first() else {

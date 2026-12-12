@@ -25,13 +25,12 @@ rut-driver = { path = "../rut-driver" }
 # the walk + the remotes + the pack lanes (the native host half)
 rut-native = { path = "../rut-native" }
 rut-fmt = { path = "../rut-fmt" }
-rut-core = { path = "../rut-core" }
+rut-ir = { path = "../rut-ir" }
 rut-vm = { path = "../rut-vm" }
 # native-only binary: the std HTTP lane rides here (the wasm graphs
 # dep rut-std WITHOUT the feature — reqwest-blocking does not build on
 # wasm32-unknown-unknown)
 rut-std = { path = "../rut-std", features = ["http"] }
-rut-lexer = { path = "../rut-lexer" }
 rut-ast = { path = "../rut-ast" }
 # the url-dep lane's transport lives in rut-native (`HttpRemote`,
 # behind its default-on `http` feature — the lock keeps ONE reqwest

@@ -11,9 +11,9 @@
 //! the arm holds (`no member \`m\` on struct \`S\``). The old
 //! whole-path spellings (`unknown name \`A::b\``) are dead.
 
+use rut_ast::lexer::diag::Diag;
+use rut_ast::lexer::span::Span;
 use rut_ast::parser::Mode;
-use rut_lexer::diag::Diag;
-use rut_lexer::span::Span;
 
 fn compile(src: &str) -> rut_driver::Compiled {
     rut_driver::Session::builder()

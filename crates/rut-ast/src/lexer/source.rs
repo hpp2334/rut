@@ -3,7 +3,7 @@
 //! indexes plus its line geometry, maintained together through edits.
 //! One splice per edit; readers borrow through named doors. The
 //! `rut-ast` `Doc` pipeline owns a `Source` and rides
-//! [`Source::edit`] + [`crate::splice::splice_tokens`] on the way to a
+//! [`Source::edit`] + [`super::splice::splice_tokens`] on the way to a
 //! new tree — nothing above this crate touches the storage by hand.
 
 /// One change to a [`Source`]: replace the byte range

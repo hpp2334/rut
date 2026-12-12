@@ -15,7 +15,7 @@
 //! printer speak — with a kind-checked `downcast` back to a typed
 //! handle (never a handle into the wrong arena).
 
-use rut_lexer::span::Span;
+use crate::lexer::span::Span;
 use std::marker::PhantomData;
 
 // the arena kind — the CLOSED enum the `arenas!` macro stamps (one

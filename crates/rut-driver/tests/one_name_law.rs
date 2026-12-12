@@ -45,8 +45,8 @@ fn compile(src: &str) -> rut_driver::GraphOutput {
     {
         Ok(c) => c.graph,
         Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
+            diags: vec![rut_ast::lexer::diag::Diag::new(
+                rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
             )],
             program: None,
@@ -70,7 +70,7 @@ fn run_returns(src: &str) -> Result<i64, String> {
             .collect::<Vec<_>>()
             .join("; "));
     }
-    let prog = rut_core::link::flatten(out.program.expect("linked program"));
+    let prog = rut_driver::link::flatten(out.program.expect("linked program"));
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(prog))
         .limits(rut_vm::interp::Limits {
@@ -151,7 +151,7 @@ fn run_main_pkgs(pkgs: &[Pkg], entry: &str) -> i64 {
         .compile()
         .expect("compile the walk");
     assert!(c.graph.diags.is_empty(), "{:?}", c.graph.diags);
-    let flat = rut_core::link::flatten(c.graph.program.expect("linked program"));
+    let flat = rut_driver::link::flatten(c.graph.program.expect("linked program"));
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))
         .limits(rut_vm::interp::Limits {

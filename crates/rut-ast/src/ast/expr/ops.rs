@@ -2,8 +2,8 @@
 //! enums — payload, not node identity.
 
 use crate::ast::expr::ExprRef;
+use crate::lexer::span::Span;
 use crate::slot_alloc;
-use rut_lexer::span::Span;
 
 #[derive(Clone, Debug)]
 pub struct UnaryNode {

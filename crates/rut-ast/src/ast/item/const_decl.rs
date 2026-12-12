@@ -5,9 +5,9 @@ use crate::ast::expr::ExprRef;
 use crate::ast::item::record::{item_vis, ModifierNode};
 use crate::ast::item::{ItemRef, Vis};
 use crate::ast::ty::TyRef;
+use crate::lexer::span::Span;
 use crate::slot_alloc;
 use crate::Name;
-use rut_lexer::span::Span;
 
 #[derive(Clone, Debug)]
 pub struct ModuleConstNode {

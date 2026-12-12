@@ -46,7 +46,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // real cause is already on the diag list, never a misleading
         // unknown.
         let mut stmt_failed = false;
-        let mut poisoned_here: Vec<rut_core::IdentId> = Vec::new();
+        let mut poisoned_here: Vec<rut_ir::IdentId> = Vec::new();
         for s in &stmts[..split] {
             let mark = self.locals.len();
             let saved_term = self.terminated;
@@ -263,7 +263,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         then: Handle<BlockNode>,
         els: Option<ElseBranch>,
         expected: Option<TypeId>,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<Option<TypeId>> {
         self.compile_expr(cond, Some(TY_BOOL))?;
         let cond_reg = self.last_reg;
@@ -434,7 +434,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // statement reports and the walk continues with its siblings;
         // a failed `let`'s names poison for the block's remainder
         let mut stmt_failed = false;
-        let mut poisoned_here: Vec<rut_core::IdentId> = Vec::new();
+        let mut poisoned_here: Vec<rut_ir::IdentId> = Vec::new();
         for s in &stmts {
             let mark = self.locals.len();
             let saved_term = self.terminated;
@@ -464,7 +464,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// remainder: the binding never happened, so a later use must not
     /// read as a mysterious unknown — the cause is already on the
     /// diag list. Records every name the statement would have bound.
-    fn poison_let_names(&mut self, s: StmtRef, out: &mut Vec<rut_core::IdentId>) {
+    fn poison_let_names(&mut self, s: StmtRef, out: &mut Vec<rut_ir::IdentId>) {
         let (name, destructure) = match s {
             StmtRef::Let(h) => {
                 let n = h.get(self.ctx.ast);
@@ -483,7 +483,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     }
 
     /// Drop this block's poison additions (block scope exits).
-    fn unpoison(&mut self, names: &[rut_core::IdentId]) {
+    fn unpoison(&mut self, names: &[rut_ir::IdentId]) {
         for name in names {
             self.ctx.poisoned.remove(name);
         }
@@ -553,7 +553,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // diagnosed at its resolution — the nil-tail verdict
                 // against `<err>` would read as a false second error
                 self.ctx.err(
-                    rut_lexer::span::Span::new(sp_lo, sp_lo),
+                    rut_ast::lexer::span::Span::new(sp_lo, sp_lo),
                     format!(
                         "tail type mismatch: `{}` expected, `nil` is the body's tail",
                         self.ctx.type_name(ret_ty)
@@ -569,7 +569,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         };
         if !ok {
             self.ctx.err(
-                rut_lexer::span::Span::new(sp_lo, sp_lo),
+                rut_ast::lexer::span::Span::new(sp_lo, sp_lo),
                 format!(
                     "tail type mismatch: `{}` expected, `{}` is the body's tail",
                     self.ctx.type_name(ret_ty),
@@ -895,7 +895,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 if let Some(f) = self.async_frame.clone() {
                     let ans_ty = match self.ctx.types.kind(f.frame_ty) {
                         TyKind::Data { fields } => fields
-                            .get(rut_core::async_frame::ANSWER_FIELD as usize)
+                            .get(rut_ir::async_frame::ANSWER_FIELD as usize)
                             .map(|fi| fi.ty)
                             .unwrap_or(TY_NIL),
                         _ => TY_NIL,
@@ -925,7 +925,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             self.emit(
                                 Op::SetF {
                                     obj: f.frame_reg,
-                                    field: rut_core::async_frame::ANSWER_FIELD,
+                                    field: rut_ir::async_frame::ANSWER_FIELD,
                                     val: src,
                                     repr,
                                 },
@@ -939,7 +939,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 self.emit(
                                     Op::SetF {
                                         obj: f.frame_reg,
-                                        field: rut_core::async_frame::ANSWER_FIELD,
+                                        field: rut_ir::async_frame::ANSWER_FIELD,
                                         val: null,
                                         repr,
                                     },
@@ -952,7 +952,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     self.emit(
                         Op::SetF {
                             obj: f.frame_reg,
-                            field: rut_core::async_frame::STATE_FIELD,
+                            field: rut_ir::async_frame::STATE_FIELD,
                             val: null,
                             repr: Repr::Ref,
                         },
@@ -1155,7 +1155,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         destructure: Option<&[rut_ast::Name]>,
         elem: TypeId,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<()> {
         let Some(names) = destructure else {
             return Ok(());
@@ -1191,7 +1191,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         destructure: Option<Vec<rut_ast::Name>>,
         iter: ExprRef,
         body: Handle<BlockNode>,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<()> {
         let mut it = self.compile_expr(iter, None)?;
         let mut iter_reg = self.last_reg;
@@ -1418,7 +1418,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         scrut: ExprRef,
         arms: &[Handle<WhenArmNode>],
         expected: Option<TypeId>,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
         // the statement form: the all-arms-terminate verdict is written
         // into the definite-return flag when this call returns (the
         // expression form never touches the flag)
@@ -1582,7 +1582,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         scrut_ty: TypeId,
         arms: &[Handle<WhenArmNode>],
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<()> {
         let mut has_else = false;
         let mut seen: Vec<String> = Vec::new();
@@ -1663,7 +1663,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         p: PatRef,
         scrut_ty: TypeId,
         scrut_reg: u16,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<u16> {
         // the quiet-audit law: a poison scrutinee already diagnosed at
         // its own failure — every pattern arm below consults the

@@ -61,7 +61,7 @@ impl Vm {
                 ))
             }
         };
-        let val_ty = (val != rut_core::types::TY_NIL).then_some(val);
+        let val_ty = (val != rut_ir::types::TY_NIL).then_some(val);
         let c = self.heap.alloc_map(ty, key, val_ty, cap)?;
         self.store_result(dst, c)
     }
@@ -164,7 +164,7 @@ impl Vm {
         let mut records = Vec::with_capacity(snapshot.len());
         for (key, val) in snapshot {
             let key_slot = match key {
-                KeyVal::Bits(word) if *key_ty == rut_core::types::TY_BOOL => Slot::bool(word != 0),
+                KeyVal::Bits(word) if *key_ty == rut_ir::types::TY_BOOL => Slot::bool(word != 0),
                 KeyVal::Bits(word) => Slot::int(word as i64),
                 KeyVal::Str(s) => self.heap.alloc_str(s)?,
                 KeyVal::Bytes(b) => self.heap.alloc_bytes(b)?,

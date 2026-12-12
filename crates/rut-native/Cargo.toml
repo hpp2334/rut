@@ -10,7 +10,6 @@ name = "rut_native"
 path = "src/lib.rs"
 
 [dependencies]
-rut-core = { path = "../rut-core" }
 rut-driver = { path = "../rut-driver" }
 # the url-dep lane's transport, behind the default-on `http` feature
 # (the wasm graphs opt out — same reqwest pin as rut-std's HTTP lane

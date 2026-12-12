@@ -3,7 +3,7 @@
 
 use std::rc::Rc;
 
-use rut_core::binary::Program;
+use rut_ir::binary::Program;
 
 use crate::interp::{HostRegistry, Vm};
 
@@ -11,7 +11,7 @@ use crate::interp::{HostRegistry, Vm};
 /// rows.
 pub(crate) fn bare_vm() -> Vm {
     let prog = Program {
-        types: rut_core::types::TypeTable::boot(),
+        types: rut_ir::types::TypeTable::boot(),
         ..Program::default()
     };
     boot(prog, HostRegistry::new())

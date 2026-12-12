@@ -39,7 +39,7 @@ impl<'a> ModView<'a> {
         doc_lines(self.file.doc.src(), &d.doc)
     }
 
-    pub(crate) fn span(&self) -> rut_lexer::span::Span {
+    pub(crate) fn span(&self) -> rut_ast::lexer::span::Span {
         self.file.doc.ast().span_of(self.h)
     }
 

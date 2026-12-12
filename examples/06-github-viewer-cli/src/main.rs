@@ -103,7 +103,7 @@ fn main() {
         .unwrap_or_default();
         eprint!(
             "{}",
-            rut_lexer::diag::render_diags(&src, &compiled.graph.diags)
+            rut_ast::lexer::diag::render_diags(&src, &compiled.graph.diags)
         );
         std::process::exit(1);
     }

@@ -10,12 +10,12 @@
 //! child FENCES — the parent's recovery allocates an `ErrorNode` into
 //! the very list the region belongs to, carrying the region's diags.
 
+use crate::lexer::span::Span;
+use crate::lexer::token::Tok;
 use crate::{
     BlockNode, ExprRef, Handle, IfNode, ItemRef, ModKind, ModifierNode, ModuleNode, ParamRef,
     PatRef, StmtRef, TyRef, Vis,
 };
-use rut_lexer::span::Span;
-use rut_lexer::token::Tok;
 
 use crate::parser::expr::{AtomFrame, ExprFrame, ExprMode, FStrFrame, LambdaFrame};
 use crate::parser::item::{

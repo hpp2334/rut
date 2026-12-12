@@ -160,7 +160,7 @@ impl Vm {
     /// f64); int→float rounds (unsigned sources read bit 63 as
     /// magnitude); float→float rounds.
     pub(super) fn convert(&self, v: Slot, from: PrimTy, to: PrimTy) -> Result<Slot, Trap> {
-        use rut_core::types::PrimTy::*;
+        use rut_ir::types::PrimTy::*;
         let (fp, tp) = (from, to);
         Ok(match (fp.is_float(), tp.is_float()) {
             (false, false) => Slot::int(trunc_to(unsafe { v.i }, tp)),

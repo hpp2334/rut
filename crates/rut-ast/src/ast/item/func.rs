@@ -12,10 +12,10 @@ use crate::ast::item::record::{
 };
 use crate::ast::item::{ItemRef, Vis};
 use crate::ast::ty::TyRef;
+use crate::lexer::span::Span;
 use crate::slot_alloc;
 use crate::Name;
-use rut_core::IdentId;
-use rut_lexer::span::Span;
+use rut_ir::IdentId;
 
 /// `pub(..)? async? entry? fn Name<..>(params) -> T { body }` — or
 /// the crossing signature (`host fn f(..);`): one node per kind; the

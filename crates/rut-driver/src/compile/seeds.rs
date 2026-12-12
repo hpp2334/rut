@@ -20,19 +20,19 @@ pub(crate) struct Seeds<'a> {
 /// the first group's ids.
 #[derive(Clone)]
 pub(crate) struct SeedGroup<'a> {
-    pub(crate) rows: Vec<((rut_core::ScopeId, u32), rut_core::types::RutType)>,
+    pub(crate) rows: Vec<((rut_ir::ScopeId, u32), rut_ir::types::RutType)>,
     /// the requesting unit's spec — the carried rows' home (the
     /// carried-member law's mirror owner anchor)
     pub(crate) requester: String,
-    pub(crate) names: &'a rut_core::Interner,
+    pub(crate) names: &'a rut_ir::Interner,
     /// `(decl name text, args in the registered blocks' id space, the
     /// method names whose bodies this request needs — empty for a
     /// plain type instantiation)`
-    pub(crate) insts: Vec<(String, Vec<rut_core::types::TypeId>, Vec<String>)>,
+    pub(crate) insts: Vec<(String, Vec<rut_ir::types::TypeId>, Vec<String>)>,
 
     /// `(fn name text, type arguments)` — the generic fn bodies whose
     /// mirrors this requester calls
-    pub(crate) fns: Vec<(String, Vec<rut_core::types::TypeId>)>,
+    pub(crate) fns: Vec<(String, Vec<rut_ir::types::TypeId>)>,
     /// the requester's declared-conformance rows as `(type name text,
     /// interface name text)` — the carried-row proof crosses with the
     /// seed block so the owner's mirror body can read it

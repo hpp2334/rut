@@ -48,8 +48,8 @@ fn graph(modules: &[(&str, &str)]) -> rut_driver::GraphOutput {
     {
         Ok(c) => c.graph,
         Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
+            diags: vec![rut_ast::lexer::diag::Diag::new(
+                rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
             )],
             program: None,
@@ -68,7 +68,7 @@ fn run_main(modules: &[(&str, &str)]) -> i32 {
             .collect::<Vec<_>>()
             .join("\n")
     );
-    let prog = rut_core::link::flatten(g.program.expect("program"));
+    let prog = rut_driver::link::flatten(g.program.expect("program"));
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(prog))
         .hosts(rut_vm::interp::HostRegistry::new())

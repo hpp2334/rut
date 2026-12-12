@@ -960,8 +960,8 @@ fn inf_is_the_infinity_float_literal() {
     // f64 always (D1, the family end-to-end); `-inf` is unary
     // negation on it (folded at the const lowering), and `inf` as a
     // NAME stays a plain ident — only expression position folds
+    use rut_ast::lexer::token::FloatSuffix;
     use rut_ast::{ExprRef, Lit, StmtRef, UnOp};
-    use rut_lexer::token::FloatSuffix;
 
     let (doc, diags) = parse("fn f() -> nil { let a = inf; let b = -inf; }", Mode::Impl);
     let ast = doc.ast();
@@ -1010,8 +1010,8 @@ fn nan_is_the_nan_float_literal() {
     // `nan` is the `inf` twin: the identifier folds in EXPRESSION
     // position to the f64 NaN literal, `-nan` is ordinary unary
     // negation, and `nan` as a NAME stays a plain ident
+    use rut_ast::lexer::token::FloatSuffix;
     use rut_ast::{ExprRef, Lit, StmtRef, UnOp};
-    use rut_lexer::token::FloatSuffix;
 
     let (doc, diags) = parse("fn f() -> nil { let a = nan; let b = -nan; }", Mode::Impl);
     let ast = doc.ast();

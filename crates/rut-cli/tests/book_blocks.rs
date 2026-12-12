@@ -165,7 +165,7 @@ fn book_blocks_compile_and_run() {
             if !compiled.graph.diags.is_empty() {
                 failures.push(format!(
                     "{rel}#{n}: diags:\n{}",
-                    rut_lexer::diag::render_diags(&body, &compiled.graph.diags)
+                    rut_ast::lexer::diag::render_diags(&body, &compiled.graph.diags)
                 ));
                 continue;
             }

@@ -206,7 +206,7 @@ fn locate_ty_head(w: &World, file: FileId, head: Option<String>) -> Vec<DefLocat
 /// the name the cursor's classification rode — the name lanes' key
 /// for typeDefinition. A member position names no bare name (the
 /// member token is not a name-lane key); a use edge neither.
-fn cursor_name(w: &World, file: FileId, c: &Cursor) -> Option<rut_core::IdentId> {
+fn cursor_name(w: &World, file: FileId, c: &Cursor) -> Option<rut_ir::IdentId> {
     let ast = w.file(file).doc.ast();
     match c {
         Cursor::Decl(d) => match d {

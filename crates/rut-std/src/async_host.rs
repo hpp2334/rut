@@ -35,7 +35,7 @@
 use rut_vm::interp::{HostPkg, Vm};
 use rut_vm::{OpaqueRef, Slot, Trap, TrapKind};
 
-use rut_core::async_frame as af;
+use rut_ir::async_frame as af;
 
 /// The sleep mint's seal type: the rut-side `Future<nil>` CLASS spelling
 /// (`core`'s `future.rut`), so this exact name is what `sleep`'s
@@ -51,8 +51,7 @@ const FUTURE_NIL_OBJ: &str = "Future<nil>";
 /// `sym.rs`'s `WELL_KNOWN` table.)
 fn answer_spelling(vm: &Vm, ty: u32) -> String {
     let n = vm.prog.type_name(ty).to_string();
-    if matches!(vm.prog.types.kind(ty), rut_core::types::TyKind::Opt { .. }) && !n.starts_with('?')
-    {
+    if matches!(vm.prog.types.kind(ty), rut_ir::types::TyKind::Opt { .. }) && !n.starts_with('?') {
         return format!("?{n}");
     }
     n
@@ -119,7 +118,7 @@ fn child_frame(vm: &Vm, child: Slot, what: &str) -> Result<Slot, Trap> {
 // ---- the structured-competition bodies (select2 / select_all / completer)
 //
 // The frames are the compiler-minted competition frames
-// (`rut-core/async_frame`): the standard engine layout plus the child
+// (`rut-ir/async_frame`): the standard engine layout plus the child
 // slots, the ANSWER lane carrying the COMPOSITE (`Either2<A, B>`, the
 // `(u32, T)` tuple, or the plain answer). Names derive on BOTH sides
 // from the same spellings — the compiler from the wrapper's type
@@ -130,7 +129,7 @@ fn child_frame(vm: &Vm, child: Slot, what: &str) -> Result<Slot, Trap> {
 /// for the competition frames, the fn's return for a woven frame).
 fn answer_ty_of(vm: &Vm, frame_ty: u32) -> Result<u32, Trap> {
     match vm.prog.types.kind(frame_ty) {
-        rut_core::types::TyKind::Data { fields } => fields
+        rut_ir::types::TyKind::Data { fields } => fields
             .get(af::ANSWER_FIELD as usize)
             .map(|f| f.ty)
             .ok_or_else(|| {
@@ -179,11 +178,11 @@ fn cancel_child(vm: &mut Vm, child: Slot) {
 /// primitive copies its bits. The minted box's reference transfers to
 /// the caller. A non-nullable field stores raw.
 fn box_answer_for_field(vm: &Vm, field_ty: u32, raw: Slot) -> Result<Slot, Trap> {
-    let rut_core::types::TyKind::Opt { elem } = vm.prog.types.kind(field_ty) else {
+    let rut_ir::types::TyKind::Opt { elem } = vm.prog.types.kind(field_ty) else {
         return Ok(raw);
     };
     let elem = *elem;
-    let is_fn = matches!(vm.prog.types.kind(elem), rut_core::types::TyKind::Fn { .. });
+    let is_fn = matches!(vm.prog.types.kind(elem), rut_ir::types::TyKind::Fn { .. });
     if (vm.prog.types.repr_of(elem).is_ref() || is_fn) && !unsafe { raw.r.is_null() } {
         vm.retain(raw);
     }
@@ -198,7 +197,7 @@ fn settle_select2(vm: &Vm, frame: Slot, idx: u32, winner: Slot) -> Result<(), Tr
     let sel_ty = vm.value_ty(frame);
     let composite = answer_ty_of(vm, sel_ty)?;
     let field_ty = match vm.prog.types.kind(composite) {
-        rut_core::types::TyKind::Data { fields } => {
+        rut_ir::types::TyKind::Data { fields } => {
             let nfields = fields.len();
             let fty = fields.get(idx as usize).map(|f| f.ty);
             (nfields, fty)
@@ -214,7 +213,7 @@ fn settle_select2(vm: &Vm, frame: Slot, idx: u32, winner: Slot) -> Result<(), Tr
     let ans = vm
         .record_field(winner, af::ANSWER_FIELD as usize)
         .unwrap_or(Slot::null());
-    let boxed = box_answer_for_field(vm, field_ty.1.unwrap_or(rut_core::types::TY_NIL), ans)?;
+    let boxed = box_answer_for_field(vm, field_ty.1.unwrap_or(rut_ir::types::TY_NIL), ans)?;
     vm.set_record_field(either2, idx as usize, boxed);
     // the box's mint reference transfers to the either2 field's own (the
     // store retained); this body holds none
@@ -252,7 +251,7 @@ fn mint_select2(vm: &Vm, a: Slot, b: Slot) -> Result<OpaqueRef, Trap> {
     let fut_obj = find_ty(vm, &format!("Future<{composite}>"))?;
     let ckpt = find_ty(vm, af::SELECT_CKPT)?;
     let nfields = match vm.prog.types.kind(frame_ty) {
-        rut_core::types::TyKind::Data { fields } => fields.len(),
+        rut_ir::types::TyKind::Data { fields } => fields.len(),
         _ => {
             return Err(Trap::new(
                 TrapKind::Invalid,
@@ -309,7 +308,7 @@ pub fn pkg() -> HostPkg {
         // awaiter, pending, answer, ms) — the ANSWER lane joined the
         // engine layout, so the count reads the type, never a literal
         let nfields = match vm.prog.types.kind(frame_ty) {
-            rut_core::types::TyKind::Data { fields } => fields.len(),
+            rut_ir::types::TyKind::Data { fields } => fields.len(),
             _ => return Err(rut_vm::Trap::new(
                 rut_vm::TrapKind::Invalid,
                 "async engine: the sleep frame type is not a record",
@@ -478,7 +477,7 @@ pub fn pkg() -> HostPkg {
         let fut_obj = find_ty(vm, &format!("Future<(u32, {t_ans})>"))?;
         let ckpt = find_ty(vm, af::SELECT_ALL_CKPT)?;
         let nfields = match vm.prog.types.kind(frame_ty) {
-            rut_core::types::TyKind::Data { fields } => fields.len(),
+            rut_ir::types::TyKind::Data { fields } => fields.len(),
             _ => return Err(Trap::new(TrapKind::Invalid, "async engine: the select-all frame type is not a record")),
         };
         let frame = vm.alloc_zeroed_record(frame_ty, nfields)?;
@@ -577,7 +576,7 @@ pub fn pkg() -> HostPkg {
         let fut_obj = find_ty(vm, &format!("Future<{struct_ans}>"))?;
         let ckpt = find_ty(vm, af::COMPLETER_CKPT)?;
         let nfields = match vm.prog.types.kind(frame_ty) {
-            rut_core::types::TyKind::Data { fields } => fields.len(),
+            rut_ir::types::TyKind::Data { fields } => fields.len(),
             _ => return Err(Trap::new(TrapKind::Invalid, "async engine: the completer frame type is not a record")),
         };
         let frame = vm.alloc_zeroed_record(frame_ty, nfields)?;
@@ -641,7 +640,7 @@ fn settle_select_all(vm: &Vm, frame: Slot, idx: u32, winner: Slot) -> Result<(),
     let sel_ty = vm.value_ty(frame);
     let composite = answer_ty_of(vm, sel_ty)?;
     let nfields = match vm.prog.types.kind(composite) {
-        rut_core::types::TyKind::Data { fields } => fields.len(),
+        rut_ir::types::TyKind::Data { fields } => fields.len(),
         _ => {
             return Err(Trap::new(
                 TrapKind::Invalid,

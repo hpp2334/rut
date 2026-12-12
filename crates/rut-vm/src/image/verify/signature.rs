@@ -1,7 +1,7 @@
 //! The signature lane: every declared type id in a function's signature
 //! (registers, params, return) must name a real table row — the image's
 //! ref scans index the table with all of them.
-use rut_core::binary::FuncCode;
+use rut_ir::binary::FuncCode;
 
 pub(super) fn check(f: &FuncCode, ntypes: u32) -> Result<(), String> {
     for (i, &t) in f.regs.iter().enumerate() {

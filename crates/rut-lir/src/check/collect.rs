@@ -3,7 +3,7 @@
 //! arrays; body methods enter the instantiation queue eagerly.
 
 use super::*;
-use rut_core::binary::IfaceDesc;
+use rut_ir::binary::IfaceDesc;
 
 impl<'a> Ctx<'a> {
     // ---- collection ----
@@ -121,7 +121,7 @@ impl<'a> Ctx<'a> {
                     // the engine's; the grammar's one spelling is
                     // `intrinsic primitive`.
                     if self.gate_intrinsic_pkg(it.span(self.ast)) {
-                        if !rut_core::binary::is_boot_primitive(pname) {
+                        if !rut_ir::binary::is_boot_primitive(pname) {
                             self.err(
                                 d.name.span,
                                 format!(
@@ -152,7 +152,7 @@ impl<'a> Ctx<'a> {
                                     continue;
                                 };
                                 let mname = mh.get(self.ast).name.ident;
-                                if !rut_core::binary::is_lowered_prim_member(pname, mname) {
+                                if !rut_ir::binary::is_lowered_prim_member(pname, mname) {
                                     self.err(
                                         mh.span(self.ast),
                                         format!(
@@ -573,7 +573,7 @@ impl<'a> Ctx<'a> {
     }
 
     /// The AST member dial → the descriptor row's spelling
-    /// ([`rut_core::types::FieldVis`]; rut-core has no AST dep, so the
+    /// ([`rut_ir::types::FieldVis`]; rut-ir has no AST dep, so the
     /// row carries this enum and the conversion lives at this
     /// boundary). A host struct crosses by construction
     /// ([`Linkage::forces_pub`]): its fields stamp `Pub` regardless of
@@ -803,7 +803,7 @@ impl<'a> Ctx<'a> {
             methods: vec![],
         };
         for (mname, ptys, rty, is_async) in tms {
-            desc.methods.push(rut_core::binary::IfaceMethod {
+            desc.methods.push(rut_ir::binary::IfaceMethod {
                 name: mname,
                 params: ptys,
                 ret: rty.unwrap_or(TY_NIL),
@@ -925,7 +925,7 @@ impl<'a> Ctx<'a> {
                 }
             }
             let rty = md.ret.map(|r| self.resolve_iface_sig_ty(r, id, &subst));
-            desc.methods.push(rut_core::binary::IfaceMethod {
+            desc.methods.push(rut_ir::binary::IfaceMethod {
                 name: md.name.ident,
                 params: ptys,
                 ret: rty.unwrap_or(TY_NIL),
@@ -1147,7 +1147,7 @@ impl<'a> Ctx<'a> {
         // instantiation travels, the key says whose it is — link unifies
         // rows sharing it into ONE program-wide instantiation
         let owner = self.intern(&self.owner_of_data(data));
-        self.ledger_types.push(rut_core::binary::InstTy {
+        self.ledger_types.push(rut_ir::binary::InstTy {
             owner,
             decl: data,
             args: args.clone(),
@@ -1226,7 +1226,7 @@ impl<'a> Ctx<'a> {
         // a `class` has no outside literal — the gate names the mirror row
 
         let owner = self.intern(&g.owner);
-        self.ledger_types.push(rut_core::binary::InstTy {
+        self.ledger_types.push(rut_ir::binary::InstTy {
             owner,
             decl: data,
             args: args.clone(),

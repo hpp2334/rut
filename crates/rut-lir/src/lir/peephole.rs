@@ -15,8 +15,8 @@
 //! are left alone — their retain/release is not yet provably removable.
 
 use super::Pools;
-use rut_core::ops::*;
-use rut_core::types::Repr;
+use rut_ir::ops::*;
+use rut_ir::types::Repr;
 use std::collections::HashMap;
 
 /// A pass-step's outcome: the reworked code plus its span/pos maps and
@@ -28,8 +28,8 @@ pub(crate) fn run(
     mut code: Vec<Op>,
     mut spans: Vec<(u32, u32)>,
     mut pools: Pools,
-    types: &rut_core::types::TypeTable,
-    regs: &[rut_core::types::TypeId],
+    types: &rut_ir::types::TypeTable,
+    regs: &[rut_ir::types::TypeId],
 ) -> (Vec<Op>, Vec<(u32, u32)>, Pools) {
     // a handful of rounds catches chains (a copy feeding a copy)
     for _ in 0..6 {
@@ -60,7 +60,7 @@ pub(crate) fn run(
 /// substituted types would emit (the store elision + the deref fold —
 /// the two repr-keyed windows; the copy/forward/fuse passes are
 /// type-independent and already ran at pack).
-pub fn refold_optprim(fc: &mut rut_core::binary::FuncCode, tt: &rut_core::types::TypeTable) {
+pub fn refold_optprim(fc: &mut rut_ir::binary::FuncCode, tt: &rut_ir::types::TypeTable) {
     // the substituted register types: a template `MovRef` whose DST reg
     // carries a prim type is the fresh compile's `Mov` copy (the
     // placeholder rows are ref-repr, so the template emitter spelled
@@ -72,9 +72,9 @@ pub fn refold_optprim(fc: &mut rut_core::binary::FuncCode, tt: &rut_core::types:
             tt.kind(
                 regs.get(dst as usize)
                     .copied()
-                    .unwrap_or(rut_core::types::TY_NIL)
+                    .unwrap_or(rut_ir::types::TY_NIL)
             ),
-            rut_core::types::TyKind::Prim(_)
+            rut_ir::types::TyKind::Prim(_)
         )
     };
     let mut pools = Pools {
@@ -497,8 +497,8 @@ fn fuse_once(
     code: Vec<Op>,
     spans: Vec<(u32, u32)>,
     pools: &mut Pools,
-    types: &rut_core::types::TypeTable,
-    regs: &[rut_core::types::TypeId],
+    types: &rut_ir::types::TypeTable,
+    regs: &[rut_ir::types::TypeId],
 ) -> (Vec<Op>, Vec<(u32, u32)>, bool) {
     let n = code.len();
     if n < 2 {
@@ -569,9 +569,9 @@ fn fuse_once(
         // fusing it would emit a field-array op over a non-record
         // register, which the verifier rejects.
         let field_is_array = match regs.get(obj as usize).map(|&t| types.kind(t)) {
-            Some(rut_core::types::TyKind::Data { fields }) => fields
+            Some(rut_ir::types::TyKind::Data { fields }) => fields
                 .get(field as usize)
-                .is_some_and(|f| matches!(types.kind(f.ty), rut_core::types::TyKind::Array { .. })),
+                .is_some_and(|f| matches!(types.kind(f.ty), rut_ir::types::TyKind::Array { .. })),
             _ => false,
         };
         if !field_is_array {

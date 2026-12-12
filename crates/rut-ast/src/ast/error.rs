@@ -10,8 +10,8 @@
 //! (FENCED); LEX damage → a root-level ErrorNode. An ErrorNode is a
 //! marked wrapper, never a fake construct.
 
-use rut_lexer::diag::Diag;
-use rut_lexer::span::Span;
+use crate::lexer::diag::Diag;
+use crate::lexer::span::Span;
 
 #[derive(Clone, Debug)]
 pub struct ErrorNode {

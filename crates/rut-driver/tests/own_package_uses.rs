@@ -144,8 +144,8 @@ fn graph_of(pkgs: Vec<rut_driver::Pkg>, root: &str) -> rut_driver::GraphOutput {
     {
         Ok(c) => c.graph,
         Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
+            diags: vec![rut_ast::lexer::diag::Diag::new(
+                rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
             )],
             program: None,
@@ -160,7 +160,7 @@ fn msgs(g: &rut_driver::GraphOutput) -> Vec<String> {
 /// The rendered arrow for a root-file diag: the diag's file is the
 /// spec, the source under it is the app's own text.
 fn rendered(src: &str, g: &rut_driver::GraphOutput) -> String {
-    rut_lexer::diag::render_diags_grouped(
+    rut_ast::lexer::diag::render_diags_grouped(
         &g.diags,
         &BTreeMap::from([("app".to_string(), src)]),
         None,
@@ -170,7 +170,7 @@ fn rendered(src: &str, g: &rut_driver::GraphOutput) -> String {
 /// Compile, link, verify, and run `main` — the answer back.
 fn run_main(g: rut_driver::GraphOutput, expected: i64) {
     assert!(g.diags.is_empty(), "zero diagnostics: {:?}", msgs(&g));
-    let flat = rut_core::link::flatten(g.program.expect("linked program"));
+    let flat = rut_driver::link::flatten(g.program.expect("linked program"));
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),

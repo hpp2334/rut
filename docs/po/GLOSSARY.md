@@ -281,3 +281,4 @@ context; after that, use the zh-CN rendering alone.
 | typeof | `typeof` | stays code；`typeof e` stays code（类型位置操作符：type-checked but never evaluated → 被检查但从不求值；与 JS 的取值 `typeof` 无关） |
 | dead-arm pruning | 死分支剪除 | the if lowerings drop the folded condition's dead arm（arm → 分支）；the dead arm neither compiles nor typechecks → 死分支既不编译也不类型检查；live arm → 活分支 |
 | the static type question | 静态类型问题 | `typeid T == typeid U` 是它的唯一拼法；the erased question → 擦除后的问题（`opaque::downcast<T>`）；erasure box → 擦除盒 |
+| pass (compiler) | 编译遍 | 管线的一次完整穿过——the link pass → 链接遍；multi-pass → 多遍；勿译作"通过"（动词 pass 才是） |

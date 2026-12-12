@@ -158,7 +158,7 @@ fn setup(src: &str) -> (Vm, Rc<RefCell<Vec<String>>>, Rc<Fixture>) {
         compiled.graph.diags
     );
     let prog = compiled.graph.program.expect("linked program");
-    let flat = rut_core::link::flatten(prog);
+    let flat = rut_driver::link::flatten(prog);
     let sink = Rc::new(RefCell::new(Vec::<String>::new()));
     let sink2 = sink.clone();
     let ctx = program_of(&pkgs).host_pkg_ctx();
@@ -654,7 +654,7 @@ entry fn main() -> nil {
         compiled.graph.diags
     );
     let prog = compiled.graph.program.expect("linked program");
-    let flat = rut_core::link::flatten(prog);
+    let flat = rut_driver::link::flatten(prog);
     let sink = Rc::new(RefCell::new(Vec::<String>::new()));
     let sink2 = sink.clone();
     let ctx = program_of(&pkgs).host_pkg_ctx();
@@ -771,7 +771,7 @@ fn threaded_session(app: &str) -> (Vm, Rc<RefCell<Vec<String>>>) {
         compiled.graph.diags
     );
     let prog = compiled.graph.program.expect("linked program");
-    let flat = rut_core::link::flatten(prog);
+    let flat = rut_driver::link::flatten(prog);
     let sink = Rc::new(RefCell::new(Vec::<String>::new()));
     let sink2 = sink.clone();
     let ctx = program_of(&pkgs).host_pkg_ctx();

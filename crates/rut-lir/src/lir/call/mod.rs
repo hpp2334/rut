@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::check::TcResult;
-use rut_core::sym;
+use rut_ir::sym;
 
 // ============ part 3: calls & members ============
 
@@ -34,7 +34,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         callee: ExprRef,
         args: Vec<ExprRef>,
         expected: Option<TypeId>,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<TypeId> {
         let _ = node;
         // fn-typed local call: `f(x)` where f is a param/local of fn type
@@ -146,7 +146,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         name: IdentId,
         generics: &[TyRef],
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> Option<TcResult<TypeId>> {
         if name != sym::IS_SAME_TYPE {
             return None;
@@ -179,7 +179,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         freg: u16,
         args: Vec<ExprRef>,
         _expected: Option<TypeId>,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<TypeId> {
         let (ptys, ret) = match self.ctx.types.kind(self.regs[freg as usize]).clone() {
             TyKind::Fn { params, ret } => (params, ret),
@@ -242,7 +242,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         segs: Vec<PathSeg>,
         args: Vec<ExprRef>,
         expected: Option<TypeId>,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<TypeId> {
         if segs.len() == 2 {
             // the qualified call (`layout::mk(..)`) rides FIRST: the
@@ -782,7 +782,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         segs: &[PathSeg],
         leaf: IdentId,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) {
         let mut fix = String::new();
         for s in segs {
@@ -820,8 +820,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         generics: &[TyRef],
         args: &[ExprRef],
         expected: Option<TypeId>,
-        sp: rut_lexer::span::Span,
-        member_span: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
+        member_span: rut_ast::lexer::span::Span,
     ) -> Option<TcResult<TypeId>> {
         if segs.is_empty() || !segs[0].generics.is_empty() {
             return None; // generics on a non-module segment: not a mod path
@@ -1001,7 +1001,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         generics: &[TyRef],
         args: &[ExprRef],
         expected: Option<TypeId>,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> Option<TcResult<TypeId>> {
         // the manifest gate rides FIRST: a qualified `core::reflect::..`
         // head with no `use` line is the same per-pkg gate the use
@@ -1210,7 +1210,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             let msg = self.ctx.impl_refusal(from, iface_id);
             self.ctx
-                .err(rut_lexer::span::Span::new(self.span, self.span), msg);
+                .err(rut_ast::lexer::span::Span::new(self.span, self.span), msg);
             return false;
         }
         false
@@ -1323,7 +1323,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// The boxed pass behind [`Self::widens_val`].
     fn widen_boxed(&mut self, node: ExprRef, from: TypeId, to_if: u32) -> bool {
         let origins = self.origins_of_expr(node);
-        let sp = rut_lexer::span::Span::new(self.span, self.span);
+        let sp = rut_ast::lexer::span::Span::new(self.span, self.span);
         if origins.is_empty() {
             self.ctx.err(sp, format!(
                 "`{}` does not implement `{}` — the value's concrete origin is untracked (the origin law)",

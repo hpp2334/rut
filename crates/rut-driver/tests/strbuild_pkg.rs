@@ -63,7 +63,7 @@ fn vm_with_heap(heap_limit_bytes: u64) -> Vm {
             .collect::<Vec<_>>()
             .join("\n")
     );
-    let flat = rut_core::link::flatten(g.graph.program.expect("linked program"));
+    let flat = rut_driver::link::flatten(g.graph.program.expect("linked program"));
     let limits = Limits {
         fuel: Some(50_000_000),
         heap_limit_bytes: Some(heap_limit_bytes),

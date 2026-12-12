@@ -1,8 +1,8 @@
 //! Operand helpers: the register/type operand scanners, the baked-repr
 //! check, and the layout law's spelling comparison.
-use rut_core::binary::FuncCode;
-use rut_core::ops::Op;
-use rut_core::types::{Repr, TyKind};
+use rut_ir::binary::FuncCode;
+use rut_ir::ops::Op;
+use rut_ir::types::{Repr, TyKind};
 
 /// Is `repr` a legal baked element representation for an array op over
 /// elements of type `ety`? Either the plain resolution
@@ -12,12 +12,12 @@ use rut_core::types::{Repr, TyKind};
 /// A refinement onto a non-`?prim` element, or a payload-prim mismatch,
 /// is a miscompile and must fail verification.
 pub(super) fn elem_repr_ok(
-    types: &rut_core::types::TypeTable,
+    types: &rut_ir::types::TypeTable,
     ety: u32,
     repr: Repr,
     is_store: bool,
 ) -> bool {
-    if rut_core::types::arr_elem_repr(types, ety) == repr {
+    if rut_ir::types::arr_elem_repr(types, ety) == repr {
         return true;
     }
     let Some(p) = repr.opt_prim() else {
@@ -47,8 +47,8 @@ pub(super) fn elem_repr_ok(
 /// the nested rows' ids — `Fn { params: [141] }` vs `[152]` for one
 /// spelling — which is why the walk is structural.)
 pub(crate) fn spelling_same(
-    types: &rut_core::types::TypeTable,
-    interner: &rut_core::Interner,
+    types: &rut_ir::types::TypeTable,
+    interner: &rut_ir::Interner,
     a: u32,
     b: u32,
 ) -> bool {
@@ -59,8 +59,8 @@ pub(crate) fn spelling_same(
 }
 
 fn kind_same(
-    types: &rut_core::types::TypeTable,
-    interner: &rut_core::Interner,
+    types: &rut_ir::types::TypeTable,
+    interner: &rut_ir::Interner,
     a: u32,
     b: u32,
     depth: u32,
@@ -247,15 +247,15 @@ pub(super) fn regs_of(op: &Op, f: &FuncCode) -> Vec<u16> {
         Op::Br { cond, .. } => push(*cond),
         Op::BrTable { idx, .. } => push(*idx),
         Op::Call { dst, .. } | Op::CallI { dst, .. } | Op::CallFn { dst, .. } => {
-            if *dst != rut_core::ops::NOREG {
+            if *dst != rut_ir::ops::NOREG {
                 v.push(*dst);
             }
         }
         Op::CallNat { recv, dst, .. } => {
-            if *recv != rut_core::ops::NOREG {
+            if *recv != rut_ir::ops::NOREG {
                 v.push(*recv);
             }
-            if *dst != rut_core::ops::NOREG {
+            if *dst != rut_ir::ops::NOREG {
                 v.push(*dst);
             }
         }

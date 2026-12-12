@@ -8,7 +8,7 @@ type ExternInherentHit = (usize, usize, Vec<(IdentId, TypeId)>, Option<IdentId>)
 
 use crate::lir::slice::SliceSource;
 use crate::lir::*;
-use rut_core::sym;
+use rut_ir::sym;
 
 impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn compile_method(
@@ -18,7 +18,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         generics: Vec<TyRef>,
         args: Vec<ExprRef>,
         expected: Option<TypeId>,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<TypeId> {
         // `Method` is VALUE access now: `::` builds name-resolution paths
         // (`bytes::from(..)`, `Color::to_int(c)`, `Circle::new(..)`, namespace
@@ -485,7 +485,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // the float math surface (the primitive law): `x.sqrt()` on
             // an `f64`/`f32` receiver — ambient like the integers'
             // numeric methods, lowered to the per-width `Nat` off the
-            // ONE table (`rut_core::binary::float_member`), the width
+            // ONE table (`rut_ir::binary::float_member`), the width
             // riding the receiver. The receiver is compiled once above;
             // its register is reused, so a side-effecting receiver
             // still evaluates exactly once.
@@ -495,7 +495,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 } else {
                     sym::F64
                 };
-                let Some(nat) = rut_core::binary::float_member(prim_id, name) else {
+                let Some(nat) = rut_ir::binary::float_member(prim_id, name) else {
                     let who = recv_name(self.ctx, recv);
                     self.ctx.err(sp, format!(
                         "`{}` has no method `{}` — its members are the float math surface: sqrt/floor/ceil/round/trunc/exp/ln/log2/log10/sin/cos/tan/asin/acos/atan/sinh/cosh/tanh/abs/signum/pow/atan2/hypot/copysign/fma/min/max (compiler-lowered; receiver `{who}`)",
@@ -507,7 +507,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // the signature: the receiver's width is every
                 // argument's width (the arity data rides the table's
                 // lane — `float_member_args`)
-                let want = rut_core::binary::float_member_args(nat) as usize;
+                let want = rut_ir::binary::float_member_args(nat) as usize;
                 if args.len() != want {
                     let call = member_call_shape(self.ctx, name, want);
                     let count = match want {
@@ -1082,7 +1082,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let lo = generics[0].span(self.ctx.ast).lo;
             let hi = generics[generics.len() - 1].span(self.ctx.ast).hi;
             self.ctx.err(
-                rut_lexer::span::Span::new(lo, hi),
+                rut_ast::lexer::span::Span::new(lo, hi),
                 format!(
                     "`{}` takes {} type argument(s), {} given",
                     self.ctx.name(name),
@@ -1099,7 +1099,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// conformance declared (the head's impl list), satisfaction
     /// failures speak at their boundary (the instantiation's
     /// `admit_bounds`, the widening site's check) — this is the residue.
-    pub(crate) fn no_method_error(&mut self, rt: TypeId, name: IdentId, sp: rut_lexer::span::Span) {
+    pub(crate) fn no_method_error(
+        &mut self,
+        rt: TypeId,
+        name: IdentId,
+        sp: rut_ast::lexer::span::Span,
+    ) {
         // the quiet-audit law (receiver silence): the poison row never
         // reaches the residue — every caller lane is guarded upstream;
         // this is the belt to the suspenders

@@ -21,9 +21,9 @@
 //! at the source end sits ON the block span's hi — which the exclusive
 //! containment drops. Such a scope extends one past the source end.
 
-use rut_core::IdentId;
-use rut_lexer::span::Span;
-use rut_lexer::token::Tok;
+use crate::lexer::span::Span;
+use crate::lexer::token::Tok;
+use rut_ir::IdentId;
 
 use crate::{
     BlockNode, ElseBranch, ExprRef, FnNode, Handle, ItemRef, LetStmtNode, MethodRef, ParamRef,

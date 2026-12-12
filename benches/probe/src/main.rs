@@ -211,7 +211,7 @@ fn main() {
         if !compiled.graph.diags.is_empty() {
             print!(
                 "{}",
-                rut_lexer::diag::render_diags(&src, &compiled.graph.diags)
+                rut_ast::lexer::diag::render_diags(&src, &compiled.graph.diags)
             );
             fail("compile failed");
         }

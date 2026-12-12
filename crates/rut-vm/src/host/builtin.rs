@@ -16,7 +16,7 @@
 //! cx rows recover it. `panic` and the codec family are intrinsic fns
 //! lowered by the compiler, never rows here.
 
-use rut_core::async_frame::{CANCELLED_FIELD, STATE_FIELD};
+use rut_ir::async_frame::{CANCELLED_FIELD, STATE_FIELD};
 
 use crate::engine::disposal::DisposeBox;
 use crate::engine::trace::{self, TraceBox};
@@ -26,7 +26,7 @@ use crate::host::pkg::HostPkg;
 use crate::host::Opaque;
 
 /// The package's registration scope — the manifest name.
-pub(crate) const SCOPE: &str = rut_core::sym::ENGINE_PKG;
+pub(crate) const SCOPE: &str = rut_ir::sym::ENGINE_PKG;
 
 /// The `capture_stacktrace` row: one raw frame walk sealed in a
 /// `TraceBox`.

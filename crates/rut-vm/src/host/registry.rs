@@ -12,7 +12,7 @@
 use std::any::Any;
 use std::collections::{BTreeMap, HashMap};
 
-use rut_core::types::TypeId;
+use rut_ir::types::TypeId;
 
 use crate::engine::{Ctx, HostCode};
 use crate::engine::{HostWakes, HostWakesHandle};
@@ -261,7 +261,7 @@ impl HostRegistry {
 }
 /// Name a boot-table type id for a panic message (ids are stable).
 fn host_ty_name(t: TypeId) -> String {
-    use rut_core::types::*;
+    use rut_ir::types::*;
     match t {
         TY_NIL => "nil",
         TY_BOOL => "bool",
@@ -281,9 +281,9 @@ fn host_ty_name(t: TypeId) -> String {
         // the answer optionals (the legal-host-returns phase): the
         // boot rows carry their elem's shell name, the
         // `?` shape is named from the CONST
-        rut_core::types::TY_OPT_STR => "?str",
-        rut_core::types::TY_OPT_BYTES => "?bytes",
-        rut_core::types::TY_OPT_OPAQUE => "?opaque",
+        rut_ir::types::TY_OPT_STR => "?str",
+        rut_ir::types::TY_OPT_BYTES => "?bytes",
+        rut_ir::types::TY_OPT_OPAQUE => "?opaque",
         _ => return format!("#{t:?}"),
     }
     .to_string()

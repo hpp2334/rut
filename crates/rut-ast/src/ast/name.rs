@@ -6,7 +6,7 @@
 //! every former `name` + `name_span` sibling pair or anonymous id/span
 //! tuple reads through it (`n.name.ident` / `n.name.span`).
 
-use rut_lexer::span::Span;
+use crate::lexer::span::Span;
 
 /// one name — the interner id and the token's own span, one value
 #[derive(Clone, Copy, Debug)]

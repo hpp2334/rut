@@ -3,16 +3,16 @@
 //! repr-dependent refolds the source owner's recompile re-runs.
 //!
 //! This is the first half of the post-compile chain — instantiate, then
-//! the merge (`rut_core::link`, arithmetic only), then the load gate's
+//! the merge (`crate::link`, arithmetic only), then the load gate's
 //! final verify pass. Everything here serves a consumer's instantiation
 //! requests against the OWNING package: a source owner recompiles with
 //! the requesters' descriptors as seeds (`reseed_source_owner`). It is
 //! pure code motion from the walk ([`super::compiler`]) — the seam, not
 //! a new behavior.
 
+use rut_ast::lexer::diag::Diag;
+use rut_ast::lexer::span::Span;
 use rut_ast::parser::{parse_with_recover, Mode};
-use rut_lexer::diag::Diag;
-use rut_lexer::span::Span;
 
 use super::build_seed_groups;
 use super::compiler::{attribute_diags, GraphCompiler};
@@ -39,8 +39,8 @@ impl<'a> GraphCompiler<'a> {
                 // materialized body), and a scope-packed canon would read
                 // the same request as a new one forever. The text — not
                 // the interner id — crosses compiles.
-                if rut_core::scope_of(a) == rut_core::BOOT_SCOPE {
-                    format!("b{}", rut_core::local_of(a))
+                if rut_ir::scope_of(a) == rut_ir::BOOT_SCOPE {
+                    format!("b{}", rut_ir::local_of(a))
                 } else {
                     prog.interner.name(prog.types.type_at(a).name).to_string()
                 }

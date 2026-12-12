@@ -4,13 +4,13 @@
 //! runs over what this pass collects. Errors are Diags; a module with any
 //! diag stops before emit.
 
+use rut_ast::lexer::diag::Diag;
+use rut_ast::lexer::span::Span;
+use rut_ast::lexer::token::{FloatSuffix, IntSuffix};
 use rut_ast::*;
-use rut_core::binary::{ConstVal, FuncCode, IfaceDesc};
-use rut_core::types::*;
-use rut_core::{sym, Interner};
-use rut_lexer::diag::Diag;
-use rut_lexer::span::Span;
-use rut_lexer::token::{FloatSuffix, IntSuffix};
+use rut_ir::binary::{ConstVal, FuncCode, IfaceDesc};
+use rut_ir::types::*;
+use rut_ir::{sym, Interner};
 
 pub(crate) mod collect;
 mod externs;
@@ -699,7 +699,7 @@ pub struct Ctx<'a> {
     pub host_async: std::collections::HashMap<(String, IdentId), HostAsyncLayout>,
     /// core's primitive numeric methods: method
     /// name → `(receiver prim, lowering id)` — ambient on primitives
-    pub builtin_impls: std::collections::HashMap<IdentId, Vec<(TypeId, rut_core::ops::Intrinsic)>>,
+    pub builtin_impls: std::collections::HashMap<IdentId, Vec<(TypeId, rut_ir::ops::Intrinsic)>>,
     /// used constants (native modules: `calc::PI`):
     /// `(binding file, name)` -> (type, bits) — per-file
     pub extern_consts: std::collections::HashMap<(String, IdentId), (TypeId, u64)>,
@@ -920,8 +920,8 @@ pub struct Ctx<'a> {
     pub seeded_impl_methods: Vec<(String, TypeId, String)>,
     /// the instantiation ledger rows this unit minted (type + fn) —
     /// copied onto the Program for link's unification
-    pub ledger_types: Vec<rut_core::binary::InstTy>,
-    pub ledger_fns: Vec<rut_core::binary::InstFn>,
+    pub ledger_types: Vec<rut_ir::binary::InstTy>,
+    pub ledger_fns: Vec<rut_ir::binary::InstFn>,
     /// The template window (v22): the (parameter, `#<param>` placeholder
     /// row) pairs of the generic decl whose TEMPLATE the pass is
     /// compiling. Inside the window, a bound-member call the placeholder
@@ -1023,7 +1023,7 @@ pub struct ExternInherent {
     pub target: TypeId,
     /// (name, argument types with the receiver excluded, return, fn
     /// local, instance-vs-struct, the method's own generic parameters)
-    pub methods: Vec<rut_core::binary::SurfaceMethod>,
+    pub methods: Vec<rut_ir::binary::SurfaceMethod>,
     /// the type row's v36 linkage flag — an `intrinsic` type's members
     /// lower at the call site from the compiler's table
     pub is_intrinsic: bool,
@@ -1099,7 +1099,7 @@ impl<'a> Ctx<'a> {
     }
 
     /// A module compiled under its own scope.
-    pub fn new_scoped(ast: &'a Ast, scope: rut_core::ScopeId) -> Ctx<'a> {
+    pub fn new_scoped(ast: &'a Ast, scope: rut_ir::ScopeId) -> Ctx<'a> {
         // the interner clones the AST's — every source id resolves
         // identically; synthesized names intern here only.
         let interner = ast.interner().clone();
@@ -1245,7 +1245,7 @@ impl<'a> Ctx<'a> {
         head: IdentId,
         path: &[rut_ast::PathSeg],
     ) -> Option<String> {
-        if self.builtin_reflect || self.name(head) != rut_core::sym::ENGINE_PKG {
+        if self.builtin_reflect || self.name(head) != rut_ir::sym::ENGINE_PKG {
             return None;
         }
         path.iter()
@@ -1817,7 +1817,7 @@ impl<'a> Ctx<'a> {
         &mut self,
         descs: Vec<RutType>,
         names: &Interner,
-        blocks: &[(rut_core::ScopeId, u32)],
+        blocks: &[(rut_ir::ScopeId, u32)],
         tmap: &std::collections::HashMap<u32, u32>,
     ) {
         let mut map: std::collections::HashMap<IdentId, IdentId> = std::collections::HashMap::new();
@@ -1864,9 +1864,9 @@ impl<'a> Ctx<'a> {
     /// the first group's ids), then appends once.
     pub fn stage_seed_rows(
         &mut self,
-        rows: Vec<((rut_core::ScopeId, u32), RutType)>,
+        rows: Vec<((rut_ir::ScopeId, u32), RutType)>,
         source: &Interner,
-    ) -> Vec<((rut_core::ScopeId, u32), RutType)> {
+    ) -> Vec<((rut_ir::ScopeId, u32), RutType)> {
         let mut map: std::collections::HashMap<IdentId, IdentId> = std::collections::HashMap::new();
         let mut re = |interner: &mut Interner, id: IdentId| -> IdentId {
             if id.0 < source.well_known_len() {
@@ -1899,11 +1899,7 @@ impl<'a> Ctx<'a> {
     /// [`Self::use_staged_seed_rows`] for rows already re-interned into
     /// this unit's interner ([`Self::stage_seed_rows`]): append +
     /// register, no re-mapping pass.
-    pub fn use_staged_seed_rows(
-        &mut self,
-        descs: Vec<RutType>,
-        blocks: &[(rut_core::ScopeId, u32)],
-    ) {
+    pub fn use_staged_seed_rows(&mut self, descs: Vec<RutType>, blocks: &[(rut_ir::ScopeId, u32)]) {
         self.types.use_seed_rows(descs, blocks);
     }
 
@@ -1916,7 +1912,7 @@ impl<'a> Ctx<'a> {
     /// real cause is already on the diag list, and a second diagnostic
     /// ("unknown name") would read as a false error for a name the
     /// programmer plainly declared.
-    pub fn poisoned(&self, name: rut_core::IdentId) -> bool {
+    pub fn poisoned(&self, name: rut_ir::IdentId) -> bool {
         self.poisoned.contains(&name)
     }
 
@@ -2099,7 +2095,7 @@ impl<'a> Ctx<'a> {
     /// are excluded — they are minted values, never deferred
     /// instantiations.
     pub fn ty_is_placeholder(&self, t: TypeId) -> bool {
-        use rut_core::async_frame::{CKPT_PREFIX, FRAME_PREFIX, HOST_FRAME_PREFIX};
+        use rut_ir::async_frame::{CKPT_PREFIX, FRAME_PREFIX, HOST_FRAME_PREFIX};
         let Some(row) = self.types.types.get(self.types.dense(t) as usize) else {
             return false;
         };
@@ -2336,7 +2332,7 @@ impl<'a> Ctx<'a> {
     pub fn surface_method_takes_self(
         &self,
         target: TypeId,
-        m: &rut_core::binary::SurfaceMethod,
+        m: &rut_ir::binary::SurfaceMethod,
     ) -> bool {
         let Some(&p0) = m.params.first() else {
             return false;
@@ -2905,7 +2901,7 @@ pub fn float_suffix_ty(s: FloatSuffix) -> TypeId {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rut_core::types::{RutType, TY_I32, TY_I64};
+    use rut_ir::types::{RutType, TY_I32, TY_I64};
 
     /// Two map rows spelling the same `map<K, V>` are one type; a
     /// different value leaf is not.

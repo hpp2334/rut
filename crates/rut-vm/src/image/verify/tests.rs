@@ -2,9 +2,9 @@
 //! and the signature type-id gates (caller and thunk).
 
 use super::verify;
-use rut_core::binary::{FuncCode, Program};
-use rut_core::ops::Op;
-use rut_core::sym::{IdentId, Interner};
+use rut_ir::binary::{FuncCode, Program};
+use rut_ir::ops::Op;
+use rut_ir::sym::{IdentId, Interner};
 
 fn empty_func(name: IdentId, host_id: Option<IdentId>) -> FuncCode {
     FuncCode {
@@ -54,7 +54,7 @@ fn prog_with_call(callee_name: &str, callee_host: Option<&str>) -> Program {
     Program {
         interner,
         funcs: vec![main, callee],
-        types: rut_core::types::TypeTable::boot(),
+        types: rut_ir::types::TypeTable::boot(),
         ..Default::default()
     }
 }
@@ -75,7 +75,7 @@ fn a_call_to_a_bodyless_host_thunk_verifies() {
 
 #[test]
 fn a_signature_type_id_outside_the_table_refuses() {
-    let rows = rut_core::types::TypeTable::boot().types.len();
+    let rows = rut_ir::types::TypeTable::boot().types.len();
     let n = rows as u32;
     let mut prog = prog_with_call("map_new", Some("map_new"));
     prog.funcs[0].regs = vec![n];
@@ -104,7 +104,7 @@ fn a_signature_type_id_outside_the_table_refuses() {
 
 #[test]
 fn a_host_thunk_signature_type_id_outside_the_table_refuses() {
-    let rows = rut_core::types::TypeTable::boot().types.len();
+    let rows = rut_ir::types::TypeTable::boot().types.len();
     let n = rows as u32;
     let mut prog = prog_with_call("map_new", Some("map_new"));
     // the caller's arity matches, so the ONLY thing this pin exercises

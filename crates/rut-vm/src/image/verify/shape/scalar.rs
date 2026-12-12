@@ -1,8 +1,8 @@
 //! Scalar-shape checks: float/int arithmetic, negate, compare, and the
 //! numeric conversion's embedded primitives.
-use rut_core::binary::{FuncCode, Program};
-use rut_core::ops::Op;
-use rut_core::types::TyKind;
+use rut_ir::binary::{FuncCode, Program};
+use rut_ir::ops::Op;
+use rut_ir::types::TyKind;
 
 pub(super) fn check(prog: &Program, f: &FuncCode, op: &Op) -> Result<(), String> {
     match op {

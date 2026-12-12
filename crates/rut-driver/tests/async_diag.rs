@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use rut_driver::Mode;
 
-fn graph_diags(src: &str) -> Vec<rut_lexer::diag::Diag> {
+fn graph_diags(src: &str) -> Vec<rut_ast::lexer::diag::Diag> {
     let program = rut_native::dir_pkgs(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
     )

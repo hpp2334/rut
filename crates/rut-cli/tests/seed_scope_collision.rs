@@ -18,7 +18,7 @@
 
 use std::rc::Rc;
 
-fn compile_graph(modules: &[(&str, &str)]) -> rut_core::binary::Program {
+fn compile_graph(modules: &[(&str, &str)]) -> rut_ir::binary::Program {
     let mut program = rut_driver::Bundle::builder();
     // the hand world declares loosely: every pkg names every other
     // (the law bounds uses by declarations, never declarations by
@@ -52,10 +52,10 @@ fn compile_graph(modules: &[(&str, &str)]) -> rut_core::binary::Program {
             .collect::<Vec<_>>()
             .join("\n")
     );
-    rut_core::link::flatten(g.graph.program.expect("program"))
+    rut_driver::link::flatten(g.graph.program.expect("program"))
 }
 
-fn run_entry(prog: rut_core::binary::Program, entry: &str) -> i32 {
+fn run_entry(prog: rut_ir::binary::Program, entry: &str) -> i32 {
     let mut vm = rut_vm::interp::Vm::builder()
         .program(Rc::new(prog))
         .hosts(rut_vm::interp::HostRegistry::new())

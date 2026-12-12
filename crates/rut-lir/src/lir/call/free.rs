@@ -10,7 +10,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         generics: Vec<TyRef>,
         args: Vec<ExprRef>,
         expected: Option<TypeId>,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<TypeId> {
         let Some(fnode) = self
             .ctx
@@ -248,7 +248,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         mnode: Handle<MethodDeclNode>,
         member_generics: &[TyRef],
         args: Vec<ExprRef>,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<TypeId> {
         // the decl name may be a struct (generics substitute) or an
         // enum (concrete — the empty substitution)

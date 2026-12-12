@@ -137,7 +137,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     ) -> TcResult<u16> {
         match &info.source {
             SliceSource::Array => {
-                let repr = rut_core::types::arr_elem_repr(&self.ctx.types, info.elem);
+                let repr = rut_ir::types::arr_elem_repr(&self.ctx.types, info.elem);
                 let dst = self.new_reg(info.elem);
                 self.emit(
                     Op::ArrGet {
@@ -209,7 +209,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     ) -> TcResult<()> {
         match &info.source {
             SliceSource::Array => {
-                let repr = rut_core::types::arr_elem_repr(&self.ctx.types, info.elem);
+                let repr = rut_ir::types::arr_elem_repr(&self.ctx.types, info.elem);
                 self.emit(
                     Op::ArrSet {
                         arr: recv,

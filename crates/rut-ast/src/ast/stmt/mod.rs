@@ -6,9 +6,9 @@ use crate::ast::error::ErrorNode;
 use crate::ast::expr::{BlockNode, ExprRef};
 use crate::ast::handle::{AnyHandle, Handle};
 use crate::ast::ty::TyRef;
+use crate::lexer::span::Span;
 use crate::slot_alloc;
 use crate::Name;
-use rut_lexer::span::Span;
 
 /// the statement walk surface
 #[derive(Clone, Copy, Debug)]

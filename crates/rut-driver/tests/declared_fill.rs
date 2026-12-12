@@ -88,20 +88,20 @@ fn linked(modules: &[(&str, &str)]) -> rut_driver::Compiled {
     compiled
 }
 
-fn iface_of(p: &rut_core::binary::Program, name: &str) -> Option<u32> {
+fn iface_of(p: &rut_ir::binary::Program, name: &str) -> Option<u32> {
     p.ifaces
         .iter()
         .position(|t| p.name_of(t.name) == name)
         .map(|i| i as u32)
 }
 
-fn type_of(p: &rut_core::binary::Program, name: &str) -> Option<u32> {
+fn type_of(p: &rut_ir::binary::Program, name: &str) -> Option<u32> {
     (0..p.types.types.len() as u32).find(|&i| p.type_name(i) == name)
 }
 
 /// The slot of `member` (by index in the interface's declaration order)
 /// on the global interface `gid`.
-fn slot_of(p: &rut_core::binary::Program, gid: u32, midx: usize) -> Option<u32> {
+fn slot_of(p: &rut_ir::binary::Program, gid: u32, midx: usize) -> Option<u32> {
     p.iface_slots
         .iter()
         .position(|&(r, m)| r == gid && m == midx as u32)

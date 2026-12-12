@@ -5,7 +5,7 @@
 //! chain runs on a deliberately tiny stack: if the backend is not doing
 //! real tail calls, it overflows and the test aborts.
 
-use rut_core::ops::Op;
+use rut_ir::ops::Op;
 use rut_vm_threaded::{Flow, Machine, ThreadOut, ThreadState, T_MOV};
 
 const N: i64 = 5_000_000;

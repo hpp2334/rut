@@ -10,8 +10,8 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use common::{empty, load_path, pkg_named};
-use rut_core::types::{TY_I32, TY_NIL, TY_OPAQUE, TY_STR};
 use rut_driver::Mode;
+use rut_ir::types::{TY_I32, TY_NIL, TY_OPAQUE, TY_STR};
 use rut_vm::OpaqueRef;
 
 const INK_HOST_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut/ink_host");
@@ -323,7 +323,7 @@ fn non_crossing_signatures_refuse_at_load() {
 /// `.d.rut` row — `(OpaqueRef, &str, &str) -> ()`. `second` swaps emit's
 /// second param type to fabricate a runtime drift for the panic tests
 /// (a Rust-side drift cannot compile anymore — decision 7's point).
-fn server_registry(emit_second: Option<rut_core::types::TypeId>) -> rut_vm::interp::HostRegistry {
+fn server_registry(emit_second: Option<rut_ir::types::TypeId>) -> rut_vm::interp::HostRegistry {
     let mut hosts = rut_vm::interp::HostRegistry::new();
     rut_vm::register!(
         hosts,
@@ -341,7 +341,7 @@ fn server_registry(emit_second: Option<rut_core::types::TypeId>) -> rut_vm::inte
         ),
         // a fabricated runtime drift: i64 where the surface declares str
         // (a RUST-side drift cannot compile anymore — that is decision 7)
-        Some(rut_core::types::TY_I64) => rut_vm::register!(
+        Some(rut_ir::types::TY_I64) => rut_vm::register!(
             hosts,
             "server::emit",
             (OpaqueRef, i64, &str) -> (),
@@ -394,7 +394,7 @@ fn a_missing_body_panics_early() {
 #[test]
 #[should_panic(expected = "signature drift")]
 fn a_drifted_signature_panics_early() {
-    use rut_core::types::TY_I64;
+    use rut_ir::types::TY_I64;
     let expected = server_expected();
     // the binding took an i64 where the surface declares a str
     let hosts = server_registry(Some(TY_I64));
@@ -422,13 +422,13 @@ fn an_undeclared_binding_panics_early() {
 fn the_vm_new_join_refuses_an_unbound_thunk() {
     // a program with ONE host thunk; an empty registry cannot boot it —
     // the error names the fn (declared ⊆ bound, at boot)
-    let mut prog = rut_core::binary::Program {
-        types: rut_core::types::TypeTable::boot(),
-        ..rut_core::binary::Program::default()
+    let mut prog = rut_ir::binary::Program {
+        types: rut_ir::types::TypeTable::boot(),
+        ..rut_ir::binary::Program::default()
     };
     let fname = prog.interner.intern("probe");
     let host_key = prog.interner.intern("server::probe");
-    prog.funcs.push(rut_core::binary::FuncCode {
+    prog.funcs.push(rut_ir::binary::FuncCode {
         name: fname,
         params: vec![TY_STR],
         ret: TY_NIL,
@@ -588,7 +588,7 @@ fn a_missing_installer_panics_naming_the_pkg_and_blanket_installs_boot_clean() {
         "{:?}",
         compiled.graph.diags
     );
-    let prog = std::rc::Rc::new(rut_core::link::flatten(
+    let prog = std::rc::Rc::new(rut_driver::link::flatten(
         compiled.graph.program.expect("linked"),
     ));
     let limits = Limits::default();

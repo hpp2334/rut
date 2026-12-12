@@ -6,8 +6,8 @@ use crate::ast::handle::Handle;
 use crate::ast::pat::PatRef;
 use crate::ast::stmt::ElseBranch;
 use crate::ast::ty::TyRef;
+use crate::lexer::span::Span;
 use crate::slot_alloc;
-use rut_lexer::span::Span;
 
 /// `when ( expr ) { arms }` as an expression
 #[derive(Clone, Debug)]

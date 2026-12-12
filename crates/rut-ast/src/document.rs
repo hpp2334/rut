@@ -27,13 +27,13 @@
 //! `src()`/`toks()`/`line_starts()` — the pipeline's own lanes read the
 //! `Source` directly, nothing above this crate touches the storage.
 
+use crate::lexer::diag::Diag;
+use crate::lexer::lexer::{lex_canonical, lex_normalized};
+use crate::lexer::source::{Edit, Source};
+use crate::lexer::span::Span;
+use crate::lexer::splice::{splice_tokens, TokenChange};
+use crate::lexer::token::{Tok, Token};
 use once_cell::sync::OnceCell;
-use rut_lexer::diag::Diag;
-use rut_lexer::lexer::{lex_canonical, lex_normalized};
-use rut_lexer::source::{Edit, Source};
-use rut_lexer::span::Span;
-use rut_lexer::splice::{splice_tokens, TokenChange};
-use rut_lexer::token::{Tok, Token};
 
 use crate::bindings::{self, Binding};
 use crate::parser::{graft_table, parse_item_window, Mode};
@@ -519,10 +519,10 @@ fn remove_subtree(ast: &mut Ast, root: crate::AnyHandle) {
 #[cfg(test)]
 mod tests {
     use super::{Doc, DEEP_MSG};
+    use crate::lexer::source::Edit;
+    use crate::lexer::span::Span;
+    use crate::lexer::token::Tok;
     use crate::parser::Mode;
-    use rut_lexer::source::Edit;
-    use rut_lexer::span::Span;
-    use rut_lexer::token::Tok;
 
     fn doc(src: &str) -> Doc {
         Doc::parse(Mode::Impl, src.to_string())

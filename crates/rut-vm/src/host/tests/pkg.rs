@@ -8,7 +8,7 @@ use crate::host::registry::HostRegistry;
 /// The declared shape of a pkg world: one scope with two rows
 /// (every row the pkg declares MUST be bound by its installer).
 fn two_pkg_ctx() -> HostPkgContext {
-    use rut_core::types::TY_I64;
+    use rut_ir::types::TY_I64;
     let mut ctx = HostPkgContext::default();
     ctx.declare("mathy", "abs", vec![TY_I64], TY_I64);
     ctx.declare("mathy", "neg", vec![TY_I64], TY_I64);
@@ -66,7 +66,7 @@ fn declared_but_unbound_panics_scoped() {
 #[test]
 #[should_panic(expected = "host fn `mathy::abs` signature drift")]
 fn drift_panics_scoped() {
-    use rut_core::types::{TY_I64, TY_STR};
+    use rut_ir::types::{TY_I64, TY_STR};
     let mut ctx = HostPkgContext::default();
     ctx.declare("mathy", "abs", vec![TY_STR], TY_I64); // the decl lies
     let mut hosts = HostRegistry::new();
@@ -88,7 +88,7 @@ fn an_unmounted_scope_merges_inert() {
 #[test]
 fn an_inert_extra_row_rides() {
     // rows the decl does not name are inert extras, never drift
-    use rut_core::types::TY_I64;
+    use rut_ir::types::TY_I64;
     let mut ctx = HostPkgContext::default();
     ctx.declare("mathy", "abs", vec![TY_I64], TY_I64);
     let mut pkg = HostPkg::new("mathy");
@@ -103,7 +103,7 @@ fn the_async_family_matches_the_context_expansion() {
     // `pkg_async_fn!` emits the five-row family; the ctx declares
     // the same expansion, so the install checks it row for row
     use crate::Completer;
-    use rut_core::types::{TY_I32, TY_I64, TY_NIL, TY_OPAQUE};
+    use rut_ir::types::{TY_I32, TY_I64, TY_NIL, TY_OPAQUE};
     let mut ctx = HostPkgContext::default();
     ctx.declare("demo_host", "probe", vec![TY_I64], TY_I64);
     ctx.declare("demo_host", "probe__start", vec![TY_I64], TY_OPAQUE);
@@ -147,7 +147,7 @@ fn the_completer_id_is_clone_shared_and_cell_distinct() {
 fn the_async_abort_form_forwards_too() {
     // the two-closure spelling (start + abort) rides the same emitter
     use crate::Completer;
-    use rut_core::types::{TY_I32, TY_I64, TY_NIL, TY_OPAQUE};
+    use rut_ir::types::{TY_I32, TY_I64, TY_NIL, TY_OPAQUE};
     let mut ctx = HostPkgContext::default();
     ctx.declare("demo_host", "probe", vec![TY_I64], TY_I64);
     ctx.declare("demo_host", "probe__start", vec![TY_I64], TY_OPAQUE);
@@ -178,7 +178,7 @@ fn path_qualified_rows_register_under_the_pkg_scope() {
     // ONCE — `myhost` + `net::connect` → `myhost::net::connect`
     // (the scope prefix is forced here, the anti-cross-injection
     // law untouched)
-    use rut_core::types::{TY_I64, TY_STR};
+    use rut_ir::types::{TY_I64, TY_STR};
     let mut ctx = HostPkgContext::default();
     ctx.declare("myhost", "net::connect", vec![TY_STR], TY_I64);
     ctx.declare("myhost", "net::tls::handshake", vec![TY_I64], TY_I64);
@@ -201,7 +201,7 @@ fn the_async_family_expands_path_qualified() {
     // qualified name (`net::probe__start` et al), matched by the
     // ctx's pre-expanded declaration
     use crate::Completer;
-    use rut_core::types::{TY_I32, TY_I64, TY_NIL, TY_OPAQUE};
+    use rut_ir::types::{TY_I32, TY_I64, TY_NIL, TY_OPAQUE};
     let mut ctx = HostPkgContext::default();
     ctx.declare("myhost", "net::probe", vec![TY_I64], TY_I64);
     ctx.declare("myhost", "net::probe__start", vec![TY_I64], TY_OPAQUE);

@@ -1,6 +1,12 @@
 //! rut-ast — the tree and its grammar, one crate.
 //!
-//! Three modules, one law each:
+//! Four modules, one law each:
+//! - `lexer` — the text/token base: source, token, lexer, span,
+//!   diag, splice. Every frontend stage's vocabulary, and the edit
+//!   pipeline's base: the dirty-path logic (normalization, the token
+//!   splice's window) is `pub(in crate::lexer)` — nobody outside the
+//!   lexer subtree normalize-then-lexes by hand, so spans always
+//!   index text their holder owns.
 //! - `ast` (SEALED `mod`) — PURE STRUCTURE: the typed-arena AST.
 //!   The module is private — the same privacy wall as rut-lsp's
 //!   `doc`: consumers get the flat re-exports at the crate
@@ -35,6 +41,7 @@
 mod ast;
 mod bindings;
 mod document;
+pub mod lexer;
 mod names;
 pub mod parser;
 

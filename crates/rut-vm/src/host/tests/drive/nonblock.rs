@@ -4,7 +4,7 @@
 use super::fixture::HostMachine;
 use crate::engine::{Idle, Wait};
 use crate::testing::bare_vm;
-use rut_core::async_frame as af;
+use rut_ir::async_frame as af;
 use std::time::{Duration, Instant};
 
 /// `Wait::NonBlock` never parks: host-parked work answers

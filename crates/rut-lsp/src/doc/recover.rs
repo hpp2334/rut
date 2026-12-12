@@ -1,7 +1,7 @@
 //! The finalize pass — orders the classifier's output into the LSP
 //! semantic-token contract.
 
-use rut_lexer::span::Span;
+use rut_ast::lexer::span::Span;
 
 use super::legend::TokenType;
 

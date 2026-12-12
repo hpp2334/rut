@@ -2,9 +2,9 @@
 //! `Lit` tag is DATA, not node identity. No six near-empty arenas.
 
 use crate::ast::expr::ExprRef;
+use crate::lexer::span::Span;
+use crate::lexer::token::{FloatSuffix, IntSuffix};
 use crate::slot_alloc;
-use rut_lexer::span::Span;
-use rut_lexer::token::{FloatSuffix, IntSuffix};
 
 #[derive(Clone, Debug)]
 pub struct LitNode {

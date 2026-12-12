@@ -25,7 +25,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use common::{empty, load_path, pack_zip, pkg_named};
-use rut_core::types::{TY_BYTES, TY_I64, TY_OPAQUE, TY_STR};
+use rut_ir::types::{TY_BYTES, TY_I64, TY_OPAQUE, TY_STR};
 
 /// A temp module dir from a manifest + file map (the host_pkgs
 /// fixture shape, nested paths included).
@@ -49,7 +49,7 @@ fn scratch(tag: &str) -> rut_testkit::Scratch {
 /// (params, ret)`, the names path-qualified under the pkg scope.
 fn rows_of(
     pkg: &rut_driver::Pkg,
-) -> BTreeMap<String, (Vec<rut_core::types::TypeId>, rut_core::types::TypeId)> {
+) -> BTreeMap<String, (Vec<rut_ir::types::TypeId>, rut_ir::types::TypeId)> {
     let program = rut_driver::Bundle::builder().pkg(pkg.clone()).build();
     program
         .host_pkg_ctx()
@@ -76,7 +76,7 @@ fn the_default_root_is_discovered_without_an_entry_type() {
     assert!(flat_host.children().is_empty());
     let rows = rows_of(flat_host);
     let mut want = BTreeMap::new();
-    want.insert("ping".to_string(), (vec![], rut_core::types::TY_BOOL));
+    want.insert("ping".to_string(), (vec![], rut_ir::types::TY_BOOL));
     assert_eq!(rows, want, "the one flat row registers as flat_host::ping");
 
     // then the tree: the root declares children, the rows ride
@@ -101,10 +101,7 @@ fn the_default_root_is_discovered_without_an_entry_type() {
     assert_eq!(m.children().keys().collect::<Vec<_>>(), vec!["net"]);
     let rows = rows_of(m);
     let mut want = BTreeMap::new();
-    want.insert(
-        "legacy_ping".to_string(),
-        (vec![], rut_core::types::TY_BOOL),
-    );
+    want.insert("legacy_ping".to_string(), (vec![], rut_ir::types::TY_BOOL));
     want.insert("net::connect".to_string(), (vec![TY_STR], TY_OPAQUE));
     assert_eq!(rows, want, "the rows ride path-qualified: {rows:?}");
 }
@@ -129,7 +126,7 @@ fn a_spelled_entry_type_wins_over_the_default_root() {
     let loaded = load_path(&dir, &empty()).expect("loads");
     let rows = rows_of(pkg_named(&loaded, "duo"));
     let mut want = BTreeMap::new();
-    want.insert("spelled".to_string(), (vec![], rut_core::types::TY_BOOL));
+    want.insert("spelled".to_string(), (vec![], rut_ir::types::TY_BOOL));
     assert_eq!(rows, want, "the spelled entry is the root: {rows:?}");
 }
 
@@ -206,7 +203,7 @@ fn the_default_root_packs_and_loads_back() {
     let loaded = rut_driver::Bundle::parse(&bytes).expect("load");
     let rows = rows_of(pkg_named(&loaded, "flat_host"));
     let mut want = BTreeMap::new();
-    want.insert("ping".to_string(), (vec![], rut_core::types::TY_BOOL));
+    want.insert("ping".to_string(), (vec![], rut_ir::types::TY_BOOL));
     assert_eq!(rows, want, "the one flat row registers as flat_host::ping");
 
     // tree: the root surface and its declared child ride as the
@@ -259,10 +256,7 @@ fn the_default_root_packs_and_loads_back() {
     );
     let rows = rows_of(m);
     let mut want = BTreeMap::new();
-    want.insert(
-        "legacy_ping".to_string(),
-        (vec![], rut_core::types::TY_BOOL),
-    );
+    want.insert("legacy_ping".to_string(), (vec![], rut_ir::types::TY_BOOL));
     want.insert("net::connect".to_string(), (vec![TY_STR], TY_I64));
     assert_eq!(rows, want, "the rows re-lower path-qualified: {rows:?}");
 }

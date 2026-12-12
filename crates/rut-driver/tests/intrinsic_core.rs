@@ -16,9 +16,9 @@
 //! - a v35 artifact is refused at the version gate.
 
 use rut_ast::parser::Mode;
-use rut_core::binary::{SurfaceLinkage, VERSION};
-use rut_core::ops::Op;
-use rut_core::types::{FieldVis, TyKind, TY_OPAQUE};
+use rut_ir::binary::{SurfaceLinkage, VERSION};
+use rut_ir::ops::Op;
+use rut_ir::types::{FieldVis, TyKind, TY_OPAQUE};
 
 const CONSUMER: &str = "\
 use builtin::{ RunContext };\n\
@@ -43,8 +43,8 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
     match c {
         Ok(c) => c.graph,
         Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
+            diags: vec![rut_ast::lexer::diag::Diag::new(
+                rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
             )],
             program: None,
@@ -66,7 +66,7 @@ fn compiled(src: &str) -> rut_driver::GraphOutput {
 }
 
 /// Compile the fixture builtin alone — the surface-flag round-trip source.
-fn builtin_program() -> rut_core::binary::Program {
+fn builtin_program() -> rut_ir::binary::Program {
     let bundle = rut_driver::Bundle::builder()
         .pkg(builtin_pkg())
         .root("builtin")
@@ -85,7 +85,7 @@ fn builtin_program() -> rut_core::binary::Program {
     out.program.expect("linked program")
 }
 
-fn name_of(p: &rut_core::binary::Program, id: rut_core::IdentId) -> String {
+fn name_of(p: &rut_ir::binary::Program, id: rut_ir::IdentId) -> String {
     p.interner.name(id).to_string()
 }
 
@@ -170,8 +170,8 @@ fn a_source_literal_of_an_intrinsic_type_is_refused() {
 #[test]
 fn the_surface_flag_round_trips_and_v35_is_refused() {
     let p = builtin_program();
-    let bytes = rut_core::binary::encode(&p);
-    let decoded = rut_core::binary::decode(&bytes).expect("decode");
+    let bytes = rut_ir::binary::encode(&p);
+    let decoded = rut_ir::binary::decode(&bytes).expect("decode");
     let row = decoded
         .surface
         .type_exports
@@ -183,7 +183,7 @@ fn the_surface_flag_round_trips_and_v35_is_refused() {
     // a v35 artifact (the pre-flag wire) is refused at the version gate
     let mut stale = bytes.clone();
     stale[4..8].copy_from_slice(&35u32.to_le_bytes());
-    let err = rut_core::binary::decode(&stale).expect_err("v35 is refused");
+    let err = rut_ir::binary::decode(&stale).expect_err("v35 is refused");
     assert!(
         err.contains(&format!("this toolchain reads {VERSION} only")),
         "{err}"

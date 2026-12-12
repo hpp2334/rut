@@ -1,8 +1,8 @@
 //! The token pass — structs from the lexed stream alone: keywords and
 //! primitives by text, literals, operators, f-string tiling.
 
-use rut_lexer::span::Span;
-use rut_lexer::token::{FPart, Tok, Token};
+use rut_ast::lexer::span::Span;
+use rut_ast::lexer::token::{FPart, Tok, Token};
 
 use super::legend::{is_keyword, is_primitive_ty, TokenType};
 

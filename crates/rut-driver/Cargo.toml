@@ -3,15 +3,14 @@ name = "rut-driver"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "the pipeline driver — the run chain: `Session` → parse → check/LIR → binary; the CLI and wasm entry point"
+description = "the pipeline driver — the run chain: `Session` → parse → check/LIR → binary; the link pass; the CLI and wasm entry point"
 
 [lib]
 name = "rut_driver"
 path = "src/lib.rs"
 
 [dependencies]
-rut-core = { path = "../rut-core" }
-rut-lexer = { path = "../rut-lexer" }
+rut-ir = { path = "../rut-ir" }
 rut-ast = { path = "../rut-ast" }
 rut-lir = { path = "../rut-lir" }
 rut-vm = { path = "../rut-vm" }

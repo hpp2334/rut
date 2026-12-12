@@ -14,10 +14,10 @@
 //! sequences per file), so a failure reproduces bit-for-bit, on
 //! every path the tree lives at.
 
+use rut_ast::lexer::lexer::canonical;
+use rut_ast::lexer::source::Edit;
 use rut_ast::parser::Mode;
 use rut_ast::{AstPrinter, Doc};
-use rut_lexer::lexer::canonical;
-use rut_lexer::source::Edit;
 
 // ── the deterministic PRNG (no rand dep — xorshift64) ──
 

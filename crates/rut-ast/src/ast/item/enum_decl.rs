@@ -7,9 +7,9 @@ use crate::ast::error::ErrorNode;
 use crate::ast::handle::{AnyHandle, Handle};
 use crate::ast::item::record::{item_vis, ModifierNode};
 use crate::ast::item::ItemRef;
+use crate::lexer::span::Span;
 use crate::slot_alloc;
 use crate::Name;
-use rut_lexer::span::Span;
 
 /// `pub? enum Name { A, B, .. }`
 #[derive(Clone, Debug)]

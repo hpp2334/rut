@@ -36,7 +36,7 @@ use hashbrown::hash_table;
 use hashbrown::HashTable;
 
 use super::{Heap, Slot, Trap, TrapKind};
-use rut_core::types::{
+use rut_ir::types::{
     TypeId, TY_BOOL, TY_BYTES, TY_I16, TY_I32, TY_I64, TY_I8, TY_STR, TY_U16, TY_U32, TY_U64, TY_U8,
 };
 

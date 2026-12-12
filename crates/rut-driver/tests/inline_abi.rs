@@ -9,7 +9,7 @@
 //! one-signature law — the receiver IS `argv[0]`, one `Call`).
 
 use rut_ast::parser::Mode;
-use rut_core::ops::Op;
+use rut_ir::ops::Op;
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
@@ -26,8 +26,8 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
     match c {
         Ok(c) => c.graph,
         Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
+            diags: vec![rut_ast::lexer::diag::Diag::new(
+                rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
             )],
             program: None,
@@ -76,7 +76,7 @@ fn world(root: &str, src: &str, deps: &[(&str, &str)]) -> rut_driver::Compiled {
 fn run_main(src: &str) -> i32 {
     let out = compile(src);
     assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
-    let prog = rut_core::link::flatten(out.graph.program.expect("program"));
+    let prog = rut_driver::link::flatten(out.graph.program.expect("program"));
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(8 * 1024 * 1024),
@@ -91,7 +91,7 @@ fn run_main(src: &str) -> i32 {
     vm.call::<_, i32>("main", ()).expect("run")
 }
 
-fn main_of(p: &rut_core::binary::Program) -> &rut_core::binary::FuncCode {
+fn main_of(p: &rut_ir::binary::Program) -> &rut_ir::binary::FuncCode {
     p.funcs
         .iter()
         .find(|f| p.name_of(f.name) == "main")

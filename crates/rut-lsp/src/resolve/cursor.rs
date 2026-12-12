@@ -25,7 +25,7 @@ use rut_ast::{
     PathNode, PathSeg, RecordLitNode, SelfNode, SelfTyNode, TyPathNode, UseNode,
 };
 
-use rut_lexer::span::Span;
+use rut_ast::lexer::span::Span;
 
 use super::def::{decl_ident, Def};
 use crate::doc::on_name;

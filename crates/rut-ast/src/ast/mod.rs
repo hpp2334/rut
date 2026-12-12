@@ -52,9 +52,9 @@ pub use store::{Ast, NodeKindId};
 pub(crate) use handle::{plain_alloc, slot_alloc, slot_any, slot_span};
 // the edit lane's dispatch — the Doc pipeline (crate::document) walks
 // and punches subtrees through these
+pub use crate::lexer::span::Span;
 pub(crate) use index::children_of;
-pub use rut_core::IdentId;
-pub use rut_lexer::span::Span;
+pub use rut_ir::IdentId;
 pub(crate) use store::remove_any;
 
 // items

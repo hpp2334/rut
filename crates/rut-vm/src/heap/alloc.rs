@@ -2,7 +2,7 @@
 //! the enum singleton. The accounting gate is [`Heap::charge`]; every
 //! allocation charges before it writes.
 use super::*;
-use rut_core::types::TypeTable;
+use rut_ir::types::TypeTable;
 use std::cell::RefCell;
 
 impl Heap {
@@ -40,7 +40,7 @@ impl Heap {
         let cap = self.arena.blocks.cap_of(block) as u32;
         unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), block, bytes.len()) };
         self.mint(
-            rut_core::types::TY_STR,
+            rut_ir::types::TY_STR,
             CellData::Str(StrVal {
                 block,
                 len: bytes.len() as u32,
@@ -88,7 +88,7 @@ impl Heap {
         let cap = self.arena.blocks.cap_of(block) as u32;
         unsafe { std::ptr::copy_nonoverlapping(s.as_ptr(), block, s.len()) };
         self.mint(
-            rut_core::types::TY_STR,
+            rut_ir::types::TY_STR,
             CellData::Str(StrVal {
                 block,
                 len: s.len() as u32,
@@ -112,7 +112,7 @@ impl Heap {
     ) -> Result<Slot, Trap> {
         self.retain(parent);
         let r = self.mint(
-            rut_core::types::TY_STR,
+            rut_ir::types::TY_STR,
             CellData::StrView {
                 parent,
                 off,
@@ -235,7 +235,7 @@ impl Heap {
         self.mint(
             0,
             CellData::Array {
-                elem: rut_core::types::TY_U8,
+                elem: rut_ir::types::TY_U8,
                 items: RefCell::new(d),
             },
             n,

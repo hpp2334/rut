@@ -2011,7 +2011,7 @@ sidecar)? Searched the RFCs and the compiler honestly:
   or specialization-order form (`docs/src/reference/interfaces.md`).
 - What DOES exist is per-instantiation repr keying **inside the engine**:
   `Repr::OptPrim / OptPrimRaw / OptPrimLoad(PrimTy)` are chosen from the
-  resolved element type at op-lowering (`rut-core/src/types.rs`), and
+  resolved element type at op-lowering (`rut-ir/src/types.rs`), and
   generic-class methods monomorphize per instantiation
   (`rut-lir/src/lir/mod.rs`, "monomorphized per instantiation"). The
   machinery that would execute a dual-mode design is real, but no surface

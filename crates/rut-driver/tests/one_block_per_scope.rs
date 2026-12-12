@@ -121,8 +121,8 @@ fn graph(modules: &[(&str, &str)]) -> rut_driver::GraphOutput {
     {
         Ok(c) => c.graph,
         Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
+            diags: vec![rut_ast::lexer::diag::Diag::new(
+                rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
             )],
             program: None,
@@ -141,7 +141,7 @@ fn diags_of(g: &rut_driver::GraphOutput) -> String {
 fn run_main(modules: &[(&str, &str)]) -> i32 {
     let g = graph(modules);
     assert!(g.diags.is_empty(), "{}", diags_of(&g));
-    let prog = rut_core::link::flatten(g.program.expect("program"));
+    let prog = rut_driver::link::flatten(g.program.expect("program"));
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(prog))
         .hosts(rut_vm::interp::HostRegistry::new())
@@ -161,7 +161,7 @@ const WORLD: &[(&str, &str)] = &[
 fn a_re_shipped_block_registers_once_per_scope() {
     let g = graph(WORLD);
     assert!(g.diags.is_empty(), "{}", diags_of(&g));
-    let prog = rut_core::link::flatten(g.program.expect("program"));
+    let prog = rut_driver::link::flatten(g.program.expect("program"));
     // the entry's own closure: a function-typed register of its own
     let main = prog
         .funcs
@@ -173,7 +173,7 @@ fn a_re_shipped_block_registers_once_per_scope() {
             (r as usize) < prog.types.types.len()
                 && matches!(
                     prog.types.types[r as usize].kind,
-                    rut_core::types::TyKind::Fn { .. }
+                    rut_ir::types::TyKind::Fn { .. }
                 )
         }),
         "`main` creates a closure — one of its registers is function-typed"
@@ -189,7 +189,7 @@ fn a_re_shipped_block_registers_once_per_scope() {
         if (r as usize) < prog.types.types.len()
             && matches!(
                 prog.types.types[r as usize].kind,
-                rut_core::types::TyKind::Fn { .. }
+                rut_ir::types::TyKind::Fn { .. }
             )
         {
             assert_eq!(r, apply.params[0], "the closure's type is common's row");

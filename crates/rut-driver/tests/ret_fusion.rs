@@ -24,8 +24,8 @@ fn compile(src: &str) -> rut_driver::GraphOutput {
     {
         Ok(c) => c.graph,
         Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
+            diags: vec![rut_ast::lexer::diag::Diag::new(
+                rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
             )],
             program: None,
@@ -38,7 +38,7 @@ fn compile(src: &str) -> rut_driver::GraphOutput {
 fn run_main(src: &str) -> i64 {
     let out = compile(src);
     assert!(out.diags.is_empty(), "{:?}", out.diags);
-    let prog = rut_core::link::flatten(out.program.expect("program"));
+    let prog = rut_driver::link::flatten(out.program.expect("program"));
     let limits = rut_vm::interp::Limits {
         fuel: Some(50_000_000),
         heap_limit_bytes: Some(64 * 1024 * 1024),

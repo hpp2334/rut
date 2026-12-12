@@ -5,7 +5,7 @@
 //! monomorphic body and the `match OP` folds without relying on inlining.
 //! (Enums can't be const generic params on stable, hence the `i32` codes.)
 
-use rut_core::types::TypeId;
+use rut_ir::types::TypeId;
 
 pub(super) const IOP_ADD: i32 = 0;
 pub(super) const IOP_SUB: i32 = 1;

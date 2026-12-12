@@ -2,7 +2,7 @@
 
 use crate::check::{DataDecl, EnumDecl, ExternGeneric, TcResult};
 use crate::lir::*;
-use rut_core::sym;
+use rut_ir::sym;
 
 /// The static head's resolved answer — stage 1's vocabulary. The
 /// member stage is an exhaustive match over it; every variant owns its
@@ -32,7 +32,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn compile_bytes_alloc(
         &mut self,
         args: Vec<ExprRef>,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<TypeId> {
         let len_reg = match args.len() {
             0 => {
@@ -85,7 +85,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         want: TypeId,
         orecv: u16,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<TypeId> {
         // refval-round2: downcast yields `?T` — nil on a mismatch (RFC
         // 0014 amended); the zero-value-on-false `(T, bool)` is gone
@@ -136,9 +136,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         member_generics: Vec<TyRef>,
         args: Vec<ExprRef>,
         expected: Option<TypeId>,
-        sp: rut_lexer::span::Span,
-        head_span: rut_lexer::span::Span,
-        member_span: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
+        head_span: rut_ast::lexer::span::Span,
+        member_span: rut_ast::lexer::span::Span,
     ) -> TcResult<TypeId> {
         // Explicit type args on a static head are meaningful only where the
         // member can use them (`Vec<u32>.from(..)` — the element type);

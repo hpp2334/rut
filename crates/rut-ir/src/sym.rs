@@ -13,7 +13,7 @@
 //! primitives) compare as `IdentId` equality — never by text:
 //!
 //! ```
-//! use rut_core::{Interner, sym};
+//! use rut_ir::{Interner, sym};
 //! let mut i = Interner::default();
 //! assert_eq!(i.intern("Self"), sym::SELF_TY); // already interned
 //! assert_eq!(i.name(sym::ITERATE), "iterate");
@@ -297,7 +297,7 @@ pub const WELL_KNOWN: &[&str] = &[
 /// binary VERSION gate carries the stability law), so every id below
 /// names a live row.
 ///
-/// Used as `rut_core::SELF` etc.
+/// Used as `rut_ir::SELF` etc.
 pub const SELF: IdentId = IdentId(0); // `self`
 pub const SELF_TY: IdentId = IdentId(1); // `Self`
 pub const NIL: IdentId = IdentId(2);

@@ -72,8 +72,8 @@ pub(crate) fn execute(req: &Request<'_>) -> Result<Report, DumpError> {
         Err(e) => {
             return Err(DumpError::Shape(render(
                 &src,
-                &[rut_lexer::diag::Diag::new(
-                    rut_lexer::span::Span::new(0, 0),
+                &[rut_ast::lexer::diag::Diag::new(
+                    rut_ast::lexer::span::Span::new(0, 0),
                     e.msg,
                 )],
             )));
@@ -92,14 +92,14 @@ pub(crate) fn execute(req: &Request<'_>) -> Result<Report, DumpError> {
 /// file's source, so key it under that label — the renderer then shows
 /// line/column and the snippet. Parse diags carry no file (the `""`
 /// single-file lane) and keep that rendering.
-fn render(src: &str, diags: &[rut_lexer::diag::Diag]) -> String {
+fn render(src: &str, diags: &[rut_ast::lexer::diag::Diag]) -> String {
     if diags.iter().all(|d| d.file.is_none()) {
-        return rut_lexer::diag::render_diags(src, diags);
+        return rut_ast::lexer::diag::render_diags(src, diags);
     }
     let mut sources = std::collections::BTreeMap::new();
     sources.insert(String::new(), src);
     sources.insert(MODULE.to_string(), src);
-    rut_lexer::diag::render_diags_grouped(diags, &sources, None)
+    rut_ast::lexer::diag::render_diags_grouped(diags, &sources, None)
 }
 
 /// One file is one module unit — there is no include form (use paths

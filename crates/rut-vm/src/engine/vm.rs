@@ -146,7 +146,7 @@ impl Vm {
     /// named logger). The handle owns one reference.
     pub fn alloc_opaque_str(&mut self, s: String) -> Result<OpaqueRef, Trap> {
         let slot = self.heap.alloc_str(s)?;
-        let p = self.heap.alloc_opaque(slot, rut_core::types::TY_STR)?;
+        let p = self.heap.alloc_opaque(slot, rut_ir::types::TY_STR)?;
         Ok(self.heap.opaque_handle_take(unsafe { p.r }))
     }
 

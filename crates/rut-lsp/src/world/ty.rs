@@ -86,7 +86,7 @@ impl Ty {
     /// shape read off the tree (the node under the span's first byte;
     /// a damaged slot is `Opaque`). The bindings' and module consts'
     /// declared rows — the verbatim law.
-    pub(crate) fn of_annotation(file: &File, sp: rut_lexer::span::Span) -> Ty {
+    pub(crate) fn of_annotation(file: &File, sp: rut_ast::lexer::span::Span) -> Ty {
         let ast = file.doc.ast();
         let shape = ast
             .node_at(sp.lo)

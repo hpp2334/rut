@@ -43,8 +43,8 @@
 
 use super::peephole::def_use;
 use super::Pools;
-use rut_core::ops::*;
-use rut_core::types::{Repr, TypeId};
+use rut_ir::ops::*;
+use rut_ir::types::{Repr, TypeId};
 use std::collections::{HashMap, VecDeque};
 
 /// Run SROA to a fixed point on one function: the scalar-replacement

@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use rut_core::binary::Program;
+use rut_ir::binary::Program;
 
 use super::compiler::{GraphCompiler, Unit};
 
@@ -22,7 +22,7 @@ pub(super) fn build_seed_groups<'a>(
     // request's arguments, sparse at the requester's locals
     let mut per_requester: std::collections::BTreeMap<
         String,
-        std::collections::BTreeMap<(rut_core::ScopeId, u32), rut_core::types::RutType>,
+        std::collections::BTreeMap<(rut_ir::ScopeId, u32), rut_ir::types::RutType>,
     > = std::collections::BTreeMap::new();
     for (requester, r) in seeds {
         let Some((ridx, _)) = done.get(requester).map(|u| (u.idx, ())) else {
@@ -41,7 +41,7 @@ pub(super) fn build_seed_groups<'a>(
             continue;
         };
         let prog = &programs[ridx];
-        let rows: Vec<((rut_core::ScopeId, u32), rut_core::types::RutType)> =
+        let rows: Vec<((rut_ir::ScopeId, u32), rut_ir::types::RutType)> =
             rows.iter().map(|(k, v)| (*k, v.clone())).collect();
         let mine: Vec<_> = seeds.iter().filter(|(rq, _)| rq == requester).collect();
         let insts = mine

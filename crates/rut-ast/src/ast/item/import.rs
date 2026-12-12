@@ -3,9 +3,9 @@
 use crate::ast::doc::DocData;
 use crate::ast::item::record::{item_vis, ModifierNode};
 use crate::ast::item::ItemRef;
+use crate::lexer::span::Span;
 use crate::slot_alloc;
 use crate::Name;
-use rut_lexer::span::Span;
 
 /// `pub? use pkg::A::B::{C, D};` / `use pkg::A::B::C;` — `path[0]` is
 /// the package, the middle segments name modules, and the leaf names

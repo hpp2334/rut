@@ -7,9 +7,9 @@
 //! derives the verdict from the absences.
 
 use crate::ast::expr::ExprRef;
+use crate::lexer::span::Span;
 use crate::slot_alloc;
 use crate::Name;
-use rut_lexer::span::Span;
 
 #[derive(Clone, Debug)]
 pub struct CallNode {

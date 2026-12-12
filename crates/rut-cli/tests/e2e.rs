@@ -5,7 +5,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use rut_core::ops::{Nat, Op};
+use rut_ir::ops::{Nat, Op};
 
 /// The toolchain libs a single-file case declares by use (`ink`) —
 /// mounted from the tree as real packages (the driver does not know
@@ -73,7 +73,7 @@ fn run_case_keep_vm(
     assert!(
         out.graph.diags.is_empty(),
         "unexpected diags:\n{}",
-        rut_lexer::diag::render_diags(&combined, &out.graph.diags)
+        rut_ast::lexer::diag::render_diags(&combined, &out.graph.diags)
     );
     let prog = out.graph.program.expect("program");
     let lines: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
@@ -132,11 +132,7 @@ fn compile_out(src: &str, module: &str) -> rut_driver::CompileOutput {
     }
     let compiled = compile(src, module);
     let ir_dump = compiled.ir_dump();
-    let binary = compiled
-        .graph
-        .program
-        .as_ref()
-        .map(rut_core::binary::encode);
+    let binary = compiled.graph.program.as_ref().map(rut_ir::binary::encode);
     rut_driver::CompileOutput {
         diags: compiled.graph.diags,
         ast_dump,
@@ -899,7 +895,7 @@ fn entry_vm(src: &str) -> rut_vm::interp::Vm {
     assert!(
         out.graph.diags.is_empty(),
         "unexpected diags:\n{}",
-        rut_lexer::diag::render_diags(src, &out.graph.diags)
+        rut_ast::lexer::diag::render_diags(src, &out.graph.diags)
     );
     let prog = out.graph.program.as_ref().expect("program").clone();
     let limits = rut_vm::interp::Limits {
@@ -1635,7 +1631,7 @@ entry fn main() -> nil {
     assert!(
         out.graph.diags.is_empty(),
         "unexpected diags:\n{}",
-        rut_lexer::diag::render_diags(&combined, &out.graph.diags)
+        rut_ast::lexer::diag::render_diags(&combined, &out.graph.diags)
     );
     let prog = out.graph.program.as_ref().expect("program").clone();
     let (_, main_fid) = prog
@@ -3005,8 +3001,8 @@ fn dbg_digest_diags() {
         .compile()
     {
         Ok(c) => c.graph.diags,
-        Err(e) => vec![rut_lexer::diag::Diag::new(
-            rut_lexer::span::Span::new(0, 0),
+        Err(e) => vec![rut_ast::lexer::diag::Diag::new(
+            rut_ast::lexer::span::Span::new(0, 0),
             e.msg,
         )],
     };

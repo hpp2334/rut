@@ -78,7 +78,7 @@ fn classics_run_clean() {
         if !out.graph.diags.is_empty() {
             failures.push(format!(
                 "{name}: diags:\n{}",
-                rut_lexer::diag::render_diags(&src, &out.graph.diags)
+                rut_ast::lexer::diag::render_diags(&src, &out.graph.diags)
             ));
             continue;
         }

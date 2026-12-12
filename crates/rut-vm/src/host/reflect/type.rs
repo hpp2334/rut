@@ -1,7 +1,7 @@
 //! Type-side reflect rows: kind, name, fields, members, elem, key, and val.
 use crate::engine::Vm;
 use crate::heap::{OpaqueRef, Slot, Trap};
-use rut_core::types::{FieldVis, TY_U32};
+use rut_ir::types::{FieldVis, TY_U32};
 
 use super::kind_code;
 
@@ -13,9 +13,9 @@ pub(super) fn reflect_type_name_row(vm: &mut Vm, t: u32) -> Result<String, Trap>
     Ok(vm.prog.type_name(t).to_string())
 }
 
-fn data_fields(vm: &mut Vm, t: u32) -> Option<Vec<rut_core::types::FieldInfo>> {
+fn data_fields(vm: &mut Vm, t: u32) -> Option<Vec<rut_ir::types::FieldInfo>> {
     match vm.prog.types.kind(t) {
-        rut_core::types::TyKind::Data { fields } => Some(fields.clone()),
+        rut_ir::types::TyKind::Data { fields } => Some(fields.clone()),
         _ => None,
     }
 }
@@ -74,9 +74,9 @@ pub(super) fn reflect_type_field_visible_row(vm: &mut Vm, t: u32, i: i32) -> Res
         .unwrap_or(false))
 }
 
-fn enum_members(vm: &mut Vm, t: u32) -> Option<Vec<(rut_core::IdentId, i64)>> {
+fn enum_members(vm: &mut Vm, t: u32) -> Option<Vec<(rut_ir::IdentId, i64)>> {
     match vm.prog.types.kind(t) {
-        rut_core::types::TyKind::Enum { members } => Some(members.clone()),
+        rut_ir::types::TyKind::Enum { members } => Some(members.clone()),
         _ => None,
     }
 }
@@ -101,7 +101,7 @@ pub(super) fn reflect_type_member_name_row(vm: &mut Vm, t: u32, i: i32) -> Resul
 
 pub(super) fn reflect_type_elem_row(vm: &mut Vm, t: u32) -> Result<Option<OpaqueRef>, Trap> {
     let elem = match vm.prog.types.kind(t) {
-        rut_core::types::TyKind::Opt { elem } | rut_core::types::TyKind::Array { elem } => *elem,
+        rut_ir::types::TyKind::Opt { elem } | rut_ir::types::TyKind::Array { elem } => *elem,
         _ => return Ok(None),
     };
     let boxed = vm.seal_opaque(Slot::int(elem as i64), TY_U32)?;
@@ -110,7 +110,7 @@ pub(super) fn reflect_type_elem_row(vm: &mut Vm, t: u32) -> Result<Option<Opaque
 
 pub(super) fn reflect_type_key_type_row(vm: &mut Vm, t: u32) -> Result<Option<OpaqueRef>, Trap> {
     let key = match vm.prog.types.kind(t) {
-        rut_core::types::TyKind::Map { key, .. } => *key,
+        rut_ir::types::TyKind::Map { key, .. } => *key,
         _ => return Ok(None),
     };
     let boxed = vm.seal_opaque(Slot::int(key as i64), TY_U32)?;
@@ -119,7 +119,7 @@ pub(super) fn reflect_type_key_type_row(vm: &mut Vm, t: u32) -> Result<Option<Op
 
 pub(super) fn reflect_type_val_type_row(vm: &mut Vm, t: u32) -> Result<Option<OpaqueRef>, Trap> {
     let val = match vm.prog.types.kind(t) {
-        rut_core::types::TyKind::Map { val, .. } => *val,
+        rut_ir::types::TyKind::Map { val, .. } => *val,
         _ => return Ok(None),
     };
     let boxed = vm.seal_opaque(Slot::int(val as i64), TY_U32)?;

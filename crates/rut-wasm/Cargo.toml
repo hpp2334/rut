@@ -26,7 +26,7 @@ wasm-bindgen = "0.2"
 # the old `http` feature moved to rut-native); this graph loads
 # url-free projects and bundles only, so it never needs a wire
 rut-driver = { path = "../rut-driver" }
-rut-core = { path = "../rut-core" }
+rut-ir = { path = "../rut-ir" }
 rut-vm = { path = "../rut-vm" }
 # the fetch lane rides with the engine (the playground's `use http::`
 # answers): the feature is target-gated inside rut-std — wasm32 builds
@@ -35,7 +35,6 @@ rut-vm = { path = "../rut-vm" }
 # same status-0 shape the no-window node path answers)
 rut-std = { path = "../rut-std", features = ["http-wasm"] }
 rut-ast = { path = "../rut-ast" }
-rut-lexer = { path = "../rut-lexer" }
 
 [dev-dependencies]
 # HOST-ONLY (cargo test never builds for wasm32): the pack lane that

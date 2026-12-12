@@ -5,9 +5,9 @@ use crate::ast::doc::DocData;
 use crate::ast::item::record::{item_vis, ModifierNode};
 use crate::ast::item::ItemRef;
 use crate::ast::ty::TyRef;
+use crate::lexer::span::Span;
 use crate::slot_alloc;
 use crate::Name;
-use rut_lexer::span::Span;
 
 /// `type X = A;` / `type X = A | B;` — `target` may be a plain type or
 /// a `TyUnion` (bound-only, never a value type).

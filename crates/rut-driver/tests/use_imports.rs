@@ -51,8 +51,8 @@ fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
     {
         Ok(c) => c.graph,
         Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
+            diags: vec![rut_ast::lexer::diag::Diag::new(
+                rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
             )],
             program: None,
@@ -81,8 +81,8 @@ fn graph_of(app_src: &str) -> rut_driver::GraphOutput {
     {
         Ok(c) => c.graph,
         Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
+            diags: vec![rut_ast::lexer::diag::Diag::new(
+                rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
             )],
             program: None,
@@ -97,7 +97,7 @@ fn msgs(g: &rut_driver::GraphOutput) -> Vec<String> {
 /// The rendered arrow for a root-file diag: the diag's file is the
 /// spec, the source under it is the app's own text.
 fn rendered(src: &str, g: &rut_driver::GraphOutput) -> String {
-    rut_lexer::diag::render_diags_grouped(
+    rut_ast::lexer::diag::render_diags_grouped(
         &g.diags,
         &BTreeMap::from([("app".to_string(), src)]),
         None,
@@ -156,7 +156,7 @@ fn a_valid_flat_import_compiles_and_the_name_runs() {
                entry fn main() -> i32 { return half(10); }\n";
     let g = graph_of(src);
     assert!(g.diags.is_empty(), "zero diagnostics: {:?}", msgs(&g));
-    let flat = rut_core::link::flatten(g.program.expect("linked program"));
+    let flat = rut_driver::link::flatten(g.program.expect("linked program"));
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
@@ -266,8 +266,8 @@ fn reexport_graph_of(reexport: bool, app_src: &str) -> rut_driver::GraphOutput {
     {
         Ok(c) => c.graph,
         Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
+            diags: vec![rut_ast::lexer::diag::Diag::new(
+                rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
             )],
             program: None,
@@ -351,8 +351,8 @@ fn a_qualified_leaf_reads_the_re_exported_row_of_the_walked_module() {
     {
         Ok(c) => c.graph,
         Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
+            diags: vec![rut_ast::lexer::diag::Diag::new(
+                rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
             )],
             program: None,
@@ -393,8 +393,8 @@ fn own_graph_of(root_src: &str, modules: &[(&str, String)]) -> rut_driver::Graph
     {
         Ok(c) => c.graph,
         Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
+            diags: vec![rut_ast::lexer::diag::Diag::new(
+                rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
             )],
             program: None,
@@ -404,7 +404,7 @@ fn own_graph_of(root_src: &str, modules: &[(&str, String)]) -> rut_driver::Graph
 
 /// Run a compiled own-package program's `main` and answer its `i32`.
 fn run_main_i32(g: &rut_driver::GraphOutput) -> i32 {
-    let flat = rut_core::link::flatten(g.program.clone().expect("linked program"));
+    let flat = rut_driver::link::flatten(g.program.clone().expect("linked program"));
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
@@ -603,8 +603,8 @@ fn a_pub_use_of_a_dependency_name_inside_the_own_lane_binds() {
     {
         Ok(c) => c.graph,
         Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
+            diags: vec![rut_ast::lexer::diag::Diag::new(
+                rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
             )],
             program: None,
@@ -641,8 +641,8 @@ fn std_graph_of(app_src: &str) -> rut_driver::GraphOutput {
     {
         Ok(c) => c.graph,
         Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
+            diags: vec![rut_ast::lexer::diag::Diag::new(
+                rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
             )],
             program: None,
@@ -731,8 +731,8 @@ fn cross_chain_graph(
     {
         Ok(c) => c.graph,
         Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
+            diags: vec![rut_ast::lexer::diag::Diag::new(
+                rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
             )],
             program: None,
@@ -852,8 +852,8 @@ fn a_re_exported_name_binds_across_packages() {
         "use midx::{ f };\nentry fn main() -> i32 { return f(); }\n",
     );
     assert_eq!(
-        rut_core::binary::encode(&once.program.expect("linked")),
-        rut_core::binary::encode(&twice.program.expect("linked")),
+        rut_ir::binary::encode(&once.program.expect("linked")),
+        rut_ir::binary::encode(&twice.program.expect("linked")),
         "the same source packs byte-identically"
     );
 }
@@ -884,11 +884,10 @@ fn a_stale_artifact_refuses() {
     // STANDARD version error — a v26 bundle (this bump's immediate
     // predecessor) never loads back; stale bytes re-pack at source.
     let out = compiled("gate", "entry fn main() -> i32 { return 0; }");
-    let mut bytes =
-        rut_core::binary::encode(out.program.as_ref().expect("a clean compile encodes"));
+    let mut bytes = rut_ir::binary::encode(out.program.as_ref().expect("a clean compile encodes"));
     // MAGIC (4 bytes) then the version u32
     bytes[4..8].copy_from_slice(&26u32.to_le_bytes());
-    let err = match rut_core::binary::decode(&bytes) {
+    let err = match rut_ir::binary::decode(&bytes) {
         Ok(_) => panic!("a v26 bundle decoded; the wire bump must refuse it"),
         Err(e) => e,
     };
@@ -896,7 +895,7 @@ fn a_stale_artifact_refuses() {
         err,
         format!(
             "unsupported module binary version 26 — this toolchain reads {} only; re-pack the directory",
-            rut_core::binary::VERSION
+            rut_ir::binary::VERSION
         ),
         "the STANDARD version error"
     );

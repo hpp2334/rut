@@ -2,7 +2,7 @@
 
 The **compiler and VM value format** — `RUTC` — is a versioned,
 deterministic, hash-stable serialization of a linked program. Encoder and
-decoder live in `rut-core/src/binary.rs`; this page is the layout, the
+decoder live in `rut-ir/src/binary.rs`; this page is the layout, the
 verification contract, and the constant-pool rules. It is **not a file
 artifact**: no package ships it, no loader accepts it from disk, and it
 is never a member of a [source zip](source-zip.md). It crosses a process

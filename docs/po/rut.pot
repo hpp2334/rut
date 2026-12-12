@@ -33,7 +33,7 @@ msgid "Your first rut program"
 msgstr ""
 
 #: src/SUMMARY.md:11 src/quick-start/playground.md:1
-#: src/reference/project-structure.md:293
+#: src/reference/project-structure.md:295
 msgid "The playground"
 msgstr ""
 
@@ -583,8 +583,8 @@ msgid ""
 "a single checkout, one consistent engine. These three are the minimal "
 "embedder set for the smoke below: the run chain, the parser's `Mode`, and "
 "the VM itself — the compile verifies, the VM decodes (the driver pulls "
-"`rut-core` and the rest transitively). Add `rut-native` the same way when "
-"the program walks in from a directory — it is the filesystem/wire half "
+"`rut-ir` and the rest transitively). Add `rut-native` the same way when the "
+"program walks in from a directory — it is the filesystem/wire half "
 "([embedding and native modules](../reference/embedding.md))."
 msgstr ""
 
@@ -19604,7 +19604,7 @@ msgid ""
 "\"<commit-hash>\" }\n"
 "rut-native = { git = \"https://github.com/hpp2334/rut.git\", rev = "
 "\"<commit-hash>\" }\n"
-"rut-core   = { git = \"https://github.com/hpp2334/rut.git\", rev = "
+"rut-ir     = { git = \"https://github.com/hpp2334/rut.git\", rev = "
 "\"<commit-hash>\" }\n"
 "rut-ast    = { git = \"https://github.com/hpp2334/rut.git\", rev = "
 "\"<commit-hash>\" }\n"
@@ -21666,7 +21666,7 @@ msgid ""
 "([the Rc heap](rc-heap.md))."
 msgstr ""
 
-#: src/reference/host-fns.md:149 src/reference/frontend.md:173
+#: src/reference/host-fns.md:149 src/reference/frontend.md:175
 #: src/reference/cli.md:357
 msgid "Declaration mode"
 msgstr ""
@@ -22625,7 +22625,7 @@ msgid ""
 msgstr ""
 
 #: src/reference/stdlib.md:27 src/reference/stdlib.md:168
-#: src/reference/project-structure.md:279
+#: src/reference/project-structure.md:281
 msgid "package"
 msgstr ""
 
@@ -22637,7 +22637,7 @@ msgstr ""
 msgid "carries"
 msgstr ""
 
-#: src/reference/stdlib.md:29 src/reference/project-structure.md:281
+#: src/reference/stdlib.md:29 src/reference/project-structure.md:283
 msgid "`builtin`"
 msgstr ""
 
@@ -22969,7 +22969,7 @@ msgstr ""
 msgid "the `Logger` struct"
 msgstr ""
 
-#: src/reference/stdlib.md:172 src/reference/project-structure.md:285
+#: src/reference/stdlib.md:172 src/reference/project-structure.md:287
 msgid "`flow`"
 msgstr ""
 
@@ -22981,7 +22981,7 @@ msgstr ""
 msgid "the push pipeline (`Flow<E>`, the wrappers — no container dep)"
 msgstr ""
 
-#: src/reference/stdlib.md:173 src/reference/project-structure.md:286
+#: src/reference/stdlib.md:173 src/reference/project-structure.md:288
 msgid "`json`"
 msgstr ""
 
@@ -23027,7 +23027,7 @@ msgstr ""
 msgid "the std HTTP lanes"
 msgstr ""
 
-#: src/reference/stdlib.md:177 src/reference/project-structure.md:287
+#: src/reference/stdlib.md:177 src/reference/project-structure.md:289
 msgid "`sse`"
 msgstr ""
 
@@ -23102,7 +23102,7 @@ msgstr ""
 msgid "`info(msg)` / `log(msg)`"
 msgstr ""
 
-#: src/reference/stdlib.md:210 src/reference/frontend.md:107
+#: src/reference/stdlib.md:210 src/reference/frontend.md:109
 msgid "1"
 msgstr ""
 
@@ -23110,7 +23110,7 @@ msgstr ""
 msgid "`warn(msg)`"
 msgstr ""
 
-#: src/reference/stdlib.md:211 src/reference/frontend.md:108
+#: src/reference/stdlib.md:211 src/reference/frontend.md:110
 msgid "2"
 msgstr ""
 
@@ -23118,7 +23118,7 @@ msgstr ""
 msgid "`error(msg)`"
 msgstr ""
 
-#: src/reference/stdlib.md:212 src/reference/frontend.md:109
+#: src/reference/stdlib.md:212 src/reference/frontend.md:111
 msgid "3"
 msgstr ""
 
@@ -24063,78 +24063,79 @@ msgstr ""
 
 #: src/reference/frontend.md:8
 msgid ""
-"The implementation is two crates: `rut-lexer` (`span`, `token`, `lexer`, "
-"`diag`) and `rut-ast` — the arena tree and its dumper, plus the parser "
-"itself (the frame machine and its expression engine) under "
-"`rut_ast::parser`. Everything is `no_std`\\-clean and wasm-compatible, so "
+"The implementation is one crate, `rut-ast`, in three layers: `src/lexer/` "
+"(`span`, `token`, `lexer`, `diag`, plus the source and splice base), "
+"`src/ast/` — the arena tree and its dumper — and the parser itself (the "
+"frame machine and its expression engine) under `src/parser/` "
+"(`rut_ast::parser`). Everything is `no_std`\\-clean and wasm-compatible, so "
 "the same code runs in the CLI, the LSP, the formatter, and the browser "
 "playground."
 msgstr ""
 
-#: src/reference/frontend.md:15
+#: src/reference/frontend.md:16
 msgid "The contract"
 msgstr ""
 
-#: src/reference/frontend.md:17
+#: src/reference/frontend.md:18
 msgid "Four invariants hold for any input, hostile included:"
 msgstr ""
 
-#: src/reference/frontend.md:19
+#: src/reference/frontend.md:20
 msgid "invariant"
 msgstr ""
 
-#: src/reference/frontend.md:19 src/reference/frontend.md:137
+#: src/reference/frontend.md:20 src/reference/frontend.md:139
 msgid "mechanism"
 msgstr ""
 
-#: src/reference/frontend.md:21
+#: src/reference/frontend.md:22
 msgid "C1"
 msgstr ""
 
-#: src/reference/frontend.md:21
+#: src/reference/frontend.md:22
 msgid ""
 "**Flat AST** — nodes are records in one arena; children are `NodeId`s, never "
 "boxed pointers, built bottom-up. Drop/clone are flat `Vec` ops."
 msgstr ""
 
-#: src/reference/frontend.md:21
+#: src/reference/frontend.md:22
 msgid "[AST](#the-ast)"
 msgstr ""
 
-#: src/reference/frontend.md:22
+#: src/reference/frontend.md:23
 msgid "C2"
 msgstr ""
 
-#: src/reference/frontend.md:22
+#: src/reference/frontend.md:23
 msgid ""
 "**No native recursion** — an explicit frame stack handles structure; "
 "expressions use an iterative operator/operand engine. Host stack use is "
 "constant regardless of input."
 msgstr ""
 
-#: src/reference/frontend.md:22
+#: src/reference/frontend.md:23
 msgid "[parser](#the-parser)"
 msgstr ""
 
-#: src/reference/frontend.md:23
+#: src/reference/frontend.md:24
 msgid "C3"
 msgstr ""
 
-#: src/reference/frontend.md:23
+#: src/reference/frontend.md:24
 msgid ""
 "**Depth budget, not stack exhaustion** — nesting over the budget is a normal "
 "diagnostic, never a host crash."
 msgstr ""
 
-#: src/reference/frontend.md:23
+#: src/reference/frontend.md:24
 msgid "[budgets](#nesting-budgets)"
 msgstr ""
 
-#: src/reference/frontend.md:24
+#: src/reference/frontend.md:25
 msgid "C4"
 msgstr ""
 
-#: src/reference/frontend.md:24
+#: src/reference/frontend.md:25
 msgid ""
 "**Lookahead discipline** — local decisions peek at most 4 tokens; the two "
 "decisions that need more use read-only balancing scans. The cursor is "
@@ -24142,22 +24143,22 @@ msgid ""
 "checkpoint/rollback."
 msgstr ""
 
-#: src/reference/frontend.md:24
+#: src/reference/frontend.md:25
 msgid "[lookahead](#lookahead)"
 msgstr ""
 
-#: src/reference/frontend.md:26
+#: src/reference/frontend.md:27
 msgid ""
 "The lexer and parser are pure functions — `lex(src) -> (Vec<Token>, "
 "Vec<Diag>)` and `parse(src, mode) -> (Ast, Vec<Diag>)` — so they are "
 "fuzzable and reusable in an LSP or formatter with no VM present."
 msgstr ""
 
-#: src/reference/frontend.md:30
+#: src/reference/frontend.md:31
 msgid "The lexer"
 msgstr ""
 
-#: src/reference/frontend.md:32
+#: src/reference/frontend.md:33
 msgid ""
 "One flat `Tok` enum for literals, punctuation, and operators. Keywords are "
 "ordinary `Ident`s; the parser matches them by interner name — one table "
@@ -24167,45 +24168,45 @@ msgid ""
 "[keywords](lexical-structure.md))."
 msgstr ""
 
-#: src/reference/frontend.md:38
+#: src/reference/frontend.md:39
 msgid ""
 "Maximal munch with an explicit longest-match table; `/` vs `//` vs `/*` "
 "resolves with one lookahead. Compound assignment operators are one token "
 "each (`+=`, `<<=`, …), so there is no munch ambiguity."
 msgstr ""
 
-#: src/reference/frontend.md:41
+#: src/reference/frontend.md:42
 msgid ""
 "Numeric literals: `0x`/`0b`/`0o`, `_` separators, and per-width suffixes "
 "(`u8..u64`, `i8..i64`, `f32`/`f64`). Unsuffixed integers default to `i32`, "
 "unsuffixed floats to `f32`."
 msgstr ""
 
-#: src/reference/frontend.md:44
+#: src/reference/frontend.md:45
 msgid ""
 "Comments are dropped (doc comments are re-attached by the formatter's "
 "gap-scan, below)."
 msgstr ""
 
-#: src/reference/frontend.md:47
+#: src/reference/frontend.md:48
 msgid "Format strings"
 msgstr ""
 
-#: src/reference/frontend.md:49
+#: src/reference/frontend.md:50
 msgid ""
 "`f\"...\"` is the one construct the lexer must understand structurally, "
 "because placeholders hold expressions, not strings:"
 msgstr ""
 
-#: src/reference/frontend.md:55
+#: src/reference/frontend.md:56
 msgid "// decoded like a plain string; {{ }} -> { }\n"
 msgstr ""
 
-#: src/reference/frontend.md:56
+#: src/reference/frontend.md:57
 msgid "// a FULLY LEXED token stream, `}`-terminated\n"
 msgstr ""
 
-#: src/reference/frontend.md:60
+#: src/reference/frontend.md:61
 msgid ""
 "The lexer enters hole mode after `{` (not `{{`), balances braces, and lexes "
 "normally until depth 0. Holes are re-lexed, not stored as text, so "
@@ -24215,7 +24216,7 @@ msgid ""
 "[Templates](templates.md) for the surface semantics."
 msgstr ""
 
-#: src/reference/frontend.md:67
+#: src/reference/frontend.md:68
 msgid ""
 "Raw strings `r\"...\"` carry no escapes — the body is literal bytes up to "
 "the closing `\"`: the FIRST `\"` closes the string, `\\` or not (to hold a "
@@ -24228,42 +24229,43 @@ msgid ""
 "single-line at every level."
 msgstr ""
 
-#: src/reference/frontend.md:77
+#: src/reference/frontend.md:78
 msgid "Nesting budgets"
 msgstr ""
 
-#: src/reference/frontend.md:79
+#: src/reference/frontend.md:80
 msgid "Two budgets make C3 a law:"
 msgstr ""
 
-#: src/reference/frontend.md:81
+#: src/reference/frontend.md:82
 msgid ""
-"`NEST_MAX = 1024` — the lexer's bracket depth budget (`rut-lexer/span.rs`). "
-"Exceeding it is one clean diagnostic at the offending opener."
+"`NEST_MAX = 1024` — the lexer's bracket depth budget "
+"(`rut-ast/src/lexer/span.rs`). Exceeding it is one clean diagnostic at the "
+"offending opener."
 msgstr ""
 
-#: src/reference/frontend.md:83
+#: src/reference/frontend.md:85
 msgid ""
 "`EXPR_MAX = 64` — the parser's expression-nesting budget. The frame machine "
 "itself has no host-stack cost, but downstream recursive walks (AST dump, "
 "typecheck) do; the cap keeps the trees they visit shallow."
 msgstr ""
 
-#: src/reference/frontend.md:87
+#: src/reference/frontend.md:89
 msgid ""
 "Both produce the same diagnostic — _nesting too deep_ — and neither can "
 "overflow the host stack."
 msgstr ""
 
-#: src/reference/frontend.md:90
+#: src/reference/frontend.md:92
 msgid "The parser"
 msgstr ""
 
-#: src/reference/frontend.md:92
+#: src/reference/frontend.md:94
 msgid "One loop over the token slice drives two mechanisms:"
 msgstr ""
 
-#: src/reference/frontend.md:94
+#: src/reference/frontend.md:96
 msgid ""
 "A **frame stack** handles structure — one frame kind per grammar rule "
 "(`Module`, `Block`, `Pattern`, `When`, `Lambda`, …). A rule that needs a "
@@ -24271,153 +24273,153 @@ msgid ""
 "parent."
 msgstr ""
 
-#: src/reference/frontend.md:98
+#: src/reference/frontend.md:100
 msgid ""
 "An embedded **Pratt engine** handles expressions — an operator stack plus an "
 "operand stack of `NodeId`s. Binary and assignment steps push an operator; "
 "reductions pop operands and push one node, bottom-up."
 msgstr ""
 
-#: src/reference/frontend.md:102
+#: src/reference/frontend.md:104
 msgid ""
 "There is no grammar generator and no left-recursion handling. Binding "
 "powers, loosest to tightest:"
 msgstr ""
 
-#: src/reference/frontend.md:105
+#: src/reference/frontend.md:107
 msgid "prec"
 msgstr ""
 
-#: src/reference/frontend.md:105
+#: src/reference/frontend.md:107
 msgid "assoc"
 msgstr ""
 
-#: src/reference/frontend.md:105
+#: src/reference/frontend.md:107
 msgid "operators"
 msgstr ""
 
-#: src/reference/frontend.md:107 src/reference/frontend.md:119
+#: src/reference/frontend.md:109 src/reference/frontend.md:121
 msgid "right"
 msgstr ""
 
-#: src/reference/frontend.md:107
+#: src/reference/frontend.md:109
 msgid ""
 "`=` `+=` `-=` `*=` `/=` `%=` `&=` `\\|=` `^=` `<<=` `>>=` (target must be a "
 "path or index)"
 msgstr ""
 
-#: src/reference/frontend.md:108
+#: src/reference/frontend.md:110
 msgid "–"
 msgstr ""
 
-#: src/reference/frontend.md:108
+#: src/reference/frontend.md:110
 msgid "`=>` lambda bodies — decided by the scan below, not by binding powers"
 msgstr ""
 
-#: src/reference/frontend.md:109 src/reference/frontend.md:110
 #: src/reference/frontend.md:111 src/reference/frontend.md:112
 #: src/reference/frontend.md:113 src/reference/frontend.md:114
 #: src/reference/frontend.md:115 src/reference/frontend.md:116
 #: src/reference/frontend.md:117 src/reference/frontend.md:118
-#: src/reference/frontend.md:120
+#: src/reference/frontend.md:119 src/reference/frontend.md:120
+#: src/reference/frontend.md:122
 msgid "left"
 msgstr ""
 
-#: src/reference/frontend.md:109
+#: src/reference/frontend.md:111
 msgid "`\\|\\|`"
 msgstr ""
 
-#: src/reference/frontend.md:110
+#: src/reference/frontend.md:112
 msgid "4"
 msgstr ""
 
-#: src/reference/frontend.md:110
+#: src/reference/frontend.md:112
 msgid "`&&`"
 msgstr ""
 
-#: src/reference/frontend.md:111
+#: src/reference/frontend.md:113
 msgid "5"
 msgstr ""
 
-#: src/reference/frontend.md:111
+#: src/reference/frontend.md:113
 msgid "`==` `!=`"
 msgstr ""
 
-#: src/reference/frontend.md:112
+#: src/reference/frontend.md:114
 msgid "6"
 msgstr ""
 
-#: src/reference/frontend.md:112
+#: src/reference/frontend.md:114
 msgid "`<` `>` `<=` `>=`"
 msgstr ""
 
-#: src/reference/frontend.md:113
+#: src/reference/frontend.md:115
 msgid "7"
 msgstr ""
 
-#: src/reference/frontend.md:113
+#: src/reference/frontend.md:115
 msgid "`\\|` `^`"
 msgstr ""
 
-#: src/reference/frontend.md:114
+#: src/reference/frontend.md:116
 msgid "8"
 msgstr ""
 
-#: src/reference/frontend.md:114
+#: src/reference/frontend.md:116
 msgid "`&`"
 msgstr ""
 
-#: src/reference/frontend.md:115
+#: src/reference/frontend.md:117
 msgid "9"
 msgstr ""
 
-#: src/reference/frontend.md:115
+#: src/reference/frontend.md:117
 msgid "`<<` `>>`"
 msgstr ""
 
-#: src/reference/frontend.md:116
+#: src/reference/frontend.md:118
 msgid "10"
 msgstr ""
 
-#: src/reference/frontend.md:116
+#: src/reference/frontend.md:118
 msgid "`+` `-`"
 msgstr ""
 
-#: src/reference/frontend.md:117
+#: src/reference/frontend.md:119
 msgid "11"
 msgstr ""
 
-#: src/reference/frontend.md:117
+#: src/reference/frontend.md:119
 msgid "`*` `/` `%`"
 msgstr ""
 
-#: src/reference/frontend.md:118
+#: src/reference/frontend.md:120
 msgid "12"
 msgstr ""
 
-#: src/reference/frontend.md:118
+#: src/reference/frontend.md:120
 msgid "`as` — numeric cast; the RHS is a type-naming position"
 msgstr ""
 
-#: src/reference/frontend.md:119
+#: src/reference/frontend.md:121
 msgid "13"
 msgstr ""
 
-#: src/reference/frontend.md:119
+#: src/reference/frontend.md:121
 msgid "unary `-` `!`; prefix `await`"
 msgstr ""
 
-#: src/reference/frontend.md:120
+#: src/reference/frontend.md:122
 msgid "14"
 msgstr ""
 
-#: src/reference/frontend.md:120
+#: src/reference/frontend.md:122
 msgid ""
 "postfix: `.name`, `.name<..>(..)`, `(..)`, `[..]`, `!` (the nil assert — "
 "tightest, chains freely: `f!.x()`, `f![i] = v`, one `?` layer per `!`)"
 msgstr ""
 
-#: src/reference/frontend.md:122
+#: src/reference/frontend.md:124
 msgid ""
 "Postfixes chain in one loop, so `p.value.x` and `arr[i].push(x)` compose "
 "without special cases. The assert `!` rides the same loop — `f!.x()`, `f![i] "
@@ -24428,11 +24430,11 @@ msgid ""
 "types and layout](reified-types.md))."
 msgstr ""
 
-#: src/reference/frontend.md:130
+#: src/reference/frontend.md:132
 msgid "Lookahead"
 msgstr ""
 
-#: src/reference/frontend.md:132
+#: src/reference/frontend.md:134
 msgid ""
 "rut's grammar makes shallow peeking enough: statements are keyword-led, `{` "
 "never starts an expression, imports are flat, and paths are `::`\\-separated "
@@ -24440,91 +24442,91 @@ msgid ""
 "lookahead)."
 msgstr ""
 
-#: src/reference/frontend.md:137
+#: src/reference/frontend.md:139
 msgid "decision"
 msgstr ""
 
-#: src/reference/frontend.md:139
+#: src/reference/frontend.md:141
 msgid "item dispatch"
 msgstr ""
 
-#: src/reference/frontend.md:139
+#: src/reference/frontend.md:141
 msgid "peek 1 (`use` `const` `enum` `struct` `interface` `fn`)"
 msgstr ""
 
-#: src/reference/frontend.md:140
+#: src/reference/frontend.md:142
 msgid "statement vs expression-statement"
 msgstr ""
 
-#: src/reference/frontend.md:140
+#: src/reference/frontend.md:142
 msgid "peek 1 (leading keyword)"
 msgstr ""
 
-#: src/reference/frontend.md:141
+#: src/reference/frontend.md:143
 msgid "`for`\\-of vs C-style `for`"
 msgstr ""
 
-#: src/reference/frontend.md:141
+#: src/reference/frontend.md:143
 msgid "peek 4: `for ( let Ident <of or =>`"
 msgstr ""
 
-#: src/reference/frontend.md:142
+#: src/reference/frontend.md:144
 msgid "instance vs struct method"
 msgstr ""
 
-#: src/reference/frontend.md:142
+#: src/reference/frontend.md:144
 msgid "peek 4: `fn Ident ( <self? …>`"
 msgstr ""
 
-#: src/reference/frontend.md:143
+#: src/reference/frontend.md:145
 msgid "record literal vs path expression"
 msgstr ""
 
-#: src/reference/frontend.md:143
+#: src/reference/frontend.md:145
 msgid "peek 2: `Ident {` ⇒ literal"
 msgstr ""
 
-#: src/reference/frontend.md:144
+#: src/reference/frontend.md:146
 msgid "`when`\\-arm body form"
 msgstr ""
 
-#: src/reference/frontend.md:144
+#: src/reference/frontend.md:146
 msgid "peek 1 after `->` (`{` ⇒ block arm, else expression arm)"
 msgstr ""
 
-#: src/reference/frontend.md:145
+#: src/reference/frontend.md:147
 msgid "`if` atom vs statement"
 msgstr ""
 
-#: src/reference/frontend.md:145
+#: src/reference/frontend.md:147
 msgid ""
 "peek 2: `if (` in expression position ⇒ the if ATOM (statement-leading `if` "
 "is claimed by the statement grammar first)"
 msgstr ""
 
-#: src/reference/frontend.md:146
+#: src/reference/frontend.md:148
 msgid "postfix loop step"
 msgstr ""
 
-#: src/reference/frontend.md:146
+#: src/reference/frontend.md:148
 msgid "peek 1 (`.` `(` `[` `!`)"
 msgstr ""
 
-#: src/reference/frontend.md:147
+#: src/reference/frontend.md:149
 msgid "assignment target"
 msgstr ""
 
-#: src/reference/frontend.md:147
+#: src/reference/frontend.md:149
 msgid "no lookahead — parse, then validate"
 msgstr ""
 
-#: src/reference/frontend.md:149
+#: src/reference/frontend.md:151
 msgid ""
 "Two decisions need more than 4 tokens and use **scans** — read-only, "
 "commit-once, never a guess:"
 msgstr ""
 
-#: src/reference/frontend.md:152
+#: src/reference/frontend.md:154
 msgid ""
 "**Lambda vs parenthesized expression.** Scan to the matching `)`; it is a "
 "lambda iff `=>` follows the matching `)` (an optional `-> Type` may sit "
@@ -24532,7 +24534,7 @@ msgid ""
 "expression a tuple — `(a, b)`."
 msgstr ""
 
-#: src/reference/frontend.md:156
+#: src/reference/frontend.md:158
 msgid ""
 "**Generic call vs `<` comparison** (`Box<i32>(n)` vs `a < b > (c)`). Scan "
 "from the `<` tracking angle depth; a `>>`/`<<` consumed where a "
@@ -24542,25 +24544,25 @@ msgid ""
 "write `(a < b) > (c)`."
 msgstr ""
 
-#: src/reference/frontend.md:163
+#: src/reference/frontend.md:165
 msgid ""
 "Scans never mutate parser state. Peeking at arbitrary distance is allowed; "
 "checkpoint/rollback is not — the API does not exist, so the monotone-cursor "
 "invariant (debug-asserted) cannot be violated, even during error recovery."
 msgstr ""
 
-#: src/reference/frontend.md:167
+#: src/reference/frontend.md:169
 msgid "Recovery"
 msgstr ""
 
-#: src/reference/frontend.md:169
+#: src/reference/frontend.md:171
 msgid ""
 "Within a file the parser resynchronizes at `;`, `}`, or the token after a "
 "balanced block and keeps parsing — a file yields many diagnostics, not one. "
 "Resync only ever skips forward."
 msgstr ""
 
-#: src/reference/frontend.md:175
+#: src/reference/frontend.md:177
 msgid ""
 "The mode is chosen by file extension: `Mode::Impl` for `.rut`, `Mode::Decl` "
 "for `.d.rut`. Both share one grammar; declaration mode adds the surface "
@@ -24575,7 +24577,7 @@ msgid ""
 "in [Host fns and declaration files](host-fns.md)."
 msgstr ""
 
-#: src/reference/frontend.md:188
+#: src/reference/frontend.md:190
 msgid ""
 "Declarations-only module scope is enforced by the parser itself: a statement "
 "at module top level is a syntax error, not a semantic one. The grammar "
@@ -24583,74 +24585,74 @@ msgid ""
 "[Modules and visibility](modules-and-visibility.md)."
 msgstr ""
 
-#: src/reference/frontend.md:193
+#: src/reference/frontend.md:195
 msgid "The AST"
 msgstr ""
 
-#: src/reference/frontend.md:195
+#: src/reference/frontend.md:197
 msgid ""
 "Nodes are plain records in one arena; children are `NodeId`s into it. Spans "
 "sit on every node; there are no `String` keys — names are `IdentId`s into an "
-"interner that lives in `rut-core`, shared by the AST, the type table, and "
-"the module binary's name table. The interner pre-interns a fixed well-known "
-"table (`rut_core::sym`: `self`, `Self`, `nil`, `main`, `iterate`, the "
+"interner that lives in `rut-ir`, shared by the AST, the type table, and the "
+"module binary's name table. The interner pre-interns a fixed well-known "
+"table (`rut_ir::sym`: `self`, `Self`, `nil`, `main`, `iterate`, the "
 "primitive members, the primitives, …), so ids below `well_known_len` mean "
 "the same name in every interner instance and special names compare as "
 "`IdentId` equality, never by text."
 msgstr ""
 
-#: src/reference/frontend.md:209
+#: src/reference/frontend.md:211
 msgid "// items\n"
 msgstr ""
 
-#: src/reference/frontend.md:214
+#: src/reference/frontend.md:216
 msgid ""
 "// fields first, then methods; a host struct is the same\n"
 "              // node with a host linkage (fields only)\n"
 msgstr ""
 
-#: src/reference/frontend.md:216
+#: src/reference/frontend.md:218
 msgid "// signatures only\n"
 msgstr ""
 
-#: src/reference/frontend.md:217
+#: src/reference/frontend.md:219
 msgid "// builtin's boot vocabulary\n"
 msgstr ""
 
-#: src/reference/frontend.md:219
+#: src/reference/frontend.md:221
 msgid ""
 "// .d.rut only\n"
 "    // statements\n"
 msgstr ""
 
-#: src/reference/frontend.md:222
+#: src/reference/frontend.md:224
 msgid "// expressions\n"
 msgstr ""
 
-#: src/reference/frontend.md:228
+#: src/reference/frontend.md:230
 msgid "// the block value; tail: Option\n"
 msgstr ""
 
-#: src/reference/frontend.md:230
+#: src/reference/frontend.md:232
 msgid "// the if ATOM (statement-if above)\n"
 msgstr ""
 
-#: src/reference/frontend.md:231
+#: src/reference/frontend.md:233
 msgid "// holes are NodeIds\n"
 msgstr ""
 
-#: src/reference/frontend.md:233
+#: src/reference/frontend.md:235
 msgid "// `expr as ty` — the one cast\n"
 msgstr ""
 
-#: src/reference/frontend.md:237
+#: src/reference/frontend.md:239
 msgid ""
 "Stable `NodeId`s are the rest of the pipeline's currency: the checker keys "
 "side tables by node id, diagnostics reach spans through them, and the LSP, "
 "formatter, and dumper hold copyable references with no reparenting."
 msgstr ""
 
-#: src/reference/frontend.md:241
+#: src/reference/frontend.md:243
 msgid ""
 "What the AST does **not** contain: no `new`, no `switch`/`case`, no `?.` or "
 "`??` — the grammar has no such forms (those words are ordinary identifiers, "
@@ -24658,43 +24660,44 @@ msgid ""
 "nodes either: the parse's grouping _is_ the tree."
 msgstr ""
 
-#: src/reference/frontend.md:246
+#: src/reference/frontend.md:248
 msgid "Diagnostics"
 msgstr ""
 
-#: src/reference/frontend.md:252
+#: src/reference/frontend.md:254
 msgid ""
 "One renderer serves every frontend stage: a primary `error:` line, the "
 "rustc-style `--> file:line:col` arrow (1-based line and char column; the "
 "label is the module name — a pkg spec, a `spec/path` child, a real path from "
 "`rut fmt`), and the caret line under the span, all over byte offsets "
-"(`rut_lexer::diag::render_diags`). Rendering sorts by (file, span start) and "
-"groups by file, so multi-file output is stable; a diag with no file of its "
-"own spells the fallback `--> line L, column C`. Messages name their fixes: "
-"_expected `super` or `pkg` in pub(..)_ for an unknown visibility scope; "
-"_struct `Circle` is sealed here — field `_sealed` is not visible; a record "
-"literal needs every field visible (construct through `Circle`'s struct "
-"methods)_ for a record literal whose site cannot see every field."
+"(`rut_ast::lexer::diag::render_diags`). Rendering sorts by (file, span "
+"start) and groups by file, so multi-file output is stable; a diag with no "
+"file of its own spells the fallback `--> line L, column C`. Messages name "
+"their fixes: _expected `super` or `pkg` in pub(..)_ for an unknown "
+"visibility scope; _struct `Circle` is sealed here — field `_sealed` is not "
+"visible; a record literal needs every field visible (construct through "
+"`Circle`'s struct methods)_ for a record literal whose site cannot see every "
+"field."
 msgstr ""
 
-#: src/reference/frontend.md:265
+#: src/reference/frontend.md:267
 msgid ""
 "The compile stops before IR if any diagnostic exists — a module with "
 "diagnostics never produces bytecode. See [Diagnostics, traces, and "
 "symbolication](diagnostics.md) for the runtime half of the story."
 msgstr ""
 
-#: src/reference/frontend.md:270
+#: src/reference/frontend.md:272
 msgid "The formatter"
 msgstr ""
 
-#: src/reference/frontend.md:272
+#: src/reference/frontend.md:274
 msgid ""
 "`rut fmt` (crate `rut-fmt`, CLI subcommand) reprints a parsed-clean module "
 "from the AST:"
 msgstr ""
 
-#: src/reference/frontend.md:275
+#: src/reference/frontend.md:277
 msgid ""
 "**Comment gap-scan** — comments live in the byte gaps between token spans, "
 "so the formatter recovers every `//` and block comment with zero "
@@ -24702,7 +24705,7 @@ msgid ""
 "runs at the enclosing indent."
 msgstr ""
 
-#: src/reference/frontend.md:279
+#: src/reference/frontend.md:281
 msgid ""
 "**Literals print verbatim** — a paren is kept exactly where the bare "
 "spelling would not re-parse to the same node; literals (numbers, strings, "
@@ -24712,20 +24715,20 @@ msgid ""
 "the formatter re-derives nothing else."
 msgstr ""
 
-#: src/reference/frontend.md:285
+#: src/reference/frontend.md:287
 msgid ""
 "**Tested invariants** — every corpus file formats, reparses clean, and is "
 "idempotent (`fmt(fmt(x)) == fmt(x)`); probe programs run through the full "
 "pipeline before and after formatting and log identical output."
 msgstr ""
 
-#: src/reference/frontend.md:288
+#: src/reference/frontend.md:290
 msgid ""
 "**Refusal law** — a source with diagnostics is refused: rendered "
 "diagnostics, exit 1, nothing rewritten. The formatter never guesses."
 msgstr ""
 
-#: src/reference/frontend.md:290
+#: src/reference/frontend.md:292
 msgid ""
 "**Style is the package's** — the nearest ancestor `rut.jsonc`'s `style` "
 "block sets `indent_width` (1–8, default 4) and `max_width` (≥ 20, default "
@@ -24733,11 +24736,11 @@ msgid ""
 "rut.jsonc](project-structure.md)."
 msgstr ""
 
-#: src/reference/frontend.md:295
+#: src/reference/frontend.md:297
 msgid "Testing"
 msgstr ""
 
-#: src/reference/frontend.md:297
+#: src/reference/frontend.md:299
 msgid ""
 "The corpus is the conformance suite: every `examples/**/*.rut`, "
 "`examples/**/*.d.rut`, and playground classic must parse with zero "
@@ -24781,7 +24784,7 @@ msgid "lex + parse"
 msgstr ""
 
 #: src/reference/compiler.md:27
-msgid "`rut-lexer`, `rut-ast`"
+msgid "`rut-ast`"
 msgstr ""
 
 #: src/reference/compiler.md:27
@@ -24893,7 +24896,7 @@ msgid "link + flatten"
 msgstr ""
 
 #: src/reference/compiler.md:34
-msgid "`rut-core/link`"
+msgid "`rut-driver/link`"
 msgstr ""
 
 #: src/reference/compiler.md:34
@@ -24909,7 +24912,7 @@ msgid "encode"
 msgstr ""
 
 #: src/reference/compiler.md:35
-msgid "`rut-core/binary`"
+msgid "`rut-ir/binary`"
 msgstr ""
 
 #: src/reference/compiler.md:35
@@ -25216,7 +25219,7 @@ msgid ""
 "per function over typed registers. Every register has a static type recorded "
 "in the function's signature, and the load-time verifier re-checks all of it "
 "([Module binary and verification](module-binary.md)). The op definitions "
-"live in `rut-core/src/ops.rs`; the VM that executes them in [VM "
+"live in `rut-ir/src/ops.rs`; the VM that executes them in [VM "
 "core](vm-core.md)."
 msgstr ""
 
@@ -25874,7 +25877,7 @@ msgstr ""
 msgid ""
 "The **compiler and VM value format** — `RUTC` — is a versioned, "
 "deterministic, hash-stable serialization of a linked program. Encoder and "
-"decoder live in `rut-core/src/binary.rs`; this page is the layout, the "
+"decoder live in `rut-ir/src/binary.rs`; this page is the layout, the "
 "verification contract, and the constant-pool rules. It is **not a file "
 "artifact**: no package ships it, no loader accepts it from disk, and it is "
 "never a member of a [source zip](source-zip.md). It crosses a process or a "
@@ -27923,43 +27926,44 @@ msgstr ""
 msgid "The toolchain tree"
 msgstr ""
 
-#: src/reference/project-structure.md:252
+#: src/reference/project-structure.md:254
 msgid ""
-"Dependency line: `rut-lexer ← rut-ast (tree + grammar) ← rut-driver → "
-"rut-lir → rut-core ← rut-vm` (with `rut-vm-threaded` behind it; the driver "
-"sits on the vm's `HostPkgContext`/`HostRegistry` for the install law), "
-"`rut-native` beside the driver (it depends on the driver, never the reverse "
-"— the driver is provably pure: no fs, no net, no `std::path`), hosts "
-"(`rut-std`, `rut-wasm`) on top, and `rut-cli`/`demo` above those. `rut-lsp` "
-"sits on the frontend crates — tokens, diagnostics, and symbols need no VM — "
-"plus the driver's pure core for manifest and bundle parsing (the dep tables "
-"behind the editor's dep walk). It is the language core, and its layers point "
-"downward only — the actor's event loop, then the session's one method per "
-"request, then the load lanes and the queries (`analysis`, `completion`, "
-"`definition`, `check`, and the rest), then the resolver and the world — all "
-"the way to the classifier: the SEALED `doc` module (a private `mod` hides "
-"even its own `pub` items), which sits on the frontend crates for the same "
-"reason — so a feature cannot land on one and miss the other, and embedders "
-"take the core without an editor at all. `rut-lsp-wasm` is the thin "
-"wasm-bindgen face over that core: every exported method delegates onto the "
-"`Lsp` handle, so the extension and the playground bundle the face with no "
-"second implementation to keep in step."
-msgstr ""
-
-#: src/reference/project-structure.md:274
-msgid "The in-tree packages"
+"Dependency line: `rut-ast (lexer + tree + grammar) ← rut-driver → rut-lir → "
+"rut-ir ← rut-vm` (link is the driver's pass; the VM never links; "
+"`rut-vm-threaded` behind the vm; the driver sits on the vm's "
+"`HostPkgContext`/`HostRegistry` for the install law), `rut-native` beside "
+"the driver (it depends on the driver, never the reverse — the driver is "
+"provably pure: no fs, no net, no `std::path`), hosts (`rut-std`, `rut-wasm`) "
+"on top, and `rut-cli`/`demo` above those. `rut-lsp` sits on the frontend "
+"crates — tokens, diagnostics, and symbols need no VM — plus the driver's "
+"pure core for manifest and bundle parsing (the dep tables behind the "
+"editor's dep walk). It is the language core, and its layers point downward "
+"only — the actor's event loop, then the session's one method per request, "
+"then the load lanes and the queries (`analysis`, `completion`, `definition`, "
+"`check`, and the rest), then the resolver and the world — all the way to the "
+"classifier: the SEALED `doc` module (a private `mod` hides even its own "
+"`pub` items), which sits on the frontend crates for the same reason — so a "
+"feature cannot land on one and miss the other, and embedders take the core "
+"without an editor at all. `rut-lsp-wasm` is the thin wasm-bindgen face over "
+"that core: every exported method delegates onto the `Lsp` handle, so the "
+"extension and the playground bundle the face with no second implementation "
+"to keep in step."
 msgstr ""
 
 #: src/reference/project-structure.md:276
+msgid "The in-tree packages"
+msgstr ""
+
+#: src/reference/project-structure.md:278
 msgid ""
 "`rut/` carries the standard and swappable packages the CLI offers on demand:"
 msgstr ""
 
-#: src/reference/project-structure.md:279
+#: src/reference/project-structure.md:281
 msgid "shape"
 msgstr ""
 
-#: src/reference/project-structure.md:281
+#: src/reference/project-structure.md:283
 msgid ""
 "the language's engine surface — the intrinsic primitives (the float math "
 "members on `f32`/`f64` included), the five intrinsic structs, the intrinsic "
@@ -27968,61 +27972,61 @@ msgid ""
 "against user packages"
 msgstr ""
 
-#: src/reference/project-structure.md:282
+#: src/reference/project-structure.md:284
 msgid "`ink_host`, `async_host`, `bench_cross`"
 msgstr ""
 
-#: src/reference/project-structure.md:282
+#: src/reference/project-structure.md:284
 msgid "host pkgs — flat `.d.rut` surfaces; bodies live in `rut-std`"
 msgstr ""
 
-#: src/reference/project-structure.md:283
+#: src/reference/project-structure.md:285
 msgid "`http_host`"
 msgstr ""
 
-#: src/reference/project-structure.md:283
+#: src/reference/project-structure.md:285
 msgid ""
 "host pkg, the surface-tree pilot — the default `src/mod.d.rut` root over the "
 "std HTTP rows, `net/` + `stream/` mods ([project "
 "structure](#host-surface-trees)); bodies in `rut-std`"
 msgstr ""
 
-#: src/reference/project-structure.md:284
+#: src/reference/project-structure.md:286
 msgid "`ink`, `http`, `strbuild`, `futures`"
 msgstr ""
 
-#: src/reference/project-structure.md:284
+#: src/reference/project-structure.md:286
 msgid ""
 "rut structs over host rows (published compiled — methods cross on the "
 "surface's inherent rows)"
 msgstr ""
 
-#: src/reference/project-structure.md:285
+#: src/reference/project-structure.md:287
 msgid ""
 "the push pipeline (`Flow<E>`; its `ArrFlow` wrapper over the builtin `[T]` — "
 "a set is `map<K, nil>`)"
 msgstr ""
 
-#: src/reference/project-structure.md:286
+#: src/reference/project-structure.md:288
 msgid ""
 "the serde pkg — owns the wrapper families over `[T]` and the primitive "
 "`map<K, V>`, plain `deps` ([Dependency kinds](dependency-kinds.md))"
 msgstr ""
 
-#: src/reference/project-structure.md:287
+#: src/reference/project-structure.md:289
 msgid ""
 "the pure-rut event-stream pkg (over `http` + `futures`) — `EventSource` "
 "reconnects + `SseParser`"
 msgstr ""
 
-#: src/reference/project-structure.md:289
+#: src/reference/project-structure.md:291
 msgid ""
 "Nothing in the engine knows the swappable packages' names — deps are "
 "resolved by name from manifests; a host may replace the non-`builtin` set "
 "wholesale ([Embedding and native modules](embedding.md))."
 msgstr ""
 
-#: src/reference/project-structure.md:295
+#: src/reference/project-structure.md:297
 msgid ""
 "`demo/` is a React + rspack + TypeScript page over the wasm build. The wasm "
 "ABI is two calls — `compile(src)` returning diagnostics, an AST dump, an IR "

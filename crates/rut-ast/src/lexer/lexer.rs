@@ -12,19 +12,19 @@
 
 use std::borrow::Cow;
 
-use crate::diag::Diag;
-use crate::span::{Span, NEST_MAX};
-use crate::token::{Comment, FPart, FStrTok, FloatSuffix, IntSuffix, Tok, Token};
+use super::diag::Diag;
+use super::span::{Span, NEST_MAX};
+use super::token::{Comment, FPart, FStrTok, FloatSuffix, IntSuffix, Tok, Token};
 
 /// CRLF -> LF normalization: every `\r\n` pair and every lone `\r`
-/// becomes `\n`. The DIRTY-PATH logic — `pub(crate)` now: nobody
-/// outside rut-lexer can normalize-then-lex by hand, so spans always
-/// index text their holder owns (the doors enforce it by signature:
-/// [`lex_canonical`] returns the text, [`canonical`] never hands out
-/// tokens). Spans index the normalized text, so every consumer that
-/// maps spans back to positions (the LSP's line index, diag
-/// renderers) rides text that went through THIS mapping.
-pub(crate) fn normalize(src: &str) -> String {
+/// becomes `\n`. The DIRTY-PATH logic — `pub(in crate::lexer)` now:
+/// nobody outside the lexer subtree can normalize-then-lex by hand,
+/// so spans always index text their holder owns (the doors enforce it
+/// by signature: [`lex_canonical`] returns the text, [`canonical`]
+/// never hands out tokens). Spans index the normalized text, so every
+/// consumer that maps spans back to positions (the LSP's line index,
+/// diag renderers) rides text that went through THIS mapping.
+pub(in crate::lexer) fn normalize(src: &str) -> String {
     canonical(src).into_owned()
 }
 
@@ -82,7 +82,7 @@ pub fn lex(src: &str) -> (Vec<Token>, Vec<Diag>) {
 }
 
 /// The collecting twin of `lex`: when `collect` is set, every
-/// main-scan comment lands in the side table (see [`crate::token::Comment`])
+/// main-scan comment lands in the side table (see [`super::token::Comment`])
 /// — the skip the lexer performs anyway, promoted to data. The token
 /// stream and diags are IDENTICAL to `lex`'s either way.
 pub fn lex_collect(src: &str, collect: bool) -> (Vec<Token>, Vec<Diag>, Vec<Comment>) {
@@ -99,7 +99,7 @@ pub fn lex_collect(src: &str, collect: bool) -> (Vec<Token>, Vec<Diag>, Vec<Comm
 /// would only re-copy it.
 ///
 /// The line starts ride the SAME byte scan (a `\n` consumed anywhere
-/// records the line it opens) — the [`crate::source::Source`]
+/// records the line it opens) — the [`super::source::Source`]
 /// constructor's fuel, never an extra pass.
 pub fn lex_normalized(
     normalized: &str,
@@ -115,14 +115,17 @@ pub fn lex_normalized(
     (lx.toks, lx.diags, lx.comments, lx.line_starts)
 }
 
-/// The splice lane's window door ([`crate::splice::splice_tokens`]):
+/// The splice lane's window door ([`super::splice::splice_tokens`]):
 /// lex a SLICE of a larger document. Spans stay slice-relative — the
 /// caller lifts them onto absolute positions — and the BOM skip rides
 /// `doc_start`: only a window opening at byte 0 may skip it, because
 /// a BOM sequence mid-file is CONTENT (the cold lex of the whole
 /// document lexes it as a word token, and the window must agree).
-/// No line table — the splice's [`crate::source::Source`] keeps its own.
-pub(crate) fn lex_window(window: &str, doc_start: bool) -> (Vec<Token>, Vec<Diag>, Vec<Comment>) {
+/// No line table — the splice's [`super::source::Source`] keeps its own.
+pub(in crate::lexer) fn lex_window(
+    window: &str,
+    doc_start: bool,
+) -> (Vec<Token>, Vec<Diag>, Vec<Comment>) {
     let mut lx = if doc_start {
         Lexer::new(window, false)
     } else {
@@ -140,7 +143,7 @@ struct Lexer<'a> {
     comments: Vec<Comment>,
     /// byte offset where each line starts — `0` first, then one entry
     /// per consumed `\n` (the text's own geometry, collected in this
-    /// scan; [`crate::source::Source`] consumes it)
+    /// scan; [`super::source::Source`] consumes it)
     line_starts: Vec<u32>,
     collect: bool,
     depth: u32,
@@ -900,12 +903,12 @@ fn utf8_len(b: u8) -> usize {
 /// not included; the `*` of `*/` for a block one) and whether the
 /// comment CLOSED (a `//` at the text's end and a `/*` with no `*/`
 /// stay open — an open comment holds every position past its opener).
-pub(crate) enum CommentScan {
+pub(in crate::lexer) enum CommentScan {
     Line { end: usize, closed: bool },
     Block { end: usize, closed: bool },
 }
 
-pub(crate) fn comment_at(src: &[u8], i: usize) -> Option<CommentScan> {
+pub(in crate::lexer) fn comment_at(src: &[u8], i: usize) -> Option<CommentScan> {
     match (src.get(i), src.get(i + 1)) {
         (Some(b'/'), Some(b'/')) => {
             let mut j = i + 2;

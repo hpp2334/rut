@@ -23,8 +23,8 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
     match c {
         Ok(c) => c.graph,
         Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
+            diags: vec![rut_ast::lexer::diag::Diag::new(
+                rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
             )],
             program: None,
@@ -43,8 +43,8 @@ fn compile(src: &str) -> rut_driver::GraphOutput {
     {
         Ok(c) => c.graph,
         Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
+            diags: vec![rut_ast::lexer::diag::Diag::new(
+                rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
             )],
             program: None,
@@ -272,7 +272,7 @@ fn reassignment_invalidates_a_stale_origin() {
 fn run_main(src: &str) -> i32 {
     let out = compile(src);
     assert!(out.diags.is_empty(), "{:?}", out.diags);
-    let prog = rut_core::link::flatten(out.program.expect("program"));
+    let prog = rut_driver::link::flatten(out.program.expect("program"));
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(4 * 1024 * 1024),
@@ -473,8 +473,8 @@ fn pub_struct_methods_cross_private_ones_stay_home() {
     );
 }
 
-fn run_main_src(p: rut_core::binary::Program) -> i32 {
-    let prog = rut_core::link::flatten(p);
+fn run_main_src(p: rut_ir::binary::Program) -> i32 {
+    let prog = rut_driver::link::flatten(p);
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(prog))
         .limits(rut_vm::interp::Limits::default())

@@ -1,5 +1,5 @@
 //! Line index — byte offsets into the **normalized** source (CRLF→LF,
-//! the exact text `rut_lexer::lexer::lex` produces spans over) ⇄ LSP
+//! the exact text `rut_ast::lexer::lexer::lex` produces spans over) ⇄ LSP
 //! positions (line, UTF-16 code-unit column). LSP positions are UTF-16 by
 //! default; spans are bytes — this is the only place that converts.
 //!

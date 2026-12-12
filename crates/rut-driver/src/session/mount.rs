@@ -56,8 +56,8 @@ pub struct HostRow {
     pub path: String,
     /// the row's own name (`connect`) — never path-qualified
     pub name: String,
-    pub params: Vec<rut_core::types::TypeId>,
-    pub ret: rut_core::types::TypeId,
+    pub params: Vec<rut_ir::types::TypeId>,
+    pub ret: rut_ir::types::TypeId,
     pub is_async: bool,
     /// the row's declared TYPE parameters (`pub host fn f<T>()`) —
     /// the compiler's own lane. The wire `params` lead with one `u32`

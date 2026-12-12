@@ -9,10 +9,10 @@ use crate::host::convert::value_in;
 use crate::host::registry::HostRegistry;
 use crate::testing::boot;
 use crate::Value;
-use rut_core::async_frame as af;
-use rut_core::binary::{FuncCode, IfaceDesc, IfaceMethod, Program};
-use rut_core::ops::{Op, NOREG};
-use rut_core::types::{
+use rut_ir::async_frame as af;
+use rut_ir::binary::{FuncCode, IfaceDesc, IfaceMethod, Program};
+use rut_ir::ops::{Op, NOREG};
+use rut_ir::types::{
     FieldInfo, FieldVis, PrimTy, Repr, RutType, TyKind, TypeId, TY_BOOL, TY_I32, TY_I64, TY_NIL,
     TY_OPAQUE,
 };
@@ -38,7 +38,7 @@ impl HostMachine {
         // cx, the four sugar rows, and the sealing wrapper —
         // the same ops the compiler emits (the cancel probe,
         // the resumption probe, the take marshal). ----
-        let mut interner = rut_core::Interner::default();
+        let mut interner = rut_ir::Interner::default();
         let s_future = interner.intern("Future<i64>");
         let s_yield = interner.intern("yield");
         let s_cx = interner.intern(af::RUN_CONTEXT_TYPE);
@@ -52,7 +52,7 @@ impl HostMachine {
         let s_frame = interner.intern(&format!("{}probe", af::HOST_FRAME_PREFIX));
         let s_sleep = interner.intern("#frame@mini");
         let s_ckpt = interner.intern("#ckpt@mini");
-        let row = |interner: &mut rut_core::Interner, suffix: &str| {
+        let row = |interner: &mut rut_ir::Interner, suffix: &str| {
             interner.intern(&format!("probe{suffix}"))
         };
         let s_start = row(&mut interner, "__start");
@@ -63,7 +63,7 @@ impl HostMachine {
         let s_mini_yield = interner.intern("mini__yield");
         let s_mini_wrap = interner.intern("mini__yield.wrap");
 
-        let mut types = rut_core::types::TypeTable::boot();
+        let mut types = rut_ir::types::TypeTable::boot();
         let cx_ty = types.intern(RutType {
             name: s_cx,
             kind: TyKind::Data {

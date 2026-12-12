@@ -12,9 +12,9 @@
 //! sequences per file), so a failure reproduces bit-for-bit, on
 //! every path the tree lives at.
 
-use rut_lexer::lexer::{canonical, lex_normalized};
-use rut_lexer::source::{Edit, Source};
-use rut_lexer::splice::{splice_tokens, TokenChange};
+use rut_ast::lexer::lexer::{canonical, lex_normalized};
+use rut_ast::lexer::source::{Edit, Source};
+use rut_ast::lexer::splice::{splice_tokens, TokenChange};
 
 // ── the deterministic PRNG (no rand dep — xorshift64) ──
 

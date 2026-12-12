@@ -4,11 +4,11 @@
 //! the token layer owns by word shape — keywords, `Self` — do not
 //! emit; the token pass's struct stands).
 
+use rut_ast::lexer::span::Span;
 use rut_ast::{
     Ast, ElseBranch, EnumNode, ExprRef, FieldDeclNode, FieldRef, FnNode, Handle, ItemRef,
     MethodDeclNode, MethodRef, ModDeclNode, ParamRef, PatRef, StmtRef, TyRef, UseNode,
 };
-use rut_lexer::span::Span;
 
 use super::legend::{is_cap, is_primitive_ty, owned_by_tokens, TokenType};
 

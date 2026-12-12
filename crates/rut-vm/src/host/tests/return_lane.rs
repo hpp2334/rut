@@ -7,7 +7,7 @@
 
 use std::rc::Rc;
 
-use rut_core::types::{
+use rut_ir::types::{
     TypeId, TY_BYTES, TY_I32, TY_NIL, TY_OPT_BYTES, TY_OPT_OPAQUE, TY_OPT_STR, TY_STR,
 };
 
@@ -30,13 +30,13 @@ fn err_of<T>(r: Result<T, Trap>) -> Trap {
 /// names) joined to the registered body. The boot table already carries the
 /// `?str`/`?bytes`/`?opaque` rows — a ret names its CONST directly.
 fn vm_with_ret(registry: HostRegistry, caller_regs: Vec<TypeId>, ret: TypeId) -> Vm {
-    let mut prog = rut_core::binary::Program {
-        types: rut_core::types::TypeTable::boot(),
-        ..rut_core::binary::Program::default()
+    let mut prog = rut_ir::binary::Program {
+        types: rut_ir::types::TypeTable::boot(),
+        ..rut_ir::binary::Program::default()
     };
     let host_key = prog.interner.intern("t::probe");
-    let mut mk = |name: &str, regs: Vec<TypeId>, host: Option<rut_core::sym::IdentId>| {
-        rut_core::binary::FuncCode {
+    let mut mk = |name: &str, regs: Vec<TypeId>, host: Option<rut_ir::sym::IdentId>| {
+        rut_ir::binary::FuncCode {
             name: prog.interner.intern(name),
             params: vec![],
             ret: TY_NIL,
@@ -84,7 +84,7 @@ fn a_qstr_answer_mints_the_opt_box_and_reads_back_nil_flattened() {
     // the mint is a one-slot ?str box whose payload is the answer
     assert_eq!(
         vm.prog.types.type_at(TY_OPT_STR).kind,
-        rut_core::types::TyKind::Opt { elem: TY_STR },
+        rut_ir::types::TyKind::Opt { elem: TY_STR },
     );
     // the read direction closes the circle: nil-flattened decode
     let back = <Option<String> as Ret>::from_slot(&vm, reg, TY_OPT_STR).expect("decode");

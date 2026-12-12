@@ -1,11 +1,11 @@
 //! Types and the type slot. `TypeKind`-era names carry the `Ty` prefix
-//! (rut-core's type-table kind owns `TyKind`).
+//! (rut-ir's type-table kind owns `TyKind`).
 
 use crate::ast::error::ErrorNode;
 use crate::ast::expr::PathSeg;
 use crate::ast::handle::{AnyHandle, Handle};
+use crate::lexer::span::Span;
 use crate::slot_alloc;
-use rut_lexer::span::Span;
 
 #[derive(Clone, Copy, Debug)]
 pub enum TyRef {

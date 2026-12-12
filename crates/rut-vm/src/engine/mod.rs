@@ -12,9 +12,9 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use rut_core::binary::{ConstVal, Program};
-use rut_core::ops::*;
-use rut_core::types::{PrimTy, Repr, TyKind, TypeId};
+use rut_ir::binary::{ConstVal, Program};
+use rut_ir::ops::*;
+use rut_ir::types::{PrimTy, Repr, TyKind, TypeId};
 
 use crate::heap::{cell_of, CellData, CellVal, Heap, OpaqueRef, Slot, Trap, TrapKind};
 

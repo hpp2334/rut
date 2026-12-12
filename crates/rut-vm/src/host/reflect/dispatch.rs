@@ -2,7 +2,7 @@
 //! and the interface static-method dispatch door.
 use crate::engine::Vm;
 use crate::heap::{cell_of, CellData, KeyKind, KeyRef, OpaqueRef, Slot, Trap, TrapKind};
-use rut_core::types::{FieldVis, TypeId, TY_NIL};
+use rut_ir::types::{FieldVis, TypeId, TY_NIL};
 
 use super::{effective_of, seal_view};
 
@@ -11,7 +11,7 @@ use super::{effective_of, seal_view};
 fn value_views(vm: &Vm, box_slot: Slot, what: &str) -> Result<Vec<(Slot, TypeId)>, Trap> {
     let (slot, ty) = effective_of(vm, box_slot)?;
     match vm.prog.types.kind(ty) {
-        rut_core::types::TyKind::Array { .. } => {}
+        rut_ir::types::TyKind::Array { .. } => {}
         _ => {
             return Err(Trap::new(
                 TrapKind::Invalid,
@@ -50,7 +50,7 @@ pub(super) fn reflect_build_row(
     fields: OpaqueRef,
 ) -> Result<Option<OpaqueRef>, Trap> {
     let decl = match vm.prog.types.kind(t).clone() {
-        rut_core::types::TyKind::Data { fields } => fields,
+        rut_ir::types::TyKind::Data { fields } => fields,
         _ => return Ok(None),
     };
     let args = value_views(vm, Slot { r: fields.ptr() }, "of_struct")?;
@@ -83,7 +83,7 @@ pub(super) fn reflect_array_row(
     elems: OpaqueRef,
 ) -> Result<Option<OpaqueRef>, Trap> {
     let elem = match vm.prog.types.kind(t) {
-        rut_core::types::TyKind::Array { elem } => *elem,
+        rut_ir::types::TyKind::Array { elem } => *elem,
         _ => return Ok(None),
     };
     let args = value_views(vm, Slot { r: elems.ptr() }, "of_array")?;
@@ -113,7 +113,7 @@ pub(super) fn reflect_map_row(
     pairs: OpaqueRef,
 ) -> Result<Option<OpaqueRef>, Trap> {
     let (key_ty, val_ty) = match vm.prog.types.kind(t) {
-        rut_core::types::TyKind::Map { key, val } => {
+        rut_ir::types::TyKind::Map { key, val } => {
             (*key, if *val == TY_NIL { None } else { Some(*val) })
         }
         _ => return Ok(None),
@@ -121,10 +121,7 @@ pub(super) fn reflect_map_row(
     // the pairs arrive as a boxed `[(Value, Value)]` array — the shape
     // is what the door spells, the halves are what the checks gate
     let (slot, ty) = effective_of(vm, Slot { r: pairs.ptr() })?;
-    if !matches!(
-        vm.prog.types.kind(ty),
-        rut_core::types::TyKind::Array { .. }
-    ) {
+    if !matches!(vm.prog.types.kind(ty), rut_ir::types::TyKind::Array { .. }) {
         return Ok(None);
     }
     let cell = cell_of(slot);
@@ -234,7 +231,7 @@ pub(super) fn reflect_enum_member_row(
     i: i32,
 ) -> Result<Option<OpaqueRef>, Trap> {
     let n = match vm.prog.types.kind(t) {
-        rut_core::types::TyKind::Enum { members } => members.len() as i32,
+        rut_ir::types::TyKind::Enum { members } => members.len() as i32,
         _ => return Ok(None),
     };
     if i < 0 || i >= n {
@@ -257,7 +254,7 @@ pub(super) fn reflect_opt_row(
     inner: OpaqueRef,
 ) -> Result<Option<OpaqueRef>, Trap> {
     let elem = match vm.prog.types.kind(t).clone() {
-        rut_core::types::TyKind::Opt { elem } => elem,
+        rut_ir::types::TyKind::Opt { elem } => elem,
         _ => return Ok(None),
     };
     let slot = if has {
@@ -293,7 +290,7 @@ pub(super) fn reflect_dispatch_row(
     args: OpaqueRef,
 ) -> Result<Option<OpaqueRef>, Trap> {
     let iface_id = match vm.prog.types.kind(iface).clone() {
-        rut_core::types::TyKind::IfaceObj { iface_id } => iface_id,
+        rut_ir::types::TyKind::IfaceObj { iface_id } => iface_id,
         _ => {
             return Ok(None);
         }

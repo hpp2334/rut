@@ -41,7 +41,7 @@ fn run_main(src: &str) -> Result<(), String> {
         return Err(format!("{:?}", compiled.graph.diags));
     }
     let prog = compiled.graph.program.expect("linked program");
-    let flat = rut_core::link::flatten(prog);
+    let flat = rut_driver::link::flatten(prog);
     let mut hosts = HostRegistry::new();
     hosts.install_host_pkg(&ctx, rut_std::async_host::pkg());
     hosts.verify_against(&expected);

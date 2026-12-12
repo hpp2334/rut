@@ -8,9 +8,9 @@
 //! Ported from `tests/port-pending/parse_opts.rs` (v1's `parse_opts`
 //! facade); the rest of that file's laws moved onto the entry pair.
 
+use rut_ast::lexer::lexer::lex_normalized;
+use rut_ast::lexer::token::Tok;
 use rut_ast::parser::{parse_with_recover, Mode};
-use rut_lexer::lexer::lex_normalized;
-use rut_lexer::token::Tok;
 
 #[test]
 fn the_leaf_layer_is_one_call_away_and_deterministic() {

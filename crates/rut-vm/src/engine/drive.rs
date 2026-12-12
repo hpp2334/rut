@@ -70,14 +70,14 @@ impl Vm {
         };
         let finished = fields
             .borrow()
-            .get(rut_core::async_frame::STATE_FIELD as usize)
+            .get(rut_ir::async_frame::STATE_FIELD as usize)
             .map(|s| unsafe { s.r.is_null() })
             .unwrap_or(true);
         if finished {
             return false;
         }
         fields.borrow_mut().set(
-            rut_core::async_frame::CANCELLED_FIELD as usize,
+            rut_ir::async_frame::CANCELLED_FIELD as usize,
             Slot::bool(true),
         );
         self.launch(task);
@@ -369,7 +369,7 @@ impl Vm {
         };
         let state = fields
             .borrow()
-            .get(rut_core::async_frame::STATE_FIELD as usize)
+            .get(rut_ir::async_frame::STATE_FIELD as usize)
             .unwrap_or(Slot::null());
         if unsafe { state.r.is_null() } {
             // completion wakes the awaiter: re-enqueue (the queue takes
@@ -377,7 +377,7 @@ impl Vm {
             // awaiter, set only on the park path
             let awaiter = fields
                 .borrow()
-                .get(rut_core::async_frame::AWAITER_FIELD as usize)
+                .get(rut_ir::async_frame::AWAITER_FIELD as usize)
                 .unwrap_or(Slot::null());
             if unsafe { !awaiter.r.is_null() } {
                 // the launch owns its reference BEFORE the edge is
@@ -386,7 +386,7 @@ impl Vm {
                 self.launch(awaiter);
                 self.set_record_field(
                     fut,
-                    rut_core::async_frame::AWAITER_FIELD as usize,
+                    rut_ir::async_frame::AWAITER_FIELD as usize,
                     Slot::null(),
                 );
             }
@@ -410,7 +410,7 @@ impl Vm {
                 // business). Bounded — a misuse cycle cannot spin it.
                 let mut pend = fields
                     .borrow()
-                    .get(rut_core::async_frame::PENDING_FIELD as usize)
+                    .get(rut_ir::async_frame::PENDING_FIELD as usize)
                     .unwrap_or(Slot::null());
                 let mut guard = 0u32;
                 while !unsafe { pend.r.is_null() } && guard < 64 {
@@ -420,7 +420,7 @@ impl Vm {
                         break;
                     }
                     pend = cell_of(pend)
-                        .record_get(rut_core::async_frame::PENDING_FIELD)
+                        .record_get(rut_ir::async_frame::PENDING_FIELD)
                         .unwrap_or(Slot::null());
                     guard += 1;
                 }

@@ -21,8 +21,8 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
     match c {
         Ok(c) => c.graph,
         Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
+            diags: vec![rut_ast::lexer::diag::Diag::new(
+                rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
             )],
             program: None,
@@ -75,13 +75,13 @@ fn uses_and_links_a_function() {
     let calls_add = linked.funcs.iter().any(|f| {
         f.code
             .iter()
-            .any(|op| matches!(op, rut_core::ops::Op::Call { func, .. } if *func as usize == add))
+            .any(|op| matches!(op, rut_ir::ops::Op::Call { func, .. } if *func as usize == add))
     });
     assert!(calls_add, "app calls math::add");
 
     // binary round-trips
-    let bytes = rut_core::binary::encode(&linked);
-    let back = rut_core::binary::decode(&bytes).expect("decode");
+    let bytes = rut_ir::binary::encode(&linked);
+    let back = rut_ir::binary::decode(&bytes).expect("decode");
     assert_eq!(back.funcs.len(), linked.funcs.len());
 }
 
@@ -139,17 +139,17 @@ fn uses_and_links_a_type() {
     assert_eq!(point_ids.len(), 1, "Point appears exactly once");
     let point = point_ids[0];
     // app's own funcs are appended after geo's (main, origin)
-    let app: Vec<&rut_core::binary::FuncCode> = linked.funcs.iter().skip(2).collect();
+    let app: Vec<&rut_ir::binary::FuncCode> = linked.funcs.iter().skip(2).collect();
     let made = app.iter().flat_map(|f| &f.code).any(|op| {
         matches!(
             op,
-            rut_core::ops::Op::MakeRecord { ty, .. } if *ty == point
+            rut_ir::ops::Op::MakeRecord { ty, .. } if *ty == point
         )
     });
     let read = app
         .iter()
         .flat_map(|f| &f.code)
-        .any(|op| matches!(op, rut_core::ops::Op::GetF { .. }));
+        .any(|op| matches!(op, rut_ir::ops::Op::GetF { .. }));
     assert!(made, "app constructs the used Point");
     assert!(read, "app reads a used field");
 }
@@ -159,7 +159,7 @@ fn binary_round_trips_the_whole_surface() {
     // the linked program rides the wire row-for-row: its fns, type
     // descriptors, and exports survive decode(encode(p)) exactly — a
     // consumer reads back what the graph linked. (The unit surface
-    // section's own row-level wire law is pinned in rut-core —
+    // section's own row-level wire law is pinned in rut-ir —
     // `binary.rs`'s `surface_round_trips_row_for_row`; the graph's
     // unit surfaces are internal staging, and the linked record's
     // `.surface` carries the merge — populated at link.)
@@ -179,7 +179,7 @@ fn binary_round_trips_the_whole_surface() {
             && (0..p.types.types.len() as u32).any(|i| p.type_name(i) == "Point"),
         "the linked world carries geo's members"
     );
-    let back = rut_core::binary::decode(&rut_core::binary::encode(&p)).expect("decode");
+    let back = rut_ir::binary::decode(&rut_ir::binary::encode(&p)).expect("decode");
     assert_eq!(back.funcs.len(), p.funcs.len(), "every fn rides");
     assert_eq!(
         back.types.types.len(),
@@ -232,11 +232,11 @@ fn graph_compiles_and_links_uses_in_order() {
     let calls_seven = p.funcs.iter().any(|f| {
         f.code
             .iter()
-            .any(|op| matches!(op, rut_core::ops::Op::Call { func, .. } if *func as usize == seven))
+            .any(|op| matches!(op, rut_ir::ops::Op::Call { func, .. } if *func as usize == seven))
     });
     assert!(calls_seven);
-    let bytes = rut_core::binary::encode(&p);
-    assert!(rut_core::binary::decode(&bytes).is_ok());
+    let bytes = rut_ir::binary::encode(&p);
+    assert!(rut_ir::binary::decode(&bytes).is_ok());
 }
 
 #[test]
@@ -378,7 +378,7 @@ fn loads_a_directory_graph() {
         .iter()
         .flat_map(|f| &f.code)
         .find_map(|op| match op {
-            rut_core::ops::Op::Call { func, .. } => Some(*func),
+            rut_ir::ops::Op::Call { func, .. } => Some(*func),
             _ => None,
         });
     assert!(call.is_some(), "cross-module call present");

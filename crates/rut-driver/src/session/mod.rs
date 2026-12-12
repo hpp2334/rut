@@ -164,7 +164,7 @@ impl Session {
         root: &str,
     ) -> Result<&Mounted, ResolveError> {
         let pkg = self.resolve(head)?;
-        if head == rut_core::sym::ENGINE_PKG || self.declares(consumer, head, root) {
+        if head == rut_ir::sym::ENGINE_PKG || self.declares(consumer, head, root) {
             Ok(pkg)
         } else {
             // the diagnostic spells BARE names on both sides (an
@@ -229,7 +229,7 @@ impl Session {
     /// `register_async!`'s emitter spells them. Snapshot semantics:
     /// build once per boot lane; rebuild if mounts change after.
     pub(crate) fn host_pkg_context(&self) -> rut_vm::interp::HostPkgContext {
-        use rut_core::types::{TY_I32, TY_NIL, TY_OPAQUE};
+        use rut_ir::types::{TY_I32, TY_NIL, TY_OPAQUE};
         let mut ctx = rut_vm::interp::HostPkgContext::default();
         for (spec, m) in &self.modules {
             let MountedBody::Host { host_funcs, .. } = &m.body else {

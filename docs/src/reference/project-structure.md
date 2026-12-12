@@ -220,14 +220,16 @@ bundle, and a FLAT host pkg packs byte-identically (no rows entry) —
 ```
 rut/
 ├── crates/
-│   ├── rut-lexer/        # spans, tokens, the lexer, diagnostics
-│   ├── rut-ast/          # the flat arena AST + dumper, and the
-│   │                     #   frame machine (src/parser: Mode::Impl
+│   ├── rut-ast/          # the frontend: src/lexer/ (spans, tokens,
+│   │                     #   the lexer, diagnostics, the splice), the
+│   │                     #   flat arena AST + dumper, and the frame
+│   │                     #   machine (src/parser: Mode::Impl
 │   │                     #   | Mode::Decl)
 │   ├── rut-lir/          # the fused middle end: check/ (resolve,
 │   │                     #   typecheck, monomorphize) + lir/ (bodies,
 │   │                     #   peephole, SROA, async lowering)
-│   ├── rut-core/         # types, ops, binary encode/decode, link, sym
+│   ├── rut-ir/           # the IR: sym, types, ops, binary,
+│   │                     #   async_frame, id — what a program IS
 │   ├── rut-vm/           # heap, interpreter, verifier, driving loop
 │   ├── rut-vm-threaded/  # tail-call threaded dispatch (nightly `become`)
 │   ├── rut-driver/       # the run chain: Bundle, Session, Compiled; bundles, dep graph, decl
@@ -249,12 +251,12 @@ rut/
 └── integrations/         # editor configs; the vscode extension
 ```
 
-Dependency line: `rut-lexer ← rut-ast (tree + grammar) ← rut-driver →
-rut-lir → rut-core ← rut-vm` (with `rut-vm-threaded` behind it; the
-driver sits on the vm's `HostPkgContext`/`HostRegistry` for the
-install law), `rut-native` beside the driver (it depends on the
-driver, never the reverse — the driver is provably pure: no fs, no
-net, no `std::path`), hosts
+Dependency line: `rut-ast (lexer + tree + grammar) ← rut-driver →
+rut-lir → rut-ir ← rut-vm` (link is the driver's pass; the VM never
+links; `rut-vm-threaded` behind the vm; the driver sits on the vm's
+`HostPkgContext`/`HostRegistry` for the install law), `rut-native`
+beside the driver (it depends on the driver, never the reverse — the
+driver is provably pure: no fs, no net, no `std::path`), hosts
 (`rut-std`, `rut-wasm`) on top, and `rut-cli`/`demo` above those.
 `rut-lsp` sits on the frontend crates — tokens, diagnostics, and
 symbols need no VM — plus the driver's pure core for manifest and

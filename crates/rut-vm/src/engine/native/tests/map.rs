@@ -3,9 +3,9 @@
 use super::*;
 use crate::heap::map::{hash_bytes, hash_payload};
 use crate::heap::{cell_of, CellData};
-use rut_core::binary::{FuncCode, Program};
-use rut_core::types::{FieldInfo, FieldVis, RutType, TypeTable, TY_BOOL, TY_I32, TY_NIL, TY_STR};
-use rut_core::{sym, IdentId};
+use rut_ir::binary::{FuncCode, Program};
+use rut_ir::types::{FieldInfo, FieldVis, RutType, TypeTable, TY_BOOL, TY_I32, TY_NIL, TY_STR};
+use rut_ir::{sym, IdentId};
 
 /// A VM over a hand-built type table: one dummy func whose register
 /// types feed `store_result`'s ref test, and `reg_ty`-typed slots.
@@ -156,7 +156,7 @@ fn put_get_replace_remove_len() {
 
     // a valued insert stores the box; get answers it
     let payload = vm.heap.alloc_str("v".into()).unwrap();
-    let box_slot = make_box(&vm, rut_core::types::TY_OPT_STR, payload);
+    let box_slot = make_box(&vm, rut_ir::types::TY_OPT_STR, payload);
     assert!(!t.put(heap, KeyRef::Bits(7), Some(box_slot)).unwrap());
     assert!(Slot::same_ref(
         t.get(KeyRef::Bits(7)).unwrap().unwrap(),

@@ -85,7 +85,7 @@ fn run_main(program: rut_driver::Bundle) -> i64 {
         .compile()
         .expect("compile the walk");
     assert!(c.graph.diags.is_empty(), "{:?}", c.graph.diags);
-    let flat = rut_core::link::flatten(c.graph.program.expect("linked program"));
+    let flat = rut_driver::link::flatten(c.graph.program.expect("linked program"));
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))
         .limits(rut_vm::interp::Limits {
@@ -761,7 +761,10 @@ fn compile_with_diags(pkgs: &[rut_driver::Pkg], entry: &str) -> Vec<String> {
 
 /// [`compile_with_diags`] with the spans kept — the "at the call" half
 /// of a diagnostic's law is unreadable through the messages alone.
-fn compile_with_diags_spanned(pkgs: &[rut_driver::Pkg], entry: &str) -> Vec<rut_lexer::diag::Diag> {
+fn compile_with_diags_spanned(
+    pkgs: &[rut_driver::Pkg],
+    entry: &str,
+) -> Vec<rut_ast::lexer::diag::Diag> {
     let mut program = rut_driver::Bundle::builder().root(entry);
     // the hand world declares loosely: every pkg names every other
     // (the law bounds uses by declarations, never declarations by
@@ -787,7 +790,7 @@ fn compile_with_diags_spanned(pkgs: &[rut_driver::Pkg], entry: &str) -> Vec<rut_
 
 /// Assert a diagnostic's span sits inside `needle`'s occurrence in `src`
 /// — the call site, not a 0,0 or a neighbour's span.
-fn assert_diag_at(src: &str, d: &rut_lexer::diag::Diag, needle: &str) {
+fn assert_diag_at(src: &str, d: &rut_ast::lexer::diag::Diag, needle: &str) {
     let at = src.find(needle).expect("the call is in the source");
     assert!(
         d.span.lo as usize >= at
@@ -819,7 +822,7 @@ fn run_main_pkgs(pkgs: &[rut_driver::Pkg], entry: &str) -> i64 {
         .compile()
         .expect("compile the walk");
     assert!(c.graph.diags.is_empty(), "{:?}", c.graph.diags);
-    let flat = rut_core::link::flatten(c.graph.program.expect("linked program"));
+    let flat = rut_driver::link::flatten(c.graph.program.expect("linked program"));
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))
         .limits(rut_vm::interp::Limits {
@@ -1838,7 +1841,7 @@ fn member_visibility_fields_cross_package_runs() {
             "{:?}",
             g.graph.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
         );
-        let flat = rut_core::link::flatten(g.graph.program.expect("linked program"));
+        let flat = rut_driver::link::flatten(g.graph.program.expect("linked program"));
         let mut vm = rut_vm::interp::Vm::builder()
             .program(std::rc::Rc::new(flat))
             .limits(rut_vm::interp::Limits {

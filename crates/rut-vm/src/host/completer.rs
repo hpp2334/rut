@@ -29,7 +29,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use rut_core::types::{TypeId, TY_OPAQUE};
+use rut_ir::types::{TypeId, TY_OPAQUE};
 
 use crate::engine::HostWakesHandle;
 use crate::engine::Vm;

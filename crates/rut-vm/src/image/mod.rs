@@ -7,8 +7,8 @@
 //! translation the engine used to do at boot. Ring 1 names the program
 //! and the type table, never the machine.
 
-use rut_core::binary::Program;
-use rut_core::types::{Repr, TyKind, TypeId};
+use rut_ir::binary::Program;
+use rut_ir::types::{Repr, TyKind, TypeId};
 
 mod verify;
 
@@ -126,8 +126,8 @@ impl Image {
         // exactly its `yield` fill.
         for (tid, t) in prog.types.types.iter().enumerate() {
             let name = prog.interner.name(t.name);
-            let frame = name.starts_with(rut_core::async_frame::FRAME_PREFIX)
-                || name.starts_with(rut_core::async_frame::HOST_FRAME_PREFIX);
+            let frame = name.starts_with(rut_ir::async_frame::FRAME_PREFIX)
+                || name.starts_with(rut_ir::async_frame::HOST_FRAME_PREFIX);
             if !frame {
                 continue;
             }
@@ -149,8 +149,8 @@ impl Image {
             .find(|(_, t)| {
                 matches!(t.kind, TyKind::Data { .. }) && {
                     let n = prog.interner.name(t.name);
-                    n == rut_core::async_frame::RUN_CONTEXT_TYPE
-                        || n.rsplit("::").next() == Some(rut_core::async_frame::RUN_CONTEXT_TYPE)
+                    n == rut_ir::async_frame::RUN_CONTEXT_TYPE
+                        || n.rsplit("::").next() == Some(rut_ir::async_frame::RUN_CONTEXT_TYPE)
                 }
             })
             .map(|(i, _)| i as TypeId);
@@ -174,7 +174,7 @@ impl Image {
             .filter(|(_, t)| {
                 prog.interner
                     .name(t.name)
-                    .starts_with(rut_core::async_frame::HOST_FRAME_PREFIX)
+                    .starts_with(rut_ir::async_frame::HOST_FRAME_PREFIX)
             })
             .map(|(i, _)| i as u32)
             .collect();

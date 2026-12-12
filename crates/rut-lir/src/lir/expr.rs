@@ -5,8 +5,8 @@
 use super::*;
 use crate::check::{float_suffix_ty, int_suffix_ty, numeric_prim, TcResult};
 use crate::lir::call::ResolvedHead;
-use rut_core::binary::ConstVal;
-use rut_core::sym;
+use rut_ir::binary::ConstVal;
+use rut_ir::sym;
 
 /// The member-value law's one projection: a resolved member's concrete
 /// signature (receiver first) plus everything the mint needs. The value
@@ -544,7 +544,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         lit: Lit,
         expected: Option<TypeId>,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<(TypeId, u16)> {
         match lit {
             Lit::Int(v, sfx) => {
@@ -713,7 +713,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         _node: ExprRef,
         segs: Vec<PathSeg>,
         expected: Option<TypeId>,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<TypeId> {
         // single name: local / module const / enum member of... / builtin value
         if segs.len() == 1 && segs[0].generics.is_empty() {
@@ -1051,7 +1051,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         segs: &[PathSeg],
         expected: Option<TypeId>,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> Option<TcResult<TypeId>> {
         if segs.len() < 2 || !segs[0].generics.is_empty() {
             return None;
@@ -1248,7 +1248,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     fn compile_dep_mod_value(
         &mut self,
         segs: &[PathSeg],
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> Option<TcResult<TypeId>> {
         // the manifest gate rides FIRST (the value twin of the call
         // lane's): a qualified `core::reflect::..` head with no `use`
@@ -1324,7 +1324,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn compile_fn_path_value(
         &mut self,
         name: IdentId,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> Option<TcResult<TypeId>> {
         // the enclosing unit's fn (compile_free_fn_call's own lookup) —
         // single names resolve in the CURRENT module (phase 3; flat
@@ -1401,7 +1401,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         name: IdentId,
         fnode: Handle<FnNode>,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<TypeId> {
         let fd = fnode.get(self.ctx.ast).clone();
         if fd.is_async() {
@@ -1450,7 +1450,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         fid: u32,
         ptys: Vec<TypeId>,
         ret: TypeId,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<TypeId> {
         let fty = self.ctx.mk_fn_ty(ptys, ret);
         let dst = self.new_reg(fty);
@@ -1848,7 +1848,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         init: ExprRef,
         ty: TypeId,
         _expected: Option<TypeId>,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<u16> {
         // the shape gate is the CHECK layer's (`check::inst::compile_module_consts`,
         // the message the book quotes) — this arm never fires on a program

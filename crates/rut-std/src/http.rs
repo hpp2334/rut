@@ -105,7 +105,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, Weak};
 
-use rut_core::types::{TypeId, TY_OPAQUE};
+use rut_ir::types::{TypeId, TY_OPAQUE};
 use rut_vm::interp::Ret;
 use rut_vm::interp::{HostPkg, Vm};
 use rut_vm::{HostPayload, Opaque, OpaqueRef, Slot, Trap, TrapKind};

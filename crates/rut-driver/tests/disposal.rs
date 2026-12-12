@@ -30,8 +30,8 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
     match c {
         Ok(c) => c.graph,
         Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
+            diags: vec![rut_ast::lexer::diag::Diag::new(
+                rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
             )],
             program: None,
@@ -148,7 +148,7 @@ entry fn main() -> i32 {{
         .consts
         .iter()
         .map(|c| match c {
-            rut_core::binary::ConstVal::Str(s) => 24 + s.len() as u64,
+            rut_ir::binary::ConstVal::Str(s) => 24 + s.len() as u64,
             _ => 0,
         })
         .sum();
@@ -192,8 +192,8 @@ entry fn main() -> i32 { let a = A { n: 9 }; return 0; }
 "#;
     let out = compiled("app_main", src);
     assert!(out.diags.is_empty(), "diags: {:?}", out.diags);
-    let bytes = rut_core::binary::encode(out.program.as_ref().expect("encoded module"));
-    let prog = rut_core::binary::decode(&bytes).expect("decode");
+    let bytes = rut_ir::binary::encode(out.program.as_ref().expect("encoded module"));
+    let prog = rut_ir::binary::decode(&bytes).expect("decode");
     // exactly one disposal row: the `dispose` func id for A — not a boot
     // type, not a fn-less shell
     let rows: Vec<(usize, u32)> = prog
@@ -211,11 +211,11 @@ entry fn main() -> i32 { let a = A { n: 9 }; return 0; }
         "the marked member's inst: {fname}"
     );
     assert!(
-        ty >= rut_core::types::TypeTable::boot().types.len(),
+        ty >= rut_ir::types::TypeTable::boot().types.len(),
         "a user type, not a boot id"
     );
     // the linked program keeps the row and the VM releases cleanly
-    let flat = rut_core::link::flatten(prog);
+    let flat = rut_driver::link::flatten(prog);
     assert!(flat.disposal_impls.iter().filter(|f| f.is_some()).count() >= 1);
 }
 
@@ -258,8 +258,8 @@ entry fn main() -> i32 { let a = A { n: 9 }; return a.n; }
     let with = format!("use builtin::{{ DisposalContext }};\n{body}");
     let out = compiled("app_main", &with);
     assert!(out.diags.is_empty(), "diags: {:?}", out.diags);
-    let bytes = rut_core::binary::encode(out.program.as_ref().expect("encoded module"));
-    let prog = rut_core::link::flatten(rut_core::binary::decode(&bytes).expect("decode"));
+    let bytes = rut_ir::binary::encode(out.program.as_ref().expect("encoded module"));
+    let prog = rut_driver::link::flatten(rut_ir::binary::decode(&bytes).expect("decode"));
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),

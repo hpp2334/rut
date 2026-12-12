@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 
-use rut_core::types::TypeId;
+use rut_ir::types::TypeId;
 
 use crate::engine::Ctx;
 use crate::host::handler::HostHandler;

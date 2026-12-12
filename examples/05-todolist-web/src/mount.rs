@@ -46,8 +46,8 @@
 //! in one file.
 
 use rut_ast::parser::Mode;
-use rut_core::binary::Program;
 use rut_driver::{Compiled, Pkg, SessionBuilder};
+use rut_ir::binary::Program;
 use std::collections::BTreeMap;
 
 // ---- the packages, embedded verbatim --------------------------------
@@ -472,8 +472,8 @@ fn checked(compiled: Compiled) -> Result<Compiled, String> {
 /// this helper only proves the wire decodes.
 pub fn decoded(compiled: &Compiled) -> Result<Program, String> {
     let prog = compiled.graph.program.as_ref().expect("checked() ran");
-    let bin = rut_core::binary::encode(prog);
-    rut_core::binary::decode(&bin).map_err(|e| format!("binary decode: {e}"))
+    let bin = rut_ir::binary::encode(prog);
+    rut_ir::binary::decode(&bin).map_err(|e| format!("binary decode: {e}"))
 }
 
 /// The twin's budgets (survey §5.5 — the 00-todolist numbers; each turn

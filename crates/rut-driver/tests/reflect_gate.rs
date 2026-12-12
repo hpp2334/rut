@@ -27,8 +27,8 @@ fn graph_of(src: &str, reflect: bool) -> rut_driver::GraphOutput {
     {
         Ok(c) => c.graph,
         Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
+            diags: vec![rut_ast::lexer::diag::Diag::new(
+                rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
             )],
             program: None,
@@ -406,8 +406,8 @@ fn graph_of_world(world: rut_driver::Bundle) -> rut_driver::GraphOutput {
     {
         Ok(c) => c.graph,
         Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
+            diags: vec![rut_ast::lexer::diag::Diag::new(
+                rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
             )],
             program: None,
@@ -542,8 +542,8 @@ fn the_compiled_dep_lane_gates_the_reexport_origin() {
         .compile();
     let diags = match g {
         Ok(c) => c.graph.diags,
-        Err(e) => vec![rut_lexer::diag::Diag::new(
-            rut_lexer::span::Span::new(0, 0),
+        Err(e) => vec![rut_ast::lexer::diag::Diag::new(
+            rut_ast::lexer::span::Span::new(0, 0),
             e.msg,
         )],
     };
@@ -593,7 +593,7 @@ fn the_compiled_dep_lane_gates_the_reexport_origin() {
         .compile()
         .expect("compile");
     assert!(g.graph.diags.is_empty(), "{:?}", g.graph.diags);
-    let flat = rut_core::link::flatten(g.graph.program.expect("linked"));
+    let flat = rut_driver::link::flatten(g.graph.program.expect("linked"));
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),

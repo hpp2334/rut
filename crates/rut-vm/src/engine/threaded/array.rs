@@ -212,7 +212,7 @@ impl Vm {
         };
         let elem = match self.prog.types.kind(*ty) {
             TyKind::Array { elem } => *elem,
-            TyKind::Bytes => rut_core::types::TY_U8,
+            TyKind::Bytes => rut_ir::types::TY_U8,
             _ => return Err(Trap::new(TrapKind::Invalid, "arrnew on non-array")),
         };
         let n = unsafe { (*regs.add(*len as usize)).i }.max(0) as usize;

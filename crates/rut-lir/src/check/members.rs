@@ -350,7 +350,7 @@ impl<'a> Ctx<'a> {
         d: &DataDecl,
         mths: &[(IdentId, Handle<MethodDeclNode>)],
         param_env: &[(IdentId, TypeId)],
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) {
         let disposal = sym::DISPOSAL_MARKER;
         for (i, (n, mnode)) in mths.iter().enumerate() {

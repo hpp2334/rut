@@ -4,12 +4,12 @@
 //! register bytecode per function, monomorphized.
 
 use crate::check::{Capture, Ctx, FnKey, Inst, TcResult};
+use rut_ast::lexer::span::Span;
 use rut_ast::*;
-use rut_core::binary::ConstVal;
-use rut_core::ops::*;
-use rut_core::sym;
-use rut_core::types::*;
-use rut_lexer::span::Span;
+use rut_ir::binary::ConstVal;
+use rut_ir::ops::*;
+use rut_ir::sym;
+use rut_ir::types::*;
 use std::collections::HashMap;
 
 pub(crate) mod asyncfn;
@@ -245,7 +245,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
     pub(crate) fn new_reg(&mut self, ty: TypeId) -> u16 {
         // the file must stay below the NOREG sentinel (u16::MAX) — optional
-        // operands use it as "no register" (rut_core::ops::NOREG)
+        // operands use it as "no register" (rut_ir::ops::NOREG)
         assert!(self.regs.len() < NOREG as usize, "register file overflow");
         self.regs.push(ty);
         let r = (self.regs.len() - 1) as u16;
@@ -314,7 +314,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// passes too — the cause already diagnosed at its own failure.
     /// This is the only door a `?T → T` peel may demand through: the
     /// assert (`e!`) is the ONE spelling, `deref_one` its ONE emission.
-    pub(crate) fn demand_assert(&mut self, ty: TypeId, sp: rut_lexer::span::Span) -> TcResult<()> {
+    pub(crate) fn demand_assert(
+        &mut self,
+        ty: TypeId,
+        sp: rut_ast::lexer::span::Span,
+    ) -> TcResult<()> {
         if let TyKind::Opt { .. } = self.ctx.types.kind(ty) {
             self.ctx.err(
                 sp,
@@ -341,7 +345,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         ty: TypeId,
         reg: u16,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<(TypeId, u16)> {
         match self.ctx.types.kind(ty).clone() {
             TyKind::Opt { elem } => {

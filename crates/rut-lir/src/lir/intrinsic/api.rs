@@ -533,7 +533,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     let (argv_off, argc) = self.pool_args(&[]);
                     self.emit(
                         Op::CallNat {
-                            nat: rut_core::ops::Nat::DecodeUtf8Lossy,
+                            nat: rut_ir::ops::Nat::DecodeUtf8Lossy,
                             recv: src,
                             argv_off,
                             argc,

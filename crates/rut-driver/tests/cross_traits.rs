@@ -33,8 +33,8 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
     match c {
         Ok(c) => c.graph,
         Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
+            diags: vec![rut_ast::lexer::diag::Diag::new(
+                rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
             )],
             program: None,
@@ -105,8 +105,8 @@ fn linked(modules: &[(&str, &str)]) -> rut_driver::Compiled {
 
 /// Compile a graph's linked program down to a runnable VM and answer
 /// `main`'s return.
-fn run_main(p: rut_core::binary::Program) -> i32 {
-    let flat = rut_core::link::flatten(p);
+fn run_main(p: rut_ir::binary::Program) -> i32 {
+    let flat = rut_driver::link::flatten(p);
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(4 * 1024 * 1024),
@@ -122,9 +122,9 @@ fn run_main(p: rut_core::binary::Program) -> i32 {
 }
 
 fn iface_of<'p>(
-    p: &'p rut_core::binary::Program,
+    p: &'p rut_ir::binary::Program,
     name: &str,
-) -> Option<(u32, &'p rut_core::binary::IfaceDesc)> {
+) -> Option<(u32, &'p rut_ir::binary::IfaceDesc)> {
     p.ifaces
         .iter()
         .enumerate()
@@ -132,7 +132,7 @@ fn iface_of<'p>(
         .map(|(i, t)| (i as u32, t))
 }
 
-fn type_of(p: &rut_core::binary::Program, name: &str) -> Option<u32> {
+fn type_of(p: &rut_ir::binary::Program, name: &str) -> Option<u32> {
     (0..p.types.types.len() as u32).find(|&i| p.type_name(i) == name)
 }
 
@@ -325,7 +325,7 @@ entry fn main() -> i32 {
     assert!(
         main.code
             .iter()
-            .any(|op| matches!(op, rut_core::ops::Op::Call { func, .. } if *func as usize == didx)),
+            .any(|op| matches!(op, rut_ir::ops::Op::Call { func, .. } if *func as usize == didx)),
         "main calls the linked describe:\n{}",
         compiled.ir_dump()
     );
@@ -335,7 +335,7 @@ entry fn main() -> i32 {
         p.funcs[didx]
             .code
             .iter()
-            .any(|op| matches!(op, rut_core::ops::Op::CallI { .. })),
+            .any(|op| matches!(op, rut_ir::ops::Op::CallI { .. })),
         "describe dispatches through the vtable:\n{}",
         compiled.ir_dump()
     );

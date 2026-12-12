@@ -2,15 +2,15 @@
 //! scan_is_lambda ( ( ... ) then => ) and scan_is_generic_args
 //! ( < ... > then ( or . ). Read-only lookahead; no backtracking.
 
+use crate::lexer::span::Span;
+use crate::lexer::token::Tok;
 use crate::{
     PathSeg, TyArrayNode, TyFnNode, TyOptNode, TyPathNode, TyRef, TyTupleNode, TyUnionNode,
 };
-use rut_lexer::span::Span;
-use rut_lexer::token::Tok;
 
 use crate::parser::frame::{Done, Frame, Step};
 use crate::parser::{Name, Parser};
-use rut_core::sym;
+use rut_ir::sym;
 
 pub(crate) struct TypeFrame {
     lo: Span,

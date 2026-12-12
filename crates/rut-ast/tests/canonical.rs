@@ -8,8 +8,8 @@
 //! `canonical` is the borrow twin — no tokens, `Cow::Borrowed` when
 //! clean, one owned pass when dirty.
 
-use rut_lexer::lexer::{canonical, lex_canonical, lex_normalized};
-use rut_lexer::token::Tok;
+use rut_ast::lexer::lexer::{canonical, lex_canonical, lex_normalized};
+use rut_ast::lexer::token::Tok;
 use std::borrow::Cow;
 
 #[test]

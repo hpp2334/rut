@@ -14,7 +14,7 @@
 //! Runs arrive in source order; the printer consumes them strictly
 //! positionally (`passed` cursor), so comment ORDER is never reordered.
 
-use rut_lexer::token::{Comment, Token};
+use rut_ast::lexer::token::{Comment, Token};
 
 /// One comment (or a consecutive block-comment) as reattached.
 #[derive(Clone, Debug)]

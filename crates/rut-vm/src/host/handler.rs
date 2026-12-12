@@ -3,8 +3,8 @@
 //! entry. [`HostParam`] reads a slot into its Rust form; [`HostHandler`]
 //! solves the body shape and supplies the [`HostSlot`] code pointer.
 
-use rut_core::types::TypeId;
-use rut_core::types::{
+use rut_ir::types::TypeId;
+use rut_ir::types::{
     TY_BOOL, TY_BYTES, TY_F32, TY_F64, TY_I16, TY_I32, TY_I64, TY_I8, TY_OPAQUE, TY_STR, TY_U16,
     TY_U32, TY_U64, TY_U8,
 };

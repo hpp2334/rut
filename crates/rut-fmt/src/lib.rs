@@ -31,8 +31,8 @@ pub mod style;
 pub use comments::CommentRun;
 pub use style::Style;
 
+use rut_ast::lexer::diag::Diag;
 use rut_ast::parser::Mode;
-use rut_lexer::diag::Diag;
 
 /// Format one rut source.
 ///
@@ -55,7 +55,7 @@ pub fn format(src: &str, mode: Mode, style: &Style) -> Result<String, Vec<Diag>>
     let text = doc.text(doc.span());
     // the leaf layer on demand: tokens + comments in one linear pass
     // over that text
-    let (toks, _, comments, _) = rut_lexer::lexer::lex_normalized(text, true);
+    let (toks, _, comments, _) = rut_ast::lexer::lexer::lex_normalized(text, true);
     let runs = comments::runs_from_comments(&comments, &toks, text);
     let printer = printer::P::new(ast, text, style, runs, &doc);
     Ok(printer.print_module())

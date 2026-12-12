@@ -10,7 +10,7 @@ name = "rut_std"
 path = "src/lib.rs"
 
 [dependencies]
-rut-core = { path = "../rut-core" }
+rut-ir = { path = "../rut-ir" }
 rut-vm = { path = "../rut-vm" }
 # the reqwest transport of the std HTTP lane's reqwest DOOR (`pkg`):
 # DEFAULT-OFF is load-bearing — reqwest-blocking does not build on

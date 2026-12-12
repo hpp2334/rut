@@ -3,9 +3,9 @@
 //! grammar tests keep one spelling). Tests hold the `Doc` and borrow
 //! `doc.ast()`.
 
+use rut_ast::lexer::diag::Diag;
 use rut_ast::parser::{parse_with_recover, Mode};
 use rut_ast::{Ast, BlockNode, Doc, ExprRef, Handle, ItemRef, StmtRef};
-use rut_lexer::diag::Diag;
 
 pub fn parse(src: &str, mode: Mode) -> (Doc, Vec<Diag>) {
     let doc = parse_with_recover(src.to_string(), mode);

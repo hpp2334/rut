@@ -14,7 +14,7 @@
 //! Unthreaded ops map to [`T_SLOW`]; `h_slow` syncs the machine state and
 //! returns [`ThreadOut::Bail`] so the VM's match interpreter runs that op.
 
-use rut_core::ops::Op;
+use rut_ir::ops::Op;
 
 // ---- op tags ----
 

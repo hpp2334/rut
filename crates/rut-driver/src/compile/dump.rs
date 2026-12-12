@@ -1,13 +1,13 @@
 //! irDump — the demo page's IR pane rendering.
 
-use rut_core::ops::{Op, NOREG};
+use rut_ir::ops::{Op, NOREG};
 
 /// irDump — the demo page's IR pane: per-function typed
 /// register tables and op listings. Names resolve through the program's
 /// interner. Crate-internal: the read is [`crate::Compiled::ir_dump`].
 pub(crate) fn ir_dump_of(
-    funcs: &[rut_core::binary::FuncCode],
-    interner: &rut_core::Interner,
+    funcs: &[rut_ir::binary::FuncCode],
+    interner: &rut_ir::Interner,
 ) -> String {
     let mut out = String::new();
     for (i, f) in funcs.iter().enumerate() {
@@ -39,11 +39,11 @@ pub(crate) fn ir_dump_of(
     out
 }
 
-fn f_type_name(_funcs: &[rut_core::binary::FuncCode], ty: u32) -> String {
+fn f_type_name(_funcs: &[rut_ir::binary::FuncCode], ty: u32) -> String {
     ty.to_string()
 }
 
-fn op_str(op: &Op, f: &rut_core::binary::FuncCode) -> String {
+fn op_str(op: &Op, f: &rut_ir::binary::FuncCode) -> String {
     // resolver-aware: pooled spans print as the lists they address
     let argv = |off: u32, argc: u16| &f.argv[off as usize..off as usize + argc as usize];
     match op {

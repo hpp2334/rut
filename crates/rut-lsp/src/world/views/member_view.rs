@@ -152,7 +152,7 @@ impl<'a> MemberView<'a> {
         unreachable!("a member view addresses a member node")
     }
 
-    pub(crate) fn span(&self) -> rut_lexer::span::Span {
+    pub(crate) fn span(&self) -> rut_ast::lexer::span::Span {
         self.ast().span_of(self.h)
     }
 

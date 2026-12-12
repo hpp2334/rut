@@ -28,8 +28,8 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
     match c {
         Ok(c) => c.graph,
         Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
+            diags: vec![rut_ast::lexer::diag::Diag::new(
+                rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
             )],
             program: None,
@@ -214,7 +214,7 @@ fn same_name_two_identities_one_program() {
             .collect::<Vec<_>>()
             .join("; ")
     );
-    let flat = rut_core::link::flatten(g.graph.program.expect("linked"));
+    let flat = rut_driver::link::flatten(g.graph.program.expect("linked"));
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))
         .limits(rut_vm::interp::Limits {
@@ -323,7 +323,7 @@ fn same_identity_via_two_routes_mounts_once() {
             .collect::<Vec<_>>()
             .join("; ")
     );
-    let flat = rut_core::link::flatten(g.graph.program.expect("linked"));
+    let flat = rut_driver::link::flatten(g.graph.program.expect("linked"));
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))
         .limits(rut_vm::interp::Limits {
@@ -362,7 +362,7 @@ fn run_main(loaded: rut_driver::Bundle) -> i64 {
             .collect::<Vec<_>>()
             .join("\n")
     );
-    let flat = rut_core::link::flatten(g.graph.program.expect("linked program"));
+    let flat = rut_driver::link::flatten(g.graph.program.expect("linked program"));
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
@@ -554,7 +554,7 @@ entry fn main() -> i64 {
         .filter(|r| r.fid < chain.template_first_fid)
         .filter(|r| chain.interner.name(r.owner) == "cell")
         .map(|r| match &r.kind {
-            rut_core::binary::InstFnKind::Method { data, name, .. } => {
+            rut_ir::binary::InstFnKind::Method { data, name, .. } => {
                 format!(
                     "{}${}",
                     chain.interner.name(*data),
@@ -689,13 +689,13 @@ entry fn main() -> i64 {
     // the two generic exports' bodies materialized once each (the
     // ledger's cell rows are unique)
     let chain = g.program.expect("linked program");
-    let flat = rut_core::link::flatten(chain);
+    let flat = rut_driver::link::flatten(chain);
     let insts: Vec<String> = flat
         .inst_fns
         .iter()
         .filter(|r| flat.interner.name(r.owner) == "cell")
         .map(|r| match &r.kind {
-            rut_core::binary::InstFnKind::Method { data, name, .. } => {
+            rut_ir::binary::InstFnKind::Method { data, name, .. } => {
                 format!(
                     "{}${}",
                     flat.interner.name(*data),

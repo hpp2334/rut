@@ -1071,8 +1071,8 @@ dependencies = [
 name = "rgh"
 version = "0.1.0"
 dependencies = [
+ "rut-ast",
  "rut-driver",
- "rut-lexer",
  "rut-native",
  "rut-std",
  "rut-vm",
@@ -1158,8 +1158,7 @@ name = "rut-ast"
 version = "0.2.0"
 dependencies = [
  "once_cell",
- "rut-core",
- "rut-lexer",
+ "rut-ir",
  "serde_json",
 ]
 
@@ -1167,8 +1166,8 @@ dependencies = [
 name = "rut-bench-probe"
 version = "0.2.0"
 dependencies = [
+ "rut-ast",
  "rut-driver",
- "rut-lexer",
  "rut-native",
  "rut-std",
  "rut-vm",
@@ -1181,10 +1180,9 @@ dependencies = [
  "clap",
  "fd-lock",
  "rut-ast",
- "rut-core",
  "rut-driver",
  "rut-fmt",
- "rut-lexer",
+ "rut-ir",
  "rut-native",
  "rut-std",
  "rut-testkit",
@@ -1193,16 +1191,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "rut-core"
-version = "0.2.0"
-
-[[package]]
 name = "rut-driver"
 version = "0.2.0"
 dependencies = [
  "rut-ast",
- "rut-core",
- "rut-lexer",
+ "rut-ir",
  "rut-lir",
  "rut-native",
  "rut-std",
@@ -1220,14 +1213,13 @@ version = "0.2.0"
 dependencies = [
  "rut-ast",
  "rut-driver",
- "rut-lexer",
  "rut-native",
  "rut-std",
  "rut-vm",
 ]
 
 [[package]]
-name = "rut-lexer"
+name = "rut-ir"
 version = "0.2.0"
 
 [[package]]
@@ -1235,9 +1227,8 @@ name = "rut-lir"
 version = "0.2.0"
 dependencies = [
  "rut-ast",
- "rut-core",
  "rut-driver",
- "rut-lexer",
+ "rut-ir",
  "rut-vm",
 ]
 
@@ -1248,9 +1239,8 @@ dependencies = [
  "futures",
  "ls-types",
  "rut-ast",
- "rut-core",
  "rut-driver",
- "rut-lexer",
+ "rut-ir",
  "rut-lir",
  "rut-testkit",
  "serde",
@@ -1272,7 +1262,6 @@ name = "rut-native"
 version = "0.2.0"
 dependencies = [
  "reqwest",
- "rut-core",
  "rut-driver",
  "thiserror",
  "tokio",
@@ -1285,8 +1274,8 @@ dependencies = [
  "js-sys",
  "reqwest",
  "rut-ast",
- "rut-core",
  "rut-driver",
+ "rut-ir",
  "rut-native",
  "rut-vm",
  "wasm-bindgen",
@@ -1303,7 +1292,7 @@ name = "rut-vm"
 version = "0.2.0"
 dependencies = [
  "hashbrown 0.14.5",
- "rut-core",
+ "rut-ir",
  "rut-vm-threaded",
 ]
 
@@ -1311,7 +1300,7 @@ dependencies = [
 name = "rut-vm-threaded"
 version = "0.2.0"
 dependencies = [
- "rut-core",
+ "rut-ir",
 ]
 
 [[package]]
@@ -1319,9 +1308,8 @@ name = "rut-wasm"
 version = "0.2.0"
 dependencies = [
  "rut-ast",
- "rut-core",
  "rut-driver",
- "rut-lexer",
+ "rut-ir",
  "rut-native",
  "rut-std",
  "rut-testkit",
@@ -1558,8 +1546,8 @@ version = "0.1.0"
 dependencies = [
  "js-sys",
  "rut-ast",
- "rut-core",
  "rut-driver",
+ "rut-ir",
  "rut-native",
  "rut-testkit",
  "rut-vm",

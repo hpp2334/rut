@@ -28,8 +28,8 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
     match c {
         Ok(c) => c.graph,
         Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
+            diags: vec![rut_ast::lexer::diag::Diag::new(
+                rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
             )],
             program: None,
@@ -501,7 +501,7 @@ fn prim_store_release_walk_skips_element_slots() {
 /// misread).
 #[test]
 fn version_gate_rejects_stale_artifacts() {
-    use rut_core::binary::{decode, VERSION};
+    use rut_ir::binary::{decode, VERSION};
     // v12 is the char exorcism (nmap-hostvals batch phase 1: the
     // enumerated `char` finishes dying — the char prim tag (11) is
     // withdrawn from `PrimTy`, const tag 3 (`ConstVal::Char`) is
@@ -648,7 +648,7 @@ fn version_gate_rejects_stale_artifacts() {
             .collect::<Vec<_>>()
             .join("\n")
     );
-    let bytes = rut_core::binary::encode(out.program.as_ref().expect("encoded module"));
+    let bytes = rut_ir::binary::encode(out.program.as_ref().expect("encoded module"));
     assert!(decode(&bytes).is_ok(), "current artifacts decode");
 
     let mut stale = bytes.clone();

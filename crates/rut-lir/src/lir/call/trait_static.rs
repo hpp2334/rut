@@ -21,7 +21,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         name: IdentId,
         args: Vec<ExprRef>,
         expected: Option<TypeId>,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<TypeId> {
         // the carried-member law first: a REQUESTER-CARRIED concrete
         // type (an owner-anchored mirror body over a consumer's type)
@@ -248,11 +248,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         concrete: TypeId,
         ifaces: &[u32],
         name: IdentId,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<(Vec<TypeId>, TypeId, u32)> {
         // the bound spells the capabilities; the member picks its own
         // descriptor (spelled, finite — never a search)
-        let mut found: Option<(rut_core::binary::IfaceMethod, u32)> = None;
+        let mut found: Option<(rut_ir::binary::IfaceMethod, u32)> = None;
         for tid in ifaces {
             let desc = self.ctx.iface_by_id(*tid).clone();
             if let Some(tm) = desc.methods.iter().find(|m| m.name == name).cloned() {
@@ -344,14 +344,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let fields = fields
                     .iter()
                     .zip(out.iter())
-                    .map(|(f, o)| rut_core::types::FieldInfo {
+                    .map(|(f, o)| rut_ir::types::FieldInfo {
                         name: f.name,
                         ty: o.unwrap_or(f.ty),
                         vis: f.vis,
                         is_const: f.is_const,
                     })
                     .collect();
-                self.ctx.types.intern(rut_core::types::RutType {
+                self.ctx.types.intern(rut_ir::types::RutType {
                     name: self.ctx.types.type_at(t).name,
                     kind: TyKind::Data { fields },
                 })
@@ -408,7 +408,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         rreg: u16,
         args: Vec<ExprRef>,
         _expected: Option<TypeId>,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<TypeId> {
         // the receiver IS params[0] (the one-signature law): an
         // interface member's receiver is its own object type; a static

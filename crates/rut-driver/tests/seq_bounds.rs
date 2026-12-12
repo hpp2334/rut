@@ -20,8 +20,8 @@ fn compile(src: &str) -> rut_driver::GraphOutput {
     {
         Ok(c) => c.graph,
         Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
+            diags: vec![rut_ast::lexer::diag::Diag::new(
+                rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
             )],
             program: None,
@@ -36,7 +36,7 @@ fn make_vm(src: &str) -> rut_vm::interp::Vm {
 fn make_vm_with_fuel(src: &str, fuel: u64) -> rut_vm::interp::Vm {
     let out = compile(src);
     assert!(out.diags.is_empty(), "{:?}", out.diags);
-    let prog = rut_core::link::flatten(out.program.expect("program"));
+    let prog = rut_driver::link::flatten(out.program.expect("program"));
     let limits = rut_vm::interp::Limits {
         fuel: Some(fuel),
         heap_limit_bytes: Some(64 * 1024 * 1024),

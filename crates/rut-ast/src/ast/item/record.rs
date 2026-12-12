@@ -11,10 +11,10 @@ use crate::ast::expr::{BlockNode, ExprRef};
 use crate::ast::handle::{AnyHandle, Handle};
 use crate::ast::item::{ItemRef, Vis};
 use crate::ast::ty::TyRef;
+use crate::lexer::span::Span;
 use crate::slot_alloc;
 use crate::Name;
-use rut_core::IdentId;
-use rut_lexer::span::Span;
+use rut_ir::IdentId;
 
 /// Who implements a declaration — the modifier chain's derived view.
 /// One node per kind; the linkage never splits the node.

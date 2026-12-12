@@ -8,7 +8,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         recv: ExprRef,
         name: IdentId,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<TypeId> {
         // `<namespace>.CONST` died with the namespace mechanism — a
         // dep module's consts read `math::PI` (the qualified VALUE
@@ -239,7 +239,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         recv: ExprRef,
         name: IdentId,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) {
         let Some((g, bnode)) = self.union_provenance(recv) else {
             return;

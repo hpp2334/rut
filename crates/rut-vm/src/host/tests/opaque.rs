@@ -97,7 +97,7 @@ fn from_handle_laws_naming_both_sides_and_the_rut_recovery() {
     );
     // a rut-value entry answering a Host decode: the recovery text
     let s = vm.heap.alloc_str("k".into()).unwrap();
-    let rut = vm.heap.alloc_opaque(s, rut_core::types::TY_STR).unwrap();
+    let rut = vm.heap.alloc_opaque(s, rut_ir::types::TY_STR).unwrap();
     let h = vm.heap.opaque_handle_take(unsafe { rut.r });
     let err = Opaque::<u64>::from_handle(&h)
         .err()
@@ -135,7 +135,7 @@ fn rut_entry_death_releases_the_held_cell() {
     let base = vm.heap_usage();
     // mint a str cell + a rut box over it — the entry holds the cell
     let s = vm.heap.alloc_str("hello".into()).unwrap();
-    let boxed = vm.heap.alloc_opaque(s, rut_core::types::TY_STR).unwrap();
+    let boxed = vm.heap.alloc_opaque(s, rut_ir::types::TY_STR).unwrap();
     let h = vm.heap.opaque_handle_take(unsafe { boxed.r });
     let minted = vm.heap_usage() - base;
     assert_eq!(vm.heap.opaque_live(), 1);

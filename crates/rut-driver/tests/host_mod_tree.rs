@@ -26,7 +26,7 @@ mod common;
 use std::path::Path;
 
 use common::{empty, load_path, pack_zip, pkg_named};
-use rut_core::types::{TY_BOOL, TY_OPAQUE, TY_STR};
+use rut_ir::types::{TY_BOOL, TY_OPAQUE, TY_STR};
 
 const MYHOST_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut/myhost");
 
@@ -469,10 +469,10 @@ fn the_same_leaf_name_in_two_mods_is_legal() {
         rows.contains_key("a::probe") && rows.contains_key("b::probe"),
         "the paths disambiguate the leaves: {rows:?}"
     );
-    assert_eq!(rows["a::probe"], (vec![TY_STR], rut_core::types::TY_I64));
+    assert_eq!(rows["a::probe"], (vec![TY_STR], rut_ir::types::TY_I64));
     assert_eq!(
         rows["b::probe"],
-        (vec![rut_core::types::TY_I64], rut_core::types::TY_I64)
+        (vec![rut_ir::types::TY_I64], rut_ir::types::TY_I64)
     );
     // and the embedder registers BOTH through the pkg scope
     use rut_vm::interp::Vm;
@@ -544,7 +544,7 @@ fn ensure_host_synthesizes_the_path_qualified_surface() {
         "{:?}",
         compiled.graph.diags
     );
-    let prog = rut_core::link::flatten(compiled.graph.program.expect("linked"));
+    let prog = rut_driver::link::flatten(compiled.graph.program.expect("linked"));
     let mut host_rows: Vec<(String, String)> = prog
         .funcs
         .iter()

@@ -18,8 +18,8 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
     match c {
         Ok(c) => c.graph,
         Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
+            diags: vec![rut_ast::lexer::diag::Diag::new(
+                rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
             )],
             program: None,
@@ -111,7 +111,7 @@ fn session_of(modules: &[(&str, &str, bool)]) -> rut_driver::Bundle {
 fn run_entry<R: rut_vm::interp::Ret>(world: &rut_driver::Bundle, root: &str, entry: &str) -> R {
     let g = graph_of(compiled_world(world, root));
     assert!(g.diags.is_empty(), "{:?}", g.diags);
-    let flat = rut_core::link::flatten(g.program.expect("linked program"));
+    let flat = rut_driver::link::flatten(g.program.expect("linked program"));
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
@@ -287,7 +287,7 @@ entry fn go2() -> i64 {
             mirror.push(r.ty);
         }
     }
-    use rut_core::ops::Op;
+    use rut_ir::ops::Op;
     for f in &p.funcs {
         for op in &f.code {
             let ty_operands: Vec<u32> = match op {
@@ -314,7 +314,7 @@ entry fn go2() -> i64 {
 
     // ONE body set: every `Cell<i64>` instantiation fn appears once
     // across the whole program
-    let flat = rut_core::link::flatten(p);
+    let flat = rut_driver::link::flatten(p);
     // two distinct functions may legitimately share a leaf name across
     // packages (the engine's capture row); a
     // DUPLICATE here is one name with the same signature appearing twice
@@ -545,12 +545,12 @@ fn source_zip_matches_the_directory_with_a_generic_lib() {
     let from_dir = {
         let g = graph_of(compiled_world(&dir_loaded, dir_loaded.pkg_name()));
         assert!(g.diags.is_empty(), "{:?}", g.diags);
-        rut_core::binary::encode(&g.program.expect("linked"))
+        rut_ir::binary::encode(&g.program.expect("linked"))
     };
     let bytes = pack_zip(&app, &empty()).expect("pack");
     let session = rut_driver::Bundle::parse(&bytes).expect("load");
     let g = graph_of(compiled_world(&session, session.pkg_name()));
     assert!(g.diags.is_empty(), "{:?}", g.diags);
-    let from_zip = rut_core::binary::encode(&g.program.expect("linked"));
+    let from_zip = rut_ir::binary::encode(&g.program.expect("linked"));
     assert_eq!(from_dir, from_zip, "dir and source zip compile identically");
 }

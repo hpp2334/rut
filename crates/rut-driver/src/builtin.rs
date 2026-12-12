@@ -16,8 +16,8 @@ use crate::session::{Mounted, MountedBody};
 use rut_ast::Vis;
 
 /// The package name of the language's own lib — the one home is
-/// [`rut_core::sym::ENGINE_PKG`].
-pub use rut_core::sym::ENGINE_PKG as BUILTIN_PKG;
+/// [`rut_ir::sym::ENGINE_PKG`].
+pub use rut_ir::sym::ENGINE_PKG as BUILTIN_PKG;
 /// The store-relative directory `builtin` mirrors under.
 pub const BUILTIN_MIRROR: &str = "builtin";
 

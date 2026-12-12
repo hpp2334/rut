@@ -11,8 +11,8 @@
 use super::Value;
 use crate::engine::{fits, Vm};
 use crate::heap::{cell_of, CellData, Heap, Slot};
-use rut_core::binary::Program;
-use rut_core::types::{PrimTy, TyKind, TypeId};
+use rut_ir::binary::Program;
+use rut_ir::types::{PrimTy, TyKind, TypeId};
 
 pub(crate) fn slot_to_value(v: Slot, ty: TypeId, prog: &Program, heap: &Heap) -> Value {
     match prog.types.kind(ty) {

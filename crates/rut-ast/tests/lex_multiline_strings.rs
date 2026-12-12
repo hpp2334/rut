@@ -7,8 +7,8 @@
 //! by at least `n` `#`s. Every byte between the delimiters is the value
 //! — no escapes (raw), no indentation stripping, no newline magic.
 
-use rut_lexer::lexer::lex;
-use rut_lexer::token::Tok;
+use rut_ast::lexer::lexer::lex;
+use rut_ast::lexer::token::Tok;
 
 /// The single `RawStr` token of a one-literal source, plus its diags.
 fn raw_of(src: &str) -> (String, usize) {
@@ -25,9 +25,9 @@ fn raw_of(src: &str) -> (String, usize) {
 }
 
 /// The single `FStr` token of a one-literal source, plus its diags.
-fn fstr_of(src: &str) -> (rut_lexer::token::FStrTok, usize) {
+fn fstr_of(src: &str) -> (rut_ast::lexer::token::FStrTok, usize) {
     let (toks, diags) = lex(src);
-    let fs: Vec<&rut_lexer::token::FStrTok> = toks
+    let fs: Vec<&rut_ast::lexer::token::FStrTok> = toks
         .iter()
         .filter_map(|t| match &t.tok {
             Tok::FStr(f) => Some(f),
@@ -38,11 +38,11 @@ fn fstr_of(src: &str) -> (rut_lexer::token::FStrTok, usize) {
     (fs[0].clone(), diags.len())
 }
 
-fn lit_chunks(f: &rut_lexer::token::FStrTok) -> Vec<&str> {
+fn lit_chunks(f: &rut_ast::lexer::token::FStrTok) -> Vec<&str> {
     f.parts
         .iter()
         .filter_map(|p| match p {
-            rut_lexer::token::FPart::Lit(s) => Some(s.as_str()),
+            rut_ast::lexer::token::FPart::Lit(s) => Some(s.as_str()),
             _ => None,
         })
         .collect()
@@ -190,7 +190,7 @@ fn fstr1_spans_lines_and_keeps_holes() {
     assert_eq!(d, 0);
     assert_eq!(lit_chunks(&f), vec!["a\n", "\nb"]);
     match &f.parts[1] {
-        rut_lexer::token::FPart::Hole(hole) => {
+        rut_ast::lexer::token::FPart::Hole(hole) => {
             // the hole stream: Ident(x), Eof
             assert!(matches!(&hole[0].tok, Tok::Ident(s) if s == "x"));
         }

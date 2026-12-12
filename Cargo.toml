@@ -1,11 +1,10 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/rut-core",
+    "crates/rut-ir",
     "crates/rut-vm",
     "crates/rut-vm-threaded",
     "crates/rut-std",
-    "crates/rut-lexer",
     "crates/rut-ast",
     "crates/rut-lir",
     "crates/rut-driver",

@@ -8,14 +8,14 @@
 //! operator becomes an `Error` SLOT — the binary completes with its
 //! hole (the recovery ladder's part tier).
 
+use crate::lexer::span::Span;
+use crate::lexer::token::{FPart, FStrTok, FloatSuffix, Tok, Token};
 use crate::{
     ArrayLitNode, ArrayRepeatNode, AssertNode, AssignNode, AsyncBlockNode, AwaitNode, BinOp,
     BinaryNode, CallNode, CastNode, ExprRef, FPartAst, FStrNode, FieldInit, FieldNode, IfExprNode,
     IndexNode, LambdaNode, Lit, LitNode, MethodNode, ParamNode, ParamRef, PathNode, PathSeg,
     RecordLitNode, SelfNode, TupleNode, TypeidNode, UnOp, UnaryNode, WhenExprNode,
 };
-use rut_lexer::span::Span;
-use rut_lexer::token::{FPart, FStrTok, FloatSuffix, Tok, Token};
 
 use crate::parser::frame::{Done, Frame, Step};
 use crate::parser::item::ParamsFrame;

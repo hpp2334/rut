@@ -3,7 +3,7 @@
 //! emptying lots alone.
 use super::fixture::HostMachine;
 use crate::engine::{Idle, Wait};
-use rut_core::async_frame as af;
+use rut_ir::async_frame as af;
 
 /// Post-abort accounting: `cancel` flags the frame and
 /// re-enqueues; the re-drive runs the cancel probe (the cx

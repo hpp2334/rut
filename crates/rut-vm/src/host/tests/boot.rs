@@ -3,9 +3,9 @@
 
 use std::rc::Rc;
 
-use rut_core::binary::{FuncCode, Program};
-use rut_core::types::{TypeTable, TY_NIL};
-use rut_core::IdentId;
+use rut_ir::binary::{FuncCode, Program};
+use rut_ir::types::{TypeTable, TY_NIL};
+use rut_ir::IdentId;
 
 use crate::interp::{Vm, VmErrorKind};
 

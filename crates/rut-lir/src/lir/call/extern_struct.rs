@@ -61,7 +61,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         generics: Vec<TyRef>,
         args: Vec<ExprRef>,
         _expected: Option<TypeId>,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<TypeId> {
         let m = self.ctx.extern_inherents[ih].methods[midx].clone();
         let (name, func, mgen) = (m.name, m.local, m.generics);
@@ -104,7 +104,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let lo = generics[0].span(self.ctx.ast).lo;
                 let hi = generics[generics.len() - 1].span(self.ctx.ast).hi;
                 self.ctx.err(
-                    rut_lexer::span::Span::new(lo, hi),
+                    rut_ast::lexer::span::Span::new(lo, hi),
                     format!(
                         "`{}` takes {} type argument(s), {} given",
                         self.ctx.name(name),
@@ -334,7 +334,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         generics: Vec<TyRef>,
         args: Vec<ExprRef>,
         expected: Option<TypeId>,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<TypeId> {
         if generics.len() > gf.params.len() {
             self.ctx.err(
@@ -480,7 +480,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         arg: TypeId,
         gf: &crate::check::ExternGenericFn,
         env: &mut HashMap<String, TypeId>,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<()> {
         let names: Vec<IdentId> = gf.params.clone();
         self.infer_named_placeholders(param, arg, &names, env, sp)
@@ -547,7 +547,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         arg: TypeId,
         names: &[IdentId],
         env: &mut HashMap<String, TypeId>,
-        _sp: rut_lexer::span::Span,
+        _sp: rut_ast::lexer::span::Span,
     ) -> TcResult<()> {
         let ptext = self.ctx.types.type_at(param).name;
         let ptext = self.ctx.interner.name(ptext).to_string();
@@ -733,7 +733,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self_ty: Option<TypeId>,
         member_generics: &[TyRef],
         args: Vec<ExprRef>,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<TypeId> {
         let proj = self.project_extern_member(
             ih,
@@ -792,7 +792,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         member_generics: &[TyRef],
         aregs: Vec<u16>,
         arg_tys: Vec<TypeId>,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<TypeId> {
         // the receiver IS params[0] (the one-signature law) — and the
         // static spelling passes it as the first argument

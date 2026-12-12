@@ -2,7 +2,7 @@
 //! (the parser matches them by interner text); every word lexes as a
 //! plain `Ident` and unknown keywords draw the ordinary parser errors.
 
-use crate::span::Span;
+use super::span::Span;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Tok {

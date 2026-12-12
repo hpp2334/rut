@@ -4,13 +4,13 @@
 //! grammar. Blocks fence broken statements as `StmtRef::Error` slots
 //! beside the survivors.
 
+use crate::lexer::span::Span;
+use crate::lexer::token::Tok;
 use crate::{
     BlockNode, BreakNode, ContinueNode, ElseBranch, ExprRef, ForCNode, ForOfNode, Handle, IfNode,
     PatElseNode, PatLitNode, PatPathNode, PatRef, PatWildNode, PathSeg, ReturnNode, StmtRef, TyRef,
     WhenArmNode, WhenStmtNode, WhileNode,
 };
-use rut_lexer::span::Span;
-use rut_lexer::token::Tok;
 
 use crate::parser::expr::{AtomFrame, AtomMode, ExprFrame, ExprMode};
 use crate::parser::frame::{Done, Frame, Step};

@@ -23,7 +23,7 @@ pub use type_alias::AliasNode;
 
 use crate::ast::error::ErrorNode;
 use crate::ast::handle::{AnyHandle, Handle};
-use rut_lexer::span::Span;
+use crate::lexer::span::Span;
 
 /// the item walk surface — a tagged handle per kind + the recovery
 /// slot. Dispatch once, then hold a typed handle.

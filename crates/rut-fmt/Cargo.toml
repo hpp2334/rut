@@ -6,7 +6,6 @@ license.workspace = true
 description = "the rut source formatter: `rut fmt`"
 
 [dependencies]
-rut-lexer = { path = "../rut-lexer" }
 rut-ast = { path = "../rut-ast" }
 
 [dev-dependencies]

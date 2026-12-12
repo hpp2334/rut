@@ -1,8 +1,8 @@
 //! Data-shape checks: record field access, array element ops/literals, enum
 //! members, and fused record construction.
-use rut_core::binary::{FuncCode, Program};
-use rut_core::ops::Op;
-use rut_core::types::{Repr, TyKind, TY_U8};
+use rut_ir::binary::{FuncCode, Program};
+use rut_ir::ops::Op;
+use rut_ir::types::{Repr, TyKind, TY_U8};
 
 use super::super::operands::{elem_repr_ok, spelling_same};
 
@@ -92,7 +92,7 @@ pub(super) fn check(prog: &Program, f: &FuncCode, op: &Op) -> Result<(), String>
                 TyKind::Bytes => TY_U8,
                 _ => return Err("arrnew over a non-array type".into()),
             };
-            if rut_core::types::arr_elem_repr(&prog.types, ety) != *repr {
+            if rut_ir::types::arr_elem_repr(&prog.types, ety) != *repr {
                 return Err("arrnew repr does not match the element type".into());
             }
         }

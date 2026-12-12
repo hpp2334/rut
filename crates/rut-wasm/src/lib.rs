@@ -140,7 +140,7 @@ impl RutEngine {
         // retired first, and the accumulated output resets with it
         *self.parked.borrow_mut() = None;
         *self.net_err.borrow_mut() = None;
-        let decode_result = rut_core::binary::decode(bin);
+        let decode_result = rut_ir::binary::decode(bin);
         let prog = match decode_result {
             Ok(p) => p,
             Err(e) => return run_envelope(&[], Some(&e), None, 0, 0, false),
@@ -655,8 +655,8 @@ fn compile_playground(
             Err(e) => {
                 return (
                     CompileOutput {
-                        diags: vec![rut_lexer::diag::Diag::new(
-                            rut_lexer::span::Span::new(0, 0),
+                        diags: vec![rut_ast::lexer::diag::Diag::new(
+                            rut_ast::lexer::span::Span::new(0, 0),
                             format!("the manifest does not parse: {e}"),
                         )],
                         ast_json,
@@ -674,7 +674,7 @@ fn compile_playground(
                 .pkgs()
                 .iter()
                 .map(|p| p.name())
-                .filter(|s| *s != rut_core::sym::ENGINE_PKG)
+                .filter(|s| *s != rut_ir::sym::ENGINE_PKG)
                 .collect::<Vec<_>>(),
         ),
     };
@@ -699,15 +699,15 @@ fn compile_playground(
                     ast_json,
                     ast_dump: String::new(),
                     ir_dump,
-                    binary: c.graph.program.map(|p| rut_core::binary::encode(&p)),
+                    binary: c.graph.program.map(|p| rut_ir::binary::encode(&p)),
                 },
                 ctx,
             )
         }
         Err(e) => (
             CompileOutput {
-                diags: vec![rut_lexer::diag::Diag::new(
-                    rut_lexer::span::Span::new(0, 0),
+                diags: vec![rut_ast::lexer::diag::Diag::new(
+                    rut_ast::lexer::span::Span::new(0, 0),
                     e.msg,
                 )],
                 ast_json,

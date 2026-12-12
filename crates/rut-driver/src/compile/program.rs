@@ -4,18 +4,18 @@
 //! ~1,400-line function by decision — the phases share too much live
 //! state to split without a borrow fight; the module owns the surface
 //! snapshot and the seed attach.
-use rut_core::binary::Program;
-use rut_core::ops::Op;
-use rut_core::types::{TyKind, TypeId, TY_F64, TY_I32, TY_NIL};
-use rut_core::{sym, IdentId};
-use rut_lexer::diag::Diag;
-use rut_lexer::span::Span;
+use rut_ast::lexer::diag::Diag;
+use rut_ast::lexer::span::Span;
+use rut_ir::binary::Program;
+use rut_ir::ops::Op;
+use rut_ir::types::{TyKind, TypeId, TY_F64, TY_I32, TY_NIL};
+use rut_ir::{sym, IdentId};
 
 /// One use-binding's trait map: `(owning scope, its surface, member
 /// remap, dep spec, trait head)` — the cross-module trait plumbing.
 type TraitMapRow<'a> = (
-    rut_core::id::ScopeId,
-    &'a rut_core::binary::Surface,
+    rut_ir::id::ScopeId,
+    &'a rut_ir::binary::Surface,
     std::collections::HashMap<u32, u32>,
     String,
     String,
@@ -28,22 +28,22 @@ use super::REFLECT_GATE_MSG;
 /// The marker's wire code (v20; the closed set shrank to `[disposal]`
 /// at v31): the checker validates the set at collect, so an unknown
 /// word never reaches the surface build.
-fn marker_code(m: Option<rut_core::IdentId>) -> u8 {
+fn marker_code(m: Option<rut_ir::IdentId>) -> u8 {
     match m {
-        None => rut_core::binary::MARKER_NONE,
-        Some(w) if w == rut_core::sym::DISPOSAL_MARKER => rut_core::binary::MARKER_DISPOSAL,
-        Some(_) => rut_core::binary::MARKER_NONE,
+        None => rut_ir::binary::MARKER_NONE,
+        Some(w) if w == rut_ir::sym::DISPOSAL_MARKER => rut_ir::binary::MARKER_DISPOSAL,
+        Some(_) => rut_ir::binary::MARKER_NONE,
     }
 }
 
 /// The declaration's AST linkage → its crossing flag (v36). `Plain` and
 /// `Host` are the embedder's ordinary lanes; `Intrinsic` marks the
 /// engine's rows (the consumer lowers them from the table).
-fn surface_linkage(l: rut_ast::Linkage) -> rut_core::binary::SurfaceLinkage {
+fn surface_linkage(l: rut_ast::Linkage) -> rut_ir::binary::SurfaceLinkage {
     match l {
-        rut_ast::Linkage::Plain => rut_core::binary::SurfaceLinkage::Plain,
-        rut_ast::Linkage::Host => rut_core::binary::SurfaceLinkage::Host,
-        rut_ast::Linkage::Intrinsic => rut_core::binary::SurfaceLinkage::Intrinsic,
+        rut_ast::Linkage::Plain => rut_ir::binary::SurfaceLinkage::Plain,
+        rut_ast::Linkage::Host => rut_ir::binary::SurfaceLinkage::Host,
+        rut_ast::Linkage::Intrinsic => rut_ir::binary::SurfaceLinkage::Intrinsic,
     }
 }
 
@@ -95,13 +95,9 @@ fn unbound_use_msg(
     }
 }
 
-fn respell_surface_ty(
-    t: TypeId,
-    own_scope: rut_core::ScopeId,
-    dep_scope: rut_core::ScopeId,
-) -> TypeId {
-    if rut_core::id::scope_of(t) == own_scope && own_scope != dep_scope {
-        return rut_core::pack(dep_scope, rut_core::id::local_of(t));
+fn respell_surface_ty(t: TypeId, own_scope: rut_ir::ScopeId, dep_scope: rut_ir::ScopeId) -> TypeId {
+    if rut_ir::id::scope_of(t) == own_scope && own_scope != dep_scope {
+        return rut_ir::pack(dep_scope, rut_ir::id::local_of(t));
     }
     t
 }
@@ -136,8 +132,8 @@ pub(crate) struct ProgramOutput {
 pub(crate) fn compile_program_pre(
     parsed: rut_ast::Doc,
     module_name: &str,
-    scope: rut_core::ScopeId,
-    uses: &[(rut_core::ScopeId, rut_core::binary::Surface, String, String)],
+    scope: rut_ir::ScopeId,
+    uses: &[(rut_ir::ScopeId, rut_ir::binary::Surface, String, String)],
     allow_uses: bool,
     seeds: &Seeds<'_>,
     mods: &rut_lir::check::ModInputs,
@@ -196,8 +192,8 @@ fn resolve_local_fn<'a>(
 fn compile_program_inner(
     pre: rut_ast::Doc,
     module_name: &str,
-    scope: rut_core::ScopeId,
-    uses: &[(rut_core::ScopeId, rut_core::binary::Surface, String, String)],
+    scope: rut_ir::ScopeId,
+    uses: &[(rut_ir::ScopeId, rut_ir::binary::Surface, String, String)],
     allow_uses: bool,
     seeds: &Seeds<'_>,
     mods: &rut_lir::check::ModInputs,
@@ -305,11 +301,11 @@ fn compile_program_inner(
     struct UseBinding {
         file: String,
         head: String,
-        leaf: rut_core::IdentId,
+        leaf: rut_ir::IdentId,
         qualified: bool,
         composed: String,
         pub_use: bool,
-        span: rut_lexer::span::Span,
+        span: rut_ast::lexer::span::Span,
     }
     // the snapshot rides after the dep names, keeping the tail order
     // deterministic: parse names, dep names, then the ctx's mints.
@@ -332,7 +328,7 @@ fn compile_program_inner(
     // per (file, leaf) row instead of unit-globally.
     // the own-package claims: the graph validation's rows — a leaf
     // these claim is the intra-package import, no dep head behind it
-    let own_claims: std::collections::HashSet<(String, rut_core::IdentId)> = own_uses
+    let own_claims: std::collections::HashSet<(String, rut_ir::IdentId)> = own_uses
         .iter()
         .filter_map(|(site, name, _)| frozen.lookup(name).map(|id| (site.clone(), id)))
         .collect();
@@ -426,7 +422,7 @@ fn compile_program_inner(
     // or qualified) matches, skipping sites an own-package binding
     // claims (today's `use_bound_here` guard, hoisted into the
     // binding). `head` is the SPELLED head text — the use row's key.
-    let binding_sites = |head: &str, text: &str| -> Vec<(String, rut_core::IdentId)> {
+    let binding_sites = |head: &str, text: &str| -> Vec<(String, rut_ir::IdentId)> {
         if text.contains("::") {
             use_bindings
                 .iter()
@@ -568,15 +564,15 @@ fn compile_program_inner(
     // stays redundant-but-legal). The validated-must-bind walk after
     // the pass reads these; the trait lane rides `extern_iface_decls`
     // (trait names resolve across ALL uses — the use-both gate).
-    let mut bound_sites: std::collections::HashSet<(String, rut_core::IdentId)> =
+    let mut bound_sites: std::collections::HashSet<(String, rut_ir::IdentId)> =
         std::collections::HashSet::new();
-    let mut ambient_names: std::collections::HashSet<rut_core::IdentId> =
+    let mut ambient_names: std::collections::HashSet<rut_ir::IdentId> =
         std::collections::HashSet::new();
     // the `pub use` const re-exports: (importing file's mod path, the
     // bound name id, ty, bits) — laid onto the unit's own surface
     // after the binding passes (spelled mod-qualified, like every
     // module row)
-    let mut reexport_consts: Vec<(String, rut_core::IdentId, TypeId, u64)> = Vec::new();
+    let mut reexport_consts: Vec<(String, rut_ir::IdentId, TypeId, u64)> = Vec::new();
     // v27: the `pub use` re-export rows of the non-value kinds — one per
     // (importing file's mod path, bound leaf). A row carries the
     // DECLARING unit's identity (the fn's `(scope, local)`, the type's
@@ -584,20 +580,16 @@ fn compile_program_inner(
     // chain of re-exports collapses to the original spelling. Each vector
     // is sorted by (file, leaf text) before it is laid: the pack's bytes
     // must not depend on the dep iteration order.
-    let mut reexport_fns: Vec<(String, rut_core::IdentId, rut_core::binary::SurfaceFn)> =
+    let mut reexport_fns: Vec<(String, rut_ir::IdentId, rut_ir::binary::SurfaceFn)> = Vec::new();
+    let mut reexport_generic_fns: Vec<(String, rut_ir::IdentId, rut_ir::binary::SurfaceGenericFn)> =
         Vec::new();
-    let mut reexport_generic_fns: Vec<(
-        String,
-        rut_core::IdentId,
-        rut_core::binary::SurfaceGenericFn,
-    )> = Vec::new();
-    let mut reexport_types: Vec<(String, rut_core::IdentId, rut_core::binary::SurfaceType)> =
+    let mut reexport_types: Vec<(String, rut_ir::IdentId, rut_ir::binary::SurfaceType)> =
         Vec::new();
     // the manifest gate's origin key for TYPE rows: core's type rows
     // spell BARE names (package-unique), so the reflect origin lives in
     // the re-exporter's own use binding — the composed path
     // (`reflect::Value`) is the legible origin at the lay
-    let reflect_type_binds: std::collections::HashSet<(String, rut_core::IdentId)> = use_bindings
+    let reflect_type_binds: std::collections::HashSet<(String, rut_ir::IdentId)> = use_bindings
         .iter()
         .filter(|b| b.head == crate::builtin::BUILTIN_PKG && b.composed.starts_with("reflect::"))
         .map(|b| (b.file.clone(), b.leaf))
@@ -606,26 +598,23 @@ fn compile_program_inner(
     // — the methods are part of the type's usable surface (a consumer's
     // declared conformance and method calls read them), and their
     // `local`s name the declaring unit's fns exactly like the type row
-    let mut reexport_inherents: Vec<(
-        String,
-        rut_core::IdentId,
-        rut_core::binary::SurfaceInherent,
-    )> = Vec::new();
+    let mut reexport_inherents: Vec<(String, rut_ir::IdentId, rut_ir::binary::SurfaceInherent)> =
+        Vec::new();
     // the `pub use` use row that imported `id` from the spelled head —
     // the re-export site a surface row is spelled by (one name, one row)
-    let reexport_site = |head: &str, id: rut_core::IdentId| -> Option<String> {
+    let reexport_site = |head: &str, id: rut_ir::IdentId| -> Option<String> {
         use_bindings
             .iter()
             .find(|b| b.head == head && b.leaf == id && b.pub_use)
             .map(|b| b.file.clone())
     };
     // the integer primitives' numeric methods: the lowering table is
-    // compiler-owned (`rut_core::binary::prim_methods`), ambient on the
+    // compiler-owned (`rut_ir::binary::prim_methods`), ambient on the
     // primitive — `x.wrapping_add(y)` needs no `use`. The builtin source's
     // `primitive` bodies declare the same member set; the checker
     // validates the two against each other.
-    for (prim, n, i) in rut_core::binary::prim_methods() {
-        let name = ctx.intern(rut_core::sym::text(n).unwrap_or_default());
+    for (prim, n, i) in rut_ir::binary::prim_methods() {
+        let name = ctx.intern(rut_ir::sym::text(n).unwrap_or_default());
         ambient_names.insert(name);
         ctx.add_builtin_impl(name, prim, i);
     }
@@ -661,15 +650,10 @@ fn compile_program_inner(
             if sites.is_empty() {
                 continue;
             }
-            let exports: Vec<(rut_core::IdentId, TypeId)> = surface
+            let exports: Vec<(rut_ir::IdentId, TypeId)> = surface
                 .type_exports
                 .iter()
-                .map(|t| {
-                    (
-                        t.name,
-                        rut_core::pack(t.scope.unwrap_or(dep_scope), t.local),
-                    )
-                })
+                .map(|t| (t.name, rut_ir::pack(t.scope.unwrap_or(dep_scope), t.local)))
                 .collect();
             let ret2 = ctx.respell_future_ret(f.ret, &exports);
             // the row's declaring unit: an ordinary row is the exporter's
@@ -689,13 +673,13 @@ fn compile_program_inner(
                 ctx.add_extern_fn(
                     &site,
                     id,
-                    rut_core::pack(row_scope, f.local),
+                    rut_ir::pack(row_scope, f.local),
                     f.params.clone(),
                     ret2,
                     f.is_async,
                     f.host.map(|h| surface.names.name(h).to_string()),
                     f.type_params,
-                    f.linkage == rut_core::binary::SurfaceLinkage::Intrinsic,
+                    f.linkage == rut_ir::binary::SurfaceLinkage::Intrinsic,
                 );
                 if let Some(file) = reexport_site(head, id) {
                     // the manifest gate's origin law: a row re-laid from
@@ -706,7 +690,7 @@ fn compile_program_inner(
                     reexport_fns.push((
                         file,
                         id,
-                        rut_core::binary::SurfaceFn {
+                        rut_ir::binary::SurfaceFn {
                             name: id,
                             params: f.params.clone(),
                             ret: f.ret,
@@ -751,7 +735,7 @@ fn compile_program_inner(
                     diags.push(Diag::new(Span::new(0, 0), REFLECT_GATE_MSG));
                     continue;
                 }
-                let params: Vec<rut_core::IdentId> = g
+                let params: Vec<rut_ir::IdentId> = g
                     .params
                     .iter()
                     .map(|&p| ctx.intern(surface.names.name(p)))
@@ -775,7 +759,7 @@ fn compile_program_inner(
                     reexport_generic_fns.push((
                         file,
                         id,
-                        rut_core::binary::SurfaceGenericFn {
+                        rut_ir::binary::SurfaceGenericFn {
                             name: id,
                             params,
                             args: g.args.clone(),
@@ -818,7 +802,7 @@ fn compile_program_inner(
         for t in &surface.type_exports {
             let text = surface.names.name(t.name);
             let scope = t.scope.unwrap_or(dep_scope);
-            let ty_id = rut_core::pack(scope, t.local);
+            let ty_id = rut_ir::pack(scope, t.local);
             // the weave's well-known builtin struct: the cx injection reads
             // declared-conformance rows cross for EVERY exported type, not
             // only names this file binds: a factory's return type can carry
@@ -826,7 +810,7 @@ fn compile_program_inner(
             if !t.impls.is_empty() {
                 if t.is_generic {
                     let base = ctx.intern(surface.names.name(t.name));
-                    let params: Vec<rut_core::IdentId> = t
+                    let params: Vec<rut_ir::IdentId> = t
                         .params
                         .iter()
                         .map(|&p| ctx.intern(surface.names.name(p)))
@@ -853,7 +837,7 @@ fn compile_program_inner(
             // the compiled builtin surface (no engine-minted special row),
             // whether or not this file spelled the name
             if *head == sym::ENGINE_PKG
-                && text == rut_core::sym::text(rut_core::sym::RUN_CONTEXT).unwrap_or_default()
+                && text == rut_ir::sym::text(rut_ir::sym::RUN_CONTEXT).unwrap_or_default()
             {
                 ctx.run_context_ty = Some(ty_id);
             }
@@ -861,10 +845,10 @@ fn compile_program_inner(
             // instances without a source `use`, so the template is
             // recorded whether or not this file spelled the name
             if *head == sym::ENGINE_PKG
-                && text == rut_core::sym::text(rut_core::sym::FUTURE).unwrap_or_default()
+                && text == rut_ir::sym::text(rut_ir::sym::FUTURE).unwrap_or_default()
                 && t.is_generic
             {
-                let params: Vec<rut_core::IdentId> = t
+                let params: Vec<rut_ir::IdentId> = t
                     .params
                     .iter()
                     .map(|&p| ctx.intern(surface.names.name(p)))
@@ -901,7 +885,7 @@ fn compile_program_inner(
                 ctx.add_extern_type(&site, id, ty_id);
                 // the v36 linkage flag: an intrinsic type's literal is
                 // banned and its methods lower from the table
-                if t.linkage == rut_core::binary::SurfaceLinkage::Intrinsic {
+                if t.linkage == rut_ir::binary::SurfaceLinkage::Intrinsic {
                     ctx.add_intrinsic_type(ty_id);
                 }
                 // the type's origin pkg rides the binding
@@ -917,16 +901,16 @@ fn compile_program_inner(
                 // names in order, and the declaring pkg — the owner every
                 // instantiation is requested from
                 if t.is_generic {
-                    let params: Vec<rut_core::IdentId> = t
+                    let params: Vec<rut_ir::IdentId> = t
                         .params
                         .iter()
                         .map(|&p| ctx.intern(surface.names.name(p)))
                         .collect();
-                    let template_row = rut_core::pack(scope, t.local);
+                    let template_row = rut_ir::pack(scope, t.local);
                     ctx.add_extern_generic(id, owner.clone(), params, template_row);
                 }
                 if let Some(file) = reexport_site(head, id) {
-                    let params: Vec<rut_core::IdentId> = t
+                    let params: Vec<rut_ir::IdentId> = t
                         .params
                         .iter()
                         .map(|&p| ctx.intern(surface.names.name(p)))
@@ -942,7 +926,7 @@ fn compile_program_inner(
                     reexport_types.push((
                         file.clone(),
                         id,
-                        rut_core::binary::SurfaceType {
+                        rut_ir::binary::SurfaceType {
                             name: id,
                             local: t.local,
                             is_generic: t.is_generic,
@@ -966,10 +950,10 @@ fn compile_program_inner(
                         if ih.target != ty_id {
                             continue;
                         }
-                        let methods: Vec<rut_core::binary::SurfaceMethod> = ih
+                        let methods: Vec<rut_ir::binary::SurfaceMethod> = ih
                             .methods
                             .iter()
-                            .map(|m| rut_core::binary::SurfaceMethod {
+                            .map(|m| rut_ir::binary::SurfaceMethod {
                                 name: ctx.intern(surface.names.name(m.name)),
                                 params: m.params.clone(),
                                 ret: m.ret,
@@ -985,7 +969,7 @@ fn compile_program_inner(
                         reexport_inherents.push((
                             file.clone(),
                             id,
-                            rut_core::binary::SurfaceInherent {
+                            rut_ir::binary::SurfaceInherent {
                                 target: ty_id,
                                 methods,
                             },
@@ -1018,11 +1002,11 @@ fn compile_program_inner(
                 // spells its declaring unit (and the method locals belong
                 // to THAT unit's fn table)
                 let target2 = respell_surface_ty(ih.target, own_scope, dep_scope);
-                let row_scope = rut_core::scope_of(target2);
-                let methods: Vec<rut_core::binary::SurfaceMethod> = ih
+                let row_scope = rut_ir::scope_of(target2);
+                let methods: Vec<rut_ir::binary::SurfaceMethod> = ih
                     .methods
                     .iter()
-                    .map(|m| rut_core::binary::SurfaceMethod {
+                    .map(|m| rut_ir::binary::SurfaceMethod {
                         name: ctx.intern(surface.names.name(m.name)),
                         params: m
                             .params
@@ -1030,7 +1014,7 @@ fn compile_program_inner(
                             .map(|p| respell_surface_ty(*p, own_scope, dep_scope))
                             .collect(),
                         ret: respell_surface_ty(m.ret, own_scope, dep_scope),
-                        local: rut_core::pack(row_scope, m.local),
+                        local: rut_ir::pack(row_scope, m.local),
                         marker: m.marker,
                         generics: m
                             .generics
@@ -1044,8 +1028,8 @@ fn compile_program_inner(
                 let is_intrinsic = surface
                     .type_exports
                     .iter()
-                    .find(|t| rut_core::pack(t.scope.unwrap_or(dep_scope), t.local) == target2)
-                    .is_some_and(|t| t.linkage == rut_core::binary::SurfaceLinkage::Intrinsic);
+                    .find(|t| rut_ir::pack(t.scope.unwrap_or(dep_scope), t.local) == target2)
+                    .is_some_and(|t| t.linkage == rut_ir::binary::SurfaceLinkage::Intrinsic);
                 ctx.add_extern_inherent(target2, methods, is_intrinsic);
                 // the struct's declaring pkg anchors the mirror requests
                 // (`MutCtx::set<A, R>` — a PLAIN struct's generic method —
@@ -1055,7 +1039,7 @@ fn compile_program_inner(
                 let owner = surface
                     .type_exports
                     .iter()
-                    .find(|t| rut_core::pack(t.scope.unwrap_or(dep_scope), t.local) == target2)
+                    .find(|t| rut_ir::pack(t.scope.unwrap_or(dep_scope), t.local) == target2)
                     .and_then(|t| t.owner)
                     .map(|o| surface.names.name(o).to_string())
                     .unwrap_or_else(|| origin.clone());
@@ -1079,7 +1063,7 @@ fn compile_program_inner(
         // segment the source spells can be walked), then lays the
         // member row.
         fn insert(
-            frozen: &rut_core::Interner,
+            frozen: &rut_ir::Interner,
             tree: &mut rut_lir::check::DepMod,
             path: &[&str],
             lay: impl FnOnce(&mut rut_lir::check::DepMod),
@@ -1106,25 +1090,20 @@ fn compile_program_inner(
                     continue;
                 };
                 has_rows = true;
-                let exports: Vec<(rut_core::IdentId, TypeId)> = surface
+                let exports: Vec<(rut_ir::IdentId, TypeId)> = surface
                     .type_exports
                     .iter()
-                    .map(|t| {
-                        (
-                            t.name,
-                            rut_core::pack(t.scope.unwrap_or(dep_scope), t.local),
-                        )
-                    })
+                    .map(|t| (t.name, rut_ir::pack(t.scope.unwrap_or(dep_scope), t.local)))
                     .collect();
                 let ret2 = ctx.respell_future_ret(f.ret, &exports);
                 let row = rut_lir::check::ExternFn {
-                    func: rut_core::pack(f.scope.unwrap_or(dep_scope), f.local),
+                    func: rut_ir::pack(f.scope.unwrap_or(dep_scope), f.local),
                     params: f.params.clone(),
                     ret: ret2,
                     is_async: f.is_async,
                     host: f.host.map(|h| surface.names.name(h).to_string()),
                     type_params: f.type_params,
-                    is_intrinsic: f.linkage == rut_core::binary::SurfaceLinkage::Intrinsic,
+                    is_intrinsic: f.linkage == rut_ir::binary::SurfaceLinkage::Intrinsic,
                 };
                 insert(&frozen, &mut tree, &path, |m| {
                     m.fns.insert(id, row);
@@ -1139,7 +1118,7 @@ fn compile_program_inner(
                     continue;
                 };
                 has_rows = true;
-                let params: Vec<rut_core::IdentId> = g
+                let params: Vec<rut_ir::IdentId> = g
                     .params
                     .iter()
                     .map(|&p| ctx.intern(surface.names.name(p)))
@@ -1222,7 +1201,7 @@ fn compile_program_inner(
     // use-both gate).
     if ctx.allow_uses {
         let mut bad: Vec<Diag> = Vec::new();
-        let mut reported: std::collections::HashSet<(String, rut_core::IdentId)> =
+        let mut reported: std::collections::HashSet<(String, rut_ir::IdentId)> =
             std::collections::HashSet::new();
         for b in &use_bindings {
             if bound_sites.contains(&(b.file.clone(), b.leaf))
@@ -1400,7 +1379,7 @@ fn compile_program_inner(
         }
     }
     // exported surface: every `pub` fn + its signature, for using modules
-    let mut surface = rut_core::binary::Surface::default();
+    let mut surface = rut_ir::binary::Surface::default();
     let pub_exports = ctx.exports.clone();
     for (name, _) in &pub_exports {
         if let Some(&fid) = ctx.inst_map.get(&Inst {
@@ -1464,8 +1443,8 @@ fn compile_program_inner(
                 };
                 let linkage = node
                     .map(|n| surface_linkage(n.get(ctx.ast).linkage()))
-                    .unwrap_or(rut_core::binary::SurfaceLinkage::Plain);
-                surface.funcs.push(rut_core::binary::SurfaceFn {
+                    .unwrap_or(rut_ir::binary::SurfaceLinkage::Plain);
+                surface.funcs.push(rut_ir::binary::SurfaceFn {
                     name: row_name,
                     params,
                     ret,
@@ -1490,7 +1469,7 @@ fn compile_program_inner(
         } else {
             ctx.intern(&format!("{}::{}", file.replace('/', "::"), ctx.name(name)))
         };
-        surface.consts.push(rut_core::binary::SurfaceConst {
+        surface.consts.push(rut_ir::binary::SurfaceConst {
             name: row_name,
             ty,
             bits,
@@ -1500,7 +1479,7 @@ fn compile_program_inner(
     // one row per (importing file's mod path, bound leaf), sorted so the
     // pack's bytes never depend on the dep iteration order. `scope` /
     // `owner` ride the row verbatim: the DECLARING unit's identity.
-    let row_name_of = |ctx: &mut Ctx, file: &str, name: rut_core::IdentId| -> rut_core::IdentId {
+    let row_name_of = |ctx: &mut Ctx, file: &str, name: rut_ir::IdentId| -> rut_ir::IdentId {
         if file.is_empty() {
             name
         } else {
@@ -1620,7 +1599,7 @@ fn compile_program_inner(
                     .copied()
                     .unwrap_or(0)
             };
-            methods.push(rut_core::binary::SurfaceMethod {
+            methods.push(rut_ir::binary::SurfaceMethod {
                 name: *mname,
                 params,
                 ret,
@@ -1639,7 +1618,7 @@ fn compile_program_inner(
         if methods.is_empty() {
             continue;
         }
-        surface.inherents.push(rut_core::binary::SurfaceInherent {
+        surface.inherents.push(rut_ir::binary::SurfaceInherent {
             target: d.ty,
             methods,
         });
@@ -1695,16 +1674,14 @@ fn compile_program_inner(
                 ctx.name(name)
             ))
         };
-        surface
-            .fn_generics
-            .push(rut_core::binary::SurfaceGenericFn {
-                name: row_name,
-                params: fd.generics.clone(),
-                args,
-                ret,
-                owner: None,
-                gated_origin: false,
-            });
+        surface.fn_generics.push(rut_ir::binary::SurfaceGenericFn {
+            name: row_name,
+            params: fd.generics.clone(),
+            args,
+            ret,
+            owner: None,
+            gated_origin: false,
+        });
         ctx.cur_mod = saved_mod;
     }
 
@@ -1757,7 +1734,7 @@ fn compile_program_inner(
         // table dedups by name and only checks member agreement.)
         let mut inst_traits: Vec<u32> = Vec::new();
         for d in &surface.types {
-            if let rut_core::types::TyKind::IfaceObj { iface_id } = d.kind {
+            if let rut_ir::types::TyKind::IfaceObj { iface_id } = d.kind {
                 if iface_id == u32::MAX || inst_traits.contains(&iface_id) {
                     continue;
                 }
@@ -1795,7 +1772,7 @@ fn compile_program_inner(
             } else {
                 0
             };
-            surface.ifaces.push(rut_core::binary::SurfaceIface {
+            surface.ifaces.push(rut_ir::binary::SurfaceIface {
                 local: tid,
                 name: row.name,
                 generics,
@@ -1803,14 +1780,14 @@ fn compile_program_inner(
             });
         }
         for s in 0..ctx.types.scope_base.len() as u32 {
-            if s == rut_core::BOOT_SCOPE as u32 || s == scope as u32 {
+            if s == rut_ir::BOOT_SCOPE as u32 || s == scope as u32 {
                 continue;
             }
             let base = ctx.types.scope_base[s as usize];
             if base >= ctx.types.boot_len {
                 surface
                     .scope_blocks
-                    .push((s as rut_core::ScopeId, base - ctx.types.boot_len));
+                    .push((s as rut_ir::ScopeId, base - ctx.types.boot_len));
             }
         }
         // the unit's OWN block closes the list — `own_scope` reads it
@@ -1821,12 +1798,12 @@ fn compile_program_inner(
         if base >= ctx.types.boot_len {
             surface
                 .scope_blocks
-                .push((scope as rut_core::ScopeId, base - ctx.types.boot_len));
+                .push((scope as rut_ir::ScopeId, base - ctx.types.boot_len));
         }
         for (name, d) in &ctx.datas {
-            surface.type_exports.push(rut_core::binary::SurfaceType {
+            surface.type_exports.push(rut_ir::binary::SurfaceType {
                 name: *name,
-                local: rut_core::local_of(d.ty),
+                local: rut_ir::local_of(d.ty),
                 is_generic: !d.generics.is_empty(),
                 params: if d.generics.is_empty() {
                     Vec::new()
@@ -1841,16 +1818,16 @@ fn compile_program_inner(
             });
         }
         for (name, e) in &ctx.enums {
-            surface.type_exports.push(rut_core::binary::SurfaceType {
+            surface.type_exports.push(rut_ir::binary::SurfaceType {
                 name: *name,
-                local: rut_core::local_of(e.ty),
+                local: rut_ir::local_of(e.ty),
                 is_generic: false,
                 params: Vec::new(),
                 scope: None,
                 owner: None,
                 impls: Vec::new(),
                 gated_origin: false,
-                linkage: rut_core::binary::SurfaceLinkage::Plain,
+                linkage: rut_ir::binary::SurfaceLinkage::Plain,
             });
         }
         // type aliases: a single-target alias adds a row keyed
@@ -1860,17 +1837,17 @@ fn compile_program_inner(
         // A boot target (`pub type Meters = i64;`) keeps the shared boot
         // scope — its id needs no rebase.
         for (name, ty) in ctx.alias_exports() {
-            let scope = rut_core::scope_of(ty);
-            surface.type_exports.push(rut_core::binary::SurfaceType {
+            let scope = rut_ir::scope_of(ty);
+            surface.type_exports.push(rut_ir::binary::SurfaceType {
                 name,
-                local: rut_core::local_of(ty),
+                local: rut_ir::local_of(ty),
                 is_generic: false,
                 params: Vec::new(),
-                scope: (scope == rut_core::BOOT_SCOPE).then_some(scope),
+                scope: (scope == rut_ir::BOOT_SCOPE).then_some(scope),
                 owner: None,
                 impls: Vec::new(),
                 gated_origin: false,
-                linkage: rut_core::binary::SurfaceLinkage::Plain,
+                linkage: rut_ir::binary::SurfaceLinkage::Plain,
             });
         }
         // trait surface: declared ifaces with their
@@ -1903,7 +1880,7 @@ fn compile_program_inner(
                 else {
                     continue;
                 };
-                surface.ifaces.push(rut_core::binary::SurfaceIface {
+                surface.ifaces.push(rut_ir::binary::SurfaceIface {
                     local: ph_id,
                     name: *name,
                     generics: generics_len,
@@ -1914,7 +1891,7 @@ fn compile_program_inner(
             if *id as usize >= ctx.ifaces.len() {
                 continue;
             }
-            surface.ifaces.push(rut_core::binary::SurfaceIface {
+            surface.ifaces.push(rut_ir::binary::SurfaceIface {
                 local: *id,
                 name: *name,
                 generics: generics.len(),
@@ -1938,18 +1915,16 @@ fn compile_program_inner(
     // rows re-intern through ITS OWN interner first; identical texts
     // converge onto one ident here, so equal keys dedup safely.
     {
-        let mut merged: std::collections::BTreeMap<
-            (rut_core::ScopeId, u32),
-            rut_core::types::RutType,
-        > = std::collections::BTreeMap::new();
+        let mut merged: std::collections::BTreeMap<(rut_ir::ScopeId, u32), rut_ir::types::RutType> =
+            std::collections::BTreeMap::new();
         for group in seeds.groups {
             for ((s, l), row) in ctx.stage_seed_rows(group.rows.clone(), group.names) {
                 merged.entry((s, l)).or_insert(row);
             }
         }
-        let pad = rut_core::types::RutType {
-            name: rut_core::sym::NIL,
-            kind: rut_core::types::TyKind::Nil,
+        let pad = rut_ir::types::RutType {
+            name: rut_ir::sym::NIL,
+            kind: rut_ir::types::TyKind::Nil,
         };
         // one PADDED run per scope, from local 0: the row for local
         // L lands at run-start + L, and the block entry carries the
@@ -1966,11 +1941,11 @@ fn compile_program_inner(
         // the row exactly (the two sides spell every argument the
         // same way — the owner anchor's whole point). Absent locals ride
         // Nil shells.
-        let mut types: Vec<rut_core::types::RutType> = Vec::new();
-        let mut blocks: Vec<(rut_core::ScopeId, u32)> = Vec::new();
+        let mut types: Vec<rut_ir::types::RutType> = Vec::new();
+        let mut blocks: Vec<(rut_ir::ScopeId, u32)> = Vec::new();
         let mut iter = merged.iter().peekable();
         while let Some((&(s, lo), _)) = iter.peek() {
-            let s: rut_core::ScopeId = s;
+            let s: rut_ir::ScopeId = s;
             let run_off = types.len() as u32;
             types.extend((0..lo).map(|_| pad.clone()));
             blocks.push((s, run_off));
@@ -2039,7 +2014,7 @@ fn compile_program_inner(
     for (decl, args, methods) in std::mem::take(&mut ctx.seeded_insts) {
         let Some(dname) = ctx.lookup_name(&decl) else {
             ctx.err(
-                rut_lexer::span::Span::new(0, 0),
+                rut_ast::lexer::span::Span::new(0, 0),
                 format!("seeded instantiation `{decl}<..>` — no such type here"),
             );
             continue;
@@ -2051,7 +2026,7 @@ fn compile_program_inner(
         ctx.mk_data_inst(
             dname,
             args[..struct_arity.min(args.len())].to_vec(),
-            rut_lexer::span::Span::new(0, 0),
+            rut_ast::lexer::span::Span::new(0, 0),
         );
         if let Some(d) = d {
             // a generic CLASS's bodies substitute the struct parameters
@@ -2062,21 +2037,20 @@ fn compile_program_inner(
             // a PLAIN struct's seeded method (`MutCtx::set<A, R>`) reads
             // the args as the METHOD's own parameters, in declaration
             // order
-            let plain_method_env =
-                |ctx: &Ctx,
-                 mname: rut_core::IdentId|
-                 -> Vec<(rut_core::IdentId, rut_core::types::TypeId)> {
-                    d.methods
-                        .iter()
-                        .find(|(n, _)| *n == mname)
-                        .map(|(_, node)| node.get(ctx.ast).generics.clone())
-                        .unwrap_or_default()
-                        .into_iter()
-                        .zip(args.iter().cloned())
-                        .collect()
-                };
+            let plain_method_env = |ctx: &Ctx,
+                                    mname: rut_ir::IdentId|
+             -> Vec<(rut_ir::IdentId, rut_ir::types::TypeId)> {
+                d.methods
+                    .iter()
+                    .find(|(n, _)| *n == mname)
+                    .map(|(_, node)| node.get(ctx.ast).generics.clone())
+                    .unwrap_or_default()
+                    .into_iter()
+                    .zip(args.iter().cloned())
+                    .collect()
+            };
             if !d.generics.is_empty() {
-                let env: Vec<(rut_core::IdentId, rut_core::types::TypeId)> = d
+                let env: Vec<(rut_ir::IdentId, rut_ir::types::TypeId)> = d
                     .generics
                     .iter()
                     .cloned()
@@ -2182,7 +2156,7 @@ fn compile_program_inner(
                 .or_insert(ctx.types.id_for_pub(i as u32));
         }
         // pass 2: register the seed rows' instantiations
-        let rows2: Vec<(String, rut_core::types::RutType)> = ctx
+        let rows2: Vec<(String, rut_ir::types::RutType)> = ctx
             .types
             .types
             .iter()
@@ -2246,7 +2220,7 @@ fn compile_program_inner(
     for (name, args) in std::mem::take(&mut ctx.seeded_fns) {
         let Some(fname) = ctx.lookup_name(&name) else {
             ctx.err(
-                rut_lexer::span::Span::new(0, 0),
+                rut_ast::lexer::span::Span::new(0, 0),
                 format!("seeded instantiation of fn `{name}` — no such fn here"),
             );
             continue;
@@ -2263,7 +2237,7 @@ fn compile_program_inner(
         if generics.len() != args.len() {
             continue;
         }
-        let subst: Vec<(rut_core::IdentId, rut_core::types::TypeId)> =
+        let subst: Vec<(rut_ir::IdentId, rut_ir::types::TypeId)> =
             generics.iter().cloned().zip(args.iter().cloned()).collect();
         seeded_bodies.push(Inst {
             key: FnKey::Free(fname),
@@ -2488,8 +2462,8 @@ fn compile_program_inner(
     // and a bound-member call the placeholder row cannot resolve mints
     // a STUB the wire records. The window's requests are consumed here —
     // the materialization re-derives them from the template bodies.
-    let mut templates: Vec<rut_core::binary::TemplateRow> = Vec::new();
-    let mut template_stubs: Vec<rut_core::binary::TemplateStub> = Vec::new();
+    let mut templates: Vec<rut_ir::binary::TemplateRow> = Vec::new();
+    let mut template_stubs: Vec<rut_ir::binary::TemplateStub> = Vec::new();
     let mut template_first_fid = ctx.funcs.len() as u32;
     let mut template_end_fid = ctx.funcs.len() as u32;
     if !surface.fn_generics.is_empty()
@@ -2620,8 +2594,8 @@ fn compile_program_inner(
                     _ => continue,
                 };
                 let kind = match data {
-                    Some(d) => rut_core::binary::TemplateKind::Method { data: d, name },
-                    None => rut_core::binary::TemplateKind::Free { name },
+                    Some(d) => rut_ir::binary::TemplateKind::Method { data: d, name },
+                    None => rut_ir::binary::TemplateKind::Free { name },
                 };
                 let param_rows: Vec<TypeId> = inst.subst.iter().map(|(_, t)| *t).collect();
                 let bounds = match &inst.key {
@@ -2648,7 +2622,7 @@ fn compile_program_inner(
                         .unwrap_or_default(),
                     _ => Vec::new(),
                 };
-                templates.push(rut_core::binary::TemplateRow {
+                templates.push(rut_ir::binary::TemplateRow {
                     kind,
                     param_rows,
                     bounds,
@@ -2667,7 +2641,7 @@ fn compile_program_inner(
             template_stubs = ctx
                 .member_stubs
                 .iter()
-                .map(|(fid, param, member)| rut_core::binary::TemplateStub {
+                .map(|(fid, param, member)| rut_ir::binary::TemplateStub {
                     fid: *fid,
                     param: *param,
                     member: *member,
@@ -2748,7 +2722,7 @@ fn compile_program_inner(
         if surface.consts.iter().any(|c| c.name == row_name) {
             continue;
         }
-        surface.consts.push(rut_core::binary::SurfaceConst {
+        surface.consts.push(rut_ir::binary::SurfaceConst {
             name: row_name,
             ty: TY_F64,
             bits,
@@ -2756,7 +2730,7 @@ fn compile_program_inner(
     }
     // the own-use re-export rows: one per (importing file, leaf) a
     // `pub use` wrote, keyed by the own-use ledger the graph validated
-    let own_reexports: Vec<(String, rut_core::IdentId, String)> = ctx
+    let own_reexports: Vec<(String, rut_ir::IdentId, String)> = ctx
         .ast
         .root()
         .items(ctx.ast)
@@ -2827,7 +2801,7 @@ fn compile_program_inner(
             .cloned()
         {
             if !surface.type_exports.iter().any(|t| t.name == new_name) {
-                let ty_id = rut_core::pack(row.scope.unwrap_or(scope), row.local);
+                let ty_id = rut_ir::pack(row.scope.unwrap_or(scope), row.local);
                 let mut row = row;
                 row.name = new_name;
                 surface.type_exports.push(row);
@@ -2855,19 +2829,19 @@ fn compile_program_inner(
     // keys are built ONCE per row (decorate-sort): the old comparator
     // allocated three Strings per comparison, and a real module's
     // ledger runs thousands of them.
-    let name_of = |i: rut_core::IdentId| interner.name(i).to_string();
+    let name_of = |i: rut_ir::IdentId| interner.name(i).to_string();
     let mut ledger_types = std::mem::take(&mut ctx.ledger_types);
     ledger_types.sort_by_cached_key(|a| (name_of(a.owner), name_of(a.decl), a.args.clone()));
     let mut ledger_fns = std::mem::take(&mut ctx.ledger_fns);
-    let kind_key = |f: &rut_core::binary::InstFn| -> (String, String, String, bool) {
+    let kind_key = |f: &rut_ir::binary::InstFn| -> (String, String, String, bool) {
         match &f.kind {
-            rut_core::binary::InstFnKind::Free { name, .. } => {
+            rut_ir::binary::InstFnKind::Free { name, .. } => {
                 ("f".into(), String::new(), name_of(*name), false)
             }
-            rut_core::binary::InstFnKind::Method { data, name, .. } => {
+            rut_ir::binary::InstFnKind::Method { data, name, .. } => {
                 ("m".into(), name_of(*data), name_of(*name), false)
             }
-            rut_core::binary::InstFnKind::HostThunk { name } => {
+            rut_ir::binary::InstFnKind::HostThunk { name } => {
                 ("h".into(), String::new(), name_of(*name), false)
             }
         }
@@ -2937,7 +2911,7 @@ fn check_template_stability(ctx: &Ctx, first_fid: u32) -> Option<(String, String
             fc.regs
                 .get(r as usize)
                 .copied()
-                .unwrap_or(rut_core::types::TY_NIL)
+                .unwrap_or(rut_ir::types::TY_NIL)
         };
         let field_ty = |t: TypeId, field: u32| -> Option<TypeId> {
             match ctx.types.kind(t) {
@@ -2951,7 +2925,7 @@ fn check_template_stability(ctx: &Ctx, first_fid: u32) -> Option<(String, String
                 _ => None,
             }
         };
-        let refuse = |fc: &rut_core::binary::FuncCode, what: &str| -> Option<(String, String)> {
+        let refuse = |fc: &rut_ir::binary::FuncCode, what: &str| -> Option<(String, String)> {
             Some((ctx.name(fc.name).to_string(), what.to_string()))
         };
         for op in &fc.code {
@@ -2974,7 +2948,7 @@ fn check_template_stability(ctx: &Ctx, first_fid: u32) -> Option<(String, String
                 }
                 Op::ArrNew { ty, repr, .. } => {
                     if let Some(e) = arr_elem(*ty) {
-                        if rut_core::types::arr_elem_repr(&ctx.types, e) != *repr {
+                        if rut_ir::types::arr_elem_repr(&ctx.types, e) != *repr {
                             return refuse(
                                 fc,
                                 "an array op whose baked repr is not the element type's",
@@ -2984,7 +2958,7 @@ fn check_template_stability(ctx: &Ctx, first_fid: u32) -> Option<(String, String
                 }
                 Op::ArrGet { arr, repr, .. } | Op::ArrSet { arr, repr, .. } => {
                     if let Some(e) = arr_elem(reg_ty(*arr)) {
-                        if rut_core::types::arr_elem_repr(&ctx.types, e) != *repr {
+                        if rut_ir::types::arr_elem_repr(&ctx.types, e) != *repr {
                             return refuse(
                                 fc,
                                 "an array element op whose baked repr is not the element type's",
@@ -3000,7 +2974,7 @@ fn check_template_stability(ctx: &Ctx, first_fid: u32) -> Option<(String, String
                 } => {
                     let want = field_ty(reg_ty(*obj), *field)
                         .and_then(arr_elem)
-                        .map(|e| rut_core::types::arr_elem_repr(&ctx.types, e));
+                        .map(|e| rut_ir::types::arr_elem_repr(&ctx.types, e));
                     if let Some(w) = want {
                         if w != *repr {
                             return refuse(

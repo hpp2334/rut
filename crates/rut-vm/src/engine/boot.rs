@@ -8,7 +8,7 @@
 use std::any::Any;
 use std::rc::Rc;
 
-use rut_core::binary::{ConstVal, Program};
+use rut_ir::binary::{ConstVal, Program};
 
 use crate::heap::{Heap, ReleasePlan, Slot, Trap, TrapKind};
 use crate::image::Image;

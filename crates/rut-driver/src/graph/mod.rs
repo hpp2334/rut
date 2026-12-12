@@ -17,7 +17,7 @@
 //! The post-compile chain is three stages: **instantiate**
 //! ([`instantiate`] — the consumer-side codegen: the source owner's
 //! reseed with the requesters' descriptors), **link**
-//! ([`rut_core::link`] — scope resolution, relocation, merge;
+//! ([`crate::link`] — scope resolution, relocation, merge;
 //! arithmetic only), and **verify** (the load gate, run by the VM's
 //! builder — `Vm::builder()…build()` — not an embedder call, after
 //! link).
@@ -33,9 +33,9 @@ use seeds::build_seed_groups;
 
 use std::collections::{HashMap, HashSet};
 
-use rut_core::binary::Program;
-use rut_lexer::diag::Diag;
-use rut_lexer::span::Span;
+use rut_ast::lexer::diag::Diag;
+use rut_ast::lexer::span::Span;
+use rut_ir::binary::Program;
 
 use crate::session::Session;
 
@@ -55,7 +55,7 @@ pub(crate) fn compile_graph(session: &Session, root_spec: &str) -> GraphOutput {
             program: None,
         };
     }
-    match rut_core::link::link(units.programs) {
+    match crate::link::link(units.programs) {
         Ok(mut p) => {
             // the rendered trace label is the USER's program (the entry
             // package), never the first post-order dependency (which is

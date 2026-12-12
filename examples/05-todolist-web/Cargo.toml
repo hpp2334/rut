@@ -10,7 +10,7 @@ description = "05-todolist-web — the todolist APP: the page program (the rut/ 
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-rut-core = { path = "../../crates/rut-core" }
+rut-ir = { path = "../../crates/rut-ir" }
 rut-ast = { path = "../../crates/rut-ast" }
 rut-driver = { path = "../../crates/rut-driver" }
 # no `http` feature: the page never wires — its walks ride the

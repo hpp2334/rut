@@ -29,7 +29,7 @@ impl<'a> ConstView<'a> {
         )
     }
 
-    pub(crate) fn name_span(&self) -> Option<rut_lexer::span::Span> {
+    pub(crate) fn name_span(&self) -> Option<rut_ast::lexer::span::Span> {
         Some(
             self.h
                 .downcast::<ModuleConstNode>()
@@ -93,7 +93,7 @@ impl<'a> ConstView<'a> {
             .vis()
     }
 
-    pub(crate) fn span(&self) -> rut_lexer::span::Span {
+    pub(crate) fn span(&self) -> rut_ast::lexer::span::Span {
         self.ast().span_of(self.h)
     }
 

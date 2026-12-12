@@ -5,10 +5,11 @@ The frontend turns source text into a checked-syntax tree: source (UTF-8) →
 diagnostics model flowing out of every stage. It has no type knowledge —
 resolution and checking begin in [the compiler pipeline](compiler.md).
 
-The implementation is two crates: `rut-lexer`
-(`span`, `token`, `lexer`, `diag`) and `rut-ast` — the arena tree and
-its dumper, plus the parser itself (the frame machine and its
-expression engine) under `rut_ast::parser`.
+The implementation is one crate, `rut-ast`, in three layers:
+`src/lexer/` (`span`, `token`, `lexer`, `diag`, plus the source and
+splice base), `src/ast/` — the arena tree and its dumper — and the
+parser itself (the frame machine and its expression engine) under
+`src/parser/` (`rut_ast::parser`).
 Everything is `no_std`-clean and wasm-compatible, so the same code runs in
 the CLI, the LSP, the formatter, and the browser playground.
 
@@ -78,7 +79,8 @@ content. Holes stay single-line at every level.
 
 Two budgets make C3 a law:
 
-- `NEST_MAX = 1024` — the lexer's bracket depth budget (`rut-lexer/span.rs`).
+- `NEST_MAX = 1024` — the lexer's bracket depth budget
+  (`rut-ast/src/lexer/span.rs`).
   Exceeding it is one clean diagnostic at the offending opener.
 - `EXPR_MAX = 64` — the parser's expression-nesting budget. The frame
   machine itself has no host-stack cost, but downstream recursive walks
@@ -194,9 +196,9 @@ and [Modules and visibility](modules-and-visibility.md).
 
 Nodes are plain records in one arena; children are `NodeId`s into it.
 Spans sit on every node; there are no `String` keys — names are `IdentId`s
-into an interner that lives in `rut-core`, shared by the AST, the type
+into an interner that lives in `rut-ir`, shared by the AST, the type
 table, and the module binary's name table. The interner pre-interns a fixed
-well-known table (`rut_core::sym`: `self`, `Self`, `nil`, `main`,
+well-known table (`rut_ir::sym`: `self`, `Self`, `nil`, `main`,
 `iterate`, the primitive members, the primitives, …), so ids below
 `well_known_len` mean the same name in every interner instance and special
 names compare as `IdentId` equality, never by text.
@@ -253,7 +255,7 @@ One renderer serves every frontend stage: a primary `error:` line, the
 rustc-style `--> file:line:col` arrow (1-based line and char column; the
 label is the module name — a pkg spec, a `spec/path` child, a real path
 from `rut fmt`), and the caret line under the span, all over byte
-offsets (`rut_lexer::diag::render_diags`).
+offsets (`rut_ast::lexer::diag::render_diags`).
 Rendering sorts by (file, span start) and groups by file, so multi-file
 output is stable; a diag with no file of its own spells the fallback
 `--> line L, column C`. Messages name their fixes: *expected `super` or

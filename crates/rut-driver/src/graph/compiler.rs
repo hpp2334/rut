@@ -4,8 +4,8 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use rut_core::binary::Program;
-use rut_lexer::diag::Diag;
+use rut_ast::lexer::diag::Diag;
+use rut_ir::binary::Program;
 
 /// `finish`'s decomposed walk: diags and pushed programs.
 type GraphOut = (Vec<Diag>, Vec<Program>);
@@ -18,8 +18,8 @@ type IfaceRespell = (
     Vec<(String, String, String)>,
     Vec<(String, String, Vec<String>)>,
 );
+use rut_ast::lexer::span::Span;
 use rut_ast::parser::{parse_with_recover, Mode};
-use rut_lexer::span::Span;
 
 use rut_ast::{Ast, ItemRef, Vis};
 
@@ -33,12 +33,12 @@ use crate::session::{MountedBody, Session};
 #[derive(Clone)]
 pub(super) struct Unit {
     pub(super) idx: usize,
-    pub(super) scope: rut_core::ScopeId,
+    pub(super) scope: rut_ir::ScopeId,
 }
 
 pub(super) struct GraphCompiler<'a> {
     pub(super) session: &'a Session,
-    pub(super) next_scope: rut_core::ScopeId,
+    pub(super) next_scope: rut_ir::ScopeId,
     /// post-order: dependencies precede their users
     pub(super) programs: Vec<Program>,
     pub(super) done: HashMap<String, Unit>,
@@ -88,7 +88,7 @@ pub(super) struct GraphCompiler<'a> {
 pub(super) struct UnitSrc {
     pub(super) text: String,
     pub(super) is_decl: bool,
-    pub(super) bound: Vec<(rut_core::ScopeId, rut_core::binary::Surface, String, String)>,
+    pub(super) bound: Vec<(rut_ir::ScopeId, rut_ir::binary::Surface, String, String)>,
     /// the file-module layout the unit compiled with (phase 3) — the
     /// replay must reassemble the same module tree
     pub(super) layout: rut_lir::check::ModInputs,
@@ -205,7 +205,7 @@ impl<'a> GraphCompiler<'a> {
             }
         }
         {
-            use rut_core::binary::{FuncCode, Program};
+            use rut_ir::binary::{FuncCode, Program};
             // the host-fn registration scope IS the package NAME (the
             // registration naming has no override) — the bare name
             // half of a mount key, so an identity-keyed group (a
@@ -214,12 +214,12 @@ impl<'a> GraphCompiler<'a> {
             let host_scope = crate::bundle::mount_name(spec);
             // host functions obey the same crossing rule as `entry fn`
             //
-            let boot_tt = rut_core::types::TypeTable::boot();
+            let boot_tt = rut_ir::types::TypeTable::boot();
             // a fresh interner answers the row names: every boot row
             // carries a well-known symbol, and the named-vs-tuple
             // question only arises for `Data` rows — a boot signature
             // spells the fixed crossing table, never a record
-            let names = rut_core::Interner::default();
+            let names = rut_ir::Interner::default();
             for row in host_funcs {
                 let bad = row
                     .params
@@ -239,7 +239,7 @@ impl<'a> GraphCompiler<'a> {
             }
             let scope = self.next_scope;
             self.next_scope += 1;
-            let mut surface = rut_core::binary::Surface::default();
+            let mut surface = rut_ir::binary::Surface::default();
             let mut funcs = Vec::new();
             for (i, row) in host_funcs.iter().enumerate() {
                 // the registration name: `pkg::path::name` through the
@@ -257,7 +257,7 @@ impl<'a> GraphCompiler<'a> {
                 // compiler's own lane (the call site prepends the ids),
                 // never a value the caller passes
                 let value_params = row.params[row.type_params..].to_vec();
-                surface.funcs.push(rut_core::binary::SurfaceFn {
+                surface.funcs.push(rut_ir::binary::SurfaceFn {
                     name: surface.names.intern(&qual),
                     params: value_params,
                     ret: row.ret,
@@ -271,7 +271,7 @@ impl<'a> GraphCompiler<'a> {
                     // from it, so `register_async!`'s one literal stays
                     // the source of truth on both sides
                     host: Some(surface.names.intern(&host)),
-                    linkage: rut_core::binary::SurfaceLinkage::Host,
+                    linkage: rut_ir::binary::SurfaceLinkage::Host,
                 });
                 funcs.push(FuncCode {
                     name: surface.names.intern(&qual),
@@ -314,7 +314,7 @@ impl<'a> GraphCompiler<'a> {
         module: &crate::session::Mounted,
         src: &str,
         is_decl: bool,
-        scope: rut_core::ScopeId,
+        scope: rut_ir::ScopeId,
     ) -> Option<Unit> {
         // the unit's text: this module's source, then the mounted mod
         // files (phase 3 — each file keeps its own module scope; the
@@ -420,19 +420,18 @@ impl<'a> GraphCompiler<'a> {
         // redundant for them), while builtin's `pub` names bind only when
         // the module's use named them — the binding loops read each
         // row's ambient bit.
-        if spec != rut_core::sym::ENGINE_PKG
-            && self.session.resolve(rut_core::sym::ENGINE_PKG).is_ok()
-            && !uses.iter().any(|u| u == rut_core::sym::ENGINE_PKG)
+        if spec != rut_ir::sym::ENGINE_PKG
+            && self.session.resolve(rut_ir::sym::ENGINE_PKG).is_ok()
+            && !uses.iter().any(|u| u == rut_ir::sym::ENGINE_PKG)
         {
-            uses.push(rut_core::sym::ENGINE_PKG.to_string());
+            uses.push(rut_ir::sym::ENGINE_PKG.to_string());
         }
 
         // every dep links; its surface binds into this unit — the use
         // law gates each head first (declared, not merely mounted).
         // Each surface rides its mount key (`origin`, the owner
         // anchor) AND the spelled head (the per-file binding key).
-        let mut bound: Vec<(rut_core::ScopeId, rut_core::binary::Surface, String, String)> =
-            Vec::new();
+        let mut bound: Vec<(rut_ir::ScopeId, rut_ir::binary::Surface, String, String)> = Vec::new();
         let mut bound_scopes = HashSet::new();
         for dep in &uses {
             let dep_unit = self.ensure_use(spec, dep)?;
@@ -540,23 +539,23 @@ impl<'a> GraphCompiler<'a> {
     /// seed copy would collide with the fresh rows (same scope number).
     pub(super) fn desc_closure(
         prog: &Program,
-        args: &[rut_core::types::TypeId],
-        owner_scope: rut_core::ScopeId,
-    ) -> std::collections::BTreeMap<(rut_core::ScopeId, u32), rut_core::types::RutType> {
+        args: &[rut_ir::types::TypeId],
+        owner_scope: rut_ir::ScopeId,
+    ) -> std::collections::BTreeMap<(rut_ir::ScopeId, u32), rut_ir::types::RutType> {
         let mut out = std::collections::BTreeMap::new();
-        let mut stack: Vec<rut_core::types::TypeId> = args.to_vec();
+        let mut stack: Vec<rut_ir::types::TypeId> = args.to_vec();
         while let Some(id) = stack.pop() {
             if id == u32::MAX {
                 continue;
             }
-            let s = rut_core::scope_of(id);
+            let s = rut_ir::scope_of(id);
             if s == owner_scope {
                 continue;
             }
-            if s == rut_core::BOOT_SCOPE {
+            if s == rut_ir::BOOT_SCOPE {
                 continue;
             }
-            let l = rut_core::local_of(id);
+            let l = rut_ir::local_of(id);
             if out.contains_key(&(s, l)) {
                 continue;
             }
@@ -567,19 +566,19 @@ impl<'a> GraphCompiler<'a> {
 
             out.insert((s, l), row.clone());
             match &row.kind {
-                rut_core::types::TyKind::Array { elem } | rut_core::types::TyKind::Opt { elem } => {
+                rut_ir::types::TyKind::Array { elem } | rut_ir::types::TyKind::Opt { elem } => {
                     stack.push(*elem)
                 }
-                rut_core::types::TyKind::Map { key, val } => {
+                rut_ir::types::TyKind::Map { key, val } => {
                     stack.push(*key);
                     stack.push(*val);
                 }
-                rut_core::types::TyKind::Data { fields } => {
+                rut_ir::types::TyKind::Data { fields } => {
                     for f in fields {
                         stack.push(f.ty);
                     }
                 }
-                rut_core::types::TyKind::Fn { params, ret } => {
+                rut_ir::types::TyKind::Fn { params, ret } => {
                     stack.extend_from_slice(params);
                     stack.push(*ret);
                 }

@@ -104,7 +104,7 @@ impl<'a> Ctx<'a> {
                 .map(|&p| self.subst_carried_sig(p, base_id, id, &env))
                 .collect();
             let ret = self.subst_carried_sig(tm.ret, base_id, id, &env);
-            methods.push(rut_core::binary::IfaceMethod {
+            methods.push(rut_ir::binary::IfaceMethod {
                 name: tm.name,
                 params,
                 ret,
@@ -172,7 +172,7 @@ impl<'a> Ctx<'a> {
         let cx = self.run_context_ty();
         self.ifaces.push(IfaceDesc {
             name: tname,
-            methods: vec![rut_core::binary::IfaceMethod {
+            methods: vec![rut_ir::binary::IfaceMethod {
                 name: sym::YIELD,
                 params: vec![cx],
                 ret: TY_NIL,
@@ -199,34 +199,34 @@ impl<'a> Ctx<'a> {
         let pending = self.intern("#pending");
         let answer = self.intern("#answer");
         let fields = vec![
-            rut_core::types::FieldInfo {
+            rut_ir::types::FieldInfo {
                 name: state,
                 ty: TY_OPAQUE,
-                vis: rut_core::types::FieldVis::Pub,
+                vis: rut_ir::types::FieldVis::Pub,
                 is_const: false,
             },
-            rut_core::types::FieldInfo {
+            rut_ir::types::FieldInfo {
                 name: cancelled,
                 ty: TY_BOOL,
-                vis: rut_core::types::FieldVis::Pub,
+                vis: rut_ir::types::FieldVis::Pub,
                 is_const: false,
             },
-            rut_core::types::FieldInfo {
+            rut_ir::types::FieldInfo {
                 name: awaiter,
                 ty: TY_OPAQUE,
-                vis: rut_core::types::FieldVis::Pub,
+                vis: rut_ir::types::FieldVis::Pub,
                 is_const: false,
             },
-            rut_core::types::FieldInfo {
+            rut_ir::types::FieldInfo {
                 name: pending,
                 ty: TY_OPAQUE,
-                vis: rut_core::types::FieldVis::Pub,
+                vis: rut_ir::types::FieldVis::Pub,
                 is_const: false,
             },
-            rut_core::types::FieldInfo {
+            rut_ir::types::FieldInfo {
                 name: answer,
                 ty: elem,
-                vis: rut_core::types::FieldVis::Pub,
+                vis: rut_ir::types::FieldVis::Pub,
                 is_const: false,
             },
         ];
@@ -257,10 +257,10 @@ impl<'a> Ctx<'a> {
                 self.types.intern(RutType {
                     name,
                     kind: TyKind::Data {
-                        fields: vec![rut_core::types::FieldInfo {
+                        fields: vec![rut_ir::types::FieldInfo {
                             name: h,
                             ty: TY_OPAQUE,
-                            vis: rut_core::types::FieldVis::Private,
+                            vis: rut_ir::types::FieldVis::Private,
                             is_const: false,
                         }],
                     },
@@ -291,7 +291,7 @@ impl<'a> Ctx<'a> {
     }
 
     /// The engine-minted `RunContext` cx record: one hidden slot —
-    /// the frame edge — laid out per `rut_core::async_frame`. The NAME
+    /// the frame edge — laid out per `rut_ir::async_frame`. The NAME
     /// is core's intrinsic-struct spelling
     /// (`rut/builtin/src/run_context.rut`), so the weave's injected `cx`
     /// binding and the struct's members all land on this one type; its
@@ -301,8 +301,8 @@ impl<'a> Ctx<'a> {
         if let Some(t) = self.run_context_ty {
             return t;
         }
-        let name = self.intern(rut_core::async_frame::RUN_CONTEXT_TYPE);
-        let fname = self.intern(rut_core::async_frame::RUN_CONTEXT_FRAME_FIELD);
+        let name = self.intern(rut_ir::async_frame::RUN_CONTEXT_TYPE);
+        let fname = self.intern(rut_ir::async_frame::RUN_CONTEXT_FRAME_FIELD);
         // the cx singleton is THIS unit's own engine row — interned into
         // the own block, never deduplicating against a used block's
         // carried copy (a linked pkg's surface carries its own minting;

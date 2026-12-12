@@ -47,15 +47,17 @@ exactly this), or `Doc::parse` directly. Nobody outside `rut-ast`'s
 `parser` module drives `normalize → lex → parse` by hand — the
 pipeline lives in the `Doc`.
 
-- **One crate, two halves**: `rut-ast` is the tree AND its grammar —
-  `src/ast/` is the vocabulary (the store, node structs, handles, the
-  `AstPrinter`, the `Doc`), `src/parser/` is the grammar (the frame
-  machine, the window entry, keyword tables). They co-change on every
-  syntax edit, so they live together; the halves stay nameable so the
-  layer law below can forbid reaching into the grammar from read-only
-  lanes. The `ast` module is a sealed `mod` (the same privacy wall as
-  rut-lsp's `doc`), so the tree vocabulary is reachable ONLY
-  through the flat crate-root re-exports.
+- **One crate, three layers**: `rut-ast` is the lexer, the tree, AND
+  its grammar — `src/lexer/` is the text/token base (source, tokens,
+  spans, diagnostics, the splice), `src/ast/` is the vocabulary (the
+  store, node structs, handles, the `AstPrinter`, the `Doc`),
+  `src/parser/` is the grammar (the frame machine, the window entry,
+  keyword tables). They co-change on every syntax edit, so they live
+  together; the layers stay nameable so the layer law below can forbid
+  reaching into the grammar from read-only lanes. The `ast` module is
+  a sealed `mod` (the same privacy wall as rut-lsp's `doc`), so the
+  tree vocabulary is reachable ONLY through the flat crate-root
+  re-exports.
 - **The AST artifact law (v4)**: `Ast` stores PURE STRUCTURE — the
   typed nodes, their spans/verdicts, the interner vocabulary, the
   derived `TreeIndex`. NO src, no text, no tokens. The artifact is the
@@ -63,7 +65,7 @@ pipeline lives in the `Doc`.
   indexes (never the caller's raw input), and `Doc::text(span)` is the
   join (text queries are span×src joins over the doc's own text;
   nothing else stores text). The leaf layer lives IN the doc: one
-  deterministic linear pass (`rut_lexer::lexer::lex_normalized`)
+  deterministic linear pass (`rut_ast::lexer::lexer::lex_normalized`)
   derives it cold, the splice maintains it edited.
 - **The capsule law (v4)**: nodes are POD; mutation is MODELED — parse
   constructs, `Doc::edit` repairs; no field pokes anywhere. `Ast`'s
@@ -101,7 +103,7 @@ pipeline lives in the `Doc`.
   (`Document::sync` = `Edit::between` + `doc.edit` + the lazy views
   dropped) — never diffs below the adapter. Edit ≡ cold is
   property-tested per stage: token splice ≡ cold lex
-  (`crates/rut-lexer/tests/splice_props.rs`), edited doc ≡ cold parse
+  (`crates/rut-ast/tests/splice_props.rs`), edited doc ≡ cold parse
   (`crates/rut-ast/tests/doc_edit_props.rs`) — the tests' seeds derive
   from each file's bytes, never its path, so every checkout runs the
   same fixed sequences (doc K = 16, splice K = 64), and a found
@@ -173,7 +175,7 @@ pipeline lives in the `Doc`.
   SEALED (`mod doc;` — a private decl hides even its own `pub`
   items), so the queries spell `crate::doc::…` and no consumer
   reaches past the ABI; `rut-ast` stays as shared tree vocabulary,
-  `rut-driver`/`rut-core` are other lanes. The grammar tests drive the
+  `rut-driver`/`rut-ir` are other lanes. The grammar tests drive the
   parser via rut-ast's own unit-test tree (the sanctioned seam, like
   the futures LocalPool); the fail-fast `parse` door exists for "a
   diag means stop" callers — today only rut-ast's own tests — while
@@ -227,7 +229,7 @@ pipeline lives in the `Doc`.
   renders — it never walks on its own.
 - **Downward only**: the crate layers point one way — `lib`/`actor` →
   `session` → `load`/`feature` → `resolve` → `world` → `doc` →
-  (`rut-ast`, `rut-lexer`), with `world` allowed to call the shared
+  (`rut-ast`), with `world` allowed to call the shared
   laws in `rut-lir`/`rut-driver`. A lower layer never names a higher
   one:
   ```text

@@ -7,13 +7,13 @@ deterministic reference, instantiation, and link — is
 [The compilation model](compilation-model.md).
 
 ```
-source ─► lex/parse (rut-lexer, rut-ast/parser)      [The frontend](frontend.md)
+source ─► lex/parse (rut-ast)                            [The frontend](frontend.md)
       ─► resolve + typecheck (rut-lir/check)
       ─► monomorphize + compile bodies (rut-lir/lir)
       ─► optimize (fold, inline, CSE/LICM, peephole, SROA)
       ─► FuncCode — typed register bytecode       [Typed bytecode](typed-bytecode.md)
-      ─► link + flatten (rut-core/link)           [Loading](loading.md)
-      ─► encode (rut-core/binary)                 [Module binary](module-binary.md)
+      ─► link + flatten (rut-driver/link)               [Loading](loading.md)
+      ─► encode (rut-ir/binary)                       [Module binary](module-binary.md)
 ```
 
 The unit of compilation is the module. A `.d.rut` declaration surface runs
@@ -24,15 +24,15 @@ publishes a signature surface, never code.
 
 | stage | crate | in → out | notes |
 |---|---|---|---|
-| lex + parse | `rut-lexer`, `rut-ast` | source → AST + diags | flat arena, no recursion |
+| lex + parse | `rut-ast` | source → AST + diags | flat arena, no recursion |
 | collect | `rut-lir/check/collect` | AST → types, interfaces | per-module symbol tables |
 | resolve | `rut-lir/check/resolve` | paths → symbols | imports, `Self`, visibility, use-path routing |
 | typecheck | `rut-lir/check` (`Ctx`) | expressions → `TyId`s | bidirectional inference, fused with body compilation |
 | monomorphize | `rut-lir/check/inst` | generic calls → instantiations | a work queue; HIR contains no generic code |
 | compile bodies | `rut-lir/lir` (`FnCompiler`) | instantiations → `FuncCode` | one function at a time |
 | optimize | `rut-lir/lir` (`peephole`, `sroa`, …) | `FuncCode` → `FuncCode` | fixed pipeline, no flags |
-| link + flatten | `rut-core/link` | modules → one `Program` | type-id rebase, interface-table merge |
-| encode | `rut-core/binary` | `Program` → bytes | versioned, little-endian, hash-stable |
+| link + flatten | `rut-driver/link` | modules → one `Program` | type-id rebase, interface-table merge |
+| encode | `rut-ir/binary` | `Program` → bytes | versioned, little-endian, hash-stable |
 
 The middle stages are deliberately **one crate**: the checker's
 monomorphization queue drives the body compiler and the body compiler

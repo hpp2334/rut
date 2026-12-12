@@ -3,7 +3,7 @@
 //! detached future's failure leaving other frames pending).
 use super::fixture::HostMachine;
 use crate::engine::{Idle, Wait};
-use rut_core::async_frame as af;
+use rut_ir::async_frame as af;
 use std::time::{Duration, Instant};
 
 /// `Wait::Block` on a machine whose only work is a settling

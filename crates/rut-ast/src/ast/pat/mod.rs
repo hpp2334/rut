@@ -3,8 +3,8 @@
 use crate::ast::error::ErrorNode;
 use crate::ast::expr::{ExprRef, PathSeg};
 use crate::ast::handle::{AnyHandle, Handle};
+use crate::lexer::span::Span;
 use crate::slot_alloc;
-use rut_lexer::span::Span;
 
 #[derive(Clone, Copy, Debug)]
 pub enum PatRef {

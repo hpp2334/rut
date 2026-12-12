@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 mod common;
 use common::{empty, load, pack_zip, pkg_named, write_lock};
 
-use rut_core::types::{TY_NIL, TY_OPAQUE, TY_STR};
+use rut_ir::types::{TY_NIL, TY_OPAQUE, TY_STR};
 
 /// The demand-side context of one loaded pkg — the read the host-row
 /// pins go through (`rows_of(scope)` / `is_mounted(scope)`).

@@ -52,7 +52,7 @@ Pin **all** the rut crates to the **same** rev — cargo then resolves
 them to a single checkout, one consistent engine. These three are the
 minimal embedder set for the smoke below: the run chain, the parser's
 `Mode`, and the VM itself — the compile verifies, the VM decodes (the
-driver pulls `rut-core` and the rest transitively). Add `rut-native`
+driver pulls `rut-ir` and the rest transitively). Add `rut-native`
 the same way when the program walks in from a directory — it is the
 filesystem/wire half
 ([embedding and native modules](../reference/embedding.md)).

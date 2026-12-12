@@ -3,8 +3,8 @@
 //! ref traps, the borrows' cell-kind match, the owned copies, the prim
 //! bit-fidelity — and the fast/checked split itself.
 
-use rut_core::binary::{FuncCode, Program};
-use rut_core::types::{TypeId, TypeTable, TY_I64, TY_NIL, TY_OPAQUE};
+use rut_ir::binary::{FuncCode, Program};
+use rut_ir::types::{TypeId, TypeTable, TY_I64, TY_NIL, TY_OPAQUE};
 
 use crate::engine::Vm;
 use crate::heap::OpaqueRef;
@@ -32,7 +32,7 @@ fn vm_with_pair(param: TypeId, hosts: HostRegistry) -> Vm {
         regs: Vec::new(),
         argv: Vec::new(),
         labels: Vec::new(),
-        code: vec![rut_core::ops::Op::Ret { val: None }],
+        code: vec![rut_ir::ops::Op::Ret { val: None }],
         spans: Vec::new(),
         pos: Vec::new(),
         host_id: None,

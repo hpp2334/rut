@@ -23,8 +23,8 @@ use crate::ast::stmt::{
     ForCNode, ForOfNode, IfNode, LetStmtNode, ReturnNode, WhenStmtNode, WhileNode,
 };
 use crate::ast::ty::{TyArrayNode, TyFnNode, TyOptNode, TyPathNode, TyTupleNode, TyUnionNode};
+use crate::lexer::span::Span;
 use crate::Ast;
-use rut_lexer::span::Span;
 
 pub(crate) struct TreeIndex {
     /// parents[kind][idx] — the parent's address. The root's row stays
@@ -331,8 +331,8 @@ pub(crate) fn children_of(ast: &Ast, h: AnyHandle) -> Vec<AnyHandle> {
 mod tests {
     use super::TreeIndex;
     use crate::document::Doc;
+    use crate::lexer::source::Edit;
     use crate::parser::Mode;
-    use rut_lexer::source::Edit;
     use std::collections::BTreeMap;
 
     /// one index row's canonical name — ((lo, hi), kind): slot indexes

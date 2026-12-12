@@ -6,11 +6,11 @@
 //! record rides the wire — encode → decode round-trips it, the surface
 //! validation accepting the merged vocabulary.
 
-use rut_core::binary::{decode, encode, FuncCode, Program, SurfaceConst, SurfaceFn, SurfaceType};
-use rut_core::id::pack;
-use rut_core::link::link;
-use rut_core::ops::Op;
-use rut_core::types::{FieldInfo, FieldVis, RutType, TyKind, TypeTable, TY_F64, TY_I32};
+use rut_driver::link::link;
+use rut_ir::binary::{decode, encode, FuncCode, Program, SurfaceConst, SurfaceFn, SurfaceType};
+use rut_ir::id::pack;
+use rut_ir::ops::Op;
+use rut_ir::types::{FieldInfo, FieldVis, RutType, TyKind, TypeTable, TY_F64, TY_I32};
 
 /// A dense one-type unit: `main` plus one exported fn over the type,
 /// with a hand-built surface. The rows spell the unit's packed
@@ -73,7 +73,7 @@ fn unit(
         host: None,
         type_params: 0,
         gated_origin: false,
-        linkage: rut_core::binary::SurfaceLinkage::Plain,
+        linkage: rut_ir::binary::SurfaceLinkage::Plain,
     });
     p.surface.consts.push(SurfaceConst {
         name: p.interner.intern(const_name),
@@ -91,7 +91,7 @@ fn unit(
         owner: None,
         impls: Vec::new(),
         gated_origin: false,
-        linkage: rut_core::binary::SurfaceLinkage::Plain,
+        linkage: rut_ir::binary::SurfaceLinkage::Plain,
     });
     p
 }
@@ -113,7 +113,7 @@ fn the_merged_surface_is_the_union_of_the_units_rebased_rows() {
         host: None,
         type_params: 0,
         gated_origin: false,
-        linkage: rut_core::binary::SurfaceLinkage::Plain,
+        linkage: rut_ir::binary::SurfaceLinkage::Plain,
     });
 
     let out = link(vec![geo, app]).expect("link");
@@ -208,8 +208,8 @@ fn one_unit_links_to_its_own_rebased_surface() {
 
 #[test]
 fn declared_conformance_pairs_merge_and_relay_through_the_global_iface() {
-    use rut_core::binary::{IfaceDesc, IfaceMethod};
-    use rut_core::types::TY_NIL;
+    use rut_ir::binary::{IfaceDesc, IfaceMethod};
+    use rut_ir::types::TY_NIL;
 
     fn with_impl(mut p: Program, scope: u16) -> Program {
         let shape = p.interner.intern("Shape");

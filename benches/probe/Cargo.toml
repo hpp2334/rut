@@ -12,7 +12,7 @@ path = "src/main.rs"
 [dependencies]
 rut-vm = { path = "../../crates/rut-vm" }
 rut-std = { path = "../../crates/rut-std" }
-rut-lexer = { path = "../../crates/rut-lexer" }
+rut-ast = { path = "../../crates/rut-ast" }
 rut-driver = { path = "../../crates/rut-driver" }
 rut-native = { path = "../../crates/rut-native" }
 

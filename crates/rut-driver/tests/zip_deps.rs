@@ -76,7 +76,7 @@ fn run_entry<R: rut_vm::interp::Ret>(loaded: rut_driver::Bundle, entry: &str) ->
             .collect::<Vec<_>>()
             .join("\n")
     );
-    let flat = rut_core::link::flatten(g.graph.program.expect("linked program"));
+    let flat = rut_driver::link::flatten(g.graph.program.expect("linked program"));
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),

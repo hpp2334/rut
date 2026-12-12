@@ -6,7 +6,7 @@
 use super::*;
 use crate::check::TcResult;
 use rut_ast::{FieldInit, Lit};
-use rut_core::binary::ConstVal;
+use rut_ir::binary::ConstVal;
 
 /// A `[v; n]` fill whose value is a compile-time all-zero literal —
 /// `nil`, `0` (any int suffix), `0.0`, `false`. The array block arrives
@@ -33,7 +33,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         parts: Vec<FPartAst>,
         _expected: Option<TypeId>,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<TypeId> {
         let part_regs = self.compile_fstr_parts(&parts, sp)?;
         // An f-string with a single part needs no concatenation — the part
@@ -73,7 +73,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         skip: usize,
         acc: u16,
         _expected: Option<TypeId>,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<TypeId> {
         let mut part_regs = vec![acc];
         part_regs.extend(self.compile_fstr_parts(&parts[skip..], sp)?);
@@ -103,7 +103,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         value: ExprRef,
         name: IdentId,
         acc: u16,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<bool> {
         let ExprRef::FStr(fsh) = value else {
             return Ok(false);
@@ -141,7 +141,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     fn compile_fstr_parts(
         &mut self,
         parts: &[FPartAst],
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<Vec<u16>> {
         let mut part_regs: Vec<u16> = Vec::new();
         for p in parts {
@@ -201,7 +201,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         ty: TyRef,
         fields: Vec<FieldInit>,
         expected: Option<TypeId>,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<TypeId> {
         // `Self` binds inside struct bodies. A generic head
         // spelled WITHOUT its arguments (`M { .. }` where `M` is generic)
@@ -505,7 +505,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         key: TypeId,
         val: TypeId,
         fields: Vec<FieldInit>,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<TypeId> {
         // a poison key/value already diagnosed at its own spelling —
         // quiet audit: no construction row is minted over `<err>`
@@ -613,7 +613,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         elems: Vec<ExprRef>,
         expected: Option<TypeId>,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<TypeId> {
         // `[e1, .., en] : [T]`; T from expected or the
         // first element; uncontextualized int elements default to i32
@@ -671,7 +671,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         value: ExprRef,
         count: ExprRef,
         expected: Option<TypeId>,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<TypeId> {
         let elem_hint = match expected.map(|e| self.ctx.types.kind(e).clone()) {
             Some(TyKind::Array { elem }) => Some(elem),
@@ -703,7 +703,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 dst,
                 ty: aty,
                 len,
-                repr: rut_core::types::arr_elem_repr(&self.ctx.types, elem),
+                repr: rut_ir::types::arr_elem_repr(&self.ctx.types, elem),
             },
             sp.lo,
         );
@@ -736,7 +736,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self.emit(cmpop(CmpOp::Lt, PrimTy::I32, more, idx, len), sp.lo);
         self.br(more, l_body, l_end);
         self.bind(l_body);
-        let repr = rut_core::types::arr_elem_repr(&self.ctx.types, elem);
+        let repr = rut_ir::types::arr_elem_repr(&self.ctx.types, elem);
         self.emit(
             Op::ArrSet {
                 arr: dst,
@@ -770,7 +770,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         ret: Option<TyRef>,
         body: ExprRef,
         expected: Option<TypeId>,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<TypeId> {
         let (eptys, eret) = match expected.map(|e| self.ctx.types.kind(e).clone()) {
             Some(TyKind::Fn { params, ret }) => (params, ret),

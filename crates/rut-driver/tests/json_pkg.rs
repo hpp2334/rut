@@ -59,7 +59,7 @@ fn vm_at(dir: &str) -> Vm {
             .collect::<Vec<_>>()
             .join("\n")
     );
-    let flat = rut_core::link::flatten(compiled.graph.program.expect("linked program"));
+    let flat = rut_driver::link::flatten(compiled.graph.program.expect("linked program"));
     let limits = rut_vm::interp::Limits {
         fuel: Some(400_000_000),
         heap_limit_bytes: Some(256 * 1024 * 1024),

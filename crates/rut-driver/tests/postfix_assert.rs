@@ -32,8 +32,8 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
     match c {
         Ok(c) => c.graph,
         Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
+            diags: vec![rut_ast::lexer::diag::Diag::new(
+                rut_ast::lexer::span::Span::new(0, 0),
                 e.msg,
             )],
             program: None,
@@ -66,7 +66,7 @@ fn run_main(src: &str) -> i32 {
             .join("\n")
     );
     let prog = out.program.expect("linked program");
-    let flat = rut_core::link::flatten(prog);
+    let flat = rut_driver::link::flatten(prog);
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
@@ -87,7 +87,7 @@ fn run_trap(src: &str) -> Option<String> {
     let out = compiled("app_main", src);
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let prog = out.program.expect("linked program");
-    let flat = rut_core::link::flatten(prog);
+    let flat = rut_driver::link::flatten(prog);
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
@@ -152,7 +152,7 @@ entry fn main() -> i32 {{\n\
         .expect("main in the program");
     let mut getfs: Vec<u32> = Vec::new();
     for (pc, op) in main_fn.code.iter().enumerate() {
-        if let rut_core::ops::Op::GetF { field: 0, .. } = op {
+        if let rut_ir::ops::Op::GetF { field: 0, .. } = op {
             getfs.push(main_fn.spans[pc].1);
         }
     }

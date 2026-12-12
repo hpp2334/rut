@@ -7,7 +7,7 @@
 //! `signature`, the operand helpers in `operands`, and the op-shape checks
 //! by family in `shape`.
 
-use rut_core::binary::Program;
+use rut_ir::binary::Program;
 
 mod operands;
 mod shape;
@@ -87,7 +87,7 @@ pub(crate) fn verify(prog: &Program) -> Result<(), String> {
             shape::check(prog, f, op).map_err(bad)?;
         }
         match f.code.last() {
-            Some(rut_core::ops::Op::Ret { .. }) => {}
+            Some(rut_ir::ops::Op::Ret { .. }) => {}
             _ => return Err(ctx("function must end in Ret".into())),
         }
     }

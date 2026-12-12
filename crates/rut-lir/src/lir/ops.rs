@@ -16,7 +16,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         lhs: ExprRef,
         rhs: ExprRef,
         expected: Option<TypeId>,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<TypeId> {
         use rut_ast::BinOp::*;
         if matches!(op, And | Or) {
@@ -296,7 +296,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         op: rut_ast::BinOp,
         lhs: ExprRef,
         rhs: ExprRef,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<TypeId> {
         let lt = self.compile_expr(lhs, Some(TY_BOOL))?;
         if lt != TY_BOOL && !self.ctx.ty_is_err(lt) {
@@ -373,7 +373,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         op: Option<rut_ast::BinOp>,
         target: ExprRef,
         value: ExprRef,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<()> {
         let target_segs: Option<Vec<PathSeg>> = match target {
             ExprRef::Path(h) => Some(h.get(self.ctx.ast).segs.clone()),
@@ -959,7 +959,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         bin: rut_ast::BinOp,
         ty: TypeId,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<PrimTy> {
         use rut_ast::BinOp::*;
         let prim = if let TyKind::Prim(p) = self.ctx.types.kind(ty) {
@@ -1015,7 +1015,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         a: u16,
         b: u16,
         dst: u16,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<()> {
         use rut_ast::BinOp::*;
         let prim = self.compound_prim(bin, ty, sp)?;
@@ -1049,7 +1049,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn check_formattable(
         &mut self,
         ty: TypeId,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<()> {
         // the quiet-audit law: a poison interpolation already diagnosed
         // at its own failure — the formattable verdict stays silent

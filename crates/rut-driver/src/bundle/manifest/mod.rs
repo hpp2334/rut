@@ -233,17 +233,17 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, ManifestError> {
     // It rides every world by law; a user manifest cannot name it or
     // declare a dep under it (first-mount-wins would otherwise let a
     // user tree shadow the engine surface).
-    if m.name.as_deref() == Some(rut_core::sym::ENGINE_PKG) {
+    if m.name.as_deref() == Some(rut_ir::sym::ENGINE_PKG) {
         return Err(ManifestError(format!(
             "`{}` is reserved — it names the language's engine package; choose another package name",
-            rut_core::sym::ENGINE_PKG
+            rut_ir::sym::ENGINE_PKG
         )));
     }
     for (table, rows) in [("deps", &m.deps), ("dev-deps", &m.dev_deps)] {
-        if rows.contains_key(rut_core::sym::ENGINE_PKG) {
+        if rows.contains_key(rut_ir::sym::ENGINE_PKG) {
             return Err(ManifestError(format!(
                 "`{}` is reserved — the engine package rides every world; a `[{table}]` row cannot name it",
-                rut_core::sym::ENGINE_PKG
+                rut_ir::sym::ENGINE_PKG
             )));
         }
     }

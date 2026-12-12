@@ -1,7 +1,7 @@
 //! Array payloads: the compact element store (`ArrKind`/`ArrData`) and the
 //! sequence/bytes accessors on a cell.
 use super::*;
-use rut_core::types::{PrimTy, TyKind, TypeId, TypeTable};
+use rut_ir::types::{PrimTy, TyKind, TypeId, TypeTable};
 
 /// Compact element storage for a sequence cell ("flat for
 /// primitive elem"). Sub-slot-width primitives pack to their machine

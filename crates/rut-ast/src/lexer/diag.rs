@@ -1,7 +1,7 @@
 //! Diagnostics — `Diag { span, msg, file }`, one renderer for
 //! lexer/parser/resolve/typecheck, byte offsets.
 
-use crate::span::Span;
+use super::span::Span;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Diag {

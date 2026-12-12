@@ -11,7 +11,7 @@
 //! plus the module declarations. The cell constructors live in `alloc`,
 //! the ref discipline in `refs`, and the deep copy in `own`.
 
-use rut_core::types::TypeId;
+use rut_ir::types::TypeId;
 use std::cell::Cell;
 use std::rc::Rc;
 

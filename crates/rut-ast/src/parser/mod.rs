@@ -21,10 +21,10 @@
 //! covering everything, the `Doc` edit lane rides it with the dirty
 //! tail; `parse`/`parse_with_recover` are wrappers over `Doc::parse`.
 
+use crate::lexer::diag::Diag;
+use crate::lexer::span::{Span, NEST_MAX};
+use crate::lexer::token::{Comment, Tok, Token};
 use crate::{CommentData, DocData, ErrorNode, Handle, ItemRef, ModuleNode};
-use rut_lexer::diag::Diag;
-use rut_lexer::span::{Span, NEST_MAX};
-use rut_lexer::token::{Comment, Tok, Token};
 
 mod expr;
 mod frame;

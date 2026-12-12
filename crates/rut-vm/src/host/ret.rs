@@ -11,8 +11,8 @@
 //! positional decode for hosts that read the raw driver result
 //! (`Value::Tuple` for a pair return) instead of a typed shape.
 
-use rut_core::types::{PrimTy, TyKind, TypeId};
-use rut_core::types::{
+use rut_ir::types::{PrimTy, TyKind, TypeId};
+use rut_ir::types::{
     TY_BOOL, TY_BYTES, TY_F32, TY_F64, TY_I16, TY_I32, TY_I64, TY_I8, TY_NIL, TY_OPAQUE,
     TY_OPT_BYTES, TY_OPT_OPAQUE, TY_OPT_STR, TY_STR, TY_U16, TY_U32, TY_U64, TY_U8,
 };
@@ -395,7 +395,7 @@ macro_rules! tuple_ret {
         impl<$($n: Ret),+> Ret for ($($n,)+) {
             fn rust_name() -> &'static str { std::any::type_name::<Self>() }
             fn from_slot(vm: &Vm, slot: Slot, declared: TypeId) -> Result<Self, Trap> {
-                use rut_core::types::TyKind;
+                use rut_ir::types::TyKind;
                 let rust = <Self as Ret>::rust_name();
                 let TyKind::Data { fields } = vm.prog.types.kind(declared) else {
                     return Err(Trap::new(

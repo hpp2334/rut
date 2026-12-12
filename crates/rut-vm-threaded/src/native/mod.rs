@@ -10,7 +10,7 @@
 //! [`ThreadOut::Bail`] so the VM's match interpreter runs that op.
 
 use crate::api::*;
-use rut_core::ops::Op;
+use rut_ir::ops::Op;
 
 extern "rust-preserve-none" fn h_slow<M: Machine>(
     m: *mut M,

@@ -40,7 +40,7 @@ use crate::{
     RecordLitNode, TupleNode, TyArrayNode, TyFnNode, TyOptNode, TyPathNode, TyTupleNode,
     TyUnionNode, TypeidNode, UnOp, UnaryNode, WhenArmNode, WhenExprNode,
 };
-use rut_core::IdentId;
+use rut_ir::IdentId;
 
 // ---- the print tree ----
 

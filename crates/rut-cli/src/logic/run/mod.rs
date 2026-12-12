@@ -187,7 +187,7 @@ fn run_program(
             .iter()
             .map(|(k, v)| (k.clone(), v.as_str()))
             .collect();
-        return Err(RunError::Diags(rut_lexer::diag::render_diags_grouped(
+        return Err(RunError::Diags(rut_ast::lexer::diag::render_diags_grouped(
             &compiled.graph.diags,
             &borrowed,
             None,

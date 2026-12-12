@@ -9,7 +9,7 @@
 //! so the context can grow without touching the `[disposal]` member
 //! signature.
 
-use rut_core::types::{TyKind, TypeId};
+use rut_ir::types::{TyKind, TypeId};
 
 use crate::engine::{RootRet, Vm};
 use crate::heap::{Slot, Trap, TrapKind};

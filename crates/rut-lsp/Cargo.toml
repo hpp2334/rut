@@ -19,17 +19,17 @@ path = "src/lib.rs"
 # THE LAYER LAW — the frontend lives INSIDE this crate: the sealed
 # `doc` module (Document — parse + its read/join doors, mode
 # derivation, the position math) is the crate's ONLY consumer of the
-# grammar, so `rut-lexer`/`rut-ast` are its vocabulary and nothing
+# grammar, so `rut-ast` (the lexer + tree + grammar, one crate) is its
+# vocabulary and nothing
 # else here drives normalize → lex → parse by hand (production src
 # spells the parser lane only inside doc/doc.rs; the corpus tests
 # pin the same grammar through the public door, tests/corpus.rs).
-# rut-driver carries the manifest/source-zip bytes; rut-core the checker's
+# rut-driver carries the manifest/source-zip bytes; rut-ir the checker's
 # run chain. rut-lir is the mod laws' one home (`check::{mod_head,
 # mod_walk, mod_walk_pub, vis_crosses, mod_tree_from}`) — the resolve
 # adapters call the shared laws, no walk is spelled twice here.
-rut-lexer = { path = "../rut-lexer" }
 rut-ast = { path = "../rut-ast" }
-rut-core = { path = "../rut-core" }
+rut-ir = { path = "../rut-ir" }
 rut-lir = { path = "../rut-lir" }
 # the manifest bridge (`deps`): parse_manifest + the STORE-only source
 # zip reader live here, and the crate is wasm32-clean (rut-wasm already

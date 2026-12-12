@@ -18,10 +18,10 @@
 //! drop the marker and the door is method-private, unreachable even
 //! in-crate.
 
+use crate::lexer::diag::Diag;
+use crate::lexer::span::Span;
 use once_cell::sync::OnceCell;
-use rut_core::{IdentId, Interner};
-use rut_lexer::diag::Diag;
-use rut_lexer::span::Span;
+use rut_ir::{IdentId, Interner};
 
 use crate::ast::handle::{AnyHandle, Arena, Handle, HasSpan, NodeKind, NodeStore};
 use crate::ast::index::TreeIndex;
@@ -156,7 +156,7 @@ macro_rules! arenas_munch {
             fn arena_mut(ast: &mut Ast) -> &mut Arena<Self> { &mut ast.$field }
         } )*
         $( impl crate::ast::handle::HasSpan for $ty {
-            fn span(&self) -> rut_lexer::span::Span { self.span }
+            fn span(&self) -> crate::lexer::span::Span { self.span }
         } )*
         $( impl NodeKind for $ty {
             const KIND: NodeKindId = NodeKindId::$variant;

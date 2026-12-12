@@ -92,7 +92,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         arg_ty: TypeId,
         decl_generics: &[IdentId],
         subst: &mut Vec<(IdentId, TypeId)>,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<()> {
         self.unify_generic_val(param_node, None, arg_ty, decl_generics, subst, sp)
     }
@@ -107,7 +107,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         arg_ty: TypeId,
         decl_generics: &[IdentId],
         subst: &mut Vec<(IdentId, TypeId)>,
-        sp: rut_lexer::span::Span,
+        sp: rut_ast::lexer::span::Span,
     ) -> TcResult<()> {
         let bind = |name: IdentId, ty: TypeId, subst: &mut Vec<(IdentId, TypeId)>| {
             if let Some(e) = subst.iter_mut().find(|(n, _)| *n == name) {
@@ -205,7 +205,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 if path_segs.as_ref().is_some_and(|s| {
                     s.len() == 1
                         && !s[0].generics.is_empty()
-                        && s[0].name.ident == rut_core::sym::FUTURE
+                        && s[0].name.ident == rut_ir::sym::FUTURE
                 }) && !self
                     .free_generics(param_node, decl_generics, subst)
                     .is_empty() =>

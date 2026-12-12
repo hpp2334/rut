@@ -12,9 +12,9 @@
 //! text — the `splice ≡ cold lex` law, property-tested over the
 //! corpus (`tests/splice_props.rs`).
 
-use crate::lexer::{comment_at, lex_normalized, lex_window, CommentScan};
-use crate::source::{Edit, Source};
-use crate::token::{FPart, Tok, Token};
+use super::lexer::{comment_at, lex_normalized, lex_window, CommentScan};
+use super::source::{Edit, Source};
+use super::token::{FPart, Tok, Token};
 
 /// The dirty token range the splice reports: `[start, end)` indexes
 /// into the POST-splice stream — the tokens whose content came from
@@ -229,10 +229,10 @@ fn comment_holding(text: &str, lo: usize, hi: usize, ws: usize) -> Option<usize>
 #[cfg(test)]
 mod tests {
     use super::splice_tokens;
-    use crate::lexer::lex_normalized;
-    use crate::source::{Edit, Source};
-    use crate::splice::TokenChange;
-    use crate::token::{FPart, Tok, Token};
+    use crate::lexer::lexer::lex_normalized;
+    use crate::lexer::source::{Edit, Source};
+    use crate::lexer::splice::TokenChange;
+    use crate::lexer::token::{FPart, Tok, Token};
 
     /// the lex lane's assembly: text + table + tokens from one scan
     fn src_toks(text: &str) -> (Source, Vec<Token>) {

@@ -4,8 +4,8 @@
 //! grammar (a references scan, a rename lane) enumerate positions from
 //! the tree, never from the token stream.
 
-use rut_core::IdentId;
-use rut_lexer::span::Span;
+use crate::lexer::span::Span;
+use rut_ir::IdentId;
 
 use crate::{ElseBranch, ExprRef, ItemRef, MethodRef, ParamRef, PatRef, StmtRef, TyRef};
 

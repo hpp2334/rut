@@ -46,8 +46,8 @@ fn compile(src: &str, module: &str) -> rut_driver::Compiled {
         Ok(c) => c,
         Err(e) => rut_driver::Compiled {
             graph: rut_driver::GraphOutput {
-                diags: vec![rut_lexer::diag::Diag::new(
-                    rut_lexer::span::Span::new(0, 0),
+                diags: vec![rut_ast::lexer::diag::Diag::new(
+                    rut_ast::lexer::span::Span::new(0, 0),
                     e.msg,
                 )],
                 program: None,
@@ -62,7 +62,7 @@ fn entry_vm(src: &str) -> rut_vm::interp::Vm {
     assert!(
         out.graph.diags.is_empty(),
         "unexpected diags:\n{}",
-        rut_lexer::diag::render_diags(&with_logger_use(src), &out.graph.diags)
+        rut_ast::lexer::diag::render_diags(&with_logger_use(src), &out.graph.diags)
     );
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),

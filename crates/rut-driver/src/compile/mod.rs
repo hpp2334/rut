@@ -19,7 +19,7 @@ pub(crate) const REFLECT_GATE_MSG: &str =
 pub(crate) use program::compile_program_pre;
 pub(crate) use seeds::{SeedGroup, Seeds};
 
-use rut_lexer::diag::Diag;
+use rut_ast::lexer::diag::Diag;
 
 pub struct CompileOutput {
     pub diags: Vec<Diag>,

@@ -34,7 +34,7 @@ fn doc_lines(src: &str, d: &DocData) -> Vec<String> {
 fn sig_src(
     src: &str,
     ast: &Ast,
-    span: rut_lexer::span::Span,
+    span: rut_ast::lexer::span::Span,
     body: Option<Handle<rut_ast::BlockNode>>,
 ) -> String {
     let hi = match body {
@@ -50,7 +50,7 @@ fn sig_src(
 
 /// the verbatim decl slice through the item's own `;`, trimmed — the
 /// shared cut of the `mod` edges and the alias head
-fn decl_src(src: &str, span: rut_lexer::span::Span) -> String {
+fn decl_src(src: &str, span: rut_ast::lexer::span::Span) -> String {
     src[span.lo as usize..span.hi as usize]
         .trim_end()
         .trim_end_matches(';')
@@ -62,7 +62,11 @@ fn decl_src(src: &str, span: rut_lexer::span::Span) -> String {
 /// v3.1 — modifiers included, generics and admission bounds as
 /// written) up to the body's `{` — the brace pair's left edge, the
 /// head slice's right cut
-fn head_src(src: &str, span: rut_lexer::span::Span, body: rut_lexer::span::Span) -> String {
+fn head_src(
+    src: &str,
+    span: rut_ast::lexer::span::Span,
+    body: rut_ast::lexer::span::Span,
+) -> String {
     let hi = if body.lo > span.lo { body.lo } else { span.hi };
     src[span.lo as usize..hi as usize]
         .trim_end()

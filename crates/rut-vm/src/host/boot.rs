@@ -25,8 +25,8 @@
 use std::any::Any;
 use std::rc::Rc;
 
-use rut_core::binary::Program;
-use rut_core::types::Repr;
+use rut_ir::binary::Program;
+use rut_ir::types::Repr;
 
 use crate::engine::{BootParts, HostSlot, Limits, Vm};
 use crate::heap::{Trap, TrapKind};

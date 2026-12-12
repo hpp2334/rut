@@ -18,7 +18,7 @@ pub use ops::{AssignNode, BinOp, BinaryNode, UnOp, UnaryNode};
 
 use crate::ast::error::ErrorNode;
 use crate::ast::handle::{AnyHandle, Handle};
-use rut_lexer::span::Span;
+use crate::lexer::span::Span;
 
 /// one dotted-path segment, generic args included — shared by expr
 /// paths, type paths, and pattern paths.
