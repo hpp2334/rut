@@ -1,7 +1,7 @@
 //! The async weave: an `async fn(..)` (or an `async { }` block)
 //! compiles into the hidden frame's driven half — the
 //! frame IS the coroutine, the body becomes its `yield`, and the
-//! surface answers the closed `Future<T>` struct (v20: no trait, no
+//! exports answer the closed `Future<T>` struct (v20: no trait, no
 //! impl row — the struct's designated slot row is the layout binding).
 //!
 //! The woven FuncCode (one per async fn, existing ops only):
@@ -1773,12 +1773,12 @@ pub(crate) fn ensure_host_async(
     let sp = ctx.ast.root().span(ctx.ast);
     let ret_ty = ef.ret;
     // the registration name is the row family's ONE source of truth —
-    // it rides the decl surface (`SurfaceFn::host`)
+    // it rides the decl surface (`ExportedFn::host`)
     let Some(host) = ef.host.clone() else {
         ctx.err(
             sp,
             format!(
-                "`{}` is an async host fn, but its surface carries no registration name — only `.d.rut` host rows can cross async",
+                "`{}` is an async host fn, but its export row carries no registration name — only `.d.rut` host rows can cross async",
                 ctx.name(name)
             ),
         );
@@ -2127,7 +2127,7 @@ fn wrap_frame(
 // (`async fn f(p) -> T` ≡ `fn f(p) -> Future<T> { mint the frame;
 // return it }`): declared params into a fresh frame's LOCALS_BASE
 // fields, the s0 checkpoint armed, the frame cell the answer. The
-// surface row spells the REAL `is_async` and the ANSWER type (the
+// export row spells the REAL `is_async` and the ANSWER type (the
 // host-row convention) with `local` naming the wrapper, so the
 // importer's call is the ordinary cross-package Call; the driven half
 // stays the exporter's woven body, reached through the frame's yield
@@ -2140,7 +2140,7 @@ fn wrap_frame(
 
 impl<'a> Ctx<'a> {
     /// Materialize the start wrapper of one exported async fn: the
-    /// plain fn the surface row's `local` names. `params`/`ret` are the
+    /// plain fn the export row's `local` names. `params`/`ret` are the
     /// DECLARED signature the caller resolved for the row (one
     /// resolution, one spelling). Idempotent per woven fid — the
     /// wrapper is one body per export, whatever the local call traffic
@@ -2256,7 +2256,7 @@ fn ensure_crossed_async(ctx: &mut Ctx, name: IdentId, ef: &crate::check::ExternF
     });
     // the fixed engine prefix, then the declared params — the field
     // INDICES the await's ops spell; the names stay engine-reserved
-    // (the consumer has no param names — the surface carries types)
+    // (the consumer has no param names — the exports carry types)
     let mut fields = vec![
         FieldInfo {
             name: ctx.intern("state"),

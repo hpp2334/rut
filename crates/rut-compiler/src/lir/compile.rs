@@ -134,9 +134,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let Some(b) = f.body else {
                     // a bodyless fn in the engine package is the
                     // intrinsic surface: keep the declared signature on
-                    // the reserved FuncCode (the surface row reads it);
+                    // the reserved FuncCode (the export row reads it);
                     // the lowering table intercepts every call through
-                    // the surface linkage flag
+                    // the export row's linkage flag
                     let param_nodes: Vec<_> =
                         f.params.iter().filter_map(|p| ctx.param_ty(*p)).collect();
                     let params: Vec<TypeId> = param_nodes

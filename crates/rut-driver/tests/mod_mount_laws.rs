@@ -214,7 +214,7 @@ fn a_source_tree_collects_exactly_as_before() {
 }
 
 #[test]
-fn a_pub_use_joins_the_module_surface_a_private_use_does_not() {
+fn a_pub_use_joins_the_module_exports_a_private_use_does_not() {
     // the re-export law, through its consumers: a `pub use`'s imported
     // names ride the module's decl rows (the gates read them like any
     // decl), a `pub(pkg) use` carries its own vis, and a private `use`

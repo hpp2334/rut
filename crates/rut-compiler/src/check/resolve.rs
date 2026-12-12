@@ -7,8 +7,8 @@ use super::*;
 impl<'a> Ctx<'a> {
     /// The FOREIGN generic trait's mint half: one descriptor per
     /// type-argument list, built out of the CARRIED placeholder
-    /// descriptor (the declaration crossed the used module's surface
-    /// with its signatures spelling the trait's parameters as `#<param>`
+    /// descriptor (the declaration arrived with the used module's
+    /// exports, its signatures spelling the trait's parameters as `#<param>`
     /// placeholder rows). The substitution maps the placeholder leaves
     /// to the arguments by the crossing template law — the k-th DISTINCT
     /// leaf in signature walk order is the trait's k-th generic, the
@@ -161,7 +161,7 @@ impl<'a> Ctx<'a> {
     /// designated-slot allocation for the closed `Future<T>` struct (the
     /// "struct layout binding"): every `Future<elem>` instantiation owns
     /// ONE global yield slot, and every engine-minted frame over that
-    /// elem fills it (`extra_vtable_fills`). No surface row exists;
+    /// elem fills it (`extra_vtable_fills`). No export row exists;
     /// nothing in source can name or implement it.
     pub fn mk_future_inst(&mut self, name: IdentId, arg: TypeId) -> u32 {
         if let Some(&id) = self.iface_inst.get(&(name, vec![arg])) {
@@ -253,7 +253,7 @@ impl<'a> Ctx<'a> {
         let ty = match self.future_generic.clone() {
             Some(g) => self.mk_extern_data_inst(sym::FUTURE, &g, vec![elem]),
             None => {
-                // no core surface bound (a bare lir unit test): the
+                // no core exports bound (a bare lir unit test): the
                 // shape is still the struct's one private field
                 let name = self.intern(&format!("Future<{}>", self.elem_spelling(elem)));
                 let h = self.intern("h");
@@ -308,7 +308,7 @@ impl<'a> Ctx<'a> {
         let fname = self.intern(rut_ir::async_frame::RUN_CONTEXT_FRAME_FIELD);
         // the cx singleton is THIS unit's own engine row — interned into
         // the own block, never deduplicating against a used block's
-        // carried copy (a linked pkg's surface carries its own minting;
+        // carried copy (a linked pkg's exports carry their own minting;
         // the crossing re-spells at the binding instead)
         let ty = self.types.intern_own(RutType {
             name,
@@ -348,7 +348,7 @@ impl<'a> Ctx<'a> {
             }
             TyRef::Array(h) => {
                 // `[T]` — the array type: grammar-spelled,
-                // resolved directly, no surface name behind it
+                // resolved directly, no export row behind it
                 let elem = self.resolve_type(h.get(self.ast).elem, env);
                 self.mk_array(elem)
             }
@@ -437,7 +437,7 @@ impl<'a> Ctx<'a> {
                 // the pre-weak M5 stub ("not supported in this build") that
                 // pre-reserved the name is gone; the gated core structs
                 // (`Weak`, `StackTrace`, `DisposalContext`, …) bind under
-                // the ordinary used-surface path: only once the unit's
+                // the ordinary used-exports path: only once the unit's
                 // `use` bound the name (the primitives — `opaque`, `[T]`'s
                 // `TyArray` — bind in every unit without it).
                 // A used core struct is action, never ambient: it binds in
@@ -583,7 +583,7 @@ impl<'a> Ctx<'a> {
                     // the object type here, exactly like a declared
                     // one. A GENERIC head instantiates the carried
                     // placeholder descriptor — the interface's shape
-                    // crosses the surface, so the spelling dispatches
+                    // arrives with the exports, so the spelling dispatches
                     // by the existing law (single concrete origin ⇒
                     // static, merged origins ⇒ vtable). The NAME
                     // gate is per file (the per-file binding law):

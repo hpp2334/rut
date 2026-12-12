@@ -124,7 +124,7 @@ fn a_parsed_bundle_answers_the_program_reads_and_the_demand_side() {
     assert_eq!(
         expected.len(),
         1,
-        "exactly the surface's row rides the demand side: {expected:?}"
+        "exactly the exports' row rides the demand side: {expected:?}"
     );
     assert!(
         expected.contains_key("host::ping"),

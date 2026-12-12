@@ -121,7 +121,7 @@ the graph, the registration strings must spell the same tree.
 `Session::compile()` is the single terminal step. In order:
 
 1. **mount the builtin surface** — the embedded `builtin` package;
-   every unit is offered the engine's compiled surface;
+   every unit is offered the engine's compiled exports;
 2. **close the world** — every offered pkg mounts into the run's
    internal table; the program value already carried its packages, and
    every module links — nothing appends after the mount;
@@ -293,8 +293,8 @@ consumer's own toolchain compiles it in the same whole-closure run. That
 is the engine's instantiation law read from the embedding side — a
 request the owner never saw in its own build still compiles, because the
 body's source is right there in the zip and instantiation is
-source-owned ([the compilation model](compilation-model.md)). There is no
-compiled surface to bind and no template lane to miss.
+source-owned ([the compilation model](compilation-model.md)). There are
+no compiled exports to bind and no template lane to miss.
 
 ## The two seams + the tree lane (`rut-native`)
 
@@ -408,7 +408,7 @@ re-runs the turn.
   site for a type that does not cross — [value boundary](value-boundary.md)).
 - Native fns run **outside** the op budget. The host is trusted to be fast —
   or to hand the work to a future ([async host fns](host-fns.md)).
-- Re-entrancy: a body may call `vm.call` on rut exports. Nested calls draw
+- Re-entrancy: a body may call `vm.call` on rut entry points. Nested calls draw
   the same fuel pool; borrows held by the outer body are guarded
   ([value boundary](value-boundary.md)).
 - Failures are values: return `Err(Trap)` — `Trap { kind, msg }`. The fn

@@ -1,6 +1,6 @@
 //! `builtin` is a package: the engine surface compiled once per session,
 //! its rows lowered by the compiler's intrinsic table. This gate proves
-//! the compiled surface — the five intrinsic structs, the codec fns,
+//! the compiled exports — the five intrinsic structs, the codec fns,
 //! `NAN` — the hidden-slot law, the source-literal ban, and the two
 //! runtime contracts that moved from the engine's old builtin lanes:
 //! `str::join` is a type-method and `Weak<i32>` compiles but traps in
@@ -54,7 +54,7 @@ fn run_main(src: &str) -> i32 {
 }
 
 #[test]
-fn builtin_compiles_clean_and_exports_the_surface() {
+fn builtin_compiles_clean_and_publishes_its_exports() {
     // every public builtin name binds through `use builtin::{ .. }`: the
     // structs, the stack snapshot pair, the codec intrinsics, and NAN
     let out = compiled(
@@ -177,25 +177,25 @@ fn retired_names_are_ordinary_unknown_names() {
          entry fn main() -> i32 { let x = Option.some(1); return 0; }\n",
     );
     assert!(
-        out.diags.iter().any(|d| d
-            .msg
-            .contains("`Option` is not part of `builtin`'s exported surface")),
+        out.diags
+            .iter()
+            .any(|d| d.msg.contains("`Option` is not exported by `builtin`")),
         "diags: {:?}",
         out.diags
     );
 }
 
 #[test]
-fn string_join_is_not_part_of_builtins_surface() {
+fn string_join_is_not_part_of_builtins_exports() {
     let out = compiled(
         "app_main",
         "use builtin::{ string_join };\n\
          entry fn main() -> i32 { return 0; }\n",
     );
     assert!(
-        out.diags.iter().any(|d| d
-            .msg
-            .contains("`string_join` is not part of `builtin`'s exported surface")),
+        out.diags
+            .iter()
+            .any(|d| d.msg.contains("`string_join` is not exported by `builtin`")),
         "diags: {:?}",
         out.diags
     );

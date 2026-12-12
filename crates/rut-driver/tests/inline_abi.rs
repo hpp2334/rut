@@ -52,7 +52,7 @@ fn compile(src: &str) -> rut_driver::Compiled {
 
 /// One world: `root` plus its declared deps, each dep a source pkg —
 /// the root's manifest names the heads it uses (the nameability law)
-/// and the graph builds each dep's surface from its source, linking
+/// and the graph builds each dep's exports from its source, linking
 /// internally.
 fn world(root: &str, src: &str, deps: &[(&str, &str)]) -> rut_driver::Compiled {
     let names: Vec<&str> = deps.iter().map(|(n, _)| *n).collect();
@@ -157,7 +157,7 @@ fn slot_path_still_binds_statically() {
 }
 
 /// (e) the extern twin: a member call whose member lives in another
-/// module binds the exporter's compiled id through the surface — one
+/// module binds the exporter's compiled id through the exports — one
 /// direct `Call` (the receiver is `argv[0]`), linked, and correct.
 #[test]
 fn cross_module_member_call_binds_the_exporters_fn() {
@@ -166,7 +166,7 @@ fn cross_module_member_call_binds_the_exporters_fn() {
     let dep = compiled("dep", dep_src);
     assert!(dep.diags.is_empty(), "{:?}", dep.diags);
 
-    // one world: the graph builds the dep's surface from its source and
+    // one world: the graph builds the dep's exports from its source and
     // links internally
     let out = world(
         "app",

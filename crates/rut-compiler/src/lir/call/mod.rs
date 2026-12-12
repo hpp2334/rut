@@ -515,7 +515,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 return self.compile_free_fn_call(name, generics, args, expected, sp);
             }
         }
-        // used function: signature from the surface, a direct call to the
+        // used function: signature from the exports, a direct call to the
         // exporter's scope-qualified id. The per-file key IS the gate
         // (the per-file binding law): the name resolves only in the
         // file whose `use` bound it.
@@ -1147,7 +1147,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self.ctx.err(
             sp,
             format!(
-                "`{}` is not exported by the dep module `{path}` — its surface is `pub` names only",
+                "`{}` is not exported by the dep module `{path}` — a module's exports are its `pub` names only",
                 self.ctx.name(name)
             ),
         );
@@ -1195,9 +1195,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if self.ctx.same_instantiation(from, to) {
             return true;
         }
-        // equal TUPLE shapes are one shape: a dep surface's ret row and
+        // equal TUPLE shapes are one shape: a dep export row and
         // the consumer's own annotation may be minted in different scope
-        // blocks (and a carried surface row may be NAME-ONLY — its field
+        // blocks (and a carried export row may be NAME-ONLY — its field
         // list did not cross). The tuple's spelling — its element types
         // in order — is the identity, exactly as the link's layout law
         // speaks it.

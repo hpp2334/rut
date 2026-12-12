@@ -11,7 +11,7 @@ pub(crate) fn designate(
     prog: &rut_ir::binary::Program,
 ) -> Result<String, RunError> {
     let entries: Vec<String> = prog
-        .exports
+        .entry_points
         .iter()
         .map(|(n, _)| prog.name_of(*n).to_string())
         .collect();

@@ -54,7 +54,7 @@ fn compile(src: &str) -> rut_compiler::GraphOutput {
 
 /// One world: `root` plus its declared deps, each dep a source pkg —
 /// the root's manifest names the heads it uses (the nameability law)
-/// and the graph builds each dep's surface from its source, linking
+/// and the graph builds each dep's exports from its source, linking
 /// internally.
 fn world(root: &str, src: &str, deps: &[(&str, &str)]) -> rut_compiler::GraphOutput {
     let names: Vec<&str> = deps.iter().map(|(n, _)| *n).collect();

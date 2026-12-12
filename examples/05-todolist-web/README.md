@@ -54,7 +54,7 @@ host-enqueued turns through doors named for their events. The pattern:
   the law gate counts the module's exports and fails on a fourth.
 * **every asynchronous fact enters through a DOOR NAMED FOR ITS
   EVENT.** One door per struct — `on_click`/`on_input` for DOM events
-  (the glue owns the listener rows and derives the export from the
+  (the glue owns the listener rows and derives the `entry fn` from the
   row's event name), `on_timer` for the clock; the host is the only
   writer of the queue (a FIFO with a re-entrancy guard — `events are
   queue, never stack`).

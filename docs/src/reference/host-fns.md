@@ -50,8 +50,8 @@ Consumers reach a host pkg two ways:
   hand lanes beside it
   ([embedding and native modules](embedding.md)).
 
-The loader lowers the declared signatures into the mounted surface at load
-time; the compiler type-checks calls against them. A host pkg packs into a
+The loader lowers the declared signatures into the mounted package's
+exports at load time; the compiler type-checks calls against them. A host pkg packs into a
 source zip like any dep — its `.d.rut` surface rides under `src/`
 ([source packages and the source zip](source-zip.md)).
 
@@ -361,20 +361,20 @@ A published package ships source:
 | `src/**.rut` | the body source — compiled by the consumer's own toolchain ([source packages and the source zip](source-zip.md)) |
 | `src/**.d.rut` | the surface text — hand-written, editable, publishable (humans, LSP); for a host pkg it IS the package (no body), for a lib pkg it documents a surface derived from the body |
 
-- A body package's surface is derived from its source at consumer
+- A body package's exports are derived from its source at consumer
   compile: the declarations are the source's own `pub` rows, and a
-  consumer's use, member set, and types validate there. There is no
-  separate compiled surface to drift from what compiles.
+  consumer's use, member set, and types validate there. There are no
+  separately compiled exports to drift from what compiles.
 - A host pkg has no body: its `.d.rut` text IS the interface the
   consumer compiles against, and the embedder binds the bodies at the
   chain's `.host(..)` step. A declared-but-unbound row is a boot error.
 - Publishing is not encryption: a package is shared as source, and local
   names are visible by construction. What publishing guarantees is API
-  discipline — the surface is the `pub` set.
+  discipline — the exports are the `pub` set.
 
-## Surface resolution during compilation
+## Exports resolution during compilation
 
-When module `M` uses package `p`, the compiler resolves `p`'s surface
+When module `M` uses package `p`, the compiler resolves `p`'s exports
 from what the world mounted:
 
 1. **source** — `p`'s rut source on the source path: compile it normally
@@ -390,7 +390,7 @@ requires the bodies to be bound.
 
 The chat-bus plugin is the canonical walkthrough: a Rust server binds
 `server::subscribe`/`server::emit` over its own `EventBus` box, the plugin
-subscribes rut export names per topic, and every `emit` re-enters rut to
+subscribes rut `entry fn` names per topic, and every `emit` re-enters rut to
 format the wire line — see [03 — Plugin](../examples/03-plugin.md). For a
 full application host with mounted std packages and an async entry, see
 [06 — GitHub viewer CLI](../examples/06-github-viewer-cli.md).

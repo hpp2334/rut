@@ -2,7 +2,7 @@
 
 use crate::check::{MemberSrc, TcResult};
 
-/// `find_extern_inherent`'s hit row: `(surface row, method index,
+/// `find_extern_inherent`'s hit row: `(export row, method index,
 /// struct substitution args, decl name when the struct is generic)`.
 type ExternInherentHit = (usize, usize, Vec<(IdentId, TypeId)>, Option<IdentId>);
 
@@ -779,7 +779,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     sp,
                 );
             }
-            // a used struct (the linkable-structs phase): the surface's
+            // a used struct (the linkable-structs phase): the exports'
             // inherent rows answer — a plain struct binds the exporter's
             // fn, a generic struct mints the mirror instantiation the
             // owner's unit compiles
@@ -1125,7 +1125,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// `(row, method index, struct substitution, decl name when
     /// generic)`. The mirror machinery needs the decl name + argument
     /// types for the owner request; a plain struct returns `None` for
-    /// both (its fn id rides the surface row).
+    /// both (its fn id rides the export row).
     pub(crate) fn find_extern_inherent(
         &self,
         rt: TypeId,

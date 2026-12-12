@@ -2,9 +2,9 @@
 //! type-interning defect, pinned beside the two in
 //! `cross_scope_identity.rs`.
 //!
-//! A unit's surface is its whole table above the boot prefix, so every
-//! package that depends on `common` RE-SHIPS common's block. A consumer
-//! that binds three such surfaces (the dependency itself and two
+//! A unit's exports carry its whole table above the boot prefix, so
+//! every package that depends on `common` RE-SHIPS common's block. A
+//! consumer that binds three such export records (the dependency itself and two
 //! packages that both depend on it — tur's playground root: `tur_kit`
 //! plus two kits built on it) used to register common's block three
 //! times: each `TypeTable::use_block` moved the scope's base onto the
@@ -17,9 +17,9 @@
 //! past that scope's real block, and the VM dies at boot on an
 //! out-of-range type id (`Interp::new`'s ref-register scan).
 //!
-//! The law: a scope an earlier surface already registered keeps its
-//! block and its base; a later surface's re-shipped copy is not
-//! appended again.
+//! The law: a scope an earlier export record already registered keeps
+//! its block and its base; a later export record's re-shipped copy is
+//! not appended again.
 
 use rut_driver::Mode;
 
@@ -50,7 +50,7 @@ pub fn bump(v: u64) -> u64 {
 }
 ";
 
-/// A package on `common`: its surface re-ships common's block and
+/// A package on `common`: its exports re-ship common's block and
 /// carries own rows after it.
 const ALPHA: &str = "\
 use common::{ apply, bump };
@@ -80,7 +80,7 @@ pub fn beta_bump(v: u64) -> u64 {
 }
 ";
 
-/// The consumer: alpha's surface, common's own, beta's — then a closure
+/// The consumer: alpha's exports, common's own, beta's — then a closure
 /// of its own whose type is a row common's block already carries.
 const ROOT: &str = "\
 use alpha::{ wrapped };

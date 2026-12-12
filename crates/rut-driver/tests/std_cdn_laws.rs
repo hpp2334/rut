@@ -192,7 +192,7 @@ fn the_pin_set_loads_and_duplicates_first_mount_wins() {
         &rows,
         table,
         // json's source rows: the Writer struct binds from its source;
-        // the interface crosses on the surface; the satisfaction is THIS
+        // the interface crosses on the exports; the satisfaction is THIS
         // app's own members (structural, local dispatch)
         "use json::{ JsonWriter };\n\nstruct Item { name: str; n: i64; \n    pub fn encode(self, w: JsonWriter) -> nil {\n        w.begin_object();\n        w.key(\"name\");\n        w.string(self.name);\n        w.end_object();\n    }\n}\n\nentry fn main() -> str {\n    let w = JsonWriter::new();\n    let it = Item { name: \"a\", n: 1 };\n    it.encode(w);\n    let (s, e) = w.finish();\n    if (e != nil) { return \"err\"; }\n    return s!;\n}\n",
     )
@@ -311,7 +311,7 @@ fn the_packed_gen_compiles_deterministically() {
 #[test]
 fn a_concrete_struct_lib_serves_from_the_source_zip() {
     // strbuild: a source-zip lib whose structs are CONCRETE — the
-    // methods cross on the surface's inherent rows, the builder's
+    // methods cross on the exports' inherent rows, the builder's
     // bodies ride the host pkg's rows (bound by the embedder below) —
     // the exact shape the CDN lane delivers for lib pkgs
     let (url, bytes) = artifact("strbuild");

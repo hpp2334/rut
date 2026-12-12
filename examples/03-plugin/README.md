@@ -29,7 +29,7 @@ where **both opaque directions** meet:
 ```
 RUST biz (main / tests)      →  typed Plugin methods, no vm.call
 RUST adapter (src/lib.rs)    →  the ONLY vm.call sites
-        ↓ bus box in · export names out
+        ↓ bus box in · `entry fn` names out
 RUT adapter (plugin/src/mod.rut) →  the ONLY entry fns; one-line forwards
 RUT biz (the Moderator impl, same file)  →  pure logic + emit, no entry fn
 ```
@@ -52,7 +52,7 @@ own shape compiles from the same source it ships.
    [value boundary](../../docs/src/reference/value-boundary.md)), so
    name-registration is the honest callback contract — and returns its
    state handle.
-2. Each event dispatches the subscribed export with the state handle.
+2. Each event dispatches the subscribed `entry fn` with the state handle.
 3. The plugin's decisions flow back through `emit(bus, topic, payload)`,
    whose host body **re-enters rut**: a nested `vm.call("render_line")`
    formats the wire line while the emitting handler is still parked

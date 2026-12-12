@@ -1,6 +1,6 @@
-//! The declared-conformance surface lane: a used type's crossable
-//! declared impls ride the surface, and a package-local conformance
-//! does not cross.
+//! The declared-conformance lane: a used type's crossable declared
+//! impls ride the exports, and a package-local conformance does not
+//! cross.
 
 use rut_ast::parser::Mode;
 
@@ -46,7 +46,7 @@ fn run(p: rut_ir::binary::Program, entry: &str) -> i32 {
 const I: &str = "pub interface I { fn m(self) -> i32; }\n";
 
 #[test]
-fn used_type_impl_crosses_the_surface() {
+fn used_type_impl_rides_the_exports() {
     let dep = format!(
         "{I}pub struct C impl I {{\n  pub fn new() -> Self {{ return Self {{}}; }}\n  pub fn m(self) -> i32 {{ return 7; }}\n}}\n"
     );
@@ -81,8 +81,8 @@ fn package_local_impl_does_not_cross() {
 #[test]
 fn unnamed_used_generic_impl_crosses_by_its_factory() {
     // The app never spells `Holder`, it only receives `Holder<i32>` from
-    // the factory. The type's declaration (and its impl) must still cross
-    // the surface; a carried admission with no fill is not a proof.
+    // the factory. The type's declaration (and its impl) must still ride
+    // the exports; a carried admission with no fill is not a proof.
     let dep = format!(
         "{I}pub struct Holder<T> impl I {{\n  v: T;\n  pub fn new(v: T) -> Self {{ return Self {{ v: v }}; }}\n  pub fn m(self) -> i32 {{ return 7; }}\n}}\npub fn make() -> Holder<i32> {{ return Holder<i32>::new(1); }}\n"
     );

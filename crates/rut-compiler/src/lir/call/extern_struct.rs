@@ -1,7 +1,7 @@
 //! Used-struct calls (the linkable-structs phase): a consumer's
 //! `Logger.new(..)` / `b.append(..)` against a struct that compiled in
 //! another package. A PLAIN struct's method binds the exporter's
-//! scope-qualified fn directly (the surface row carries it, link
+//! scope-qualified fn directly (the export row carries it, link
 //! rebases it — the extern-fn law). A GENERIC struct's method mints a
 //! MIRROR instantiation (`Ctx::mirror_inst`): the bodyless stub's
 //! ledger row names the declaring package as owner, so link redirects
@@ -72,7 +72,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // `find_extern_inherent` matches by NAME only, so a used
         // struct's struct method reaches this arm; the local lane's
         // gate (inline.rs) spells the same diagnostic.
-        let takes_self = self.ctx.surface_method_takes_self(
+        let takes_self = self.ctx.exported_method_takes_self(
             self.ctx.extern_inherents[ih].target,
             &self.ctx.extern_inherents[ih].methods[midx],
         );
@@ -262,7 +262,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
         self.subst = saved_subst;
         // the v36 intrinsic table: an engine-implemented member lowers at
-        // the call site from the surface linkage (no body exists here)
+        // the call site from the export row's linkage (no body exists here)
         if self.ctx.extern_inherents[ih].is_intrinsic {
             let owner = dname.unwrap_or_else(|| self.ctx.types.type_at(rt).name);
             match self.lower_intrinsic_method(
@@ -624,7 +624,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
     }
 
-    /// The used-struct face of the projection: a surface row's
+    /// The used-struct face of the projection: an export row's
     /// (params, ret, local, generics) plus the struct's substitution.
     /// `params` IS the full signature — a receiver member's `params[0]`
     /// IS the receiver (the one-signature law).
@@ -796,7 +796,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     ) -> TcResult<TypeId> {
         // the receiver IS params[0] (the one-signature law) — and the
         // static spelling passes it as the first argument
-        let takes_self = self.ctx.surface_method_takes_self(
+        let takes_self = self.ctx.exported_method_takes_self(
             self.ctx.extern_inherents[ih].target,
             &self.ctx.extern_inherents[ih].methods[midx],
         );
@@ -835,7 +835,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
         }
         // the v36 intrinsic table: the static (type-qualified) member
-        // lowers from the surface linkage; `Weak::new` and
+        // lowers from the export row's linkage; `Weak::new` and
         // `StackTrace::capture` are the members that arrive here.
         if self.ctx.extern_inherents[ih].is_intrinsic {
             let mname = self.ctx.extern_inherents[ih].methods[midx].name;

@@ -7,7 +7,7 @@
 //! resolver the bare tier prices against is [`crate::resolve::scope`].
 //!
 //! Assignment law: a SURFACE or enumeration question lives here
-//! (`use_exports`, `walked_surface`, `bare`,
+//! (`use_exports`, `walked_exports`, `bare`,
 //! `members`/`members_for` and their row types); a scope or binding
 //! question lives beside it in [`crate::resolve::scope`].
 
@@ -238,7 +238,7 @@ pub(crate) fn use_exports<'a>(
             rows: Vec::new(),
         });
     }
-    let (path, rows) = walked_surface(w, file, pkg, &before[1..]);
+    let (path, rows) = walked_exports(w, file, pkg, &before[1..]);
     Some(UseExports::Exports {
         pkg: pkg.clone(),
         path,
@@ -247,11 +247,11 @@ pub(crate) fn use_exports<'a>(
 }
 
 /// the walked (pkg, interior mod path)'s export rows beside the
-/// resolved path — the ONE surface enumeration: the use tier
+/// resolved path — the ONE exports enumeration: the use tier
 /// offers it. The pub gates and the walk live inside; the path is
 /// `""` when the walk answers nothing (the callers render an empty
 /// tier, never a wrong one).
-pub(crate) fn walked_surface<'a>(
+pub(crate) fn walked_exports<'a>(
     w: &'a World,
     file: FileId,
     pkg: &str,

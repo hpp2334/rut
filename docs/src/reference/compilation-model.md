@@ -72,15 +72,15 @@ each instantiation's code.
 A shape nobody spells compiles nowhere. That laziness is what keeps a
 consumer's one-off `JsonArr<Todo>` out of every other consumer's program.
 
-## The surface a consumer compiles against
+## The exports a consumer compiles against
 
-A dependency's surface — exported names, signatures, types, interface and
-inherent-method rows — is derived from that dependency's source as part
-of the same compile. A consumer's `use` heads, member sets, and types
-validate at compile time; a missing member is a compile diagnostic, never
-a link or load surprise. There is no separate "published surface" to
-drift from what compiles: the source is the interface, and a source zip
-carries it.
+A dependency's exports — exported names, signatures, types, interface
+and inherent-method rows — are derived from that dependency's source as
+part of the same compile. A consumer's `use` heads, member sets, and
+types validate at compile time; a missing member is a compile
+diagnostic, never a link or load surprise. There are no separately
+published exports to drift from what compiles: the source is the truth,
+and a source zip carries it.
 
 ## Where to read more
 

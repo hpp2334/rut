@@ -469,8 +469,8 @@ fn use_bound<'a>(
     let mut tys: Vec<(&File, TyView<'a>)> = Vec::new();
     let mut consts: Vec<(&File, ConstView<'a>)> = Vec::new();
     let mut fns: Vec<(&File, FnView<'a>)> = Vec::new();
-    // a module const crosses NO package surface — the compiler's own law
-    // (`program.rs`: "a module const does not cross package surfaces; it
+    // a module const crosses no package boundary — the compiler's own
+    // law (`program.rs`: "a module const does not cross packages; it
     // binds only inside its own package"), and the editor never answers
     // what the compiler refuses. The let sweep rides
     // [`crate::resolve::pkg::same_pkg`] — the gate's ONE home (the

@@ -1307,7 +1307,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self.ctx.err(
             sp,
             format!(
-                "`{}` is not exported by the dep module `{path}` — its surface is `pub` names only",
+                "`{}` is not exported by the dep module `{path}` — a module's exports are its `pub` names only",
                 self.ctx.name(name)
             ),
         );
@@ -1685,7 +1685,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 };
                 // the receiver IS params[0] (the one-signature law): the
                 // value's fn type spells it first
-                let takes_self = self.ctx.surface_method_takes_self(
+                let takes_self = self.ctx.exported_method_takes_self(
                     self.ctx.extern_inherents[ih].target,
                     &self.ctx.extern_inherents[ih].methods[midx],
                 );
@@ -1728,7 +1728,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 };
                 // the receiver IS params[0] (the one-signature law): the
                 // value's fn type spells it first
-                let takes_self = self.ctx.surface_method_takes_self(
+                let takes_self = self.ctx.exported_method_takes_self(
                     self.ctx.extern_inherents[ih].target,
                     &self.ctx.extern_inherents[ih].methods[midx],
                 );
@@ -1853,7 +1853,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the shape gate is the CHECK layer's (`check::inst::compile_module_consts`,
         // the message the book quotes) — this arm never fires on a program
         // that reached codegen. A float literal's exact bit-level negation
-        // rides too (the surface fold's `const_lit_bits` law — `-inf`
+        // rides too (the exports fold's `const_lit_bits` law — `-inf`
         // and `-0.0` included; the sign flip, nothing computed).
         let lit = match init {
             ExprRef::Lit(lh) => lh.get(self.ctx.ast).lit.clone(),

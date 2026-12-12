@@ -21,7 +21,7 @@ pub(crate) enum SurfaceKind {
 
 /// Where a concrete type's inherent member was found: a local decl
 /// (its AST node resolves under the struct substitution) or a used
-/// struct's surface row (its types arrive carried, substituted per
+/// struct's export row (its types arrive carried, substituted per
 /// instantiation).
 pub(crate) enum MemberSrc {
     Local {
@@ -81,8 +81,9 @@ impl<'a> Ctx<'a> {
         self.carried_impls.get(self.interner.name(name)).cloned()
     }
 
-    /// A carried/used generic instantiation whose base template crossed
-    /// the surface: substitute the template's impl rows by the name text
+    /// A carried/used generic instantiation whose base template arrived
+    /// with the used module's exports: substitute the template's impl
+    /// rows by the name text
     /// (`Holder<i32>` → `Holder` + `i32`). This is the path a factory
     /// return type takes when the consumer never spells the generic name.
     fn template_impls_by_text(&mut self, concrete: TypeId) -> Option<Vec<u32>> {
@@ -204,7 +205,7 @@ impl<'a> Ctx<'a> {
         {
             return Some(self.iface_ids_of(&d.impls));
         }
-        // a used type: its declaration crossed the surface even when it
+        // a used type: its declaration arrived with the used module's exports
         // has no inherent members (a methodless struct with `impl Mark`)
         if self
             .extern_types
@@ -227,7 +228,7 @@ impl<'a> Ctx<'a> {
             );
         }
         // a carried/used generic instantiation: its base template's rows
-        // crossed the surface even when the consumer never spelled the
+        // arrived with the used module's exports even when the consumer never spelled the
         // generic name (a factory return type)
         if let Some(ids) = self.template_impls_by_text(concrete) {
             return Some(ids);
@@ -292,7 +293,7 @@ impl<'a> Ctx<'a> {
         out
     }
 
-    /// Record a used type's crossable declared impls (the surface binder's
+    /// Record a used type's crossable declared impls (the exports binder's
     /// one door) and emit the eager pairs.
     pub fn add_extern_impls(&mut self, ty: TypeId, rows: &[TypeId]) {
         let ids = self.iface_ids_of(rows);
@@ -555,7 +556,7 @@ impl<'a> Ctx<'a> {
                 return None;
             }
             // an unbound generic template: the factory-carried row's
-            // base name still names the surface template
+            // base name still names the exported template
             if let Some(&tmpl) = self.extern_generic_templates.get(dname) {
                 if let Some(ih) = self.extern_inherents.iter().find(|ih| ih.target == tmpl) {
                     if ih.methods.iter().any(|m| m.name == name) {
@@ -838,7 +839,7 @@ impl<'a> Ctx<'a> {
             TyKind::Prim(_) => self.builtin_impl(name, ty).is_some(),
             TyKind::Struct { .. } => {
                 // inherent: the declaring struct's methods — or a
-                // used struct's surface rows (the linkable-structs phase)
+                // used struct's export rows (the linkable-structs phase)
                 let inherent = match self.inst_data.get(&ty).cloned() {
                     Some((dname, _)) => self
                         .find_data(dname)

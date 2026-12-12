@@ -1,5 +1,5 @@
-//! The intrinsic type law, the surface flag, and the lowering table,
-//! proven on a small engine surface.
+//! The intrinsic type law, the exports linkage flag, and the lowering
+//! table, proven on a small engine surface.
 //!
 //! `tests/data/intrinsic_core/src/mod.rut` is a hand-built `builtin`
 //! package offered to a test `Session` (a package record, never a user
@@ -12,11 +12,11 @@
 //! - a consumer's `cx.checkpoint()` lowers to `GetF 0` + the engine's
 //!   `builtin::run_checkpoint` host row (the one-home lowering law);
 //! - a source literal of the intrinsic type is refused everywhere;
-//! - the surface linkage byte round-trips `Intrinsic` (v36);
+//! - the export-row linkage byte round-trips `Intrinsic` (v36);
 //! - a v35 artifact is refused at the version gate.
 
 use rut_ast::parser::Mode;
-use rut_ir::binary::{SurfaceLinkage, VERSION};
+use rut_ir::binary::VERSION;
 use rut_ir::ops::Op;
 use rut_ir::types::{FieldVis, TyKind, TY_OPAQUE};
 
@@ -65,7 +65,7 @@ fn compiled(src: &str) -> rut_compiler::GraphOutput {
     )
 }
 
-/// Compile the fixture builtin alone — the surface-flag round-trip source.
+/// Compile the fixture builtin alone — the linkage-flag round-trip source.
 fn builtin_program() -> rut_ir::binary::Program {
     let bundle = rut_driver::Bundle::builder()
         .pkg(builtin_pkg())
@@ -168,17 +168,17 @@ fn a_source_literal_of_an_intrinsic_type_is_refused() {
 }
 
 #[test]
-fn the_surface_flag_round_trips_and_v35_is_refused() {
+fn the_exports_linkage_flag_round_trips_and_v35_is_refused() {
     let p = builtin_program();
     let bytes = rut_ir::binary::encode(&p);
     let decoded = rut_ir::binary::decode(&bytes).expect("decode");
     let row = decoded
-        .surface
+        .exports
         .type_exports
         .iter()
-        .find(|t| decoded.surface.names.name(t.name) == "RunContext")
-        .expect("the RunContext surface row");
-    assert_eq!(row.linkage, SurfaceLinkage::Intrinsic);
+        .find(|t| decoded.exports.names.name(t.name) == "RunContext")
+        .expect("the RunContext export row");
+    assert_eq!(row.linkage, rut_ir::binary::Linkage::Intrinsic);
 
     // a v35 artifact (the pre-flag wire) is refused at the version gate
     let mut stale = bytes.clone();

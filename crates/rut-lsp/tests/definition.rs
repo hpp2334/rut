@@ -1692,7 +1692,7 @@ both_uri_shapes! {
 #[test]
 fn a_deps_module_const_jumps_nowhere() {
     // law 6 / F40's definition face: the compiler refuses a module const
-    // across a package surface, so go-to-definition lands nowhere —
+    // across packages, so go-to-definition lands nowhere —
     // while the same module's `pub` fn (the control) does land
     let (mut s, _io) = rut_new::boot();
     let uri = rut_new::at("src/child/mod.rut");

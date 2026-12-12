@@ -291,7 +291,7 @@ fn the_widgets_are_the_whole_ui_story_and_the_pull_is_the_freshness() {
     );
     // THE ABI IS THE PAGE: exactly `main` + the doors. Every other
     // host-callable surface is a test spec under tests/, never an
-    // export of the app module.
+    // `entry fn` of the app module.
     assert_eq!(
         BIZ.match_indices("entry fn ").count(),
         4,
@@ -306,7 +306,7 @@ fn the_widgets_are_the_whole_ui_story_and_the_pull_is_the_freshness() {
     );
     // THE DOORS: one entry per event struct, NAMED FOR THE DOM EVENT
     // that produced it — the glue owns the listener rows and derives
-    // the export (on_click, on_input, ...; on_timer for the clock), so
+    // the `entry fn` (on_click, on_input, ...; on_timer for the clock), so
     // the kind-coded mega-entry is a tombstone: the host knows the
     // struct when it enqueues; rut never re-derives it from an integer.
     for door in [

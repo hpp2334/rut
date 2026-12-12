@@ -55,7 +55,7 @@ struct Harness { }
 
 // The event doors, one per DOM event: the harness keeps no state and
 // only LOGS what crossed — the listener id and the carried value (the
-// glue derives the export name from the row's event: on_click,
+// glue derives the `entry fn` name from the row's event: on_click,
 // on_input, on_keydown; on_timer is the timer door). One shape per
 // door — including the phase-3 return: the entry-err pair
 // `(?opaque, str)`, the container re-crossing unchanged. The harness

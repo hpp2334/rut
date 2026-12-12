@@ -2231,8 +2231,8 @@ both_uri_shapes! {
 fn an_auto_import_tier_offers_no_foreign_module_const() {
     // law 6 / F81: the auto-import tier proposed `use calc::{CPI}` —
     // the import the compiler refuses (`program.rs`: "a module const
-    // does not cross package surfaces; it binds only inside its own
-    // package" — probed live: the run errors naming exactly that). The
+    // does not cross packages; it binds only inside its own package" —
+    // probed live: the run errors naming exactly that). The
     // tier's lets loop rides `pkg::same_pkg`: only the asking file's
     // own package answers a const (a host surface carries none — the
     // host-const lane died with calc_host). The types and fns loops

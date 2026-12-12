@@ -485,7 +485,7 @@ fn reexport_control_dep_without_the_flag_refuses_at_the_dep() {
 }
 
 /// The compiled-lane pin (the CLI probe's shape): the packed compiled
-/// dep carries the origin marker on its surface, and the undeclared
+/// dep carries the origin marker on its export row, and the undeclared
 /// consumer's binding refuses — the gate is the binding, not the use
 /// text.
 #[test]
@@ -515,7 +515,7 @@ fn the_compiled_dep_lane_gates_the_reexport_origin() {
     let loaded = rut_driver::Bundle::parse(&bytes).expect("load");
 
     // the undeclared consumer: the re-exported names refuse at the
-    // binding (the marker rides the source surface)
+    // binding (the marker rides the source's export row)
     let refused = loaded
         .pkgs()
         .iter()

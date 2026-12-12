@@ -449,7 +449,7 @@ fn an_event_without_a_door_traps_loud() {
     let (mut host, app) = make_host();
     // the app defines on_click/on_input/on_timer and nothing else — a
     // DOM event struct it has no door for (the glue routing keydown at
-    // a click-only page) is a MISSING EXPORT: loud at the VM
+    // a click-only page) is a MISSING ENTRY POINT: loud at the VM
     let err = host
         .call::<_, (Option<OpaqueRef>, String)>(
             "on_keydown",

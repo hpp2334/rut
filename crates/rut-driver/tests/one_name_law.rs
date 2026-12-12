@@ -257,7 +257,7 @@ fn same_file_kind_pairs_refuse_citing_the_first() {
 fn decl_vs_use_refuses_with_the_use_citation() {
     // the use leaf registers in pass 0 — EVERY decl-vs-use pair keeps
     // the use-law shape, fired at the decl's site, regardless of
-    // source order. The exporter only needs the NAME on its surface
+    // source order. The exporter only needs the NAME in its exports
     // (a pub fn Foo); the colliding decl kind varies.
     for decl in [
         "struct Foo { }",
@@ -426,7 +426,7 @@ fn fn_fn_same_file_refuses_in_the_registry() {
 fn fn_fn_across_siblings_still_refuses_conservatively() {
     // THE MECHANISM-BOUND HALF of the law: the compile keys
     // (`FnKey::Free`, the instantiation map, the link ledger's
-    // `Free { name }` row, the export surface) are name-keyed within
+    // `Free { name }` row, the export record) are name-keyed within
     // the owner package — a same-named fn pair would share one
     // compiled body. The gate stays program-wide until the keys
     // carry their module; the same-file pair is the registry's

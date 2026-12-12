@@ -1,7 +1,7 @@
 //! The host `.d.rut` MOD TREE, phase 2: QUALIFIED BINDING — a consumer
 //! spells `use myhost::net::{ connect }` (deep paths included,
 //! `myhost::net::tls::handshake`) and the leaf binds through the
-//! externs gate against the dep surface's path-qualified row; calling
+//! externs gate against the dep exports' path-qualified row; calling
 //! it executes the embedder-registered body end to end. The same
 //! visibility law as lib deps holds: `pub mod` edges (a bare `mod` is
 //! invisible from outside), `pub host fn` leaves (a bare `host fn` is
@@ -117,7 +117,7 @@ fn a_deep_braced_spelling_binds_like_its_unbraced_kin() {
     // the brace law (the residue plan's L3, task B): the braced twin of
     // the spelling above binds exactly as its kin. The plan pinned this
     // scenario as a flip — the braced form refused "`handshake` is not
-    // part of `myhost`'s exported surface" while the unbraced form
+    // exported by `myhost`" while the unbraced form
     // bound — but the divergence verified GONE at this base: the use
     // grammar pops the single-name leaf into `names` for BOTH spellings
     // (`crates/rut-ast/src/parser/item.rs`, the `UseFrame` pop), so the
@@ -145,7 +145,7 @@ fn a_flat_root_row_binds_unchanged() {
 
 #[test]
 fn a_flat_use_never_reaches_into_the_tree() {
-    // the mod row's surface spelling is `net::connect` — a FLAT use of
+    // the mod row's export spelling is `net::connect` — a FLAT use of
     // the bare leaf must not bind it (the qualified law's other half).
     // It never binds, and the use-line leaf gate now says so where the
     // import is written: myhost's ROOT module has no `connect` (the

@@ -5,8 +5,8 @@
 // adapter is the entire host-visible surface.
 //
 // Callbacks cannot cross the boundary as values, so
-// registration is BY NAME: the plugin hands the host the export names
-// it wants wired to each topic. The host later fires those exports with
+// registration is BY NAME: the plugin hands the host the `entry fn` names
+// it wants wired to each topic. The host later fires those `entry fn`s with
 // the state handle `init` returned.
 
 use server::{ subscribe, emit };

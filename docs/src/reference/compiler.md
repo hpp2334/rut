@@ -125,7 +125,7 @@ the declaring package's compile, so a linked library's
 the binary ships one copy of each instantiation's code.
 
 There is no splice lane and no `inline` flag left: **every module
-links**. A struct's methods cross on the surface's inherent rows (the
+links**. A struct's methods cross on the exports' inherent rows (the
 ordinary call boundary — the `ink`-pattern packages over host rows
 compile like any other), and a generic export links owner-anchored,
 the way the section above describes. The swappable std packages

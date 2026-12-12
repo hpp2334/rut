@@ -364,7 +364,7 @@ impl<'a> Ctx<'a> {
         let entries: Vec<ModuleConstRow> = self.module_consts.clone();
         for (_, ty, init, _) in entries {
             let sp = init.span(self.ast);
-            // the load-time law is the surface fold's (`const_lit_bits`):
+            // the load-time law is the exports fold's (`const_lit_bits`):
             // a literal, or its exact bit-level negation (the sign flip
             // — `-inf` and `-0.0` included)
             let lit_is_load_time = match init {

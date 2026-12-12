@@ -148,7 +148,7 @@ entry fn main() {
 7 Eat an apple false
 ```
 
-The surface carries field visibility, never a default: a cross-package
+The exports carry field visibility, never a default: a cross-package
 literal names every field, because a carried row has no initializer to
 fall back on.
 
@@ -218,7 +218,7 @@ struct Log {
 }
 ```
 
-Constness rides the field's carried surface row, beside its
+Constness rides the field's carried export row, beside its
 visibility, so a foreign package's direct write refuses with the same
 message:
 
@@ -352,7 +352,7 @@ area=9
 ## The call form — none
 
 A struct has NO call form. `Type(..)` refuses — locally, through a
-module path, and across a used surface — because both spellings that
+module path, and across a used module's exports — because both spellings that
 ever armed it are gone: v31 retires the `[constructor]` designation,
 and the one-construction law retires the newtype's positional mint.
 The refusal names the two surviving construction surfaces:
@@ -426,7 +426,7 @@ dump(JsonI64::new(64));           // construct at the boundary
   `struct TheirJson { inner: TheirType; }` plus a body `encode` hands
   THEIR type the capability — consumers manufacture `TheirJson::new(x)`
   from their own modules; the `pub` method crosses on the struct's
-  surface row like the struct itself does.
+  export row like the struct itself does.
 
 At runtime the construction builds a real cell: the wrapper is a value
 like every struct.

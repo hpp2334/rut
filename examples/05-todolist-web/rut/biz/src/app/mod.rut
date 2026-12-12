@@ -42,7 +42,7 @@ entry fn main() -> opaque {
 // The RE-ENTRY DOORS: one per event struct, NAMED FOR THE DOM EVENT
 // that produced it — the glue owns the listener rows (id -> element +
 // event name), so it knows the struct when it enqueues and derives the
-// export (`on_click`, `on_input`, `on_keydown`, ...) instead of
+// `entry fn` (`on_click`, `on_input`, `on_keydown`, ...) instead of
 // shipping rut a kind code to re-derive. Every door re-passes the
 // container and answers the ENTRY-ERR shape: (opaque(c), "") on a
 // clean turn, (nil, why) on a soft failure — the container does NOT
@@ -60,7 +60,7 @@ fn take_app(c: opaque) -> AppRoot {
     return r;
 }
 
-/// The DOM-event body shared by every `on_<event>` export: the
+/// The DOM-event body shared by every `on_<event>` `entry fn`: the
 /// framework resolves the firing listener id to the widget's OWN event
 /// mutation and runs it through the ONE write lane (tur's
 /// onClick/onInput, framework-side). `detail` is the listened input's

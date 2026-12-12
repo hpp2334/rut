@@ -203,7 +203,7 @@ deps ∪ (dev-deps, only when the package is the program root) ∪ builtin
 ```
 
 — and there is no ambient tier. `builtin` rides unconditionally (the
-graph threads the engine's compiled surface into every unit, and the
+graph threads the engine's compiled exports into every unit, and the
 resolver passes the `builtin` head without a row); every other head
 must be the consumer's own declaration. Over-declaring stays legal — the law bounds uses by
 declarations, never declarations by uses — so a row naming a head the
@@ -300,9 +300,9 @@ declare the dep row your consumer reaches it through
   package's dev table (pass 2 is root-only), so dev-only convenience
   packages cannot leak into consumer worlds
   ([source packages and the source zip](source-zip.md)).
-- **Declared conformance travels on the surface.** A consumer's own
+- **Declared conformance travels on the exports.** A consumer's own
   types implement json's interfaces by naming them on their own heads;
-  a used type's exported `impl` rows cross with the surface, so the
+  a used type's exported `impl` rows cross with the exports, so the
   consumer's boundary can read a declared conformance whether the
   interface came from a path row or a packed source zip. A package-local
   (`pub(pkg)` member) conformance does not cross.

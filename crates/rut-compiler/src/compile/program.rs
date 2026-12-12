@@ -2,7 +2,7 @@
 //! arrives pre-parsed (the graph walk's validation parse), the dumps
 //! are never rendered (embedded lanes never read them). One
 //! ~1,400-line function by decision — the phases share too much live
-//! state to split without a borrow fight; the module owns the surface
+//! state to split without a borrow fight; the module owns the exports
 //! snapshot and the seed attach.
 use rut_ast::lexer::diag::Diag;
 use rut_ast::lexer::span::Span;
@@ -11,11 +11,11 @@ use rut_ir::ops::Op;
 use rut_ir::types::{TyKind, TypeId, TY_F64, TY_I32, TY_NIL};
 use rut_ir::{sym, IdentId};
 
-/// One use-binding's trait map: `(owning scope, its surface, member
+/// One use-binding's trait map: `(owning scope, its exports, member
 /// remap, dep spec, trait head)` — the cross-module trait plumbing.
 type TraitMapRow<'a> = (
     rut_ir::id::ScopeId,
-    &'a rut_ir::binary::Surface,
+    &'a rut_ir::binary::ModuleExports,
     std::collections::HashMap<u32, u32>,
     String,
     String,
@@ -27,7 +27,7 @@ use super::REFLECT_GATE_MSG;
 
 /// The marker's wire code (v20; the closed set shrank to `[disposal]`
 /// at v31): the checker validates the set at collect, so an unknown
-/// word never reaches the surface build.
+/// word never reaches the exports build.
 fn marker_code(m: Option<rut_ir::IdentId>) -> u8 {
     match m {
         None => rut_ir::binary::MARKER_NONE,
@@ -39,21 +39,21 @@ fn marker_code(m: Option<rut_ir::IdentId>) -> u8 {
 /// The declaration's AST linkage → its crossing flag (v36). `Plain` and
 /// `Host` are the embedder's ordinary lanes; `Intrinsic` marks the
 /// engine's rows (the consumer lowers them from the table).
-fn surface_linkage(l: rut_ast::Linkage) -> rut_ir::binary::SurfaceLinkage {
+fn ir_linkage(l: rut_ast::Linkage) -> rut_ir::binary::Linkage {
     match l {
-        rut_ast::Linkage::Plain => rut_ir::binary::SurfaceLinkage::Plain,
-        rut_ast::Linkage::Host => rut_ir::binary::SurfaceLinkage::Host,
-        rut_ast::Linkage::Intrinsic => rut_ir::binary::SurfaceLinkage::Intrinsic,
+        rut_ast::Linkage::Plain => rut_ir::binary::Linkage::Plain,
+        rut_ast::Linkage::Host => rut_ir::binary::Linkage::Host,
+        rut_ast::Linkage::Intrinsic => rut_ir::binary::Linkage::Intrinsic,
     }
 }
 
-/// The async-gap message (plan10 phase 3): the surface carries the
+/// The async-gap message (plan10 phase 3): the exports carry the
 /// real `is_async` now, so a plain `pub async fn` crosses — its start
 /// wrapper rides the row and the importer calls it like any used fn.
 /// What still binds nothing is the GENERIC async fn (the weave refuses
 /// generics, so no row materializes) — the one spelling of the gap.
-fn pub_async_surface_gap(name: &str) -> String {
-    format!("`{name}` is a generic `pub async fn` — generic async fns do not cross package surfaces yet")
+fn pub_async_gap(name: &str) -> String {
+    format!("`{name}` is a generic `pub async fn` — generic async fns do not cross packages yet")
 }
 
 /// The use-line must-bind message for one unbound leaf. `module` is
@@ -78,24 +78,26 @@ fn unbound_use_msg(
             format!("`{leaf}` is not exported by `{at}` — mark it `pub` there")
         }
         // a `pub async fn` that crossed nowhere is the generic refusal
-        // (the weave refuses generics, so the surface carried no row)
-        Some(d) if d.kind == crate::mods::DeclKind::Fn && d.is_async => pub_async_surface_gap(leaf),
-        // a module `const` is not a surface const: it has no surface row,
+        // (the weave refuses generics, so the exports carried no row)
+        Some(d) if d.kind == crate::mods::DeclKind::Fn && d.is_async => pub_async_gap(leaf),
+        // a module `const` is not an export const: it has no export row,
         // so a `pub use` naming one refuses at the re-exporting use
         // line — the honest name for the ONE kind that stays refused
         Some(d) if d.kind == crate::mods::DeclKind::ModuleConst => format!(
-            "`{leaf}` is a module const — a module const does not cross package surfaces; \
+            "`{leaf}` is a module const — a module const does not cross packages; \
              it binds only inside its own package"
         ),
         // everything else (a compiled dep's binary, a `pub` shape the
-        // surface does not carry): the bare law
-        _ => format!(
-            "`{leaf}` is not part of `{head}`'s exported surface — nothing binds in this file"
-        ),
+        // exports do not carry): the bare law
+        _ => format!("`{leaf}` is not exported by `{head}` — nothing binds in this file"),
     }
 }
 
-fn respell_surface_ty(t: TypeId, own_scope: rut_ir::ScopeId, dep_scope: rut_ir::ScopeId) -> TypeId {
+fn respell_exported_ty(
+    t: TypeId,
+    own_scope: rut_ir::ScopeId,
+    dep_scope: rut_ir::ScopeId,
+) -> TypeId {
     if rut_ir::id::scope_of(t) == own_scope && own_scope != dep_scope {
         return rut_ir::pack(dep_scope, rut_ir::id::local_of(t));
     }
@@ -133,7 +135,12 @@ pub(crate) fn compile_program_pre(
     parsed: rut_ast::Doc,
     module_name: &str,
     scope: rut_ir::ScopeId,
-    uses: &[(rut_ir::ScopeId, rut_ir::binary::Surface, String, String)],
+    uses: &[(
+        rut_ir::ScopeId,
+        rut_ir::binary::ModuleExports,
+        String,
+        String,
+    )],
     allow_uses: bool,
     seeds: &Seeds<'_>,
     mods: &crate::check::ModInputs,
@@ -162,8 +169,8 @@ pub(crate) fn compile_program_pre(
     )
 }
 
-/// Resolve a surface `fn_generics` row back to its unit-local fn decl.
-/// The surface spells a module-resident fn MOD-QUALIFIED
+/// Resolve an exports `fn_generics` row back to its unit-local fn decl.
+/// The exports spell a module-resident fn MOD-QUALIFIED
 /// (`reactive::mutate` — the qualified-use composition law), while the
 /// unit's fn table (and every checker-side instantiation key) spells
 /// the BARE leaf per module. Both the closed-union enumeration and the
@@ -172,7 +179,7 @@ pub(crate) fn compile_program_pre(
 /// (and, once bodies DO compile, the closed-union shapes refuse the
 /// stability law). Answers the `(name id, fn node)` pair, matched on
 /// the leaf text + the row's module path; `None` leaves the row on its
-/// surface id (a doctored surface refuses loudly downstream).
+/// export id (doctored exports refuse loudly downstream).
 fn resolve_local_fn<'a>(
     ctx: &Ctx<'a>,
     row: IdentId,
@@ -193,7 +200,12 @@ fn compile_program_inner(
     pre: rut_ast::Doc,
     module_name: &str,
     scope: rut_ir::ScopeId,
-    uses: &[(rut_ir::ScopeId, rut_ir::binary::Surface, String, String)],
+    uses: &[(
+        rut_ir::ScopeId,
+        rut_ir::binary::ModuleExports,
+        String,
+        String,
+    )],
     allow_uses: bool,
     seeds: &Seeds<'_>,
     mods: &crate::check::ModInputs,
@@ -221,12 +233,12 @@ fn compile_program_inner(
         diags.extend(ast.errors().iter().cloned());
         return fail(diags);
     }
-    // Intern every used surface name, so a member reached qualified
+    // Intern every name the used exports carry, so a member reached qualified
     // (`math::sqrt(x)` after a use, or the pkg-rooted
     // `calc::math::sqrt(x)` with none) resolves by name even though
     // the module's member names are never spelled in `use { .. }`.
-    // Surface names are
-    // ids in the exporter's interner (`surface.names`) — re-interned by
+    // The exports' names are
+    // ids in the exporter's interner (`exports.names`) — re-interned by
     // text into this module's. The texts also feed `dep_exports` (the
     // terminal-miss hint's "a use statement could name it" table).
     // v1 interned these into the AST's own interner before the Ctx
@@ -237,26 +249,26 @@ fn compile_program_inner(
     // v1's `ast.interner` reads served).
     let mut ctx = Ctx::new_scoped(ast, scope);
     let mut dep_export_leaf_texts: Vec<String> = Vec::new();
-    for (_, surface, ..) in uses {
-        for f in &surface.funcs {
-            let text = surface.names.name(f.name);
+    for (_, exports, ..) in uses {
+        for f in &exports.funcs {
+            let text = exports.names.name(f.name);
             ctx.intern(text);
             dep_export_leaf_texts.push(text.rsplit("::").next().unwrap_or(text).to_string());
         }
-        for g in &surface.fn_generics {
-            let text = surface.names.name(g.name);
+        for g in &exports.fn_generics {
+            let text = exports.names.name(g.name);
             dep_export_leaf_texts.push(text.rsplit("::").next().unwrap_or(text).to_string());
         }
-        for c in &surface.consts {
-            let text = surface.names.name(c.name);
+        for c in &exports.consts {
+            let text = exports.names.name(c.name);
             ctx.intern(text);
             dep_export_leaf_texts.push(text.rsplit("::").next().unwrap_or(text).to_string());
         }
-        for t in &surface.ifaces {
-            ctx.intern(surface.names.name(t.name));
+        for t in &exports.ifaces {
+            ctx.intern(exports.names.name(t.name));
         }
-        for t in &surface.type_exports {
-            let text = surface.names.name(t.name);
+        for t in &exports.type_exports {
+            let text = exports.names.name(t.name);
             dep_export_leaf_texts.push(text.rsplit("::").next().unwrap_or(text).to_string());
         }
     }
@@ -293,10 +305,10 @@ fn compile_program_inner(
     // mod path, `head` the dep head text, `leaf` the bound bare name,
     // `qualified` flat vs `head::path::{leaf}`, `composed` the
     // host-row spelling when qualified (`net::ping`), `pub_use` a full
-    // `pub use` (the ONLY vis that lays a cross-package surface row —
+    // `pub use` (the ONLY vis that lays a cross-package export row —
     // law 3; a `pub(pkg)`/`pub(super)` re-export is law 2's
     // package-private edge and crosses nothing, so its bindings ride no
-    // surface), `span` the use item's span (the must-bind law's error
+    // exports), `span` the use item's span (the must-bind law's error
     // site).
     struct UseBinding {
         file: String,
@@ -374,7 +386,7 @@ fn compile_program_inner(
     // DEPENDENCY's `f`. The row's path is the target's exporting
     // spelling — head = the dependency, interior = the walked module,
     // leaf = the name — so the binding is a use of THIS file against the
-    // dependency's SURFACE row (nothing chases a path across the
+    // dependency's export row (nothing chases a path across the
     // boundary). The synthetic row shares the consumer's own
     // `(file, leaf)` site: the must-bind ledger already covers it, and a
     // `pub use` here re-exports the dependency's row in turn.
@@ -414,8 +426,8 @@ fn compile_program_inner(
             span: orig.span,
         });
     }
-    // the binding sites for one dep surface row: `text` is the row's
-    // surface spelling — bare, or `net::ping` for a host mod row.
+    // the binding sites for one dep export row: `text` is the row's
+    // export spelling — bare, or `net::ping` for a host mod row.
     // Answers the `(binding file, bound leaf)` pairs: a host mod row
     // binds under the LEAF of the qualified use that composed its
     // spelling; a bare row binds in every file whose use leaf (flat
@@ -442,7 +454,7 @@ fn compile_program_inner(
                 .collect()
         }
     };
-    // the value-lane names the mounted dep surfaces export — the
+    // the value-lane names the mounted dep exports carry — the
     // terminal-miss hint's table: a miss on one of these names the
     // exact fix ("no `use` statement names it") instead of a plain
     // unknown-name. Only ids the interner already carries record (no
@@ -468,11 +480,11 @@ fn compile_program_inner(
     // trait text -> this module's registered trait id
     let mut ext_trait: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
     let mut trait_maps: Vec<TraitMapRow<'_>> = Vec::new();
-    for (dep_scope, surface, origin, head) in uses {
-        // ---- pass 1: interface declarations from every surface. A
+    for (dep_scope, exports, origin, head) in uses {
+        // ---- pass 1: interface declarations from every dep's exports. A
         // descriptor registers when its name was used (the use-both
         // gate's binding); inst-descriptor rows ride nameless. A
-        // descriptor whose local the surface's OWN type rows reference
+        // descriptor whose local the exports' OWN type rows reference
         // in an `[interface]` row ALSO registers — namelessly when the
         // name was not used: `use_types` remaps those rows' iface ids
         // through this pass's trait map, and an unregistered local
@@ -481,7 +493,7 @@ fn compile_program_inner(
         // names whatever interface happens to sit at that index in
         // THIS table — the cross-scope misbind that mistypes every
         // signature mentioning it (the duplicate-boot-scope family).
-        let iface_refs: std::collections::HashSet<u32> = surface
+        let iface_refs: std::collections::HashSet<u32> = exports
             .types
             .iter()
             .filter_map(|d| match &d.kind {
@@ -491,8 +503,8 @@ fn compile_program_inner(
             .collect();
         let impl_trait_texts: std::collections::HashSet<&str> = std::collections::HashSet::new();
         let mut tmap: std::collections::HashMap<u32, u32> = std::collections::HashMap::new();
-        for t in &surface.ifaces {
-            let text = surface.names.name(t.name);
+        for t in &exports.ifaces {
+            let text = exports.names.name(t.name);
             // an inst descriptor's spelling (`Readable<#T>`) is not a
             // declaration name: it rides for the trait map's remap and
             // registers nameless (no use-gate, no dispatch registry)
@@ -512,14 +524,14 @@ fn compile_program_inner(
                 used_name
             };
             // a re-export must never steal an existing NAME binding:
-            // the declaring surface's row carries the true generics
+            // the declaring record's row carries the true generics
             // count and origin (a carried-ref re-registration exists to
             // decode the re-shipped rows' ids, not to rebind the name)
             let reg_name = match reg_name {
                 Some(n) if ctx.extern_iface_decls.contains_key(&n) => None,
                 r => r,
             };
-            let cid = ctx.add_extern_iface_decl(reg_name, t, &surface.names);
+            let cid = ctx.add_extern_iface_decl(reg_name, t, &exports.names);
             // the trait's origin pkg rides the binding
             if let Some(n) = reg_name {
                 ctx.extern_origins.insert(n, origin.clone());
@@ -532,22 +544,22 @@ fn compile_program_inner(
                 ext_trait.insert(text.to_string(), cid);
             }
         }
-        trait_maps.push((*dep_scope, surface, tmap, origin.clone(), head.clone()));
+        trait_maps.push((*dep_scope, exports, tmap, origin.clone(), head.clone()));
     }
     // ---- pass 2: type descriptors (types first: descriptors must be in
     // the table before any own type is interned — TypeTable::use_block;
     // names re-intern from the exporter's interner)
-    for (_, surface, tmap, _, _) in &trait_maps {
+    for (_, exports, tmap, _, _) in &trait_maps {
         ctx.use_types(
-            surface.types.clone(),
-            &surface.names,
-            &surface.scope_blocks,
+            exports.types.clone(),
+            &exports.names,
+            &exports.scope_blocks,
             tmap,
         );
     }
     // the seeds' requester rows join AFTER the roots (see the seed
     // half below the drain): the owner's own block must intern at the
-    // exact locals the un-seeded compile gave it, or every surface id
+    // exact locals the un-seeded compile gave it, or every export id
     // an earlier-compiled consumer already bound goes stale.
     // ---- pass 3: fns, consts, types, impls, natives. Every lane
     // binds per (file, leaf) off `use_bindings` — a flat row binds in
@@ -569,7 +581,7 @@ fn compile_program_inner(
     let mut ambient_names: std::collections::HashSet<rut_ir::IdentId> =
         std::collections::HashSet::new();
     // the `pub use` const re-exports: (importing file's mod path, the
-    // bound name id, ty, bits) — laid onto the unit's own surface
+    // bound name id, ty, bits) — laid onto the unit's own exports
     // after the binding passes (spelled mod-qualified, like every
     // module row)
     let mut reexport_consts: Vec<(String, rut_ir::IdentId, TypeId, u64)> = Vec::new();
@@ -580,10 +592,13 @@ fn compile_program_inner(
     // chain of re-exports collapses to the original spelling. Each vector
     // is sorted by (file, leaf text) before it is laid: the pack's bytes
     // must not depend on the dep iteration order.
-    let mut reexport_fns: Vec<(String, rut_ir::IdentId, rut_ir::binary::SurfaceFn)> = Vec::new();
-    let mut reexport_generic_fns: Vec<(String, rut_ir::IdentId, rut_ir::binary::SurfaceGenericFn)> =
-        Vec::new();
-    let mut reexport_types: Vec<(String, rut_ir::IdentId, rut_ir::binary::SurfaceType)> =
+    let mut reexport_fns: Vec<(String, rut_ir::IdentId, rut_ir::binary::ExportedFn)> = Vec::new();
+    let mut reexport_generic_fns: Vec<(
+        String,
+        rut_ir::IdentId,
+        rut_ir::binary::ExportedGenericFn,
+    )> = Vec::new();
+    let mut reexport_types: Vec<(String, rut_ir::IdentId, rut_ir::binary::ExportedType)> =
         Vec::new();
     // the manifest gate's origin key for TYPE rows: core's type rows
     // spell BARE names (package-unique), so the reflect origin lives in
@@ -598,10 +613,10 @@ fn compile_program_inner(
     // — the methods are part of the type's usable surface (a consumer's
     // declared conformance and method calls read them), and their
     // `local`s name the declaring unit's fns exactly like the type row
-    let mut reexport_inherents: Vec<(String, rut_ir::IdentId, rut_ir::binary::SurfaceInherent)> =
+    let mut reexport_inherents: Vec<(String, rut_ir::IdentId, rut_ir::binary::ExportedInherent)> =
         Vec::new();
     // the `pub use` use row that imported `id` from the spelled head —
-    // the re-export site a surface row is spelled by (one name, one row)
+    // the re-export site an export row is spelled by (one name, one row)
     let reexport_site = |head: &str, id: rut_ir::IdentId| -> Option<String> {
         use_bindings
             .iter()
@@ -618,44 +633,44 @@ fn compile_program_inner(
         ambient_names.insert(name);
         ctx.add_builtin_impl(name, prim, i);
     }
-    for (dep_scope, surface, _tmap, origin, head) in trait_maps.iter() {
+    for (dep_scope, exports, _tmap, origin, head) in trait_maps.iter() {
         let dep_scope = *dep_scope;
         // the `use builtin::{ X }` miss hint derives from the compiled builtin
-        // surface's gated `pub` names
+        // exports' gated `pub` names
         if *head == sym::ENGINE_PKG {
-            for f in &surface.funcs {
-                let id = ctx.intern(surface.names.name(f.name));
+            for f in &exports.funcs {
+                let id = ctx.intern(exports.names.name(f.name));
                 ctx.pub_core.insert(id);
             }
-            for g in &surface.fn_generics {
-                let id = ctx.intern(surface.names.name(g.name));
+            for g in &exports.fn_generics {
+                let id = ctx.intern(exports.names.name(g.name));
                 ctx.pub_core.insert(id);
             }
-            for c in &surface.consts {
-                let id = ctx.intern(surface.names.name(c.name));
+            for c in &exports.consts {
+                let id = ctx.intern(exports.names.name(c.name));
                 ctx.pub_core.insert(id);
             }
-            for t in &surface.type_exports {
-                let id = ctx.intern(surface.names.name(t.name));
+            for t in &exports.type_exports {
+                let id = ctx.intern(exports.names.name(t.name));
                 ctx.pub_core.insert(id);
             }
-            for t in &surface.ifaces {
-                let id = ctx.intern(surface.names.name(t.name));
+            for t in &exports.ifaces {
+                let id = ctx.intern(exports.names.name(t.name));
                 ctx.pub_core.insert(id);
             }
         }
-        for f in &surface.funcs {
-            let text = surface.names.name(f.name);
+        for f in &exports.funcs {
+            let text = exports.names.name(f.name);
             let sites = binding_sites(head, text);
             if sites.is_empty() {
                 continue;
             }
-            let exports: Vec<(rut_ir::IdentId, TypeId)> = surface
+            let exported_types: Vec<(rut_ir::IdentId, TypeId)> = exports
                 .type_exports
                 .iter()
                 .map(|t| (t.name, rut_ir::pack(t.scope.unwrap_or(dep_scope), t.local)))
                 .collect();
-            let ret2 = ctx.respell_future_ret(f.ret, &exports);
+            let ret2 = ctx.respell_future_ret(f.ret, &exported_types);
             // the row's declaring unit: an ordinary row is the exporter's
             // own (`None`), a re-export row spells the unit that compiled
             // the fn
@@ -677,9 +692,9 @@ fn compile_program_inner(
                     f.params.clone(),
                     ret2,
                     f.is_async,
-                    f.host.map(|h| surface.names.name(h).to_string()),
+                    f.host.map(|h| exports.names.name(h).to_string()),
                     f.type_params,
-                    f.linkage == rut_ir::binary::SurfaceLinkage::Intrinsic,
+                    f.linkage == rut_ir::binary::Linkage::Intrinsic,
                 );
                 if let Some(file) = reexport_site(head, id) {
                     // the manifest gate's origin law: a row re-laid from
@@ -690,7 +705,7 @@ fn compile_program_inner(
                     reexport_fns.push((
                         file,
                         id,
-                        rut_ir::binary::SurfaceFn {
+                        rut_ir::binary::ExportedFn {
                             name: id,
                             params: f.params.clone(),
                             ret: f.ret,
@@ -703,9 +718,9 @@ fn compile_program_inner(
                             type_params: f.type_params,
                             gated_origin,
                             // the host registration name re-interns into
-                            // THIS unit's surface names (only a host row
+                            // THIS unit's exports' names (only a host row
                             // carries one)
-                            host: f.host.map(|h| ctx.intern(surface.names.name(h))),
+                            host: f.host.map(|h| ctx.intern(exports.names.name(h))),
                             // a re-export row copies the DECLARING row's
                             // linkage flag
                             linkage: f.linkage,
@@ -720,13 +735,13 @@ fn compile_program_inner(
         // keys the Future iface_inst per-unit, so the ret re-spells to
         // THIS unit's `Future<Response>` — the element decodes from the
         // instantiation's name (its only carrier) and resolves through
-        // the same surface's own type exports (carried unconditionally
+        // the same record's own type exports (carried unconditionally
         // by `use_types`)
         // exported generic fns (the linkable-structs phase): the
         // placeholder signature + the declaring pkg — the call site
         // infers against it and requests the body. Per (file, leaf).
-        for g in &surface.fn_generics {
-            let text = surface.names.name(g.name);
+        for g in &exports.fn_generics {
+            let text = exports.names.name(g.name);
             for (site, id) in binding_sites(head, text) {
                 bound_sites.insert((site.clone(), id));
                 // the manifest gate's origin law (the fns loop's twin):
@@ -738,20 +753,20 @@ fn compile_program_inner(
                 let params: Vec<rut_ir::IdentId> = g
                     .params
                     .iter()
-                    .map(|&p| ctx.intern(surface.names.name(p)))
+                    .map(|&p| ctx.intern(exports.names.name(p)))
                     .collect();
                 // the owner anchor: the DECLARING package (a re-export
                 // row's carried owner wins; an ordinary row is this
                 // mount key)
                 let owner = g
                     .owner
-                    .map(|o| surface.names.name(o).to_string())
+                    .map(|o| exports.names.name(o).to_string())
                     .unwrap_or_else(|| origin.clone());
                 ctx.add_extern_generic_fn(&site, id, owner, params.clone(), g.args.clone(), g.ret);
                 if let Some(file) = reexport_site(head, id) {
                     let owner = g
                         .owner
-                        .map(|o| ctx.intern(surface.names.name(o)))
+                        .map(|o| ctx.intern(exports.names.name(o)))
                         .unwrap_or_else(|| ctx.intern(origin));
                     // the manifest gate's origin law (the fns lay's twin)
                     let gated_origin = g.gated_origin
@@ -759,7 +774,7 @@ fn compile_program_inner(
                     reexport_generic_fns.push((
                         file,
                         id,
-                        rut_ir::binary::SurfaceGenericFn {
+                        rut_ir::binary::ExportedGenericFn {
                             name: id,
                             params,
                             args: g.args.clone(),
@@ -775,16 +790,16 @@ fn compile_program_inner(
         // name prelude ambient by kind, its const does not — `NAN` is
         // `use builtin::{NAN}` explicit. Other pkgs' consts bind where
         // their use was written (a lib module const rides its own
-        // pkg's surface row; a host surface carries none — the
+        // pkg's export row; a host surface carries none — the
         // host-const lane died with calc_host). A `pub use`
         // const binding is a RE-EXPORT EDGE: the row also rides this
-        // unit's own surface, spelled by the importing file's mod path
+        // unit's own exports, spelled by the importing file's mod path
         // (`math::PI` for a `pub use builtin::math::{ PI }` in
         // `math.rut`) — self-contained rows (consts are
         // f64-manifest rows, so the type is the universal `f64`, never
         // a scope-packed id).
-        for c in &surface.consts {
-            let text = surface.names.name(c.name);
+        for c in &exports.consts {
+            let text = exports.names.name(c.name);
             let Some(id) = frozen.lookup(text) else {
                 continue;
             };
@@ -799,8 +814,8 @@ fn compile_program_inner(
                 reexport_consts.push((b.file.clone(), id, c.ty, c.bits));
             }
         }
-        for t in &surface.type_exports {
-            let text = surface.names.name(t.name);
+        for t in &exports.type_exports {
+            let text = exports.names.name(t.name);
             let scope = t.scope.unwrap_or(dep_scope);
             let ty_id = rut_ir::pack(scope, t.local);
             // the weave's well-known builtin struct: the cx injection reads
@@ -809,17 +824,17 @@ fn compile_program_inner(
             // a generic instantiation the consumer never spells.
             if !t.impls.is_empty() {
                 if t.is_generic {
-                    let base = ctx.intern(surface.names.name(t.name));
+                    let base = ctx.intern(exports.names.name(t.name));
                     let params: Vec<rut_ir::IdentId> = t
                         .params
                         .iter()
-                        .map(|&p| ctx.intern(surface.names.name(p)))
+                        .map(|&p| ctx.intern(exports.names.name(p)))
                         .collect();
                     ctx.add_extern_impl_template(base, &params, &t.impls);
                     ctx.extern_generic_templates.insert(base, ty_id);
                     let owner = t
                         .owner
-                        .map(|o| surface.names.name(o).to_string())
+                        .map(|o| exports.names.name(o).to_string())
                         .unwrap_or_else(|| origin.clone());
                     ctx.decl_owner.entry(base).or_insert(owner);
                 } else {
@@ -834,7 +849,7 @@ fn compile_program_inner(
                 ctx.add_extern_impls(ty_id, &t.impls);
             }
             // the weave's well-known builtin struct: the cx injection reads
-            // the compiled builtin surface (no engine-minted special row),
+            // the compiled builtin exports (no engine-minted special row),
             // whether or not this file spelled the name
             if *head == sym::ENGINE_PKG
                 && text == rut_ir::sym::text(rut_ir::sym::RUN_CONTEXT).unwrap_or_default()
@@ -851,11 +866,11 @@ fn compile_program_inner(
                 let params: Vec<rut_ir::IdentId> = t
                     .params
                     .iter()
-                    .map(|&p| ctx.intern(surface.names.name(p)))
+                    .map(|&p| ctx.intern(exports.names.name(p)))
                     .collect();
                 let owner = t
                     .owner
-                    .map(|o| surface.names.name(o).to_string())
+                    .map(|o| exports.names.name(o).to_string())
                     .unwrap_or_else(|| origin.clone());
                 ctx.future_generic = Some(crate::check::ExternGeneric {
                     owner,
@@ -875,7 +890,7 @@ fn compile_program_inner(
                 // wins; an ordinary row is this exporter's)
                 let owner = t
                     .owner
-                    .map(|o| surface.names.name(o).to_string())
+                    .map(|o| exports.names.name(o).to_string())
                     .unwrap_or_else(|| origin.clone());
                 // a used enum: the member paths resolve through the
                 // registry; the descriptor row rode use_types above
@@ -885,7 +900,7 @@ fn compile_program_inner(
                 ctx.add_extern_type(&site, id, ty_id);
                 // the v36 linkage flag: an intrinsic type's literal is
                 // banned and its methods lower from the table
-                if t.linkage == rut_ir::binary::SurfaceLinkage::Intrinsic {
+                if t.linkage == rut_ir::binary::Linkage::Intrinsic {
                     ctx.add_intrinsic_type(ty_id);
                 }
                 // the type's origin pkg rides the binding
@@ -904,7 +919,7 @@ fn compile_program_inner(
                     let params: Vec<rut_ir::IdentId> = t
                         .params
                         .iter()
-                        .map(|&p| ctx.intern(surface.names.name(p)))
+                        .map(|&p| ctx.intern(exports.names.name(p)))
                         .collect();
                     let template_row = rut_ir::pack(scope, t.local);
                     ctx.add_extern_generic(id, owner.clone(), params, template_row);
@@ -913,7 +928,7 @@ fn compile_program_inner(
                     let params: Vec<rut_ir::IdentId> = t
                         .params
                         .iter()
-                        .map(|&p| ctx.intern(surface.names.name(p)))
+                        .map(|&p| ctx.intern(exports.names.name(p)))
                         .collect();
                     // the manifest gate's origin law for TYPE rows: the
                     // legible origin is the re-exporter's own use
@@ -926,7 +941,7 @@ fn compile_program_inner(
                     reexport_types.push((
                         file.clone(),
                         id,
-                        rut_ir::binary::SurfaceType {
+                        rut_ir::binary::ExportedType {
                             name: id,
                             local: t.local,
                             is_generic: t.is_generic,
@@ -938,7 +953,7 @@ fn compile_program_inner(
                             // names (a chain's carried owner wins)
                             owner: t
                                 .owner
-                                .map(|o| ctx.intern(surface.names.name(o)))
+                                .map(|o| ctx.intern(exports.names.name(o)))
                                 .or_else(|| Some(ctx.intern(origin))),
                             impls: t.impls.clone(),
                             gated_origin,
@@ -946,15 +961,15 @@ fn compile_program_inner(
                         },
                     ));
                     // the declaring unit's inherent rows for this struct
-                    for ih in &surface.inherents {
+                    for ih in &exports.inherents {
                         if ih.target != ty_id {
                             continue;
                         }
-                        let methods: Vec<rut_ir::binary::SurfaceMethod> = ih
+                        let methods: Vec<rut_ir::binary::ExportedMethod> = ih
                             .methods
                             .iter()
-                            .map(|m| rut_ir::binary::SurfaceMethod {
-                                name: ctx.intern(surface.names.name(m.name)),
+                            .map(|m| rut_ir::binary::ExportedMethod {
+                                name: ctx.intern(exports.names.name(m.name)),
                                 params: m.params.clone(),
                                 ret: m.ret,
                                 local: m.local,
@@ -962,14 +977,14 @@ fn compile_program_inner(
                                 generics: m
                                     .generics
                                     .iter()
-                                    .map(|&g| ctx.intern(surface.names.name(g)))
+                                    .map(|&g| ctx.intern(exports.names.name(g)))
                                     .collect(),
                             })
                             .collect();
                         reexport_inherents.push((
                             file.clone(),
                             id,
-                            rut_ir::binary::SurfaceInherent {
+                            rut_ir::binary::ExportedInherent {
                                 target: ty_id,
                                 methods,
                             },
@@ -978,7 +993,7 @@ fn compile_program_inner(
                 }
             }
         }
-        // inherent method surfaces (the linkable-structs phase): the
+        // inherent-method rows (the linkable-structs phase): the
         // used structs' method signatures + fn ids, each fn
         // scope-qualified with the exporter's scope. A generic struct's
         // row carries the TEMPLATE (placeholder signatures, fn local
@@ -988,60 +1003,60 @@ fn compile_program_inner(
         // same law the type exports speak, or two linked pkgs (each
         // compiling as its own scope 1) collide on their ids.
         //
-        // A unit that binds no struct surface compiles to the same bytes
+        // A unit that binds no inherent-method rows compiles to the same bytes
         // whether or not the prelude is mounted.
-        if !surface.inherents.is_empty() {
-            let own_scope = surface
+        if !exports.inherents.is_empty() {
+            let own_scope = exports
                 .scope_blocks
                 .last()
                 .map(|(s, _)| *s)
                 .unwrap_or(dep_scope);
-            for ih in &surface.inherents {
+            for ih in &exports.inherents {
                 // the struct's declaring unit: an ordinary row is the
                 // exporter's own packed scope; a re-exported struct's row
                 // spells its declaring unit (and the method locals belong
                 // to THAT unit's fn table)
-                let target2 = respell_surface_ty(ih.target, own_scope, dep_scope);
+                let target2 = respell_exported_ty(ih.target, own_scope, dep_scope);
                 let row_scope = rut_ir::scope_of(target2);
-                let methods: Vec<rut_ir::binary::SurfaceMethod> = ih
+                let methods: Vec<rut_ir::binary::ExportedMethod> = ih
                     .methods
                     .iter()
-                    .map(|m| rut_ir::binary::SurfaceMethod {
-                        name: ctx.intern(surface.names.name(m.name)),
+                    .map(|m| rut_ir::binary::ExportedMethod {
+                        name: ctx.intern(exports.names.name(m.name)),
                         params: m
                             .params
                             .iter()
-                            .map(|p| respell_surface_ty(*p, own_scope, dep_scope))
+                            .map(|p| respell_exported_ty(*p, own_scope, dep_scope))
                             .collect(),
-                        ret: respell_surface_ty(m.ret, own_scope, dep_scope),
+                        ret: respell_exported_ty(m.ret, own_scope, dep_scope),
                         local: rut_ir::pack(row_scope, m.local),
                         marker: m.marker,
                         generics: m
                             .generics
                             .iter()
-                            .map(|&g| ctx.intern(surface.names.name(g)))
+                            .map(|&g| ctx.intern(exports.names.name(g)))
                             .collect(),
                     })
                     .collect();
                 // the v36 linkage flag rides the type row: a type's
                 // members inherit its linkage
-                let is_intrinsic = surface
+                let is_intrinsic = exports
                     .type_exports
                     .iter()
                     .find(|t| rut_ir::pack(t.scope.unwrap_or(dep_scope), t.local) == target2)
-                    .is_some_and(|t| t.linkage == rut_ir::binary::SurfaceLinkage::Intrinsic);
+                    .is_some_and(|t| t.linkage == rut_ir::binary::Linkage::Intrinsic);
                 ctx.add_extern_inherent(target2, methods, is_intrinsic);
                 // the struct's declaring pkg anchors the mirror requests
                 // (`MutCtx::set<A, R>` — a PLAIN struct's generic method —
                 // names its owner through this row; `owner_of_data`
                 // reads it). A re-export row carries the declaring
                 // package; an ordinary row is this exporter's.
-                let owner = surface
+                let owner = exports
                     .type_exports
                     .iter()
                     .find(|t| rut_ir::pack(t.scope.unwrap_or(dep_scope), t.local) == target2)
                     .and_then(|t| t.owner)
-                    .map(|o| surface.names.name(o).to_string())
+                    .map(|o| exports.names.name(o).to_string())
                     .unwrap_or_else(|| origin.clone());
                 ctx.decl_owner
                     .insert(ctx.types.type_at(target2).name, owner);
@@ -1051,13 +1066,13 @@ fn compile_program_inner(
     // the dep-module bindings: a flat use leaf naming the dep's
     // `pub mod` row binds the MODULE (`use calc::{ math }` — the
     // qualified forms `math::sqrt(x)`/`math::PI` resolve through it),
-    // and a dep whose surface carries module-qualified rows (a mod
+    // and a dep whose exports carry module-qualified rows (a mod
     // tree) binds its own NAME at the ambient site — the pkg-rooted
     // fully-qualified path (`calc::math::sqrt(x)`, no use) is the
     // manifest's own naming, unit-global like the trait lane.
     {
         // one tree per head: the module rows composed off the dep
-        // surface's own spellings (`math::sqrt` → the child `math`,
+        // exports' own spellings (`math::sqrt` → the child `math`,
         // the member `sqrt`). `insert` walks/creates the path's child
         // chain first (segments keyed by the CONSUMER's ids — only a
         // segment the source spells can be walked), then lays the
@@ -1077,12 +1092,12 @@ fn compile_program_inner(
             }
             lay(m);
         }
-        for (dep_scope, surface, _tmap, origin, head) in trait_maps.iter() {
+        for (dep_scope, exports, _tmap, origin, head) in trait_maps.iter() {
             let dep_scope = *dep_scope;
             let mut tree = crate::check::DepMod::default();
             let mut has_rows = false;
-            for f in &surface.funcs {
-                let text = surface.names.name(f.name);
+            for f in &exports.funcs {
+                let text = exports.names.name(f.name);
                 let Some((path, member)) = split_qualified(text) else {
                     continue; // a root row — the flat lane's own
                 };
@@ -1090,27 +1105,27 @@ fn compile_program_inner(
                     continue;
                 };
                 has_rows = true;
-                let exports: Vec<(rut_ir::IdentId, TypeId)> = surface
+                let exported_types: Vec<(rut_ir::IdentId, TypeId)> = exports
                     .type_exports
                     .iter()
                     .map(|t| (t.name, rut_ir::pack(t.scope.unwrap_or(dep_scope), t.local)))
                     .collect();
-                let ret2 = ctx.respell_future_ret(f.ret, &exports);
+                let ret2 = ctx.respell_future_ret(f.ret, &exported_types);
                 let row = crate::check::ExternFn {
                     func: rut_ir::pack(f.scope.unwrap_or(dep_scope), f.local),
                     params: f.params.clone(),
                     ret: ret2,
                     is_async: f.is_async,
-                    host: f.host.map(|h| surface.names.name(h).to_string()),
+                    host: f.host.map(|h| exports.names.name(h).to_string()),
                     type_params: f.type_params,
-                    is_intrinsic: f.linkage == rut_ir::binary::SurfaceLinkage::Intrinsic,
+                    is_intrinsic: f.linkage == rut_ir::binary::Linkage::Intrinsic,
                 };
                 insert(&frozen, &mut tree, &path, |m| {
                     m.fns.insert(id, row);
                 });
             }
-            for g in &surface.fn_generics {
-                let text = surface.names.name(g.name);
+            for g in &exports.fn_generics {
+                let text = exports.names.name(g.name);
                 let Some((path, member)) = split_qualified(text) else {
                     continue;
                 };
@@ -1121,7 +1136,7 @@ fn compile_program_inner(
                 let params: Vec<rut_ir::IdentId> = g
                     .params
                     .iter()
-                    .map(|&p| ctx.intern(surface.names.name(p)))
+                    .map(|&p| ctx.intern(exports.names.name(p)))
                     .collect();
                 let row = crate::check::ExternGenericFn {
                     owner: origin.clone(),
@@ -1133,8 +1148,8 @@ fn compile_program_inner(
                     m.generic_fns.insert(id, row);
                 });
             }
-            for c in &surface.consts {
-                let text = surface.names.name(c.name);
+            for c in &exports.consts {
+                let text = exports.names.name(c.name);
                 let Some((path, member)) = split_qualified(text) else {
                     continue;
                 };
@@ -1246,13 +1261,13 @@ fn compile_program_inner(
         }
     }
     // the carried mirror rows join the instantiation maps (see
-    // `register_carried_insts`) — after the surfaces bind (the extern
+    // `register_carried_insts`) — after the exports bind (the extern
     // generics must be known) and before the unit's own collect
     ctx.register_carried_insts();
     ctx.collect();
     // the seed half: the requesters' rows join AFTER the roots — the
     // owner's own block must intern at the exact locals the un-seeded
-    // compile gave it, or every surface id an earlier-compiled consumer
+    // compile gave it, or every export id an earlier-compiled consumer
     // already bound goes stale. NEW structural rows the seeded bodies
     // intern attribute to THIS unit's own scope (the seed block sits
     // above the own block; the default greatest-base attribution would
@@ -1292,7 +1307,7 @@ fn compile_program_inner(
             continue;
         }
         // a `pub async fn` roots too (plan10 phase 3): the export
-        // materializes its woven body eagerly — the surface row needs
+        // materializes its woven body eagerly — the export row needs
         // the woven layout (the start wrapper mints frames of it), and
         // an uncalled export must cross exactly like a called one.
         // GENERIC async fns skipped above stay uncrossed (the weave
@@ -1306,12 +1321,12 @@ fn compile_program_inner(
     // library surface, struct half (the linkable-structs phase): every
     // non-generic data's pub methods are callable from a
     // consumer, so their bodies compile even when nothing local calls
-    // them — the inherent surface rows carry the fn ids. Generic
+    // them — the inherent export rows carry the fn ids. Generic
     // structs monomorphize per instantiation (the owner-side request
     // machinery seeds their bodies). An async METHOD roots for the
     // refusal only — an async method is refused in this build, dead or
-    // called, and the surface rows still carry none; generic METHODS
-    // stay call-site shapes and cross no surface. Private methods join
+    // called, and the export rows still carry none; generic METHODS
+    // stay call-site shapes and cross in no export row. Private methods join
     // at the tail (the dead-code-checking block).
     for (dname, d) in ctx.datas.clone() {
         if !d.generics.is_empty() {
@@ -1368,18 +1383,18 @@ fn compile_program_inner(
     // host-callable surface (`main` is an ordinary name: a
     // `pub fn main` crosses no entry row, only the crossing-checked
     // `entry fn`s do).
-    let mut exports: Vec<(IdentId, u32)> = Vec::new();
+    let mut entry_points: Vec<(IdentId, u32)> = Vec::new();
     for n in ctx.entries.clone() {
         if let Some(&f) = ctx.inst_map.get(&Inst {
             key: FnKey::Free(n),
             subst: vec![],
             iface_origins: vec![],
         }) {
-            exports.push((n, f));
+            entry_points.push((n, f));
         }
     }
-    // exported surface: every `pub` fn + its signature, for using modules
-    let mut surface = rut_ir::binary::Surface::default();
+    // exports: every `pub` fn + its signature, for using modules
+    let mut exports = rut_ir::binary::ModuleExports::default();
     let pub_exports = ctx.exports.clone();
     for (name, _) in &pub_exports {
         if let Some(&fid) = ctx.inst_map.get(&Inst {
@@ -1401,7 +1416,7 @@ fn compile_program_inner(
                     .find(|(n, _)| n == name)
                     .map(|(_, n)| *n);
                 let is_async = node.map(|n| n.get(ctx.ast).is_async()).unwrap_or(false);
-                // a module's fn rides the surface MOD-QUALIFIED
+                // a module's fn rides the exports MOD-QUALIFIED
                 // (`math::sqrt`, the host rows' `net::connect`
                 // convention): the consumer's qualified uses and
                 // dep-module paths match the composed spelling; a
@@ -1442,9 +1457,9 @@ fn compile_program_inner(
                     (f.params.clone(), f.ret, fid)
                 };
                 let linkage = node
-                    .map(|n| surface_linkage(n.get(ctx.ast).linkage()))
-                    .unwrap_or(rut_ir::binary::SurfaceLinkage::Plain);
-                surface.funcs.push(rut_ir::binary::SurfaceFn {
+                    .map(|n| ir_linkage(n.get(ctx.ast).linkage()))
+                    .unwrap_or(rut_ir::binary::Linkage::Plain);
+                exports.funcs.push(rut_ir::binary::ExportedFn {
                     name: row_name,
                     params,
                     ret,
@@ -1459,9 +1474,9 @@ fn compile_program_inner(
             }
         }
     }
-    // the `pub use` const re-exports, laid as surface rows spelled by
+    // the `pub use` const re-exports, laid as export rows spelled by
     // the importing file's mod path — the re-exported const's own
-    // spelling on this pkg's surface (the consumer's `math::PI` and
+    // spelling on this pkg's exports (the consumer's `math::PI` and
     // the dep-module tree both read it)
     for (file, name, ty, bits) in reexport_consts {
         let row_name = if file.is_empty() {
@@ -1469,7 +1484,7 @@ fn compile_program_inner(
         } else {
             ctx.intern(&format!("{}::{}", file.replace('/', "::"), ctx.name(name)))
         };
-        surface.consts.push(rut_ir::binary::SurfaceConst {
+        exports.consts.push(rut_ir::binary::ExportedConst {
             name: row_name,
             ty,
             bits,
@@ -1490,39 +1505,39 @@ fn compile_program_inner(
     reexport_fns.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1);
     for (file, leaf, mut row) in reexport_fns {
         row.name = row_name_of(&mut ctx, &file, leaf);
-        surface.funcs.push(row);
+        exports.funcs.push(row);
     }
     reexport_generic_fns.sort_by_cached_key(|(f, n, _)| (f.clone(), ctx.name(*n).to_string()));
     reexport_generic_fns.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1);
     for (file, leaf, mut row) in reexport_generic_fns {
         row.name = row_name_of(&mut ctx, &file, leaf);
-        surface.fn_generics.push(row);
+        exports.fn_generics.push(row);
     }
     reexport_types.sort_by_cached_key(|(f, n, _)| (f.clone(), ctx.name(*n).to_string()));
     reexport_types.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1);
     for (file, leaf, mut row) in reexport_types {
         row.name = row_name_of(&mut ctx, &file, leaf);
-        surface.type_exports.push(row);
+        exports.type_exports.push(row);
     }
     reexport_inherents
         .sort_by_cached_key(|(f, n, ih)| (f.clone(), ctx.name(*n).to_string(), ih.target));
     reexport_inherents.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1 && a.2.target == b.2.target);
     for (_, _, row) in reexport_inherents {
-        surface.inherents.push(row);
+        exports.inherents.push(row);
     }
-    // inherent method surface (the linkable-structs phase): one row
+    // inherent-method rows (the linkable-structs phase): one row
     // per struct with exported methods — a plain struct's row binds
     // the compiled fn ids; a generic struct's row spells the
     // TEMPLATE (placeholder `#<param>` signatures, fn local zero),
     // and the consumer substitutes per instantiation and requests
     // the bodies. Method visibility is the pub law — `pub fn` crosses,
-    // plain `fn` is module-private; async and generic METHODS cross no
-    // surface (call-site shapes).
+    // plain `fn` is module-private; async and generic METHODS cross in
+    // no export row (call-site shapes).
     for (dname, d) in ctx.datas.clone() {
         if d.methods.is_empty() {
             continue;
         }
-        // the surface signatures resolve in the TYPE's module (phase 3)
+        // the exports' signatures resolve in the TYPE's module (phase 3)
         let saved_mod = ctx.cur_mod.clone();
         ctx.cur_mod = ctx.mod_of(d.node.span(ctx.ast)).to_string();
         // the struct's template substitution: each generic parameter
@@ -1599,12 +1614,12 @@ fn compile_program_inner(
                     .copied()
                     .unwrap_or(0)
             };
-            methods.push(rut_ir::binary::SurfaceMethod {
+            methods.push(rut_ir::binary::ExportedMethod {
                 name: *mname,
                 params,
                 ret,
                 local,
-                // the designated-slot marker crosses the surface (the
+                // the designated-slot marker crosses with the exports (the
                 // consumer's disposal path reads it): the checker
                 // validated the closed set at collect
                 marker: marker_code(md.marker()),
@@ -1618,7 +1633,7 @@ fn compile_program_inner(
         if methods.is_empty() {
             continue;
         }
-        surface.inherents.push(rut_ir::binary::SurfaceInherent {
+        exports.inherents.push(rut_ir::binary::ExportedInherent {
             target: d.ty,
             methods,
         });
@@ -1674,7 +1689,7 @@ fn compile_program_inner(
                 ctx.name(name)
             ))
         };
-        surface.fn_generics.push(rut_ir::binary::SurfaceGenericFn {
+        exports.fn_generics.push(rut_ir::binary::ExportedGenericFn {
             name: row_name,
             params: fd.generics.clone(),
             args,
@@ -1689,7 +1704,7 @@ fn compile_program_inner(
     // instantiation of each (`IntoFlow<#E>`-shaped) — minted BEFORE the
     // type snapshot below so the descriptor's structural rows (`Flow<#E>`,
     // the fn-typed field spellings) ride the carried block. The trait
-    // surface reads these ids.
+    // rows read these ids.
     let mut generic_trait_rows: Vec<(IdentId, u32, usize)> = Vec::new();
     {
         let decls: Vec<(IdentId, u32, Vec<IdentId>, rut_ast::ItemRef)> = ctx
@@ -1711,14 +1726,14 @@ fn compile_program_inner(
         }
     }
 
-    // type surface: the whole non-boot block (so `(scope, local)` ids and
+    // the carried types: the whole non-boot block (so `(scope, local)` ids and
     // field layouts resolve in a using module) + the exported names.
-    // The inherent surface above ran FIRST: its template signature rows
+    // The inherent rows above ran FIRST: its template signature rows
     // (`#<param>`, `#Self`, their structural spellings) are interned
     // before this snapshot carries them.
     {
         let boot_len = ctx.types.boot_len as usize;
-        surface.types = ctx.types.types[boot_len..].to_vec();
+        exports.types = ctx.types.types[boot_len..].to_vec();
         // the type block's interface-object references: each carried
         // `[interface] ..` row names an interface-table index the consumer's
         // `use_types` remaps through the interface map. EVERY referenced
@@ -1726,14 +1741,14 @@ fn compile_program_inner(
         // generic ifaces AND bare base declarations alike: a carried row
         // crosses with ids in THIS unit's private numbering (this unit's
         // own `use_types` already remapped the original exporter's ids
-        // into it), so a referenced id the surface does not re-declare
+        // into it), so a referenced id the exports do not re-declare
         // lands in the consumer unmapped — a stale index that names
         // whatever interface sits at that position in the consumer's
         // table, silently mistyping every signature that mentions it.
         // (Re-declared base rows are safe at link: the global iface
         // table dedups by name and only checks member agreement.)
         let mut inst_traits: Vec<u32> = Vec::new();
-        for d in &surface.types {
+        for d in &exports.types {
             if let rut_ir::types::TyKind::IfaceObj { iface_id } = d.kind {
                 if iface_id == u32::MAX || inst_traits.contains(&iface_id) {
                     continue;
@@ -1756,13 +1771,13 @@ fn compile_program_inner(
             let Some(row) = ctx.ifaces.get(tid as usize) else {
                 continue;
             };
-            if surface.ifaces.iter().any(|t| t.local == tid) {
+            if exports.ifaces.iter().any(|t| t.local == tid) {
                 continue;
             }
             // a re-declared BARE base row carries the base's true
             // generics count (the distinct `#`-leaves across its
             // placeholder signatures — the crossing template law): a
-            // consumer that binds THIS row (the declaring surface not
+            // consumer that binds THIS row (the declaring record not
             // yet seen, or never — the transitive shape) type-checks
             // `Base<args>` spellings against it. Inst descriptors keep
             // the historical 0 (they never bind a name).
@@ -1772,7 +1787,7 @@ fn compile_program_inner(
             } else {
                 0
             };
-            surface.ifaces.push(rut_ir::binary::SurfaceIface {
+            exports.ifaces.push(rut_ir::binary::ExportedIface {
                 local: tid,
                 name: row.name,
                 generics,
@@ -1785,7 +1800,7 @@ fn compile_program_inner(
             }
             let base = ctx.types.scope_base[s as usize];
             if base >= ctx.types.boot_len {
-                surface
+                exports
                     .scope_blocks
                     .push((s as rut_ir::ScopeId, base - ctx.types.boot_len));
             }
@@ -1796,12 +1811,12 @@ fn compile_program_inner(
         // boot line)
         let base = ctx.types.scope_base[scope as usize];
         if base >= ctx.types.boot_len {
-            surface
+            exports
                 .scope_blocks
                 .push((scope as rut_ir::ScopeId, base - ctx.types.boot_len));
         }
         for (name, d) in &ctx.datas {
-            surface.type_exports.push(rut_ir::binary::SurfaceType {
+            exports.type_exports.push(rut_ir::binary::ExportedType {
                 name: *name,
                 local: rut_ir::local_of(d.ty),
                 is_generic: !d.generics.is_empty(),
@@ -1814,11 +1829,11 @@ fn compile_program_inner(
                 owner: None,
                 impls: d.impls_cross.clone(),
                 gated_origin: false,
-                linkage: surface_linkage(d.linkage),
+                linkage: ir_linkage(d.linkage),
             });
         }
         for (name, e) in &ctx.enums {
-            surface.type_exports.push(rut_ir::binary::SurfaceType {
+            exports.type_exports.push(rut_ir::binary::ExportedType {
                 name: *name,
                 local: rut_ir::local_of(e.ty),
                 is_generic: false,
@@ -1827,7 +1842,7 @@ fn compile_program_inner(
                 owner: None,
                 impls: Vec::new(),
                 gated_origin: false,
-                linkage: rut_ir::binary::SurfaceLinkage::Plain,
+                linkage: rut_ir::binary::Linkage::Plain,
             });
         }
         // type aliases: a single-target alias adds a row keyed
@@ -1838,7 +1853,7 @@ fn compile_program_inner(
         // scope — its id needs no rebase.
         for (name, ty) in ctx.alias_exports() {
             let scope = rut_ir::scope_of(ty);
-            surface.type_exports.push(rut_ir::binary::SurfaceType {
+            exports.type_exports.push(rut_ir::binary::ExportedType {
                 name,
                 local: rut_ir::local_of(ty),
                 is_generic: false,
@@ -1847,10 +1862,10 @@ fn compile_program_inner(
                 owner: None,
                 impls: Vec::new(),
                 gated_origin: false,
-                linkage: rut_ir::binary::SurfaceLinkage::Plain,
+                linkage: rut_ir::binary::Linkage::Plain,
             });
         }
-        // trait surface: declared ifaces with their
+        // the iface rows: declared ifaces with their
         // resolved signatures, keyed by the exporter's interface-table
         // index (`local`) — the key the carried `[interface] ..` descriptors
         // reference. Generic ifaces instantiate per argument list where
@@ -1880,7 +1895,7 @@ fn compile_program_inner(
                 else {
                     continue;
                 };
-                surface.ifaces.push(rut_ir::binary::SurfaceIface {
+                exports.ifaces.push(rut_ir::binary::ExportedIface {
                     local: ph_id,
                     name: *name,
                     generics: generics_len,
@@ -1891,7 +1906,7 @@ fn compile_program_inner(
             if *id as usize >= ctx.ifaces.len() {
                 continue;
             }
-            surface.ifaces.push(rut_ir::binary::SurfaceIface {
+            exports.ifaces.push(rut_ir::binary::ExportedIface {
                 local: *id,
                 name: *name,
                 generics: generics.len(),
@@ -1899,9 +1914,9 @@ fn compile_program_inner(
             });
         }
     }
-    // the seed half attaches only AFTER the surface snapshot: the
-    // surface's template rows must intern at the exact locals the
-    // un-seeded compile gave them, or every surface id an
+    // the seed half attaches only AFTER the exports snapshot: the
+    // exports' template rows must intern at the exact locals the
+    // un-seeded compile gave them, or every export id an
     // earlier-compiled consumer already bound goes stale (the seeded
     // bodies' fresh structural rows would otherwise land between).
     ctx.types.own_attribution = true;
@@ -1935,7 +1950,7 @@ fn compile_program_inner(
         // `use_seed_rows` then sets scope_base[s] = attach-start + off
         // for every scope THIS TABLE does not already carry a block
         // under (a scope both units use is already registered with the
-        // exporter's FULL surface copy — the sparse run never moves it;
+        // exporter's FULL exports copy — the sparse run never moves it;
         // the seed-scope-collision law lives on `use_seed_rows`), so
         // this table's dense of a requester's packed id `(s, L)` hits
         // the row exactly (the two sides spell every argument the
@@ -2250,11 +2265,11 @@ fn compile_program_inner(
     // — the fused typecheck+codegen walk must see real source whether or
     // not anything calls it (a bogus body in dead code is a real
     // diagnostic, and rut-lsp rides this lane). They run HERE, after the
-    // surface snapshot + seed attach + the seed scans: their bodies mint
+    // exports snapshot + seed attach + the seed scans: their bodies mint
     // type rows, and a row minted before the snapshot would shift every
     // later local and stale the ids a consumer already bound — the
-    // surface must keep byte-matching this compile). Appended tail ids
-    // cross no surface; `ensure_inst`
+    // exports must keep byte-matching this compile). Appended tail ids
+    // ride no export row; `ensure_inst`
     // dedups, so a private fn an earlier root's call site already
     // reached compiles exactly once.
     //
@@ -2380,9 +2395,9 @@ fn compile_program_inner(
     // impossible in a sound bundle (an out-of-union request is the
     // loud refusal).
     let mut enumerated: std::collections::HashSet<IdentId> = std::collections::HashSet::new();
-    if !surface.fn_generics.is_empty() {
+    if !exports.fn_generics.is_empty() {
         let mut seeds: Vec<crate::check::Inst> = Vec::new();
-        for g in &surface.fn_generics {
+        for g in &exports.fn_generics {
             let Some((local_name, node)) = resolve_local_fn(&ctx, g.name) else {
                 continue;
             };
@@ -2428,7 +2443,7 @@ fn compile_program_inner(
                 let subst: Vec<(IdentId, TypeId)> = g.params.iter().copied().zip(combo).collect();
                 // the seed keys the LOCAL name id — the checker's
                 // FnKey::Free resolution walks `fn_nodes` by that id,
-                // and a surface-qualified key misses it (the silent
+                // and a mod-qualified key misses it (the silent
                 // empty-body lane: "unknown fn — already diagnosed")
                 seeds.push(crate::check::Inst {
                     key: crate::check::FnKey::Free(local_name),
@@ -2454,7 +2469,7 @@ fn compile_program_inner(
     // `#<param>` placeholder rows, and the body appends after the
     // module's functions. A consumer-spelled shape the pack-time closure
     // never saw (`decode_json<Todo>`) monomorphizes at LINK from these
-    // rows — the delivery law: a generic surface serves requests from
+    // rows — the delivery law: a generic export serves requests from
     // the pack-time ledger OR its templates, never from source. Nested
     // generic calls inside a template cascade to the callee's own
     // template fid (lazily emitted by the same drain, depth-first over
@@ -2466,8 +2481,8 @@ fn compile_program_inner(
     let mut template_stubs: Vec<rut_ir::binary::TemplateStub> = Vec::new();
     let mut template_first_fid = ctx.funcs.len() as u32;
     let mut template_end_fid = ctx.funcs.len() as u32;
-    if !surface.fn_generics.is_empty()
-        || surface
+    if !exports.fn_generics.is_empty()
+        || exports
             .inherents
             .iter()
             .any(|ih| ih.methods.iter().any(|m| m.local == 0))
@@ -2476,8 +2491,8 @@ fn compile_program_inner(
         let pre_fns = ctx.ledger_fns.len();
         let pre_tys = ctx.ledger_types.len();
         ctx.template_first_fid = template_first_fid;
-        // the decl list, in surface order: the exported generic fns
-        // (the surface's fn_generics order), then the exported generic
+        // the decl list, in exports order: the exported generic fns
+        // (the exports' fn_generics order), then the exported generic
         // methods (a generic struct's members, or a generic method on a
         // plain struct — the inherents order)
         enum Decl {
@@ -2494,20 +2509,20 @@ fn compile_program_inner(
             },
         }
         let mut decls: Vec<Decl> = Vec::new();
-        for g in &surface.fn_generics {
+        for g in &exports.fn_generics {
             // a closed-union fn rides the ledger (the enumeration
             // above) — no template row, no placeholder compile
             if enumerated.contains(&g.name) {
                 continue;
             }
-            // The surface row spells a module-resident fn MOD-QUALIFIED
+            // The export row spells a module-resident fn MOD-QUALIFIED
             // while the unit's fn table (and every checker-side
             // instantiation key) spells the BARE leaf per module —
             // resolve the row back to its unit-local decl (see
             // [`resolve_local_fn`]) so the template roots key the ids
             // the checker knows and the placeholder bodies actually
-            // compile. An unresolved row (a doctored surface) keeps the
-            // surface id: the row emits, but the materialization match
+            // compile. An unresolved row (doctored exports) keeps the
+            // export id: the row emits, but the materialization match
             // refuses it loudly.
             let (local_name, node) = resolve_local_fn(&ctx, g.name)
                 .map(|(n, node)| (n, Some(node)))
@@ -2547,7 +2562,7 @@ fn compile_program_inner(
         }
         // mint the placeholder substitutions and queue every template
         // root — ensure_inst appends in decl order, so the exported
-        // rows' fids are in surface order
+        // rows' fids are in exports order
         let mut roots = Vec::new();
         for decl in &decls {
             let (name, data, generics) = match decl {
@@ -2632,7 +2647,7 @@ fn compile_program_inner(
             // the closed-union evidence never rides the wire: the members'
             // LEDGER rows (concrete subst + real bodies, below the template
             // window) are what the pack/mount gates read as proof the
-            // open-looking surface is closed (`generic_surface_served`).
+            // open-looking exports are closed (the generic members all served).
 
             // the window's end: every body + stub the drain appended —
             // link drops the whole range from the merged table (the
@@ -2693,15 +2708,15 @@ fn compile_program_inner(
         f.pos = f.spans.iter().map(|(_, lo)| line_col(*lo)).collect();
     }
     // ---- the package's own `pub use` re-exports ----------------------
-    // A module's `pub` decl crosses the surface MOD-QUALIFIED
+    // A module's `pub` decl crosses on the exports MOD-QUALIFIED
     // (`codec::panic`, `stacktrace::StackTrace`). A root `pub use
     // stacktrace::{ StackTrace }` lays the ROOT spelling on the same
-    // surface — the name a consumer's `use builtin::{ StackTrace }`
+    // exports — the name a consumer's `use builtin::{ StackTrace }`
     // binds. The rows are clones of the declaring module's rows, never
     // re-compiled.
     //
     // First, a `pub const` whose initializer folds to an f64 literal
-    // is a surface const (the surface-const law: literals only).
+    // is an export const (the export-const law: literals only).
     for (name, ty, init, vis) in ctx.module_consts.clone() {
         if vis != rut_ast::Vis::Pub {
             continue;
@@ -2719,10 +2734,10 @@ fn compile_program_inner(
             continue;
         };
         let row_name = row_name_of(&mut ctx, &mod_path, name);
-        if surface.consts.iter().any(|c| c.name == row_name) {
+        if exports.consts.iter().any(|c| c.name == row_name) {
             continue;
         }
-        surface.consts.push(rut_ir::binary::SurfaceConst {
+        exports.consts.push(rut_ir::binary::ExportedConst {
             name: row_name,
             ty: TY_F64,
             bits,
@@ -2766,64 +2781,64 @@ fn compile_program_inner(
         };
         let new_name = row_name_of(&mut ctx, &file, leaf);
         // fns
-        if let Some(row) = surface.funcs.iter().find(|f| ctx.name(f.name) == want) {
-            if !surface.funcs.iter().any(|f| f.name == new_name) {
+        if let Some(row) = exports.funcs.iter().find(|f| ctx.name(f.name) == want) {
+            if !exports.funcs.iter().any(|f| f.name == new_name) {
                 let mut row = row.clone();
                 row.name = new_name;
-                surface.funcs.push(row);
+                exports.funcs.push(row);
             }
         }
         // generic fns
-        if let Some(row) = surface
+        if let Some(row) = exports
             .fn_generics
             .iter()
             .find(|f| ctx.name(f.name) == want)
         {
-            if !surface.fn_generics.iter().any(|f| f.name == new_name) {
+            if !exports.fn_generics.iter().any(|f| f.name == new_name) {
                 let mut row = row.clone();
                 row.name = new_name;
-                surface.fn_generics.push(row);
+                exports.fn_generics.push(row);
             }
         }
         // consts
-        if let Some(row) = surface.consts.iter().find(|c| ctx.name(c.name) == want) {
-            if !surface.consts.iter().any(|c| c.name == new_name) {
+        if let Some(row) = exports.consts.iter().find(|c| ctx.name(c.name) == want) {
+            if !exports.consts.iter().any(|c| c.name == new_name) {
                 let mut row = row.clone();
                 row.name = new_name;
-                surface.consts.push(row);
+                exports.consts.push(row);
             }
         }
         // types (+ their inherent rows)
-        if let Some(row) = surface
+        if let Some(row) = exports
             .type_exports
             .iter()
             .find(|t| ctx.name(t.name) == want)
             .cloned()
         {
-            if !surface.type_exports.iter().any(|t| t.name == new_name) {
+            if !exports.type_exports.iter().any(|t| t.name == new_name) {
                 let ty_id = rut_ir::pack(row.scope.unwrap_or(scope), row.local);
                 let mut row = row;
                 row.name = new_name;
-                surface.type_exports.push(row);
-                for ih in surface
+                exports.type_exports.push(row);
+                for ih in exports
                     .inherents
                     .iter()
                     .filter(|ih| ih.target == ty_id)
                     .cloned()
                     .collect::<Vec<_>>()
                 {
-                    surface.inherents.push(ih);
+                    exports.inherents.push(ih);
                 }
             }
         }
     }
 
-    // the program's interner moves out of the Ctx; the surface carries a
-    // clone so it stays self-contained when it crosses to a using module
-    // (the ids it carries stay valid: interning is append-only, so the
-    // program's later tail never renumbers a surface id)
+    // the program's interner moves out of the Ctx; the exports carry a
+    // clone so they stay self-contained when they cross to a using module
+    // (the ids they carry stay valid: interning is append-only, so the
+    // program's later tail never renumbers an export id)
     let interner = std::mem::take(&mut ctx.interner);
-    surface.names = interner.clone();
+    exports.names = interner.clone();
     // the instantiation ledger, canonical (sorted) order — the wire and
     // the pack must be byte-deterministic for the same source. The sort
     // keys are built ONCE per row (decorate-sort): the old comparator
@@ -2855,7 +2870,7 @@ fn compile_program_inner(
         name: module_name.to_string(),
         scope,
         interner,
-        surface,
+        exports,
         types: ctx.types,
         ifaces: ctx.ifaces,
         iface_slots,
@@ -2864,7 +2879,7 @@ fn compile_program_inner(
         disposal_impls,
         consts: ctx.consts,
         funcs,
-        exports,
+        entry_points,
         inst_types: ledger_types,
         inst_fns: ledger_fns,
         templates,
@@ -2879,12 +2894,12 @@ fn compile_program_inner(
     }
 }
 
-/// A surface row's module-qualified spelling (`math::sqrt`, the host
+/// An export row's module-qualified spelling (`math::sqrt`, the host
 /// rows' `net::tls::handshake`): `Some((path segments, member))` when
 /// the name carries a `::` separator, `None` for a root row (bare).
 /// The one convention the dep-module lane reads — a source pkg's
 /// module rows and a host pkg's mod rows spell their path the same
-/// way, so the consumer's tree builds off either surface unchanged.
+/// way, so the consumer's tree builds off either spelling unchanged.
 fn split_qualified(text: &str) -> Option<(Vec<&str>, &str)> {
     let idx = text.rfind("::")?;
     let (path, member) = text.split_at(idx);

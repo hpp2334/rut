@@ -1,13 +1,13 @@
 //! The seed-attach scope-collision law: a reseed's seed rows never move
 //! a base a carried block already registered.
 //!
-//! The downstream shape (the tur kit): TWO surfaces share a dependency —
+//! The downstream shape (the tur kit): TWO exports share a dependency —
 //! the kit (`kit`) and the app both `use` the row exporter (`fut`), and
 //! the app's mirror requests for the kit's generics carry FUT-scope
 //! argument rows. The kit's reseed attaches those rows as a seed block
 //! under the fut scope — and the old attach MOVED the base: the kit's
-//! table already carried fut's FULL surface block (registered when the
-//! kit bound fut's surface), and the sparse seed run (only the requested
+//! table already carried fut's FULL exports block (registered when the
+//! kit bound fut's exports), and the sparse seed run (only the requested
 //! locals, padding shells in the gaps) re-registered the same scope over
 //! it — last writer wins. Every fut id the kit spells re-densified
 //! through the sparse run: locals past its end panicked
@@ -65,11 +65,11 @@ fn run_entry(prog: rut_ir::binary::Program, entry: &str) -> i32 {
 }
 
 const FUT: &str = "\
-// the row exporter both surfaces share: a generic holder struct, a
+// the row exporter both exports share: a generic holder struct, a
 // generic constructor fn (its `#T` placeholder row interns at the TOP of
 // this table — past any sparse seed run), and filler rows so the table
 // is wide enough for the collision to bite at real locals. `demo`
-// instantiates Hold<i32> IN this unit, so the exporter's own surface
+// instantiates Hold<i32> IN this unit, so the exporter's own exports
 // carries the concrete row — every consumer spelling Hold<i32> dedups
 // onto the exporter-scoped id, which is what puts fut-scope rows in the
 // app's mirror requests.
@@ -94,7 +94,7 @@ pub fn demo() -> i32 { let h: Hold<i32> = wrap(7); return h.get(); }
 ";
 
 const KIT: &str = "\
-// the kit surface: its generics take FUT-typed arguments (the app's
+// the kit's exports take FUT-typed generics (the app's
 // mirror requests then spell fut-scope rows), and its own generic body
 // calls fut's generic fn — the substitution that re-densifies a fut id
 // when the reseeded bodies compile.
@@ -115,7 +115,7 @@ entry fn main() -> i32 {
     // the kit's own generic body calls fut's generic fn — compiled from
     // the SEEDED kit program, its substitution reads a fut local
     let r: Hold<i32> = rewrap<i32>(5);
-    // fut's own surface, direct: the full block the kit also carries
+    // fut's own exports, direct: the full block the kit also carries
     let direct: Hold<i32> = wrap(9);
     return via_kit.get() * 100 + r.get() * 10 + direct.get();
 }
@@ -124,12 +124,12 @@ entry fn main() -> i32 {
 #[test]
 fn a_reseeds_seed_rows_never_move_a_carried_blocks_base() {
     let prog = compile_graph(&[("fut", FUT), ("kit", KIT), ("app", APP)]);
-    // 7*100 + 5*10 + 9 — every dispatch landed on the row its surface
+    // 7*100 + 5*10 + 9 — every dispatch landed on the row its exports
     // spelled, the kit's own rows and fut's alike
     assert_eq!(
         run_entry(prog, "main"),
         759,
-        "both surfaces dispatch correctly after the reseed"
+        "both exports dispatch correctly after the reseed"
     );
 }
 
@@ -143,7 +143,7 @@ fn the_shared_scope_survives_a_repeat_load() {
         assert_eq!(
             run_entry(prog, "main"),
             759,
-            "load {i}: both surfaces dispatch correctly after the reseed"
+            "load {i}: both exports dispatch correctly after the reseed"
         );
     }
 }

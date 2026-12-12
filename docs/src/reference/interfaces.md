@@ -139,9 +139,9 @@ Visibility is the member's:
 - A `pub(..)` member set backs a **package-local** conformance. The
   owner's own program admits it, but another package cannot see the
   members' signatures, so the conformance does not cross the package
-  surface.
+  boundary.
 - A fully `pub` interface with fully `pub` members crosses the package
-  surface. A consumer sees a used type's declared conformance only
+  boundary. A consumer sees a used type's declared conformance only
   where the exporter could export its members.
 
 This is the visibility law, not a bug: a package-local conformance is
@@ -418,8 +418,9 @@ the engine calls it when a value of the type reaches refcount zero
 `intrinsic struct`s in `builtin` that carry
 the async protocol. Both are **closed to users**: the source declares
 no field and no constructor; the compiler synthesizes exactly one
-private `opaque` slot (field 0) into the compiled type and the carried
-surface, so the intrinsic linkage makes the inherent-member law do the
+private `opaque` slot (field 0) into the compiled type and the
+descriptor its exports carry, so the intrinsic linkage makes the
+inherent-member law do the
 wall — a user type cannot BE a future or a cx. The compiler is
 builtin's implementer: the weave mints the
 frame-bearing `Future<T>` and the cx per async call. The ENGINE weaves

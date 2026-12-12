@@ -121,10 +121,10 @@ fix on the exporter's side:
 
 (a qualified leaf names the walked module: `` not exported by
 `pkga::layout::grid` ``; the intra-package lane keeps its own
-visibility spelling, naming both files). A compiled dependency — a
-packed `.rutbundle` — carries its declarations as a binary surface
-with no source text, so a leaf its surface never carried states the
-bare law: `` `leaf` is not part of `pkga`'s exported surface — nothing
+visibility spelling, naming both files). A dependency binds through
+its compiled exports — the rows the dependency's own compile
+published — so a name those exports never carried states the
+bare law: `` `leaf` is not exported by `pkga` — nothing
 binds in this file ``. The rows carry the field dial too — every
 carried struct field stamps its visibility — so a member access on a
 dep struct gates from the carried rows, exactly as source does: only a
@@ -260,22 +260,22 @@ Consequences:
   name is a re-export edge, not a private import: the name surfaces
   through the re-exporting module, so a consumer validates its import
   against *that* module — the deeper package stays an implementation
-  detail of the exporter. The exporter's compiled surface carries the
-  re-export as a **surface row** whose origin is the declaring package:
+  detail of the exporter. The exporter's compiled exports carry the
+  re-export as an **export row** whose origin is the declaring package:
   a fn, generic fn, type (struct), enum, interface, or const re-export
   binds through it like any of the exporter's own `pub`
   names, and a chain of re-exports collapses to the original declaration.
   A module `const` rides the same edge — the row lands on the
-  re-exporting module's surface (builtin's `pub use codec::{ NAN }` is
+  re-exporting module's exports (builtin's `pub use codec::{ NAN }` is
   the shape; `use builtin::{ NAN }` resolves through it).
 - **The editor reads the edge.** Re-exported names complete through
   the module (`use mid::{ ⏐` offers `helper`, the detail naming the
   edge), and the imported names carry the re-export visibility.
 
-**`pub async fn` crosses package surfaces.** A plain `pub async fn`
+**`pub async fn` crosses packages.** A plain `pub async fn`
 exports like any `pub fn`. The exporter materializes the sugar law's
 export shape beside the woven body — a hidden start wrapper spelling
-`fn f(p) -> Future<T>` that mints the frame — and the surface row
+`fn f(p) -> Future<T>` that mints the frame — and the export row
 carries the declared **answer** type. The consumer's `use` binds the
 name, a call answers the closed `Future<answer>`, and `await` drives
 it like any future: the wrapper mints the frame in the one unit that
@@ -284,7 +284,7 @@ body through the frame's yield slot exactly as a local call would.
 The one gap is the **generic** async fn — the weave refuses generics,
 no row materializes, and a use leaf naming one refuses at the use
 line: `` `grab` is a generic `pub async fn` — generic async fns do
-not cross package surfaces yet ``.
+not cross packages yet ``.
 
 The head may also name the **consumer's own package** — the
 intra-package import. The package's own name resolves to its root
@@ -440,7 +440,7 @@ declaration head, and `let` is not a module-scope item.
 > opt-out; at module scope, the same keyword declares the load-time
 > constant. A dependency's module consts are ordinary load-time
 > constants: a `use` names them (builtin's `use builtin::{ NAN }`), and a
-> `pub use` of one is a re-export edge on the exporter's surface —
+> `pub use` of one is a re-export edge on the exporter's exports —
 > there is no separate host-surface const spelling (a `.d.rut`
 > declares `pub host fn` rows only; see [Host fns and declaration
 > files](host-fns.md#the-surface-grammar)).

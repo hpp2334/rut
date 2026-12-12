@@ -88,7 +88,7 @@ the business logic never spells a crossing.
 ### The handshake: both opaque directions meet
 
 Closures cannot cross the boundary in either direction, so callbacks
-register **by name**: the plugin hands the host the export names it
+register **by name**: the plugin hands the host the `entry fn` names it
 wants wired to each topic, and returns the handle to its own state
 (`init` is the entire handshake — bus box in, state handle out):
 
@@ -212,7 +212,7 @@ rut run path/to/mod.zip        # the packed source form
 
 The Rust side mirrors the rut layering: business code calls typed
 methods (`p.join("ada")`, `p.msg(...)`), and `vm.call` happens in
-exactly one dispatcher that looks up the subscribed export name per
+exactly one dispatcher that looks up the subscribed `entry fn` name per
 topic — unknown topics are dropped, not trapped, so a server keeps
 running when a plugin didn't subscribe.
 

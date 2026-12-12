@@ -877,7 +877,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             .lambda_sigs
             .insert(fid, (ptys.clone(), ret_ty, self.subst.clone()));
         self.ctx.lambda_info.insert(fid, caps.clone());
-        // the surface fn type spells the DECLARED params only — the
+        // the exported fn type spells the DECLARED params only — the
         // capture tail is ABI, never type-checked against
         let fty = self.ctx.mk_fn_ty(ptys.clone(), ret_ty);
         let dst = self.new_reg(fty);

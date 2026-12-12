@@ -641,7 +641,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 );
                 Err(())
             }
-            // used structs (the linkable-structs phase): the surface's
+            // used structs (the linkable-structs phase): the exports'
             // inherent rows answer static (struct-method) calls — a plain
             // struct binds the exporter's fn, a generic struct resolves its
             // arguments here (explicit ones, else the expected type's own
@@ -787,7 +787,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         );
                     }
                 }
-                // the arm's miss: the kind the surface row carries — a used
+                // the arm's miss: the kind the export row carries — a used
                 // record is a struct, an enum is an enum
                 let kind = if matches!(self.ctx.types.kind(t), TyKind::Enum { .. }) {
                     "enum"

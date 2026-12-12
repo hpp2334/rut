@@ -18,7 +18,7 @@ pub struct Program {
     pub name: String,               // module / program name
     pub scope: ScopeId,             // stable module scope (0 if unset)
     pub interner: Interner,         // every IdentId in the program
-    pub surface: Surface,           // exports, for using modules
+    pub exports: ModuleExports,        // the module's exports, for using modules
     pub inst_types: Vec<InstTy>,    // the instantiation ledger
     pub inst_fns: Vec<InstFn>,      //   — link unifies rows by key
     pub types: TypeTable,           // type descriptors, dense ids
@@ -29,7 +29,7 @@ pub struct Program {
     pub disposal_impls: Vec<Option<u32>>, // per type: dispose fn id (historical field name; the marker is [disposal])
     pub consts: Vec<ConstVal>,      // the constant pool
     pub funcs: Vec<FuncCode>,       // the code ([Typed bytecode](typed-bytecode.md))
-    pub exports: Vec<(IdentId, u32)>,   // host-callable names
+    pub entry_points: Vec<(IdentId, u32)>, // the entry fns — host-callable names
     pub templates: Vec<TemplateRow>,    // instantiation-independent bodies
     pub template_stubs: Vec<TemplateStub>, // bound-member stubs of the window
     pub template_first_fid: u32,    // the window's first func
@@ -37,12 +37,12 @@ pub struct Program {
 }
 ```
 
-The `Surface` is the export record — functions, constants, types,
-interface declarations, inherent method surfaces, and the names
-`builtin` publishes. It is how a *using* module binds a *used*
-module's members at compile time, and it is part of the wire format
-too — the surface section rides after `exports`, and decode validates
-every row against the tables above it.
+The `ModuleExports` is the export record — functions, constants, types,
+interface declarations, inherent-method rows, and the names `builtin`
+publishes. It is how a *using* module binds a *used* module's members
+at compile time, and it is part of the wire format too — the exports
+section rides after `entry_points`, and decode validates every row
+against the tables above it.
 
 ## Wire layout
 
@@ -65,17 +65,17 @@ offset  field
         disposal rows: u32 entries, then (ty, func) pairs            # sparse
         consts: u32 count, then tag + payload (below)
         funcs: u32 count, then per func (below)
-        exports: u32 count, then (name: IdentId, func: u32) pairs
+        entry points: u32 count, then (name: IdentId, func: u32) pairs
         instantiation ledger: type rows, then fn identities   # below
-        surface: funcs, consts, types + scope blocks + type
-                 exports, interface decls, inherent method surfaces,
+        exports: funcs, consts, types + scope blocks + type
+                 exports, interface decls, inherent-method rows,
                  the native rows   # below
         templates: window first fid, window end (exclusive), then
                  u32 count, then per row (below)   # template bodies ride the binary
 ```
 
 - **Templates (instantiation-independent bodies)**: after the
-  surface, the wire carries the template window — `template_first_fid`
+  exports, the wire carries the template window — `template_first_fid`
   and `template_end_fid` (every func in `[first, end)` is
   template-derived; the end is WIRE, not implicit, because a compile
   that materializes consumer-served instantiations appends them AFTER
@@ -92,7 +92,8 @@ offset  field
   [The compiler pipeline](compiler.md) — instantiation independence).
 
 - **Name table.** Names are interner ids everywhere — type names, field
-  names, enum members, interface/method names, function names, exports.
+  names, enum members, interface/method names, function names, entry
+  points.
   The binary carries only the interner's *non-well-known tail*; the fixed
   well-known prefix (`self`, `nil`, the primitive members, the primitives,
   …) is implied by the format. Decoding rebuilds the interner, so a
@@ -115,8 +116,8 @@ offset  field
   the declaring package, and link unifies rows sharing a key into ONE
   program-wide row; a consumer resolves its requests against the linked
   program's ledger. Type exports carry their generic parameter lists
-  beside this (see the surface below).
-- **Surface**: the exported surface rides after `exports` —
+  beside this (see the exports below).
+- **Exports**: the exports ride after `entry_points` —
   funcs (module rows spelled mod-qualified, with their async/host
   rows; v27 adds a `pub use` re-export row's DECLARING-unit scope tag
   for a fn and an owner tag for a generic fn / type, so the consumer
@@ -125,16 +126,16 @@ offset  field
   carried type descriptors + scope blocks + type exports (generic
   exports carry their parameter names in order and their declared impl
   rows — interface-object rows the exporter could cross), interface
-  declarations (`SurfaceIface` — every module publishes the interfaces
+  declarations (`ExportedIface` — every module publishes the interfaces
   it declares, its members carrying the full signatures (the
   one-signature law: a receiver member's `params[0]` IS the receiver —
   the interface's own object type — plus the `async` flag; a consumer
   links them into one merged table), the
-  inherent method surfaces (the linkable-classes phase's one row per
+  inherent-method rows (the linkable-classes phase's one row per
   struct with methods), and the native rows with their ambient bits.
   The wire also carries the program's declared `type_impls` pairs —
   a type implements an interface only by being in that table, so the
-  surface's impl rows and the linked table are the declaration, never
+  exports' impl rows and the linked table are the declaration, never
   an interface-registration side channel. Names are ids into the name table
   above; decode rejects any id its tables cannot resolve. The inherent
   method rows spell the full signature too — a receiver member's

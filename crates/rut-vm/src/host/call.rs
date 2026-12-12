@@ -14,8 +14,8 @@ use crate::host::ret::Ret;
 use crate::host::Value;
 
 impl Vm {
-    /// The typed host boundary: call an export with Rust values, get a
-    /// Rust value back — `Value`/`Slot` are internal marshaling formats,
+    /// The typed host boundary: call an entry point with Rust values,
+    /// get a Rust value back — `Value`/`Slot` are internal marshaling formats,
     /// never seen by the embedder. Re-entrancy, budgets, and trap
     /// semantics are exactly the raw `Vm::call_slot` lane's.
     ///
@@ -24,30 +24,30 @@ impl Vm {
     /// shape. The decoded slot's pending reference (when the return type
     /// is ref-repr) is released after the decode: `from_slot` cloned its
     /// own handle/copy.
-    pub fn call<A: CallArgs, R: Ret>(&mut self, export: &str, args: A) -> Result<R, Trap> {
+    pub fn call<A: CallArgs, R: Ret>(&mut self, entry: &str, args: A) -> Result<R, Trap> {
         let values = args.into_values();
-        // the engine door owns the "no export" text; this read supplies
-        // the declared return/param types for the crossing
-        let ty = self.export_ret_ty(export)?;
+        // the engine door owns the "no entry point" text; this read
+        // supplies the declared return/param types for the crossing
+        let ty = self.entry_point_ret_ty(entry)?;
         let func = self
             .prog
-            .export(export)
-            .expect("export_ret_ty resolved the export");
+            .entry_point(entry)
+            .expect("entry_point_ret_ty resolved the entry point");
         let nparams = self.prog.funcs[func as usize].params.len();
         if values.len() != nparams {
             return Err(Trap::new(
                 TrapKind::Invalid,
-                format!("`{export}` takes {nparams} params, {} given", values.len()),
+                format!("`{entry}` takes {nparams} params, {} given", values.len()),
             ));
         }
         let mut slots = Vec::with_capacity(nparams);
         for (i, v) in values.iter().enumerate() {
             let pty = self.param_ty(func, i);
             slots.push(value_in(self, v, pty).map_err(|m| {
-                Trap::new(TrapKind::Invalid, format!("`{export}` argument {i}: {m}"))
+                Trap::new(TrapKind::Invalid, format!("`{entry}` argument {i}: {m}"))
             })?);
         }
-        let RootRet::Value { slot, .. } = self.call_slot(export, &slots)? else {
+        let RootRet::Value { slot, .. } = self.call_slot(entry, &slots)? else {
             // only `call_fid_ret_slot` sets the capture lane
             unreachable!("the typed call lane never captures its root ret")
         };
@@ -74,9 +74,9 @@ impl Vm {
     }
 
     /// Direct dispatch of a REGISTERED host row by its registration
-    /// name (`Vm::call_slot` is the export twin; the compiler-minted row
-    /// thunks — the host future lane's `__start`/`__yield`/`__take`/
-    /// `__cancel` — are bodyless and carry no export entry). The args
+    /// name (`Vm::call_slot` is the entry-point twin; the compiler-minted
+    /// row thunks — the host future lane's `__start`/`__yield`/`__take`/
+    /// `__cancel` — are bodyless and carry no entry-table row). The args
     /// convert through the row's declared params (`value_in`), the body
     /// runs on the VM thread, and the answer decodes positionally
     /// (`slot_to_value`). A test/tooling read, like `first_ready`.

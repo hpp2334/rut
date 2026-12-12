@@ -11,11 +11,11 @@
 //!    silently mistyping every other instantiation's closure (the
 //!    `unopaque<A>` inside a shared wrapper unboxes the WRONG type).
 //!
-//! 2. **The re-shipped iface-id remap law**: a surface that re-ships a
-//!    dependency's type rows carries interface ids in ITS OWN private
-//!    numbering (its own binding already remapped the original
+//! 2. **The re-shipped iface-id remap law**: an export record that
+//!    re-ships a dependency's type rows carries interface ids in ITS OWN
+//!    private numbering (its own binding already remapped the original
 //!    exporter's ids). Every referenced id must re-declare on the
-//!    surface — with its true generics count — and the consumer must
+//!    exports — with its true generics count — and the consumer must
 //!    register it (namelessly when the name was never used) so
 //!    `use_types`'s trait map has a key for it. An unregistered local
 //!    leaves the row's id stale, naming whatever interface happens to
@@ -156,7 +156,7 @@ fn a_lambda_in_a_reseeded_owner_keeps_each_seeds_body() {
 /// interfaces side by side plus a generic mint over the second; `mid`
 /// uses only `Mutation` namefully (so its own binding remaps base's
 /// iface ids into ITS numbering — the rows it re-ships carry them) and
-/// exports a row over `Mutation`; `app` binds base's surface FIRST (the
+/// exports a row over `Mutation`; `app` binds base's exports FIRST (the
 /// correct remap) and THEN mid's — the later `use_block` skips
 /// base-scope rows (one block per scope), so the first copy's remap
 /// stands, and the app's
@@ -201,7 +201,7 @@ entry fn main() -> i32 {
 ";
 
 #[test]
-fn a_transitive_surface_rereads_its_reshipped_iface_ids() {
+fn transitive_exports_reread_their_reshipped_iface_ids() {
     // the spelled annotation (`let m: Mutation<i32>`) is the trap: under
     // the stale-id misbind the initializer read as `[interface]
     // Readable<#T>` and the origin law refused the let
@@ -213,12 +213,12 @@ fn a_transitive_surface_rereads_its_reshipped_iface_ids() {
             ("app", RE_APP)
         ]),
         2,
-        "the mint through the re-shipping surface keeps its own interface identity"
+        "the mint through the re-shipping exports keeps its own interface identity"
     );
 }
 
 /// The transitive-only shape: the consumer never binds the declaring
-/// surface at all — every iface id the re-shipped rows carry must
+/// record at all — every iface id the re-shipped rows carry must
 /// decode through the re-export alone (the belt-and-suspenders side of
 /// the re-declare law; the pinned misbind itself is the direct-shape
 /// test above).

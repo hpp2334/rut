@@ -9,7 +9,7 @@ community's word and documents only the delta — there are exactly two.
 | term | meaning |
 |---|---|
 | deterministic reference mode | whole-program compilation over a declared closure — byte-identical everywhere; the contract every other lane is measured against, not a fallback ([The compilation model](compilation-model.md)) |
-| object file | a package's compiled binary (`mod.rutc`): bodies + surface — the linking truth ([Module binary and verification](module-binary.md)) |
+| object file | a package's compiled binary (`mod.rutc`): bodies + its exports — the linking truth ([Module binary and verification](module-binary.md)) |
 | archive | the published `.rutbundle` — objects and their symbol tables, shaded to the closure; uber-jar / Go `.a` semantics; the compiled wire's publication unit ([Module bundles](bundles.md)) |
 | source zip | the `.zip` source transport — a package directory packed for travel (`rut.jsonc` at the root, `src/`, every dep embedded under `deps/<name>@<fp16>/`); compiles with the consumer's toolchain, so it never goes stale the way compiled IR does — the book's publication lane ([Module bundles](bundles.md)) |
 | declaration entry | the generated surface text (`mod.d.rut`) a compiled group carries for humans and tooling — the editing truth; generated at pack, never hand-maintained |
@@ -46,10 +46,10 @@ instantiation and COMDAT folding — so rut describes it instead of
 branding it: **instantiation independence, the separate-compilation
 contract**.
 
-## Delta 2 — surface validation at compile
+## Delta 2 — export validation at compile
 
 A consumer compiles against an archive without its source: the
-consumer's **compile** stage reads the object's **surface** — exported
+consumer's **compile** stage reads the object's **exports** — exported
 names, signatures, types — the way rustc reads a dependency's metadata.
 `use` heads, member sets, and types validate at consumer compile time;
 a missing member is a compile diagnostic, never a link or load surprise

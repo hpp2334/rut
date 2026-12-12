@@ -23,8 +23,8 @@ so `await`/`select2`/`launch_future` never ask "which kind".
 `Future<T>` is a **closed** builtin `intrinsic struct`: the source
 declares no field and no constructor — the compiler synthesizes exactly
 one private `opaque` slot (field 0) into the compiled type and the
-carried surface, and the engine mints the struct by its type name +
-slot 0, sealing the frame there. It carries no public members — a user
+descriptor its exports carry, and the engine mints the struct by its
+type name + slot 0, sealing the frame there. It carries no public members — a user
 type cannot BE a future (the struct carries no user-visible contract to
 implement, and its only construction is the compiler's). The hidden
 frame is representation; the handle is the surface.

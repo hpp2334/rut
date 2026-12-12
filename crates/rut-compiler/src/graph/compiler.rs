@@ -13,7 +13,7 @@ type GraphOut = (Vec<Diag>, Vec<Program>);
 /// `validate_qualified_uses`'s ok-result: the dep heads to ensure, the
 /// validated own-uses triples, and the cross-package re-export bindings
 /// (`(importing file, leaf, the row's full path)` — law 3 hands a
-/// foreign edge to the dependency's surface lane).
+/// foreign edge to the dependency's exports lane).
 type IfaceRespell = (
     Vec<String>,
     Vec<(String, String, String)>,
@@ -81,15 +81,20 @@ pub(super) struct GraphCompiler<'a> {
 
 /// A linked source unit's compile inputs, recorded for the owner-side
 /// recompile (`ensure_source` replays them verbatim, seeds aside).
-/// Each bound surface rides BOTH names: `origin` the exporter's mount
+/// Each bound record rides BOTH names: `origin` the exporter's mount
 /// key (the owner-anchor spelling — a bundle group's content
 /// identity), `head` the head text the consumer's `use` spelled (the
-/// per-file binding key — the use row that binds a row of this
-/// surface).
+/// per-file binding key — the use row that binds a row of these
+/// exports).
 pub(super) struct UnitSrc {
     pub(super) text: String,
     pub(super) is_decl: bool,
-    pub(super) bound: Vec<(rut_ir::ScopeId, rut_ir::binary::Surface, String, String)>,
+    pub(super) bound: Vec<(
+        rut_ir::ScopeId,
+        rut_ir::binary::ModuleExports,
+        String,
+        String,
+    )>,
     /// the file-module layout the unit compiled with (phase 3) — the
     /// replay must reassemble the same module tree
     pub(super) layout: crate::check::ModInputs,
@@ -97,7 +102,7 @@ pub(super) struct UnitSrc {
     /// replay re-binds the same bare names to their target modules
     pub(super) own_uses: Vec<(String, String, String)>,
     /// the cross-package re-export hand-offs (`(file, leaf, row path)`)
-    /// — the replay binds the same dependency surface rows
+    /// — the replay binds the same dependency export rows
     pub(super) foreign_uses: Vec<(String, String, Vec<String>)>,
     /// the manifest gate's per-pkg key this unit compiled with — the
     /// replay re-reads the same gate
@@ -179,7 +184,7 @@ impl<'a> GraphCompiler<'a> {
     /// The native-module path: no rut body — synthesize
     /// a placeholder program whose bodyless funcs the embedder
     /// implements. Intrinsics (compiler-lowered) ride the same
-    /// surface. `builtin` rides it too: no funcs, just the native
+    /// exports. `builtin` rides it too: no funcs, just the native
     /// type/trait/fn names of the prelude.
     fn ensure_host(&mut self, spec: &str) -> Option<Unit> {
         let module = self.session.resolve(spec).ok()?;
@@ -240,14 +245,14 @@ impl<'a> GraphCompiler<'a> {
             }
             let scope = self.next_scope;
             self.next_scope += 1;
-            let mut surface = rut_ir::binary::Surface::default();
+            let mut exports = rut_ir::binary::ModuleExports::default();
             let mut funcs = Vec::new();
             for (i, row) in host_funcs.iter().enumerate() {
                 // the registration name: `pkg::path::name` through the
                 // row's own full_name — the ONE source (flat rows are
                 // the `path = ""` case, spelling today's shape)
                 let host = row.full_name(host_scope);
-                // the surface name: the row's mod-path-qualified
+                // the export row's name: the row's mod-path-qualified
                 // spelling (`net::connect`) — the qualified-use binding
                 // composes the consumer's use path against it; root
                 // rows stay bare (`connect`), the flat byte-identical
@@ -258,8 +263,8 @@ impl<'a> GraphCompiler<'a> {
                 // compiler's own lane (the call site prepends the ids),
                 // never a value the caller passes
                 let value_params = row.params[row.type_params..].to_vec();
-                surface.funcs.push(rut_ir::binary::SurfaceFn {
-                    name: surface.names.intern(&qual),
+                exports.funcs.push(rut_ir::binary::ExportedFn {
+                    name: exports.names.intern(&qual),
                     params: value_params,
                     ret: row.ret,
                     local: i as u32,
@@ -267,15 +272,15 @@ impl<'a> GraphCompiler<'a> {
                     is_async: row.is_async,
                     type_params: row.type_params as u32,
                     gated_origin: false,
-                    // the registration name rides the surface: the
+                    // the registration name rides the export row: the
                     // importer derives the minted row family's host ids
                     // from it, so `register_async!`'s one literal stays
                     // the source of truth on both sides
-                    host: Some(surface.names.intern(&host)),
-                    linkage: rut_ir::binary::SurfaceLinkage::Host,
+                    host: Some(exports.names.intern(&host)),
+                    linkage: rut_ir::binary::Linkage::Host,
                 });
                 funcs.push(FuncCode {
-                    name: surface.names.intern(&qual),
+                    name: exports.names.intern(&qual),
                     params: row.params.clone(),
                     ret: row.ret,
                     n_captures: 0,
@@ -285,15 +290,15 @@ impl<'a> GraphCompiler<'a> {
                     code: vec![],
                     spans: vec![],
                     pos: vec![],
-                    host_id: Some(surface.names.intern(&host)),
+                    host_id: Some(exports.names.intern(&host)),
                 });
             }
-            let interner = surface.names.clone();
+            let interner = exports.names.clone();
             let program = Program {
                 name: spec.to_string(),
                 scope,
                 interner,
-                surface,
+                exports,
                 funcs,
                 ..Default::default()
             };
@@ -384,7 +389,7 @@ impl<'a> GraphCompiler<'a> {
         // the pkg-rooted module path (`calc::math::sqrt(x)`) spells NO
         // use — the fully-qualified form is self-sufficient — so a
         // DECLARED dep that mounts a mod tree ensures beside the used
-        // heads (its surface is the path's resolution input; the
+        // heads (its exports are the path's resolution input; the
         // binding stays the tree's own). Flat deps stay lazy: a path
         // can never root inside them, so an unused flat dep never
         // compiles.
@@ -398,7 +403,7 @@ impl<'a> GraphCompiler<'a> {
                     uses.iter().all(|u| u != d)
                         // a back-edge (a dep mid-compile up the stack —
                         // the loose hand-world tables declare both ways)
-                        // has no surface to offer yet; the real worlds
+                        // has no exports to offer yet; the real worlds
                         // are DAGs and never trip this
                         && !self.visiting.contains(d)
                         && self
@@ -428,11 +433,16 @@ impl<'a> GraphCompiler<'a> {
             uses.push(rut_ir::sym::ENGINE_PKG.to_string());
         }
 
-        // every dep links; its surface binds into this unit — the use
+        // every dep links; its exports bind into this unit — the use
         // law gates each head first (declared, not merely mounted).
-        // Each surface rides its mount key (`origin`, the owner
+        // Each bound record rides its mount key (`origin`, the owner
         // anchor) AND the spelled head (the per-file binding key).
-        let mut bound: Vec<(rut_ir::ScopeId, rut_ir::binary::Surface, String, String)> = Vec::new();
+        let mut bound: Vec<(
+            rut_ir::ScopeId,
+            rut_ir::binary::ModuleExports,
+            String,
+            String,
+        )> = Vec::new();
         let mut bound_scopes = HashSet::new();
         for dep in &uses {
             let dep_unit = self.ensure_use(spec, dep)?;
@@ -450,7 +460,7 @@ impl<'a> GraphCompiler<'a> {
                 // the exporter's spec rides the binding
                 bound.push((
                     dep_unit.scope,
-                    self.programs[dep_unit.idx].surface.clone(),
+                    self.programs[dep_unit.idx].exports.clone(),
                     origin,
                     dep.clone(),
                 ));
@@ -508,7 +518,7 @@ impl<'a> GraphCompiler<'a> {
         let program = out.program.unwrap();
         // the exact compile inputs, for the owner-side recompile a
         // consumer request triggers (seeds aside, the replay is verbatim
-        // — same surface bindings, same text, same module layout)
+        // — same export bindings, same text, same module layout)
         self.unit_src.insert(
             spec.to_string(),
             UnitSrc {
@@ -756,7 +766,7 @@ impl GraphCompiler<'_> {
     /// be a `pub mod` of the dep (a plain `mod` is invisible from
     /// outside the package), and each leaf name must be a `pub` decl of
     /// the walked module. Flat uses (`use dep::{A,B}` / `use dep::A;`)
-    /// validate each leaf against the dep's ROOT module — the surface
+    /// validate each leaf against the dep's ROOT module — the exports
     /// the flat binding walks — at the use line: a typo'd import is
     /// rejected where it is written, not at a call site that may never
     /// be written. The OWN-PACKAGE lane rides beside them: a head that
@@ -796,9 +806,9 @@ impl GraphCompiler<'_> {
         let mut ok = true;
         let mut own_uses: Vec<(String, String, String)> = Vec::new();
         // law 3's cross-package hand-off: an own module's `pub use` of a
-        // DEPENDENCY name is a surface row of the re-exporter; a
+        // DEPENDENCY name is an export row of the re-exporter; a
         // consumer in the same package binds it from the dependency's
-        // surface (the row's path names the target's exporting spelling,
+        // exports (the row's path names the target's exporting spelling,
         // never a path to chase across the boundary)
         let mut foreign_reexports: Vec<(String, String, Vec<String>)> = Vec::new();
         // a cycle is one fact of the re-export graph, not one per use
@@ -968,8 +978,8 @@ impl GraphCompiler<'_> {
                             // DECLARING module — the six binding
                             // consumers then resolve it exactly as a
                             // direct leaf. A cycle refuses; an edge
-                            // that leaves the package is the surface's
-                            // (law 3: the dep's surface binds it).
+                            // that leaves the package is the exports'
+                            // (law 3: the dep's exports bind it).
                             Some(d) if d.kind == crate::mods::DeclKind::Use => {
                                 let row = |m: &str, n: &str| -> Option<Vec<String>> {
                                     table
@@ -988,7 +998,7 @@ impl GraphCompiler<'_> {
                                         // the row's full path is the target's
                                         // exporting spelling: its head is the
                                         // dependency, its interior the walked
-                                        // module — the surface lane binds it
+                                        // module — the exports lane binds it
                                         let path = d.path.clone().unwrap_or_else(|| {
                                             vec![head.clone(), text.to_string()]
                                         });
@@ -1071,7 +1081,7 @@ impl GraphCompiler<'_> {
                 // through it). The gate names only what the dep never
                 // declared: visibility stays the binding's business
                 // exactly as today — a private row keeps importing, and
-                // what the surface never exported keeps failing at its
+                // what the exports never carried keeps failing at its
                 // use site. A compiled dep's decls ride its binary (the
                 // binding gate answers), and an undeclared head keeps
                 // its D5 shape at the binding.
@@ -1097,7 +1107,7 @@ impl GraphCompiler<'_> {
                             None if dep_name == sym::ENGINE_PKG => {
                                 bad.push(Diag::new(
                                     span,
-                                    format!("`{text}` is not part of `builtin`'s exported surface"),
+                                    format!("`{text}` is not exported by `builtin`"),
                                 ));
                             }
                             None => bad.push(Diag::new(

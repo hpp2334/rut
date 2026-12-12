@@ -73,13 +73,13 @@ entry fn main() -> opaque {
 }
 
 // The event doors: one per DOM event struct, NAMED FOR THE EVENT (the
-// glue derives the export from the listener row it registered). The
+// glue derives the `entry fn` from the listener row it registered). The
 // framework resolves the firing listener id to the widget's OWN event
 // mutation and runs it (tur's onClick/onInput, framework-side — the
 // mutation's body does the logging). Returns the entry-err pair (the
 // phase-3 turn shape) — the harness never soft-fails. No timer door:
 // the harness books no requests, so a timer row routed here is a
-// MISSING EXPORT — loud at the VM, never a silent paint.
+// MISSING ENTRY POINT — loud at the VM, never a silent paint.
 fn h_event(c: opaque, h: ?Harness, id: str, detail: str) -> (?opaque, str) {
     let root: T1Root = h!.root;
     let out = t1_event(root, id, detail);

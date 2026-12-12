@@ -488,7 +488,7 @@ fn the_root_key_cannot_change_under_a_patch() {
 fn a_timer_row_finds_no_door_in_the_harness() {
     let (mut host, app) = make_host();
     // the harness books no requests, so it defines no on_timer door —
-    // a timer row routed here is a MISSING EXPORT: loud at the VM,
+    // a timer row routed here is a MISSING ENTRY POINT: loud at the VM,
     // never a silent paint
     let err = host
         .call::<_, ()>("on_timer", (app, "req:1".to_string()))

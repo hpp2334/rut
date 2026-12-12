@@ -223,7 +223,7 @@ impl<'a> Ctx<'a> {
     }
 
     /// The interface's declared visibility (extern interfaces are
-    /// assumed public — their surface row only exports the crossable
+    /// assumed public — their export row only exports the crossable
     /// ones).
     fn iface_is_pub(&self, iface_id: u32) -> bool {
         let desc = self.iface_by_id(iface_id);

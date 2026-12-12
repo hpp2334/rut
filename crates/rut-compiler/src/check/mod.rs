@@ -92,7 +92,7 @@ pub struct DataDecl {
     /// carry `#<param>` leaves for a generic type)
     pub impls: Vec<TypeId>,
     /// the subset whose interface and required members are fully `pub`
-    /// (the surface-exportable rows)
+    /// (the export-crossable rows)
     pub impls_cross: Vec<TypeId>,
     /// the head's impl list as written — resolved in pass 2, when every
     /// interface name and signature is in scope
@@ -100,7 +100,7 @@ pub struct DataDecl {
     /// the declared visibility — the crossing predicate's input
     pub vis: Vis,
     /// the declaration's linkage (`Plain`/`Host`/`Intrinsic`) — the
-    /// hidden-slot, field-visibility and surface-export laws read it
+    /// hidden-slot, field-visibility and export laws read it
     pub linkage: Linkage,
 }
 
@@ -140,7 +140,7 @@ pub struct AliasDecl {
     pub vis: Vis,
 }
 
-/// A generic type bound from a used module's surface: the declaring
+/// A generic type bound from a used module's exports: the declaring
 /// package owns every instantiation of it. The consumer holds the
 /// TEMPLATE (its field descriptors, with `#<param>` placeholder leaves)
 /// so it can lay a concrete instantiation out — the bodies compile in
@@ -152,7 +152,7 @@ pub struct ExternGeneric {
     /// the generic parameters, in declaration order
     pub params: Vec<IdentId>,
     /// the template row's id in THIS module's table (registered from the
-    /// exporter's surface block; its field descriptors carry the
+    /// exporter's carried block; its field descriptors carry the
     /// `#<param>` placeholder leaves)
     pub template: TypeId,
 }
@@ -591,7 +591,7 @@ pub struct Ctx<'a> {
     /// emitted `Program`.
     pub interner: Interner,
     /// every name the module's `use` statements wrote — the binding
-    /// gate for used surfaces (the prelude is used,
+    /// gate for used exports (the prelude is used,
     /// never ambient)
     pub used: std::collections::HashSet<IdentId>,
     pub diags: Vec<Diag>,
@@ -706,27 +706,27 @@ pub struct Ctx<'a> {
     /// used types: `(binding file, name)` -> the exporter's
     /// scope-qualified type id — per-file (the binding law)
     pub extern_types: std::collections::HashMap<(String, IdentId), TypeId>,
-    /// intrinsic types bound from used modules' surfaces (the v36
+    /// intrinsic types bound from used modules' exports (the v36
     /// linkage flag): the literal ban and the hidden-slot law read this
     /// set (a local intrinsic decl is answered by [`DataDecl::linkage`]).
     pub intrinsic_types: std::collections::HashSet<TypeId>,
     /// used core builtin ifaces: name -> contract
-    /// ifaces exported by used modules' surfaces:
+    /// ifaces a used module's exports carry:
     /// name -> the descriptor registered in this module's table. The
     /// name binds only when the module used it — the use-both gate.
     pub extern_iface_decls: std::collections::HashMap<IdentId, ExternIface>,
-    /// trait impls registered by used modules' surfaces
+    /// trait impls registered by used modules' exports
     /// used enums (the linkable-structs phase): `(binding file, name)`
     /// → (the enum's type id, its members as bound) — a used enum's
     /// member paths (`EncodeErrorKind.Depth`) resolve through this
     /// registry; the descriptor row itself rides the carried type
     /// block. Per-file (the binding law).
     pub extern_enums: std::collections::HashMap<(String, IdentId), ExternEnumRow>,
-    /// inherent method surfaces bound from used modules' surfaces (the
+    /// inherent-method rows bound from used modules' exports (the
     /// linkable-structs phase): the struct-method rows a consumer's
     /// `b.append(..)` / `Logger.new(..)` resolve through
     pub extern_inherents: Vec<ExternInherent>,
-    /// generic fns bound from used modules' surfaces:
+    /// generic fns bound from used modules' exports:
     /// `(binding file, name)` → the placeholder signature + parameter
     /// names. The call mints the mirror instantiation and requests the
     /// body from the owner. Per-file (the binding law).
@@ -754,7 +754,7 @@ pub struct Ctx<'a> {
     /// element has no structural home in the struct row).
     pub future_elems: std::collections::HashMap<u32, TypeId>,
     /// core's `Future<T>` generic template, recorded from the compiled
-    /// core surface whether or not this file spelled the name — the
+    /// core exports whether or not this file spelled the name — the
     /// weave mints struct instances without a source `use`.
     pub future_generic: Option<ExternGeneric>,
     /// the await shell: a canonical five-field frame view keyed by the
@@ -842,7 +842,7 @@ pub struct Ctx<'a> {
     /// (fields, signatures, surfaces). `""` = the pkg root.
     pub cur_mod: String,
     /// Every `use`-bound name → the mod paths whose files bound it
-    /// (uses are per file: the binding gate for used surfaces from
+    /// (uses are per file: the binding gate for exports used from
     /// other packages). Empty = flat (the unit's own uses gate
     /// everything, exactly as before).
     pub use_sites: std::collections::HashMap<IdentId, Vec<String>>,
@@ -862,7 +862,7 @@ pub struct Ctx<'a> {
     /// `(binding mod path, name)` → the target module, recorded by the
     /// graph compiler's validated own lane. A bare name bound by
     /// `use imp::{ X }` resolves through the TARGET module's decls in
-    /// the file whose `use` wrote it — the dep surfaces' per-file law,
+    /// the file whose `use` wrote it — the dep exports' per-file law,
     /// pointed inside the package.
     pub own_uses: std::collections::HashMap<(String, IdentId), String>,
     /// the origin pkg of every bound (used) name: a used
@@ -872,9 +872,9 @@ pub struct Ctx<'a> {
     pub extern_origins: std::collections::HashMap<IdentId, String>,
     /// core's import-gated `pub` names, keyed by IdentId — a
     /// resolution miss that hits it names the fix: `use builtin::{ Name }`.
-    /// Filled from the compiled core surface's exported rows.
+    /// Filled from the compiled core exports' rows.
     pub pub_core: std::collections::HashSet<IdentId>,
-    /// every value-lane name the mounted dep surfaces EXPORT (fns,
+    /// every value-lane name the mounted dep exports carry (fns,
     /// generic fns, consts, types) — the terminal-miss hint's input:
     /// a name in here that no `use` bound in this file spells the
     /// exact fix ("no `use` statement names it") instead of a plain
@@ -1023,7 +1023,7 @@ pub struct ExternInherent {
     pub target: TypeId,
     /// (name, argument types with the receiver excluded, return, fn
     /// local, instance-vs-struct, the method's own generic parameters)
-    pub methods: Vec<rut_ir::binary::SurfaceMethod>,
+    pub methods: Vec<rut_ir::binary::ExportedMethod>,
     /// the type row's v36 linkage flag — an `intrinsic` type's members
     /// lower at the call site from the compiler's table
     pub is_intrinsic: bool,
@@ -1682,7 +1682,7 @@ impl<'a> Ctx<'a> {
     ///   its declaring module.
     /// - a record with no decl here (a used foreign struct, a mirror
     ///   instantiation — `find_data` misses) answers from the CARRIED
-    ///   rows: the surface carries each field's dial ([`FieldVis`],
+    ///   rows: the exports carry each field's dial ([`FieldVis`],
     ///   stamped at the exporter's collection, copied by every mirror
     ///   rebuild, riding the wire). `Pub` passes and every other dial
     ///   refuses cross-package (the strict check, never the module
@@ -1748,7 +1748,7 @@ impl<'a> Ctx<'a> {
     }
 
     /// The field gate's carried half: `ty`'s row answers from the
-    /// surface-carried descriptor (see [`Ctx::field_vis_err`]). A field
+    /// descriptor its exports carry (see [`Ctx::field_vis_err`]). A field
     /// this unit never declared takes the declaring package from the
     /// binding ledger (`extern_origins`, the mirror's `owner_of_data`
     /// fallback). `None` = visible.
@@ -2327,16 +2327,16 @@ impl<'a> Ctx<'a> {
         self.aliases.iter().find(|a| a.name == name)
     }
 
-    /// Does a surface inherent row's `params[0]` spell the receiver?
+    /// Does an exported inherent row's `params[0]` spell the receiver?
     /// The one-signature law: the wire carries no flag — a receiver
     /// member's first parameter IS the receiver, spelled as the
     /// struct's self row (the struct's own row, or the `#Self`
     /// placeholder for a generic). A static member spells a plain
     /// parameter there.
-    pub fn surface_method_takes_self(
+    pub fn exported_method_takes_self(
         &self,
         target: TypeId,
-        m: &rut_ir::binary::SurfaceMethod,
+        m: &rut_ir::binary::ExportedMethod,
     ) -> bool {
         let Some(&p0) = m.params.first() else {
             return false;
@@ -2573,7 +2573,7 @@ impl<'a> Ctx<'a> {
     /// Resolve a signature type under `env`, with `self_ty` spelling the
     /// method's `Self` (the declaring type inside a type body). Bare
     /// `Self` outside a type body is the caller's diagnostic. The driver's
-    /// surface build resolves exported methods' template signatures
+    /// exports build resolves exported methods' template signatures
     /// through this (the `#<param>` placeholder env).
     ///
     /// A signature resolves once per fn: the same annotation node under

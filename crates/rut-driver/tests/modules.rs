@@ -32,7 +32,7 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compil
 
 /// One world: `root` plus its declared deps, each dep a source pkg —
 /// the root's manifest names the heads it uses (the nameability law)
-/// and the graph builds each dep's surface from its source, linking
+/// and the graph builds each dep's exports from its source, linking
 /// internally.
 fn world(root: &str, src: &str, deps: &[(&str, &str)]) -> rut_compiler::GraphOutput {
     let names: Vec<&str> = deps.iter().map(|(n, _)| *n).collect();
@@ -52,7 +52,7 @@ fn world(root: &str, src: &str, deps: &[(&str, &str)]) -> rut_compiler::GraphOut
 #[test]
 fn uses_and_links_a_function() {
     // dep "math" exports `add`; the root uses the name and the LINKED
-    // program carries both units — the graph builds the dep's surface
+    // program carries both units — the graph builds the dep's exports
     // from its source and links internally
     let out = world(
         "app",
@@ -155,14 +155,14 @@ fn uses_and_links_a_type() {
 }
 
 #[test]
-fn binary_round_trips_the_whole_surface() {
+fn binary_round_trips_the_whole_exports() {
     // the linked program rides the wire row-for-row: its fns, type
     // descriptors, and exports survive decode(encode(p)) exactly — a
-    // consumer reads back what the graph linked. (The unit surface
+    // consumer reads back what the graph linked. (The unit exports
     // section's own row-level wire law is pinned in rut-ir —
-    // `binary.rs`'s `surface_round_trips_row_for_row`; the graph's
-    // unit surfaces are internal staging, and the linked record's
-    // `.surface` carries the merge — populated at link.)
+    // `binary.rs`'s `exports_round_trip_row_for_row`; the graph's
+    // unit records are internal staging, and the linked record's
+    // `.exports` carries the merge — populated at link.)
     let out = world(
         "app",
         "use geo::{Point, origin};\n\
@@ -389,7 +389,7 @@ fn consumer_uses_gen_box() {
     // gen LINKS (the linkable-classes phase): the consumer's
     // `Box<i32>` instantiates as a mirror row and requests the bodies
     // from gen's unit (owner-anchored generics); the methods bind
-    // through the surface's inherent rows
+    // through the exports' inherent rows
     let gen =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/sibs/gen/src/mod.rut");
     let base =
@@ -475,7 +475,7 @@ fn graph_reports_a_missing_dependency() {
 }
 
 /// A tuple cannot forge a DEPENDENCY's record either: the same
-/// tuple-widening gate runs across the bound surface, so the forged
+/// tuple-widening gate runs across the bound exports, so the forged
 /// initializer diagnoses instead of compiling and running.
 #[test]
 fn a_tuple_does_not_forge_a_dependency_record() {

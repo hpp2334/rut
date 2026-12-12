@@ -396,8 +396,8 @@ fn declaration_names_the_signature_mismatch() {
 }
 
 #[test]
-fn two_phase_surfaces_carry_interfaces() {
-    // the lower-level pattern: a library's surface publishes its
+fn two_phase_exports_carry_interfaces() {
+    // the lower-level pattern: a library's exports publish its
     // interface decls; a consumer compiled against it links into one
     // program with one merged interface table (no impl registrations —
     // the fills are demand-recorded at boxing sites)

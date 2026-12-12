@@ -468,33 +468,33 @@ fn stale_versions_reject_stale_artifacts() {
     bytes.extend_from_slice(&7u32.to_le_bytes());
     let err = rut_ir::binary::decode(&bytes).unwrap_err();
     assert!(err.contains("unsupported module binary version 7"), "{err}");
-    // and a fresh compile round-trips under v29 (surfaces on the wire
+    // and a fresh compile round-trips under v29 (exports on the wire
     // since v16; v17 added the owner-anchored instantiation ledger,
     // v18 the exported generic fns' placeholder signatures, v19 the
     // builder's engine-surface withdrawal, v20 the bracket markers +
     // the closed async structs, v21 the structural interfaces — the
     // trait tables left the wire, v22 the templates section — generic
     // bodies ride the binary, v23 the legacy-tables cut — the retired
-    // symbol/boot rows and the surface section's filler byte are gone,
+    // symbol/boot rows and the exports section's filler byte are gone,
     // v24 the field dial — every `Data` row's fields gain one vis tag
     // byte, the member-vis field plan's Act 1, v25 the poison type's
     // boot row — `TyKind::Err` at boot id 20, the tykind-err lane, v26
     // one block per scope — `use_block` no longer appends a later
-    // surface's re-shipped copy of an already-registered scope, v27 a
-    // re-export is a surface row — fn rows gain a declaring-unit scope
+    // export record's re-shipped copy of an already-registered scope,
+    // v27 a re-export is an export row — fn rows gain a declaring-unit scope
     // tag, type / generic-fn rows an owner tag, v28 the
     // ambient-vocabulary flip — the codec gate, v29 the one-sequence
     // bump (`[T]` grows in place), the map kind
     // (`TyKind::Map { key, val }` at kind tag 20), AND the
-    // declared-conformance law — surface impl rows, iface flags,
-    // `type_impls`; v30 the one-record law — the surface type row
+    // declared-conformance law — export impl rows, iface flags,
+    // `type_impls`; v30 the one-record law — the type export row
     // drops its `is_class` byte; v31 the marker cut — the withdrawn
     // `[iterable]`/`[constructor]` codes (the marker byte's closed set
     // is {0, 1}) and the retired marker words leaving `WELL_KNOWN`;
     // v32 the type question's one spelling — the `type_id<T>()` call
     // and the `is` keyword die (their well-known rows leave the table,
     // and the probe opcodes 39/40 are withdrawn — the v12 precedent);
-    // v33 the one-construction law — the surface type row drops its
+    // v33 the one-construction law — the type export row drops its
     // `newtype` byte (no call form survives); v34 the const field law
     // — each `Data` field row gains one byte after the vis byte;
     // v35 the float math law — the float primitives' own ambient
@@ -511,7 +511,7 @@ fn stale_versions_reject_stale_artifacts() {
     // (the `typeid`/`typeof` WELL_KNOWN rows leave the table, the
     // survivors renumber dense); v38 the manifest gate's origin
     // marker — the three re-export row kinds gain one `gated_origin`
-    // bool; v39 the intrinsic surface byte — each row gains one
+    // bool; v39 the export-row linkage byte — each row gains one
     // linkage byte at its tail (after `gated_origin`); v40 the kind
     // law — `TyKind::AsyncFrame` at kind tag 21, `Data` renamed
     // `Struct`

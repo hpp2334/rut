@@ -351,7 +351,7 @@ impl HostMachine {
             name: "idle_fixture".into(),
             scope: 0,
             interner,
-            surface: Default::default(),
+            exports: Default::default(),
             types,
             ifaces: vec![IfaceDesc {
                 name: s_future,
@@ -373,7 +373,7 @@ impl HostMachine {
             disposal_impls: vec![None; n_types],
             consts: vec![],
             funcs,
-            exports: vec![],
+            entry_points: vec![],
             inst_types: vec![],
             inst_fns: vec![],
             templates: vec![],

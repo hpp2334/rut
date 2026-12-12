@@ -1635,10 +1635,10 @@ entry fn main() -> nil {
     );
     let prog = out.graph.program.as_ref().expect("program").clone();
     let (_, main_fid) = prog
-        .exports
+        .entry_points
         .iter()
         .find(|(id, _)| prog.interner.name(*id) == "main")
-        .expect("main export");
+        .expect("main entry point");
     let f = &prog.funcs[*main_fid as usize];
     let in_place = f.code.iter().any(|op| match op {
         Op::CallNat {
@@ -3427,13 +3427,13 @@ pub fn main() -> Point {
     );
     let prog = out.graph.program.as_ref().expect("program").clone();
     assert!(
-        prog.export("main").is_none(),
-        "`pub fn main` is no export — the host cannot call it"
+        prog.entry_point("main").is_none(),
+        "`pub fn main` is no entry point — the host cannot call it"
     );
     assert!(
-        prog.exports.is_empty(),
-        "no entry fns declared — the export table is empty: {:?}",
-        prog.exports
+        prog.entry_points.is_empty(),
+        "no entry fns declared — the entry table is empty: {:?}",
+        prog.entry_points
             .iter()
             .map(|(n, _)| prog.name_of(*n))
             .collect::<Vec<_>>()
@@ -3474,8 +3474,8 @@ entry fn main() -> (i32, i32) {
     );
     let prog = out.graph.program.as_ref().expect("program").clone();
     assert!(
-        prog.export("main").is_some(),
-        "`entry fn main` is the export"
+        prog.entry_point("main").is_some(),
+        "`entry fn main` is the entry point"
     );
 }
 

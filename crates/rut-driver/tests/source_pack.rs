@@ -440,7 +440,7 @@ fn a_directory_still_holding_rut_json_gets_the_pointed_refusal() {
 
 #[test]
 fn a_packed_re_export_loads_when_the_re_exporter_owns_no_fn() {
-    // a re-export surface row names the DECLARING unit's fn table; the
+    // a re-export row names the DECLARING unit's fn table; the
     // source zip must LOAD and the program must run. The chain is utilx
     // (`pub fn f`) → midx (`pub use utilx::{ f };`, NO own fn) → app.
     let base = scratch("reexport");

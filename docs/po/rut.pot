@@ -7386,10 +7386,10 @@ msgid ""
 "by the compiler-owned table. Each of the five structs (`StackTrace`, "
 "`Weak<T>`, `Future<T>`, `RunContext`, `DisposalContext`) declares no field: "
 "the compiler synthesizes exactly one private `opaque` slot (field 0) into "
-"the compiled type and the carried surface, and the engine mints the struct "
-"by its type name + slot 0. The crossing set is the host pkg's law, and a "
-"struct never crosses. Builtin's contracts are spellings on those source "
-"types — the `[disposal]` marker and the intrinsic members — with no "
+"the compiled type and the descriptor its exports carry, and the engine mints "
+"the struct by its type name + slot 0. The crossing set is the host pkg's "
+"law, and a struct never crosses. Builtin's contracts are spellings on those "
+"source types — the `[disposal]` marker and the intrinsic members — with no "
 "interface machinery behind them. Async rows (`pub host async fn`) are "
 "declared like any row and expand into a small row family the driving loop "
 "uses — the embedder binds them with one closure per future; see [the async "
@@ -8872,9 +8872,9 @@ msgstr ""
 #: src/examples/03-plugin.md:90
 msgid ""
 "Closures cannot cross the boundary in either direction, so callbacks "
-"register **by name**: the plugin hands the host the export names it wants "
-"wired to each topic, and returns the handle to its own state (`init` is the "
-"entire handshake — bus box in, state handle out):"
+"register **by name**: the plugin hands the host the `entry fn` names it "
+"wants wired to each topic, and returns the handle to its own state (`init` "
+"is the entire handshake — bus box in, state handle out):"
 msgstr ""
 
 #: src/examples/03-plugin.md:95
@@ -9032,7 +9032,7 @@ msgstr ""
 msgid ""
 "The Rust side mirrors the rut layering: business code calls typed methods "
 "(`p.join(\"ada\")`, `p.msg(...)`), and `vm.call` happens in exactly one "
-"dispatcher that looks up the subscribed export name per topic — unknown "
+"dispatcher that looks up the subscribed `entry fn` name per topic — unknown "
 "topics are dropped, not trapped, so a server keeps running when a plugin "
 "didn't subscribe."
 msgstr ""
@@ -11058,16 +11058,16 @@ msgstr ""
 msgid ""
 "(a qualified leaf names the walked module: `` not exported by "
 "`pkga::layout::grid` ``; the intra-package lane keeps its own visibility "
-"spelling, naming both files). A compiled dependency — a packed `.rutbundle` "
-"— carries its declarations as a binary surface with no source text, so a "
-"leaf its surface never carried states the bare law: `` `leaf` is not part of "
-"`pkga`'s exported surface — nothing binds in this file ``. The rows carry "
-"the field dial too — every carried struct field stamps its visibility — so a "
-"member access on a dep struct gates from the carried rows, exactly as source "
-"does: only a `pub` field crosses the package line — `pub(pkg)` and "
-"`pub(super)` stop at the package boundary — and anything stricter refuses, "
-"naming the origin package — `` `Box.v` — `v` is private to package `dep` — "
-"declare it `pub` to cross ``."
+"spelling, naming both files). A dependency binds through its compiled "
+"exports — the rows the dependency's own compile published — so a name those "
+"exports never carried states the bare law: `` `leaf` is not exported by "
+"`pkga` — nothing binds in this file ``. The rows carry the field dial too — "
+"every carried struct field stamps its visibility — so a member access on a "
+"dep struct gates from the carried rows, exactly as source does: only a `pub` "
+"field crosses the package line — `pub(pkg)` and `pub(super)` stop at the "
+"package boundary — and anything stricter refuses, naming the origin package "
+"— `` `Box.v` — `v` is private to package `dep` — declare it `pub` to cross "
+"``."
 msgstr ""
 
 #: src/reference/modules-and-visibility.md:136
@@ -11245,12 +11245,12 @@ msgid ""
 "re-export edge, not a private import: the name surfaces through the "
 "re-exporting module, so a consumer validates its import against _that_ "
 "module — the deeper package stays an implementation detail of the exporter. "
-"The exporter's compiled surface carries the re-export as a **surface row** "
+"The exporter's compiled exports carry the re-export as an **export row** "
 "whose origin is the declaring package: a fn, generic fn, type (struct), "
 "enum, interface, or const re-export binds through it like any of the "
 "exporter's own `pub` names, and a chain of re-exports collapses to the "
 "original declaration. A module `const` rides the same edge — the row lands "
-"on the re-exporting module's surface (builtin's `pub use codec::{ NAN }` is "
+"on the re-exporting module's exports (builtin's `pub use codec::{ NAN }` is "
 "the shape; `use builtin::{ NAN }` resolves through it)."
 msgstr ""
 
@@ -11263,18 +11263,18 @@ msgstr ""
 
 #: src/reference/modules-and-visibility.md:275
 msgid ""
-"**`pub async fn` crosses package surfaces.** A plain `pub async fn` exports "
-"like any `pub fn`. The exporter materializes the sugar law's export shape "
-"beside the woven body — a hidden start wrapper spelling `fn f(p) -> "
-"Future<T>` that mints the frame — and the surface row carries the declared "
-"**answer** type. The consumer's `use` binds the name, a call answers the "
-"closed `Future<answer>`, and `await` drives it like any future: the wrapper "
-"mints the frame in the one unit that knows its full layout, and the drive "
-"reaches the exporter's woven body through the frame's yield slot exactly as "
-"a local call would. The one gap is the **generic** async fn — the weave "
-"refuses generics, no row materializes, and a use leaf naming one refuses at "
-"the use line: `` `grab` is a generic `pub async fn` — generic async fns do "
-"not cross package surfaces yet ``."
+"**`pub async fn` crosses packages.** A plain `pub async fn` exports like any "
+"`pub fn`. The exporter materializes the sugar law's export shape beside the "
+"woven body — a hidden start wrapper spelling `fn f(p) -> Future<T>` that "
+"mints the frame — and the export row carries the declared **answer** type. "
+"The consumer's `use` binds the name, a call answers the closed "
+"`Future<answer>`, and `await` drives it like any future: the wrapper mints "
+"the frame in the one unit that knows its full layout, and the drive reaches "
+"the exporter's woven body through the frame's yield slot exactly as a local "
+"call would. The one gap is the **generic** async fn — the weave refuses "
+"generics, no row materializes, and a use leaf naming one refuses at the use "
+"line: `` `grab` is a generic `pub async fn` — generic async fns do not cross "
+"packages yet ``."
 msgstr ""
 
 #: src/reference/modules-and-visibility.md:289
@@ -11515,7 +11515,7 @@ msgid ""
 "scope, the same keyword declares the load-time constant. A dependency's "
 "module consts are ordinary load-time constants: a `use` names them "
 "(builtin's `use builtin::{ NAN }`), and a `pub use` of one is a re-export "
-"edge on the exporter's surface — there is no separate host-surface const "
+"edge on the exporter's exports — there is no separate host-surface const "
 "spelling (a `.d.rut` declares `pub host fn` rows only; see [Host fns and "
 "declaration files](host-fns.md#the-surface-grammar))."
 msgstr ""
@@ -13582,9 +13582,8 @@ msgstr ""
 
 #: src/reference/structs.md:151
 msgid ""
-"The surface carries field visibility, never a default: a cross-package "
-"literal names every field, because a carried row has no initializer to fall "
-"back on."
+"The exports carry field visibility, never a default: a cross-package literal "
+"names every field, because a carried row has no initializer to fall back on."
 msgstr ""
 
 #: src/reference/structs.md:155
@@ -13671,7 +13670,7 @@ msgstr ""
 
 #: src/reference/structs.md:221
 msgid ""
-"Constness rides the field's carried surface row, beside its visibility, so a "
+"Constness rides the field's carried export row, beside its visibility, so a "
 "foreign package's direct write refuses with the same message:"
 msgstr ""
 
@@ -13853,8 +13852,8 @@ msgstr ""
 #: src/reference/structs.md:354
 msgid ""
 "A struct has NO call form. `Type(..)` refuses — locally, through a module "
-"path, and across a used surface — because both spellings that ever armed it "
-"are gone: v31 retires the `[constructor]` designation, and the "
+"path, and across a used module's exports — because both spellings that ever "
+"armed it are gone: v31 retires the `[constructor]` designation, and the "
 "one-construction law retires the newtype's positional mint. The refusal "
 "names the two surviving construction surfaces:"
 msgstr ""
@@ -13952,7 +13951,7 @@ msgid ""
 "**The third-party adapter** (the orphan case, dissolved): `struct TheirJson "
 "{ inner: TheirType; }` plus a body `encode` hands THEIR type the capability "
 "— consumers manufacture `TheirJson::new(x)` from their own modules; the "
-"`pub` method crosses on the struct's surface row like the struct itself does."
+"`pub` method crosses on the struct's export row like the struct itself does."
 msgstr ""
 
 #: src/reference/structs.md:431
@@ -14744,13 +14743,13 @@ msgstr ""
 msgid ""
 "A `pub(..)` member set backs a **package-local** conformance. The owner's "
 "own program admits it, but another package cannot see the members' "
-"signatures, so the conformance does not cross the package surface."
+"signatures, so the conformance does not cross the package boundary."
 msgstr ""
 
 #: src/reference/interfaces.md:143
 msgid ""
 "A fully `pub` interface with fully `pub` members crosses the package "
-"surface. A consumer sees a used type's declared conformance only where the "
+"boundary. A consumer sees a used type's declared conformance only where the "
 "exporter could export its members."
 msgstr ""
 
@@ -15121,9 +15120,9 @@ msgid ""
 "struct`s in `builtin` that carry the async protocol. Both are **closed to "
 "users**: the source declares no field and no constructor; the compiler "
 "synthesizes exactly one private `opaque` slot (field 0) into the compiled "
-"type and the carried surface, so the intrinsic linkage makes the "
-"inherent-member law do the wall — a user type cannot BE a future or a cx. "
-"The compiler is builtin's implementer: the weave mints the frame-bearing "
+"type and the descriptor its exports carry, so the intrinsic linkage makes "
+"the inherent-member law do the wall — a user type cannot BE a future or a "
+"cx. The compiler is builtin's implementer: the weave mints the frame-bearing "
 "`Future<T>` and the cx per async call. The ENGINE weaves without them — "
 "async frames, the minted cx, and the fused `for..of` loops never consult "
 "user scope; source that SPELLS a name resolves it only through `use "
@@ -15132,15 +15131,15 @@ msgid ""
 "declaration files](host-fns.md), and [the Rc heap](rc-heap.md))."
 msgstr ""
 
-#: src/reference/interfaces.md:434
+#: src/reference/interfaces.md:435
 msgid "Accepted debts"
 msgstr ""
 
-#: src/reference/interfaces.md:436
+#: src/reference/interfaces.md:437
 msgid "The model trades three guarantees for its one mechanism, on purpose:"
 msgstr ""
 
-#: src/reference/interfaces.md:438
+#: src/reference/interfaces.md:439
 msgid ""
 "**Package-local conformances do not cross.** A type whose required members "
 "are `pub(pkg)` is admitted inside its own package, but a consumer's boundary "
@@ -15149,7 +15148,7 @@ msgid ""
 "declaration)."
 msgstr ""
 
-#: src/reference/interfaces.md:443
+#: src/reference/interfaces.md:444
 msgid ""
 "**Wrappers at every primitive boundary.** Because primitives cannot carry an "
 "`impl` clause, every polymorphic hand-off of a primitive spells a wrapper "
@@ -15158,18 +15157,18 @@ msgid ""
 "is greppable and its cost is visible."
 msgstr ""
 
-#: src/reference/interfaces.md:448
+#: src/reference/interfaces.md:449
 msgid ""
 "**Bare containers never derive.** A `[T]`, a tuple, or a `?T` will never "
 "grow members; container polymorphism always goes through an explicit wrapper "
 "family (`JsonArr<T>`, `ArrFlow<T>`, …), never a compiler-derived instance."
 msgstr ""
 
-#: src/reference/interfaces.md:453
+#: src/reference/interfaces.md:454
 msgid "Equality"
 msgstr ""
 
-#: src/reference/interfaces.md:455
+#: src/reference/interfaces.md:456
 msgid ""
 "`==` is a built-in operator with no dynamic dispatch: primitives by value, "
 "`str`/`bytes` by content, records refuse the operator outright — a compile "
@@ -18462,12 +18461,12 @@ msgid ""
 "`await`/`select2`/`launch_future` never ask \"which kind\". `Future<T>` is a "
 "**closed** builtin `intrinsic struct`: the source declares no field and no "
 "constructor — the compiler synthesizes exactly one private `opaque` slot "
-"(field 0) into the compiled type and the carried surface, and the engine "
-"mints the struct by its type name + slot 0, sealing the frame there. It "
-"carries no public members — a user type cannot BE a future (the struct "
-"carries no user-visible contract to implement, and its only construction is "
-"the compiler's). The hidden frame is representation; the handle is the "
-"surface."
+"(field 0) into the compiled type and the descriptor its exports carry, and "
+"the engine mints the struct by its type name + slot 0, sealing the frame "
+"there. It carries no public members — a user type cannot BE a future (the "
+"struct carries no user-visible contract to implement, and its only "
+"construction is the compiler's). The hidden frame is representation; the "
+"handle is the surface."
 msgstr ""
 
 #: src/reference/async.md:34
@@ -19753,7 +19752,7 @@ msgstr ""
 #: src/reference/embedding.md:123
 msgid ""
 "**mount the builtin surface** — the embedded `builtin` package; every unit "
-"is offered the engine's compiled surface;"
+"is offered the engine's compiled exports;"
 msgstr ""
 
 #: src/reference/embedding.md:125
@@ -20067,7 +20066,7 @@ msgid ""
 "engine's instantiation law read from the embedding side — a request the "
 "owner never saw in its own build still compiles, because the body's source "
 "is right there in the zip and instantiation is source-owned ([the "
-"compilation model](compilation-model.md)). There is no compiled surface to "
+"compilation model](compilation-model.md)). There are no compiled exports to "
 "bind and no template lane to miss."
 msgstr ""
 
@@ -20530,8 +20529,8 @@ msgstr ""
 
 #: src/reference/embedding.md:411
 msgid ""
-"Re-entrancy: a body may call `vm.call` on rut exports. Nested calls draw the "
-"same fuel pool; borrows held by the outer body are guarded ([value "
+"Re-entrancy: a body may call `vm.call` on rut entry points. Nested calls "
+"draw the same fuel pool; borrows held by the outer body are guarded ([value "
 "boundary](value-boundary.md))."
 msgstr ""
 
@@ -21541,10 +21540,10 @@ msgstr ""
 
 #: src/reference/host-fns.md:53
 msgid ""
-"The loader lowers the declared signatures into the mounted surface at load "
-"time; the compiler type-checks calls against them. A host pkg packs into a "
-"source zip like any dep — its `.d.rut` surface rides under `src/` ([source "
-"packages and the source zip](source-zip.md))."
+"The loader lowers the declared signatures into the mounted package's exports "
+"at load time; the compiler type-checks calls against them. A host pkg packs "
+"into a source zip like any dep — its `.d.rut` surface rides under `src/` "
+"([source packages and the source zip](source-zip.md))."
 msgstr ""
 
 #: src/reference/host-fns.md:58
@@ -22095,10 +22094,10 @@ msgstr ""
 
 #: src/reference/host-fns.md:364
 msgid ""
-"A body package's surface is derived from its source at consumer compile: the "
-"declarations are the source's own `pub` rows, and a consumer's use, member "
-"set, and types validate there. There is no separate compiled surface to "
-"drift from what compiles."
+"A body package's exports are derived from its source at consumer compile: "
+"the declarations are the source's own `pub` rows, and a consumer's use, "
+"member set, and types validate there. There are no separately compiled "
+"exports to drift from what compiles."
 msgstr ""
 
 #: src/reference/host-fns.md:368
@@ -22112,16 +22111,16 @@ msgstr ""
 msgid ""
 "Publishing is not encryption: a package is shared as source, and local names "
 "are visible by construction. What publishing guarantees is API discipline — "
-"the surface is the `pub` set."
+"the exports are the `pub` set."
 msgstr ""
 
 #: src/reference/host-fns.md:375
-msgid "Surface resolution during compilation"
+msgid "Exports resolution during compilation"
 msgstr ""
 
 #: src/reference/host-fns.md:377
 msgid ""
-"When module `M` uses package `p`, the compiler resolves `p`'s surface from "
+"When module `M` uses package `p`, the compiler resolves `p`'s exports from "
 "what the world mounted:"
 msgstr ""
 
@@ -22152,7 +22151,7 @@ msgstr ""
 msgid ""
 "The chat-bus plugin is the canonical walkthrough: a Rust server binds "
 "`server::subscribe`/`server::emit` over its own `EventBus` box, the plugin "
-"subscribes rut export names per topic, and every `emit` re-enters rut to "
+"subscribes rut `entry fn` names per topic, and every `emit` re-enters rut to "
 "format the wire line — see [03 — Plugin](../examples/03-plugin.md). For a "
 "full application host with mounted std packages and an async entry, see [06 "
 "— GitHub viewer CLI](../examples/06-github-viewer-cli.md)."
@@ -22792,8 +22791,8 @@ msgid ""
 "and no public constructor, every member is bodiless (`pub fn ..;`), and the "
 "compiler lowers each member. The layout is the engine's — the compiler "
 "synthesizes exactly one private `opaque` slot (field 0) into the compiled "
-"type and the carried surface, so the source shows no field. The engine mints "
-"each struct by its type name + slot 0."
+"type and the descriptor its exports carry, so the source shows no field. The "
+"engine mints each struct by its type name + slot 0."
 msgstr ""
 
 #: src/reference/stdlib.md:118
@@ -23812,7 +23811,7 @@ msgstr ""
 #: src/reference/stdlib.md:602
 msgid ""
 "`builtin` is auto-mounted — every compilation unit is offered the engine's "
-"own compiled surface, and the package name is reserved against user "
+"own compiled exports, and the package name is reserved against user "
 "packages. Float math needs no offer at all: the members live on the float "
 "primitives and the engine executes them ([the float math "
 "surface](#the-float-math-surface)). `futures` is an ordinary tree package: "
@@ -23884,7 +23883,7 @@ msgstr ""
 msgid "[The frontend](frontend.md)"
 msgstr ""
 
-#: src/reference/compilation-model.md:30 src/reference/module-binary.md:207
+#: src/reference/compilation-model.md:30 src/reference/module-binary.md:208
 msgid "check"
 msgstr ""
 
@@ -24014,17 +24013,17 @@ msgid ""
 msgstr ""
 
 #: src/reference/compilation-model.md:75
-msgid "The surface a consumer compiles against"
+msgid "The exports a consumer compiles against"
 msgstr ""
 
 #: src/reference/compilation-model.md:77
 msgid ""
-"A dependency's surface — exported names, signatures, types, interface and "
-"inherent-method rows — is derived from that dependency's source as part of "
+"A dependency's exports — exported names, signatures, types, interface and "
+"inherent-method rows — are derived from that dependency's source as part of "
 "the same compile. A consumer's `use` heads, member sets, and types validate "
 "at compile time; a missing member is a compile diagnostic, never a link or "
-"load surprise. There is no separate \"published surface\" to drift from what "
-"compiles: the source is the interface, and a source zip carries it."
+"load surprise. There are no separately published exports to drift from what "
+"compiles: the source is the truth, and a source zip carries it."
 msgstr ""
 
 #: src/reference/compilation-model.md:85
@@ -25076,7 +25075,7 @@ msgstr ""
 #: src/reference/compiler.md:127
 msgid ""
 "There is no splice lane and no `inline` flag left: **every module links**. A "
-"struct's methods cross on the surface's inherent rows (the ordinary call "
+"struct's methods cross on the exports' inherent rows (the ordinary call "
 "boundary — the `ink`\\-pattern packages over host rows compile like any "
 "other), and a generic export links owner-anchored, the way the section above "
 "describes. The swappable std packages (`ink`, `flow`, `json`, `strbuild`, "
@@ -25199,7 +25198,7 @@ msgid ""
 "futures](launched-futures.md)."
 msgstr ""
 
-#: src/reference/compiler.md:207 src/reference/module-binary.md:148
+#: src/reference/compiler.md:207 src/reference/module-binary.md:149
 msgid "Determinism"
 msgstr ""
 
@@ -25906,7 +25905,7 @@ msgid "// every IdentId in the program\n"
 msgstr ""
 
 #: src/reference/module-binary.md:21
-msgid "// exports, for using modules\n"
+msgid "// the module's exports, for using modules\n"
 msgstr ""
 
 #: src/reference/module-binary.md:22
@@ -25952,7 +25951,7 @@ msgid "// the code ([Typed bytecode](typed-bytecode.md))\n"
 msgstr ""
 
 #: src/reference/module-binary.md:32
-msgid "// host-callable names\n"
+msgid "// the entry fns — host-callable names\n"
 msgstr ""
 
 #: src/reference/module-binary.md:33
@@ -25973,11 +25972,12 @@ msgstr ""
 
 #: src/reference/module-binary.md:40
 msgid ""
-"The `Surface` is the export record — functions, constants, types, interface "
-"declarations, inherent method surfaces, and the names `builtin` publishes. "
-"It is how a _using_ module binds a _used_ module's members at compile time, "
-"and it is part of the wire format too — the surface section rides after "
-"`exports`, and decode validates every row against the tables above it."
+"The `ModuleExports` is the export record — functions, constants, types, "
+"interface declarations, inherent-method rows, and the names `builtin` "
+"publishes. It is how a _using_ module binds a _used_ module's members at "
+"compile time, and it is part of the wire format too — the exports section "
+"rides after `entry_points`, and decode validates every row against the "
+"tables above it."
 msgstr ""
 
 #: src/reference/module-binary.md:47
@@ -26010,10 +26010,10 @@ msgid ""
 "sparse\n"
 "        consts: u32 count, then tag + payload (below)\n"
 "        funcs: u32 count, then per func (below)\n"
-"        exports: u32 count, then (name: IdentId, func: u32) pairs\n"
+"        entry points: u32 count, then (name: IdentId, func: u32) pairs\n"
 "        instantiation ledger: type rows, then fn identities   # below\n"
-"        surface: funcs, consts, types + scope blocks + type\n"
-"                 exports, interface decls, inherent method surfaces,\n"
+"        exports: funcs, consts, types + scope blocks + type\n"
+"                 exports, interface decls, inherent-method rows,\n"
 "                 the native rows   # below\n"
 "        templates: window first fid, window end (exclusive), then\n"
 "                 u32 count, then per row (below)   # template bodies ride "
@@ -26023,7 +26023,7 @@ msgstr ""
 
 #: src/reference/module-binary.md:77
 msgid ""
-"**Templates (instantiation-independent bodies)**: after the surface, the "
+"**Templates (instantiation-independent bodies)**: after the exports, the "
 "wire carries the template window — `template_first_fid` and "
 "`template_end_fid` (every func in `[first, end)` is template-derived; the "
 "end is WIRE, not implicit, because a compile that materializes "
@@ -26043,28 +26043,28 @@ msgstr ""
 #: src/reference/module-binary.md:94
 msgid ""
 "**Name table.** Names are interner ids everywhere — type names, field names, "
-"enum members, interface/method names, function names, exports. The binary "
-"carries only the interner's _non-well-known tail_; the fixed well-known "
-"prefix (`self`, `nil`, the primitive members, the primitives, …) is implied "
-"by the format. Decoding rebuilds the interner, so a decoded program is "
-"self-contained; at link, each module's tail merges into the linked program's "
-"table with the same rebase the type ids get."
+"enum members, interface/method names, function names, entry points. The "
+"binary carries only the interner's _non-well-known tail_; the fixed "
+"well-known prefix (`self`, `nil`, the primitive members, the primitives, …) "
+"is implied by the format. Decoding rebuilds the interner, so a decoded "
+"program is self-contained; at link, each module's tail merges into the "
+"linked program's table with the same rebase the type ids get."
 msgstr ""
 
-#: src/reference/module-binary.md:101
+#: src/reference/module-binary.md:102
 msgid ""
 "**Type kinds** encode as a one-byte tag: nil, primitives, `str`, `bytes`, "
 "arrays, enums (member + value pairs), records (field table), interface "
 "objects, `opaque`, fn types, `?T`, trace, `Weak<T>`."
 msgstr ""
 
-#: src/reference/module-binary.md:104
+#: src/reference/module-binary.md:105
 msgid ""
 "**Const tags**: `0` i64, `1` f64, `2` bool, `4` str, `5` type id. Retired "
 "tags fail decode loudly rather than being reinterpreted."
 msgstr ""
 
-#: src/reference/module-binary.md:106
+#: src/reference/module-binary.md:107
 msgid ""
 "**Funcs** serialize in full: name, param/ret types (the one-signature law: a "
 "method's `params[0]` IS the receiver), capture count, the typed register "
@@ -26073,7 +26073,7 @@ msgid ""
 "is a bodyless thunk."
 msgstr ""
 
-#: src/reference/module-binary.md:111
+#: src/reference/module-binary.md:112
 msgid ""
 "**Instantiation ledger**: the owner-anchored identity of every instantiation "
 "the program compiled — type rows `(owner, decl, arguments, type id)` first, "
@@ -26081,34 +26081,34 @@ msgid ""
 "Instantiation is owned by the declaring package, and link unifies rows "
 "sharing a key into ONE program-wide row; a consumer resolves its requests "
 "against the linked program's ledger. Type exports carry their generic "
-"parameter lists beside this (see the surface below)."
+"parameter lists beside this (see the exports below)."
 msgstr ""
 
-#: src/reference/module-binary.md:119
+#: src/reference/module-binary.md:120
 msgid ""
-"**Surface**: the exported surface rides after `exports` — funcs (module rows "
+"**Exports**: the exports ride after `entry_points` — funcs (module rows "
 "spelled mod-qualified, with their async/host rows; v27 adds a `pub use` "
 "re-export row's DECLARING-unit scope tag for a fn and an owner tag for a "
 "generic fn / type, so the consumer binds the re-export like any of the "
 "exporter's own exports), consts, the carried type descriptors + scope blocks "
 "+ type exports (generic exports carry their parameter names in order and "
 "their declared impl rows — interface-object rows the exporter could cross), "
-"interface declarations (`SurfaceIface` — every module publishes the "
+"interface declarations (`ExportedIface` — every module publishes the "
 "interfaces it declares, its members carrying the full signatures (the "
 "one-signature law: a receiver member's `params[0]` IS the receiver — the "
 "interface's own object type — plus the `async` flag; a consumer links them "
-"into one merged table), the inherent method surfaces (the linkable-classes "
+"into one merged table), the inherent-method rows (the linkable-classes "
 "phase's one row per struct with methods), and the native rows with their "
 "ambient bits. The wire also carries the program's declared `type_impls` "
 "pairs — a type implements an interface only by being in that table, so the "
-"surface's impl rows and the linked table are the declaration, never an "
+"exports' impl rows and the linked table are the declaration, never an "
 "interface-registration side channel. Names are ids into the name table "
 "above; decode rejects any id its tables cannot resolve. The inherent method "
 "rows spell the full signature too — a receiver member's `params[0]` IS the "
 "receiver (the struct's self row, or the `#Self` placeholder for a generic)."
 msgstr ""
 
-#: src/reference/module-binary.md:143
+#: src/reference/module-binary.md:144
 msgid ""
 "**Versioning policy**: the version `u32` must equal the toolchain's exactly "
 "— there is no migration or best-effort decode. A byte that changes "
@@ -26116,7 +26116,7 @@ msgid ""
 "refused with the standard version error."
 msgstr ""
 
-#: src/reference/module-binary.md:150
+#: src/reference/module-binary.md:151
 msgid ""
 "Same AST + same dependency versions + same compiler version ⇒ byte-identical "
 "bytes. Serialization order is fixed (mount order, manifest order, pool "
@@ -26126,11 +26126,11 @@ msgid ""
 "symbolication](diagnostics.md))."
 msgstr ""
 
-#: src/reference/module-binary.md:157
+#: src/reference/module-binary.md:158
 msgid "Symbolication data in the value"
 msgstr ""
 
-#: src/reference/module-binary.md:159
+#: src/reference/module-binary.md:160
 msgid ""
 "The symbolication data rides in every function: the `spans` table (pc → byte "
 "offset) and the parallel `pos` table (pc → line/col). A build that skips "
@@ -26138,7 +26138,7 @@ msgid ""
 "degrading to pc-only text. Names ride the interner."
 msgstr ""
 
-#: src/reference/module-binary.md:164
+#: src/reference/module-binary.md:165
 msgid ""
 "Both halves are format-legal encodings, not special cases: tail strings are "
 "opaque to the format, and `0`/empty `pos` is a documented stripped encoding "
@@ -26149,11 +26149,11 @@ msgid ""
 "symbolication](diagnostics.md))."
 msgstr ""
 
-#: src/reference/module-binary.md:172
+#: src/reference/module-binary.md:173
 msgid "Type ids at rest and at link"
 msgstr ""
 
-#: src/reference/module-binary.md:174
+#: src/reference/module-binary.md:175
 msgid ""
 "Type ids are program-global in a linked binary only because **link** already "
 "rebased them. At rest (per module, pre-link) ids are module-local; the boot "
@@ -26164,7 +26164,7 @@ msgid ""
 "everything else."
 msgstr ""
 
-#: src/reference/module-binary.md:182
+#: src/reference/module-binary.md:183
 msgid ""
 "The raw type-id values are `u32`, comparable, and unique per _instantiated_ "
 "type within a VM run: `[f32]` ≠ `[f64]`, `[?i32]` ≠ `[i32]` (the element "
@@ -26172,11 +26172,11 @@ msgid ""
 "identity is assigned at link ([Reified types and layout](reified-types.md))."
 msgstr ""
 
-#: src/reference/module-binary.md:188
+#: src/reference/module-binary.md:189
 msgid "Interface and vtable tables"
 msgstr ""
 
-#: src/reference/module-binary.md:190
+#: src/reference/module-binary.md:191
 msgid ""
 "Interfaces serialize with their member signatures; interface ids merge by "
 "name at link — an interface imported in one module and declared in another "
@@ -26184,7 +26184,7 @@ msgid ""
 "same global table."
 msgstr ""
 
-#: src/reference/module-binary.md:194
+#: src/reference/module-binary.md:195
 msgid ""
 "Interface-member slots are a global table of `(iface, member)` pairs; "
 "vtables are per-type sparse maps slot → function id, merged at link. The "
@@ -26195,88 +26195,88 @@ msgid ""
 "layout](reified-types.md))."
 msgstr ""
 
-#: src/reference/module-binary.md:202
+#: src/reference/module-binary.md:203
 msgid "Verification (load time)"
 msgstr ""
 
-#: src/reference/module-binary.md:204
+#: src/reference/module-binary.md:205
 msgid ""
 "Before any code executes, the verifier re-checks every function in the "
 "binary:"
 msgstr ""
 
-#: src/reference/module-binary.md:207
+#: src/reference/module-binary.md:208
 msgid "rule"
 msgstr ""
 
-#: src/reference/module-binary.md:209
+#: src/reference/module-binary.md:210
 msgid "register range"
 msgstr ""
 
-#: src/reference/module-binary.md:209
+#: src/reference/module-binary.md:210
 msgid ""
 "every register operand \\< the function's register-file size; `NOREG` legal "
 "only where an optional operand is defined"
 msgstr ""
 
-#: src/reference/module-binary.md:210
+#: src/reference/module-binary.md:211
 msgid "pool spans"
 msgstr ""
 
-#: src/reference/module-binary.md:210
+#: src/reference/module-binary.md:211
 msgid ""
 "every `(off, argc)` span lands inside its function's `argv` / `labels` pool"
 msgstr ""
 
-#: src/reference/module-binary.md:211
+#: src/reference/module-binary.md:212
 msgid "type operands"
 msgstr ""
 
-#: src/reference/module-binary.md:211
+#: src/reference/module-binary.md:212
 msgid "every type id names a row of the type table"
 msgstr ""
 
-#: src/reference/module-binary.md:212
+#: src/reference/module-binary.md:213
 msgid "jump targets"
 msgstr ""
 
-#: src/reference/module-binary.md:212
+#: src/reference/module-binary.md:213
 msgid "every `jmp`/`br`/`brtable` target is in range"
 msgstr ""
 
-#: src/reference/module-binary.md:213
+#: src/reference/module-binary.md:214
 msgid "call arity"
 msgstr ""
 
-#: src/reference/module-binary.md:213
+#: src/reference/module-binary.md:214
 msgid "call argument counts match the callee's declared signature"
 msgstr ""
 
-#: src/reference/module-binary.md:214
+#: src/reference/module-binary.md:215
 msgid "enum members"
 msgstr ""
 
-#: src/reference/module-binary.md:214
+#: src/reference/module-binary.md:215
 msgid "`EnumNew` member indices in range, target actually an enum"
 msgstr ""
 
-#: src/reference/module-binary.md:215
+#: src/reference/module-binary.md:216
 msgid "interface slots"
 msgstr ""
 
-#: src/reference/module-binary.md:215
+#: src/reference/module-binary.md:216
 msgid "`CallI` slot ids name a row of the global iface-slot table"
 msgstr ""
 
-#: src/reference/module-binary.md:216
+#: src/reference/module-binary.md:217
 msgid "host thunks"
 msgstr ""
 
-#: src/reference/module-binary.md:216
+#: src/reference/module-binary.md:217
 msgid "bodyless functions are skipped (nothing to verify)"
 msgstr ""
 
-#: src/reference/module-binary.md:218
+#: src/reference/module-binary.md:219
 msgid ""
 "A failed verification is a **load error** naming the module and function — "
 "`function name (#i): op @pc: message`. Corrupted values never execute. "
@@ -26285,17 +26285,17 @@ msgid ""
 "misbehaving at runtime."
 msgstr ""
 
-#: src/reference/module-binary.md:224
+#: src/reference/module-binary.md:225
 msgid "The constant pool and load-time expressions"
 msgstr ""
 
-#: src/reference/module-binary.md:226
+#: src/reference/module-binary.md:227
 msgid ""
 "Module-level `const` initializers must be **load-time literals** — the "
 "checker accepts an `Int`, `Float`, `Str`, or `Bool` literal only:"
 msgstr ""
 
-#: src/reference/module-binary.md:233
+#: src/reference/module-binary.md:234
 msgid ""
 "An operator, an enum member, a record literal, an array literal, or `[v; n]` "
 "is refused there; a call to a user function is the same compile error — "
@@ -26303,7 +26303,7 @@ msgid ""
 "constant-pool entry at emit."
 msgstr ""
 
-#: src/reference/module-binary.md:239
+#: src/reference/module-binary.md:240
 msgid ""
 "`__builtin_typeof T`, wherever it is spelled (the engine package (`builtin`) "
 "only), never executes: it folds to a constant from the type table. `debug` "
@@ -26311,18 +26311,18 @@ msgid ""
 "traces, and symbolication](diagnostics.md)."
 msgstr ""
 
-#: src/reference/module-binary.md:244
+#: src/reference/module-binary.md:245
 msgid "What is not here"
 msgstr ""
 
-#: src/reference/module-binary.md:246
+#: src/reference/module-binary.md:247
 msgid ""
 "A `.d.rut` declaration surface does not produce a compiled program — it has "
 "no bodies, so it compiles to a signature surface only ([Host fns and "
 "declaration files](host-fns.md))."
 msgstr ""
 
-#: src/reference/module-binary.md:250
+#: src/reference/module-binary.md:251
 msgid ""
 "Nor is this format a thing a package publishes. A package is shared as "
 "source — a directory or a [source zip](source-zip.md) — and the consumer "
@@ -27810,7 +27810,7 @@ msgstr ""
 #: src/reference/project-structure.md:121
 msgid ""
 "**`builtin` needs no `deps` row** — every compilation unit is offered the "
-"engine's compiled surface unconditionally, and the package name is reserved "
+"engine's compiled exports unconditionally, and the package name is reserved "
 "against user manifests ([builtin and the swappable packages](stdlib.md)). "
 "Every name still requires `use builtin::{ .. };` per [builtin and the "
 "swappable packages](stdlib.md)."
@@ -27998,7 +27998,7 @@ msgstr ""
 #: src/reference/project-structure.md:288
 msgid ""
 "rut structs over host rows (published compiled — methods cross on the "
-"surface's inherent rows)"
+"exports' inherent rows)"
 msgstr ""
 
 #: src/reference/project-structure.md:289
@@ -28367,7 +28367,7 @@ msgstr ""
 #: src/reference/dependency-kinds.md:205
 msgid ""
 "— and there is no ambient tier. `builtin` rides unconditionally (the graph "
-"threads the engine's compiled surface into every unit, and the resolver "
+"threads the engine's compiled exports into every unit, and the resolver "
 "passes the `builtin` head without a row); every other head must be the "
 "consumer's own declaration. Over-declaring stays legal — the law bounds uses "
 "by declarations, never declarations by uses — so a row naming a head the "
@@ -28506,9 +28506,9 @@ msgstr ""
 
 #: src/reference/dependency-kinds.md:303
 msgid ""
-"**Declared conformance travels on the surface.** A consumer's own types "
+"**Declared conformance travels on the exports.** A consumer's own types "
 "implement json's interfaces by naming them on their own heads; a used type's "
-"exported `impl` rows cross with the surface, so the consumer's boundary can "
+"exported `impl` rows cross with the exports, so the consumer's boundary can "
 "read a declared conformance whether the interface came from a path row or a "
 "packed source zip. A package-local (`pub(pkg)` member) conformance does not "
 "cross."
@@ -29426,7 +29426,7 @@ msgstr ""
 
 #: src/reference/glossary.md:12
 msgid ""
-"a package's compiled binary (`mod.rutc`): bodies + surface — the linking "
+"a package's compiled binary (`mod.rutc`): bodies + its exports — the linking "
 "truth ([Module binary and verification](module-binary.md))"
 msgstr ""
 
@@ -29593,13 +29593,13 @@ msgid ""
 msgstr ""
 
 #: src/reference/glossary.md:49
-msgid "Delta 2 — surface validation at compile"
+msgid "Delta 2 — export validation at compile"
 msgstr ""
 
 #: src/reference/glossary.md:51
 msgid ""
 "A consumer compiles against an archive without its source: the consumer's "
-"**compile** stage reads the object's **surface** — exported names, "
+"**compile** stage reads the object's **exports** — exported names, "
 "signatures, types — the way rustc reads a dependency's metadata. `use` "
 "heads, member sets, and types validate at consumer compile time; a missing "
 "member is a compile diagnostic, never a link or load surprise ([The compiler "

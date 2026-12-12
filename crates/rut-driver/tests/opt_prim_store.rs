@@ -532,11 +532,11 @@ fn version_gate_rejects_stale_artifacts() {
     // vtables (the v14 interim carried the surface decl-only and had
     // no such section, so stale artifacts are refused rather than
     // misread); v16 is surfaces on the wire — the encoded program
-    // carries its full exported surface after the main tables
+    // carries its full exports after the main tables
     // (namespace, fns, consts, types + scope blocks + type exports,
     // native rows with their ambient bits, and the reserved
     // inherent-impl table): a declared-surface change, and stale v15
-    // artifacts carry no surface section at all;
+    // artifacts carry no exports section at all;
     // v17 was owner-anchored instantiation — type exports carry their
     // generic parameter lists and the program carries the
     // instantiation ledger (type rows + fn identities keyed by
@@ -548,18 +548,18 @@ fn version_gate_rejects_stale_artifacts() {
     // `Nat::StrBuf*` rows — every later nat's tag shifts down); v20
     // closes the async structs (`Future`/`RunContext` became CLOSED
     // builtin structs and `Iterable`/`Disposal` the bracket markers,
-    // and the inherent-method surface rows gained the
+    // and the inherent-method rows gained the
     // designated-slot marker byte — a stale v19 artifact misparses the
     // first marked method row); v21 is the structural-interfaces fork —
-    // the trait tables leave the wire (`SurfaceImpl` rows and the
-    // native-trait name table are gone; `SurfaceIface` crosses
+    // the trait tables leave the wire (`ExportedImpl` rows and the
+    // native-trait name table are gone; `ExportedIface` crosses
     // interface decls, the program carries `ifaces`/`iface_slots`);
     // v22 is the templates section — generic bodies ride the binary
-    // (first fid + the template index after the surface; the riding
+    // (first fid + the template index after the exports; the riding
     // law is dead), so stale v21 artifacts refuse at the gate; v23 is
     // the legacy-tables cut — the retired `WELL_KNOWN` rows and the
     // reserved boot shells are removed, ids renumbered dense, and the
-    // surface section drops the namespace head's filler byte; v24 is
+    // exports section drops the namespace head's filler byte; v24 is
     // the field dial — every `Data` row's fields gain one vis tag byte
     // (the member-vis field plan's Act 1: the carried rows answer the
     // `.field` gate for a record this unit holds no decl for); v25 is
@@ -568,17 +568,18 @@ fn version_gate_rejects_stale_artifacts() {
     // row shifts every non-boot dense id and stale v24 artifacts
     // misalign under the new boot line; v26 is one block per scope —
     // a scope's type block registers ONCE in a table
-    // (`TypeTable::use_block` no longer appends a later surface's
-    // re-shipped copy of an already-registered scope). A surface built
+    // (`TypeTable::use_block` no longer appends a later export
+    // record's re-shipped copy of an already-registered scope). Exports
+    // built
     // under the fix carries one copy of every carried block, so a
     // consumer may read each block as running from its base to the
-    // next base. A v25 surface still carries the stale copies BETWEEN
+    // next base. A v25 export record still carries the stale copies BETWEEN
     // two live bases; the consumer attributes them to the scope below,
     // a structural spelling (`intern`) then leaves the table through
     // the wrong scope, and the VM dies at boot on an out-of-range type
     // id. Refused with the standard version error; the recipe is a
     // recompile from source through the compile door (a stale artifact
-    // never loads — the source is the only input); v27 is a re-export is a surface row — the surface's fn
+    // never loads — the source is the only input); v27 is a re-export is an export row — the exports' fn
     // rows gain a declaring-unit scope tag and its type / generic-fn
     // rows gain an owner tag, so a `pub use` re-export binds like any
     // of the exporter's exports (a v26 row has no tag bytes: the
@@ -591,18 +592,18 @@ fn version_gate_rejects_stale_artifacts() {
     // vocabulary crosses; v29 carries the one-sequence bump (`[T]` grows
     // in place: `Nat::ArrPush`/`Nat::ArrPop` append after
     // `DecodeUtf8Lossy`), the map kind (`TyKind::Map { key, val }` at
-    // kind tag 20), AND the declared-conformance law — surface impl
+    // kind tag 20), AND the declared-conformance law — export impl
     // rows, iface receiver/async flags, the `type_impls` pair table;
-    // v30 is the one-record law — the surface type row drops its
+    // v30 is the one-record law — the type export row drops its
     // `is_class` byte; v31 is the marker cut — `[iterable]` and
-    // `[constructor]` are withdrawn (the surface rows' marker byte
+    // `[constructor]` are withdrawn (the export rows' marker byte
     // keeps its shape but its closed set is {0, 1}, and the retired
     // marker words leave `WELL_KNOWN`, survivors renumbered dense);
     // v32 is the type question's one spelling — the `type_id<T>()`
     // call and the `is` keyword die (their well-known rows leave the
     // table, `typeid`/`typeof` append, and the probe opcodes 39/40
     // are withdrawn — the v12 precedent)
-    // v33 is the one-construction law — the surface type row drops its
+    // v33 is the one-construction law — the type export row drops its
     // `newtype` byte (the positional one-field decl is gone; no call form
     // exists — construction is a struct method or a record literal)
     // v34 is the const field law — each `Data` field row gains one byte
@@ -627,14 +628,14 @@ fn version_gate_rejects_stale_artifacts() {
     // decode two rows off); v38 is the manifest gate's origin marker —
     // the three re-export row kinds gain one bool (`gated_origin`),
     // so a v37 artifact's rows decode without the bit; v39 is the
-    // intrinsic surface byte — each `SurfaceFn` row gains one linkage
-    // byte at its tail (after `gated_origin`), each `SurfaceType` row
+    // export-row linkage byte — each `ExportedFn` row gains one
+    // linkage byte at its tail (after `gated_origin`), each `ExportedType` row
     // one at its tail, so a v38 row decodes the byte as the next row's
     // first byte; v40 is the kind law — `TyKind` gains `AsyncFrame` at
     // kind tag 21 and `Data` is renamed `Struct` (tag 8 byte-for-byte)
     assert_eq!(
         VERSION, 40,
-        "the kind law owns this VERSION bump (v39 is the intrinsic surface byte)"
+        "the kind law owns this VERSION bump (v39 is the export-row linkage byte)"
     );
     let out = compiled(
         "gate",

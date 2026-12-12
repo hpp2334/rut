@@ -21,7 +21,7 @@ use rut_vm::{Opaque, OpaqueRef, Trap, TrapKind};
 /// state lives here; the host fns reach it only through the `with`/
 /// `with_mut` guards, so no host state is captured in closures at all.
 struct EventBus {
-    subscriptions: HashMap<String, String>, // topic -> rut export name
+    subscriptions: HashMap<String, String>, // topic -> rut `entry fn` name
     lines: Vec<String>,                     // the transcript, in order
     emits: u64,
     renders: u64, // nested vm.call count — the re-entrancy proof

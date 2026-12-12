@@ -2453,10 +2453,10 @@ fn qualified_tail_caret_past_the_name_still_answers_the_member() {
 
 both_uri_shapes! {
 #[test]
-fn a_deps_module_const_crosses_no_surface_in_hover() {
-    // law 6 / F40: the compiler refuses a module const across a package
-    // surface ("a module const does not cross package surfaces; it binds
-    // only inside its own package" — `program.rs`), so the editor
+fn a_deps_module_const_crosses_no_package_in_hover() {
+    // law 6 / F40: the compiler refuses a module const across packages
+    // ("a module const does not cross packages; it binds only inside
+    // its own package" — `program.rs`), so the editor
     // answers none: the file scope's cross-package sweep keeps only
     // files of the asking file's own package. The `pub` fn beside it
     // is the control — fns DO cross, the fix is the let sweep.

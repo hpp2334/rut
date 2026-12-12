@@ -533,10 +533,10 @@ entry fn main() -> nil {
 
 #[test]
 fn crossed_async_runs_through_the_kit_wrapper() {
-    // criterion 2: a `pub async fn` crossing a package surface goes
+    // criterion 2: a `pub async fn` crossing packages goes
     // through the KIT's async wrapper. The exporter materializes the
     // crossing eagerly — the woven body roots like every `pub fn` and
-    // the surface row (real `is_async`, ANSWER ret) carries the
+    // the export row (real `is_async`, ANSWER ret) carries the
     // `#start@fetch` wrapper as `local` — so the importer's call is
     // the ordinary cross-package Call into the wrapper, and only the
     // wrapper-driven weave can produce the observed answer: the log

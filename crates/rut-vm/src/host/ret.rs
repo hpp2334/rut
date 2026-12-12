@@ -23,7 +23,7 @@ use crate::host::Opaque;
 use crate::host::Value;
 
 /// A rut → Rust conversion: read a slot under its declared type.
-/// `declared` is program-relative (the export's/field's own id), so the
+/// `declared` is program-relative (the entry point's/field's own id), so the
 /// check catches an embedder passing the wrong Rust shape — a trap naming
 /// both sides, never UB.
 pub trait Ret: Sized {

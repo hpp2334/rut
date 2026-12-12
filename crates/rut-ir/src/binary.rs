@@ -74,36 +74,36 @@ pub enum ConstVal {
     TypeId(TypeId),
 }
 
-/// The declaration's linkage as it crosses a surface (v39). `Plain` is
+/// The declaration's linkage as it rides an export row (v39). `Plain` is
 /// an ordinary source declaration; `Host` is the embedder's linkage
 /// (`host.is_some()` still marks the registration row); `Intrinsic` is
 /// the engine's — the declaring package implements it and the consumer
 /// lowers the call site from this flag.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SurfaceLinkage {
+pub enum Linkage {
     Plain = 0,
     Host = 1,
     Intrinsic = 2,
 }
 
-impl SurfaceLinkage {
+impl Linkage {
     /// The wire byte's meaning; a bad tag is a decode error.
-    pub fn from_tag(t: u8) -> Option<SurfaceLinkage> {
+    pub fn from_tag(t: u8) -> Option<Linkage> {
         match t {
-            0 => Some(SurfaceLinkage::Plain),
-            1 => Some(SurfaceLinkage::Host),
-            2 => Some(SurfaceLinkage::Intrinsic),
+            0 => Some(Linkage::Plain),
+            1 => Some(Linkage::Host),
+            2 => Some(Linkage::Intrinsic),
             _ => None,
         }
     }
 }
 
-/// One exported function in a module's surface: the usable name, its
+/// One exported function in a module's exports: the usable name, its
 /// signature, and its module-local id. Names are
-/// [`IdentId`]s into the surface's own [`Surface::names`] interner — a
-/// surface is self-contained and crosses modules intact.
+/// [`IdentId`]s into the exports' own [`ModuleExports::names`] interner —
+/// the exports are self-contained and cross modules intact.
 #[derive(Clone, Debug, PartialEq)]
-pub struct SurfaceFn {
+pub struct ExportedFn {
     pub name: IdentId,
     pub params: Vec<TypeId>,
     pub ret: TypeId,
@@ -121,7 +121,7 @@ pub struct SurfaceFn {
     /// only); regular fn exports never cross async.
     pub is_async: bool,
     /// the row's registration name (`<scope>::<name>`, an
-    /// [`Interner`] id into THIS surface) — decl/native modules only.
+    /// [`Interner`] id into these exports) — decl/native modules only.
     /// The compiler derives the minted row family's host ids from it,
     /// so the embedder's `register_async!` names stay the one source
     /// of truth. `None` on ordinary fn exports.
@@ -139,15 +139,15 @@ pub struct SurfaceFn {
     /// whatever spelling imports it). False on every other row.
     pub gated_origin: bool,
     /// the declaration's linkage (v39) — `Intrinsic` marks the engine's
-    /// bodyless surface rows; the consumer lowers them from the table.
-    pub linkage: SurfaceLinkage,
+    /// bodyless export rows; the consumer lowers them from the table.
+    pub linkage: Linkage,
 }
 
-/// One exported constant in a module's surface — core's `math::PI` and
+/// One exported constant in a module's exports — core's `math::PI` and
 /// friends. `bits` is the raw scalar payload (f64 bits, i64 bits, …) the
 /// using module materializes with `ConstRaw`.
 #[derive(Clone, Debug, PartialEq)]
-pub struct SurfaceConst {
+pub struct ExportedConst {
     pub name: IdentId,
     pub ty: TypeId,
     pub bits: u64,
@@ -155,7 +155,7 @@ pub struct SurfaceConst {
 
 /// One exported type: its usable name and module-local id.
 #[derive(Clone, Debug, PartialEq)]
-pub struct SurfaceType {
+pub struct ExportedType {
     pub name: IdentId,
     /// local id within the exporter's own type block
     pub local: u32,
@@ -185,13 +185,13 @@ pub struct SurfaceType {
     /// (the stated contract — the consumer proves nothing structurally)
     pub impls: Vec<TypeId>,
     /// the re-export's ORIGIN is the declaring pkg's manifest-gated
-    /// surface (`core::reflect`) — the same origin law [`SurfaceFn`]'s
+    /// surface (`core::reflect`) — the same origin law [`ExportedFn`]'s
     /// `gated_origin` spells; the importing unit binds the row only
     /// when its OWN manifest declares the capability.
     pub gated_origin: bool,
     /// the declaration's linkage (v39) — a type's members inherit it;
     /// `Intrinsic` types carry the engine's private hidden slot.
-    pub linkage: SurfaceLinkage,
+    pub linkage: Linkage,
 }
 
 /// One exported trait declaration (trait impls may live in
@@ -201,7 +201,7 @@ pub struct SurfaceType {
 /// key `TyKind::IfaceObj` ids inside carried type descriptors resolve
 /// under.
 #[derive(Clone, Debug, PartialEq)]
-pub struct SurfaceIface {
+pub struct ExportedIface {
     /// the exporter's trait-table index
     pub local: u32,
     pub name: IdentId,
@@ -215,7 +215,7 @@ pub struct SurfaceIface {
     pub methods: Vec<IfaceMethod>,
 }
 
-/// One exported struct's inherent method surface (the linkable-classes
+/// One exported struct's inherent-method rows (the linkable-classes
 /// phase): `(struct row → method name → fn local + signature)`. The
 /// struct row is packed in the exporter's table — a plain struct's own
 /// row, a generic struct's TEMPLATE row (signatures spell the
@@ -226,17 +226,17 @@ pub struct SurfaceIface {
 /// the receiver (the struct's self row: the struct's own row, or the
 /// `#Self` placeholder for a generic).
 #[derive(Clone, Debug, PartialEq)]
-pub struct SurfaceInherent {
+pub struct ExportedInherent {
     /// the struct's type id, packed in the exporter's table
     pub target: TypeId,
     /// the methods: the full signature (receiver included when the
     /// member bears `self`), return, fn local
-    pub methods: Vec<SurfaceMethod>,
+    pub methods: Vec<ExportedMethod>,
 }
 
-/// One inherent method row of [`SurfaceInherent`].
+/// One inherent method row of [`ExportedInherent`].
 #[derive(Clone, Debug, PartialEq)]
-pub struct SurfaceMethod {
+pub struct ExportedMethod {
     pub name: IdentId,
     /// the full signature — a receiver member's `params[0]` IS the
     /// receiver
@@ -259,7 +259,7 @@ pub struct SurfaceMethod {
     pub marker: u8,
 }
 
-/// The marker wire codes of [`SurfaceMethod::marker`].
+/// The marker wire codes of [`ExportedMethod::marker`].
 pub const MARKER_NONE: u8 = 0;
 pub const MARKER_DISPOSAL: u8 = 1;
 
@@ -270,7 +270,7 @@ pub const MARKER_DISPOSAL: u8 = 1;
 /// consumer mints the mirror instantiation and requests the body from
 /// the owner, exactly like a generic struct's methods.
 #[derive(Clone, Debug, PartialEq)]
-pub struct SurfaceGenericFn {
+pub struct ExportedGenericFn {
     pub name: IdentId,
     /// the generic parameters, in declaration order
     pub params: Vec<IdentId>,
@@ -283,7 +283,7 @@ pub struct SurfaceGenericFn {
     /// re-exporter names the unit that compiled the template.
     pub owner: Option<IdentId>,
     /// the re-export's ORIGIN is the declaring pkg's manifest-gated
-    /// surface (`core::reflect`) — the same origin law [`SurfaceFn`]'s
+    /// surface (`core::reflect`) — the same origin law [`ExportedFn`]'s
     /// `gated_origin` spells; the importing unit binds the row only
     /// when its OWN manifest declares the capability.
     pub gated_origin: bool,
@@ -334,36 +334,38 @@ pub struct TemplateStub {
     pub member: IdentId,
 }
 
-/// The usable surface a module publishes.
-/// Names are [`IdentId`]s into the surface's own [`Surface::names`]
-/// interner — including the names inside the carried [`RutType`]
-/// descriptors — so a surface crosses modules without a lookup context.
+/// The exports a module publishes — its export record: the exported
+/// rows and the carried type descriptors a using module binds against.
+/// Names are [`IdentId`]s into the exports' own
+/// [`ModuleExports::names`] interner — including the names inside the
+/// carried [`RutType`] descriptors — so exports cross modules without
+/// a lookup context.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Surface {
-    /// the name context for every name in this surface (including
+pub struct ModuleExports {
+    /// the name context for every name in these exports (including
     /// `types`' descriptors); starts with the well-known table
     pub names: Interner,
-    pub funcs: Vec<SurfaceFn>,
+    pub funcs: Vec<ExportedFn>,
     /// exported constants (a lib's `pub const` literal rows — core's
     /// `math`; host surfaces carry none)
-    pub consts: Vec<SurfaceConst>,
+    pub consts: Vec<ExportedConst>,
     /// the exporter's non-boot type descriptors, verbatim; ids inside are
     /// packed with the exporter's scope
     pub types: Vec<crate::types::RutType>,
     /// scope -> local offset inside `types` for each block it carries
     pub scope_blocks: Vec<(crate::id::ScopeId, u32)>,
     /// exported (pub) type names
-    pub type_exports: Vec<SurfaceType>,
+    pub type_exports: Vec<ExportedType>,
     /// exported GENERIC fns (the linkable-classes phase): names +
     /// placeholder signatures — the bodies ride the owner-side request
     /// machinery
-    pub fn_generics: Vec<SurfaceGenericFn>,
+    pub fn_generics: Vec<ExportedGenericFn>,
     /// declared trait declarations (non-generic)
-    pub ifaces: Vec<SurfaceIface>,
-    /// inherent method surfaces (the linkable-classes phase): one row
+    pub ifaces: Vec<ExportedIface>,
+    /// inherent-method rows (the linkable-classes phase): one row
     /// per struct with methods — populated since the phase that retired
     /// source-inlining
-    pub inherents: Vec<SurfaceInherent>,
+    pub inherents: Vec<ExportedInherent>,
 }
 
 /// The integer primitives' numeric-method lowering table: `(receiver
@@ -638,14 +640,16 @@ pub struct Program {
     /// the module's stable scope; `0` if unset
     pub scope: crate::id::ScopeId,
     /// the name context for every [`IdentId`] in this program — type
-    /// names, field names, trait/method names, function names, exports,
-    /// and the in-memory [`Surface`]. Self-contained: a decoded
-    /// program rebuilds it from the binary's name table.
+    /// names, field names, trait/method names, function names, entry
+    /// points, and the in-memory [`ModuleExports`]. Self-contained: a
+    /// decoded program rebuilds it from the binary's name table.
     pub interner: Interner,
-    /// exported surface, for using modules — on the wire since v16
+    /// the module's exports, for using modules — on the wire since v16
     /// (names are ids into this program's interner, and a decoded
-    /// surface shares the rebuilt table)
-    pub surface: Surface,
+    /// `ModuleExports` shares the rebuilt table). A `Program` is one
+    /// compiled unit and these are that unit's exports; the linked
+    /// program carries the merged exports of every unit (`link.rs`).
+    pub exports: ModuleExports,
     pub types: TypeTable,
     pub ifaces: Vec<IfaceDesc>,
     /// global trait-method slots: (trait id, method index)
@@ -662,7 +666,10 @@ pub struct Program {
     pub disposal_impls: Vec<Option<u32>>,
     pub consts: Vec<ConstVal>,
     pub funcs: Vec<FuncCode>,
-    pub exports: Vec<(IdentId, u32)>,
+    /// the entry points: the `entry fn`s, as `(name, fn id)` — the
+    /// names the host calls by string. Entry points face the host;
+    /// `exports` face using modules.
+    pub entry_points: Vec<(IdentId, u32)>,
     /// the owner-anchored instantiation ledger (see [`InstTy`])
     pub inst_types: Vec<InstTy>,
     /// the owner-anchored instantiation fn ledger (see [`InstFn`])
@@ -704,10 +711,11 @@ impl Program {
         self.interner.name(f.name)
     }
 
-    /// The function a host-facing export name binds, if any. Linear over
-    /// the (few) exports — the host calls by string, the table stores ids.
-    pub fn export(&self, name: &str) -> Option<u32> {
-        self.exports
+    /// The function an entry-point name binds, if any. Linear over the
+    /// (few) entry points — the host calls by string, the table stores
+    /// ids.
+    pub fn entry_point(&self, name: &str) -> Option<u32> {
+        self.entry_points
             .iter()
             .find(|(n, _)| self.interner.name(*n) == name)
             .map(|(_, f)| *f)
@@ -807,26 +815,26 @@ pub const MAGIC: &[u8; 4] = b"RUTC";
 /// decl-only and had no such section, so a stale v14 artifact would
 /// misparse the func table as disposal rows — refused at the version
 /// byte, the v10 precedent again.
-/// v16: surfaces on the wire — a declared-surface change. The encoded
-/// program now carries its full exported surface after the main
+/// v16: exports on the wire — a declared-surface change. The encoded
+/// program now carries its full exports after the main
 /// tables: the namespace head, exported fns (with their async/host
 /// rows), consts, the carried type descriptors + scope blocks + type
 /// exports, trait decls, impl registrations (both ABI lists), the
 /// native rows with their ambient bits — plus a reserved
 /// length-prefixed inherent-impl table (zero rows, populated by the
 /// linkable-classes phase within the same format version). A consumer
-/// can no longer rebuild a surface
+/// can no longer rebuild the exports
 /// from `.d.rut` text (impl→fn-local ids, trait-table indices,
 /// namespace/host rows are not derivable without guesswork), so stale
-/// v15 artifacts — which carry no surface section — are refused with
+/// v15 artifacts — which carry no exports section — are refused with
 /// the standard version error.
 /// v20: the `builtin trait` row kind is GONE — the select + type-surface
 /// plan's lanes 3+4. `Future<T>` and `RunContext` became CLOSED builtin
 /// structs (native type tags 5/6; `TyKind::Future { elem }` kind tag 18 —
 /// the async handle, engine-minted only), `Iterable`/`Disposal` became
-/// the bracket markers, and the engine-trait surface rows left
-/// `Surface::core`. The inherent-method surface rows gained the
-/// designated-slot marker byte (`SurfaceMethod::marker`), so a stale
+/// the bracket markers, and the engine-trait export rows left
+/// `ModuleExports::core`. The inherent-method rows gained the
+/// designated-slot marker byte (`ExportedMethod::marker`), so a stale
 /// v19 artifact misparses the first marked method row — refused with
 /// the standard version error, the v15 precedent.
 /// v17: owner-anchored instantiation — a declared-surface change.
@@ -836,11 +844,11 @@ pub const MAGIC: &[u8; 4] = b"RUTC";
 /// sharing a key into ONE program-wide instantiation and a consumer
 /// can resolve its requests against a packaged binary's ledger.
 /// Stale v16 artifacts carry neither — refused with the standard
-/// version error. The v17 surface also POPULATED the inherent-impl
+/// version error. The v17 exports also POPULATED the inherent-impl
 /// table v16 reserved (the reservation paid off — that half of the
 /// linkable-classes phase rode without a bump).
 /// v18: the linkable-classes phase, declared-surface half — the
-/// surface gains its exported GENERIC fns (`decode_json<T>` and
+/// exports gain their exported GENERIC fns (`decode_json<T>` and
 /// friends: name + parameter names + the `#<param>`-spelled
 /// signature). A generic fn's body exists per argument list, so the
 /// consumer mints the mirror instantiation and requests the body from
@@ -857,18 +865,18 @@ pub const MAGIC: &[u8; 4] = b"RUTC";
 /// byte, the v12 precedent.
 /// v21: the structural-interfaces fork (the select + type-surface plan's
 /// lane 6). `trait` and `impl I for T` are GONE — at this fork observed
-/// capability rode the member set, so the surface's impl-registration
-/// rows (`SurfaceImpl`), the native-iface table (`NativeTrait`, already
+/// capability rode the member set, so the exports' impl-registration
+/// rows (`ExportedImpl`), the native-iface table (`NativeTrait`, already
 /// empty since v20), and the `ImplMethod` instantiation-ledger tag (2)
 /// all leave the wire. Interfaces themselves cross exactly as traits
-/// did (`SurfaceIface`, the same layout — renamed, not re-shaped), the
+/// did (`ExportedIface`, the same layout — renamed, not re-shaped), the
 /// vtable + `CallI` slot dispatch is unchanged, and `IsTrait` keeps its
 /// opcode/tag as the capability probe under its new name `IsIface`.
 /// (v29 supersedes the member-shape half: conformance is declared, a
 /// type's head names its interfaces.)
 /// Old v20 artifacts are refused at the version byte.
 /// v22: generic bodies ride the binary — the templates section. After
-/// the surface, the wire carries the template index (first fid, then
+/// the exports, the wire carries the template index (first fid, then
 /// one row per exported generic decl: kind tag, name(s), the
 /// `#<param>` placeholder rows, the bound names, the body's fid, and
 /// the row's bound-member stubs) — the bodies themselves are ordinary
@@ -880,12 +888,12 @@ pub const MAGIC: &[u8; 4] = b"RUTC";
 /// install` re-pin (old CDN pins die at this gate, by law).
 /// v23: the legacy-tables cut — the retired `WELL_KNOWN` rows and the
 /// reserved boot shells are removed and the symbol/boot ids renumbered
-/// dense; the surface section drops the retired namespace head's filler
+/// dense; the exports section drops the retired namespace head's filler
 /// byte. Every earlier artifact refuses at this byte.
 /// v24: the field dial crosses units — every `Data` row's fields gain
 /// one vis tag byte (the member-visibility dial: pub / pub(pkg) /
 /// pub(super) / private; the member-vis field plan's Act 1). The used
-/// surface's rows now answer the `.field` gate for a record this unit
+/// module's export rows now answer the `.field` gate for a record this unit
 /// holds no decl for, closing the cross-package field gap. Stale v23
 /// artifacts misparse the first tagged field row — refused with the
 /// standard version error; the recipe is re-pack + re-tag + `rut
@@ -896,18 +904,20 @@ pub const MAGIC: &[u8; 4] = b"RUTC";
 /// misaligns under the new boot line — refused with the standard version
 /// error; the recipe is re-pack + re-tag + `rut install` re-pin.
 /// v26: one block per scope — a scope's type block registers ONCE in a
-/// table (`TypeTable::use_block` no longer appends a later surface's
-/// re-shipped copy of an already-registered scope). A surface built under
-/// the fix carries one copy of every carried block, so a consumer may
-/// read each block as running from its base to the next base. A v25
-/// surface still carries the stale copies BETWEEN two live bases; the
+/// table (`TypeTable::use_block` no longer appends a later export
+/// record's re-shipped copy of an already-registered scope). Exports
+/// built under the fix carry one copy of every carried block, so a
+/// consumer may read each block as running from its base to the next
+/// base. A v25 export record still carries the stale copies BETWEEN two
+/// live bases; the
 /// consumer attributes them to the scope below, a structural spelling
 /// (`intern`) then leaves the table through the wrong scope, and the VM
 /// dies at boot on an out-of-range type id. Refused with the standard
 /// version error; the recipe is re-pack the directory.
-/// v27: a re-export is a surface row — the surface section's fn rows gain
-/// a declaring-unit scope tag, and its type and generic-fn rows gain an
-/// owner tag (the `pub use` re-export's DECLARING package). A v26 surface
+/// v27: a re-export is an export row — the exports section's fn rows
+/// gain a declaring-unit scope tag, and its type and generic-fn rows
+/// gain an owner tag (the `pub use` re-export's DECLARING package). A
+/// v26 export record
 /// has neither tag; the decoder would read the next row's bytes as the
 /// tag, misparse the section, and bind a re-exported name to whatever id
 /// happens to sit there. Refused with the standard version error; the
@@ -924,7 +934,7 @@ pub const MAGIC: &[u8; 4] = b"RUTC";
 /// native's arguments. (3) the codec vocabulary crosses: new
 /// `Op::DecodeUtf8 { dst, src, ty }` opcode (the strict decode — the op
 /// carries its tuple type, the MakeOpt law) and the `DecodeUtf8Lossy`
-/// nat. The AMBIENT BITS themselves are data the surface section
+/// nat. The AMBIENT BITS themselves are data the exports section
 /// carries, but the flip is a LAW, not a format: the declared-surface
 /// rows change which names bind use-less, and only this engine's law
 /// says how. Retired members (`str.code`/`scan`/`encode`,
@@ -948,19 +958,19 @@ pub const MAGIC: &[u8; 4] = b"RUTC";
 /// `Set` kind — a set is `map<K, nil>`. (3) the declared-conformance
 /// law — a type implements an interface only by naming it on its own
 /// head. Every exported type row carries its crossable declared impl
-/// rows (`SurfaceType::impls`), so a consumer reads the declaration
+/// rows (`ExportedType::impls`), so a consumer reads the declaration
 /// instead of re-discovering the member set; `IfaceMethod` carries the
 /// member's receiver/async flags, so a cross-package declaration is
 /// checkable without the interface's AST; and the linked program
 /// carries its `type_impls` declaration pairs — the runtime `is`
-/// truth. A v28 artifact carries none of these (its surface type rows
+/// truth. A v28 artifact carries none of these (its type export rows
 /// end at the owner tag, its iface methods end at `ret`, and the
 /// program has no pair table), so it would misparse the section and
 /// bind conformance by shape. Refused with the standard version error;
 /// the recipe is re-pack + re-tag + `rut install` re-pin.
-/// v30: the one-record law — the surface type row drops its `is_class`
+/// v30: the one-record law — the type export row drops its `is_class`
 /// byte (one record form; the field `FieldVis` rows are the whole
-/// literal gate now), so a v29 surface row would shift every following
+/// literal gate now), so a v29 export row would shift every following
 /// byte by one. Stale bytes re-pack ("stale bytes re-pack, they never
 /// load back"); std zips are source, they just re-compile.
 /// v31: the marker cut — the `[iterable]` and `[constructor]` bracket
@@ -986,11 +996,11 @@ pub const MAGIC: &[u8; 4] = b"RUTC";
 /// reflection door (the core-reflect plan's). Refused with the
 /// standard version error at the gate; the recipe is re-pack +
 /// re-tag + `rut install` re-pin.
-/// v33: the one-construction law — the surface type row drops its
+/// v33: the one-construction law — the type export row drops its
 /// `newtype` byte (the positional one-field decl is gone: one shape
 /// grammar, the braced field list, and no compiler-provided call
 /// form — construction is a struct method or a record literal). A
-/// v32 surface row would shift every following byte by one. Stale
+/// v32 export row would shift every following byte by one. Stale
 /// bytes re-pack ("stale bytes re-pack, they never load back"); std
 /// zips are source, they just re-compile.
 /// v34: the const field law's wire byte — each `Data` field row gains
@@ -1011,10 +1021,10 @@ pub const MAGIC: &[u8; 4] = b"RUTC";
 /// are source, they just re-compile.
 /// v36: the one-signature law — the wire carries ONE signature shape.
 /// `params[0]` is the receiver: every signature table (`IfaceMethod`,
-/// `FuncCode`, `SurfaceMethod`) now spells the receiver as its first
+/// `FuncCode`, `ExportedMethod`) now spells the receiver as its first
 /// parameter where the member bears `self`, and the three redundant
 /// flag bytes (`IfaceMethod.has_self`, `FuncCode.is_method`,
-/// `SurfaceMethod.has_self`) leave the wire — no second encoding. The
+/// `ExportedMethod.has_self`) leave the wire — no second encoding. The
 /// `CallM` opcode (tag 16) is WITHDRAWN with them (`Call` is the one
 /// direct call; the old tag answers `bad opcode` now, never
 /// re-meaninged — the v32 probe precedent): `a.x(y)` and `A::x(a, y)`
@@ -1033,7 +1043,7 @@ pub const MAGIC: &[u8; 4] = b"RUTC";
 /// the standard version error; the recipe is re-pack + re-tag +
 /// `rut install` re-pin; std zips are source, they just re-compile.
 /// v38: the manifest gate's origin marker — the three re-export row
-/// kinds (`SurfaceFn`, `SurfaceGenericFn`, `SurfaceType`) gain one
+/// kinds (`ExportedFn`, `ExportedGenericFn`, `ExportedType`) gain one
 /// bool after their last field (`gated_origin`: the row's origin is
 /// the declaring pkg's manifest-gated surface, `core::reflect` — the
 /// importing unit binds it only when its OWN manifest declares the
@@ -1043,9 +1053,9 @@ pub const MAGIC: &[u8; 4] = b"RUTC";
 /// source, they just re-compile.
 /// `RUTC` is the compiler/VM value wire and the wasm handoff — never a
 /// file artifact and never a `.rutbundle` member.
-/// v39: the intrinsic surface byte — each `SurfaceFn` row gains one
+/// v39: the export-row linkage byte — each `ExportedFn` row gains one
 /// linkage byte at its tail (after `gated_origin`), and each
-/// `SurfaceType` row gains one before its `impls` count.
+/// `ExportedType` row gains one before its `impls` count.
 /// A v38 row would decode the byte as the next row's first byte,
 /// so every stale artifact refuses with the standard version error;
 /// the recipe is re-pack + re-tag + `rut install` re-pin; std zips
@@ -1199,8 +1209,8 @@ pub fn encode(prog: &Program) -> Vec<u8> {
         }
     }
     // exports
-    e.u32(prog.exports.len() as u32);
-    for (n, f) in &prog.exports {
+    e.u32(prog.entry_points.len() as u32);
+    for (n, f) in &prog.entry_points {
         e.u32(n.0);
         e.u32(*f);
     }
@@ -1249,12 +1259,12 @@ pub fn encode(prog: &Program) -> Vec<u8> {
             }
         }
     }
-    // the surface (v16): the module's exported surface. Names are ids
-    // into the program interner — its instance-local tail is already
-    // serialized above, so a decoded surface shares the rebuilt table
-    // (the compiler mounts a clone of it, `Surface::names`). Decode
+    // the exports (v16): the module's export record. Names are ids into
+    // the program interner — its instance-local tail is already
+    // serialized above, so a decoded record shares the rebuilt table
+    // (the compiler mounts a clone of it, `ModuleExports::names`). Decode
     // validates every row against the tables above it.
-    encode_surface(&mut e, &prog.surface);
+    encode_exports(&mut e, &prog.exports);
     // the templates section (v22): the template window's first fid, the
     // window's END (exclusive), then one index row per exported generic
     // decl — the bodies ride `funcs` (every fid in [first, end) is
@@ -1309,18 +1319,18 @@ pub fn encode(prog: &Program) -> Vec<u8> {
     e.out
 }
 
-/// The surface section (v16): funcs, consts, the carried
+/// The exports section (v16): funcs, consts, the carried
 /// type descriptors + scope blocks + type exports, fn generics,
 /// trait decls, the inherent-method rows, and the native rows with
 /// their ambient bits — in that wire order.
 /// A module's rows spell their module path qualified (`math::sqrt`,
 /// the host rows' `net::connect` convention); the root's stay bare.
-/// v27: a `pub use` re-export is a surface row of the re-exporter — a
+/// v27: a `pub use` re-export is an export row of the re-exporter — a
 /// fn row carries the DECLARING unit's scope tag, and a type or
 /// generic-fn row carries the declaring package's owner tag, so a
 /// consumer binds the row like any of the exporter's own exports
 /// (nothing chases a path across a package boundary).
-fn encode_surface(e: &mut Enc, s: &Surface) {
+fn encode_exports(e: &mut Enc, s: &ModuleExports) {
     // funcs: the usable name, its signature, the exporter's local fn
     // id, the declaring unit's scope (v27 re-export rows), and the
     // async/host rows (decl/native modules only)
@@ -1718,11 +1728,11 @@ pub fn decode(bytes: &[u8]) -> Result<Program, String> {
         });
     }
     let nexp = d.u32()? as usize;
-    let mut exports = Vec::with_capacity(nexp);
+    let mut entry_points = Vec::with_capacity(nexp);
     for _ in 0..nexp {
         let n = interned(&mut d)?;
         let f = d.u32()?;
-        exports.push((n, f));
+        entry_points.push((n, f));
     }
     // the instantiation ledger (v17): owner-anchored identity rows —
     // names checked against the rebuilt interner; type ids are the
@@ -1781,21 +1791,21 @@ pub fn decode(bytes: &[u8]) -> Result<Program, String> {
         };
         inst_fns.push(InstFn { owner, kind, fid });
     }
-    // the surface (v16): names are checked against the rebuilt interner
+    // the exports (v16): names are checked against the rebuilt interner
     // at read, every id against the tables above — a bad binary never
     // reaches the VM
-    let surface = decode_surface(&mut d, &interner, funcs.len(), ifaces.len())?;
+    let exports = decode_exports(&mut d, &interner, funcs.len(), ifaces.len())?;
     // the templates section (v22): every row validated against the
     // tables the binary carries — names against the rebuilt interner,
     // fids against the func table, parameter indexes against the row's
     // own placeholder list, type ids against the carried scope blocks
     let (template_first_fid, template_end_fid, templates, template_stubs) =
-        decode_templates(&mut d, &interner, &surface, funcs.len())?;
+        decode_templates(&mut d, &interner, &exports, funcs.len())?;
     Ok(Program {
         name,
         scope: 0,
         interner,
-        surface,
+        exports,
         types,
         ifaces,
         iface_slots,
@@ -1804,7 +1814,7 @@ pub fn decode(bytes: &[u8]) -> Result<Program, String> {
         disposal_impls,
         consts,
         funcs,
-        exports,
+        entry_points,
         inst_types,
         inst_fns,
         templates,
@@ -1819,7 +1829,7 @@ pub fn decode(bytes: &[u8]) -> Result<Program, String> {
 fn decode_templates(
     d: &mut Dec,
     interner: &Interner,
-    surface: &Surface,
+    exports: &ModuleExports,
     funcs_len: usize,
 ) -> Result<(u32, u32, Vec<TemplateRow>, Vec<TemplateStub>), String> {
     let first = d.u32()?;
@@ -1845,9 +1855,9 @@ fn decode_templates(
         Ok(id)
     };
     // placeholder rows live in the exporter's carried blocks — the same
-    // law the surface's type ids speak (boot passes, everything else
+    // law the exports' type ids speak (boot passes, everything else
     // must land inside a carried scope block)
-    let ntypes = surface.types.len();
+    let ntypes = exports.types.len();
     let ty = |t: TypeId| -> Result<(), String> {
         let scope = crate::scope_of(t);
         if scope == crate::id::BOOT_SCOPE {
@@ -1856,7 +1866,7 @@ fn decode_templates(
             }
             return Err(format!("bad template type id {t} (outside the boot table)"));
         }
-        match surface.scope_blocks.iter().find(|&&(b, _)| b == scope) {
+        match exports.scope_blocks.iter().find(|&&(b, _)| b == scope) {
             Some(&(_, off)) => {
                 let dense = off as u64 + crate::local_of(t) as u64;
                 if dense < ntypes as u64 {
@@ -1929,30 +1939,30 @@ fn decode_templates(
     Ok((first, end, rows, stubs))
 }
 
-/// The surface section (v16) — the decode side of [`encode_surface`],
-/// same wire order. `surface.names` is a clone of the program's rebuilt
-/// interner: the compiler mounts a clone of it too (`Surface::names`),
-/// so every surface id is an id into the one table.
-fn decode_surface(
+/// The exports section (v16) — the decode side of [`encode_exports`],
+/// same wire order. `exports.names` is a clone of the program's rebuilt
+/// interner: the compiler mounts a clone of it too (`ModuleExports::names`),
+/// so every export id is an id into the one table.
+fn decode_exports(
     d: &mut Dec,
     interner: &Interner,
     funcs_len: usize,
     traits_len: usize,
-) -> Result<Surface, String> {
+) -> Result<ModuleExports, String> {
     let names_len = interner.names().len();
-    // a surface name must be interned in the table the binary carries —
+    // a name in the exports must be interned in the table the binary carries —
     // `Interner::name` would panic on anything else
     let name = |d: &mut Dec| -> Result<IdentId, String> {
         let id = IdentId(d.u32()?);
         if id.0 as usize >= names_len {
             return Err(format!(
-                "bad surface name id {} (the name table carries {names_len})",
+                "bad export row: name id {} (the name table carries {names_len})",
                 id.0
             ));
         }
         Ok(id)
     };
-    let mut s = Surface {
+    let mut s = ModuleExports {
         names: interner.clone(),
         ..Default::default()
     };
@@ -1970,9 +1980,9 @@ fn decode_surface(
         let type_params = d.u32()?;
         let gated_origin = d.u8()? != 0;
         let tag = d.u8()?;
-        let linkage = SurfaceLinkage::from_tag(tag)
-            .ok_or_else(|| format!("bad surface linkage tag {tag}"))?;
-        s.funcs.push(SurfaceFn {
+        let linkage =
+            Linkage::from_tag(tag).ok_or_else(|| format!("bad export row: linkage tag {tag}"))?;
+        s.funcs.push(ExportedFn {
             name: fname,
             params,
             ret,
@@ -1992,7 +2002,7 @@ fn decode_surface(
         let cname = name(d)?;
         let ty = d.u32()?;
         let bits = d.u64()?;
-        s.consts.push(SurfaceConst {
+        s.consts.push(ExportedConst {
             name: cname,
             ty,
             bits,
@@ -2029,15 +2039,15 @@ fn decode_surface(
         let scope = if d.u8()? != 0 { Some(d.u16()?) } else { None };
         let owner = if d.u8()? != 0 { Some(name(d)?) } else { None };
         let tag = d.u8()?;
-        let linkage = SurfaceLinkage::from_tag(tag)
-            .ok_or_else(|| format!("bad surface linkage tag {tag}"))?;
+        let linkage =
+            Linkage::from_tag(tag).ok_or_else(|| format!("bad export row: linkage tag {tag}"))?;
         let nimpls = d.u32()? as usize;
         let mut impls = Vec::with_capacity(nimpls);
         for _ in 0..nimpls {
             impls.push(d.u32()?);
         }
         let gated_origin = d.u8()? != 0;
-        s.type_exports.push(SurfaceType {
+        s.type_exports.push(ExportedType {
             name: tname,
             local,
             is_generic,
@@ -2066,7 +2076,7 @@ fn decode_surface(
         let ret = d.u32()?;
         let owner = if d.u8()? != 0 { Some(name(d)?) } else { None };
         let gated_origin = d.u8()? != 0;
-        s.fn_generics.push(SurfaceGenericFn {
+        s.fn_generics.push(ExportedGenericFn {
             name: gname,
             params,
             args,
@@ -2096,7 +2106,7 @@ fn decode_surface(
                 is_async,
             });
         }
-        s.ifaces.push(SurfaceIface {
+        s.ifaces.push(ExportedIface {
             local,
             name: tname,
             generics,
@@ -2134,7 +2144,7 @@ fn decode_surface(
             for _ in 0..(d.u32()? as usize) {
                 generics.push(name(d)?);
             }
-            methods.push(SurfaceMethod {
+            methods.push(ExportedMethod {
                 name: mname,
                 params,
                 ret,
@@ -2143,13 +2153,13 @@ fn decode_surface(
                 marker,
             });
         }
-        s.inherents.push(SurfaceInherent { target, methods });
+        s.inherents.push(ExportedInherent { target, methods });
     }
-    validate_surface(&s, TypeTable::boot().types.len(), funcs_len, traits_len)?;
+    validate_exports(&s, TypeTable::boot().types.len(), funcs_len, traits_len)?;
     Ok(s)
 }
 
-/// Every id a decoded surface row carries must resolve inside the
+/// Every id a decoded export row carries must resolve inside the
 /// program the binary carries — a bad binary never reaches the VM (the
 /// law the version byte, the opcode guards, and the table bounds
 /// already enforce). Names were checked at read; type ids are the
@@ -2160,8 +2170,8 @@ fn decode_surface(
 /// unit's fn table (the row's `scope` tag names that unit), so only an
 /// unscoped row is bounded against this program's own `funcs_len` — the
 /// declaring unit's bound is link's (`final_func_base`).
-fn validate_surface(
-    s: &Surface,
+fn validate_exports(
+    s: &ModuleExports,
     boot: usize,
     funcs_len: usize,
     traits_len: usize,
@@ -2185,7 +2195,9 @@ fn validate_surface(
             if (t as usize) < boot {
                 return Ok(());
             }
-            return Err(format!("bad surface type id {t} (outside the boot table)"));
+            return Err(format!(
+                "bad export row: type id {t} (outside the boot table)"
+            ));
         }
         match s.scope_blocks.iter().find(|&&(b, _)| b == scope) {
             Some(&(_, off)) => {
@@ -2194,12 +2206,12 @@ fn validate_surface(
                     Ok(())
                 } else {
                     Err(format!(
-                        "bad surface type id {t} (outside scope {scope}'s block)"
+                        "bad export row: type id {t} (outside scope {scope}'s block)"
                     ))
                 }
             }
             None => Err(format!(
-                "bad surface type id {t} (no carried block for scope {scope})"
+                "bad export row: type id {t} (no carried block for scope {scope})"
             )),
         }
     };
@@ -2216,7 +2228,7 @@ fn validate_surface(
         if f.scope.is_none() && f.local as usize >= funcs_len {
             let fname = s.names.name(f.name);
             return Err(format!(
-                "bad surface fn `{fname}` (local {} outside the func table)",
+                "bad exported fn `{fname}` (local {} outside the func table)",
                 f.local
             ));
         }
@@ -2228,7 +2240,7 @@ fn validate_surface(
         if t.local as usize >= traits_len {
             let tname = s.names.name(t.name);
             return Err(format!(
-                "bad surface interface `{tname}` (local {} outside the iface table)",
+                "bad exported interface `{tname}` (local {} outside the iface table)",
                 t.local
             ));
         }
@@ -2257,7 +2269,7 @@ fn validate_surface(
                 if t.local as usize >= types_len {
                     let tname = s.names.name(t.name);
                     return Err(format!(
-                        "bad surface type export `{tname}` (local {} outside the carried types)",
+                        "bad exported type `{tname}` (local {} outside the carried types)",
                         t.local
                     ));
                 }
@@ -3608,7 +3620,7 @@ mod tests {
             pos: vec![],
             host_id: None,
         });
-        p.exports.push((main, 0));
+        p.entry_points.push((main, 0));
         p
     }
 
@@ -3619,7 +3631,7 @@ mod tests {
         let q = decode(&bytes).expect("decode");
         assert_eq!(q.funcs.len(), 1);
         assert_eq!(q.name_of(q.funcs[0].name), "main");
-        assert_eq!(q.name_of(q.exports[0].0), "main");
+        assert_eq!(q.name_of(q.entry_points[0].0), "main");
         assert_eq!(q.type_name(TY_STR), "str");
         let data = &q.types.types[q.types.dense(boot_len()) as usize];
         assert_eq!(q.name_of(data.name), "Point");
@@ -3743,9 +3755,9 @@ mod tests {
     }
 
     #[test]
-    fn surface_round_trips_row_for_row() {
-        // v16: `Program.surface` is on the wire — decode(encode(p)).surface
-        // == p.surface, every row, both ABI lists, ambient bits included
+    fn exports_round_trip_row_for_row() {
+        // v16: `Program.exports` is on the wire — decode(encode(p)).exports
+        // == p.exports, every row, both ABI lists, ambient bits included
         let mut p = sample();
         let double = p.interner.intern("double");
         let sleep = p.interner.intern("sleep");
@@ -3753,7 +3765,7 @@ mod tests {
         let area = p.interner.intern("area");
         let point = p.interner.lookup("Point").unwrap();
         let shape = p.interner.lookup("Vec").unwrap();
-        p.surface.funcs.push(SurfaceFn {
+        p.exports.funcs.push(ExportedFn {
             name: double,
             params: vec![TY_I32],
             ret: TY_I32,
@@ -3763,11 +3775,11 @@ mod tests {
             host: None,
             type_params: 0,
             gated_origin: false,
-            linkage: SurfaceLinkage::Plain,
+            linkage: Linkage::Plain,
         });
         // a host row: the async lane + the registration name (decl and
         // native modules only)
-        p.surface.funcs.push(SurfaceFn {
+        p.exports.funcs.push(ExportedFn {
             name: sleep,
             params: vec![],
             ret: TY_NIL,
@@ -3777,17 +3789,17 @@ mod tests {
             host: Some(p.interner.intern("rt::sleep")),
             type_params: 0,
             gated_origin: false,
-            linkage: SurfaceLinkage::Host,
+            linkage: Linkage::Host,
         });
-        p.surface.consts.push(SurfaceConst {
+        p.exports.consts.push(ExportedConst {
             name: pi,
             ty: TY_F64,
             bits: 3.5f64.to_bits(),
         });
         // the carried non-boot descriptors: exactly the Point block
-        p.surface.types = p.types.types[boot_len() as usize..].to_vec();
-        p.surface.scope_blocks.push((7, 0));
-        p.surface.type_exports.push(SurfaceType {
+        p.exports.types = p.types.types[boot_len() as usize..].to_vec();
+        p.exports.scope_blocks.push((7, 0));
+        p.exports.type_exports.push(ExportedType {
             name: point,
             local: 0,
             is_generic: false,
@@ -3796,9 +3808,9 @@ mod tests {
             owner: None,
             impls: Vec::new(),
             gated_origin: false,
-            linkage: SurfaceLinkage::Plain,
+            linkage: Linkage::Plain,
         });
-        p.surface.ifaces.push(SurfaceIface {
+        p.exports.ifaces.push(ExportedIface {
             local: 0,
             name: shape,
             generics: 0,
@@ -3810,21 +3822,21 @@ mod tests {
             }],
         });
         // the producer's law (the compiler mounts a clone of the
-        // program interner — `Surface::names`): the surface's names ARE
-        // the program's
-        p.surface.names = p.interner.clone();
+        // program interner — `ModuleExports::names`): the exports' names
+        // ARE the program's
+        p.exports.names = p.interner.clone();
 
         let bytes = encode(&p);
         let q = decode(&bytes).expect("decode");
-        assert_eq!(q.surface, p.surface);
-        // the decoded surface shares the program's rebuilt interner —
+        assert_eq!(q.exports, p.exports);
+        // the decoded exports share the program's rebuilt interner —
         // its names are ids into the one table, like the compiler's
-        assert_eq!(q.surface.names, q.interner);
+        assert_eq!(q.exports.names, q.interner);
     }
 
     #[test]
     fn wire_roundtrip_carries_impls_and_flags() {
-        // v29: the surface type row carries its declared impl rows,
+        // v29: the type export row carries its declared impl rows,
         // `IfaceMethod` its receiver-first signature + async flag, and
         // the program its `type_impls` declaration pairs.
         let mut p = sample();
@@ -3841,9 +3853,9 @@ mod tests {
         p.ifaces[0].methods[0].params = vec![obj_packed];
         p.ifaces[0].methods[0].is_async = true;
         p.type_impls.push((crate::id::pack(7, 0), 0));
-        p.surface.types = p.types.types[boot_len() as usize..].to_vec();
-        p.surface.scope_blocks.push((7, 0));
-        p.surface.type_exports.push(SurfaceType {
+        p.exports.types = p.types.types[boot_len() as usize..].to_vec();
+        p.exports.scope_blocks.push((7, 0));
+        p.exports.type_exports.push(ExportedType {
             name: point,
             local: 0,
             is_generic: false,
@@ -3852,9 +3864,9 @@ mod tests {
             owner: None,
             impls: vec![obj_packed],
             gated_origin: false,
-            linkage: SurfaceLinkage::Plain,
+            linkage: Linkage::Plain,
         });
-        p.surface.ifaces.push(SurfaceIface {
+        p.exports.ifaces.push(ExportedIface {
             local: 0,
             name: shape,
             generics: 0,
@@ -3865,28 +3877,28 @@ mod tests {
                 is_async: true,
             }],
         });
-        p.surface.names = p.interner.clone();
+        p.exports.names = p.interner.clone();
         let q = decode(&encode(&p)).expect("decode");
         assert_eq!(q.type_impls, vec![(crate::id::pack(7, 0), 0)]);
-        assert_eq!(q.surface.type_exports[0].impls, vec![obj_packed]);
+        assert_eq!(q.exports.type_exports[0].impls, vec![obj_packed]);
         // the receiver rides the signature: params[0] is the object row
         assert_eq!(
             q.ifaces[0].methods[0].params,
             vec![obj_packed],
             "the receiver is params[0]"
         );
-        assert!(q.surface.ifaces[0].methods[0].is_async);
-        assert_eq!(q.surface, p.surface);
+        assert!(q.exports.ifaces[0].methods[0].is_async);
+        assert_eq!(q.exports, p.exports);
     }
 
     #[test]
-    fn surface_linkage_round_trips_and_validates() {
+    fn linkage_round_trips_and_validates() {
         // v39: the linkage byte on both row kinds — intrinsic survives
         // encode → decode, and an unknown tag never decodes.
         let mut p = sample();
         let point = p.interner.lookup("Point").unwrap();
         let marker = p.interner.intern("marker");
-        p.surface.funcs.push(SurfaceFn {
+        p.exports.funcs.push(ExportedFn {
             name: marker,
             params: vec![],
             ret: TY_NIL,
@@ -3896,11 +3908,11 @@ mod tests {
             host: None,
             type_params: 0,
             gated_origin: false,
-            linkage: SurfaceLinkage::Intrinsic,
+            linkage: Linkage::Intrinsic,
         });
-        p.surface.types = p.types.types[boot_len() as usize..].to_vec();
-        p.surface.scope_blocks.push((7, 0));
-        p.surface.type_exports.push(SurfaceType {
+        p.exports.types = p.types.types[boot_len() as usize..].to_vec();
+        p.exports.scope_blocks.push((7, 0));
+        p.exports.type_exports.push(ExportedType {
             name: point,
             local: 0,
             is_generic: false,
@@ -3909,22 +3921,22 @@ mod tests {
             owner: None,
             impls: Vec::new(),
             gated_origin: false,
-            linkage: SurfaceLinkage::Intrinsic,
+            linkage: Linkage::Intrinsic,
         });
-        p.surface.names = p.interner.clone();
+        p.exports.names = p.interner.clone();
         let q = decode(&encode(&p)).expect("decode");
-        assert_eq!(q.surface.funcs[0].linkage, SurfaceLinkage::Intrinsic);
-        assert_eq!(q.surface.type_exports[0].linkage, SurfaceLinkage::Intrinsic);
-        assert!(SurfaceLinkage::from_tag(3).is_none());
-        assert!(SurfaceLinkage::from_tag(255).is_none());
+        assert_eq!(q.exports.funcs[0].linkage, Linkage::Intrinsic);
+        assert_eq!(q.exports.type_exports[0].linkage, Linkage::Intrinsic);
+        assert!(Linkage::from_tag(3).is_none());
+        assert!(Linkage::from_tag(255).is_none());
     }
 
     #[test]
-    fn decode_rejects_out_of_range_surface_ids() {
-        // a bad binary never reaches the VM: every surface id is
+    fn decode_rejects_out_of_range_export_ids() {
+        // a bad binary never reaches the VM: every export id is
         // validated against the tables the binary carries
         let mut p = sample();
-        p.surface.funcs.push(SurfaceFn {
+        p.exports.funcs.push(ExportedFn {
             name: IdentId(99_999), // not interned in the name table
             params: vec![],
             ret: TY_I32,
@@ -3934,12 +3946,12 @@ mod tests {
             host: None,
             type_params: 0,
             gated_origin: false,
-            linkage: SurfaceLinkage::Plain,
+            linkage: Linkage::Plain,
         });
         assert!(decode(&encode(&p)).is_err(), "name id outside the interner");
 
         let mut p = sample();
-        p.surface.ifaces.push(SurfaceIface {
+        p.exports.ifaces.push(ExportedIface {
             local: 7, // the trait table carries one row
             name: p.interner.intern("Shape"),
             generics: 0,
@@ -3958,9 +3970,9 @@ mod tests {
         // the well-formed control decodes unchanged.
         let mut p = sample();
         let point = p.interner.lookup("Point").unwrap();
-        p.surface.types = p.types.types[boot_len() as usize..].to_vec();
-        p.surface.scope_blocks.push((7, 0));
-        p.surface.type_exports.push(SurfaceType {
+        p.exports.types = p.types.types[boot_len() as usize..].to_vec();
+        p.exports.scope_blocks.push((7, 0));
+        p.exports.type_exports.push(ExportedType {
             name: point,
             local: 3, // the carried block holds exactly one row
             is_generic: false,
@@ -3969,20 +3981,20 @@ mod tests {
             owner: None,
             impls: Vec::new(),
             gated_origin: false,
-            linkage: SurfaceLinkage::Plain,
+            linkage: Linkage::Plain,
         });
-        // the producer's law: the surface's names ARE the program's
-        p.surface.names = p.interner.clone();
+        // the producer's law: the exports' names ARE the program's
+        p.exports.names = p.interner.clone();
         let err = decode(&encode(&p)).expect_err("type export local past the carried types");
         assert!(
-            err.contains("bad surface type export `Point` (local 3 outside the carried types)"),
+            err.contains("bad exported type `Point` (local 3 outside the carried types)"),
             "{err}"
         );
 
         // the guard: the same row at a lawful local decodes unchanged
-        p.surface.type_exports[0].local = 0;
-        let q = decode(&encode(&p)).expect("a well-formed surface decodes");
-        assert_eq!(q.surface, p.surface);
+        p.exports.type_exports[0].local = 0;
+        let q = decode(&encode(&p)).expect("a well-formed export record decodes");
+        assert_eq!(q.exports, p.exports);
     }
 
     #[test]
@@ -3992,8 +4004,8 @@ mod tests {
         // block. The scoped row validates through the packed-id door.
         let mut p = sample();
         let meters = p.interner.intern("Meters");
-        p.surface.types = p.types.types[boot_len() as usize..].to_vec();
-        p.surface.type_exports.push(SurfaceType {
+        p.exports.types = p.types.types[boot_len() as usize..].to_vec();
+        p.exports.type_exports.push(ExportedType {
             name: meters,
             local: crate::types::TY_I64,
             is_generic: false,
@@ -4002,11 +4014,11 @@ mod tests {
             owner: None,
             impls: Vec::new(),
             gated_origin: false,
-            linkage: SurfaceLinkage::Plain,
+            linkage: Linkage::Plain,
         });
-        p.surface.names = p.interner.clone();
+        p.exports.names = p.interner.clone();
         let q = decode(&encode(&p)).expect("a boot-scoped alias is a lawful type export");
-        assert_eq!(q.surface, p.surface);
+        assert_eq!(q.exports, p.exports);
     }
 
     fn boot_len() -> u32 {

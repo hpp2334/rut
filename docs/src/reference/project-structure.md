@@ -119,7 +119,7 @@ the fix — comments are the prose now.
   error naming both rows — a package is either pulled transitively or
   held for development, never both.
 - **`builtin` needs no `deps` row** — every compilation unit is offered
-  the engine's compiled surface unconditionally, and the package name
+  the engine's compiled exports unconditionally, and the package name
   is reserved against user manifests
   ([builtin and the swappable packages](stdlib.md)). Every name still
   requires `use builtin::{ .. };` per
@@ -285,7 +285,7 @@ demand:
 | `builtin` | the language's engine surface — the intrinsic primitives (the float math members on `f32`/`f64` included), the five intrinsic structs, the intrinsic fns, and the constants, written in rut as `intrinsic` declarations the compiler lowers; auto-mounted into every compilation unit, and reserved against user packages |
 | `ink_host`, `async_host`, `bench_cross` | host pkgs — flat `.d.rut` surfaces; bodies live in `rut-std` |
 | `http_host` | host pkg, the surface-tree pilot — the default `src/mod.d.rut` root over the std HTTP rows, `net/` + `stream/` mods ([project structure](#host-surface-trees)); bodies in `rut-std` |
-| `ink`, `http`, `strbuild`, `futures` | rut structs over host rows (published compiled — methods cross on the surface's inherent rows) |
+| `ink`, `http`, `strbuild`, `futures` | rut structs over host rows (published compiled — methods cross on the exports' inherent rows) |
 | `flow` | the push pipeline (`Flow<E>`; its `ArrFlow` wrapper over the builtin `[T]` — a set is `map<K, nil>`) |
 | `json` | the serde pkg — owns the wrapper families over `[T]` and the primitive `map<K, V>`, plain `deps` ([Dependency kinds](dependency-kinds.md)) |
 | `sse` | the pure-rut event-stream pkg (over `http` + `futures`) — `EventSource` reconnects + `SseParser` |

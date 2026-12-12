@@ -14,7 +14,7 @@
 //! interface-method slots land on the same global interface.
 //! Interface-method slots re-lay through the merged table's enumeration.
 //!
-//! Impl registrations (`surface.impls`) merge here too: a duplicate
+//! Impl registrations (`ExportedType::impls`) merge here too: a duplicate
 //! `(trait, type)` pair — unobservable per-module, since trait impls may
 //! live in any module — is a link error. Vtable fills for
 //! types a module merely *uses* merge into the owner module's row, so an
@@ -32,8 +32,9 @@
 //! is the `verify` stage (the load gate, `rut-vm`'s `verify`).
 
 use rut_ir::binary::{
-    ConstVal, FuncCode, IfaceDesc, IfaceMethod, InstFn, InstFnKind, InstTy, Program, SurfaceConst,
-    SurfaceFn, SurfaceGenericFn, SurfaceIface, SurfaceInherent, SurfaceMethod, SurfaceType,
+    ConstVal, ExportedConst, ExportedFn, ExportedGenericFn, ExportedIface, ExportedInherent,
+    ExportedMethod, ExportedType, FuncCode, IfaceDesc, IfaceMethod, InstFn, InstFnKind, InstTy,
+    Program,
 };
 use rut_ir::ops::Op;
 use rut_ir::sym::IdentId;
@@ -61,12 +62,13 @@ pub fn flatten(prog: Program) -> Program {
 /// load/link pass every composed world rides (the run chain's link
 /// step, the tests' lane equality probes).
 ///
-/// The merged record carries its SURFACE: every unit's exported rows
+/// The merged record carries its EXPORTS: every unit's exported rows
 /// ride the merge (funcs, consts, type exports, the carried blocks —
-/// the whole [`Surface`](rut_ir::binary::Surface)), rebased into the
+/// the whole
+/// [`ModuleExports`](rut_ir::binary::ModuleExports)), rebased into the
 /// record's own vocabularies and concatenated in link order, no dedup
-/// (two units may export one name — `exports` keeps both, so does the
-/// surface). Names re-intern into the merged interner; fn locals
+/// (two units may export one name — `entry_points` keeps both, so do
+/// the exports). Names re-intern into the merged interner; fn locals
 /// rebase into the merged func table and interface rows re-key onto
 /// the merged iface table (a v27 re-export row's
 /// declaring-unit pair is consumed by the rebase — the row spells the
@@ -74,7 +76,7 @@ pub fn flatten(prog: Program) -> Program {
 /// spellings, which the carried `scope_blocks` (offsets shifted into
 /// the concatenated descriptors) keep resolvable — the one vocabulary
 /// the wire validates. A consumer reads a linked program's exported
-/// names straight off [`Program::surface`](rut_ir::binary::Program::surface).
+/// names straight off [`Program::exports`](rut_ir::binary::Program::exports).
 pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
     if modules.is_empty() {
         return Err(LinkError("link: no modules".into()));
@@ -436,7 +438,7 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
     }
     // the global fn position map: `(scope, local)` → the SURVIVING fn's
     // global slot. A dropped mirror closes the gap (the owner module's
-    // renumber), and a foreign surface's scope-qualified fn id must land
+    // renumber), and a foreign export row's scope-qualified fn id must land
     // on the compacted position — the raw local would aim past it.
     let mut final_fn_pos: std::collections::HashMap<(rut_ir::id::ScopeId, u32), u32> =
         std::collections::HashMap::new();
@@ -846,9 +848,9 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
             });
         }
 
-        // the merged surface (the honest record): every unit's exported
-        // rows ride the merge, in link order, no dedup — the exports
-        // table keeps two units' shared name, and so does the surface.
+        // the merged exports (the honest record): every unit's exported
+        // rows ride the merge, in link order, no dedup — the entry
+        // table keeps two units' shared name, and so do the exports.
         // Each family rebases into the record's own vocabulary: names
         // re-intern into the merged interner; fn locals rebase into the
         // merged func table (a v27 re-export row's declaring-unit pair
@@ -860,9 +862,9 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
         // verbatim: a generic struct's rows spell 0 by law (bodies ride
         // the request machinery), and the rebase must not mistake the
         // placeholder for a fn id.
-        let sbase = out.surface.types.len() as u32;
-        for t in &m.surface.types {
-            out.surface.types.push(RutType {
+        let sbase = out.exports.types.len() as u32;
+        for t in &m.exports.types {
+            out.exports.types.push(RutType {
                 name: nm(t.name),
                 // names re-intern; the packed `(scope, local)` ids inside
                 // ride verbatim — the shifted blocks below keep them
@@ -873,15 +875,15 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                 kind: remap_kind(&t.kind, &|t: TypeId| t, &nm, &tm),
             });
         }
-        for &(scope, off) in &m.surface.scope_blocks {
-            out.surface.scope_blocks.push((scope, sbase + off));
+        for &(scope, off) in &m.exports.scope_blocks {
+            out.exports.scope_blocks.push((scope, sbase + off));
         }
-        for f in &m.surface.funcs {
+        for f in &m.exports.funcs {
             let local = match f.scope {
                 Some(s) => map_func(rut_ir::id::pack(s, f.local)),
                 None => map_func(f.local),
             };
-            out.surface.funcs.push(SurfaceFn {
+            out.exports.funcs.push(ExportedFn {
                 name: nm(f.name),
                 params: f.params.clone(),
                 ret: f.ret,
@@ -894,20 +896,20 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                 linkage: f.linkage,
             });
         }
-        for c in &m.surface.consts {
-            out.surface.consts.push(SurfaceConst {
+        for c in &m.exports.consts {
+            out.exports.consts.push(ExportedConst {
                 name: nm(c.name),
                 ty: c.ty,
                 bits: c.bits,
             });
         }
-        for t in &m.surface.type_exports {
+        for t in &m.exports.type_exports {
             // the (scope, local) pair is the row's packed identity: an
             // ordinary row's `None` reads as "the exporter's own
             // scope", which a union of units leaves ambiguous — the
             // unit's own scope is spelled out, and the pair resolves
             // through the merged blocks exactly like a re-export row's
-            out.surface.type_exports.push(SurfaceType {
+            out.exports.type_exports.push(ExportedType {
                 name: nm(t.name),
                 local: t.local,
                 is_generic: t.is_generic,
@@ -919,8 +921,8 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                 linkage: t.linkage,
             });
         }
-        for g in &m.surface.fn_generics {
-            out.surface.fn_generics.push(SurfaceGenericFn {
+        for g in &m.exports.fn_generics {
+            out.exports.fn_generics.push(ExportedGenericFn {
                 name: nm(g.name),
                 params: g.params.iter().map(|&p| nm(p)).collect(),
                 args: g.args.clone(),
@@ -929,8 +931,8 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                 gated_origin: g.gated_origin,
             });
         }
-        for t in &m.surface.ifaces {
-            out.surface.ifaces.push(SurfaceIface {
+        for t in &m.exports.ifaces {
+            out.exports.ifaces.push(ExportedIface {
                 // the row re-keys onto the GLOBAL iface table (`tm`: the
                 // unit's trait index -> the dedup'd global id) — the
                 // merged table collapses duplicate-name inst descriptors
@@ -951,13 +953,13 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                     .collect(),
             });
         }
-        for ih in &m.surface.inherents {
-            out.surface.inherents.push(SurfaceInherent {
+        for ih in &m.exports.inherents {
+            out.exports.inherents.push(ExportedInherent {
                 target: ih.target,
                 methods: ih
                     .methods
                     .iter()
-                    .map(|meth| SurfaceMethod {
+                    .map(|meth| ExportedMethod {
                         name: nm(meth.name),
                         params: meth.params.clone(),
                         ret: meth.ret,
@@ -968,9 +970,9 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                     .collect(),
             });
         }
-        // exports: function ids
-        for (n, fid) in m.exports {
-            out.exports.push((nm(n), map_func(fid)));
+        // entry points: function ids
+        for (n, fid) in m.entry_points {
+            out.entry_points.push((nm(n), map_func(fid)));
         }
 
         func_off += nfuncs;
@@ -1026,10 +1028,10 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
         }
     }
 
-    // the merged surface's name context: the producer law (the
+    // the merged exports' name context: the producer law (the
     // compiler mounts a clone of the program interner; decode rebuilds
-    // the same) — every surface id is an id into the one table
-    out.surface.names = out.interner.clone();
+    // the same) — every export id is an id into the one table
+    out.exports.names = out.interner.clone();
     out.inst_types = out_types_ledger;
     out.inst_fns = out_fns_ledger;
 
@@ -1266,7 +1268,7 @@ mod tests {
             pos: vec![],
             host_id: None,
         });
-        p.exports.push((main, 0));
+        p.entry_points.push((main, 0));
         p.vtables = vec![Vec::new(); p.types.types.len()];
         p.disposal_impls = vec![None; p.types.types.len()];
         p
@@ -1287,7 +1289,7 @@ mod tests {
         // func/const ids offset per module
         assert_eq!(out.funcs.len(), 2);
         let main = out.interner.lookup("main").unwrap();
-        assert_eq!(out.exports, vec![(main, 0), (main, 1)]);
+        assert_eq!(out.entry_points, vec![(main, 0), (main, 1)]);
         assert_eq!(out.funcs[1].code[0], Op::Const { dst: 0, k: 1 });
         // boot prefix is not duplicated
         assert_eq!(out.type_name(TY_I32), "i32");
@@ -1350,7 +1352,7 @@ mod tests {
             pos: vec![],
             host_id: None,
         });
-        p.exports.push((main, 0));
+        p.entry_points.push((main, 0));
         p
     }
 

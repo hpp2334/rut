@@ -90,7 +90,9 @@ source text by design; a partially translated book is a valid book.
 | declaration entry | 声明条目 | generated at pack, never hand-maintained → 打包期生成，绝不手工维护；editing truth → 编辑的真相；the `.d.ts` pattern → `.d.ts` 模式（stays code） |
 | linking truth | 链接的真相 | the object; a consumer binds exports from the binary alone → 消费方仅凭二进制绑定导出 |
 | editing truth | 编辑的真相 | the declaration entry → 即声明条目 |
-| surface validation at compile | 编译期表面校验 | the consumer compile reads the object's surface (the rustc-reads-metadata precedent) → 消费者编译读取目标文件的表面（rustc 读元数据的前例） |
+| exports | 导出 | what a module publishes to using modules — the export record; export row → 导出行；the module's exports → 模块的导出；never the host-callable `entry fn`s — those are entry points; *surface* keeps its other senses（a declaration file → 声明文件，a vocabulary → 表面） |
+| entry point | 入口点 | an `entry fn` as the host calls it（`entry fn` stays code；the target of `vm.call`） |
+| export validation at compile | 编译期导出校验 | the consumer compile reads the dependency's exports (the rustc-reads-metadata precedent) → 消费者编译读取依赖的导出（rustc 读元数据的前例） |
 | load + relocate | 加载 + 重定基 | ids rebase onto the loader's numbering → id 重定基到加载者的编号 |
 | compilation session | 编译会话 | impl detail — `Session` stays code; never user-facing → 实现细节，绝不出现在用户侧 |
 | pre-instantiated bodies | 预实例化代码体 | ≈ COMDAT-folded duplicates → ≈ COMDAT 折重的副本 |
@@ -255,7 +257,7 @@ context; after that, use the zh-CN rendering alone.
 | settle | 结算 | the settle handle → 结算句柄（`HttpFixture` stays code）；settle the dues → 结算到期的 |
 | park | 停放 | the parked pump → 停放的泵；park/resume → 停放/恢复；a parked frame → 停放的帧 |
 | last-write-wins | 后写者胜 | a double complete is NOT loud → 双重完成不会响；the second answer overwrites the slot → 第二个应答覆盖槽位 |
-| field dial | 字段拨盘 | the per-field visibility stamp（`FieldVis` stays code）riding the surface rows——每个被承载的类字段一行可见性（pub / pub(pkg) / pub(super) / private）；struct 字段在盖章处即为 `Pub`（总是公开的豁免）；cross-package 的门只认 `pub` → 跨包的门只认 `pub` |
+| field dial | 字段拨盘 | the per-field visibility stamp（`FieldVis` stays code）riding the exports' carried rows（随导出的承载行传递）——每个被承载的类字段一行可见性（pub / pub(pkg) / pub(super) / private）；struct 字段在盖章处即为 `Pub`（总是公开的豁免）；cross-package 的门只认 `pub` → 跨包的门只认 `pub` |
 | driving protocol | 驱动协议 | `run_until_idle`/`Wait`/`Idle` stay code；drive to idle → 驱动到空闲；the parking policy → 停放策略（对照 park → 停放）；idle or trap are the only exits → 唯一的出口是空闲或陷阱 |
 | wake cell | 唤醒单元 | the machine's ONE wake cell（`HostWakes` stays code）→ 机器的唯一唤醒单元；a settle bumps the cell → 一次结算让单元计数前进；park on the cell → 停放在唤醒单元上 |
 | sugar (the mint-and-hand-in macro) | 糖宏 | `register_async!`/`pkg_async_fn!` stay code；the sugar mints the completer and hands it in → 糖宏铸造 completer 并交进来；the body never mints → 函数体绝不自行铸造 |

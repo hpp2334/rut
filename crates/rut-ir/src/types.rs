@@ -550,9 +550,10 @@ impl TypeTable {
     /// the end so later [`TypeTable::intern`] calls append after the uses.
     /// Must run before any own type is interned.
     ///
-    /// ONE BLOCK PER SCOPE: a scope an earlier surface already registered
-    /// keeps its block and its base — a later surface's re-shipped copy of it
-    /// is not appended again. Every copy is the same unit's surface verbatim
+    /// ONE BLOCK PER SCOPE: a scope an earlier export record already
+    /// registered keeps its block and its base — a later export record's
+    /// re-shipped copy of it is not appended again. Every copy is the same
+    /// unit's exports verbatim
     /// ("a scope number is ONE unit per walk", the law
     /// [`TypeTable::use_seed_rows`] rides), so the skipped copy adds no row
     /// this table lacks. Appending it anyway would leave a stale copy in the
@@ -614,7 +615,7 @@ impl TypeTable {
     /// requester's scope often names a block this unit already carries
     /// whole (a dependency both units `use` — the requester's args spell
     /// the dep's `(scope, local)` rows). The carried block is the FULL
-    /// surface copy, laid out at the exporter's own locals; the seed run
+    /// exports copy, laid out at the exporter's own locals; the seed run
     /// is the SPARSE closure of the requested arguments (padding shells
     /// in the gaps, nothing above the highest requested local). Moving
     /// the base onto the sparse run re-spells every id of that scope
@@ -622,7 +623,7 @@ impl TypeTable {
     /// compile dies mid-reseed), locals inside it land on a padding
     /// shell — a silent wrong-row dispatch. Both spellings resolve to
     /// the same rows anyway — a scope number is ONE unit per walk, so
-    /// every block carried under it re-ships that unit's surface
+    /// every block carried under it re-ships that unit's exports
     /// verbatim — which is exactly why the sparse run is never needed
     /// where a full block stands: keep the first registration, let the
     /// seed rows append (the carried-type markers read the region) but
@@ -978,8 +979,9 @@ mod tests {
         assert_eq!(arr_elem_repr(&t, TY_ERR), Repr::Any);
     }
 
-    /// One block per scope: a surface that re-ships a dependency's
-    /// block never displaces the copy an earlier surface registered.
+    /// One block per scope: an export record that re-ships a
+    /// dependency's block never displaces the copy an earlier export
+    /// record registered.
     /// Three registrations of scope 2 used to leave two stale copies in
     /// the table, and the middle one — sitting right above scope 3's
     /// own block — still read as "registered" through scope 3's base,
@@ -997,7 +999,7 @@ mod tests {
         }
         let mut names = Interner::new();
         let mut t = TypeTable::boot_scoped(1);
-        // surface x: dep's block, then x's own
+        // x's exports: dep's block, then x's own
         t.use_block(
             vec![
                 row(&mut names, "dep_a"),
@@ -1006,12 +1008,12 @@ mod tests {
             ],
             &[(2, 0), (3, 2)],
         );
-        // the dependency's own surface: dep's block again
+        // the dependency's own exports: dep's block again
         t.use_block(
             vec![row(&mut names, "dep_a"), row(&mut names, "dep_b")],
             &[(2, 0)],
         );
-        // surface y: dep's block, then y's own
+        // y's exports: dep's block, then y's own
         t.use_block(
             vec![
                 row(&mut names, "dep_a"),

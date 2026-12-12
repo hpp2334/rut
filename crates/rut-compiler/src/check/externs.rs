@@ -1,4 +1,4 @@
-//! The used-module/extern registry: `use`d fns, consts, types, ifaces, impls and namespaces, plus the primitive-impl table — the surface bindings the use-both gate speaks through.
+//! The used-module/extern registry: `use`d fns, consts, types, ifaces, impls and namespaces, plus the primitive-impl table — the export bindings the use-both gate speaks through.
 
 use super::*;
 
@@ -140,13 +140,13 @@ impl<'a> Ctx<'a> {
     /// compiler's own; the binding gates the NAME. `site` is the
     /// importing file — or [`AMBIENT_SITE`] for the prelude's ambient
     /// rows (they bind in every unit).
-    /// Bind a trait from a used module's surface: the
+    /// Bind a trait from a used module's exports: the
     /// descriptor joins THIS module's trait table (so slot numbering,
     /// widening and vtables treat it like a declared trait). The name
     /// resolves only when the module used it — the use-both gate's
     /// enforcement point. Method names re-intern from the
-    /// surface's interner; parameter/ret ids pass through verbatim —
-    /// they are packed with the scopes the surface's type blocks were
+    /// exports' interner; parameter/ret ids pass through verbatim —
+    /// they are packed with the scopes the exports' type blocks were
     /// registered under (`use_types`).
     ///
     /// `name` is the consumer-side name (already looked up); `None`
@@ -156,14 +156,14 @@ impl<'a> Ctx<'a> {
     pub fn add_extern_iface_decl(
         &mut self,
         name: Option<IdentId>,
-        desc: &rut_ir::binary::SurfaceIface,
-        surface_names: &Interner,
+        desc: &rut_ir::binary::ExportedIface,
+        exports_names: &Interner,
     ) -> u32 {
-        let tname = self.intern(surface_names.name(desc.name));
+        let tname = self.intern(exports_names.name(desc.name));
         let mut methods = Vec::with_capacity(desc.methods.len());
         for m in &desc.methods {
             methods.push(rut_ir::binary::IfaceMethod {
-                name: self.intern(surface_names.name(m.name)),
+                name: self.intern(exports_names.name(m.name)),
                 params: m.params.clone(),
                 ret: m.ret,
                 is_async: m.is_async,
@@ -186,7 +186,7 @@ impl<'a> Ctx<'a> {
         id
     }
 
-    /// Bind a trait impl registered by a used module's surface
+    /// Bind a trait impl registered by a used module's exports
     /// (the impl may live in any module). `methods` pair
     /// each trait method with the exporter's scope-qualified fn id
     /// (slot ABI); `methods_concrete` the concrete-ABI twin.
@@ -308,7 +308,7 @@ impl<'a> Ctx<'a> {
     }
 
     /// Is this type row a bare placeholder leaf for one of `params`
-    /// (the `#<param>` row the surface build spelled)?
+    /// (the `#<param>` row the exports build spelled)?
     pub fn template_leaf(&self, t: TypeId, params: &[IdentId]) -> bool {
         let text = self.interner.name(self.types.type_at(t).name).to_string();
         params.iter().any(|p| format!("#{}", self.name(*p)) == text)
@@ -326,7 +326,7 @@ impl<'a> Ctx<'a> {
                 return Some(args[0]);
             }
         }
-        // a linked surface's `Future<E>` row (the struct row's name is
+        // a linked export record's `Future<E>` row (the struct row's name is
         // the only carrier across a scope block): decode the element
         // text through the same spellings the optional family uses
         let name = self.type_name(ty).to_string();
@@ -422,7 +422,7 @@ impl<'a> Ctx<'a> {
     pub fn respell_future_ret(
         &mut self,
         ret: TypeId,
-        surface_exports: &[(IdentId, TypeId)],
+        exported_types: &[(IdentId, TypeId)],
     ) -> TypeId {
         let Some(elem) = self.future_elem(ret) else {
             return ret;
@@ -431,7 +431,7 @@ impl<'a> Ctx<'a> {
         // named after their element, so `type_name` alone loses it)
         let text = self.elem_spelling(elem);
         let inner_id = self.intern(&text);
-        let elem2 = surface_exports
+        let elem2 = exported_types
             .iter()
             .find(|(n, _)| *n == inner_id)
             .map(|(_, ty)| *ty)
@@ -442,15 +442,15 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    /// Bind a used struct's inherent method surface (the
-    /// linkable-structs phase): `methods` ride the surface verbatim,
+    /// Bind a used struct's inherent-method rows (the
+    /// linkable-structs phase): `methods` ride the exports verbatim,
     /// each fn id scope-qualified with the exporter's scope. (The
     /// rows' marker byte rides along for the consumer's own reads;
     /// since v31 the closed set is `{none, [disposal]}`.)
     pub fn add_extern_inherent(
         &mut self,
         target: TypeId,
-        methods: Vec<rut_ir::binary::SurfaceMethod>,
+        methods: Vec<rut_ir::binary::ExportedMethod>,
         is_intrinsic: bool,
     ) {
         if methods.is_empty() {
@@ -581,7 +581,7 @@ impl<'a> Ctx<'a> {
     }
 
     /// Bind a dep module (`use calc::{ math }`) in `site`: the
-    /// module's member rows, composed off the dep's surface.
+    /// module's member rows, composed off the dep's exports.
     pub fn add_extern_mod(&mut self, site: &str, name: IdentId, module: DepMod) {
         self.extern_mods.insert((site.to_string(), name), module);
     }

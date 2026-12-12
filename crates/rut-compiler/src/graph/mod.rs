@@ -1,8 +1,8 @@
 //! Mounted-graph compilation — the graph compiler.
 //!
 //! Walks a root module's `use` statements through a [`Session`]. Every
-//! module compiles under its own scope and LINKS: its `Surface` binds
-//! into each using module, struct methods cross on the surface's
+//! module compiles under its own scope and LINKS: its `ModuleExports`
+//! binds into each using module, struct methods cross on the exports'
 //! inherent rows (the linkable-structs phase), and a generic export's
 //! instantiations are requested from the declaring package
 //! (owner-anchored generics). No source crosses a boundary — there is

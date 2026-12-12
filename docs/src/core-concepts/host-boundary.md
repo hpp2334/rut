@@ -155,8 +155,8 @@ intrinsic-struct members lowered by the compiler-owned table. Each of
 the five structs (`StackTrace`, `Weak<T>`, `Future<T>`, `RunContext`,
 `DisposalContext`) declares no field: the compiler synthesizes exactly
 one private `opaque` slot (field 0) into the compiled type and the
-carried surface, and the engine mints the struct by its type name +
-slot 0. The crossing set is the host pkg's law, and a struct never
+descriptor its exports carry, and the engine mints the struct by its
+type name + slot 0. The crossing set is the host pkg's law, and a struct never
 crosses. Builtin's contracts are spellings on those source types — the
 `[disposal]` marker and the intrinsic members — with no interface
 machinery behind them. Async rows (`pub host async fn`) are declared

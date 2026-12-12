@@ -1,11 +1,11 @@
 //! Flat imports validate at the use line (`use dep::{ A, B }` / `use
 //! dep::A;`): every leaf must be a decl of the dep's ROOT module — the
-//! surface the flat binding walks — or the dep's namespace head. A
+//! exports the flat binding walks — or the dep's namespace head. A
 //! typo'd import (`use ink::{ Nope };`) used to compile silently and
 //! only fail later at a call site that might never be written; the
 //! graph now rejects it where it is written, positioned at the use
 //! line (`--> file:line:col`). The gate names only what the dep never
-//! declared (plus mod names, which no surface carries); visibility is
+//! declared (plus mod names, which no exports carry); visibility is
 //! the validated-must-bind law's (plan10 phase 2) — a leaf that binds
 //! nothing errors AT the use line, a private row naming the `pub` fix —
 //! while `.d.rut` surfaces and std packages keep loading clean. The
@@ -276,9 +276,9 @@ fn reexport_graph_of(reexport: bool, app_src: &str) -> rut_compiler::GraphOutput
 }
 
 #[test]
-fn a_pub_use_re_exported_name_is_the_pkgs_own_surface() {
-    // the surface owns the edge (law 3): `mid`'s `pub use util::{ helper }`
-    // lays a surface row whose origin is util, so the consumer binds
+fn a_pub_use_re_exported_name_is_the_pkgs_own_export() {
+    // the exports own the edge (law 3): `mid`'s `pub use util::{ helper }`
+    // lays an export row whose origin is util, so the consumer binds
     // the name like any of mid's exports and the call runs.
     let src = "use mid::{ helper };\n\
                entry fn main() -> i32 { return helper(); }\n";
@@ -290,7 +290,7 @@ fn a_pub_use_re_exported_name_is_the_pkgs_own_surface() {
 #[test]
 fn a_private_use_behind_the_same_import_stays_unknown() {
     // the control: `mid`'s PRIVATE `use util::{ helper }` imports only
-    // — no row joins its surface, so the consumer's leaf is the
+    // — no row joins its exports, so the consumer's leaf is the
     // unknown import it always was
     let src = "use mid::{ helper };\n\
                entry fn main() -> i32 { return 0; }\n";
@@ -308,7 +308,7 @@ fn a_private_use_behind_the_same_import_stays_unknown() {
 #[test]
 fn a_qualified_leaf_reads_the_re_exported_row_of_the_walked_module() {
     // the qualified lane: `mid`'s `sub` module re-exports `util`'s
-    // `helper`, so `use mid::sub::{ helper }` binds the surface row
+    // `helper`, so `use mid::sub::{ helper }` binds the export row
     // the walked module laid — the call runs.
     let mid = rut_driver::Pkg::builder("mid", "pub mod sub;\n", Mode::Impl)
         .manifest(rut_driver::Manifest::lib("mid", &["util"]))
@@ -567,8 +567,8 @@ fn every_independent_cycle_is_named_once() {
 #[test]
 fn a_pub_use_of_a_dependency_name_inside_the_own_lane_binds() {
     // `b` re-exports a DEPENDENCY's `f` (`pub use somepkg::{ f }`) and
-    // the root imports it through the own lane. Law 3: the row is a
-    // surface row of `b`, so the binding is handed to somepkg's surface
+    // the root imports it through the own lane. Law 3: the row is an
+    // export row of `b`, so the binding is handed to somepkg's exports
     // — the root's call runs, and a `pub use` of it re-exports in turn.
     let root = "mod b;\n\nuse b::{ f };\n\nentry fn main() -> i32 { return f(); }\n";
     let app = rut_driver::Pkg::builder("app", root, Mode::Impl)
@@ -682,7 +682,7 @@ fn a_valid_std_leaf_compiles_clean() {
     assert!(g.diags.is_empty(), "zero diagnostics: {:?}", msgs(&g));
 }
 
-// ---- across packages: the surface owns the edge ----
+// ---- across packages: the exports own the edge ----
 
 /// The ground truth 2 chain: `utilx` declares, `midx` re-exports (at
 /// its root — the flat column — or in its `sub` module — the
@@ -744,7 +744,7 @@ fn cross_chain_graph(
 fn a_re_exported_name_binds_across_packages() {
     // THE table: step 1's admitted kinds × {a leaf `use midx::{ x };`,
     // a qualified `use midx::sub::{ x };`}. `midx` re-exports the
-    // names on utilx's surface; the surface row carries the declaring
+    // names on utilx's exports; the export row carries the declaring
     // unit, so the consumer binds it like any of midx's exports and
     // the program runs. The refused kind (a module const) has its own
     // pin below.
@@ -860,7 +860,7 @@ fn a_re_exported_name_binds_across_packages() {
 
 #[test]
 fn a_re_exported_module_const_stays_refused() {
-    // the ONE kind step 1 refuses: a module `const` is not a surface
+    // the ONE kind step 1 refuses: a module `const` is not an export
     // const, so the re-exporter's own `pub use` binds nothing and the
     // use line names the kind honestly.
     let g = cross_chain_graph(
@@ -872,7 +872,7 @@ fn a_re_exported_module_const_stays_refused() {
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
     assert!(
         g.diags[0].msg.contains("`MAX` is a module const")
-            && g.diags[0].msg.contains("does not cross package surfaces"),
+            && g.diags[0].msg.contains("does not cross packages"),
         "got: {}",
         g.diags[0].msg
     );
@@ -904,7 +904,7 @@ fn a_stale_artifact_refuses() {
 #[test]
 fn a_package_private_re_export_stays_inside_the_package() {
     // HIGH 2: law 3 is an ACROSS-package law and the wire carries no
-    // vis. Only a full `pub use` lays a surface row; a `pub(pkg)` (or
+    // vis. Only a full `pub use` lays an export row; a `pub(pkg)` (or
     // `pub(super)`) re-export is law 2's package-private edge and a
     // foreign consumer must bind nothing.
     let g = cross_chain_graph(

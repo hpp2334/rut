@@ -112,8 +112,8 @@ The five are `intrinsic struct`s in `builtin`: the source declares no
 field and no public constructor, every member is bodiless
 (`pub fn ..;`), and the compiler lowers each member. The layout is the
 engine's — the compiler synthesizes exactly one private `opaque` slot
-(field 0) into the compiled type and the carried surface, so the source
-shows no field. The engine mints each struct by its type name + slot 0.
+(field 0) into the compiled type and the descriptor its exports carry,
+so the source shows no field. The engine mints each struct by its type name + slot 0.
 
 | struct | members |
 |---|---|
@@ -600,7 +600,7 @@ For the common accumulator shape no builder is needed at all:
 ## Offering
 
 - `builtin` is auto-mounted — every compilation unit is offered the
-  engine's own compiled surface, and the package name is reserved
+  engine's own compiled exports, and the package name is reserved
   against user packages. Float math needs no offer at all: the members
   live on the float primitives and the engine executes them
   ([the float math surface](#the-float-math-surface)). `futures` is an

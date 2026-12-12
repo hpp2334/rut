@@ -32,7 +32,7 @@ pub enum RootRet {
 }
 
 impl Vm {
-    /// Call an exported function with prepared argument slots — the raw
+    /// Call an entry point with prepared argument slots — the raw
     /// host lane ([`Vm::call`] is the typed twin; the caller owns the
     /// argument refs). The answer is the root slot plus its declared
     /// type; the pending reference (when the type is ref-repr) transfers
@@ -44,18 +44,18 @@ impl Vm {
     /// the callee returns or traps (a propagated nested trap keeps the
     /// outer frame resumable; resuming re-runs the host fn from its op,
     /// the standing host-fn-trap rule).
-    pub(crate) fn call_slot(&mut self, export: &str, args: &[Slot]) -> Result<RootRet, Trap> {
-        let Some(func) = self.prog.export(export) else {
+    pub(crate) fn call_slot(&mut self, entry: &str, args: &[Slot]) -> Result<RootRet, Trap> {
+        let Some(func) = self.prog.entry_point(entry) else {
             return Err(Trap::new(
                 TrapKind::Invalid,
-                format!("no export `{export}`"),
+                format!("no entry point `{entry}`"),
             ));
         };
         let nparams = self.prog.funcs[func as usize].params.len();
         if args.len() != nparams {
             return Err(Trap::new(
                 TrapKind::Invalid,
-                format!("`{export}` takes {nparams} params, {} given", args.len()),
+                format!("`{entry}` takes {nparams} params, {} given", args.len()),
             ));
         }
         let nregs = self.prog.funcs[func as usize].regs.len();
@@ -95,7 +95,7 @@ impl Vm {
 
     /// Call a compiled function id with prepared argument slots — the
     /// nested-run door the reflect dispatch row rides ([`Vm::call_slot`]
-    /// minus the export lookup; the caller owns the arg refs, the
+    /// minus the entry-point lookup; the caller owns the arg refs, the
     /// callee's root ret slot transfers to the caller with its pending
     /// reference — the RAW slot, never decoded through the host
     /// `Value` row: an honestly sealed composite would not survive the
@@ -278,11 +278,11 @@ impl Vm {
         self.run_loop()
     }
 
-    pub(crate) fn export_ret_ty(&self, export: &str) -> Result<TypeId, Trap> {
+    pub(crate) fn entry_point_ret_ty(&self, entry: &str) -> Result<TypeId, Trap> {
         let f = self
             .prog
-            .export(export)
-            .ok_or_else(|| Trap::new(TrapKind::Invalid, format!("no export `{export}`")))?;
+            .entry_point(entry)
+            .ok_or_else(|| Trap::new(TrapKind::Invalid, format!("no entry point `{entry}`")))?;
         Ok(self.prog.funcs[f as usize].ret)
     }
 }

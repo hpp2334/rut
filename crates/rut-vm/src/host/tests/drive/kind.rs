@@ -89,7 +89,7 @@ fn parked_machine(
         name: "kind_pin".into(),
         scope: 0,
         interner,
-        surface: Default::default(),
+        exports: Default::default(),
         types,
         ifaces: vec![IfaceDesc {
             name: s_future,
@@ -110,7 +110,7 @@ fn parked_machine(
         disposal_impls: vec![None; n_types],
         consts: vec![],
         funcs: vec![wrap],
-        exports: vec![],
+        entry_points: vec![],
         inst_types: vec![],
         inst_fns: vec![],
         templates: vec![],

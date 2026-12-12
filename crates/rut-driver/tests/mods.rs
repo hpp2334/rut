@@ -1626,7 +1626,7 @@ fn member_visibility_fields_matrix() {
 // =====================================================================
 // the member-visibility law — FIELDS, the cross-package half (the
 // carried dial): a record the consumer holds no decl for answers from
-// the surface-carried rows. `pub` passes (structs stamp it AT THE
+// the exports-carried rows. `pub` passes (structs stamp it AT THE
 // STAMP); every other dial refuses — strictly, `pub(pkg)`/`pub(super)`
 // included.
 // =====================================================================
@@ -1737,7 +1737,7 @@ fn member_visibility_fields_cross_package() {
         );
     }
 
-    // the method control: a used struct's inherent-method surface
+    // the method control: a used struct's inherent-method rows
     // carries only `pub` fns, so a private (and a `pub(pkg)` /
     // `pub(super)`) member call refuses across the door exactly as
     // before this phase — the field change gates nothing there
@@ -2199,7 +2199,7 @@ fn use_bindings_are_per_file() {
 fn cross_file_methods_and_members_collect() {
     // a's struct carries its methods; the ROOT constructs and calls
     // them through the qualified path — the type's module owns the
-    // surface, the compiling file is just the entry
+    // exports, the compiling file is just the entry
     let pkgs = vec![
         modpkg("dep", "entry fn main() -> i32 { return 0; }\n", vec![]),
         modpkg(
@@ -2516,7 +2516,7 @@ fn own_use_and_dep_use_coexist_per_file() {
 #[test]
 fn private_use_errors_at_use_line() {
     // pkga's `helper` is plain `fn` — the flat use imports a row the
-    // surface never carried; the error is the use line's, spelling the
+    // exports never carried; the error is the use line's, spelling the
     // fix (the dep row exists, it just does not cross)
     let pkgs = vec![
         modpkg(
@@ -2555,7 +2555,7 @@ fn private_use_errors_at_use_line() {
 
 #[test]
 fn async_use_errors_at_use_line() {
-    // the phase-3 flip: a plain `pub async fn` CROSSES now (the surface
+    // the phase-3 flip: a plain `pub async fn` CROSSES now (the export
     // row carries the real `is_async`, the exporter's start wrapper
     // rides `local`), so `fetch` binds and the world compiles beside
     // the ordinary `pub fn`. The GENERIC async fn refuses at the
@@ -2615,9 +2615,9 @@ fn async_use_errors_at_use_line() {
 }
 
 // =====================================================================
-// `pub async fn` crosses package surfaces (plan10 phase 3): the
+// `pub async fn` crosses packages (plan10 phase 3): the
 // exporter materializes the crossing eagerly — the woven body roots
-// like every `pub fn`, the surface row carries the REAL `is_async`
+// like every `pub fn`, the export row carries the REAL `is_async`
 // with the ANSWER ret (the host-row convention) and `local` naming the
 // `#start@` wrapper — and the importing call site lowers as the
 // ordinary cross-package Call into that wrapper, typed as the closed
@@ -2625,7 +2625,7 @@ fn async_use_errors_at_use_line() {
 // =====================================================================
 
 #[test]
-fn pub_async_crosses_package_surface() {
+fn pub_async_crosses_packages() {
     // criterion 1, compile half: the anchor-free world compiles — the
     // importer's own `use` binds the async row (no ambient/anchor
     // fallback), the pub async export weaves eagerly owner-side, and
@@ -2696,7 +2696,7 @@ fn type_leaf_still_binds() {
 fn anchor_no_longer_feeds_the_child() {
     // the root's `use pkga::{ dup }` binds (the anchor row — the same
     // head, a live binding); the CHILD's own use of the same head names
-    // a row the surface never carried. The anchor does not feed the
+    // a row the exports never carried. The anchor does not feed the
     // child: the child's use line errors, in the child's file, and the
     // root's binding is not the child's.
     let pkgs = vec![

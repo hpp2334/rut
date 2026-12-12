@@ -38,7 +38,7 @@ impl<'a> Ctx<'a> {
                 self.claim_one_name(n.ident, NameKind::Use, sp, Some(head.clone()));
             }
             // record what the module wrote — the binding gate for
-            // used surfaces (used, never ambient). The binding is per
+            // used modules' exports (used, never ambient). The binding is per
             // FILE — each name records the module whose file bound it
             // (a flat package records one module, `""`, and gates
             // exactly as before).
@@ -192,8 +192,8 @@ impl<'a> Ctx<'a> {
             if let Some((name, fields)) = data_decl {
                 // generic records instantiate on use (mk_data_inst), so
                 // their field types resolve under the PARAMETER
-                // PLACEHOLDERS here — the template row crosses the
-                // surface complete, and a consumer lays a concrete
+                // PLACEHOLDERS here — the template row arrives complete
+                // in the exports, and a consumer lays a concrete
                 // instantiation out by substituting the placeholders
                 let is_generic = self
                     .find_data(name)
@@ -554,7 +554,7 @@ impl<'a> Ctx<'a> {
 
     /// Is `ty` an intrinsic (engine-minted) type? A local decl answers
     /// through its `DataDecl::linkage`; a used type answers through the
-    /// bound surface's flag (generic instantiations inherit the
+    /// bound export row's flag (generic instantiations inherit the
     /// template's mark).
     pub fn type_is_intrinsic(&self, ty: TypeId) -> bool {
         if self.intrinsic_types.contains(&ty) {
@@ -593,8 +593,8 @@ impl<'a> Ctx<'a> {
 
     /// Pass 1b, generic templates — resolve a generic record's field types
     /// under the PARAMETER PLACEHOLDERS (`param_placeholder`'s `#T` rows)
-    /// and stamp them on the template row. The template then crosses the
-    /// surface complete: a consumer lays `Vec<i64>` out by substituting
+    /// and stamp them on the template row. The template then arrives
+    /// complete in the exports: a consumer lays `Vec<i64>` out by substituting
     /// the placeholders, without the declaring body in sight. The
     /// concrete instantiations still enter at `mk_data_inst`, which
     /// re-reads the declaration under the caller's substitution.
@@ -949,7 +949,7 @@ impl<'a> Ctx<'a> {
     pub fn param_placeholder(&mut self, p: IdentId) -> TypeId {
         let name = self.intern(&format!("#{}", self.name(p)));
         // reuse before mint: an existing `#<param>` empty-record row of
-        // this spelling is THE placeholder (the surface build mints the
+        // this spelling is THE placeholder (the exports build mints the
         // struct templates' leaves pre-attribution; a later mint — the
         // template window's, a hint's — must land on the SAME row or
         // the struct template splits from its own bodies). Seed-staged
@@ -1034,7 +1034,7 @@ impl<'a> Ctx<'a> {
         if let Some(&t) = self.type_inst.get(&(data, args.clone())) {
             return t;
         }
-        // a generic bound from a used module's surface: the DECLARING
+        // a generic bound from a used module's exports: the DECLARING
         // package owns the instantiation. The consumer lays the concrete
         // row out of the template's placeholder fields and routes the
         // bodies request to the owner — it never compiles them itself.
@@ -1300,7 +1300,7 @@ impl<'a> Ctx<'a> {
     /// matched by name text) becomes its argument; structural wrappers
     /// rebuild per element; everything else (boot rows, registered
     /// block rows) passes through — the consumer-side law for the
-    /// carried surface signatures of generic structs.
+    /// exports' carried signatures of generic structs.
     /// The interface-object row's substitution half — NAMELESS-SAFE:
     /// the row's own descriptor id is the base (the use-both gate
     /// leaves interfaces the consumer never named registered without a
@@ -1401,7 +1401,7 @@ impl<'a> Ctx<'a> {
         let kind = self.types.kind(id).clone();
         let rebuilt = match kind {
             // a carried NAME-ONLY row (the field lists did not cross —
-            // the surface's carried layout skipped it) whose text
+            // the exports' carried layout skipped it) whose text
             // mentions a placeholder: re-mint from the spelling. A
             // TUPLE (`fn((i32, #E)) -> nil`'s element pair) rebuilds at
             // the substituted elements; the nominal `Base<..>` shapes
