@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use rut_ir::binary::Program;
+use rut_ir::program::Program;
 
 use super::compiler::{GraphCompiler, Unit};
 

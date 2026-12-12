@@ -10,8 +10,8 @@ use crate::host::registry::HostRegistry;
 use crate::testing::boot;
 use crate::Value;
 use rut_ir::async_frame as af;
-use rut_ir::binary::{FuncCode, IfaceDesc, IfaceMethod, Program};
 use rut_ir::ops::{Op, NOREG};
+use rut_ir::program::{FuncCode, IfaceDesc, IfaceMethod, Program};
 use rut_ir::types::{
     FieldInfo, FieldVis, PrimTy, Repr, RutType, TyKind, TypeId, TY_BOOL, TY_I32, TY_I64, TY_NIL,
     TY_OPAQUE,

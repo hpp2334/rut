@@ -3,7 +3,7 @@
 
 use std::rc::Rc;
 
-use rut_ir::binary::Program;
+use rut_ir::program::Program;
 
 use crate::interp::{HostRegistry, Vm};
 

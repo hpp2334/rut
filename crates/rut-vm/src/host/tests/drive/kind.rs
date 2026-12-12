@@ -11,8 +11,8 @@ use crate::heap::Slot;
 use crate::host::registry::HostRegistry;
 use crate::testing::boot;
 use rut_ir::async_frame as af;
-use rut_ir::binary::{FuncCode, IfaceDesc, IfaceMethod, Program};
 use rut_ir::ops::Op;
+use rut_ir::program::{FuncCode, IfaceDesc, IfaceMethod, Program};
 use rut_ir::types::{FieldInfo, FieldVis, RutType, TyKind, TypeId, TY_BOOL, TY_I64, TY_OPAQUE};
 
 /// The host frame's five fixed fields (state, cancelled, awaiter,

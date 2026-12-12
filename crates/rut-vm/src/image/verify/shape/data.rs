@@ -1,7 +1,7 @@
 //! Data-shape checks: record field access, array element ops/literals, enum
 //! members, and fused record construction.
-use rut_ir::binary::{FuncCode, Program};
 use rut_ir::ops::Op;
+use rut_ir::program::{FuncCode, Program};
 use rut_ir::types::{Repr, TyKind, TY_U8};
 
 use super::super::operands::{elem_repr_ok, spelling_same};

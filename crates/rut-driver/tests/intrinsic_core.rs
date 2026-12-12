@@ -66,7 +66,7 @@ fn compiled(src: &str) -> rut_compiler::GraphOutput {
 }
 
 /// Compile the fixture builtin alone — the linkage-flag round-trip source.
-fn builtin_program() -> rut_ir::binary::Program {
+fn builtin_program() -> rut_ir::program::Program {
     let bundle = rut_driver::Bundle::builder()
         .pkg(builtin_pkg())
         .root("builtin")
@@ -85,7 +85,7 @@ fn builtin_program() -> rut_ir::binary::Program {
     out.program.expect("linked program")
 }
 
-fn name_of(p: &rut_ir::binary::Program, id: rut_ir::IdentId) -> String {
+fn name_of(p: &rut_ir::program::Program, id: rut_ir::IdentId) -> String {
     p.interner.name(id).to_string()
 }
 
@@ -178,7 +178,7 @@ fn the_exports_linkage_flag_round_trips_and_v35_is_refused() {
         .iter()
         .find(|t| decoded.exports.names.name(t.name) == "RunContext")
         .expect("the RunContext export row");
-    assert_eq!(row.linkage, rut_ir::binary::Linkage::Intrinsic);
+    assert_eq!(row.linkage, rut_ir::program::Linkage::Intrinsic);
 
     // a v35 artifact (the pre-flag wire) is refused at the version gate
     let mut stale = bytes.clone();

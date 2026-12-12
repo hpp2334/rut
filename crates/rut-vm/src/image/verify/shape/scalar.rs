@@ -1,7 +1,7 @@
 //! Scalar-shape checks: float/int arithmetic, negate, compare, and the
 //! numeric conversion's embedded primitives.
-use rut_ir::binary::{FuncCode, Program};
 use rut_ir::ops::Op;
+use rut_ir::program::{FuncCode, Program};
 use rut_ir::types::TyKind;
 
 pub(super) fn check(prog: &Program, f: &FuncCode, op: &Op) -> Result<(), String> {

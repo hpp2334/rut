@@ -6,7 +6,7 @@
 use super::*;
 use crate::check::TcResult;
 use rut_ast::{FieldInit, Lit};
-use rut_ir::binary::ConstVal;
+use rut_ir::program::ConstVal;
 
 /// A `[v; n]` fill whose value is a compile-time all-zero literal —
 /// `nil`, `0` (any int suffix), `0.0`, `false`. The array block arrives

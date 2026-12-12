@@ -30,13 +30,13 @@ fn err_of<T>(r: Result<T, Trap>) -> Trap {
 /// names) joined to the registered body. The boot table already carries the
 /// `?str`/`?bytes`/`?opaque` rows — a ret names its CONST directly.
 fn vm_with_ret(registry: HostRegistry, caller_regs: Vec<TypeId>, ret: TypeId) -> Vm {
-    let mut prog = rut_ir::binary::Program {
+    let mut prog = rut_ir::program::Program {
         types: rut_ir::types::TypeTable::boot(),
-        ..rut_ir::binary::Program::default()
+        ..rut_ir::program::Program::default()
     };
     let host_key = prog.interner.intern("t::probe");
     let mut mk = |name: &str, regs: Vec<TypeId>, host: Option<rut_ir::sym::IdentId>| {
-        rut_ir::binary::FuncCode {
+        rut_ir::program::FuncCode {
             name: prog.interner.intern(name),
             params: vec![],
             ret: TY_NIL,

@@ -252,7 +252,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     ) -> TcResult<(Vec<TypeId>, TypeId, u32)> {
         // the bound spells the capabilities; the member picks its own
         // descriptor (spelled, finite — never a search)
-        let mut found: Option<(rut_ir::binary::IfaceMethod, u32)> = None;
+        let mut found: Option<(rut_ir::program::IfaceMethod, u32)> = None;
         for tid in ifaces {
             let desc = self.ctx.iface_by_id(*tid).clone();
             if let Some(tm) = desc.methods.iter().find(|m| m.name == name).cloned() {

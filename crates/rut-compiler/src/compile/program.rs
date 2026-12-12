@@ -6,8 +6,8 @@
 //! snapshot and the seed attach.
 use rut_ast::lexer::diag::Diag;
 use rut_ast::lexer::span::Span;
-use rut_ir::binary::Program;
 use rut_ir::ops::Op;
+use rut_ir::program::Program;
 use rut_ir::types::{TyKind, TypeId, TY_F64, TY_I32, TY_NIL};
 use rut_ir::{sym, IdentId};
 
@@ -15,7 +15,7 @@ use rut_ir::{sym, IdentId};
 /// remap, dep spec, trait head)` — the cross-module trait plumbing.
 type TraitMapRow<'a> = (
     rut_ir::id::ScopeId,
-    &'a rut_ir::binary::ModuleExports,
+    &'a rut_ir::program::ModuleExports,
     std::collections::HashMap<u32, u32>,
     String,
     String,
@@ -30,20 +30,20 @@ use super::REFLECT_GATE_MSG;
 /// word never reaches the exports build.
 fn marker_code(m: Option<rut_ir::IdentId>) -> u8 {
     match m {
-        None => rut_ir::binary::MARKER_NONE,
-        Some(w) if w == rut_ir::sym::DISPOSAL_MARKER => rut_ir::binary::MARKER_DISPOSAL,
-        Some(_) => rut_ir::binary::MARKER_NONE,
+        None => rut_ir::program::MARKER_NONE,
+        Some(w) if w == rut_ir::sym::DISPOSAL_MARKER => rut_ir::program::MARKER_DISPOSAL,
+        Some(_) => rut_ir::program::MARKER_NONE,
     }
 }
 
 /// The declaration's AST linkage → its crossing flag (v36). `Plain` and
 /// `Host` are the embedder's ordinary lanes; `Intrinsic` marks the
 /// engine's rows (the consumer lowers them from the table).
-fn ir_linkage(l: rut_ast::Linkage) -> rut_ir::binary::Linkage {
+fn ir_linkage(l: rut_ast::Linkage) -> rut_ir::program::Linkage {
     match l {
-        rut_ast::Linkage::Plain => rut_ir::binary::Linkage::Plain,
-        rut_ast::Linkage::Host => rut_ir::binary::Linkage::Host,
-        rut_ast::Linkage::Intrinsic => rut_ir::binary::Linkage::Intrinsic,
+        rut_ast::Linkage::Plain => rut_ir::program::Linkage::Plain,
+        rut_ast::Linkage::Host => rut_ir::program::Linkage::Host,
+        rut_ast::Linkage::Intrinsic => rut_ir::program::Linkage::Intrinsic,
     }
 }
 
@@ -137,7 +137,7 @@ pub(crate) fn compile_program_pre(
     scope: rut_ir::ScopeId,
     uses: &[(
         rut_ir::ScopeId,
-        rut_ir::binary::ModuleExports,
+        rut_ir::program::ModuleExports,
         String,
         String,
     )],
@@ -202,7 +202,7 @@ fn compile_program_inner(
     scope: rut_ir::ScopeId,
     uses: &[(
         rut_ir::ScopeId,
-        rut_ir::binary::ModuleExports,
+        rut_ir::program::ModuleExports,
         String,
         String,
     )],
@@ -592,13 +592,13 @@ fn compile_program_inner(
     // chain of re-exports collapses to the original spelling. Each vector
     // is sorted by (file, leaf text) before it is laid: the pack's bytes
     // must not depend on the dep iteration order.
-    let mut reexport_fns: Vec<(String, rut_ir::IdentId, rut_ir::binary::ExportedFn)> = Vec::new();
+    let mut reexport_fns: Vec<(String, rut_ir::IdentId, rut_ir::program::ExportedFn)> = Vec::new();
     let mut reexport_generic_fns: Vec<(
         String,
         rut_ir::IdentId,
-        rut_ir::binary::ExportedGenericFn,
+        rut_ir::program::ExportedGenericFn,
     )> = Vec::new();
-    let mut reexport_types: Vec<(String, rut_ir::IdentId, rut_ir::binary::ExportedType)> =
+    let mut reexport_types: Vec<(String, rut_ir::IdentId, rut_ir::program::ExportedType)> =
         Vec::new();
     // the manifest gate's origin key for TYPE rows: core's type rows
     // spell BARE names (package-unique), so the reflect origin lives in
@@ -613,7 +613,7 @@ fn compile_program_inner(
     // — the methods are part of the type's usable surface (a consumer's
     // declared conformance and method calls read them), and their
     // `local`s name the declaring unit's fns exactly like the type row
-    let mut reexport_inherents: Vec<(String, rut_ir::IdentId, rut_ir::binary::ExportedInherent)> =
+    let mut reexport_inherents: Vec<(String, rut_ir::IdentId, rut_ir::program::ExportedInherent)> =
         Vec::new();
     // the `pub use` use row that imported `id` from the spelled head —
     // the re-export site an export row is spelled by (one name, one row)
@@ -624,11 +624,11 @@ fn compile_program_inner(
             .map(|b| b.file.clone())
     };
     // the integer primitives' numeric methods: the lowering table is
-    // compiler-owned (`rut_ir::binary::prim_methods`), ambient on the
+    // compiler-owned (`rut_ir::primitives::prim_methods`), ambient on the
     // primitive — `x.wrapping_add(y)` needs no `use`. The builtin source's
     // `primitive` bodies declare the same member set; the checker
     // validates the two against each other.
-    for (prim, n, i) in rut_ir::binary::prim_methods() {
+    for (prim, n, i) in rut_ir::primitives::prim_methods() {
         let name = ctx.intern(rut_ir::sym::text(n).unwrap_or_default());
         ambient_names.insert(name);
         ctx.add_builtin_impl(name, prim, i);
@@ -694,7 +694,7 @@ fn compile_program_inner(
                     f.is_async,
                     f.host.map(|h| exports.names.name(h).to_string()),
                     f.type_params,
-                    f.linkage == rut_ir::binary::Linkage::Intrinsic,
+                    f.linkage == rut_ir::program::Linkage::Intrinsic,
                 );
                 if let Some(file) = reexport_site(head, id) {
                     // the manifest gate's origin law: a row re-laid from
@@ -705,7 +705,7 @@ fn compile_program_inner(
                     reexport_fns.push((
                         file,
                         id,
-                        rut_ir::binary::ExportedFn {
+                        rut_ir::program::ExportedFn {
                             name: id,
                             params: f.params.clone(),
                             ret: f.ret,
@@ -774,7 +774,7 @@ fn compile_program_inner(
                     reexport_generic_fns.push((
                         file,
                         id,
-                        rut_ir::binary::ExportedGenericFn {
+                        rut_ir::program::ExportedGenericFn {
                             name: id,
                             params,
                             args: g.args.clone(),
@@ -900,7 +900,7 @@ fn compile_program_inner(
                 ctx.add_extern_type(&site, id, ty_id);
                 // the v36 linkage flag: an intrinsic type's literal is
                 // banned and its methods lower from the table
-                if t.linkage == rut_ir::binary::Linkage::Intrinsic {
+                if t.linkage == rut_ir::program::Linkage::Intrinsic {
                     ctx.add_intrinsic_type(ty_id);
                 }
                 // the type's origin pkg rides the binding
@@ -941,7 +941,7 @@ fn compile_program_inner(
                     reexport_types.push((
                         file.clone(),
                         id,
-                        rut_ir::binary::ExportedType {
+                        rut_ir::program::ExportedType {
                             name: id,
                             local: t.local,
                             is_generic: t.is_generic,
@@ -965,10 +965,10 @@ fn compile_program_inner(
                         if ih.target != ty_id {
                             continue;
                         }
-                        let methods: Vec<rut_ir::binary::ExportedMethod> = ih
+                        let methods: Vec<rut_ir::program::ExportedMethod> = ih
                             .methods
                             .iter()
-                            .map(|m| rut_ir::binary::ExportedMethod {
+                            .map(|m| rut_ir::program::ExportedMethod {
                                 name: ctx.intern(exports.names.name(m.name)),
                                 params: m.params.clone(),
                                 ret: m.ret,
@@ -984,7 +984,7 @@ fn compile_program_inner(
                         reexport_inherents.push((
                             file.clone(),
                             id,
-                            rut_ir::binary::ExportedInherent {
+                            rut_ir::program::ExportedInherent {
                                 target: ty_id,
                                 methods,
                             },
@@ -1018,10 +1018,10 @@ fn compile_program_inner(
                 // to THAT unit's fn table)
                 let target2 = respell_exported_ty(ih.target, own_scope, dep_scope);
                 let row_scope = rut_ir::scope_of(target2);
-                let methods: Vec<rut_ir::binary::ExportedMethod> = ih
+                let methods: Vec<rut_ir::program::ExportedMethod> = ih
                     .methods
                     .iter()
-                    .map(|m| rut_ir::binary::ExportedMethod {
+                    .map(|m| rut_ir::program::ExportedMethod {
                         name: ctx.intern(exports.names.name(m.name)),
                         params: m
                             .params
@@ -1044,7 +1044,7 @@ fn compile_program_inner(
                     .type_exports
                     .iter()
                     .find(|t| rut_ir::pack(t.scope.unwrap_or(dep_scope), t.local) == target2)
-                    .is_some_and(|t| t.linkage == rut_ir::binary::Linkage::Intrinsic);
+                    .is_some_and(|t| t.linkage == rut_ir::program::Linkage::Intrinsic);
                 ctx.add_extern_inherent(target2, methods, is_intrinsic);
                 // the struct's declaring pkg anchors the mirror requests
                 // (`MutCtx::set<A, R>` — a PLAIN struct's generic method —
@@ -1118,7 +1118,7 @@ fn compile_program_inner(
                     is_async: f.is_async,
                     host: f.host.map(|h| exports.names.name(h).to_string()),
                     type_params: f.type_params,
-                    is_intrinsic: f.linkage == rut_ir::binary::Linkage::Intrinsic,
+                    is_intrinsic: f.linkage == rut_ir::program::Linkage::Intrinsic,
                 };
                 insert(&frozen, &mut tree, &path, |m| {
                     m.fns.insert(id, row);
@@ -1394,7 +1394,7 @@ fn compile_program_inner(
         }
     }
     // exports: every `pub` fn + its signature, for using modules
-    let mut exports = rut_ir::binary::ModuleExports::default();
+    let mut exports = rut_ir::program::ModuleExports::default();
     let pub_exports = ctx.exports.clone();
     for (name, _) in &pub_exports {
         if let Some(&fid) = ctx.inst_map.get(&Inst {
@@ -1458,8 +1458,8 @@ fn compile_program_inner(
                 };
                 let linkage = node
                     .map(|n| ir_linkage(n.get(ctx.ast).linkage()))
-                    .unwrap_or(rut_ir::binary::Linkage::Plain);
-                exports.funcs.push(rut_ir::binary::ExportedFn {
+                    .unwrap_or(rut_ir::program::Linkage::Plain);
+                exports.funcs.push(rut_ir::program::ExportedFn {
                     name: row_name,
                     params,
                     ret,
@@ -1484,7 +1484,7 @@ fn compile_program_inner(
         } else {
             ctx.intern(&format!("{}::{}", file.replace('/', "::"), ctx.name(name)))
         };
-        exports.consts.push(rut_ir::binary::ExportedConst {
+        exports.consts.push(rut_ir::program::ExportedConst {
             name: row_name,
             ty,
             bits,
@@ -1614,7 +1614,7 @@ fn compile_program_inner(
                     .copied()
                     .unwrap_or(0)
             };
-            methods.push(rut_ir::binary::ExportedMethod {
+            methods.push(rut_ir::program::ExportedMethod {
                 name: *mname,
                 params,
                 ret,
@@ -1633,7 +1633,7 @@ fn compile_program_inner(
         if methods.is_empty() {
             continue;
         }
-        exports.inherents.push(rut_ir::binary::ExportedInherent {
+        exports.inherents.push(rut_ir::program::ExportedInherent {
             target: d.ty,
             methods,
         });
@@ -1689,14 +1689,16 @@ fn compile_program_inner(
                 ctx.name(name)
             ))
         };
-        exports.fn_generics.push(rut_ir::binary::ExportedGenericFn {
-            name: row_name,
-            params: fd.generics.clone(),
-            args,
-            ret,
-            owner: None,
-            gated_origin: false,
-        });
+        exports
+            .fn_generics
+            .push(rut_ir::program::ExportedGenericFn {
+                name: row_name,
+                params: fd.generics.clone(),
+                args,
+                ret,
+                owner: None,
+                gated_origin: false,
+            });
         ctx.cur_mod = saved_mod;
     }
 
@@ -1787,7 +1789,7 @@ fn compile_program_inner(
             } else {
                 0
             };
-            exports.ifaces.push(rut_ir::binary::ExportedIface {
+            exports.ifaces.push(rut_ir::program::ExportedIface {
                 local: tid,
                 name: row.name,
                 generics,
@@ -1816,7 +1818,7 @@ fn compile_program_inner(
                 .push((scope as rut_ir::ScopeId, base - ctx.types.boot_len));
         }
         for (name, d) in &ctx.datas {
-            exports.type_exports.push(rut_ir::binary::ExportedType {
+            exports.type_exports.push(rut_ir::program::ExportedType {
                 name: *name,
                 local: rut_ir::local_of(d.ty),
                 is_generic: !d.generics.is_empty(),
@@ -1833,7 +1835,7 @@ fn compile_program_inner(
             });
         }
         for (name, e) in &ctx.enums {
-            exports.type_exports.push(rut_ir::binary::ExportedType {
+            exports.type_exports.push(rut_ir::program::ExportedType {
                 name: *name,
                 local: rut_ir::local_of(e.ty),
                 is_generic: false,
@@ -1842,7 +1844,7 @@ fn compile_program_inner(
                 owner: None,
                 impls: Vec::new(),
                 gated_origin: false,
-                linkage: rut_ir::binary::Linkage::Plain,
+                linkage: rut_ir::program::Linkage::Plain,
             });
         }
         // type aliases: a single-target alias adds a row keyed
@@ -1853,7 +1855,7 @@ fn compile_program_inner(
         // scope — its id needs no rebase.
         for (name, ty) in ctx.alias_exports() {
             let scope = rut_ir::scope_of(ty);
-            exports.type_exports.push(rut_ir::binary::ExportedType {
+            exports.type_exports.push(rut_ir::program::ExportedType {
                 name,
                 local: rut_ir::local_of(ty),
                 is_generic: false,
@@ -1862,7 +1864,7 @@ fn compile_program_inner(
                 owner: None,
                 impls: Vec::new(),
                 gated_origin: false,
-                linkage: rut_ir::binary::Linkage::Plain,
+                linkage: rut_ir::program::Linkage::Plain,
             });
         }
         // the iface rows: declared ifaces with their
@@ -1895,7 +1897,7 @@ fn compile_program_inner(
                 else {
                     continue;
                 };
-                exports.ifaces.push(rut_ir::binary::ExportedIface {
+                exports.ifaces.push(rut_ir::program::ExportedIface {
                     local: ph_id,
                     name: *name,
                     generics: generics_len,
@@ -1906,7 +1908,7 @@ fn compile_program_inner(
             if *id as usize >= ctx.ifaces.len() {
                 continue;
             }
-            exports.ifaces.push(rut_ir::binary::ExportedIface {
+            exports.ifaces.push(rut_ir::program::ExportedIface {
                 local: *id,
                 name: *name,
                 generics: generics.len(),
@@ -2477,8 +2479,8 @@ fn compile_program_inner(
     // and a bound-member call the placeholder row cannot resolve mints
     // a STUB the wire records. The window's requests are consumed here —
     // the materialization re-derives them from the template bodies.
-    let mut templates: Vec<rut_ir::binary::TemplateRow> = Vec::new();
-    let mut template_stubs: Vec<rut_ir::binary::TemplateStub> = Vec::new();
+    let mut templates: Vec<rut_ir::program::TemplateRow> = Vec::new();
+    let mut template_stubs: Vec<rut_ir::program::TemplateStub> = Vec::new();
     let mut template_first_fid = ctx.funcs.len() as u32;
     let mut template_end_fid = ctx.funcs.len() as u32;
     if !exports.fn_generics.is_empty()
@@ -2609,8 +2611,8 @@ fn compile_program_inner(
                     _ => continue,
                 };
                 let kind = match data {
-                    Some(d) => rut_ir::binary::TemplateKind::Method { data: d, name },
-                    None => rut_ir::binary::TemplateKind::Free { name },
+                    Some(d) => rut_ir::program::TemplateKind::Method { data: d, name },
+                    None => rut_ir::program::TemplateKind::Free { name },
                 };
                 let param_rows: Vec<TypeId> = inst.subst.iter().map(|(_, t)| *t).collect();
                 let bounds = match &inst.key {
@@ -2637,7 +2639,7 @@ fn compile_program_inner(
                         .unwrap_or_default(),
                     _ => Vec::new(),
                 };
-                templates.push(rut_ir::binary::TemplateRow {
+                templates.push(rut_ir::program::TemplateRow {
                     kind,
                     param_rows,
                     bounds,
@@ -2656,7 +2658,7 @@ fn compile_program_inner(
             template_stubs = ctx
                 .member_stubs
                 .iter()
-                .map(|(fid, param, member)| rut_ir::binary::TemplateStub {
+                .map(|(fid, param, member)| rut_ir::program::TemplateStub {
                     fid: *fid,
                     param: *param,
                     member: *member,
@@ -2737,7 +2739,7 @@ fn compile_program_inner(
         if exports.consts.iter().any(|c| c.name == row_name) {
             continue;
         }
-        exports.consts.push(rut_ir::binary::ExportedConst {
+        exports.consts.push(rut_ir::program::ExportedConst {
             name: row_name,
             ty: TY_F64,
             bits,
@@ -2848,15 +2850,15 @@ fn compile_program_inner(
     let mut ledger_types = std::mem::take(&mut ctx.ledger_types);
     ledger_types.sort_by_cached_key(|a| (name_of(a.owner), name_of(a.decl), a.args.clone()));
     let mut ledger_fns = std::mem::take(&mut ctx.ledger_fns);
-    let kind_key = |f: &rut_ir::binary::InstFn| -> (String, String, String, bool) {
+    let kind_key = |f: &rut_ir::program::InstFn| -> (String, String, String, bool) {
         match &f.kind {
-            rut_ir::binary::InstFnKind::Free { name, .. } => {
+            rut_ir::program::InstFnKind::Free { name, .. } => {
                 ("f".into(), String::new(), name_of(*name), false)
             }
-            rut_ir::binary::InstFnKind::Method { data, name, .. } => {
+            rut_ir::program::InstFnKind::Method { data, name, .. } => {
                 ("m".into(), name_of(*data), name_of(*name), false)
             }
-            rut_ir::binary::InstFnKind::HostThunk { name } => {
+            rut_ir::program::InstFnKind::HostThunk { name } => {
                 ("h".into(), String::new(), name_of(*name), false)
             }
         }
@@ -2944,7 +2946,7 @@ fn check_template_stability(ctx: &Ctx, first_fid: u32) -> Option<(String, String
                 _ => None,
             }
         };
-        let refuse = |fc: &rut_ir::binary::FuncCode, what: &str| -> Option<(String, String)> {
+        let refuse = |fc: &rut_ir::program::FuncCode, what: &str| -> Option<(String, String)> {
             Some((ctx.name(fc.name).to_string(), what.to_string()))
         };
         for op in &fc.code {

@@ -244,7 +244,7 @@ fn unresolved_assert_is_an_ordinary_unknown_fn() {
 use rut_ir::ops::Op;
 use rut_ir::types::{FieldVis, TyKind, TY_OPAQUE};
 
-fn named(p: &rut_ir::binary::Program, base: &str) -> Vec<String> {
+fn named(p: &rut_ir::program::Program, base: &str) -> Vec<String> {
     p.types
         .types
         .iter()

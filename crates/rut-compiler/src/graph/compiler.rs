@@ -5,7 +5,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use rut_ast::lexer::diag::Diag;
-use rut_ir::binary::Program;
+use rut_ir::program::Program;
 use rut_ir::sym;
 
 /// `finish`'s decomposed walk: diags and pushed programs.
@@ -91,7 +91,7 @@ pub(super) struct UnitSrc {
     pub(super) is_decl: bool,
     pub(super) bound: Vec<(
         rut_ir::ScopeId,
-        rut_ir::binary::ModuleExports,
+        rut_ir::program::ModuleExports,
         String,
         String,
     )>,
@@ -211,7 +211,7 @@ impl<'a> GraphCompiler<'a> {
             }
         }
         {
-            use rut_ir::binary::{FuncCode, Program};
+            use rut_ir::program::{FuncCode, Program};
             // the host-fn registration scope IS the package NAME (the
             // registration naming has no override) — the bare name
             // half of a mount key, so an identity-keyed group (a
@@ -245,7 +245,7 @@ impl<'a> GraphCompiler<'a> {
             }
             let scope = self.next_scope;
             self.next_scope += 1;
-            let mut exports = rut_ir::binary::ModuleExports::default();
+            let mut exports = rut_ir::program::ModuleExports::default();
             let mut funcs = Vec::new();
             for (i, row) in host_funcs.iter().enumerate() {
                 // the registration name: `pkg::path::name` through the
@@ -263,7 +263,7 @@ impl<'a> GraphCompiler<'a> {
                 // compiler's own lane (the call site prepends the ids),
                 // never a value the caller passes
                 let value_params = row.params[row.type_params..].to_vec();
-                exports.funcs.push(rut_ir::binary::ExportedFn {
+                exports.funcs.push(rut_ir::program::ExportedFn {
                     name: exports.names.intern(&qual),
                     params: value_params,
                     ret: row.ret,
@@ -277,7 +277,7 @@ impl<'a> GraphCompiler<'a> {
                     // from it, so `register_async!`'s one literal stays
                     // the source of truth on both sides
                     host: Some(exports.names.intern(&host)),
-                    linkage: rut_ir::binary::Linkage::Host,
+                    linkage: rut_ir::program::Linkage::Host,
                 });
                 funcs.push(FuncCode {
                     name: exports.names.intern(&qual),
@@ -439,7 +439,7 @@ impl<'a> GraphCompiler<'a> {
         // anchor) AND the spelled head (the per-file binding key).
         let mut bound: Vec<(
             rut_ir::ScopeId,
-            rut_ir::binary::ModuleExports,
+            rut_ir::program::ModuleExports,
             String,
             String,
         )> = Vec::new();

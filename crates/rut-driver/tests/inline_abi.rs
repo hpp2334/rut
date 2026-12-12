@@ -91,7 +91,7 @@ fn run_main(src: &str) -> i32 {
     vm.call::<_, i32>("main", ()).expect("run")
 }
 
-fn main_of(p: &rut_ir::binary::Program) -> &rut_ir::binary::FuncCode {
+fn main_of(p: &rut_ir::program::Program) -> &rut_ir::program::FuncCode {
     p.funcs
         .iter()
         .find(|f| p.name_of(f.name) == "main")

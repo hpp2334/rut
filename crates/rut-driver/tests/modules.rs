@@ -139,7 +139,7 @@ fn uses_and_links_a_type() {
     assert_eq!(point_ids.len(), 1, "Point appears exactly once");
     let point = point_ids[0];
     // app's own funcs are appended after geo's (main, origin)
-    let app: Vec<&rut_ir::binary::FuncCode> = linked.funcs.iter().skip(2).collect();
+    let app: Vec<&rut_ir::program::FuncCode> = linked.funcs.iter().skip(2).collect();
     let made = app.iter().flat_map(|f| &f.code).any(|op| {
         matches!(
             op,

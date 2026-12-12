@@ -554,7 +554,7 @@ entry fn main() -> i64 {
         .filter(|r| r.fid < chain.template_first_fid)
         .filter(|r| chain.interner.name(r.owner) == "cell")
         .map(|r| match &r.kind {
-            rut_ir::binary::InstFnKind::Method { data, name, .. } => {
+            rut_ir::program::InstFnKind::Method { data, name, .. } => {
                 format!(
                     "{}${}",
                     chain.interner.name(*data),
@@ -695,7 +695,7 @@ entry fn main() -> i64 {
         .iter()
         .filter(|r| flat.interner.name(r.owner) == "cell")
         .map(|r| match &r.kind {
-            rut_ir::binary::InstFnKind::Method { data, name, .. } => {
+            rut_ir::program::InstFnKind::Method { data, name, .. } => {
                 format!(
                     "{}${}",
                     flat.interner.name(*data),

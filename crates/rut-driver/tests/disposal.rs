@@ -148,7 +148,7 @@ entry fn main() -> i32 {{
         .consts
         .iter()
         .map(|c| match c {
-            rut_ir::binary::ConstVal::Str(s) => 24 + s.len() as u64,
+            rut_ir::program::ConstVal::Str(s) => 24 + s.len() as u64,
             _ => 0,
         })
         .sum();

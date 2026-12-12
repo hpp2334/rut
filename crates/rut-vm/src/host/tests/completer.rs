@@ -5,7 +5,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use rut_ir::binary::Program;
+use rut_ir::program::Program;
 
 use crate::engine::Vm;
 use crate::host::completer::Completer;
@@ -19,9 +19,9 @@ use crate::host::registry::HostRegistry;
 fn one_cell_per_machine_the_registry_and_the_vm_share_it() {
     let hosts = HostRegistry::new();
     let registry_wakes = hosts.wakes();
-    let prog = rut_ir::binary::Program {
+    let prog = rut_ir::program::Program {
         types: rut_ir::types::TypeTable::boot(),
-        ..rut_ir::binary::Program::default()
+        ..rut_ir::program::Program::default()
     };
     let vm = Vm::builder()
         .program(Rc::new(prog))

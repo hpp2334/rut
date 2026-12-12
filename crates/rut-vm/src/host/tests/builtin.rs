@@ -1,7 +1,7 @@
 //! The engine-owned builtin rows' tests: the future-frame lifetime, the
 //! pre-bound `builtin` scope, and the weak side cell's two laws.
 
-use rut_ir::binary::Program;
+use rut_ir::program::Program;
 use rut_ir::sym::Interner;
 use rut_ir::types::{
     FieldInfo, FieldVis, RutType, TyKind, TypeTable, TY_BOOL, TY_NIL, TY_OPAQUE, TY_STR, TY_U32,

@@ -91,7 +91,7 @@ fn run_main(src: &str) -> i32 {
 }
 
 /// Compile for inspection: returns the flattened program + a ready Vm.
-fn compile_vm(src: &str) -> (rut_ir::binary::Program, rut_vm::interp::Vm) {
+fn compile_vm(src: &str) -> (rut_ir::program::Program, rut_vm::interp::Vm) {
     let out = compiled("app_main", src);
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let flat = rut_compiler::link::flatten(out.program.expect("linked program"));

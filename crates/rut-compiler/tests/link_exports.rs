@@ -7,9 +7,10 @@
 //! validation accepting the merged vocabulary.
 
 use rut_compiler::link::link;
-use rut_ir::binary::{decode, encode, ExportedConst, ExportedFn, ExportedType, FuncCode, Program};
+use rut_ir::binary::{decode, encode};
 use rut_ir::id::pack;
 use rut_ir::ops::Op;
+use rut_ir::program::{ExportedConst, ExportedFn, ExportedType, FuncCode, Program};
 use rut_ir::types::{FieldInfo, FieldVis, RutType, TyKind, TypeTable, TY_F64, TY_I32};
 
 /// A dense one-type unit: `main` plus one exported fn over the type,
@@ -73,7 +74,7 @@ fn unit(
         host: None,
         type_params: 0,
         gated_origin: false,
-        linkage: rut_ir::binary::Linkage::Plain,
+        linkage: rut_ir::program::Linkage::Plain,
     });
     p.exports.consts.push(ExportedConst {
         name: p.interner.intern(const_name),
@@ -91,7 +92,7 @@ fn unit(
         owner: None,
         impls: Vec::new(),
         gated_origin: false,
-        linkage: rut_ir::binary::Linkage::Plain,
+        linkage: rut_ir::program::Linkage::Plain,
     });
     p
 }
@@ -113,7 +114,7 @@ fn the_merged_exports_are_the_union_of_the_units_rebased_rows() {
         host: None,
         type_params: 0,
         gated_origin: false,
-        linkage: rut_ir::binary::Linkage::Plain,
+        linkage: rut_ir::program::Linkage::Plain,
     });
 
     let out = link(vec![geo, app]).expect("link");
@@ -208,7 +209,7 @@ fn one_unit_links_to_its_own_rebased_exports() {
 
 #[test]
 fn declared_conformance_pairs_merge_and_relay_through_the_global_iface() {
-    use rut_ir::binary::{IfaceDesc, IfaceMethod};
+    use rut_ir::program::{IfaceDesc, IfaceMethod};
     use rut_ir::types::TY_NIL;
 
     fn with_impl(mut p: Program, scope: u16) -> Program {

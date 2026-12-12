@@ -89,7 +89,7 @@ fn load_compile_run(
 ) -> Result<
     (
         Vec<String>,
-        Option<rut_ir::binary::Program>,
+        Option<rut_ir::program::Program>,
         rut_driver::Bundle,
     ),
     String,

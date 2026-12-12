@@ -60,7 +60,7 @@ pub(crate) fn run(
 /// substituted types would emit (the store elision + the deref fold —
 /// the two repr-keyed windows; the copy/forward/fuse passes are
 /// type-independent and already ran at pack).
-pub fn refold_optprim(fc: &mut rut_ir::binary::FuncCode, tt: &rut_ir::types::TypeTable) {
+pub fn refold_optprim(fc: &mut rut_ir::program::FuncCode, tt: &rut_ir::types::TypeTable) {
     // the substituted register types: a template `MovRef` whose DST reg
     // carries a prim type is the fresh compile's `Mov` copy (the
     // placeholder rows are ref-repr, so the template emitter spelled

@@ -7,7 +7,7 @@
 //! `signature`, the operand helpers in `operands`, and the op-shape checks
 //! by family in `shape`.
 
-use rut_ir::binary::Program;
+use rut_ir::program::Program;
 
 mod operands;
 mod shape;

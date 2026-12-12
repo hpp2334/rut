@@ -5,7 +5,7 @@
 use super::*;
 use crate::check::{float_suffix_ty, int_suffix_ty, numeric_prim, TcResult};
 use crate::lir::call::ResolvedHead;
-use rut_ir::binary::ConstVal;
+use rut_ir::program::ConstVal;
 use rut_ir::sym;
 
 /// The member-value law's one projection: a resolved member's concrete

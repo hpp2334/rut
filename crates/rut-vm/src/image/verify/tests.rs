@@ -2,8 +2,8 @@
 //! and the signature type-id gates (caller and thunk).
 
 use super::verify;
-use rut_ir::binary::{FuncCode, Program};
 use rut_ir::ops::Op;
+use rut_ir::program::{FuncCode, Program};
 use rut_ir::sym::{IdentId, Interner};
 
 fn empty_func(name: IdentId, host_id: Option<IdentId>) -> FuncCode {

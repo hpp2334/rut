@@ -6,7 +6,7 @@ use rut_ir::ops::{Op, NOREG};
 /// register tables and op listings. Names resolve through the program's
 /// interner. The read door is one crate up: the driver's
 /// `Compiled::ir_dump` spells this over the linked program.
-pub fn ir_dump_of(funcs: &[rut_ir::binary::FuncCode], interner: &rut_ir::Interner) -> String {
+pub fn ir_dump_of(funcs: &[rut_ir::program::FuncCode], interner: &rut_ir::Interner) -> String {
     let mut out = String::new();
     for (i, f) in funcs.iter().enumerate() {
         if f.code.is_empty() {
@@ -37,11 +37,11 @@ pub fn ir_dump_of(funcs: &[rut_ir::binary::FuncCode], interner: &rut_ir::Interne
     out
 }
 
-fn f_type_name(_funcs: &[rut_ir::binary::FuncCode], ty: u32) -> String {
+fn f_type_name(_funcs: &[rut_ir::program::FuncCode], ty: u32) -> String {
     ty.to_string()
 }
 
-fn op_str(op: &Op, f: &rut_ir::binary::FuncCode) -> String {
+fn op_str(op: &Op, f: &rut_ir::program::FuncCode) -> String {
     // resolver-aware: pooled spans print as the lists they address
     let argv = |off: u32, argc: u16| &f.argv[off as usize..off as usize + argc as usize];
     match op {

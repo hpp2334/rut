@@ -47,7 +47,7 @@
 
 use rut_ast::parser::Mode;
 use rut_driver::{Compiled, Pkg, SessionBuilder};
-use rut_ir::binary::Program;
+use rut_ir::program::Program;
 use std::collections::BTreeMap;
 
 // ---- the packages, embedded verbatim --------------------------------

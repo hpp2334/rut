@@ -1,7 +1,7 @@
 //! Operand helpers: the register/type operand scanners, the baked-repr
 //! check, and the layout law's spelling comparison.
-use rut_ir::binary::FuncCode;
 use rut_ir::ops::Op;
+use rut_ir::program::FuncCode;
 use rut_ir::types::{Repr, TyKind};
 
 /// Is `repr` a legal baked element representation for an array op over
