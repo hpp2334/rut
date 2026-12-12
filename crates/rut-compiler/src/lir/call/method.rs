@@ -560,7 +560,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // struct below (the inherent-method path takes the site's type
         // arguments); every other receiver shape has no generic member
         // surface in this build
-        if !generics.is_empty() && !matches!(self.ctx.types.kind(rt), TyKind::Data { .. }) {
+        if !generics.is_empty() && !matches!(self.ctx.types.kind(rt), TyKind::Struct { .. }) {
             self.ctx.err(sp, "generic method calls are not supported on this receiver — only struct methods take type arguments (the `store.get<T>` family)");
             return Err(());
         }
@@ -728,7 +728,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // user types: inherent methods first (direct), then trait impls
         // — statically bound for this concrete receiver (nominal, RFC
         // 0012 §5: an impl is registered for exactly this (trait, type))
-        if let TyKind::Data { .. } = self.ctx.types.kind(rt).clone() {
+        if let TyKind::Struct { .. } = self.ctx.types.kind(rt).clone() {
             // the receiver is either an instantiated generic (decl + args in
             // `inst_data`) or a local non-generic record. An
             // owner-anchored body's first touch may race the seed-row

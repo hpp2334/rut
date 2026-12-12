@@ -686,7 +686,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         if self.ctx.ty_is_err(ty) {
                             ty = t;
                         }
-                        let TyKind::Data { fields } = self.ctx.types.kind(ty).clone() else {
+                        let TyKind::Struct { fields } = self.ctx.types.kind(ty).clone() else {
                             self.ctx.err(
                                 sp,
                                 format!(
@@ -894,7 +894,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // reads a null (the value half)
                 if let Some(f) = self.async_frame.clone() {
                     let ans_ty = match self.ctx.types.kind(f.frame_ty) {
-                        TyKind::Data { fields } => fields
+                        TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => fields
                             .get(rut_ir::async_frame::ANSWER_FIELD as usize)
                             .map(|fi| fi.ty)
                             .unwrap_or(TY_NIL),
@@ -1160,7 +1160,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let Some(names) = destructure else {
             return Ok(());
         };
-        let TyKind::Data { fields } = self.ctx.types.kind(elem).clone() else {
+        let TyKind::Struct { fields } = self.ctx.types.kind(elem).clone() else {
             self.ctx.err(
                 sp,
                 format!(
@@ -1282,7 +1282,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             self.cell_counter += 1;
             let cty = self.ctx.types.intern(RutType {
                 name: cname,
-                kind: TyKind::Data {
+                kind: TyKind::Struct {
                     fields: vec![FieldInfo {
                         name: var,
                         ty: elem_ty,
@@ -1340,7 +1340,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let var_reg = self.emit_slice_get(iter_reg, idx, &info, sp.lo)?;
         let bound = match destructure.as_deref() {
             Some(names) => {
-                let TyKind::Data { fields } = self.ctx.types.kind(elem_ty).clone() else {
+                let TyKind::Struct { fields } = self.ctx.types.kind(elem_ty).clone() else {
                     unreachable!("check_for_of_destructure admitted the tuple")
                 };
                 self.bind_tuple_fields(var_reg, &fields, names, is_const, sp.lo);

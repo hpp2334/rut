@@ -147,8 +147,10 @@ impl Vm {
         let Op::NewCell { dst, ty } = op else {
             unreachable_op!("op_newcell: unexpected op")
         };
+        // the threaded twin of step.rs's NewCell arm — a frame is a
+        // record cell, zeroed exactly like a struct
         let n = match self.prog.types.kind(*ty) {
-            TyKind::Data { fields } => fields.len(),
+            TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => fields.len(),
             _ => 0,
         };
         let c = self.heap.alloc_record_zeroed(*ty, n)?;

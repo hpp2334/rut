@@ -66,7 +66,7 @@ impl HostMachine {
         let mut types = rut_ir::types::TypeTable::boot();
         let cx_ty = types.intern(RutType {
             name: s_cx,
-            kind: TyKind::Data {
+            kind: TyKind::Struct {
                 fields: vec![FieldInfo {
                     name: s_frame_field,
                     ty: TY_OPAQUE,
@@ -75,9 +75,12 @@ impl HostMachine {
                 }],
             },
         });
+        // the HOST frame: `host: true` — the poll lane reads the kind,
+        // not the name
         let frame_ty = types.intern(RutType {
             name: s_frame,
-            kind: TyKind::Data {
+            kind: TyKind::AsyncFrame {
+                host: true,
                 fields: vec![
                     FieldInfo {
                         name: s_state,
@@ -120,7 +123,8 @@ impl HostMachine {
         });
         let sleep_ty = types.intern(RutType {
             name: s_sleep,
-            kind: TyKind::Data {
+            kind: TyKind::AsyncFrame {
+                host: false,
                 fields: vec![
                     FieldInfo {
                         name: s_state,
@@ -445,8 +449,8 @@ impl HostMachine {
         let cell = rx.try_recv().expect("the fixture's completer");
         let state = value_in(&mut vm, &out, TY_OPAQUE).expect("the state cell in");
         let nfields = match vm.prog.types.kind(frame_ty) {
-            TyKind::Data { fields } => fields.len(),
-            _ => unreachable!("the host frame type is a record"),
+            TyKind::AsyncFrame { fields, .. } => fields.len(),
+            _ => unreachable!("the host frame type is a frame record"),
         };
         let frame = vm
             .alloc_zeroed_record(frame_ty, nfields)
@@ -476,8 +480,8 @@ impl HostMachine {
     /// reference) so the retirement is readable.
     pub(super) fn launch_mini_sleep(&mut self, ms: i64) -> Slot {
         let nfields = match self.vm.prog.types.kind(self.sleep_ty) {
-            TyKind::Data { fields } => fields.len(),
-            _ => unreachable!("the sleep frame type is a record"),
+            TyKind::AsyncFrame { fields, .. } => fields.len(),
+            _ => unreachable!("the sleep frame type is a frame record"),
         };
         let frame = self
             .vm

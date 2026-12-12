@@ -1050,7 +1050,16 @@ pub const MAGIC: &[u8; 4] = b"RUTC";
 /// so every stale artifact refuses with the standard version error;
 /// the recipe is re-pack + re-tag + `rut install` re-pin; std zips
 /// are source, they just re-compile.
-pub const VERSION: u32 = 39;
+/// v40: the kind law — `TyKind` gains `AsyncFrame { fields, host }` at
+/// kind tag 21 (`u8(21); u8(host); u32(fields.len()); <tag-8 field
+/// bytes>`) and `Data` is renamed `Struct` (tag 8, byte-for-byte). The
+/// frame family is the row's KIND, never its name's prefix. A v39
+/// stream never carries tag 21 (the old codec answered "bad type kind
+/// tag 21"), but the kind rename moves no bytes — the bump is the
+/// discipline line every vocabulary movement takes. Refused with the
+/// standard version error; the recipe is re-pack + re-tag +
+/// `rut install` re-pin; std zips are source, they just re-compile.
+pub const VERSION: u32 = 40;
 
 pub fn encode(prog: &Program) -> Vec<u8> {
     let mut e = Enc::default();
@@ -1499,8 +1508,21 @@ fn encode_kind(e: &mut Enc, k: &TyKind) {
                 e.i64(*v);
             }
         }
-        TyKind::Data { fields } => {
+        TyKind::Struct { fields } => {
             e.u8(8);
+            e.u32(fields.len() as u32);
+            for f in fields {
+                e.u32(f.name.0);
+                e.u32(f.ty);
+                e.u8(f.vis.tag());
+                e.u8(f.is_const as u8);
+            }
+        }
+        // the async frame (tag 21): the `host` poll-lane byte, then the
+        // SAME per-field bytes tag 8 spells — a frame is a record cell
+        TyKind::AsyncFrame { fields, host } => {
+            e.u8(21);
+            e.u8(*host as u8);
             e.u32(fields.len() as u32);
             for f in fields {
                 e.u32(f.name.0);
@@ -2286,11 +2308,11 @@ fn decode_kind(d: &mut Dec) -> Result<TyKind, String> {
                 let name = IdentId(d.u32()?);
                 let ty = d.u32()?;
                 let vis = FieldVis::from_tag(d.u8()?)
-                    .ok_or_else(|| "bad field vis tag (under a Data row)".to_string())?;
+                    .ok_or_else(|| "bad field vis tag (under a Struct row)".to_string())?;
                 let is_const = match d.u8()? {
                     0 => false,
                     1 => true,
-                    _ => return Err("bad field const tag (under a Data row)".to_string()),
+                    _ => return Err("bad field const tag (under a Struct row)".to_string()),
                 };
                 fields.push(FieldInfo {
                     name,
@@ -2299,7 +2321,36 @@ fn decode_kind(d: &mut Dec) -> Result<TyKind, String> {
                     is_const,
                 });
             }
-            TyKind::Data { fields }
+            TyKind::Struct { fields }
+        }
+        // the async frame (tag 21) — the `host` poll-lane byte, then
+        // tag 8's per-field bytes verbatim
+        21 => {
+            let host = match d.u8()? {
+                0 => false,
+                1 => true,
+                _ => return Err("bad async-frame host tag".to_string()),
+            };
+            let n = d.u32()? as usize;
+            let mut fields = Vec::with_capacity(n);
+            for _ in 0..n {
+                let name = IdentId(d.u32()?);
+                let ty = d.u32()?;
+                let vis = FieldVis::from_tag(d.u8()?)
+                    .ok_or_else(|| "bad field vis tag (under an AsyncFrame row)".to_string())?;
+                let is_const = match d.u8()? {
+                    0 => false,
+                    1 => true,
+                    _ => return Err("bad field const tag (under an AsyncFrame row)".to_string()),
+                };
+                fields.push(FieldInfo {
+                    name,
+                    ty,
+                    vis,
+                    is_const,
+                });
+            }
+            TyKind::AsyncFrame { fields, host }
         }
         9 => TyKind::IfaceObj { iface_id: d.u32()? },
         10 => TyKind::Opaque,
@@ -3518,7 +3569,7 @@ mod tests {
         let main = p.interner.intern("main");
         p.types.types.push(RutType {
             name: point,
-            kind: TyKind::Data {
+            kind: TyKind::Struct {
                 fields: vec![
                     FieldInfo {
                         name: x,
@@ -3572,7 +3623,7 @@ mod tests {
         assert_eq!(q.type_name(TY_STR), "str");
         let data = &q.types.types[q.types.dense(boot_len()) as usize];
         assert_eq!(q.name_of(data.name), "Point");
-        if let TyKind::Data { fields } = &data.kind {
+        if let TyKind::Struct { fields } = &data.kind {
             assert_eq!(q.name_of(fields[0].name), "x");
             assert_eq!(q.name_of(fields[1].name), "Vec");
         } else {
@@ -3625,6 +3676,70 @@ mod tests {
         let q = decode(&encode(&p)).expect("decode");
         assert_eq!(q.types.kind(TY_ERR), &TyKind::Err);
         assert_eq!(q.type_name(TY_ERR), "<err>");
+    }
+
+    #[test]
+    fn async_frame_kind_round_trips_and_struct_stays_tag_8() {
+        // the kind law's wire pin: an `AsyncFrame { host: true }` row
+        // round-trips through tag 21 — host byte and field rows (the
+        // same bytes tag 8 spells) all come back — while a `Struct`
+        // row still decodes as the unchanged tag 8.
+        let mut p = sample();
+        let s0 = p.interner.intern("s0");
+        let answer = p.interner.intern("answer");
+        let frame_row = p.types.types.len() as u32;
+        p.types.types.push(RutType {
+            name: p.interner.intern("#hframe@probe"),
+            kind: TyKind::AsyncFrame {
+                host: true,
+                fields: vec![
+                    FieldInfo {
+                        name: s0,
+                        ty: TY_NIL,
+                        vis: FieldVis::Pub,
+                        is_const: false,
+                    },
+                    FieldInfo {
+                        name: answer,
+                        ty: TY_F64,
+                        vis: FieldVis::Pub,
+                        is_const: false,
+                    },
+                ],
+            },
+        });
+        let struct_row = p.types.types.len() as u32;
+        p.types.types.push(RutType {
+            name: p.interner.intern("#hframe@decoy"),
+            kind: TyKind::Struct { fields: vec![] },
+        });
+        let q = decode(&encode(&p)).expect("decode");
+        assert_eq!(
+            q.types.types[q.types.dense(frame_row) as usize].kind,
+            TyKind::AsyncFrame {
+                host: true,
+                fields: vec![
+                    FieldInfo {
+                        name: s0,
+                        ty: TY_NIL,
+                        vis: FieldVis::Pub,
+                        is_const: false,
+                    },
+                    FieldInfo {
+                        name: answer,
+                        ty: TY_F64,
+                        vis: FieldVis::Pub,
+                        is_const: false,
+                    },
+                ],
+            },
+            "tag 21 round-trips the host byte and the field rows"
+        );
+        assert_eq!(
+            q.types.types[q.types.dense(struct_row) as usize].kind,
+            TyKind::Struct { fields: vec![] },
+            "a Struct row still decodes as tag 8"
+        );
     }
 
     #[test]

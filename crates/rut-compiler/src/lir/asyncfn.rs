@@ -111,7 +111,10 @@ pub(crate) fn ensure_layout(
     }
     let frame_ty = ctx.types.intern(RutType {
         name: frame_name,
-        kind: TyKind::Data { fields },
+        kind: TyKind::AsyncFrame {
+            fields,
+            host: false,
+        },
     });
     // the closed struct's designated slot: one global yield slot per
     // `Future<ret>` instantiation, filled per frame type below (the
@@ -148,7 +151,7 @@ pub(crate) fn patch_members(ctx: &mut Ctx, ckpt_ty: TypeId, states: u32) {
 /// in-place patch law) — the runtime allocation grows with the body.
 pub(crate) fn append_frame_field(ctx: &mut Ctx, frame_ty: TypeId, name: IdentId, ty: TypeId) {
     let di = ctx.types.dense(frame_ty) as usize;
-    if let TyKind::Data { fields } = &mut ctx.types.types[di].kind {
+    if let TyKind::AsyncFrame { fields, .. } = &mut ctx.types.types[di].kind {
         fields.push(FieldInfo {
             name,
             ty,
@@ -252,7 +255,9 @@ fn weave_async_body_infer(
     let frame_local = ctx.intern("#frame");
     let body_lo = body.span(ctx.ast).lo;
     let ret_ty = match ctx.types.kind(layout.frame_ty) {
-        TyKind::Data { fields } => fields
+        // the frame is a record cell — Struct | AsyncFrame share the
+        // read (the mint above guarantees the row is an AsyncFrame)
+        TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => fields
             .get(af::ANSWER_FIELD as usize)
             .map(|f| f.ty)
             .unwrap_or(TY_NIL),
@@ -454,7 +459,7 @@ fn weave_async_body_infer(
 /// The frame's answer-lane type (the producer's `T`).
 fn answer_ty_of_layout(ctx: &Ctx, layout: &Layout) -> TypeId {
     match ctx.types.kind(layout.frame_ty) {
-        TyKind::Data { fields } => fields
+        TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => fields
             .get(af::ANSWER_FIELD as usize)
             .map(|f| f.ty)
             .unwrap_or(TY_NIL),
@@ -514,7 +519,9 @@ fn emit_completion(c: &mut FnCompiler, sp_lo: u32) {
     let frame_reg = c.async_frame.as_ref().map(|f| f.frame_reg).unwrap_or(0);
     let frame_ty = c.async_frame.as_ref().map(|f| f.frame_ty);
     let ans_ty = frame_ty.and_then(|ty| match c.ctx.types.kind(ty) {
-        TyKind::Data { fields } => fields.get(af::ANSWER_FIELD as usize).map(|f| f.ty),
+        TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => {
+            fields.get(af::ANSWER_FIELD as usize).map(|f| f.ty)
+        }
         _ => None,
     });
     if let Some(ans_ty) = ans_ty {
@@ -665,7 +672,7 @@ pub(crate) fn compile_await(
             let tn = c.ctx.type_name(t).to_string();
             if tn.starts_with("LaunchedFutureHandle") {
                 c.ctx.err(sp, "cannot `await` a LaunchedFutureHandle — the receipt is not a Future and cannot be re-launched");
-            } else if matches!(c.ctx.types.kind(t), TyKind::Data { .. }) {
+            } else if matches!(c.ctx.types.kind(t), TyKind::AsyncFrame { .. }) {
                 c.ctx.err(sp, format!(
                     "`await` needs a `Future<..>` — `{tn}` is a raw frame type and cannot surface anymore; the call's `Future<T>` is the awaitable"
                 ));
@@ -1212,7 +1219,8 @@ pub(crate) fn ensure_sleep_future(ctx: &mut Ctx) -> TcResult<()> {
     let f_ms = ctx.intern("ms");
     let frame_ty = ctx.types.intern(RutType {
         name: frame_name,
-        kind: TyKind::Data {
+        kind: TyKind::AsyncFrame {
+            host: false,
             fields: vec![
                 FieldInfo {
                     name: f_state,
@@ -1433,10 +1441,10 @@ pub(crate) fn ensure_completer_future(ctx: &mut Ctx, t_ans: TypeId) -> TcResult<
     Ok(())
 }
 
-/// The shared frame mint: a `TyKind::Data` frame over the standard
-/// engine layout (state, cancelled, awaiter, pending, answer) plus
-/// `extra` trailing slots, and its checkpoint enum. The answer lane is
-/// `answer_ty` — for the competition rows that is the COMPOSITE
+/// The shared frame mint: a `TyKind::AsyncFrame` frame over the
+/// standard engine layout (state, cancelled, awaiter, pending, answer)
+/// plus `extra` trailing slots, and its checkpoint enum. The answer lane
+/// is `answer_ty` — for the competition rows that is the COMPOSITE
 /// (`Either2<A, B>` / `(u32, T)`), so a chained composition reads the
 /// child's answer spelling straight off the field.
 fn mint_engine_future(
@@ -1492,7 +1500,10 @@ fn mint_engine_future(
     let frame_name_id = ctx.intern(frame_name);
     Ok(ctx.types.intern(RutType {
         name: frame_name_id,
-        kind: TyKind::Data { fields },
+        kind: TyKind::AsyncFrame {
+            fields,
+            host: false,
+        },
     }))
 }
 
@@ -1784,7 +1795,8 @@ pub(crate) fn ensure_host_async(
     let f_answer = ctx.intern("answer");
     let frame_ty = ctx.types.intern(RutType {
         name: frame_name,
-        kind: TyKind::Data {
+        kind: TyKind::AsyncFrame {
+            host: true,
             fields: vec![
                 FieldInfo {
                     name: f_state,
@@ -2288,7 +2300,10 @@ fn ensure_crossed_async(ctx: &mut Ctx, name: IdentId, ef: &crate::check::ExternF
     let frame_name = ctx.intern(&format!("{}{}", af::FRAME_PREFIX, ctx.name(name)));
     let frame_ty = ctx.types.intern(RutType {
         name: frame_name,
-        kind: TyKind::Data { fields },
+        kind: TyKind::AsyncFrame {
+            fields,
+            host: false,
+        },
     });
     let fut_inst = ctx.mk_future_inst(sym::FUTURE, ef.ret);
     let slot = ctx

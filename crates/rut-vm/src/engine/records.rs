@@ -56,7 +56,9 @@ impl Vm {
             None => return,
         };
         let is_ref = match self.prog.types.kind(cell.ty) {
-            TyKind::Data { fields } => fields
+            // record cells (SetF/GetF field repr): a frame's field ops
+            // ride the same repr law
+            TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => fields
                 .get(i)
                 .map(|f| self.prog.types.repr_of(f.ty).is_ref())
                 .unwrap_or(false),
@@ -137,7 +139,7 @@ impl Vm {
         future_ty: TypeId,
     ) -> Result<OpaqueRef, Trap> {
         let n = match self.prog.types.kind(future_ty) {
-            TyKind::Data { fields } if !fields.is_empty() => fields.len(),
+            TyKind::Struct { fields } if !fields.is_empty() => fields.len(),
             _ => {
                 return Err(Trap::new(
                     TrapKind::Invalid,
@@ -182,7 +184,7 @@ impl Vm {
             }
         };
         let n = match self.prog.types.kind(cx_ty) {
-            TyKind::Data { fields } if !fields.is_empty() => fields.len(),
+            TyKind::Struct { fields } if !fields.is_empty() => fields.len(),
             _ => 1,
         };
         let mut fields = vec![Slot::null(); n];

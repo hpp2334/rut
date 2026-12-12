@@ -368,7 +368,7 @@ impl<'a> Ctx<'a> {
                 let r = self.respell_trait_self_deep(ret, iface_id, concrete);
                 (ps != params || r != ret).then(|| self.mk_fn_ty(ps, r))
             }
-            TyKind::Data { fields } if !fields.is_empty() => {
+            TyKind::Struct { fields } if !fields.is_empty() => {
                 let fs: Vec<FieldInfo> = fields
                     .iter()
                     .map(|f| FieldInfo {
@@ -389,7 +389,7 @@ impl<'a> Ctx<'a> {
                     ));
                     self.types.intern(RutType {
                         name,
-                        kind: TyKind::Data { fields: fs },
+                        kind: TyKind::Struct { fields: fs },
                     })
                 })
             }

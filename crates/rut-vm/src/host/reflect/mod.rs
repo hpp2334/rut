@@ -46,10 +46,15 @@ fn kind_code(vm: &Vm, t: TypeId) -> i32 {
         TyKind::Array { .. } => 15,
         TyKind::Map { .. } => 16,
         TyKind::Enum { .. } => 17,
-        TyKind::Data { .. } => 18,
+        TyKind::Struct { .. } => 18,
         TyKind::IfaceObj { .. } => 19,
         TyKind::Fn { .. } => 20,
         TyKind::Opaque | TyKind::Err => 21,
+        // the engine frame: its own code keeps the vocabulary total —
+        // a frame never surfaces to reflect (users cannot name one),
+        // and reflect.rut's unknown-code fallback reads it as opaque
+        // machinery
+        TyKind::AsyncFrame { .. } => 22,
     }
 }
 

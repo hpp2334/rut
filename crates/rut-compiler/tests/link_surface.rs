@@ -34,7 +34,7 @@ fn unit(
     let tname = p.interner.intern(ty_name);
     p.types.types.push(RutType {
         name: tname,
-        kind: TyKind::Data {
+        kind: TyKind::Struct {
             fields: vec![FieldInfo {
                 name: p.interner.intern("v"),
                 ty: TY_I32,

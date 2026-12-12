@@ -574,7 +574,11 @@ impl<'a> GraphCompiler<'a> {
                     stack.push(*key);
                     stack.push(*val);
                 }
-                rut_ir::types::TyKind::Data { fields } => {
+                // record cells: a frame's fields reach the ckpt enum,
+                // the answer type, the child frames — the walk must
+                // reach them or the link drops rows
+                rut_ir::types::TyKind::Struct { fields }
+                | rut_ir::types::TyKind::AsyncFrame { fields, .. } => {
                     for f in fields {
                         stack.push(f.ty);
                     }

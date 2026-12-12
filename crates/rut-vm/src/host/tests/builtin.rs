@@ -27,7 +27,8 @@ fn future_vm() -> (Vm, u32, u32) {
     let frame_name = interner.intern(rut_ir::async_frame::FRAME_PREFIX);
     let frame_ty = types.intern(RutType {
         name: frame_name,
-        kind: TyKind::Data {
+        kind: TyKind::AsyncFrame {
+            host: false,
             fields: vec![
                 FieldInfo {
                     name: state,
@@ -65,7 +66,7 @@ fn future_vm() -> (Vm, u32, u32) {
     let future_name = interner.intern("Future<i32>");
     let future_ty = types.intern(RutType {
         name: future_name,
-        kind: TyKind::Data {
+        kind: TyKind::Struct {
             fields: vec![FieldInfo {
                 name: h,
                 ty: TY_OPAQUE,

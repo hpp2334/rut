@@ -495,7 +495,7 @@ impl<'a> Ctx<'a> {
         // `Box<T>` and monomorphization enter at `mk_data_inst`
         let placeholder = self.types.intern(RutType {
             name,
-            kind: TyKind::Data { fields: vec![] },
+            kind: TyKind::Struct { fields: vec![] },
         });
         let mut mths: Vec<(IdentId, Handle<MethodDeclNode>)> = Vec::new();
         for m in methods {
@@ -627,7 +627,7 @@ impl<'a> Ctx<'a> {
             resolved.push(self.intrinsic_hidden_field());
         }
         let pi = self.types.dense(ty) as usize;
-        self.types.types[pi].kind = TyKind::Data { fields: resolved };
+        self.types.types[pi].kind = TyKind::Struct { fields: resolved };
     }
 
     /// Pass 1b — resolve a declared record's field types, stamp the payload
@@ -664,7 +664,7 @@ impl<'a> Ctx<'a> {
         // publish the resolved field table on the descriptor (the literal
         // gate reads field visibility, never a kind)
         let pi = self.types.dense(placeholder) as usize;
-        self.types.types[pi].kind = TyKind::Data {
+        self.types.types[pi].kind = TyKind::Struct {
             fields: resolved.clone(),
         };
 
@@ -960,7 +960,7 @@ impl<'a> Ctx<'a> {
             let in_seed = self.carried_dense.iter().any(|(s, l)| d >= *s && d < s + l);
             if !in_seed {
                 if let Some(row) = self.types.types.get(d as usize) {
-                    if matches!(&row.kind, TyKind::Data { fields } if fields.is_empty()) {
+                    if matches!(&row.kind, TyKind::Struct { fields } if fields.is_empty()) {
                         return id;
                     }
                 }
@@ -968,7 +968,7 @@ impl<'a> Ctx<'a> {
         }
         self.types.intern_own(RutType {
             name,
-            kind: TyKind::Data { fields: vec![] },
+            kind: TyKind::Struct { fields: vec![] },
         })
     }
 
@@ -1044,7 +1044,7 @@ impl<'a> Ctx<'a> {
                 // key admission rides the instantiation: a template
                 // field substituted to `map<f64, ..>` diagnoses here
                 let fields = match self.types.kind(t) {
-                    TyKind::Data { fields } => fields.clone(),
+                    TyKind::Struct { fields } => fields.clone(),
                     _ => Vec::new(),
                 };
                 self.check_map_field_keys(&fields, sp);
@@ -1071,7 +1071,7 @@ impl<'a> Ctx<'a> {
         ));
         let ty = self.types.intern(RutType {
             name,
-            kind: TyKind::Data { fields: vec![] },
+            kind: TyKind::Struct { fields: vec![] },
         });
         self.type_inst.insert((data, args.clone()), ty);
         self.inst_data.insert(ty, (data, args.clone()));
@@ -1135,11 +1135,11 @@ impl<'a> Ctx<'a> {
         self.map_key_instantiation = saved_map_key;
         self.cur_mod = saved_mod;
         let pi = self.types.dense(ty) as usize;
-        self.types.types[pi].kind = TyKind::Data { fields: resolved };
+        self.types.types[pi].kind = TyKind::Struct { fields: resolved };
         // key admission at the instantiation (the template laid the
         // placeholder rows; a concrete `Bag<f64>` names the site here)
         let resolved_fields = match &self.types.types[pi].kind {
-            TyKind::Data { fields } => fields.clone(),
+            TyKind::Struct { fields } => fields.clone(),
             _ => Vec::new(),
         };
         self.check_map_field_keys(&resolved_fields, sp);
@@ -1194,7 +1194,7 @@ impl<'a> Ctx<'a> {
             // is no identifier character, so no user type collides)
             env.insert(format!("#{}", self.name(*p)), a);
         }
-        let TyKind::Data { fields: template } = self.types.kind(g.template) else {
+        let TyKind::Struct { fields: template } = self.types.kind(g.template) else {
             return TY_ERR;
         };
         let template = template.clone();
@@ -1207,7 +1207,7 @@ impl<'a> Ctx<'a> {
             .collect();
         let ty = self.types.intern(RutType {
             name,
-            kind: TyKind::Data { fields },
+            kind: TyKind::Struct { fields },
         });
         self.type_inst.insert((data, args.clone()), ty);
         self.inst_data.insert(ty, (data, args.clone()));
@@ -1287,7 +1287,7 @@ impl<'a> Ctx<'a> {
                 }
                 self.check_map_key_in(ret, sp, depth + 1, seen);
             }
-            TyKind::Data { fields } => {
+            TyKind::Struct { fields } => {
                 for f in fields {
                     self.check_map_key_in(f.ty, sp, depth + 1, seen);
                 }
@@ -1406,7 +1406,7 @@ impl<'a> Ctx<'a> {
             // TUPLE (`fn((i32, #E)) -> nil`'s element pair) rebuilds at
             // the substituted elements; the nominal `Base<..>` shapes
             // fall through to the mirror re-mint below.
-            TyKind::Data { fields }
+            TyKind::Struct { fields }
                 if fields.is_empty() && text.contains('#') && text.starts_with('(') =>
             {
                 let inner = text.trim_start_matches('(').trim_end_matches(')');
@@ -1486,7 +1486,7 @@ impl<'a> Ctx<'a> {
                     ));
                     Some(self.types.intern(RutType {
                         name,
-                        kind: TyKind::Data { fields: fs },
+                        kind: TyKind::Struct { fields: fs },
                     }))
                 } else {
                     None
@@ -1537,7 +1537,7 @@ impl<'a> Ctx<'a> {
             // mirror law — the owner request rides along). A row whose
             // fields substitute to themselves (a used struct's own row,
             // say) passes through unchanged.
-            TyKind::Data { fields } if !fields.is_empty() => {
+            TyKind::Struct { fields } if !fields.is_empty() => {
                 if text.starts_with('(') {
                     let fs: Vec<FieldInfo> = fields
                         .iter()
@@ -1559,7 +1559,7 @@ impl<'a> Ctx<'a> {
                         ));
                         Some(self.types.intern(RutType {
                             name,
-                            kind: TyKind::Data { fields: fs },
+                            kind: TyKind::Struct { fields: fs },
                         }))
                     } else {
                         None

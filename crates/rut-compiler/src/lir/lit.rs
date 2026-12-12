@@ -295,7 +295,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // not-a-record verdict would mint a second diagnostic
                 // FROM the poison row (quoting `<err>`); silent skip.
                 None => {
-                    let TyKind::Data { fields: desc } = self.ctx.types.kind(sty) else {
+                    let TyKind::Struct { fields: desc } = self.ctx.types.kind(sty) else {
                         if !self.ctx.ty_is_err(sty) {
                             self.ctx.err(
                                 sp,
@@ -327,7 +327,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             if self.ctx.ty_is_err(sty) {
                 return Err(());
             }
-            let TyKind::Data { fields: desc } = self.ctx.types.kind(sty).clone() else {
+            let TyKind::Struct { fields: desc } = self.ctx.types.kind(sty).clone() else {
                 self.ctx
                     .err(sp, "a record literal's head must be a struct or a map");
                 return Err(());

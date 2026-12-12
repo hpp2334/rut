@@ -326,7 +326,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     self.ctx.mk_map(k, v)
                 }
             }
-            TyKind::Data { fields } => {
+            TyKind::Struct { fields } => {
                 let out: Vec<Option<TypeId>> = fields
                     .iter()
                     .map(|f| {
@@ -353,7 +353,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     .collect();
                 self.ctx.types.intern(rut_ir::types::RutType {
                     name: self.ctx.types.type_at(t).name,
-                    kind: TyKind::Data { fields },
+                    kind: TyKind::Struct { fields },
                 })
             }
             _ => t,

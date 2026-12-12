@@ -299,7 +299,7 @@ fn the_five_engine_structs_carry_one_hidden_private_opaque_slot() {
                 })
             })
             .unwrap_or_else(|| panic!("`{base}` compiled"));
-        let TyKind::Data { fields } = &row.kind else {
+        let TyKind::Struct { fields } = &row.kind else {
             panic!("`{base}` is a data row: {:?}", row.kind);
         };
         assert_eq!(fields.len(), 1, "`{base}` has exactly one synthesized slot");

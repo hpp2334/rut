@@ -75,9 +75,11 @@ entry fn main() -> nil {
 #[test]
 fn await_on_a_user_type_diagnoses() {
     // futures are engine-minted only: awaiting a user struct value
-    // diagnoses with the frame law — the record is a raw frame type
-    // that cannot surface, and the awaitable is the async CALL's
-    // `Future<T>`, never the argument
+    // diagnoses with the plain not-a-Future verdict. The kind law
+    // (the frame family is `TyKind::AsyncFrame`, never a record's
+    // name) — a user struct is a `Struct`, not a raw frame, so the
+    // frame-law message belongs to the engine's own rows alone; no
+    // source spelling can reach it (`#` is unspellable)
     let msg = one_diag(
         r#"
 struct NotWoven {
@@ -94,9 +96,7 @@ entry fn main() -> nil {
 "#,
     );
     assert!(
-        msg.contains("`await` needs a `Future<..>`")
-            && msg.contains("`NotWoven` is a raw frame type and cannot surface anymore")
-            && msg.contains("the call's `Future<T>` is the awaitable"),
+        msg.contains("`await` needs a Future") && msg.contains("`NotWoven` is not one"),
         "got: {msg}"
     );
 }

@@ -527,7 +527,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 pp.iter().any(|&p| self.mentions_template_row(p, params))
                     || self.mentions_template_row(pr, params)
             }
-            TyKind::Data { fields } => fields
+            TyKind::Struct { fields } => fields
                 .iter()
                 .any(|f| self.mentions_template_row(f.ty, params)),
             _ => false,

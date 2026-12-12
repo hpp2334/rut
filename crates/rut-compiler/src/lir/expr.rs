@@ -186,7 +186,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // rule already speaks.
                 let hints: Option<Vec<TypeId>> =
                     expected.and_then(|e| match self.ctx.types.kind(e).clone() {
-                        TyKind::Data { fields } if fields.len() == elems.len() => {
+                        TyKind::Struct { fields } if fields.len() == elems.len() => {
                             Some(fields.iter().map(|f| f.ty).collect())
                         }
                         _ => None,
@@ -847,7 +847,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     // the law: the chain never peels — `p.x` through
                     // a nullable demands the assert (`p!.x`)
                     self.demand_assert(cur_ty, sp)?;
-                    let TyKind::Data { fields } = self.ctx.types.kind(cur_ty).clone() else {
+                    let TyKind::Struct { fields } = self.ctx.types.kind(cur_ty).clone() else {
                         self.ctx.err(
                             sp,
                             format!(

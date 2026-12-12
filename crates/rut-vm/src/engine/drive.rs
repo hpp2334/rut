@@ -399,7 +399,10 @@ impl Vm {
             // so the poll set would otherwise never learn of it). The
             // disclosed double-await misuse is absorbed by the dedup.
             self.note_host_park(ty, fut);
-            if !self.image.host_frames.contains(&ty) {
+            if !matches!(
+                self.prog.types.kind(ty),
+                TyKind::AsyncFrame { host: true, .. }
+            ) {
                 // the pending CHAIN walk: a woven awaiter's own park is
                 // compiled ops (the VM only sees THIS frame's park), so
                 // a chain of nested awaits hides the host future at its
@@ -415,7 +418,10 @@ impl Vm {
                 let mut guard = 0u32;
                 while !unsafe { pend.r.is_null() } && guard < 64 {
                     let pty = cell_of(pend).ty;
-                    if self.image.host_frames.contains(&pty) {
+                    if matches!(
+                        self.prog.types.kind(pty),
+                        TyKind::AsyncFrame { host: true, .. }
+                    ) {
                         self.note_host_park(pty, pend);
                         break;
                     }
@@ -434,7 +440,10 @@ impl Vm {
     /// misuse, not a leak — and keeps the poll spin's own re-walk from
     /// duplicating the entry it is still holding).
     fn note_host_park(&mut self, ty: u32, fut: Slot) {
-        if !self.image.host_frames.contains(&ty) {
+        if !matches!(
+            self.prog.types.kind(ty),
+            TyKind::AsyncFrame { host: true, .. }
+        ) {
             return;
         }
         if self.host_pending.iter().any(|s| Slot::same_ref(*s, fut)) {

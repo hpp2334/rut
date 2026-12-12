@@ -404,7 +404,7 @@ impl<'a> Ctx<'a> {
                         );
                         continue;
                     }
-                    if !matches!(self.types.kind(d.ty), TyKind::Data { .. }) {
+                    if !matches!(self.types.kind(d.ty), TyKind::Struct { .. }) {
                         self.err(
                             sp,
                             format!(

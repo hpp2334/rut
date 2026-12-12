@@ -16,7 +16,7 @@ fn value_pair_ty(vm: &Vm) -> Result<TypeId, Trap> {
         .types
         .iter()
         .enumerate()
-        .find(|(_, t)| matches!(t.kind, rut_ir::types::TyKind::Data { .. })
+        .find(|(_, t)| matches!(t.kind, rut_ir::types::TyKind::Struct { .. })
             && vm.prog.interner.name(t.name) == "(Value, Value)")
         .map(|(i, _)| i as TypeId)
         .ok_or_else(|| {
@@ -75,7 +75,9 @@ pub(super) fn reflect_value_field_row(
 ) -> Result<Option<OpaqueRef>, Trap> {
     let (slot, ty) = effective_of(vm, Slot { r: v.ptr() })?;
     let fields = match vm.prog.types.kind(ty) {
-        rut_ir::types::TyKind::Data { fields } => fields.clone(),
+        rut_ir::types::TyKind::Struct { fields } => fields.clone(),
+        // an async frame is engine machinery — never reflect surface
+        rut_ir::types::TyKind::AsyncFrame { .. } => return Ok(None),
         _ => return Ok(None),
     };
     if i < 0 || i as usize >= fields.len() {
@@ -103,7 +105,9 @@ pub(super) fn reflect_value_set_field_row(
 ) -> Result<bool, Trap> {
     let (slot, ty) = effective_of(vm, Slot { r: v.ptr() })?;
     let fields = match vm.prog.types.kind(ty) {
-        rut_ir::types::TyKind::Data { fields } => fields.clone(),
+        rut_ir::types::TyKind::Struct { fields } => fields.clone(),
+        // an async frame is engine machinery — never reflect surface
+        rut_ir::types::TyKind::AsyncFrame { .. } => return Ok(false),
         _ => return Ok(false),
     };
     if i < 0 || i as usize >= fields.len() {

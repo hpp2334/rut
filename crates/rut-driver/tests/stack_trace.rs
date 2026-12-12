@@ -512,10 +512,12 @@ fn stale_versions_reject_stale_artifacts() {
     // survivors renumber dense); v38 the manifest gate's origin
     // marker — the three re-export row kinds gain one `gated_origin`
     // bool; v39 the intrinsic surface byte — each row gains one
-    // linkage byte at its tail (after `gated_origin`)
+    // linkage byte at its tail (after `gated_origin`); v40 the kind
+    // law — `TyKind::AsyncFrame` at kind tag 21, `Data` renamed
+    // `Struct`
     let out = compiled("app_main", "entry fn main() -> i32 { return 4; }");
     let prog = out.program.expect("program");
     let bytes = rut_ir::binary::encode(&prog);
-    assert_eq!(&bytes[4..8], &39u32.to_le_bytes(), "the header carries v39");
+    assert_eq!(&bytes[4..8], &40u32.to_le_bytes(), "the header carries v40");
     assert!(rut_ir::binary::decode(&bytes).is_ok());
 }

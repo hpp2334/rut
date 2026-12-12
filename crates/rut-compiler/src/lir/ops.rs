@@ -169,7 +169,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             sp.lo,
                         );
                     }
-                    TyKind::Data { .. } => {
+                    TyKind::Struct { .. } => {
                         // the quiet-audit law: the rhs may be poison, already
                         // diagnosed at its own site — no second error
                         if !self.ctx.ty_is_err(rt_) {
@@ -406,7 +406,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             // the law: a nullable mid-chain demands the
                             // assert at its own layer (`p!.next!.f = v`)
                             self.demand_assert(cur_ty, sp)?;
-                            let TyKind::Data { fields } = self.ctx.types.kind(cur_ty).clone()
+                            let TyKind::Struct { fields } = self.ctx.types.kind(cur_ty).clone()
                             else {
                                 // the quiet-audit law: a poison chain
                                 // head (or a poison mid-chain field)
@@ -449,7 +449,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             cur_ty = fty;
                         }
                         let last = &segs[segs.len() - 1];
-                        let TyKind::Data { fields } = self.ctx.types.kind(cur_ty).clone() else {
+                        let TyKind::Struct { fields } = self.ctx.types.kind(cur_ty).clone() else {
                             // the quiet-audit law: a poison chain is silent
                             if !self.ctx.ty_is_err(cur_ty) {
                                 self.ctx.err(sp, "field assignment through a non-record");
@@ -670,7 +670,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             if self.ctx.ty_is_err(rt) {
                 return Err(());
             }
-            let TyKind::Data { fields } = self.ctx.types.kind(rt).clone() else {
+            let TyKind::Struct { fields } = self.ctx.types.kind(rt).clone() else {
                 self.ctx.err(sp, "field assignment needs a struct receiver");
                 return Err(());
             };

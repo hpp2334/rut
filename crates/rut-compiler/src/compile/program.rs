@@ -2914,8 +2914,12 @@ fn check_template_stability(ctx: &Ctx, first_fid: u32) -> Option<(String, String
                 .unwrap_or(rut_ir::types::TY_NIL)
         };
         let field_ty = |t: TypeId, field: u32| -> Option<TypeId> {
+            // record cells: the weave's field ops target frame rows the
+            // same audit rides
             match ctx.types.kind(t) {
-                TyKind::Data { fields } => fields.get(field as usize).map(|f| f.ty),
+                TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => {
+                    fields.get(field as usize).map(|f| f.ty)
+                }
                 _ => None,
             }
         };

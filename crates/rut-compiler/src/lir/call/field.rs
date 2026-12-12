@@ -25,7 +25,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if self.ctx.ty_is_err(rt) {
             return Err(());
         }
-        if let TyKind::Data { fields } = self.ctx.types.kind(rt).clone() {
+        if let TyKind::Struct { fields } = self.ctx.types.kind(rt).clone() {
             if let Some(fidx) = fields.iter().position(|f| f.name == name) {
                 // the member-visibility law: a plain field is
                 // module-private — the read site's module must see the

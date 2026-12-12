@@ -50,7 +50,9 @@ pub(super) fn reflect_build_row(
     fields: OpaqueRef,
 ) -> Result<Option<OpaqueRef>, Trap> {
     let decl = match vm.prog.types.kind(t).clone() {
-        rut_ir::types::TyKind::Data { fields } => fields,
+        rut_ir::types::TyKind::Struct { fields } => fields,
+        // an async frame is engine machinery — never reflect surface
+        rut_ir::types::TyKind::AsyncFrame { .. } => return Ok(None),
         _ => return Ok(None),
     };
     let args = value_views(vm, Slot { r: fields.ptr() }, "of_struct")?;

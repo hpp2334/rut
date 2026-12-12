@@ -112,7 +112,11 @@ impl<'a> Ctx<'a> {
     fn compute_declared_impls(&mut self, concrete: TypeId) -> Option<Vec<u32>> {
         match self.types.kind(concrete).clone() {
             TyKind::IfaceObj { .. } => return Some(Vec::new()),
-            TyKind::Data { .. } => {}
+            // a frame carries no declared impl rows — its Future
+            // yield-slot fill is the extra_vtable_fills lane, never a
+            // declaration
+            TyKind::AsyncFrame { .. } => return Some(Vec::new()),
+            TyKind::Struct { .. } => {}
             TyKind::Nil
             | TyKind::Prim(_)
             | TyKind::Str
@@ -645,7 +649,7 @@ impl<'a> Ctx<'a> {
                 self.sig_leaf_matches(ak, bk, iface_id, self_ty)
                     && self.sig_leaf_matches(av, bv, iface_id, self_ty)
             }
-            (TyKind::Data { fields: fa }, TyKind::Data { fields: fb }) => {
+            (TyKind::Struct { fields: fa }, TyKind::Struct { fields: fb }) => {
                 fa.len() == fb.len()
                     && fa.iter().zip(fb.iter()).all(|(x, y)| {
                         x.ty == y.ty || self.sig_leaf_matches(x.ty, y.ty, iface_id, self_ty)
@@ -832,7 +836,7 @@ impl<'a> Ctx<'a> {
             }
             TyKind::Bytes => matches!(name, sym::LEN | sym::SLICE),
             TyKind::Prim(_) => self.builtin_impl(name, ty).is_some(),
-            TyKind::Data { .. } => {
+            TyKind::Struct { .. } => {
                 // inherent: the declaring struct's methods — or a
                 // used struct's surface rows (the linkable-structs phase)
                 let inherent = match self.inst_data.get(&ty).cloned() {
@@ -843,7 +847,7 @@ impl<'a> Ctx<'a> {
                         .datas
                         .iter()
                         .find(|(_, d)| {
-                            matches!(self.types.kind(d.ty), TyKind::Data { .. })
+                            matches!(self.types.kind(d.ty), TyKind::Struct { .. })
                                 && self.types.dense(d.ty) == self.types.dense(ty)
                         })
                         .is_some_and(|(_, d)| d.methods.iter().any(|(n, _)| *n == name)),

@@ -219,8 +219,10 @@ impl Vm {
             // handled in run_loop (root returns surface the run's value)
             Op::Ret { .. } => unreachable!("Op::Ret is handled by the run loop"),
             Op::NewCell { dst, ty } => {
+                // THE frame allocation path — a frame is a record cell,
+                // its fields zero exactly like a struct's
                 let n = match self.prog.types.kind(ty) {
-                    TyKind::Data { fields } => fields.len(),
+                    TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => fields.len(),
                     _ => 0,
                 };
                 let c = self.heap.alloc_record_zeroed(ty, n)?;

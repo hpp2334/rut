@@ -39,9 +39,6 @@ pub(crate) struct Image {
     /// every `Future<T>` instantiation's `yield` slot — `drive` tries
     /// them in order off the receiver's vtable row
     pub(crate) future_yield_slots: Vec<u32>,
-    /// the host future lane: the minted `#hframe@` frame types (the boot
-    /// scan finds them by their reserved prefix)
-    pub(crate) host_frames: Vec<u32>,
     /// the engine-minted cx record type (found by name; None when the
     /// program never mentions async)
     pub(crate) cx_ty: Option<TypeId>,
@@ -80,7 +77,9 @@ impl Image {
             .types
             .iter()
             .map(|t| match &t.kind {
-                TyKind::Data { fields } => fields
+                // record cells: a frame is a record cell — its ref
+                // fields release exactly like a struct's
+                TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => fields
                     .iter()
                     .enumerate()
                     .filter(|(_, fd)| prog.types.repr_of(fd.ty).is_ref())
@@ -119,26 +118,6 @@ impl Image {
                 }
             }
         }
-        // `Future<T>` is the intrinsic core struct now, not an iface row:
-        // the weave still fills a designated vtable slot on each FRAME type
-        // (`#frame@…`, `#hframe@…`, the engine mints). Collect every
-        // filled slot on a frame-named row — a frame's vtable carries
-        // exactly its `yield` fill.
-        for (tid, t) in prog.types.types.iter().enumerate() {
-            let name = prog.interner.name(t.name);
-            let frame = name.starts_with(rut_ir::async_frame::FRAME_PREFIX)
-                || name.starts_with(rut_ir::async_frame::HOST_FRAME_PREFIX);
-            if !frame {
-                continue;
-            }
-            if let Some(row) = prog.vtables.get(tid) {
-                for (slot, ent) in row.iter().enumerate() {
-                    if ent.is_some() && !future_yield_slots.contains(&(slot as u32)) {
-                        future_yield_slots.push(slot as u32);
-                    }
-                }
-            }
-        }
         // the cx struct is core's intrinsic `RunContext`; the compiled
         // type name may carry its module path
         let cx_ty: Option<TypeId> = prog
@@ -147,7 +126,7 @@ impl Image {
             .iter()
             .enumerate()
             .find(|(_, t)| {
-                matches!(t.kind, TyKind::Data { .. }) && {
+                matches!(t.kind, TyKind::Struct { .. }) && {
                     let n = prog.interner.name(t.name);
                     n == rut_ir::async_frame::RUN_CONTEXT_TYPE
                         || n.rsplit("::").next() == Some(rut_ir::async_frame::RUN_CONTEXT_TYPE)
@@ -157,34 +136,21 @@ impl Image {
         // the struct layout is engine law: `RunContext` carries its `h`
         // frame token in field 0 (a struct user code cannot construct)
         if let Some(ct) = cx_ty {
-            if !matches!(prog.types.kind(ct), TyKind::Data { fields } if !fields.is_empty()) {
+            if !matches!(prog.types.kind(ct), TyKind::Struct { fields } if !fields.is_empty()) {
                 return Err(ImageError::Shape(
                     "the core `RunContext` struct must carry its `h` opaque field".to_string(),
                 ));
             }
         }
-        // the host future lane (phase 4): the minted `#hframe@` frame
-        // types — reserved prefix, so the name IS the marker (no
-        // program-side wire field; VERSION untouched)
-        let host_frames: Vec<u32> = prog
-            .types
-            .types
-            .iter()
-            .enumerate()
-            .filter(|(_, t)| {
-                prog.interner
-                    .name(t.name)
-                    .starts_with(rut_ir::async_frame::HOST_FRAME_PREFIX)
-            })
-            .map(|(i, _)| i as u32)
-            .collect();
+        // the host-poll lane needs no scan: a frame's `host` flag rides
+        // its `TyKind::AsyncFrame` row, and `drive` reads the kind
+        // directly (the kind law — the name never classified).
         Ok(Image {
             type_repr,
             ref_regs,
             data_ref_fields,
             op_tags,
             future_yield_slots,
-            host_frames,
             cx_ty,
         })
     }

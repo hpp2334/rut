@@ -203,7 +203,7 @@ pub fn arr_elem_repr(table: &TypeTable, elem: TypeId) -> Repr {
 }
 
 /// The per-field visibility dial a type descriptor's rows carry
-/// (`TyKind::Data`'s fields): the declaring source's member dial,
+/// (`TyKind::Struct`'s fields): the declaring source's member dial,
 /// stamped at collection, copied by every mirror/instantiation rebuild,
 /// and riding the binary wire with the row. rut-ir has no AST dep, so
 /// this is the descriptor's own spelling of the AST's `Vis` — the
@@ -285,9 +285,31 @@ pub enum TyKind {
     Enum {
         members: Vec<(IdentId, i64)>,
     },
-    /// struct record cell — fields stored as one slot each
-    Data {
+    /// struct record cell — fields stored as one slot each. THE
+    /// one-record law's row: `struct` is the only user-defined record,
+    /// and this kind carries every record shape the engine mints —
+    /// user records, anonymous tuples, capture records, the core
+    /// `RunContext`/`DisposalContext`/`Future<T>` structs, and the
+    /// member-stub shells.
+    Struct {
         fields: Vec<FieldInfo>,
+    },
+    /// an async fn's frame cell — engine machinery, never host
+    /// surface. ONE kind for all five frame families (identical
+    /// fixed-field layout, the law [`crate::async_frame`] spells):
+    /// `#frame@<fn>` (woven and exported async fns), `#hframe@<fn>`
+    /// (host async fns), `#frame@sleep`, the select/completer frames
+    /// (`#frame@select2<..>`, `#frame@select_all<..>`,
+    /// `#frame@completer<..>`), the `#future_frame<T>` shell view, and
+    /// the `#async@<n>` block frames. The family is THIS kind, never
+    /// the row's name — the `#`-names are the engine's identity
+    /// vocabulary (minting, the link-time text join, display), and no
+    /// consumer classifies on them. `host: true` is the host-poll lane
+    /// — its state field holds the host cell, not a checkpoint
+    /// singleton, and the driving loop polls it.
+    AsyncFrame {
+        fields: Vec<FieldInfo>,
+        host: bool,
     },
     /// trait object (`i: I`) — unsized object; the slot stores the cell handle and the
     /// cell's own type reaches the vtable
@@ -799,7 +821,14 @@ impl TypeTable {
             (TyKind::Map { key: kx, val: vx }, TyKind::Map { key: ky, val: vy }) => {
                 elem(kx, ky) && elem(vx, vy)
             }
-            (TyKind::Data { fields: x }, TyKind::Data { fields: y }) => {
+            // record cells: fields compare by dial + resolved leaf (the
+            // frame's `host` lane rides its row NAME — `#hframe@` vs
+            // `#frame@` — and every caller compares names before kinds)
+            (TyKind::Struct { fields: x }, TyKind::Struct { fields: y })
+            | (
+                TyKind::AsyncFrame { fields: x, host: _ },
+                TyKind::AsyncFrame { fields: y, host: _ },
+            ) => {
                 x.len() == y.len()
                     && x.iter().zip(y.iter()).all(|(fx, fy)| {
                         fx.name == fy.name
@@ -888,10 +917,14 @@ impl TypeTable {
             // the minted `(T, ..)` spelling. A named record of perfectly
             // crossable fields still does not cross: the arm never
             // recurses into it.
-            TyKind::Data { fields } => {
+            TyKind::Struct { fields } => {
                 names.name(self.type_at(id).name).starts_with('(')
                     && fields.iter().all(|f| self.crosses_boundary(names, f.ty))
             }
+            // an async frame is engine machinery, never host surface —
+            // the refuse side of the record-cell law (even a frame of
+            // perfectly crossable fields never crosses)
+            TyKind::AsyncFrame { .. } => false,
             _ => false,
         }
     }

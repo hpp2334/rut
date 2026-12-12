@@ -77,7 +77,7 @@ impl Heap {
                     Err(Trap::new(TrapKind::Invalid, "own: not an array"))
                 }
             }
-            TyKind::Data { fields } => {
+            TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => {
                 let cell = cell_of(s);
                 if let CellData::Record { fields: src } = &cell.data {
                     let srcb = src.borrow();

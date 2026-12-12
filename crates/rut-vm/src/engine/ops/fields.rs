@@ -248,7 +248,7 @@ impl Vm {
         let bytes = cell.bytes_copy();
         // the two legs' `?str` ids — the tuple's own field types
         let (leg0, leg1) = match self.prog.types.kind(ty) {
-            TyKind::Data { fields } if fields.len() == 2 => (fields[0].ty, fields[1].ty),
+            TyKind::Struct { fields } if fields.len() == 2 => (fields[0].ty, fields[1].ty),
             _ => return Err(Trap::new(TrapKind::Invalid, "decode on a non-pair type")),
         };
         let (str_leg, err_leg) = match String::from_utf8(bytes) {

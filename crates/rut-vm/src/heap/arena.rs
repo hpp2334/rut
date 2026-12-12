@@ -45,7 +45,9 @@ impl ReleasePlan {
             .types
             .iter()
             .map(|t| match &t.kind {
-                TyKind::Data { fields } => fields
+                // record cells: frames hold refs too (state singleton,
+                // awaiter, pending, answer, children) — a missed walk leaks
+                TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => fields
                     .iter()
                     .enumerate()
                     .filter(|(_, f)| of(&f.ty))

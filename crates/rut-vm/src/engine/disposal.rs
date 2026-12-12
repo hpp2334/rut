@@ -48,7 +48,7 @@ impl Vm {
         let ty = self.find_class(DISPOSAL_CONTEXT_TYPE)?;
         let token = self.heap.alloc_host_box(DisposeBox, None)?;
         let n = match self.prog.types.kind(ty) {
-            TyKind::Data { fields } if !fields.is_empty() => fields.len(),
+            TyKind::Struct { fields } if !fields.is_empty() => fields.len(),
             _ => 1,
         };
         let mut fields = vec![Slot::null(); n];
@@ -71,7 +71,7 @@ impl Vm {
             .iter()
             .enumerate()
             .find(|(_, t)| {
-                matches!(t.kind, TyKind::Data { .. }) && {
+                matches!(t.kind, TyKind::Struct { .. }) && {
                     let n = self.prog.interner.name(t.name);
                     n == name || n.rsplit("::").next() == Some(name)
                 }

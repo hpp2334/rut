@@ -26,9 +26,11 @@ pub(super) fn check(prog: &Program, f: &FuncCode, op: &Op) -> Result<(), String>
             let ty = f.regs[*obj as usize];
             // `p.x` auto-derefs: a pointer register's
             // field 0 is the pointee cell (a ref slot); reads
-            // against a Data register index the record's fields
+            // against a record register index the record's fields —
+            // a frame is a record cell (the weave's field ops target
+            // `AsyncFrame` registers directly)
             let fields = match prog.types.kind(ty) {
-                TyKind::Data { fields } => Some(fields),
+                TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => Some(fields),
                 TyKind::Opt { .. } => None,
                 // the async weave's driven-half field ops on a
                 // future-spelled register: the register holds an
@@ -103,13 +105,17 @@ pub(super) fn check(prog: &Program, f: &FuncCode, op: &Op) -> Result<(), String>
             obj, field, repr, ..
         } => {
             let ety = match prog.types.kind(f.regs[*obj as usize]) {
-                TyKind::Data { fields } => match fields.get(*field as usize) {
-                    Some(fi) => match prog.types.kind(fi.ty) {
-                        TyKind::Array { elem } => *elem,
-                        _ => return Err("field-array op on a non-array field".into()),
-                    },
-                    None => return Err("field-array op field index out of range".into()),
-                },
+                // record cells: the peephole fuses frame field-array
+                // ops exactly like a struct's
+                TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => {
+                    match fields.get(*field as usize) {
+                        Some(fi) => match prog.types.kind(fi.ty) {
+                            TyKind::Array { elem } => *elem,
+                            _ => return Err("field-array op on a non-array field".into()),
+                        },
+                        None => return Err("field-array op field index out of range".into()),
+                    }
+                }
                 _ => return Err("field-array op on a non-record register".into()),
             };
             if !elem_repr_ok(&prog.types, ety, *repr, matches!(op, Op::ArrSetF { .. })) {
@@ -121,7 +127,7 @@ pub(super) fn check(prog: &Program, f: &FuncCode, op: &Op) -> Result<(), String>
         } => {
             let vals = &f.argv[*argv_off as usize..*argv_off as usize + *argc as usize];
             match prog.types.kind(*ty) {
-                TyKind::Data { fields } => {
+                TyKind::Struct { fields } => {
                     if vals.len() != fields.len() {
                         return Err("MakeRecord value count does not match the field count".into());
                     }

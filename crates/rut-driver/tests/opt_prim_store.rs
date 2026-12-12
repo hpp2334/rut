@@ -630,10 +630,11 @@ fn version_gate_rejects_stale_artifacts() {
     // intrinsic surface byte — each `SurfaceFn` row gains one linkage
     // byte at its tail (after `gated_origin`), each `SurfaceType` row
     // one at its tail, so a v38 row decodes the byte as the next row's
-    // first byte
+    // first byte; v40 is the kind law — `TyKind` gains `AsyncFrame` at
+    // kind tag 21 and `Data` is renamed `Struct` (tag 8 byte-for-byte)
     assert_eq!(
-        VERSION, 39,
-        "the intrinsic surface byte owns this VERSION bump (v38 is the manifest gate's origin marker)"
+        VERSION, 40,
+        "the kind law owns this VERSION bump (v39 is the intrinsic surface byte)"
     );
     let out = compiled(
         "gate",

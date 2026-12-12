@@ -98,7 +98,7 @@ fn the_compiled_intrinsic_type_carries_one_private_opaque_slot() {
         .iter()
         .find(|t| name_of(&p, t.name) == "RunContext")
         .expect("the compiled RunContext row");
-    let TyKind::Data { fields } = &row.kind else {
+    let TyKind::Struct { fields } = &row.kind else {
         panic!("RunContext is a data row: {:?}", row.kind);
     };
     assert_eq!(fields.len(), 1, "exactly one synthesized slot");

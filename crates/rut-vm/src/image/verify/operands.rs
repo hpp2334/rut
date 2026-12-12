@@ -93,7 +93,20 @@ fn kind_same(
                     .zip(py.iter())
                     .all(|(x, y)| kind_same(types, interner, *x, *y, depth - 1))
         }
-        (TyKind::Data { fields: fx }, TyKind::Data { fields: fy }) => {
+        // record cells: same-kind pairs only (a Struct row must not
+        // match an AsyncFrame row — the no-cross-variant law above);
+        // the select frames unify cross-unit through this arm
+        (TyKind::Struct { fields: fx }, TyKind::Struct { fields: fy })
+        | (
+            TyKind::AsyncFrame {
+                fields: fx,
+                host: _,
+            },
+            TyKind::AsyncFrame {
+                fields: fy,
+                host: _,
+            },
+        ) => {
             fx.len() == fy.len()
                 && fx.iter().zip(fy.iter()).all(|(x, y)| {
                     x.ty == y.ty

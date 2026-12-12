@@ -1062,7 +1062,22 @@ fn remap_kind(
         TyKind::Enum { members } => TyKind::Enum {
             members: members.iter().map(|(n, v)| (nm(*n), *v)).collect(),
         },
-        TyKind::Data { fields } => TyKind::Data {
+        TyKind::Struct { fields } => TyKind::Struct {
+            fields: fields
+                .iter()
+                .map(|f| rut_ir::types::FieldInfo {
+                    name: nm(f.name),
+                    ty: map(f.ty),
+                    vis: f.vis,
+                    is_const: f.is_const,
+                })
+                .collect(),
+        },
+        // a frame is a record cell — its rows cross units the same way
+        // (the crossed async law: the exporter's surface carries its
+        // frame rows, the await's field ops verify against them)
+        TyKind::AsyncFrame { fields, host } => TyKind::AsyncFrame {
+            host: *host,
             fields: fields
                 .iter()
                 .map(|f| rut_ir::types::FieldInfo {
@@ -1225,7 +1240,7 @@ mod tests {
             let x = p.interner.intern("x");
             p.types.types.push(RutType {
                 name: point,
-                kind: TyKind::Data {
+                kind: TyKind::Struct {
                     fields: vec![FieldInfo {
                         name: x,
                         ty: TY_I32,
@@ -1280,7 +1295,7 @@ mod tests {
         // and each module's "x" field name is one shared symbol
         assert_eq!(out.type_name(boot as u32), "Point");
         let fields = match &out.types.types[boot].kind {
-            TyKind::Data { fields } => fields.clone(),
+            TyKind::Struct { fields } => fields.clone(),
             _ => panic!("expected a record"),
         };
         assert_eq!(out.name_of(fields[0].name), "x");

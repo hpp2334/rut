@@ -1228,7 +1228,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if from == to || self.ctx.spells_same(from, to) {
             return true;
         }
-        let name_only = |t: TypeId| matches!(self.ctx.types.kind(t), TyKind::Data { fields } if fields.is_empty());
+        let name_only = |t: TypeId| matches!(self.ctx.types.kind(t), TyKind::Struct { fields } if fields.is_empty());
         if self.ctx.type_name(from) == self.ctx.type_name(to) && (name_only(from) || name_only(to))
         {
             return true;
@@ -1244,7 +1244,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // plain cell where an optional box is expected. The tuple
             // widens only with identical element spellings (equal-shape
             // unification and the name-only carry still apply).
-            (TyKind::Data { fields: a }, TyKind::Data { fields: b })
+            (TyKind::Struct { fields: a }, TyKind::Struct { fields: b })
                 if self.ctx.type_name(from).starts_with('(')
                     && self.ctx.type_name(to).starts_with('(')
                     && a.len() == b.len() =>

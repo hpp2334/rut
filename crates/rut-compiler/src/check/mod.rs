@@ -1734,7 +1734,7 @@ impl<'a> Ctx<'a> {
     /// carried on the wire for foreign rows). Constness is absolute,
     /// never module-relative: no AST half, no origin ledger.
     pub(crate) fn field_write_err(&self, ty: TypeId, name: IdentId) -> Option<String> {
-        let TyKind::Data { fields } = self.types.kind(ty) else {
+        let TyKind::Struct { fields } = self.types.kind(ty) else {
             return None;
         };
         let f = fields.iter().find(|f| f.name == name)?;
@@ -1753,7 +1753,7 @@ impl<'a> Ctx<'a> {
     /// binding ledger (`extern_origins`, the mirror's `owner_of_data`
     /// fallback). `None` = visible.
     fn carried_field_vis_err(&self, ty: TypeId, name: IdentId) -> Option<String> {
-        let TyKind::Data { fields } = self.types.kind(ty) else {
+        let TyKind::Struct { fields } = self.types.kind(ty) else {
             return None;
         };
         let fvis = fields.iter().find(|f| f.name == name)?.vis;
@@ -1833,7 +1833,7 @@ impl<'a> Ctx<'a> {
             .map(|mut d| {
                 d.name = re(&mut self.interner, d.name);
                 match &mut d.kind {
-                    TyKind::Data { fields } => {
+                    TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => {
                         for f in fields {
                             f.name = re(&mut self.interner, f.name);
                         }
@@ -1879,7 +1879,7 @@ impl<'a> Ctx<'a> {
             .map(|(key, mut d)| {
                 d.name = re(&mut self.interner, d.name);
                 match &mut d.kind {
-                    TyKind::Data { fields } => {
+                    TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => {
                         for f in fields {
                             f.name = re(&mut self.interner, f.name);
                         }
@@ -2091,19 +2091,20 @@ impl<'a> Ctx<'a> {
     }
 
     /// Is this type a generic parameter's placeholder row (the
-    /// `#<param>` template law)? The engine's own `#frame@`/`#s` rows
-    /// are excluded — they are minted values, never deferred
-    /// instantiations.
+    /// `#<param>` template law)? A placeholder is EXACTLY an empty
+    /// `Struct` row with the `#` name — the kind-law predicate: the
+    /// frame rows (`#frame@`/`#hframe@`/`#future_frame<..>`/`#async@`)
+    /// carry fields under the same `#` namespace and answer false (the
+    /// ckpt enums are `Enum`, so the name alone no longer needs its old
+    /// exclusions — `#future_frame<T>` and `#async@<n>` answered true
+    /// before, the accidental lenience this door drops: they are
+    /// frames, never deferred instantiations).
     pub fn ty_is_placeholder(&self, t: TypeId) -> bool {
-        use rut_ir::async_frame::{CKPT_PREFIX, FRAME_PREFIX, HOST_FRAME_PREFIX};
         let Some(row) = self.types.types.get(self.types.dense(t) as usize) else {
             return false;
         };
         let name = self.interner.name(row.name);
-        name.starts_with('#')
-            && !name.starts_with(FRAME_PREFIX)
-            && !name.starts_with(HOST_FRAME_PREFIX)
-            && !name.starts_with(CKPT_PREFIX)
+        matches!(&row.kind, TyKind::Struct { fields } if fields.is_empty()) && name.starts_with('#')
     }
 
     /// Do `a` and `b` spell the SAME type? Identity by id, else by the
@@ -2127,7 +2128,10 @@ impl<'a> Ctx<'a> {
     /// through their own names — see [`Ctx::spells_same`]).
     fn kind_spell(&self, t: TypeId) -> String {
         match self.types.kind(t) {
-            TyKind::Data { fields } => format!(
+            // record cells spell alike — cross-unit unification joins
+            // frames and structs by the same field text (the select
+            // frames unify by name + spelling)
+            TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => format!(
                 "({})",
                 fields
                     .iter()
@@ -2342,7 +2346,7 @@ impl<'a> Ctx<'a> {
         }
         // the generic struct's `#Self` placeholder row (the same mint
         // `param_placeholder` spells — an empty record named `#Self`)
-        matches!(self.types.kind(p0), TyKind::Data { fields } if fields.is_empty())
+        matches!(self.types.kind(p0), TyKind::Struct { fields } if fields.is_empty())
             && self
                 .interner
                 .lookup("#Self")
@@ -2452,8 +2456,7 @@ impl<'a> Ctx<'a> {
         // is named after its element), which would make
         // `Future<(u32, ?str)>` and `Future<(u32, str)>` one row.
         let row_of = |ty: TypeId| self.ledger_types.iter().find(|r| r.ty == ty);
-        let name_only =
-            |t: TypeId| matches!(self.types.kind(t), TyKind::Data { fields } if fields.is_empty());
+        let name_only = |t: TypeId| matches!(self.types.kind(t), TyKind::Struct { fields } if fields.is_empty());
         let arg_eq = |x: TypeId, y: TypeId| {
             x == y
                 || self.spells_same(x, y)
@@ -2740,21 +2743,15 @@ impl<'a> Ctx<'a> {
     /// `bool`, `str`, and `bytes` have a stable equality contract; a
     /// float, record, or any other kind does not. The poison type and a
     /// template placeholder pass silently (their own lane already
-    /// diagnosed / has not yet substituted).
+    /// diagnosed / has not yet substituted) — the placeholder rides the
+    /// one kind-law door `ty_is_placeholder`, whose doc carries the
+    /// frame-row rationale this arm once re-spelled inline.
     pub fn map_key_ok(&self, key: TypeId) -> bool {
         if self.ty_is_err(key) || self.is_template_param(key) {
             return true;
         }
-        // a `#<param>` placeholder row (the template window's leaf): an
-        // EMPTY record row whose name carries the non-identifier `#`.
-        // A synthesized internal row with a generic body
-        // (`#future_frame<..>`) carries fields, so it never passes here.
-        if let Some(row) = self.types.types.get(self.types.dense(key) as usize) {
-            if matches!(&row.kind, TyKind::Data { fields } if fields.is_empty())
-                && self.interner.name(row.name).starts_with('#')
-            {
-                return true;
-            }
+        if self.ty_is_placeholder(key) {
+            return true;
         }
         matches!(
             key,
@@ -2834,7 +2831,7 @@ impl<'a> Ctx<'a> {
             .collect();
         self.types.intern(RutType {
             name,
-            kind: TyKind::Data { fields },
+            kind: TyKind::Struct { fields },
         })
     }
     pub fn mk_fn_ty(&mut self, params: Vec<TypeId>, ret: TypeId) -> TypeId {

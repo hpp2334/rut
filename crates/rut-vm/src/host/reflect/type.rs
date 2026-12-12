@@ -15,7 +15,9 @@ pub(super) fn reflect_type_name_row(vm: &mut Vm, t: u32) -> Result<String, Trap>
 
 fn data_fields(vm: &mut Vm, t: u32) -> Option<Vec<rut_ir::types::FieldInfo>> {
     match vm.prog.types.kind(t) {
-        rut_ir::types::TyKind::Data { fields } => Some(fields.clone()),
+        rut_ir::types::TyKind::Struct { fields } => Some(fields.clone()),
+        // an async frame is engine machinery — never reflect surface
+        rut_ir::types::TyKind::AsyncFrame { .. } => None,
         _ => None,
     }
 }

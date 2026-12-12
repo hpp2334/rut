@@ -1,7 +1,7 @@
 //! The `==` law: the operator asks the operand type's equality
 //! contract — primitives by value, `str`/`bytes` by content, the
 //! identity kinds (enum, `?T`, `opaque`, closure, interface object,
-//! `nil`) by CELL IDENTITY (`Op::RefEq`). A record — `TyKind::Data`,
+//! `nil`) by CELL IDENTITY (`Op::RefEq`). A record — `TyKind::Struct`,
 //! covering structs, tuples, and the `#T` generic placeholder — has
 //! NO contract: the operator is a COMPILE ERROR with ONE message,
 //! no exemptions (a generic body compiles once for every `T`), no

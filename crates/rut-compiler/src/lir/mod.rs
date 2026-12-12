@@ -461,7 +461,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             self.cell_counter += 1;
             let cty = self.ctx.types.intern(RutType {
                 name: cname,
-                kind: TyKind::Data {
+                kind: TyKind::Struct {
                     fields: vec![FieldInfo {
                         name,
                         ty,
@@ -575,7 +575,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self.cell_counter += 1;
         let cty = self.ctx.types.intern(RutType {
             name: cname,
-            kind: TyKind::Data {
+            kind: TyKind::Struct {
                 fields: vec![FieldInfo {
                     name,
                     ty,

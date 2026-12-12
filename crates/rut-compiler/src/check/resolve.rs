@@ -232,7 +232,10 @@ impl<'a> Ctx<'a> {
         ];
         let ty = self.types.intern(RutType {
             name,
-            kind: TyKind::Data { fields },
+            kind: TyKind::AsyncFrame {
+                fields,
+                host: false,
+            },
         });
         self.future_frames.insert(elem, ty);
         ty
@@ -256,7 +259,7 @@ impl<'a> Ctx<'a> {
                 let h = self.intern("h");
                 self.types.intern(RutType {
                     name,
-                    kind: TyKind::Data {
+                    kind: TyKind::Struct {
                         fields: vec![rut_ir::types::FieldInfo {
                             name: h,
                             ty: TY_OPAQUE,
@@ -309,7 +312,7 @@ impl<'a> Ctx<'a> {
         // the crossing re-spells at the binding instead)
         let ty = self.types.intern_own(RutType {
             name,
-            kind: TyKind::Data {
+            kind: TyKind::Struct {
                 fields: vec![FieldInfo {
                     name: fname,
                     ty: TY_OPAQUE,

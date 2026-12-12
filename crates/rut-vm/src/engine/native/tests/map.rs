@@ -50,7 +50,7 @@ fn opt_ty(types: &mut TypeTable, v: TypeId) -> TypeId {
 fn tuple_ty(types: &mut TypeTable, k: TypeId, v: TypeId) -> TypeId {
     types.intern_own(RutType {
         name: sym::MAP,
-        kind: TyKind::Data {
+        kind: TyKind::Struct {
             fields: vec![
                 FieldInfo {
                     name: IdentId(0),

@@ -85,12 +85,14 @@ pub(crate) fn expect_kind(vm: &Vm, slot: Slot, declared: TypeId, rust: &str) -> 
         TyKind::Bytes if rust == "Vec<u8>" || rust == "&[u8]" => Ok(()),
         TyKind::Opaque if rust.starts_with("Opaque") => Ok(()),
         TyKind::Nil if rust == "()" => Ok(()),
-        TyKind::Data { fields } if rust.starts_with('(') => {
+        TyKind::Struct { fields } if rust.starts_with('(') => {
             // arity is checked by the caller's field loop; here only the
             // "is it the record shape the Rust tuple expects" question
             let _ = fields;
             Ok(())
         }
+        // an async frame is engine machinery — never a crossing shape
+        TyKind::AsyncFrame { .. } => Err(bad("an engine frame never crosses the boundary".into())),
         _ => Err(bad("kind mismatch".into())),
     }
 }
@@ -397,7 +399,7 @@ macro_rules! tuple_ret {
             fn from_slot(vm: &Vm, slot: Slot, declared: TypeId) -> Result<Self, Trap> {
                 use rut_ir::types::TyKind;
                 let rust = <Self as Ret>::rust_name();
-                let TyKind::Data { fields } = vm.prog.types.kind(declared) else {
+                let TyKind::Struct { fields } = vm.prog.types.kind(declared) else {
                     return Err(Trap::new(
                         TrapKind::Invalid,
                         format!("boundary: `{}` is not the record `{rust}` binds", vm.prog.type_name(declared)),

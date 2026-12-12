@@ -1,16 +1,22 @@
 //! The engine frame-cell convention — the ONE layout law the
 //! compiler's weave (`rut-compiler`) and the driving loop (`rut-vm`) share.
 //!
-//! An async fn compiles into a hidden `TyKind::Data` frame type whose
-//! record cell carries the coroutine state in FIXED fields; every body
-//! local is cell-backed behind them. The cx (`RunContext`) is an
-//! engine-minted one-field record over the frame edge; the checkpoint
-//! enum is a per-fn `TyKind::Enum` whose member index IS the resume
-//! state — the frame's state field holds the member's immortal
-//! singleton slot, `Op::BrTable` dispatches on it, and the DONE /
-//! retired sentinel is the null slot (so "already finished" and "dropped
-//! at its checkpoint" are the same retirement, and a re-drive of a
-//! retired frame answers at the brtable's default arm).
+//! An async fn compiles into a hidden `TyKind::AsyncFrame` frame row
+//! whose record cell carries the coroutine state in FIXED fields;
+//! every body local is cell-backed behind them. The kind IS the
+//! family — no consumer classifies, excludes, or dispatches on the
+//! row's name: the `#`-names below are the engine's IDENTITY
+//! vocabulary only (minting, the link-time text join, std's `find_ty`
+//! discovery, and display), unspellable in rut source so the
+//! namespace stays engine-reserved. The cx (`RunContext`) is an
+//! engine-minted one-field `TyKind::Struct` record over the frame
+//! edge; the checkpoint enum is a per-fn `TyKind::Enum` whose member
+//! index IS the resume state — the frame's state field holds the
+//! member's immortal singleton slot, `Op::BrTable` dispatches on it,
+//! and the DONE / retired sentinel is the null slot (so "already
+//! finished" and "dropped at its checkpoint" are the same retirement,
+//! and a re-drive of a retired frame answers at the brtable's default
+//! arm).
 
 /// Field 0 — the checkpoint state: an enum-member singleton of the fn's
 /// checkpoint enum while live/parked, null once completed or dropped.

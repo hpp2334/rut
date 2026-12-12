@@ -51,7 +51,7 @@ pub(crate) fn slot_to_value(v: Slot, ty: TypeId, prog: &Program, heap: &Heap) ->
             }
         }
         // tuples cross field-by-field
-        TyKind::Data { fields } => {
+        TyKind::Struct { fields } => {
             let cell = cell_of(v);
             let mut out = Vec::with_capacity(fields.len());
             if let CellData::Record { fields: slots } = &cell.data {
@@ -63,6 +63,14 @@ pub(crate) fn slot_to_value(v: Slot, ty: TypeId, prog: &Program, heap: &Heap) ->
                 }
             }
             Value::Tuple(out)
+        }
+        // an async frame is engine machinery, never host surface — the
+        // crossing rule refuses it at the join, so no verified image
+        // decodes one here (the conservative fallback, never a tuple
+        // decode of engine state)
+        TyKind::AsyncFrame { .. } => {
+            debug_assert!(false, "an engine frame never crosses the host boundary");
+            Value::I64(unsafe { v.i })
         }
         _ => Value::I64(unsafe { v.i }),
     }
@@ -103,7 +111,7 @@ pub(crate) fn value_in(vm: &mut Vm, v: &Value, ty: TypeId) -> Result<Slot, Strin
         (Value::F64(f), TyKind::Prim(PrimTy::F32)) => Slot::float(*f as f32 as f64),
         (Value::F64(f), TyKind::Prim(PrimTy::F64)) => Slot::float(*f),
         (Value::Bool(b), TyKind::Prim(PrimTy::Bool)) => Slot::bool(*b),
-        (Value::Tuple(parts), TyKind::Data { fields }) => {
+        (Value::Tuple(parts), TyKind::Struct { fields }) => {
             if parts.len() != fields.len() {
                 return Err(format!(
                     "tuple arity {}: {} fields expected",
@@ -142,6 +150,14 @@ pub(crate) fn value_in(vm: &mut Vm, v: &Value, ty: TypeId) -> Result<Slot, Strin
             );
             vm.heap.retain(s); // the parameter register owns its reference
             s
+        }
+        // an async frame is engine machinery, never host surface — the
+        // record-cell law's refuse side (frames never cross)
+        (_, TyKind::AsyncFrame { .. }) => {
+            return Err(format!(
+                "`{}` is an engine frame — frames never cross the host boundary",
+                vm.prog.type_name(ty)
+            ))
         }
         (v, _) => {
             return Err(format!(
