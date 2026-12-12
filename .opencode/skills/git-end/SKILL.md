@@ -119,13 +119,16 @@ repository untouched:
 2. Else, if the branch is exactly one commit ahead of `main`
    (`git rev-list --count main..HEAD` = 1) → use that commit's full
    message (`git log -1 --format=%B`).
-3. Else ask one question with the question tool, showing the branch's
-   commit subjects (`git log --format='%h %s' main..HEAD`). The answer is
-   the squash message, subject first, optional body after a blank line.
-   A blank/declined answer stops the run — never invent a message.
+3. Else → the branch's FIRST commit is its charter: use that commit's
+   full message, verbatim (`FIRST=$(git rev-list --reverse main..HEAD |
+   head -n 1)` then `git log -1 --format=%B "$FIRST"`). Never ask, never
+   stop for a missing message, never compose new prose — the message is
+   SELECTED from the user's own landed words. A caller wanting a
+   different final message passes it in the invocation.
 
-Do not invent changelog prose: the message is the user's voice, and the
-body they give (or the single commit's message) is used exactly.
+Do not invent changelog prose: the message is the user's voice — carried
+in the invocation, or already written in the branch's own commits — and
+is used exactly.
 
 ### 4. Rebase the current branch onto main
 
@@ -249,7 +252,8 @@ Branch:    <BRANCH>  (pre-rebase tip <OLD_TIP> → rebased tip <REBASED_TIP>)
            kept — <push rejected | checks failed | worktree at <path>>)
 Main:      <MAIN_SHA> → <NEW_SHA>  (single squash commit)
 Squashed:  <SQUASHED_COUNT> commits — <SUBJECTS>
-Message:   <first line used>
+Message:   <first line used>  (from invocation | single commit | first
+           commit <sha>)
 Remote:    pushed <remote>/main → <NEW_SHA>   (or: push REJECTED — <first
            rejection line>, landed commit left local; or: local-only — no
            remote configured)
@@ -272,7 +276,7 @@ Not done:  no gate run, no conflict resolution
 | Local main behind `<remote>/main` | Fast-forward local main, then rebase onto it. |
 | Local main ahead of `<remote>/main` | Use local main; record the unpushed count. |
 | Local main and `<remote>/main` diverged | Stop; human reconciliation required. |
-| Multiple commits and no message supplied | Ask once; blank answer = stop, untouched. |
+| Multiple commits and no message supplied | Use the branch's first commit's full message; note the derivation in the report. |
 | Rebase conflict/failure | Record unmerged paths, `git rebase --abort`, stop. |
 | Rebase leaves nothing ahead / tree already matches main | Report "nothing to squash"; do not merge or reset. |
 | Squash stages nothing | `git reset --hard "$MAIN_SHA"` on main, stop. |
