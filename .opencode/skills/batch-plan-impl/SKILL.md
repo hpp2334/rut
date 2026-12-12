@@ -193,10 +193,23 @@ best-effort and record your assumptions.
 
 ### 2. Run log
 
-Create `/tmp/opencode/rut-batch-plan-impl/run.md` and record, as you go: the plan
-source, the parsed phase list, every autonomous decision (with reason), each
-session id, and each phase result. The final report is generated from this.
-Give it a **NEW FINDINGS** section, filled after every phase (4f).
+Every batch run gets its OWN scratch directory — several batches can run
+on one machine at the same time, and a fixed path would have them clobber
+each other's run logs and payload files. Name it after THIS orchestrating
+session, whose id is unique on the machine (timestamp+pid fallback when
+the env var is empty), and carry the resolved `$SCRATCH` value into every
+later payload command:
+
+```sh
+SCRATCH=/tmp/opencode/rut-${OPENCODE_SESSION_ID:-batch-$(date +%Y%m%d-%H%M%S)-$$}
+mkdir -p "$SCRATCH"   # the run log AND every payload file live here — per-run
+```
+
+Create `$SCRATCH/run.md` and record, as you go: the plan source, the parsed
+phase list, every autonomous decision (with reason), each session id, and
+each phase result. The final report is generated from this and names the
+run log's `$SCRATCH` path. Give it a **NEW FINDINGS** section, filled
+after every phase (4f).
 
 ### 3. Preconditions
 
@@ -224,7 +237,7 @@ the branch you will actually run on:
 git status --porcelain          # if dirty: auto-stash (see policy), record it
 git rev-parse HEAD              # record as $BASE (AFTER any branch-off above)
 pwd                             # record as $PROJECT_DIR (absolute)
-mkdir -p /tmp/opencode/rut-batch-plan-impl   # scratch for payload files + run log
+mkdir -p "$SCRATCH"             # per-run scratch (step 2) — payload files + run log
 ```
 
 Resolve the model refs from `models.jsonc` — re-run the resolution from
@@ -256,11 +269,11 @@ explicitly (re-resolved per dispatch); do not rely on inheritance.
 
 #### b. Dispatch the phase prompt (you)
 
-Write the phase prompt to a payload file (never interpolate raw text into
-`--data`), then dispatch and record the admission timestamp:
+Write the phase prompt to a payload file under `$SCRATCH` (never interpolate
+raw text into `--data`), then dispatch and record the admission timestamp:
 
 ```sh
-# phase<n>.txt content:
+# $SCRATCH/phase<n>.txt content:
 #   You are implementing phase <n> of an approved plan in this repository.
 #
 #   <detail>
@@ -277,11 +290,11 @@ Write the phase prompt to a payload file (never interpolate raw text into
 #     phase's scope (file:line + one line each, with the evidence; do not fix
 #     them), or "none".
 
-jq -n --rawfile text /tmp/opencode/rut-batch-plan-impl/phase<n>.txt '{text:$text}' \
-  > /tmp/opencode/rut-batch-plan-impl/phase<n>.json
+jq -n --rawfile text "$SCRATCH/phase<n>.txt" '{text:$text}' \
+  > "$SCRATCH/phase<n>.json"
 
 opencode api post /api/session/$SID/prompt \
-  --data "$(cat /tmp/opencode/rut-batch-plan-impl/phase<n>.json)"
+  --data "$(cat "$SCRATCH/phase<n>.json")"
 # record .data.time.created as $SINCE (epoch ms)
 ```
 
@@ -348,8 +361,8 @@ session. The reviewer is read-only over git state and
 the sessions: it may read files, run `git diff/log/show`, and run
 builds/tests, but never edits, commits, pushes, or messages any session.
 
-Build the payload with `jq -n --rawfile` into `review<n>-r<k>.txt` (`k` =
-review round, starting at 1). Fill: `$PROJECT_DIR`, `$BASE`, `<n>`,
+Build the payload with `jq -n --rawfile` into `$SCRATCH/review<n>-r<k>.txt`
+(`k` = review round, starting at 1). Fill: `$PROJECT_DIR`, `$BASE`, `<n>`,
 `<title>`, the phase's FULL `detail` from the plan (verbatim), and for
 rounds k>1 the prior findings. Send exactly this:
 
@@ -391,7 +404,7 @@ SUMMARY: <max ~15 lines>
 **Loop** — the phase passes review ONLY on `VERDICT: ALIGNED` **and**
 `HIGH: none`. Otherwise (round k did not pass):
 
-1. Write `fix<n>-r<k>.txt` — a fix-round prompt for the SAME working session
+1. Write `$SCRATCH/fix<n>-r<k>.txt` — a fix-round prompt for the SAME working session
    `$SID`: state that the phase is implemented but the plan-alignment review
    found gaps, embed the reviewer's `VERDICT` + `HIGH` list **verbatim**
    (MINOR items may be attached as optional), and instruct: resolve every
@@ -483,7 +496,7 @@ the round's contract is "reviewed intent preserved on top of the new
 main", enforced by the prompt and a test re-run.
 
 ```sh
-# rebase<n>.txt content:
+# $SCRATCH/rebase<n>.txt content:
 #   Phase <n> landed and passed review, but remote main advanced while the
 #   batch ran — re-sync the branch. This is a rebase round, NOT new work.
 #
@@ -508,7 +521,7 @@ main", enforced by the prompt and a test re-run.
 ```
 
 Dispatch it via `POST /api/session/$SID/prompt` (build the payload with
-`jq -n --rawfile` into `rebase<n>.json`), record the new `$SINCE`, and
+`jq -n --rawfile` into `$SCRATCH/rebase<n>.json`), record the new `$SINCE`, and
 spawn a watcher with the 4c template: fill `$PROJECT_DIR`, `$SID`, the new
 `$SINCE`, the phase number `<n>`, and the SAME `$BASE` the phase's rounds
 used — after a rebase `git log $BASE..HEAD` lists main's incoming commits
@@ -577,7 +590,7 @@ After the last phase (or on abort), summarize from the run log:
 Batch plan complete: <k>/<N> phases done (base <BASE> -> HEAD <short hash>)
   1. <title>  ✓ <commit> pushed, review passed (r<N> rounds)   ses_xxx
   2. <title>  ✗ STALLED in review round 2 (retried once, failed)   ses_yyy — left untouched
-New findings recorded (run log, NEW FINDINGS): <F1 … — one line each, or "none">
+New findings recorded (run log $SCRATCH/run.md, NEW FINDINGS): <F1 … — one line each, or "none">
 Main sync (4g): <"no drift detected" | "rebased after phase <n> (force-pushed)" | "DISABLED after phase <n> (<reason>)">
 Overall: git diff --stat <BASE>..HEAD
 Autonomous decisions: <auto-stash hash, retry counts, review-round counts, rebase rounds, skipped gates, assumptions made>
@@ -594,6 +607,7 @@ says so.
 | --- | --- | --- |
 | Switch own model to plan model | you | `opencode api post /api/session/$SELF/model --data '{"model":{"providerID":"<p>","id":"<m>"}}'` (agent stays `build`) |
 | Resolve model refs (step 0/3) | you | `sed 's://.*$::' models.jsonc \| jq -r '.main.complex, .main.balance'` |
+| Per-run scratch dir (step 2) | you | `SCRATCH=/tmp/opencode/rut-${OPENCODE_SESSION_ID:-batch-$(date +%Y%m%d-%H%M%S)-$$}; mkdir -p "$SCRATCH"` — run log + payloads, never a shared fixed path |
 | Create session (pinned model) | you | `opencode api post /api/session --data "$(jq -n --arg t "..." --arg d "$PROJECT_DIR" --arg m "$MODEL_JSON" '{title:$t,location:{directory:$d},model:($m\|fromjson)}')"` |
 | Dispatch prompt (phase, fix round, OR rebase round) | you | `opencode api post /api/session/$SID/prompt --data "$(cat payload.json)"` |
 | Check main drift (4g) | you | `git fetch origin main && git rev-list --count HEAD..origin/main` (0 = in sync) |
@@ -616,6 +630,9 @@ says so.
   before every dispatch (`models.jsonc` can change mid-batch).
 - Payload JSON must be built with `jq -n --rawfile` / `jq -n --arg` — never
   string-interpolated (phase text contains quotes and newlines).
+- Scratch is PER-RUN: `$SCRATCH` (step 2) is named after the orchestrating
+  session's id, so several batches on one machine never share a run log or
+  payload files — never revert it to a fixed shared path.
 
 #### Shared-index hazard (one tree, one git index)
 
