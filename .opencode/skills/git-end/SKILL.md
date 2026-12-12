@@ -1,6 +1,6 @@
 ---
 name: Git End
-description: EXPLICIT USER REQUEST ONLY — finish the CURRENT branch by rebasing it onto the latest main and squash-merging it into main as one linear commit. Use only when the user asks for this by name ("use git-end") or in their own words ("rebase and squash-merge this branch"); never infer it from "finish", "merge", or a branch merely being ready. It demands a clean tree and a non-main branch; fetches `origin main` (or the sole remote's main; stops if a configured remote cannot be fetched, uses local `main` only in a remote-less repo); fast-forwards local main when the remote is ahead, uses local main when it is ahead, stops when they diverge; rebases with `--rebase-merges`; squash-merges on main using the supplied message, else a single commit's message, else one asked question; verifies the squash commit is single-parent and its tree equals the branch tip; then pushes the verified commit to the remote's main as its final act (a rejected push stops the run — never a force; a remote-less repo records local-only). It never deletes the branch, runs gates, resolves conflicts (a conflict aborts the rebase), or bypasses hooks.
+description: EXPLICIT USER REQUEST ONLY — finish the CURRENT branch by rebasing it onto the latest main and squash-merging it into main as one linear commit. Use only when the user asks for this by name ("use git-end") or in their own words ("rebase and squash-merge this branch"); never infer it from "finish", "merge", or a branch merely being ready. It demands a clean tree and a non-main branch; fetches `origin main` (or the sole remote's main; stops if a configured remote cannot be fetched, uses local `main` only in a remote-less repo); fast-forwards local main when the remote is ahead, uses local main when it is ahead, stops when they diverge; rebases with `--rebase-merges`; squash-merges on main using the supplied message, else a single commit's message, else one asked question; verifies the squash commit is single-parent and its tree equals the branch tip; then pushes the verified commit to the remote's main and, on the full success path, deletes the ended branch — remote and local (a rejected push or failed check preserves the branch as the recovery point; a remote-less repo records local-only and still cleans up). It never runs gates, resolves conflicts (a conflict aborts the rebase), or bypasses hooks.
 ---
 
 # Git End
@@ -10,10 +10,11 @@ description: EXPLICIT USER REQUEST ONLY — finish the CURRENT branch by rebasin
 Run only when the user explicitly asks to **end the current branch** this
 way — by the skill's name ("use git-end") or by describing exactly this
 ritual ("rebase this onto latest main and squash-merge it"). It is
-destructive to the local `main` pointer and rewrites the branch's base;
-convenience words ("finish", "land it", "merge") without the explicit
-ask are not enough. If the ask is ambiguous, ask one question before
-touching anything.
+destructive to the local `main` pointer, rewrites the branch's base,
+and — on the success path — deletes the branch itself, remote and
+local; convenience words ("finish", "land it", "merge") without the
+explicit ask are not enough. If the ask is ambiguous, ask one question
+before touching anything.
 
 The invocation may carry the squash commit message, e.g.
 `use git-end — feat(lang): the one-name law`. If present, that text is
@@ -37,11 +38,15 @@ the commit message; use it verbatim.
 4. **The squash merge happens on `main`, as exactly one commit.** The
    commit's parent is the pre-merge `main`; the commit's tree must equal
    the rebased branch tip's tree. No merge commit, no second commit.
-5. **The skill pushes verified `main` once, never deletes the branch,
-   and never skips hooks.** The push is a plain fast-forward of
-   `<remote>/main` — never a force; a rejection (the remote moved
-   mid-ritual) stops the run with the landed commit intact, remote
-   reconciliation a human act. The branch tip is preserved.
+5. **The skill pushes verified `main` once, then deletes the ended
+   branch (remote and local), and never skips hooks.** The push is a
+   plain fast-forward of `<remote>/main` — never a force; a rejection
+   (the remote moved mid-ritual) stops the run with the landed commit
+   intact, remote reconciliation a human act. The branch dies only on
+   the full success path — every check green AND the push accepted (or
+   no remote configured); on any stop the branch is preserved as the
+   recovery point, its shas in the report (plus the reflog, for the
+   default gc window).
 
 ## Workflow
 
@@ -141,8 +146,8 @@ git rebase --rebase-merges "$MAIN_SHA"
     upstream), or
   - `git diff --quiet main HEAD` succeeds (the branch's tree already
     matches `main` — e.g. its content was squash-merged before).
-  In both cases the branch was rebased; no merge is attempted, and the
-  branch is not reset.
+  In both cases the branch was rebased; no merge is attempted, the
+  branch is not reset, and the branch is not deleted.
 
 ### 5. Squash-merge onto main
 
@@ -180,7 +185,7 @@ with `git reset --hard "$MAIN_SHA"`:
 
 On success, record `NEW_SHA=$(git rev-parse HEAD)`.
 
-### 6. Verify, push, then report
+### 6. Verify, push, delete the branch, then report
 
 Run every check; a failure is reported, never repaired by rewriting:
 
@@ -212,10 +217,36 @@ timeout 60 git push "$REMOTE" main   # skip the whole block when no remote exist
 - **No remote configured** (step 2): skip the push and record
   "local-only" in the report.
 
+With the push accepted (or no remote configured), the branch's tree
+lives on main — its purpose is served. Delete it, remote first, then
+local:
+
+```sh
+git rev-parse --verify --quiet "$REMOTE/$BRANCH" \
+  && timeout 60 git push "$REMOTE" --delete "$BRANCH"   # skip when never pushed
+git branch -D "$BRANCH"
+```
+
+- `-D`, not `-d`: a squash-merged branch is never an ancestor of
+  `main`, so the "safe" delete always refuses — step 6's
+  tree-equality check is the proof that makes the force delete honest.
+- **Never pushed** (`$REMOTE/$BRANCH` does not exist): skip the remote
+  deletion, delete local, note it in the report.
+- **Remote deletion refused** (a protected ref, say) though the push
+  succeeded: report the refusal's first line, still delete local, note
+  it — the remote branch is the repo owner's business.
+- **Local deletion refused** (a worktree holds the branch checked
+  out): name the worktree path, leave the branch, note it.
+- Delete ONLY on the full success path. On every stop — push rejected,
+  failed check, "nothing to squash" — the branch survives as the
+  recovery point.
+
 Report:
 
 ```text
 Branch:    <BRANCH>  (pre-rebase tip <OLD_TIP> → rebased tip <REBASED_TIP>)
+           deleted: remote + local   (or: local only — never pushed; or:
+           kept — <push rejected | checks failed | worktree at <path>>)
 Main:      <MAIN_SHA> → <NEW_SHA>  (single squash commit)
 Squashed:  <SQUASHED_COUNT> commits — <SUBJECTS>
 Message:   <first line used>
@@ -223,7 +254,7 @@ Remote:    pushed <remote>/main → <NEW_SHA>   (or: push REJECTED — <first
            rejection line>, landed commit left local; or: local-only — no
            remote configured)
 Tree:      main tree == branch tip tree; working tree clean
-Not done:  no branch deletion, no gate run, no conflict resolution
+Not done:  no gate run, no conflict resolution
 ```
 
 ## Decision table
@@ -247,14 +278,18 @@ Not done:  no branch deletion, no gate run, no conflict resolution
 | Squash stages nothing | `git reset --hard "$MAIN_SHA"` on main, stop. |
 | Commit hook/signing fails | `git reset --hard "$MAIN_SHA"` on main, stop; branch preserved. |
 | Post-merge tree check fails | Report the diff; leave the landed commit alone — do NOT push it. |
-| Push rejected (remote moved mid-ritual) | Report the refusal verbatim; landed commit stays local; never force. |
+| Push rejected (remote moved mid-ritual) | Report the refusal verbatim; landed commit stays local; never force — branch PRESERVED. |
+| Branch never pushed (`$REMOTE/$BRANCH` missing) | Skip remote delete; delete local; note it. |
+| Remote branch deletion refused (protected ref) | Report the refusal; delete local; note it. |
+| Local branch deletion refused (a worktree holds it) | Name the worktree; leave the branch. |
 
 ## Out of scope
 
 - Pushing the feature branch, tagging, or opening/reviewing PRs
   (pushing MAIN is the ritual's final act, step 6).
-- Deleting or renaming the feature branch; rewriting or amending the
-  squash commit.
+- Renaming the feature branch; rewriting or amending the squash
+  commit (deleting the ended branch IS the ritual — success path
+  only).
 - Resolving rebase or merge conflicts, stash handling, or touching a
   dirty tree.
 - Running the gates (`cargo fmt`, clippy, nextest, book, pack-std …);
