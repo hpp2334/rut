@@ -1,10 +1,10 @@
-use super::{decode, encode};
-use crate::program::{
+use rut_ir::binary::{decode, encode};
+use rut_ir::program::{
     ExportedConst, ExportedFn, ExportedIface, ExportedType, FuncCode, IfaceDesc, IfaceMethod,
     Linkage, Program,
 };
-use crate::sym::{self, IdentId};
-use crate::types::{
+use rut_ir::sym::{self, IdentId};
+use rut_ir::types::{
     FieldInfo, FieldVis, RutType, TyKind, TypeId, TypeTable, TY_ERR, TY_F64, TY_I32, TY_NIL,
     TY_STR, TY_U64,
 };
@@ -507,10 +507,10 @@ fn decode_accepts_a_boot_alias_export() {
     p.exports.type_blocks = vec![(7, own_rows(&p))];
     p.exports.type_exports.push(ExportedType {
         name: meters,
-        local: crate::types::TY_I64.as_bits(),
+        local: rut_ir::types::TY_I64.as_bits(),
         is_generic: false,
         params: Vec::new(),
-        scope: Some(crate::id::BOOT_SCOPE),
+        scope: Some(rut_ir::id::BOOT_SCOPE),
         owner: None,
         impls: Vec::new(),
         gated_origin: false,
@@ -527,7 +527,7 @@ fn decode_rejects_malformed_type_blocks() {
     // is never carried, a scope mounts one block, and a scope beyond
     // the packed budget is unspellable — each is a decode error.
     let mut p = sample();
-    p.exports.type_blocks = vec![(crate::id::BOOT_SCOPE, own_rows(&p))];
+    p.exports.type_blocks = vec![(rut_ir::id::BOOT_SCOPE, own_rows(&p))];
     p.exports.names = p.interner.clone();
     let err = decode(&encode(&p)).expect_err("the boot table is never carried");
     assert!(

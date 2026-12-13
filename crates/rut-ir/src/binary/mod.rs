@@ -17,8 +17,6 @@ mod op_decode;
 mod op_encode;
 mod program;
 mod templates;
-#[cfg(test)]
-mod tests;
 mod version;
 
 pub use self::program::{decode, encode};

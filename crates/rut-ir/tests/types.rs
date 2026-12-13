@@ -1,6 +1,5 @@
-use super::*;
-use crate::sym;
-use crate::sym::Interner;
+use rut_ir::sym::{self, Interner};
+use rut_ir::types::*;
 
 /// The poison row's boot facts: the id, the kind, the name, and the
 /// boot-block position (APPENDED LAST — every earlier boot id
@@ -31,10 +30,10 @@ fn boot_table_carries_the_err_row_last() {
 /// row name is the vocabulary, `type_name` is the join.
 #[test]
 fn type_name_renders_the_err_row() {
-    let p = crate::program::Program {
+    let p = rut_ir::program::Program {
         interner: Interner::new(),
         types: TypeTable::boot(),
-        ..crate::program::Program::default()
+        ..rut_ir::program::Program::default()
     };
     assert_eq!(p.type_name(TY_ERR), "<err>");
 }
