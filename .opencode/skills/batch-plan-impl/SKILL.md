@@ -115,7 +115,7 @@ across phases.
 | Invoked without the user explicitly asking for this skill BY NAME | Abort before touching anything: interrupt any dispatched worker sessions, leave the tree for review, report — then implement directly in-session or ask the user. |
 | No plan found anywhere | Abort before touching anything; report where you looked. |
 | Ambiguous phase boundaries/ordering | Best-effort split, record assumptions in the run log, proceed. |
-| Current branch is `main` (precondition gate) | Branch off the LATEST main before any phase starts: `git fetch origin main` then `git checkout -b batch-plan-impl/<yyyymmdd> origin/main` (fall back to local `main` if no `origin` or the fetch fails); re-checkout fails → pick `batch-plan-impl/<yyyymmdd>-<hhmm>`. Record the new branch in the run log, proceed. Never run the batch on `main`. |
+| Current branch is `main` (precondition gate) | Branch off the LATEST main before any phase starts: `git fetch origin main` then `git checkout -b batch-plan-impl/<slug> origin/main` (fall back to local `main` if no `origin` or the fetch fails) and `git branch --unset-upstream` (a branch cut from `origin/main` TRACKS it — a plain `git push` must never be able to target main). `<slug>` names the plan SEMANTICALLY, not by date: the plan file's basename without `.md` (e.g. `the-id-law.md` → `batch-plan-impl/the-id-law`), or the plan's title/law sanitized to lowercase alphanumerics + `-` when the plan lives only in the conversation; `<yyyymmdd>` only when no name is derivable at all. Name collision / re-checkout fails → `batch-plan-impl/<slug>-<hhmm>`. Record the new branch in the run log, proceed. Never run the batch on `main`. |
 | Dirty working tree | `git stash push --include-untracked -m "batch-plan-impl: auto-stash <date>"`, record in run log, proceed. |
 | Phase FAILED (no commit / not pushed / dirty tree / outcome != succeeded) | Retry the phase ONCE with a fresh session and the same prompt. |
 | PARALLEL: one task failed, siblings fine | Retry ONLY the failed task once (fresh session, same prompt + updated landed-state); siblings proceed untouched. |
@@ -225,12 +225,21 @@ If it printed `main`:
 
 ```sh
 git fetch origin main           # latest main; fall back to local `main` if no origin/fetch fails
-git checkout -b batch-plan-impl/<yyyymmdd> origin/main   # or `git checkout -b batch-plan-impl/<yyyymmdd> main`
+git checkout -b batch-plan-impl/<slug> origin/main   # or `git checkout -b batch-plan-impl/<slug> main`
+git branch --unset-upstream     # cut from origin/main, the branch TRACKS it — plain push must never target main
 ```
 
+`<slug>` is the plan's SEMANTIC name, not a date: the plan file's basename
+without `.md` (`the-id-law.md` → `batch-plan-impl/the-id-law`), or the
+plan's title/law sanitized to lowercase alphanumerics + `-` when the plan
+lives only in the conversation; `<yyyymmdd>` only when no name is derivable
+at all. A name collision or a failed checkout falls back to
+`batch-plan-impl/<slug>-<hhmm>`.
+
 Record the new branch name in the run log; later `git push` rides the
-existing `add -u <remote> <branch>` rule (the fresh branch has no upstream
-yet). Then record the rest of the preconditions — `$BASE` is the tip of
+existing `add -u <remote> <branch>` rule (the upstream was unset above, so
+the fresh branch has none — the first push creates it). Then record the
+rest of the preconditions — `$BASE` is the tip of
 the branch you will actually run on:
 
 ```sh
