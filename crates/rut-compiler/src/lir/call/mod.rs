@@ -124,12 +124,38 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     }
 
     /// The `Future<E>` answer behind `t`: an array's element first (the
-    /// cohort spelling), then the `Future<E>` elem keying (`mk_future`'s
-    /// own record — the one home the await lane reads too).
+    /// cohort spelling), then — for a MINTED weave's Future row — the
+    /// minting frame's own ANSWER lane, then the `Future<E>` elem keying
+    /// (`mk_future`'s own record). The mint lane answers first because
+    /// the runtime derive reads the child FRAME's answer lane: the
+    /// Future struct's `h` box erases the element, so same-spelling
+    /// composite rows share one structurally-deduped Future row whose
+    /// `future_elems` entry is last-writer-wins (a seed-mounted row's
+    /// substitution can overwrite the mint's composite) — the mint
+    /// record is the id the runtime will actually see.
     fn future_answer_ty(&self, t: TypeId) -> Option<TypeId> {
         match self.ctx.types.kind(t) {
             TyKind::Array { elem } => self.future_answer_ty(*elem),
-            _ => self.ctx.future_elems.get(&t).copied(),
+            _ => {
+                if let Some((frame, _)) = self.ctx.frame_fut_ty.iter().find(|(_, f)| **f == t) {
+                    if let Some(lane) = self.mint_answer_lane(*frame) {
+                        return Some(lane);
+                    }
+                }
+                self.ctx.future_elems.get(&t).copied()
+            }
+        }
+    }
+
+    /// A minted frame's ANSWER lane — the composite the mint laid in the
+    /// frame's fixed answer field (the same mechanical read the engine's
+    /// `answer_ty_of` performs at runtime).
+    fn mint_answer_lane(&self, frame: TypeId) -> Option<TypeId> {
+        match self.ctx.types.kind(frame) {
+            TyKind::AsyncFrame { fields, .. } => fields
+                .get(rut_ir::async_frame::ANSWER_FIELD as usize)
+                .map(|f| f.ty),
+            _ => None,
         }
     }
 
@@ -563,14 +589,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // so the call spelling carries no type arguments;
             // `__select_all` spells its element answer at the call (a
             // cohort's uniformity is the caller's declaration, not
-            // derivable past the box). The rows are matched by NAME
-            // TEXT (not well-known symbols — the well-known table is
-            // binary-format surface, pinned by the committed bundles):
-            // the caller's interner binds the extern row and the call
-            // from the same table, so the text compare is exact where
-            // it runs.
-            let row_name = self.ctx.name(name).to_string();
-            if row_name == "__select2" {
+            // derivable past the box). The rows match by well-known id
+            // — the same lane `sym::SLEEP_RAW` uses: the caller's
+            // interner binds the extern row and the call from the same
+            // table, so the id compare is exact where it runs.
+            if name == sym::SELECT2_RAW {
                 if !generics.is_empty() {
                     self.ctx.err(
                         sp,
@@ -599,7 +622,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     return Err(());
                 }
                 crate::lir::asyncfn::ensure_select_future(self.ctx, answers[0], answers[1], sp)?;
-            } else if row_name == "__select_all" {
+            } else if name == sym::SELECT_ALL_RAW {
                 if generics.len() != 1 {
                     self.ctx.err(
                         sp,
@@ -631,7 +654,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
                 let resolved: Vec<TypeId> =
                     generics.iter().map(|g| self.resolve_type_now(*g)).collect();
-                if row_name == "__completer" {
+                if name == sym::COMPLETER_RAW {
                     // the completer's engine-backed frame mints at its
                     // call, keyed on the answer type
                     crate::lir::asyncfn::ensure_completer_future(self.ctx, resolved[0])?;

@@ -761,11 +761,6 @@ pub struct Ctx<'a> {
     /// result with this row (the engine frame's fixed prefix; the
     /// verifier's field indexing needs the static shape).
     pub future_frames: std::collections::HashMap<TypeId, TypeId>,
-    /// the async weave's engine-minted types: per-async-fn hidden frame
-    /// types with their checkpoint enums. Engine frames are exactly the
-    /// types `await` accepts in v1 — the probe reads the engine-reserved
-    /// state field, so the operand must be an engine-woven future.
-    pub engine_frames: std::collections::HashSet<TypeId>,
     /// engine-vtable fills the minted impls contribute: (target type,
     /// trait slot, func id) — the frame's `Future::yield` row and the
     /// sleep future's engine-backed row. `build_vtables` applies them
@@ -784,6 +779,15 @@ pub struct Ctx<'a> {
     pub select_minted: std::collections::HashMap<(TypeId, TypeId), TypeId>,
     pub completer_minted: std::collections::HashMap<TypeId, TypeId>,
     pub select_all_minted: std::collections::HashMap<TypeId, TypeId>,
+    /// frame type → the `Future<answer>` struct row the mint
+    /// materialized (the registry law's record: the mint knows the
+    /// pair while the rows are in hand). Keyed by the FRAME, never the
+    /// answer — same-spelling composite rows (a seed-registered row vs
+    /// the unit's own mint) share ONE structurally-deduped Future row,
+    /// so an answer-keyed inversion over `future_elems` is
+    /// order-dependent and drops rows. Recorded at every mint
+    /// completion; the registry drain reads it directly.
+    pub frame_fut_ty: std::collections::HashMap<TypeId, TypeId>,
     /// per compiled async fn: the minted frame type, checkpoint enum,
     /// Future instantiation and its yield's vtable slot — minted by the
     /// weave before the body compiles, read by every call site
@@ -1169,13 +1173,13 @@ impl<'a> Ctx<'a> {
             future_elems: std::collections::HashMap::new(),
             future_generic: None,
             future_frames: std::collections::HashMap::new(),
-            engine_frames: std::collections::HashSet::new(),
             extra_vtable_fills: Vec::new(),
             sleep_minted: false,
             sleep_frame_ty: None,
             select_minted: std::collections::HashMap::new(),
             completer_minted: std::collections::HashMap::new(),
             select_all_minted: std::collections::HashMap::new(),
+            frame_fut_ty: std::collections::HashMap::new(),
             async_layout: std::collections::HashMap::new(),
             async_starts: std::collections::HashMap::new(),
             crossed_async: std::collections::HashMap::new(),

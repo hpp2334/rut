@@ -248,11 +248,11 @@ impl Vm {
             return Err(Trap::new(TrapKind::NilDeref, "drive on nil"));
         }
         let ty = cell_of(fut).ty;
-        let fid = self
-            .image
-            .future_yield_slots
-            .iter()
-            .find_map(|&slot| {
+        // the frame's yield slot: the image's per-type table (the
+        // compiler's `frame_yield_slots` rows, precomputed per scope —
+        // one O(1) read), then the vtable row's fill at it
+        let fid = self.image.yield_slot[ty.scope_id() as usize][ty.local_id() as usize]
+            .and_then(|slot| {
                 self.prog
                     .vtables
                     .get(ty.scope_id() as usize)

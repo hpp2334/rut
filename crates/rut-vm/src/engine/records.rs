@@ -105,12 +105,14 @@ impl Vm {
         if unsafe { fut.r.is_null() } {
             return Err(Trap::new(TrapKind::NilDeref, "a nil `Future` has no frame"));
         }
-        let h = self.record_field(fut, 0).ok_or_else(|| {
-            Trap::new(
-                TrapKind::Invalid,
-                "the `Future` struct has no `h` frame field",
-            )
-        })?;
+        let h = self
+            .record_field(fut, rut_ir::async_frame::FUTURE_H_FIELD as usize)
+            .ok_or_else(|| {
+                Trap::new(
+                    TrapKind::Invalid,
+                    "the `Future` struct has no `h` frame field",
+                )
+            })?;
         if unsafe { h.r.is_null() } {
             return Err(Trap::new(
                 TrapKind::Invalid,

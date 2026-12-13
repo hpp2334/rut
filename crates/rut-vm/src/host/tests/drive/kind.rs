@@ -38,8 +38,8 @@ fn frame_fields(interner: &mut rut_ir::Interner) -> Vec<FieldInfo> {
 
 /// A machine whose ONE frame row is `name` spelled `kind` (the closure
 /// spells the row over the machine's interner): the row, its yield
-/// wrapper (`Ret` — every drive parks), the `Future<i64>` iface slot,
-/// and the cx. Returns the booted VM, the parked frame, and the row's
+/// wrapper (`Ret` — every drive parks), and the `Future<i64>` iface
+/// slot. Returns the booted VM, the parked frame, and the row's
 /// id.
 fn parked_machine(
     name: &str,
@@ -102,6 +102,15 @@ fn parked_machine(
             v
         },
         disposal_impls: Vec::new(),
+        async_rows: Vec::new(),
+        // the registry rows the drive lane reads (the registry law):
+        // the one minted row's `Future::yield` slot — `iface_slots`
+        // spells ONE slot (the `Future<i64>` iface's `yield`), and the
+        // vtable row carries its fill at it. BOTH pins' frames drive
+        // through this entry — the poll-set pin is the KIND law
+        // (`note_host_park` reads `TyKind::AsyncFrame { host }`), so
+        // the decoy's Struct row still never joins the poll set.
+        frame_yield_slots: vec![(frame_ty, 0)],
         consts: vec![],
         funcs: vec![wrap],
         entry_points: vec![],

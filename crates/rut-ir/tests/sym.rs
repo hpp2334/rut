@@ -53,6 +53,11 @@ fn well_known_consts_match_the_table() {
         // the type vocabulary's one spelling + the ungated question
         ("__builtin_typeof", BUILTIN_TYPEOF),
         ("is_same_type", IS_SAME_TYPE),
+        // the structured-competition mints (the call-site arms key on
+        // the well-known id)
+        ("__select2", SELECT2_RAW),
+        ("__select_all", SELECT_ALL_RAW),
+        ("__completer", COMPLETER_RAW),
     ];
     for (text, id) in cases {
         assert_eq!(rut_ir::sym::text(*id), Some(*text), "id {id:?}");

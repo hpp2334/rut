@@ -268,7 +268,7 @@ impl HostMachine {
                     },
                     Op::SetF {
                         obj: 0,
-                        field: af::HOST_ANSWER_FIELD,
+                        field: af::ANSWER_FIELD,
                         val: 4,
                         repr: Repr::Prim(PrimTy::I64),
                     },
@@ -356,6 +356,12 @@ impl HostMachine {
                 v
             },
             disposal_impls: Vec::new(),
+            async_rows: Vec::new(),
+            // the registry rows the drive lane reads (the registry law):
+            // each frame type's `Future::yield` slot — `iface_slots`
+            // spells ONE slot (the `Future<i64>` iface's `yield`), and
+            // both vtable rows carry their fill at it
+            frame_yield_slots: vec![(frame_ty, 0), (sleep_ty, 0)],
             consts: vec![],
             funcs,
             entry_points: vec![],

@@ -680,6 +680,33 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
             }
         }
 
+        // the async-row registry: the rows ride the ids (the no-rebase
+        // law — a module's ids ARE the linked program's ids), so the
+        // merge is a first-writer-wins concat — the blocks' rule. A
+        // (kind, key) minted by several units (each compiled the same
+        // composite) keeps the first module's row; a frame's yield slot
+        // keeps the first writer's slot.
+        for r in &m.async_rows {
+            if !out
+                .async_rows
+                .iter()
+                .any(|o| o.kind == r.kind && o.key == r.key)
+            {
+                out.async_rows.push(r.clone());
+            }
+        }
+        for &(ty, slot) in &m.frame_yield_slots {
+            // the slot is NOT a type id — it indexes the module's OWN
+            // iface enumeration, the vocabulary link re-lays everywhere
+            // else (the vtable fills above, the CallI operands): aim it
+            // at the global slot, or the merged table disagrees with
+            // the merged vtable rows
+            let slot = sm(slot);
+            if !out.frame_yield_slots.iter().any(|&(t, _)| t == ty) {
+                out.frame_yield_slots.push((ty, slot));
+            }
+        }
+
         // consts: `type_id` entries are rebased
         for c in m.consts {
             out.consts.push(match c {
@@ -1363,6 +1390,67 @@ mod tests {
                 "slots land on the global interface: {f:?}"
             );
         }
+    }
+
+    /// Two modules minting the same `(kind, key)` weave merge to ONE
+    /// row — the first writer's (the blocks' rule). A module's ids ARE
+    /// the linked ids (the no-rebase law), so the row rides verbatim;
+    /// the yield-slot table dedups by frame type the same way and the
+    /// cx is the first `Some`. The slot itself re-lays: it indexes the
+    /// module's own iface enumeration, the vocabulary every vtable fill
+    /// remaps through.
+    #[test]
+    fn async_rows_merge_first_writer_wins() {
+        let mut a = module("a", 1, false);
+        let mut b = module("b", 2, false);
+        // one iface per unit (distinct names): b's local slot 0 is its
+        // own iface, which lands on GLOBAL slot 1
+        for (p, name) in [(&mut a, "A1"), (&mut b, "B1")] {
+            let i = p.interner.intern(name);
+            p.ifaces.push(IfaceDesc {
+                name: i,
+                methods: vec![IfaceMethod {
+                    name: p.interner.intern("m"),
+                    params: vec![],
+                    ret: TY_I32,
+                    is_async: false,
+                }],
+            });
+            p.iface_slots.push((0, 0));
+        }
+        let row = rut_ir::program::AsyncRow {
+            kind: rut_ir::program::AsyncKind::Select2,
+            key: vec![TY_I32, TY_I32],
+            frame_ty: TypeId::pack(1, 3),
+            ckpt_ty: TypeId::pack(0, 4),
+            fut_ty: TypeId::pack(1, 5),
+        };
+        a.async_rows.push(row.clone());
+        // b's copy re-derives the same weave (a different frame pair) —
+        // dropped for the first writer's row
+        b.async_rows.push(rut_ir::program::AsyncRow {
+            frame_ty: TypeId::pack(2, 3),
+            ..row.clone()
+        });
+        // the dedup entry: two rows for one frame type, first wins
+        b.frame_yield_slots.push((TypeId::pack(1, 3), 2));
+        b.frame_yield_slots.push((TypeId::pack(1, 3), 7));
+        // the re-lay entry: b's local slot 0 aims at its own iface —
+        // global slot 1 after the enumeration
+        b.frame_yield_slots.push((TypeId::pack(2, 9), 0));
+        let out = link(vec![a, b]).expect("link");
+        assert_eq!(
+            out.async_rows.len(),
+            1,
+            "one row for the shared (kind, key)"
+        );
+        assert_eq!(out.async_rows[0], row, "the first writer's row");
+        assert_eq!(
+            out.frame_yield_slots,
+            vec![(TypeId::pack(1, 3), 2), (TypeId::pack(2, 9), 1)],
+            "the slots dedup by frame type (first writer wins) and re-lay \
+             through the global iface enumeration"
+        );
     }
 }
 // (the duplicate-(trait, type)-impl link error died with the old

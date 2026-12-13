@@ -2,10 +2,12 @@
 //! row vocabulary it stores (function and constant code, the export
 //! rows, the instantiation ledger and generic templates).
 
+mod async_rows;
 mod code;
 mod exports;
 mod inst;
 
+pub use async_rows::{AsyncKind, AsyncRow};
 pub use code::{ConstVal, FuncCode, IfaceDesc, IfaceMethod};
 pub use exports::{
     ExportedConst, ExportedFn, ExportedGenericFn, ExportedIface, ExportedInherent, ExportedMethod,
@@ -49,6 +51,14 @@ pub struct Program {
     /// the release path's table (the engine calls `dispose` at refcount
     /// zero; never a vtable slot). Module-local ids pre-link, global after.
     pub disposal_impls: Vec<Vec<Option<u32>>>,
+    /// the engine-minted async rows (the registry law): the compiler's
+    /// mints, id-keyed — one [`AsyncRow`] per weave, so the engine side
+    /// looks the family up by (kind, key) and never re-derives a name
+    pub async_rows: Vec<AsyncRow>,
+    /// the per-frame-type Future::yield slot (the drain of the
+    /// compiler's `frame_yield_slot` map): `(frame row, slot)` —
+    /// drive's table, precomputed by the image
+    pub frame_yield_slots: Vec<(TypeId, u32)>,
     pub consts: Vec<ConstVal>,
     pub funcs: Vec<FuncCode>,
     /// the entry points: the `entry fn`s, as `(name, fn id)` — the
@@ -106,6 +116,17 @@ impl Program {
             .find(|(n, _)| self.interner.name(*n) == name)
             .map(|(_, f)| *f)
     }
+
+    /// The async-row registry's door: the first row matching
+    /// `(kind, key)`. Linear over the (few) rows — the
+    /// [`Program::entry_point`] precedent: the consumer asks by ids,
+    /// the table stores them.
+    pub fn async_row(&self, kind: AsyncKind, key: &[TypeId]) -> Option<&AsyncRow> {
+        self.async_rows
+            .iter()
+            .find(|r| r.kind == kind && r.key.as_slice() == key)
+    }
+
     pub fn slot_of(&self, iface_id: u32, method: u32) -> Option<u32> {
         self.iface_slots
             .iter()

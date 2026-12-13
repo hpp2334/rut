@@ -36,82 +36,8 @@ use rut_vm::interp::{HostPkg, Vm};
 use rut_vm::{OpaqueRef, Slot, Trap, TrapKind};
 
 use rut_ir::async_frame as af;
-use rut_ir::id::ScopeId;
+use rut_ir::program::{AsyncKind, AsyncRow};
 use rut_ir::types::TypeId;
-
-/// The sleep mint's seal type: the rut-side `Future<nil>` CLASS spelling
-/// (`core`'s `future.rut`), so this exact name is what `sleep`'s
-/// `opaque.downcast<Future<nil>>` compares the box against (the TidOf
-/// law: a Rut entry answers its recorded `val_ty`).
-const FUTURE_NIL_OBJ: &str = "Future<nil>";
-
-/// The element spelling inside a `Future<T>` struct name — the compiler's
-/// `Ctx::elem_spelling` mirror. The struct name is the only carrier of
-/// the element across the binding, so an optional element MUST spell its
-/// `?` or the mint's `Future<T>` lookup loses the optionality. (The boot
-/// optional rows are themselves named `?str`/`?bytes`/`?opaque` —
-/// `sym.rs`'s `WELL_KNOWN` table.)
-fn answer_spelling(vm: &Vm, ty: TypeId) -> String {
-    let n = vm.prog.type_name(ty).to_string();
-    if matches!(vm.prog.types.kind(ty), rut_ir::types::TyKind::Opt { .. }) && !n.starts_with('?') {
-        return format!("?{n}");
-    }
-    n
-}
-
-/// The frame/struct/checkpoint type, found by its reserved name (the
-/// compiler mints the frame pair the first time `__sleep` is called, the
-/// struct row when the `sleep`/`select` surface compiles). A core struct's
-/// compiled name may carry its module path, so a qualified hit matches
-/// its surface tail.
-///
-/// The search is anchored at the ASYNC SURFACE's own block: the reserved
-/// `#ckpt@…` rows are engine-minted exactly once (when the surface
-/// compiles), so the scope carrying one IS the surface's scope, and the
-/// class spellings the surface's wrappers downcast against
-/// (`Future<nil>` et al.) live in that same block. Other units spell the
-/// same tails (a consumer's own `Future<str>`, the engine surface's
-/// generic rows), and scope order is not compile order — so the surface
-/// block is searched FIRST, the whole table (scope order) second.
-fn find_ty(vm: &Vm, name: &str) -> Result<TypeId, Trap> {
-    let matches = |row: &rut_ir::types::RutType| {
-        let n = vm.prog.interner.name(row.name);
-        n == name || n.rsplit("::").next() == Some(name)
-    };
-    let blocks = &vm.prog.types.blocks;
-    let surface = blocks.iter().position(|b| {
-        b.as_ref().is_some_and(|block| {
-            block.rows.iter().any(|row| {
-                let n = vm.prog.interner.name(row.name);
-                n == af::SLEEP_CKPT
-                    || n == af::SELECT_CKPT
-                    || n == af::SELECT_ALL_CKPT
-                    || n == af::COMPLETER_CKPT
-            })
-        })
-    });
-    if let Some(s) = surface {
-        if let Some(block) = blocks[s].as_ref() {
-            for (local, row) in block.rows.iter().enumerate() {
-                if matches(row) {
-                    return Ok(TypeId::pack(s as ScopeId, local as u32));
-                }
-            }
-        }
-    }
-    for (scope, block) in blocks.iter().enumerate() {
-        let Some(block) = block else { continue };
-        for (local, row) in block.rows.iter().enumerate() {
-            if matches(row) {
-                return Ok(TypeId::pack(scope as ScopeId, local as u32));
-            }
-        }
-    }
-    Err(Trap::new(
-        TrapKind::Invalid,
-        format!("async engine: `{name}` was not minted — the surface was never compiled"),
-    ))
-}
 
 /// Unbox a sealed rut value (an `opaque` param): the held slot. A
 /// non-box or a host-payload box is a caller bug — the rows' rut-side
@@ -153,10 +79,10 @@ fn child_frame(vm: &Vm, child: Slot, what: &str) -> Result<Slot, Trap> {
 // The frames are the compiler-minted competition frames
 // (`rut-ir/async_frame`): the standard engine layout plus the child
 // slots, the ANSWER lane carrying the COMPOSITE (`Either2<A, B>`, the
-// `(u32, T)` tuple, or the plain answer). Names derive on BOTH sides
-// from the same spellings — the compiler from the wrapper's type
-// arguments, these bodies from the children's answer fields — so a
-// chained composition (a select over select results) reads honestly.
+// `(u32, T)` tuple, or the plain answer). The registry rows
+// (`Program::async_row`) key each weave by its answer ids — these
+// bodies read the key off the children's answer lanes, so a chained
+// composition (a select over select results) reads honestly.
 
 /// A frame's answer-lane type (field 4's declared type — the composite
 /// for the competition frames, the fn's return for a woven frame).
@@ -179,6 +105,48 @@ fn answer_ty_of(vm: &Vm, frame_ty: TypeId) -> Result<TypeId, Trap> {
             "async engine: a competition child is not a frame record",
         )),
     }
+}
+
+/// A frame row's checkpoint enum — its own STATE_FIELD declared type.
+fn ckpt_of(vm: &Vm, frame_ty: TypeId) -> Result<TypeId, Trap> {
+    match vm.prog.types.kind(frame_ty) {
+        // a frame is a record cell — Struct | AsyncFrame share the read
+        // (every caller passes an AsyncFrame row)
+        rut_ir::types::TyKind::Struct { fields }
+        | rut_ir::types::TyKind::AsyncFrame { fields, .. } => fields
+            .get(af::STATE_FIELD as usize)
+            .map(|f| f.ty)
+            .ok_or_else(|| {
+                Trap::new(
+                    TrapKind::Invalid,
+                    "async engine: the frame layout has no state lane",
+                )
+            }),
+        _ => Err(Trap::new(
+            TrapKind::Invalid,
+            "async engine: a frame is not a record",
+        )),
+    }
+}
+
+/// The registry lookup, with the miss trap: the rows are the compiler's
+/// record of what it minted, keyed by (kind, answer ids) — a miss means
+/// the async surface was never compiled, so there is no weave to drive.
+fn registry_row<'v>(vm: &'v Vm, kind: AsyncKind, key: &[TypeId]) -> Result<&'v AsyncRow, Trap> {
+    vm.prog.async_row(kind, key).ok_or_else(|| {
+        Trap::new(
+            TrapKind::Invalid,
+            format!(
+                "async engine: no {} row for the call's answer types — the async surface was never compiled",
+                match kind {
+                    AsyncKind::Sleep => "sleep",
+                    AsyncKind::Select2 => "select2",
+                    AsyncKind::SelectAll => "select_all",
+                    AsyncKind::Completer => "completer",
+                }
+            ),
+        )
+    })
 }
 
 /// The checkpoint state slot, null once retired.
@@ -271,22 +239,20 @@ fn arm_child(vm: &Vm, select_frame: Slot, child_frame: Slot) {
     vm.set_record_field(child_frame, af::AWAITER_FIELD as usize, select_frame);
 }
 
-/// The mint side common to select2: derive the composite name from the
-/// two children's answer lanes, find the per-composite frame the
-/// compiler minted, and wrap the new race frame in a core
-/// `Future<Either2<A, B>>` instance sealed for the wrapper's downcast.
+/// The mint side common to select2: read the composite key off the two
+/// children's answer lanes (ids, never text), look up the weave the
+/// compiler minted for that answer pair, and wrap the new race frame in
+/// a core `Future<Either2<A, B>>` instance sealed for the wrapper's
+/// downcast.
 fn mint_select2(vm: &Vm, a: Slot, b: Slot) -> Result<OpaqueRef, Trap> {
     // the children's type comes off the FRAMES (the struct cell is the
     // surface; the frame is the engine representation)
     let a_frame = child_frame(vm, a, "__select2")?;
     let b_frame = child_frame(vm, b, "__select2")?;
-    let a_ans = vm.prog.type_name(answer_ty_of(vm, vm.value_ty(a_frame))?);
-    let b_ans = vm.prog.type_name(answer_ty_of(vm, vm.value_ty(b_frame))?);
-    let composite = format!("Either2<{a_ans}, {b_ans}>");
-    let frame_ty = find_ty(vm, &format!("{}{}>", af::SELECT2_FRAME_PREFIX, composite))?;
-    let fut_obj = find_ty(vm, &format!("Future<{composite}>"))?;
-    let ckpt = find_ty(vm, af::SELECT_CKPT)?;
-    let nfields = match vm.prog.types.kind(frame_ty) {
+    let a_ans = answer_ty_of(vm, vm.value_ty(a_frame))?;
+    let b_ans = answer_ty_of(vm, vm.value_ty(b_frame))?;
+    let row = registry_row(vm, AsyncKind::Select2, &[a_ans, b_ans])?;
+    let nfields = match vm.prog.types.kind(row.frame_ty) {
         rut_ir::types::TyKind::Struct { fields }
         | rut_ir::types::TyKind::AsyncFrame { fields, .. } => fields.len(),
         _ => {
@@ -296,15 +262,15 @@ fn mint_select2(vm: &Vm, a: Slot, b: Slot) -> Result<OpaqueRef, Trap> {
             ));
         }
     };
-    let frame = vm.alloc_zeroed_record(frame_ty, nfields)?;
-    let s0 = vm.enum_member_slot(ckpt, 0)?;
+    let frame = vm.alloc_zeroed_record(row.frame_ty, nfields)?;
+    let s0 = vm.enum_member_slot(row.ckpt_ty, 0)?;
     vm.set_record_field(frame, af::STATE_FIELD as usize, s0);
     // the child fields are the opaque lane: store the child CLASS cells
     // (ref-repr handles) — the yield unboxes them to frames through
     // `child_frame`, the launcher drives the frames
     vm.set_record_field(frame, af::CHILD_A_FIELD as usize, a);
     vm.set_record_field(frame, af::CHILD_B_FIELD as usize, b);
-    vm.mint_future(frame, frame_ty, fut_obj)
+    vm.mint_future(frame, row.frame_ty, row.fut_ty)
 }
 
 /// Build the async engine's pkg. No sink, no state: everything
@@ -338,13 +304,11 @@ pub fn pkg() -> HostPkg {
     // the return path
     rut_vm::pkg_fn!(pkg, "__sleep", (u32,) -> OpaqueRef,
     |vm: &mut Vm, ms: u32| {
-        let ckpt = find_ty(vm, af::SLEEP_CKPT)?;
-        let frame_ty = find_ty(vm, af::SLEEP_FRAME)?;
-        let fut_obj = find_ty(vm, FUTURE_NIL_OBJ)?;
+        let row = registry_row(vm, AsyncKind::Sleep, &[])?;
         // the minted frame type's own field count (state, cancelled,
         // awaiter, pending, answer, ms) — the ANSWER lane joined the
         // engine layout, so the count reads the type, never a literal
-        let nfields = match vm.prog.types.kind(frame_ty) {
+        let nfields = match vm.prog.types.kind(row.frame_ty) {
             rut_ir::types::TyKind::Struct { fields }
             | rut_ir::types::TyKind::AsyncFrame { fields, .. } => fields.len(),
             _ => return Err(rut_vm::Trap::new(
@@ -352,11 +316,11 @@ pub fn pkg() -> HostPkg {
                 "async engine: the sleep frame type is not a record",
             )),
         };
-        let frame = vm.alloc_zeroed_record(frame_ty, nfields)?;
-        let s0 = vm.enum_member_slot(ckpt, 0)?;
+        let frame = vm.alloc_zeroed_record(row.frame_ty, nfields)?;
+        let s0 = vm.enum_member_slot(row.ckpt_ty, 0)?;
         vm.set_record_field(frame, af::STATE_FIELD as usize, s0);
         vm.set_record_field(frame, af::LOCALS_BASE as usize, Slot::int(ms as i64));
-        vm.mint_future(frame, frame_ty, fut_obj)
+        vm.mint_future(frame, row.frame_ty, row.fut_ty)
     });
     // the sleep future's yield, engine-backed: the fresh arm arms the
     // timer and parks at s1; the resumed arm (or a fresh arm already
@@ -365,8 +329,8 @@ pub fn pkg() -> HostPkg {
     // the shared ABI passes); the frame is the box's payload.
     rut_vm::pkg_fn!(pkg, "__sleep_yield", (OpaqueRef,) -> (),
     |vm: &mut Vm, f: OpaqueRef| {
-        let ckpt = find_ty(vm, af::SLEEP_CKPT)?;
         let frame = unsealed(vm, &f, "__sleep_yield")?;
+        let ckpt = ckpt_of(vm, vm.value_ty(frame))?;
         let cancelled = vm
             .record_field(frame, af::CANCELLED_FIELD as usize)
             .map(|s| s.as_bool())
@@ -417,8 +381,8 @@ pub fn pkg() -> HostPkg {
     // frame takes its drop path.
     rut_vm::pkg_fn!(pkg, "__select2_yield", (OpaqueRef,) -> (),
     |vm: &mut Vm, f: OpaqueRef| {
-        let ckpt = find_ty(vm, af::SELECT_CKPT)?;
         let frame = unsealed(vm, &f, "__select2_yield")?;
+        let ckpt = ckpt_of(vm, vm.value_ty(frame))?;
         let cancelled = vm
             .record_field(frame, af::CANCELLED_FIELD as usize)
             .map(|s| s.as_bool())
@@ -491,10 +455,9 @@ pub fn pkg() -> HostPkg {
         Ok(())
     });
     // `__select_all`: mint the cohort race over the sealed `[Future<T>]`
-    // array. The element answer spelling comes off the first member's
-    // frame answer lane (the typed surface guarantees uniformity); an
-    // empty cohort is a contract breach — a race with no member has no
-    // winner.
+    // array. The element answer id comes off the first member's frame
+    // answer lane (the typed surface guarantees uniformity); an empty
+    // cohort is a contract breach — a race with no member has no winner.
     rut_vm::pkg_fn!(pkg, "__select_all", (OpaqueRef,) -> OpaqueRef,
     |vm: &mut Vm, cohort: OpaqueRef| {
         let (cohort_slot, _cohort_ty) = vm
@@ -509,20 +472,18 @@ pub fn pkg() -> HostPkg {
             )
         })?;
         let first_frame = child_frame(vm, first, "__select_all")?;
-        let t_ans = vm.prog.type_name(answer_ty_of(vm, vm.value_ty(first_frame))?);
-        let frame_ty = find_ty(vm, &format!("{}{}>", af::SELECT_ALL_FRAME_PREFIX, t_ans))?;
-        let fut_obj = find_ty(vm, &format!("Future<(u32, {t_ans})>"))?;
-        let ckpt = find_ty(vm, af::SELECT_ALL_CKPT)?;
-        let nfields = match vm.prog.types.kind(frame_ty) {
+        let t_ans = answer_ty_of(vm, vm.value_ty(first_frame))?;
+        let row = registry_row(vm, AsyncKind::SelectAll, &[t_ans])?;
+        let nfields = match vm.prog.types.kind(row.frame_ty) {
             rut_ir::types::TyKind::Struct { fields }
             | rut_ir::types::TyKind::AsyncFrame { fields, .. } => fields.len(),
             _ => return Err(Trap::new(TrapKind::Invalid, "async engine: the select-all frame type is not a record")),
         };
-        let frame = vm.alloc_zeroed_record(frame_ty, nfields)?;
-        let s0 = vm.enum_member_slot(ckpt, 0)?;
+        let frame = vm.alloc_zeroed_record(row.frame_ty, nfields)?;
+        let s0 = vm.enum_member_slot(row.ckpt_ty, 0)?;
         vm.set_record_field(frame, af::STATE_FIELD as usize, s0);
         vm.set_record_field(frame, af::CHILD_A_FIELD as usize, cohort_slot);
-        vm.mint_future(frame, frame_ty, fut_obj)
+        vm.mint_future(frame, row.frame_ty, row.fut_ty)
     });
     // `__select_all_yield`: the cohort race's `Future::yield`. Same
     // shape as select2's over N members: fresh arms + launches every
@@ -532,8 +493,8 @@ pub fn pkg() -> HostPkg {
     // cohort.
     rut_vm::pkg_fn!(pkg, "__select_all_yield", (OpaqueRef,) -> (),
     |vm: &mut Vm, f: OpaqueRef| {
-        let ckpt = find_ty(vm, af::SELECT_ALL_CKPT)?;
         let frame = unsealed(vm, &f, "__select_all_yield")?;
+        let ckpt = ckpt_of(vm, vm.value_ty(frame))?;
         let cancelled = vm
             .record_field(frame, af::CANCELLED_FIELD as usize)
             .map(|s| s.as_bool())
@@ -600,29 +561,21 @@ pub fn pkg() -> HostPkg {
     });
     // `__completer`: the manual mint — a cold `#frame@completer<T>`
     // wrapped in a core `Future<T>` instance. `ty` is the linked answer
-    // id (the declared type parameter's id, rebased through link), the
-    // same text the compiler's mint derived from the call's type
-    // argument. The
-    // frame name spells the raw `type_name` (the compiler's
-    // `ensure_completer_future` does), while the CLASS row rides the
-    // `?`-aware element spelling (`mk_future_inst`'s `elem_spelling`).
+    // id (the declared type parameter's id, rebased through link) — the
+    // argv type-id channel, carried verbatim as the registry row's key.
     rut_vm::pkg_fn!(pkg, "__completer", (u32,) -> OpaqueRef,
     |vm: &mut Vm, ty: u32| {
         let ty = TypeId::from_bits(ty);
-        let t_ans = vm.prog.type_name(ty).to_string();
-        let struct_ans = answer_spelling(vm, ty);
-        let frame_ty = find_ty(vm, &format!("{}{}>", af::COMPLETER_FRAME_PREFIX, t_ans))?;
-        let fut_obj = find_ty(vm, &format!("Future<{struct_ans}>"))?;
-        let ckpt = find_ty(vm, af::COMPLETER_CKPT)?;
-        let nfields = match vm.prog.types.kind(frame_ty) {
+        let row = registry_row(vm, AsyncKind::Completer, &[ty])?;
+        let nfields = match vm.prog.types.kind(row.frame_ty) {
             rut_ir::types::TyKind::Struct { fields }
             | rut_ir::types::TyKind::AsyncFrame { fields, .. } => fields.len(),
             _ => return Err(Trap::new(TrapKind::Invalid, "async engine: the completer frame type is not a record")),
         };
-        let frame = vm.alloc_zeroed_record(frame_ty, nfields)?;
-        let s0 = vm.enum_member_slot(ckpt, 0)?;
+        let frame = vm.alloc_zeroed_record(row.frame_ty, nfields)?;
+        let s0 = vm.enum_member_slot(row.ckpt_ty, 0)?;
         vm.set_record_field(frame, af::STATE_FIELD as usize, s0);
-        vm.mint_future(frame, frame_ty, fut_obj)
+        vm.mint_future(frame, row.frame_ty, row.fut_ty)
     });
     // `__resolve`: the resolution right's engine half — store the
     // answer, retire, wake the awaiter. `__abort`-style stability:

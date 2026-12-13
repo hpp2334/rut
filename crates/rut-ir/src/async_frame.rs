@@ -6,8 +6,8 @@
 //! every body local is cell-backed behind them. The kind IS the
 //! family — no consumer classifies, excludes, or dispatches on the
 //! row's name: the `#`-names below are the engine's IDENTITY
-//! vocabulary only (minting, the link-time text join, std's `find_ty`
-//! discovery, and display), unspellable in rut source so the
+//! vocabulary only (minting, the link-time text join, and display),
+//! unspellable in rut source so the
 //! namespace stays engine-reserved. The frame record IS the context —
 //! its fields are read only by the weave's own field ops; the
 //! checkpoint enum is a per-fn `TyKind::Enum` whose member
@@ -74,18 +74,15 @@ pub const SLEEP_FRAME: &str = "#frame@sleep";
 pub const SLEEP_CKPT: &str = "#ckpt@sleep";
 
 /// The HOST async fn's reserved frame-type prefix (`#hframe@<fn>`):
-/// the weave mints one per `pub host async fn` call target. Distinct
-/// from [`FRAME_PREFIX`] so the driving loop can tell the two frames
-/// apart by name alone — a host frame's state field holds the host
-/// cell (`<name>__start`'s opaque answer, an embedder `Completer`
-/// box), not a checkpoint singleton, and it joins the poll set.
+/// the weave mints one per `pub host async fn` call target. Identity
+/// vocabulary only — it keeps the host frames' minted names distinct
+/// from woven frames', while the driving loop tells the two apart by
+/// `TyKind::AsyncFrame { host }` (the kind law, pinned by the
+/// inverse/positive tests in rut-vm's drive/kind.rs), never by name.
+/// A host frame's state field holds the host cell (`<name>__start`'s
+/// opaque answer, an embedder `Completer` box), not a checkpoint
+/// singleton, and it joins the poll set.
 pub const HOST_FRAME_PREFIX: &str = "#hframe@";
-/// Field 4 — the host future's ANSWER lane (`<name>__take`'s marshaled
-/// answer lands here when the frame retires; for a host frame this
-/// index is NOT a body local — host frames carry no locals). The same
-/// slot every engine frame answers through ([`ANSWER_FIELD`]); the
-/// separate name is the host lane's reading of it.
-pub const HOST_ANSWER_FIELD: u32 = ANSWER_FIELD;
 
 // ---- the structured-competition frames (the select/completer landing)
 // The frame types are minted PER COMPOSITE ANSWER (their answer lane is

@@ -128,7 +128,7 @@ fn run_until_idle_wakes_before_the_deadline_and_the_timer_still_fires() {
         "the sleep frame fired after the early host wake"
     );
     let answer =
-        m.vm.record_field(m.frame, af::HOST_ANSWER_FIELD as usize)
+        m.vm.record_field(m.frame, af::ANSWER_FIELD as usize)
             .expect("the answer lane");
     assert_eq!(unsafe { answer.i }, 42, "the probe's answer landed");
 }

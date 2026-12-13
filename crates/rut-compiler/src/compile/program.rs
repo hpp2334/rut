@@ -6,8 +6,9 @@
 //! snapshot and the seed attach.
 use rut_ast::lexer::diag::Diag;
 use rut_ast::lexer::span::Span;
+use rut_ir::async_frame as af;
 use rut_ir::ops::Op;
-use rut_ir::program::Program;
+use rut_ir::program::{AsyncKind, AsyncRow, Program};
 use rut_ir::types::{TyKind, TypeId, TY_F64, TY_I32, TY_NIL};
 use rut_ir::{sym, IdentId};
 
@@ -2913,6 +2914,9 @@ fn compile_program_inner(
     let mut type_impls = std::mem::take(&mut ctx.type_impls);
     type_impls.sort_unstable_by_key(|&(t, i)| (t, i));
     type_impls.dedup();
+    // the registry drain runs while the minted rows are still in hand —
+    // `ctx.types` moves into the program below
+    let (async_rows, frame_yield_slots) = drain_async_rows(&ctx);
     let program = Program {
         name: module_name.to_string(),
         scope,
@@ -2924,6 +2928,8 @@ fn compile_program_inner(
         type_impls,
         vtables,
         disposal_impls,
+        async_rows,
+        frame_yield_slots,
         consts: ctx.consts,
         funcs,
         entry_points,
@@ -2939,6 +2945,76 @@ fn compile_program_inner(
         program: Some(program),
         requests,
     }
+}
+
+/// The async-row registry's drain (the registry law): one
+/// [`AsyncRow`] per minted weave, recorded while the rows are still in
+/// hand — the engine side looks a family up by `(kind, key)` ids and
+/// never re-derives a name. Deterministic: the mints drain in a fixed
+/// order (sleep first, then select2 by its answer pair, then select_all,
+/// then completer — the keyed ones by the packed TypeId bits), so the
+/// same source drains the same rows. The row's `fut_ty` is the mint's
+/// own recorded `Future<answer>` row (`frame_fut_ty`), read directly —
+/// never inverted off `future_elems`: the Future struct's `h` box
+/// erases the element, so same-spelling composite rows share one
+/// structurally-deduped Future row and an answer-keyed inversion is
+/// order-dependent (it drops rows). A frame with no recorded Future
+/// row (the surface never fully compiled) drains no row — the
+/// engine-side lookup then misses with today's "was not minted"
+/// failure shape.
+fn drain_async_rows(ctx: &Ctx) -> (Vec<AsyncRow>, Vec<(TypeId, u32)>) {
+    // a frame row's checkpoint lane — the mechanical field read
+    // `answer_ty_of` performs engine-side, ids never text
+    let ckpt_of = |frame_ty: TypeId| -> Option<TypeId> {
+        match ctx.types.kind(frame_ty) {
+            TyKind::AsyncFrame { fields, .. } => fields.get(af::STATE_FIELD as usize).map(|f| f.ty),
+            _ => None,
+        }
+    };
+    let row_of = |kind, key: Vec<TypeId>, frame_ty| -> Option<AsyncRow> {
+        let ckpt_ty = ckpt_of(frame_ty)?;
+        let fut_ty = ctx.frame_fut_ty.get(&frame_ty).copied()?;
+        Some(AsyncRow {
+            kind,
+            key,
+            frame_ty,
+            ckpt_ty,
+            fut_ty,
+        })
+    };
+    let mut rows = Vec::new();
+    if let Some(frame_ty) = ctx.sleep_frame_ty {
+        rows.extend(row_of(AsyncKind::Sleep, Vec::new(), frame_ty));
+    }
+    let mut select2: Vec<_> = ctx.select_minted.iter().collect();
+    select2.sort_unstable_by_key(|(&(a, b), _)| (a, b));
+    rows.extend(
+        select2
+            .into_iter()
+            .filter_map(|(&(a, b), &frame_ty)| row_of(AsyncKind::Select2, vec![a, b], frame_ty)),
+    );
+    let mut select_all: Vec<_> = ctx.select_all_minted.iter().collect();
+    select_all.sort_unstable_by_key(|(&t, _)| t);
+    rows.extend(
+        select_all
+            .into_iter()
+            .filter_map(|(&t, &frame_ty)| row_of(AsyncKind::SelectAll, vec![t], frame_ty)),
+    );
+    let mut completer: Vec<_> = ctx.completer_minted.iter().collect();
+    completer.sort_unstable_by_key(|(&t, _)| t);
+    rows.extend(
+        completer
+            .into_iter()
+            .filter_map(|(&t, &frame_ty)| row_of(AsyncKind::Completer, vec![t], frame_ty)),
+    );
+    // the yield-slot table, drained by the packed bits — a map's keys
+    // are unique, so the TypeId dedup holds by construction and the
+    // link merge re-applies it first-writer-wins
+    let mut slots: Vec<(TypeId, u32)> =
+        ctx.frame_yield_slot.iter().map(|(&t, &s)| (t, s)).collect();
+    slots.sort_unstable_by_key(|&(t, _)| t);
+    slots.dedup_by_key(|(t, _)| *t);
+    (rows, slots)
 }
 
 /// An export row's module-qualified spelling (`math::sqrt`, the host

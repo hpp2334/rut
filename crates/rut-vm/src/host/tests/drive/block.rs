@@ -38,7 +38,7 @@ fn run_until_idle_block_drains_a_settling_host_future() {
     );
     assert_eq!(m.vm.pending_tasks(), 0, "nothing left pending");
     let answer =
-        m.vm.record_field(m.frame, af::HOST_ANSWER_FIELD as usize)
+        m.vm.record_field(m.frame, af::ANSWER_FIELD as usize)
             .expect("the answer lane");
     assert_eq!(unsafe { answer.i }, 42, "the take marshal landed");
 }
@@ -97,7 +97,7 @@ fn run_until_idle_tolerates_a_spurious_wake_and_re_parks() {
         "the settle emptied the poll set"
     );
     let answer =
-        m.vm.record_field(m.frame, af::HOST_ANSWER_FIELD as usize)
+        m.vm.record_field(m.frame, af::ANSWER_FIELD as usize)
             .expect("the answer lane");
     assert_eq!(
         unsafe { answer.i },

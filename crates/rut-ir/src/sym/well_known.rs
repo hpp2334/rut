@@ -187,6 +187,14 @@ pub(crate) const WELL_KNOWN: &[&str] = &[
     // U>()` (the lir call-site fold keys on the well-known row + the
     // core-pkg origin). Appended at the END.
     "is_same_type", // IS_SAME_TYPE
+    // the structured-competition mints' row names (the engine host set
+    // `futures` declares): the lir call-site arms key on the well-known
+    // id — the same lane `__sleep` uses — never name text. Appended at
+    // the END (interner ids are wire vocabulary — append-only, never
+    // renumbered).
+    "__select2",    // SELECT2_RAW
+    "__select_all", // SELECT_ALL_RAW
+    "__completer",  // COMPLETER_RAW
 ];
 
 /// The well-known symbols — ids into `WELL_KNOWN`, meaningful in every
@@ -331,6 +339,13 @@ pub const GET: IdentId = IdentId(91);
 pub const HAS: IdentId = IdentId(92);
 pub const REMOVE: IdentId = IdentId(93);
 pub const WITH_CAPACITY: IdentId = IdentId(94);
+// the structured-competition mints' row names (`__select2` /
+// `__select_all` / `__completer` — the lir call-site arms key on the
+// well-known id, the same lane `SLEEP_RAW` uses); appended: ids are
+// wire vocabulary
+pub const SELECT2_RAW: IdentId = IdentId(124);
+pub const SELECT_ALL_RAW: IdentId = IdentId(125);
+pub const COMPLETER_RAW: IdentId = IdentId(126);
 
 /// The text of a well-known id, if it is one — the bridge back to text at
 /// host-facing boundaries (e.g. mounting `builtin` into a `Session`).

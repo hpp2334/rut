@@ -24,7 +24,7 @@ pub(crate) enum ImageError {
 
 /// The precomputed executable image: type representations, the per-function
 /// and per-type reference scans, the threaded dispatch tags, and the async
-/// lane's scans.
+/// lane's yield-slot table.
 pub(crate) struct Image {
     /// `type_repr[scope][local]` — the baked representation of the type
     /// `TypeId::pack(scope, local)` names (the id law: the machine nests
@@ -40,9 +40,10 @@ pub(crate) struct Image {
     pub(crate) data_ref_fields: Vec<Vec<Vec<u16>>>,
     /// per-function dispatch tags for `rut-vm-threaded` (one per op)
     pub(crate) op_tags: Vec<Vec<u8>>,
-    /// every `Future<T>` instantiation's `yield` slot — `drive` tries
-    /// them in order off the receiver's vtable row
-    pub(crate) future_yield_slots: Vec<u32>,
+    /// `yield_slot[scope][local]` — the frame type's `Future::yield`
+    /// slot (the compiler's `frame_yield_slots` rows, precomputed);
+    /// `None` when the type is not a drivable frame
+    pub(crate) yield_slot: Vec<Vec<Option<u32>>>,
 }
 
 impl Image {
@@ -105,19 +106,26 @@ impl Image {
             .iter()
             .map(|f| f.code.iter().map(rut_vm_threaded::tag_of).collect())
             .collect();
-        // the async driving loop's boot scan: every trait
-        // named `Future<..>` contributes its `yield` slot — minted by
-        // the compiler; programs without async scan to empty
-        let mut future_yield_slots: Vec<u32> = Vec::new();
-        for (tid, t) in prog.ifaces.iter().enumerate() {
-            if prog.interner.name(t.name).starts_with("Future<") {
-                if let Some(slot) = prog
-                    .iface_slots
-                    .iter()
-                    .position(|&(tr, m)| tr == tid as u32 && m == 0)
-                {
-                    future_yield_slots.push(slot as u32);
-                }
+        // the driving loop's yield slots: the compiler's
+        // `frame_yield_slots` rows (the registry law — one per frame
+        // type), laid per scope like `type_repr` and read O(1) by
+        // `drive`; `None` where the type is not a drivable frame. The
+        // template window's inert placeholder rows record harmlessly —
+        // their vtable rows are empty post-link, and nothing drives
+        // them.
+        let mut yield_slot: Vec<Vec<Option<u32>>> = prog
+            .types
+            .blocks
+            .iter()
+            .enumerate()
+            .map(|(s, b)| per_scope_rows(s as ScopeId, b, |_| None))
+            .collect();
+        for &(ty, slot) in &prog.frame_yield_slots {
+            if let Some(row) = yield_slot
+                .get_mut(ty.scope_id() as usize)
+                .and_then(|rows| rows.get_mut(ty.local_id() as usize))
+            {
+                *row = Some(slot);
             }
         }
         // the host-poll lane needs no scan: a frame's `host` flag rides
@@ -128,7 +136,7 @@ impl Image {
             ref_regs,
             data_ref_fields,
             op_tags,
-            future_yield_slots,
+            yield_slot,
         })
     }
 
@@ -158,8 +166,9 @@ fn per_scope_rows<R>(
 
 /// The first mounted row matching `pred` — scope order, then local
 /// order (the boot block first) — spelled as the packed id. The row
-/// finds the machine mints from spellings (the reflect pair) without
-/// a flat view.
+/// finds the machine mints from spellings (the core class rows —
+/// `DisposalContext`, `Value` — and the reflect pair) without a flat
+/// view.
 pub(crate) fn find_row(
     types: &rut_ir::types::TypeTable,
     pred: impl Fn(&RutType) -> bool,

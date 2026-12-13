@@ -1168,7 +1168,6 @@ fn mint_frame(c: &mut FnCompiler, layout: Layout, vals: &[u16], tys: &[TypeId], 
     // engine's representation behind the surface spelling)
     let elem = answer_ty_of_layout(c.ctx, &layout);
     wrap_frame(c, frame, layout.frame_ty, elem, sp_lo);
-    c.ctx.engine_frames.insert(layout.frame_ty);
 }
 
 /// Mint the engine-backed sleep future once: the sleep
@@ -1246,6 +1245,11 @@ pub(crate) fn ensure_sleep_future(ctx: &mut Ctx) -> TcResult<()> {
     // the Future<ret> designated slot (the closed struct's layout
     // binding): one global yield slot per `Future<nil>`, filled per
     // frame type below
+    // the mint's own Future row: materialize (idempotent) and RECORD
+    // the pair — the drain's `fut_ty` reads this directly (the same
+    // record every engine mint lays; no inversion over shared rows)
+    let fut_ty = ctx.mk_future(TY_NIL);
+    ctx.frame_fut_ty.insert(frame_ty, fut_ty);
     let fut_inst = ctx.mk_future_inst(sym::FUTURE, TY_NIL);
     let slot = ctx
         .iface_slot(fut_inst, 0)
@@ -1272,7 +1276,6 @@ pub(crate) fn ensure_sleep_future(ctx: &mut Ctx) -> TcResult<()> {
     });
     ctx.extra_vtable_fills.push((frame_ty, slot, wfid));
     ctx.frame_yield_slot.insert(frame_ty, slot);
-    ctx.engine_frames.insert(frame_ty);
     // the mint's own record: the sealing wrapper compiles LATER (its
     // HostThunk inst drains with the queue) and spells this frame row —
     // the tracked id, never a re-derivation
@@ -1501,13 +1504,17 @@ fn finish_engine_future(
     _thunk_fid: u32,
     wfid: u32,
 ) {
+    // the mint's own Future row: materialize (idempotent) and RECORD
+    // the pair — the drain's `fut_ty` reads this directly, never an
+    // inversion over the shared structurally-deduped Future rows
+    let fut_ty = ctx.mk_future(answer_ty);
+    ctx.frame_fut_ty.insert(frame_ty, fut_ty);
     let fut_inst = ctx.mk_future_inst(sym::FUTURE, answer_ty);
     let slot = ctx
         .iface_slot(fut_inst, 0)
         .expect("Future has exactly one member");
     ctx.extra_vtable_fills.push((frame_ty, slot, wfid));
     ctx.frame_yield_slot.insert(frame_ty, slot);
-    ctx.engine_frames.insert(frame_ty);
 }
 
 /// The engine-backed sleep pair: the host THUNK — bodyless,
@@ -1909,7 +1916,7 @@ pub(crate) fn ensure_host_async(
         },
         Op::SetF {
             obj: 0,
-            field: af::HOST_ANSWER_FIELD,
+            field: af::ANSWER_FIELD,
             val: 4,
             repr: ctx.types.repr_of(ret_ty),
         },
@@ -1937,7 +1944,6 @@ pub(crate) fn ensure_host_async(
     };
     ctx.extra_vtable_fills.push((frame_ty, slot, wfid));
     ctx.frame_yield_slot.insert(frame_ty, slot);
-    ctx.engine_frames.insert(frame_ty);
     let l = crate::check::HostAsyncLayout {
         frame_ty,
         start_fid,
@@ -2025,7 +2031,6 @@ pub(crate) fn compile_host_async_call(
     );
     // the call's value is core's `Future<ret>` struct over the frame
     let future_ty = wrap_frame(c, frame, layout.frame_ty, ef.ret, sp_lo);
-    c.ctx.engine_frames.insert(layout.frame_ty);
     Ok(future_ty)
 }
 
