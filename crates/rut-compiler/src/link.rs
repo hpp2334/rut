@@ -1,12 +1,14 @@
 //! Link — merge module binaries into one program.
 //!
 //! At rest every module's `TypeId`s, function ids, trait ids and trait
-//! slots are module-local. Linking rebases them into the global tables:
-//! all modules share the same fixed **boot type prefix** (`TypeTable::boot`),
-//! and each module's remaining types are appended after it. Function ids
-//! and const-pool indices are offset; every `TypeId` reachable from a
-//! type, trait, const, function or op is remapped ("`typeid T`
-//! constants are re-based with everything else").
+//! slots are module-local — the `(scope, local)` pairs spell the
+//! module's own tables. Linking mounts the modules' type BLOCKS into
+//! the merged table first-writer-wins: **a scope number is ONE unit
+//! per walk**, so a module's ids ARE the linked program's ids — there
+//! is no type rebase and no relocation cursor (the one rewrite is the
+//! instantiation-mirror claim, pair → pair, below). Function ids
+//! and const-pool indices are offset; names re-intern into the merged
+//! interner ("`typeid T` constants ride the pairs").
 //!
 //! **Interface ids are global, not offset**: an interface bound as an
 //! extern in one module and declared in another is ONE interface — the merged
@@ -24,8 +26,8 @@
 //! cyclic uses stay the loader's concern.
 //!
 //! The stage split: this module is the mechanical `link` half —
-//! relocation and merge (arithmetic only, no type knowledge, no
-//! codegen). The semantic work — template monomorphization, the
+//! merge (arithmetic only on fn/const vocabularies, no type knowledge,
+//! no codegen). The semantic work — template monomorphization, the
 //! instantiation-ledger lookups, the repr-dependent refolds — is the
 //! `instantiate` stage's (the driver's consumer-side codegen, the
 //! graph lane's `instantiate`), and the final sanity pass after link
@@ -38,7 +40,7 @@ use rut_ir::program::{
     Program,
 };
 use rut_ir::sym::IdentId;
-use rut_ir::types::{RutType, TyKind, TypeId, TypeTable};
+use rut_ir::types::{Block, RutType, TyKind, TypeId, TypeTable, BOOT_LEN, HOST_BOX_TID};
 
 /// A link failure — a load error, never a runtime trap.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,11 +53,29 @@ impl std::fmt::Display for LinkError {
 }
 impl std::error::Error for LinkError {}
 
-/// Flatten a single module's packed `(scope, local)` ids into dense global
-/// ids — the form the VM and the binary carry. Infallible: with one module
-/// there is nothing to resolve across scopes.
+/// Link a single module into its own program — the form the VM and the
+/// binary carry. Infallible: with one module there is nothing to resolve
+/// across scopes.
 pub fn flatten(prog: Program) -> Program {
     link(vec![prog]).expect("flatten: single-module link cannot fail")
+}
+
+/// The FUNCTION-id packing — the same `(scope, local)` bit layout a
+/// [`TypeId`] rides, but a different vocabulary (function ids, not type
+/// ids): rut-ir ships no public fn packing, so the link side spells its
+/// own. One home for every fn-id spell (export rows, entry points).
+pub(crate) fn pack_fid(scope: rut_ir::ScopeId, local: u32) -> u32 {
+    ((scope as u32) << rut_ir::id::LOCAL_BITS) | (local & rut_ir::id::LOCAL_MASK)
+}
+
+/// The scope half of a packed fn id (see [`pack_fid`]).
+fn fid_scope(f: u32) -> rut_ir::ScopeId {
+    (f >> rut_ir::id::LOCAL_BITS) as rut_ir::ScopeId
+}
+
+/// The local half of a packed fn id (see [`pack_fid`]).
+fn fid_local(f: u32) -> u32 {
+    f & rut_ir::id::LOCAL_MASK
 }
 
 /// Merge `modules` (in use order) into one [`Program`] — the
@@ -72,10 +92,10 @@ pub fn flatten(prog: Program) -> Program {
 /// rebase into the merged func table and interface rows re-key onto
 /// the merged iface table (a v27 re-export row's
 /// declaring-unit pair is consumed by the rebase — the row spells the
-/// global id); type ids keep the units' packed `(scope, local)`
-/// spellings, which the carried `scope_blocks` (offsets shifted into
-/// the concatenated descriptors) keep resolvable — the one vocabulary
-/// the wire validates. A consumer reads a linked program's exported
+/// global id); the carried type blocks ride verbatim — the ids inside
+/// are the linked program's pairs already, and a scope re-shipped by
+/// several units' exports mounts once (first writer wins). A consumer
+/// reads a linked program's exported
 /// names straight off [`Program::exports`](rut_ir::program::Program::exports).
 pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
     if modules.is_empty() {
@@ -104,102 +124,53 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
     let mut modules: Vec<Program> = modules;
     modules.sort_by_key(is_stub_carrier); // stable: false (bodies) first
 
-    let boot = boot_len();
+    let boot = BOOT_LEN as usize;
     let mut out = Program {
         types: TypeTable::boot(),
-        vtables: vec![Vec::new(); boot],
-        disposal_impls: vec![None; boot],
+        vtables: vec![vec![Vec::new(); boot]],
+        disposal_impls: vec![vec![None; boot]],
         ..Default::default()
     };
     out.name = modules.first().map(|m| m.name.clone()).unwrap_or_default();
+
+    // the name rebase, spelled once per module and reused by every pass
+    // below (the planning canon, the interface merge, the block mounts,
+    // the emission): well-known ids pass through, every other name
+    // interns into the merged interner — interning is idempotent, so
+    // the passes agree by construction.
+    let mut name_maps: Vec<Vec<IdentId>> = Vec::with_capacity(modules.len());
+    for m in &modules {
+        let wk = m.interner.well_known_len() as usize;
+        let mut name_map: Vec<IdentId> = Vec::with_capacity(m.interner.names().len());
+        for (i, n) in m.interner.names().iter().enumerate() {
+            name_map.push(if i < wk {
+                IdentId(i as u32)
+            } else {
+                out.interner.intern(n)
+            });
+        }
+        name_maps.push(name_map);
+    }
 
     // ---- planning pass: the owner-anchored instantiation ledger ----
     //
     // Instantiation is owned by the declaring package; the rows each
     // module carries for a foreign-owned instantiation are MIRRORS. The
     // first module in link order claims a key; every later mirror
-    // redirects onto the claim — type rows remap to the claimed global
-    // id (ONE `Vec<i64>` program-wide), and duplicate instantiation
-    // functions are dropped entirely, their references remapped (the
-    // binary ships one copy). The pass pre-computes the per-module
-    // plans AND the cumulative bases, so the emission pass — which
+    // redirects onto the claim — its pair spelling maps to the claimed
+    // row's pair (the ONE type-id rewrite the id law allows), and
+    // duplicate instantiation functions are dropped entirely, their
+    // references remapped (the binary ships one copy). The pass
+    // pre-computes the per-module plans, so the emission pass — which
     // skips dropped functions — offsets every later module correctly.
-    // Every scope's FINAL linked type base, known before any claims: a
-    // block's position depends only on the tables' own-row counts, so
-    // one sweep fixes the map for the whole link — including the
-    // FORWARD references a reseeded owner carries (its seeded bodies
-    // spell the requesters' `(scope, local)` ids, and post-order emits
-    // the owner BEFORE the requesters, whose blocks the incremental
-    // walk has not reached yet).
-    let mut final_type_base: std::collections::HashMap<rut_ir::id::ScopeId, u32> =
-        std::collections::HashMap::new();
-    final_type_base.insert(rut_ir::id::BOOT_SCOPE, 0);
-    {
-        let mut cursor = out.types.types.len() as u32;
-        // the scopes a reseed STAGED rows under (the IR lane's phase B
-        // pushes the requester's descriptor rows into the owner's table
-        // beneath the requester's own scope number): no module owns that
-        // scope, so the plain own-scope sweep would leave it baseless
-        // and every staged or minted id spelling it would fall back to
-        // base 0 — the boot prefix. The staged rows are copied inside
-        // the staging module's segment at the staged block's offset; its
-        // merged base is that offset.
-        let owned: std::collections::HashSet<rut_ir::id::ScopeId> =
-            modules.iter().map(|m| m.types.scope).collect();
-        let mut staged: Vec<(rut_ir::id::ScopeId, u32)> = Vec::new();
-        for m in modules.iter() {
-            let packed = m.types.packed;
-            let m_boot = if packed {
-                m.types.boot_len
-            } else {
-                boot as u32
-            };
-            let own_base = if packed {
-                m.types
-                    .scope_base
-                    .get(m.types.scope as usize)
-                    .copied()
-                    .unwrap_or(m_boot)
-            } else {
-                m_boot
-            };
-            if packed {
-                final_type_base.insert(m.types.scope, cursor);
-                for (s, &b) in m.types.scope_base.iter().enumerate() {
-                    let s = s as rut_ir::id::ScopeId;
-                    if s == rut_ir::id::BOOT_SCOPE
-                        || s == m.types.scope
-                        || b == 0
-                        || b <= own_base
-                        || owned.contains(&s)
-                        || final_type_base.contains_key(&s)
-                    {
-                        continue;
-                    }
-                    staged.push((s, cursor + (b - own_base)));
-                }
-            }
-            cursor += m.types.types.len().saturating_sub(own_base as usize) as u32;
-        }
-        for (s, base) in staged {
-            final_type_base.entry(s).or_insert(base);
-        }
-    }
-
-    let mut claim_ty: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
+    let mut claim_ty: std::collections::HashMap<String, TypeId> = std::collections::HashMap::new();
     let mut claim_fn: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
-    let mut func_base_plan: std::collections::HashMap<rut_ir::id::ScopeId, u32> =
-        std::collections::HashMap::new();
-    func_base_plan.insert(rut_ir::id::BOOT_SCOPE, 0);
     let mut func_off_plan: u32 = 0;
-    let mut type_cursor = out.types.types.len() as u32;
     #[derive(Default)]
     struct ModulePlan {
-        /// packed type id in this module -> the claimed global id
-        ty_redirect: std::collections::HashMap<u32, u32>,
-        /// module-local dense index -> the claimed global id (the
-        /// vtable/disposal walks key dense indices)
-        ty_redirect_dense: std::collections::HashMap<u32, u32>,
+        /// the module's mirror pair spelling -> the claimed global pair
+        /// (the instantiation-mirror claim, pair -> pair)
+        ty_redirect: std::collections::HashMap<TypeId, TypeId>,
         /// local fn id -> the claimed global fn id
         fn_redirect: std::collections::HashMap<u32, u32>,
         /// local fn ids whose bodies lose the claim and are dropped
@@ -210,68 +181,21 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
         /// packed type id -> its canonical instantiation key (the impl
         /// dedup reads it: registrations aimed at one instantiation are
         /// ONE registration, wherever they were compiled)
-        inst_key_by_ty: std::collections::HashMap<u32, String>,
+        inst_key_by_ty: std::collections::HashMap<TypeId, String>,
         appended: usize,
     }
 
     let mut plans: Vec<ModulePlan> = Vec::with_capacity(modules.len());
     let mut deferred_all: Vec<Vec<(String, u32)>> = Vec::with_capacity(modules.len());
-    for m in modules.iter() {
-        let m_boot = if m.types.packed {
-            m.types.boot_len
-        } else {
-            boot as u32
-        };
-        let packed = m.types.packed;
-        let own_base = if packed {
-            m.types
-                .scope_base
-                .get(m.types.scope as usize)
-                .copied()
-                .unwrap_or(m_boot)
-        } else {
-            m_boot
-        };
-        let base = type_cursor;
-        func_base_plan.insert(m.scope, func_off_plan);
-        // the name rebase, exactly as the emission pass spells it —
-        // interning is idempotent, so the two passes agree
-        let wk = m.interner.well_known_len() as usize;
-        let mut name_map: Vec<IdentId> = Vec::with_capacity(m.interner.names().len());
-        for (i, n) in m.interner.names().iter().enumerate() {
-            name_map.push(if i < wk {
-                IdentId(i as u32)
-            } else {
-                out.interner.intern(n)
-            });
-        }
+    for (mi, m) in modules.iter().enumerate() {
+        let name_map = &name_maps[mi];
         let nm = |id: IdentId| -> IdentId { name_map.get(id.0 as usize).copied().unwrap_or(id) };
-        let map = |id: TypeId| -> TypeId {
-            if id == u32::MAX {
-                return id;
-            }
-            if packed {
-                let s = rut_ir::id::scope_of(id);
-                if s == rut_ir::id::BOOT_SCOPE {
-                    rut_ir::id::local_of(id)
-                } else {
-                    final_type_base.get(&s).copied().unwrap_or(0) + rut_ir::id::local_of(id)
-                }
-            } else if id < m_boot {
-                id
-            } else {
-                base + (id - m_boot)
-            }
-        };
-        // surviving fids renumber compactly (the drop closes the gaps),
-        // so references and claims land on the post-skip positions
-        let mut renumber: std::collections::HashMap<u32, u32> = std::collections::HashMap::new();
-        // The instantiation-key canon: boot rows by id (global by
-        // construction), everything else by the row's NAME TEXT — the
-        // same canon `ir_ledger_hit` speaks. The id spellings
-        // (`s{dense}`) differ per copy of a row (the owner's staged
+        // the instantiation-key canon: boot rows by local id (global by
+        // construction — a boot pair packs to itself), everything else by
+        // the row's NAME TEXT — the same canon `ir_ledger_hit` speaks.
+        // The pair spellings differ per copy of a row (the owner's staged
         // copy of a consumer-spelled shape and the consumer's own row
-        // are two dense rows for one instantiation), but the TEXTS are
+        // are two rows for one instantiation), but the TEXTS are
         // identical by the re-intern law (the text crosses, never the
         // id) — the name is what makes instantiation keys comparable
         // across module (and binary) boundaries, and it is what
@@ -279,15 +203,13 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
         let canonv = |vs: &[TypeId]| -> String {
             vs.iter()
                 .map(|&t| {
-                    let g = map(t);
-                    if g == u32::MAX {
+                    if t == HOST_BOX_TID {
                         "any".to_string() // TY_ANY sentinel — never a real type
-                    } else if (g as usize) < out.types.boot_len as usize {
-                        format!("b{g}")
+                    } else if t.scope_id() == rut_ir::id::BOOT_SCOPE {
+                        format!("b{}", t.local_id())
                     } else {
                         // the row's name text, spelled from this module's
-                        // tables (the merged table fills during emission —
-                        // the planning phase runs first)
+                        // own table (the merged table fills later)
                         let name = m.types.type_at(t).name;
                         out.interner.name(nm(name)).to_string()
                     }
@@ -311,10 +233,11 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
             match claim_ty.get(&key) {
                 Some(&g) => {
                     plan.ty_redirect.insert(r.ty, g);
-                    plan.ty_redirect_dense.insert(m.types.dense(r.ty), g);
                 }
                 None => {
-                    claim_ty.insert(key, map(r.ty));
+                    // the winner's pair IS the global pair (the id law:
+                    // no rebase) — mirrors redirect onto it
+                    claim_ty.insert(key, r.ty);
                 }
             }
         }
@@ -391,10 +314,9 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
             if plan.skip_fns.contains(&fi) {
                 continue;
             }
-            renumber.insert(fi, next);
+            plan.renumber.insert(fi, next);
             next += 1;
         }
-        plan.renumber = renumber;
         for (key, fid) in won_claims {
             let slot = plan.renumber.get(&fid).copied().unwrap_or(fid);
             claim_fn.insert(key, slot + func_off_plan);
@@ -405,9 +327,6 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
             .extend(deferred_claims);
         plan.appended = m.funcs.len() - plan.skip_fns.len();
         func_off_plan += plan.appended as u32;
-        // a host-synth module carries an empty (non-packed) table — the
-        // emission loop's `skip(own_base)` appends nothing there
-        type_cursor += m.types.types.len().saturating_sub(own_base as usize) as u32;
         plans.push(plan);
     }
 
@@ -452,119 +371,30 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
     let mut func_off: u32 = 0;
     let mut const_off: u32 = 0;
 
-    // the global trait table: mapped trait name -> global trait id. A
-    // trait bound as an extern and declared in its owner are ONE trait —
-    // dedup by name keeps every module's `IfaceObj` ids and slots
-    // pointing at the same global trait.
+    // ---- the global interface table (hoisted before the block mounts:
+    // every carried row's `IfaceObj` leaves re-key through it) ----
+    // Mapped trait name -> global trait id. A trait bound as an extern
+    // and declared in its owner are ONE trait — dedup by name keeps
+    // every module's `IfaceObj` ids and slots pointing at the same
+    // global trait.
     let mut global_trait: std::collections::HashMap<IdentId, u32> =
         std::collections::HashMap::new();
     // global slot index: (global trait id, method) -> global slot
     let mut global_slot: std::collections::HashMap<(u32, u32), u32> =
         std::collections::HashMap::new();
-    // (global trait id, dedup target) -> the module that registered
-    // the impl — a second registration is the link-time duplicate error
-    // (the pair is only detectable here). The target half names an
-    // instantiation by its canonical key when the target is an
-    // owner-anchored instantiation row: mirrors of one instantiation
-    // (compiled once per consuming unit in a spliced closure) are ONE
-    // registration once the rows unify.
-    // the merged instantiation ledger: every row, with its ids mapped to
-    // the global tables — the linked program documents the
-    // instantiations it ships, the same wire rows a consumer's requests
-    // resolve against
-    let mut out_types_ledger = Vec::new();
-    let mut out_fns_ledger = Vec::new();
-
-    for (mut m, plan) in modules.into_iter().zip(plans) {
-        let nfuncs = plan.appended as u32;
-        let nconsts = m.consts.len() as u32;
-
-        // where this module's OWN types land, and where its boot prefix ends
-        let base = out.types.types.len() as u32;
-        let m_boot = if m.types.packed {
-            m.types.boot_len
-        } else {
-            boot as u32
-        };
-        let packed = m.types.packed;
-        // used blocks carried in the table belong to their own scopes and
-        // were appended by those modules — link only this module's own block
-        let own_base = if packed {
-            m.types
-                .scope_base
-                .get(m.types.scope as usize)
-                .copied()
-                .unwrap_or(m_boot)
-        } else {
-            m_boot
-        };
-
-        // names: merge this module's interner into the output's — the name
-        // rebase mirrors the type rebase. Well-known ids are
-        // the same in every interner and pass through untouched.
-        let m_interner = m.interner;
-        let wk = m_interner.well_known_len() as usize;
-        let mut name_map: Vec<IdentId> = Vec::with_capacity(m_interner.names().len());
-        for (i, n) in m_interner.names().iter().enumerate() {
-            name_map.push(if i < wk {
-                IdentId(i as u32)
-            } else {
-                out.interner.intern(n)
-            });
-        }
+    let mut tmaps: Vec<Vec<u32>> = Vec::with_capacity(modules.len());
+    for (mi, m) in modules.iter().enumerate() {
+        let name_map = &name_maps[mi];
         let nm = |id: IdentId| -> IdentId { name_map.get(id.0 as usize).copied().unwrap_or(id) };
-        // function ids: `0`-scoped are this module's own (dense); other
-        // scopes name a used module's block. An instantiation fn that
-        // lost the ledger claim redirects to the claiming copy.
-        let plan = &plan;
-        let map_func = |f: u32| -> u32 {
-            if let Some(&g) = plan.fn_redirect.get(&f) {
-                return g;
+        // method signatures carry type pairs: the claim redirect applies
+        // (a mirror row's spelling lands on the claim), everything else
+        // is already its global pair
+        let cmap = |id: TypeId| -> TypeId {
+            if id == HOST_BOX_TID {
+                return id;
             }
-            if rut_ir::id::scope_of(f) == rut_ir::id::BOOT_SCOPE {
-                plan.renumber.get(&f).copied().unwrap_or(f) + func_off
-            } else {
-                let scope = rut_ir::id::scope_of(f);
-                let local = rut_ir::id::local_of(f);
-                if let Some(&g) = final_fn_pos.get(&(scope, local)) {
-                    return g;
-                }
-                let base = *final_func_base.get(&scope).unwrap_or_else(|| {
-                    panic!(
-                        "link: no function base for scope {} (module {})",
-                        scope, m.name
-                    )
-                });
-                base + local
-            }
+            plans[mi].ty_redirect.get(&id).copied().unwrap_or(id)
         };
-        // packed `(scope, local)` (compiler) or dense (pre-link) -> global dense.
-        // A mirrored instantiation row redirects to the claiming module's row —
-        // ONE instantiation program-wide, whoever compiled first.
-        let map = |id: TypeId| -> TypeId {
-            if id == u32::MAX {
-                return id; // TY_ANY sentinel — never a real type
-            }
-            if let Some(&g) = plan.ty_redirect.get(&id) {
-                return g;
-            }
-            if packed {
-                let s = rut_ir::id::scope_of(id);
-                if s == rut_ir::id::BOOT_SCOPE {
-                    rut_ir::id::local_of(id)
-                } else {
-                    final_type_base.get(&s).copied().unwrap_or(0) + rut_ir::id::local_of(id)
-                }
-            } else if id < m_boot {
-                id
-            } else {
-                base + (id - m_boot)
-            }
-        };
-
-        // ifaces: the GLOBAL table dedups by mapped name (see the module
-        // comment) — every trait id this module carries remaps through
-        // `tmap`, and its slots re-lay through the merged enumeration
         let mut tmap: Vec<u32> = Vec::with_capacity(m.ifaces.len());
         for tr in m.ifaces.iter() {
             let key = nm(tr.name);
@@ -597,8 +427,8 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                         .iter()
                         .map(|tm| IfaceMethod {
                             name: nm(tm.name),
-                            params: tm.params.iter().map(|&p| map(p)).collect(),
-                            ret: map(tm.ret),
+                            params: tm.params.iter().map(|&p| cmap(p)).collect(),
+                            ret: cmap(tm.ret),
                             is_async: tm.is_async,
                         })
                         .collect();
@@ -613,6 +443,152 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
             };
             tmap.push(gid);
         }
+        tmaps.push(tmap);
+    }
+
+    // ---- block mounting: a scope number is ONE unit per walk ----
+    //
+    // Pass A mounts every module's OWN block: the unit that owns the
+    // scope speaks for it — its re-derived rows are the truth, and any
+    // copy carried in another table loses. A re-emitted own block (the
+    // same unit compiled twice — the clean and the re-seeded copies a
+    // resolution round leaves) must agree row for row: a disagreeing
+    // re-emission is a link error.
+    //
+    // Pass B mounts the carried copies (used exports, seed stages):
+    // first writer wins, a scope already mounted keeps its block.
+    // Copies never error: a used copy re-ships the owner's exports
+    // verbatim (equal by construction), and a seed copy is the SPARSE
+    // closure of a recompile request — padded Nil shells beside the
+    // owner's fuller block, the padding existing exactly because the
+    // two shapes may differ (the link claim unifies the rows that
+    // matter).
+    //
+    // The rows re-intern (names), re-key (`IfaceObj` leaves through the
+    // global trait table), and follow the one claim redirect — a
+    // mirror's spelling maps to the claiming row's pair — and land
+    // verbatim otherwise: a module's ids ARE the linked program's ids.
+    for own_pass in [true, false] {
+        for (mi, m) in modules.iter().enumerate() {
+            let name_map = &name_maps[mi];
+            let nm =
+                |id: IdentId| -> IdentId { name_map.get(id.0 as usize).copied().unwrap_or(id) };
+            let tm = |id: u32| -> u32 { tmaps[mi].get(id as usize).copied().unwrap_or(id) };
+            let plan = &plans[mi];
+            let map = |id: TypeId| -> TypeId {
+                if id == HOST_BOX_TID {
+                    return id; // TY_ANY sentinel — never a real type
+                }
+                plan.ty_redirect.get(&id).copied().unwrap_or(id)
+            };
+            for (s, block) in m.types.blocks.iter().enumerate() {
+                let Some(block) = block else { continue };
+                let is_own = s == m.types.scope as usize;
+                if s == rut_ir::id::BOOT_SCOPE as usize || own_pass != is_own {
+                    // the boot block rides `out`'s own construction (the
+                    // fixed rows, global ids); pass A takes own blocks,
+                    // pass B the copies
+                    continue;
+                }
+                let mapped: Vec<RutType> = block
+                    .rows
+                    .iter()
+                    .map(|t| RutType {
+                        name: nm(t.name),
+                        kind: remap_kind(&t.kind, &map, &nm, &tm),
+                    })
+                    .collect();
+                let i = s;
+                if i < out.types.blocks.len() && out.types.blocks[i].is_some() {
+                    // the one-block-per-scope law: first writer wins
+                    if own_pass {
+                        let prev = out.types.blocks[i].as_ref().expect("mounted");
+                        if prev.rows != mapped {
+                            return Err(LinkError(format!(
+                                "scope {s} re-emitted with different rows"
+                            )));
+                        }
+                    }
+                    continue;
+                }
+                if out.types.blocks.len() <= i {
+                    out.types.blocks.resize_with(i + 1, || None);
+                }
+                out.types.blocks[i] = Some(Block {
+                    rows: mapped,
+                    seed: false,
+                });
+            }
+        }
+    }
+    // the dispatch tables grow to the mounted shape: one vtable row and
+    // one disposal row per mounted type
+    out.vtables.resize(out.types.blocks.len(), Vec::new());
+    out.disposal_impls
+        .resize(out.types.blocks.len(), Vec::new());
+    for s in 0..out.types.blocks.len() {
+        let n = out.types.blocks[s].as_ref().map_or(0, |b| b.rows.len());
+        if out.vtables[s].len() < n {
+            out.vtables[s].resize(n, Vec::new());
+        }
+        if out.disposal_impls[s].len() < n {
+            out.disposal_impls[s].resize(n, None);
+        }
+    }
+
+    // the merged instantiation ledger: every row, with its ids mapped to
+    // the global tables — the linked program documents the
+    // instantiations it ships, the same wire rows a consumer's requests
+    // resolve against
+    let mut out_types_ledger = Vec::new();
+    let mut out_fns_ledger = Vec::new();
+
+    for (mi, (mut m, plan)) in modules.into_iter().zip(plans).enumerate() {
+        let nfuncs = plan.appended as u32;
+        let nconsts = m.consts.len() as u32;
+
+        // names: the pre-built rebase (the mounting passes used the same
+        // map — interning is idempotent, so the passes agree)
+        let name_map = &name_maps[mi];
+        let nm = |id: IdentId| -> IdentId { name_map.get(id.0 as usize).copied().unwrap_or(id) };
+        // function ids: `0`-scoped are this module's own (dense); other
+        // scopes name a used module's block. An instantiation fn that
+        // lost the ledger claim redirects to the claiming copy.
+        let plan = &plan;
+        let map_func = |f: u32| -> u32 {
+            if let Some(&g) = plan.fn_redirect.get(&f) {
+                return g;
+            }
+            if fid_scope(f) == rut_ir::id::BOOT_SCOPE {
+                plan.renumber.get(&f).copied().unwrap_or(f) + func_off
+            } else {
+                let scope = fid_scope(f);
+                let local = fid_local(f);
+                if let Some(&g) = final_fn_pos.get(&(scope, local)) {
+                    return g;
+                }
+                let base = *final_func_base.get(&scope).unwrap_or_else(|| {
+                    panic!(
+                        "link: no function base for scope {} (module {})",
+                        scope, m.name
+                    )
+                });
+                base + local
+            }
+        };
+        // the module's ids ARE the linked program's ids: the only
+        // rewrite is the mirror claim (pair -> pair), the sentinel
+        // short-circuits
+        let map = |id: TypeId| -> TypeId {
+            if id == HOST_BOX_TID {
+                return id; // TY_ANY sentinel — never a real type
+            }
+            plan.ty_redirect.get(&id).copied().unwrap_or(id)
+        };
+
+        // ifaces: the global table and this module's re-keying were laid
+        // in the hoisted pass above; the slot re-lay reads them
+        let tmap = &tmaps[mi];
         let tm = |id: u32| -> u32 { tmap.get(id as usize).copied().unwrap_or(id) };
 
         // trait-method slots: re-laid through the global enumeration — a
@@ -635,69 +611,32 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
         // is unreachable for well-formed programs
         let sm = |slot: u32| -> u32 { slot_map.get(slot as usize).copied().unwrap_or(slot) };
 
-        for t in m.types.types.iter().skip(own_base as usize) {
-            out.types.types.push(RutType {
-                name: nm(t.name),
-                kind: remap_kind(&t.kind, &map, &nm, &tm),
-            });
-        }
-        out.vtables.resize(out.types.types.len(), Vec::new());
-        out.disposal_impls.resize(out.types.types.len(), None);
-
-        // a module-local type index -> its global dense id. Boot-prefix
-        // ids are global by construction (a boot id packs to itself); a
-        // used block's dense index resolves through its scope's global
-        // base; a module's own block offsets by its base. The vtable rows
-        // and the disposal rows key the same ids.
-        let gi_of = |i: u32| -> Option<u32> {
-            if i < own_base {
-                if i < m_boot {
-                    // boot prefix: global by construction
-                    return Some(i);
-                }
-                // a used block's dense index -> its scope -> global base
-                let mut owner: Option<(rut_ir::id::ScopeId, u32)> = None;
-                for (s, &b) in m.types.scope_base.iter().enumerate() {
-                    if s == rut_ir::id::BOOT_SCOPE as usize || b < m_boot || b > i {
-                        continue;
-                    }
-                    match owner {
-                        Some((_, best)) if best > b => {}
-                        _ => owner = Some((s as rut_ir::id::ScopeId, b)),
-                    }
-                }
-                let (s, b) = owner?;
-                let gb = *final_type_base.get(&s)?;
-                Some(gb + (i - b))
-            } else {
-                Some(base + (i - own_base))
-            }
-        };
-
         // per-type vtables: keyed by type, slot-indexed, value = func id.
         // Rows for this module's OWN types are assigned; rows for types
         // this module only USES merge — an impl may live in a different
         // module than the type, and its fills must reach
         // the global row the owner module laid down. A mirrored
-        // instantiation row's fills land on the CLAIMING row.
-        for (i, vt) in m.vtables.into_iter().enumerate() {
-            let gi = plan
-                .ty_redirect_dense
-                .get(&(i as u32))
-                .copied()
-                .or_else(|| gi_of(i as u32));
-            let Some(gi) = gi else { continue };
-            let gi = gi as usize;
-            if gi >= out.vtables.len() {
-                out.vtables.resize(gi + 1, Vec::new());
-            }
-            let row = &mut out.vtables[gi];
-            if row.len() < out.iface_slots.len() {
-                row.resize(out.iface_slots.len(), None);
-            }
-            for (si, f) in vt.into_iter().enumerate() {
-                if let Some(fid) = f {
-                    row[sm(si as u32) as usize] = Some(map_func(fid));
+        // instantiation row's fills land on the CLAIMING row (the claim
+        // redirect; every other id is already its global pair).
+        for (s, per_ty) in m.vtables.into_iter().enumerate() {
+            for (l, vt) in per_ty.into_iter().enumerate() {
+                let tid = TypeId::pack(s as rut_ir::ScopeId, l as u32);
+                let g = plan.ty_redirect.get(&tid).copied().unwrap_or(tid);
+                let (gs, gl) = (g.scope_id() as usize, g.local_id() as usize);
+                let Some(row) = out.vtables.get_mut(gs).and_then(|rows| rows.get_mut(gl)) else {
+                    // no mounted block under the row's pair: nothing to
+                    // fill (the mounts above carry every scope this
+                    // module's table named — this arm is unreachable for
+                    // well-formed programs)
+                    continue;
+                };
+                if row.len() < out.iface_slots.len() {
+                    row.resize(out.iface_slots.len(), None);
+                }
+                for (si, f) in vt.into_iter().enumerate() {
+                    if let Some(fid) = f {
+                        row[sm(si as u32) as usize] = Some(map_func(fid));
+                    }
                 }
             }
         }
@@ -705,42 +644,36 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
         // per-type disposal rows: `(target type, dispose func id)` — the
         // same remap the vtable loop applies, func ids rebased like every
         // other func ref; mirrored instantiation rows land on the claim.
-        for (i, fid) in std::mem::take(&mut m.disposal_impls)
+        for (s, per_ty) in std::mem::take(&mut m.disposal_impls)
             .into_iter()
             .enumerate()
         {
-            let Some(fid) = fid else { continue };
-            let gi = plan
-                .ty_redirect_dense
-                .get(&(i as u32))
-                .copied()
-                .or_else(|| gi_of(i as u32));
-            let Some(gi) = gi else { continue };
-            if gi as usize >= out.disposal_impls.len() {
-                out.disposal_impls.resize(gi as usize + 1, None);
+            for (l, fid) in per_ty.into_iter().enumerate() {
+                let Some(fid) = fid else { continue };
+                let tid = TypeId::pack(s as rut_ir::ScopeId, l as u32);
+                let g = plan.ty_redirect.get(&tid).copied().unwrap_or(tid);
+                let (gs, gl) = (g.scope_id() as usize, g.local_id() as usize);
+                if let Some(row) = out
+                    .disposal_impls
+                    .get_mut(gs)
+                    .and_then(|rows| rows.get_mut(gl))
+                {
+                    *row = Some(map_func(fid));
+                }
             }
-            out.disposal_impls[gi as usize] = Some(map_func(fid));
         }
 
         // declared-conformance pairs: the type half follows the SAME
-        // dense->global path the vtable/disposal rows take (fill ≡
+        // pair->row path the vtable/disposal rows take (fill ≡
         // declaration: the pair and its fill must land on ONE row, or
         // the completeness check at the tail verifies a row dispatch
         // never reads); the iface half re-lays through the global
         // interface table
         for (ty, iface) in std::mem::take(&mut m.type_impls) {
-            // a compiled module's id is packed `(scope, local)`; a
-            // decoded binary's is already its own dense index. Either
-            // way the ROW's dense index resolves through the redirect
-            // (a claimed mirror lands on the claim) or the positional
-            // map — one mapping for the pair and the fill alike.
-            let dense = m.types.dense(ty);
-            let gi = plan
-                .ty_redirect_dense
-                .get(&dense)
-                .copied()
-                .or_else(|| gi_of(dense));
-            let Some(gi) = gi else { continue };
+            // the ROW's pair resolves through the claim redirect (a
+            // claimed mirror lands on the claim) — one mapping for the
+            // pair and the fill alike
+            let gi = plan.ty_redirect.get(&ty).copied().unwrap_or(ty);
             let pair = (gi, tm(iface));
             if !out.type_impls.contains(&pair) {
                 out.type_impls.push(pair);
@@ -797,7 +730,7 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
             // that would otherwise ride the merged ledger
             if m.templates.iter().any(|t| {
                 t.param_rows
-                    .contains(&r.args.first().copied().unwrap_or(u32::MAX))
+                    .contains(&r.args.first().copied().unwrap_or(HOST_BOX_TID))
             }) {
                 continue;
             }
@@ -855,32 +788,43 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
         // re-intern into the merged interner; fn locals rebase into the
         // merged func table (a v27 re-export row's declaring-unit pair
         // is consumed by the rebase — the row spells the global id, no
-        // scope); type ids keep the units' packed `(scope, local)`
-        // spellings, which the carried blocks below (offsets shifted
-        // into the concatenated descriptors) keep resolvable — the one
-        // vocabulary the wire validates. Inherent method locals ride
+        // scope); the carried type blocks ride VERBATIM — the ids
+        // inside are the linked program's pairs already, and a scope
+        // re-shipped by several units' exports mounts once (first
+        // writer wins, the same one-block-per-scope law the table
+        // speaks). Inherent method locals ride
         // verbatim: a generic struct's rows spell 0 by law (bodies ride
         // the request machinery), and the rebase must not mistake the
         // placeholder for a fn id.
-        let sbase = out.exports.types.len() as u32;
-        for t in &m.exports.types {
-            out.exports.types.push(RutType {
-                name: nm(t.name),
-                // names re-intern; the packed `(scope, local)` ids inside
-                // ride verbatim — the shifted blocks below keep them
-                // resolvable in the merged record. `IfaceObj` refs are
-                // the exception: they re-lay through the global iface
-                // table (`tm`), the table the merged iface rows below
-                // are re-keyed to
-                kind: remap_kind(&t.kind, &|t: TypeId| t, &nm, &tm),
-            });
-        }
-        for &(scope, off) in &m.exports.scope_blocks {
-            out.exports.scope_blocks.push((scope, sbase + off));
+        for (s, rows) in &m.exports.type_blocks {
+            if out
+                .exports
+                .type_blocks
+                .iter()
+                .any(|(carried, _)| carried == s)
+            {
+                // one block per scope: the first carrier's copy stands
+                // (every copy is the same unit's exports verbatim)
+                continue;
+            }
+            out.exports.type_blocks.push((
+                *s,
+                rows.iter()
+                    .map(|t| RutType {
+                        name: nm(t.name),
+                        // names re-intern; the pair ids inside ride
+                        // verbatim. `IfaceObj` refs are the exception:
+                        // they re-lay through the global iface table
+                        // (`tm`), the table the merged iface rows are
+                        // re-keyed to
+                        kind: remap_kind(&t.kind, &|t: TypeId| t, &nm, &tm),
+                    })
+                    .collect(),
+            ));
         }
         for f in &m.exports.funcs {
             let local = match f.scope {
-                Some(s) => map_func(rut_ir::id::pack(s, f.local)),
+                Some(s) => map_func(pack_fid(s, f.local)),
                 None => map_func(f.local),
             };
             out.exports.funcs.push(ExportedFn {
@@ -985,6 +929,19 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
     out.type_impls.sort_unstable();
     out.type_impls.dedup();
 
+    // the shipped vtable rows settle to the decode shape: every mounted
+    // row carries a slot row of Nones at the merged slot count (the
+    // encode skips the unfilled rows, the decode rebuilds them — the
+    // in-memory shape matches byte for byte)
+    let nslots = out.iface_slots.len();
+    for rows in out.vtables.iter_mut() {
+        for row in rows.iter_mut() {
+            if row.len() < nslots {
+                row.resize(nslots, None);
+            }
+        }
+    }
+
     // the declared-fill law's completeness check: every declared
     // (type × interface) pair answers EVERY slot of that interface.
     // The fill is declaration-driven (build_vtables walks the same
@@ -998,11 +955,12 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
             }
             let filled = out
                 .vtables
-                .get(ty as usize)
+                .get(ty.scope_id() as usize)
+                .and_then(|rows| rows.get(ty.local_id() as usize))
                 .and_then(|r| r.get(slot))
                 .is_some_and(|f| f.is_some());
             if !filled {
-                let tname = if (ty as usize) < out.types.types.len() {
+                let tname = if out.types.try_type_at(ty).is_some() {
                     out.type_name(ty).to_string()
                 } else {
                     format!("#{ty}")
@@ -1036,11 +994,6 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
     out.inst_fns = out_fns_ledger;
 
     Ok(out)
-}
-
-/// Number of shared boot types every module's table starts with.
-fn boot_len() -> usize {
-    TypeTable::boot().types.len()
 }
 
 /// Remap the `TypeId`s and names inside a type descriptor. `tm` maps a
@@ -1231,16 +1184,17 @@ mod tests {
     use rut_ir::program::FuncCode;
     use rut_ir::types::{FieldInfo, FieldVis, TY_I32};
 
-    fn module(name: &str, with_point: bool) -> Program {
+    fn module(name: &str, scope: rut_ir::ScopeId, with_point: bool) -> Program {
         let mut p = Program {
             name: name.to_string(),
-            types: TypeTable::boot(),
+            scope,
+            types: TypeTable::new_module(scope),
             ..Program::default()
         };
         if with_point {
             let point = p.interner.intern("Point");
             let x = p.interner.intern("x");
-            p.types.types.push(RutType {
+            let pid = p.types.intern_own(RutType {
                 name: point,
                 kind: TyKind::Struct {
                     fields: vec![FieldInfo {
@@ -1251,7 +1205,6 @@ mod tests {
                     }],
                 },
             });
-            let pid = (p.types.types.len() - 1) as u32;
             p.consts.push(ConstVal::TypeId(pid));
         }
         let main = p.interner.intern("main");
@@ -1269,34 +1222,48 @@ mod tests {
             host_id: None,
         });
         p.entry_points.push((main, 0));
-        p.vtables = vec![Vec::new(); p.types.types.len()];
-        p.disposal_impls = vec![None; p.types.types.len()];
+        // the dispatch tables ride the blocks (one row per mounted type)
+        p.vtables = p
+            .types
+            .blocks
+            .iter()
+            .map(|b| vec![Vec::new(); b.as_ref().map_or(0, |b| b.rows.len())])
+            .collect();
+        p.disposal_impls = p
+            .types
+            .blocks
+            .iter()
+            .map(|b| vec![None; b.as_ref().map_or(0, |b| b.rows.len())])
+            .collect();
         p
     }
 
     #[test]
-    fn links_and_rebases_types_and_funcs() {
-        let boot = TypeTable::boot().types.len();
-        let a = module("a", true);
-        let b = module("b", true);
+    fn links_and_mounts_types_and_funcs() {
+        let a = module("a", 1, true);
+        let b = module("b", 2, true);
         let out = link(vec![a, b]).expect("link");
 
-        // two points appended after the shared boot prefix
-        assert_eq!(out.types.types.len(), boot + 2);
-        // type_id consts rebased: a's Point -> boot, b's Point -> boot + 1
-        assert_eq!(out.consts[0], ConstVal::TypeId(boot as u32));
-        assert_eq!(out.consts[1], ConstVal::TypeId(boot as u32 + 1));
+        // each unit's own block mounted under its scope — the pairs ARE
+        // the linked ids, nothing appended or rebased
+        let pa = TypeId::pack(1, 0);
+        let pb = TypeId::pack(2, 0);
+        assert_eq!(out.type_name(pa), "Point");
+        assert_eq!(out.type_name(pb), "Point");
+        assert_eq!(out.types.blocks.len(), 3, "boot + the two units");
+        // type_id consts ride the pairs: a's Point -> (1, 0), b's -> (2, 0)
+        assert_eq!(out.consts[0], ConstVal::TypeId(pa));
+        assert_eq!(out.consts[1], ConstVal::TypeId(pb));
         // func/const ids offset per module
         assert_eq!(out.funcs.len(), 2);
         let main = out.interner.lookup("main").unwrap();
         assert_eq!(out.entry_points, vec![(main, 0), (main, 1)]);
         assert_eq!(out.funcs[1].code[0], Op::Const { dst: 0, k: 1 });
-        // boot prefix is not duplicated
+        // boot block is not duplicated
         assert_eq!(out.type_name(TY_I32), "i32");
         // the name rebase merged both interners: both Points resolve,
         // and each module's "x" field name is one shared symbol
-        assert_eq!(out.type_name(boot as u32), "Point");
-        let fields = match &out.types.types[boot].kind {
+        let fields = match &out.types.type_at(pa).kind {
             TyKind::Struct { fields } => fields.clone(),
             _ => panic!("expected a record"),
         };
@@ -1305,8 +1272,30 @@ mod tests {
 
     #[test]
     fn duplicate_module_is_an_error() {
-        let err = link(vec![module("a", false), module("a", false)]).unwrap_err();
+        let err = link(vec![module("a", 1, false), module("a", 1, false)]).unwrap_err();
         assert!(err.to_string().contains("duplicate module `a`"), "{err}");
+    }
+
+    /// A scope re-emitted with different rows is a link error — the
+    /// one-block-per-scope law's loud arm (here: two units claiming one
+    /// scope with different own rows; an agreeing re-emission mounts
+    /// once, silently).
+    #[test]
+    fn a_scope_re_emitted_with_different_rows_is_an_error() {
+        let a = module("a", 3, true);
+        let mut b = module("b", 3, false);
+        // b claims the same scope with a different own row
+        let other = b.interner.intern("Other");
+        b.types.intern_own(RutType {
+            name: other,
+            kind: TyKind::Nil,
+        });
+        let err = link(vec![a, b]).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("scope 3 re-emitted with different rows"),
+            "{err}"
+        );
     }
 
     /// A module carrying one trait `Shape` (1 method) and naming it from

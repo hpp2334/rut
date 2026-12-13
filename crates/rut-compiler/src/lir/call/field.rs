@@ -151,14 +151,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     fn declared_field_ty_node(&self, base_ty: TypeId, name: IdentId) -> Option<TyRef> {
         let decl_node: ItemRef = match self.ctx.inst_data.get(&base_ty).cloned() {
             Some((dname, _)) => self.ctx.find_data(dname)?.node,
-            None => {
-                self.ctx
-                    .datas
-                    .iter()
-                    .find(|(_, d)| self.ctx.types.dense(d.ty) == self.ctx.types.dense(base_ty))?
-                    .1
-                    .node
-            }
+            None => self.ctx.datas.iter().find(|(_, d)| d.ty == base_ty)?.1.node,
         };
         let fields = match decl_node {
             ItemRef::Struct(h) => h.get(self.ctx.ast).fields.clone(),

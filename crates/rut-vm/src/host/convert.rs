@@ -12,7 +12,7 @@ use super::Value;
 use crate::engine::{fits, Vm};
 use crate::heap::{cell_of, CellData, Heap, Slot};
 use rut_ir::program::Program;
-use rut_ir::types::{PrimTy, TyKind, TypeId};
+use rut_ir::types::{PrimTy, TyKind, TypeId, HOST_BOX_TID};
 
 pub(crate) fn slot_to_value(v: Slot, ty: TypeId, prog: &Program, heap: &Heap) -> Value {
     match prog.types.kind(ty) {
@@ -82,7 +82,7 @@ fn value_kind_name(v: &Value) -> &'static str {
 
 /// Host [`Value`] → slot under the callee's declared param type.
 pub(crate) fn value_in(vm: &mut Vm, v: &Value, ty: TypeId) -> Result<Slot, String> {
-    let ty = if ty != u32::MAX {
+    let ty = if ty != HOST_BOX_TID {
         ty
     } else {
         return Err("internal: untyped parameter".to_string());

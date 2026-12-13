@@ -633,9 +633,14 @@ fn version_gate_rejects_stale_artifacts() {
     // one at its tail, so a v38 row decodes the byte as the next row's
     // first byte; v40 is the kind law — `TyKind` gains `AsyncFrame` at
     // kind tag 21 and `Data` is renamed `Struct` (tag 8 byte-for-byte)
+    // byte-for-byte); v41 is the id law — the type table and the
+    // exports serialize as scope blocks (`u32 scope; u32 nrows; rows`),
+    // every id-bearing field carries the packed `(scope, local)` u32,
+    // and the flat table is gone (a v40 stream refuses at the gate;
+    // std zips are source, they just re-compile)
     assert_eq!(
-        VERSION, 40,
-        "the kind law owns this VERSION bump (v39 is the export-row linkage byte)"
+        VERSION, 41,
+        "the id law owns this VERSION bump (v40 is the kind law — AsyncFrame)"
     );
     let out = compiled(
         "gate",

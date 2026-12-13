@@ -1,7 +1,8 @@
 //! Module binary — versioned, deterministic, hash-stable
-//! serialization of the linked module. v1 links a single module: type ids
-//! in the binary are program-global (link-time rebase, lands
-//! with multi-module).
+//! serialization of the linked module. Type ids on the wire are packed
+//! `(scope, local)` scalars (the v41 id law): the type table and the
+//! exports serialize as scope blocks, and a linked program's ids are
+//! the units' own ids.
 //!
 //! `RUTC` is the compiler/VM VALUE wire — and the wasm handoff. It is
 //! never a file artifact and never a `.rutbundle` member: the code is

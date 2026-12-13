@@ -337,4 +337,9 @@ pub const MAGIC: &[u8; 4] = b"RUTC";
 /// discipline line every vocabulary movement takes. Refused with the
 /// standard version error; the recipe is re-pack + re-tag +
 /// `rut install` re-pin; std zips are source, they just re-compile.
-pub const VERSION: u32 = 40;
+/// v41: the id law — the table and exports serialize as scope blocks;
+/// every id is a packed (scope, local) u32; dense numbering is gone.
+/// Refused with the standard version error; the recipe is re-pack +
+/// re-tag + `rut install` re-pin; std zips are source, they just
+/// re-compile.
+pub const VERSION: u32 = 41;

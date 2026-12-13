@@ -54,8 +54,9 @@ impl Vm {
         let fid = self
             .prog
             .vtables
-            .get(ty as usize)
-            .and_then(|v| v.get(slot as usize))
+            .get(ty.scope_id() as usize)
+            .and_then(|rows| rows.get(ty.local_id() as usize))
+            .and_then(|row| row.get(slot as usize))
             .and_then(|f| *f)
             .ok_or_else(|| {
                 Trap::new(

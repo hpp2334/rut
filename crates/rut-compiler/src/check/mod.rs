@@ -639,11 +639,10 @@ pub struct Ctx<'a> {
     /// these — a member call on a carried instantiation binds through
     /// the bound's descriptor.
     pub iface_bounds: std::collections::HashMap<IdentId, u32>,
-    /// the REQUESTER-CARRIED type rows (the seed blocks): dense range
-    /// → the rows this unit carries as bare data (an owner-anchored
-    /// mirror body sees the consumer's types, never its impls), plus
-    /// each carried row's home spec (the mirror ledger's owner anchor).
-    pub carried_dense: Vec<(u32, u32)>,
+    /// the carried rows' home spec (the mirror ledger's owner anchor);
+    /// the REQUESTER-CARRIED rows themselves are the table's seed
+    /// blocks — [`Ctx::row_is_seed`] reads the block's own marker, the
+    /// block index IS the attribution.
     pub carried_names: std::collections::HashMap<String, String>,
     /// the requester-carried declared-conformance rows: type name text →
     /// interface ids (mapped into THIS unit's table at the seed attach).
@@ -752,7 +751,7 @@ pub struct Ctx<'a> {
     /// the async handle's closed vocabulary: the core `Future<T>` struct
     /// instantiation → its element (the `h` box erases the frame, so the
     /// element has no structural home in the struct row).
-    pub future_elems: std::collections::HashMap<u32, TypeId>,
+    pub future_elems: std::collections::HashMap<TypeId, TypeId>,
     /// core's `Future<T>` generic template, recorded from the compiled
     /// core exports whether or not this file spelled the name — the
     /// weave mints struct instances without a source `use`.
@@ -777,6 +776,11 @@ pub struct Ctx<'a> {
     pub extra_vtable_fills: Vec<(TypeId, u32, u32)>,
     /// whether the engine-backed sleep future machinery is already minted
     pub sleep_minted: bool,
+    /// the sleep future's minted frame type (the row
+    /// `ensure_sleep_future` interned) — the sealing wrapper's ABI
+    /// spells it; the mint tracks the id so no lane ever re-derives
+    /// the row by position (the 0-base trap this table's law deletes)
+    pub sleep_frame_ty: Option<TypeId>,
     /// the engine-backed select/completer futures: composite answer (or
     /// element answer) → the minted frame type — idempotent per answer
     pub select_minted: std::collections::HashMap<(TypeId, TypeId), TypeId>,
@@ -1109,7 +1113,7 @@ impl<'a> Ctx<'a> {
             used: std::collections::HashSet::new(),
             diags: Vec::new(),
             poisoned: std::collections::HashSet::new(),
-            types: TypeTable::boot_scoped(scope),
+            types: TypeTable::new_module(scope),
             ifaces: Vec::new(),
             iface_decls: Vec::new(),
             aliases: Vec::new(),
@@ -1139,7 +1143,6 @@ impl<'a> Ctx<'a> {
             type_impls: Vec::new(),
             decl_impls_cache: std::collections::HashMap::new(),
             iface_bounds: std::collections::HashMap::new(),
-            carried_dense: Vec::new(),
             carried_names: std::collections::HashMap::new(),
             carried_impls: std::collections::HashMap::new(),
             pending_mirror_owner: None,
@@ -1158,6 +1161,7 @@ impl<'a> Ctx<'a> {
             engine_frames: std::collections::HashSet::new(),
             extra_vtable_fills: Vec::new(),
             sleep_minted: false,
+            sleep_frame_ty: None,
             select_minted: std::collections::HashMap::new(),
             completer_minted: std::collections::HashMap::new(),
             select_all_minted: std::collections::HashMap::new(),
@@ -1805,9 +1809,9 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    /// Use another module's type descriptors so `(scope, local)` ids
-    /// resolve for typechecking and layout. Descriptor and
-    /// field names re-intern from the exporter's interner into this
+    /// Use another module's type blocks so `(scope, local)` ids
+    /// resolve for typechecking and layout. Each block's rows
+    /// re-intern from the exporter's interner into this
     /// module's — name ids are only comparable within one interner
     /// (well-known ids pass through: they mean the same name everywhere).
     /// `tmap` maps the exporter's interface-table indices to THIS module's
@@ -1815,9 +1819,8 @@ impl<'a> Ctx<'a> {
     /// across must name the interface here.
     pub fn use_types(
         &mut self,
-        descs: Vec<RutType>,
+        type_blocks: Vec<(rut_ir::ScopeId, Vec<RutType>)>,
         names: &Interner,
-        blocks: &[(rut_ir::ScopeId, u32)],
         tmap: &std::collections::HashMap<u32, u32>,
     ) {
         let mut map: std::collections::HashMap<IdentId, IdentId> = std::collections::HashMap::new();
@@ -1828,32 +1831,38 @@ impl<'a> Ctx<'a> {
             *map.entry(id)
                 .or_insert_with(|| interner.intern(names.name(id)))
         };
-        let descs = descs
+        let blocks = type_blocks
             .into_iter()
-            .map(|mut d| {
-                d.name = re(&mut self.interner, d.name);
-                match &mut d.kind {
-                    TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => {
-                        for f in fields {
-                            f.name = re(&mut self.interner, f.name);
+            .map(|(scope, rows)| {
+                let rows = rows
+                    .into_iter()
+                    .map(|mut d| {
+                        d.name = re(&mut self.interner, d.name);
+                        match &mut d.kind {
+                            TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => {
+                                for f in fields {
+                                    f.name = re(&mut self.interner, f.name);
+                                }
+                            }
+                            TyKind::Enum { members } => {
+                                for (n, _) in members.iter_mut() {
+                                    *n = re(&mut self.interner, *n);
+                                }
+                            }
+                            TyKind::IfaceObj { iface_id } => {
+                                if let Some(&g) = tmap.get(iface_id) {
+                                    *iface_id = g;
+                                }
+                            }
+                            _ => {}
                         }
-                    }
-                    TyKind::Enum { members } => {
-                        for (n, _) in members.iter_mut() {
-                            *n = re(&mut self.interner, *n);
-                        }
-                    }
-                    TyKind::IfaceObj { iface_id } => {
-                        if let Some(&g) = tmap.get(iface_id) {
-                            *iface_id = g;
-                        }
-                    }
-                    _ => {}
-                }
-                d
+                        d
+                    })
+                    .collect();
+                (scope, rows)
             })
             .collect();
-        self.types.use_block(descs, blocks);
+        self.types.use_block(blocks);
     }
 
     /// The request seeds' requester rows, re-interned through
@@ -1897,10 +1906,24 @@ impl<'a> Ctx<'a> {
     }
 
     /// [`Self::use_staged_seed_rows`] for rows already re-interned into
-    /// this unit's interner ([`Self::stage_seed_rows`]): append +
+    /// this unit's interner ([`Self::stage_seed_rows`]): mount +
     /// register, no re-mapping pass.
-    pub fn use_staged_seed_rows(&mut self, descs: Vec<RutType>, blocks: &[(rut_ir::ScopeId, u32)]) {
-        self.types.use_seed_rows(descs, blocks);
+    pub fn use_staged_seed_rows(&mut self, blocks: Vec<(rut_ir::ScopeId, Vec<RutType>)>) {
+        self.types.use_seed_rows(blocks);
+    }
+
+    /// True when `t`'s row sits in a seed block — the requester-staged
+    /// rows this unit carries as bare data (an owner-anchored mirror
+    /// body sees the consumer's types, never its impls, and a carried
+    /// `#<param>` spelling is never this unit's placeholder). The
+    /// block's own `seed` marker is the one truth; there is no range
+    /// bookkeeping beside it.
+    pub fn row_is_seed(&self, t: TypeId) -> bool {
+        self.types
+            .blocks
+            .get(t.scope_id() as usize)
+            .and_then(|b| b.as_ref())
+            .is_some_and(|b| b.seed)
     }
 
     pub fn err(&mut self, span: Span, msg: impl Into<String>) {
@@ -2100,7 +2123,7 @@ impl<'a> Ctx<'a> {
     /// before, the accidental lenience this door drops: they are
     /// frames, never deferred instantiations).
     pub fn ty_is_placeholder(&self, t: TypeId) -> bool {
-        let Some(row) = self.types.types.get(self.types.dense(t) as usize) else {
+        let Some(row) = self.types.try_type_at(t) else {
             return false;
         };
         let name = self.interner.name(row.name);
@@ -2118,7 +2141,7 @@ impl<'a> Ctx<'a> {
         if a == b {
             return true;
         }
-        if a == u32::MAX || b == u32::MAX {
+        if a == HOST_BOX_TID || b == HOST_BOX_TID {
             return false;
         }
         self.type_name(a) == self.type_name(b) && self.kind_spell(a) == self.kind_spell(b)
@@ -2243,7 +2266,7 @@ impl<'a> Ctx<'a> {
             let resolved = self
                 .interner
                 .lookup(at)
-                .and_then(|iid| self.types.dense_id_of_name(iid))
+                .and_then(|iid| self.types.id_of_name(iid))
                 .or_else(|| self.synth_text_type(at));
             match resolved {
                 Some(a) => args.push(a),
@@ -2271,7 +2294,7 @@ impl<'a> Ctx<'a> {
             let e = self
                 .interner
                 .lookup(bare)
-                .and_then(|iid| self.types.dense_id_of_name(iid))
+                .and_then(|iid| self.types.id_of_name(iid))
                 .or_else(|| self.synth_text_type(bare))?;
             return Some(self.mk_opt(e));
         }
@@ -2305,7 +2328,7 @@ impl<'a> Ctx<'a> {
                 let r = self
                     .interner
                     .lookup(p)
-                    .and_then(|iid| self.types.dense_id_of_name(iid))
+                    .and_then(|iid| self.types.id_of_name(iid))
                     .or_else(|| self.synth_text_type(p))?;
                 etys.push(r);
             }
@@ -2900,49 +2923,64 @@ mod tests {
     use super::*;
     use rut_ir::types::{RutType, TY_I32, TY_I64};
 
+    /// Append a row to the test ctx's OWN block and spell its id — the
+    /// block law's push (the unit's rows always land in a block).
+    fn push_own(ctx: &mut Ctx, row: RutType) -> TypeId {
+        let block = ctx.types.blocks[1].as_mut().expect("the own block");
+        block.rows.push(row);
+        TypeId::pack(1, (block.rows.len() - 1) as u32)
+    }
+
     /// Two map rows spelling the same `map<K, V>` are one type; a
     /// different value leaf is not.
     #[test]
     fn spells_same_compares_map_key_and_val() {
         let doc = rut_ast::parser::parse_with_recover(String::new(), rut_ast::parser::Mode::Impl);
         let mut ctx = Ctx::new(doc.ast());
-        ctx.types.packed = false;
         let name = ctx.interner.intern("map<i32, i32>");
-        let a = ctx.types.types.len() as u32;
-        ctx.types.types.push(RutType {
-            name,
-            kind: TyKind::Map {
-                key: TY_I32,
-                val: TY_I32,
+        let a = push_own(
+            &mut ctx,
+            RutType {
+                name,
+                kind: TyKind::Map {
+                    key: TY_I32,
+                    val: TY_I32,
+                },
             },
-        });
-        let b = ctx.types.types.len() as u32;
-        ctx.types.types.push(RutType {
-            name,
-            kind: TyKind::Map {
-                key: TY_I32,
-                val: TY_I32,
+        );
+        let b = push_own(
+            &mut ctx,
+            RutType {
+                name,
+                kind: TyKind::Map {
+                    key: TY_I32,
+                    val: TY_I32,
+                },
             },
-        });
+        );
         let other = ctx.interner.intern("map<i32, i64>");
-        let c = ctx.types.types.len() as u32;
-        ctx.types.types.push(RutType {
-            name: other,
-            kind: TyKind::Map {
-                key: TY_I32,
-                val: TY_I64,
+        let c = push_own(
+            &mut ctx,
+            RutType {
+                name: other,
+                kind: TyKind::Map {
+                    key: TY_I32,
+                    val: TY_I64,
+                },
             },
-        });
+        );
         // the SAME interned name with a different leaf: `type_name`
         // cannot tell these apart, so only the Map `kind_spell` arm can
-        let d = ctx.types.types.len() as u32;
-        ctx.types.types.push(RutType {
-            name,
-            kind: TyKind::Map {
-                key: TY_I32,
-                val: TY_I64,
+        let d = push_own(
+            &mut ctx,
+            RutType {
+                name,
+                kind: TyKind::Map {
+                    key: TY_I32,
+                    val: TY_I64,
+                },
             },
-        });
+        );
         assert_ne!(a, b, "the rows are distinct ids");
         assert!(
             ctx.spells_same(a, b),
@@ -2966,7 +3004,6 @@ mod tests {
     fn type_from_text_round_trips_a_map() {
         let doc = rut_ast::parser::parse_with_recover(String::new(), rut_ast::parser::Mode::Impl);
         let mut ctx = Ctx::new(doc.ast());
-        ctx.types.packed = false;
         let spelled = ctx
             .type_from_text("map<str, i32>")
             .expect("the carried spelling re-mints");

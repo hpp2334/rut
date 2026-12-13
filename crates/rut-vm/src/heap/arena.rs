@@ -26,10 +26,14 @@ const ARENA_CHUNK: usize = 1024;
 /// free fn with no VM access — can walk a cell's ref-typed children
 /// without touching tag bytes or per-op type lookups.
 pub(crate) struct ReleasePlan {
-    /// per type id: is a value of the type a cell handle
-    is_ref: Vec<bool>,
-    /// per Data type: indices of ref-typed fields
-    record_refs: Vec<Vec<u16>>,
+    /// per type id: is a value of the type a cell handle — nested by
+    /// scope (the id law): `is_ref[scope][local]`; a hole or an
+    /// out-of-block local reads false (the load gate refuses ids into
+    /// holes, so a clean run never relies on that false)
+    is_ref: Vec<Vec<bool>>,
+    /// per Data type: indices of ref-typed fields — nested like
+    /// `is_ref`: scope → local → field indices
+    record_refs: Vec<Vec<Vec<u16>>>,
     /// per Option/Result type: is the tag-0 / tag-1 payload a cell handle
     /// per func: are its captured slots cell handles
     closure_capture_ref: Vec<Vec<bool>>,
@@ -37,31 +41,53 @@ pub(crate) struct ReleasePlan {
 
 impl ReleasePlan {
     pub(crate) fn build(types: &TypeTable, funcs: &[FuncCode]) -> ReleasePlan {
-        let is_ref: Vec<bool> = (0..types.types.len())
-            .map(|i| types.is_ref(i as u32))
-            .collect();
-        let of = |t: &u32| is_ref.get(*t as usize).copied().unwrap_or(false);
-        let record_refs = types
-            .types
+        let is_ref: Vec<Vec<bool>> = types
+            .blocks
             .iter()
-            .map(|t| match &t.kind {
-                // record cells: frames hold refs too (state singleton,
-                // awaiter, pending, answer, children) — a missed walk leaks
-                TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => fields
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, f)| of(&f.ty))
-                    .map(|(i, _)| i as u16)
-                    .collect(),
-                // `?T`: the one payload slot dies with the nullable
-                TyKind::Opt { elem } => {
-                    if of(elem) {
-                        vec![0]
-                    } else {
-                        Vec::new()
-                    }
-                }
-                _ => Vec::new(),
+            .enumerate()
+            .map(|(s, b)| {
+                let Some(b) = b else { return Vec::new() };
+                let scope = s as rut_ir::ScopeId;
+                (0..b.rows.len() as u32)
+                    .map(|l| types.is_ref(TypeId::pack(scope, l)))
+                    .collect()
+            })
+            .collect();
+        let of = |t: &TypeId| {
+            is_ref
+                .get(t.scope_id() as usize)
+                .and_then(|b| b.get(t.local_id() as usize))
+                .copied()
+                .unwrap_or(false)
+        };
+        let record_refs: Vec<Vec<Vec<u16>>> = types
+            .blocks
+            .iter()
+            .enumerate()
+            .map(|(s, b)| {
+                let Some(b) = b else { return Vec::new() };
+                let scope = s as rut_ir::ScopeId;
+                (0..b.rows.len() as u32)
+                    .map(|l| match types.kind(TypeId::pack(scope, l)) {
+                        // record cells: frames hold refs too (state singleton,
+                        // awaiter, pending, answer, children) — a missed walk leaks
+                        TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => fields
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, f)| of(&f.ty))
+                            .map(|(i, _)| i as u16)
+                            .collect(),
+                        // `?T`: the one payload slot dies with the nullable
+                        TyKind::Opt { elem } => {
+                            if of(elem) {
+                                vec![0]
+                            } else {
+                                Vec::new()
+                            }
+                        }
+                        _ => Vec::new(),
+                    })
+                    .collect()
             })
             .collect();
         let closure_capture_ref = funcs
@@ -73,6 +99,17 @@ impl ReleasePlan {
             record_refs,
             closure_capture_ref,
         }
+    }
+
+    /// The per-type `is_ref` answer — nested by scope; a hole or an
+    /// out-of-block local reads false (the load gate refuses ids into
+    /// holes, so a clean run never relies on that false).
+    pub(crate) fn is_ref(&self, ty: TypeId) -> bool {
+        self.is_ref
+            .get(ty.scope_id() as usize)
+            .and_then(|b| b.get(ty.local_id() as usize))
+            .copied()
+            .unwrap_or(false)
     }
 }
 
@@ -96,9 +133,10 @@ pub(crate) struct Arena {
     /// which the release walk builds to run a Host payload's finalize.
     pub(crate) singletons: RefCell<HashMap<(TypeId, u32), *const CellVal>>,
     /// per-type `dispose` func ids (the `Disposal` contract): installed
-    /// at program load from the linked program's rows. The release path
+    /// at program load from the linked program's rows, nested by scope
+    /// (the id law): `disposal_impls[scope][local]`. The release path
     /// (a free fn holding only `&Arena`) reads it at strong-count zero.
-    pub(crate) disposal_impls: Vec<Option<u32>>,
+    pub(crate) disposal_impls: Vec<Vec<Option<u32>>>,
     /// cells whose `dispose` is queued or has run: `(pinned cell,
     /// func id)`. The interpreter drains these at call boundaries and
     /// releases the pin after the call; LIFO — same-frame disposals
@@ -125,7 +163,7 @@ pub(crate) struct Arena {
 }
 
 impl Arena {
-    pub(crate) fn new(plan: Rc<ReleasePlan>, disposal_impls: Vec<Option<u32>>) -> Arena {
+    pub(crate) fn new(plan: Rc<ReleasePlan>, disposal_impls: Vec<Vec<Option<u32>>>) -> Arena {
         Arena {
             free: RefCell::new(Vec::new()),
             chunks: RefCell::new(Vec::new()),
@@ -144,7 +182,11 @@ impl Arena {
     /// The dispose func id for a cell type, if its type implements
     /// `Disposal` — the per-type rows installed at program load.
     pub(crate) fn disposal_of(&self, ty: TypeId) -> Option<u32> {
-        self.disposal_impls.get(ty as usize).copied().flatten()
+        self.disposal_impls
+            .get(ty.scope_id() as usize)
+            .and_then(|b| b.get(ty.local_id() as usize))
+            .copied()
+            .flatten()
     }
 
     /// Arm a cell's disposal: its `dispose` is queued (or has run) —
@@ -345,7 +387,13 @@ unsafe fn collect_ref_children(c: &CellVal, plan: &ReleasePlan) -> Vec<Slot> {
     match &c.data {
         CellData::Record { fields } => {
             let fb = fields.borrow();
-            for &i in plan.record_refs.get(c.ty as usize).into_iter().flatten() {
+            for &i in plan
+                .record_refs
+                .get(c.ty.scope_id() as usize)
+                .and_then(|b| b.get(c.ty.local_id() as usize))
+                .into_iter()
+                .flatten()
+            {
                 if let Some(s) = fb.get(i as usize) {
                     out.push(s);
                 }
@@ -360,7 +408,12 @@ unsafe fn collect_ref_children(c: &CellVal, plan: &ReleasePlan) -> Vec<Slot> {
             // would hand raw payload bits to the release walk).
             let d = items.borrow();
             if !matches!(d.kind, crate::heap::ArrKind::Opt(_))
-                && plan.is_ref.get(*elem as usize).copied().unwrap_or(false)
+                && plan
+                    .is_ref
+                    .get(elem.scope_id() as usize)
+                    .and_then(|b| b.get(elem.local_id() as usize))
+                    .copied()
+                    .unwrap_or(false)
             {
                 out.extend(d.to_slots());
             }
@@ -452,7 +505,7 @@ pub(crate) fn release_entry(arena: &Rc<Arena>, acct: &Rc<HeapAcct>, p: *mut stor
             &mut (*p).e,
             OpaqueEntry::Rut(store::RutOpaque {
                 slot: Slot::null(),
-                val_ty: 0,
+                val_ty: TypeId::from_bits(0),
             }),
         )
     };
@@ -482,13 +535,7 @@ pub(crate) fn release_entry(arena: &Rc<Arena>, acct: &Rc<HeapAcct>, p: *mut stor
         OpaqueEntry::Rut(r) => {
             // the held value cell dies with the entry (a prim payload is
             // raw bits — nothing to release; the plan's is_ref table knows)
-            if arena
-                .plan
-                .is_ref
-                .get(r.val_ty as usize)
-                .copied()
-                .unwrap_or(false)
-            {
+            if arena.plan.is_ref(r.val_ty) {
                 release_ref_slot(arena, acct, r.slot);
             }
         }

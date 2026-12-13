@@ -271,7 +271,7 @@ entry fn go2() -> i64 {
         .inst_types
         .iter()
         .filter(|r| p.interner.name(r.owner) == "cells" && p.interner.name(r.decl) == "Cell")
-        .map(|r| r.ty)
+        .map(|r| r.ty.as_bits())
         .collect();
     tys.sort();
     tys.dedup();
@@ -282,9 +282,11 @@ entry fn go2() -> i64 {
     let live = tys[0];
     let mut mirror = Vec::new();
     for r in &p.inst_types {
-        if p.interner.name(r.owner) == "cells" && p.interner.name(r.decl) == "Cell" && r.ty != live
+        if p.interner.name(r.owner) == "cells"
+            && p.interner.name(r.decl) == "Cell"
+            && r.ty.as_bits() != live
         {
-            mirror.push(r.ty);
+            mirror.push(r.ty.as_bits());
         }
     }
     use rut_ir::ops::Op;
@@ -300,7 +302,7 @@ entry fn go2() -> i64 {
                 | Op::ArrLit { ty, .. }
                 | Op::EnumNew { ty, .. }
                 | Op::Unbox { ty, .. }
-                | Op::Box { ty, .. } => vec![*ty],
+                | Op::Box { ty, .. } => vec![ty.as_bits()],
                 _ => vec![],
             };
             for t in ty_operands {
@@ -324,8 +326,8 @@ entry fn go2() -> i64 {
         .map(|f| {
             (
                 flat.interner.name(f.name).to_string(),
-                f.params.clone(),
-                f.ret,
+                f.params.iter().map(|&p| p.as_bits()).collect(),
+                f.ret.as_bits(),
             )
         })
         .collect();

@@ -42,7 +42,8 @@ use crate::session::Session;
 /// A linked module graph.
 pub struct GraphOutput {
     pub diags: Vec<Diag>,
-    /// the flattened (dense-id) program — ready for `encode` and the VM
+    /// the linked program — every unit's ids ARE its ids (the pair law:
+    /// no relocation pass) — ready for `encode` and the VM
     pub program: Option<Program>,
 }
 

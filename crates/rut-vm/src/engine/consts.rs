@@ -35,4 +35,11 @@ pub(super) const FOP_MUL: i32 = 2;
 pub(super) const FOP_DIV: i32 = 3;
 pub(super) const FOP_MOD: i32 = 4;
 
-pub(super) const TY_ANY: TypeId = u32::MAX;
+/// The untyped sentinel — `TypeId::from_bits(u32::MAX)`, i.e.
+/// `pack(4095, 0xFFFFF)`: the RESERVED sentinel scope (`MAX_SCOPE`,
+/// never mounted — the compiler guards allocation at that budget), so
+/// no block and no row can ever collide with it and every real id is
+/// unreachable from this one. Ops and register reads spell it when no
+/// declared type is known; the table vocabulary spells the same bits as
+/// `rut_ir::types::HOST_BOX_TID`.
+pub(super) const TY_ANY: TypeId = TypeId::from_bits(u32::MAX);

@@ -95,8 +95,18 @@ fn iface_of(p: &rut_ir::program::Program, name: &str) -> Option<u32> {
         .map(|i| i as u32)
 }
 
-fn type_of(p: &rut_ir::program::Program, name: &str) -> Option<u32> {
-    (0..p.types.types.len() as u32).find(|&i| p.type_name(i) == name)
+fn type_of(p: &rut_ir::program::Program, name: &str) -> Option<rut_ir::types::TypeId> {
+    // the `(scope, block) → (local, row)` walk; a row's id IS its
+    // `TypeId::pack(scope, local)` pair
+    p.types.blocks.iter().enumerate().find_map(|(s, b)| {
+        let block = b.as_ref()?;
+        block
+            .rows
+            .iter()
+            .enumerate()
+            .find(|(_, row)| p.interner.name(row.name) == name)
+            .map(move |(l, _)| rut_ir::types::TypeId::pack(s as u16, l as u32))
+    })
 }
 
 /// The slot of `member` (by index in the interface's declaration order)
@@ -125,11 +135,13 @@ fn a_declared_pair_fills_without_a_crossing() {
     };
     let slot = slot_of(&p, gid, 0).expect("Mark's tag slot");
     let ty = type_of(&p, "S").expect("S in the global table");
-    let f = p.vtables[ty as usize].get(slot as usize).and_then(|f| *f);
+    let f = p.vtables[ty.scope_id() as usize][ty.local_id() as usize]
+        .get(slot as usize)
+        .and_then(|f| *f);
     assert!(
         f.is_some(),
         "a declared pair fills its row without any crossing: row {:?}",
-        p.vtables[ty as usize]
+        p.vtables[ty.scope_id() as usize][ty.local_id() as usize]
     );
 }
 
@@ -151,11 +163,13 @@ fn a_generic_instantiations_declared_pair_fills() {
     };
     let slot = slot_of(&p, gid, 0).expect("IntoFlow's into slot");
     let ty = type_of(&p, "Flow<u32>").expect("the instantiation in the global table");
-    let f = p.vtables[ty as usize].get(slot as usize).and_then(|f| *f);
+    let f = p.vtables[ty.scope_id() as usize][ty.local_id() as usize]
+        .get(slot as usize)
+        .and_then(|f| *f);
     assert!(
         f.is_some(),
         "`Flow<u32> impl IntoFlow<u32>` fills the instantiated pair's row: row {:?}",
-        p.vtables[ty as usize]
+        p.vtables[ty.scope_id() as usize][ty.local_id() as usize]
     );
 }
 
@@ -191,11 +205,13 @@ entry fn main() -> u32 {
     };
     let slot = slot_of(&p, gid, 0).expect("Read3's peek slot");
     let ty = type_of(&p, "Src<i32>").expect("the instantiation in the global table");
-    let f = p.vtables[ty as usize].get(slot as usize).and_then(|f| *f);
+    let f = p.vtables[ty.scope_id() as usize][ty.local_id() as usize]
+        .get(slot as usize)
+        .and_then(|f| *f);
     assert!(
         f.is_some(),
         "the pass-1b minted pair fills (the declaration backfills it): row {:?}",
-        p.vtables[ty as usize]
+        p.vtables[ty.scope_id() as usize][ty.local_id() as usize]
     );
 }
 
@@ -218,10 +234,12 @@ fn a_cross_package_declared_pair_fills() {
     };
     let slot = slot_of(&p, gid, 0).expect("Read2's peek slot");
     let ty = type_of(&p, "Src<i32>").expect("the instantiation in the global table");
-    let f = p.vtables[ty as usize].get(slot as usize).and_then(|f| *f);
+    let f = p.vtables[ty.scope_id() as usize][ty.local_id() as usize]
+        .get(slot as usize)
+        .and_then(|f| *f);
     assert!(
         f.is_some(),
         "the cross-package declared pair fills the merged row: row {:?}",
-        p.vtables[ty as usize]
+        p.vtables[ty.scope_id() as usize][ty.local_id() as usize]
     );
 }

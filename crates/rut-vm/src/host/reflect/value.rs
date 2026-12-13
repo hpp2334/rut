@@ -11,30 +11,28 @@ use super::{effective_of, kind_code, map_parts_of, seal_view};
 /// The linked program carries the row; a name-miss means core's reflect
 /// module was never compiled into this program.
 fn value_pair_ty(vm: &Vm) -> Result<TypeId, Trap> {
-    vm.prog
-        .types
-        .types
-        .iter()
-        .enumerate()
-        .find(|(_, t)| matches!(t.kind, rut_ir::types::TyKind::Struct { .. })
-            && vm.prog.interner.name(t.name) == "(Value, Value)")
-        .map(|(i, _)| i as TypeId)
-        .ok_or_else(|| {
-            let names: Vec<&str> = vm
-                .prog
-                .types
-                .types
-                .iter()
-                .map(|t| vm.prog.interner.name(t.name))
-                .filter(|n| n.contains("Value"))
-                .collect();
-            Trap::new(
-                TrapKind::Invalid,
-                format!(
-                    "reflect: the program carries no `(Value, Value)` row — core::reflect must be compiled in (Value-named rows: {names:?})"
-                ),
-            )
-        })
+    crate::image::find_row(&vm.prog.types, |t| {
+        matches!(t.kind, rut_ir::types::TyKind::Struct { .. })
+            && vm.prog.interner.name(t.name) == "(Value, Value)"
+    })
+    .ok_or_else(|| {
+        let names: Vec<&str> = vm
+            .prog
+            .types
+            .blocks
+            .iter()
+            .flatten()
+            .flat_map(|b| b.rows.iter())
+            .map(|t| vm.prog.interner.name(t.name))
+            .filter(|n| n.contains("Value"))
+            .collect();
+        Trap::new(
+            TrapKind::Invalid,
+            format!(
+                "reflect: the program carries no `(Value, Value)` row — core::reflect must be compiled in (Value-named rows: {names:?})"
+            ),
+        )
+    })
 }
 
 /// One `Value` record over a freshly sealed box — the view cell the
@@ -56,7 +54,7 @@ fn host_ref(h: &OpaqueRef) -> Slot {
 
 pub(super) fn reflect_value_ty_row(vm: &mut Vm, v: OpaqueRef) -> Result<u32, Trap> {
     let (_, ty) = effective_of(vm, Slot { r: v.ptr() })?;
-    Ok(ty)
+    Ok(ty.as_bits())
 }
 
 pub(super) fn reflect_value_kind_row(vm: &mut Vm, v: OpaqueRef) -> Result<i32, Trap> {
@@ -328,19 +326,15 @@ pub(super) fn reflect_value_entries_row(
 /// The `[(Value, Value)]` array row over `elem` — found by its SHAPE
 /// (one array row per element type in the linked table).
 fn find_array_of(vm: &Vm, elem: TypeId) -> Result<TypeId, Trap> {
-    vm.prog
-        .types
-        .types
-        .iter()
-        .enumerate()
-        .find(|(_, t)| matches!(&t.kind, rut_ir::types::TyKind::Array { elem: e } if *e == elem))
-        .map(|(i, _)| i as TypeId)
-        .ok_or_else(|| {
-            Trap::new(
-                TrapKind::Invalid,
-                "reflect: the program carries no `[(Value, Value)]` array row — core::reflect must be compiled in",
-            )
-        })
+    crate::image::find_row(&vm.prog.types, |t| {
+        matches!(&t.kind, rut_ir::types::TyKind::Array { elem: e } if *e == elem)
+    })
+    .ok_or_else(|| {
+        Trap::new(
+            TrapKind::Invalid,
+            "reflect: the program carries no `[(Value, Value)]` array row — core::reflect must be compiled in",
+        )
+    })
 }
 
 /// A stored `?V` box's field 0 — the payload the value view seals.
@@ -363,6 +357,7 @@ pub(super) fn reflect_value_get_row(
     v: OpaqueRef,
     want: u32,
 ) -> Result<Option<OpaqueRef>, Trap> {
+    let want = TypeId::from_bits(want);
     let (slot, eff) = effective_of(vm, Slot { r: v.ptr() })?;
     let hit = match vm.prog.types.kind(want).clone() {
         rut_ir::types::TyKind::IfaceObj { iface_id } => {

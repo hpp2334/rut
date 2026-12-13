@@ -316,8 +316,10 @@ fn alias_exports_transparently_across_modules() {
     assert!(
         !linked
             .types
-            .types
+            .blocks
             .iter()
+            .flatten()
+            .flat_map(|b| b.rows.iter())
             .any(|t| linked.name_of(t.name) == "Meters"),
         "the alias is transparent — no `Meters` row of its own"
     );

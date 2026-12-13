@@ -72,7 +72,7 @@ fn tuple_ty(types: &mut TypeTable, k: TypeId, v: TypeId) -> TypeId {
 /// `map::new` into `dst`, with `cap`/`ty` spelled in r14/r15.
 fn new_map(vm: &mut Vm, ty: TypeId, dst: Reg) {
     vm.cur_regs[14] = Slot::int(0);
-    vm.cur_regs[15] = Slot::int(ty as i64);
+    vm.cur_regs[15] = Slot::int(ty.as_bits() as i64);
     vm.nat_table_new(&[14, 15], Some(dst)).unwrap();
 }
 
@@ -229,7 +229,7 @@ fn view_keys_equal_owned_keys_by_content() {
 
 #[test]
 fn unit_map_stores_no_values() {
-    let mut types = TypeTable::boot();
+    let mut types = TypeTable::new_module(1);
     let m = map_ty(&mut types, TY_STR, TY_NIL);
     let opt = opt_ty(&mut types, TY_NIL);
     let tup = tuple_ty(&mut types, TY_STR, TY_NIL);
@@ -252,7 +252,7 @@ fn unit_map_stores_no_values() {
     vm.nat_table_get(Some(0), &[1], Some(2)).unwrap();
     assert!(unsafe { vm.cur_regs[2].r }.is_null(), "unit get is null");
     // the pair walk yields a nil value
-    vm.cur_regs[13] = Slot::int(tup as i64);
+    vm.cur_regs[13] = Slot::int(tup.as_bits() as i64);
     vm.cur_regs[12] = Slot::null();
     vm.nat_table_entries(Some(0), &[13], Some(12)).unwrap();
     let arr = vm.cur_regs[12];
@@ -266,7 +266,7 @@ fn unit_map_stores_no_values() {
 
 #[test]
 fn gets_are_rc_neutral_and_replace_remove_death_release() {
-    let mut types = TypeTable::boot();
+    let mut types = TypeTable::new_module(1);
     let m = map_ty(&mut types, TY_STR, TY_STR);
     let opt = opt_ty(&mut types, TY_STR);
     // r0 map, r1 key, r2 box, r3 bool, r4 payload str
@@ -335,7 +335,7 @@ fn gets_are_rc_neutral_and_replace_remove_death_release() {
 
 #[test]
 fn pair_snapshot_is_birth_ordered_and_survives_replace() {
-    let mut types = TypeTable::boot();
+    let mut types = TypeTable::new_module(1);
     let m = map_ty(&mut types, TY_STR, TY_STR);
     let opt = opt_ty(&mut types, TY_STR);
     let tup = tuple_ty(&mut types, TY_STR, TY_STR);
@@ -364,7 +364,7 @@ fn pair_snapshot_is_birth_ordered_and_survives_replace() {
     vm.heap.release(vm.cur_regs[2]);
     vm.cur_regs[2] = Slot::null();
 
-    vm.cur_regs[13] = Slot::int(tup as i64);
+    vm.cur_regs[13] = Slot::int(tup.as_bits() as i64);
     vm.cur_regs[12] = Slot::null();
     vm.nat_table_entries(Some(0), &[13], Some(12)).unwrap();
     let arr = vm.cur_regs[12];

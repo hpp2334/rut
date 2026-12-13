@@ -8,7 +8,7 @@
 use std::rc::Rc;
 
 use rut_ir::types::{
-    TypeId, TY_BYTES, TY_I32, TY_NIL, TY_OPT_BYTES, TY_OPT_OPAQUE, TY_OPT_STR, TY_STR,
+    TypeId, HOST_BOX_TID, TY_BYTES, TY_I32, TY_NIL, TY_OPT_BYTES, TY_OPT_OPAQUE, TY_OPT_STR, TY_STR,
 };
 
 use crate::engine::Vm;
@@ -66,8 +66,9 @@ fn the_answer_lanes_bind_by_identity() {
     assert_eq!(<Option<Vec<u8>> as Ret>::TY, TY_OPT_BYTES);
     assert_eq!(<Option<OpaqueRef> as Ret>::TY, TY_OPT_OPAQUE);
     assert_eq!(<Option<Opaque<i64>> as Ret>::TY, TY_OPT_OPAQUE);
-    // no lane, no binding: ?i32 cannot cross back
-    assert_eq!(<Option<i32> as Ret>::TY, u32::MAX);
+    // no lane, no binding: ?i32 cannot cross back (the sentinel scope's
+    // spelling — `HOST_BOX_TID`, never a mounted row)
+    assert_eq!(<Option<i32> as Ret>::TY, HOST_BOX_TID);
 }
 
 #[test]

@@ -1,435 +1,108 @@
 use super::kind::{RutType, TyKind};
 use super::prim::{Repr, TypeId};
-use crate::id::{local_of, pack, scope_of, ScopeId, BOOT_SCOPE};
+use crate::id::ScopeId;
 use crate::sym::{self, IdentId};
 
-#[derive(Clone, Debug, Default)]
-pub struct TypeTable {
-    pub types: Vec<RutType>,
-    /// When set, NEW rows intern into the OWN scope directly
-    /// (`pack(scope, dense - own_base)`), never attributed to a foreign
-    /// block that happens to sit above the own block (a reseed's seed
-    /// rows do exactly that). The fresh compile leaves it off — its own
-    /// block is the topmost anyway.
-    pub own_attribution: bool,
-    /// packed-id mode (compiler): ids are `(scope, local)`; `scope_base[s]`
-    /// is the dense index where scope `s`'s block starts
-    pub scope_base: Vec<u32>,
-    /// the scope this table interns into (packed mode)
-    pub scope: ScopeId,
-    /// number of shared boot types (the dense prefix)
-    pub boot_len: u32,
-    /// `true` while ids are `(scope, local)` (compiler); `false` when ids
-    /// are dense indices (post-link / VM)
-    pub packed: bool,
+/// The boot block's row count: the shared boot ids are `TypeId(0..=18)`,
+/// the `Err` poison row appended last (see `boot`).
+pub const BOOT_LEN: u32 = 19;
+
+/// One scope's type block: the rows one unit mounted, in local order —
+/// `TypeId::pack(scope, local)` indexes `rows[local]`. A block is a
+/// plain record; rows are patched in place through
+/// [`TypeTable::row_mut`], never moved.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Block {
+    pub rows: Vec<RutType>,
+    /// seed rows staged for a recompile request — intern's dedup skips
+    /// them (the link claim unifies equal rows)
+    pub seed: bool,
 }
+
+/// The type table as scope blocks — the one layout from checker to wire
+/// to machine (the v41 id law). A [`TypeId`] is the packed
+/// `(scope, local)` pair and answers
+/// `blocks[id.scope_id()][id.local_id()]`: `blocks[0]` is the shared
+/// boot block, each unit's rows sit in the block mounted under its
+/// scope, and `None` is a scope this table never mounted — a read
+/// through it fails loudly (the load gate bounds-checks every id the
+/// bytes carry before execution, so a clean run never trips a hole).
+/// There is no flat view and no translation: a unit's ids ARE this
+/// table's ids.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TypeTable {
+    /// scope-indexed blocks; `blocks[0]` is the boot block; None = a scope
+    /// this table never mounted (fails loudly on read)
+    pub blocks: Vec<Option<Block>>,
+    /// the scope this table interns into (the unit being compiled)
+    pub scope: ScopeId,
+}
+
 impl TypeTable {
-    /// Dense index of an id (decodes `(scope, local)` in packed mode).
+    /// The boot block's row count — [`BOOT_LEN`]; the shared ids
+    /// `TypeId(0..=18)` are positional and never move.
     #[inline]
-    pub fn dense(&self, id: TypeId) -> u32 {
-        if !self.packed {
-            return id;
-        }
-        let base = self
-            .scope_base
-            .get(scope_of(id) as usize)
-            .copied()
-            .unwrap_or(0);
-        base + local_of(id)
+    pub fn boot_len(&self) -> u32 {
+        BOOT_LEN
     }
 
-    /// Pack a dense index into this table's id space. Handles multi-scope
-    /// tables: used blocks keep the scope they were declared under.
-    #[inline]
-    /// The packed id for a dense index (the pub twin of `Self::id_for`,
-    /// for the driver's seed-region registration).
-    pub fn id_for_pub(&self, dense: u32) -> TypeId {
-        self.id_for(dense)
-    }
-
-    /// [`Self::id_for_pub`] without the trap: `None` when the dense
-    /// index sits below its scope's registered base (a row no registered
-    /// block claims — neither door moves a base another block already
-    /// registered).
-    pub fn id_for_pub_checked(&self, dense: u32) -> Option<TypeId> {
-        if dense < self.boot_len {
-            return Some(pack(BOOT_SCOPE, dense));
-        }
-        let s = self.scope_of_dense(dense);
-        let base = self.scope_base.get(s as usize).copied().unwrap_or(0);
-        if base > dense {
-            return None;
-        }
-        Some(pack(s, dense - base))
-    }
-
-    fn id_for(&self, dense: u32) -> TypeId {
-        if !self.packed {
-            return dense;
-        }
-        if dense < self.boot_len {
-            return pack(BOOT_SCOPE, dense);
-        }
-        let s = self.scope_of_dense(dense);
-        let base = self.scope_base.get(s as usize).copied().unwrap_or(0);
-        pack(s, dense - base)
-    }
-
-    /// Which scope's block contains a non-boot dense index: the greatest
-    /// registered block start `<= dense`. The OWN block wins a tie at the
-    /// top base (a used block registered empty ties the own block's
-    /// base, and the rows interned after it are this table's own); a
-    /// query below the own block's start still answers with the foreign
-    /// block it lands in.
-    fn scope_of_dense(&self, dense: u32) -> ScopeId {
-        if dense < self.boot_len {
-            return BOOT_SCOPE;
-        }
-        let mut best: Option<(u32, ScopeId)> = None;
-        let mut own_at_best = false;
-        for s in 0..self.scope_base.len() as u32 {
-            if s == BOOT_SCOPE as u32 {
-                continue;
-            }
-            let b = self.scope_base[s as usize];
-            if b > dense {
-                continue;
-            }
-            match best {
-                Some((bb, _)) if b < bb => {}
-                Some((bb, _)) if b == bb => own_at_best |= s as ScopeId == self.scope,
-                _ => {
-                    best = Some((b, s as ScopeId));
-                    own_at_best = s as ScopeId == self.scope;
-                }
-            }
-        }
-        match best {
-            Some(_) if own_at_best => self.scope,
-            Some((_, s)) => s,
-            None => self.scope,
-        }
-    }
-
-    /// Use another module's type descriptors. `blocks` gives each scope's
-    /// block start as a local offset inside `descs`; the own block is moved to
-    /// the end so later [`TypeTable::intern`] calls append after the uses.
-    /// Must run before any own type is interned.
-    ///
-    /// ONE BLOCK PER SCOPE: a scope an earlier export record already
-    /// registered keeps its block and its base — a later export record's
-    /// re-shipped copy of it is not appended again. Every copy is the same
-    /// unit's exports verbatim
-    /// ("a scope number is ONE unit per walk", the law
-    /// [`TypeTable::use_seed_rows`] rides), so the skipped copy adds no row
-    /// this table lacks. Appending it anyway would leave a stale copy in the
-    /// table that stays "registered" whenever another scope's base sits below
-    /// it: `id_for` then spells its rows through THAT scope, and link maps
-    /// the id past the scope's real block — a boot-time panic in `Interp::new`'s
-    /// ref-register scan.
-    pub fn use_block(&mut self, descs: Vec<crate::types::RutType>, blocks: &[(ScopeId, u32)]) {
-        if !self.packed {
-            return;
-        }
-        let mut order: Vec<(ScopeId, u32)> = blocks.to_vec();
-        order.sort_by_key(|&(_, off)| off);
-        let mut cursor = self.types.len() as u32;
-        let mut next_row = 0usize;
-        for (pos, &(s, off)) in order.iter().enumerate() {
-            let off = off as usize;
-            if off > next_row {
-                // rows no block claims ride as they are (no scope registration)
-                self.types.extend(descs[next_row..off].iter().cloned());
-                cursor += (off - next_row) as u32;
-            }
-            let end = order
-                .get(pos + 1)
-                .map(|&(_, o)| o as usize)
-                .unwrap_or(descs.len());
-            next_row = end;
-            // the law's skip: a scope already registered keeps its block
-            // and its base — the re-shipped copy is not appended again
-            let already = self.scope_base.get(s as usize).copied().unwrap_or(0) >= self.boot_len;
-            if already {
-                continue;
-            }
-            self.types.extend(descs[off..end].iter().cloned());
-            let need = s as usize + 1;
-            if self.scope_base.len() < need {
-                self.scope_base.resize(need, 0);
-            }
-            self.scope_base[s as usize] = cursor;
-            cursor += (end - off) as u32;
-        }
-        if next_row < descs.len() {
-            self.types.extend(descs[next_row..].iter().cloned());
-        }
-        let need = self.scope as usize + 1;
-        if self.scope_base.len() < need {
-            self.scope_base.resize(need, 0);
-        }
-        self.scope_base[self.scope as usize] = self.types.len() as u32;
-    }
-
-    /// [`Self::use_block`] without the own-base tail: the seed rows a
-    /// RESEED registers append after the unit's own rows already exist
-    /// (the roots have compiled), so the own block's base must stay
-    /// where it is — the owner's own ids spell through it.
-    ///
-    /// A seed block also never moves a base another block ALREADY
-    /// registered. A reseed's seeds name the requester's rows, and a
-    /// requester's scope often names a block this unit already carries
-    /// whole (a dependency both units `use` — the requester's args spell
-    /// the dep's `(scope, local)` rows). The carried block is the FULL
-    /// exports copy, laid out at the exporter's own locals; the seed run
-    /// is the SPARSE closure of the requested arguments (padding shells
-    /// in the gaps, nothing above the highest requested local). Moving
-    /// the base onto the sparse run re-spells every id of that scope
-    /// through it: locals past the run's end densify out of bounds (the
-    /// compile dies mid-reseed), locals inside it land on a padding
-    /// shell — a silent wrong-row dispatch. Both spellings resolve to
-    /// the same rows anyway — a scope number is ONE unit per walk, so
-    /// every block carried under it re-ships that unit's exports
-    /// verbatim — which is exactly why the sparse run is never needed
-    /// where a full block stands: keep the first registration, let the
-    /// seed rows append (the carried-type markers read the region) but
-    /// leave the base alone.
-    pub fn use_seed_rows(&mut self, descs: Vec<crate::types::RutType>, blocks: &[(ScopeId, u32)]) {
-        if !self.packed {
-            return;
-        }
-        let start = self.types.len() as u32;
-        self.types.extend(descs);
-        for (s, off) in blocks {
-            let need = *s as usize + 1;
-            if self.scope_base.len() < need {
-                self.scope_base.resize(need, 0);
-            }
-            // an unregistered scope sits at the vec's 0 default (a
-            // registered block always starts at or above the boot line);
-            // those are the requester's own rows this unit never
-            // imported — the one shape the seed registration exists for
-            if self.scope_base[*s as usize] >= self.boot_len && self.boot_len > 0 {
-                continue;
-            }
-            self.scope_base[*s as usize] = start + *off;
-        }
-    }
-
-    /// Does this dense index sit in a REGISTERED block (the boot prefix,
-    /// a used block, the seed region, or the own block)? A host module's
-    /// surface appends rows WITHOUT a scope registration (`scope_base`
-    /// stays 0 there), and a spelling that deduped onto such a row would
-    /// mint an id resolving through the 0-base trap — a different row in
-    /// every other table, and nothing at link.
-    fn dense_is_registered(&self, i: u32) -> bool {
-        if i < self.boot_len {
-            return true;
-        }
-        for (s, &b) in self.scope_base.iter().enumerate() {
-            if s == BOOT_SCOPE as usize || b == 0 || b > i {
-                continue;
-            }
-            return true;
-        }
-        false
-    }
-
-    pub fn intern(&mut self, ty: RutType) -> TypeId {
-        // structural interning for anonymous instantiations (Box<T>, fn(..)...)
-        // — names are IdentIds, so the dedup key compare is an integer compare
-        let own_base = self
-            .scope_base
-            .get(self.scope as usize)
-            .copied()
-            .unwrap_or(self.boot_len);
-        for (i, t) in self.types.iter().enumerate() {
-            if t.name == ty.name && t.kind == ty.kind && self.dense_is_registered(i as u32) {
-                // under own attribution, a hit ABOVE the own block (a
-                // reseed's seed region) re-spells into the own scope:
-                // the row is this unit's compilation's, and the linked
-                // table appends everything from the own base upward as
-                // this unit's block
-                if self.own_attribution && i as u32 >= own_base {
-                    return pack(self.scope, i as u32 - own_base);
-                }
-                return self.id_for(i as u32);
-            }
-        }
-        let d = self.types.len() as u32;
-        self.types.push(ty);
-        if self.own_attribution {
-            return pack(self.scope, d - own_base);
-        }
-        self.id_for(d)
-    }
-
-    /// Intern into THIS table's own block, never deduplicating against a
-    /// used block's row: a `#param` placeholder (the generic templates'
-    /// field leaves) must live in the own scope, because the template's
-    /// field descriptors reference it and the unit's own compilation —
-    /// splice composition included — must own the row. A used block
-    /// happens to carry an equal-looking placeholder (the exporter's own
-    /// template), and a plain structural hit would graft the template's
-    /// fields onto a foreign block the program may never link.
-    pub fn intern_own(&mut self, ty: RutType) -> TypeId {
-        let own_start = self
-            .scope_base
-            .get(self.scope as usize)
-            .copied()
-            .unwrap_or(self.boot_len) as usize;
-        for (i, t) in self.types.iter().enumerate().skip(own_start) {
-            if t.name == ty.name && t.kind == ty.kind {
-                return self.id_for(i as u32);
-            }
-        }
-        let d = self.types.len() as u32;
-        self.types.push(ty);
-        if self.own_attribution {
-            let own_base = self
-                .scope_base
-                .get(self.scope as usize)
-                .copied()
-                .unwrap_or(self.boot_len);
-            return pack(self.scope, d - own_base);
-        }
-        self.id_for(d)
-    }
-
-    /// The id of the FIRST row named `name` (the engine singleton
-    /// lookup — `RunContext`): None when the unit has not minted it.
-    pub fn dense_id_of_name(&self, name: IdentId) -> Option<TypeId> {
-        self.types
-            .iter()
-            .position(|t| t.name == name)
-            .map(|i| self.id_for(i as u32))
-    }
-
-    /// The first REGISTERED row named `name` whose kind resolves —
-    /// through THIS table — to the same structure `kind` spells. The
-    /// structural-dedup door the materializer's mint-and-dedup rides
-    /// (the lanes that rebuild rows by generated name): a name hit is
-    /// trusted only when the row it points at RESOLVES to what the
-    /// caller is building.
-    ///
-    /// Why the resolve check: a decoded compiled unit carries rows whose
-    /// inner ids spell OTHER units' scopes (a pack-time served body
-    /// names its requester's rows), and this table never registered
-    /// those blocks — such an id densifies into the boot prefix and
-    /// reads as an arbitrary unrelated row. The row's NAME is still the
-    /// graph-level truth (`?Todo`), its locally resolvable structure is
-    /// not — a name-only dedup would graft the dead structure onto the
-    /// minted body (the baked repr bytes then spell the misread row).
-    /// Those rows heal at the link merge; until then no pre-link reader
-    /// may resolve them. A dead id fails the resolve check (out of
-    /// bounds reads as unequal), so the scan skips the liar and a fresh,
-    /// faithful, locally resolvable row mints instead — the link merge
-    /// unifies duplicates the same way it already unifies every mirror.
-    pub fn resolved_row_of_name(&self, name: IdentId, kind: &TyKind) -> Option<TypeId> {
-        let own_base = self
-            .scope_base
-            .get(self.scope as usize)
-            .copied()
-            .unwrap_or(self.boot_len);
-        for (i, t) in self.types.iter().enumerate() {
-            if t.name != name || !self.dense_is_registered(i as u32) {
-                continue;
-            }
-            if !self.kinds_resolved_eq(&t.kind, kind, 0) {
-                continue;
-            }
-            // the hit's id spelling mirrors `intern`'s dedup return: a
-            // row at or above the own block under own attribution
-            // re-spells into the own scope
-            return Some(if self.own_attribution && i as u32 >= own_base {
-                pack(self.scope, i as u32 - own_base)
-            } else {
-                self.id_for(i as u32)
-            });
-        }
-        None
-    }
-
-    /// True when two ids resolve, through THIS table, to the same row
-    /// structure. `a == b` short-circuits; every other pair compares
-    /// name + recursively resolved kinds, so two spellings of one shape
-    /// through different (but equally resolving) leaf copies unify and a
-    /// misresolving spelling does not. A depth cap answers false on a
-    /// (never legitimate) cyclic row.
-    fn ids_resolved_eq(&self, a: TypeId, b: TypeId, depth: u32) -> bool {
-        if a == b {
-            return true;
-        }
-        if depth > 32 {
-            return false;
-        }
-        let (ra, rb) = match (
-            self.types.get(self.dense(a) as usize),
-            self.types.get(self.dense(b) as usize),
-        ) {
-            (Some(x), Some(y)) => (x, y),
-            // an id that densifies out of the table (or into nothing):
-            // nothing to resolve — not equal
-            _ => return false,
-        };
-        if ra.name != rb.name {
-            return false;
-        }
-        self.kinds_resolved_eq(&ra.kind, &rb.kind, depth)
-    }
-
-    /// Kind equality with every type-id leaf resolved through this
-    /// table ([`Self::ids_resolved_eq`]'s body).
-    fn kinds_resolved_eq(&self, ka: &TyKind, kb: &TyKind, depth: u32) -> bool {
-        let elem = |x: &TypeId, y: &TypeId| self.ids_resolved_eq(*x, *y, depth + 1);
-        match (ka, kb) {
-            (TyKind::Opt { elem: x }, TyKind::Opt { elem: y })
-            | (TyKind::Array { elem: x }, TyKind::Array { elem: y }) => elem(x, y),
-            (TyKind::Map { key: kx, val: vx }, TyKind::Map { key: ky, val: vy }) => {
-                elem(kx, ky) && elem(vx, vy)
-            }
-            // record cells: fields compare by dial + resolved leaf (the
-            // frame's `host` lane rides its row NAME — `#hframe@` vs
-            // `#frame@` — and every caller compares names before kinds)
-            (TyKind::Struct { fields: x }, TyKind::Struct { fields: y })
-            | (
-                TyKind::AsyncFrame { fields: x, host: _ },
-                TyKind::AsyncFrame { fields: y, host: _ },
-            ) => {
-                x.len() == y.len()
-                    && x.iter().zip(y.iter()).all(|(fx, fy)| {
-                        fx.name == fy.name
-                            && fx.vis == fy.vis
-                            && self.ids_resolved_eq(fx.ty, fy.ty, depth + 1)
-                    })
-            }
-            (
-                TyKind::Fn {
-                    params: px,
-                    ret: rx,
-                },
-                TyKind::Fn {
-                    params: py,
-                    ret: ry,
-                },
-            ) => {
-                px.len() == py.len()
-                    && px.iter().zip(py.iter()).all(|(a, b)| elem(a, b))
-                    && elem(rx, ry)
-            }
-            // leaf shapes carry no resolvable ids: direct equality
-            _ => ka == kb,
-        }
-    }
-
-    /// The descriptor at `id`.
+    /// The descriptor at `id` — `blocks[id.scope_id()][id.local_id()]`.
+    /// A hole (a scope this table never mounted) or an out-of-block
+    /// local PANICS loudly: ids are spellings the producers minted
+    /// against these very blocks, and the load gate bounds-checks every
+    /// id the bytes carry before execution — a clean run never trips
+    /// either arm.
     #[inline]
     pub fn type_at(&self, id: TypeId) -> &RutType {
-        &self.types[self.dense(id) as usize]
+        let (s, l) = (id.scope_id() as usize, id.local_id() as usize);
+        let block = self
+            .blocks
+            .get(s)
+            .and_then(|b| b.as_ref())
+            .unwrap_or_else(|| panic!("type id {id} names no mounted block (scope {s} is a hole)"));
+        block.rows.get(l).unwrap_or_else(|| {
+            panic!(
+                "type id {id} is outside scope {s}'s block ({} rows)",
+                block.rows.len()
+            )
+        })
     }
+
+    /// [`Self::type_at`] without the panic — `None` on a hole or an
+    /// out-of-block local (the resolve checks' reader).
+    #[inline]
+    pub fn try_type_at(&self, id: TypeId) -> Option<&RutType> {
+        self.blocks
+            .get(id.scope_id() as usize)?
+            .as_ref()?
+            .rows
+            .get(id.local_id() as usize)
+    }
+
+    /// The kind half of the descriptor at `id` (see [`Self::type_at`]).
+    #[inline]
     pub fn kind(&self, id: TypeId) -> &TyKind {
-        &self.types[self.dense(id) as usize].kind
+        &self.type_at(id).kind
     }
+
+    /// The row at `id`, mutable — the collect/lir patch door. A row is
+    /// patched in place where it stands; ids never move, so a patch is
+    /// invisible to every spelling already minted. Same loud failure as
+    /// [`Self::type_at`].
+    pub fn row_mut(&mut self, id: TypeId) -> &mut RutType {
+        let (s, l) = (id.scope_id() as usize, id.local_id() as usize);
+        let block = self
+            .blocks
+            .get_mut(s)
+            .and_then(|b| b.as_mut())
+            .unwrap_or_else(|| panic!("type id {id} names no mounted block (scope {s} is a hole)"));
+        let len = block.rows.len();
+        block
+            .rows
+            .get_mut(l)
+            .unwrap_or_else(|| panic!("type id {id} is outside scope {s}'s block ({len} rows)"))
+    }
+
     /// True when slots of this type are cell handles.
     pub fn is_ref(&self, id: TypeId) -> bool {
         !matches!(
@@ -456,6 +129,233 @@ impl TypeTable {
             // degrade is the conservative `Any` fallback
             TyKind::Err => Repr::Any,
             _ => Repr::Ref,
+        }
+    }
+
+    /// Structural interning for anonymous instantiations (`Box<T>`,
+    /// `fn(..)`, tuples) — names are IdentIds, so the dedup key compare
+    /// is an integer compare. Dedup scans the mounted NON-seed blocks
+    /// (name + kind equal, scope order then local order) and a hit
+    /// returns the row's own spelling `TypeId::pack(scope, local)`;
+    /// seed blocks are skipped — their rows are the requester's (a
+    /// recompile request's staged rows), and the link claim unifies
+    /// equal rows the way it already unifies every mirror. A miss
+    /// appends to the OWN block: rows always land in a block.
+    pub fn intern(&mut self, ty: RutType) -> TypeId {
+        for (s, block) in self.blocks.iter().enumerate() {
+            let Some(b) = block else { continue };
+            if b.seed {
+                continue;
+            }
+            for (l, row) in b.rows.iter().enumerate() {
+                if row.name == ty.name && row.kind == ty.kind {
+                    return TypeId::pack(s as ScopeId, l as u32);
+                }
+            }
+        }
+        self.append_own(ty)
+    }
+
+    /// Intern into THIS table's own block, never deduplicating against a
+    /// used block's row: a `#param` placeholder (the generic templates'
+    /// field leaves) must live in the own scope, because the template's
+    /// field descriptors reference it and the unit's own compilation —
+    /// splice composition included — must own the row. A used block
+    /// happens to carry an equal-looking placeholder (the exporter's own
+    /// template), and a plain structural hit would graft the template's
+    /// fields onto a foreign block the program may never link.
+    pub fn intern_own(&mut self, ty: RutType) -> TypeId {
+        let block = self.own_block_mut();
+        for (l, row) in block.rows.iter().enumerate() {
+            if row.name == ty.name && row.kind == ty.kind {
+                return TypeId::pack(self.scope, l as u32);
+            }
+        }
+        let local = block.rows.len() as u32;
+        block.rows.push(ty);
+        TypeId::pack(self.scope, local)
+    }
+
+    /// Append to the own block (the unit's rows always land in a block)
+    /// and spell the new id.
+    fn append_own(&mut self, ty: RutType) -> TypeId {
+        let block = self.own_block_mut();
+        let local = block.rows.len() as u32;
+        block.rows.push(ty);
+        TypeId::pack(self.scope, local)
+    }
+
+    /// The own block, mutable — the intern lanes' append target. A table
+    /// whose own scope never mounted a block cannot accept rows; that
+    /// shape fails loudly instead of stranding unattributed rows.
+    fn own_block_mut(&mut self) -> &mut Block {
+        let scope = self.scope;
+        self.blocks
+            .get_mut(scope as usize)
+            .and_then(|b| b.as_mut())
+            .unwrap_or_else(|| panic!("scope {scope} has no own block to intern into"))
+    }
+
+    /// Use another module's type blocks — the exports a `use` mounts,
+    /// each carried verbatim under its scope. ONE BLOCK PER SCOPE: a
+    /// scope this table already carries keeps its block, and a later
+    /// export record's re-shipped copy of it is skipped ("a scope number
+    /// is ONE unit per walk" — every copy is the same unit's exports
+    /// verbatim, so the skipped copy adds no row this table lacks; two
+    /// copies would strand stale spellings past the block that owns the
+    /// scope). The own block is mounted by [`Self::new_module`] and
+    /// stays put — a block list naming it is skipped the same way. Must
+    /// run before any own type is interned.
+    pub fn use_block(&mut self, blocks: Vec<(ScopeId, Vec<RutType>)>) {
+        for (s, rows) in blocks {
+            let i = s as usize;
+            if i < self.blocks.len() && self.blocks[i].is_some() {
+                // the one-block-per-scope law: the first mount wins
+                continue;
+            }
+            if self.blocks.len() <= i {
+                self.blocks.resize_with(i + 1, || None);
+            }
+            self.blocks[i] = Some(Block { rows, seed: false });
+        }
+    }
+
+    /// The seed rows a RECOMPILE request stages: rows spelled in the
+    /// requester's ids, mounted as seed blocks so every old id resolves
+    /// (the requester's rows must read during the reseed) while
+    /// [`Self::intern`]'s dedup skips them — an equal row mints fresh
+    /// into the own block, and the link claim unifies the pair. A scope
+    /// already mounted keeps its block (the same one-block-per-scope law
+    /// as [`Self::use_block`]): a seed run is the SPARSE closure of the
+    /// requested arguments, and where a full block stands the sparse run
+    /// is never needed — every block carried under a scope re-ships that
+    /// unit's exports verbatim.
+    pub fn use_seed_rows(&mut self, blocks: Vec<(ScopeId, Vec<RutType>)>) {
+        for (s, rows) in blocks {
+            let i = s as usize;
+            if i < self.blocks.len() && self.blocks[i].is_some() {
+                continue;
+            }
+            if self.blocks.len() <= i {
+                self.blocks.resize_with(i + 1, || None);
+            }
+            self.blocks[i] = Some(Block { rows, seed: true });
+        }
+    }
+
+    /// The id of the FIRST row named `name` (the engine singleton
+    /// lookup — `RunContext`): None when no mounted block carries it.
+    /// Scope order, then local order — the boot block first.
+    pub fn id_of_name(&self, name: IdentId) -> Option<TypeId> {
+        self.blocks.iter().enumerate().find_map(|(s, b)| {
+            let rows = &b.as_ref()?.rows;
+            rows.iter()
+                .position(|t| t.name == name)
+                .map(|l| TypeId::pack(s as ScopeId, l as u32))
+        })
+    }
+
+    /// The first row named `name` whose kind resolves — through THIS
+    /// table — to the same structure `kind` spells. The
+    /// structural-dedup door the materializer's mint-and-dedup rides
+    /// (the lanes that rebuild rows by generated name): a name hit is
+    /// trusted only when the row it points at RESOLVES to what the
+    /// caller is building.
+    ///
+    /// Why the resolve check: a decoded unit carries rows whose inner
+    /// ids spell OTHER units' scopes (a pack-time served body names its
+    /// requester's rows), and this table never mounted those blocks —
+    /// such an id resolves to nothing (a hole), which fails the check
+    /// naturally. The row's NAME is still the graph-level truth
+    /// (`?Todo`), its locally resolvable structure is not — a name-only
+    /// dedup would graft the dead structure onto the minted body (the
+    /// baked repr bytes then spell the misread row). Those rows heal at
+    /// the link merge; until then no pre-link reader may resolve them. A
+    /// dead id answers false (nothing to resolve is not equality), so
+    /// the scan skips the liar and a fresh, faithful, locally resolvable
+    /// row mints instead — the link merge unifies duplicates the same
+    /// way it already unifies every mirror.
+    pub fn row_of_name(&self, name: IdentId, kind: &TyKind) -> Option<TypeId> {
+        self.blocks.iter().enumerate().find_map(|(s, b)| {
+            let rows = &b.as_ref()?.rows;
+            rows.iter()
+                .position(|t| t.name == name && self.kinds_resolved_eq(&t.kind, kind, 0))
+                .map(|l| TypeId::pack(s as ScopeId, l as u32))
+        })
+    }
+
+    /// True when two ids resolve, through THIS table, to the same row
+    /// structure. `a == b` short-circuits; every other pair compares
+    /// name + recursively resolved kinds, so two spellings of one shape
+    /// through different (but equally resolving) leaf copies unify and a
+    /// misresolving spelling does not. A hole — an id whose scope this
+    /// table never mounted, or a local past its block — answers false:
+    /// nothing to resolve is not equality. A depth cap answers false on
+    /// a (never legitimate) cyclic row.
+    pub fn ids_resolved_eq(&self, a: TypeId, b: TypeId) -> bool {
+        self.ids_resolved_eq_depth(a, b, 0)
+    }
+
+    fn ids_resolved_eq_depth(&self, a: TypeId, b: TypeId, depth: u32) -> bool {
+        if a == b {
+            return true;
+        }
+        if depth > 32 {
+            return false;
+        }
+        let (ra, rb) = match (self.try_type_at(a), self.try_type_at(b)) {
+            (Some(x), Some(y)) => (x, y),
+            // a hole (an unmounted scope, a local past its block):
+            // nothing to resolve — not equal
+            _ => return false,
+        };
+        if ra.name != rb.name {
+            return false;
+        }
+        self.kinds_resolved_eq(&ra.kind, &rb.kind, depth)
+    }
+
+    /// Kind equality with every type-id leaf resolved through this
+    /// table ([`Self::ids_resolved_eq`]'s body).
+    fn kinds_resolved_eq(&self, ka: &TyKind, kb: &TyKind, depth: u32) -> bool {
+        let elem = |x: &TypeId, y: &TypeId| self.ids_resolved_eq_depth(*x, *y, depth + 1);
+        match (ka, kb) {
+            (TyKind::Opt { elem: x }, TyKind::Opt { elem: y })
+            | (TyKind::Array { elem: x }, TyKind::Array { elem: y }) => elem(x, y),
+            (TyKind::Map { key: kx, val: vx }, TyKind::Map { key: ky, val: vy }) => {
+                elem(kx, ky) && elem(vx, vy)
+            }
+            // record cells: fields compare by dial + resolved leaf (the
+            // frame's `host` lane rides its row NAME — `#hframe@` vs
+            // `#frame@` — and every caller compares names before kinds)
+            (TyKind::Struct { fields: x }, TyKind::Struct { fields: y })
+            | (
+                TyKind::AsyncFrame { fields: x, host: _ },
+                TyKind::AsyncFrame { fields: y, host: _ },
+            ) => {
+                x.len() == y.len()
+                    && x.iter().zip(y.iter()).all(|(fx, fy)| {
+                        fx.name == fy.name
+                            && fx.vis == fy.vis
+                            && self.ids_resolved_eq_depth(fx.ty, fy.ty, depth + 1)
+                    })
+            }
+            (
+                TyKind::Fn {
+                    params: px,
+                    ret: rx,
+                },
+                TyKind::Fn {
+                    params: py,
+                    ret: ry,
+                },
+            ) => {
+                px.len() == py.len()
+                    && px.iter().zip(py.iter()).all(|(a, b)| elem(a, b))
+                    && elem(rx, ry)
+            }
+            // leaf shapes carry no resolvable ids: direct equality
+            _ => ka == kb,
         }
     }
 

@@ -61,7 +61,10 @@ mod tests {
     #[test]
     fn a_gate_refusal_is_the_verify_class() {
         let types = TypeTable::boot();
-        let out_of_range = types.types.len() as u32 + 9;
+        // the probe: an id whose scope the boot-only table never
+        // mounted — the unmounted-scope falsifier (the load gate
+        // refuses it by name)
+        let unmounted = rut_ir::types::TypeId::pack(9, 0);
         let prog = Program {
             types,
             funcs: vec![FuncCode {
@@ -69,7 +72,7 @@ mod tests {
                 params: Vec::new(),
                 ret: TY_NIL,
                 n_captures: 0,
-                regs: vec![out_of_range],
+                regs: vec![unmounted],
                 argv: Vec::new(),
                 labels: Vec::new(),
                 code: Vec::new(),
@@ -87,7 +90,9 @@ mod tests {
             hosts: rut_vm::interp::HostRegistry::new(),
         };
         match run_entry(compiled, "main", None) {
-            Err(RunError::Verify(msg)) => assert!(msg.contains("out of range"), "{msg}"),
+            Err(RunError::Verify(msg)) => {
+                assert!(msg.contains("names no mounted row"), "{msg}")
+            }
             other => panic!("a gate refusal must be RunError::Verify, got {other:?}"),
         }
     }

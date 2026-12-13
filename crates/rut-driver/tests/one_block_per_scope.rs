@@ -13,7 +13,7 @@
 //! "registered" through THAT scope's base — so a structural spelling of
 //! one of its rows (`TypeTable::intern`'s name+kind dedup: a closure
 //! whose type common's block already carries) hit the stale copy, and
-//! `id_for` spelled it through the other scope. Link maps such an id
+//! the row's id spelled through the other scope. Link maps such an id
 //! past that scope's real block, and the VM dies at boot on an
 //! out-of-range type id (`Interp::new`'s ref-register scan).
 //!
@@ -168,14 +168,16 @@ fn a_re_shipped_block_registers_once_per_scope() {
         .iter()
         .find(|f| prog.interner.name(f.name) == "main")
         .expect("main");
+    // the pair law, read directly: a register's type id IS the
+    // `(scope, local)` pair, answered at `blocks[scope][local]` —
+    // `try_type_at` returns the row, a hole or out-of-block local None
+    let fn_reg = |r: rut_ir::types::TypeId| {
+        prog.types
+            .try_type_at(r)
+            .is_some_and(|row| matches!(row.kind, rut_ir::types::TyKind::Fn { .. }))
+    };
     assert!(
-        main.regs.iter().any(|&r| {
-            (r as usize) < prog.types.types.len()
-                && matches!(
-                    prog.types.types[r as usize].kind,
-                    rut_ir::types::TyKind::Fn { .. }
-                )
-        }),
+        main.regs.iter().any(|&r| fn_reg(r)),
         "`main` creates a closure — one of its registers is function-typed"
     );
     // the closure's type IS common's row — the one `apply` names as its
@@ -186,12 +188,7 @@ fn a_re_shipped_block_registers_once_per_scope() {
         .find(|f| prog.interner.name(f.name) == "apply")
         .expect("`apply` links: `wrapped` calls it");
     for &r in &main.regs {
-        if (r as usize) < prog.types.types.len()
-            && matches!(
-                prog.types.types[r as usize].kind,
-                rut_ir::types::TyKind::Fn { .. }
-            )
-        {
+        if fn_reg(r) {
             assert_eq!(r, apply.params[0], "the closure's type is common's row");
         }
     }

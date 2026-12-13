@@ -1,6 +1,6 @@
 use super::cursor::Dec;
 use crate::ops::{Nat, Op};
-use crate::types::{PrimTy, Repr};
+use crate::types::{PrimTy, Repr, TypeId};
 
 pub(super) fn decode_op(d: &mut Dec) -> Result<Op, String> {
     Ok(match d.u8()? {
@@ -79,7 +79,7 @@ pub(super) fn decode_op(d: &mut Dec) -> Result<Op, String> {
         20 => Op::Ret { val: d.u8opt()? },
         21 => Op::NewCell {
             dst: d.u16()?,
-            ty: d.u32()?,
+            ty: TypeId::from_bits(d.u32()?),
         },
         22 => Op::GetF {
             dst: d.u16()?,
@@ -96,22 +96,22 @@ pub(super) fn decode_op(d: &mut Dec) -> Result<Op, String> {
         24 => Op::Own {
             dst: d.u16()?,
             src: d.u16()?,
-            ty: d.u32()?,
+            ty: TypeId::from_bits(d.u32()?),
         },
         89 => Op::MakeOpt {
             dst: d.u16()?,
             src: d.u16()?,
-            ty: d.u32()?,
+            ty: TypeId::from_bits(d.u32()?),
         },
         25 => Op::ArrNew {
             dst: d.u16()?,
-            ty: d.u32()?,
+            ty: TypeId::from_bits(d.u32()?),
             len: d.u16()?,
             repr: repr(d.u8()?)?,
         },
         26 => Op::ArrLit {
             dst: d.u16()?,
-            ty: d.u32()?,
+            ty: TypeId::from_bits(d.u32()?),
             argv_off: d.u32()?,
             argc: d.u16()?,
         },
@@ -129,7 +129,7 @@ pub(super) fn decode_op(d: &mut Dec) -> Result<Op, String> {
         },
         29 => Op::EnumNew {
             dst: d.u16()?,
-            ty: d.u32()?,
+            ty: TypeId::from_bits(d.u32()?),
             member: d.u32()?,
         },
         38 => Op::TidOf {
@@ -139,12 +139,12 @@ pub(super) fn decode_op(d: &mut Dec) -> Result<Op, String> {
         41 => Op::Unbox {
             dst: d.u16()?,
             box_: d.u16()?,
-            ty: d.u32()?,
+            ty: TypeId::from_bits(d.u32()?),
         },
         42 => Op::Box {
             dst: d.u16()?,
             val: d.u16()?,
-            ty: d.u32()?,
+            ty: TypeId::from_bits(d.u32()?),
         },
         43 => Op::MakeClosure {
             dst: d.u16()?,
@@ -168,21 +168,21 @@ pub(super) fn decode_op(d: &mut Dec) -> Result<Op, String> {
         92 => Op::WeakNew {
             dst: d.u16()?,
             src: d.u16()?,
-            ty: d.u32()?,
+            ty: TypeId::from_bits(d.u32()?),
         },
         93 => Op::WeakUpgrade {
             recv: d.u16()?,
             dst: d.u16()?,
-            ty: d.u32()?,
+            ty: TypeId::from_bits(d.u32()?),
         },
         94 => Op::DecodeUtf8 {
             dst: d.u16()?,
             src: d.u16()?,
-            ty: d.u32()?,
+            ty: TypeId::from_bits(d.u32()?),
         },
         49 => Op::MakeRecord {
             dst: d.u16()?,
-            ty: d.u32()?,
+            ty: TypeId::from_bits(d.u32()?),
             argv_off: d.u32()?,
             argc: d.u16()?,
         },

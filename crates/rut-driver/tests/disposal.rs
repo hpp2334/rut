@@ -195,12 +195,18 @@ entry fn main() -> i32 { let a = A { n: 9 }; return 0; }
     let bytes = rut_ir::binary::encode(out.program.as_ref().expect("encoded module"));
     let prog = rut_ir::binary::decode(&bytes).expect("decode");
     // exactly one disposal row: the `dispose` func id for A — not a boot
-    // type, not a fn-less shell
-    let rows: Vec<(usize, u32)> = prog
+    // type, not a fn-less shell. The rows ride the block shape
+    // (scope → type), so the walk is `(scope, block) → (local, row)`
+    // and the id is the `TypeId::pack(scope, local)` pair.
+    let rows: Vec<(rut_ir::types::TypeId, u32)> = prog
         .disposal_impls
         .iter()
         .enumerate()
-        .filter_map(|(ty, f)| f.map(|f| (ty, f)))
+        .flat_map(|(s, row)| {
+            row.iter().enumerate().filter_map(move |(l, f)| {
+                f.map(|f| (rut_ir::types::TypeId::pack(s as u16, l as u32), f))
+            })
+        })
         .collect();
     assert_eq!(rows.len(), 1, "one row: {:?}", rows);
     let (ty, fid) = rows[0];
@@ -211,12 +217,19 @@ entry fn main() -> i32 { let a = A { n: 9 }; return 0; }
         "the marked member's inst: {fname}"
     );
     assert!(
-        ty >= rut_ir::types::TypeTable::boot().types.len(),
+        ty.scope_id() != rut_ir::id::BOOT_SCOPE,
         "a user type, not a boot id"
     );
     // the linked program keeps the row and the VM releases cleanly
     let flat = rut_compiler::link::flatten(prog);
-    assert!(flat.disposal_impls.iter().filter(|f| f.is_some()).count() >= 1);
+    assert!(
+        flat.disposal_impls
+            .iter()
+            .flatten()
+            .filter(|f| f.is_some())
+            .count()
+            >= 1
+    );
 }
 
 /// Import gating (core's `pub` surface): `DisposalContext`

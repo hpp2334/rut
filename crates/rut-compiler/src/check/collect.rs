@@ -626,8 +626,7 @@ impl<'a> Ctx<'a> {
         if linkage == Linkage::Intrinsic {
             resolved.push(self.intrinsic_hidden_field());
         }
-        let pi = self.types.dense(ty) as usize;
-        self.types.types[pi].kind = TyKind::Struct { fields: resolved };
+        self.types.row_mut(ty).kind = TyKind::Struct { fields: resolved };
     }
 
     /// Pass 1b — resolve a declared record's field types, stamp the payload
@@ -663,8 +662,7 @@ impl<'a> Ctx<'a> {
         }
         // publish the resolved field table on the descriptor (the literal
         // gate reads field visibility, never a kind)
-        let pi = self.types.dense(placeholder) as usize;
-        self.types.types[pi].kind = TyKind::Struct {
+        self.types.row_mut(placeholder).kind = TyKind::Struct {
             fields: resolved.clone(),
         };
 
@@ -955,15 +953,11 @@ impl<'a> Ctx<'a> {
         // the struct template splits from its own bodies). Seed-staged
         // rows are never reused: a carried `#<param>` spelling belongs
         // to the requester's world, never this unit's placeholders.
-        if let Some(id) = self.types.dense_id_of_name(name) {
-            let d = self.types.dense(id);
-            let in_seed = self.carried_dense.iter().any(|(s, l)| d >= *s && d < s + l);
-            if !in_seed {
-                if let Some(row) = self.types.types.get(d as usize) {
-                    if matches!(&row.kind, TyKind::Struct { fields } if fields.is_empty()) {
-                        return id;
-                    }
-                }
+        if let Some(id) = self.types.id_of_name(name) {
+            if !self.row_is_seed(id)
+                && matches!(self.types.kind(id), TyKind::Struct { fields } if fields.is_empty())
+            {
+                return id;
             }
         }
         self.types.intern_own(RutType {
@@ -1027,7 +1021,7 @@ impl<'a> Ctx<'a> {
         if let Some(t) = sym::primitive_ty(id) {
             return Some(t);
         }
-        self.types.dense_id_of_name(id)
+        self.types.id_of_name(id)
     }
 
     pub fn mk_data_inst(&mut self, data: IdentId, args: Vec<TypeId>, sp: Span) -> TypeId {
@@ -1134,11 +1128,10 @@ impl<'a> Ctx<'a> {
         }
         self.map_key_instantiation = saved_map_key;
         self.cur_mod = saved_mod;
-        let pi = self.types.dense(ty) as usize;
-        self.types.types[pi].kind = TyKind::Struct { fields: resolved };
+        self.types.row_mut(ty).kind = TyKind::Struct { fields: resolved };
         // key admission at the instantiation (the template laid the
         // placeholder rows; a concrete `Bag<f64>` names the site here)
-        let resolved_fields = match &self.types.types[pi].kind {
+        let resolved_fields = match self.types.kind(ty) {
             TyKind::Struct { fields } => fields.clone(),
             _ => Vec::new(),
         };
@@ -1261,12 +1254,7 @@ impl<'a> Ctx<'a> {
         if depth > 32 || !seen.insert(t) {
             return;
         }
-        let Some(kind) = self
-            .types
-            .types
-            .get(self.types.dense(t) as usize)
-            .map(|r| r.kind.clone())
-        else {
+        let Some(kind) = self.types.try_type_at(t).map(|r| r.kind.clone()) else {
             return;
         };
         match kind {
@@ -1342,7 +1330,7 @@ impl<'a> Ctx<'a> {
                 let t = self
                     .interner
                     .lookup(leaf.as_str())
-                    .and_then(|iid| self.types.dense_id_of_name(iid))?;
+                    .and_then(|iid| self.types.id_of_name(iid))?;
                 args.push(t)
             }
         }
@@ -1442,7 +1430,7 @@ impl<'a> Ctx<'a> {
                         match env.get(bare).copied().or_else(|| {
                             self.interner
                                 .lookup(bare)
-                                .and_then(|bid| self.types.dense_id_of_name(bid))
+                                .and_then(|bid| self.types.id_of_name(bid))
                         }) {
                             Some(t) => self.mk_opt(t),
                             None => {
@@ -1454,7 +1442,7 @@ impl<'a> Ctx<'a> {
                         match env.get(pt.as_str()).copied().or_else(|| {
                             self.interner
                                 .lookup(pt)
-                                .and_then(|iid| self.types.dense_id_of_name(iid))
+                                .and_then(|iid| self.types.id_of_name(iid))
                         }) {
                             Some(t) => t,
                             None => {
@@ -1585,7 +1573,7 @@ impl<'a> Ctx<'a> {
                         // a tuple ARGUMENT spelling (`Flow<(i32, #E)>`'s
                         // `(i32, #E)`) resolves STRUCTURALLY — each
                         // element substitutes (or resolves), and the
-                        // tuple re-mints — never a dense hit on the
+                        // tuple re-mints — never a name hit on the
                         // carried placeholder spelling, which would pin
                         // the `#leaf` into the re-minted instantiation
                         if a.starts_with('(') && a.ends_with(')') {
@@ -1600,7 +1588,7 @@ impl<'a> Ctx<'a> {
                                     match env.get(bare).copied().or_else(|| {
                                         self.interner
                                             .lookup(bare)
-                                            .and_then(|bid| self.types.dense_id_of_name(bid))
+                                            .and_then(|bid| self.types.id_of_name(bid))
                                     }) {
                                         Some(t) => self.mk_opt(t),
                                         None => {
@@ -1612,7 +1600,7 @@ impl<'a> Ctx<'a> {
                                     match env.get(p.as_str()).copied().or_else(|| {
                                         self.interner
                                             .lookup(p)
-                                            .and_then(|iid| self.types.dense_id_of_name(iid))
+                                            .and_then(|iid| self.types.id_of_name(iid))
                                     }) {
                                         Some(t) => t,
                                         None => {
@@ -1630,7 +1618,7 @@ impl<'a> Ctx<'a> {
                             return id;
                         }
                         let aid = self.intern(a);
-                        match self.types.dense_id_of_name(aid) {
+                        match self.types.id_of_name(aid) {
                             Some(t) => args.push(t),
                             None => return id,
                         }

@@ -199,16 +199,24 @@ impl<'a> Ctx<'a> {
     /// itself are already registered; a row whose base is not a used
     /// generic struct passes through.
     pub fn register_carried_insts(&mut self) {
-        let names: Vec<String> = (0..self.types.types.len())
-            .map(|i| {
-                let name = self.types.types[i].name;
-                self.interner.name(name).to_string()
+        // the carried table's rows, scope order then local order — the
+        // same enumeration the flat walk gave, spelled through the
+        // blocks (a row's id IS its `(scope, local)` pair now)
+        let names: Vec<(TypeId, String)> = self
+            .types
+            .blocks
+            .iter()
+            .enumerate()
+            .flat_map(|(s, b)| {
+                let rows = b.as_ref().map(|b| b.rows.as_slice()).unwrap_or(&[]);
+                rows.iter()
+                    .enumerate()
+                    .map(move |(l, row)| (TypeId::pack(s as rut_ir::ScopeId, l as u32), row.name))
+                    .collect::<Vec<_>>()
             })
+            .map(|(ty, name)| (ty, self.interner.name(name).to_string()))
             .collect();
-        for (i, text) in names.iter().enumerate() {
-            let Some(ty) = self.types.id_for_pub_checked(i as u32) else {
-                continue;
-            };
+        for (ty, text) in names {
             if self.inst_data.contains_key(&ty) {
                 continue;
             }
@@ -246,12 +254,12 @@ impl<'a> Ctx<'a> {
                 let resolved = if let Some(bare) = at.strip_prefix('?') {
                     self.interner
                         .lookup(bare)
-                        .and_then(|bid| self.types.dense_id_of_name(bid))
+                        .and_then(|bid| self.types.id_of_name(bid))
                         .map(|e| self.mk_opt(e))
                 } else {
                     self.interner
                         .lookup(at)
-                        .and_then(|iid| self.types.dense_id_of_name(iid))
+                        .and_then(|iid| self.types.id_of_name(iid))
                 };
                 match resolved {
                     Some(a) => args.push(a),
@@ -405,11 +413,11 @@ impl<'a> Ctx<'a> {
     pub fn resolve_elem_text(&mut self, inner: &str) -> Option<TypeId> {
         if let Some(bare) = inner.strip_prefix('?') {
             let bid = self.intern(bare);
-            let elem = self.types.dense_id_of_name(bid)?;
+            let elem = self.types.id_of_name(bid)?;
             return Some(self.mk_opt(elem));
         }
         let id = self.intern(inner);
-        self.types.dense_id_of_name(id)
+        self.types.id_of_name(id)
     }
 
     /// The async futures re-spell at the binding: a linked

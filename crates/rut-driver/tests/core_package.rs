@@ -87,7 +87,9 @@ fn str_join_is_a_type_method_and_runs() {
 #[test]
 fn nan_is_declared_and_not_equal_to_itself() {
     assert_eq!(
-        run_main("use builtin::{ NAN };\nentry fn main() -> i32 {\n    if (NAN != NAN) { return 3; }\n    return 0;\n}\n"),
+        run_main(
+            "use builtin::{ NAN };\nentry fn main() -> i32 {\n    if (NAN != NAN) { return 3; }\n    return 0;\n}\n"
+        ),
         3
     );
 }
@@ -245,9 +247,12 @@ use rut_ir::ops::Op;
 use rut_ir::types::{FieldVis, TyKind, TY_OPAQUE};
 
 fn named(p: &rut_ir::program::Program, base: &str) -> Vec<String> {
+    // the `(scope, block) → (local, row)` walk over the linked table
     p.types
-        .types
+        .blocks
         .iter()
+        .flatten()
+        .flat_map(|b| b.rows.iter())
         .map(|t| p.interner.name(t.name).to_string())
         .filter(|n| n == base || n.starts_with(&format!("{base}<")))
         .collect()
@@ -285,13 +290,13 @@ fn the_five_engine_structs_carry_one_hidden_private_opaque_slot() {
         "RunContext",
         "DisposalContext",
     ] {
-        let row = p
-            .types
-            .types
-            .iter()
+        // the `(scope, block) → (local, row)` walk over the linked
+        // table; exact name first, then the generic spelling `{base}<…>`
+        let rows = || p.types.blocks.iter().flatten().flat_map(|b| b.rows.iter());
+        let row = rows()
             .find(|t| p.interner.name(t.name) == base)
             .or_else(|| {
-                p.types.types.iter().find(|t| {
+                rows().find(|t| {
                     p.interner
                         .name(t.name)
                         .to_string()

@@ -329,7 +329,7 @@ impl Vm {
                 // report the sentinel so `downcast<T>` compares false for
                 // every T and yields None — never a trap
                 let ty = self.tid_ty(r!(obj));
-                self.cur_regs[dst as usize] = Slot::int(ty as i64);
+                self.cur_regs[dst as usize] = Slot::int(ty.as_bits() as i64);
             }
             Op::Unbox { dst, box_, ty } => {
                 let b = r!(box_);

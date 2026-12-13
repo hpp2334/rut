@@ -39,8 +39,8 @@ impl<'a> GraphCompiler<'a> {
                 // materialized body), and a scope-packed canon would read
                 // the same request as a new one forever. The text — not
                 // the interner id — crosses compiles.
-                if rut_ir::scope_of(a) == rut_ir::BOOT_SCOPE {
-                    format!("b{}", rut_ir::local_of(a))
+                if a.scope_id() == rut_ir::BOOT_SCOPE {
+                    format!("b{}", a.local_id())
                 } else {
                     prog.interner.name(prog.types.type_at(a).name).to_string()
                 }

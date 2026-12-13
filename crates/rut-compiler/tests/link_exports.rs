@@ -2,22 +2,22 @@
 //! link half. Link collects every unit's rebased rows into
 //! `Program::exports`: the union, row for row, in link order. The pin
 //! asserts the merged rows equal the units' rebased rows exactly
-//! (funcs, consts, type_exports, scope_blocks), and that the populated
+//! (funcs, consts, type_exports, type_blocks), and that the populated
 //! record rides the wire — encode → decode round-trips it, the exports
 //! validation accepting the merged vocabulary.
 
 use rut_compiler::link::link;
 use rut_ir::binary::{decode, encode};
-use rut_ir::id::pack;
+use rut_ir::id::TypeId;
 use rut_ir::ops::Op;
 use rut_ir::program::{ExportedConst, ExportedFn, ExportedType, FuncCode, Program};
 use rut_ir::types::{FieldInfo, FieldVis, RutType, TyKind, TypeTable, TY_F64, TY_I32};
 
-/// A dense one-type unit: `main` plus one exported fn over the type,
-/// with a hand-built export record. The rows spell the unit's packed
+/// A one-type unit: `main` plus one exported fn over the type, with a
+/// hand-built export record. The rows spell the unit's packed
 /// `(scope, local)` vocabulary — the law every compiled unit's exports
 /// speak (the type's own row packs under the unit's scope; fn locals
-/// are the unit's dense ids).
+/// are the unit's own fn ids).
 fn unit(
     name: &str,
     scope: u16,
@@ -29,11 +29,11 @@ fn unit(
     let mut p = Program {
         name: name.to_string(),
         scope,
-        types: TypeTable::boot(),
+        types: TypeTable::new_module(scope),
         ..Program::default()
     };
     let tname = p.interner.intern(ty_name);
-    p.types.types.push(RutType {
+    let ty_id = p.types.intern_own(RutType {
         name: tname,
         kind: TyKind::Struct {
             fields: vec![FieldInfo {
@@ -44,7 +44,6 @@ fn unit(
             }],
         },
     });
-    let packed_ty = pack(scope, 0);
     let main = p.interner.intern("main");
     let fname = p.interner.intern(export);
     for name in [main, fname] {
@@ -67,7 +66,7 @@ fn unit(
     p.exports.funcs.push(ExportedFn {
         name: fname,
         params: vec![],
-        ret: packed_ty,
+        ret: ty_id,
         local: 1,
         scope: None,
         is_async: false,
@@ -81,11 +80,12 @@ fn unit(
         ty: TY_F64,
         bits: const_bits,
     });
-    p.exports.types = p.types.types[TypeTable::boot().types.len()..].to_vec();
-    p.exports.scope_blocks.push((scope, 0));
+    // the carried block: the unit's own rows verbatim, keyed by its scope
+    let own = p.types.blocks[scope as usize].as_ref().expect("own block");
+    p.exports.type_blocks.push((scope, own.rows.clone()));
     p.exports.type_exports.push(ExportedType {
         name: tname,
-        local: 0,
+        local: ty_id.local_id(),
         is_generic: false,
         params: Vec::new(),
         scope: None,
@@ -128,7 +128,7 @@ fn the_merged_exports_are_the_union_of_the_units_rebased_rows() {
     let origin = out.interner.lookup("origin").expect("origin survived");
     let mk = out.interner.lookup("mk").expect("mk survived");
     let reorigin = out.interner.lookup("reorigin").expect("reorigin survived");
-    let geo_point = pack(7, 0); // geo's Point, in the merged blocks
+    let geo_point = TypeId::pack(7, 0); // geo's Point, in the merged blocks
     assert_eq!(out.exports.funcs.len(), 3, "one row per unit export");
     assert_eq!(out.exports.funcs[0].name, origin);
     assert_eq!(
@@ -176,12 +176,13 @@ fn the_merged_exports_are_the_union_of_the_units_rebased_rows() {
     assert_eq!(out.exports.type_exports[1].scope, Some(9));
     assert_eq!(out.exports.type_exports[1].local, 0);
 
-    // ---- the carried blocks: app's offsets shifted behind geo's
-    // descriptor segment, so every unit's packed ids stay resolvable
-    assert_eq!(out.exports.types.len(), 2, "one descriptor per unit");
-    assert_eq!(out.name_of(out.exports.types[0].name), "Point");
-    assert_eq!(out.name_of(out.exports.types[1].name), "Todo");
-    assert_eq!(out.exports.scope_blocks, vec![(7, 0), (9, 1)]);
+    // ---- the carried blocks: the units' blocks verbatim, keyed by
+    // their own scopes — every unit's packed ids stay resolvable
+    assert_eq!(out.exports.type_blocks.len(), 2, "one block per unit");
+    assert_eq!(out.exports.type_blocks[0].0, 7);
+    assert_eq!(out.name_of(out.exports.type_blocks[0].1[0].name), "Point");
+    assert_eq!(out.exports.type_blocks[1].0, 9);
+    assert_eq!(out.name_of(out.exports.type_blocks[1].1[0].name), "Todo");
 
     // ---- the populated record rides the wire: validation accepts the
     // merged vocabulary, and decode lands every row back exactly
@@ -202,9 +203,18 @@ fn one_unit_links_to_its_own_rebased_exports() {
     assert_eq!(out.exports.funcs[0].scope, None);
     assert_eq!(out.exports.funcs[0].local, 1);
     assert_eq!(out.exports.type_exports[0].scope, Some(4));
-    assert_eq!(out.exports.scope_blocks, vec![(4, 0)]);
+    assert_eq!(
+        out.exports.type_blocks,
+        vec![(4, vec![out_row(&out, TypeId::pack(4, 0))])]
+    );
     let back = decode(&encode(&out)).expect("decode");
     assert_eq!(back.exports, out.exports);
+}
+
+/// The row at `id` in a linked program's table (the test helper: the
+/// pair reads straight through the mounted blocks).
+fn out_row(p: &Program, id: TypeId) -> RutType {
+    p.types.type_at(id).clone()
 }
 
 #[test]
@@ -215,10 +225,11 @@ fn declared_conformance_pairs_merge_and_relay_through_the_global_iface() {
     fn with_impl(mut p: Program, scope: u16) -> Program {
         let shape = p.interner.intern("Shape");
         let obj = p.interner.intern("[interface] Shape");
-        p.types.types.push(RutType {
+        let obj_id = p.types.intern_own(RutType {
             name: obj,
             kind: TyKind::IfaceObj { iface_id: 0 },
         });
+        let data_id = TypeId::pack(scope, 0);
         p.ifaces.push(IfaceDesc {
             name: shape,
             methods: vec![IfaceMethod {
@@ -228,17 +239,31 @@ fn declared_conformance_pairs_merge_and_relay_through_the_global_iface() {
                 is_async: false,
             }],
         });
-        p.exports.types = p.types.types[TypeTable::boot().types.len()..].to_vec();
-        p.exports.type_exports[0].impls.push(pack(scope, 1));
-        p.type_impls.push((TypeTable::boot().types.len() as u32, 0));
+        p.iface_slots.push((0, 0));
+        let own = p.types.blocks[scope as usize].as_ref().expect("own block");
+        // the carried block refreshes: the [interface] row joined the
+        // unit's rows after `unit` snapshotted them
+        p.exports.type_blocks.retain(|(s, _)| *s != scope);
+        p.exports.type_blocks.push((scope, own.rows.clone()));
+        p.exports.type_exports[0].impls.push(obj_id);
+        p.type_impls.push((data_id, 0));
         // the declared pair's fill: link refuses a declared pair whose
         // row is unfilled (the declared-fill law's completeness check),
         // so the fixture lays the slot exactly as a compiled unit would
-        // — iface 0's member 0 binds fid 0, on the declared type's dense row
-        let boot = TypeTable::boot().types.len() as u32;
-        p.iface_slots.push((0, 0));
-        p.vtables.resize(boot as usize + 1, Vec::new());
-        p.vtables[boot as usize] = vec![Some(0)];
+        // — iface 0's member 0 binds fid 0, on the declared type's row
+        p.vtables = p
+            .types
+            .blocks
+            .iter()
+            .map(|b| vec![Vec::new(); b.as_ref().map_or(0, |b| b.rows.len())])
+            .collect();
+        p.vtables[scope as usize][0] = vec![Some(0)];
+        p.disposal_impls = p
+            .types
+            .blocks
+            .iter()
+            .map(|b| vec![None; b.as_ref().map_or(0, |b| b.rows.len())])
+            .collect();
         p
     }
 
@@ -248,14 +273,12 @@ fn declared_conformance_pairs_merge_and_relay_through_the_global_iface() {
     assert_eq!(out.ifaces.len(), 1, "one global Shape");
     assert_eq!(out.type_impls.len(), 2, "both declarations ride");
     assert!(out.type_impls.iter().all(|&(_, i)| i == 0));
-    let types: Vec<u32> = out.type_impls.iter().map(|&(t, _)| t).collect();
-    let boot = TypeTable::boot().types.len() as u32;
-    // each unit carries two rows (the data row + its [interface] row),
-    // so the second data row lands two positions after the first
-    assert!(types.contains(&boot));
-    assert!(types.contains(&(boot + 2)));
-    // the export rows keep the packed impl ids, now resolvable through
-    // the shifted merged blocks
+    let types: Vec<u32> = out.type_impls.iter().map(|&(t, _)| t.as_bits()).collect();
+    // each declaration lands on its OWN row — the pairs never moved
+    assert!(types.contains(&TypeId::pack(7, 0).as_bits()));
+    assert!(types.contains(&TypeId::pack(9, 0).as_bits()));
+    // the export rows keep the packed impl ids, resolvable through the
+    // carried blocks
     for t in &out.exports.type_exports {
         assert_eq!(t.impls.len(), 1);
     }

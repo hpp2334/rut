@@ -232,11 +232,12 @@ pub struct ModuleExports {
     /// exported constants (a lib's `pub const` literal rows — core's
     /// `math`; host surfaces carry none)
     pub consts: Vec<ExportedConst>,
-    /// the exporter's non-boot type descriptors, verbatim; ids inside are
-    /// packed with the exporter's scope
-    pub types: Vec<crate::types::RutType>,
-    /// scope -> local offset inside `types` for each block it carries
-    pub scope_blocks: Vec<(crate::id::ScopeId, u32)>,
+    /// the exporter's non-boot type blocks, verbatim — one
+    /// `(scope, rows)` pair per carried scope; ids inside are packed
+    /// with the exporter's scope (the v41 id law: the exports carry
+    /// blocks, not offsets — scope 0 is the shared boot table and is
+    /// never carried)
+    pub type_blocks: Vec<(crate::id::ScopeId, Vec<crate::types::RutType>)>,
     /// exported (pub) type names
     pub type_exports: Vec<ExportedType>,
     /// exported GENERIC fns (the linkable-classes phase): names +

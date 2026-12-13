@@ -36,6 +36,8 @@ use rut_vm::interp::{HostPkg, Vm};
 use rut_vm::{OpaqueRef, Slot, Trap, TrapKind};
 
 use rut_ir::async_frame as af;
+use rut_ir::id::ScopeId;
+use rut_ir::types::TypeId;
 
 /// The sleep mint's seal type: the rut-side `Future<nil>` CLASS spelling
 /// (`core`'s `future.rut`), so this exact name is what `sleep`'s
@@ -49,7 +51,7 @@ const FUTURE_NIL_OBJ: &str = "Future<nil>";
 /// `?` or the mint's `Future<T>` lookup loses the optionality. (The boot
 /// optional rows are themselves named `?str`/`?bytes`/`?opaque` —
 /// `sym.rs`'s `WELL_KNOWN` table.)
-fn answer_spelling(vm: &Vm, ty: u32) -> String {
+fn answer_spelling(vm: &Vm, ty: TypeId) -> String {
     let n = vm.prog.type_name(ty).to_string();
     if matches!(vm.prog.types.kind(ty), rut_ir::types::TyKind::Opt { .. }) && !n.starts_with('?') {
         return format!("?{n}");
@@ -62,22 +64,53 @@ fn answer_spelling(vm: &Vm, ty: u32) -> String {
 /// struct row when the `sleep`/`select` surface compiles). A core struct's
 /// compiled name may carry its module path, so a qualified hit matches
 /// its surface tail.
-fn find_ty(vm: &Vm, name: &str) -> Result<u32, Trap> {
-    vm.prog
-        .types
-        .types
-        .iter()
-        .position(|t| {
-            let n = vm.prog.interner.name(t.name);
-            n == name || n.rsplit("::").next() == Some(name)
+///
+/// The search is anchored at the ASYNC SURFACE's own block: the reserved
+/// `#ckpt@…` rows are engine-minted exactly once (when the surface
+/// compiles), so the scope carrying one IS the surface's scope, and the
+/// class spellings the surface's wrappers downcast against
+/// (`Future<nil>` et al.) live in that same block. Other units spell the
+/// same tails (a consumer's own `Future<str>`, the engine surface's
+/// generic rows), and scope order is not compile order — so the surface
+/// block is searched FIRST, the whole table (scope order) second.
+fn find_ty(vm: &Vm, name: &str) -> Result<TypeId, Trap> {
+    let matches = |row: &rut_ir::types::RutType| {
+        let n = vm.prog.interner.name(row.name);
+        n == name || n.rsplit("::").next() == Some(name)
+    };
+    let blocks = &vm.prog.types.blocks;
+    let surface = blocks.iter().position(|b| {
+        b.as_ref().is_some_and(|block| {
+            block.rows.iter().any(|row| {
+                let n = vm.prog.interner.name(row.name);
+                n == af::SLEEP_CKPT
+                    || n == af::SELECT_CKPT
+                    || n == af::SELECT_ALL_CKPT
+                    || n == af::COMPLETER_CKPT
+            })
         })
-        .map(|i| i as u32)
-        .ok_or_else(|| {
-            Trap::new(
-                TrapKind::Invalid,
-                format!("async engine: `{name}` was not minted — the surface was never compiled"),
-            )
-        })
+    });
+    if let Some(s) = surface {
+        if let Some(block) = blocks[s].as_ref() {
+            for (local, row) in block.rows.iter().enumerate() {
+                if matches(row) {
+                    return Ok(TypeId::pack(s as ScopeId, local as u32));
+                }
+            }
+        }
+    }
+    for (scope, block) in blocks.iter().enumerate() {
+        let Some(block) = block else { continue };
+        for (local, row) in block.rows.iter().enumerate() {
+            if matches(row) {
+                return Ok(TypeId::pack(scope as ScopeId, local as u32));
+            }
+        }
+    }
+    Err(Trap::new(
+        TrapKind::Invalid,
+        format!("async engine: `{name}` was not minted — the surface was never compiled"),
+    ))
 }
 
 /// Unbox a sealed rut value (an `opaque` param): the held slot. A
@@ -127,7 +160,7 @@ fn child_frame(vm: &Vm, child: Slot, what: &str) -> Result<Slot, Trap> {
 
 /// A frame's answer-lane type (field 4's declared type — the composite
 /// for the competition frames, the fn's return for a woven frame).
-fn answer_ty_of(vm: &Vm, frame_ty: u32) -> Result<u32, Trap> {
+fn answer_ty_of(vm: &Vm, frame_ty: TypeId) -> Result<TypeId, Trap> {
     match vm.prog.types.kind(frame_ty) {
         // a frame is a record cell — Struct | AsyncFrame share the read
         // (every caller passes an AsyncFrame row)
@@ -180,7 +213,7 @@ fn cancel_child(vm: &mut Vm, child: Slot) {
 /// record literal would — a cell-repr payload retains its handle, a
 /// primitive copies its bits. The minted box's reference transfers to
 /// the caller. A non-nullable field stores raw.
-fn box_answer_for_field(vm: &Vm, field_ty: u32, raw: Slot) -> Result<Slot, Trap> {
+fn box_answer_for_field(vm: &Vm, field_ty: TypeId, raw: Slot) -> Result<Slot, Trap> {
     let rut_ir::types::TyKind::Opt { elem } = vm.prog.types.kind(field_ty) else {
         return Ok(raw);
     };
@@ -209,7 +242,7 @@ fn settle_select2(vm: &Vm, frame: Slot, idx: u32, winner: Slot) -> Result<(), Tr
             return Err(Trap::new(
                 TrapKind::Invalid,
                 "async engine: the select answer lane is not a record",
-            ))
+            ));
         }
     };
     let either2 = vm.alloc_zeroed_record(composite, field_ty.0)?;
@@ -260,7 +293,7 @@ fn mint_select2(vm: &Vm, a: Slot, b: Slot) -> Result<OpaqueRef, Trap> {
             return Err(Trap::new(
                 TrapKind::Invalid,
                 "async engine: the select frame type is not a record",
-            ))
+            ));
         }
     };
     let frame = vm.alloc_zeroed_record(frame_ty, nfields)?;
@@ -576,6 +609,7 @@ pub fn pkg() -> HostPkg {
     // `?`-aware element spelling (`mk_future_inst`'s `elem_spelling`).
     rut_vm::pkg_fn!(pkg, "__completer", (u32,) -> OpaqueRef,
     |vm: &mut Vm, ty: u32| {
+        let ty = TypeId::from_bits(ty);
         let t_ans = vm.prog.type_name(ty).to_string();
         let struct_ans = answer_spelling(vm, ty);
         let frame_ty = find_ty(vm, &format!("{}{}>", af::COMPLETER_FRAME_PREFIX, t_ans))?;
@@ -652,7 +686,7 @@ fn settle_select_all(vm: &Vm, frame: Slot, idx: u32, winner: Slot) -> Result<(),
             return Err(Trap::new(
                 TrapKind::Invalid,
                 "async engine: the select-all answer lane is not a record",
-            ))
+            ));
         }
     };
     let tuple = vm.alloc_zeroed_record(composite, nfields)?;

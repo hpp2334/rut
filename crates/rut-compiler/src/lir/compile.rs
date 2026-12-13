@@ -400,7 +400,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // this fallback Ret is the dead tail the diagnostics reject
         c.emit(Op::Ret { val: None }, 0);
         c.resolve_labels();
-        let (code, spans) = sroa::run(c.code, c.spans, &mut c.pools, &c.ctx.disposal_dense_set());
+        let (code, spans) = sroa::run(c.code, c.spans, &mut c.pools, &c.ctx.disposal_set());
         let (code, spans, pools) = peephole::run(code, spans, c.pools, &c.ctx.types, &c.regs);
         let Pools { argv, labels, .. } = pools;
         let regs = c.regs;
@@ -600,7 +600,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             );
         }
         c.resolve_labels();
-        let (code, spans) = sroa::run(c.code, c.spans, &mut c.pools, &c.ctx.disposal_dense_set());
+        let (code, spans) = sroa::run(c.code, c.spans, &mut c.pools, &c.ctx.disposal_set());
         let (code, spans, pools) = peephole::run(code, spans, c.pools, &c.ctx.types, &c.regs);
         let Pools { argv, labels, .. } = pools;
         let regs = c.regs;

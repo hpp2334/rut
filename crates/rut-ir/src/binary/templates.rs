@@ -1,7 +1,9 @@
 use super::cursor::{Dec, Enc};
+use super::exports::bound_ty;
+use crate::id::ScopeId;
 use crate::program::{ModuleExports, Program, TemplateKind, TemplateRow, TemplateStub};
 use crate::sym::{IdentId, Interner};
-use crate::types::{TypeId, TypeTable};
+use crate::types::TypeId;
 
 /// The templates section (v22) — the encode side of [`decode_templates`]:
 /// the window's first fid and END, the index rows, the stubs.
@@ -54,7 +56,7 @@ pub(super) fn encode_templates(e: &mut Enc, prog: &Program) {
     e.u32(prog.template_stubs.len() as u32);
     for s in &prog.template_stubs {
         e.u32(s.fid);
-        e.u32(s.param);
+        e.u32(s.param.as_bits());
         e.u32(s.member.0);
     }
 }
@@ -91,32 +93,13 @@ pub(super) fn decode_templates(
     };
     // placeholder rows live in the exporter's carried blocks — the same
     // law the exports' type ids speak (boot passes, everything else
-    // must land inside a carried scope block)
-    let ntypes = exports.types.len();
-    let ty = |t: TypeId| -> Result<(), String> {
-        let scope = crate::scope_of(t);
-        if scope == crate::id::BOOT_SCOPE {
-            if (t as usize) < TypeTable::boot().types.len() {
-                return Ok(());
-            }
-            return Err(format!("bad template type id {t} (outside the boot table)"));
-        }
-        match exports.scope_blocks.iter().find(|&&(b, _)| b == scope) {
-            Some(&(_, off)) => {
-                let dense = off as u64 + crate::local_of(t) as u64;
-                if dense < ntypes as u64 {
-                    Ok(())
-                } else {
-                    Err(format!(
-                        "bad template type id {t} (outside scope {scope}'s block)"
-                    ))
-                }
-            }
-            None => Err(format!(
-                "bad template type id {t} (no carried block for scope {scope})"
-            )),
-        }
-    };
+    // must land inside a carried block), through THE validator shape
+    let blocks: Vec<(ScopeId, u32)> = exports
+        .type_blocks
+        .iter()
+        .map(|&(s, ref rows)| (s, rows.len() as u32))
+        .collect();
+    let ty = |t: TypeId| bound_ty(t, &blocks, "bad template type id ");
     let n = d.u32()? as usize;
     let mut rows = Vec::with_capacity(n);
     for _ in 0..n {
@@ -162,7 +145,7 @@ pub(super) fn decode_templates(
                 "bad template stub (fid {sfid} outside the template window [{first}, {funcs_len}))"
             ));
         }
-        let param = d.u32()?;
+        let param = TypeId::from_bits(d.u32()?);
         ty(param)?;
         let member = name(IdentId(d.u32()?))?;
         stubs.push(TemplateStub {

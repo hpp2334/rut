@@ -51,7 +51,7 @@ impl Vm {
     /// The map type id names `K`/`V`; `V = nil` is the unit map.
     fn nat_table_new(&mut self, args: &[Reg], dst: Option<Reg>) -> Result<(), Trap> {
         let cap = unsafe { self.reg(args[0]).i }.clamp(0, i32::MAX as i64) as i32;
-        let ty = unsafe { self.reg(args[1]).i } as u32;
+        let ty = TypeId::from_bits(unsafe { self.reg(args[1]).i } as u32);
         let (key, val) = match self.prog.types.kind(ty) {
             TyKind::Map { key, val } => (*key, *val),
             _ => {
@@ -158,7 +158,7 @@ impl Vm {
         args: &[Reg],
         dst: Option<Reg>,
     ) -> Result<(), Trap> {
-        let tuple_ty = unsafe { self.reg(args[0]).i } as u32;
+        let tuple_ty = TypeId::from_bits(unsafe { self.reg(args[0]).i } as u32);
         let (key_ty, val_ty, table) = map_parts(self.reg(recv.unwrap()))?;
         let snapshot = table.borrow().iter_snapshot();
         let mut records = Vec::with_capacity(snapshot.len());

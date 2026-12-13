@@ -216,7 +216,9 @@ impl Vm {
         // drops the array's reference at cell death. Opt-prim stores are
         // never ref-typed, and `alloc_array`'s Opt arm still declines the
         // incoming references.
-        if elem != TY_ANY && self.image.type_repr[elem as usize].is_ref() {
+        if elem != TY_ANY
+            && self.image.type_repr[elem.scope_id() as usize][elem.local_id() as usize].is_ref()
+        {
             for &e in elems {
                 let v = self.cur_regs[e as usize];
                 self.heap.retain(v);

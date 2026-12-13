@@ -1,7 +1,7 @@
 use super::kind::TyKind;
 use super::table::TypeTable;
 
-pub type TypeId = u32;
+pub use crate::id::TypeId;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PrimTy {

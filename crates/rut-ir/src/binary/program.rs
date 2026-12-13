@@ -5,11 +5,12 @@ use super::op_decode::decode_op;
 use super::op_encode::encode_op;
 use super::templates::{decode_templates, encode_templates};
 use super::version::{MAGIC, VERSION};
+use crate::id::ScopeId;
 use crate::program::{
     ConstVal, FuncCode, IfaceDesc, IfaceMethod, InstFn, InstFnKind, InstTy, Program,
 };
 use crate::sym::{IdentId, Interner};
-use crate::types::{RutType, TypeTable};
+use crate::types::{Block, RutType, TypeId, TypeTable};
 
 // ---- encoding ----
 
@@ -28,11 +29,26 @@ pub fn encode(prog: &Program) -> Vec<u8> {
         e.str(n);
     }
 
-    // types
-    e.u32(prog.types.types.len() as u32);
-    for t in &prog.types.types {
-        e.u32(t.name.0);
-        encode_kind(&mut e, &t.kind);
+    // types: the scope blocks (the v41 id law) — `u32 nblocks`, then
+    // per block `u32 scope; u32 nrows; <rows>`; the boot block is
+    // included (scope 0, self-describing). A hole (a scope the table
+    // never mounted) encodes as nothing — decode rebuilds the None
+    // gaps between mounted scopes.
+    let mounted: Vec<(u32, &[RutType])> = prog
+        .types
+        .blocks
+        .iter()
+        .enumerate()
+        .filter_map(|(s, b)| b.as_ref().map(|b| (s as u32, b.rows.as_slice())))
+        .collect();
+    e.u32(mounted.len() as u32);
+    for (s, rows) in &mounted {
+        e.u32(*s);
+        e.u32(rows.len() as u32);
+        for t in rows.iter() {
+            e.u32(t.name.0);
+            encode_kind(&mut e, &t.kind);
+        }
     }
     // ifaces
     e.u32(prog.ifaces.len() as u32);
@@ -42,7 +58,7 @@ pub fn encode(prog: &Program) -> Vec<u8> {
         for m in &t.methods {
             e.u32(m.name.0);
             e.tys(&m.params);
-            e.u32(m.ret);
+            e.u32(m.ret.as_bits());
             e.u8(m.is_async as u8);
         }
     }
@@ -55,25 +71,26 @@ pub fn encode(prog: &Program) -> Vec<u8> {
     // declared-conformance pairs (v29): (type, interface instantiation)
     e.u32(prog.type_impls.len() as u32);
     for &(ty, iface) in &prog.type_impls {
-        e.u32(ty);
+        e.u32(ty.as_bits());
         e.u32(iface);
     }
-    // vtables: entries as (ty, [(slot, func)])
-    let vt_entries: Vec<(u32, Vec<(u32, u32)>)> = prog
-        .vtables
-        .iter()
-        .enumerate()
-        .filter(|(_, vt)| vt.iter().any(|f| f.is_some()))
-        .map(|(ty, vt)| {
-            (
-                ty as u32,
-                vt.iter()
-                    .enumerate()
-                    .filter_map(|(s, f)| f.map(|f| (s as u32, f)))
-                    .collect(),
-            )
-        })
-        .collect();
+    // vtables: entries as (ty, [(slot, func)]) — the wire keeps the row
+    // shape (v15); only the in-memory layout nests by scope (the v41 id
+    // law), so a row spells its type id as the packed bits.
+    let mut vt_entries: Vec<(u32, Vec<(u32, u32)>)> = Vec::new();
+    for (s, per_ty) in prog.vtables.iter().enumerate() {
+        for (l, vt) in per_ty.iter().enumerate() {
+            if !vt.iter().any(|f| f.is_some()) {
+                continue;
+            }
+            let slots: Vec<(u32, u32)> = vt
+                .iter()
+                .enumerate()
+                .filter_map(|(slot, f)| f.map(|f| (slot as u32, f)))
+                .collect();
+            vt_entries.push((TypeId::pack(s as ScopeId, l as u32).as_bits(), slots));
+        }
+    }
     e.u32(vt_entries.len() as u32);
     for (ty, slots) in &vt_entries {
         e.u32(*ty);
@@ -84,13 +101,15 @@ pub fn encode(prog: &Program) -> Vec<u8> {
         }
     }
     // disposal rows: entries as (ty, func) — the None majority is
-    // implied (the decode rebuilds it)
-    let disp_entries: Vec<(u32, u32)> = prog
-        .disposal_impls
-        .iter()
-        .enumerate()
-        .filter_map(|(ty, f)| f.map(|f| (ty as u32, f)))
-        .collect();
+    // implied (the decode rebuilds it); the same nested-by-scope law.
+    let mut disp_entries: Vec<(u32, u32)> = Vec::new();
+    for (s, per_ty) in prog.disposal_impls.iter().enumerate() {
+        for (l, f) in per_ty.iter().enumerate() {
+            if let Some(f) = f {
+                disp_entries.push((TypeId::pack(s as ScopeId, l as u32).as_bits(), *f));
+            }
+        }
+    }
     e.u32(disp_entries.len() as u32);
     for (ty, f) in &disp_entries {
         e.u32(*ty);
@@ -118,7 +137,7 @@ pub fn encode(prog: &Program) -> Vec<u8> {
             }
             ConstVal::TypeId(t) => {
                 e.u8(5);
-                e.u32(*t);
+                e.u32(t.as_bits());
             }
         }
     }
@@ -127,7 +146,7 @@ pub fn encode(prog: &Program) -> Vec<u8> {
     for f in &prog.funcs {
         e.u32(f.name.0);
         e.tys(&f.params);
-        e.u32(f.ret);
+        e.u32(f.ret.as_bits());
         e.u32(f.n_captures);
         e.tys(&f.regs);
         e.u16s(&f.argv);
@@ -166,7 +185,7 @@ pub fn encode(prog: &Program) -> Vec<u8> {
         e.u32(r.owner.0);
         e.u32(r.decl.0);
         e.tys(&r.args);
-        e.u32(r.ty);
+        e.u32(r.ty.as_bits());
     }
     e.u32(prog.inst_fns.len() as u32);
     for r in &prog.inst_fns {
@@ -233,13 +252,34 @@ pub fn decode(bytes: &[u8]) -> Result<Program, String> {
         interner.intern(&d.str()?);
     }
     let interned = |d: &mut Dec| -> Result<IdentId, String> { Ok(IdentId(d.u32()?)) };
-    let ntypes = d.u32()? as usize;
+    // types: the scope blocks (the v41 id law) — `u32 nblocks`, per
+    // block `u32 scope; u32 nrows; <rows>`. Gaps between mounted scopes
+    // rebuild as None holes; a duplicate scope is a malformed table.
+    let nblocks = d.u32()? as usize;
     let mut types = TypeTable::default();
-    types.types.reserve(ntypes);
-    for _ in 0..ntypes {
-        let tname = interned(&mut d)?;
-        let kind = decode_kind(&mut d)?;
-        types.types.push(RutType { name: tname, kind });
+    for _ in 0..nblocks {
+        let scope = d.u32()?;
+        if scope > crate::id::MAX_SCOPE {
+            return Err(format!(
+                "bad type block (scope {scope} exceeds the scope budget {})",
+                crate::id::MAX_SCOPE
+            ));
+        }
+        let nrows = d.u32()? as usize;
+        let mut rows = Vec::with_capacity(nrows);
+        for _ in 0..nrows {
+            let tname = interned(&mut d)?;
+            let kind = decode_kind(&mut d)?;
+            rows.push(RutType { name: tname, kind });
+        }
+        let i = scope as usize;
+        if types.blocks.len() <= i {
+            types.blocks.resize_with(i + 1, || None);
+        }
+        if types.blocks[i].is_some() {
+            return Err(format!("bad type block (scope {scope} appears twice)"));
+        }
+        types.blocks[i] = Some(Block { rows, seed: false });
     }
     let ntraits = d.u32()? as usize;
     let mut ifaces = Vec::with_capacity(ntraits);
@@ -250,7 +290,7 @@ pub fn decode(bytes: &[u8]) -> Result<Program, String> {
         for _ in 0..nmethods {
             let mname = interned(&mut d)?;
             let params = d.tys()?;
-            let ret = d.u32()?;
+            let ret = TypeId::from_bits(d.u32()?);
             let is_async = d.u8()? != 0;
             methods.push(IfaceMethod {
                 name: mname,
@@ -275,33 +315,79 @@ pub fn decode(bytes: &[u8]) -> Result<Program, String> {
     let npairs = d.u32()? as usize;
     let mut type_impls = Vec::with_capacity(npairs);
     for _ in 0..npairs {
-        let ty = d.u32()?;
+        let ty = TypeId::from_bits(d.u32()?);
         let iface = d.u32()?;
         type_impls.push((ty, iface));
     }
     let nvt = d.u32()? as usize;
-    let mut vtables = vec![Vec::new(); types.types.len()];
+    // per-scope vtables (the v41 id law): scope → type local → slot →
+    // func, sized from the blocks just decoded (every mounted row gets
+    // a slot row of Nones). A row key naming no mounted block is a
+    // malformed table — the same bounds the exports' ids speak, spelled
+    // against the program's own blocks.
+    let mut vtables: Vec<Vec<Vec<Option<u32>>>> = types
+        .blocks
+        .iter()
+        .map(|b| vec![vec![None; iface_slots.len()]; b.as_ref().map_or(0, |b| b.rows.len())])
+        .collect();
     for _ in 0..nvt {
-        let ty = d.u32()? as usize;
+        let t = TypeId::from_bits(d.u32()?);
         let n = d.u32()? as usize;
         let mut vt = vec![None; iface_slots.len()];
         for _ in 0..n {
             let s = d.u32()? as usize;
             let f = d.u32()?;
-            vt[s] = Some(f);
+            let Some(slot) = vt.get_mut(s) else {
+                return Err(format!(
+                    "bad vtable row: slot {s} outside the iface-slot table"
+                ));
+            };
+            *slot = Some(f);
         }
-        vtables[ty] = vt;
+        let (scope, local) = (t.scope_id() as usize, t.local_id() as usize);
+        match types.blocks.get(scope).and_then(|b| b.as_ref()) {
+            Some(b) if local < b.rows.len() => vtables[scope][local] = vt,
+            Some(_) => {
+                return Err(format!(
+                    "bad vtable row: type id {t} (outside scope {}'s block)",
+                    t.scope_id()
+                ))
+            }
+            None => {
+                return Err(format!(
+                    "bad vtable row: type id {t} (no carried block for scope {})",
+                    t.scope_id()
+                ))
+            }
+        }
     }
-    // disposal rows: entries as (ty, func); every unnamed type is None
+    // disposal rows: entries as (ty, func); every unnamed type is None.
+    // Same nested law, same block bounds.
     let ndisp = d.u32()? as usize;
-    let mut disposal_impls = vec![None; types.types.len()];
+    let mut disposal_impls: Vec<Vec<Option<u32>>> = types
+        .blocks
+        .iter()
+        .map(|b| vec![None; b.as_ref().map_or(0, |b| b.rows.len())])
+        .collect();
     for _ in 0..ndisp {
-        let ty = d.u32()? as usize;
+        let t = TypeId::from_bits(d.u32()?);
         let f = d.u32()?;
-        let Some(row) = disposal_impls.get_mut(ty) else {
-            return Err(format!("bad disposal row (type {ty})"));
-        };
-        *row = Some(f);
+        let (scope, local) = (t.scope_id() as usize, t.local_id() as usize);
+        match types.blocks.get(scope).and_then(|b| b.as_ref()) {
+            Some(b) if local < b.rows.len() => disposal_impls[scope][local] = Some(f),
+            Some(_) => {
+                return Err(format!(
+                    "bad disposal row: type id {t} (outside scope {}'s block)",
+                    t.scope_id()
+                ))
+            }
+            None => {
+                return Err(format!(
+                    "bad disposal row: type id {t} (no carried block for scope {})",
+                    t.scope_id()
+                ))
+            }
+        }
     }
     let nconsts = d.u32()? as usize;
     let mut consts = Vec::with_capacity(nconsts);
@@ -311,7 +397,7 @@ pub fn decode(bytes: &[u8]) -> Result<Program, String> {
             1 => ConstVal::F64(d.f64()?),
             2 => ConstVal::Bool(d.u8()? != 0),
             4 => ConstVal::Str(d.str()?),
-            5 => ConstVal::TypeId(d.u32()?),
+            5 => ConstVal::TypeId(TypeId::from_bits(d.u32()?)),
             t => return Err(format!("bad const tag {t}")),
         });
     }
@@ -320,7 +406,7 @@ pub fn decode(bytes: &[u8]) -> Result<Program, String> {
     for _ in 0..nfuncs {
         let fname = interned(&mut d)?;
         let params = d.tys()?;
-        let ret = d.u32()?;
+        let ret = TypeId::from_bits(d.u32()?);
         let n_captures = d.u32()?;
         let regs = d.tys()?;
         let argv = d.u16s()?;
@@ -392,7 +478,7 @@ pub fn decode(bytes: &[u8]) -> Result<Program, String> {
         let owner = interned(&mut d)?;
         let decl = interned(&mut d)?;
         let args = d.tys()?;
-        let ty = d.u32()?;
+        let ty = TypeId::from_bits(d.u32()?);
         inst_types.push(InstTy {
             owner,
             decl,

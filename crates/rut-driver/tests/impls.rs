@@ -380,14 +380,29 @@ fn struct_vtable_fill_survives_the_link() {
         .position(|t| linked.name_of(t.name) == "Num")
         .expect("one global Num") as u32;
     let slot = linked.slot_of(gid, 0).expect("global slot");
-    let wi_ty = (0..linked.types.types.len() as u32)
-        .find(|&i| linked.type_name(i) == "WI")
-        .expect("WI in the global table") as usize;
-    let fill = linked.vtables[wi_ty][slot as usize];
+    // the `(scope, block) → (local, row)` walk; a row's id IS its
+    // `TypeId::pack(scope, local)` pair
+    let wi_ty = linked
+        .types
+        .blocks
+        .iter()
+        .enumerate()
+        .find_map(|(s, b)| {
+            let block = b.as_ref()?;
+            block
+                .rows
+                .iter()
+                .enumerate()
+                .find(|(_, row)| linked.interner.name(row.name) == "WI")
+                .map(move |(l, _)| rut_ir::types::TypeId::pack(s as u16, l as u32))
+        })
+        .expect("WI in the global table");
+    let (s, l) = (wi_ty.scope_id() as usize, wi_ty.local_id() as usize);
+    let fill = linked.vtables[s][l][slot as usize];
     assert!(
         fill.is_some(),
         "WI's vtable row must carry the dep's member: {:?}",
-        linked.vtables[wi_ty]
+        linked.vtables[s][l]
     );
     let fname = linked.name_of(linked.funcs[fill.unwrap() as usize].name);
     assert!(fname.contains("m"), "the fill names the member: {fname}");

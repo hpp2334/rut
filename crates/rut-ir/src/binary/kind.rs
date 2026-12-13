@@ -1,6 +1,6 @@
 use super::cursor::{Dec, Enc};
 use crate::sym::IdentId;
-use crate::types::{FieldInfo, FieldVis, PrimTy, TyKind};
+use crate::types::{FieldInfo, FieldVis, PrimTy, TyKind, TypeId};
 
 pub(super) fn encode_kind(e: &mut Enc, k: &TyKind) {
     match k {
@@ -25,12 +25,12 @@ pub(super) fn encode_kind(e: &mut Enc, k: &TyKind) {
         TyKind::Bytes => e.u8(12),
         TyKind::Array { elem } => {
             e.u8(4);
-            e.u32(*elem);
+            e.u32(elem.as_bits());
         }
         TyKind::Map { key, val } => {
             e.u8(20);
-            e.u32(*key);
-            e.u32(*val);
+            e.u32(key.as_bits());
+            e.u32(val.as_bits());
         }
         TyKind::Enum { members } => {
             e.u8(5);
@@ -45,7 +45,7 @@ pub(super) fn encode_kind(e: &mut Enc, k: &TyKind) {
             e.u32(fields.len() as u32);
             for f in fields {
                 e.u32(f.name.0);
-                e.u32(f.ty);
+                e.u32(f.ty.as_bits());
                 e.u8(f.vis.tag());
                 e.u8(f.is_const as u8);
             }
@@ -58,7 +58,7 @@ pub(super) fn encode_kind(e: &mut Enc, k: &TyKind) {
             e.u32(fields.len() as u32);
             for f in fields {
                 e.u32(f.name.0);
-                e.u32(f.ty);
+                e.u32(f.ty.as_bits());
                 e.u8(f.vis.tag());
                 e.u8(f.is_const as u8);
             }
@@ -71,11 +71,11 @@ pub(super) fn encode_kind(e: &mut Enc, k: &TyKind) {
         TyKind::Fn { params, ret } => {
             e.u8(11);
             e.tys(params);
-            e.u32(*ret);
+            e.u32(ret.as_bits());
         }
         TyKind::Opt { elem } => {
             e.u8(13);
-            e.u32(*elem);
+            e.u32(elem.as_bits());
         }
         // the poison type (the tykind-err lane): a CLEAN compile never
         // mints `Err`, so this arm never fires on real artifacts — it
@@ -104,10 +104,12 @@ pub(super) fn decode_kind(d: &mut Dec) -> Result<TyKind, String> {
         }),
         2 => TyKind::Str,
         12 => TyKind::Bytes,
-        4 => TyKind::Array { elem: d.u32()? },
+        4 => TyKind::Array {
+            elem: TypeId::from_bits(d.u32()?),
+        },
         20 => TyKind::Map {
-            key: d.u32()?,
-            val: d.u32()?,
+            key: TypeId::from_bits(d.u32()?),
+            val: TypeId::from_bits(d.u32()?),
         },
         5 => {
             let n = d.u32()? as usize;
@@ -124,7 +126,7 @@ pub(super) fn decode_kind(d: &mut Dec) -> Result<TyKind, String> {
             let mut fields = Vec::with_capacity(n);
             for _ in 0..n {
                 let name = IdentId(d.u32()?);
-                let ty = d.u32()?;
+                let ty = TypeId::from_bits(d.u32()?);
                 let vis = FieldVis::from_tag(d.u8()?)
                     .ok_or_else(|| "bad field vis tag (under a Struct row)".to_string())?;
                 let is_const = match d.u8()? {
@@ -153,7 +155,7 @@ pub(super) fn decode_kind(d: &mut Dec) -> Result<TyKind, String> {
             let mut fields = Vec::with_capacity(n);
             for _ in 0..n {
                 let name = IdentId(d.u32()?);
-                let ty = d.u32()?;
+                let ty = TypeId::from_bits(d.u32()?);
                 let vis = FieldVis::from_tag(d.u8()?)
                     .ok_or_else(|| "bad field vis tag (under an AsyncFrame row)".to_string())?;
                 let is_const = match d.u8()? {
@@ -174,10 +176,12 @@ pub(super) fn decode_kind(d: &mut Dec) -> Result<TyKind, String> {
         10 => TyKind::Opaque,
         11 => {
             let params = d.tys()?;
-            let ret = d.u32()?;
+            let ret = TypeId::from_bits(d.u32()?);
             TyKind::Fn { params, ret }
         }
-        13 => TyKind::Opt { elem: d.u32()? },
+        13 => TyKind::Opt {
+            elem: TypeId::from_bits(d.u32()?),
+        },
         // the poison type (the tykind-err lane) — see `encode_kind`'s arm
         19 => TyKind::Err,
         t => return Err(format!("bad type kind tag {t}")),

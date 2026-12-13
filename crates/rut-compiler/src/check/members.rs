@@ -170,7 +170,8 @@ impl<'a> Ctx<'a> {
             // spelling resolves while sibling decls' impl lists are still
             // unrecorded — substitute HERE, so the declared table is
             // complete by the time `build_vtables` walks it. The walk is
-            // sorted on the dense row id: the substitution (and the
+            // sorted on the type id (the packed `(scope, local)` bits —
+            // the same order the flat row id gave): the substitution (and the
             // interface interning it mints) stays deterministic;
             // `record_type_impl` excludes the template row itself.
             let impls = resolved.clone();
@@ -181,7 +182,7 @@ impl<'a> Ctx<'a> {
                 .filter(|((n, _), _)| *n == name)
                 .map(|((_, args), &ty)| (ty, args.clone()))
                 .collect();
-            minted.sort_by_key(|&(ty, _)| self.types.dense(ty));
+            minted.sort_by_key(|&(ty, _)| ty);
             for (ty, args) in minted {
                 let env = self.impl_env(&generics, &args);
                 for id in self.subst_impl_rows(&impls, &env) {

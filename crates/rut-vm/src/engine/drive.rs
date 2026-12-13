@@ -255,8 +255,9 @@ impl Vm {
             .find_map(|&slot| {
                 self.prog
                     .vtables
-                    .get(ty as usize)
-                    .and_then(|v| v.get(slot as usize))
+                    .get(ty.scope_id() as usize)
+                    .and_then(|rows| rows.get(ty.local_id() as usize))
+                    .and_then(|row| row.get(slot as usize))
                     .copied()
                     .flatten()
             })
@@ -289,7 +290,7 @@ impl Vm {
             const INLINE_ARITY: usize = 8;
             let mut snapshot = [Slot::null(); INLINE_ARITY];
             for (i, &s) in [fut, cx].iter().enumerate() {
-                let ty = params.get(i).copied().unwrap_or(0);
+                let ty = params.get(i).copied().unwrap_or(TypeId::from_bits(0));
                 snapshot[i] = s;
                 if self.is_ref(ty) {
                     self.heap.retain(s);
@@ -297,7 +298,7 @@ impl Vm {
             }
             let _ = (host.code)(self, &snapshot[..2], host.ctx);
             for (i, &s) in [fut, cx].iter().enumerate() {
-                if self.is_ref(params.get(i).copied().unwrap_or(0)) {
+                if self.is_ref(params.get(i).copied().unwrap_or(TypeId::from_bits(0))) {
                     self.heap.release(s);
                 }
             }
@@ -439,7 +440,7 @@ impl Vm {
     /// a double park on the same future a no-op — the disclosed v1
     /// misuse, not a leak — and keeps the poll spin's own re-walk from
     /// duplicating the entry it is still holding).
-    fn note_host_park(&mut self, ty: u32, fut: Slot) {
+    fn note_host_park(&mut self, ty: TypeId, fut: Slot) {
         if !matches!(
             self.prog.types.kind(ty),
             TyKind::AsyncFrame { host: true, .. }

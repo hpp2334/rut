@@ -132,9 +132,26 @@ fn uses_and_links_a_type() {
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let linked = out.program.expect("linked program");
-    // the used type made it into the global table once
-    let point_ids: Vec<u32> = (0..linked.types.types.len() as u32)
-        .filter(|&i| linked.type_name(i) == "Point")
+    // the used type made it into the global table once — the
+    // `(scope, block) → (local, row)` walk, ids minted as
+    // `TypeId::pack(scope, local)` pairs
+    let point_ids: Vec<rut_ir::types::TypeId> = linked
+        .types
+        .blocks
+        .iter()
+        .enumerate()
+        .filter_map(|(s, b)| {
+            let block = b.as_ref()?;
+            Some(
+                block
+                    .rows
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, row)| linked.interner.name(row.name) == "Point")
+                    .map(move |(l, _)| rut_ir::types::TypeId::pack(s as u16, l as u32)),
+            )
+        })
+        .flatten()
         .collect();
     assert_eq!(point_ids.len(), 1, "Point appears exactly once");
     let point = point_ids[0];
@@ -176,14 +193,29 @@ fn binary_round_trips_the_whole_exports() {
     let p = out.program.expect("linked program");
     assert!(
         p.funcs.iter().any(|f| p.name_of(f.name) == "area")
-            && (0..p.types.types.len() as u32).any(|i| p.type_name(i) == "Point"),
+            && p.types
+                .blocks
+                .iter()
+                .flatten()
+                .flat_map(|b| b.rows.iter())
+                .any(|row| p.interner.name(row.name) == "Point"),
         "the linked world carries geo's members"
     );
     let back = rut_ir::binary::decode(&rut_ir::binary::encode(&p)).expect("decode");
     assert_eq!(back.funcs.len(), p.funcs.len(), "every fn rides");
     assert_eq!(
-        back.types.types.len(),
-        p.types.types.len(),
+        back.types
+            .blocks
+            .iter()
+            .flatten()
+            .map(|b| b.rows.len())
+            .sum::<usize>(),
+        p.types
+            .blocks
+            .iter()
+            .flatten()
+            .map(|b| b.rows.len())
+            .sum::<usize>(),
         "every type row rides"
     );
 }
@@ -288,8 +320,13 @@ fn graph_threads_a_type_through_a_chain() {
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let p = out.program.expect("linked program");
-    let points = (0..p.types.types.len() as u32)
-        .filter(|&i| p.type_name(i) == "Point")
+    let points = p
+        .types
+        .blocks
+        .iter()
+        .flatten()
+        .flat_map(|b| b.rows.iter())
+        .filter(|row| p.interner.name(row.name) == "Point")
         .count();
     assert_eq!(
         points, 1,
@@ -320,8 +357,10 @@ fn gen_module_source_compiles() {
     let p = out.program.expect("program");
     assert_eq!(
         p.types
-            .types
+            .blocks
             .iter()
+            .flatten()
+            .flat_map(|b| b.rows.iter())
             .filter(|t| p.name_of(t.name) == "Box<i32>")
             .count(),
         1
@@ -450,7 +489,7 @@ fn consumer_uses_gen_box() {
                 && p.interner.name(r.decl) == "Box"
                 && r.args.iter().all(|&a| p.type_name(a) == "i32")
         })
-        .map(|r| r.ty)
+        .map(|r| r.ty.as_bits())
         .collect();
     tys.sort();
     tys.dedup();

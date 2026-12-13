@@ -94,9 +94,11 @@ fn the_compiled_intrinsic_type_carries_one_private_opaque_slot() {
     let p = builtin_program();
     let row = p
         .types
-        .types
+        .blocks
         .iter()
-        .find(|t| name_of(&p, t.name) == "RunContext")
+        .flatten()
+        .flat_map(|b| b.rows.iter())
+        .find(|row| name_of(&p, row.name) == "RunContext")
         .expect("the compiled RunContext row");
     let TyKind::Struct { fields } = &row.kind else {
         panic!("RunContext is a data row: {:?}", row.kind);

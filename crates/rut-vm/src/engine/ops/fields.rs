@@ -200,7 +200,7 @@ impl Vm {
         let c = self.heap.alloc_record_zeroed(ty, vals.len())?;
         if let CellData::Record { fields } = &cell_of(c).data {
             let mut fb = fields.borrow_mut();
-            for &i in &self.image.data_ref_fields[ty as usize] {
+            for &i in &self.image.data_ref_fields[ty.scope_id() as usize][ty.local_id() as usize] {
                 let v = self.cur_regs[vals[i as usize] as usize];
                 self.heap.retain(v);
             }

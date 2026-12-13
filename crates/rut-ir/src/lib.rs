@@ -15,6 +15,6 @@ pub mod program;
 pub mod sym;
 pub mod types;
 
-pub use id::{local_of, pack, scope_of, ScopeId, BOOT_SCOPE};
+pub use id::{ScopeId, BOOT_SCOPE};
 pub use sym::{IdentId, Interner};
-pub use types::{PrimTy, RutType, TyKind, TypeId, TypeTable};
+pub use types::{Block, PrimTy, RutType, TyKind, TypeId, TypeTable, BOOT_LEN};

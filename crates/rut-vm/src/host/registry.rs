@@ -33,7 +33,7 @@ pub struct HostSig {
 
 impl HostSig {
     pub const fn new(tys: &[TypeId], ret: TypeId) -> HostSig {
-        let mut a = [0; 8];
+        let mut a = [TypeId::from_bits(0); 8];
         let mut i = 0;
         while i < tys.len() && i < 8 {
             a[i] = tys[i];

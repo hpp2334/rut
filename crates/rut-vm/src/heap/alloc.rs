@@ -233,7 +233,7 @@ impl Heap {
         let mut d = ArrData::new(ArrKind::U8, block, cap);
         d.len = b.len() as u32;
         self.mint(
-            0,
+            TypeId::from_bits(0),
             CellData::Array {
                 elem: rut_ir::types::TY_U8,
                 items: RefCell::new(d),
@@ -272,7 +272,7 @@ impl Heap {
         }
         let bytes = (n as u64) * w as u64;
         self.mint(
-            0,
+            TypeId::from_bits(0),
             CellData::Array {
                 elem,
                 items: RefCell::new(d),
@@ -311,7 +311,7 @@ impl Heap {
         }
         let bytes = (n as u64) * w as u64;
         self.mint(
-            0,
+            TypeId::from_bits(0),
             CellData::Array {
                 elem,
                 items: RefCell::new(d),
@@ -425,7 +425,11 @@ impl Heap {
 
     pub fn alloc_closure(&self, func: u32, captures: Vec<Slot>) -> Result<Slot, Trap> {
         let n = captures.len() as u64;
-        self.mint(0, CellData::Closure { func, captures }, n * 8)
+        self.mint(
+            TypeId::from_bits(0),
+            CellData::Closure { func, captures },
+            n * 8,
+        )
     }
 
     /// A `Weak<T>` side cell — the `builtin::weak_new` payload: the

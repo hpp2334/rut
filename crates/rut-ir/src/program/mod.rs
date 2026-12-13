@@ -39,14 +39,18 @@ pub struct Program {
     pub iface_slots: Vec<(u32, u32)>,
     /// the declared-conformance pairs: (type, interface instantiation),
     /// sorted. A type implements an interface only by being in this table.
+    /// The ids are the packed `(scope, local)` bits (the v41 id law).
     pub type_impls: Vec<(TypeId, u32)>,
-    /// per-type vtables: entry per type, mapping slot → func id
-    pub vtables: Vec<Vec<Option<u32>>>,
-    /// per-type disposal rows: entry per type, `Some(dispose func id)`
-    /// when the type implements `Disposal` — the release path's table
-    /// (the engine calls `dispose` at refcount zero; never a vtable
-    /// slot). Module-local ids pre-link, global after.
-    pub disposal_impls: Vec<Option<u32>>,
+    /// per-scope vtables (the v41 id law): scope → type local → slot →
+    /// func id — `vtables[t.scope_id()][t.local_id()]` is type `t`'s
+    /// table, one entry per row of the mounted block. A scope this
+    /// program never mounted carries an empty vec.
+    pub vtables: Vec<Vec<Vec<Option<u32>>>>,
+    /// per-scope disposal rows (the v41 id law): scope → type local →
+    /// `Some(dispose func id)` when the type implements `Disposal` —
+    /// the release path's table (the engine calls `dispose` at refcount
+    /// zero; never a vtable slot). Module-local ids pre-link, global after.
+    pub disposal_impls: Vec<Vec<Option<u32>>>,
     pub consts: Vec<ConstVal>,
     pub funcs: Vec<FuncCode>,
     /// the entry points: the `entry fn`s, as `(name, fn id)` — the

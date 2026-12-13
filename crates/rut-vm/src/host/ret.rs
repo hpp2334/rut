@@ -13,8 +13,8 @@
 
 use rut_ir::types::{PrimTy, TyKind, TypeId};
 use rut_ir::types::{
-    TY_BOOL, TY_BYTES, TY_F32, TY_F64, TY_I16, TY_I32, TY_I64, TY_I8, TY_NIL, TY_OPAQUE,
-    TY_OPT_BYTES, TY_OPT_OPAQUE, TY_OPT_STR, TY_STR, TY_U16, TY_U32, TY_U64, TY_U8,
+    HOST_BOX_TID, TY_BOOL, TY_BYTES, TY_F32, TY_F64, TY_I16, TY_I32, TY_I64, TY_I8, TY_NIL,
+    TY_OPAQUE, TY_OPT_BYTES, TY_OPT_OPAQUE, TY_OPT_STR, TY_STR, TY_U16, TY_U32, TY_U64, TY_U8,
 };
 
 use crate::engine::Vm;
@@ -27,13 +27,14 @@ use crate::host::Value;
 /// check catches an embedder passing the wrong Rust shape — a trap naming
 /// both sides, never UB.
 pub trait Ret: Sized {
-    /// the fixed boot type this Rust type binds against (`u32::MAX` when
-    /// the id is program-relative — tuples)
-    const TY: TypeId = u32::MAX;
+    /// the fixed boot type this Rust type binds against (the
+    /// `HOST_BOX_TID` sentinel — scope 4095, never mounted — when the
+    /// id is program-relative: tuples)
+    const TY: TypeId = HOST_BOX_TID;
     /// the boot `?T` answer row this type's option binds (the
-    /// legal-host-returns phase): `u32::MAX` — no lane, so `Option<Self>`
-    /// cannot cross back as a host-fn answer
-    const OPT_TY: TypeId = u32::MAX;
+    /// legal-host-returns phase): the `HOST_BOX_TID` sentinel — no
+    /// lane, so `Option<Self>` cannot cross back as a host-fn answer
+    const OPT_TY: TypeId = HOST_BOX_TID;
     /// a short Rust-side name for trap messages
     fn rust_name() -> &'static str;
     fn from_slot(vm: &Vm, slot: Slot, declared: TypeId) -> Result<Self, Trap>;
@@ -371,7 +372,7 @@ impl<T: Ret> Ret for Option<T> {
     }
     fn into_slot(self, vm: &mut Vm) -> Result<Slot, Trap> {
         let ty = Self::TY;
-        if ty == u32::MAX {
+        if ty == HOST_BOX_TID {
             return Err(Trap::new(
                 TrapKind::Invalid,
                 format!(

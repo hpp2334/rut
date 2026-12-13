@@ -514,10 +514,12 @@ fn stale_versions_reject_stale_artifacts() {
     // bool; v39 the export-row linkage byte — each row gains one
     // linkage byte at its tail (after `gated_origin`); v40 the kind
     // law — `TyKind::AsyncFrame` at kind tag 21, `Data` renamed
-    // `Struct`
+    // `Struct`; v41 the id law — the type table and the exports
+    // serialize as scope blocks, every id the packed `(scope, local)`
+    // u32
     let out = compiled("app_main", "entry fn main() -> i32 { return 4; }");
     let prog = out.program.expect("program");
     let bytes = rut_ir::binary::encode(&prog);
-    assert_eq!(&bytes[4..8], &40u32.to_le_bytes(), "the header carries v40");
+    assert_eq!(&bytes[4..8], &41u32.to_le_bytes(), "the header carries v41");
     assert!(rut_ir::binary::decode(&bytes).is_ok());
 }

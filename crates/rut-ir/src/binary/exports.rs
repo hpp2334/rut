@@ -5,10 +5,10 @@ use crate::program::{
     ExportedType, IfaceMethod, Linkage, ModuleExports, MARKER_DISPOSAL,
 };
 use crate::sym::{IdentId, Interner};
-use crate::types::{RutType, TypeId, TypeTable};
+use crate::types::{RutType, TypeId};
 
 /// The exports section (v16): funcs, consts, the carried
-/// type descriptors + scope blocks + type exports, fn generics,
+/// type blocks + type exports, fn generics,
 /// trait decls, the inherent-method rows, and the native rows with
 /// their ambient bits — in that wire order.
 /// A module's rows spell their module path qualified (`math::sqrt`,
@@ -26,7 +26,7 @@ pub(super) fn encode_exports(e: &mut Enc, s: &ModuleExports) {
     for f in &s.funcs {
         e.u32(f.name.0);
         e.tys(&f.params);
-        e.u32(f.ret);
+        e.u32(f.ret.as_bits());
         e.u32(f.local);
         // v27: the declaring unit's scope tag
         match f.scope {
@@ -57,21 +57,21 @@ pub(super) fn encode_exports(e: &mut Enc, s: &ModuleExports) {
     e.u32(s.consts.len() as u32);
     for c in &s.consts {
         e.u32(c.name.0);
-        e.u32(c.ty);
+        e.u32(c.ty.as_bits());
         e.u64(c.bits);
     }
-    // the carried non-boot type descriptors — the same kind encoding
-    // as the program's own table
-    e.u32(s.types.len() as u32);
-    for t in &s.types {
-        e.u32(t.name.0);
-        encode_kind(e, &t.kind);
-    }
-    // scope blocks: (scope, local offset inside the descriptors above)
-    e.u32(s.scope_blocks.len() as u32);
-    for &(scope, off) in &s.scope_blocks {
-        e.u16(scope);
-        e.u32(off);
+    // the carried non-boot type blocks (the v41 id law): one
+    // `(scope, rows)` pair per carried scope, the same shape the
+    // program's type table encodes — the exports carry blocks, not
+    // offsets; ids inside are packed with the exporter's scope
+    e.u32(s.type_blocks.len() as u32);
+    for (scope, rows) in &s.type_blocks {
+        e.u32(*scope as u32);
+        e.u32(rows.len() as u32);
+        for t in rows {
+            e.u32(t.name.0);
+            encode_kind(e, &t.kind);
+        }
     }
     // exported (pub) type names
     e.u32(s.type_exports.len() as u32);
@@ -103,7 +103,7 @@ pub(super) fn encode_exports(e: &mut Enc, s: &ModuleExports) {
         // v29: the head's crossable declared impl rows
         e.u32(t.impls.len() as u32);
         for imp in &t.impls {
-            e.u32(*imp);
+            e.u32(imp.as_bits());
         }
         // v38: the manifest gate's origin bit (a re-export of a gated
         // surface)
@@ -119,7 +119,7 @@ pub(super) fn encode_exports(e: &mut Enc, s: &ModuleExports) {
             e.u32(p.0);
         }
         e.tys(&g.args);
-        e.u32(g.ret);
+        e.u32(g.ret.as_bits());
         // v27: the declaring package's owner tag (re-export rows)
         match g.owner {
             Some(o) => {
@@ -142,7 +142,7 @@ pub(super) fn encode_exports(e: &mut Enc, s: &ModuleExports) {
         for m in &t.methods {
             e.u32(m.name.0);
             e.tys(&m.params);
-            e.u32(m.ret);
+            e.u32(m.ret.as_bits());
             e.u8(m.is_async as u8);
         }
     }
@@ -151,12 +151,12 @@ pub(super) fn encode_exports(e: &mut Enc, s: &ModuleExports) {
     // population rides the same format without a second bump
     e.u32(s.inherents.len() as u32);
     for ih in &s.inherents {
-        e.u32(ih.target);
+        e.u32(ih.target.as_bits());
         e.u32(ih.methods.len() as u32);
         for m in &ih.methods {
             e.u32(m.name.0);
             e.tys(&m.params);
-            e.u32(m.ret);
+            e.u32(m.ret.as_bits());
             e.u32(m.local);
             // v20: the designated-slot marker rides the row
             e.u8(m.marker);
@@ -201,7 +201,7 @@ pub(super) fn decode_exports(
     for _ in 0..n {
         let fname = name(d)?;
         let params = d.tys()?;
-        let ret = d.u32()?;
+        let ret = TypeId::from_bits(d.u32()?);
         let local = d.u32()?;
         let scope = if d.u8()? != 0 { Some(d.u16()?) } else { None };
         let is_async = d.u8()? != 0;
@@ -229,7 +229,7 @@ pub(super) fn decode_exports(
     s.consts = Vec::with_capacity(n);
     for _ in 0..n {
         let cname = name(d)?;
-        let ty = d.u32()?;
+        let ty = TypeId::from_bits(d.u32()?);
         let bits = d.u64()?;
         s.consts.push(ExportedConst {
             name: cname,
@@ -237,21 +237,36 @@ pub(super) fn decode_exports(
             bits,
         });
     }
-    // the carried type descriptors — the program type table's encoding
+    // the carried non-boot type blocks — the program type table's
+    // encoding (`u32 scope; u32 nrows; <rows>` per block). Scope 0 is
+    // the shared boot table and is never carried; a scope mounts one
+    // block (the one-block-per-scope law, also on the wire).
     let n = d.u32()? as usize;
-    s.types = Vec::with_capacity(n);
+    s.type_blocks = Vec::with_capacity(n);
     for _ in 0..n {
-        let tname = name(d)?;
-        let kind = decode_kind(d)?;
-        s.types.push(RutType { name: tname, kind });
-    }
-    // scope blocks
-    let n = d.u32()? as usize;
-    s.scope_blocks = Vec::with_capacity(n);
-    for _ in 0..n {
-        let scope = d.u16()?;
-        let off = d.u32()?;
-        s.scope_blocks.push((scope, off));
+        let scope = d.u32()?;
+        if scope == crate::id::BOOT_SCOPE as u32 {
+            return Err(format!(
+                "bad scope block (scope {scope} is the shared boot table)"
+            ));
+        }
+        if scope > crate::id::MAX_SCOPE {
+            return Err(format!(
+                "bad scope block (scope {scope} exceeds the scope budget {})",
+                crate::id::MAX_SCOPE
+            ));
+        }
+        let nrows = d.u32()? as usize;
+        let mut rows = Vec::with_capacity(nrows);
+        for _ in 0..nrows {
+            let tname = name(d)?;
+            let kind = decode_kind(d)?;
+            rows.push(RutType { name: tname, kind });
+        }
+        if s.type_blocks.iter().any(|&(b, _)| b as u32 == scope) {
+            return Err(format!("bad scope block (scope {scope} appears twice)"));
+        }
+        s.type_blocks.push((scope as crate::id::ScopeId, rows));
     }
     // type exports
     let n = d.u32()? as usize;
@@ -273,7 +288,7 @@ pub(super) fn decode_exports(
         let nimpls = d.u32()? as usize;
         let mut impls = Vec::with_capacity(nimpls);
         for _ in 0..nimpls {
-            impls.push(d.u32()?);
+            impls.push(TypeId::from_bits(d.u32()?));
         }
         let gated_origin = d.u8()? != 0;
         s.type_exports.push(ExportedType {
@@ -300,9 +315,9 @@ pub(super) fn decode_exports(
         }
         let mut args = Vec::new();
         for _ in 0..(d.u32()? as usize) {
-            args.push(d.u32()?);
+            args.push(TypeId::from_bits(d.u32()?));
         }
-        let ret = d.u32()?;
+        let ret = TypeId::from_bits(d.u32()?);
         let owner = if d.u8()? != 0 { Some(name(d)?) } else { None };
         let gated_origin = d.u8()? != 0;
         s.fn_generics.push(ExportedGenericFn {
@@ -326,7 +341,7 @@ pub(super) fn decode_exports(
         for _ in 0..nmethods {
             let mname = name(d)?;
             let params = d.tys()?;
-            let ret = d.u32()?;
+            let ret = TypeId::from_bits(d.u32()?);
             let is_async = d.u8()? != 0;
             methods.push(IfaceMethod {
                 name: mname,
@@ -348,16 +363,16 @@ pub(super) fn decode_exports(
     let ninherent = d.u32()? as usize;
     s.inherents = Vec::with_capacity(ninherent);
     for _ in 0..ninherent {
-        let target = d.u32()?;
+        let target = TypeId::from_bits(d.u32()?);
         let nmeths = d.u32()? as usize;
         let mut methods = Vec::with_capacity(nmeths);
         for _ in 0..nmeths {
             let mname = name(d)?;
             let mut params = Vec::new();
             for _ in 0..(d.u32()? as usize) {
-                params.push(d.u32()?);
+                params.push(TypeId::from_bits(d.u32()?));
             }
-            let ret = d.u32()?;
+            let ret = TypeId::from_bits(d.u32()?);
             let local = d.u32()?;
             // v20: the designated-slot marker — {0, 1} only since v31
             // (codes 2/3 are withdrawn, never re-meaninged; an artifact
@@ -384,66 +399,59 @@ pub(super) fn decode_exports(
         }
         s.inherents.push(ExportedInherent { target, methods });
     }
-    validate_exports(&s, TypeTable::boot().types.len(), funcs_len, traits_len)?;
+    validate_exports(&s, funcs_len, traits_len)?;
     Ok(s)
+}
+
+/// The carried-block bounds of one type id — THE validator shape (the
+/// v41 id law): a boot id must land inside the shared boot table
+/// (`scope == 0 && local < BOOT_LEN`); everything else inside a carried
+/// block (`blocks` is the `(scope, row-count)` projection of the
+/// carried blocks) with `local < nrows`. The messages mirror the
+/// exports' shapes — "… (outside the boot table)", "… (outside scope
+/// {scope}'s block)", "… (no carried block for scope {scope})" — and
+/// `prefix` names the row kind ("bad export row: type id ", "bad
+/// template type id ").
+pub(super) fn bound_ty(
+    t: TypeId,
+    blocks: &[(crate::id::ScopeId, u32)],
+    prefix: &str,
+) -> Result<(), String> {
+    let scope = t.scope_id();
+    if scope == crate::id::BOOT_SCOPE {
+        if t.local_id() < crate::types::BOOT_LEN {
+            return Ok(());
+        }
+        return Err(format!("{prefix}{t} (outside the boot table)"));
+    }
+    match blocks.iter().find(|&&(s, _)| s == scope) {
+        Some(&(_, nrows)) if t.local_id() < nrows => Ok(()),
+        Some(_) => Err(format!("{prefix}{t} (outside scope {scope}'s block)")),
+        None => Err(format!("{prefix}{t} (no carried block for scope {scope})")),
+    }
 }
 
 /// Every id a decoded export row carries must resolve inside the
 /// program the binary carries — a bad binary never reaches the VM (the
 /// law the version byte, the opcode guards, and the table bounds
 /// already enforce). Names were checked at read; type ids are the
-/// exporter's packed `(scope, local)` spellings — boot ids are shared,
-/// everything else must land inside a carried scope block; fn refs and
-/// trait locals are the exporter's module-local ids. A v27 `pub use`
+/// exporter's packed `(scope, local)` spellings, bounded by
+/// [`bound_ty`] against the carried blocks. Fn refs and trait locals
+/// are the exporter's module-local ids. A v27 `pub use`
 /// re-export row is the exception: its fn `local` names the DECLARING
 /// unit's fn table (the row's `scope` tag names that unit), so only an
 /// unscoped row is bounded against this program's own `funcs_len` — the
 /// declaring unit's bound is link's (`final_func_base`).
-fn validate_exports(
-    s: &ModuleExports,
-    boot: usize,
-    funcs_len: usize,
-    traits_len: usize,
-) -> Result<(), String> {
-    let types_len = s.types.len();
-    for &(scope, off) in &s.scope_blocks {
-        if scope == crate::id::BOOT_SCOPE {
-            return Err(format!(
-                "bad scope block (scope {scope} is the shared boot table)"
-            ));
-        }
-        if off as usize > types_len {
-            return Err(format!(
-                "bad scope block (scope {scope}, offset {off} outside the carried types)"
-            ));
-        }
-    }
-    let ty = |t: TypeId| -> Result<(), String> {
-        let scope = crate::scope_of(t);
-        if scope == crate::id::BOOT_SCOPE {
-            if (t as usize) < boot {
-                return Ok(());
-            }
-            return Err(format!(
-                "bad export row: type id {t} (outside the boot table)"
-            ));
-        }
-        match s.scope_blocks.iter().find(|&&(b, _)| b == scope) {
-            Some(&(_, off)) => {
-                let dense = off as u64 + crate::local_of(t) as u64;
-                if dense < types_len as u64 {
-                    Ok(())
-                } else {
-                    Err(format!(
-                        "bad export row: type id {t} (outside scope {scope}'s block)"
-                    ))
-                }
-            }
-            None => Err(format!(
-                "bad export row: type id {t} (no carried block for scope {scope})"
-            )),
-        }
-    };
+fn validate_exports(s: &ModuleExports, funcs_len: usize, traits_len: usize) -> Result<(), String> {
+    // the (scope, row-count) projection of the carried blocks —
+    // the validator shape's input
+    let blocks: Vec<(crate::id::ScopeId, u32)> = s
+        .type_blocks
+        .iter()
+        .map(|&(scope, ref rows)| (scope, rows.len() as u32))
+        .collect();
+    let total_rows: u32 = blocks.iter().map(|&(_, nrows)| nrows).sum();
+    let ty = |t: TypeId| bound_ty(t, &blocks, "bad export row: type id ");
     for f in &s.funcs {
         for &p in &f.params {
             ty(p)?;
@@ -480,10 +488,10 @@ fn validate_exports(
             ty(m.ret)?;
         }
     }
-    // a type export's `local` names a row inside the carried type block.
-    // The coarse total is the honest bound: the row carries no scope
-    // tag, so a per-block bound would need one (the funcs lane's
-    // re-export caveat).
+    // a type export's `local` names a row inside the exporter's own
+    // carried block. The coarse total is the honest bound: the row
+    // carries no scope tag, so a per-block bound would need one (the
+    // funcs lane's re-export caveat).
     for t in &s.type_exports {
         for &imp in &t.impls {
             ty(imp)?;
@@ -493,9 +501,9 @@ fn validate_exports(
             // spell `Some(BOOT_SCOPE)`, a `pub use` row its declaring unit):
             // validate through the same packed-id door as every other type
             // reference, not against this program's carried block.
-            Some(scope) => ty(crate::id::pack(scope, t.local))?,
+            Some(scope) => ty(TypeId::pack(scope, t.local))?,
             None => {
-                if t.local as usize >= types_len {
+                if t.local >= total_rows {
                     let tname = s.names.name(t.name);
                     return Err(format!(
                         "bad exported type `{tname}` (local {} outside the carried types)",

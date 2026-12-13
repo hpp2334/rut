@@ -158,8 +158,7 @@ impl<'a> GraphCompiler<'a> {
             }
             MountedBody::Source { text, is_decl } => {
                 self.body_kind.insert(spec.clone(), 0);
-                let scope = self.next_scope;
-                self.next_scope += 1;
+                let scope = self.alloc_scope(&spec)?;
                 self.ensure_source(&spec, module, text, *is_decl, scope)
             }
         }
@@ -179,6 +178,27 @@ impl<'a> GraphCompiler<'a> {
             return None;
         }
         self.ensure(dep)
+    }
+
+    /// Allocate the next module scope — the sentinel-scope guard (the
+    /// id law): scope `MAX_SCOPE` (4095) is the RESERVED sentinel scope
+    /// (`HOST_BOX_TID`'s unreachable home), never mounted, so the
+    /// allocator refuses there. A graph that deep is a diagnostic, not
+    /// a silent collision with the sentinel.
+    fn alloc_scope(&mut self, spec: &str) -> Option<rut_ir::ScopeId> {
+        if u32::from(self.next_scope) >= rut_ir::id::MAX_SCOPE {
+            self.diags.push(Diag::new(
+                Span::new(0, 0),
+                format!(
+                    "the module graph exceeds the scope budget ({}) — `{spec}` mounts past it",
+                    rut_ir::id::MAX_SCOPE
+                ),
+            ));
+            return None;
+        }
+        let scope = self.next_scope;
+        self.next_scope += 1;
+        Some(scope)
     }
 
     /// The native-module path: no rut body — synthesize
@@ -243,8 +263,7 @@ impl<'a> GraphCompiler<'a> {
                     return None;
                 }
             }
-            let scope = self.next_scope;
-            self.next_scope += 1;
+            let scope = self.alloc_scope(spec)?;
             let mut exports = rut_ir::program::ModuleExports::default();
             let mut funcs = Vec::new();
             for (i, row) in host_funcs.iter().enumerate() {
@@ -294,11 +313,16 @@ impl<'a> GraphCompiler<'a> {
                 });
             }
             let interner = exports.names.clone();
+            // the host lane never interns module rows — the table is the
+            // boot block (a real block table, never the empty Default
+            // shape: ids the rows spell are boot ids, and they must
+            // resolve through this program's own table)
             let program = Program {
                 name: spec.to_string(),
                 scope,
                 interner,
                 exports,
+                types: rut_ir::types::TypeTable::boot(),
                 funcs,
                 ..Default::default()
             };
@@ -556,22 +580,21 @@ impl<'a> GraphCompiler<'a> {
         let mut out = std::collections::BTreeMap::new();
         let mut stack: Vec<rut_ir::types::TypeId> = args.to_vec();
         while let Some(id) = stack.pop() {
-            if id == u32::MAX {
+            if id == rut_ir::types::HOST_BOX_TID {
                 continue;
             }
-            let s = rut_ir::scope_of(id);
+            let s = id.scope_id();
             if s == owner_scope {
                 continue;
             }
             if s == rut_ir::BOOT_SCOPE {
                 continue;
             }
-            let l = rut_ir::local_of(id);
+            let l = id.local_id();
             if out.contains_key(&(s, l)) {
                 continue;
             }
-            let dense = prog.types.dense(id);
-            let Some(row) = prog.types.types.get(dense as usize) else {
+            let Some(row) = prog.types.try_type_at(id) else {
                 continue;
             };
 
@@ -1335,5 +1358,69 @@ impl GraphCompiler<'_> {
                 )
             })
             .unwrap_or(false)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A bare walk over an empty mount table — enough to reach the
+    /// scope-allocation door (the fields the guard reads are the
+    /// counter and the diag list alone).
+    fn bare_walk<'a>(session: &'a Session, next_scope: rut_ir::ScopeId) -> GraphCompiler<'a> {
+        GraphCompiler {
+            session,
+            next_scope,
+            programs: Vec::new(),
+            done: HashMap::new(),
+            visiting: HashSet::new(),
+            diags: Vec::new(),
+            unit_src: HashMap::new(),
+            body_kind: HashMap::new(),
+            requests: Vec::new(),
+            seed_pool: HashMap::new(),
+            seeded_keys: HashSet::new(),
+            fresh_owners: HashSet::new(),
+            dep_decls: HashMap::new(),
+            dep_problems: HashMap::new(),
+            root: String::new(),
+        }
+    }
+
+    /// The scope-budget falsifier (the id law's acceptance pin): the
+    /// allocation door refuses AT `MAX_SCOPE` — scope 4095 is the
+    /// RESERVED sentinel scope (`HOST_BOX_TID`'s unreachable home,
+    /// never mounted) — with the budget diagnostic naming the ceiling,
+    /// and the counter stays put (the sentinel never hands out). The
+    /// last legal scope (`MAX_SCOPE - 1`, 4094) still allocates.
+    #[test]
+    fn the_scope_budget_refuses_at_the_sentinel_scope() {
+        // AT the budget: the refusal — no scope, the diagnostic, no
+        // counter movement
+        let session = Session::default();
+        let mut c = bare_walk(&session, rut_ir::id::MAX_SCOPE as rut_ir::ScopeId);
+        assert_eq!(c.alloc_scope("some::pkg"), None);
+        assert!(
+            c.diags.iter().any(|d| d
+                .msg
+                .contains("the module graph exceeds the scope budget (4095)")),
+            "the refusal names the budget: {:?}",
+            c.diags
+        );
+        assert_eq!(
+            c.next_scope,
+            rut_ir::id::MAX_SCOPE as rut_ir::ScopeId,
+            "the sentinel scope is never handed out"
+        );
+
+        // the last legal scope still allocates (scopes 1..=4094 are
+        // module scopes)
+        let mut c = bare_walk(&session, (rut_ir::id::MAX_SCOPE - 1) as rut_ir::ScopeId);
+        assert_eq!(
+            c.alloc_scope("some::pkg"),
+            Some((rut_ir::id::MAX_SCOPE - 1) as rut_ir::ScopeId)
+        );
+        assert!(c.diags.is_empty(), "a legal allocation is quiet");
     }
 }

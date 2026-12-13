@@ -35,7 +35,7 @@ impl Enc {
     pub(super) fn tys(&mut self, v: &[TypeId]) {
         self.u32(v.len() as u32);
         for t in v {
-            self.u32(*t);
+            self.u32(t.as_bits());
         }
     }
     pub(super) fn u16s(&mut self, v: &[u16]) {
@@ -114,7 +114,7 @@ impl<'a> Dec<'a> {
         let n = self.u32()? as usize;
         let mut v = Vec::with_capacity(n);
         for _ in 0..n {
-            v.push(self.u32()?);
+            v.push(TypeId::from_bits(self.u32()?));
         }
         Ok(v)
     }

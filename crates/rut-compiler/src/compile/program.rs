@@ -98,8 +98,8 @@ fn respell_exported_ty(
     own_scope: rut_ir::ScopeId,
     dep_scope: rut_ir::ScopeId,
 ) -> TypeId {
-    if rut_ir::id::scope_of(t) == own_scope && own_scope != dep_scope {
-        return rut_ir::pack(dep_scope, rut_ir::id::local_of(t));
+    if t.scope_id() == own_scope && own_scope != dep_scope {
+        return TypeId::pack(dep_scope, t.local_id());
     }
     t
 }
@@ -494,8 +494,9 @@ fn compile_program_inner(
         // THIS table — the cross-scope misbind that mistypes every
         // signature mentioning it (the duplicate-boot-scope family).
         let iface_refs: std::collections::HashSet<u32> = exports
-            .types
+            .type_blocks
             .iter()
+            .flat_map(|(_, rows)| rows.iter())
             .filter_map(|d| match &d.kind {
                 TyKind::IfaceObj { iface_id } => Some(*iface_id),
                 _ => None,
@@ -550,12 +551,7 @@ fn compile_program_inner(
     // the table before any own type is interned — TypeTable::use_block;
     // names re-intern from the exporter's interner)
     for (_, exports, tmap, _, _) in &trait_maps {
-        ctx.use_types(
-            exports.types.clone(),
-            &exports.names,
-            &exports.scope_blocks,
-            tmap,
-        );
+        ctx.use_types(exports.type_blocks.clone(), &exports.names, tmap);
     }
     // the seeds' requester rows join AFTER the roots (see the seed
     // half below the drain): the owner's own block must intern at the
@@ -668,7 +664,7 @@ fn compile_program_inner(
             let exported_types: Vec<(rut_ir::IdentId, TypeId)> = exports
                 .type_exports
                 .iter()
-                .map(|t| (t.name, rut_ir::pack(t.scope.unwrap_or(dep_scope), t.local)))
+                .map(|t| (t.name, TypeId::pack(t.scope.unwrap_or(dep_scope), t.local)))
                 .collect();
             let ret2 = ctx.respell_future_ret(f.ret, &exported_types);
             // the row's declaring unit: an ordinary row is the exporter's
@@ -688,7 +684,7 @@ fn compile_program_inner(
                 ctx.add_extern_fn(
                     &site,
                     id,
-                    rut_ir::pack(row_scope, f.local),
+                    crate::link::pack_fid(row_scope, f.local),
                     f.params.clone(),
                     ret2,
                     f.is_async,
@@ -817,7 +813,7 @@ fn compile_program_inner(
         for t in &exports.type_exports {
             let text = exports.names.name(t.name);
             let scope = t.scope.unwrap_or(dep_scope);
-            let ty_id = rut_ir::pack(scope, t.local);
+            let ty_id = TypeId::pack(scope, t.local);
             // the weave's well-known builtin struct: the cx injection reads
             // declared-conformance rows cross for EVERY exported type, not
             // only names this file binds: a factory's return type can carry
@@ -921,7 +917,7 @@ fn compile_program_inner(
                         .iter()
                         .map(|&p| ctx.intern(exports.names.name(p)))
                         .collect();
-                    let template_row = rut_ir::pack(scope, t.local);
+                    let template_row = TypeId::pack(scope, t.local);
                     ctx.add_extern_generic(id, owner.clone(), params, template_row);
                 }
                 if let Some(file) = reexport_site(head, id) {
@@ -999,15 +995,18 @@ fn compile_program_inner(
         // row carries the TEMPLATE (placeholder signatures, fn local
         // zero) — the call site substitutes and requests. The rows'
         // ids (target, params, rets) spell the EXPORTER'S own scope
-        // verbatim — re-spelled here to pack(dep_scope, local), the
-        // same law the type exports speak, or two linked pkgs (each
+        // verbatim — re-spelled here to `TypeId::pack(dep_scope, local)`,
+        // the same law the type exports speak, or two linked pkgs (each
         // compiling as its own scope 1) collide on their ids.
         //
         // A unit that binds no inherent-method rows compiles to the same bytes
         // whether or not the prelude is mounted.
         if !exports.inherents.is_empty() {
+            // the exporter's OWN block closes the carried list (the
+            // emission law), so the last block names the exporter's own
+            // scope
             let own_scope = exports
-                .scope_blocks
+                .type_blocks
                 .last()
                 .map(|(s, _)| *s)
                 .unwrap_or(dep_scope);
@@ -1017,7 +1016,7 @@ fn compile_program_inner(
                 // spells its declaring unit (and the method locals belong
                 // to THAT unit's fn table)
                 let target2 = respell_exported_ty(ih.target, own_scope, dep_scope);
-                let row_scope = rut_ir::scope_of(target2);
+                let row_scope = target2.scope_id();
                 let methods: Vec<rut_ir::program::ExportedMethod> = ih
                     .methods
                     .iter()
@@ -1029,7 +1028,7 @@ fn compile_program_inner(
                             .map(|p| respell_exported_ty(*p, own_scope, dep_scope))
                             .collect(),
                         ret: respell_exported_ty(m.ret, own_scope, dep_scope),
-                        local: rut_ir::pack(row_scope, m.local),
+                        local: crate::link::pack_fid(row_scope, m.local),
                         marker: m.marker,
                         generics: m
                             .generics
@@ -1043,7 +1042,7 @@ fn compile_program_inner(
                 let is_intrinsic = exports
                     .type_exports
                     .iter()
-                    .find(|t| rut_ir::pack(t.scope.unwrap_or(dep_scope), t.local) == target2)
+                    .find(|t| TypeId::pack(t.scope.unwrap_or(dep_scope), t.local) == target2)
                     .is_some_and(|t| t.linkage == rut_ir::program::Linkage::Intrinsic);
                 ctx.add_extern_inherent(target2, methods, is_intrinsic);
                 // the struct's declaring pkg anchors the mirror requests
@@ -1054,7 +1053,7 @@ fn compile_program_inner(
                 let owner = exports
                     .type_exports
                     .iter()
-                    .find(|t| rut_ir::pack(t.scope.unwrap_or(dep_scope), t.local) == target2)
+                    .find(|t| TypeId::pack(t.scope.unwrap_or(dep_scope), t.local) == target2)
                     .and_then(|t| t.owner)
                     .map(|o| exports.names.name(o).to_string())
                     .unwrap_or_else(|| origin.clone());
@@ -1108,11 +1107,11 @@ fn compile_program_inner(
                 let exported_types: Vec<(rut_ir::IdentId, TypeId)> = exports
                     .type_exports
                     .iter()
-                    .map(|t| (t.name, rut_ir::pack(t.scope.unwrap_or(dep_scope), t.local)))
+                    .map(|t| (t.name, TypeId::pack(t.scope.unwrap_or(dep_scope), t.local)))
                     .collect();
                 let ret2 = ctx.respell_future_ret(f.ret, &exported_types);
                 let row = crate::check::ExternFn {
-                    func: rut_ir::pack(f.scope.unwrap_or(dep_scope), f.local),
+                    func: crate::link::pack_fid(f.scope.unwrap_or(dep_scope), f.local),
                     params: f.params.clone(),
                     ret: ret2,
                     is_async: f.is_async,
@@ -1728,14 +1727,35 @@ fn compile_program_inner(
         }
     }
 
-    // the carried types: the whole non-boot block (so `(scope, local)` ids and
-    // field layouts resolve in a using module) + the exported names.
-    // The inherent rows above ran FIRST: its template signature rows
-    // (`#<param>`, `#Self`, their structural spellings) are interned
-    // before this snapshot carries them.
+    // the carried types: every mounted non-boot block, rows verbatim
+    // (so `(scope, local)` ids and field layouts resolve in a using
+    // module) + the exported names. The inherent rows above ran FIRST:
+    // its template signature rows (`#<param>`, `#Self`, their structural
+    // spellings) are interned before this snapshot carries them. Used
+    // blocks ride in scope order, the unit's OWN block closes the list
+    // — the consumer reads the own scope off the last row.
     {
-        let boot_len = ctx.types.boot_len as usize;
-        exports.types = ctx.types.types[boot_len..].to_vec();
+        let mut blocks: Vec<(rut_ir::ScopeId, Vec<rut_ir::types::RutType>)> = ctx
+            .types
+            .blocks
+            .iter()
+            .enumerate()
+            .filter(|&(s, _)| s != rut_ir::BOOT_SCOPE as usize && s != scope as usize)
+            .filter_map(|(s, b)| b.as_ref().map(|b| (s as rut_ir::ScopeId, b.rows.clone())))
+            .collect();
+        // the unit's OWN block closes the list — `own_scope` reads it
+        // back as the last row, which stays unambiguous even when blocks
+        // are empty (a pkg with no own types ties the list at the used
+        // blocks)
+        if let Some(own) = ctx
+            .types
+            .blocks
+            .get(scope as usize)
+            .and_then(|b| b.as_ref())
+        {
+            blocks.push((scope, own.rows.clone()));
+        }
+        exports.type_blocks = blocks;
         // the type block's interface-object references: each carried
         // `[interface] ..` row names an interface-table index the consumer's
         // `use_types` remaps through the interface map. EVERY referenced
@@ -1750,7 +1770,7 @@ fn compile_program_inner(
         // (Re-declared base rows are safe at link: the global iface
         // table dedups by name and only checks member agreement.)
         let mut inst_traits: Vec<u32> = Vec::new();
-        for d in &exports.types {
+        for d in exports.type_blocks.iter().flat_map(|(_, rows)| rows) {
             if let rut_ir::types::TyKind::IfaceObj { iface_id } = d.kind {
                 if iface_id == u32::MAX || inst_traits.contains(&iface_id) {
                     continue;
@@ -1796,31 +1816,10 @@ fn compile_program_inner(
                 methods: row.methods.clone(),
             });
         }
-        for s in 0..ctx.types.scope_base.len() as u32 {
-            if s == rut_ir::BOOT_SCOPE as u32 || s == scope as u32 {
-                continue;
-            }
-            let base = ctx.types.scope_base[s as usize];
-            if base >= ctx.types.boot_len {
-                exports
-                    .scope_blocks
-                    .push((s as rut_ir::ScopeId, base - ctx.types.boot_len));
-            }
-        }
-        // the unit's OWN block closes the list — `own_scope` reads it
-        // back as the last row, which stays unambiguous even when blocks
-        // are empty (a pkg with no own types ties every offset at the
-        // boot line)
-        let base = ctx.types.scope_base[scope as usize];
-        if base >= ctx.types.boot_len {
-            exports
-                .scope_blocks
-                .push((scope as rut_ir::ScopeId, base - ctx.types.boot_len));
-        }
         for (name, d) in &ctx.datas {
             exports.type_exports.push(rut_ir::program::ExportedType {
                 name: *name,
-                local: rut_ir::local_of(d.ty),
+                local: d.ty.local_id(),
                 is_generic: !d.generics.is_empty(),
                 params: if d.generics.is_empty() {
                     Vec::new()
@@ -1837,7 +1836,7 @@ fn compile_program_inner(
         for (name, e) in &ctx.enums {
             exports.type_exports.push(rut_ir::program::ExportedType {
                 name: *name,
-                local: rut_ir::local_of(e.ty),
+                local: e.ty.local_id(),
                 is_generic: false,
                 params: Vec::new(),
                 scope: None,
@@ -1854,10 +1853,10 @@ fn compile_program_inner(
         // A boot target (`pub type Meters = i64;`) keeps the shared boot
         // scope — its id needs no rebase.
         for (name, ty) in ctx.alias_exports() {
-            let scope = rut_ir::scope_of(ty);
+            let scope = ty.scope_id();
             exports.type_exports.push(rut_ir::program::ExportedType {
                 name,
-                local: rut_ir::local_of(ty),
+                local: ty.local_id(),
                 is_generic: false,
                 params: Vec::new(),
                 scope: (scope == rut_ir::BOOT_SCOPE).then_some(scope),
@@ -1921,14 +1920,9 @@ fn compile_program_inner(
     // un-seeded compile gave them, or every export id an
     // earlier-compiled consumer already bound goes stale (the seeded
     // bodies' fresh structural rows would otherwise land between).
-    ctx.types.own_attribution = true;
-    // the seed region's start: everything the seed blocks append from
-    // here is the requesters' carried rows — the nested-instantiation
-    // scan below walks exactly this range
-    let seed_start = ctx.types.types.len();
     // ONE run per scope across ALL groups: two requesters' rows share
-    // a scope (the structs of a common dependency), and a second base
-    // registration would strand the first group's ids. Each group's
+    // a scope (the structs of a common dependency), and a second mount
+    // would strand the first group's ids. Each group's
     // rows re-intern through ITS OWN interner first; identical texts
     // converge onto one ident here, so equal keys dedup safely.
     {
@@ -1943,29 +1937,19 @@ fn compile_program_inner(
             name: rut_ir::sym::NIL,
             kind: rut_ir::types::TyKind::Nil,
         };
-        // one PADDED run per scope, from local 0: the row for local
-        // L lands at run-start + L, and the block entry carries the
-        // run's OFFSET WITHIN THE BUILT VEC — the runs concatenate
-        // (two requesters' rows share no scope, but one attach serves
-        // several), and an off-0 for every scope would point the
-        // second-and-later scopes' ids at the FIRST run's rows.
-        // `use_seed_rows` then sets scope_base[s] = attach-start + off
-        // for every scope THIS TABLE does not already carry a block
-        // under (a scope both units use is already registered with the
-        // exporter's FULL exports copy — the sparse run never moves it;
-        // the seed-scope-collision law lives on `use_seed_rows`), so
-        // this table's dense of a requester's packed id `(s, L)` hits
-        // the row exactly (the two sides spell every argument the
-        // same way — the owner anchor's whole point). Absent locals ride
-        // Nil shells.
-        let mut types: Vec<rut_ir::types::RutType> = Vec::new();
-        let mut blocks: Vec<(rut_ir::ScopeId, u32)> = Vec::new();
+        // one PADDED row vector per scope: the row for local L lands at
+        // index L, so the requester's packed id `(s, L)` reads its row
+        // exactly (the two sides spell every argument the same way —
+        // the owner anchor's whole point). Absent locals ride Nil
+        // shells. `use_seed_rows` mounts each vector as that scope's
+        // seed block — every old id resolves while intern's dedup
+        // skips the rows (a recompile request's staged rows are the
+        // requester's, and the link claim unifies the pair).
+        let mut blocks: Vec<(rut_ir::ScopeId, Vec<rut_ir::types::RutType>)> = Vec::new();
         let mut iter = merged.iter().peekable();
         while let Some((&(s, lo), _)) = iter.peek() {
             let s: rut_ir::ScopeId = s;
-            let run_off = types.len() as u32;
-            types.extend((0..lo).map(|_| pad.clone()));
-            blocks.push((s, run_off));
+            let mut rows: Vec<rut_ir::types::RutType> = (0..lo).map(|_| pad.clone()).collect();
             let mut off = lo;
             loop {
                 match iter.peek() {
@@ -1973,24 +1957,19 @@ fn compile_program_inner(
                         // pad any gap inside the scope's local space,
                         // then take the row at its local
                         while off < l2 {
-                            types.push(pad.clone());
+                            rows.push(pad.clone());
                             off += 1;
                         }
-                        types.push(row.clone());
+                        rows.push(row.clone());
                         off += 1;
                         iter.next();
                     }
                     _ => break,
                 }
             }
+            blocks.push((s, rows));
         }
-        ctx.use_staged_seed_rows(types, &blocks);
-        // the carried-type law's markers: the seed region's dense range
-        // (types the owner sees as bare rows, never impls) and each
-        // carried row's HOME spec (the mirror ledger's owner anchor)
-        let seed_end = ctx.types.types.len() as u32;
-        ctx.carried_dense
-            .push((seed_start as u32, seed_end - seed_start as u32));
+        ctx.use_staged_seed_rows(blocks);
         for group in seeds.groups {
             for ((_, _), row) in &group.rows {
                 let text = group.names.name(row.name).to_string();
@@ -2160,29 +2139,45 @@ fn compile_program_inner(
         // element's name (`?bytes` is a row named "bytes"), and a seed
         // row's argument text must resolve to the primitive, never the
         // shell answer lane spelled over it. Only the two ranges whose
-        // ids are well-defined here — boot and the seed region — feed
+        // ids are well-defined here — boot and the seed blocks — feed
         // the map; the scan's candidates and their arguments live there.
         let mut by_name: std::collections::HashMap<String, TypeId> =
             std::collections::HashMap::new();
-        for (i, t) in ctx.types.types.iter().enumerate() {
-            if i >= ctx.types.boot_len as usize && i < seed_start {
+        for (s, block) in ctx.types.blocks.iter().enumerate() {
+            let Some(b) = block else { continue };
+            let seeded = b.seed;
+            if s != rut_ir::BOOT_SCOPE as usize && !seeded {
                 continue;
             }
-            by_name
-                .entry(ctx.interner.name(t.name).to_string())
-                .or_insert(ctx.types.id_for_pub(i as u32));
+            for (l, t) in b.rows.iter().enumerate() {
+                by_name
+                    .entry(ctx.interner.name(t.name).to_string())
+                    .or_insert(TypeId::pack(s as rut_ir::ScopeId, l as u32));
+            }
         }
-        // pass 2: register the seed rows' instantiations
-        let rows2: Vec<(String, rut_ir::types::RutType)> = ctx
+        // pass 2: register the seed rows' instantiations (their NAME
+        // texts are the keys; the rows themselves ride the blocks)
+        let rows2: Vec<((rut_ir::ScopeId, u32), String)> = ctx
             .types
-            .types
+            .blocks
             .iter()
             .enumerate()
-            .skip(seed_start)
-            .map(|(_, t)| (ctx.interner.name(t.name).to_string(), t.clone()))
+            .filter_map(|(s, b)| {
+                let b = b.as_ref()?;
+                b.seed.then(|| {
+                    (
+                        s as rut_ir::ScopeId,
+                        b.rows
+                            .iter()
+                            .map(|t| ctx.interner.name(t.name).to_string())
+                            .enumerate()
+                            .collect::<Vec<_>>(),
+                    )
+                })
+            })
+            .flat_map(|(s, rows)| rows.into_iter().map(move |(l, text)| ((s, l as u32), text)))
             .collect();
-        for (i, row) in rows2.iter().enumerate() {
-            let text = &row.0;
+        for ((seed_scope, seed_local), text) in rows2.iter() {
             let Some((base_text, rest)) = text.split_once('<') else {
                 continue;
             };
@@ -2209,7 +2204,7 @@ fn compile_program_inner(
                     Some(t) => args.push(*t),
                     None => {
                         let aid = ctx.intern(a);
-                        match ctx.types.dense_id_of_name(aid) {
+                        match ctx.types.id_of_name(aid) {
                             Some(t) => args.push(t),
                             None => {
                                 ok = false;
@@ -2222,7 +2217,7 @@ fn compile_program_inner(
             if !ok {
                 continue;
             }
-            let row_id = ctx.types.id_for_pub((seed_start + i) as u32);
+            let row_id = TypeId::pack(*seed_scope, *seed_local);
             ctx.inst_data
                 .entry(row_id)
                 .or_insert((base_id, args.clone()));
@@ -2818,7 +2813,7 @@ fn compile_program_inner(
             .cloned()
         {
             if !exports.type_exports.iter().any(|t| t.name == new_name) {
-                let ty_id = rut_ir::pack(row.scope.unwrap_or(scope), row.local);
+                let ty_id = TypeId::pack(row.scope.unwrap_or(scope), row.local);
                 let mut row = row;
                 row.name = new_name;
                 exports.type_exports.push(row);

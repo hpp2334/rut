@@ -74,7 +74,7 @@ impl Heap {
     pub(crate) fn new(
         limit: Option<u64>,
         plan: ReleasePlan,
-        disposal_impls: Vec<Option<u32>>,
+        disposal_impls: Vec<Vec<Option<u32>>>,
     ) -> Heap {
         Heap {
             acct: Rc::new(HeapAcct {

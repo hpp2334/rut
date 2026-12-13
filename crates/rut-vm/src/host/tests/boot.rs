@@ -4,18 +4,18 @@
 use std::rc::Rc;
 
 use rut_ir::program::{FuncCode, Program};
-use rut_ir::types::{TypeTable, TY_NIL};
+use rut_ir::types::{TypeId, TypeTable, TY_NIL};
 use rut_ir::IdentId;
 
 use crate::interp::{Vm, VmErrorKind};
 
 /// The load gate is the image's: a program a hand edit corrupted
-/// (a register whose type id names no table row) is refused at
-/// build, and no `Vm` exists to run it.
+/// (a register whose type id names no mounted row — here an id into
+/// scope 9, a scope the table never mounted) is refused at build, and
+/// no `Vm` exists to run it.
 #[test]
 fn a_corrupt_program_is_refused_at_build() {
-    let types = TypeTable::boot();
-    let out_of_range = types.types.len() as u32 + 17;
+    let out_of_range = TypeId::pack(9, 0);
     let f = FuncCode {
         name: IdentId(0),
         params: Vec::new(),
@@ -30,7 +30,7 @@ fn a_corrupt_program_is_refused_at_build() {
         host_id: None,
     };
     let prog = Program {
-        types,
+        types: TypeTable::boot(),
         funcs: vec![f],
         ..Program::default()
     };

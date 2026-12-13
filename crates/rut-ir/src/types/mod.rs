@@ -1,6 +1,8 @@
 //! RutType descriptors — every value's type exists at runtime;
 //! kind + field tables drive `is`, dispatch, and serialization.
-//! Type ids are program-global (single-module link in v1; rebase lands with multi-module linking).
+//! A [`TypeId`] is ONE packed `(scope, local)` scalar and the table is
+//! scope blocks: `blocks[scope][local]`, the same ids from checker to
+//! wire to machine.
 
 mod boot;
 mod kind;
@@ -14,4 +16,4 @@ pub use boot::{
 };
 pub use kind::{FieldInfo, FieldVis, RutType, TyKind};
 pub use prim::{arr_elem_repr, PrimTy, Repr, TypeId};
-pub use table::TypeTable;
+pub use table::{Block, TypeTable, BOOT_LEN};

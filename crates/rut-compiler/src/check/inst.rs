@@ -220,16 +220,17 @@ impl<'a> Ctx<'a> {
     /// already in `ctx.diags`; swallowing it here would ship the
     /// reserved empty fn and fail verification instead.
     #[allow(clippy::result_unit_err)] // TcResult's unit marks "diag recorded"
-    pub fn build_vtables(&mut self) -> TcResult<Vec<Vec<Option<u32>>>> {
+    pub fn build_vtables(&mut self) -> TcResult<Vec<Vec<Vec<Option<u32>>>>> {
         // (type, slot, inst) — collected first, compiled after, so
         // queue-driven interning cannot mutate what we walk. Pairs sort
-        // on the dense type id (deterministic emission — the same
+        // on the type id (the packed `(scope, local)` bits — scope
+        // order then local order, deterministic emission — the same
         // source always emits the same binary); the dedupe is a no-op
         // by construction (every collection point checks) and keeps
         // the walk honest if that ever drifts.
         let mut fills: Vec<(TypeId, u32, Inst)> = Vec::new();
         let mut pairs = self.type_impls.clone();
-        pairs.sort_by_key(|&(ty, iface)| (self.types.dense(ty), iface));
+        pairs.sort_by_key(|&(ty, iface)| (ty, iface));
         pairs.dedup();
         for (concrete, iface_id) in pairs {
             let desc = self.iface_by_id(iface_id).clone();
@@ -281,13 +282,18 @@ impl<'a> Ctx<'a> {
         }
 
         let total_slots: usize = self.ifaces.iter().map(|t| t.methods.len()).sum();
-        let mut vt = vec![Vec::new(); self.types.types.len()];
-        for t in vt.iter_mut() {
-            *t = vec![None; total_slots];
-        }
+        // the shipped rows: scope → type local → slot — every mounted
+        // row gets a slot row of Nones (the shape the wire decode
+        // rebuilds, so encode → decode round-trips the table exactly)
+        let mut vt: Vec<Vec<Vec<Option<u32>>>> = self
+            .types
+            .blocks
+            .iter()
+            .map(|b| vec![vec![None; total_slots]; b.as_ref().map_or(0, |b| b.rows.len())])
+            .collect();
         for (ty, slot, inst) in fills {
             if let Some(&fid) = self.inst_map.get(&inst) {
-                vt[self.types.dense(ty) as usize][slot as usize] = Some(fid);
+                vt[ty.scope_id() as usize][ty.local_id() as usize][slot as usize] = Some(fid);
             }
         }
         // the async weave's engine-minted fills: the hidden
@@ -300,7 +306,7 @@ impl<'a> Ctx<'a> {
         // see them again.
         let pending = std::mem::take(&mut self.extra_vtable_fills);
         for (ty, slot, fid) in &pending {
-            vt[self.types.dense(*ty) as usize][*slot as usize] = Some(*fid);
+            vt[ty.scope_id() as usize][ty.local_id() as usize][*slot as usize] = Some(*fid);
         }
         self.extra_vtable_fills = pending;
         Ok(vt)
@@ -309,14 +315,20 @@ impl<'a> Ctx<'a> {
     // ---- module consts (load-time expressions only) ----
 
     /// The per-type disposal rows (the cell-death dispatch): entry per
-    /// (dense) type — `Some(dispose func id)` when the type carries a
-    /// `[disposal]`-marked member, None otherwise. The engine's release
+    /// type row — `Some(dispose func id)` when the type carries a
+    /// `[disposal]`-marked member, None otherwise, nested scope → type
+    /// local (the table's own layout). The engine's release
     /// path reads this table at refcount zero; no vtable and no trait
     /// lookup — the marker IS the designated slot (v20). The member
     /// queues eagerly at its impl (no call site exists); a generic
     /// target was refused at collect — no static row.
-    pub fn disposal_impls(&mut self) -> Vec<Option<u32>> {
-        let mut out = vec![None; self.types.types.len()];
+    pub fn disposal_impls(&mut self) -> Vec<Vec<Option<u32>>> {
+        let mut out: Vec<Vec<Option<u32>>> = self
+            .types
+            .blocks
+            .iter()
+            .map(|b| vec![None; b.as_ref().map_or(0, |b| b.rows.len())])
+            .collect();
         let disposal = sym::DISPOSAL_MARKER;
         let datas = self.datas.clone();
         for (dname, d) in datas {
@@ -333,7 +345,7 @@ impl<'a> Ctx<'a> {
                     iface_origins: vec![],
                 };
                 if let Some(&fid) = self.inst_map.get(&key) {
-                    out[self.types.dense(d.ty) as usize] = Some(fid);
+                    out[d.ty.scope_id() as usize][d.ty.local_id() as usize] = Some(fid);
                 }
                 break;
             }
@@ -341,12 +353,12 @@ impl<'a> Ctx<'a> {
         out
     }
 
-    /// The dense-type set carrying a `[disposal]` member (the SROA
+    /// The set of types carrying a `[disposal]` member (the SROA
     /// guard): a record of one of these types observes its own lifetime
     /// — the marked member runs at refcount zero — so the optimizer must
     /// not delete its mint. Derived from the DECLARATIONS, so it is
     /// stable at every point of the monomorphization queue.
-    pub fn disposal_dense_set(&self) -> std::collections::HashSet<TypeId> {
+    pub fn disposal_set(&self) -> std::collections::HashSet<TypeId> {
         let mut set = std::collections::HashSet::new();
         let disposal = sym::DISPOSAL_MARKER;
         for (_, d) in &self.datas {

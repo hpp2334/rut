@@ -2,7 +2,10 @@
 //! and the interface static-method dispatch door.
 use crate::engine::Vm;
 use crate::heap::{cell_of, CellData, KeyKind, KeyRef, OpaqueRef, Slot, Trap, TrapKind};
-use rut_ir::types::{FieldVis, TypeId, TY_NIL};
+use rut_ir::{
+    types::{FieldVis, TypeId, TY_NIL},
+    ScopeId,
+};
 
 use super::{effective_of, seal_view};
 
@@ -49,6 +52,7 @@ pub(super) fn reflect_build_row(
     t: u32,
     fields: OpaqueRef,
 ) -> Result<Option<OpaqueRef>, Trap> {
+    let t = TypeId::from_bits(t);
     let decl = match vm.prog.types.kind(t).clone() {
         rut_ir::types::TyKind::Struct { fields } => fields,
         // an async frame is engine machinery — never reflect surface
@@ -84,6 +88,7 @@ pub(super) fn reflect_array_row(
     t: u32,
     elems: OpaqueRef,
 ) -> Result<Option<OpaqueRef>, Trap> {
+    let t = TypeId::from_bits(t);
     let elem = match vm.prog.types.kind(t) {
         rut_ir::types::TyKind::Array { elem } => *elem,
         _ => return Ok(None),
@@ -114,6 +119,7 @@ pub(super) fn reflect_map_row(
     t: u32,
     pairs: OpaqueRef,
 ) -> Result<Option<OpaqueRef>, Trap> {
+    let t = TypeId::from_bits(t);
     let (key_ty, val_ty) = match vm.prog.types.kind(t) {
         rut_ir::types::TyKind::Map { key, val } => {
             (*key, if *val == TY_NIL { None } else { Some(*val) })
@@ -232,6 +238,7 @@ pub(super) fn reflect_enum_member_row(
     t: u32,
     i: i32,
 ) -> Result<Option<OpaqueRef>, Trap> {
+    let t = TypeId::from_bits(t);
     let n = match vm.prog.types.kind(t) {
         rut_ir::types::TyKind::Enum { members } => members.len() as i32,
         _ => return Ok(None),
@@ -255,6 +262,7 @@ pub(super) fn reflect_opt_row(
     has: bool,
     inner: OpaqueRef,
 ) -> Result<Option<OpaqueRef>, Trap> {
+    let t = TypeId::from_bits(t);
     let elem = match vm.prog.types.kind(t).clone() {
         rut_ir::types::TyKind::Opt { elem } => elem,
         _ => return Ok(None),
@@ -291,6 +299,8 @@ pub(super) fn reflect_dispatch_row(
     m: i32,
     args: OpaqueRef,
 ) -> Result<Option<OpaqueRef>, Trap> {
+    let t = TypeId::from_bits(t);
+    let iface = TypeId::from_bits(iface);
     let iface_id = match vm.prog.types.kind(iface).clone() {
         rut_ir::types::TyKind::IfaceObj { iface_id } => iface_id,
         _ => {
@@ -308,7 +318,8 @@ pub(super) fn reflect_dispatch_row(
     let fid = match vm
         .prog
         .vtables
-        .get(t as usize)
+        .get(t.scope_id() as usize)
+        .and_then(|rows| rows.get(t.local_id() as usize))
         .and_then(|row| row.get(slot as usize))
         .and_then(|f| *f)
     {
@@ -322,24 +333,26 @@ pub(super) fn reflect_dispatch_row(
         // declaration's layout, and the redirected fill's body is the
         // home's own member.
         None => {
-            let wanted_name = vm.prog.types.types[t as usize].name;
+            let wanted_name = vm.prog.types.type_at(t).name;
             let mut found = None;
-            for (i, row) in vm.prog.vtables.iter().enumerate() {
-                if i == t as usize {
-                    continue;
-                }
-                let spelled = vm
-                    .prog
-                    .types
-                    .types
-                    .get(i)
-                    .is_some_and(|other| other.name == wanted_name);
-                if !spelled {
-                    continue;
-                }
-                if let Some(f) = row.get(slot as usize).and_then(|f| *f) {
-                    found = Some(f);
-                    break;
+            'scopes: for (s, rows) in vm.prog.vtables.iter().enumerate() {
+                for (l, row) in rows.iter().enumerate() {
+                    let id = TypeId::pack(s as ScopeId, l as u32);
+                    if id == t {
+                        continue;
+                    }
+                    let spelled = vm
+                        .prog
+                        .types
+                        .try_type_at(id)
+                        .is_some_and(|other| other.name == wanted_name);
+                    if !spelled {
+                        continue;
+                    }
+                    if let Some(f) = row.get(slot as usize).and_then(|f| *f) {
+                        found = Some(f);
+                        break 'scopes;
+                    }
                 }
             }
             match found {
@@ -374,10 +387,10 @@ pub(super) fn reflect_dispatch_row(
     for (i, (payload, payload_ty)) in views.into_iter().enumerate() {
         // the crossing's type gate is the LAYOUT LAW (the same law
         // verify's record check applies): two units' rows for ONE
-        // instantiation carry different dense ids and identical
-        // spellings — the call is sound when the spellings agree, and
-        // the raw-id equality alone would refuse the toolchain's own
-        // carried copies
+        // instantiation carry different (scope, local) pairs and
+        // identical spellings — the call is sound when the spellings
+        // agree, and the raw-id equality alone would refuse the
+        // toolchain's own carried copies
         if payload_ty != params[i]
             && !crate::image::spelling_same(
                 &vm.prog.types,

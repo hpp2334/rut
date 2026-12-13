@@ -13,7 +13,7 @@ use rut_ir::types::{Repr, TyKind};
 /// is a miscompile and must fail verification.
 pub(super) fn elem_repr_ok(
     types: &rut_ir::types::TypeTable,
-    ety: u32,
+    ety: rut_ir::types::TypeId,
     repr: Repr,
     is_store: bool,
 ) -> bool {
@@ -49,8 +49,8 @@ pub(super) fn elem_repr_ok(
 pub(crate) fn spelling_same(
     types: &rut_ir::types::TypeTable,
     interner: &rut_ir::Interner,
-    a: u32,
-    b: u32,
+    a: rut_ir::types::TypeId,
+    b: rut_ir::types::TypeId,
 ) -> bool {
     if interner.name(types.type_at(a).name) != interner.name(types.type_at(b).name) {
         return false;
@@ -61,8 +61,8 @@ pub(crate) fn spelling_same(
 fn kind_same(
     types: &rut_ir::types::TypeTable,
     interner: &rut_ir::Interner,
-    a: u32,
-    b: u32,
+    a: rut_ir::types::TypeId,
+    b: rut_ir::types::TypeId,
     depth: u32,
 ) -> bool {
     if a == b || depth == 0 {
@@ -127,7 +127,7 @@ fn kind_same(
 
 /// The one-element type carriers (`Array`/`Opt`) — the kinds whose whole
 /// shape is one nested row.
-fn elem_ty(k: &TyKind) -> Option<u32> {
+fn elem_ty(k: &TyKind) -> Option<rut_ir::types::TypeId> {
     match k {
         TyKind::Array { elem } | TyKind::Opt { elem } => Some(*elem),
         _ => None,
@@ -294,7 +294,7 @@ pub(super) fn regs_of(op: &Op, f: &FuncCode) -> Vec<u16> {
     v
 }
 
-pub(super) fn tys_of(op: &Op) -> Vec<u32> {
+pub(super) fn tys_of(op: &Op) -> Vec<rut_ir::types::TypeId> {
     match op {
         Op::NewCell { ty, .. }
         | Op::Own { ty, .. }

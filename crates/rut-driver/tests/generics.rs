@@ -31,13 +31,7 @@ fn generic_struct_monomorphizes_per_instantiation() {
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let p = out.program.expect("program");
-    let boxes = p
-        .types
-        .types
-        .iter()
-        .filter(|t| p.name_of(t.name) == "Box<i32>")
-        .count();
-    assert_eq!(boxes, 1, "Box<i32> instantiated once");
+    assert_eq!(rows_named(&p, "Box<i32>"), 1, "Box<i32> instantiated once");
     // body compiled: `new` (static) + `main`; `get` is a small instance
     // method and inlines at its call site (sequence lowering)
     assert!(
@@ -58,22 +52,8 @@ fn two_instantiations_are_distinct() {
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let p = out.program.expect("program");
-    assert_eq!(
-        p.types
-            .types
-            .iter()
-            .filter(|t| p.name_of(t.name) == "Pair<i32>")
-            .count(),
-        1
-    );
-    assert_eq!(
-        p.types
-            .types
-            .iter()
-            .filter(|t| p.name_of(t.name) == "Pair<i64>")
-            .count(),
-        1
-    );
+    assert_eq!(rows_named(&p, "Pair<i32>"), 1);
+    assert_eq!(rows_named(&p, "Pair<i64>"), 1);
 }
 
 #[test]
@@ -85,14 +65,7 @@ fn recursive_generic_terminates() {
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let p = out.program.expect("program");
-    assert_eq!(
-        p.types
-            .types
-            .iter()
-            .filter(|t| p.name_of(t.name) == "Node<i32>")
-            .count(),
-        1
-    );
+    assert_eq!(rows_named(&p, "Node<i32>"), 1);
 }
 
 #[test]
@@ -114,12 +87,22 @@ fn generic_box_over_pointer_array_compiles() {
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let p = out.program.expect("program");
-    assert_eq!(
-        p.types
-            .types
-            .iter()
-            .filter(|t| p.name_of(t.name) == "Box<i32>")
-            .count(),
-        1
-    );
+    assert_eq!(rows_named(&p, "Box<i32>"), 1);
+}
+
+/// The rows named `name` — the `(scope, block) → (local, row)` walk over
+/// the linked table (the id law: a row's id IS its
+/// `TypeId::pack(scope, local)` pair).
+fn rows_named(p: &rut_ir::program::Program, name: &str) -> usize {
+    p.types
+        .blocks
+        .iter()
+        .flatten()
+        .map(|b| {
+            b.rows
+                .iter()
+                .filter(|row| p.name_of(row.name) == name)
+                .count()
+        })
+        .sum()
 }

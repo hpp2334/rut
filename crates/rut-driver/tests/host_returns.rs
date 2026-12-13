@@ -268,7 +268,7 @@ fn the_boot_rows_keep_their_positions() {
     // guard of the boot table's shape: the named rows land at their
     // documented ids (the table is dense; the VERSION gate carries
     // cross-artifact stability)
-    assert_eq!(TY_I64, 8);
-    assert_eq!(TY_BYTES, 14);
-    assert_eq!(TY_OPT_STR, 15);
+    assert_eq!(TY_I64.as_bits(), 8);
+    assert_eq!(TY_BYTES.as_bits(), 14);
+    assert_eq!(TY_OPT_STR.as_bits(), 15);
 }

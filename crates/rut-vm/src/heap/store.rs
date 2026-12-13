@@ -228,7 +228,7 @@ impl Store {
                     unsafe { &mut (*p).e },
                     OpaqueEntry::Rut(RutOpaque {
                         slot: Slot::null(),
-                        val_ty: 0,
+                        val_ty: TypeId::from_bits(0),
                     }),
                 );
                 drop(taken);

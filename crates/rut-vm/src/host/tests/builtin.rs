@@ -4,7 +4,8 @@
 use rut_ir::program::Program;
 use rut_ir::sym::Interner;
 use rut_ir::types::{
-    FieldInfo, FieldVis, RutType, TyKind, TypeTable, TY_BOOL, TY_NIL, TY_OPAQUE, TY_STR, TY_U32,
+    FieldInfo, FieldVis, RutType, TyKind, TypeId, TypeTable, TY_BOOL, TY_NIL, TY_OPAQUE, TY_STR,
+    TY_U32,
 };
 
 use crate::engine::Vm;
@@ -15,9 +16,11 @@ use crate::host::registry::{ExpectedHostFns, HostRegistry};
 /// A program carrying one engine frame type and the builtin
 /// `Future<i32>` struct row — the two shapes the mint/unbox lane
 /// trades in.
-fn future_vm() -> (Vm, u32, u32) {
+fn future_vm() -> (Vm, TypeId, TypeId) {
     let mut interner = Interner::new();
-    let mut types = TypeTable::boot();
+    // the own block is scope 1 (the id law: a hand-built unit interns
+    // into ITS block, never into the boot block)
+    let mut types = TypeTable::new_module(1);
     let state = interner.intern("state");
     let cancelled = interner.intern("cancelled");
     let awaiter = interner.intern("awaiter");

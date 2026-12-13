@@ -348,7 +348,7 @@ pub(super) fn encode_op(e: &mut Enc, op: &Op) {
         Op::NewCell { dst, ty } => {
             e.u8(21);
             e.u16(*dst);
-            e.u32(*ty);
+            e.u32(ty.as_bits());
         }
         Op::MakeRecord {
             dst,
@@ -358,7 +358,7 @@ pub(super) fn encode_op(e: &mut Enc, op: &Op) {
         } => {
             e.u8(49);
             e.u16(*dst);
-            e.u32(*ty);
+            e.u32(ty.as_bits());
             e.u32(*argv_off);
             e.u16(*argc);
         }
@@ -390,36 +390,36 @@ pub(super) fn encode_op(e: &mut Enc, op: &Op) {
             e.u8(24);
             e.u16(*dst);
             e.u16(*src);
-            e.u32(*ty);
+            e.u32(ty.as_bits());
         }
         Op::MakeOpt { dst, src, ty } => {
             e.u8(89);
             e.u16(*dst);
             e.u16(*src);
-            e.u32(*ty);
+            e.u32(ty.as_bits());
         }
         Op::WeakNew { dst, src, ty } => {
             e.u8(92);
             e.u16(*dst);
             e.u16(*src);
-            e.u32(*ty);
+            e.u32(ty.as_bits());
         }
         Op::WeakUpgrade { recv, dst, ty } => {
             e.u8(93);
             e.u16(*recv);
             e.u16(*dst);
-            e.u32(*ty);
+            e.u32(ty.as_bits());
         }
         Op::DecodeUtf8 { dst, src, ty } => {
             e.u8(94);
             e.u16(*dst);
             e.u16(*src);
-            e.u32(*ty);
+            e.u32(ty.as_bits());
         }
         Op::ArrNew { dst, ty, len, repr } => {
             e.u8(25);
             e.u16(*dst);
-            e.u32(*ty);
+            e.u32(ty.as_bits());
             e.u16(*len);
             e.u8(repr.to_u8());
         }
@@ -431,7 +431,7 @@ pub(super) fn encode_op(e: &mut Enc, op: &Op) {
         } => {
             e.u8(26);
             e.u16(*dst);
-            e.u32(*ty);
+            e.u32(ty.as_bits());
             e.u32(*argv_off);
             e.u16(*argc);
         }
@@ -462,7 +462,7 @@ pub(super) fn encode_op(e: &mut Enc, op: &Op) {
         Op::EnumNew { dst, ty, member } => {
             e.u8(29);
             e.u16(*dst);
-            e.u32(*ty);
+            e.u32(ty.as_bits());
             e.u32(*member);
         }
         Op::TidOf { dst, obj } => {
@@ -474,13 +474,13 @@ pub(super) fn encode_op(e: &mut Enc, op: &Op) {
             e.u8(41);
             e.u16(*dst);
             e.u16(*box_);
-            e.u32(*ty);
+            e.u32(ty.as_bits());
         }
         Op::Box { dst, val, ty } => {
             e.u8(42);
             e.u16(*dst);
             e.u16(*val);
-            e.u32(*ty);
+            e.u32(ty.as_bits());
         }
         Op::MakeClosure {
             dst,

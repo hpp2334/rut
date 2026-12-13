@@ -63,7 +63,9 @@ impl HostMachine {
         let s_mini_yield = interner.intern("mini__yield");
         let s_mini_wrap = interner.intern("mini__yield.wrap");
 
-        let mut types = rut_ir::types::TypeTable::boot();
+        // the own block is scope 1 (the id law: a hand-built unit
+        // interns into ITS block, never into the boot block)
+        let mut types = rut_ir::types::TypeTable::new_module(1);
         let cx_ty = types.intern(RutType {
             name: s_cx,
             kind: TyKind::Struct {
@@ -165,7 +167,7 @@ impl HostMachine {
                 ],
             },
         });
-        let n_types = types.types.len();
+        let n_types = types.blocks.len();
 
         // the funcs: the four sugar rows (bodyless host thunks
         // — the boot join resolves `host_id` against the
@@ -364,13 +366,22 @@ impl HostMachine {
             }],
             iface_slots: vec![(0, 0)],
             type_impls: Vec::new(),
+            // the vtables, per scope (the id law): scope 1's rows spell
+            // the `Future::yield` slot for the two frames' types; scope 0
+            // (the boot block) carries none
             vtables: {
-                let mut v: Vec<Vec<Option<u32>>> = vec![Vec::new(); n_types];
-                v[frame_ty as usize] = vec![Some(WRAP_FID)];
-                v[sleep_ty as usize] = vec![Some(MINI_WRAP_FID)];
+                let mut v: Vec<Vec<Vec<Option<u32>>>> = vec![Vec::new(); n_types];
+                let rows = &mut v[1];
+                for (ty, fid) in [(frame_ty, WRAP_FID), (sleep_ty, MINI_WRAP_FID)] {
+                    let l = ty.local_id() as usize;
+                    if rows.len() <= l {
+                        rows.resize(l + 1, Vec::new());
+                    }
+                    rows[l] = vec![Some(fid)];
+                }
                 v
             },
-            disposal_impls: vec![None; n_types],
+            disposal_impls: Vec::new(),
             consts: vec![],
             funcs,
             entry_points: vec![],

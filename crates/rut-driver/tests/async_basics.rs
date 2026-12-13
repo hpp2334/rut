@@ -607,22 +607,35 @@ entry fn main() -> nil {
     let flat = rut_compiler::link::flatten(prog);
     // white-box: the KIT's frame row (the wrapper mints its cells) is
     // in the merged table with a FILLED Future yield slot (the woven
-    // driven half), and the `#start@fetch` wrapper rode the fn table
-    let frame_row = flat
-        .types
-        .types
-        .iter()
-        .position(|t| flat.interner.name(t.name) == "#frame@fetch")
-        .expect("the kit's woven frame crossed the link");
-    assert!(
-        flat.vtables[frame_row].iter().any(|f| f.is_some()),
-        "the driven half fills the kit frame's yield slot"
-    );
+    // driven half), and the `#start@fetch` wrapper rode the fn table.
+    // The id law: the vtable nests by scope, and the kit's frame pair
+    // is read straight off the wrapper's own mint — the importer's
+    // await weaves a `#frame@fetch` row of its own, so a name walk
+    // cannot tell the two apart (scope order is not compile order).
     assert!(
         flat.funcs
             .iter()
             .any(|f| flat.interner.name(f.name) == "#start@fetch"),
         "the start wrapper rode the kit's fn table"
+    );
+    let start = flat
+        .funcs
+        .iter()
+        .find(|f| flat.interner.name(f.name) == "#start@fetch")
+        .expect("the start wrapper");
+    let frame_row = start
+        .code
+        .iter()
+        .find_map(|op| match op {
+            rut_ir::ops::Op::NewCell { ty, .. } => Some(*ty),
+            _ => None,
+        })
+        .expect("the wrapper mints the kit's frame");
+    assert!(
+        flat.vtables[frame_row.scope_id() as usize][frame_row.local_id() as usize]
+            .iter()
+            .any(|f| f.is_some()),
+        "the driven half fills the kit frame's yield slot"
     );
     let sink = Rc::new(RefCell::new(Vec::<String>::new()));
     let sink2 = sink.clone();

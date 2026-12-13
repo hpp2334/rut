@@ -65,24 +65,18 @@ impl Vm {
     /// Find a compiled core struct by its surface name (`RunContext`,
     /// `DisposalContext`, `Value`) — the name may carry its module path.
     pub(crate) fn find_class(&self, name: &str) -> Result<TypeId, Trap> {
-        self.prog
-            .types
-            .types
-            .iter()
-            .enumerate()
-            .find(|(_, t)| {
-                matches!(t.kind, TyKind::Struct { .. }) && {
-                    let n = self.prog.interner.name(t.name);
-                    n == name || n.rsplit("::").next() == Some(name)
-                }
-            })
-            .map(|(i, _)| i as TypeId)
-            .ok_or_else(|| {
-                Trap::new(
-                    TrapKind::Invalid,
-                    format!("the program has no `{name}` struct — core must be mounted"),
-                )
-            })
+        crate::image::find_row(&self.prog.types, |t| {
+            matches!(t.kind, TyKind::Struct { .. }) && {
+                let n = self.prog.interner.name(t.name);
+                n == name || n.rsplit("::").next() == Some(name)
+            }
+        })
+        .ok_or_else(|| {
+            Trap::new(
+                TrapKind::Invalid,
+                format!("the program has no `{name}` struct — core must be mounted"),
+            )
+        })
     }
 
     /// Call one `dispose` with the dying cell as `self` and the minted cx as

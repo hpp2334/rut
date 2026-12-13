@@ -132,12 +132,7 @@ impl<'a> Ctx<'a> {
         }
         // a requester-carried seed row has no declaration here — the
         // requester's own boundary proved the pair
-        let dense = self.types.dense(concrete);
-        if self
-            .carried_dense
-            .iter()
-            .any(|(start, len)| dense >= *start && dense < start + len)
-        {
+        if self.row_is_seed(concrete) {
             return self.carried_impl_ids(concrete);
         }
         // a local decl's instantiation (generic rows substitute per args)
@@ -197,28 +192,17 @@ impl<'a> Ctx<'a> {
             }
         }
         // a local decl's own row (non-generic)
-        if let Some((_, d)) = self
-            .datas
-            .iter()
-            .find(|(_, d)| self.types.dense(d.ty) == self.types.dense(concrete))
-            .cloned()
-        {
+        if let Some((_, d)) = self.datas.iter().find(|(_, d)| d.ty == concrete).cloned() {
             return Some(self.iface_ids_of(&d.impls));
         }
         // a used type: its declaration arrived with the used module's exports
         // has no inherent members (a methodless struct with `impl Mark`)
-        if self
-            .extern_types
-            .values()
-            .any(|&t| self.types.dense(t) == self.types.dense(concrete))
-            || self
-                .extern_inherents
-                .iter()
-                .any(|ih| self.types.dense(ih.target) == self.types.dense(concrete))
+        if self.extern_types.values().any(|&t| t == concrete)
+            || self.extern_inherents.iter().any(|ih| ih.target == concrete)
             || self
                 .extern_generics
                 .values()
-                .any(|g| self.types.dense(g.template) == self.types.dense(concrete))
+                .any(|g| g.template == concrete)
         {
             return Some(
                 self.extern_type_impls
@@ -363,10 +347,7 @@ impl<'a> Ctx<'a> {
             }
         }
         if self.extern_type_impls.contains_key(&concrete)
-            || self
-                .extern_types
-                .values()
-                .any(|&t| self.types.dense(t) == self.types.dense(concrete))
+            || self.extern_types.values().any(|&t| t == concrete)
         {
             let name = self.types.type_at(concrete).name;
             let text = self.interner.name(name).to_string();
@@ -400,11 +381,7 @@ impl<'a> Ctx<'a> {
             .inst_data
             .get(&ty)
             .is_some_and(|(_, args)| args.iter().any(|&a| self.ty_is_placeholder(a)));
-        let dense = self.types.dense(ty);
-        let carried_row = self
-            .carried_dense
-            .iter()
-            .any(|(start, len)| dense >= *start && dense < start + len);
+        let carried_row = self.row_is_seed(ty);
         if template_row || carried_row {
             return;
         }
@@ -427,14 +404,8 @@ impl<'a> Ctx<'a> {
                 return SurfaceKind::Visible;
             }
         }
-        if self
-            .datas
-            .iter()
-            .any(|(_, d)| self.types.dense(d.ty) == self.types.dense(concrete))
-            || self
-                .enums
-                .iter()
-                .any(|(_, e)| self.types.dense(e.ty) == self.types.dense(concrete))
+        if self.datas.iter().any(|(_, d)| d.ty == concrete)
+            || self.enums.iter().any(|(_, e)| e.ty == concrete)
         {
             return SurfaceKind::Visible;
         }
@@ -451,11 +422,7 @@ impl<'a> Ctx<'a> {
         // a used type is a visible declaration even when its inherent
         // surface is empty (a methodless struct with `impl Mark` must not
         // read as a requester-carried row)
-        if self
-            .extern_types
-            .values()
-            .any(|&t| self.types.dense(t) == self.types.dense(concrete))
-        {
+        if self.extern_types.values().any(|&t| t == concrete) {
             return SurfaceKind::Visible;
         }
         // a head-local instantiation whose LOCAL mint carries the members:
@@ -575,12 +542,7 @@ impl<'a> Ctx<'a> {
                 return None;
             }
         }
-        if let Some((dname, d)) = self
-            .datas
-            .iter()
-            .find(|(_, d)| self.types.dense(d.ty) == self.types.dense(concrete))
-            .cloned()
-        {
+        if let Some((dname, d)) = self.datas.iter().find(|(_, d)| d.ty == concrete).cloned() {
             if let Some((_, node)) = d.methods.iter().find(|(n, _)| *n == name) {
                 return Some(MemberSrc::Local {
                     node: *node,
@@ -848,8 +810,7 @@ impl<'a> Ctx<'a> {
                         .datas
                         .iter()
                         .find(|(_, d)| {
-                            matches!(self.types.kind(d.ty), TyKind::Struct { .. })
-                                && self.types.dense(d.ty) == self.types.dense(ty)
+                            matches!(self.types.kind(d.ty), TyKind::Struct { .. }) && d.ty == ty
                         })
                         .is_some_and(|(_, d)| d.methods.iter().any(|(n, _)| *n == name)),
                 };

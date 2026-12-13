@@ -54,7 +54,9 @@ fn parked_machine(
     let s_wrap = interner.intern("kind_pin__yield.wrap");
     let kind = kind(&mut interner);
 
-    let mut types = rut_ir::types::TypeTable::boot();
+    // the own block is scope 1 (the id law: a hand-built unit interns
+    // into ITS block, never into the boot block)
+    let mut types = rut_ir::types::TypeTable::new_module(1);
     let cx_ty = types.intern(RutType {
         name: s_cx,
         kind: TyKind::Struct {
@@ -70,7 +72,7 @@ fn parked_machine(
         name: s_frame,
         kind,
     });
-    let n_types = types.types.len();
+    let n_types = types.blocks.len();
 
     let wrap = FuncCode {
         name: s_wrap,
@@ -102,12 +104,17 @@ fn parked_machine(
         }],
         iface_slots: vec![(0, 0)],
         type_impls: Vec::new(),
+        // the vtable, per scope (the id law): scope 1's row spells the
+        // `Future::yield` slot for the frame's type
         vtables: {
-            let mut v: Vec<Vec<Option<u32>>> = vec![Vec::new(); n_types];
-            v[frame_ty as usize] = vec![Some(0)];
+            let mut v: Vec<Vec<Vec<Option<u32>>>> = vec![Vec::new(); n_types];
+            let l = frame_ty.local_id() as usize;
+            let rows = &mut v[1];
+            rows.resize(l + 1, Vec::new());
+            rows[l] = vec![Some(0)];
             v
         },
-        disposal_impls: vec![None; n_types],
+        disposal_impls: Vec::new(),
         consts: vec![],
         funcs: vec![wrap],
         entry_points: vec![],

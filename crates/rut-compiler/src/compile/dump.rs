@@ -37,7 +37,7 @@ pub fn ir_dump_of(funcs: &[rut_ir::program::FuncCode], interner: &rut_ir::Intern
     out
 }
 
-fn f_type_name(_funcs: &[rut_ir::program::FuncCode], ty: u32) -> String {
+fn f_type_name(_funcs: &[rut_ir::program::FuncCode], ty: rut_ir::TypeId) -> String {
     ty.to_string()
 }
 

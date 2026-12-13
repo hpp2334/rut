@@ -136,22 +136,21 @@ pub(crate) fn ensure_layout(
 }
 
 /// Patch the checkpoint enum after the body compiles: one member per
-/// state (`s0` + one per await). In-place — the type id is stable, and
-/// `NewCell` reads the frame's final field list at runtime.
+/// state (`s0` + one per await). In place through [`TypeTable::row_mut`]
+/// — the type id is stable, and `NewCell` reads the frame's final field
+/// list at runtime.
 pub(crate) fn patch_members(ctx: &mut Ctx, ckpt_ty: TypeId, states: u32) {
-    let di = ctx.types.dense(ckpt_ty) as usize;
     let mut members = Vec::new();
     for i in 0..states {
         members.push((ctx.intern(&format!("#s{i}")), i as i64));
     }
-    ctx.types.types[di].kind = TyKind::Enum { members };
+    ctx.types.row_mut(ckpt_ty).kind = TyKind::Enum { members };
 }
 
 /// Append a binding's field to the frame type (the `mk_data_inst`
 /// in-place patch law) — the runtime allocation grows with the body.
 pub(crate) fn append_frame_field(ctx: &mut Ctx, frame_ty: TypeId, name: IdentId, ty: TypeId) {
-    let di = ctx.types.dense(frame_ty) as usize;
-    if let TyKind::AsyncFrame { fields, .. } = &mut ctx.types.types[di].kind {
+    if let TyKind::AsyncFrame { fields, .. } = &mut ctx.types.row_mut(frame_ty).kind {
         fields.push(FieldInfo {
             name,
             ty,
@@ -433,7 +432,7 @@ fn weave_async_body_infer(
     if c.async_infer {
         c.ctx.async_block_founds.insert(fid, founds);
     }
-    let (code, spans) = sroa::run(c.code, c.spans, &mut c.pools, &c.ctx.disposal_dense_set());
+    let (code, spans) = sroa::run(c.code, c.spans, &mut c.pools, &c.ctx.disposal_set());
     let (code, spans, pools) = peephole::run(code, spans, c.pools, &c.ctx.types, &c.regs);
     let Pools { argv, labels, .. } = pools;
     let regs = c.regs;
@@ -1293,6 +1292,10 @@ pub(crate) fn ensure_sleep_future(ctx: &mut Ctx) -> TcResult<()> {
     ctx.extra_vtable_fills.push((frame_ty, slot, wfid));
     ctx.frame_yield_slot.insert(frame_ty, slot);
     ctx.engine_frames.insert(frame_ty);
+    // the mint's own record: the sealing wrapper compiles LATER (its
+    // HostThunk inst drains with the queue) and spells this frame row —
+    // the tracked id, never a re-derivation
+    ctx.sleep_frame_ty = Some(frame_ty);
     Ok(())
 }
 
@@ -1540,22 +1543,12 @@ pub(crate) fn compile_host_thunk(ctx: &mut Ctx, fid: u32, thunk_name: IdentId) -
     if thunk_name == ctx.intern(WRAP) {
         // the wrapper: seal r0 (frame) and r1 (cx), call the host thunk
         // with the boxes. Requires the sleep mint (the frame/cx types and
-        // the thunk's fid all exist once `ensure_sleep_future` ran).
-        let frame = ctx
-            .types
-            .types
-            .iter()
-            .enumerate()
-            .find(|(_, t)| ctx.interner.name(t.name) == rut_ir::async_frame::SLEEP_FRAME)
-            .map(|(i, _)| i as TypeId);
-        let cx = ctx
-            .types
-            .types
-            .iter()
-            .enumerate()
-            .find(|(_, t)| ctx.interner.name(t.name) == rut_ir::async_frame::RUN_CONTEXT_TYPE)
-            .map(|(i, _)| i as TypeId);
-        let (frame_ty, cx_ty) = match (frame, cx) {
+        // the thunk's fid all exist once `ensure_sleep_future` ran) — and
+        // the mint TRACKS the frame row's id: the wrapper spells the real
+        // `(scope, local)` ids, never a position-derived spelling
+        let frame_ty = ctx.sleep_frame_ty;
+        let cx_ty = ctx.run_context_ty();
+        let (frame_ty, cx_ty) = match (frame_ty, Some(cx_ty)) {
             (Some(f), Some(c)) => (f, c),
             _ => {
                 ctx.err(

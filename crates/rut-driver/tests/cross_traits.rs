@@ -132,8 +132,18 @@ fn iface_of<'p>(
         .map(|(i, t)| (i as u32, t))
 }
 
-fn type_of(p: &rut_ir::program::Program, name: &str) -> Option<u32> {
-    (0..p.types.types.len() as u32).find(|&i| p.type_name(i) == name)
+fn type_of(p: &rut_ir::program::Program, name: &str) -> Option<rut_ir::types::TypeId> {
+    // the `(scope, block) → (local, row)` walk; a row's id IS its
+    // `TypeId::pack(scope, local)` pair
+    p.types.blocks.iter().enumerate().find_map(|(s, b)| {
+        let block = b.as_ref()?;
+        block
+            .rows
+            .iter()
+            .enumerate()
+            .find(|(_, row)| p.interner.name(row.name) == name)
+            .map(move |(l, _)| rut_ir::types::TypeId::pack(s as u16, l as u32))
+    })
 }
 
 #[test]
@@ -203,13 +213,16 @@ entry fn main() -> i32 {
     let slot = p.slot_of(gid, 0).expect("global slot");
     for ty in ["Point", "Circle"] {
         let t = type_of(&p, ty).unwrap_or_else(|| panic!("{ty} in the global table"));
-        let row = &p.vtables[t as usize];
+        let row = &p.vtables[t.scope_id() as usize][t.local_id() as usize];
         let f = row.get(slot as usize).and_then(|f| *f);
         assert!(f.is_some(), "{ty} fills Shape's slot: row {row:?}");
     }
     // and the two rows name DIFFERENT impl fns
-    let point = p.vtables[type_of(&p, "Point").unwrap() as usize][slot as usize];
-    let circle = p.vtables[type_of(&p, "Circle").unwrap() as usize][slot as usize];
+    let point_t = type_of(&p, "Point").unwrap();
+    let circle_t = type_of(&p, "Circle").unwrap();
+    let point = p.vtables[point_t.scope_id() as usize][point_t.local_id() as usize][slot as usize];
+    let circle =
+        p.vtables[circle_t.scope_id() as usize][circle_t.local_id() as usize][slot as usize];
     assert_ne!(point, circle, "each type carries its own impl");
 }
 
@@ -243,11 +256,12 @@ fn consumer_satisfies_a_foreign_interface_on_its_own_type() {
     };
     let slot = p.slot_of(gid, 0).expect("global slot");
     let square = type_of(&p, "Square").expect("one global Square");
-    let f = p.vtables[square as usize][slot as usize];
+    let (s, l) = (square.scope_id() as usize, square.local_id() as usize);
+    let f = p.vtables[s][l][slot as usize];
     assert!(
         f.is_some(),
         "the boxing site fills Square's row: {:?}",
-        p.vtables[square as usize]
+        p.vtables[s][l]
     );
     let fname = p.name_of(p.funcs[f.unwrap() as usize].name);
     assert!(

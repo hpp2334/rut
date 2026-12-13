@@ -227,7 +227,7 @@ impl Vm {
         };
         // host payload boxes report the sentinel — see the step.rs TidOf
         let ty = self.tid_ty(unsafe { *regs.add(*obj as usize) });
-        unsafe { *regs.add(*dst as usize) = Slot::int(ty as i64) };
+        unsafe { *regs.add(*dst as usize) = Slot::int(ty.as_bits() as i64) };
         Ok(Flow::Next(pc + 1))
     }
 

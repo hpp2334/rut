@@ -7,8 +7,9 @@
 //! translation the engine used to do at boot. Ring 1 names the program
 //! and the type table, never the machine.
 
+use rut_ir::id::ScopeId;
 use rut_ir::program::Program;
-use rut_ir::types::{Repr, TyKind, TypeId};
+use rut_ir::types::{Repr, RutType, TyKind, TypeId, HOST_BOX_TID};
 
 mod verify;
 
@@ -27,13 +28,18 @@ pub(crate) enum ImageError {
 /// and per-type reference scans, the threaded dispatch tags, the async
 /// lane's scans, and the engine-minted `RunContext` type.
 pub(crate) struct Image {
-    /// `type_repr[t]` — the baked representation of type `t`
-    pub(crate) type_repr: Vec<Repr>,
+    /// `type_repr[scope][local]` — the baked representation of the type
+    /// `TypeId::pack(scope, local)` names (the id law: the machine nests
+    /// by scope). A scope the program never mounted carries an empty
+    /// vec — the load gate refuses any id into a hole, so a clean run
+    /// never indexes one.
+    pub(crate) type_repr: Vec<Vec<Repr>>,
     /// per-function indices of reference-typed registers — `do_ret` only
     /// needs to release these, so it skips the type-table lookup per slot
     pub(crate) ref_regs: Vec<Vec<u16>>,
-    /// per-type indices of reference-typed fields, for fused construction
-    pub(crate) data_ref_fields: Vec<Vec<u16>>,
+    /// per-type indices of reference-typed fields, for fused construction —
+    /// nested like `type_repr`: scope → local → field indices
+    pub(crate) data_ref_fields: Vec<Vec<Vec<u16>>>,
     /// per-function dispatch tags for `rut-vm-threaded` (one per op)
     pub(crate) op_tags: Vec<Vec<u8>>,
     /// every `Future<T>` instantiation's `yield` slot — `drive` tries
@@ -50,15 +56,15 @@ impl Image {
     /// (`ImageError::Shape`).
     pub(crate) fn build(prog: &Program) -> Result<Image, ImageError> {
         verify::verify(prog).map_err(ImageError::Verify)?;
-        let type_repr: Vec<Repr> = prog
+        // the table is scope blocks (the id law) — the machine's
+        // per-scope tables iterate the very blocks, holes empty (the
+        // gate above refused every id into one)
+        let type_repr: Vec<Vec<Repr>> = prog
             .types
-            .types
+            .blocks
             .iter()
-            .map(|t| match &t.kind {
-                TyKind::Prim(p) => Repr::Prim(*p),
-                TyKind::Nil | TyKind::Fn { .. } => Repr::Any,
-                _ => Repr::Ref,
-            })
+            .enumerate()
+            .map(|(s, b)| per_scope_rows(s as ScopeId, b, |id| prog.types.repr_of(id)))
             .collect();
         let ref_regs: Vec<Vec<u16>> = prog
             .funcs
@@ -72,28 +78,31 @@ impl Image {
                     .collect()
             })
             .collect();
-        let data_ref_fields: Vec<Vec<u16>> = prog
+        let data_ref_fields: Vec<Vec<Vec<u16>>> = prog
             .types
-            .types
+            .blocks
             .iter()
-            .map(|t| match &t.kind {
-                // record cells: a frame is a record cell — its ref
-                // fields release exactly like a struct's
-                TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => fields
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, fd)| prog.types.repr_of(fd.ty).is_ref())
-                    .map(|(i, _)| i as u16)
-                    .collect(),
-                // `?T`: a one-slot nullable box retains its payload
-                TyKind::Opt { elem } => {
-                    if prog.types.repr_of(*elem).is_ref() {
-                        vec![0]
-                    } else {
-                        Vec::new()
+            .enumerate()
+            .map(|(s, b)| {
+                per_scope_rows(s as ScopeId, b, |id| match prog.types.kind(id) {
+                    // record cells: a frame is a record cell — its ref
+                    // fields release exactly like a struct's
+                    TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => fields
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, fd)| prog.types.repr_of(fd.ty).is_ref())
+                        .map(|(i, _)| i as u16)
+                        .collect(),
+                    // `?T`: a one-slot nullable box retains its payload
+                    TyKind::Opt { elem } => {
+                        if prog.types.repr_of(*elem).is_ref() {
+                            vec![0]
+                        } else {
+                            Vec::new()
+                        }
                     }
-                }
-                _ => Vec::new(),
+                    _ => Vec::new(),
+                })
             })
             .collect();
         // precompute the threaded dispatch tags (one per op)
@@ -120,19 +129,13 @@ impl Image {
         }
         // the cx struct is core's intrinsic `RunContext`; the compiled
         // type name may carry its module path
-        let cx_ty: Option<TypeId> = prog
-            .types
-            .types
-            .iter()
-            .enumerate()
-            .find(|(_, t)| {
-                matches!(t.kind, TyKind::Struct { .. }) && {
-                    let n = prog.interner.name(t.name);
-                    n == rut_ir::async_frame::RUN_CONTEXT_TYPE
-                        || n.rsplit("::").next() == Some(rut_ir::async_frame::RUN_CONTEXT_TYPE)
-                }
-            })
-            .map(|(i, _)| i as TypeId);
+        let cx_ty: Option<TypeId> = find_row(&prog.types, |t| {
+            matches!(t.kind, TyKind::Struct { .. }) && {
+                let n = prog.interner.name(t.name);
+                n == rut_ir::async_frame::RUN_CONTEXT_TYPE
+                    || n.rsplit("::").next() == Some(rut_ir::async_frame::RUN_CONTEXT_TYPE)
+            }
+        });
         // the struct layout is engine law: `RunContext` carries its `h`
         // frame token in field 0 (a struct user code cannot construct)
         if let Some(ct) = cx_ty {
@@ -158,6 +161,40 @@ impl Image {
     /// A type is reference-represented unless it is the untyped sentinel
     /// or its baked repr is scalar.
     pub(crate) fn is_ref(&self, ty: TypeId) -> bool {
-        ty != u32::MAX && self.type_repr[ty as usize].is_ref()
+        ty != HOST_BOX_TID
+            && self.type_repr[ty.scope_id() as usize][ty.local_id() as usize].is_ref()
     }
+}
+
+/// One scope's block walked into per-row values, the hole spelling the
+/// empty vec — the shape every per-scope machine table builds with
+/// (the id law: the machine nests by scope, never a flat index).
+fn per_scope_rows<R>(
+    scope: ScopeId,
+    block: &Option<rut_ir::types::Block>,
+    row: impl Fn(TypeId) -> R,
+) -> Vec<R> {
+    let Some(b) = block else {
+        return Vec::new();
+    };
+    (0..b.rows.len() as u32)
+        .map(|l| row(TypeId::pack(scope, l)))
+        .collect()
+}
+
+/// The first mounted row matching `pred` — scope order, then local
+/// order (the boot block first) — spelled as the packed id. The row
+/// finds the machine mints from spellings (the `RunContext` cx, the
+/// reflect pair) without a flat view.
+pub(crate) fn find_row(
+    types: &rut_ir::types::TypeTable,
+    pred: impl Fn(&RutType) -> bool,
+) -> Option<TypeId> {
+    for (s, b) in types.blocks.iter().enumerate() {
+        let Some(b) = b else { continue };
+        if let Some(l) = b.rows.iter().position(&pred) {
+            return Some(TypeId::pack(s as ScopeId, l as u32));
+        }
+    }
+    None
 }
