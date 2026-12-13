@@ -1,6 +1,6 @@
 ---
 name: Git End
-description: EXPLICIT USER REQUEST ONLY — finish the CURRENT branch by rebasing it onto the latest main and squash-merging it into main as one linear commit. Use only when the user asks for this by name ("use git-end") or in their own words ("rebase and squash-merge this branch"); never infer it from "finish", "merge", or a branch merely being ready. It demands a clean tree and a non-main branch; fetches `origin main` (or the sole remote's main; stops if a configured remote cannot be fetched, uses local `main` only in a remote-less repo); fast-forwards local main when the remote is ahead, uses local main when it is ahead, stops when they diverge; rebases with `--rebase-merges`; squash-merges on main using the supplied message, else a single commit's message, else one asked question; verifies the squash commit is single-parent and its tree equals the branch tip; then pushes the verified commit to the remote's main and, on the full success path, deletes the ended branch — remote and local (a rejected push or failed check preserves the branch as the recovery point; a remote-less repo records local-only and still cleans up). It never runs gates, resolves conflicts (a conflict aborts the rebase), or bypasses hooks.
+description: EXPLICIT USER REQUEST ONLY — finish the CURRENT branch by rebasing it onto the latest main and squash-merging it into main as one linear commit. Use only when the user asks for this by name ("use git-end") or in their own words ("rebase and squash-merge this branch"); never infer it from "finish", "merge", or a branch merely being ready. It demands a clean tree and a non-main branch; fetches `origin main` (or the sole remote's main; stops if a configured remote cannot be fetched, uses local `main` only in a remote-less repo); fast-forwards local main when the remote is ahead, uses local main when it is ahead, stops when they diverge; rebases with `--rebase-merges`; squash-merges on main using the supplied message, else a single commit's message, else a message generated from the branch's landed change — semantic and precise, derived from the combined diff with the commit messages as intent evidence, never a composition of the commit messages; verifies the squash commit is single-parent and its tree equals the branch tip; then pushes the verified commit to the remote's main and, on the full success path, deletes the ended branch — remote and local (a rejected push or failed check preserves the branch as the recovery point; a remote-less repo records local-only and still cleans up). It never runs gates, resolves conflicts (a conflict aborts the rebase), or bypasses hooks.
 ---
 
 # Git End
@@ -119,18 +119,33 @@ repository untouched:
 2. Else, if the branch is exactly one commit ahead of `main`
    (`git rev-list --count main..HEAD` = 1) → use that commit's full
    message (`git log -1 --format=%B`).
-3. Else → the agent GENERATES the squash message from ALL the branch's
-   commits: read every full message (`git log --format=%B main..HEAD`)
-   and compose one message — a single subject line naming the change the
-   branch delivers (matching the repo's `type(scope): the law — summary`
-   convention), then a body distilling what the commits collectively did.
-   Never ask, never stop for a missing message. Every statement in the
-   generated message must trace to the commits' own words or their diff —
-   composed, never fabricated. A caller wanting an exact final message
-   passes it in the invocation.
+3. Else → the agent GENERATES the squash message from the branch's CHANGE
+   — precise and semantic, never a composition of the commit messages.
+   The source of truth is the combined diff the squash will land
+   (`git diff "$MAIN_SHA"...HEAD`, read before the rebase — identical in
+   content to what step 5 stages after it): the files, types, doors, and
+   laws the diff actually moves. The branch's commit messages
+   (`git log --format=%B main..HEAD`) are evidence of intent, consulted
+   second — where a commit message claims something the combined diff
+   does not show, the diff wins. The generated message:
+   - ONE subject line in the repo's `type(scope): the law — summary`
+     convention, naming the mechanism the branch delivers (the law or
+     surface the diff establishes);
+   - a body stating what IS after the branch — the landed shape and
+     behavior, every statement traceable to the combined diff (real
+     names, real file paths, the vocabulary the change introduces or
+     deletes);
+   - NEVER a recount of the branch's internal history: no per-commit
+     bullets, no stitched subjects, no "then/finally" stepwise prose.
+     The squash REPLACES that history; its message is the change's
+     identity, not the branch's changelog.
+   Never ask, never stop for a missing message. Never fabricate — every
+   statement traces to the diff, or to a commit message the diff
+   confirms. A caller wanting an exact final message passes it in the
+   invocation.
 
 The message is either the user's voice (carried in the invocation) or the
-agent's synthesis of the branch's own landed commits — nothing else.
+agent's description of the branch's landed change — nothing else.
 
 ### 4. Rebase the current branch onto main
 
@@ -255,7 +270,7 @@ Branch:    <BRANCH>  (pre-rebase tip <OLD_TIP> → rebased tip <REBASED_TIP>)
 Main:      <MAIN_SHA> → <NEW_SHA>  (single squash commit)
 Squashed:  <SQUASHED_COUNT> commits — <SUBJECTS>
 Message:   <first line used>  (from invocation | single commit |
-           generated from N commits)
+           generated from the branch's change)
 Remote:    pushed <remote>/main → <NEW_SHA>   (or: push REJECTED — <first
            rejection line>, landed commit left local; or: local-only — no
            remote configured)
@@ -278,7 +293,7 @@ Not done:  no gate run, no conflict resolution
 | Local main behind `<remote>/main` | Fast-forward local main, then rebase onto it. |
 | Local main ahead of `<remote>/main` | Use local main; record the unpushed count. |
 | Local main and `<remote>/main` diverged | Stop; human reconciliation required. |
-| Multiple commits and no message supplied | Generate it from all the branch's commits — one subject line plus a distilled body; note "generated" in the report. |
+| Multiple commits and no message supplied | Generate it from the branch's combined diff (commit messages as intent evidence, diff wins) — one semantic subject naming the mechanism plus a precise body; never a composition of the commit messages; note "generated" in the report. |
 | Rebase conflict/failure | Record unmerged paths, `git rebase --abort`, stop. |
 | Rebase leaves nothing ahead / tree already matches main | Report "nothing to squash"; do not merge or reset. |
 | Squash stages nothing | `git reset --hard "$MAIN_SHA"` on main, stop. |
