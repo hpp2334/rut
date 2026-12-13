@@ -40,26 +40,6 @@ fn dep_pkg() -> rut_driver::Pkg {
     .build()
 }
 
-/// One source pkg over the auto core — the chain's graph. Closure and
-/// shape refusals come back as one span-0 diagnostic.
-#[allow(dead_code)] // only the version-gate suite needs the bare lane
-fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
-    match rut_driver::Session::builder()
-        .bundle(rut_driver::BundleBuilder::module(spec, src, Mode::Impl).build())
-        .build()
-        .compile()
-    {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
-            program: None,
-        },
-    }
-}
-
 /// `app` over [`dep_pkg`]: the root DECLARES its dep (the structural
 /// manifest); the chain's graph diags come back (a closure refusal as
 /// one span-0 diagnostic).
@@ -837,8 +817,8 @@ fn a_re_exported_name_binds_across_packages() {
         }
     }
     // (d) the pack stays deterministic: the re-export rows are laid in
-    // (importing file, leaf) order, so the same source encodes the same
-    // bytes twice — never the dep iteration order
+    // (importing file, leaf) order, so the same source compiles the
+    // identical program twice — never the dep iteration order
     let once = cross_chain_graph(
         "pub fn f() -> i32 { return 7; }\n",
         "pub use utilx::{ f };\n",
@@ -852,9 +832,9 @@ fn a_re_exported_name_binds_across_packages() {
         "use midx::{ f };\nentry fn main() -> i32 { return f(); }\n",
     );
     assert_eq!(
-        rut_ir::binary::encode(&once.program.expect("linked")),
-        rut_ir::binary::encode(&twice.program.expect("linked")),
-        "the same source packs byte-identically"
+        once.program.expect("linked"),
+        twice.program.expect("linked"),
+        "the same source compiles the identical program"
     );
 }
 
@@ -875,29 +855,6 @@ fn a_re_exported_module_const_stays_refused() {
             && g.diags[0].msg.contains("does not cross packages"),
         "got: {}",
         g.diags[0].msg
-    );
-}
-
-#[test]
-fn a_stale_artifact_refuses() {
-    // LAW 4: the re-export wire bump refuses older artifacts with the
-    // STANDARD version error — a v26 bundle (this bump's immediate
-    // predecessor) never loads back; stale bytes re-pack at source.
-    let out = compiled("gate", "entry fn main() -> i32 { return 0; }");
-    let mut bytes = rut_ir::binary::encode(out.program.as_ref().expect("a clean compile encodes"));
-    // MAGIC (4 bytes) then the version u32
-    bytes[4..8].copy_from_slice(&26u32.to_le_bytes());
-    let err = match rut_ir::binary::decode(&bytes) {
-        Ok(_) => panic!("a v26 bundle decoded; the wire bump must refuse it"),
-        Err(e) => e,
-    };
-    assert_eq!(
-        err,
-        format!(
-            "unsupported module binary version 26 — this toolchain reads {} only; re-pack the directory",
-            rut_ir::binary::VERSION
-        ),
-        "the STANDARD version error"
     );
 }
 

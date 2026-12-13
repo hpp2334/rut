@@ -418,11 +418,11 @@ export function App(): JSX.Element {
           return;
         }
         if (token !== runToken.current) return;
-        if (!compiled.binary) {
+        if (!compiled.runnable) {
           applyCompileFailure(compiled.diags);
           return;
         }
-        let res = runner.run(compiled.binary, {
+        let res = runner.run({
           fuel: fuelBudget,
           heapBytes: budget.heapBytes,
         });

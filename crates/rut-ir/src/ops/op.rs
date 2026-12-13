@@ -473,7 +473,7 @@ pub enum Op {
         to: PrimTy,
     },
     /// string codepoint read (the char exorcism's re-spell of the old
-    /// `StrCharAt`, which moved the wire at VERSION 12): answers the u32
+    /// `StrCharAt`): answers the u32
     /// CODEPOINT directly — the dst register is a u32 (never a char
     /// intermediate; the slot already carried the codepoint as bits).
     /// Bounds trap (the `slice` law). Used by `s.code()`, `s.code_at(i)`,

@@ -137,8 +137,8 @@ export interface CompileResult {
   ast?: AstNode;
   /** pretty-printed LIR / bytecode */
   irDump: string;
-  /** serialized module binary — absent when diags are fatal */
-  binary?: Uint8Array;
+  /** true when the compile produced a linked program */
+  runnable: boolean;
 }
 
 export interface Budget {
@@ -178,7 +178,8 @@ export interface RunResult {
 
 export interface RutApi {
   compile(src: string): CompileResult;
-  run(binary: Uint8Array, budget: Budget): RunResult;
+  /** boots the engine's last compiled program at the given budgets */
+  run(budget: Budget): RunResult;
   /**
    * Continue the parked frame with `extraFuel` more ops — the engine's
    * own park/resume (survey D5), NOT a re-run: locals and pc ride in

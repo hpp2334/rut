@@ -60,22 +60,6 @@ impl PrimTy {
             PrimTy::Bool => 10,
         }
     }
-    pub(crate) fn from_u8(b: u8) -> Option<PrimTy> {
-        Some(match b {
-            0 => PrimTy::U8,
-            1 => PrimTy::U16,
-            2 => PrimTy::U32,
-            3 => PrimTy::U64,
-            4 => PrimTy::I8,
-            5 => PrimTy::I16,
-            6 => PrimTy::I32,
-            7 => PrimTy::I64,
-            8 => PrimTy::F32,
-            9 => PrimTy::F64,
-            10 => PrimTy::Bool,
-            _ => return None,
-        })
-    }
 
     /// Machine payload width in bytes — the primitive-optional element
     /// store's payload region rides this, as does the
@@ -138,23 +122,6 @@ impl Repr {
             Repr::OptPrim(p) => Self::OPT_PRIM_BASE + p.to_u8(),
             Repr::OptPrimRaw(p) => Self::OPT_PRIM_RAW_BASE + p.to_u8(),
             Repr::OptPrimLoad(p) => Self::OPT_PRIM_LOAD_BASE + p.to_u8(),
-        }
-    }
-
-    pub(crate) fn from_u8(b: u8) -> Option<Repr> {
-        match b {
-            Self::REF_CODE => Some(Repr::Ref),
-            Self::ANY_CODE => Some(Repr::Any),
-            _ if (Self::OPT_PRIM_BASE..Self::OPT_PRIM_RAW_BASE).contains(&b) => {
-                PrimTy::from_u8(b - Self::OPT_PRIM_BASE).map(Repr::OptPrim)
-            }
-            _ if (Self::OPT_PRIM_RAW_BASE..Self::OPT_PRIM_LOAD_BASE).contains(&b) => {
-                PrimTy::from_u8(b - Self::OPT_PRIM_RAW_BASE).map(Repr::OptPrimRaw)
-            }
-            _ if b >= Self::OPT_PRIM_LOAD_BASE => {
-                PrimTy::from_u8(b - Self::OPT_PRIM_LOAD_BASE).map(Repr::OptPrimLoad)
-            }
-            _ => PrimTy::from_u8(b).map(Repr::Prim),
         }
     }
 

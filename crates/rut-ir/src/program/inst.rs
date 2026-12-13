@@ -2,7 +2,7 @@ use crate::sym::IdentId;
 use crate::types::TypeId;
 
 /// One exported GENERIC body's template row (v22): the placeholder
-/// compilation a generic-owning package ships INSIDE its binary, so a
+/// compilation a generic-owning package ships with its program, so a
 /// consumer-spelled shape (`decode_json<Todo>` — a request the pack-time
 /// closure never saw) monomorphizes at link by id substitution. The row
 /// is the INDEX — the body itself is an ordinary `FuncCode` appended
@@ -54,9 +54,9 @@ pub struct TemplateStub {
 // args)` — and link unifies rows sharing a key: the first module in link
 // order claims the type row (and the instantiation's functions); later
 // mirrors redirect onto the claim. This is the trait table's merge-by-name
-// law, generalized to monomorphizations. Keys cross binaries (the rows
-// ride the wire), so a consumer compiled against a packaged binary
-// resolves its requests against the instantiations the pack baked in.
+// law, generalized to monomorphizations. Keys carry the ids' full
+// identity, so a consumer's requests resolve against the
+// instantiations the pack baked in.
 
 /// One instantiation's type row: the declaring package (`owner`, an
 /// interned pkg spec), the declared struct/struct name, the concrete type

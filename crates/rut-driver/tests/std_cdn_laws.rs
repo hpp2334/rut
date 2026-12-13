@@ -14,7 +14,7 @@
 //!    first-mount-wins by name.
 //! 4. **The generic law** — a source-zip `gen` serves consumer-spelled
 //!    shapes because the consumer compiles its source; determinism:
-//!    same zip + same consumer ⇒ byte-identical output.
+//!    same zip + same consumer ⇒ the identical program.
 //! 5. **The concrete-lib law** — a source-zip concrete-struct lib (the
 //!    string builder) serves its consumers' compile.
 //! 6. **The ambient law** — the tree's auto-riding std face (core;
@@ -281,12 +281,12 @@ fn mixed_dir_and_source_zip_of_one_pkg_mount_per_row() {
 
 #[test]
 fn the_packed_gen_compiles_deterministically() {
-    // same source zip + same consumer ⇒ byte-identical output: the
+    // same source zip + same consumer ⇒ the identical program: the
     // compile is deterministic over the same inputs — no clocks, no
     // iteration-order hazards
     let (url, bytes) = gen_artifact();
     let src = BOX_APP;
-    let mut outs: Vec<Vec<u8>> = Vec::new();
+    let mut outs: Vec<rut_ir::program::Program> = Vec::new();
     for run in 0..2 {
         let base = rut_testkit::Scratch::new(&format!("std-cdn-det-{run}"));
         let mut table = BTreeMap::new();
@@ -299,12 +299,11 @@ fn the_packed_gen_compiles_deterministically() {
         )
         .expect("the determinism world loads");
         assert!(diags.is_empty(), "{}", diags.join("; "));
-        let prog = program.expect("linked");
-        outs.push(rut_ir::binary::encode(&prog));
+        outs.push(program.expect("linked"));
     }
     assert_eq!(
         outs[0], outs[1],
-        "same source zip + same consumer ⇒ same bytes"
+        "same source zip + same consumer ⇒ same program"
     );
 }
 

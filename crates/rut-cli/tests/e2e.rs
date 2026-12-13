@@ -127,18 +127,15 @@ fn compile_out(src: &str, module: &str) -> rut_compiler::CompileOutput {
             ast_dump,
             ast_json,
             ir_dump: String::new(),
-            binary: None,
         };
     }
     let compiled = compile(src, module);
     let ir_dump = compiled.ir_dump();
-    let binary = compiled.graph.program.as_ref().map(rut_ir::binary::encode);
     rut_compiler::CompileOutput {
         diags: compiled.graph.diags,
         ast_dump,
         ast_json,
         ir_dump,
-        binary,
     }
 }
 

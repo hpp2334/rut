@@ -3,26 +3,14 @@
 //! payload plus a one-byte nil tag instead of a boxed one-slot cell. The
 //! element ops lower to the `OptPrim` repr family (the store elision
 //! removes the per-store `makeopt`; the deref fold removes the per-read
-//! mint), reads answer value semantics (a fresh opt value), the release
-//! walk contributes no children for the raw store, and the module binary
-//! VERSION bumps to 6 to reject stale artifacts.
+//! mint), reads answer value semantics (a fresh opt value), and the
+//! release walk contributes no children for the raw store.
 //!
 //! Reference payloads (`?str`, `?record`) keep the cell backing.
 
 use std::rc::Rc;
 
 use rut_driver::Mode;
-
-/// One source pkg over the auto core — the chain's graph. Closure and
-/// shape refusals come back as one span-0 diagnostic.
-fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
-    graph_of(
-        rut_driver::Session::builder()
-            .bundle(rut_driver::BundleBuilder::module(spec, src, Mode::Impl).build())
-            .build()
-            .compile(),
-    )
-}
 
 fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compiler::GraphOutput {
     match c {
@@ -490,180 +478,5 @@ fn prim_store_release_walk_skips_element_slots() {
     assert!(
         peak < 2_600_000,
         "raw-store heap peak must stay near the block cost, got {peak} B"
-    );
-}
-
-// ---- serialization: the version gate ----------------------------------
-
-/// A current module decodes; the same bytes with the version word rolled
-/// back are rejected with the standard clear error (stale artifacts carry
-/// the wire vocabulary of an older law, which the new engines must not
-/// misread).
-#[test]
-fn version_gate_rejects_stale_artifacts() {
-    use rut_ir::binary::{decode, VERSION};
-    // v12 is the char exorcism (nmap-hostvals batch phase 1: the
-    // enumerated `char` finishes dying — the char prim tag (11) is
-    // withdrawn from `PrimTy`, const tag 3 (`ConstVal::Char`) is
-    // withdrawn, and opcode 48 (`StrCharAt`) is REPLACED by `StrCodeAt`
-    // (91), never re-meaninged; every codepoint rides a plain u32 and
-    // the new `Nat::StrFromCode` (21) rides the same bump); v11 was the
-    // opaque-is law (the opaque-is batch phase 1: `is` on an
-    // opaque box answers BY THE BOX — the IsType/IsIface op bodies read
-    // `cell.ty`, `o is X` misses for every payload X, `o is opaque`
-    // (or an alias) stays true, `downcast<T>` is the only recovery; a
-    // POLICY bump per the v9 precedent — the op stream is
-    // byte-identical, but the same `istype` bytes answer differently
-    // under the new engine, so old artifacts are NOT
-    // behavior-identical); v10 was the general scan/classify + builder
-    // surface (the json-perf
-    // batch phase 2: the `StrScan`/`StrStartsWith`/`StrBuf*` natives +
-    // the `StrBuf` boot type, the 7→8 declared-surface precedent); v9
-    // was the orphan rule (the orphan-rule batch's
-    // rejection addition, the 5→6 precedent); v8 was the err-channel
-    // the capture surface (`StackTrace::capture`, the
-    // `StackTrace` builtin struct + the `pos` span table);
-    // v13 is the weak batch (`TyKind::Weak` + the two
-    // Weak ops — new encoded vocabulary, the bump law); v14 is the
-    // disposal surface (the `DisposalContext` boot type — id 22, kind
-    // tag 17 — plus the `Disposal`/`DisposalContext` surface rows, the
-    // v10 declared-surface precedent); v15 is the disposal dispatch —
-    // the binary gains the per-type `dispose` section beside the
-    // vtables (the v14 interim carried the surface decl-only and had
-    // no such section, so stale artifacts are refused rather than
-    // misread); v16 is surfaces on the wire — the encoded program
-    // carries its full exports after the main tables
-    // (namespace, fns, consts, types + scope blocks + type exports,
-    // native rows with their ambient bits, and the reserved
-    // inherent-impl table): a declared-surface change, and stale v15
-    // artifacts carry no exports section at all;
-    // v17 was owner-anchored instantiation — type exports carry their
-    // generic parameter lists and the program carries the
-    // instantiation ledger (type rows + fn identities keyed by
-    // `(owner pkg, decl, arguments)`), so link unifies one
-    // instantiation program-wide and consumers resolve requests
-    // against a packaged binary's ledger; v18 adds the exported
-    // generic fns' placeholder signatures; v19 withdraws the builder's
-    // engine surface (kind tag 15, native-type tag 2, the five
-    // `Nat::StrBuf*` rows — every later nat's tag shifts down); v20
-    // closes the async structs (`Future`/`RunContext` became CLOSED
-    // builtin structs and `Iterable`/`Disposal` the bracket markers,
-    // and the inherent-method rows gained the
-    // designated-slot marker byte — a stale v19 artifact misparses the
-    // first marked method row); v21 is the structural-interfaces fork —
-    // the trait tables leave the wire (`ExportedImpl` rows and the
-    // native-trait name table are gone; `ExportedIface` crosses
-    // interface decls, the program carries `ifaces`/`iface_slots`);
-    // v22 is the templates section — generic bodies ride the binary
-    // (first fid + the template index after the exports; the riding
-    // law is dead), so stale v21 artifacts refuse at the gate; v23 is
-    // the legacy-tables cut — the retired `WELL_KNOWN` rows and the
-    // reserved boot shells are removed, ids renumbered dense, and the
-    // exports section drops the namespace head's filler byte; v24 is
-    // the field dial — every `Data` row's fields gain one vis tag byte
-    // (the member-vis field plan's Act 1: the carried rows answer the
-    // `.field` gate for a record this unit holds no decl for); v25 is
-    // the poison type's boot row — `TyKind::Err` at boot id 20 (the
-    // tykind-err lane): the boot prefix rides the wire, so the extra
-    // row shifts every non-boot dense id and stale v24 artifacts
-    // misalign under the new boot line; v26 is one block per scope —
-    // a scope's type block registers ONCE in a table
-    // (`TypeTable::use_block` no longer appends a later export
-    // record's re-shipped copy of an already-registered scope). Exports
-    // built
-    // under the fix carries one copy of every carried block, so a
-    // consumer may read each block as running from its base to the
-    // next base. A v25 export record still carries the stale copies BETWEEN
-    // two live bases; the consumer attributes them to the scope below,
-    // a structural spelling (`intern`) then leaves the table through
-    // the wrong scope, and the VM dies at boot on an out-of-range type
-    // id. Refused with the standard version error; the recipe is a
-    // recompile from source through the compile door (a stale artifact
-    // never loads — the source is the only input); v27 is a re-export is an export row — the exports' fn
-    // rows gain a declaring-unit scope tag and its type / generic-fn
-    // rows gain an owner tag, so a `pub use` re-export binds like any
-    // of the exporter's exports (a v26 row has no tag bytes: the
-    // decoder misparses the next row as one, so stale artifacts are
-    // refused rather than misread); v28 is the ambient-vocabulary flip
-    // — core's callable surface goes import-gated: the retired
-    // `Nat::BytesClone`/`Nat::StrScan` leave the enum mid-run (every
-    // later nat tag shifts down, the v19 shift law), `StrStartsWith`
-    // re-args 2→1, and the `Op::DecodeUtf8` + `DecodeUtf8Lossy` codec
-    // vocabulary crosses; v29 carries the one-sequence bump (`[T]` grows
-    // in place: `Nat::ArrPush`/`Nat::ArrPop` append after
-    // `DecodeUtf8Lossy`), the map kind (`TyKind::Map { key, val }` at
-    // kind tag 20), AND the declared-conformance law — export impl
-    // rows, iface receiver/async flags, the `type_impls` pair table;
-    // v30 is the one-record law — the type export row drops its
-    // `is_class` byte; v31 is the marker cut — `[iterable]` and
-    // `[constructor]` are withdrawn (the export rows' marker byte
-    // keeps its shape but its closed set is {0, 1}, and the retired
-    // marker words leave `WELL_KNOWN`, survivors renumbered dense);
-    // v32 is the type question's one spelling — the `type_id<T>()`
-    // call and the `is` keyword die (their well-known rows leave the
-    // table, `typeid`/`typeof` append, and the probe opcodes 39/40
-    // are withdrawn — the v12 precedent)
-    // v33 is the one-construction law — the type export row drops its
-    // `newtype` byte (the positional one-field decl is gone; no call form
-    // exists — construction is a struct method or a record literal)
-    // v34 is the const field law — each `Data` field row gains one byte
-    // after the vis byte (a v33 row shifts every following byte)
-    // v35 is the float math law — the float primitives' own ambient
-    // member surface (the 54 float `Nat` rows append at the tail, tags
-    // 26..79 — compatible alone; the 27 member names `sqrt`..`signum`
-    // append at `WELL_KNOWN`'s tail, and THAT is the bump: the name
-    // table serializes only the instance-local tail with the
-    // well-known range implied by the format, so the append re-bases
-    // every local id an old artifact carries)
-    // v36 is the one-signature law — `params[0]` is the receiver on
-    // every signature table, the three redundant flag bytes leave the
-    // wire, and the `CallM` opcode (tag 16) is withdrawn (`Call` is
-    // the one direct call; a v35 artifact's method signatures decode
-    // one parameter short); v37 is the vocabulary amendment v3 — the
-    // raw type-id word is `__builtin_typeof` (the `typeid` spelling
-    // died), the type-position `typeof` lane is gone, and
-    // `builtin::ty::is_same_type` joins as the ungated static question
-    // (the `typeid`/`typeof` WELL_KNOWN rows leave the table, the
-    // survivors renumber dense — a v36 artifact's float-member ids
-    // decode two rows off); v38 is the manifest gate's origin marker —
-    // the three re-export row kinds gain one bool (`gated_origin`),
-    // so a v37 artifact's rows decode without the bit; v39 is the
-    // export-row linkage byte — each `ExportedFn` row gains one
-    // linkage byte at its tail (after `gated_origin`), each `ExportedType` row
-    // one at its tail, so a v38 row decodes the byte as the next row's
-    // first byte; v40 is the kind law — `TyKind` gains `AsyncFrame` at
-    // kind tag 21 and `Data` is renamed `Struct` (tag 8 byte-for-byte)
-    // byte-for-byte); v41 is the id law — the type table and the
-    // exports serialize as scope blocks (`u32 scope; u32 nrows; rows`),
-    // every id-bearing field carries the packed `(scope, local)` u32,
-    // and the flat table is gone (a v40 stream refuses at the gate;
-    // std zips are source, they just re-compile)
-    assert_eq!(
-        VERSION, 41,
-        "the id law owns this VERSION bump (v40 is the kind law — AsyncFrame)"
-    );
-    let out = compiled(
-        "gate",
-        "entry fn main() -> i64 { let a: [?i64] = [nil; 2]; a[0] = 1; let x = a[0]!; return x; }",
-    );
-    assert!(
-        out.diags.is_empty(),
-        "{}",
-        out.diags
-            .iter()
-            .map(|d| d.msg.clone())
-            .collect::<Vec<_>>()
-            .join("\n")
-    );
-    let bytes = rut_ir::binary::encode(out.program.as_ref().expect("encoded module"));
-    assert!(decode(&bytes).is_ok(), "current artifacts decode");
-
-    let mut stale = bytes.clone();
-    let ver_at = 4; // MAGIC (4) then the version u32
-    stale[ver_at..ver_at + 4].copy_from_slice(&7u32.to_le_bytes());
-    let err = decode(&stale).expect_err("a v7 artifact must be rejected");
-    assert!(
-        err.contains("unsupported module binary version 7"),
-        "the standard clear error: {err}"
     );
 }

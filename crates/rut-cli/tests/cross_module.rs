@@ -35,15 +35,13 @@ fn run_graph(modules: &[(&str, &str)]) -> i32 {
         .compile()
         .expect("compile the graph");
     assert!(g.graph.diags.is_empty(), "{:?}", g.graph.diags);
-    let binary = rut_ir::binary::encode(g.graph.program.as_ref().expect("program"));
-    let prog = rut_ir::binary::decode(&binary).expect("decode");
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(4 * 1024 * 1024),
         interrupt_every: 1024,
     };
     let mut vm = rut_vm::interp::Vm::builder()
-        .program(Rc::new(prog))
+        .program(Rc::new(g.graph.program.expect("program")))
         .limits(limits)
         .hosts(rut_vm::interp::HostRegistry::new())
         .build()

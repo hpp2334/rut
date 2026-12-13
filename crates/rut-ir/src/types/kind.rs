@@ -3,8 +3,8 @@ use crate::sym::IdentId;
 
 /// The per-field visibility dial a type descriptor's rows carry
 /// (`TyKind::Struct`'s fields): the declaring source's member dial,
-/// stamped at collection, copied by every mirror/instantiation rebuild,
-/// and riding the binary wire with the row. rut-ir has no AST dep, so
+/// stamped at collection, copied by every mirror/instantiation rebuild.
+/// rut-ir has no AST dep, so
 /// this is the descriptor's own spelling of the AST's `Vis` — the
 /// compiler converts at its boundary. The gate reads it when the unit
 /// holds no decl for the record (a used struct, a mirror instantiation):
@@ -24,29 +24,6 @@ pub enum FieldVis {
     Super,
     /// unannotated member — module-private (the default)
     Private,
-}
-
-impl FieldVis {
-    /// The wire tag (one byte per field row, after the type id).
-    pub(crate) fn tag(self) -> u8 {
-        match self {
-            FieldVis::Pub => 0,
-            FieldVis::Pkg => 1,
-            FieldVis::Super => 2,
-            FieldVis::Private => 3,
-        }
-    }
-
-    /// The wire tag's dial; a bad tag is a decode error.
-    pub(crate) fn from_tag(t: u8) -> Option<FieldVis> {
-        match t {
-            0 => Some(FieldVis::Pub),
-            1 => Some(FieldVis::Pkg),
-            2 => Some(FieldVis::Super),
-            3 => Some(FieldVis::Private),
-            _ => None,
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

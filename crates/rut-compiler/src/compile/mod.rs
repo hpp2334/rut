@@ -32,5 +32,4 @@ pub struct CompileOutput {
     /// the demo tree UI's structured AST (flattened tagged JSON)
     pub ast_json: String,
     pub ir_dump: String,
-    pub binary: Option<Vec<u8>>,
 }

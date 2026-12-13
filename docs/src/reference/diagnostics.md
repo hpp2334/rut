@@ -118,7 +118,7 @@ Members symbolicate **on access**, against the loaded program:
 - `name(i)` — one interner lookup for frame *i*'s function name.
 - `line(i)` / `col(i)` — one direct read of the function's position table
   (pc → `(line, col)`, parallel to the pc → byte-offset span table;
-  [Module binary and verification](module-binary.md)).
+  [Typed bytecode](typed-bytecode.md)).
 - `render()` — the only whole-trace pass, innermost first:
 
 ```text

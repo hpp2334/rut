@@ -267,7 +267,7 @@ host-binds-but-rut-never-declares rides inert.
 ## Slots, not strings
 
 Compiling a declaration file assigns every host fn a **stable slot id** in
-declaration order; the module binary carries the slot table. Calls compile
+declaration order; the `Program` carries the slot table. Calls compile
 to `callnat { slot }` — names are binding-time labels, resolved once at
 boot, never dispatch keys, never in IR. A typo'd binding is a startup
 error, never a runtime one. IR cannot inline into native bodies; if a body

@@ -23,9 +23,10 @@
  * `wasm_bindgen` global) and wasm/rut.wasm (the module). First click
  * injects the glue script, fetches the artifact bytes, and inits with
  * them (`wasm_bindgen(bytes)` — never the glue's URL fallback); every
- * call after that is `engine.compile(src)` / `engine.run(bin, fuel,
- * heap)` answering the JSON envelope as a string (the compile envelope
- * carries the binary base64-encoded; fuel/heap are BigInts — u64s).
+ * call after that is `engine.compile(src)` / `engine.run(fuel, heap)`
+ * answering the JSON envelope as a string (the compiled program stays
+ * in-process inside the engine instance — the compile envelope carries
+ * a `runnable` flag, never binary bytes; fuel/heap are BigInts — u64s).
  *
  * The artifacts are fetched from wasm/ at the BOOK ROOT (not
  * committed; scripts/deploy.cjs --book builds and stages them, and the
@@ -142,20 +143,9 @@
     return JSON.parse(engine.compile(src));
   }
 
-  function decodeBase64(b64) {
-    var bin = atob(b64);
-    var out = new Uint8Array(bin.length);
-    for (var i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
-    return out;
-  }
-
-  function runBinary(engine, binary) {
+  function runEngine(engine) {
     return JSON.parse(
-      engine.run(
-        decodeBase64(binary),
-        BigInt(DEFAULT_FUEL),
-        BigInt(DEFAULT_HEAP_BYTES)
-      )
+      engine.run(BigInt(DEFAULT_FUEL), BigInt(DEFAULT_HEAP_BYTES))
     );
   }
 
@@ -206,12 +196,12 @@
       });
       return;
     }
-    if (!compiled.binary) {
-      line(out, "rut-run-err", "the engine emitted no binary and no diagnostics");
+    if (!compiled.runnable) {
+      line(out, "rut-run-err", "the engine emitted no program and no diagnostics");
       return;
     }
 
-    var run = runBinary(engine, compiled.binary);
+    var run = runEngine(engine);
     (run.output || []).forEach(function (l) {
       line(out, "rut-run-line", l);
     });

@@ -18,7 +18,7 @@
 //      zero-budget resume re-traps at the parked pc, +16M resume
 //      carries tick 2000000 (a re-run would print tick 1000000
 //      again), fuelUsed is cumulative across legs;
-//   4. a non-rut source gets real diagnostics and no binary — the
+//   4. a non-rut source gets real diagnostics and no program — the
 //      preview-era fake clean compile is dead;
 //   5. THE GREP GATE (phase 2, survey §2): no dead-surface shapes
 //      anywhere under demo/src — dataclass-as-keyword, `where`
@@ -112,7 +112,7 @@ console.log('\n[1] the runner law: missing/invalid artifact => mode "error"');
   check(threw, 'an error runner refuses compile — no silent fallback');
   threw = false;
   try {
-    missing.run(new Uint8Array(0), api.DEFAULT_BUDGET);
+    missing.run(api.DEFAULT_BUDGET);
   } catch {
     threw = true;
   }
@@ -164,7 +164,7 @@ for (const c of all) {
     `${c.id}: compiles clean`,
     JSON.stringify(compiled.diags?.map((d) => d.msg)),
   );
-  check(Boolean(compiled.binary), `${c.id}: binary emitted`);
+  check(Boolean(compiled.runnable), `${c.id}: program emitted`);
   check(
     Boolean(compiled.ast),
     `${c.id}: structured AST present`,
@@ -180,14 +180,13 @@ for (const c of all) {
   // its compile+run at explicit budgets
   if (c.id === 'fuel-demo') continue;
   // THE FAILED-COMPILE GUARD (phase 1, task B): a failed compile has
-  // NO binary, and `run(undefined)` crashes the whole process in the
-  // generated glue (passArray8ToWasm0 reads `.length` of undefined) —
-  // one stale case used to kill every check after it. The compile
-  // checks above already recorded the failure LOUD (the diags + the
-  // binary-emitted check); the run is skipped, the verdict stays red,
-  // and the gate completes with the full census instead of dying.
-  if (!compiled.binary) continue;
-  const res = runner.run(compiled.binary, api.DEFAULT_BUDGET);
+  // NO program — one stale case used to kill every check after it.
+  // The compile checks above already recorded the failure LOUD (the
+  // diags + the program-emitted check); the run is skipped, the
+  // verdict stays red, and the gate completes with the full census
+  // instead of dying.
+  if (!compiled.runnable) continue;
+  const res = runner.run(api.DEFAULT_BUDGET);
   const taught = TAUGHT_TRAPS[c.id];
   if (taught) {
     check(
@@ -233,7 +232,7 @@ console.log('\n[2b] fuel off by default: >10M ops of bounded work, no cap');
     'the burn source compiles clean',
     JSON.stringify(compiled.diags?.map((d) => d.msg)),
   );
-  const res = runner.run(compiled.binary, { fuel: 0, heapBytes: api.DEFAULT_BUDGET.heapBytes });
+  const res = runner.run({ fuel: 0, heapBytes: api.DEFAULT_BUDGET.heapBytes });
   check(
     res.trap === undefined,
     'fuel 0 does NOT cap the run (no OutOfFuel)',
@@ -260,9 +259,11 @@ console.log('\n[3] the resume: the parked frame CONTINUES — never a re-run');
 const fuel = api.CASES.find((c) => c.id === 'fuel-demo');
 runner.dropFrame();
 {
-  const compiled = runner.compile(fuel.source);
+  // the compile LOADS the program — the engine carries it and the run
+  // below boots it (no bytes ride between the two calls)
+  runner.compile(fuel.source);
   // leg 1 at 12M: one tick (~10M ops to reach i=1M), then parked
-  const leg1 = runner.run(compiled.binary, { fuel: 12_000_000, heapBytes: api.DEFAULT_BUDGET.heapBytes });
+  const leg1 = runner.run({ fuel: 12_000_000, heapBytes: api.DEFAULT_BUDGET.heapBytes });
   check(leg1.parked === true, 'the frame parks on OutOfFuel (parked:true in the envelope)');
   check(
     linesEqual(leg1.output, ['tick 1000000']),
@@ -318,7 +319,7 @@ console.log('\n[4] a non-rut source gets real diagnostics — no fake clean comp
 {
   const bad = runner.compile('this is not rut at all');
   check(bad.diags.length > 0, 'diagnostics are real', JSON.stringify(bad.diags?.map((d) => d.msg)));
-  check(bad.binary === undefined, 'no binary for a source that does not parse');
+  check(bad.runnable === false, 'no program for a source that does not parse');
 }
 
 // ---- 5. the dead-surface grep gate (phase 2, survey §2) ----

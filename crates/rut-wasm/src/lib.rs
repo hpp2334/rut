@@ -16,15 +16,17 @@
 //! `JSON.parse` the answers.
 //!
 //!   new RutEngine()                            the playground engine
-//!   compile(src) -> String                     JSON envelope, base64 binary
+//!   compile(src) -> String                     JSON envelope; the
+//!                                              "runnable" flag names a
+//!                                              linked program
 //!   compile_manifest(src, man) -> String       the manifest lane: the
 //!                                              program's own consumer
 //!                                              manifest (jsonc) rides
 //!                                              beside the source
-//!   run(bin, fuel, heap) -> String             bin is the compiled
-//!                                              program as bytes (a
-//!                                              Uint8Array on the JS
-//!                                              side); `fuel`/`heap` 0 =
+//!   run(fuel, heap) -> String                  run the engine's LAST
+//!                                              compiled program (the
+//!                                              stash `compile` stamped);
+//!                                              `fuel`/`heap` 0 =
 //!                                              uncapped (the ABI's
 //!                                              uncapped encoding)
 //!   resume(extra_fuel) -> String               continue the parked frame
@@ -47,10 +49,15 @@
 //!
 //! One engine instance carries the session: `compile` stamps the
 //! mount snapshot the NEXT `run` installs against (one registry per
-//! compile, the ctx travels on the instance), and `run` parks its Vm
-//! on the instance for `resume` to continue. A fresh `run` supersedes
-//! any parked frame. Single-threaded JS, one `RefCell` borrow per
-//! call: trivially safe, structurally.
+//! compile, the ctx travels on the instance) and the COMPILED PROGRAM
+//! beside it — the engine-carries-the-program law: the compiled
+//! `Program` is an in-process value, it never becomes bytes; `run`
+//! boots from the stash (LAST-WINS — a new compile replaces it
+//! exactly as it replaces the ctx) through `Vm::builder().program(..)`
+//! (the load gate), and parks its Vm on the instance for `resume` to
+//! continue. A fresh `run` supersedes any parked frame.
+//! Single-threaded JS, one `RefCell` borrow per call: trivially safe,
+//! structurally.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -72,6 +79,13 @@ pub struct RutEngine {
     /// long gone by the time the page presses Run, and every run
     /// installs a fresh registry against it).
     ctx: RefCell<Option<rut_vm::interp::HostPkgContext>>,
+    /// The compiled program, carried on the instance like the ctx
+    /// (the engine-carries-the-program law): `compile` /
+    /// `compile_manifest` stamp it — LAST-WINS, a new compile replaces
+    /// the stash exactly as it replaces the ctx — and `run` boots from
+    /// it through `Vm::builder().program(..)` (the load gate). The
+    /// `Program` is an in-process value: it never becomes bytes.
+    program: RefCell<Option<Rc<rut_ir::program::Program>>>,
     /// The one parked frame (survey D5). `run` parks its `Vm` here when
     /// the guest traps OutOfFuel with a live frame — `resume` adds fuel
     /// and continues THAT frame (the engine's own park/resume:
@@ -98,6 +112,7 @@ impl RutEngine {
     pub fn new() -> RutEngine {
         RutEngine {
             ctx: RefCell::new(None),
+            program: RefCell::new(None),
             parked: RefCell::new(None),
             output: Rc::new(RefCell::new(Vec::new())),
             net_err: RefCell::new(None),
@@ -106,9 +121,11 @@ impl RutEngine {
 
     /// no manifest passed: the offered-libs default applies host-side
     pub fn compile(&self, src: &str) -> String {
-        let (out, ctx) = compile_playground(src, None);
+        let (out, ctx, program) = compile_playground(src, None);
         *self.ctx.borrow_mut() = Some(ctx);
-        compile_envelope(out)
+        let runnable = program.is_some();
+        *self.program.borrow_mut() = program;
+        compile_envelope(out, runnable)
     }
 
     /// The compile's manifest lane: the caller may pass the program's
@@ -120,30 +137,42 @@ impl RutEngine {
     /// the plain door): this crate's integration test drives it, and it
     /// stays for a host that carries its own manifest.
     pub fn compile_manifest(&self, src: &str, man: &str) -> String {
-        let (out, ctx) = compile_playground(src, Some(man));
+        let (out, ctx, program) = compile_playground(src, Some(man));
         *self.ctx.borrow_mut() = Some(ctx);
-        compile_envelope(out)
+        let runnable = program.is_some();
+        *self.program.borrow_mut() = program;
+        compile_envelope(out, runnable)
     }
 
-    /// compile + run over the compiled program's bytes: accumulated
-    /// output, trap, the entry-err channel, budgets, and the parked
-    /// flag (additive fields — older consumers ignore them). `parked`
-    /// carries TWO shapes, and the trap field names which: the FUEL
-    /// park (OutOfFuel beside a live frame — `resume(extra_fuel)`
-    /// continues it) and the NET park (`trap: null` beside pending
-    /// host completers — only network waits remain, and a fetch
-    /// completer lands from a JS microtask that can never settle
-    /// inside this synchronous export; the page re-drives the parked
-    /// machine one macrotask per leg through `resume` until idle).
-    pub fn run(&self, bin: &[u8], fuel: u64, heap_bytes: u64) -> String {
+    /// Run the engine's LAST compiled program (the stash `compile` /
+    /// `compile_manifest` stamped — LAST-WINS, exactly as a new compile
+    /// replaces the ctx): accumulated output, trap, the entry-err
+    /// channel, budgets, and the parked flag (additive fields — older
+    /// consumers ignore them). A `run` with no stashed program is LOUD
+    /// — the trap names it ("no compiled program — compile first"),
+    /// never a silent no-op or restart. `parked` carries TWO shapes,
+    /// and the trap field names which: the FUEL park (OutOfFuel beside
+    /// a live frame — `resume(extra_fuel)` continues it) and the NET
+    /// park (`trap: null` beside pending host completers — only
+    /// network waits remain, and a fetch completer lands from a JS
+    /// microtask that can never settle inside this synchronous export;
+    /// the page re-drives the parked machine one macrotask per leg
+    /// through `resume` until idle).
+    pub fn run(&self, fuel: u64, heap_bytes: u64) -> String {
         // a fresh run supersedes any parked frame — the old machine is
         // retired first, and the accumulated output resets with it
         *self.parked.borrow_mut() = None;
         *self.net_err.borrow_mut() = None;
-        let decode_result = rut_ir::binary::decode(bin);
-        let prog = match decode_result {
-            Ok(p) => p,
-            Err(e) => return run_envelope(&[], Some(&e), None, 0, 0, false),
+        let prog = self.program.borrow().clone();
+        let Some(prog) = prog else {
+            return run_envelope(
+                &[],
+                Some("no compiled program — compile first"),
+                None,
+                0,
+                0,
+                false,
+            );
         };
         *self.output.borrow_mut() = Vec::new();
         let limits = rut_vm::interp::Limits {
@@ -196,7 +225,7 @@ impl RutEngine {
             rut_std::http::pkg_over(std::sync::Arc::new(NoFetchBackend)),
         );
         let mut vm = match rut_vm::interp::Vm::builder()
-            .program(Rc::new(prog))
+            .program(prog) // the Rc clone — zero copy, the load gate
             .limits(limits)
             .hosts(hosts)
             .build()
@@ -530,12 +559,19 @@ macro_rules! std_pkg {
 /// never loosens it: a `use` of a pkg outside the declared set is the
 /// enforcement phase's business, this field is its input.
 ///
-/// Returns the compile output AND the mount snapshot (the rows the
-/// run-side installs answer to) — the caller stamps it on the engine.
+/// Returns the compile output, the mount snapshot (the rows the
+/// run-side installs answer to), and the linked program when the
+/// compile produced one — the caller stamps the snapshot AND the
+/// program on the engine (the engine-carries-the-program law: the
+/// program travels on the instance, never as bytes).
 fn compile_playground(
     src: &str,
     manifest_text: Option<&str>,
-) -> (rut_compiler::CompileOutput, rut_vm::interp::HostPkgContext) {
+) -> (
+    rut_compiler::CompileOutput,
+    rut_vm::interp::HostPkgContext,
+    Option<Rc<rut_ir::program::Program>>,
+) {
     // the string lane's own render: the tree UI's structured AST rides
     // every envelope, diags or not — the recovering ENTRY is the
     // recover choice; always a tree
@@ -549,9 +585,9 @@ fn compile_playground(
                 ast_json,
                 ast_dump: String::new(),
                 ir_dump: String::new(),
-                binary: None,
             },
             Default::default(),
+            None,
         );
     }
     // the `.compile()` product's host registry is the run-side install
@@ -662,9 +698,9 @@ fn compile_playground(
                         ast_json,
                         ast_dump: String::new(),
                         ir_dump: String::new(),
-                        binary: None,
                     },
                     ctx,
+                    None,
                 );
             }
         },
@@ -699,9 +735,9 @@ fn compile_playground(
                     ast_json,
                     ast_dump: String::new(),
                     ir_dump,
-                    binary: c.graph.program.map(|p| rut_ir::binary::encode(&p)),
                 },
                 ctx,
+                c.graph.program.map(Rc::new),
             )
         }
         Err(e) => (
@@ -713,9 +749,9 @@ fn compile_playground(
                 ast_json,
                 ast_dump: String::new(),
                 ir_dump: String::new(),
-                binary: None,
             },
             ctx,
+            None,
         ),
     }
 }
@@ -766,35 +802,10 @@ fn json_escape(s: &str, out: &mut String) {
     out.push('"');
 }
 
-fn base64(bytes: &[u8]) -> String {
-    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let b = [
-            chunk[0],
-            chunk.get(1).copied().unwrap_or(0),
-            chunk.get(2).copied().unwrap_or(0),
-        ];
-        let n = ((b[0] as u32) << 16) | ((b[1] as u32) << 8) | b[2] as u32;
-        out.push(T[(n >> 18) as usize & 63] as char);
-        out.push(T[(n >> 12) as usize & 63] as char);
-        out.push(if chunk.len() > 1 {
-            T[(n >> 6) as usize & 63] as char
-        } else {
-            '='
-        });
-        out.push(if chunk.len() > 2 {
-            T[n as usize & 63] as char
-        } else {
-            '='
-        });
-    }
-    out
-}
-
-/// The compile envelope writer: diags, the AST tree, the IR render, and
-/// the base64 binary — the shape both compile lanes answer.
-fn compile_envelope(out: rut_compiler::CompileOutput) -> String {
+/// The compile envelope writer: diags, the AST tree, the IR render,
+/// and the `runnable` flag (ALWAYS present — true iff the compile
+/// produced a linked program) — the shape both compile lanes answer.
+fn compile_envelope(out: rut_compiler::CompileOutput, runnable: bool) -> String {
     let mut json = String::from("{\"diags\":[");
     for (i, d) in out.diags.iter().enumerate() {
         if i > 0 {
@@ -811,14 +822,11 @@ fn compile_envelope(out: rut_compiler::CompileOutput) -> String {
     json.push_str(&out.ast_json); // raw splice — it IS valid JSON
     json.push_str(",\"irDump\":");
     json_escape(&out.ir_dump, &mut json);
-    match &out.binary {
-        Some(b) => {
-            json.push_str(",\"binary\":\"");
-            json.push_str(&base64(b));
-            json.push_str("\"}");
-        }
-        None => json.push('}'),
-    }
+    json.push_str(if runnable {
+        ",\"runnable\":true}"
+    } else {
+        ",\"runnable\":false}"
+    });
     json
 }
 
@@ -919,43 +927,6 @@ entry fn main() {
 }
 "#;
 
-    fn compile_case(engine: &RutEngine, src: &str) -> Vec<u8> {
-        let json = engine.compile(src);
-        assert!(
-            json.contains("\"diags\":[],"),
-            "test case must compile: {json}"
-        );
-        let b64 = field(&json, "binary");
-        b64_decode(b64)
-    }
-
-    /// the base64 the compile envelope carries, back to bytes
-    fn b64_decode(s: &str) -> Vec<u8> {
-        let mut out = Vec::new();
-        let mut buf = 0u32;
-        let mut bits = 0u32;
-        for c in s.bytes() {
-            if c == b'=' {
-                break;
-            }
-            let v = match c {
-                b'A'..=b'Z' => (c - b'A') as u32,
-                b'a'..=b'z' => (c - b'a' + 26) as u32,
-                b'0'..=b'9' => (c - b'0' + 52) as u32,
-                b'+' => 62,
-                b'/' => 63,
-                _ => panic!("bad base64"),
-            };
-            buf = (buf << 6) | v;
-            bits += 6;
-            if bits >= 8 {
-                bits -= 8;
-                out.push((buf >> bits) as u8);
-            }
-        }
-        out
-    }
-
     /// scrape a top-level scalar/array field's raw text from the
     /// envelope — the SHAPE pin (the spelling itself is the contract)
     fn field<'a>(json: &'a str, key: &str) -> &'a str {
@@ -991,10 +962,14 @@ entry fn main() {
     #[test]
     fn run_parks_on_fuel_and_resume_continues_never_restarts() {
         let engine = RutEngine::new();
-        let bin = compile_case(&engine, FUEL_DEMO);
+        let json = engine.compile(FUEL_DEMO);
+        assert!(
+            json.contains("\"diags\":[],"),
+            "test case must compile: {json}"
+        );
 
         // leg 1 at 12M: one tick (~10M ops to reach i=1M), parked
-        let j1 = engine.run(&bin, 12_000_000, 4 * 1024 * 1024);
+        let j1 = engine.run(12_000_000, 4 * 1024 * 1024);
         assert_eq!(field(&j1, "output"), "[\"tick 1000000\"]", "{j1}");
         assert_eq!(field(&j1, "trap"), "OutOfFuel", "{j1}");
         assert_eq!(field(&j1, "parked"), "true", "{j1}");
@@ -1032,7 +1007,12 @@ entry fn main() {
     #[test]
     fn clean_run_does_not_park_and_drop_retires_the_frame() {
         let engine = RutEngine::new();
-        let j = engine.run(&compile_case(&engine, HELLO), 10_000_000, 4 * 1024 * 1024);
+        let json = engine.compile(HELLO);
+        assert!(
+            json.contains("\"diags\":[],"),
+            "test case must compile: {json}"
+        );
+        let j = engine.run(10_000_000, 4 * 1024 * 1024);
         assert_eq!(field(&j, "trap"), "null", "{j}");
         assert_eq!(field(&j, "parked"), "false", "{j}");
         assert_eq!(field(&j, "output"), "[\"hello\"]", "{j}");
@@ -1121,13 +1101,17 @@ entry fn main() {
     #[test]
     fn fresh_run_supersedes_a_parked_frame_and_resets_output() {
         let engine = RutEngine::new();
-        let bin = compile_case(&engine, FUEL_DEMO);
+        let json = engine.compile(FUEL_DEMO);
+        assert!(
+            json.contains("\"diags\":[],"),
+            "test case must compile: {json}"
+        );
         // park a frame
-        let j1 = engine.run(&bin, 12_000_000, 4 * 1024 * 1024);
+        let j1 = engine.run(12_000_000, 4 * 1024 * 1024);
         assert_eq!(field(&j1, "parked"), "true", "{j1}");
         // a fresh run drops it and RESETS the accumulated output —
         // the new envelope carries exactly the new run's lines
-        let j2 = engine.run(&bin, 12_000_000, 4 * 1024 * 1024);
+        let j2 = engine.run(12_000_000, 4 * 1024 * 1024);
         assert_eq!(field(&j2, "output"), "[\"tick 1000000\"]", "{j2}");
         assert_eq!(field(&j2, "parked"), "true", "{j2}");
         assert_eq!(engine.drop_frame(), 1, "the second run's frame was parked");
@@ -1158,11 +1142,12 @@ entry fn main() {
     #[test]
     fn the_book_lane_json_and_strbuild_mounts_resolve() {
         let engine = RutEngine::new();
-        let j = engine.run(
-            &compile_case(&engine, BOOK_JSON),
-            10_000_000,
-            4 * 1024 * 1024,
+        let json = engine.compile(BOOK_JSON);
+        assert!(
+            json.contains("\"diags\":[],"),
+            "test case must compile: {json}"
         );
+        let j = engine.run(10_000_000, 4 * 1024 * 1024);
         assert_eq!(field(&j, "trap"), "null", "{j}");
         assert_eq!(field(&j, "output"), "[\"n=42\",\"count: up to 42\"]", "{j}");
     }
@@ -1194,11 +1179,12 @@ entry fn main() {
     #[test]
     fn the_book_lane_async_lane_drains_to_completion() {
         let engine = RutEngine::new();
-        let j = engine.run(
-            &compile_case(&engine, BOOK_ASYNC),
-            10_000_000,
-            4 * 1024 * 1024,
+        let json = engine.compile(BOOK_ASYNC);
+        assert!(
+            json.contains("\"diags\":[],"),
+            "test case must compile: {json}"
         );
+        let j = engine.run(10_000_000, 4 * 1024 * 1024);
         assert_eq!(field(&j, "trap"), "null", "{j}");
         assert_eq!(
             field(&j, "output"),
@@ -1276,11 +1262,15 @@ entry fn main() {
     #[test]
     fn a_net_wait_parks_beside_a_null_trap_and_the_legs_re_park() {
         let engine = RutEngine::new();
-        let bin = compile_case(&engine, NET_PARK);
+        let json = engine.compile(NET_PARK);
+        assert!(
+            json.contains("\"diags\":[],"),
+            "test case must compile: {json}"
+        );
         // leg 1: main retires after "launched"; the waiter parks on the
         // send completer — parked:true BESIDE a null trap (the fuel
         // park would name OutOfFuel)
-        let j1 = engine.run(&bin, 10_000_000, 4 * 1024 * 1024);
+        let j1 = engine.run(10_000_000, 4 * 1024 * 1024);
         assert_eq!(field(&j1, "trap"), "null", "{j1}");
         assert_eq!(field(&j1, "parked"), "true", "{j1}");
         assert_eq!(field(&j1, "output"), "[\"launched\"]", "{j1}");
@@ -1298,9 +1288,13 @@ entry fn main() {
     #[test]
     fn the_fuel_leg_can_land_in_net_waits_and_stays_parked() {
         let engine = RutEngine::new();
-        let bin = compile_case(&engine, FUEL_THEN_NET);
+        let json = engine.compile(FUEL_THEN_NET);
+        assert!(
+            json.contains("\"diags\":[],"),
+            "test case must compile: {json}"
+        );
         // leg 1: the fuel park inside main (the fuel shape)
-        let j1 = engine.run(&bin, 12_000_000, 4 * 1024 * 1024);
+        let j1 = engine.run(12_000_000, 4 * 1024 * 1024);
         assert_eq!(field(&j1, "trap"), "OutOfFuel", "{j1}");
         assert_eq!(field(&j1, "parked"), "true", "{j1}");
         // leg 2 (+16M): main runs to its RETURN — the waiter's send
@@ -1359,7 +1353,7 @@ entry fn main() {
             json.contains("\"diags\":[],"),
             "the net probe compiles: {json}"
         );
-        assert!(json.contains("\"binary\":"), "{json}");
+        assert!(json.contains("\"runnable\":true"), "{json}");
     }
 
     #[test]
@@ -1369,8 +1363,12 @@ entry fn main() {
         // status-0 degrade synchronously — the same first-run shape
         // the node smoke rides through the no-window arm
         let engine = RutEngine::new();
-        let bin = compile_case(&engine, NET_PROBE);
-        let j = engine.run(&bin, 10_000_000, 4 * 1024 * 1024);
+        let json = engine.compile(NET_PROBE);
+        assert!(
+            json.contains("\"diags\":[],"),
+            "test case must compile: {json}"
+        );
+        let j = engine.run(10_000_000, 4 * 1024 * 1024);
         assert_eq!(field(&j, "trap"), "null", "{j}");
         assert_eq!(field(&j, "parked"), "false", "{j}");
         assert_eq!(
@@ -1383,8 +1381,8 @@ entry fn main() {
     // ---- the manifest lane (`compile_manifest`): the page's own
     // consumer manifest parses at the door and stamps the `main` pkg;
     // a manifest that does not parse is the loud span-0 diagnostic;
-    // the no-manifest default keeps the std uses legal (every
-    // compile_case above rides it). ----
+    // the no-manifest default keeps the std uses legal (every test
+    // case above rides it). ----
 
     #[test]
     fn the_manifest_lane_parses_at_the_door_and_stamps_the_main_pkg() {
@@ -1396,15 +1394,15 @@ entry fn main() {
   "deps": { "ink": { "path": "rut/ink" } }
 }
 "#;
-        let (out, _ctx) = compile_playground(HELLO, Some(man));
+        let (out, _ctx, program) = compile_playground(HELLO, Some(man));
         assert!(
             out.diags.is_empty(),
             "the parsed manifest keeps the program compiling: {:?}",
             out.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
         );
-        assert!(out.binary.is_some());
+        assert!(program.is_some());
         // a malformed manifest refuses at the door — span-0, named
-        let (out, _ctx) = compile_playground(HELLO, Some("{\"name\": \"main\", "));
+        let (out, _ctx, program) = compile_playground(HELLO, Some("{\"name\": \"main\", "));
         assert_eq!(out.diags.len(), 1, "{:?}", out.diags);
         assert_eq!(out.diags[0].span.lo, 0);
         assert!(
@@ -1412,7 +1410,7 @@ entry fn main() {
             "{:?}",
             out.diags[0].msg
         );
-        assert!(out.binary.is_none());
+        assert!(program.is_none());
     }
 
     // ---- the entry-err channel (err-channel phase 3): "err" beside
@@ -1443,11 +1441,12 @@ entry fn main() -> (?str, str) {
     #[test]
     fn a_returned_err_rides_err_beside_a_null_trap() {
         let engine = RutEngine::new();
-        let j = engine.run(
-            &compile_case(&engine, SOFT_FAIL),
-            10_000_000,
-            4 * 1024 * 1024,
+        let json = engine.compile(SOFT_FAIL);
+        assert!(
+            json.contains("\"diags\":[],"),
+            "test case must compile: {json}"
         );
+        let j = engine.run(10_000_000, 4 * 1024 * 1024);
         assert_eq!(field(&j, "trap"), "null", "{j}");
         assert_eq!(field(&j, "err"), "boom", "{j}");
         assert_eq!(field(&j, "parked"), "false", "{j}");
@@ -1457,11 +1456,21 @@ entry fn main() -> (?str, str) {
     fn an_empty_err_and_every_other_shape_surfaces_no_err() {
         let engine = RutEngine::new();
         // the success leg: (value, "") — the value channel is live
-        let j = engine.run(&compile_case(&engine, SOFT_OK), 10_000_000, 4 * 1024 * 1024);
+        let json = engine.compile(SOFT_OK);
+        assert!(
+            json.contains("\"diags\":[],"),
+            "test case must compile: {json}"
+        );
+        let j = engine.run(10_000_000, 4 * 1024 * 1024);
         assert_eq!(field(&j, "trap"), "null", "{j}");
         assert_eq!(field(&j, "err"), "null", "{j}");
         // the nil main — not the pair shape at all, just data
-        let j = engine.run(&compile_case(&engine, HELLO), 10_000_000, 4 * 1024 * 1024);
+        let json = engine.compile(HELLO);
+        assert!(
+            json.contains("\"diags\":[],"),
+            "test case must compile: {json}"
+        );
+        let j = engine.run(10_000_000, 4 * 1024 * 1024);
         assert_eq!(field(&j, "trap"), "null", "{j}");
         assert_eq!(field(&j, "err"), "null", "{j}");
         assert_eq!(field(&j, "output"), "[\"hello\"]", "{j}");
@@ -1470,11 +1479,12 @@ entry fn main() -> (?str, str) {
     #[test]
     fn a_panic_never_fills_err_the_channels_never_mix() {
         let engine = RutEngine::new();
-        let j = engine.run(
-            &compile_case(&engine, SOFT_PANIC),
-            10_000_000,
-            4 * 1024 * 1024,
+        let json = engine.compile(SOFT_PANIC);
+        assert!(
+            json.contains("\"diags\":[],"),
+            "test case must compile: {json}"
         );
+        let j = engine.run(10_000_000, 4 * 1024 * 1024);
         assert_ne!(field(&j, "trap"), "null", "{j}");
         assert_eq!(field(&j, "err"), "null", "{j}");
     }

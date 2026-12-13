@@ -113,7 +113,7 @@ fn resealed(bytes: &[u8], key: &str, text: &str) -> Vec<u8> {
     rut_driver::bundle::write_srczip(&entries).unwrap()
 }
 
-fn linked_binary(loaded: &rut_driver::Bundle) -> Vec<u8> {
+fn linked_program(loaded: &rut_driver::Bundle) -> rut_ir::program::Program {
     let mut program = rut_driver::Bundle::builder().root(loaded.pkg_name());
     for p in loaded.pkgs().iter().cloned() {
         program = program.pkg(p);
@@ -133,7 +133,7 @@ fn linked_binary(loaded: &rut_driver::Bundle) -> Vec<u8> {
             .collect::<Vec<_>>()
             .join("\n")
     );
-    rut_ir::binary::encode(&g.graph.program.expect("linked program"))
+    g.graph.program.expect("linked program")
 }
 
 /// Mount (the host surface offered) + compile + flatten + run one entry.
@@ -212,8 +212,8 @@ fn url_dep_mounts_compiles_and_equals_the_dir_twin() {
     );
     assert_eq!(run_entry::<i64>(loaded, "go"), 42);
 
-    // the pinned equivalence: the url lane and the path lane link to
-    // the identical binary
+    // the pinned equivalence: the url lane and the path lane compile
+    // the identical program
     let twin = root.join("app_path");
     write(
         &twin,
@@ -231,12 +231,12 @@ fn url_dep_mounts_compiles_and_equals_the_dir_twin() {
     );
     let dir_loaded = load(&twin, &empty()).expect("dir load");
     assert_eq!(
-        linked_binary(&dir_loaded),
+        linked_program(&dir_loaded),
         {
             let mut table = BTreeMap::new();
             table.insert(url.to_string(), bytes);
             let s = load(&app, &Table::from(table).depot()).unwrap();
-            linked_binary(&s)
+            linked_program(&s)
         },
         "dir and url lanes compile identically"
     );

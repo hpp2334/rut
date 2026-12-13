@@ -22,10 +22,28 @@ five steps:
 | 2. the program value | The world mounts as ONE value: `Session::builder().bundle(program)` (first mount wins per pkg name; the bundle's root package names the entrypoint). Host bodies ride the ONE non-bundle door, `.host(hp)` — functions are not program data. `builtin` is mounted into every compile (the engine package, reserved against user packages); the closure check refuses a `use` name nothing offered resolves — and a head that IS mounted but undeclared by its consumer (nameability is declaration-scoped: `deps` ∪ root `dev-deps` ∪ `builtin`; [Dependency kinds](dependency-kinds.md)). |
 | 3. compile the graph | `.compile()` mounts the offered world into the run's internal table, then compiles each module (sources, in dependency post-order) — every module links; there is no splice lane and nothing appends after the mount. Every use path resolves through the run's one resolver door, so a mounted-but-undeclared head is the dedicated D5 diagnostic naming the mount edge and the fix; host packages synthesize bodyless thunks from their declared surfaces; a bundle's compiled packages push their decoded binaries at fresh, rebased scopes ([The compiler pipeline](compiler.md)). |
 | 4. link + flatten | Module-local type/function/const-pool ids rebase into the global tables; the shared boot prefix passes through; name tables merge; interface declarations merge by name and duplicate module names are link errors. Cyclic use is a compile-graph error, never a runtime event. |
-| 5. verify + boot | The load verifier re-checks every function ([Module binary and verification](module-binary.md)); `Vm::new_from_compiled(compiled)?.build()` joins the program's host thunks against the `Compiled`'s `HostRegistry` — a declared-but-unbound host fn is a boot error. |
+| 5. verify + boot | The load verifier re-checks every function ([the load verifier](#the-load-verifier)); `Vm::new_from_compiled(compiled)?.build()` joins the program's host thunks against the `Compiled`'s `HostRegistry` — a declared-but-unbound host fn is a boot error. |
 
-Loading a `.rutc` binary (`vm.load_binary`-style paths, and the wasm
-runner) skips steps 2–3 and lands directly in verify + boot.
+## The load verifier
+
+Before any code executes, the verifier re-checks every function in the
+`Program`:
+
+| check | rule |
+|---|---|
+| register range | every register operand < the function's register-file size; `NOREG` legal only where an optional operand is defined |
+| pool spans | every `(off, argc)` span lands inside its function's `argv` / `labels` pool |
+| type operands | every type id names a row of the type table |
+| jump targets | every `jmp`/`br`/`brtable` target is in range |
+| call arity | call argument counts match the callee's declared signature |
+| enum members | `EnumNew` member indices in range, target actually an enum |
+| interface slots | `CallI` slot ids name a row of the global iface-slot table |
+| host thunks | bodyless functions are skipped (nothing to verify) |
+
+A failed verification is a **load error** naming the module and function —
+`function name (#i): op @pc: message`. Verification is structural: it
+re-establishes what the compiler enforced at emit time, so a stale or
+inconsistent program fails here instead of misbehaving at runtime.
 
 ## What the host can call
 

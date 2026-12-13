@@ -15,8 +15,7 @@
 //!   `render` are strs, the trace itself is a shared cell);
 //! - the inline law: a capture reflects the PIPELINE's frames — a small
 //!   (≤24-statement) callee is checker-inlined, so its capture reports
-//!   the frame it landed in, with the ORIGINAL source position;
-//! - VERSION 8: the declared-surface change (the 6→7 precedent).
+//!   the frame it landed in, with the ORIGINAL source position.
 //!
 //! House style note: bodies in these tests exceed the checker inliner's
 //! 24-statement budget where REAL frames are wanted (`pad`), so the pins
@@ -442,84 +441,4 @@ fn discarded_capture_releases_cleanly() {
     src.push_str("}\n");
     src.push_str("entry fn main() -> i32 {\n    let a = noiser();\n    StackTrace::capture();\n    return a;\n}\n");
     assert_eq!(run_main(&src), 3);
-}
-
-#[test]
-fn stale_versions_reject_stale_artifacts() {
-    // v28 is the ambient-vocabulary flip (the codec-gate batch: the
-    // retired `Nat::BytesClone`/`Nat::StrScan` shift the positional nat
-    // tags, `StrStartsWith` re-args 2→1, and the new
-    // `Op::DecodeUtf8`/`DecodeUtf8Lossy` vocabulary crosses — the v19
-    // shift law); v13 was the weak batch (`TyKind::Weak` + the two Weak
-    // ops — new encoded vocabulary, the bump law); v12 was the char
-    // exorcism (the nmap-hostvals batch phase 1: the
-    // enumerated `char` finishes dying — the char prim tag (11) withdrawn,
-    // const tag 3 (`ConstVal::Char`) withdrawn, opcode 48 (`StrCharAt`)
-    // REPLACED by `StrCodeAt` (91), never re-meaninged); v11 was the
-    // opaque-is law (the opaque-is batch phase 1, the v9
-    // policy-bump precedent: `is` answers by the box); v10 was the
-    // general scan/classify + builder surface (the json-perf
-    // batch phase 2, the 7→8 declared-surface precedent); v9 was the
-    // orphan rule (the 5→6 rejection-addition precedent);
-    // v8 was the declared-surface change (the 6→7 precedent): a v7
-    // header is rejected with the standard version error
-    let mut bytes = Vec::new();
-    bytes.extend_from_slice(rut_ir::binary::MAGIC);
-    bytes.extend_from_slice(&7u32.to_le_bytes());
-    let err = rut_ir::binary::decode(&bytes).unwrap_err();
-    assert!(err.contains("unsupported module binary version 7"), "{err}");
-    // and a fresh compile round-trips under v29 (exports on the wire
-    // since v16; v17 added the owner-anchored instantiation ledger,
-    // v18 the exported generic fns' placeholder signatures, v19 the
-    // builder's engine-surface withdrawal, v20 the bracket markers +
-    // the closed async structs, v21 the structural interfaces — the
-    // trait tables left the wire, v22 the templates section — generic
-    // bodies ride the binary, v23 the legacy-tables cut — the retired
-    // symbol/boot rows and the exports section's filler byte are gone,
-    // v24 the field dial — every `Data` row's fields gain one vis tag
-    // byte, the member-vis field plan's Act 1, v25 the poison type's
-    // boot row — `TyKind::Err` at boot id 20, the tykind-err lane, v26
-    // one block per scope — `use_block` no longer appends a later
-    // export record's re-shipped copy of an already-registered scope,
-    // v27 a re-export is an export row — fn rows gain a declaring-unit scope
-    // tag, type / generic-fn rows an owner tag, v28 the
-    // ambient-vocabulary flip — the codec gate, v29 the one-sequence
-    // bump (`[T]` grows in place), the map kind
-    // (`TyKind::Map { key, val }` at kind tag 20), AND the
-    // declared-conformance law — export impl rows, iface flags,
-    // `type_impls`; v30 the one-record law — the type export row
-    // drops its `is_class` byte; v31 the marker cut — the withdrawn
-    // `[iterable]`/`[constructor]` codes (the marker byte's closed set
-    // is {0, 1}) and the retired marker words leaving `WELL_KNOWN`;
-    // v32 the type question's one spelling — the `type_id<T>()` call
-    // and the `is` keyword die (their well-known rows leave the table,
-    // and the probe opcodes 39/40 are withdrawn — the v12 precedent);
-    // v33 the one-construction law — the type export row drops its
-    // `newtype` byte (no call form survives); v34 the const field law
-    // — each `Data` field row gains one byte after the vis byte;
-    // v35 the float math law — the float primitives' own ambient
-    // member surface (the 54 float `Nat` rows append at the tail —
-    // compatible alone; the 27 member names append at `WELL_KNOWN`'s
-    // tail, and the name table's instance-local-tail serialization
-    // re-bases every local id, so the bump refuses the stale bytes);
-    // v36 the one-signature law — `params[0]` is the receiver on
-    // every signature table, the three redundant flag bytes leave the
-    // wire, and the `CallM` opcode (tag 16) is withdrawn (`Call` is
-    // the one direct call); v37 the vocabulary amendment v3 — the raw
-    // type-id word is `__builtin_typeof` (the `typeid` spelling died),
-    // the `typeof` lane is gone, and `builtin::ty::is_same_type` joins
-    // (the `typeid`/`typeof` WELL_KNOWN rows leave the table, the
-    // survivors renumber dense); v38 the manifest gate's origin
-    // marker — the three re-export row kinds gain one `gated_origin`
-    // bool; v39 the export-row linkage byte — each row gains one
-    // linkage byte at its tail (after `gated_origin`); v40 the kind
-    // law — `TyKind::AsyncFrame` at kind tag 21, `Data` renamed
-    // `Struct`; v41 the id law — the type table and the exports
-    // serialize as scope blocks, every id the packed `(scope, local)`
-    // u32
-    let out = compiled("app_main", "entry fn main() -> i32 { return 4; }");
-    let prog = out.program.expect("program");
-    let bytes = rut_ir::binary::encode(&prog);
-    assert_eq!(&bytes[4..8], &41u32.to_le_bytes(), "the header carries v41");
-    assert!(rut_ir::binary::decode(&bytes).is_ok());
 }

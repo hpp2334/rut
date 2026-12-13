@@ -50,7 +50,7 @@ fn make_dir(base: &Path) -> PathBuf {
     dir
 }
 
-fn linked_binary(loaded: &rut_driver::Bundle) -> Vec<u8> {
+fn linked_program(loaded: &rut_driver::Bundle) -> rut_ir::program::Program {
     let mut program = rut_driver::Bundle::builder().root(loaded.pkg_name());
     for p in loaded.pkgs().iter().cloned() {
         program = program.pkg(p);
@@ -61,7 +61,7 @@ fn linked_binary(loaded: &rut_driver::Bundle) -> Vec<u8> {
         .compile()
         .expect("compile the walk");
     assert!(g.graph.diags.is_empty(), "{:?}", g.graph.diags);
-    rut_ir::binary::encode(&g.graph.program.expect("linked program"))
+    g.graph.program.expect("linked program")
 }
 
 #[test]
@@ -187,21 +187,21 @@ fn directory_and_packed_source_compile_identically() {
 
     // the directory form
     let loaded = load_path(&dir, &empty()).unwrap();
-    let from_dir = linked_binary(&loaded);
+    let from_dir = linked_program(&loaded);
 
     // the packed form: same sources, same linked bytes
     let bytes = pack_zip(&dir, &empty()).unwrap();
     let zip_path = base.join("mod.zip");
     std::fs::write(&zip_path, &bytes).unwrap();
     let loaded = load_path(&zip_path, &empty()).unwrap();
-    let from_zip = linked_binary(&loaded);
+    let from_zip = linked_program(&loaded);
     assert_eq!(from_dir, from_zip, "dir and source zip compile identically");
 
     // dispatch agrees on both forms
     let s1 = load_path(&dir, &empty()).unwrap();
     let s2 = load_path(&zip_path, &empty()).unwrap();
-    assert_eq!(linked_binary(&s1), from_dir);
-    assert_eq!(linked_binary(&s2), from_dir);
+    assert_eq!(linked_program(&s1), from_dir);
+    assert_eq!(linked_program(&s2), from_dir);
 }
 
 #[test]

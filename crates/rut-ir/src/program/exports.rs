@@ -2,28 +2,16 @@ use super::code::IfaceMethod;
 use crate::sym::{IdentId, Interner};
 use crate::types::TypeId;
 
-/// The declaration's linkage as it rides an export row (v39). `Plain` is
+/// The declaration's linkage as it rides an export row. `Plain` is
 /// an ordinary source declaration; `Host` is the embedder's linkage
 /// (`host.is_some()` still marks the registration row); `Intrinsic` is
 /// the engine's — the declaring package implements it and the consumer
 /// lowers the call site from this flag.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Linkage {
-    Plain = 0,
-    Host = 1,
-    Intrinsic = 2,
-}
-
-impl Linkage {
-    /// The wire byte's meaning; a bad tag is a decode error.
-    pub(crate) fn from_tag(t: u8) -> Option<Linkage> {
-        match t {
-            0 => Some(Linkage::Plain),
-            1 => Some(Linkage::Host),
-            2 => Some(Linkage::Intrinsic),
-            _ => None,
-        }
-    }
+    Plain,
+    Host,
+    Intrinsic,
 }
 
 /// One exported function in a module's exports: the usable name, its

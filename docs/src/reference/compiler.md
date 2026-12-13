@@ -13,7 +13,6 @@ source ─► lex/parse (rut-ast)                            [The frontend](fron
       ─► optimize (fold, inline, CSE/LICM, peephole, SROA)
       ─► FuncCode — typed register bytecode       [Typed bytecode](typed-bytecode.md)
       ─► link + flatten (rut-compiler/link)             [Loading](loading.md)
-      ─► encode (rut-ir/binary)                       [Module binary](module-binary.md)
 ```
 
 The unit of compilation is the module. A `.d.rut` declaration surface runs
@@ -32,7 +31,6 @@ publishes a signature surface, never code.
 | compile bodies | `rut-compiler/lir` (`FnCompiler`) | instantiations → `FuncCode` | one function at a time |
 | optimize | `rut-compiler/lir` (`peephole`, `sroa`, …) | `FuncCode` → `FuncCode` | fixed pipeline, no flags |
 | link + flatten | `rut-compiler/link` | modules → one `Program` | type-id rebase, interface-table merge |
-| encode | `rut-ir/binary` | `Program` → bytes | versioned, little-endian, hash-stable |
 
 The middle stages are deliberately **one crate**: the checker's
 monomorphization queue drives the body compiler and the body compiler
@@ -109,7 +107,8 @@ bound reads that declaration, never a program-wide search.
 
 ## Monomorphization
 
-Generic functions never reach a binary. The checker's instantiation queue
+Generic functions never reach the `Program` as generic code. The
+checker's instantiation queue
 compiles one concrete copy per substitution; the queue closes because
 instantiating a body can enqueue more. Instantiation names (`[i32]`,
 `JsonArr<f32>`) are synthesized into the shared interner, and
@@ -122,7 +121,7 @@ owner is its home package — consumers request instantiations: a
 consumer's spelling lays out the concrete shape and routes the bodies to
 the declaring package's compile, so a linked library's
 `make() -> [i64]` and the consumer's own `[i64]` are one row, and
-the binary ships one copy of each instantiation's code.
+the `Program` carries one copy of each instantiation's code.
 
 There is no splice lane and no `inline` flag left: **every module
 links**. A struct's methods cross on the exports' inherent rows (the
@@ -206,10 +205,9 @@ engine ABI). The full protocol lives in
 
 ## Determinism
 
-Same source + same dependency versions + same compiler version ⇒
-byte-identical output. Serialization is ordered and little-endian
-everywhere, and the graph compiles dependencies in a fixed post-order
-before flattening. This is what makes compiled programs
-content-addressable, packed source zips pin-stable, and trace
-restoration by recompilation possible
+Same source + same dependency versions + same compiler version ⇒ the
+identical `Program` value, on any machine, any day. Every stage's
+ordering is fixed, and the graph compiles dependencies in a fixed
+post-order before flattening. This is what makes packed source zips
+pin-stable and trace restoration by recompilation possible
 ([Diagnostics, traces, and symbolication](diagnostics.md)).

@@ -2,12 +2,9 @@
 //! link half. Link collects every unit's rebased rows into
 //! `Program::exports`: the union, row for row, in link order. The pin
 //! asserts the merged rows equal the units' rebased rows exactly
-//! (funcs, consts, type_exports, type_blocks), and that the populated
-//! record rides the wire — encode → decode round-trips it, the exports
-//! validation accepting the merged vocabulary.
+//! (funcs, consts, type_exports, type_blocks).
 
 use rut_compiler::link::link;
-use rut_ir::binary::{decode, encode};
 use rut_ir::id::TypeId;
 use rut_ir::ops::Op;
 use rut_ir::program::{ExportedConst, ExportedFn, ExportedType, FuncCode, Program};
@@ -184,12 +181,10 @@ fn the_merged_exports_are_the_union_of_the_units_rebased_rows() {
     assert_eq!(out.exports.type_blocks[1].0, 9);
     assert_eq!(out.name_of(out.exports.type_blocks[1].1[0].name), "Todo");
 
-    // ---- the populated record rides the wire: validation accepts the
-    // merged vocabulary, and decode lands every row back exactly
-    let bytes = encode(&out);
-    let back = decode(&bytes).expect("the merged record decodes");
-    assert_eq!(back.exports, out.exports, "row for row across the wire");
-    assert_eq!(back.funcs.len(), out.funcs.len());
+    // ---- the populated record rides the program: the linked record
+    // carries the merged vocabulary itself
+    assert!(!out.exports.type_exports.is_empty(), "the type row rides");
+    assert!(!out.funcs.is_empty(), "the fn bodies ride");
 }
 
 #[test]
@@ -207,8 +202,6 @@ fn one_unit_links_to_its_own_rebased_exports() {
         out.exports.type_blocks,
         vec![(4, vec![out_row(&out, TypeId::pack(4, 0))])]
     );
-    let back = decode(&encode(&out)).expect("decode");
-    assert_eq!(back.exports, out.exports);
 }
 
 /// The row at `id` in a linked program's table (the test helper: the

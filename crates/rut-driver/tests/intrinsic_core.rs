@@ -12,11 +12,9 @@
 //! - a consumer's `cx.checkpoint()` lowers to `GetF 0` + the engine's
 //!   `builtin::run_checkpoint` host row (the one-home lowering law);
 //! - a source literal of the intrinsic type is refused everywhere;
-//! - the export-row linkage byte round-trips `Intrinsic` (v36);
-//! - a v35 artifact is refused at the version gate.
+//! - the export row carries the `Intrinsic` linkage (v36);
 
 use rut_ast::parser::Mode;
-use rut_ir::binary::VERSION;
 use rut_ir::ops::Op;
 use rut_ir::types::{FieldVis, TyKind, TY_OPAQUE};
 
@@ -65,7 +63,7 @@ fn compiled(src: &str) -> rut_compiler::GraphOutput {
     )
 }
 
-/// Compile the fixture builtin alone — the linkage-flag round-trip source.
+/// Compile the fixture builtin alone — the linkage-flag source.
 fn builtin_program() -> rut_ir::program::Program {
     let bundle = rut_driver::Bundle::builder()
         .pkg(builtin_pkg())
@@ -170,24 +168,13 @@ fn a_source_literal_of_an_intrinsic_type_is_refused() {
 }
 
 #[test]
-fn the_exports_linkage_flag_round_trips_and_v35_is_refused() {
+fn the_exports_linkage_flag_rides_the_program() {
     let p = builtin_program();
-    let bytes = rut_ir::binary::encode(&p);
-    let decoded = rut_ir::binary::decode(&bytes).expect("decode");
-    let row = decoded
+    let row = p
         .exports
         .type_exports
         .iter()
-        .find(|t| decoded.exports.names.name(t.name) == "RunContext")
+        .find(|t| p.exports.names.name(t.name) == "RunContext")
         .expect("the RunContext export row");
     assert_eq!(row.linkage, rut_ir::program::Linkage::Intrinsic);
-
-    // a v35 artifact (the pre-flag wire) is refused at the version gate
-    let mut stale = bytes.clone();
-    stale[4..8].copy_from_slice(&35u32.to_le_bytes());
-    let err = rut_ir::binary::decode(&stale).expect_err("v35 is refused");
-    assert!(
-        err.contains(&format!("this toolchain reads {VERSION} only")),
-        "{err}"
-    );
 }

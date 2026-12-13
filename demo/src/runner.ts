@@ -10,8 +10,8 @@
  * wasm-bindgen: the glue (crates/rut-wasm/pkg/rut_wasm.js, gitignored
  * build output) is bundled here; `boot` fetches the artifact bytes and
  * hands them to the glue's `init`. `compile` answers the JSON envelope
- * as a string (binary rides base64); `run`/`resume` take the binary
- * bytes and the fuel/heap budgets (u64 = BigInt at the boundary).
+ * as a string; `run`/`resume` drive the engine's last compiled program
+ * at the fuel/heap budgets (u64 = BigInt at the boundary).
  */
 
 import init, { RutEngine } from "../../crates/rut-wasm/pkg/rut_wasm.js";
@@ -51,13 +51,6 @@ export async function pumpNet(
   return res;
 }
 
-function decodeBase64(b64: string): Uint8Array {
-  const bin = atob(b64);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
-}
-
 class WasmApi implements RutApi {
   private engine: RutEngine;
 
@@ -66,21 +59,18 @@ class WasmApi implements RutApi {
   }
 
   compile(src: string): CompileResult {
-    const parsed = JSON.parse(this.engine.compile(src)) as CompileResult & {
-      binary?: string;
-    };
+    const parsed = JSON.parse(this.engine.compile(src)) as CompileResult;
     return {
       diags: parsed.diags ?? [],
       ast: parsed.ast,
       irDump: parsed.irDump ?? "",
-      binary: parsed.binary ? decodeBase64(parsed.binary) : undefined,
+      runnable: parsed.runnable ?? false,
     };
   }
 
-  run(binary: Uint8Array, budget: Budget): RunResult {
+  run(budget: Budget): RunResult {
     const parsed = JSON.parse(
       this.engine.run(
-        binary,
         BigInt(Math.max(0, Math.floor(budget.fuel))),
         BigInt(Math.max(0, Math.floor(budget.heapBytes))),
       ),
@@ -182,8 +172,8 @@ export class Runner {
     return this.live().compile(src);
   }
 
-  run(binary: Uint8Array, budget: Budget): RunResult {
-    return this.live().run(binary, budget);
+  run(budget: Budget): RunResult {
+    return this.live().run(budget);
   }
 
   /** continue the parked frame (survey D5) — accumulates output */

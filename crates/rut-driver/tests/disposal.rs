@@ -10,8 +10,9 @@
 //!   callee's root ret + the drain (accounting-neutral);
 //! - weak boxes go dead BEFORE dispose observes them (the driver-lane
 //!   pin lives in the weak tests; here the weak-after-churn balance);
-//! - the per-type rows ride the binary: a compiled module decodes with
-//!   its disposal row, and the func id survives encode → decode.
+//! - the per-type rows ride the program: a compiled module's
+//!   disposal row names the `dispose` func id directly, and the
+//!   linked program keeps it;
 
 use rut_driver::Mode;
 
@@ -184,7 +185,7 @@ entry fn main() -> i32 {{
 }
 
 #[test]
-fn the_disposal_row_rides_the_binary() {
+fn the_disposal_row_rides_the_program() {
     let src = r#"
 use builtin::{ DisposalContext };
 struct A { pub n: i32 = 0;  [disposal] fn release(self, cx: DisposalContext) { } }
@@ -192,8 +193,7 @@ entry fn main() -> i32 { let a = A { n: 9 }; return 0; }
 "#;
     let out = compiled("app_main", src);
     assert!(out.diags.is_empty(), "diags: {:?}", out.diags);
-    let bytes = rut_ir::binary::encode(out.program.as_ref().expect("encoded module"));
-    let prog = rut_ir::binary::decode(&bytes).expect("decode");
+    let prog = out.program.as_ref().expect("linked program");
     // exactly one disposal row: the `dispose` func id for A — not a boot
     // type, not a fn-less shell. The rows ride the block shape
     // (scope → type), so the walk is `(scope, block) → (local, row)`
@@ -221,7 +221,7 @@ entry fn main() -> i32 { let a = A { n: 9 }; return 0; }
         "a user type, not a boot id"
     );
     // the linked program keeps the row and the VM releases cleanly
-    let flat = rut_compiler::link::flatten(prog);
+    let flat = rut_compiler::link::flatten(prog.clone());
     assert!(
         flat.disposal_impls
             .iter()
@@ -271,8 +271,7 @@ entry fn main() -> i32 { let a = A { n: 9 }; return a.n; }
     let with = format!("use builtin::{{ DisposalContext }};\n{body}");
     let out = compiled("app_main", &with);
     assert!(out.diags.is_empty(), "diags: {:?}", out.diags);
-    let bytes = rut_ir::binary::encode(out.program.as_ref().expect("encoded module"));
-    let prog = rut_compiler::link::flatten(rut_ir::binary::decode(&bytes).expect("decode"));
+    let prog = rut_compiler::link::flatten(out.program.as_ref().expect("linked program").clone());
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),

@@ -10,14 +10,14 @@
 //! per-monomorphization dispatch inside generic fn bodies, the itable
 //! fill for a generic-interface instantiation (branch-merged origins),
 //! generic INSTANCE-method frames computing like free fns, and
-//! deterministic generic-instance emission (two compiles, byte-identical
-//! binaries).
+//! deterministic generic-instance emission (four compiles, identical
+//! programs).
 
 use rut_ast::parser::Mode;
 
 /// A compile-and-run harness: the test source composed as the root
-/// module over the auto core, compiled, encoded + decoded — the same
-/// loop the example suites run.
+/// module over the auto core, compiled — the same loop the example
+/// suites run.
 fn boot(src: &str) -> Result<rut_vm::interp::Vm, String> {
     let compiled = rut_driver::Session::builder()
         .bundle(rut_driver::BundleBuilder::module("testroot", src, Mode::Impl).build())
@@ -33,8 +33,7 @@ fn boot(src: &str) -> Result<rut_vm::interp::Vm, String> {
             .collect::<Vec<_>>()
             .join("; "));
     }
-    let bin = rut_ir::binary::encode(compiled.graph.program.as_ref().expect("no binary"));
-    let prog = rut_ir::binary::decode(&bin).expect("decode");
+    let prog = compiled.graph.program.as_ref().expect("no program").clone();
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(4 * 1024 * 1024),
@@ -204,11 +203,11 @@ fn method_generic_arity_mismatch_is_one_clean_diagnostic() {
 }
 
 /// deterministic generic-instance emission: the same source compiled
-/// twice — two fresh contexts in this process — must encode
-/// byte-identical binaries. `build_vtables` used to walk `inst_data`
+/// four times — fresh contexts in this process — must compile the
+/// identical program. `build_vtables` used to walk `inst_data`
 /// (a std HashMap) in RandomState order, so the generic-target arm's
 /// `mk_iface_inst` calls interned interface ids in a per-context random
-/// order and the two binaries diverged (swapped dense receiver-type
+/// order and the two compiles diverged (swapped dense receiver-type
 /// ids / itable rows). The walk is canonicalized on the dense type id.
 ///
 /// The harness choice: an in-process double compile is the strongest
@@ -216,7 +215,7 @@ fn method_generic_arity_mismatch_is_one_clean_diagnostic() {
 /// with independent hasher seeds, so the two compiles here really do
 /// iterate `inst_data` in different orders.
 #[test]
-fn double_compile_of_one_source_emits_identical_bytes() {
+fn double_compile_of_one_source_emits_identical_program() {
     // four instantiations of one generic interface — the multi-entry
     // `inst_data` shape that makes the (pre-fix) HashMap walk order
     // observable in the emitted interface ids, function ids, and itable
@@ -224,12 +223,15 @@ fn double_compile_of_one_source_emits_identical_bytes() {
     let src = "interface Read<T> { fn peek(self) -> u32; }\n               struct Src2<T> impl Read<T> { id: u32; \n\n                   pub fn peek(self) -> u32 { return self.id; }\n               }\n                              pub fn read_id<T>(a: Read<T>) -> u32 {\n                   return a.peek();\n               }\n               struct W {\n                   a$: Src2<i64>;\n                   b$: Src2<str>;\n                   c$: Src2<f64>;\n                   d$: Src2<bool>;\n               }\n               entry fn main() -> u32 {\n                   let w = W { a$: Src2 { id: 1 }, b$: Src2 { id: 2 }, c$: Src2 { id: 3 }, d$: Src2 { id: 4 } };\n                   let a: Read<i64> = w.a$;\n                   let b: Read<str> = w.b$;\n                   let c: Read<f64> = w.c$;\n                   let d: Read<bool> = w.d$;\n                   let total: u32 = 0;\n                   total = total + read_id(a);\n                   total = total + read_id(b);\n                   total = total + read_id(c);\n                   total = total + read_id(d);\n                   return total;\n               }\n";
     let first = compile(src);
     assert!(first.diags.is_empty(), "{:?}", first.diags);
-    let bin1 = rut_ir::binary::encode(&first.program.expect("first program"));
+    let prog1 = first.program.expect("first program");
     for round in 2..=4 {
         let again = compile(src);
         assert!(again.diags.is_empty(), "round {round}: {:?}", again.diags);
-        let bin = rut_ir::binary::encode(&again.program.expect("program"));
-        assert_eq!(bin1, bin, "compile #{round} diverged from compile #1");
+        assert_eq!(
+            prog1,
+            again.program.expect("program"),
+            "compile #{round} diverged from compile #1"
+        );
     }
     // canonicalization must not move semantics: the dispatch still runs
     let mut vm = boot(src).expect("compiles");

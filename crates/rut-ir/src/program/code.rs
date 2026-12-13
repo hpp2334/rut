@@ -17,13 +17,13 @@ pub struct IfaceMethod {
     pub is_async: bool,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct IfaceDesc {
     pub name: IdentId,
     pub methods: Vec<IfaceMethod>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct FuncCode {
     pub name: IdentId,
     /// the full parameter list — a method's `params[0]` IS the receiver

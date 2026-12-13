@@ -1,7 +1,6 @@
 //! The program IR — what one compiled unit IS: the [`Program`] and the
 //! row vocabulary it stores (function and constant code, the export
-//! rows, the instantiation ledger and generic templates). The wire
-//! face for these rows is [`crate::binary`].
+//! rows, the instantiation ledger and generic templates).
 
 mod code;
 mod exports;
@@ -17,21 +16,20 @@ pub use inst::{InstFn, InstFnKind, InstTy, TemplateKind, TemplateRow, TemplateSt
 use crate::sym::{IdentId, Interner};
 use crate::types::{TypeId, TypeTable};
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Program {
     pub name: String,
     /// the module's stable scope; `0` if unset
     pub scope: crate::id::ScopeId,
     /// the name context for every [`IdentId`] in this program — type
     /// names, field names, trait/method names, function names, entry
-    /// points, and the in-memory [`ModuleExports`]. Self-contained: a
-    /// decoded program rebuilds it from the binary's name table.
+    /// points, and the in-memory [`ModuleExports`]. Self-contained:
+    /// every name the program uses is interned here.
     pub interner: Interner,
-    /// the module's exports, for using modules — on the wire since v16
-    /// (names are ids into this program's interner, and a decoded
-    /// `ModuleExports` shares the rebuilt table). A `Program` is one
-    /// compiled unit and these are that unit's exports; the linked
-    /// program carries the merged exports of every unit (`link.rs`).
+    /// the module's exports, for using modules — names are ids into
+    /// this program's interner. A `Program` is one compiled unit and
+    /// these are that unit's exports; the linked program carries the
+    /// merged exports of every unit (`link.rs`).
     pub exports: ModuleExports,
     pub types: TypeTable,
     pub ifaces: Vec<IfaceDesc>,
@@ -75,8 +73,9 @@ pub struct Program {
     /// each against the request's arguments. `funcs.len()` when the
     /// module ships no templates.
     pub template_first_fid: u32,
-    /// the template window's END (exclusive): the func count the binary
-    /// decoded with. Bodies the link lane materializes append BEYOND it
+    /// the template window's END (exclusive): the func count the
+    /// module's own compilation ended at. Bodies the link lane
+    /// materializes append BEYOND it
     /// — they are real instantiations, not window entries — so link's
     /// window drop stops here. `funcs.len()` on a fresh compile.
     pub template_end_fid: u32,

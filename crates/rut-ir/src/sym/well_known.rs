@@ -2,8 +2,7 @@ use super::IdentId;
 
 /// The well-known table — dense; a row's position IS its id (every
 /// compiled module and every `sym::` constant below bakes the ids).
-/// Stability is the binary VERSION gate: a bump renames nothing but
-/// refuses every stale artifact, so rows whose conventions died are
+/// Stability is the id-table law: rows whose conventions died are
 /// deleted and the survivors renumber.
 pub(crate) const WELL_KNOWN: &[&str] = &[
     "self",               // SELF
@@ -191,9 +190,8 @@ pub(crate) const WELL_KNOWN: &[&str] = &[
 
 /// The well-known symbols — ids into `WELL_KNOWN`, meaningful in every
 /// interner instance. Table and constants move together: when a row's
-/// convention dies the row is deleted and the survivors renumber (the
-/// binary VERSION gate carries the stability law), so every id below
-/// names a live row.
+/// convention dies the row is deleted and the survivors renumber, so
+/// every id below names a live row.
 ///
 /// Used as `rut_ir::SELF` etc.
 pub const SELF: IdentId = IdentId(0); // `self`
@@ -262,8 +260,7 @@ pub const SLEEP_RAW: IdentId = IdentId(73);
 pub const DISPOSAL: IdentId = IdentId(75);
 pub const DISPOSAL_CONTEXT: IdentId = IdentId(76);
 // v20 — the marker vocabulary + the injected cx binding (v31 retired the
-// `[iterable]`/`[constructor]` rows; the survivors renumbered dense, the
-// binary VERSION gate carrying the stability law)
+// `[iterable]`/`[constructor]` rows; the survivors renumbered dense)
 pub const DISPOSAL_MARKER: IdentId = IdentId(77);
 pub const CX: IdentId = IdentId(78);
 // the erasure box's inverse

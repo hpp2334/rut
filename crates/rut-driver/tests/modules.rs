@@ -78,11 +78,6 @@ fn uses_and_links_a_function() {
             .any(|op| matches!(op, rut_ir::ops::Op::Call { func, .. } if *func as usize == add))
     });
     assert!(calls_add, "app calls math::add");
-
-    // binary round-trips
-    let bytes = rut_ir::binary::encode(&linked);
-    let back = rut_ir::binary::decode(&bytes).expect("decode");
-    assert_eq!(back.funcs.len(), linked.funcs.len());
 }
 
 #[test]
@@ -172,14 +167,11 @@ fn uses_and_links_a_type() {
 }
 
 #[test]
-fn binary_round_trips_the_whole_exports() {
-    // the linked program rides the wire row-for-row: its fns, type
-    // descriptors, and exports survive decode(encode(p)) exactly — a
-    // consumer reads back what the graph linked. (The unit exports
-    // section's own row-level wire law is pinned in rut-ir —
-    // `binary.rs`'s `exports_round_trip_row_for_row`; the graph's
-    // unit records are internal staging, and the linked record's
-    // `.exports` carries the merge — populated at link.)
+fn the_linked_program_carries_the_whole_exports() {
+    // the linked program carries the merged rows itself: its fns, type
+    // descriptors, and exports answer a consumer's read directly. (The
+    // graph's unit records are internal staging, and the linked
+    // record's `.exports` carries the merge — populated at link.)
     let out = world(
         "app",
         "use geo::{Point, origin};\n\
@@ -200,23 +192,6 @@ fn binary_round_trips_the_whole_exports() {
                 .flat_map(|b| b.rows.iter())
                 .any(|row| p.interner.name(row.name) == "Point"),
         "the linked world carries geo's members"
-    );
-    let back = rut_ir::binary::decode(&rut_ir::binary::encode(&p)).expect("decode");
-    assert_eq!(back.funcs.len(), p.funcs.len(), "every fn rides");
-    assert_eq!(
-        back.types
-            .blocks
-            .iter()
-            .flatten()
-            .map(|b| b.rows.len())
-            .sum::<usize>(),
-        p.types
-            .blocks
-            .iter()
-            .flatten()
-            .map(|b| b.rows.len())
-            .sum::<usize>(),
-        "every type row rides"
     );
 }
 
@@ -267,8 +242,6 @@ fn graph_compiles_and_links_uses_in_order() {
             .any(|op| matches!(op, rut_ir::ops::Op::Call { func, .. } if *func as usize == seven))
     });
     assert!(calls_seven);
-    let bytes = rut_ir::binary::encode(&p);
-    assert!(rut_ir::binary::decode(&bytes).is_ok());
 }
 
 #[test]

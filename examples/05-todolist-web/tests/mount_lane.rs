@@ -68,21 +68,22 @@ fn the_manifest_lane_and_the_mirror_lane_agree() {
         "the two lanes declare different host surfaces"
     );
 
-    // and the strongest form: the same compiled binary. Both lanes
+    // and the strongest form: the same compiled program. Both lanes
     // compile the same closure from the same module tree — identical
     // programs is what "the manifest is the truth, the mirror is its
     // mirror" means when it is TRUE.
-    let from_manifest =
-        mount::decoded(&mount::compile_walk(&manifest).expect("the manifest lane compiles"))
-            .expect("the manifest lane's binary decodes");
-    let from_mirror = mount::decoded(
-        &mount::compile_app(mount::mirror_run().expect("the mirror mounts"))
-            .expect("the mirror lane compiles"),
-    )
-    .expect("the mirror lane's binary decodes");
+    let from_manifest = mount::compile_walk(&manifest)
+        .expect("the manifest lane compiles")
+        .graph
+        .program
+        .expect("the manifest lane's program");
+    let from_mirror = mount::compile_app(mount::mirror_run().expect("the mirror mounts"))
+        .expect("the mirror lane compiles")
+        .graph
+        .program
+        .expect("the mirror lane's program");
     assert_eq!(
-        rut_ir::binary::encode(&from_manifest),
-        rut_ir::binary::encode(&from_mirror),
+        from_manifest, from_mirror,
         "the two lanes compiled different programs — the mirror drifted"
     );
 }

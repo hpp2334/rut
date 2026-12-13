@@ -4,7 +4,7 @@
 //! `Cell<i64>` unify at link (assignment and the type question
 //! both hold), the
 //! duplicated instantiation bodies collapse to one compiled copy, and
-//! a packaged generic's binary carries the ledger its consumers'
+//! a packaged generic's program carries the ledger its consumers'
 //! requests resolve against.
 
 use std::path::Path;
@@ -401,10 +401,10 @@ entry fn go() -> i64 {
     assert_eq!(got, 42, "the request compiled in the owner; identity holds");
 }
 
-/// The packaged owner: a bundle whose generic lib rides COMPILED.
+/// The packaged owner: a bundle whose generic lib rides as source.
 /// The pack walk seeds the consumer's instantiation into the lib's
-/// binary; a later consumer session resolves its request against the
-/// binary's ledger. A request the binary does not carry refuses loudly.
+/// program; a later consumer session resolves its request against the
+/// program's ledger. A request the program does not carry refuses loudly.
 #[test]
 fn packaged_generic_owner_serves_consumer_requests() {
     let root = scratch("pkg");
@@ -547,12 +547,12 @@ fn source_zip_matches_the_directory_with_a_generic_lib() {
     let from_dir = {
         let g = graph_of(compiled_world(&dir_loaded, dir_loaded.pkg_name()));
         assert!(g.diags.is_empty(), "{:?}", g.diags);
-        rut_ir::binary::encode(&g.program.expect("linked"))
+        g.program.expect("linked")
     };
     let bytes = pack_zip(&app, &empty()).expect("pack");
     let session = rut_driver::Bundle::parse(&bytes).expect("load");
     let g = graph_of(compiled_world(&session, session.pkg_name()));
     assert!(g.diags.is_empty(), "{:?}", g.diags);
-    let from_zip = rut_ir::binary::encode(&g.program.expect("linked"));
+    let from_zip = g.program.expect("linked");
     assert_eq!(from_dir, from_zip, "dir and source zip compile identically");
 }

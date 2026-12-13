@@ -38,9 +38,8 @@ function countNodes(n) {
 
   const compileAndRun = (src, fuel, heap) => {
     const compiled = JSON.parse(engine.compile(src));
-    if (!compiled.binary) throw new Error("wasm lane compile failed: " + JSON.stringify(compiled.diags));
-    const bin = Buffer.from(compiled.binary, "base64");
-    return JSON.parse(engine.run(bin, fuel, heap));
+    if (!compiled.runnable) throw new Error("wasm lane compile failed: " + JSON.stringify(compiled.diags));
+    return JSON.parse(engine.run(fuel, heap));
   };
 
   // the demo's hello-format case (demo/src/cases.ts) — kept in sync by
@@ -72,10 +71,8 @@ entry fn main() {
   console.log("diags:", compiled.diags.length);
   console.log("ast nodes:", compiled.ast ? countNodes(compiled.ast) : 0);
   console.log("irDump bytes:", compiled.irDump.length);
-  console.log("binary b64 bytes:", compiled.binary ? compiled.binary.length : 0);
 
-  const bin = Buffer.from(compiled.binary, "base64");
-  const run = JSON.parse(engine.run(bin, 1000000n, 4n * 1024n * 1024n));
+  const run = JSON.parse(engine.run(1000000n, 4n * 1024n * 1024n));
   console.log("run:", JSON.stringify(run));
 
   // ---- the StackTrace lane (err-channel phase 2): the same walk on wasm32 ----

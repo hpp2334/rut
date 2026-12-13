@@ -2,7 +2,7 @@
 //! kind + field tables drive `is`, dispatch, and serialization.
 //! A [`TypeId`] is ONE packed `(scope, local)` scalar and the table is
 //! scope blocks: `blocks[scope][local]`, the same ids from checker to
-//! wire to machine.
+//! machine.
 
 mod boot;
 mod kind;

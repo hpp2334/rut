@@ -20,7 +20,7 @@
 //!
 //! `tests/mount_lane.rs` (the P3 proof) pins the two lanes to the same
 //! mounted-name set, the same host surface, and the same compiled
-//! binary. The `limits()`/compile halves below are shared by both
+//! program. The `limits()`/compile halves below are shared by both
 //! lanes.
 //!
 //! THE HOST DECL SURFACE: `web.d.rut` lives in `web/` as a proper host
@@ -47,7 +47,6 @@
 
 use rut_ast::parser::Mode;
 use rut_driver::{Compiled, Pkg, SessionBuilder};
-use rut_ir::program::Program;
 use std::collections::BTreeMap;
 
 // ---- the packages, embedded verbatim --------------------------------
@@ -465,15 +464,6 @@ fn checked(compiled: Compiled) -> Result<Compiled, String> {
         return Err("the app compiled to no binary".to_string());
     }
     Ok(compiled)
-}
-
-/// The binary half of a compiled run: encode → decode — the same bytes
-/// a run lane would cross. The load gate is the VM builder's now, so
-/// this helper only proves the wire decodes.
-pub fn decoded(compiled: &Compiled) -> Result<Program, String> {
-    let prog = compiled.graph.program.as_ref().expect("checked() ran");
-    let bin = rut_ir::binary::encode(prog);
-    rut_ir::binary::decode(&bin).map_err(|e| format!("binary decode: {e}"))
 }
 
 /// The twin's budgets (survey §5.5 — the 00-todolist numbers; each turn

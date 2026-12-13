@@ -4,7 +4,7 @@ Everything a rut program becomes is a **typed bytecode** executed by a
 register VM. There is no JIT, no interpreter tiering, no runtime
 speculation: the compiler does all optimization ahead of time, and what
 runs is exactly what was compiled. This chapter is the tour of that
-artifact — the instruction set, the module binary, the load-time
+artifact — the instruction set, the compiled `Program`, the load-time
 verification, and the interpreter's execution and budgeting model.
 
 ## One VM, one thread, one heap
@@ -79,31 +79,28 @@ The type system also decides what is *not* an op:
   reification needs: "what is it" (`tidof`) and the guarded payload
   extract behind a downcast.
 
-## The module binary
+## The compiled program
 
-Compilation produces a versioned, self-contained binary per module:
-types, constants, functions (with their typed register signatures),
-imports, and a symbol table for backtraces. Its properties matter more
-than its layout:
+Compilation produces one self-contained `Program` in memory: types,
+constants, functions (with their typed register signatures), and the
+merged exports. Its properties matter more than its layout:
 
 - **Deterministic.** The same sources plus the same dependency versions
-  produce byte-identical binaries. This is the compiler/VM value format —
-  a same-process handoff (the wasm engine's compile→run) — not a package
-  artifact; packages travel as source zips.
+  and compiler version produce an identical `Program` value
+  ([the compilation model](../reference/compilation-model.md)) — the
+  compiler's in-process output, not a package artifact; packages travel
+  as source zips.
 - **Self-describing, never shipped.** Names and source spans are retained
-  for traces. The binary is never written to disk as a package and no
-  loader accepts it from disk: there is no strip lane and no sidecar map;
+  for traces. The program is never written to disk as a package and no
+  loader accepts one from disk: there is no strip lane and no sidecar map;
   symbolication comes from compiling the source with the running toolchain.
   See the reference on [diagnostics](../reference/diagnostics.md).
-- **Link-time identity.** Type ids are module-local at rest and rebased
-  into the VM's global table at link, where the interface tables merge
-  by name. Cross-module interface-typed calls specialize per
+- **Link-time identity.** Type ids are module-local per compile and
+  rebased into the VM's global table at link, where the interface tables
+  merge by name. Cross-module interface-typed calls specialize per
   concrete argument here too — the static-dispatch rule of
   [interfaces and dispatch](interfaces-and-dispatch.md) holds across module
   boundaries.
-- **Little-endian everywhere**, by law — every serialized word, so
-  the value format is platform-independent by construction rather than by
-  luck.
 
 ## Verification at load
 
@@ -111,12 +108,13 @@ Loading re-checks each function before anything executes: register
 operands against the signature, operand pools and jump targets in
 range, type operands present in the type table, native slots declared,
 and async state tables closed. A failed verification is a load error
-naming the module and function — **corrupted binaries never execute**.
+naming the module and function — **nothing unverified ever executes**.
 This is also where crossing rules are enforced for host-facing
 signatures, so a non-crossing shape is rejected before any script runs.
 
 Module-level `const` initialization is folded at compile time: an `Int`,
-`Float`, `Str`, or `Bool` literal becomes a constant in the binary, and
+`Float`, `Str`, or `Bool` literal becomes a constant-pool entry in the
+program, and
 any other initializer — an operator, an enum member, a record literal,
 a call — is a compile error at the checker. There is no load-time
 execution at all: loading a module runs nothing.
@@ -186,7 +184,7 @@ asymmetries, and per-op costs you can reason about from the bytecode
 alone.
 
 The full tables and laws live in the reference: [typed
-bytecode](../reference/typed-bytecode.md), [the module binary and
-verification](../reference/module-binary.md), [VM
+bytecode](../reference/typed-bytecode.md), [loading and the load
+verifier](../reference/loading.md#the-load-verifier), [VM
 core](../reference/vm-core.md), and [resource limits and
 fuel](../reference/resource-limits.md).

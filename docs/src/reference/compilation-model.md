@@ -2,7 +2,7 @@
 
 rut compiles deterministically: a declared closure is a pure input, and
 whole-program compilation is the **deterministic reference** — the same
-closure in ⇒ the byte-identical program out, on any machine, any day.
+closure in ⇒ the identical `Program` value out, on any machine, any day.
 
 **There is one compile, and it consumes source.** A package is never
 shipped compiled: the closure arrives as source (a directory, or a
@@ -31,7 +31,7 @@ run:         boot the VM and drive the entry point
 | LIR | bodies compile one at a time; generic instantiations are queued and compiled; the fixed optimizer runs; typed bytecode comes out | [The compiler pipeline](compiler.md) |
 | instantiate | the only consumer-side codegen: a consumer's spelling picks the concrete shape, and the body compiles where the declaration lives — one row program-wide | [The compiler pipeline](compiler.md) |
 | link | scope resolution + relocation + merge into one `Program` — arithmetic only, never type-aware, never code-generating | [Loading and the embed loop](loading.md) |
-| verify | the load verifier re-establishes every structural invariant before the first instruction | [Module binary and verification](module-binary.md) |
+| verify | the load verifier re-establishes every structural invariant before the first instruction | [Loading and the embed loop](loading.md#the-load-verifier) |
 | run | mount, install host rows, boot, drive | [Loading and the embed loop](loading.md) |
 
 The stages are the model's wiring, not the API's surface: a consumer
@@ -49,15 +49,14 @@ body to the program.
 ## The determinism contract
 
 Whole-program compilation is a pure function of the declared closure:
-byte-identical everywhere, independent of caches, mounts, or how a
-consumer happens to spell its generics. Same source + same dependency
-versions + same compiler version ⇒ byte-identical output, and the packer's
-own determinism gives byte-identical zips. The compile determinism is what
+the same `Program` value everywhere, independent of caches, mounts, or
+how a consumer happens to spell its generics. Same source + same
+dependency versions + same compiler version ⇒ the identical `Program`
+value — value equality, not byte comparison — and the packer's own
+determinism gives byte-identical zips. The compile determinism is what
 makes traces restorable by recompilation ([Diagnostics, traces, and
 symbolication](diagnostics.md)); the packer's determinism is what makes
-published source zips cacheable and pin-stable. The module binary's own
-serialization is the same law one level down
-([Module binary and verification](module-binary.md)).
+published source zips cacheable and pin-stable.
 
 ## Instantiation is lazy and source-owned
 
@@ -88,7 +87,5 @@ and a source zip carries it.
   stage.
 - [Source packages and the source zip](source-zip.md) — the one
   artifact: layout, identities, the store, the CDN lane.
-- [Module binary and verification](module-binary.md) — the in-memory
-  program encoding and its verifier (not a file artifact).
 - [Loading and the embed loop](loading.md) — the consume tail: offer,
   link, verify, boot.

@@ -3,7 +3,8 @@
 The compiler's output — and the VM's input — is **LIR**: a flat op stream
 per function over typed registers. Every register has a static type
 recorded in the function's signature, and the load-time verifier re-checks
-all of it ([Module binary and verification](module-binary.md)). The op
+all of it ([Loading and the embed loop](loading.md#the-load-verifier)).
+The op
 definitions live in `rut-ir/src/ops/op.rs`; the VM that executes them in
 [VM core](vm-core.md).
 

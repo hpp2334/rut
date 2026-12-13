@@ -197,7 +197,7 @@ and [Modules and visibility](modules-and-visibility.md).
 Nodes are plain records in one arena; children are `NodeId`s into it.
 Spans sit on every node; there are no `String` keys — names are `IdentId`s
 into an interner that lives in `rut-ir`, shared by the AST, the type
-table, and the module binary's name table. The interner pre-interns a fixed
+table, and the `Program`. The interner pre-interns a fixed
 well-known table (`rut_ir::sym`: `self`, `Self`, `nil`, `main`,
 `iterate`, the primitive members, the primitives, …), so ids below
 `well_known_len` mean the same name in every interner instance and special

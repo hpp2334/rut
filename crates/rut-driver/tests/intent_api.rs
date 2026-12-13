@@ -49,16 +49,14 @@ fn util_world(tag: &str) -> rut_testkit::Scratch {
     root
 }
 
-/// The flat text of the linked root program — the lane-equality probe
+/// The flat linked root program — the lane-equality probe
 /// (dir vs source-zip must spell the same program).
-fn linked_binary(compiled: &rut_driver::Compiled) -> Vec<u8> {
-    rut_ir::binary::encode(&rut_compiler::link::flatten(
-        compiled.graph.program.clone().expect("linked"),
-    ))
+fn linked_program(compiled: &rut_driver::Compiled) -> rut_ir::program::Program {
+    rut_compiler::link::flatten(compiled.graph.program.clone().expect("linked"))
 }
 
 /// One run over the parsed handle: parse once, offer many. Two runs
-/// over ONE `Bundle` compile byte-identically, and the source-zip lane
+/// over ONE `Bundle` compile identically, and the source-zip lane
 /// RUNS like the dir lane.
 #[test]
 fn bundle_parse_once_offers_many_across_runs() {
@@ -73,7 +71,7 @@ fn bundle_parse_once_offers_many_across_runs() {
         .build()
         .compile()
         .expect("the dir lane compiles");
-    let mut last: Option<Vec<u8>> = None;
+    let mut last: Option<rut_ir::program::Program> = None;
     for _ in 0..2 {
         // the ONE door over the handle — clone per offer
         let compiled = rut_driver::Session::builder()
@@ -81,25 +79,23 @@ fn bundle_parse_once_offers_many_across_runs() {
             .build()
             .compile()
             .expect("the source-zip lane compiles");
-        let bin = linked_binary(&compiled);
+        let prog = linked_program(&compiled);
         if let Some(prev) = &last {
-            assert_eq!(&bin, prev, "each run of one handle is byte-identical");
+            assert_eq!(&prog, prev, "each run of one handle compiles identically");
         }
-        last = Some(bin);
+        last = Some(prog);
     }
     // and the source-zip lane answers what the dir lane answers
     assert_eq!(
         run_entry(last.unwrap()),
-        run_entry(linked_binary(&dir_run)),
+        run_entry(linked_program(&dir_run)),
         "source zip == dir, run for run"
     );
 }
 
-/// Boot a linked binary and call its entry — the run-behavior probe.
-fn run_entry(binary: Vec<u8>) -> i64 {
-    let flat = rut_compiler::link::flatten(
-        rut_ir::binary::decode(&binary).expect("decode the linked binary"),
-    );
+/// Boot a linked program and call its entry — the run-behavior probe.
+fn run_entry(program: rut_ir::program::Program) -> i64 {
+    let flat = rut_compiler::link::flatten(program);
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))
         .limits(rut_vm::interp::Limits::default())
@@ -189,8 +185,8 @@ fn a_built_bundle_assembles_and_the_run_compiles() {
         .compile()
         .expect("the data-door offer compiles");
     assert_eq!(
-        linked_binary(&via_handle),
-        linked_binary(&via_data),
+        linked_program(&via_handle),
+        linked_program(&via_data),
         "one member, one program — the offer shape cannot matter"
     );
 }
