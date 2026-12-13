@@ -16,17 +16,15 @@ mod verify;
 pub(crate) use verify::spelling_same;
 
 /// Why an [`Image`] was refused: the load gate rejected the program
-/// (a structural defect — `Verify`), or the program's shape cannot back
-/// the engine's baked layout (`Shape`).
+/// (a structural defect — `Verify`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ImageError {
     Verify(String),
-    Shape(String),
 }
 
 /// The precomputed executable image: type representations, the per-function
-/// and per-type reference scans, the threaded dispatch tags, the async
-/// lane's scans, and the engine-minted `RunContext` type.
+/// and per-type reference scans, the threaded dispatch tags, and the async
+/// lane's scans.
 pub(crate) struct Image {
     /// `type_repr[scope][local]` — the baked representation of the type
     /// `TypeId::pack(scope, local)` names (the id law: the machine nests
@@ -45,15 +43,11 @@ pub(crate) struct Image {
     /// every `Future<T>` instantiation's `yield` slot — `drive` tries
     /// them in order off the receiver's vtable row
     pub(crate) future_yield_slots: Vec<u32>,
-    /// the engine-minted cx record type (found by name; None when the
-    /// program never mentions async)
-    pub(crate) cx_ty: Option<TypeId>,
 }
 
 impl Image {
     /// The load door: verify, then precompute. A refusal is the gate's
-    /// verdict (`ImageError::Verify`) or an unbackable shape
-    /// (`ImageError::Shape`).
+    /// verdict (`ImageError::Verify`).
     pub(crate) fn build(prog: &Program) -> Result<Image, ImageError> {
         verify::verify(prog).map_err(ImageError::Verify)?;
         // the table is scope blocks (the id law) — the machine's
@@ -112,8 +106,7 @@ impl Image {
             .map(|f| f.code.iter().map(rut_vm_threaded::tag_of).collect())
             .collect();
         // the async driving loop's boot scan: every trait
-        // named `Future<..>` contributes its `yield` slot, and the cx
-        // record is the `RunContext`-named Data type — both minted by
+        // named `Future<..>` contributes its `yield` slot — minted by
         // the compiler; programs without async scan to empty
         let mut future_yield_slots: Vec<u32> = Vec::new();
         for (tid, t) in prog.ifaces.iter().enumerate() {
@@ -127,24 +120,6 @@ impl Image {
                 }
             }
         }
-        // the cx struct is core's intrinsic `RunContext`; the compiled
-        // type name may carry its module path
-        let cx_ty: Option<TypeId> = find_row(&prog.types, |t| {
-            matches!(t.kind, TyKind::Struct { .. }) && {
-                let n = prog.interner.name(t.name);
-                n == rut_ir::async_frame::RUN_CONTEXT_TYPE
-                    || n.rsplit("::").next() == Some(rut_ir::async_frame::RUN_CONTEXT_TYPE)
-            }
-        });
-        // the struct layout is engine law: `RunContext` carries its `h`
-        // frame token in field 0 (a struct user code cannot construct)
-        if let Some(ct) = cx_ty {
-            if !matches!(prog.types.kind(ct), TyKind::Struct { fields } if !fields.is_empty()) {
-                return Err(ImageError::Shape(
-                    "the core `RunContext` struct must carry its `h` opaque field".to_string(),
-                ));
-            }
-        }
         // the host-poll lane needs no scan: a frame's `host` flag rides
         // its `TyKind::AsyncFrame` row, and `drive` reads the kind
         // directly (the kind law — the name never classified).
@@ -154,7 +129,6 @@ impl Image {
             data_ref_fields,
             op_tags,
             future_yield_slots,
-            cx_ty,
         })
     }
 
@@ -184,8 +158,8 @@ fn per_scope_rows<R>(
 
 /// The first mounted row matching `pred` — scope order, then local
 /// order (the boot block first) — spelled as the packed id. The row
-/// finds the machine mints from spellings (the `RunContext` cx, the
-/// reflect pair) without a flat view.
+/// finds the machine mints from spellings (the reflect pair) without
+/// a flat view.
 pub(crate) fn find_row(
     types: &rut_ir::types::TypeTable,
     pred: impl Fn(&RutType) -> bool,

@@ -81,9 +81,6 @@ block answers **the future** — not any enclosing fn.
 
 Rules:
 
-- **The cx is injected, never spelled.** The weave binds `cx` (a
-  `RunContext`) in every async body; an async fn's parameters are
-  ordinary values — a spelled `cx: RunContext` diagnoses.
 - `async fn f(..) -> T` describes a value of type `Future<T>`.
   **Calling it runs nothing** (cold). It runs when the future is
   `await`ed or launched.
@@ -101,23 +98,9 @@ Rules:
 - Cancellation-by-drop: the probe at the resumed checkpoint branches to
   a drop path that releases the frame's cell-backed locals (their
   `[disposal]` members run, [the Rc heap](rc-heap.md)), retires the
-  state, and returns.
-
-## The cx protocol
-
-`RunContext` — a builtin `intrinsic struct`, injected by the weave —
-carries two reads, usable as plain data inside any async body. Both are
-compiler-lowered over the hidden slot (the engine's own internal rows),
-so a checkpoint costs one native call:
-
-| Read | Answers |
-|---|---|
-| `cx.checkpoint()` | this frame's current resume state (a `u32`) |
-| `cx.cancelled()` | the frame's abort flag |
-
-Cancellation is data the frame reads — never an exception it catches.
-(The weave's own `next_checkpoint` edge is unspelled: the weave
-records each await's resume state, and it never goes through the struct.)
+  state, and returns. A frame never reads its own cancellation as a
+  value — the drop path at the next checkpoint is the only place it is
+  observable.
 
 ## The standard launcher set
 

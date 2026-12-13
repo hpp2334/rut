@@ -62,8 +62,8 @@ impl Vm {
         }
     }
 
-    /// Find a compiled core struct by its surface name (`RunContext`,
-    /// `DisposalContext`, `Value`) — the name may carry its module path.
+    /// Find a compiled core struct by its surface name
+    /// (`DisposalContext`, `Value`) — the name may carry its module path.
     pub(crate) fn find_class(&self, name: &str) -> Result<TypeId, Trap> {
         crate::image::find_row(&self.prog.types, |t| {
             matches!(t.kind, TyKind::Struct { .. }) && {

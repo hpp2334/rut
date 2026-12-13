@@ -6,7 +6,6 @@ pub mod primitives;
 pub mod stacktrace;
 pub mod weak;
 pub mod future;
-pub mod run_context;
 pub mod disposal;
 pub mod codec;
 // The math constants are import-gated (`use builtin::math::{ PI }`) or
@@ -26,7 +25,6 @@ pub mod reflect;
 pub use stacktrace::{ StackTrace };
 pub use weak::{ Weak };
 pub use future::{ Future };
-pub use run_context::{ RunContext };
 pub use disposal::{ DisposalContext };
 pub use codec::{ panic, encode_utf8, decode_utf8, decode_utf8_lossy, NAN };
 pub use ty::{ is_same_type };

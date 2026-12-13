@@ -25,9 +25,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         };
         let fd = fnode.get(self.ctx.ast).clone();
         // the async landing: an async fn's call site mints
-        // the frame — the cx is engine-minted like `self`, the call's
-        // value IS the frame cell (widening to `Future<T>` through the
-        // registered impl)
+        // the frame — the call's value IS the frame cell (widening to
+        // `Future<T>` through the registered impl)
         if fd.is_async() {
             if !generics.is_empty() {
                 self.ctx

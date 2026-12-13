@@ -150,9 +150,9 @@ host struct Name { fields };      // flat record of crossing fields
 The engine's own surface does not sit outside that law: `builtin` is
 one package of `intrinsic` declarations the compiler implements. Its
 stateful members (`StackTrace::capture`, `Weak::upgrade`, the
-`RunContext` probes, the `DisposalContext` token) are bodiless
+`DisposalContext` token) are bodiless
 intrinsic-struct members lowered by the compiler-owned table. Each of
-the five structs (`StackTrace`, `Weak<T>`, `Future<T>`, `RunContext`,
+the four structs (`StackTrace`, `Weak<T>`, `Future<T>`,
 `DisposalContext`) declares no field: the compiler synthesizes exactly
 one private `opaque` slot (field 0) into the compiled type and the
 descriptor its exports carry, and the engine mints the struct by its

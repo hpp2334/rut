@@ -5,11 +5,11 @@
   "format_version": 1,
   "deps": [
     { "pkg": "flow",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/flow.zip",     "sha256": "785025e1d2ec7f8111c7e7bbb6f83ea1c51ed304cd8ee3be681a3b2486dcff29" },
-    { "pkg": "futures",  "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/futures.zip",  "sha256": "9e9a3a7506126a45c66310cc982f922a5a11c4dc2641ee15d5aece47c1fa5964" },
-    { "pkg": "http",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/http.zip",     "sha256": "2a1f85726cb27b82f412be865c75335bf26cbe6a015f931c267f675d53d8c63f" },
+    { "pkg": "futures",  "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/futures.zip",  "sha256": "f1684ff32f2b19812fd92e809f86d5b57821417aeac9e47915ccdb3190bafc60" },
+    { "pkg": "http",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/http.zip",     "sha256": "15ae11e69d1d55f50e024bd04c7b2af448ad2336e2a54ef41814e1d48ee277dd" },
     { "pkg": "ink",      "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/ink.zip",      "sha256": "e061d91fd5e3038cb9c882247268e8fc0de2bdfbd914c39cf058769999cb2887" },
     { "pkg": "json",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/json.zip",     "sha256": "66aa488af2276e3677b758135843948afdeb54c1e38060bf5888e48ccb5453f4" },
-    { "pkg": "sse",      "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/sse.zip",      "sha256": "47f3921dde66a48ecdd6518f6145aacaf657ec08edce516b82f80daf406faf96" },
+    { "pkg": "sse",      "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/sse.zip",      "sha256": "454b22233df83e4f98253af2aa377fb6a95dfe5c8cec8b2bbfc2a5155d6b9773" },
     { "pkg": "strbuild", "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/strbuild.zip", "sha256": "12cdce62b99386d05013f922010a0f16c34657c771aa5f099001a002befe73e8" }
   ]
 }

@@ -57,9 +57,9 @@ impl Vm {
     }
 
     /// `LaunchedFutureHandle::abort`'s engine half: flag the task's
-    /// cancellation (the cx probe reads it), re-enqueue so the probe at
-    /// its checkpoint fires the drop path. `false` when already retired
-    /// (state null — completed or dropped).
+    /// cancellation (the weave's cancelled probe reads it), re-enqueue
+    /// so the probe at its checkpoint fires the drop path. `false` when
+    /// already retired (state null — completed or dropped).
     pub fn cancel(&mut self, task: Slot) -> bool {
         if unsafe { task.r.is_null() } {
             return false;
@@ -240,7 +240,7 @@ impl Vm {
 
     /// One drive step of a future: a re-entrant call of its `yield`
     /// (the InterpCursor stash/restore — the nested-entry
-    /// machinery), with a freshly minted cx over the frame edge. The
+    /// machinery), carrying the frame alone. The
     /// answer reads off the state field: null → [`Drive::Done`] (and a
     /// registered awaiter, if any, re-enqueues), else [`Drive::Parked`].
     pub fn drive(&mut self, fut: Slot) -> Result<Drive, Trap> {
@@ -270,41 +270,30 @@ impl Vm {
                     ),
                 )
             })?;
-        let cx_ty = self.image.cx_ty.ok_or_else(|| {
-            Trap::new(
-                TrapKind::Invalid,
-                "drive: the program has no `RunContext` cx record",
-            )
-        })?;
-        // the per-drive cx: core's `RunContext` struct, minted with its
-        // hidden slot 0 holding the erasure box over the frame edge
-        let cx = self.mint_run_context(cx_ty, fut, ty)?;
         let r = if self.prog.funcs[fid as usize].host_id.is_some() {
             // the engine-backed thunk: a bodyless FuncCode
             // whose host body implements `Future::yield` — the sleep
             // future's timer dance. Run the crossing directly on the
-            // (frame, cx) pair: the crossing borrows both (the
+            // frame: the crossing borrows it (the
             // op_call rc law — retain per ref param, release after).
             let host = self.host_slots[fid as usize];
             let params = self.prog.funcs[fid as usize].params.clone();
             const INLINE_ARITY: usize = 8;
             let mut snapshot = [Slot::null(); INLINE_ARITY];
-            for (i, &s) in [fut, cx].iter().enumerate() {
+            for (i, &s) in [fut].iter().enumerate() {
                 let ty = params.get(i).copied().unwrap_or(TypeId::from_bits(0));
                 snapshot[i] = s;
                 if self.is_ref(ty) {
                     self.heap.retain(s);
                 }
             }
-            let _ = (host.code)(self, &snapshot[..2], host.ctx);
-            for (i, &s) in [fut, cx].iter().enumerate() {
+            let _ = (host.code)(self, &snapshot[..1], host.ctx);
+            for (i, &s) in [fut].iter().enumerate() {
                 if self.is_ref(params.get(i).copied().unwrap_or(TypeId::from_bits(0))) {
                     self.heap.release(s);
                 }
             }
             if let Some(t) = self.host_trap.take() {
-                // the cx mint reference still belongs to this frame
-                self.heap.release(cx);
                 return Err(t);
             }
             Ok(RootRet::Captured)
@@ -312,7 +301,7 @@ impl Vm {
             // the call ABI (op_call_i's law): retain each argument the
             // callee's signature takes by reference; the callee's root
             // ret releases them — drive adds no references of its own
-            let mut regs: Vec<Slot> = vec![fut, cx];
+            let mut regs: Vec<Slot> = vec![fut];
             for (i, &s) in regs.clone().iter().enumerate() {
                 if self.is_ref(self.param_ty(fid, i)) {
                     self.heap.retain(s);
@@ -350,11 +339,6 @@ impl Vm {
                 self.drain_disposal(r)
             }
         };
-        // the per-drive cx's mint reference is this frame's: the callee's
-        // root ret releases its own param retain, not this one — release
-        // it here so the cx (and the frame box it carries) dies with the
-        // drive, never pinning the frame past the struct cell
-        self.heap.release(cx);
         // a trap (including OutOfFuel) parks the frame at pc; a root
         // answer is discarded (a ref value's pending reference is ours)
         self.discard_root_ret(r?);

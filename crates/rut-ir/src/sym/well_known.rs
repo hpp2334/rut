@@ -66,8 +66,8 @@ pub(crate) const WELL_KNOWN: &[&str] = &[
     "finish",             // FINISH
     "Weak",               // WEAK
     "upgrade",            // UPGRADE
-    // the Future-only vocabulary: the two
-    // engine traits, the cx protocol members, and the standard host
+    // the Future-only vocabulary: the engine
+    // trait, the yield slot's name, and the standard host
     // set's names. Well-known so every interner agrees on the surface
     // names the weave and the driving loop share.
     "Future",               // FUTURE
@@ -89,10 +89,11 @@ pub(crate) const WELL_KNOWN: &[&str] = &[
     // every interner agrees on the surface names.
     "Disposal",        // DISPOSAL
     "DisposalContext", // DISPOSAL_CONTEXT
-    // v20 — the marker vocabulary + the injected cx binding: the bracket
+    // v20 — the marker vocabulary + the cx name: the bracket
     // marker's contextual word (v31 retired `[iterable]`/`[constructor]`
-    // — the row entries left with them, survivors renumbered dense) and
-    // the resume-context name the weave binds in every async body.
+    // — the row entries left with them, survivors renumbered dense).
+    // `cx` itself is an ordinary free name — the wire vocabulary stays
+    // append-only, so the const survives its reader.
     "disposal", // DISPOSAL_MARKER
     "cx",       // CX
     // the erasure box's inverse: `unopaque<T>(b) -> T` — the typed
@@ -259,7 +260,7 @@ pub const SLEEP_RAW: IdentId = IdentId(73);
 // agrees on the surface names
 pub const DISPOSAL: IdentId = IdentId(75);
 pub const DISPOSAL_CONTEXT: IdentId = IdentId(76);
-// v20 — the marker vocabulary + the injected cx binding (v31 retired the
+// v20 — the marker vocabulary + the cx name (v31 retired the
 // `[iterable]`/`[constructor]` rows; the survivors renumbered dense)
 pub const DISPOSAL_MARKER: IdentId = IdentId(77);
 pub const CX: IdentId = IdentId(78);

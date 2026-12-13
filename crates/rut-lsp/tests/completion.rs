@@ -517,7 +517,7 @@ fn bare_completion_gates_core_pub_names() {
     let bare = "entry fn main() -> nil { }\n";
     let items = s.complete_at("file:///t/main.rut", bare, "entry fn main() -> nil { }", 1);
     let ls = labels(&items);
-    for absent in ["StackTrace", "DisposalContext", "Weak", "RunContext", "panic"] {
+    for absent in ["StackTrace", "DisposalContext", "Weak", "panic"] {
         assert!(
             !ls.contains(&absent),
             "the gated core name `{absent}` must not complete: {ls:?}"
@@ -528,10 +528,10 @@ fn bare_completion_gates_core_pub_names() {
         "the ambient primitive still completes: {ls:?}"
     );
 
-    let imported = "use builtin::{ StackTrace, DisposalContext, Weak, RunContext, panic };\nfn main() -> nil { }\n";
+    let imported = "use builtin::{ StackTrace, DisposalContext, Weak, panic };\nfn main() -> nil { }\n";
     let items = s.complete_at("file:///t/main.rut", imported, "fn main() -> nil { }", 1);
     let ls = labels(&items);
-    for want in ["StackTrace", "DisposalContext", "Weak", "RunContext", "panic"] {
+    for want in ["StackTrace", "DisposalContext", "Weak", "panic"] {
         assert!(
             ls.contains(&want),
             "the imported `{want}` completes: {ls:?}"

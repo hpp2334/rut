@@ -34,15 +34,13 @@ impl HostMachine {
     pub(super) fn new() -> HostMachine {
         // ---- the program: the compiler's `ensure_host_async`
         // mint (rut-compiler), spelled by hand. The `#hframe@probe`
-        // record, the `Future<i64>` iface slot, the RunContext
-        // cx, the four sugar rows, and the sealing wrapper —
-        // the same ops the compiler emits (the cancel probe,
-        // the resumption probe, the take marshal). ----
+        // record, the `Future<i64>` iface slot, the four sugar
+        // rows, and the sealing wrapper — the same ops the
+        // compiler emits (the cancel probe, the resumption
+        // probe, the take marshal). ----
         let mut interner = rut_ir::Interner::default();
         let s_future = interner.intern("Future<i64>");
         let s_yield = interner.intern("yield");
-        let s_cx = interner.intern(af::RUN_CONTEXT_TYPE);
-        let s_frame_field = interner.intern("frame");
         let s_state = interner.intern("state");
         let s_cancelled = interner.intern("cancelled");
         let s_awaiter = interner.intern("awaiter");
@@ -66,17 +64,6 @@ impl HostMachine {
         // the own block is scope 1 (the id law: a hand-built unit
         // interns into ITS block, never into the boot block)
         let mut types = rut_ir::types::TypeTable::new_module(1);
-        let cx_ty = types.intern(RutType {
-            name: s_cx,
-            kind: TyKind::Struct {
-                fields: vec![FieldInfo {
-                    name: s_frame_field,
-                    ty: TY_OPAQUE,
-                    vis: FieldVis::Pub,
-                    is_const: false,
-                }],
-            },
-        });
         // the HOST frame: `host: true` — the poll lane reads the kind,
         // not the name
         let frame_ty = types.intern(RutType {
@@ -174,7 +161,7 @@ impl HostMachine {
         // registry), the sealing wrapper (compiled ops), and
         // the mini sleep's engine-backed pair (the
         // `__sleep_yield` precedent: a compiled wrapper seals
-        // the raw pair into boxes and calls the bodyless
+        // the raw frame into a box and calls the bodyless
         // thunk). Fid order here IS the wiring below;
         // `__start` dispatches by name through `call_host_row`.
         const YIELD_FID: u32 = 1;
@@ -200,82 +187,74 @@ impl HostMachine {
         };
         let funcs = vec![
             thunk(s_start, vec![], TY_OPAQUE),
-            thunk(s_yield_row, vec![TY_OPAQUE, TY_OPAQUE], TY_I32),
+            thunk(s_yield_row, vec![TY_OPAQUE], TY_I32),
             thunk(s_take, vec![TY_OPAQUE], TY_I64),
             thunk(s_cancel, vec![TY_OPAQUE], TY_NIL),
-            // the sealing wrapper: r0 frame, r1 cx, r2 state,
-            // r3 sealed cx, r4 probe, r5 null, r6 answer, r7
-            // cancelled flag
+            // the sealing wrapper: r0 frame, r1 state, r2 probe,
+            // r3 null, r4 answer, r5 cancelled flag
             FuncCode {
                 name: s_wrap,
-                regs: vec![
-                    frame_ty, cx_ty, TY_OPAQUE, TY_OPAQUE, TY_I32, TY_OPAQUE, TY_I64, TY_BOOL,
-                ],
-                params: vec![frame_ty, cx_ty],
+                regs: vec![frame_ty, TY_OPAQUE, TY_I32, TY_OPAQUE, TY_I64, TY_BOOL],
+                params: vec![frame_ty],
                 ret: TY_NIL,
                 n_captures: 0,
-                // the argv pool: [state] for the cancel row ·
-                // [state, sealed cx] for the yield probe ·
-                // [state] for the take marshal
-                argv: vec![2, 3, 2],
+                // the argv pool: one span [state] — the cancel row,
+                // the yield probe, and the take marshal share it
+                argv: vec![1],
                 labels: vec![],
                 code: vec![
                     // a re-drive of a retired frame answers here
                     Op::GetF {
-                        dst: 2,
+                        dst: 1,
                         obj: 0,
                         field: af::STATE_FIELD,
                         repr: Repr::Ref,
                     },
                     Op::Br {
-                        cond: 2,
+                        cond: 1,
                         then_t: 3,
                         else_t: 2,
                     },
                     Op::Ret { val: None },
-                    // the cancel probe (the cx `cancelled()` data path)
+                    // the cancelled probe (the frame's own flag)
                     Op::GetF {
-                        dst: 7,
+                        dst: 5,
                         obj: 0,
                         field: af::CANCELLED_FIELD,
                         repr: Repr::Prim(PrimTy::Bool),
                     },
                     Op::Br {
-                        cond: 7,
+                        cond: 5,
                         then_t: 5,
                         else_t: 9,
                     },
                     // the cancel arm: the abort row, then retire
                     Op::Call {
                         func: CANCEL_FID,
-                        argv_off: 2,
+                        argv_off: 0,
                         argc: 1,
                         dst: NOREG,
                     },
-                    Op::ConstRaw { dst: 5, bits: 0 },
+                    Op::ConstRaw { dst: 3, bits: 0 },
                     Op::SetF {
                         obj: 0,
                         field: af::STATE_FIELD,
-                        val: 5,
+                        val: 3,
                         repr: Repr::Ref,
                     },
                     Op::Ret { val: None },
-                    // the resumption probe: seal the cx, call `__yield`
-                    Op::Box {
-                        dst: 3,
-                        val: 1,
-                        ty: cx_ty,
-                    },
+                    // the resumption probe: call `__yield` with the
+                    // frame alone
                     Op::Call {
                         func: YIELD_FID,
                         argv_off: 0,
-                        argc: 2,
-                        dst: 4,
+                        argc: 1,
+                        dst: 2,
                     },
                     Op::Br {
-                        cond: 4,
-                        then_t: 12,
-                        else_t: 16,
+                        cond: 2,
+                        then_t: 11,
+                        else_t: 15,
                     },
                     // settle (ready/failed): marshal the answer
                     // FIRST, then retire — a failed completer
@@ -283,21 +262,21 @@ impl HostMachine {
                     // stays armed behind the propagated trap)
                     Op::Call {
                         func: TAKE_FID,
-                        argv_off: 2,
+                        argv_off: 0,
                         argc: 1,
-                        dst: 6,
+                        dst: 4,
                     },
                     Op::SetF {
                         obj: 0,
                         field: af::HOST_ANSWER_FIELD,
-                        val: 6,
+                        val: 4,
                         repr: Repr::Prim(PrimTy::I64),
                     },
-                    Op::ConstRaw { dst: 5, bits: 0 },
+                    Op::ConstRaw { dst: 3, bits: 0 },
                     Op::SetF {
                         obj: 0,
                         field: af::STATE_FIELD,
-                        val: 5,
+                        val: 3,
                         repr: Repr::Ref,
                     },
                     Op::Ret { val: None },
@@ -308,36 +287,31 @@ impl HostMachine {
             },
             thunk(
                 s_mini_yield,
-                vec![TY_OPAQUE, TY_OPAQUE], // the row: sealed boxes
+                vec![TY_OPAQUE], // the row: one sealed box
                 TY_NIL,
             ),
             // the mini sleep's sealing wrapper (the
             // `__sleep_yield.wrap` shape): the driving loop's
-            // raw (frame, cx) pair seals into boxes and the
-            // host thunk crosses them
+            // raw frame seals into a box and the host thunk
+            // crosses it
             FuncCode {
                 name: s_mini_wrap,
-                regs: vec![sleep_ty, cx_ty, TY_OPAQUE, TY_OPAQUE],
-                params: vec![sleep_ty, cx_ty],
+                regs: vec![sleep_ty, TY_OPAQUE],
+                params: vec![sleep_ty],
                 ret: TY_NIL,
                 n_captures: 0,
-                argv: vec![2, 3],
+                argv: vec![1],
                 labels: vec![],
                 code: vec![
                     Op::Box {
-                        dst: 2,
+                        dst: 1,
                         val: 0,
                         ty: sleep_ty,
-                    },
-                    Op::Box {
-                        dst: 3,
-                        val: 1,
-                        ty: cx_ty,
                     },
                     Op::Call {
                         func: MINI_YIELD_FID,
                         argv_off: 0,
-                        argc: 2,
+                        argc: 1,
                         dst: NOREG,
                     },
                     // well-formedness: the fn ends in Ret
@@ -359,7 +333,7 @@ impl HostMachine {
                 name: s_future,
                 methods: vec![IfaceMethod {
                     name: s_yield,
-                    params: vec![frame_ty, cx_ty],
+                    params: vec![frame_ty],
                     ret: TY_NIL,
                     is_async: false,
                 }],
@@ -405,8 +379,8 @@ impl HostMachine {
         crate::register!(
             hosts,
             "mini__yield",
-            (OpaqueRef, OpaqueRef) -> (),
-            move |vm: &mut Vm, f: OpaqueRef, _cx: OpaqueRef| {
+            (OpaqueRef,) -> (),
+            move |vm: &mut Vm, f: OpaqueRef| {
                 // the `__sleep_yield` dance, mini: the fresh arm
                 // arms the timer and parks at s1; the resumed arm
                 // (or a cancelled/retired frame) retires

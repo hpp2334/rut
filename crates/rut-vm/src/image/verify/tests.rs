@@ -170,9 +170,7 @@ fn an_op_operand_into_an_unmounted_scope_refuses() {
         Err(e) => e,
         Ok(_) => panic!("an op operand into an unmounted scope must refuse at the load gate"),
     };
-    let crate::image::ImageError::Verify(msg) = err else {
-        panic!("the refusal is the gate's verdict, not a shape mismatch");
-    };
+    let crate::image::ImageError::Verify(msg) = err;
     assert!(
         msg.contains("type id 9437184 (scope 9, local 0) names no mounted row"),
         "{msg}"

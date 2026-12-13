@@ -28,9 +28,7 @@ async fn countdown(log: Logger, n: u32) {
 }
 ```
 
-The resume context is **injected, never spelled**: the weave binds `cx`
-inside every async body (probe it with `cx.cancelled()` — see
-[async and await](../reference/async.md)). And `async fn` is sugar over
+`async fn` is sugar over
 the `async { }` block — the block is the primitive, an expression that
 mints the frame where it stands and answers `Future<T>`:
 

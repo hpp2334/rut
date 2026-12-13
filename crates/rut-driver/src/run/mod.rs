@@ -204,7 +204,7 @@ pub(crate) struct RutRun {
 /// (`name` at the root, `path::name` under a module — the full
 /// registration string is `scope::<rel>`), and async rows expand
 /// into their family (`__start` params→opaque, `__yield`
-/// opaque,opaque→i32, `__take` opaque→ret, `__cancel` opaque→nil)
+/// opaque→i32, `__take` opaque→ret, `__cancel` opaque→nil)
 /// onto that same qualified name, exactly as
 /// `register_async!`'s emitter spells them. Snapshot semantics:
 /// build once per boot lane; rebuild if mounts change after.
@@ -239,12 +239,7 @@ pub(crate) fn host_pkg_context<'a>(
                 row.params.clone(),
                 TY_OPAQUE,
             );
-            ctx.declare(
-                scope,
-                &format!("{rel}__yield"),
-                vec![TY_OPAQUE, TY_OPAQUE],
-                TY_I32,
-            );
+            ctx.declare(scope, &format!("{rel}__yield"), vec![TY_OPAQUE], TY_I32);
             ctx.declare(scope, &format!("{rel}__take"), vec![TY_OPAQUE], row.ret);
             ctx.declare(scope, &format!("{rel}__cancel"), vec![TY_OPAQUE], TY_NIL);
         }

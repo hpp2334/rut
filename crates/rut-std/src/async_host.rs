@@ -6,14 +6,14 @@
 //! pub host fn __launch(f: opaque);                       // enqueue the frame
 //! pub host fn __abort(f: opaque) -> bool;                // cancel flag + re-enqueue
 //! pub host fn __sleep(ms: u32) -> opaque;                // mint + seal the sleep future
-//! pub host fn __sleep_yield(f: opaque, cx: opaque);      // the sleep future's yield
+//! pub host fn __sleep_yield(f: opaque);                  // the sleep future's yield
 //! pub host fn __select2(a: opaque, b: opaque) -> opaque;          // race mint
-//! pub host fn __select2_yield(f: opaque, cx: opaque);             // arm / arbitrate
+//! pub host fn __select2_yield(f: opaque);                         // arm / arbitrate
 //! pub host fn __select_all(cohort: opaque) -> opaque;             // cohort race mint
-//! pub host fn __select_all_yield(f: opaque, cx: opaque);          // arm / arbitrate
+//! pub host fn __select_all_yield(f: opaque);                      // arm / arbitrate
 //! pub host fn __completer<T>() -> opaque;                         // manual mint
 //! pub host fn __resolve(f: opaque, v: opaque) -> bool;            // settle + wake
-//! pub host fn __completer_yield(f: opaque, cx: opaque);           // cancelled retire
+//! pub host fn __completer_yield(f: opaque);                       // cancelled retire
 //! ```
 //!
 //! Declared by `rut/async_host/engine.d.rut` (scope `async_host`);
@@ -28,9 +28,9 @@
 //! struct cell and read its private `h` field — the box the engine minted
 //! over the raw frame. The mints go the other way: build the frame, wrap
 //! it in a core `Future<T>` instance (`Vm::mint_future`), seal the struct
-//! under its own type. The yield rows keep the raw-pair ABI: their
-//! compiler-minted sealing wrapper boxes the raw frame and the
-//! `RunContext` struct, so those bodies unbox the frame directly.
+//! under its own type. The yield rows keep the frame-alone ABI: their
+//! compiler-minted sealing wrapper boxes the raw frame, so those bodies
+//! unbox the frame directly.
 
 use rut_vm::interp::{HostPkg, Vm};
 use rut_vm::{OpaqueRef, Slot, Trap, TrapKind};
@@ -361,11 +361,10 @@ pub fn pkg() -> HostPkg {
     // the sleep future's yield, engine-backed: the fresh arm arms the
     // timer and parks at s1; the resumed arm (or a fresh arm already
     // cancelled) retires — sleep's drop path has no locals to run. The
-    // wire is sealed (the compiler's yield wrapper boxes the raw
-    // frame/cx pair the shared ABI passes); the frame is the box's
-    // payload and the cx is unused here.
-    rut_vm::pkg_fn!(pkg, "__sleep_yield", (OpaqueRef, OpaqueRef) -> (),
-    |vm: &mut Vm, f: OpaqueRef, _cx: OpaqueRef| {
+    // wire is sealed (the compiler's yield wrapper boxes the raw frame
+    // the shared ABI passes); the frame is the box's payload.
+    rut_vm::pkg_fn!(pkg, "__sleep_yield", (OpaqueRef,) -> (),
+    |vm: &mut Vm, f: OpaqueRef| {
         let ckpt = find_ty(vm, af::SLEEP_CKPT)?;
         let frame = unsealed(vm, &f, "__sleep_yield")?;
         let cancelled = vm
@@ -416,8 +415,8 @@ pub fn pkg() -> HostPkg {
     // driven through the `__abort` row's own cancel path. Cancelled
     // race: cascade through the children and retire so the awaiting
     // frame takes its drop path.
-    rut_vm::pkg_fn!(pkg, "__select2_yield", (OpaqueRef, OpaqueRef) -> (),
-    |vm: &mut Vm, f: OpaqueRef, _cx: OpaqueRef| {
+    rut_vm::pkg_fn!(pkg, "__select2_yield", (OpaqueRef,) -> (),
+    |vm: &mut Vm, f: OpaqueRef| {
         let ckpt = find_ty(vm, af::SELECT_CKPT)?;
         let frame = unsealed(vm, &f, "__select2_yield")?;
         let cancelled = vm
@@ -531,8 +530,8 @@ pub fn pkg() -> HostPkg {
     // settles `(i, v)` into the tuple and every OTHER still-live member
     // is cancelled; the cancelled race cascades through the whole
     // cohort.
-    rut_vm::pkg_fn!(pkg, "__select_all_yield", (OpaqueRef, OpaqueRef) -> (),
-    |vm: &mut Vm, f: OpaqueRef, _cx: OpaqueRef| {
+    rut_vm::pkg_fn!(pkg, "__select_all_yield", (OpaqueRef,) -> (),
+    |vm: &mut Vm, f: OpaqueRef| {
         let ckpt = find_ty(vm, af::SELECT_ALL_CKPT)?;
         let frame = unsealed(vm, &f, "__select_all_yield")?;
         let cancelled = vm
@@ -659,8 +658,8 @@ pub fn pkg() -> HostPkg {
     // while live (the future progresses when the resolution right
     // fires, never by being driven); the cancelled arm retires so the
     // awaiter's probe takes the drop path.
-    rut_vm::pkg_fn!(pkg, "__completer_yield", (OpaqueRef, OpaqueRef) -> (),
-    |vm: &mut Vm, f: OpaqueRef, _cx: OpaqueRef| {
+    rut_vm::pkg_fn!(pkg, "__completer_yield", (OpaqueRef,) -> (),
+    |vm: &mut Vm, f: OpaqueRef| {
         let frame = unsealed(vm, &f, "__completer_yield")?;
         let cancelled = vm
             .record_field(frame, af::CANCELLED_FIELD as usize)

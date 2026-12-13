@@ -1,6 +1,6 @@
 //! `builtin` is a package: the engine surface compiled once per session,
 //! its rows lowered by the compiler's intrinsic table. This gate proves
-//! the compiled exports — the five intrinsic structs, the codec fns,
+//! the compiled exports — the four intrinsic structs, the codec fns,
 //! `NAN` — the hidden-slot law, the source-literal ban, and the two
 //! runtime contracts that moved from the engine's old builtin lanes:
 //! `str::join` is a type-method and `Weak<i32>` compiles but traps in
@@ -59,7 +59,7 @@ fn builtin_compiles_clean_and_publishes_its_exports() {
     // structs, the stack snapshot pair, the codec intrinsics, and NAN
     let out = compiled(
         "app_main",
-        "use builtin::{ StackTrace, Weak, Future, RunContext, DisposalContext, \
+        "use builtin::{ StackTrace, Weak, Future, DisposalContext, \
          panic, encode_utf8, decode_utf8, decode_utf8_lossy, NAN };\n\
          entry fn main() -> i32 { return 0; }\n",
     );
@@ -259,37 +259,25 @@ fn named(p: &rut_ir::program::Program, base: &str) -> Vec<String> {
 }
 
 #[test]
-fn the_five_engine_structs_carry_one_hidden_private_opaque_slot() {
+fn the_four_engine_structs_carry_one_hidden_private_opaque_slot() {
     let out = compiled(
         "app_main",
-        "use builtin::{ StackTrace, Weak, Future, RunContext, DisposalContext };\n\
-         fn probe(s: StackTrace, w: Weak<i32>, f: Future<i32>, cx: RunContext, d: DisposalContext) -> i32 {\n\
+        "use builtin::{ StackTrace, Weak, Future, DisposalContext };\n\
+         fn probe(s: StackTrace, w: Weak<i32>, f: Future<i32>, d: DisposalContext) -> i32 {\n\
              return 0;\n\
          }\n\
          entry fn main() -> i32 { return 0; }\n",
     );
     assert!(
         out.diags.is_empty(),
-        "the five engine types bind: {:?}",
+        "the four engine types bind: {:?}",
         out.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
     );
     let p = out.program.expect("linked program");
-    for base in [
-        "StackTrace",
-        "Weak",
-        "Future",
-        "RunContext",
-        "DisposalContext",
-    ] {
+    for base in ["StackTrace", "Weak", "Future", "DisposalContext"] {
         assert!(!named(&p, base).is_empty(), "`{base}` compiled");
     }
-    for base in [
-        "StackTrace",
-        "Weak",
-        "Future",
-        "RunContext",
-        "DisposalContext",
-    ] {
+    for base in ["StackTrace", "Weak", "Future", "DisposalContext"] {
         // the `(scope, block) → (local, row)` walk over the linked
         // table; exact name first, then the generic spelling `{base}<…>`
         let rows = || p.types.blocks.iter().flatten().flat_map(|b| b.rows.iter());
@@ -319,13 +307,12 @@ fn the_five_engine_structs_carry_one_hidden_private_opaque_slot() {
 fn the_engine_types_have_no_source_constructor() {
     for (what, src) in [
         ("StackTrace", "let t = StackTrace { };"),
-        ("RunContext", "let t = RunContext { };"),
         ("Future", "let f = Future<i32> { };"),
     ] {
         let out = compiled(
             "app_main",
             &format!(
-                "use builtin::{{ StackTrace, RunContext, Future }};\n\
+                "use builtin::{{ StackTrace, Future }};\n\
                  entry fn main() -> i32 {{ {src} return 0; }}\n"
             ),
         );

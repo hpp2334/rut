@@ -107,12 +107,7 @@ fn the_async_family_matches_the_context_expansion() {
     let mut ctx = HostPkgContext::default();
     ctx.declare("demo_host", "probe", vec![TY_I64], TY_I64);
     ctx.declare("demo_host", "probe__start", vec![TY_I64], TY_OPAQUE);
-    ctx.declare(
-        "demo_host",
-        "probe__yield",
-        vec![TY_OPAQUE, TY_OPAQUE],
-        TY_I32,
-    );
+    ctx.declare("demo_host", "probe__yield", vec![TY_OPAQUE], TY_I32);
     ctx.declare("demo_host", "probe__take", vec![TY_OPAQUE], TY_I64);
     ctx.declare("demo_host", "probe__cancel", vec![TY_OPAQUE], TY_NIL);
 
@@ -151,12 +146,7 @@ fn the_async_abort_form_forwards_too() {
     let mut ctx = HostPkgContext::default();
     ctx.declare("demo_host", "probe", vec![TY_I64], TY_I64);
     ctx.declare("demo_host", "probe__start", vec![TY_I64], TY_OPAQUE);
-    ctx.declare(
-        "demo_host",
-        "probe__yield",
-        vec![TY_OPAQUE, TY_OPAQUE],
-        TY_I32,
-    );
+    ctx.declare("demo_host", "probe__yield", vec![TY_OPAQUE], TY_I32);
     ctx.declare("demo_host", "probe__take", vec![TY_OPAQUE], TY_I64);
     ctx.declare("demo_host", "probe__cancel", vec![TY_OPAQUE], TY_NIL);
 
@@ -205,12 +195,7 @@ fn the_async_family_expands_path_qualified() {
     let mut ctx = HostPkgContext::default();
     ctx.declare("myhost", "net::probe", vec![TY_I64], TY_I64);
     ctx.declare("myhost", "net::probe__start", vec![TY_I64], TY_OPAQUE);
-    ctx.declare(
-        "myhost",
-        "net::probe__yield",
-        vec![TY_OPAQUE, TY_OPAQUE],
-        TY_I32,
-    );
+    ctx.declare("myhost", "net::probe__yield", vec![TY_OPAQUE], TY_I32);
     ctx.declare("myhost", "net::probe__take", vec![TY_OPAQUE], TY_I64);
     ctx.declare("myhost", "net::probe__cancel", vec![TY_OPAQUE], TY_NIL);
     let mut pkg = HostPkg::new("myhost");

@@ -5,9 +5,8 @@ is a single rut file with no Cargo harness — you cannot run it today,
 and that is a deliberate disclosure, not an oversight. What it shows
 is the async vocabulary from the *user* side: `async { }` blocks and
 `async fn`s as the producers (the engine mints their frames; a user
-type cannot BE a future — `Future<T>` is a closed struct), the injected
-`cx` read as data inside the async bodies, and a **user-written
-launcher** with per-checkpoint stats and cancellation audits. The
+type cannot BE a future — `Future<T>` is a closed struct), and a
+**user-written launcher** with launch, cancel and finish audits. The
 runnable harness that would drive it end to end is the follow-up work;
 the file is kept in the repo now because the parser's conformance
 suite compiles every example, so this vocabulary is checked to stay
@@ -32,15 +31,13 @@ hand.
 ### The audit log — the example's reason to exist
 
 The point of the file is the accounting around the futures: every
-launch, resumption, cancellation, and completion lands in one
+launch, cancellation, and completion lands in one
 module-owned record the embedder can read after the run:
 
 ```rut
 struct AuditLog {
     launches: u32;      // futures this log saw started
-    yields: u32;        // resumptions driven — one per checkpoint
-    cancels: u32;       // cancellation probes that answered true
-    checkpoints: u32;   // high-water mark of the context ledger
+    cancels: u32;       // cancellations the receipts flagged
     finished: u32;      // runs that walked every step they booked
 }
 ```
@@ -49,7 +46,7 @@ The launcher takes a shared `?AuditLog`, so the embedder holds one
 cell and reads the whole run's story out of it afterwards — `summary`
 renders the one-line audit.
 
-### The producers — `async { }` blocks and the injected cx
+### The producers — `async { }` blocks and `async fn`s
 
 Every async producer answers the ONE closed struct: an `async fn` call,
 an `async { }` block, `sleep` — all `Future<..>`, so the whole
@@ -60,23 +57,15 @@ the frame where it stands (the mint is pure — legal in sync code); its
 locals by value. `async fn` is genuine sugar over it — both sides of
 that law are writable programs.
 
-Inside an async body the weave **injects** the resume context as `cx`
-(an async fn's parameters are ordinary values — a spelled `cx`
-diagnoses). The frozen cx protocol reads as data: `checkpoint()`
-answers this frame's resume state, `cancelled()` answers the frame's
-abort flag — cancellation is a value the frame inspects, not an
-exception it catches:
+A cancelled frame never learns it in the body: there is no in-body
+probe — the flag is frame state the weave reads, and the drop path at
+the next checkpoint is the only place cancellation is observable. The
+audit counts the cancel at the receipt's edge:
 
 ```rut
 fn cancellable(log: ?AuditLog) -> Future<nil> {
     return async {
         while (true) {
-            if (cx.cancelled()) {      // the probe, as data
-                if (log != nil) {
-                    log.note_cancel();
-                }
-                return;                // answers the FUTURE
-            }
             await sleep(20);
         }
     };
@@ -131,8 +120,6 @@ Two boundaries to keep straight when you read this file:
   the hidden frame is representation, the handle is the surface.
 - `async { }` is the primitive and `async fn` its sugar; a block mints
   where it stands, its `return` answering the future.
-- The cx is injected, never spelled: `cx.cancelled()` and
-  `cx.checkpoint()` are data reads inside any async body.
 - A launcher is just code: driving + audit over the public `Future`
   surface, re-spellable by any module.
 - The file is parse-only by disclosure; the runnable harness is

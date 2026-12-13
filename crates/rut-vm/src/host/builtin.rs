@@ -10,13 +10,10 @@
 //! The payloads are the opaque boxes the hidden slot carries:
 //! [`TraceBox`](crate::engine::trace::TraceBox) (the raw frame walk),
 //! [`WeakBox`](crate::heap::WeakBox) (a weak side cell), [`DisposeBox`]
-//! (a drain token). The async lane's `FrameBox` (`Future`'s slot) and
-//! `CtxBox` (`RunContext`'s slot) are the store's RUT-value boxes over
-//! the frame slot: `Vm::mint_future` seals the frame under its type, the
-//! cx rows recover it. `panic` and the codec family are intrinsic fns
-//! lowered by the compiler, never rows here.
-
-use rut_ir::async_frame::{CANCELLED_FIELD, STATE_FIELD};
+//! (a drain token). The async lane's `FrameBox` (`Future`'s slot) is
+//! the store's RUT-value box over the frame slot: `Vm::mint_future`
+//! seals the frame under its type. `panic` and the codec family are
+//! intrinsic fns lowered by the compiler, never rows here.
 
 use crate::engine::disposal::DisposeBox;
 use crate::engine::trace::{self, TraceBox};
@@ -102,49 +99,6 @@ pub(crate) fn weak_upgrade_row(vm: &mut Vm, w: OpaqueRef) -> Result<Option<Opaqu
     ))
 }
 
-/// The cx token's frame: the RunContext's hidden slot seals the async
-/// frame under the frame type.
-fn cx_frame(cx: &OpaqueRef, vm: &Vm) -> Result<Slot, Trap> {
-    vm.opaque_rut_value(Slot { r: cx.ptr() })
-        .map(|(frame, _ty)| frame)
-        .ok_or_else(|| {
-            Trap::new(
-                TrapKind::Invalid,
-                "RunContext: the cx box holds no frame token",
-            )
-        })
-}
-
-/// `run_checkpoint(cx)` — the frame's resume state as the protocol's
-/// opaque u32 (the engine's `checkpoint` token, as the inline lowering
-/// spelled it).
-fn run_checkpoint_row(vm: &mut Vm, cx: OpaqueRef) -> Result<u32, Trap> {
-    let frame = cx_frame(&cx, vm)?;
-    let state = vm
-        .record_field(frame, STATE_FIELD as usize)
-        .ok_or_else(|| {
-            Trap::new(
-                TrapKind::Invalid,
-                "RunContext: the frame token is not a frame record",
-            )
-        })?;
-    Ok(unsafe { state.i } as u32)
-}
-
-/// `run_cancelled(cx)` — the task's abort flag, read off the frame.
-fn run_cancelled_row(vm: &mut Vm, cx: OpaqueRef) -> Result<bool, Trap> {
-    let frame = cx_frame(&cx, vm)?;
-    let flag = vm
-        .record_field(frame, CANCELLED_FIELD as usize)
-        .ok_or_else(|| {
-            Trap::new(
-                TrapKind::Invalid,
-                "RunContext: the frame token is not a frame record",
-            )
-        })?;
-    Ok(flag.as_bool())
-}
-
 /// `disposal_context()` — one drain token.
 fn disposal_context_row(vm: &mut Vm) -> Result<OpaqueRef, Trap> {
     let b = Opaque::alloc(vm, DisposeBox)?;
@@ -187,18 +141,6 @@ pub(crate) fn pkg() -> HostPkg {
         "weak_upgrade",
         (OpaqueRef,) -> Option<OpaqueRef>,
         weak_upgrade_row
-    );
-    crate::pkg_fn!(
-        pkg,
-        "run_checkpoint",
-        (OpaqueRef,) -> u32,
-        run_checkpoint_row
-    );
-    crate::pkg_fn!(
-        pkg,
-        "run_cancelled",
-        (OpaqueRef,) -> bool,
-        run_cancelled_row
     );
     crate::pkg_fn!(
         pkg,

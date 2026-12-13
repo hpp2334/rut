@@ -27,9 +27,9 @@ they are worth internalizing before any syntax:
   arms a call form (v31 retired `[constructor]`/`[iterable]`). An empty
   interface is the other kind of marker: a type designates itself by
   naming it.
-- **closed struct = engine value** — `Future<T>` and `RunContext` are
-  closed `intrinsic struct`s in `builtin`: the compiler synthesizes
-  their hidden layout slot and the engine mints them, so no user
+- **closed struct = engine value** — `Future<T>` is a closed
+  `intrinsic struct` in `builtin`: the compiler synthesizes its hidden
+  layout slot and the engine mints it, so no user
   spelling can become one.
 
 And the corollaries that keep the model honest:
@@ -257,11 +257,11 @@ no member-set checks: the one bracket marker `[disposal]` designates a
 body method (one per struct, the signature checked against the
 contract — dispatched through a designated slot, never an itable
 lookup), and the async protocol
-lives on two closed `intrinsic struct`s in `builtin`, `Future<T>` and
-`RunContext`. The intrinsic linkage IS the wall: their hidden layout
+lives on one closed `intrinsic struct` in `builtin`, `Future<T>`. The
+intrinsic linkage IS the wall: its hidden layout
 slot belongs to the engine, and the compiler is builtin's implementer,
-so a user type cannot BE one — it alone mints the frame-bearing future
-and the cx. See
+so a user type cannot BE one — it alone mints the frame-bearing
+future. See
 [the async model](async-model.md),
 [interfaces](../reference/interfaces.md),
 and [the Rc heap](../reference/rc-heap.md).

@@ -48,8 +48,6 @@ fn parked_machine(
     let mut interner = rut_ir::Interner::default();
     let s_future = interner.intern("Future<i64>");
     let s_yield = interner.intern("yield");
-    let s_cx = interner.intern(af::RUN_CONTEXT_TYPE);
-    let s_frame_field = interner.intern("frame");
     let s_frame = interner.intern(name);
     let s_wrap = interner.intern("kind_pin__yield.wrap");
     let kind = kind(&mut interner);
@@ -57,17 +55,6 @@ fn parked_machine(
     // the own block is scope 1 (the id law: a hand-built unit interns
     // into ITS block, never into the boot block)
     let mut types = rut_ir::types::TypeTable::new_module(1);
-    let cx_ty = types.intern(RutType {
-        name: s_cx,
-        kind: TyKind::Struct {
-            fields: vec![FieldInfo {
-                name: s_frame_field,
-                ty: TY_OPAQUE,
-                vis: FieldVis::Pub,
-                is_const: false,
-            }],
-        },
-    });
     let frame_ty = types.intern(RutType {
         name: s_frame,
         kind,
@@ -76,8 +63,8 @@ fn parked_machine(
 
     let wrap = FuncCode {
         name: s_wrap,
-        regs: vec![frame_ty, cx_ty],
-        params: vec![frame_ty, cx_ty],
+        regs: vec![frame_ty],
+        params: vec![frame_ty],
         ret: rut_ir::types::TY_NIL,
         n_captures: 0,
         argv: vec![],
@@ -97,7 +84,7 @@ fn parked_machine(
             name: s_future,
             methods: vec![IfaceMethod {
                 name: s_yield,
-                params: vec![frame_ty, cx_ty],
+                params: vec![frame_ty],
                 ret: rut_ir::types::TY_NIL,
                 is_async: false,
             }],

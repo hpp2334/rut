@@ -28,8 +28,9 @@
 //
 // The async points are `async { }` blocks (the async primitive): each
 // sync method MINTS the frame inside itself and answers it typed
-// `Future<T>`; the caller's `await` consumes it. The cx is the
-// weave's — injected, never spelled, never passed.
+// `Future<T>`; the caller's `await` consumes it. The frame record is
+// the context — the weave reads its fields directly, nothing here
+// passes it.
 //
 // THE LAWS (the host side owns them; this face is the thin wrapper):
 // send answers the ANSWER CHANNEL — `(?Response, ?SendError)`, json's

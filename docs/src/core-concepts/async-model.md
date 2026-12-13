@@ -45,13 +45,10 @@ entry fn main() -> nil {
 
 The rules:
 
-- **The context is injected, never spelled.** The weave binds `cx` (a
-  `RunContext`) in every async body; an async fn's parameters are
-  ordinary values. It carries the frame edge: `checkpoint()` reads the
-  resume state, `cancelled()` reads the frame's abort flag. The
-  `RunContext` struct is builtin's, import-gated (`use builtin::{
-  RunContext }`) — the weave itself never needs the import, only
-  source that names the struct does.
+- **No context is injected.** An async fn's parameters are ordinary
+  values; the frame record is the context — the resume state and the
+  cancel flag are fields the weave reads directly, and nothing in the
+  body names or probes them.
 - **Calling does not run.** `async fn f(..) -> T` answers a
   `Future<T>`; it runs when awaited or launched. `async fn` is sugar —
   `fn f(..) -> Future<T> { return async { .. }; }` is the same program,

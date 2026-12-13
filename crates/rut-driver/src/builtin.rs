@@ -27,7 +27,6 @@ const BUILTIN_PRIMITIVES: &str = include_str!("../../../rut/builtin/src/primitiv
 const BUILTIN_STACKTRACE: &str = include_str!("../../../rut/builtin/src/stacktrace.rut");
 const BUILTIN_WEAK: &str = include_str!("../../../rut/builtin/src/weak.rut");
 const BUILTIN_FUTURE: &str = include_str!("../../../rut/builtin/src/future.rut");
-const BUILTIN_RUN_CONTEXT: &str = include_str!("../../../rut/builtin/src/run_context.rut");
 const BUILTIN_DISPOSAL: &str = include_str!("../../../rut/builtin/src/disposal.rut");
 const BUILTIN_CODEC: &str = include_str!("../../../rut/builtin/src/codec.rut");
 const BUILTIN_MATH: &str = include_str!("../../../rut/builtin/src/math.rut");
@@ -43,7 +42,6 @@ pub const BUILTIN_FILES: &[(&str, &str)] = &[
     ("src/stacktrace.rut", BUILTIN_STACKTRACE),
     ("src/weak.rut", BUILTIN_WEAK),
     ("src/future.rut", BUILTIN_FUTURE),
-    ("src/run_context.rut", BUILTIN_RUN_CONTEXT),
     ("src/disposal.rut", BUILTIN_DISPOSAL),
     ("src/codec.rut", BUILTIN_CODEC),
     ("src/math.rut", BUILTIN_MATH),
@@ -143,7 +141,6 @@ pub(crate) fn builtin_pkg() -> Mounted {
         ("stacktrace", BUILTIN_STACKTRACE, Vis::Pub),
         ("weak", BUILTIN_WEAK, Vis::Pub),
         ("future", BUILTIN_FUTURE, Vis::Pub),
-        ("run_context", BUILTIN_RUN_CONTEXT, Vis::Pub),
         ("disposal", BUILTIN_DISPOSAL, Vis::Pub),
         ("codec", BUILTIN_CODEC, Vis::Pub),
         ("math", BUILTIN_MATH, Vis::Pub),

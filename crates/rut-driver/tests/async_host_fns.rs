@@ -4,7 +4,7 @@
 // future here registers through `rut_vm::register_async!` (the ONE
 // closure law) and drives on the virtual clock: await ordering,
 // launch-driven concurrency, the fail path's trap at the await, the
-// cancel arm (the cx `cancelled()` data path) with late results
+// cancel arm (the frame's cancelled flag) with late results
 // discarded, and the direct row marshal (`__start`/`__yield`/`__take`).
 
 use std::cell::{Cell, RefCell};
@@ -120,6 +120,44 @@ fn program_of(pkgs: &[Pkg]) -> rut_driver::Bundle {
         .cloned()
         .fold(rut_driver::Bundle::builder().root("app"), |b, p| b.pkg(p))
         .build()
+}
+
+/// The linked program over the same pkgs `setup` walks — the ABI pins
+/// read the compiled tables directly, the VM never boots.
+fn linked(src: &str) -> rut_ir::program::Program {
+    let ink_host = Pkg::host_surface("ink_host", INK_HOST_DECL, "ink_host.d.rut", BTreeMap::new())
+        .expect("the ink_host surface is valid")
+        .build();
+    let fixture = Pkg::host_surface("fixture", FIXTURE_DECL, "fixture.d.rut", BTreeMap::new())
+        .expect("the fixture surface is valid")
+        .build();
+    let mut pkgs: Vec<Pkg> = rut_native::dir_pkgs(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
+    )
+    .expect("the async pair walks")
+    .pkgs()
+    .to_vec();
+    pkgs.push(ink_host);
+    pkgs.push(fixture);
+    pkgs.push(
+        rut_driver::Pkg::builder("app", src, Mode::Impl)
+            .manifest(rut_driver::Manifest::lib(
+                "app",
+                &["fixture", "futures", "ink_host"],
+            ))
+            .build(),
+    );
+    let compiled = rut_driver::Session::builder()
+        .bundle(program_of(&pkgs))
+        .build()
+        .compile()
+        .unwrap();
+    assert!(
+        compiled.graph.diags.is_empty(),
+        "diags: {:?}",
+        compiled.graph.diags
+    );
+    compiled.graph.program.expect("linked program")
 }
 
 fn setup(src: &str) -> (Vm, Rc<RefCell<Vec<String>>>, Rc<Fixture>) {
@@ -361,7 +399,7 @@ entry fn main() -> nil {
     );
 }
 
-// ---- cancellation: the cx data path maps to the cancel arm ----
+// ---- cancellation: the frame's flag maps to the cancel arm ----
 
 #[test]
 fn cancel_maps_the_data_path_to_the_arm_and_discards_late_results() {
@@ -414,7 +452,7 @@ entry fn main() -> nil {
         "the victim retired; the hung host future is the one still parked"
     );
     // the task is gone; the host frame is the poll set's business —
-    // cancel it through the cx data path and the arm fires
+    // cancel it through the receipt and the arm fires
     let frame = vm
         .first_host_pending()
         .expect("the hung future is reachable");
@@ -517,6 +555,50 @@ entry fn main() -> nil {
     );
 }
 
+// ---- the ABI: the yield rows take the state cell alone ----
+
+#[test]
+fn the_host_yield_rows_take_the_state_cell_alone() {
+    // law 3: the four `async_host` rows cross one opaque argument —
+    // the state cell — and the sealing wrapper takes the frame alone
+    let src = r#"
+use futures::launch_future;
+use fixture::probe;
+
+async fn job(u: str) -> nil {
+    await probe(u);
+}
+
+entry fn main() -> nil {
+    launch_future(job("abi:5"));
+}
+"#;
+    let p = linked(src);
+    let name_of = |id: rut_ir::IdentId| p.interner.name(id).to_string();
+    for full in [
+        "fixture::probe__yield",
+        "fixture::probe__take",
+        "fixture::probe__cancel",
+    ] {
+        let f = p
+            .funcs
+            .iter()
+            .find(|f| name_of(f.name) == full)
+            .unwrap_or_else(|| panic!("`{full}` exists in the linked program"));
+        assert_eq!(
+            f.params,
+            vec![rut_ir::types::TY_OPAQUE],
+            "`{full}` takes the state cell alone"
+        );
+    }
+    let wrap = p
+        .funcs
+        .iter()
+        .find(|f| name_of(f.name) == "fixture::probe__yield.wrap")
+        .expect("the sealing wrapper exists");
+    assert_eq!(wrap.params.len(), 1, "the wrapper takes the frame alone");
+}
+
 // ---- the rows, driven directly: the marshal lane end to end ----
 
 #[test]
@@ -545,10 +627,7 @@ entry fn main() -> nil {
     };
     // the resumption probe answers pending before the settle...
     let p = vm
-        .call_host_row(
-            "fixture::probe__yield",
-            &[Value::Opaque(cell.clone()), Value::Opaque(cell.clone())],
-        )
+        .call_host_row("fixture::probe__yield", &[Value::Opaque(cell.clone())])
         .expect("yield probes");
     assert_eq!(p, Value::I64(rut_vm::PENDING as i64));
     // ...and a take before the settle is the misuse trap
@@ -564,10 +643,7 @@ entry fn main() -> nil {
     assert!(fx.complete_due(0), "the fixture settled");
     // the probe flips to ready, the take marshals ON the VM thread
     let p = vm
-        .call_host_row(
-            "fixture::probe__yield",
-            &[Value::Opaque(cell.clone()), Value::Opaque(cell.clone())],
-        )
+        .call_host_row("fixture::probe__yield", &[Value::Opaque(cell.clone())])
         .expect("yield probes");
     assert_eq!(p, Value::I64(rut_vm::READY as i64));
     let ans = vm

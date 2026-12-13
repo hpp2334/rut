@@ -632,9 +632,8 @@ fn impl_mode_round_trips_the_intrinsic_surface() {
     // struct keeps its bodiless members, the primitive its signatures
     let src = "pub intrinsic fn panic(msg: str) -> nil;\n\
                \n\
-               pub intrinsic struct RunContext {\n\
-               pub fn checkpoint(self) -> u32;\n\
-               pub fn cancelled(self) -> bool;\n\
+               pub intrinsic struct StackTrace {\n\
+               pub fn len(self) -> i32;\n\
                }\n\
                \n\
                intrinsic primitive str {\n\
@@ -643,7 +642,7 @@ fn impl_mode_round_trips_the_intrinsic_surface() {
     let out = format(src, Mode::Impl, &Style::default()).unwrap();
     assert_eq!(
         out,
-        "pub intrinsic fn panic(msg: str) -> nil;\n\npub intrinsic struct RunContext {\n    pub fn checkpoint(self) -> u32;\n    pub fn cancelled(self) -> bool;\n}\n\nintrinsic primitive str {\n    fn len(self) -> i32;\n}\n"
+        "pub intrinsic fn panic(msg: str) -> nil;\n\npub intrinsic struct StackTrace {\n    pub fn len(self) -> i32;\n}\n\nintrinsic primitive str {\n    fn len(self) -> i32;\n}\n"
     );
     assert_eq!(format(&out, Mode::Impl, &Style::default()).unwrap(), out);
 }

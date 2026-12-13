@@ -78,7 +78,7 @@ is **ambient**: no `use` needed. Everything a program *calls* —
 (`encode_utf8`/`decode_utf8`/`decode_utf8_lossy`),
 `StackTrace` with its `StackTrace::capture()` entry, the constant
 `NAN` — plus every opt-in struct (the disposal context
-`DisposalContext`, the async pair, the weak reference `Weak`) —
+`DisposalContext`, the future `Future<T>`, the weak reference `Weak`) —
 resolves only through `use builtin::{ .. }`, like any package name.
 Package names from your manifest are imported the same way; an unused
 name in a `use` is a lint, not an error, while a name the target

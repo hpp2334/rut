@@ -35,7 +35,7 @@ fn well_known_consts_match_the_table() {
         // the disposal surface
         ("Disposal", DISPOSAL),
         ("DisposalContext", DISPOSAL_CONTEXT),
-        // the marker vocabulary + the injected cx binding
+        // the marker vocabulary + the cx name
         ("disposal", DISPOSAL_MARKER),
         ("cx", CX),
         // the erasure box's inverse

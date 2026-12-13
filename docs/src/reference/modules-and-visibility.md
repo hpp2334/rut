@@ -333,8 +333,8 @@ the codec fns
 (`encode_utf8`/`decode_utf8`/`decode_utf8_lossy`) — plus every opt-in
 struct and the constant `NAN`: `StackTrace` (with
 `StackTrace::capture()`), the disposal context `DisposalContext`, the
-weak reference `Weak<T>`, and the async pair (`Future<T>`,
-`RunContext`). `builtin` is the language's one engine-surface package,
+weak reference `Weak<T>`, and the async struct `Future<T>`.
+`builtin` is the language's one engine-surface package,
 auto-mounted into every unit and reserved against user packages, so its
 names follow the same import law; the engine's weave never needs the
 import, only source that spells one of the names does. The `[disposal]`

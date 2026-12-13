@@ -4,13 +4,13 @@
 //! `tests/data/intrinsic_core/src/mod.rut` is a hand-built `builtin`
 //! package offered to a test `Session` (a package record, never a user
 //! manifest — the reserved name refuses manifests). It declares
-//! `pub intrinsic struct RunContext { pub fn checkpoint(self) -> u32; }`.
+//! `pub intrinsic struct StackTrace { pub fn len(self) -> i32; }`.
 //! The pins:
 //!
 //! - the compiled type carries exactly one PRIVATE `opaque` slot (the
 //!   hidden-layout law; the source declared none);
-//! - a consumer's `cx.checkpoint()` lowers to `GetF 0` + the engine's
-//!   `builtin::run_checkpoint` host row (the one-home lowering law);
+//! - a consumer's `t.len()` lowers to `GetF 0` + the engine's
+//!   `builtin::trace_len` host row (the one-home lowering law);
 //! - a source literal of the intrinsic type is refused everywhere;
 //! - the export row carries the `Intrinsic` linkage (v36);
 
@@ -19,9 +19,9 @@ use rut_ir::ops::Op;
 use rut_ir::types::{FieldVis, TyKind, TY_OPAQUE};
 
 const CONSUMER: &str = "\
-use builtin::{ RunContext };\n\
-fn probe(cx: RunContext) -> u32 {\n\
-    return cx.checkpoint();\n\
+use builtin::{ StackTrace };\n\
+fn probe(t: StackTrace) -> i32 {\n\
+    return t.len();\n\
 }\n\
 entry fn main() -> i32 { return 0; }\n";
 
@@ -96,10 +96,10 @@ fn the_compiled_intrinsic_type_carries_one_private_opaque_slot() {
         .iter()
         .flatten()
         .flat_map(|b| b.rows.iter())
-        .find(|row| name_of(&p, row.name) == "RunContext")
-        .expect("the compiled RunContext row");
+        .find(|row| name_of(&p, row.name) == "StackTrace")
+        .expect("the compiled StackTrace row");
     let TyKind::Struct { fields } = &row.kind else {
-        panic!("RunContext is a data row: {:?}", row.kind);
+        panic!("StackTrace is a data row: {:?}", row.kind);
     };
     assert_eq!(fields.len(), 1, "exactly one synthesized slot");
     assert_eq!(name_of(&p, fields[0].name), "h");
@@ -137,7 +137,7 @@ fn a_consumer_call_lowers_to_slot_zero_plus_the_host_row() {
         p.funcs
             .get(*func as usize)
             .and_then(|f| f.host_id)
-            .is_some_and(|id| name_of(&p, id) == "builtin::run_checkpoint")
+            .is_some_and(|id| name_of(&p, id) == "builtin::trace_len")
     });
     assert!(
         host_called,
@@ -149,9 +149,9 @@ fn a_consumer_call_lowers_to_slot_zero_plus_the_host_row() {
 #[test]
 fn a_source_literal_of_an_intrinsic_type_is_refused() {
     let out = compiled(
-        "use builtin::{ RunContext };\n\
-         fn bad() -> RunContext {\n\
-             return RunContext { };\n\
+        "use builtin::{ StackTrace };\n\
+         fn bad() -> StackTrace {\n\
+             return StackTrace { };\n\
          }\n\
          entry fn main() -> i32 { return 0; }\n",
     );
@@ -174,7 +174,7 @@ fn the_exports_linkage_flag_rides_the_program() {
         .exports
         .type_exports
         .iter()
-        .find(|t| p.exports.names.name(t.name) == "RunContext")
-        .expect("the RunContext export row");
+        .find(|t| p.exports.names.name(t.name) == "StackTrace")
+        .expect("the StackTrace export row");
     assert_eq!(row.linkage, rut_ir::program::Linkage::Intrinsic);
 }

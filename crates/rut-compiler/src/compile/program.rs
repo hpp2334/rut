@@ -832,7 +832,6 @@ fn compile_program_inner(
             let text = exports.names.name(t.name);
             let scope = t.scope.unwrap_or(dep_scope);
             let ty_id = TypeId::pack(scope, t.local);
-            // the weave's well-known builtin struct: the cx injection reads
             // declared-conformance rows cross for EVERY exported type, not
             // only names this file binds: a factory's return type can carry
             // a generic instantiation the consumer never spells.
@@ -861,14 +860,6 @@ fn compile_program_inner(
             // when the consumer never wrote the type's name
             if !t.is_generic {
                 ctx.add_extern_impls(ty_id, &t.impls);
-            }
-            // the weave's well-known builtin struct: the cx injection reads
-            // the compiled builtin exports (no engine-minted special row),
-            // whether or not this file spelled the name
-            if *head == sym::ENGINE_PKG
-                && text == rut_ir::sym::text(rut_ir::sym::RUN_CONTEXT).unwrap_or_default()
-            {
-                ctx.run_context_ty = Some(ty_id);
             }
             // builtin's `Future<T>` template: the weave mints struct
             // instances without a source `use`, so the template is
@@ -1447,8 +1438,8 @@ fn compile_program_inner(
         }) {
             if let Some(f) = ctx.funcs.get(fid as usize).cloned() {
                 // the async rows carry the REAL `is_async` (plan10
-                // phase 3): the woven body's ABI is the (frame, cx)
-                // pair, so the row's signature re-resolves off the DECL
+                // phase 3): the woven body's ABI is the frame
+                // alone, so the row's signature re-resolves off the DECL
                 // in the fn's own module — the ANSWER type on the row
                 // (the host-row convention) — and `local` names the
                 // start wrapper the importer's call aims at. A sync row

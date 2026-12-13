@@ -118,7 +118,7 @@ Rules:
   fn is a compile error too: *a bodyless fn is the engine's — declare it
   `intrinsic`, or spell a body*. The engine's
   stateful members are the intrinsic structs' bodiless methods
-  (`StackTrace::capture`, `Weak::upgrade`, the `RunContext` probes) —
+  (`StackTrace::capture`, `Weak::upgrade`) —
   the compiler-owned lowering table implements them; no host row is
   declared for the language's own surface.
 
@@ -322,7 +322,7 @@ family the compiler's weave joins:
 |---|---|
 | `<name>` | the decl row itself; calling it directly traps — the weave mints the future at the call site |
 | `<name>__start(P…) -> opaque` | runs the closure, boxes the `Completer` as the future's state cell |
-| `<name>__yield(state, cx) -> i32` | resumption probe: `0` pending, `1` ready, `2` failed |
+| `<name>__yield(state) -> i32` | resumption probe: `0` pending, `1` ready, `2` failed |
 | `<name>__take(state) -> R` | marshals the answer onto the VM thread; a failed completer traps here |
 | `<name>__cancel(state)` | the abort hook when given; otherwise the disclosed no-op |
 

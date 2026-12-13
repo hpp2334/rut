@@ -116,10 +116,9 @@ pub(crate) struct Local {
     /// populate it — conservative by construction.
     origins: Vec<TypeId>,
     /// the async frame-cell field backing this binding —
-    /// `NO_FIELD` outside an async body (plain register storage). The
-    /// cx and the hidden frame edge stay `NO_FIELD` even inside one:
-    /// the driving loop re-mints the cx per drive, so the argv pair is
-    /// always fresher than any mirror.
+    /// `NO_FIELD` outside an async body. The hidden frame edge stays
+    /// `NO_FIELD` even inside one: the driving loop supplies the frame
+    /// per drive, so the argv is always fresher than any mirror.
     field: u32,
 }
 
@@ -132,8 +131,6 @@ pub(crate) const NO_FIELD: u32 = u32::MAX;
 pub(crate) struct AsyncFrame {
     /// argv[0] — the hidden frame cell (register 0 by construction)
     pub frame_reg: u16,
-    /// argv[1] — the driving loop's cx (register 1; re-minted per drive)
-    pub cx_reg: u16,
     /// the engine-minted frame type (locals patch its field list as
     /// bindings compile — the `mk_data_inst` in-place law)
     pub frame_ty: TypeId,
@@ -206,7 +203,7 @@ pub struct FnCompiler<'a, 'b> {
     /// provenance): local name → the bounded generic
     union_syms: HashMap<IdentId, IdentId>,
     /// while an async fn's body compiles: the frame edge,
-    /// the cx edge, and the checkpoint/field allocation counters
+    /// and the checkpoint/field allocation counters
     pub(crate) async_frame: Option<AsyncFrame>,
     /// the async block's infer pass (v20): `return` records the found
     /// type instead of checking it, so the block's `T` unifies after the

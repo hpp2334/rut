@@ -12,7 +12,7 @@
 //!            … await expansion at each await site:
 //!               getf  state←fut          ; the done probe (null = done)
 //!               br    state → drive, ready
-//!            drive:  calli fut.yield(cx)  ; cold-poll one step
+//!            drive:  calli fut.yield(frame)  ; cold-poll one step
 //!               getf  state←fut
 //!               br    state → park, ready
 //!            park:  setf fut.awaiter←frame ; setf frame.pending←fut
@@ -27,13 +27,13 @@
 //! l_dispatch: getf state←frame ; brtable state [s0..sK] default l_retire
 //! ```
 //!
-//! Laws this file implements: the cx-per-frame protocol (the frame's
-//! state field IS the checkpoint; the driving loop re-mints the cx per
-//! drive), cell-backed locals (every binding mirrors into the frame
-//! cell — `bind_local`/`mirror_local` — so the park's `Ret` releases
-//! only staging registers), and cancellation as the context probe
-//! (abort flags the frame; the resumed probe at its checkpoint runs the
-//! drop path in reverse binding order).
+//! Laws this file implements: the frame-is-the-context law (the
+//! frame's state field IS the checkpoint; the yield ABI carries the
+//! frame alone — no cx exists), cell-backed locals (every binding
+//! mirrors into the frame cell — `bind_local`/`mirror_local` — so the
+//! park's `Ret` releases only staging registers), and cancellation as
+//! the frame's own flag (abort flags the frame; the resumed probe at
+//! its checkpoint runs the drop path in reverse binding order).
 
 use super::*;
 use rut_ir::async_frame as af;
@@ -165,10 +165,9 @@ pub(crate) fn append_frame_field(ctx: &mut Ctx, frame_ty: TypeId, name: IdentId,
 /// when the fn node is `is_async`.
 ///
 /// v20 — the sugar law: `async fn work(params) -> T { BODY }` is sugar
-/// over `fn work(params) -> Future<T> { return async { BODY }; }`. The
-/// cx is NOT a parameter anymore — the weave injects the binding `cx`
-/// (the resume context) into every async body; an async fn's parameters
-/// are ordinary values.
+/// over `fn work(params) -> Future<T> { return async { BODY }; }`. No
+/// context is injected — the frame record IS the context; an async
+/// fn's parameters are ordinary values.
 pub(crate) fn compile_async_fn(ctx: &mut Ctx, inst: &Inst, fid: u32) -> TcResult<()> {
     let FnKey::Free(name) = inst.key else {
         unreachable!("async dispatch only queues free fns")
@@ -184,7 +183,7 @@ pub(crate) fn compile_async_fn(ctx: &mut Ctx, inst: &Inst, fid: u32) -> TcResult
     let f = node.get(ctx.ast).clone();
     let ret_ty = f.ret.map(|r| ctx.resolve_type(r, &[])).unwrap_or(TY_NIL);
     // the fn's parameters become the frame's first cell fields; the
-    // yield's argv carries only (frame, cx) — the call site writes the
+    // yield's argv carries only the frame — the call site writes the
     // params into the frame before it is ever driven. The trait-typed
     // parameters carry the Inst's origins positionally (the same law
     // the ordinary body compiler follows): the call site pinned the
@@ -238,7 +237,7 @@ pub(crate) fn compile_async_fn(ctx: &mut Ctx, inst: &Inst, fid: u32) -> TcResult
 /// The shared weave: dispatch + arms + the body, one FuncCode per
 /// async producer (an `async fn`'s body or an `async { }` block's).
 /// `name` is the weaved fn's spelling (the fn's name, or the block's
-/// reserved `#async@<node>`); the frame/cx pair is the yield ABI.
+/// reserved `#async@<node>`); the frame alone is the yield ABI.
 #[allow(clippy::too_many_arguments)] // the arity IS the pass's shape — plumbing, not an API to nest
 fn weave_async_body_infer(
     ctx: &mut Ctx,
@@ -250,7 +249,6 @@ fn weave_async_body_infer(
     param_origins: Vec<Vec<TypeId>>,
     infer: bool,
 ) -> TcResult<()> {
-    let cx_ty = ctx.run_context_ty();
     let frame_local = ctx.intern("#frame");
     let body_lo = body.span(ctx.ast).lo;
     let ret_ty = match ctx.types.kind(layout.frame_ty) {
@@ -300,27 +298,14 @@ fn weave_async_body_infer(
         typeid_tail: None,
         cond_fold_tail: None,
     };
-    // argv pair: reg 0 the frame, reg 1 the cx (the FuncCode params are
-    // exactly these two — the driving loop supplies both per drive)
+    // argv: reg 0 the frame (the FuncCode's only param — the driving
+    // loop supplies it per drive)
     let frame_reg = c.new_reg(layout.frame_ty);
-    let cx_reg = c.new_reg(cx_ty);
     let state_reg = c.new_reg(layout.ckpt_ty);
     c.locals.push(Local {
         name: frame_local,
         reg: frame_reg,
         ty: layout.frame_ty,
-        is_const: false,
-        origins: Vec::new(),
-        field: NO_FIELD,
-        cell: None,
-    });
-    // the INJECTED cx binding: the weave supplies the resume context per
-    // drive, so it is never cell-backed — user probes (`cx.cancelled()`)
-    // read the injected register
-    c.locals.push(Local {
-        name: sym::CX,
-        reg: cx_reg,
-        ty: cx_ty,
         is_const: false,
         origins: Vec::new(),
         field: NO_FIELD,
@@ -345,7 +330,6 @@ fn weave_async_body_infer(
     }
     c.async_frame = Some(AsyncFrame {
         frame_reg,
-        cx_reg,
         frame_ty: layout.frame_ty,
         ckpt_ty: layout.ckpt_ty,
         next_state: 1,
@@ -436,10 +420,9 @@ fn weave_async_body_infer(
     let (code, spans, pools) = peephole::run(code, spans, c.pools, &c.ctx.types, &c.regs);
     let Pools { argv, labels, .. } = pools;
     let regs = c.regs;
-    let cx_ty = c.ctx.run_context_ty();
     let fc = rut_ir::program::FuncCode {
         name,
-        params: vec![layout.frame_ty, cx_ty],
+        params: vec![layout.frame_ty],
         ret: TY_NIL,
         n_captures: 0,
         regs,
@@ -466,9 +449,9 @@ fn answer_ty_of_layout(ctx: &Ctx, layout: &Layout) -> TypeId {
     }
 }
 
-/// The cancelled probe at an arm: the frame's flag (read directly —
-/// the cx protocol's `cancelled()` view of it) branches to the drop
-/// path or the live continuation.
+/// The cancelled probe at an arm: the frame's flag (read directly off
+/// the frame record — the only reader) branches to the drop path or
+/// the live continuation.
 fn emit_cancelled_probe(c: &mut FnCompiler, sp_lo: u32, l_drop: u32, l_live: u32) {
     let frame_reg = c.async_frame.as_ref().map(|f| f.frame_reg).unwrap_or(0);
     let flag = c.new_reg(TY_BOOL);
@@ -649,7 +632,6 @@ pub(crate) fn compile_await(
 ) -> TcResult<TypeId> {
     let Some(frame) = c.async_frame.as_ref().map(|f| AsyncFrameView {
         frame_reg: f.frame_reg,
-        cx_reg: f.cx_reg,
     }) else {
         c.ctx.err(sp, "`await` outside an async fn — async/await is the Future-only vocabulary; drive futures from an async body or through a launcher");
         return Err(());
@@ -765,7 +747,7 @@ pub(crate) fn compile_await(
     c.br(st, l_drive, l_sresume);
     c.bind(l_drive);
     {
-        let (argv_off, argc) = c.pool_recv_args(fr, &[frame.cx_reg]);
+        let (argv_off, argc) = c.pool_args(&[fr]);
         c.emit(
             Op::CallI {
                 slot: yield_slot,
@@ -898,7 +880,6 @@ pub(crate) fn compile_await(
 
 struct AsyncFrameView {
     frame_reg: u16,
-    cx_reg: u16,
 }
 
 /// The async call site (`compile_free_fn_call`'s is_async arm): mint
@@ -985,7 +966,7 @@ pub(crate) fn compile_async_call(
     if !c.ctx.async_layout.contains_key(&fid) {
         c.ctx.compile_queue(inst)?;
     }
-    // the weave's own legality ran above (the cx-injection law,
+    // the weave's own legality ran above (the declaration-level law,
     // generics) — its diagnostics precede the call-shape checks
     let layout = *c.ctx.async_layout.get(&fid).ok_or(())?; // the weave failed (diagnostics recorded)
     let ret_ty = answer_ty_of_layout(c.ctx, &layout);
@@ -1278,11 +1259,11 @@ pub(crate) fn ensure_sleep_future(ctx: &mut Ctx) -> TcResult<()> {
         iface_origins: vec![],
     });
     // the SEALING WRAPPER (the opaque-crossings phase): the yield slot's
-    // ABI is engine-wide — recv = the raw frame, argv[1] = the raw cx
-    // (every weaved async fn shares it) — while the host row crosses
-    // `opaque`. The vtable fill points at this tiny compiler-minted fn,
-    // which seals both registers into erasure boxes and calls the host
-    // thunk; the row's wire is then boxes, the shared ABI is untouched.
+    // ABI is engine-wide — recv = the raw frame (every weaved async fn
+    // shares it) — while the host row crosses `opaque`. The vtable fill
+    // points at this tiny compiler-minted fn, which seals the frame
+    // into an erasure box and calls the host thunk; the row's wire is
+    // then a box, the shared ABI is untouched.
     let wrap_name = ctx.intern("async_host::__sleep_yield.wrap");
     let wfid = ctx.ensure_inst(crate::check::Inst {
         key: crate::check::FnKey::HostThunk(wrap_name),
@@ -1530,30 +1511,28 @@ fn finish_engine_future(
 }
 
 /// The engine-backed sleep pair: the host THUNK — bodyless,
-/// `host_id` names the embedder's registered body, params spell the row's
-/// `(opaque, opaque)` crossings — and the sealing WRAPPER the vtable fill
-/// binds (`ensure_sleep_future`): params spell the engine-wide yield ABI
-/// (the raw frame and cx), the code seals both into erasure boxes and
+/// `host_id` names the embedder's registered body, params spell the
+/// row's `(opaque)` crossing — and the sealing WRAPPER the vtable fill
+/// binds (`ensure_sleep_future`): params spell the engine-wide yield
+/// ABI (the raw frame), the code seals it into an erasure box and
 /// calls the thunk. The driving loop's call sites (await, drive) keep
-/// their raw (frame, cx) registers; the boxes live and die inside the
+/// their raw frame register; the box lives and dies inside the
 /// wrapper's own frame (ref-typed locals release at exit).
 pub(crate) fn compile_host_thunk(ctx: &mut Ctx, fid: u32, thunk_name: IdentId) -> TcResult<()> {
     const THUNK: &str = "async_host::__sleep_yield";
     const WRAP: &str = "async_host::__sleep_yield.wrap";
     if thunk_name == ctx.intern(WRAP) {
-        // the wrapper: seal r0 (frame) and r1 (cx), call the host thunk
-        // with the boxes. Requires the sleep mint (the frame/cx types and
-        // the thunk's fid all exist once `ensure_sleep_future` ran) — and
-        // the mint TRACKS the frame row's id: the wrapper spells the real
-        // `(scope, local)` ids, never a position-derived spelling
-        let frame_ty = ctx.sleep_frame_ty;
-        let cx_ty = ctx.run_context_ty();
-        let (frame_ty, cx_ty) = match (frame_ty, Some(cx_ty)) {
-            (Some(f), Some(c)) => (f, c),
-            _ => {
+        // the wrapper: seal r0 (the frame), call the host thunk with
+        // the box. Requires the sleep mint (the frame type and the
+        // thunk's fid all exist once `ensure_sleep_future` ran) — and
+        // the mint TRACKS the frame row's id: the wrapper spells the
+        // real `(scope, local)` ids, never a position-derived spelling
+        let frame_ty = match ctx.sleep_frame_ty {
+            Some(f) => f,
+            None => {
                 ctx.err(
                     ctx.ast.root().span(ctx.ast),
-                    "the sleep yield wrapper needs the engine-minted frame and cx types",
+                    "the sleep yield wrapper needs the engine-minted frame type",
                 );
                 return Err(());
             }
@@ -1570,27 +1549,22 @@ pub(crate) fn compile_host_thunk(ctx: &mut Ctx, fid: u32, thunk_name: IdentId) -
             .expect("the sleep thunk is ensured before its wrapper compiles");
         let fc = rut_ir::program::FuncCode {
             name: thunk_name,
-            regs: vec![frame_ty, cx_ty, TY_OPAQUE, TY_OPAQUE],
-            params: vec![frame_ty, cx_ty],
+            regs: vec![frame_ty, TY_OPAQUE],
+            params: vec![frame_ty],
             ret: TY_NIL,
             n_captures: 0,
-            argv: vec![2, 3],
+            argv: vec![1],
             labels: vec![],
             code: vec![
                 Op::Box {
-                    dst: 2,
+                    dst: 1,
                     val: 0,
                     ty: frame_ty,
-                },
-                Op::Box {
-                    dst: 3,
-                    val: 1,
-                    ty: cx_ty,
                 },
                 Op::Call {
                     func: thunk_fid,
                     argv_off: 0,
-                    argc: 2,
+                    argc: 1,
                     dst: NOREG,
                 },
                 // well-formedness: the fn ends in Ret — the
@@ -1606,13 +1580,13 @@ pub(crate) fn compile_host_thunk(ctx: &mut Ctx, fid: u32, thunk_name: IdentId) -
         return Ok(());
     }
     if thunk_name == ctx.intern(THUNK) {
-        // the host thunk: params spell the ROW — both crossings are
-        // `opaque` boxes (the wrapper sealed them); `host_id` routes the
+        // the host thunk: params spell the ROW — the crossing is an
+        // `opaque` box (the wrapper sealed it); `host_id` routes the
         // registry to the registered body
         let fc = rut_ir::program::FuncCode {
             name: thunk_name,
-            regs: vec![TY_OPAQUE, TY_OPAQUE],
-            params: vec![TY_OPAQUE, TY_OPAQUE],
+            regs: vec![TY_OPAQUE],
+            params: vec![TY_OPAQUE],
             ret: TY_NIL,
             n_captures: 0,
             argv: vec![],
@@ -1632,7 +1606,6 @@ pub(crate) fn compile_host_thunk(ctx: &mut Ctx, fid: u32, thunk_name: IdentId) -
     for row in ["__select2_yield", "__select_all_yield", "__completer_yield"] {
         let wrap = ctx.intern(&format!("async_host::{row}.wrap"));
         if thunk_name == wrap {
-            let cx_ty = ctx.run_context_ty();
             // the thunk was ensured beside the mint (`ensure_engine_yield_pair`)
             let thunk_key = crate::check::Inst {
                 key: crate::check::FnKey::HostThunk(ctx.intern(&format!("async_host::{row}"))),
@@ -1646,27 +1619,22 @@ pub(crate) fn compile_host_thunk(ctx: &mut Ctx, fid: u32, thunk_name: IdentId) -
                 .expect("the yield thunk is ensured before its wrapper compiles");
             let fc = rut_ir::program::FuncCode {
                 name: thunk_name,
-                regs: vec![TY_OPAQUE, cx_ty, TY_OPAQUE, TY_OPAQUE],
-                params: vec![TY_OPAQUE, cx_ty],
+                regs: vec![TY_OPAQUE, TY_OPAQUE],
+                params: vec![TY_OPAQUE],
                 ret: TY_NIL,
                 n_captures: 0,
-                argv: vec![2, 3],
+                argv: vec![1],
                 labels: vec![],
                 code: vec![
                     Op::Box {
-                        dst: 2,
+                        dst: 1,
                         val: 0,
                         ty: TY_OPAQUE,
-                    },
-                    Op::Box {
-                        dst: 3,
-                        val: 1,
-                        ty: cx_ty,
                     },
                     Op::Call {
                         func: thunk_fid,
                         argv_off: 0,
-                        argc: 2,
+                        argc: 1,
                         dst: NOREG,
                     },
                     // well-formedness: the fn ends in Ret — the
@@ -1685,8 +1653,8 @@ pub(crate) fn compile_host_thunk(ctx: &mut Ctx, fid: u32, thunk_name: IdentId) -
         if thunk_name == thunk {
             let fc = rut_ir::program::FuncCode {
                 name: thunk_name,
-                regs: vec![TY_OPAQUE, TY_OPAQUE],
-                params: vec![TY_OPAQUE, TY_OPAQUE],
+                regs: vec![TY_OPAQUE],
+                params: vec![TY_OPAQUE],
                 ret: TY_NIL,
                 n_captures: 0,
                 argv: vec![],
@@ -1731,7 +1699,7 @@ pub(crate) fn compile_host_thunk(ctx: &mut Ctx, fid: u32, thunk_name: IdentId) -
 // is the WRAPPER compiled below, which:
 //
 //   - retires immediately on a re-drive (state already null),
-//   - reads the frame's cancelled flag (the existing cx `cancelled()`
+//   - reads the frame's cancelled flag (the weave's cancelled probe
 //     data path) and maps it to the `__cancel` arm — the embedder's
 //     best-effort abort hook — then retires (the awaiting frame wakes
 //     at the re-probe and its cancelled probe runs its drop path),
@@ -1830,7 +1798,6 @@ pub(crate) fn ensure_host_async(
     let slot = ctx
         .iface_slot(fut_inst, 0)
         .expect("Future has exactly one member");
-    let cx_ty = ctx.run_context_ty();
     // the four bodyless host thunks; the minted FuncCode's NAME is the
     // registered row name (the join resolves host_id by it)
     let row = |ctx: &mut Ctx, suffix: &str, params: Vec<TypeId>, ret: TypeId| -> u32 {
@@ -1857,48 +1824,47 @@ pub(crate) fn ensure_host_async(
         fid
     };
     let start_fid = row(ctx, "__start", ef.params.clone(), TY_OPAQUE);
-    let yield_fid = row(ctx, "__yield", vec![TY_OPAQUE, TY_OPAQUE], TY_I32);
+    let yield_fid = row(ctx, "__yield", vec![TY_OPAQUE], TY_I32);
     let take_fid = row(ctx, "__take", vec![TY_OPAQUE], ret_ty);
     let cancel_fid = row(ctx, "__cancel", vec![TY_OPAQUE], TY_NIL);
     // the sealing wrapper (the `__sleep_yield.wrap` precedent's cousin):
-    // the yield slot's ABI is engine-wide — recv = the raw frame,
-    // argv[1] = the raw cx — and the ROWS cross `opaque`. The state
-    // cell IS already an opaque box (the start row's answer), so only
-    // the cx seals; the hand-assembled ops carry the cancel probe and
-    // the take marshal.
+    // the yield slot's ABI is engine-wide — recv = the raw frame, the
+    // only argument — and the ROWS cross `opaque`. The state cell IS
+    // already an opaque box (the start row's answer), so one `Box` per
+    // row call seals; the hand-assembled ops carry the cancel probe and
+    // the take marshal. One argv span `[r1]` serves all three row
+    // calls — every `argv_off` is 0.
     let wrap_id = ctx.intern(&format!("{host}__yield.wrap"));
     let wfid = ctx.ensure_inst(crate::check::Inst {
         key: crate::check::FnKey::HostThunk(wrap_id),
         subst: vec![],
         iface_origins: vec![],
     });
-    // regs: r0 frame, r1 cx, r2 state cell, r3 sealed cx, r4 probe
-    // answer (i32), r5 the null sentinel, r6 the take answer, r7 the
-    // cancelled flag. argv pool: [2, 3 | 2] — the yield's pair, then
-    // the state cell alone (cancel and take share the span).
+    // regs: r0 frame, r1 state cell, r2 probe answer (i32), r3 the
+    // null sentinel, r4 the take answer, r5 the cancelled flag.
     let wrap_code = vec![
         // a re-drive of a retired frame answers here
         Op::GetF {
-            dst: 2,
+            dst: 1,
             obj: 0,
             field: af::STATE_FIELD,
             repr: Repr::Ref,
         },
         Op::Br {
-            cond: 2,
+            cond: 1,
             then_t: 3,
             else_t: 2,
         },
         Op::Ret { val: None },
-        // the cancelled probe (the cx `cancelled()` data path)
+        // the cancelled probe (the weave's cancelled probe data path)
         Op::GetF {
-            dst: 7,
+            dst: 5,
             obj: 0,
             field: af::CANCELLED_FIELD,
             repr: ctx.types.repr_of(TY_BOOL),
         },
         Op::Br {
-            cond: 7,
+            cond: 5,
             then_t: 5,
             else_t: 9,
         },
@@ -1906,34 +1872,29 @@ pub(crate) fn ensure_host_async(
         // awaiting frame wakes and its own probe runs the drop path
         Op::Call {
             func: cancel_fid,
-            argv_off: 2,
+            argv_off: 0,
             argc: 1,
             dst: NOREG,
         },
-        Op::ConstRaw { dst: 5, bits: 0 },
+        Op::ConstRaw { dst: 3, bits: 0 },
         Op::SetF {
             obj: 0,
             field: af::STATE_FIELD,
-            val: 5,
+            val: 3,
             repr: Repr::Ref,
         },
         Op::Ret { val: None },
-        // the resumption probe: seal the cx, call `__yield`
-        Op::Box {
-            dst: 3,
-            val: 1,
-            ty: cx_ty,
-        },
+        // the resumption probe: call `__yield` with the frame alone
         Op::Call {
             func: yield_fid,
             argv_off: 0,
-            argc: 2,
-            dst: 4,
+            argc: 1,
+            dst: 2,
         },
         Op::Br {
-            cond: 4,
-            then_t: 12,
-            else_t: 16,
+            cond: 2,
+            then_t: 11,
+            else_t: 15,
         },
         // settle (ready 1 / failed 2): marshal the answer FIRST — the
         // state field's retirement below is the wake the awaiter's
@@ -1942,34 +1903,32 @@ pub(crate) fn ensure_host_async(
         // stays armed behind the propagated trap)
         Op::Call {
             func: take_fid,
-            argv_off: 2,
+            argv_off: 0,
             argc: 1,
-            dst: 6,
+            dst: 4,
         },
         Op::SetF {
             obj: 0,
             field: af::HOST_ANSWER_FIELD,
-            val: 6,
+            val: 4,
             repr: ctx.types.repr_of(ret_ty),
         },
-        Op::ConstRaw { dst: 5, bits: 0 },
+        Op::ConstRaw { dst: 3, bits: 0 },
         Op::SetF {
             obj: 0,
             field: af::STATE_FIELD,
-            val: 5,
+            val: 3,
             repr: Repr::Ref,
         },
         Op::Ret { val: None },
     ];
     ctx.funcs[wfid as usize] = rut_ir::program::FuncCode {
         name: wrap_id,
-        regs: vec![
-            frame_ty, cx_ty, TY_OPAQUE, TY_OPAQUE, TY_I32, TY_OPAQUE, ret_ty, TY_BOOL,
-        ],
-        params: vec![frame_ty, cx_ty],
+        regs: vec![frame_ty, TY_OPAQUE, TY_I32, TY_OPAQUE, ret_ty, TY_BOOL],
+        params: vec![frame_ty],
         ret: TY_NIL,
         n_captures: 0,
-        argv: vec![2, 3, 2],
+        argv: vec![1],
         labels: vec![],
         code: wrap_code,
         spans: vec![],

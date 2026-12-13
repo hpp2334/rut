@@ -7,11 +7,11 @@
 //! async fn mints a COLD engine-woven Future frame whose state field
 //! holds a HOST cell — the opaque box `<name>__start` answers, a
 //! [`Completer`] sealed by [`Ret`]'s into_slot. The frame's
-//! `Future::yield` vtable fill is the compiler-minted wrapper; it maps
-//! the cx `cancelled()` data path to the `__cancel` arm and drives the
-//! `__yield` resumption probe (0 pending / 1 ready / 2 failed), then
-//! `__take` marshals the answer onto the heap ON the VM thread (a
-//! phase-1 return lane). The embedder's body is ONE closure: the
+//! `Future::yield` vtable fill is the compiler-minted wrapper; it reads
+//! the frame's cancelled flag and maps it to the `__cancel` arm and
+//! drives the `__yield` resumption probe (0 pending / 1 ready / 2
+//! failed), then `__take` marshals the answer onto the heap ON the VM
+//! thread (a phase-1 return lane). The embedder's body is ONE closure: the
 //! sugar mints the wake-wired state cell and HANDS it to the body
 //! (the start closure's first parameter is the future's
 //! [`Completer`]); the body spawns work, hands out a clone,
@@ -232,7 +232,7 @@ impl<T: Ret + 'static> Ret for Completer<T> {
 ///   teaching trap.
 /// - `<name>__start(args...) -> opaque` — mints the wake-wired
 ///   Completer, hands it to the closure, boxes it: the state cell.
-/// - `<name>__yield(state, cx) -> i32` — the resumption probe
+/// - `<name>__yield(state) -> i32` — the resumption probe
 ///   (0 pending / 1 ready / 2 failed).
 /// - `<name>__take(state) -> T` — the answer onto the heap, marshaled
 ///   ON the VM thread; a failed completer traps here.
@@ -279,11 +279,10 @@ macro_rules! __register_async_rows {
                 Ok(())
             },
         );
-        $hosts.register::<_, ($crate::Opaque<$crate::Completer<$ret>>, $crate::OpaqueRef), ::std::primitive::i32, _>(
+        $hosts.register::<_, ($crate::Opaque<$crate::Completer<$ret>>,), ::std::primitive::i32, _>(
             concat!($name, "__yield"),
             |_vm: &mut $crate::interp::Vm,
-             state: $crate::Opaque<$crate::Completer<$ret>>,
-             _cx: $crate::OpaqueRef| {
+             state: $crate::Opaque<$crate::Completer<$ret>>| {
                 state.with(|c| c.poll())
             },
         );

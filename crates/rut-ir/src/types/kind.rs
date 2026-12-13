@@ -11,8 +11,8 @@ use crate::sym::IdentId;
 /// `Pub` is the only dial that crosses packages, and the check is
 /// STRICT equality — never the module predicate, whose `Pkg => true`
 /// arm would wrongly pass `pub(pkg)` across the use door. Synthesized
-/// machinery rows (asyncfn frames, tuples, capture cells, the cx
-/// singleton) stamp `Pub`: machinery has no dial, never gated.
+/// machinery rows (asyncfn frames, tuples, capture cells) stamp
+/// `Pub`: machinery has no dial, never gated.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FieldVis {
     /// `pub` — usable from anywhere (a host struct stamps it at the
@@ -65,7 +65,7 @@ pub enum TyKind {
     /// one-record law's row: `struct` is the only user-defined record,
     /// and this kind carries every record shape the engine mints —
     /// user records, anonymous tuples, capture records, the core
-    /// `RunContext`/`DisposalContext`/`Future<T>` structs, and the
+    /// `DisposalContext`/`Future<T>` structs, and the
     /// member-stub shells.
     Struct {
         fields: Vec<FieldInfo>,

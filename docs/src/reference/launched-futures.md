@@ -54,11 +54,11 @@ At the probe, the frame runs its **drop path**:
    order** (`[disposal]` members run, [the Rc heap](rc-heap.md));
 3. the state retires (null) — later `abort()` calls answer `false`.
 
-Inside an async body, the injected `cx.cancelled()` reads the same
-flag as data, so a frame can honor cancellation at its own pace.
-Cancellation is synchronous at the engine level (flag + re-enqueue); a
-frame parked on a host future only observes the flag when the loop
-drives it again.
+There is no in-body probe: a frame never reads its own cancellation
+as a value — cancellation is observed only at the next checkpoint,
+where the drop path runs. Cancellation is synchronous at the engine
+level (flag + re-enqueue); a frame parked on a host future only meets
+that checkpoint when the loop drives it again.
 
 ```rut
 use builtin::{ DisposalContext };

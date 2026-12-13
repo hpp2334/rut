@@ -5,7 +5,7 @@ The standard library splits in two:
 - **`builtin`** — the language's one engine surface. A single package,
   embedded in the toolchain, mounted into every compilation unit, and
   mirrored to the store (`$RUT_HOME/builtin/`). Its source IS its
-  surface: the boot primitives, the five intrinsic structs, the
+  surface: the boot primitives, the four intrinsic structs, the
   intrinsic fns, `NAN`, and the math constants. The compiler is their
   implementer; there is no second signature table and no second host
   package. A user manifest may not name or depend on `builtin` — the
@@ -26,7 +26,7 @@ store (`$RUT_HOME/builtin/`):
 
 | package | kind | carries |
 |---|---|---|
-| `builtin` | engine surface (rut source) | the primitives, the five intrinsic structs (`Future<T>`, `RunContext`, `DisposalContext`, `StackTrace`, `Weak<T>`), the intrinsic fns, and the constants (`NAN` + the `math` family); auto-mounted into every compilation unit |
+| `builtin` | engine surface (rut source) | the primitives, the four intrinsic structs (`Future<T>`, `DisposalContext`, `StackTrace`, `Weak<T>`), the intrinsic fns, and the constants (`NAN` + the `math` family); auto-mounted into every compilation unit |
 
 The **name prelude is exactly the primitive items**: `intrinsic
 primitive str`, `intrinsic primitive bytes`, `intrinsic primitive
@@ -41,9 +41,9 @@ import-gated spellings: `panic`, the codec family
 `StackTrace::capture()` is the capture entry), and the constant `NAN`,
 plus every opt-in struct — the stack snapshot `StackTrace`, the
 disposal context `DisposalContext`, the weak reference `Weak<T>`, and
-the async pair (`Future<T>`, `RunContext`). The engine's weave itself
-never needs the import, only source that spells the names (a `cx: T`
-parameter, a launcher's `f: Future<T>`, a `downcast<Future<..>>`).
+the async struct `Future<T>`. The engine's weave itself
+never needs the import, only source that spells the names (a
+launcher's `f: Future<T>`, a `downcast<Future<..>>`).
 The `[disposal]` marker needs
 NO import — the marker word is the designation, not a name. The
 ambient/gated split is documented in
@@ -108,7 +108,7 @@ import-gated — `use builtin::{ Weak }`) ([opaque](opaque.md),
 
 ### Classes
 
-The five are `intrinsic struct`s in `builtin`: the source declares no
+The four are `intrinsic struct`s in `builtin`: the source declares no
 field and no public constructor, every member is bodiless
 (`pub fn ..;`), and the compiler lowers each member. The layout is the
 engine's — the compiler synthesizes exactly one private `opaque` slot
@@ -121,7 +121,7 @@ so the source shows no field. The engine mints each struct by its type name + sl
 | `Weak<T>` | `Weak::new(v)` (traps at runtime on nil and on a non-reference `T`), `upgrade() -> ?T` — `nil` once the referent died. **import-gated** — `use builtin::{ Weak }` |
 | `DisposalContext` | no public members — the engine-minted parameter of a `[disposal]` member; it exists so the context can grow without touching the marker's signature |
 
-### Engine contracts — the marker and the async pair
+### Engine contracts — the marker and the future
 
 The engine's contracts are spellings on types, standing alone — no
 interface machinery behind them:
@@ -130,10 +130,9 @@ interface machinery behind them:
 |---|---|---|
 | `[disposal]` | `fn <free>(self, cx: DisposalContext)` in the type's body | the cell-death contract: the engine calls it at refcount zero ([the Rc heap](rc-heap.md)); `DisposalContext` is **import-gated** — `use builtin::{ DisposalContext }`. The one marker — every other bracket word refuses: "`[fragile]` is not a designated surface — the only marker is `[disposal]`" |
 | `Future<T>` | an `intrinsic struct` — the hidden slot holds the frame | every async producer's answer ([async and await](async.md)); **import-gated** — `use builtin::{ Future }` (a launcher's `f: Future<T>`, `downcast<Future<..>>`). No public constructor or user-writable members — the engine mints the struct by its type name + slot 0 |
-| `RunContext` | an `intrinsic struct` — `checkpoint() -> u32`, `cancelled() -> bool`, compiler-lowered over the hidden slot | the cx the weave INJECTS into every async body; **import-gated** — `use builtin::{ RunContext }` (a `cx` probe's type). No public constructor — the engine mints it per async call |
 
-The ENGINE weaves without any of them — async frames, the minted cx,
-and the fused `for..of` loops never consult user scope: a module that
+The ENGINE weaves without any of them — async frames and the fused
+`for..of` loops never consult user scope: a module that
 imports nothing still iterates the built-in sequences, awaits, and launches.
 
 ### Numeric methods (per integer width `i8`–`u64`)

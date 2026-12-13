@@ -1,6 +1,6 @@
 //! The engine-half record API the host set's bodies ride: record/opt/enum
 //! allocation and field access, the erasure box doors, and the async
-//! lane's `Future`/`RunContext` mints.
+//! lane's `Future` mint.
 //!
 //! The host set's bodies receive `&mut Vm` — launch, abort, and sleep
 //! live behind that crossing, so the frame-cell surgery they perform goes
@@ -165,37 +165,6 @@ impl Vm {
             }
         };
         self.seal_opaque(inst, future_ty)
-    }
-
-    /// The per-drive `RunContext`: the intrinsic struct, minted with its
-    /// hidden slot 0 holding the erasure box over the frame edge.
-    pub(super) fn mint_run_context(
-        &self,
-        cx_ty: TypeId,
-        frame: Slot,
-        frame_ty: TypeId,
-    ) -> Result<Slot, Trap> {
-        self.heap.retain(frame);
-        let h = match self.heap.alloc_opaque(frame, frame_ty) {
-            Ok(h) => h,
-            Err(e) => {
-                self.heap.release(frame);
-                return Err(e);
-            }
-        };
-        let n = match self.prog.types.kind(cx_ty) {
-            TyKind::Struct { fields } if !fields.is_empty() => fields.len(),
-            _ => 1,
-        };
-        let mut fields = vec![Slot::null(); n];
-        fields[0] = h;
-        match self.heap.alloc_record(cx_ty, fields) {
-            Ok(c) => Ok(c),
-            Err(e) => {
-                self.heap.release(h);
-                Err(e)
-            }
-        }
     }
 
     /// The host's mint of a RUT seal box over a payload slot —

@@ -80,6 +80,39 @@ fn setup(src: &str) -> (Vm, Rc<RefCell<Vec<String>>>) {
     (vm, sink)
 }
 
+/// The linked program over the same pkgs `setup` walks — the ABI pins
+/// read the compiled tables directly, the VM never boots.
+fn linked(src: &str) -> rut_ir::program::Program {
+    let ink_host = Pkg::host_surface("ink_host", INK_HOST_DECL, "ink_host.d.rut", BTreeMap::new())
+        .expect("the ink_host surface is valid")
+        .build();
+    let mut pkgs: Vec<Pkg> = rut_native::dir_pkgs(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
+    )
+    .expect("the async pair walks")
+    .pkgs()
+    .to_vec();
+    pkgs.push(ink_host);
+    // the root DECLARES its uses structurally (the async pair + the
+    // lowered ink_host surface)
+    pkgs.push(
+        rut_driver::Pkg::builder("app", src, Mode::Impl)
+            .manifest(rut_driver::Manifest::lib("app", &["futures", "ink_host"]))
+            .build(),
+    );
+    let compiled = rut_driver::Session::builder()
+        .bundle(program_of(&pkgs))
+        .build()
+        .compile()
+        .unwrap();
+    assert!(
+        compiled.graph.diags.is_empty(),
+        "diags: {:?}",
+        compiled.graph.diags
+    );
+    compiled.graph.program.expect("linked program")
+}
+
 /// The host loop: drain the ready queue, wake
 /// timers by advancing the virtual clock. Capped, so a stalled loop
 /// fails instead of hanging.
@@ -397,27 +430,79 @@ fn vm_first_ready(vm: &mut Vm) -> rut_vm::Slot {
     vm.first_ready()
 }
 
-// ---- the cx protocol read from a body ----
+// ---- the yield ABI: the frame alone ----
 
 #[test]
-fn the_cx_cancelled_probe_answers_in_a_live_body() {
+fn the_yield_abi_carries_the_frame_alone() {
+    // law 3: every yield row and wrapper takes the frame and nothing
+    // else, the woven body has no second argv register, the Future<T>
+    // slot carries no explicit params, and no `RunContext` row
+    // survives anywhere in the tables
     let src = r#"
-use ink_host::{ create_logger, logger_log };
-use futures::launch_future;
+use futures::{ completer, Completer, Either2, launch_future, select2, select_all, sleep };
 
-async fn work(log: opaque) -> nil {
-    if (cx.cancelled()) { logger_log(log, 2, "flagged"); } else { logger_log(log, 2, "live"); }
+async fn job() -> nil {
+    await select2(sleep(5), sleep(6));
+    await select_all([sleep(1), sleep(2)]);
+    let (f, done) = completer<i32>();
+    done.resolve(7);
+    await f;
+    await sleep(3);
 }
 
 entry fn main() -> nil {
-    let log = create_logger("t");
-    launch_future(work(log));
+    launch_future(job());
 }
 "#;
-    let (mut vm, sink) = setup(src);
-    vm.call::<_, ()>("main", ()).expect("main");
-    run_loop(&mut vm, 100);
-    assert_eq!(*sink.borrow(), vec!["live"]);
+    let p = linked(src);
+    let name_of = |id: rut_ir::IdentId| p.interner.name(id).to_string();
+    // the eight engine-thunk FuncCodes: the four rows and their .wrap
+    // twins
+    for full in [
+        "async_host::__sleep_yield",
+        "async_host::__sleep_yield.wrap",
+        "async_host::__select2_yield",
+        "async_host::__select2_yield.wrap",
+        "async_host::__select_all_yield",
+        "async_host::__select_all_yield.wrap",
+        "async_host::__completer_yield",
+        "async_host::__completer_yield.wrap",
+    ] {
+        let f = p
+            .funcs
+            .iter()
+            .find(|f| name_of(f.name) == full)
+            .unwrap_or_else(|| panic!("`{full}` exists in the linked program"));
+        assert_eq!(f.params.len(), 1, "`{full}` takes the frame alone");
+    }
+    // the woven body: the frame is its only param
+    let job = p
+        .funcs
+        .iter()
+        .find(|f| name_of(f.name) == "job")
+        .expect("the woven job exists");
+    assert_eq!(job.params.len(), 1, "the woven body takes the frame alone");
+    // every `Future<..>` slot: one member, no explicit params (the
+    // frame rides the vtable ABI as argv[0])
+    for iface in &p.ifaces {
+        if name_of(iface.name).starts_with("Future<") {
+            assert_eq!(iface.methods.len(), 1, "a Future slot has one member");
+            assert!(
+                iface.methods[0].params.is_empty(),
+                "the yield slot carries no explicit params: {:?}",
+                iface.methods[0].params
+            );
+        }
+    }
+    // the cx record is gone: no type row names `RunContext` bare or as
+    // a `::`-tail
+    for t in p.types.blocks.iter().flatten().flat_map(|b| b.rows.iter()) {
+        let n = name_of(t.name);
+        assert!(
+            n != "RunContext" && !n.ends_with("::RunContext"),
+            "no `RunContext` row survives: {n}"
+        );
+    }
 }
 
 // ---- the sealed mint recovers as a live Future ----
@@ -542,7 +627,7 @@ fn crossed_async_runs_through_the_kit_wrapper() {
     // wrapper-driven weave can produce the observed answer: the log
     // line names the awaited value, the ABI proof rides verify (a call
     // into the WOVEN body instead of the wrapper would carry the
-    // declared arity into the (frame, cx) pair and fail), and the
+    // declared arity into the frame-only ABI and fail), and the
     // white-box asserts the KIT's frame + wrapper crossed the link
     const KIT: &str = r#"
 use futures::{ sleep };

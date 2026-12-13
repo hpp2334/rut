@@ -457,9 +457,8 @@ pub intrinsic fn panic(msg: str) -> nil;
 intrinsic primitive str {
     fn len(self) -> i32;
 }
-pub intrinsic struct RunContext {
-    pub fn checkpoint(self) -> u32;
-    pub fn cancelled(self) -> bool;
+pub intrinsic struct StackTrace {
+    pub fn len(self) -> i32;
 }
 ";
 
@@ -508,7 +507,7 @@ fn intrinsic_surface_parses_and_derives_linkage() {
     assert_eq!(s.linkage(), Linkage::Intrinsic);
     assert_eq!(s.vis(), Vis::Pub);
     assert!(s.fields.is_empty(), "the layout belongs to the engine");
-    assert_eq!(s.methods.len(), 2);
+    assert_eq!(s.methods.len(), 1);
     for m in &s.methods {
         let m = m.as_method().expect("a real member");
         assert!(m.get(ast).body.is_none(), "every member is bodiless");
@@ -686,7 +685,7 @@ fn intrinsic_is_refused_in_a_declaration_file() {
     for src in [
         "pub intrinsic fn panic(msg: str) -> nil;",
         "intrinsic primitive str { fn len(self) -> i32; }",
-        "pub intrinsic struct RunContext { pub fn checkpoint(self) -> u32; }",
+        "pub intrinsic struct StackTrace { pub fn len(self) -> i32; }",
     ] {
         let (_, diags) = parse(src, Mode::Decl);
         assert!(

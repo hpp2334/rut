@@ -282,7 +282,7 @@ demand:
 
 | package | shape |
 |---|---|
-| `builtin` | the language's engine surface — the intrinsic primitives (the float math members on `f32`/`f64` included), the five intrinsic structs, the intrinsic fns, and the constants, written in rut as `intrinsic` declarations the compiler lowers; auto-mounted into every compilation unit, and reserved against user packages |
+| `builtin` | the language's engine surface — the intrinsic primitives (the float math members on `f32`/`f64` included), the four intrinsic structs, the intrinsic fns, and the constants, written in rut as `intrinsic` declarations the compiler lowers; auto-mounted into every compilation unit, and reserved against user packages |
 | `ink_host`, `async_host`, `bench_cross` | host pkgs — flat `.d.rut` surfaces; bodies live in `rut-std` |
 | `http_host` | host pkg, the surface-tree pilot — the default `src/mod.d.rut` root over the std HTTP rows, `net/` + `stream/` mods ([project structure](#host-surface-trees)); bodies in `rut-std` |
 | `ink`, `http`, `strbuild`, `futures` | rut structs over host rows (published compiled — methods cross on the exports' inherent rows) |

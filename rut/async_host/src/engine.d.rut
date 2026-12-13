@@ -18,9 +18,9 @@
 //   `__sleep_yield` — the sleep future's `Future::yield`: a bodyless
 //     thunk the compiler mints whose `host_id` binds HERE. The yield
 //     slot's ABI is engine-wide (every weaved async fn shares it: the
-//     raw frame and cx), so the compiler mints a sealing wrapper that
-//     boxes both registers before the row is reached — the wire at this
-//     row is two boxes, and the body unboxes back to the raw pair.
+//     raw frame), so the compiler mints a sealing wrapper that boxes
+//     the frame register before the row is reached — the wire at this
+//     row is one box, and the body unboxes back to the raw frame.
 //   `__select2` — first-ready over two sealed frames: the body unboxes
 //     both, arms the select frame as their one shared waker, and parks
 //     on the driving loop until one retires; the resumed yield answers
@@ -53,11 +53,11 @@
 //     never sees it.
 //   `__select2_yield` / `__select_all_yield` / `__completer_yield` — the
 //     three competition frames' `Future::yield` thunks, bound exactly
-//     like `__sleep_yield` (a sealing wrapper boxes the raw pair; the
-//     row's wire is two boxes).
+//     like `__sleep_yield` (a sealing wrapper boxes the raw frame; the
+//     row's wire is one box).
 //
-// The engine-minted types themselves (`#frame@sleep`, the cx record,
-// the per-answer select/completer frames) are unspellable in rut
+// The engine-minted types themselves (`#frame@sleep`, the
+// per-answer select/completer frames) are unspellable in rut
 // source — `opaque` is the honest crossing spelling: a sealed cell the
 // body recovers through the erasure box.
 
@@ -67,18 +67,18 @@ pub host fn __abort(f: opaque) -> bool;
 
 pub host fn __sleep(ms: u32) -> opaque;
 
-pub host fn __sleep_yield(f: opaque, cx: opaque);
+pub host fn __sleep_yield(f: opaque);
 
 pub host fn __select2(a: opaque, b: opaque) -> opaque;
 
-pub host fn __select2_yield(f: opaque, cx: opaque);
+pub host fn __select2_yield(f: opaque);
 
 pub host fn __select_all(cohort: opaque) -> opaque;
 
-pub host fn __select_all_yield(f: opaque, cx: opaque);
+pub host fn __select_all_yield(f: opaque);
 
 pub host fn __completer<T>() -> opaque;
 
 pub host fn __resolve(f: opaque, v: opaque) -> bool;
 
-pub host fn __completer_yield(f: opaque, cx: opaque);
+pub host fn __completer_yield(f: opaque);

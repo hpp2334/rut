@@ -8,9 +8,9 @@
 //! row's name: the `#`-names below are the engine's IDENTITY
 //! vocabulary only (minting, the link-time text join, std's `find_ty`
 //! discovery, and display), unspellable in rut source so the
-//! namespace stays engine-reserved. The cx (`RunContext`) is an
-//! engine-minted one-field `TyKind::Struct` record over the frame
-//! edge; the checkpoint enum is a per-fn `TyKind::Enum` whose member
+//! namespace stays engine-reserved. The frame record IS the context —
+//! its fields are read only by the weave's own field ops; the
+//! checkpoint enum is a per-fn `TyKind::Enum` whose member
 //! index IS the resume state — the frame's state field holds the
 //! member's immortal singleton slot, `Op::BrTable` dispatches on it,
 //! and the DONE / retired sentinel is the null slot (so "already
@@ -21,8 +21,10 @@
 /// Field 0 — the checkpoint state: an enum-member singleton of the fn's
 /// checkpoint enum while live/parked, null once completed or dropped.
 pub const STATE_FIELD: u32 = 0;
-/// Field 1 — the task's cancellation flag (`cx.cancelled()` reads it;
-/// `abort`/`cancel` writes it engine-side).
+/// Field 1 — the task's cancellation flag: written only by
+/// `Vm::cancel`, read only by the weave's cancelled probe (at s0 and
+/// at each await's resume arm); `abort`/`cancel` writes it
+/// engine-side.
 pub const CANCELLED_FIELD: u32 = 1;
 /// Field 2 — the awaiter edge: while THIS frame parks on a future, the
 /// AWAITED frame's field holds this frame's slot, so the driving loop
@@ -51,14 +53,6 @@ pub const ANSWER_FIELD: u32 = 4;
 /// First body-local field. Parameters first (call-site written), then
 /// bindings in declaration order — every local is cell-backed uniformly.
 pub const LOCALS_BASE: u32 = 5;
-
-/// The cx record's name — the surface spelling `RunContext` resolves to
-/// it in type position, and the driving loop finds it by this name to
-/// mint the per-drive cx.
-pub const RUN_CONTEXT_TYPE: &str = "RunContext";
-
-/// The cx record's single field: the frame edge.
-pub const RUN_CONTEXT_FRAME_FIELD: &str = "frame";
 
 /// The hidden frame type's name prefix (`#frame@<fn>`); `#` is
 /// unspellable in rut source, so the namespace is engine-reserved.

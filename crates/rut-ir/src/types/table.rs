@@ -237,7 +237,7 @@ impl TypeTable {
     }
 
     /// The id of the FIRST row named `name` (the engine singleton
-    /// lookup — `RunContext`): None when no mounted block carries it.
+    /// lookup — `DisposalContext`): None when no mounted block carries it.
     /// Scope order, then local order — the boot block first.
     pub fn id_of_name(&self, name: IdentId) -> Option<TypeId> {
         self.blocks.iter().enumerate().find_map(|(s, b)| {

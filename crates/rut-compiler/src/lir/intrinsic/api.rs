@@ -3,8 +3,8 @@
 //! declaration is the surface; this table never re-declares a signature
 //! — it lowers a call site from the item's linkage flag.
 //!
-//! Entries are keyed by the type's well-known name (`RunContext`,
-//! `StackTrace`, `Weak`, `Future`, `DisposalContext`) plus the member
+//! Entries are keyed by the type's well-known name (`StackTrace`,
+//! `Weak`, `Future`, `DisposalContext`) plus the member
 //! name, or by the free fn's name. `Future` and `DisposalContext` have
 //! no members (the weave and the VM mint them), so they carry no rows.
 //!
@@ -34,26 +34,13 @@ enum Shape {
 struct Entry {
     owner: Option<&'static str>,
     name: &'static str,
-    /// the host registration row's bare suffix (`run_checkpoint`); empty
+    /// the host registration row's bare suffix (`trace_len`); empty
     /// for a free fn.
     host: &'static str,
     shape: Shape,
 }
 
 const ENTRIES: &[Entry] = &[
-    // ---- RunContext ----
-    Entry {
-        owner: Some("RunContext"),
-        name: "checkpoint",
-        host: "run_checkpoint",
-        shape: Shape::SlotHost,
-    },
-    Entry {
-        owner: Some("RunContext"),
-        name: "cancelled",
-        host: "run_cancelled",
-        shape: Shape::SlotHost,
-    },
     // ---- StackTrace ----
     Entry {
         owner: Some("StackTrace"),
@@ -564,8 +551,6 @@ mod tests {
     #[test]
     fn every_intrinsic_item_has_one_lowering() {
         let items: &[(Option<&str>, &str)] = &[
-            (Some("RunContext"), "checkpoint"),
-            (Some("RunContext"), "cancelled"),
             (Some("StackTrace"), "capture"),
             (Some("StackTrace"), "len"),
             (Some("StackTrace"), "name"),

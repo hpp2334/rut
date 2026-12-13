@@ -761,12 +761,10 @@ pub struct Ctx<'a> {
     /// result with this row (the engine frame's fixed prefix; the
     /// verifier's field indexing needs the static shape).
     pub future_frames: std::collections::HashMap<TypeId, TypeId>,
-    /// the async weave's engine-minted types: the `RunContext`
-    /// cx record (lazily interned once), and per-async-fn hidden frame
+    /// the async weave's engine-minted types: per-async-fn hidden frame
     /// types with their checkpoint enums. Engine frames are exactly the
     /// types `await` accepts in v1 — the probe reads the engine-reserved
     /// state field, so the operand must be an engine-woven future.
-    pub run_context_ty: Option<TypeId>,
     pub engine_frames: std::collections::HashSet<TypeId>,
     /// engine-vtable fills the minted impls contribute: (target type,
     /// trait slot, func id) — the frame's `Future::yield` row and the
@@ -1171,7 +1169,6 @@ impl<'a> Ctx<'a> {
             future_elems: std::collections::HashMap::new(),
             future_generic: None,
             future_frames: std::collections::HashMap::new(),
-            run_context_ty: None,
             engine_frames: std::collections::HashSet::new(),
             extra_vtable_fills: Vec::new(),
             sleep_minted: false,

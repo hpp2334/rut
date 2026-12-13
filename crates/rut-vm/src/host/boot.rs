@@ -134,7 +134,6 @@ impl VmBuilder {
         })?;
         let image = Image::build(&program).map_err(|e| match e {
             ImageError::Verify(m) => VmError::verify(m),
-            ImageError::Shape(m) => VmError::new(m),
         })?;
         let mut registry = self.hosts.unwrap_or_default();
         // the machine's ONE wake cell — the registry mints it, the

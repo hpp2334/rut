@@ -85,7 +85,7 @@ rut_vm::pkg_async_fn!(pkg, "fetch", (String,) -> Vec<u8>,
 |---|---|---|
 | `mypkg::fetch` | `(args) -> T` | the decl row — a teaching trap, never dispatched |
 | `mypkg::fetch__start` | `(args) -> opaque` | calls the closure, boxes the `Completer` — the state cell |
-| `mypkg::fetch__yield` | `(state, cx) -> i32` | the resumption probe: 0 pending / 1 ready / 2 failed |
+| `mypkg::fetch__yield` | `(state) -> i32` | the resumption probe: 0 pending / 1 ready / 2 failed |
 | `mypkg::fetch__take` | `(state) -> T` | marshals the answer onto the heap **on the VM thread**; a failure traps here |
 | `mypkg::fetch__cancel` | `(state)` | the abort closure when one is given; otherwise the disclosed no-op |
 
@@ -94,7 +94,7 @@ anywhere); without it, cancellation is the documented best-effort law —
 the thread finishes, the late result is discarded.
 
 Rut side, the closure's own surface is invisible — callers see a
-normal async fn (the cx is injected, never spelled):
+normal async fn:
 
 ```rut
 use builtin::{ encode_utf8 };

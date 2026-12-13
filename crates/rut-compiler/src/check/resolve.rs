@@ -150,8 +150,8 @@ impl<'a> Ctx<'a> {
     }
 
     /// The `Future<T>` protocol contract: one
-    /// trait per type-argument list, its single member `yield(cx)`. The
-    /// engine weaves impls for async fn frames; user impls register
+    /// trait per type-argument list, its single member `yield(frame)`.
+    /// The engine weaves impls for async fn frames; user impls register
     /// through the same trait (launcher-drivable). Mirrors
     /// `mk_iterator_inst` — the descriptor spells the full signature
     /// (no receiver: `yield` is a static contract member; the engine's
@@ -169,12 +169,11 @@ impl<'a> Ctx<'a> {
         }
         let id = self.ifaces.len() as u32;
         let tname = self.intern(&format!("Future<{}>", self.elem_spelling(arg)));
-        let cx = self.run_context_ty();
         self.ifaces.push(IfaceDesc {
             name: tname,
             methods: vec![rut_ir::program::IfaceMethod {
                 name: sym::YIELD,
-                params: vec![cx],
+                params: vec![],
                 ret: TY_NIL,
                 is_async: false,
             }],
@@ -277,8 +276,9 @@ impl<'a> Ctx<'a> {
     /// The impl-head / naming-position diagnostic for a spelled engine
     /// contract: the old trait row kind is gone, and each of the two
     /// gated names has exactly one replacement. `Future` and
-    /// `RunContext` are ordinary `core` source structs, not traits — an
-    /// unbound spelling of either falls to the ordinary use-gate.
+    /// `DisposalContext` are ordinary `core` source structs, not
+    /// traits — an unbound spelling of either falls to the ordinary
+    /// use-gate.
     pub fn engine_contract_head_error(&self, name: IdentId) -> Option<String> {
         if name == sym::ITERABLE {
             return Some(
@@ -291,38 +291,6 @@ impl<'a> Ctx<'a> {
             );
         }
         None
-    }
-
-    /// The engine-minted `RunContext` cx record: one hidden slot —
-    /// the frame edge — laid out per `rut_ir::async_frame`. The NAME
-    /// is core's intrinsic-struct spelling
-    /// (`rut/builtin/src/run_context.rut`), so the weave's injected `cx`
-    /// binding and the struct's members all land on this one type; its
-    /// members inline as field ops in the weave and in user bodies
-    /// alike.
-    pub fn run_context_ty(&mut self) -> TypeId {
-        if let Some(t) = self.run_context_ty {
-            return t;
-        }
-        let name = self.intern(rut_ir::async_frame::RUN_CONTEXT_TYPE);
-        let fname = self.intern(rut_ir::async_frame::RUN_CONTEXT_FRAME_FIELD);
-        // the cx singleton is THIS unit's own engine row — interned into
-        // the own block, never deduplicating against a used block's
-        // carried copy (a linked pkg's exports carry their own minting;
-        // the crossing re-spells at the binding instead)
-        let ty = self.types.intern_own(RutType {
-            name,
-            kind: TyKind::Struct {
-                fields: vec![FieldInfo {
-                    name: fname,
-                    ty: TY_OPAQUE,
-                    vis: FieldVis::Pub,
-                    is_const: false,
-                }],
-            },
-        });
-        self.run_context_ty = Some(ty);
-        ty
     }
 
     /// Resolve a type AST node into the type table. `env` binds generic
@@ -535,9 +503,9 @@ impl<'a> Ctx<'a> {
                     }
                     // the removed engine-contract names (v20): a spelled
                     // `Disposal` in type position names its marker; a
-                    // spelled `Iterable` reads the sequence hint. (`Future`/
-                    // `RunContext` resolve through the native-type match
-                    // above when bound; unbound they fall to the
+                    // spelled `Iterable` reads the sequence hint.
+                    // (`Future` resolves through the native-type match
+                    // above when bound; unbound it falls to the
                     // use-gate's scope fix like any gated name.)
                     if name == sym::ITERABLE || name == sym::DISPOSAL {
                         if let Some(msg) = self.engine_contract_head_error(name) {

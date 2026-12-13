@@ -6,8 +6,8 @@ use crate::engine::{Idle, Wait};
 use rut_ir::async_frame as af;
 
 /// Post-abort accounting: `cancel` flags the frame and
-/// re-enqueues; the re-drive runs the cancel probe (the cx
-/// `cancelled()` data path), the abort row fires, the frame
+/// re-enqueues; the re-drive runs the cancel probe (the
+/// frame's own flag), the abort row fires, the frame
 /// retires — out of the ready queue AND the poll set — and
 /// `run_until_idle` reaches Drained on the emptying lots
 /// alone. The worker NEVER settles: the residual armed

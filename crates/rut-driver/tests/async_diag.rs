@@ -147,46 +147,30 @@ entry fn main() -> nil {
 }
 
 #[test]
-fn an_async_fn_never_spells_the_cx_parameter() {
-    // the resume context is INJECTED as `cx` — a spelled parameter of
-    // that name diagnoses (the parameter list carries ordinary values);
-    // the refusal is a declaration-level law, so it sits at the
-    // declaration's span, never at the call that reached it
+fn an_async_fn_parameter_named_cx_is_an_ordinary_value() {
+    // law 2: no binding is injected into an async body — `cx` is an
+    // ordinary free name, and an async fn parameter may be called `cx`
     let src = r#"
-async fn work(cx: i32) -> nil { }
+async fn work(cx: i32) -> i32 { return cx + 1; }
 
 entry fn main() -> nil {
     work(7);
 }
 "#;
     let ds = graph_diags(src);
-    assert_eq!(ds.len(), 1, "expected exactly one diagnostic, got {ds:?}");
     assert!(
-        ds[0]
-            .msg
-            .contains("an async fn's parameters are ordinary values")
-            && ds[0]
-                .msg
-                .contains("the resume context is injected as `cx`, never spelled"),
-        "got: {ds:?}"
-    );
-    // at the declaration's span — the parameter rides the decl
-    let needle = "async fn work(cx: i32) -> nil { }";
-    let lo = src.find(needle).expect("the declaration") as u32;
-    let hi = lo + needle.len() as u32;
-    assert!(
-        ds[0].span.lo >= lo && ds[0].span.hi <= hi,
-        "the refusal must sit at the declaration: {:?} vs {lo}..{hi}",
-        ds[0].span
+        ds.is_empty(),
+        "an async fn parameter named `cx` is an ordinary value: {ds:?}"
     );
 }
 
 #[test]
-fn runcontext_has_no_other_members() {
-    let msg = one_diag(
+fn an_async_body_has_no_cx_binding() {
+    // `cx` is an ordinary free name — inside an async body it resolves
+    // like any other unbound identifier, and the miss is the ordinary
+    // unknown-name diagnostic, not a coined cx message
+    let with_cx = one_diag(
         r#"
-use builtin::{ RunContext };
-
 async fn work() -> nil {
     let x = cx.bogus();
 }
@@ -196,14 +180,40 @@ entry fn main() -> nil {
 }
 "#,
     );
-    assert!(
-        msg.contains("`RunContext` has no method `bogus`"),
-        "got: {msg}"
+    let with_other = one_diag(
+        r#"
+async fn work() -> nil {
+    let x = nosuchname.bogus();
+}
+
+entry fn main() -> nil {
+    work();
+}
+"#,
+    );
+    let cx_named = with_cx.replace("cx", "nosuchname");
+    assert_eq!(
+        cx_named, with_other,
+        "the miss is the ordinary unknown-name diag"
+    );
+}
+
+#[test]
+fn use_builtin_run_context_is_an_unknown_import() {
+    // the RunContext type is gone from builtin's surface — the import
+    // misses exactly like any other name builtin never declared, and
+    // no message is coined for it
+    let run_context = one_diag("use builtin::{ RunContext };\nentry fn main() -> nil { }\n");
+    let no_such = one_diag("use builtin::{ ZzNoSuch };\nentry fn main() -> nil { }\n");
+    assert_eq!(
+        run_context.replace("RunContext", "ZzNoSuch"),
+        no_such,
+        "the import miss is the ordinary unknown-import diag"
     );
 }
 
 // ---- law 2: a declaration-level refusal fires at the declaration,
-// call or no call. The two weave refusals sit at fn registration now,
+// call or no call. The generic refusal sits at fn registration now,
 // and an async METHOD is refused dead like a called one.
 
 #[test]
@@ -222,34 +232,6 @@ fn a_generic_async_fn_refuses_at_its_declaration() {
     );
     // at the declaration's span
     let needle = "async fn g<T>(x: T) -> T { return x; }";
-    let lo = src.find(needle).expect("the declaration") as u32;
-    let hi = lo + needle.len() as u32;
-    assert!(
-        ds[0].span.lo >= lo && ds[0].span.hi <= hi,
-        "the refusal must sit at the declaration: {:?} vs {lo}..{hi}",
-        ds[0].span
-    );
-}
-
-#[test]
-fn a_spelled_cx_parameter_refuses_at_its_declaration() {
-    // the spelled-`cx` law needs no call site: the fn below is
-    // call-site-shaped (a trait-object parameter — no root reaches it
-    // uncalled) and refused all the same, at registration
-    let src = "interface Num { fn m(self) -> i32; }\n               struct WI { inner: i32; pub fn m(self) -> i32 { return self.inner; } }\n               async fn work(cx: Num) -> nil { }\n               entry fn main() { }\n";
-    let ds = graph_diags(src);
-    assert_eq!(ds.len(), 1, "expected exactly one diagnostic, got {ds:?}");
-    assert!(
-        ds[0]
-            .msg
-            .contains("an async fn's parameters are ordinary values")
-            && ds[0]
-                .msg
-                .contains("the resume context is injected as `cx`, never spelled"),
-        "got: {ds:?}"
-    );
-    // at the declaration's span — the parameter rides the decl
-    let needle = "async fn work(cx: Num) -> nil { }";
     let lo = src.find(needle).expect("the declaration") as u32;
     let hi = lo + needle.len() as u32;
     assert!(

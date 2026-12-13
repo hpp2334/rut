@@ -414,21 +414,20 @@ struct Db {
 the engine calls it when a value of the type reaches refcount zero
 ([the Rc heap](rc-heap.md)); the target must be a CONCRETE struct (the row keys the cell's type id).
 
-**The closed async structs** — `Future<T>` and `RunContext` are
-`intrinsic struct`s in `builtin` that carry
-the async protocol. Both are **closed to users**: the source declares
+**The closed async struct** — `Future<T>` is the one
+`intrinsic struct` in `builtin` that carries
+the async protocol, and it is **closed to users**: the source declares
 no field and no constructor; the compiler synthesizes exactly one
 private `opaque` slot (field 0) into the compiled type and the
 descriptor its exports carry, so the intrinsic linkage makes the
 inherent-member law do the
-wall — a user type cannot BE a future or a cx. The compiler is
+wall — a user type cannot BE a future. The compiler is
 builtin's implementer: the weave mints the
-frame-bearing `Future<T>` and the cx per async call. The ENGINE weaves
-without them — async frames,
-the minted cx, and the fused `for..of` loops never consult user
-scope; source that SPELLS a name resolves it only through
+frame-bearing `Future<T>` per async call. The ENGINE weaves
+without it — async frames and the fused `for..of` loops never consult
+user scope; source that SPELLS the name resolves it only through
 `use builtin::{ .. }` (a launcher's `f: Future<T>`,
-`downcast<Future<..>>`, a `cx` probe in an async body — see
+`downcast<Future<..>>` — see
 [Async and await](async.md), [host fns and declaration
 files](host-fns.md), and [the Rc heap](rc-heap.md)).
 
