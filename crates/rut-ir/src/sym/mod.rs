@@ -16,7 +16,7 @@
 //! use rut_ir::{Interner, sym};
 //! let mut i = Interner::default();
 //! assert_eq!(i.intern("Self"), sym::SELF_TY); // already interned
-//! assert_eq!(i.name(sym::ITERATE), "iterate");
+//! assert_eq!(i.name(sym::LEN), "len");
 //! ```
 
 /// The engine's one package name — the language's own surface. A
@@ -90,15 +90,6 @@ impl Interner {
     /// are the well-known table (never serialized).
     pub fn names(&self) -> &[Box<str>] {
         &self.names
-    }
-
-    /// Restore the instance-local tail interned by [`Interner::intern`]
-    /// after [`Interner::well_known_len`] — the decode side of the binary
-    /// name table.
-    pub fn extend_tail<I: IntoIterator<Item = Box<str>>>(&mut self, tail: I) {
-        for s in tail {
-            self.intern(&s);
-        }
     }
 }
 

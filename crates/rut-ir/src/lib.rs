@@ -17,4 +17,4 @@ pub mod types;
 
 pub use id::{ScopeId, BOOT_SCOPE};
 pub use sym::{IdentId, Interner};
-pub use types::{Block, PrimTy, RutType, TyKind, TypeId, TypeTable, BOOT_LEN};
+pub use types::TypeId;

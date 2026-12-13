@@ -13,16 +13,15 @@ fn boot_table_carries_the_err_row_last() {
         TY_ERR.as_bits() + 1,
         "the Err row is the boot block's last"
     );
-    assert_eq!(t.boot_len(), BOOT_LEN);
     assert_eq!(t.kind(TY_ERR), &TyKind::Err);
-    assert_eq!(t.type_at(TY_ERR).name, sym::ERR);
-    assert_eq!(sym::text(sym::ERR), Some("<err>"));
+    // the row's name resolves through the pub text door to the
+    // well-known "<err>" row (the alias const is crate-internal now)
+    assert_eq!(sym::text(t.type_at(TY_ERR).name), Some("<err>"));
     // the row appended last: the id right below is `?opaque`
     assert_eq!(t.kind(TY_OPT_OPAQUE), &TyKind::Opt { elem: TY_OPAQUE });
     // boot is block 0, mounted under the boot scope
     let block = t.blocks[0].as_ref().expect("boot block mounted");
     assert_eq!(block.rows.len() as u32, BOOT_LEN);
-    assert_eq!(block.rows.len() as u32, t.boot_len());
     assert!(!block.seed);
 }
 
@@ -146,25 +145,4 @@ fn intern_skips_seed_blocks() {
     t.use_block(vec![(6, vec![row(&mut names, "used_a")])]);
     assert!(!t.blocks[6].as_ref().unwrap().seed);
     assert_eq!(t.intern(row(&mut names, "used_a")), TypeId::pack(6, 0));
-}
-
-/// A hole answers false: an id naming an unmounted scope (or a local
-/// past its block) resolves to nothing, which is not equality.
-#[test]
-fn ids_resolved_eq_answers_false_on_a_hole() {
-    let mut names = Interner::new();
-    let mut t = TypeTable::new_module(1);
-    let id = t.intern_own(RutType {
-        name: names.intern("OptU64"),
-        kind: TyKind::Opt { elem: TY_U64 },
-    });
-    assert_eq!(id, TypeId::pack(1, 0));
-    // the same spelling resolves to itself
-    assert!(t.ids_resolved_eq(id, TypeId::pack(1, 0)));
-    // an unmounted scope
-    assert!(!t.ids_resolved_eq(id, TypeId::pack(9, 0)));
-    // a local past the block
-    assert!(!t.ids_resolved_eq(id, TypeId::pack(1, 7)));
-    // the boot row is a different structure entirely
-    assert!(!t.ids_resolved_eq(id, TY_STR));
 }

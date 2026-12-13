@@ -28,7 +28,7 @@ pub enum FieldVis {
 
 impl FieldVis {
     /// The wire tag (one byte per field row, after the type id).
-    pub fn tag(self) -> u8 {
+    pub(crate) fn tag(self) -> u8 {
         match self {
             FieldVis::Pub => 0,
             FieldVis::Pkg => 1,
@@ -38,7 +38,7 @@ impl FieldVis {
     }
 
     /// The wire tag's dial; a bad tag is a decode error.
-    pub fn from_tag(t: u8) -> Option<FieldVis> {
+    pub(crate) fn from_tag(t: u8) -> Option<FieldVis> {
         match t {
             0 => Some(FieldVis::Pub),
             1 => Some(FieldVis::Pkg),

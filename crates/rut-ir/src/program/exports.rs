@@ -16,7 +16,7 @@ pub enum Linkage {
 
 impl Linkage {
     /// The wire byte's meaning; a bad tag is a decode error.
-    pub fn from_tag(t: u8) -> Option<Linkage> {
+    pub(crate) fn from_tag(t: u8) -> Option<Linkage> {
         match t {
             0 => Some(Linkage::Plain),
             1 => Some(Linkage::Host),

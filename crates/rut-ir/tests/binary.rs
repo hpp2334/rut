@@ -42,7 +42,7 @@ fn sample() -> Program {
     p.ifaces.push(IfaceDesc {
         name: vid,
         methods: vec![IfaceMethod {
-            name: sym::ITERATE,
+            name: sym::LEN,
             params: vec![],
             ret: TY_NIL,
             is_async: false,
@@ -114,7 +114,7 @@ fn encode_decode_round_trips_names_and_ids() {
     } else {
         panic!("expected a record");
     }
-    assert_eq!(q.ifaces[0].methods[0].name, sym::ITERATE);
+    assert_eq!(q.ifaces[0].methods[0].name, sym::LEN);
 }
 
 #[test]
@@ -373,7 +373,7 @@ fn wire_roundtrip_carries_impls_and_flags() {
         name: shape,
         generics: 0,
         methods: vec![IfaceMethod {
-            name: sym::ITERATE,
+            name: sym::LEN,
             params: vec![obj],
             ret: TY_NIL,
             is_async: true,
@@ -428,8 +428,9 @@ fn linkage_round_trips_and_validates() {
     let q = decode(&encode(&p)).expect("decode");
     assert_eq!(q.exports.funcs[0].linkage, Linkage::Intrinsic);
     assert_eq!(q.exports.type_exports[0].linkage, Linkage::Intrinsic);
-    assert!(Linkage::from_tag(3).is_none());
-    assert!(Linkage::from_tag(255).is_none());
+    // the bad-tag rejection (3, 255) is decode-internal: `Linkage::from_tag`
+    // is crate-private (the shrink), and the decode gate refuses such
+    // rows before the VM ever sees them
 }
 
 #[test]

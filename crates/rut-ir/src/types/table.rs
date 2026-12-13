@@ -39,13 +39,6 @@ pub struct TypeTable {
 }
 
 impl TypeTable {
-    /// The boot block's row count — [`BOOT_LEN`]; the shared ids
-    /// `TypeId(0..=18)` are positional and never move.
-    #[inline]
-    pub fn boot_len(&self) -> u32 {
-        BOOT_LEN
-    }
-
     /// The descriptor at `id` — `blocks[id.scope_id()][id.local_id()]`.
     /// A hole (a scope this table never mounted) or an out-of-block
     /// local PANICS loudly: ids are spellings the producers minted
@@ -253,110 +246,6 @@ impl TypeTable {
                 .position(|t| t.name == name)
                 .map(|l| TypeId::pack(s as ScopeId, l as u32))
         })
-    }
-
-    /// The first row named `name` whose kind resolves — through THIS
-    /// table — to the same structure `kind` spells. The
-    /// structural-dedup door the materializer's mint-and-dedup rides
-    /// (the lanes that rebuild rows by generated name): a name hit is
-    /// trusted only when the row it points at RESOLVES to what the
-    /// caller is building.
-    ///
-    /// Why the resolve check: a decoded unit carries rows whose inner
-    /// ids spell OTHER units' scopes (a pack-time served body names its
-    /// requester's rows), and this table never mounted those blocks —
-    /// such an id resolves to nothing (a hole), which fails the check
-    /// naturally. The row's NAME is still the graph-level truth
-    /// (`?Todo`), its locally resolvable structure is not — a name-only
-    /// dedup would graft the dead structure onto the minted body (the
-    /// baked repr bytes then spell the misread row). Those rows heal at
-    /// the link merge; until then no pre-link reader may resolve them. A
-    /// dead id answers false (nothing to resolve is not equality), so
-    /// the scan skips the liar and a fresh, faithful, locally resolvable
-    /// row mints instead — the link merge unifies duplicates the same
-    /// way it already unifies every mirror.
-    pub fn row_of_name(&self, name: IdentId, kind: &TyKind) -> Option<TypeId> {
-        self.blocks.iter().enumerate().find_map(|(s, b)| {
-            let rows = &b.as_ref()?.rows;
-            rows.iter()
-                .position(|t| t.name == name && self.kinds_resolved_eq(&t.kind, kind, 0))
-                .map(|l| TypeId::pack(s as ScopeId, l as u32))
-        })
-    }
-
-    /// True when two ids resolve, through THIS table, to the same row
-    /// structure. `a == b` short-circuits; every other pair compares
-    /// name + recursively resolved kinds, so two spellings of one shape
-    /// through different (but equally resolving) leaf copies unify and a
-    /// misresolving spelling does not. A hole — an id whose scope this
-    /// table never mounted, or a local past its block — answers false:
-    /// nothing to resolve is not equality. A depth cap answers false on
-    /// a (never legitimate) cyclic row.
-    pub fn ids_resolved_eq(&self, a: TypeId, b: TypeId) -> bool {
-        self.ids_resolved_eq_depth(a, b, 0)
-    }
-
-    fn ids_resolved_eq_depth(&self, a: TypeId, b: TypeId, depth: u32) -> bool {
-        if a == b {
-            return true;
-        }
-        if depth > 32 {
-            return false;
-        }
-        let (ra, rb) = match (self.try_type_at(a), self.try_type_at(b)) {
-            (Some(x), Some(y)) => (x, y),
-            // a hole (an unmounted scope, a local past its block):
-            // nothing to resolve — not equal
-            _ => return false,
-        };
-        if ra.name != rb.name {
-            return false;
-        }
-        self.kinds_resolved_eq(&ra.kind, &rb.kind, depth)
-    }
-
-    /// Kind equality with every type-id leaf resolved through this
-    /// table ([`Self::ids_resolved_eq`]'s body).
-    fn kinds_resolved_eq(&self, ka: &TyKind, kb: &TyKind, depth: u32) -> bool {
-        let elem = |x: &TypeId, y: &TypeId| self.ids_resolved_eq_depth(*x, *y, depth + 1);
-        match (ka, kb) {
-            (TyKind::Opt { elem: x }, TyKind::Opt { elem: y })
-            | (TyKind::Array { elem: x }, TyKind::Array { elem: y }) => elem(x, y),
-            (TyKind::Map { key: kx, val: vx }, TyKind::Map { key: ky, val: vy }) => {
-                elem(kx, ky) && elem(vx, vy)
-            }
-            // record cells: fields compare by dial + resolved leaf (the
-            // frame's `host` lane rides its row NAME — `#hframe@` vs
-            // `#frame@` — and every caller compares names before kinds)
-            (TyKind::Struct { fields: x }, TyKind::Struct { fields: y })
-            | (
-                TyKind::AsyncFrame { fields: x, host: _ },
-                TyKind::AsyncFrame { fields: y, host: _ },
-            ) => {
-                x.len() == y.len()
-                    && x.iter().zip(y.iter()).all(|(fx, fy)| {
-                        fx.name == fy.name
-                            && fx.vis == fy.vis
-                            && self.ids_resolved_eq_depth(fx.ty, fy.ty, depth + 1)
-                    })
-            }
-            (
-                TyKind::Fn {
-                    params: px,
-                    ret: rx,
-                },
-                TyKind::Fn {
-                    params: py,
-                    ret: ry,
-                },
-            ) => {
-                px.len() == py.len()
-                    && px.iter().zip(py.iter()).all(|(a, b)| elem(a, b))
-                    && elem(rx, ry)
-            }
-            // leaf shapes carry no resolvable ids: direct equality
-            _ => ka == kb,
-        }
     }
 
     /// The crossing rule: the value shapes a

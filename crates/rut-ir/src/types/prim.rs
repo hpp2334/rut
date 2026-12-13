@@ -60,7 +60,7 @@ impl PrimTy {
             PrimTy::Bool => 10,
         }
     }
-    pub fn from_u8(b: u8) -> Option<PrimTy> {
+    pub(crate) fn from_u8(b: u8) -> Option<PrimTy> {
         Some(match b {
             0 => PrimTy::U8,
             1 => PrimTy::U16,
@@ -124,8 +124,8 @@ pub enum Repr {
 impl Repr {
     /// Wire codes for the non-primitive variants (primitive codes come from
     /// `PrimTy::to_u8`).
-    pub const REF_CODE: u8 = 12;
-    pub const ANY_CODE: u8 = 13;
+    pub(crate) const REF_CODE: u8 = 12;
+    pub(crate) const ANY_CODE: u8 = 13;
     const OPT_PRIM_BASE: u8 = 14;
     const OPT_PRIM_RAW_BASE: u8 = 26;
     const OPT_PRIM_LOAD_BASE: u8 = 38;
@@ -141,7 +141,7 @@ impl Repr {
         }
     }
 
-    pub fn from_u8(b: u8) -> Option<Repr> {
+    pub(crate) fn from_u8(b: u8) -> Option<Repr> {
         match b {
             Self::REF_CODE => Some(Repr::Ref),
             Self::ANY_CODE => Some(Repr::Any),
