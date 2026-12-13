@@ -27,10 +27,9 @@ edit-url-template = "https://github.com/hpp2334/rut/edit/main/docs/{path}"
 # tag would 404 once deployed), hence the committed shims; the token
 # palette reads well in both the ayu (default) and light themes.
 # rut-book.js (the ▶ Run buttons) runs AFTER the highlighter: it reads
-# block textContent, which spans don't disturb. lang-toggle.js is the
-# EN | 中文 switch shared with the zh edition (docs/book.zh.toml).
+# block textContent, which spans don't disturb.
 additional-css = ["theme/rut-book.css"]
-additional-js = ["theme/rut-highlight.js", "theme/jsonc-highlight.js", "theme/rut-book.js", "theme/lang-toggle.js"]
+additional-js = ["theme/rut-highlight.js", "theme/jsonc-highlight.js", "theme/rut-book.js"]
 
 # rut is the ONLY runnable language in this book: the ▶ Run buttons on
 # ```rut blocks are rut-book.js's, riding the rut wasm engine. mdbook's

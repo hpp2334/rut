@@ -32,7 +32,7 @@ fn workspace_root() -> PathBuf {
 }
 
 /// Directories never walked — build output, vendored trees, git.
-const SKIP_DIRS: [&str; 5] = ["target", "node_modules", "book", "dist-book", ".git"];
+const SKIP_DIRS: [&str; 4] = ["target", "node_modules", "book", ".git"];
 
 /// Every `*.rs` file under `dir`, skipping `SKIP_DIRS` and `skip` (the
 /// audited face itself — rut-ir's src is never its own consumer; its
