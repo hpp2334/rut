@@ -70,17 +70,49 @@ pub enum PkgType {
     Host,
 }
 
-/// The `builtin` table — the manifest-declared engine capabilities.
-/// `reflect` (default false) gates `core::reflect`: the reflection
-/// surface reads the linked program's whole table, so a pkg declares
-/// the capability explicitly (one manifest diff, reviewable); the
+/// The `builtin` table — the engine capabilities' participation
+/// contract, two ends and ONE spelling: `builtin: { reflect: true }`
+/// means "this pkg participates in the `reflect` capability". For the
+/// provider (the engine core) the module named by the key IS the
+/// gated surface — the engine's own manifest declares which of its
+/// modules are gated; for a taker, the line grants the import right
+/// (`use builtin::reflect::..`). The declaration does not travel —
+/// being reflected *by* a pkg is not using reflect. `reflect`
+/// (default false) gates `builtin::reflect`: the reflection surface
+/// reads the linked program's whole table, so a pkg declares the
+/// capability explicitly (one manifest diff, reviewable); the
 /// undeclared spelling is the name-resolution miss. Source-compile
 /// only — never the wire (a compiled artifact already carries the
 /// calls).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Builtin {
-    /// `builtin: { reflect: true }` — the pkg may `use core::reflect::..`
+    /// `builtin: { reflect: true }` — the pkg may `use builtin::reflect::..`
     pub reflect: bool,
+}
+
+impl Builtin {
+    /// The full key set the grammar carries — the data half's
+    /// enumeration, once (the grammar half's `walk_builtin` arms are
+    /// its mirror; a second key grows both together).
+    pub const ALL_KEYS: &[&str] = &["reflect"];
+
+    /// Does this manifest declare the capability `key`?
+    pub fn declares(&self, key: &str) -> bool {
+        match key {
+            "reflect" => self.reflect,
+            _ => false,
+        }
+    }
+
+    /// The keys this manifest spells true — [`Builtin::ALL_KEYS`]
+    /// filtered by [`Builtin::declares`], derived, never stored.
+    pub fn declared_keys(&self) -> Vec<&'static str> {
+        Self::ALL_KEYS
+            .iter()
+            .copied()
+            .filter(|k| self.declares(k))
+            .collect()
+    }
 }
 
 /// A parsed manifest — either a module manifest (`name` + `entry`) or

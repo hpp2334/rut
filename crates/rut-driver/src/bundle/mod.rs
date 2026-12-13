@@ -26,5 +26,8 @@ pub(crate) use identity::sha256_hex;
 pub use identity::{
     fp16_of_tree, identity, is_identity, mount_name, parse_identity, valid_mount_key, DEPS_DIR,
 };
-pub use manifest::{parse_manifest, valid_spec, Builtin, Entry, Manifest, ManifestError, PkgType};
+pub use manifest::{
+    parse_manifest, parse_manifest_engine, valid_spec, Builtin, Entry, Manifest, ManifestError,
+    PkgType,
+};
 pub use srczip::{read_srczip, rewrite_for_zip, write_srczip, SrcZipError};

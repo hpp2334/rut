@@ -109,6 +109,24 @@ pub use rut_compiler::manifest::{valid_spec, Builtin, Entry, Manifest, ManifestE
 /// naming the key. Syntax errors keep the `line N:` prefix (the
 /// ORIGINAL file's line); value laws are path-targeted.
 pub fn parse_manifest(text: &str) -> Result<Manifest, ManifestError> {
+    parse_manifest_lane(text, false)
+}
+
+/// The engine's own door: parse the ENGINE's embedded manifest
+/// (`rut/builtin/rut.jsonc` — the provider's capability line is the
+/// FILE, and the engine eats its own dog food). Identical to
+/// [`parse_manifest`] except the reserved-NAME refusal: the
+/// reservation keeps USER manifests from naming the engine package
+/// (first-mount-wins would let a user tree shadow the engine
+/// surface); the engine's own record IS that package, so its name is
+/// exactly what it must spell. Every other value law rides unchanged.
+pub fn parse_manifest_engine(text: &str) -> Result<Manifest, ManifestError> {
+    parse_manifest_lane(text, true)
+}
+
+/// The one parse lane behind both doors: `engine_own` lifts only the
+/// reserved-name refusal (the user reservation stays byte-identical).
+fn parse_manifest_lane(text: &str, engine_own: bool) -> Result<Manifest, ManifestError> {
     let plain = jsonc::strip(text);
     let root: Value = serde_json::from_str(&plain).map_err(|e| syntax_error(&e))?;
     let Some(root) = root.as_object() else {
@@ -129,8 +147,9 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, ManifestError> {
     // THE RESERVED NAME: `builtin` names the language's engine package.
     // It rides every world by law; a user manifest cannot name it or
     // declare a dep under it (first-mount-wins would otherwise let a
-    // user tree shadow the engine surface).
-    if m.name.as_deref() == Some(rut_ir::sym::ENGINE_PKG) {
+    // user tree shadow the engine surface). The engine's OWN record is
+    // exempt — it IS the reserved package (see `parse_manifest_engine`).
+    if !engine_own && m.name.as_deref() == Some(rut_ir::sym::ENGINE_PKG) {
         return Err(ManifestError(format!(
             "`{}` is reserved — it names the language's engine package; choose another package name",
             rut_ir::sym::ENGINE_PKG

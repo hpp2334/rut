@@ -27,6 +27,17 @@ resolution, and the diagnostic names the fix:
 `builtin::reflect` is not in scope — declare `builtin: { reflect: true }` in rut.jsonc
 ```
 
+The key is a **participation contract with two ends, one spelling**.
+`builtin: { reflect: true }` means "this package participates in the
+reflect capability" — and the engine's own manifest carries the same
+line: builtin (the engine core) declares the capability in its own
+`rut.jsonc`, which is what makes `reflect` the gated module at all.
+For the provider, the line names the gated surface; for a taker, the
+same spelling grants the import right. The capability is reviewable as
+a manifest diff on both ends, and every consumer reads the gated flag
+off the export rows themselves — no lane re-derives it from the path
+spelling.
+
 The declaration lives at the import, and it does not travel: json
 declares the capability because its walker imports `builtin::reflect`,
 while a package that merely uses json declares nothing — being

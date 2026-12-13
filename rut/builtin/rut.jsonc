@@ -4,5 +4,13 @@
   // are `intrinsic` declarations lowered by the compiler, and every
   // other name is builtin's `pub` surface, resolved through
   // `use builtin::{ .. }`.
-  "name": "builtin"
+  //
+  // The `builtin` table is the engine's capability surface — one line
+  // per gated module, the module named by the key. The engine parses
+  // this file as its own truth: for the provider (this package, the
+  // engine core) a line makes that module the gated surface; for a
+  // taker, the same spelling grants the import right. The declaration
+  // does not travel.
+  "name": "builtin",
+  "builtin": { "reflect": true }
 }

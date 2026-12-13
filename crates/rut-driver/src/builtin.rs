@@ -10,7 +10,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::bundle::Manifest;
+use crate::bundle::{parse_manifest_engine, Builtin};
 use rut_ast::Vis;
 use rut_compiler::mods::ModSource;
 use rut_compiler::{Mounted, MountedBody};
@@ -130,13 +130,13 @@ pub(crate) fn adopt_engine_marker(pkg: &mut Mounted) {
 /// The mounted `builtin` lib: its root body, its declared child modules,
 /// and its manifest.
 pub(crate) fn builtin_pkg() -> Mounted {
-    // The embedded manifest is the ENGINE's own — the user-manifest
-    // reservation (`parse_manifest` refuses the package name for user
-    // manifests) never applies to it, so the record is built directly.
-    let manifest = Manifest {
-        name: Some(BUILTIN_PKG.to_string()),
-        ..Default::default()
-    };
+    // The provider's truth is the FILE, once: the engine parses its own
+    // `rut/builtin/rut.jsonc` bytes — the capability surface is
+    // reviewable as a manifest diff on BOTH ends (a code-built record
+    // would be the second truth). The engine door lifts the
+    // user-manifest reservation: the record IS the reserved name.
+    let manifest =
+        parse_manifest_engine(BUILTIN_MANIFEST).expect("the embedded builtin manifest parses");
     let mut mods = BTreeMap::new();
     for (path, text, vis) in [
         ("primitives", BUILTIN_PRIMITIVES, Vis::Pub),
@@ -158,6 +158,23 @@ pub(crate) fn builtin_pkg() -> Mounted {
                 text: text.to_string(),
                 file: format!("{path}.rut"),
             },
+        );
+    }
+    // The triangle's construction-time assertions — loud failures, both
+    // directions: every engine-declared key names a module of this
+    // table (rename drift), and every grammar key is declared true by
+    // the engine's own manifest (the forgotten-line drift — without it
+    // a dropped line silently ungates the surface: fail-open).
+    for key in manifest.builtin.declared_keys() {
+        assert!(
+            mods.contains_key(key),
+            "the builtin manifest declares `{key}` but the embedded tree has no such module",
+        );
+    }
+    for key in Builtin::ALL_KEYS {
+        assert!(
+            manifest.builtin.declares(key),
+            "the grammar key `{key}` is not declared by the builtin manifest — the gated surface would fail open",
         );
     }
     Mounted {

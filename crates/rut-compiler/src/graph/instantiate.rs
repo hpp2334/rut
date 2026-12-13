@@ -144,6 +144,7 @@ impl<'a> GraphCompiler<'a> {
         let own_uses = src.own_uses.clone();
         let foreign_uses = src.foreign_uses.clone();
         let builtin_reflect = src.builtin_reflect;
+        let declared_keys = src.declared_keys.clone();
         let engine_core = src.engine_core;
         let groups = build_seed_groups(&self.programs, &self.done, owner, seeds);
         let mode = if is_decl { Mode::Decl } else { Mode::Impl };
@@ -164,6 +165,7 @@ impl<'a> GraphCompiler<'a> {
             // to carry
             &[],
             builtin_reflect,
+            &declared_keys,
             engine_core,
         );
         if !out.diags.is_empty() || out.program.is_none() {

@@ -1250,16 +1250,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         segs: &[PathSeg],
         sp: rut_ast::lexer::span::Span,
     ) -> Option<TcResult<TypeId>> {
-        // the manifest gate rides FIRST (the value twin of the call
-        // lane's): a qualified `core::reflect::..` head with no `use`
-        // line is the per-pkg gate, never the walk
-        if let Some(msg) = self
-            .ctx
-            .reflect_qualified_gate(segs[0].name.ident, &segs[1..])
-        {
-            self.ctx.err(sp, msg);
-            return Some(Err(()));
-        }
         let mut m = self.ctx.extern_mod(segs[0].name.ident)?;
         let walked = |up_to: usize| -> String {
             segs[..up_to]
@@ -1272,7 +1262,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // member (a const) — the path is `mod..mod::CONST`
         for (i, seg) in segs.iter().enumerate().skip(1).take(segs.len() - 2) {
             match m.children.get(&seg.name.ident).cloned() {
-                Some(child) => m = child,
+                Some(child) => {
+                    // the gated tombstone (the call lane's twin): the
+                    // row flags answer, with the one gate message
+                    if child.gated {
+                        self.ctx.err(sp, crate::compile::REFLECT_GATE_MSG);
+                        return Some(Err(()));
+                    }
+                    m = child;
+                }
                 None => {
                     self.ctx.err(
                         sp,

@@ -1003,16 +1003,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         expected: Option<TypeId>,
         sp: rut_ast::lexer::span::Span,
     ) -> Option<TcResult<TypeId>> {
-        // the manifest gate rides FIRST: a qualified `core::reflect::..`
-        // head with no `use` line is the same per-pkg gate the use
-        // lines answer — the walk never sees the module
-        if let Some(msg) = self
-            .ctx
-            .reflect_qualified_gate(segs[0].name.ident, &segs[1..])
-        {
-            self.ctx.err(sp, msg);
-            return Some(Err(()));
-        }
         let mut m = self.ctx.extern_mod(segs[0].name.ident)?;
         // the qualified spelling folds exactly like the bare one
         // (`core::ty::is_same_type<T, U>(..)`)
@@ -1028,7 +1018,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         };
         for (i, seg) in segs.iter().enumerate().skip(1) {
             match m.children.get(&seg.name.ident).cloned() {
-                Some(child) => m = child,
+                Some(child) => {
+                    // the gated tombstone: the child is a gated-origin
+                    // surface this unit never declared — the row flags
+                    // answer here, with the one gate message
+                    if child.gated {
+                        self.ctx.err(sp, crate::compile::REFLECT_GATE_MSG);
+                        return Some(Err(()));
+                    }
+                    m = child;
+                }
                 None => {
                     self.ctx.err(
                         sp,

@@ -151,6 +151,7 @@ pub(crate) fn compile_program_pre(
         std::collections::BTreeMap<String, Vec<crate::mods::DeclRow>>,
     )],
     builtin_reflect: bool,
+    declared_keys: &[&'static str],
     engine_core: bool,
 ) -> ProgramOutput {
     compile_program_inner(
@@ -165,6 +166,7 @@ pub(crate) fn compile_program_pre(
         foreign_uses,
         dep_decls,
         builtin_reflect,
+        declared_keys,
         engine_core,
     )
 }
@@ -216,6 +218,7 @@ fn compile_program_inner(
         std::collections::BTreeMap<String, Vec<crate::mods::DeclRow>>,
     )],
     builtin_reflect: bool,
+    declared_keys: &[&'static str],
     engine_core: bool,
 ) -> ProgramOutput {
     let fail = |diags: Vec<Diag>| ProgramOutput {
@@ -279,11 +282,16 @@ fn compile_program_inner(
     // pass re-interns trait and method names), so the snapshot keeps
     // every read answering v1's question against v1's word.
     ctx.allow_uses = allow_uses;
-    // the manifest gate's per-pkg key (the importing pkg's own
-    // `builtin.reflect`): closes both spellings — the use lines (the
-    // graph validation's gate) and the qualified dep-module walks
-    // (`reflect_qualified_gate`) plus the ambient tree strip below
+    // the participation contract's taker half: the import right THIS
+    // unit's own manifest grants (`builtin.reflect`). The bind gates
+    // read it against the rows' `gated_origin` flag, and the ambient
+    // tree composes gated rows only for a declaring unit (an
+    // undeclared unit's view tombstones the module child instead)
     ctx.builtin_reflect = builtin_reflect;
+    // the participation contract's taker half: the capability keys
+    // THIS unit's own manifest declares — the declaring side reads
+    // them at the export lay (the gated origin)
+    ctx.declared_keys = declared_keys.to_vec();
     // the core-only exemptions' identity key: THIS unit is the
     // engine-mounted core tree (the marker the embedded constructors
     // set — never the user-controlled spec string)
@@ -454,6 +462,18 @@ fn compile_program_inner(
                 .collect()
         }
     };
+    // the binding's own span: the use item that bound the (file, leaf)
+    // pair — the gate diagnostics' attribution site (a binding-gate
+    // error names the use line, not span 0). The span-0 fallback
+    // covers a site no use row carries (never fires for the real
+    // bindings; the hand-off rows share their origin's span).
+    let bind_span = |site: &str, id: rut_ir::IdentId| -> Span {
+        use_bindings
+            .iter()
+            .find(|b| b.file == site && b.leaf == id)
+            .map(|b| b.span)
+            .unwrap_or_else(|| Span::new(0, 0))
+    };
     // the value-lane names the mounted dep exports carry — the
     // terminal-miss hint's table: a miss on one of these names the
     // exact fix ("no `use` statement names it") instead of a plain
@@ -574,6 +594,11 @@ fn compile_program_inner(
     // (trait names resolve across ALL uses — the use-both gate).
     let mut bound_sites: std::collections::HashSet<(String, rut_ir::IdentId)> =
         std::collections::HashSet::new();
+    // the gated-origin refusals own the unit's fail: a gated row never
+    // bound, so every later stage would only pile use-site misses on
+    // top of the gate's fix message — the gate diags (one per refused
+    // leaf, at the use lines) ARE the unit's diagnostics
+    let mut gated_refused = false;
     let mut ambient_names: std::collections::HashSet<rut_ir::IdentId> =
         std::collections::HashSet::new();
     // the `pub use` const re-exports: (importing file's mod path, the
@@ -596,15 +621,6 @@ fn compile_program_inner(
     )> = Vec::new();
     let mut reexport_types: Vec<(String, rut_ir::IdentId, rut_ir::program::ExportedType)> =
         Vec::new();
-    // the manifest gate's origin key for TYPE rows: core's type rows
-    // spell BARE names (package-unique), so the reflect origin lives in
-    // the re-exporter's own use binding — the composed path
-    // (`reflect::Value`) is the legible origin at the lay
-    let reflect_type_binds: std::collections::HashSet<(String, rut_ir::IdentId)> = use_bindings
-        .iter()
-        .filter(|b| b.head == sym::ENGINE_PKG && b.composed.starts_with("reflect::"))
-        .map(|b| (b.file.clone(), b.leaf))
-        .collect();
     // a re-exported struct carries its DECLARING unit's inherent rows too
     // — the methods are part of the type's usable surface (a consumer's
     // declared conformance and method calls read them), and their
@@ -678,7 +694,8 @@ fn compile_program_inner(
                 // importing unit binds it only when its OWN manifest
                 // declares it (whatever spelling brought the row in)
                 if f.gated_origin && !builtin_reflect {
-                    diags.push(Diag::new(Span::new(0, 0), REFLECT_GATE_MSG));
+                    diags.push(Diag::new(bind_span(&site, id), REFLECT_GATE_MSG));
+                    gated_refused = true;
                     continue;
                 }
                 ctx.add_extern_fn(
@@ -693,11 +710,11 @@ fn compile_program_inner(
                     f.linkage == rut_ir::program::Linkage::Intrinsic,
                 );
                 if let Some(file) = reexport_site(head, id) {
-                    // the manifest gate's origin law: a row re-laid from
-                    // builtin's reflect module carries the gate (propagated
-                    // through a chain's own marker)
-                    let gated_origin = f.gated_origin
-                        || (*head == sym::ENGINE_PKG && text.starts_with("reflect::"));
+                    // the gated-origin row law: the flag CHAINS — a
+                    // re-export row copies its origin row's flag, so a
+                    // chain of re-exports carries the declaring
+                    // surface's bit to every spelling downstream
+                    let gated_origin = f.gated_origin;
                     reexport_fns.push((
                         file,
                         id,
@@ -743,7 +760,8 @@ fn compile_program_inner(
                 // the manifest gate's origin law (the fns loop's twin):
                 // a reflect-origin row binds only for a declaring unit
                 if g.gated_origin && !builtin_reflect {
-                    diags.push(Diag::new(Span::new(0, 0), REFLECT_GATE_MSG));
+                    diags.push(Diag::new(bind_span(&site, id), REFLECT_GATE_MSG));
+                    gated_refused = true;
                     continue;
                 }
                 let params: Vec<rut_ir::IdentId> = g
@@ -764,9 +782,9 @@ fn compile_program_inner(
                         .owner
                         .map(|o| ctx.intern(exports.names.name(o)))
                         .unwrap_or_else(|| ctx.intern(origin));
-                    // the manifest gate's origin law (the fns lay's twin)
-                    let gated_origin = g.gated_origin
-                        || (*head == sym::ENGINE_PKG && text.starts_with("reflect::"));
+                    // the gated-origin row law (the fns lay's twin): the
+                    // flag chains from the declaring row
+                    let gated_origin = g.gated_origin;
                     reexport_generic_fns.push((
                         file,
                         id,
@@ -879,7 +897,8 @@ fn compile_program_inner(
                 // the manifest gate's origin law (the fns loop's twin):
                 // a reflect-origin row binds only for a declaring unit
                 if t.gated_origin && !builtin_reflect {
-                    diags.push(Diag::new(Span::new(0, 0), REFLECT_GATE_MSG));
+                    diags.push(Diag::new(bind_span(&site, id), REFLECT_GATE_MSG));
+                    gated_refused = true;
                     continue;
                 }
                 // the DECLARING package (a re-export row's owner anchor
@@ -926,14 +945,10 @@ fn compile_program_inner(
                         .iter()
                         .map(|&p| ctx.intern(exports.names.name(p)))
                         .collect();
-                    // the manifest gate's origin law for TYPE rows: the
-                    // legible origin is the re-exporter's own use
-                    // binding (the composed path names builtin::reflect —
-                    // core's type rows spell bare names), plus a
-                    // chain's carried marker
-                    let gated_origin = t.gated_origin
-                        || (*head == sym::ENGINE_PKG
-                            && reflect_type_binds.contains(&(file.clone(), id)));
+                    // the gated-origin row law for TYPE rows (the fns
+                    // lay's twin): the flag chains from the declaring
+                    // row — core's type rows lay the origin themselves
+                    let gated_origin = t.gated_origin;
                     reexport_types.push((
                         file.clone(),
                         id,
@@ -1100,6 +1115,18 @@ fn compile_program_inner(
                 let Some((path, member)) = split_qualified(text) else {
                     continue; // a root row — the flat lane's own
                 };
+                // the gated-origin row law (the ambient half): a gated
+                // row never composes for an undeclared unit — its
+                // module path child tombstones instead, and the
+                // module-leaf binding and the qualified-head walks
+                // answer the gate message off the tree's fact. The
+                // tombstone needs only the path the unit spells, never
+                // the member name.
+                if f.gated_origin && !builtin_reflect {
+                    has_rows = true;
+                    insert(&frozen, &mut tree, &path, |m| m.gated = true);
+                    continue;
+                }
                 let Some(id) = frozen.lookup(member) else {
                     continue;
                 };
@@ -1128,6 +1155,12 @@ fn compile_program_inner(
                 let Some((path, member)) = split_qualified(text) else {
                     continue;
                 };
+                // the gated-origin row law (the fns loop's twin)
+                if g.gated_origin && !builtin_reflect {
+                    has_rows = true;
+                    insert(&frozen, &mut tree, &path, |m| m.gated = true);
+                    continue;
+                }
                 let Some(id) = frozen.lookup(member) else {
                     continue;
                 };
@@ -1164,14 +1197,6 @@ fn compile_program_inner(
             if !has_rows {
                 continue; // a flat dep — no module path can root inside
             }
-            // the manifest gate's mount half (the conditional mount,
-            // keyed per importing pkg): an undeclared pkg's view of
-            // core carries no `reflect` module — every qualified
-            // spelling misses at the walk, exactly as the use lines do
-            // (the checker's gate carries the message)
-            if !builtin_reflect && head.as_str() == sym::ENGINE_PKG {
-                tree.children.remove(&ctx.intern("reflect"));
-            }
             // the pkg-name root binds AMBIENT: the fully-qualified
             // path (`calc::math::sqrt(x)`) is the manifest's own
             // naming, never a use's
@@ -1179,28 +1204,47 @@ fn compile_program_inner(
                 ctx.add_extern_mod(AMBIENT_SITE, head_id, tree.clone());
             }
             // a flat use leaf naming a `pub mod` row of the dep's root
-            // binds the MODULE in the use's file (the per-file law)
-            if let Some(table) = dep_decls.iter().find(|(h, _)| h == head.as_str()) {
-                if let Some(rows) = table.1.get("") {
-                    for b in &use_bindings {
-                        if b.head != *head.as_str() || b.qualified {
-                            continue;
-                        }
-                        let leaf_text = ast.name(b.leaf);
-                        if rows
-                            .iter()
-                            .any(|d| d.name == leaf_text && d.kind == crate::mods::DeclKind::Mod)
-                        {
-                            if let Some(child) = tree.children.get(&b.leaf) {
-                                bound_sites.insert((b.file.clone(), b.leaf));
-                                let child = child.clone();
-                                ctx.add_extern_mod(&b.file, b.leaf, child);
-                            }
+            // binds the MODULE in the use's file (the per-file law). A
+            // leaf whose ambient-tree child is the gated tombstone
+            // refuses at the use line instead — the recognition keys
+            // on the tombstoned child (the fact the tree carries),
+            // never the decl-row classification
+            let root_rows = dep_decls
+                .iter()
+                .find(|(h, _)| h == head.as_str())
+                .and_then(|(_, t)| t.get(""));
+            for b in &use_bindings {
+                if b.head != *head.as_str() || b.qualified {
+                    continue;
+                }
+                if let Some(child) = tree.children.get(&b.leaf) {
+                    if child.gated {
+                        bound_sites.insert((b.file.clone(), b.leaf));
+                        diags.push(Diag::new(b.span, REFLECT_GATE_MSG));
+                        gated_refused = true;
+                        continue;
+                    }
+                }
+                if let Some(rows) = root_rows {
+                    let leaf_text = ast.name(b.leaf);
+                    if rows
+                        .iter()
+                        .any(|d| d.name == leaf_text && d.kind == crate::mods::DeclKind::Mod)
+                    {
+                        if let Some(child) = tree.children.get(&b.leaf) {
+                            bound_sites.insert((b.file.clone(), b.leaf));
+                            let child = child.clone();
+                            ctx.add_extern_mod(&b.file, b.leaf, child);
                         }
                     }
                 }
             }
         }
+    }
+    // the gated refusals own the fail (see `gated_refused`): the
+    // binding gates and the tombstones spoke, the unit stops here
+    if gated_refused {
+        return fail(diags);
     }
     // ---- validated-must-bind (plan10 phase 2): every `use` leaf that
     // binds nothing in its own file errors AT THE USE LINE — a hard
@@ -1467,7 +1511,10 @@ fn compile_program_inner(
                     is_async,
                     host: None,
                     type_params: 0,
-                    gated_origin: false,
+                    // the gated origin, laid by the declaring side: the
+                    // engine core's own rows of a module its manifest
+                    // declares a key for (the gated surface)
+                    gated_origin: ctx.gated_origin(&mod_path),
                     linkage,
                 });
             }
@@ -1696,7 +1743,9 @@ fn compile_program_inner(
                 args,
                 ret,
                 owner: None,
-                gated_origin: false,
+                // the fns lay's twin: the gated origin, laid by the
+                // declaring side
+                gated_origin: ctx.gated_origin(&mod_path),
             });
         ctx.cur_mod = saved_mod;
     }
@@ -1829,7 +1878,9 @@ fn compile_program_inner(
                 scope: None,
                 owner: None,
                 impls: d.impls_cross.clone(),
-                gated_origin: false,
+                // the gated origin, laid by the declaring side (the
+                // struct's own module)
+                gated_origin: ctx.gated_origin(ctx.mod_of(d.node.span(ctx.ast))),
                 linkage: ir_linkage(d.linkage),
             });
         }
@@ -1842,7 +1893,8 @@ fn compile_program_inner(
                 scope: None,
                 owner: None,
                 impls: Vec::new(),
-                gated_origin: false,
+                // the struct lay's twin (the enum's own module)
+                gated_origin: ctx.gated_origin(ctx.mod_of(e.node.span(ctx.ast))),
                 linkage: rut_ir::program::Linkage::Plain,
             });
         }
@@ -1854,6 +1906,12 @@ fn compile_program_inner(
         // scope — its id needs no rebase.
         for (name, ty) in ctx.alias_exports() {
             let scope = ty.scope_id();
+            let mod_path = ctx
+                .aliases
+                .iter()
+                .find(|a| a.name == name)
+                .map(|a| ctx.mod_of(a.node.span(ctx.ast)).to_string())
+                .unwrap_or_default();
             exports.type_exports.push(rut_ir::program::ExportedType {
                 name,
                 local: ty.local_id(),
@@ -1862,7 +1920,8 @@ fn compile_program_inner(
                 scope: (scope == rut_ir::BOOT_SCOPE).then_some(scope),
                 owner: None,
                 impls: Vec::new(),
-                gated_origin: false,
+                // the struct lay's twin (the alias decl's own module)
+                gated_origin: ctx.gated_origin(&mod_path),
                 linkage: rut_ir::program::Linkage::Plain,
             });
         }

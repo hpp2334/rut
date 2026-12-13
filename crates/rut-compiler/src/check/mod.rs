@@ -826,11 +826,19 @@ pub struct Ctx<'a> {
     /// ([`Ctx::extern_origins`]).
     pub own_spec: String,
     /// This unit's manifest declares `builtin: { reflect: true }` — the
-    /// manifest gate's per-pkg key (the driver reads it off the
-    /// importing pkg's own manifest and carries it here). False closes
-    /// both spellings: the use lines (the driver's gate) and the
-    /// qualified dep-module walks (`Ctx::reflect_qualified_gate`).
+    /// participation contract's taker half: the import right. The bind
+    /// gates read it against the rows' `gated_origin` flag (the origin
+    /// laid once by the declaring side), and the ambient tree composes
+    /// gated rows only for a declaring unit (an undeclared unit's view
+    /// tombstones the module child instead).
     pub builtin_reflect: bool,
+    /// The capability keys THIS unit's own manifest declares
+    /// (`Builtin::declared_keys()` — the participation contract's
+    /// taker half). The declaring side reads them at the export lay:
+    /// an own-export row of a module whose path names a declared key
+    /// lays `gated_origin` (the origin is a ROW property, laid once
+    /// by the declaring side; consumers read the flag).
+    pub declared_keys: Vec<&'static str>,
     /// THIS unit is the engine-mounted core tree (the embedded
     /// constructors' marker, carried from the mount) — the core-only
     /// exemptions' identity key: a pkg merely NAMED `core`/`core_host`
@@ -989,6 +997,12 @@ pub struct DepMod {
     pub consts: std::collections::HashMap<IdentId, (TypeId, u64)>,
     /// the `pub mod` children, for deeper walks (`calc::math::deep::f()`)
     pub children: std::collections::HashMap<IdentId, DepMod>,
+    /// the GATED TOMBSTONE: the module is a gated-origin surface
+    /// (`builtin::reflect`) and this unit never declared the capability,
+    /// so its member rows never composed — the child answers the
+    /// module-leaf binding and the qualified-head walks with the gate
+    /// message instead of a walk miss
+    pub gated: bool,
 }
 
 /// The minted machinery of one async host fn (the host future lane,
@@ -1174,6 +1188,7 @@ impl<'a> Ctx<'a> {
             allow_uses: false,
             own_spec: String::new(),
             builtin_reflect: false,
+            declared_keys: Vec::new(),
             engine_core: false,
             mods: ModInputs::flat(),
             cur_mod: String::new(),
@@ -1237,29 +1252,6 @@ impl<'a> Ctx<'a> {
         })
     }
 
-    /// The manifest gate's qualified spellings (`core::reflect::..` — a
-    /// call or value head with NO `use` line): the same per-pkg gate
-    /// the use lines answer, keyed on this unit's own manifest
-    /// ([`Ctx::builtin_reflect`]). `Some(msg)` — the gate diagnostic —
-    /// when the head names the core pkg, the path names its `reflect`
-    /// module, and the pkg has not declared the capability. Declared
-    /// (or any other path) walks as usual.
-    pub fn reflect_qualified_gate(
-        &self,
-        head: IdentId,
-        path: &[rut_ast::PathSeg],
-    ) -> Option<String> {
-        if self.builtin_reflect || self.name(head) != rut_ir::sym::ENGINE_PKG {
-            return None;
-        }
-        path.iter()
-            .any(|s| self.name(s.name.ident) == "reflect")
-            .then(|| {
-                "`builtin::reflect` is not in scope — declare `builtin: { reflect: true }` in rut.jsonc"
-                    .to_string()
-            })
-    }
-
     // ---- file-module resolution helpers (phase 3) ----
 
     /// The file module a declaration belongs to: its span's byte start
@@ -1267,6 +1259,16 @@ impl<'a> Ctx<'a> {
     /// `""`).
     pub fn mod_of(&self, sp: Span) -> &str {
         self.mods.file_of(sp.lo)
+    }
+
+    /// The gated-origin row law, at the declaring side: an own-export
+    /// row is gated-origin iff THIS unit is the engine core AND the
+    /// declaring module's path names a capability key the engine's own
+    /// manifest declares. The bit is provenance — which surface the
+    /// row belongs to — laid once by the declaring side; consumers
+    /// read the flag off the row, never off path spellings.
+    pub fn gated_origin(&self, mod_path: &str) -> bool {
+        self.engine_core && self.declared_keys.contains(&mod_path)
     }
 
     /// The visibility predicate (the flat `is_pub = vis == Vis::Pub`
