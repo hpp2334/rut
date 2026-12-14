@@ -1,6 +1,6 @@
 ---
 name: Git End
-description: EXPLICIT USER REQUEST ONLY — finish the CURRENT branch by rebasing it onto the latest main and squash-merging it into main as one linear commit. Use only when the user asks for this by name ("use git-end") or in their own words ("rebase and squash-merge this branch"); never infer it from "finish", "merge", or a branch merely being ready. It demands a clean tree and a non-main branch; fetches `origin main` (or the sole remote's main; stops if a configured remote cannot be fetched, uses local `main` only in a remote-less repo); fast-forwards local main when the remote is ahead, uses local main when it is ahead, stops when they diverge; rebases with `--rebase-merges`; squash-merges on main using the supplied message, else a single commit's message, else a message generated from the branch's landed change — semantic and precise, derived from the combined diff with the commit messages as intent evidence, never a composition of the commit messages; verifies the squash commit is single-parent and its tree equals the branch tip; then pushes the verified commit to the remote's main and, on the full success path, deletes the ended branch — remote and local (a rejected push or failed check preserves the branch as the recovery point; a remote-less repo records local-only and still cleans up). It never runs gates, resolves conflicts (a conflict aborts the rebase), or bypasses hooks.
+description: EXPLICIT USER REQUEST ONLY — finish the CURRENT branch by rebasing it onto the latest main and squash-merging it into main as one linear commit. Use only when the user asks for this by name ("use git-end") or in their own words ("rebase and squash-merge this branch"); never infer it from "finish", "merge", or a branch merely being ready. It demands a clean tree and a non-main branch; fetches `origin main` (or the sole remote's main; stops if a configured remote cannot be fetched, uses local `main` only in a remote-less repo); fast-forwards local main when the remote is ahead, uses local main when it is ahead, stops when they diverge; rebases with `--rebase-merges`; squash-merges on main using the supplied message, else a single commit's message, else a message generated from the branch's landed change — semantic and precise, derived from the combined diff with the commit messages as intent evidence, never a composition of the commit messages; verifies the squash commit is single-parent and its tree equals the branch tip; then pushes the verified commit to the remote's main and, on the full success path, deletes the ended branch — remote and local (a push rejected because the remote moved mid-ritual discards its unpushed squash commit and re-runs the whole ritual against the newer main, at most three push attempts — a remote that keeps moving is livelock; only exhausted retries, a failed check, or a push rejected for another reason preserve the branch as the recovery point; a remote-less repo records local-only and still cleans up). It never runs gates, resolves conflicts (a conflict aborts the rebase), or bypasses hooks.
 ---
 
 # Git End
@@ -38,15 +38,22 @@ the commit message; use it verbatim.
 4. **The squash merge happens on `main`, as exactly one commit.** The
    commit's parent is the pre-merge `main`; the commit's tree must equal
    the rebased branch tip's tree. No merge commit, no second commit.
-5. **The skill pushes verified `main` once, then deletes the ended
-   branch (remote and local), and never skips hooks.** The push is a
-   plain fast-forward of `<remote>/main` — never a force; a rejection
-   (the remote moved mid-ritual) stops the run with the landed commit
-   intact, remote reconciliation a human act. The branch dies only on
-   the full success path — every check green AND the push accepted (or
-   no remote configured); on any stop the branch is preserved as the
-   recovery point, its shas in the report (plus the reflog, for the
-   default gc window).
+5. **The skill pushes verified `main`, retrying when the remote moved
+   mid-ritual, then deletes the ended branch (remote and local), and
+   never skips hooks.** The push is a plain fast-forward of
+   `<remote>/main` — never a force, never a pull onto the squash commit.
+   A non-fast-forward rejection means the remote advanced after step 2's
+   fetch: the ritual discards its unpushed squash commit (the branch
+   holds the identical tree, verified before the push) and re-runs
+   against the newer main — fetch → fast-forward → rebase → squash →
+   push — at most three push attempts in total; a remote that keeps
+   moving is livelock, and after the third refusal the run stops with
+   the branch preserved, remote reconciliation a human act. Any other
+   push failure (auth, network, protected ref) stops at once. The branch
+   dies only on the full success path — every check green AND the push
+   accepted (or no remote configured); on any stop the branch is
+   preserved as the recovery point, its shas in the report (plus the
+   reflog, for the default gc window).
 
 ## Workflow
 
@@ -229,11 +236,27 @@ squash commit:
 timeout 60 git push "$REMOTE" main   # skip the whole block when no remote exists
 ```
 
-- **Push rejected** (the remote moved after step 2's fetch — a
-  non-fast-forward refusal): report the rejection's first line
-  verbatim, leave the landed commit and the branch untouched, and
-  stop. Never force-push, never pull or rebase the squash commit onto
-  the remote — reconciling remote `main` is a human act.
+- **Push rejected because the remote moved** (a non-fast-forward /
+  fetch-first refusal — the remote advanced after step 2's fetch): the
+  squash commit is local-only and never landed, and the branch holds the
+  identical tree (verified above), so discard it and re-run the ritual
+  against the newer main:
+  1. `git reset --hard "$MAIN_SHA"` — still on `main`, the same restore
+     the failure shapes of step 5 use;
+  2. `git switch "$BRANCH"`;
+  3. count the attempt — after the third refused push, stop: report the
+     last rejection line verbatim, leave the branch as the recovery
+     point (a remote that keeps moving is livelock, a human act);
+  4. jump back to step 2 (fresh fetch, fast-forward, pin the new
+     `MAIN_SHA`), REUSING the message resolved in step 3 verbatim, and
+     re-run steps 4–6 as normal. A rebase conflict on the retry follows
+     the standard abort-and-stop path — never hand-resolve.
+  Never force-push, never pull or rebase the squash commit onto the
+  remote — the retry re-runs the whole ritual on the branch; it does not
+  rewrite the refused commit.
+- **Push failed for any other reason** (auth, network, protected ref,
+  hook): report the first failure line verbatim, leave the landed commit
+  and the branch untouched, and stop.
 - **No remote configured** (step 2): skip the push and record
   "local-only" in the report.
 
@@ -257,9 +280,9 @@ git branch -D "$BRANCH"
   it — the remote branch is the repo owner's business.
 - **Local deletion refused** (a worktree holds the branch checked
   out): name the worktree path, leave the branch, note it.
-- Delete ONLY on the full success path. On every stop — push rejected,
-  failed check, "nothing to squash" — the branch survives as the
-  recovery point.
+- Delete ONLY on the full success path. On every stop — retries
+  exhausted, failed check, "nothing to squash" — the branch survives as
+  the recovery point.
 
 Report:
 
@@ -271,9 +294,11 @@ Main:      <MAIN_SHA> → <NEW_SHA>  (single squash commit)
 Squashed:  <SQUASHED_COUNT> commits — <SUBJECTS>
 Message:   <first line used>  (from invocation | single commit |
            generated from the branch's change)
-Remote:    pushed <remote>/main → <NEW_SHA>   (or: push REJECTED — <first
-           rejection line>, landed commit left local; or: local-only — no
-           remote configured)
+Remote:    pushed <remote>/main → <NEW_SHA>   (note "on attempt <n>" when
+           the remote moved mid-ritual and the re-run landed it; or: push
+           STOPPED after 3 attempts — the remote kept moving, last
+           refusal: <first rejection line>, landed commit left local,
+           branch preserved; or: local-only — no remote configured)
 Tree:      main tree == branch tip tree; working tree clean
 Not done:  no gate run, no conflict resolution
 ```
@@ -299,7 +324,8 @@ Not done:  no gate run, no conflict resolution
 | Squash stages nothing | `git reset --hard "$MAIN_SHA"` on main, stop. |
 | Commit hook/signing fails | `git reset --hard "$MAIN_SHA"` on main, stop; branch preserved. |
 | Post-merge tree check fails | Report the diff; leave the landed commit alone — do NOT push it. |
-| Push rejected (remote moved mid-ritual) | Report the refusal verbatim; landed commit stays local; never force — branch PRESERVED. |
+| Push rejected (remote moved mid-ritual) | Discard the unpushed squash (`git reset --hard "$MAIN_SHA"`, `git switch "$BRANCH"`), re-run steps 2–6 against the newer main, reusing the resolved message; at most 3 push attempts total — then stop, branch PRESERVED. |
+| Push failed otherwise (auth/network/protected ref) | Report the first line verbatim; landed commit stays local; never force — branch PRESERVED. |
 | Branch never pushed (`$REMOTE/$BRANCH` missing) | Skip remote delete; delete local; note it. |
 | Remote branch deletion refused (protected ref) | Report the refusal; delete local; note it. |
 | Local branch deletion refused (a worktree holds it) | Name the worktree; leave the branch. |
@@ -308,9 +334,10 @@ Not done:  no gate run, no conflict resolution
 
 - Pushing the feature branch, tagging, or opening/reviewing PRs
   (pushing MAIN is the ritual's final act, step 6).
-- Renaming the feature branch; rewriting or amending the squash
-  commit (deleting the ended branch IS the ritual — success path
-  only).
+- Renaming the feature branch; rewriting or amending a PUSHED squash
+  commit (the mid-ritual retry discards an unpushed, refused squash and
+  re-creates it on the newer main — that re-run is the ritual, not a
+  rewrite; deleting the ended branch IS the ritual — success path only).
 - Resolving rebase or merge conflicts, stash handling, or touching a
   dirty tree.
 - Running the gates (`cargo fmt`, clippy, nextest, book, pack-std …);
