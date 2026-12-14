@@ -27,7 +27,7 @@ fn compile(src: &str) -> rut_compiler::GraphOutput {
 #[test]
 fn generic_struct_monomorphizes_per_instantiation() {
     let out = compile(
-        "struct Box<T> {\n             value: T;\n         \n\n             fn new(v: T) -> Self { return Self { value: v }; }\n             fn get(self) -> T { return self.value; }\n         }\n         entry fn main() -> i32 {\n             let b: Box<i32> = Box::new(41);\n             return b.get() + 1;\n         }\n",
+        "struct Box<T> {\n             value: T;\n         \n\n             fn new(v: T) -> Self { return Self { value: v }; }\n             fn get(self) -> T { return self.value; }\n         }\n         offer fn main() -> i32 {\n             let b: Box<i32> = Box::new(41);\n             return b.get() + 1;\n         }\n",
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let p = out.program.expect("program");
@@ -48,7 +48,7 @@ fn generic_struct_monomorphizes_per_instantiation() {
 #[test]
 fn two_instantiations_are_distinct() {
     let out = compile(
-        "struct Pair<T> {\n             a: T;\n             b: T;\n         \n\n             fn new(a: T, b: T) -> Self { return Self { a: a, b: b }; }\n             fn fst(self) -> T { return self.a; }\n         }\n         entry fn main() -> i32 {\n             let x: Pair<i32> = Pair::new(1, 2);\n             let y: Pair<i64> = Pair::new(3, 4);\n             return x.fst();\n         }\n",
+        "struct Pair<T> {\n             a: T;\n             b: T;\n         \n\n             fn new(a: T, b: T) -> Self { return Self { a: a, b: b }; }\n             fn fst(self) -> T { return self.a; }\n         }\n         offer fn main() -> i32 {\n             let x: Pair<i32> = Pair::new(1, 2);\n             let y: Pair<i64> = Pair::new(3, 4);\n             return x.fst();\n         }\n",
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let p = out.program.expect("program");
@@ -61,7 +61,7 @@ fn recursive_generic_terminates() {
     // Node<T> { next: ?Node<T> } (v1.1: the recursive edge is a nullable,
     // nil = end) — the cache must break the cycle
     let out = compile(
-        "struct Node<T> {\n             value: T;\n             next: ?Node<T>;\n         \n\n             fn new(v: T) -> Self { return Self { value: v, next: nil }; }\n         }\n         entry fn main() -> i32 { let n: Node<i32> = Node::new(1); return n.value; }\n",
+        "struct Node<T> {\n             value: T;\n             next: ?Node<T>;\n         \n\n             fn new(v: T) -> Self { return Self { value: v, next: nil }; }\n         }\n         offer fn main() -> i32 { let n: Node<i32> = Node::new(1); return n.value; }\n",
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let p = out.program.expect("program");
@@ -71,7 +71,7 @@ fn recursive_generic_terminates() {
 #[test]
 fn explicit_generic_static_path() {
     let out = compile(
-        "struct Box<T> {\n             value: T;\n         \n\n             fn new(v: T) -> Self { return Self { value: v }; }\n             fn get(self) -> T { return self.value; }\n         }\n         entry fn main() -> i32 {\n             let b = Box<i32>::new(7);\n             return b.get();\n         }\n",
+        "struct Box<T> {\n             value: T;\n         \n\n             fn new(v: T) -> Self { return Self { value: v }; }\n             fn get(self) -> T { return self.value; }\n         }\n         offer fn main() -> i32 {\n             let b = Box<i32>::new(7);\n             return b.get();\n         }\n",
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
 }
@@ -83,7 +83,7 @@ fn generic_box_over_pointer_array_compiles() {
     // fused array-field loads deref. This is a struct, not a sequence:
     // the struct itself is never indexed.
     let out = compile(
-        "struct Box<T> {\n             buf: [?T];\n             len: i32;\n         \n\n             fn new() -> Self { return Box::with_capacity(0); }\n             fn with_capacity(cap: i32) -> Self { return Self { buf: [nil; cap], len: 0 }; }\n             fn len(self) -> i32 { return self.len; }\n             fn push(self, v: T) -> nil {\n                 if (self.len == self.buf.len()) {\n                     let cap = self.buf.len() * 2;\n                     if (cap == 0) { cap = 4; }\n                     let next: [?T] = [nil; cap];\n                     for (let i = 0; i < self.len; i += 1) { next[i] = self.buf[i]; }\n                     self.buf = next;\n                 }\n                 self.buf[self.len] = v;\n                 self.len += 1;\n             }\n             fn pop(self) -> T {\n                 self.len -= 1;\n                 return self.buf[self.len];\n             }\n         }\n         entry fn main() -> i32 {\n             let v: Box<i32> = Box::new();\n             v.push(1);\n             v.push(2);\n             return v.len();\n         }\n",
+        "struct Box<T> {\n             buf: [?T];\n             len: i32;\n         \n\n             fn new() -> Self { return Box::with_capacity(0); }\n             fn with_capacity(cap: i32) -> Self { return Self { buf: [nil; cap], len: 0 }; }\n             fn len(self) -> i32 { return self.len; }\n             fn push(self, v: T) -> nil {\n                 if (self.len == self.buf.len()) {\n                     let cap = self.buf.len() * 2;\n                     if (cap == 0) { cap = 4; }\n                     let next: [?T] = [nil; cap];\n                     for (let i = 0; i < self.len; i += 1) { next[i] = self.buf[i]; }\n                     self.buf = next;\n                 }\n                 self.buf[self.len] = v;\n                 self.len += 1;\n             }\n             fn pop(self) -> T {\n                 self.len -= 1;\n                 return self.buf[self.len];\n             }\n         }\n         offer fn main() -> i32 {\n             let v: Box<i32> = Box::new();\n             v.push(1);\n             v.push(2);\n             return v.len();\n         }\n",
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let p = out.program.expect("program");

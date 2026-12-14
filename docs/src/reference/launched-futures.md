@@ -116,7 +116,7 @@ async fn run_race(log: Logger) -> nil {
     log.info(await fetch_or_timeout());   // "timeout" — sleep(50) wins the race
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("race");
     launch_future(run_race(log));
 }
@@ -169,7 +169,7 @@ async fn consume(log: Logger) -> nil {
     log.info(v);
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("completer");
     launch_future(consume(log));
 }

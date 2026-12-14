@@ -32,7 +32,7 @@ fn world(root: &str, src: &str, deps: &[(&str, &str)]) -> rut_compiler::GraphOut
     )
 }
 
-fn run(p: rut_ir::program::Program, entry: &str) -> i32 {
+fn run(p: rut_ir::program::Program, offer: &str) -> i32 {
     let prog = rut_compiler::link::flatten(p);
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(prog))
@@ -40,7 +40,7 @@ fn run(p: rut_ir::program::Program, entry: &str) -> i32 {
         .hosts(rut_vm::interp::HostRegistry::new())
         .build()
         .expect("vm");
-    vm.call::<_, i32>(entry, ()).expect("run")
+    vm.call::<_, i32>(offer, ()).expect("run")
 }
 
 const I: &str = "pub interface I { fn m(self) -> i32; }\n";
@@ -52,7 +52,7 @@ fn used_type_impl_rides_the_exports() {
     );
     let out = world(
         "app",
-        "use dep::{I, C};\nentry fn main() -> i32 { let c = C::new(); let i: I = c; return i.m(); }\n",
+        "use dep::{I, C};\noffer fn main() -> i32 { let c = C::new(); let i: I = c; return i.m(); }\n",
         &[("dep", &dep)],
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
@@ -66,7 +66,7 @@ fn package_local_impl_does_not_cross() {
     );
     let out = world(
         "app",
-        "use dep::{I, D};\nentry fn main() -> i32 { let d = D::new(); let i: I = d; return i.m(); }\n",
+        "use dep::{I, D};\noffer fn main() -> i32 { let d = D::new(); let i: I = d; return i.m(); }\n",
         &[("dep", &dep)],
     );
     assert!(
@@ -88,7 +88,7 @@ fn unnamed_used_generic_impl_crosses_by_its_factory() {
     );
     let out = world(
         "app",
-        "use dep::{I, make};\nentry fn main() -> i32 { let h = make(); let i: I = h; return i.m(); }\n",
+        "use dep::{I, make};\noffer fn main() -> i32 { let h = make(); let i: I = h; return i.m(); }\n",
         &[("dep", &dep)],
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);

@@ -91,7 +91,7 @@ fn a_single_file_child_is_named_by_its_file_in_every_message() {
     write(
         &dir,
         "src/mod.rut",
-        "use imp::{ Task };\nmod imp;\nentry fn main() {}\n",
+        "use imp::{ Task };\nmod imp;\noffer fn main() {}\n",
     );
     write(&dir, "src/imp.rut", "struct Task { pub id: i64; }\n");
     names(&run("single-vis", &dir), "in `imp.rut`", "in `imp/imp.rut`");
@@ -103,7 +103,7 @@ fn a_single_file_child_is_named_by_its_file_in_every_message() {
     write(
         &dir,
         "src/mod.rut",
-        "mod imp;\nentry fn main() -> i64 { return imp::nope(); }\n",
+        "mod imp;\noffer fn main() -> i64 { return imp::nope(); }\n",
     );
     write(&dir, "src/imp.rut", "pub fn yes() -> i64 { return 1; }\n");
     names(
@@ -116,7 +116,7 @@ fn a_single_file_child_is_named_by_its_file_in_every_message() {
     let root = scratch("single-mount");
     let dir = root.join("app");
     write(&dir, "rut.jsonc", r#"{"name": "app"}"#);
-    write(&dir, "src/mod.rut", "mod imp;\nentry fn main() {}\n");
+    write(&dir, "src/mod.rut", "mod imp;\noffer fn main() {}\n");
     write(
         &dir,
         "src/imp.rut",
@@ -140,7 +140,7 @@ fn a_nested_single_file_child_is_named_by_its_path() {
     write(
         &dir,
         "src/mod.rut",
-        "use m::a::b::{ Task };\nmod m;\nentry fn main() {}\n",
+        "use m::a::b::{ Task };\nmod m;\noffer fn main() {}\n",
     );
     write(&dir, "src/m/mod.rut", "pub mod a;\n");
     write(&dir, "src/m/a/mod.rut", "pub mod b;\n");
@@ -153,7 +153,7 @@ fn a_nested_single_file_child_is_named_by_its_path() {
     write(
         &dir,
         "src/mod.rut",
-        "mod m;\nentry fn main() -> i64 { return m::a::b::nope(); }\n",
+        "mod m;\noffer fn main() -> i64 { return m::a::b::nope(); }\n",
     );
     write(&dir, "src/m/mod.rut", "pub mod a;\n");
     write(&dir, "src/m/a/mod.rut", "pub mod b;\n");
@@ -167,7 +167,7 @@ fn a_nested_single_file_child_is_named_by_its_path() {
     let root = scratch("nested-mount");
     let dir = root.join("app");
     write(&dir, "rut.jsonc", r#"{"name": "app"}"#);
-    write(&dir, "src/mod.rut", "mod m;\nentry fn main() {}\n");
+    write(&dir, "src/mod.rut", "mod m;\noffer fn main() {}\n");
     write(&dir, "src/m/mod.rut", "pub mod a;\n");
     write(&dir, "src/m/a/mod.rut", "pub mod b;\n");
     write(
@@ -194,7 +194,7 @@ fn a_child_of_a_single_file_parent_is_named_by_its_path() {
     write(
         &dir,
         "src/mod.rut",
-        "use m::a::b::{ Task };\nmod m;\nentry fn main() {}\n",
+        "use m::a::b::{ Task };\nmod m;\noffer fn main() {}\n",
     );
     write(&dir, "src/m/mod.rut", "pub mod a;\n");
     write(&dir, "src/m/a.rut", "pub mod b;\n");
@@ -207,7 +207,7 @@ fn a_child_of_a_single_file_parent_is_named_by_its_path() {
     write(
         &dir,
         "src/mod.rut",
-        "mod m;\nentry fn main() -> i64 { return m::a::b::nope(); }\n",
+        "mod m;\noffer fn main() -> i64 { return m::a::b::nope(); }\n",
     );
     write(&dir, "src/m/mod.rut", "pub mod a;\n");
     write(&dir, "src/m/a.rut", "pub mod b;\n");
@@ -221,7 +221,7 @@ fn a_child_of_a_single_file_parent_is_named_by_its_path() {
     let root = scratch("child-mount");
     let dir = root.join("app");
     write(&dir, "rut.jsonc", r#"{"name": "app"}"#);
-    write(&dir, "src/mod.rut", "mod m;\nentry fn main() {}\n");
+    write(&dir, "src/mod.rut", "mod m;\noffer fn main() {}\n");
     write(&dir, "src/m/mod.rut", "pub mod a;\n");
     write(&dir, "src/m/a.rut", "pub mod b;\n");
     write(
@@ -244,7 +244,7 @@ fn the_dep_lane_names_a_single_file_child_by_its_file() {
     let dir = root.join("app");
     let dep = root.join("widget");
     write(&dep, "rut.jsonc", r#"{"name": "widget"}"#);
-    write(&dep, "src/mod.rut", "pub mod math;\nentry fn main() {}\n");
+    write(&dep, "src/mod.rut", "pub mod math;\noffer fn main() {}\n");
     write(&dep, "src/math.rut", "pub fn deg() -> i64 { return 1; }\n");
     write(
         &dir,
@@ -257,7 +257,7 @@ fn the_dep_lane_names_a_single_file_child_by_its_file() {
     write(
         &dir,
         "src/mod.rut",
-        "use widget::math::{ nope };\nentry fn main() {}\n",
+        "use widget::math::{ nope };\noffer fn main() {}\n",
     );
     names(
         &run("dep-lane", &dir),
@@ -278,7 +278,7 @@ fn a_compile_failure_is_the_run_lanes_diagnostic() {
     write(
         &dir,
         "src/mod.rut",
-        "entry fn main() {\n    let n: Bogus = 10;\n}\n",
+        "offer fn main() {\n    let n: Bogus = 10;\n}\n",
     );
     let stderr = run("pack-prefix", &dir);
     assert!(

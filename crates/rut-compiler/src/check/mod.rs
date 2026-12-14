@@ -675,13 +675,13 @@ pub struct Ctx<'a> {
     /// against the enclosing generics, which its own unit-local Inst
     /// key carries as the instantiation's identity.
     pub lambda_sigs: std::collections::HashMap<u32, LambdaSig>,
-    /// `entry fn` names: the host-callable surface
-    pub entries: Vec<IdentId>,
-    /// the `entry fn` decl nodes (name, Fn node), index-aligned with
-    /// [`Ctx::entries`] — the uniqueness gate cites the first entry's
+    /// `offer fn` names: the host-callable surface
+    pub offers: Vec<IdentId>,
+    /// the `offer fn` decl nodes (name, Fn node), index-aligned with
+    /// [`Ctx::offers`] — the uniqueness gate cites the first offer's
     /// module from these (the name alone cannot: sibling same-name
-    /// entries share one IdentId)
-    pub entry_nodes: Vec<(IdentId, Handle<FnNode>)>,
+    /// offers share one IdentId)
+    pub offer_nodes: Vec<(IdentId, Handle<FnNode>)>,
     /// used functions, bound before body compilation:
     /// `(binding file mod path, name)` -> signature + the exporter's
     /// scope-qualified function id. Per-file (the per-file binding
@@ -1143,8 +1143,8 @@ impl<'a> Ctx<'a> {
             fn_nodes: Vec::new(),
             lambda_info: std::collections::HashMap::new(),
             lambda_sigs: std::collections::HashMap::new(),
-            entries: Vec::new(),
-            entry_nodes: Vec::new(),
+            offers: Vec::new(),
+            offer_nodes: Vec::new(),
             extern_fns: std::collections::HashMap::new(),
             host_async: std::collections::HashMap::new(),
             builtin_impls: std::collections::HashMap::new(),
@@ -1942,7 +1942,7 @@ impl<'a> Ctx<'a> {
         self.poisoned.contains(&name)
     }
 
-    /// The crossing rule: what an `entry fn` signature may
+    /// The crossing rule: what an `offer fn` signature may
     /// carry. Primitives, `str`, `nil`, `bytes` (the binary buffer),
     /// `?T` over crossable, anonymous tuples of crossable types — and
     /// `Opaque`, the host-held box: the ONE cell shape an embedder may
@@ -1952,34 +1952,34 @@ impl<'a> Ctx<'a> {
         self.types.crosses_boundary(&self.interner, ty)
     }
 
-    /// Compile-time enforcement of the crossing rule on every `entry fn`
+    /// Compile-time enforcement of the crossing rule on every `offer fn`
     ///: a bad surface is a source diagnostic with span and
     /// parameter name — never a runtime "cannot call" surprise.
-    pub fn check_entries(&mut self) {
-        // THE ENTRY GATE (conservative on NAME, not count): the host
-        // calls entry fns BY NAME, so one program may spell many
-        // differently-named entries (the digest examples' dispatcher
+    pub fn check_offers(&mut self) {
+        // THE OFFER GATE (conservative on NAME, not count): the host
+        // calls offer fns BY NAME, so one program may spell many
+        // differently-named offers (the digest examples' dispatcher
         // surface) — but a NAME spelled by two sibling modules'
-        // entries is ambiguous. Every second spelling of an entry
+        // offers is ambiguous. Every second spelling of an offer
         // NAME errors at its own span, citing the first's module.
         // While the compile-key boundary holds, this gate is
         // REDUNDANT with the conservative cross-module fn gate
-        // (collect's pass-2 fn arm): two sibling `entry fn main`s
+        // (collect's pass-2 fn arm): two sibling `offer fn main`s
         // already produce that gate's "duplicate fn `main`" beside
-        // this one's "duplicate `entry fn` `main`". It becomes the
+        // this one's "duplicate `offer fn` `main`". It becomes the
         // sole refusal for the shape exactly when that boundary
         // opens (the fn keys carry their module).
         let mut seen: std::collections::HashMap<IdentId, (String, Span)> =
             std::collections::HashMap::new();
-        let entries: Vec<(IdentId, Handle<FnNode>)> = self.entry_nodes.clone();
-        for (name, node) in entries {
+        let offers: Vec<(IdentId, Handle<FnNode>)> = self.offer_nodes.clone();
+        for (name, node) in offers {
             let sp = node.span(self.ast);
             let home = self.mod_of(sp).to_string();
             match seen.get(&name).cloned() {
                 Some((first_mod, _)) => self.err(
                     sp,
                     format!(
-                        "duplicate `entry fn` `{}` — the entry fn in module `{}` ({}) already spells it; the host calls entry fns by name",
+                        "duplicate `offer fn` `{}` — the offer fn in module `{}` ({}) already spells it; the host calls offer fns by name",
                         self.name(name),
                         first_mod,
                         self.mods.display(&first_mod),
@@ -1990,12 +1990,12 @@ impl<'a> Ctx<'a> {
                 }
             }
         }
-        let entries = self.entries.clone();
-        for name in entries {
+        let offers = self.offers.clone();
+        for name in offers {
             let Some((_, node)) = self.fn_nodes.iter().find(|(n, _)| *n == name).cloned() else {
                 continue;
             };
-            // the entry's signature resolves in its own module
+            // the offer's signature resolves in its own module
             self.cur_mod = self.mod_of(node.span(self.ast)).to_string();
             let fd = node.get(self.ast).clone();
             let fname = self.name(name).to_string();
@@ -2003,18 +2003,18 @@ impl<'a> Ctx<'a> {
                 self.err(
                     node.span(self.ast),
                     format!(
-                        "`entry fn {fname}` cannot be generic — the published signature is one concrete shape"
+                        "`offer fn {fname}` cannot be generic — the offered signature is one concrete shape"
                     ),
                 );
                 // the refusal poisons what it refuses: the body's
                 // generics can never bind at root time (subst is empty),
                 // so compiling it as a root is noise by construction —
-                // the name leaves the entry list and rides nothing
+                // the name leaves the offer list and rides nothing
                 // downstream. The SIGNATURE refusals below do NOT
                 // poison: a bad param/ret type leaves the body
                 // compilable and its true diags landing (phase 3's law,
                 // pinned in diag_once.rs).
-                self.entries.retain(|&n| n != name);
+                self.offers.retain(|&n| n != name);
                 continue;
             }
             for p in &fd.params {
@@ -2035,7 +2035,7 @@ impl<'a> Ctx<'a> {
                     self.err(
                         p.span(self.ast),
                         format!(
-                            "`entry fn {fname}`: parameter `{}` is `{}` — only primitives, `str`, `nil`, `bytes`, `?T` over those, anonymous tuples of crossable types, and `opaque` cross the host boundary",
+                            "`offer fn {fname}`: parameter `{}` is `{}` — only primitives, `str`, `nil`, `bytes`, `?T` over those, anonymous tuples of crossable types, and `opaque` cross the host boundary",
                             self.name(pd.get(self.ast).name.ident),
                             self.type_name(ty)
                         ),
@@ -2053,7 +2053,7 @@ impl<'a> Ctx<'a> {
                     self.err(
                         r.span(self.ast),
                         format!(
-                            "`entry fn {fname}` returns `{}` — only primitives, `str`, `nil`, `bytes`, `?T` over those, anonymous tuples of crossable types, and `opaque` cross the host boundary",
+                            "`offer fn {fname}` returns `{}` — only primitives, `str`, `nil`, `bytes`, `?T` over those, anonymous tuples of crossable types, and `opaque` cross the host boundary",
                             self.type_name(ty)
                         ),
                     );

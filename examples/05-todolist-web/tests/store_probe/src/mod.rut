@@ -12,7 +12,7 @@ use app::world::{World, world_boot};
 use app::domain::{ Todo };
 use builtin::{ panic };
 
-entry fn store_new() -> opaque {
+offer fn store_new() -> opaque {
     let w: ?World = world_boot("");
     return opaque(w);
 }
@@ -26,14 +26,14 @@ fn wt(c: opaque) -> ?World {
 }
 
 /// Books an add; answers the tag to hand `tim_after`.
-entry fn store_request_add(c: opaque, title: str) -> str {
+offer fn store_request_add(c: opaque, title: str) -> str {
     let w = wt(c);
     let req = w!.add_m.run(title);
     return req.tag;
 }
 
 /// Books a toggle; "" when the todo id is unknown.
-entry fn store_request_toggle(c: opaque, todo: i64) -> str {
+offer fn store_request_toggle(c: opaque, todo: i64) -> str {
     let w = wt(c);
     let req = w!.toggle_m.run(todo);
     if (req == nil) {
@@ -43,7 +43,7 @@ entry fn store_request_toggle(c: opaque, todo: i64) -> str {
 }
 
 /// Books a remove; "" when the todo id is unknown.
-entry fn store_request_remove(c: opaque, todo: i64) -> str {
+offer fn store_request_remove(c: opaque, todo: i64) -> str {
     let w = wt(c);
     let req = w!.remove_m.run(todo);
     if (req == nil) {
@@ -53,15 +53,15 @@ entry fn store_request_remove(c: opaque, todo: i64) -> str {
 }
 
 /// The timer fired: commit (or reject). The answer crosses as the
-/// entry-err shape — (line, "") for a commit, ("", why) for a
+/// offer-err shape — (line, "") for a commit, ("", why) for a
 /// rejection or a lost id. Unknown tag = loud trap (drift).
-entry fn store_answer(c: opaque, tag: str) -> (str, str) {
+offer fn store_answer(c: opaque, tag: str) -> (str, str) {
     let w = wt(c);
     return w!.answer_m.run(tag);
 }
 
 /// The committed list as `#1 [x] milk|#2 [ ] tea` — the DOM-free board.
-entry fn store_board(c: opaque) -> str {
+offer fn store_board(c: opaque) -> str {
     let w = wt(c);
     let items = w!.items$.get();
     let out = "";
@@ -81,7 +81,7 @@ entry fn store_board(c: opaque) -> str {
 
 /// The booked rows as `req:1@400|req:2@250` — book order, latency per
 /// kind. The deadline-order oracle.
-entry fn store_fly(c: opaque) -> str {
+offer fn store_fly(c: opaque) -> str {
     let w = wt(c);
     let rs = w!.reqs$.get();
     let out = "";
@@ -98,7 +98,7 @@ entry fn store_fly(c: opaque) -> str {
 
 /// `open=1 done=1 fly=2` — the counts line (the ENTRY format; the
 /// status line's counts half is the derived counts$).
-entry fn store_counts(c: opaque) -> str {
+offer fn store_counts(c: opaque) -> str {
     let w = wt(c);
     let items = w!.items$.get();
     let rs = w!.reqs$.get();
@@ -113,7 +113,7 @@ entry fn store_counts(c: opaque) -> str {
 }
 
 /// The last answer line, verbatim.
-entry fn store_last(c: opaque) -> str {
+offer fn store_last(c: opaque) -> str {
     let w = wt(c);
     return w!.last$.get();
 }
@@ -123,26 +123,26 @@ entry fn store_last(c: opaque) -> str {
 
 /// The flush's successor: the recompute COUNTER — the twins' freshness
 /// oracle over pull-on-read (a get after a write-set computes once).
-entry fn atom_recomputes(c: opaque) -> i32 {
+offer fn atom_recomputes(c: opaque) -> i32 {
     let w = wt(c);
     return w!.store.recompute_count();
 }
 
 /// The derived's value — the status line's counts half, byte-for-byte.
-entry fn atom_counts(c: opaque) -> str {
+offer fn atom_counts(c: opaque) -> str {
     let w = wt(c);
     return w!.counts$.get();
 }
 
 /// The DISCOVERED DAG's edges, joined by id — the declared-deps twin's
 /// successor: the DAG is now WHAT THE PROGRAM READS.
-entry fn atom_deps(c: opaque) -> str {
+offer fn atom_deps(c: opaque) -> str {
     let w = wt(c);
     return w!.store.deps_of<str, Derived<str>>(w!.counts$);
 }
 
 /// Write a str atom by name (the str cells: draft, note, last).
-entry fn atom_str_set(c: opaque, name: str, v: str) -> nil {
+offer fn atom_str_set(c: opaque, name: str, v: str) -> nil {
     let w = wt(c);
     if (name == "draft") {
         w!.draft$.set(v);
@@ -160,7 +160,7 @@ entry fn atom_str_set(c: opaque, name: str, v: str) -> nil {
 }
 
 /// Read a str atom by name.
-entry fn atom_str_get(c: opaque, name: str) -> str {
+offer fn atom_str_get(c: opaque, name: str) -> str {
     let w = wt(c);
     if (name == "draft") {
         return w!.draft$.get();
@@ -177,7 +177,7 @@ entry fn atom_str_get(c: opaque, name: str) -> str {
 /// Write the [Todo] atom: items$ := the one-todo list (a FRESH cell
 /// every call — the array lane never equality-skips; two calls with the
 /// same title mark twice).
-entry fn atom_items_set(c: opaque, title: str) -> nil {
+offer fn atom_items_set(c: opaque, title: str) -> nil {
     let w = wt(c);
     let fresh: [Todo] = [];
     fresh.push(Todo { id: 1, title: title, done: false });
@@ -197,7 +197,7 @@ pub struct Probe {
     log: [str]; // the closures' recompute log, drained by probe_pull
 }
 
-entry fn probes_new() -> opaque {
+offer fn probes_new() -> opaque {
     let store = Store::new();
     let items$ = store.source<i64>(0);
     let log: [str] = [];
@@ -228,7 +228,7 @@ fn pt(c: opaque) -> ?Probe {
 
 /// Write the fixture's source (a mark) — the machine's write shape,
 /// fixture-sized.
-entry fn probe_bump(c: opaque, v: i64) -> nil {
+offer fn probe_bump(c: opaque, v: i64) -> nil {
     let p = pt(c);
     p!.items$.set(v);
 }
@@ -237,7 +237,7 @@ entry fn probe_bump(c: opaque, v: i64) -> nil {
 /// topo order — and THIS pull's recompute log handed back joined
 /// ("up|down") and drained. (Named probe_PULL: pull-on-read is the
 /// freshness law, and the flush's old verb may not be spelled.)
-entry fn probe_pull(c: opaque) -> str {
+offer fn probe_pull(c: opaque) -> str {
     let p = pt(c);
     let _ = p!.down$.get();
     let out = "";
@@ -256,13 +256,13 @@ entry fn probe_pull(c: opaque) -> str {
 
 /// The DOWNSTREAM cache's value — freshness made numeric (the
 /// upstream's value, doubled, read through the same pull).
-entry fn probe_lower(c: opaque) -> i64 {
+offer fn probe_lower(c: opaque) -> i64 {
     let p = pt(c);
     return p!.down$.get();
 }
 
 /// The fixture's recompute counter.
-entry fn probe_recomputes(c: opaque) -> i32 {
+offer fn probe_recomputes(c: opaque) -> i32 {
     let p = pt(c);
     return p!.store.recompute_count();
 }
@@ -284,7 +284,7 @@ pub struct CycleProbe {
     a$: Derived<i64>;
 }
 
-entry fn probes_cycle_new() -> opaque {
+offer fn probes_cycle_new() -> opaque {
     let store = Store::new();
     let h: CycleHolder = CycleHolder { };
     let a$ = store.derive(fn (ctx) -> i64 {
@@ -301,7 +301,7 @@ entry fn probes_cycle_new() -> opaque {
     return opaque(p);
 }
 
-entry fn probe_cycle_get(c: opaque) -> i64 {
+offer fn probe_cycle_get(c: opaque) -> i64 {
     let p = opaque::downcast<?CycleProbe>(c)!;
     return p!.a$.get();
 }

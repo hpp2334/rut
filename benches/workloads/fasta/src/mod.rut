@@ -20,6 +20,6 @@ fn fasta(n: i32) -> str {
     return f"{checksum}:{out.len()}";
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     Logger("app").info(f"CHECKSUM {fasta(10000)}");
 }

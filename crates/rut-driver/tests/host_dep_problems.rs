@@ -45,7 +45,7 @@ fn a_host_dep_collection_problem_surfaces_in_the_graph_diags() {
     // only the collection knows the tree disagrees
     let app = Pkg::builder(
         "app",
-        "use myhost::{ ping };\n\nentry fn main() -> bool {\n    return ping();\n}\n",
+        "use myhost::{ ping };\n\noffer fn main() -> bool {\n    return ping();\n}\n",
         Mode::Impl,
     )
     .manifest(Manifest::lib("app", &["myhost"]))
@@ -98,7 +98,7 @@ fn a_coherent_host_dep_stays_quiet() {
     .build();
     let app = Pkg::builder(
         "app",
-        "use myhost::{ ping };\n\nentry fn main() -> bool {\n    return ping();\n}\n",
+        "use myhost::{ ping };\n\noffer fn main() -> bool {\n    return ping();\n}\n",
         Mode::Impl,
     )
     .manifest(Manifest::lib("app", &["myhost"]))

@@ -35,7 +35,7 @@ fn make_cycle() -> ?Node {
     return a;
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("cycle");
     let head = make_cycle();
     log.info(f"head.next alive: {head!.next != nil}");

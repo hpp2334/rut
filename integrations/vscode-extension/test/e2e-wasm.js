@@ -1663,7 +1663,7 @@ async function main() {
         const rootSrc = [
             'mod m;',
             'use m::{ Box2 };',
-            'entry fn main() -> nil {',
+            'offer fn main() -> nil {',
             '    let b: Box2<i32> = m::mk_box(1);',
             '}',
             '',
@@ -2296,7 +2296,7 @@ async function main() {
             const enc = new TextEncoder();
             const files = new Map(
                 Object.entries({
-                    'file:///ws/e2emod/src/mod.rut': 'entry fn main() -> nil {\n}\n',
+                    'file:///ws/e2emod/src/mod.rut': 'offer fn main() -> nil {\n}\n',
                     'file:///ws/e2emod/src/harness/mod.rut': 'pub fn run() -> nil {\n}\n',
                     'file:///ws/e2emod/src/harness/opencode/mod.rut': 'pub fn boot() -> nil {\n}\n',
                     'file:///ws/e2emod/src/util.rut': 'pub fn tag() -> i32 { return 1; }\n',
@@ -2321,7 +2321,7 @@ async function main() {
                 notify: () => {},
             });
             const slotUri = 'file:///ws/e2emod/src/mod.rut';
-            const slotDoc = 'mod \nentry fn main() -> nil {\n}\n';
+            const slotDoc = 'mod \noffer fn main() -> nil {\n}\n';
             const slot = await modRut.complete(slotUri, 0, 4, slotDoc);
             assert.deepStrictEqual(
                 slot.map((i) => i.label),
@@ -2335,7 +2335,7 @@ async function main() {
                 slotUri,
                 0,
                 7,
-                'mod har\nentry fn main() -> nil {\n}\n',
+                'mod har\noffer fn main() -> nil {\n}\n',
             );
             assert.deepStrictEqual(
                 narrowed.map((i) => i.label),

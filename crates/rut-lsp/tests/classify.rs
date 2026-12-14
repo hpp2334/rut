@@ -158,7 +158,7 @@ fn bare_calls_color_their_callee_as_function() {
 #[test]
 fn symbols_outline() {
     let mut s = S::boot();
-    let src = "interface Drawable { fn draw(self, g: Canvas) -> nil; }\nstruct Circle { fn draw(self, g: Canvas) -> nil {} }\nenum Color { Red }\nentry fn main() -> nil {}\n";
+    let src = "interface Drawable { fn draw(self, g: Canvas) -> nil; }\nstruct Circle { fn draw(self, g: Canvas) -> nil {} }\nenum Color { Red }\noffer fn main() -> nil {}\n";
     let a = s.analyze("file:///t/outline.rut", src);
     let syms = a["symbols"].as_array().unwrap();
     let names: Vec<&str> = syms.iter().map(|x| x["name"].as_str().unwrap()).collect();
@@ -187,13 +187,13 @@ fn symbols_selection_stays_inside_range_on_damaged_sources() {
     // diet. Every case below MUST produce diags (else it isn't damaged).
     let mut s = S::boot();
     let damaged = [
-        "// c\nentry fn main( {\n  let x = ;\n",
-        "enum Color { Red,\nentry fn main() -> nil {}\n",
-        "enum Color { Red = , }\nentry fn main() -> nil {}\n",
-        "fn () -> nil {}\nentry fn main() -> nil {}\n",
-        "struct C { pub : i32, }\nentry fn main() -> nil {}\n",
-        "use pkg::{,,};\nentry fn main() -> nil {}\n",
-        "struct { fn m(self) -> nil {} }\nentry fn main() -> nil {}\n",
+        "// c\noffer fn main( {\n  let x = ;\n",
+        "enum Color { Red,\noffer fn main() -> nil {}\n",
+        "enum Color { Red = , }\noffer fn main() -> nil {}\n",
+        "fn () -> nil {}\noffer fn main() -> nil {}\n",
+        "struct C { pub : i32, }\noffer fn main() -> nil {}\n",
+        "use pkg::{,,};\noffer fn main() -> nil {}\n",
+        "struct { fn m(self) -> nil {} }\noffer fn main() -> nil {}\n",
     ];
     let mut walked = 0usize;
     for (i, src) in damaged.iter().enumerate() {
@@ -243,7 +243,7 @@ fn mod_decl_names_classify_as_namespace() {
     // its uses. `pub` rides (its ident never matches the name), and
     // the introducer word itself is token-owned by text.
     let mut s = S::boot();
-    let src = "mod state;\npub mod theme;\nentry fn main() -> nil {}\n";
+    let src = "mod state;\npub mod theme;\noffer fn main() -> nil {}\n";
     let toks = toks_of(&mut s, "file:///t/moddecls.rut", src);
     assert_eq!(types_of(&toks, "state"), vec![t::NAMESPACE]);
     assert_eq!(types_of(&toks, "theme"), vec![t::NAMESPACE]);
@@ -288,7 +288,7 @@ fn colon2_value_paths_classify_by_the_resolution_law() {
     // enum member/static); a lone lowercase seg stays a local read and
     // a property never appears — `.` spells value access
     let mut s = S::boot();
-    let src = "mod layout;\nenum Color { Red }\nentry fn main() -> nil {\n    let a = layout::mk();\n    let b = Color::Red;\n    let c = i32::abs(-1);\n    let d = b;\n}\n";
+    let src = "mod layout;\nenum Color { Red }\noffer fn main() -> nil {\n    let a = layout::mk();\n    let b = Color::Red;\n    let c = i32::abs(-1);\n    let d = b;\n}\n";
     let toks = toks_of(&mut s, "file:///t/colon2.rut", src);
     // the module head — namespace, not a local variable. The DECL's own
     // name classifies the same way: the declared head and the path
@@ -315,7 +315,7 @@ fn a_name_spelled_default_is_an_ordinary_variable() {
     // so the AST pass owns the name: decl and use both classify as
     // plain variables
     let mut s = S::boot();
-    let src = "entry fn main() -> nil {\n    let default = 1;\n    let x = default;\n}\n";
+    let src = "offer fn main() -> nil {\n    let default = 1;\n    let x = default;\n}\n";
     let toks = toks_of(&mut s, "file:///t/default.rut", src);
     assert_eq!(types_of(&toks, "default"), vec![t::VARIABLE, t::VARIABLE]);
 }
@@ -325,13 +325,13 @@ fn use_lines_classify_by_the_capitalization_law() {
     // the use line colors best-effort, without resolution: a path
     // segment reads as its head (lowercase → namespace, capitalized →
     // type), an imported name as the leaf member (capitalized → type,
-    // lowercase → function); `entry` before `fn` is token-owned by text
+    // lowercase → function); `offer` before `fn` is token-owned by text
     let mut s = S::boot();
-    let src = "use ink::{ Logger };\nentry fn main() -> nil {}\n";
+    let src = "use ink::{ Logger };\noffer fn main() -> nil {}\n";
     let toks = toks_of(&mut s, "file:///t/useline.rut", src);
     assert_eq!(types_of(&toks, "ink"), vec![t::NAMESPACE]);
     assert_eq!(types_of(&toks, "Logger"), vec![t::TYPE]);
-    assert_eq!(types_of(&toks, "entry"), vec![t::KEYWORD]);
+    assert_eq!(types_of(&toks, "offer"), vec![t::KEYWORD]);
 
     // a lowercase import colors a function; a keyword-named head stays
     // token-owned (`mod` joins the classifier's keyword set — the text
@@ -348,7 +348,7 @@ fn multi_seg_use_paths_classify_each_lane() {
     // heads (namespace), the brace leaf the import (function when
     // lowercase) — mirroring the corpus's `use http_host::net::{ .. };`
     let mut s = S::boot();
-    let src = "use http_host::net::{ http_send };\nentry fn main() -> nil {}\n";
+    let src = "use http_host::net::{ http_send };\noffer fn main() -> nil {}\n";
     let toks = toks_of(&mut s, "file:///t/multiseg.rut", src);
     assert_eq!(types_of(&toks, "http_host"), vec![t::NAMESPACE]);
     assert_eq!(types_of(&toks, "net"), vec![t::NAMESPACE]);
@@ -392,18 +392,18 @@ fn comments_never_enter_the_token_stream() {
 #[test]
 fn broken_source_still_classifies_and_recovers_symbols() {
     // missing closing brace — the recovery tree simply yields fewer
-    // names; `entry` is token-owned by text now, so like the reserved
+    // names; `offer` is token-owned by text now, so like the reserved
     // words it never drops its struct; the diags name the break and the
     // symbol tree still answers (the recovering entry — the editor law)
     let mut s = S::boot();
-    let src = "// still colored\nentry fn main( {\n  let x = ;\n";
+    let src = "// still colored\noffer fn main( {\n  let x = ;\n";
     let a = s.analyze("file:///t/broken.rut", src);
     assert!(
         !a["diags"].as_array().unwrap().is_empty(),
         "the break is diagnosed"
     );
     let toks = decode_tokens(src, &a);
-    assert_eq!(types_of(&toks, "entry"), vec![t::KEYWORD]);
+    assert_eq!(types_of(&toks, "offer"), vec![t::KEYWORD]);
     assert_eq!(types_of(&toks, "let"), vec![t::KEYWORD]);
     assert_eq!(types_of(&toks, "fn"), vec![t::KEYWORD]);
     // the intact call shape beside the damage still colors (`main` a

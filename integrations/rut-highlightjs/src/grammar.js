@@ -3,7 +3,7 @@
  *
  * Derived from the compiler's own tables (the code is the truth):
  *   - keywords:  `crates/rut-ast/src/parser/mod.rs` `RESERVED_KW`, plus the
- *     contextual words the parser matches by interner text: `entry`,
+ *     contextual words the parser matches by interner text: `offer`,
  *     `host` (a host-package row), `primitive` (core's boot item),
  *     `mod` (the module introducer, item.rs — symmetric with `type`),
  *     `break`/`continue` (stmt.rs), `self`/`Self` (expr.rs, item.rs),
@@ -44,7 +44,7 @@ const KEYWORDS = {
     'static async await is host ' +
     // contextual words — ordinary identifiers elsewhere, keywords in
     // their slots
-    'entry primitive mod break continue self Self super as type',
+    'offer primitive mod break continue self Self super as type',
 
   literal: 'true false nil',
 

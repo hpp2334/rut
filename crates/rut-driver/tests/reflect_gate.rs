@@ -55,7 +55,7 @@ fn vm_for(src: &str) -> rut_vm::interp::Vm {
 
 const GATE_SRC: &str = r#"
 use builtin::reflect::{ Value };
-entry fn main() -> i32 { return 0; }
+offer fn main() -> i32 { return 0; }
 "#;
 
 #[test]
@@ -81,7 +81,7 @@ fn reflect_import_compiles_with_the_flag_declared() {
 fn reflect_qualified_and_module_spellings_gate_alike() {
     let qualified = r#"
 use builtin::reflect::{ Value };
-entry fn main() -> i32 { return 0; }
+offer fn main() -> i32 { return 0; }
 "#;
     let out = graph_of(qualified, false);
     assert!(
@@ -93,7 +93,7 @@ entry fn main() -> i32 { return 0; }
     );
     let module = r#"
 use builtin::{ reflect };
-entry fn main() -> i32 { return 0; }
+offer fn main() -> i32 { return 0; }
 "#;
     let out = graph_of(module, false);
     assert!(
@@ -117,7 +117,7 @@ entry fn main() -> i32 { return 0; }
 fn the_flat_spelling_refuses_at_the_use_line() {
     let src = r#"
 use builtin::{ Value };
-entry fn main() -> i32 { return 0; }
+offer fn main() -> i32 { return 0; }
 "#;
     let out = graph_of(src, false);
     assert_eq!(out.diags.len(), 1, "one diag: {:?}", out.diags);
@@ -150,7 +150,7 @@ fn is_same_type_needs_no_manifest() {
     // compile time, no table read, no declaration
     let src = r#"
 use builtin::{ is_same_type };
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     if (is_same_type<i32, i32>()) { return 1; }
     return 0;
 }
@@ -166,7 +166,7 @@ entry fn main() -> i32 {
 #[test]
 fn qualified_call_heads_gate_like_use_lines() {
     let src = r#"
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let t = builtin::reflect::type_of<i32>();
     return 0;
 }
@@ -187,7 +187,7 @@ entry fn main() -> i32 {
 #[test]
 fn qualified_value_heads_gate_like_use_lines() {
     let src = r#"
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let f = builtin::reflect::type_of;
     return 0;
 }
@@ -209,7 +209,7 @@ entry fn main() -> i32 {
 fn qualified_call_heads_compile_and_answer_with_the_flag() {
     let mut vm = vm_for(
         r#"
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let t = builtin::reflect::type_of<i32>();
     if (t.name() != "i32") { return 1; }
     return 0;
@@ -226,7 +226,7 @@ entry fn main() -> i32 {
 #[test]
 fn the_builtin_namespace_rejects_spellings_outside_core() {
     let src = r#"
-entry fn main() -> u32 {
+offer fn main() -> u32 {
     let x = __builtin_typeof i32;
     return x;
 }
@@ -278,7 +278,7 @@ fn kind_name(v: Value) -> str {
     };
 }
 
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let v = Value::of<Point>(Point::new(7, 9));
     if (kind_name(v) != "struct") { return 1; }
     let t = v.ty();
@@ -324,7 +324,7 @@ pub struct Widget impl Start {
 
 pub enum Color { Red, Green }
 
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let t = type_of<Widget>();
     // field_name(-1) is "" — field 0's name would be "x"
     if (t.field_name(-1) != "") { return 1; }
@@ -360,7 +360,7 @@ fn containers_and_opts_round_trip() {
         r#"
 use builtin::reflect::{ Value, Kind, type_of };
 
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let xs: [i32] = [1, 2, 3];
     let v = Value::of<[i32]>(xs);
     if (v.kind() != Kind::Array) { return 1; }
@@ -398,7 +398,7 @@ const REEXPORT_DEP_SRC: &str = "pub use builtin::reflect::{ Value, type_of };\n"
 const REEXPORT_ROOT_SRC: &str = r#"
 use probe_dep::{ Value, type_of };
 
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let v = Value::of<i32>(5);
     let t = type_of<i32>();
     if (v.get<i32>()! != 5) { return 1; }
@@ -530,7 +530,7 @@ fn reexport_control_dep_without_the_flag_refuses_at_the_dep() {
 /// bind gate reads the flag, the spelling is irrelevant.
 #[test]
 fn the_chained_reexport_refuses_once_at_the_use_line() {
-    let root_src = "use probe_dep::{ Value };\n\nentry fn main() -> i32 { return 0; }\n";
+    let root_src = "use probe_dep::{ Value };\n\noffer fn main() -> i32 { return 0; }\n";
     let out = graph_of_world(reexport_world(root_src, REEXPORT_DEP_SRC, true, false));
     assert_eq!(out.diags.len(), 1, "one diag: {:?}", out.diags);
     assert_eq!(
@@ -548,7 +548,7 @@ fn the_chained_reexport_refuses_once_at_the_use_line() {
     // serves the doors end to end
     let allowed = reexport_world(
         "use probe_dep::{ Value };\n\n\
-         entry fn main() -> i32 {\n\
+         offer fn main() -> i32 {\n\
          \x20   let v = Value::of<i32>(5);\n\
          \x20   if (v.get<i32>()! != 5) { return 1; }\n\
          \x20   return 0;\n\
@@ -627,7 +627,7 @@ fn the_ambient_qualified_spelling_refuses_through_the_tombstone() {
             .build()
     };
     let out = graph_of_world(leak_world(
-        "use thatlib::{ ping };\nentry fn main() -> i32 {\n    let t = thatlib::gated::type_of<i32>();\n    return 0;\n}\n",
+        "use thatlib::{ ping };\noffer fn main() -> i32 {\n    let t = thatlib::gated::type_of<i32>();\n    return 0;\n}\n",
         false,
     ));
     assert_eq!(out.diags.len(), 1, "one diag: {:?}", out.diags);
@@ -643,7 +643,7 @@ fn the_ambient_qualified_spelling_refuses_through_the_tombstone() {
     // compiles clean
     let c = rut_driver::Session::builder()
         .bundle(leak_world(
-            "use thatlib::{ ping };\nentry fn main() -> i32 {\n    let t = thatlib::gated::type_of<i32>();\n    return 0;\n}\n",
+            "use thatlib::{ ping };\noffer fn main() -> i32 {\n    let t = thatlib::gated::type_of<i32>();\n    return 0;\n}\n",
             true,
         ))
         .build()
@@ -695,7 +695,7 @@ fn the_compiled_dep_lane_gates_the_reexport_origin() {
             rut_driver::Pkg::builder(
                 "consumer",
                 "use probe_dep::{ Value, type_of };\n\n\
-                 entry fn go() -> i32 {\n\
+                 offer fn go() -> i32 {\n\
                  \x20   return 0;\n\
                  }\n",
                 Mode::Impl,
@@ -739,7 +739,7 @@ fn the_compiled_dep_lane_gates_the_reexport_origin() {
             rut_driver::Pkg::builder(
                 "consumer",
                 "use probe_dep::{ Value, type_of };\n\n\
-                 entry fn go() -> i32 {\n\
+                 offer fn go() -> i32 {\n\
                  \x20   let v = Value::of<i32>(5);\n\
                  \x20   let t = type_of<i32>();\n\
                  \x20   if (v.get<i32>()! != 5) { return 1; }\n\
@@ -795,7 +795,7 @@ fn reflect_helper(v: i32) -> i32 {
     return v * 2;
 }
 
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     return reflect_helper(21);
 }
 "#;

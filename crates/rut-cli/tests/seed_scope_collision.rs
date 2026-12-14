@@ -55,13 +55,13 @@ fn compile_graph(modules: &[(&str, &str)]) -> rut_ir::program::Program {
     rut_compiler::link::flatten(g.graph.program.expect("program"))
 }
 
-fn run_entry(prog: rut_ir::program::Program, entry: &str) -> i32 {
+fn run_offer(prog: rut_ir::program::Program, offer: &str) -> i32 {
     let mut vm = rut_vm::interp::Vm::builder()
         .program(Rc::new(prog))
         .hosts(rut_vm::interp::HostRegistry::new())
         .build()
         .expect("vm");
-    vm.call(entry, ()).expect("the entry runs")
+    vm.call(offer, ()).expect("the offer runs")
 }
 
 const FUT: &str = "\
@@ -106,7 +106,7 @@ pub fn rewrap<T>(v: T) -> Hold<T> { return wrap(v); }
 const APP: &str = "\
 use fut::{ Held, Hold, wrap };
 use kit::{ passthrough, rewrap };
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     // the mirror-request shape: the app requests the kit's generic with a
     // FUT-scope argument — the request's descriptor closure seeds fut rows
     // into the kit's reseed
@@ -127,7 +127,7 @@ fn a_reseeds_seed_rows_never_move_a_carried_blocks_base() {
     // 7*100 + 5*10 + 9 — every dispatch landed on the row its exports
     // spelled, the kit's own rows and fut's alike
     assert_eq!(
-        run_entry(prog, "main"),
+        run_offer(prog, "main"),
         759,
         "both exports dispatch correctly after the reseed"
     );
@@ -141,7 +141,7 @@ fn the_shared_scope_survives_a_repeat_load() {
     for i in 0..2 {
         let prog = compile_graph(&[("fut", FUT), ("kit", KIT), ("app", APP)]);
         assert_eq!(
-            run_entry(prog, "main"),
+            run_offer(prog, "main"),
             759,
             "load {i}: both exports dispatch correctly after the reseed"
         );

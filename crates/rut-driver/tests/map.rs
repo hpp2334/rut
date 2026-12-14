@@ -274,7 +274,7 @@ fn a_map_literal_rejects_the_shorthand_entry() {
 #[test]
 fn the_literal_lowers_to_one_table_new_and_one_put_per_entry() {
     let out = compile_program(
-        "entry fn main() -> i32 {\n\
+        "offer fn main() -> i32 {\n\
          \x20   let m = map<str, i32>{ \"a\": 1, \"b\": 2 };\n\
          \x20   return m[\"a\"]!;\n\
          }\n",
@@ -304,7 +304,7 @@ fn the_literal_lowers_to_one_table_new_and_one_put_per_entry() {
 #[test]
 fn a_duplicate_key_keeps_its_first_birth_position() {
     let n = run_i32(
-        "entry fn main() -> i32 {\n\
+        "offer fn main() -> i32 {\n\
          \x20   let m = map<str, i32>{ \"a\": 1, \"b\": 2, \"a\": 3 };\n\
          \x20   let order = \"\";\n\
          \x20   let av = 0;\n\
@@ -323,7 +323,7 @@ fn a_duplicate_key_keeps_its_first_birth_position() {
 #[test]
 fn empty_multi_entry_and_duplicate_literals() {
     let n = run_i32(
-        "entry fn main() -> i32 {\n\
+        "offer fn main() -> i32 {\n\
          \x20   let e = map<str, i32>{};\n\
          \x20   let m = map<str, i32>{ \"a\": 1, \"b\": 2, \"a\": 3 };\n\
          \x20   if (e.len() != 0) { return -1; }\n\
@@ -340,7 +340,7 @@ fn a_nested_literal_and_a_literal_in_every_position() {
         "struct Holder { m: map<str, i32>; }\n\
          fn take(m: map<str, i32>) -> i32 { return m[\"a\"]!; }\n\
          fn give() -> map<str, i32> { return map<str, i32>{ \"a\": 9 }; }\n\
-         entry fn main() -> i32 {\n\
+         offer fn main() -> i32 {\n\
          \x20   let nested = map<str, map<str, i32>>{ \"x\": map<str, i32>{ \"y\": 3 } };\n\
          \x20   let h = Holder { m: map<str, i32>{ \"a\": 4 } };\n\
          \x20   return nested[\"x\"]![\"y\"]! + h.m[\"a\"]! + take(map<str, i32>{ \"a\": 5 }) + give()[\"a\"]!;\n\
@@ -355,7 +355,7 @@ fn an_alias_head_literal_and_an_alias_data_literal() {
         "type Ages = map<str, i32>;\n\
          struct Point { x: i32; }\n\
          type Pt = Point;\n\
-         entry fn main() -> i32 {\n\
+         offer fn main() -> i32 {\n\
          \x20   const ages: Ages = Ages{ \"a\": 4 };\n\
          \x20   let p = Pt{ x: 6 };\n\
          \x20   return ages[\"a\"]! + p.x;\n\
@@ -370,7 +370,7 @@ fn an_imported_alias_key_is_a_value_use_inside_a_closure() {
         "mod kinds;\n\
          use kinds::{ Ages };\n\
          type Local = map<str, i32>;\n\
-         entry fn main() -> i32 {\n\
+         offer fn main() -> i32 {\n\
          \x20   let k = \"a\";\n\
          \x20   let imported = fn () -> Ages { return Ages{ k: 1 }; };\n\
          \x20   let local = fn () -> Local { return Local{ k: 2 }; };\n\
@@ -386,7 +386,7 @@ fn an_imported_alias_key_is_a_value_use_inside_a_closure() {
 fn an_alias_key_is_a_value_use_inside_a_closure() {
     let n = run_i32(
         "type Ages = map<str, i32>;\n\
-         entry fn main() -> i32 {\n\
+         offer fn main() -> i32 {\n\
          \x20   let k = \"a\";\n\
          \x20   let mk = fn () -> Ages { return Ages{ k: 1 }; };\n\
          \x20   return mk()[k]!;\n\
@@ -398,7 +398,7 @@ fn an_alias_key_is_a_value_use_inside_a_closure() {
 #[test]
 fn a_bare_name_map_key_is_a_value_use() {
     let n = run_i32(
-        "entry fn main() -> i32 {\n\
+        "offer fn main() -> i32 {\n\
          \x20   let k = \"a\";\n\
          \x20   let m = map<str, i32>{ k: 1 };\n\
          \x20   return m[k]!;\n\
@@ -412,7 +412,7 @@ fn a_bare_name_map_key_is_a_value_use() {
 #[test]
 fn put_get_has_remove_len_replace_and_miss() {
     let n = run_i32(
-        "entry fn main() -> i32 {\n\
+        "offer fn main() -> i32 {\n\
          \x20   let m = map<str, i32>::with_capacity(4);\n\
          \x20   if (!m.put(\"a\", 1)) { return -1; }\n\
          \x20   if (m.put(\"a\", 2)) { return -2; }\n\
@@ -433,7 +433,7 @@ fn put_get_has_remove_len_replace_and_miss() {
 #[test]
 fn map_new_is_the_empty_table() {
     let n = run_i32(
-        "entry fn main() -> i32 {\n\
+        "offer fn main() -> i32 {\n\
          \x20   let m: map<i32, i32> = map<i32, i32>::new();\n\
          \x20   return m.len();\n\
          }\n",
@@ -475,7 +475,7 @@ fn the_static_head_names_the_seven_members_on_a_miss() {
 #[test]
 fn index_insert_replace_and_read() {
     let n = run_i32(
-        "entry fn main() -> i32 {\n\
+        "offer fn main() -> i32 {\n\
          \x20   let m = map<str, i32>{};\n\
          \x20   m[\"a\"] = 1;\n\
          \x20   m[\"a\"] = 7;\n\
@@ -506,7 +506,7 @@ fn an_index_write_checks_the_key_and_the_value() {
 #[test]
 fn a_missing_index_read_is_nil() {
     let n = run_i32(
-        "entry fn main() -> i32 {\n\
+        "offer fn main() -> i32 {\n\
          \x20   let m = map<str, i32>{};\n\
          \x20   let x: ?i32 = m[\"a\"];\n\
          \x20   if (x == nil) { return 1; }\n\
@@ -519,7 +519,7 @@ fn a_missing_index_read_is_nil() {
 #[test]
 fn compound_assignment_reads_asserts_and_restores_the_box() {
     let n = run_i32(
-        "entry fn main() -> i32 {\n\
+        "offer fn main() -> i32 {\n\
          \x20   let m = map<str, i32>{ \"a\": 4 };\n\
          \x20   m[\"a\"] += 3;\n\
          \x20   m[\"a\"] *= 2;\n\
@@ -532,7 +532,7 @@ fn compound_assignment_reads_asserts_and_restores_the_box() {
 #[test]
 fn compound_on_a_missing_key_traps_nil_deref() {
     let t = run_trap(
-        "entry fn main() -> i32 {\n\
+        "offer fn main() -> i32 {\n\
          \x20   let m = map<str, i32>{};\n\
          \x20   m[\"a\"] += 1;\n\
          \x20   return 0;\n\
@@ -573,7 +573,7 @@ fn a_poison_map_leaf_is_quiet() {
 #[test]
 fn the_unit_map_stores_keys_only() {
     let n = run_i32(
-        "entry fn main() -> i32 {\n\
+        "offer fn main() -> i32 {\n\
          \x20   let seen = map<str, nil>{ \"a\": nil, \"b\": nil };\n\
          \x20   seen[\"c\"] = nil;\n\
          \x20   if (!seen.has(\"a\")) { return -1; }\n\
@@ -591,7 +591,7 @@ fn the_unit_map_stores_keys_only() {
 #[test]
 fn every_admitted_key_lane_round_trips() {
     let n = run_i32(
-        "entry fn main() -> i32 {\n\
+        "offer fn main() -> i32 {\n\
          \x20   let i = map<i64, i32>{ 7: 3 };\n\
          \x20   let u = map<u64, i32>{ 7: 4 };\n\
          \x20   let b = map<bool, i32>{ true: 5 };\n\
@@ -606,7 +606,7 @@ fn every_admitted_key_lane_round_trips() {
 fn a_bytes_key_matches_a_view_key_by_content() {
     let n = run_i32(
         "use builtin::{ encode_utf8 };\n\
-         entry fn main() -> i32 {\n\
+         offer fn main() -> i32 {\n\
          \x20   let b = encode_utf8(\"alpha\");\n\
          \x20   let m = map<bytes, i32>{ b: 7 };\n\
          \x20   let w = b.slice(0, 5);\n\
@@ -619,7 +619,7 @@ fn a_bytes_key_matches_a_view_key_by_content() {
 #[test]
 fn a_str_key_matches_a_view_key_by_content() {
     let n = run_i32(
-        "entry fn main() -> i32 {\n\
+        "offer fn main() -> i32 {\n\
          \x20   let m = map<str, i32>{ \"lph\": 8 };\n\
          \x20   let w = \"alpha\".slice(1, 4);\n\
          \x20   return m[w]!;\n\
@@ -632,7 +632,7 @@ fn a_str_key_matches_a_view_key_by_content() {
 fn prim_and_ref_values_alias_by_the_optional_box() {
     let n = run_i32(
         "struct Box { n: i32; }\n\
-         entry fn main() -> i32 {\n\
+         offer fn main() -> i32 {\n\
          \x20   let m = map<str, Box>{};\n\
          \x20   m[\"a\"] = Box { n: 1 };\n\
          \x20   let first = m[\"a\"]!;\n\
@@ -658,7 +658,7 @@ fn primitive_values_round_trip_through_the_raw_store() {
     // elements are raw payloads. The checksum derives from the values,
     // so a wrong tag or payload width cannot pass.
     let n = run_i32(
-        "entry fn main() -> i32 {\n\
+        "offer fn main() -> i32 {\n\
          \x20   let m: map<i32, i64> = map<i32, i64>::new();\n\
          \x20   for (let i = 0; i < 1000; i += 1) {\n\
          \x20       let _ = m.put(i, (i as i64).wrapping_mul(1000003i64));\n\
@@ -703,7 +703,7 @@ fn primitive_values_round_trip_through_the_raw_store() {
 #[test]
 fn iteration_yields_the_pair_in_birth_order() {
     let n = run_i32(
-        "entry fn main() -> i32 {\n\
+        "offer fn main() -> i32 {\n\
          \x20   let m = map<str, i32>{ \"b\": 1, \"a\": 2, \"c\": 3 };\n\
          \x20   let order = \"\";\n\
          \x20   let total = 0;\n\
@@ -721,7 +721,7 @@ fn iteration_yields_the_pair_in_birth_order() {
 #[test]
 fn a_plain_binder_binds_the_tuple() {
     let n = run_i32(
-        "entry fn main() -> i32 {\n\
+        "offer fn main() -> i32 {\n\
          \x20   let m = map<str, i32>{ \"a\": 4, \"bb\": 5 };\n\
          \x20   let t = 0;\n\
          \x20   for (const p of m) { t += p.0.len() + p.1; }\n\
@@ -734,7 +734,7 @@ fn a_plain_binder_binds_the_tuple() {
 #[test]
 fn the_loop_snapshot_ignores_body_mutation() {
     let n = run_i32(
-        "entry fn main() -> i32 {\n\
+        "offer fn main() -> i32 {\n\
          \x20   let m = map<str, i32>{ \"a\": 1, \"b\": 2 };\n\
          \x20   let total = 0;\n\
          \x20   for (const (k, v) of m) {\n\
@@ -766,7 +766,7 @@ fn a_for_of_destructure_checks_arity() {
 #[test]
 fn a_non_map_destructured_loop_binds_every_name() {
     let n = run_i32(
-        "entry fn main() -> i32 {\n\
+        "offer fn main() -> i32 {\n\
          \x20   let xs: [(i32, i32)] = [(1, 2), (3, 4)];\n\
          \x20   let t = 0;\n\
          \x20   for (const (a, b) of xs) { t += a * 10 + b; }\n\
@@ -788,7 +788,7 @@ fn map_in_a_generic_fn_class_and_alias() {
          \x20   m[k] = 1;\n\
          \x20   return m;\n\
          }\n\
-         entry fn main() -> i32 {\n\
+         offer fn main() -> i32 {\n\
          \x20   let b = Bag<i32> { m: map<i32, i32>{ 4: 2 } };\n\
          \x20   let g = one<i32>(7);\n\
          \x20   let a: Ages = Ages{ \"x\": 3 };\n\
@@ -802,7 +802,7 @@ fn map_in_a_generic_fn_class_and_alias() {
 fn the_type_question_and_the_erasure_lanes_see_the_map() {
     let n = run_i32(
         "use builtin::{ is_same_type };\n\
-         entry fn main() -> i32 {\n\
+         offer fn main() -> i32 {\n\
          \x20   let m = map<str, i32>{ \"a\": 7 };\n\
          \x20   if (!is_same_type<map<str, i32>, map<str, i32>>()) { return -1; }\n\
          \x20   if (is_same_type<map<str, i32>, map<i32, i32>>()) { return -2; }\n\
@@ -816,7 +816,7 @@ fn the_type_question_and_the_erasure_lanes_see_the_map() {
 
 #[test]
 fn maps_release_every_cell() {
-    let src = "entry fn main() -> i32 {\n\
+    let src = "offer fn main() -> i32 {\n\
                \x20   let m = map<str, str>{ \"a\": \"one\", \"b\": \"two\" };\n\
                \x20   m[\"a\"] = \"three\";\n\
                \x20   let held = m[\"a\"]!;\n\

@@ -148,7 +148,7 @@ async fn work(log: opaque, n: u32) -> nil {
     logger_log(log, 2, "end");
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let log = create_logger("t");
     launch_future(work(log, 7));
 }
@@ -175,7 +175,7 @@ async fn tick(log: opaque) -> nil {
     logger_log(log, 2, "done");
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let log = create_logger("t");
     launch_future(tick(log));
 }
@@ -208,7 +208,7 @@ async fn outer(log: opaque) -> nil {
     logger_log(log, 2, "outer:done");
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let log = create_logger("t");
     launch_future(outer(log));
 }
@@ -252,7 +252,7 @@ async fn killer(log: opaque, h: LaunchedFutureHandle<nil>) -> nil {
     if (ok2) { logger_log(log, 2, "killer:twice"); } else { logger_log(log, 2, "killer:second-false"); }
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let log = create_logger("t");
     let v = launch_future(victim(log));
     launch_future(killer(log, v));
@@ -323,7 +323,7 @@ async fn killer(log: opaque, h: LaunchedFutureHandle<nil>) -> nil {{
     if (ok2) {{ logger_log(log, 2, "killer:twice"); }} else {{ logger_log(log, 2, "killer:second-false"); }}
 }}
 
-entry fn main() -> nil {{
+offer fn main() -> nil {{
     let log = create_logger("t");
     let v = launch_future(victim(log));
     launch_future(killer(log, v));
@@ -365,7 +365,7 @@ async fn killer(log: opaque, h: LaunchedFutureHandle<nil>) -> nil {{
     if (ok) {{ logger_log(log, 2, "killer:aborted"); }} else {{ logger_log(log, 2, "killer:late"); }}
 }}
 
-entry fn main() -> nil {{
+offer fn main() -> nil {{
     let log = create_logger("t");
     let v = launch_future(victim(log));
     launch_future(killer(log, v));
@@ -407,7 +407,7 @@ async fn job(log: opaque) -> nil {
     logger_log(log, 2, "body-ran");
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let log = create_logger("t");
     let h: LaunchedFutureHandle<nil> = launch_future(job(log));
     let ok = h.abort();
@@ -450,7 +450,7 @@ async fn job() -> nil {
     await sleep(3);
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     launch_future(job());
 }
 "#;
@@ -533,7 +533,7 @@ async fn killer(log: opaque, h: LaunchedFutureHandle<nil>) -> nil {
     if (ok) { logger_log(log, 2, "aborted-the-parked"); }
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let log = create_logger("t");
     let h = launch_future(parker(log));
     launch_future(killer(log, h));
@@ -566,7 +566,7 @@ async fn work(log: opaque) -> nil {
     logger_log(log, 2, "ran");
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let log = create_logger("t");
     launch_future(work(log));
 }
@@ -603,7 +603,7 @@ async fn work(log: opaque, seed: i32) -> nil {
     logger_log(log, 2, f"r={r.v}");
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let log = create_logger("cap");
     launch_future(work(log, 1));
 }
@@ -647,7 +647,7 @@ async fn go(log: opaque) -> nil {
     logger_log(log, 2, f"fetched {v}");
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let log = create_logger("kit");
     launch_future(go(log));
 }

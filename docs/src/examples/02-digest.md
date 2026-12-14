@@ -54,7 +54,7 @@ fuel used: 1014105 of Some(50000000)
 
 `mod.rut` runs on hex literals, `u32`/`u64`, the wrapping family,
 and signedness-correct shifts. CRC-32 is the compact showcase —
-table-free, bitwise, and exactly the textbook loop. The entry is pure
+table-free, bitwise, and exactly the textbook loop. The offer surface is pure
 rut — no host, no manifest — so it runs on its own, here checked
 against the algorithm's canonical test value:
 
@@ -62,7 +62,7 @@ against the algorithm's canonical test value:
 use builtin::{ encode_utf8 };
 use ink::{ Logger };
 
-entry fn crc32(data: bytes) -> u32 {
+offer fn crc32(data: bytes) -> u32 {
     let crc: u32 = 0xFFFFFFFFu32;
     for (let b of data) {
         crc = crc ^ b as u32;
@@ -77,7 +77,7 @@ entry fn crc32(data: bytes) -> u32 {
     return crc ^ 0xFFFFFFFFu32;
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("crc");
     let vector = encode_utf8("123456789");   // the canonical CRC-32 test vector
     log.info(f"crc32(vector) = {crc32(vector)} — check value 0xCBF43926: {crc32(vector) == 0xCBF43926u32}");
@@ -97,7 +97,7 @@ showing how far the primitive surface alone goes.
 ### `bytes` crosses directly; `opaque` appears exactly once
 
 Byte payloads need no wrapper — `bytes` is in the crossing set, so
-`entry fn hex_enc(data: bytes) -> str` takes a host byte slice
+`offer fn hex_enc(data: bytes) -> str` takes a host byte slice
 head-on ([primitive types](../reference/primitive-types.md)). The one
 erasure in the file is the JSON tree's child slots: enums carry no data,
 so the tree is a tagged union by hand, and this example **chooses** to
@@ -164,7 +164,7 @@ struct Json impl JsonSerialize {
 }
 ```
 
-The entry surface then hands the tree to `encode_json` and flattens
+The offer surface then hands the tree to `encode_json` and flattens
 the `(str, err)` pair it answers. The decode half stays a private
 cursor parser (strings iterate as codepoints, so the source is split
 once into single-char strings and walked by index) — and every decode

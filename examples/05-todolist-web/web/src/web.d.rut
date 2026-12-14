@@ -9,9 +9,9 @@
 //
 // The closure law: closures never cross. Listeners register
 // by id (`ui_listen` returns one) and every asynchronous fact re-enters
-// rut through the ONE entry fn the app declares:
+// rut through the ONE offer fn the app declares:
 //
-//   entry fn on_event(c: opaque, kind: i32, subject: str, detail: str);
+//   offer fn on_event(c: opaque, kind: i32, subject: str, detail: str);
 //     c       = the app container — the ONE opaque `main` returned at
 //               boot; the pump re-passes it on every turn (phase 2's
 //               shape — rut has no mutable

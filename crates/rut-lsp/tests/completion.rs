@@ -360,7 +360,7 @@ fn member_completion_gates_by_the_same_package_dial() {
          pub fn tap(self) -> i32 { return 0; }\nfn quiet(self) -> i32 { return 1; }\n}\n\
          pub fn mk() -> Token { return nil; }\n",
     );
-    let leaf = "entry fn main() -> nil {\n}\n";
+    let leaf = "offer fn main() -> nil {\n}\n";
 
     // the root (outside `imp`'s subtree): the private and pub(super)
     // rows hide, pub + pub(pkg) pass
@@ -458,11 +458,11 @@ fn type_head_completion_keeps_enum_variants_and_own_statics() {
         "",
         "pub enum Hue { Red, Blue }\n",
     );
-    let src = "use paint::{ Hue };\nentry fn main() -> nil {\n    let h = Hue::\n}\n";
+    let src = "use paint::{ Hue };\noffer fn main() -> nil {\n    let h = Hue::\n}\n";
     let items = s.complete_at("file:///t/main.rut", src, "Hue::", 1);
     let ls = labels(&items);
     assert!(ls.contains(&"Red") && ls.contains(&"Blue"), "{ls:?}");
-    let src = "struct K {\nstatic inner: i32;\n}\nentry fn main() -> nil {\n    let k = K::\n}\n";
+    let src = "struct K {\nstatic inner: i32;\n}\noffer fn main() -> nil {\n    let k = K::\n}\n";
     let items = s.complete_at("file:///t/main.rut", src, "K::", 1);
     assert!(
         offers(&items, "inner"),
@@ -475,8 +475,8 @@ fn type_head_completion_keeps_enum_variants_and_own_statics() {
 #[test]
 fn bare_completion_has_the_keyword_table_and_decls() {
     let mut s = S::boot();
-    let src = "interface Shape {\nfn area(self) -> f64;\n}\nentry fn main() -> nil { }\n";
-    let items = s.complete_at("file:///t/main.rut", src, "entry fn main() -> nil { }", 1);
+    let src = "interface Shape {\nfn area(self) -> f64;\n}\noffer fn main() -> nil { }\n";
+    let items = s.complete_at("file:///t/main.rut", src, "offer fn main() -> nil { }", 1);
     let ls = labels(&items);
     // the final keyword table — the current spellings, no retired ones
     for kw in ["interface", "async", "use", "let", "fn"] {
@@ -514,8 +514,8 @@ fn bare_completion_gates_core_pub_names() {
     // primitive items are ambient by kind and stay ungated.
     let mut s = S::boot();
 
-    let bare = "entry fn main() -> nil { }\n";
-    let items = s.complete_at("file:///t/main.rut", bare, "entry fn main() -> nil { }", 1);
+    let bare = "offer fn main() -> nil { }\n";
+    let items = s.complete_at("file:///t/main.rut", bare, "offer fn main() -> nil { }", 1);
     let ls = labels(&items);
     for absent in ["StackTrace", "DisposalContext", "Weak", "panic"] {
         assert!(
@@ -562,8 +562,8 @@ fn a_foreign_dep_fn_rides_only_the_import_tier_until_used() {
     let uri = "file:///t/main.rut";
     let items = s.complete_at(
         uri,
-        "entry fn main() -> nil { }\n",
-        "entry fn main() -> nil { }",
+        "offer fn main() -> nil { }\n",
+        "offer fn main() -> nil { }",
         1,
     );
     assert!(
@@ -579,8 +579,8 @@ fn a_foreign_dep_fn_rides_only_the_import_tier_until_used() {
     // after the `use`: a plain bare item, no re-offer
     let items = s.complete_at(
         uri,
-        "use gadgets::{ tag };\nentry fn main() -> nil { }\n",
-        "entry fn main() -> nil { }",
+        "use gadgets::{ tag };\noffer fn main() -> nil { }\n",
+        "offer fn main() -> nil { }",
         1,
     );
     let plain = item(&items, "tag");
@@ -613,8 +613,8 @@ fn a_transitive_only_dep_never_auto_imports() {
     );
     let items = s.complete_at(
         "file:///t/main.rut",
-        "entry fn main() -> nil { }\n",
-        "entry fn main() -> nil { }",
+        "offer fn main() -> nil { }\n",
+        "offer fn main() -> nil { }",
         1,
     );
     assert!(
@@ -697,8 +697,8 @@ fn a_name_reachable_two_ways_offers_exactly_one_item() {
     );
     let items = s.complete_at(
         "file:///t/main.rut",
-        "use gadgets::{ tag };\nentry fn main() -> nil { }\n",
-        "entry fn main() -> nil { }",
+        "use gadgets::{ tag };\noffer fn main() -> nil { }\n",
+        "offer fn main() -> nil { }",
         1,
     );
     let hits: Vec<&Value> = items.iter().filter(|c| c["label"] == "tag").collect();
@@ -998,7 +998,7 @@ fn position_path_completion_offers_the_module_members_by_tier() {
         s.index_mod_at(uri, "gadgets", "", src);
     };
 
-    let doc = "mod layout;\nmod secret;\nentry fn main() -> nil {\n    let c: layout.\n}\n";
+    let doc = "mod layout;\nmod secret;\noffer fn main() -> nil {\n    let c: layout.\n}\n";
     stamp(&mut s, doc);
     let items = s.complete_at(uri, doc, "let c: layout.", 1);
     let ls = labels(&items);
@@ -1017,14 +1017,14 @@ fn position_path_completion_offers_the_module_members_by_tier() {
     );
 
     // the `::` spelling rides the same tier (the plan's letter)
-    let doc = "mod layout;\nmod secret;\nentry fn main() -> nil {\n    let c: layout::\n}\n";
+    let doc = "mod layout;\nmod secret;\noffer fn main() -> nil {\n    let c: layout::\n}\n";
     stamp(&mut s, doc);
     let items = s.complete_at(uri, doc, "let c: layout::", 1);
     assert!(offers(&items, "Column"), "{:?}", labels(&items));
 
     // a child module's own file: `secret`'s members from the root —
     // pub yes, private no
-    let doc = "mod layout;\nmod secret;\nentry fn main() -> nil {\n    let f: secret.\n}\n";
+    let doc = "mod layout;\nmod secret;\noffer fn main() -> nil {\n    let f: secret.\n}\n";
     stamp(&mut s, doc);
     let items = s.complete_at(uri, doc, "let f: secret.", 1);
     let ls = labels(&items);
@@ -1036,7 +1036,7 @@ fn position_path_completion_offers_the_module_members_by_tier() {
 
     // the own-pkg head names the root module: `gadgets.` from the
     // root offers the root's own surface + children
-    let doc = "mod layout;\nmod secret;\npub fn root_fn() -> i32 { return 9; }\nentry fn main() -> nil {\n    let t: gadgets.\n}\n";
+    let doc = "mod layout;\nmod secret;\npub fn root_fn() -> i32 { return 9; }\noffer fn main() -> nil {\n    let t: gadgets.\n}\n";
     stamp(&mut s, doc);
     let items = s.complete_at(uri, doc, "let t: gadgets.", 1);
     let ls = labels(&items);
@@ -1047,7 +1047,7 @@ fn position_path_completion_offers_the_module_members_by_tier() {
     // mounted tree: a sibling via the parent scope, the pkg head
     // reaching the root's decls
     let grid_uri = "file:///t/grid.rut";
-    let grid_doc = "pub struct Cell {\n    x: i32;\n}\nentry fn main() -> nil {\n    let c: layout.Column\n}\n";
+    let grid_doc = "pub struct Cell {\n    x: i32;\n}\noffer fn main() -> nil {\n    let c: layout.Column\n}\n";
     s.index_mod_at(grid_uri, "gadgets", "layout/grid", grid_doc);
     let items = s.complete_at(grid_uri, grid_doc, "let c: layout.", 1);
     let ls = labels(&items);
@@ -1057,7 +1057,7 @@ fn position_path_completion_offers_the_module_members_by_tier() {
     );
     // grid is a descendant of layout: layout's PRIVATES are visible
     // (the declaring module + descendants law)
-    let grid_doc = "pub struct Cell {\n    x: i32;\n}\nentry fn main() -> nil {\n    let f: layout.internal\n}\n";
+    let grid_doc = "pub struct Cell {\n    x: i32;\n}\noffer fn main() -> nil {\n    let f: layout.internal\n}\n";
     s.index_mod_at(grid_uri, "gadgets", "layout/grid", grid_doc);
     let items = s.complete_at(grid_uri, grid_doc, "let f: layout.", 1);
     let ls = labels(&items);
@@ -1070,7 +1070,7 @@ fn position_path_completion_offers_the_module_members_by_tier() {
     // a plain type receiver falls through to the member tier (empty
     // for an unknown receiver — never wrong names)
     let flat_uri = "file:///t/flat.rut";
-    let flat = "mod layout;\nmod secret;\nentry fn main() -> nil {\n    let c: layout.\n}\n";
+    let flat = "mod layout;\nmod secret;\noffer fn main() -> nil {\n    let c: layout.\n}\n";
     let items = s.complete_at(flat_uri, flat, "let c: layout.", 1);
     let ls = labels(&items);
     assert!(!ls.contains(&"Column"), "no doc mods, no mod tier: {ls:?}");
@@ -1096,7 +1096,7 @@ fn the_use_path_tier_answers_an_own_package_head() {
     // the open document IS the gadgets root (the stamp the index lane
     // laid down keys the own lane; the doc carries the use it types)
     let doc =
-        "pub mod layout;\npub mod secret;\nuse gadgets::layout::\nentry fn main() -> nil {\n}\n";
+        "pub mod layout;\npub mod secret;\nuse gadgets::layout::\noffer fn main() -> nil {\n}\n";
     s.index_mod_at(uri, "gadgets", "", doc);
     let items = s.complete_at(uri, doc, "use gadgets::layout::", 1);
     let ls = labels(&items);
@@ -1113,7 +1113,7 @@ fn the_use_path_tier_answers_an_own_package_head() {
 
     // the bare own-pkg head: the doc's own rows are the scope (the
     // freshness law) — the declared children offer
-    let doc = "pub mod layout;\npub mod secret;\nuse gadgets::\nentry fn main() -> nil {\n}\n";
+    let doc = "pub mod layout;\npub mod secret;\nuse gadgets::\noffer fn main() -> nil {\n}\n";
     s.index_mod_at(uri, "gadgets", "", doc);
     let items = s.complete_at(uri, doc, "use gadgets::", 1);
     let ls = labels(&items);
@@ -1122,7 +1122,7 @@ fn the_use_path_tier_answers_an_own_package_head() {
 
     // an own mod edge head — `use layout::⏐` from the root walks the
     // ancestor spelling to the same tier
-    let doc = "pub mod layout;\nuse layout::\nentry fn main() -> nil {\n}\n";
+    let doc = "pub mod layout;\nuse layout::\noffer fn main() -> nil {\n}\n";
     s.index_mod_at(uri, "gadgets", "", doc);
     let items = s.complete_at(uri, doc, "use layout::", 1);
     let ls = labels(&items);
@@ -1188,14 +1188,14 @@ fn colon2_completion_lists_the_enum_members() {
     // not a receiver dot; the typed prefix filters the member list
     let mut s = S::boot();
     let uri = "file:///t/main.rut";
-    let src = "enum Color { Red, Green }\nentry fn main() -> nil {\n    let c = Color::\n}\n";
+    let src = "enum Color { Red, Green }\noffer fn main() -> nil {\n    let c = Color::\n}\n";
     let items = s.complete_at(uri, src, "Color::", 1);
     let ls = labels(&items);
     assert!(ls.contains(&"Red"), "{ls:?}");
     assert!(ls.contains(&"Green"), "{ls:?}");
     let red = item(&items, "Red");
     assert_eq!(red["kind"], k::ENUM_MEMBER, "{}", red);
-    let src = "enum Color { Red, Green }\nentry fn main() -> nil {\n    let c = Color::R\n}\n";
+    let src = "enum Color { Red, Green }\noffer fn main() -> nil {\n    let c = Color::R\n}\n";
     let items = s.complete_at(uri, src, "Color::R", 1);
     let ls = labels(&items);
     assert!(ls.contains(&"Red"), "{ls:?}");
@@ -1216,7 +1216,7 @@ fn colon2_completion_lists_the_dep_module_statics() {
         "pub use strbuild_host::{ LIMIT };\npub fn deg(x: f64) -> f64 { return x; }\n",
     );
     let uri = "file:///t/main.rut";
-    let src = "use gadgets::{ math };\nentry fn main() -> nil {\n    let x = math::\n}\n";
+    let src = "use gadgets::{ math };\noffer fn main() -> nil {\n    let x = math::\n}\n";
     let items = s.complete_at(uri, src, "math::", 1);
     let ls = labels(&items);
     assert!(ls.contains(&"deg"), "the module's fns complete: {ls:?}");
@@ -1242,7 +1242,7 @@ fn colon2_completion_lists_the_type_head_associated_fns() {
     // (the owner string IS the type's name); instance fields stay
     // OFF — they ride a receiver dot, never `::`
     let mut s = S::boot();
-    let src = "struct Counter {\nn: i32;\npub static COUNT: i32;\n\nfn bump(self) -> i32 { return self.n; }\nfn mk() -> Counter { return Counter { n: 0 }; }\n}\nentry fn main() -> nil {\n    let c = Counter::\n}\n";
+    let src = "struct Counter {\nn: i32;\npub static COUNT: i32;\n\nfn bump(self) -> i32 { return self.n; }\nfn mk() -> Counter { return Counter { n: 0 }; }\n}\noffer fn main() -> nil {\n    let c = Counter::\n}\n";
     let items = s.complete_at("file:///t/main.rut", src, "Counter::", 1);
     let ls = labels(&items);
     assert!(ls.contains(&"bump"), "{ls:?}");
@@ -1262,7 +1262,7 @@ fn colon2_static_gate_rides_the_modifier_flag_not_the_render() {
     // prefix string-match on the rendered slice — an odd spelling can
     // no longer hide a static
     let mut s = S::boot();
-    let src = "struct Counter {\npub  static COUNT: i32;\nstatic OTHER: i32;\n}\nentry fn main() -> nil {\n    let c = Counter::\n}\n";
+    let src = "struct Counter {\npub  static COUNT: i32;\nstatic OTHER: i32;\n}\noffer fn main() -> nil {\n    let c = Counter::\n}\n";
     let items = s.complete_at("file:///t/main.rut", src, "Counter::", 1);
     let ls = labels(&items);
     assert!(
@@ -1283,13 +1283,13 @@ fn colon2_interface_head_and_deeper_walks_offer_nothing() {
     // not a namespace: nothing descends past a member
     let mut s = S::boot();
     let uri = "file:///t/main.rut";
-    let src = "interface Greeter {\nfn greet(self) -> nil;\n}\nentry fn main() -> nil {\n    let g = Greeter::\n}\n";
+    let src = "interface Greeter {\nfn greet(self) -> nil;\n}\noffer fn main() -> nil {\n    let g = Greeter::\n}\n";
     let items = s.complete_at(uri, src, "Greeter::", 1);
     assert!(items.is_empty(), "{:?}", labels(&items));
-    let src = "enum Color { Red, Green }\nentry fn main() -> nil {\n    let c = Color::X\n}\n";
+    let src = "enum Color { Red, Green }\noffer fn main() -> nil {\n    let c = Color::X\n}\n";
     let items = s.complete_at(uri, src, "Color::X", 1);
     assert!(items.is_empty(), "{:?}", labels(&items));
-    let src = "enum Color { Red, Green }\nentry fn main() -> nil {\n    let c = Color::Red::\n}\n";
+    let src = "enum Color { Red, Green }\noffer fn main() -> nil {\n    let c = Color::Red::\n}\n";
     let items = s.complete_at(uri, src, "Color::Red::", 1);
     assert!(items.is_empty(), "{:?}", labels(&items));
 }
@@ -1332,7 +1332,7 @@ fn the_type_tier_answers_the_bare_colon_boundary() {
     // `let c: ⏐` — the lone colon: the full tier, the doc's own types
     // included, never keywords or fns
     let mut s = S::boot();
-    let src = "enum Color { Red }\nentry fn main() -> nil {\n    let c: \n}\n";
+    let src = "enum Color { Red }\noffer fn main() -> nil {\n    let c: \n}\n";
     let items = s.complete_at("file:///t/main.rut", src, "let c:", 1);
     let ls = labels(&items);
     for want in ["bool", "str", "f64", "i32", "nil"] {
@@ -1352,7 +1352,7 @@ fn type_completion_details_are_the_verbatim_heads() {
     // the detail label rides the row's verbatim `head` — the keyword,
     // the spelled modifiers and the generics exactly as written
     let mut s = S::boot();
-    let src = "pub struct Stack<T> {\nitems: [T];\n}\nenum Color { Red, Green }\nentry fn main() -> nil { let s: \n}\n";
+    let src = "pub struct Stack<T> {\nitems: [T];\n}\nenum Color { Red, Green }\noffer fn main() -> nil { let s: \n}\n";
     let items = s.complete_at("file:///t/main.rut", src, "let s:", 1);
     let stack = item(&items, "Stack");
     assert_eq!(stack["detail"], "pub struct Stack<T>", "{}", stack);
@@ -1400,7 +1400,7 @@ fn the_type_tier_enumerates_exactly_the_primitive_table() {
     // the tier's primitive rows ARE the parser's one PRIMITIVE_TYS
     // table — never a duplicated, drifting list
     let mut s = S::boot();
-    let src = "entry fn main() -> nil {\n    let c: \n}\n";
+    let src = "offer fn main() -> nil {\n    let c: \n}\n";
     let items = s.complete_at("file:///t/main.rut", src, "let c:", 1);
     let mut got: Vec<&str> = labels(&items)
         .into_iter()
@@ -1420,7 +1420,7 @@ fn the_type_tier_offers_the_ambient_and_imported_foreign_types() {
     // `use` names it
     let mut s = S::boot();
     let uri = "file:///t/main.rut";
-    let bare = "entry fn main() -> nil {\n    let e: \n}\n";
+    let bare = "offer fn main() -> nil {\n    let e: \n}\n";
     let items = s.complete_at(uri, bare, "let e:", 1);
     let ls = labels(&items);
     assert!(
@@ -1431,7 +1431,7 @@ fn the_type_tier_offers_the_ambient_and_imported_foreign_types() {
         !ls.contains(&"Weak"),
         "the gated core type stays off: {ls:?}"
     );
-    let used = "use builtin::{ Weak };\nentry fn main() -> nil {\n    let e: \n}\n";
+    let used = "use builtin::{ Weak };\noffer fn main() -> nil {\n    let e: \n}\n";
     let items = s.complete_at(uri, used, "let e:", 1);
     assert!(
         offers(&items, "Weak"),
@@ -1449,7 +1449,7 @@ fn auto_import_offers_foreign_names_with_the_insert_edit() {
     let mut s = S::with_io(&io);
     s.resolve(&[&root]);
     let uri = "file:///t/main.rut";
-    let src = "entry fn main() -> nil {\n    let v = Fl\n}\n";
+    let src = "offer fn main() -> nil {\n    let v = Fl\n}\n";
     let items = s.complete_at(uri, src, "Fl", 1);
     let imp = import_offer(&items, "Flow").expect("Flow auto-imports from flow");
     assert_eq!(imp["detail"], "flow::Flow — import", "{}", imp);
@@ -1474,7 +1474,7 @@ fn auto_import_lands_after_the_last_leading_use() {
     let mut s = S::with_io(&io);
     s.resolve(&[&root]);
     let uri = "file:///t/main.rut";
-    let src = "use builtin::{ NAN };\n\nentry fn main() -> nil {\n    let v = Fl\n}\n";
+    let src = "use builtin::{ NAN };\n\noffer fn main() -> nil {\n    let v = Fl\n}\n";
     let items = s.complete_at(uri, src, "Fl", 1);
     let imp = import_offer(&items, "Flow").expect("Flow auto-imports");
     let edits = imp["additionalTextEdits"].as_array().unwrap();
@@ -1490,7 +1490,7 @@ fn auto_import_skips_leading_comments() {
     let mut s = S::with_io(&io);
     s.resolve(&[&root]);
     let uri = "file:///t/main.rut";
-    let src = "// the header prose\n\nentry fn main() -> nil {\n    let v = Fl\n}\n";
+    let src = "// the header prose\n\noffer fn main() -> nil {\n    let v = Fl\n}\n";
     let items = s.complete_at(uri, src, "Fl", 1);
     let imp = import_offer(&items, "Flow").expect("Flow auto-imports");
     let edits = imp["additionalTextEdits"].as_array().unwrap();
@@ -1505,7 +1505,7 @@ fn already_imported_names_are_not_re_offered() {
     let mut s = S::with_io(&io);
     s.resolve(&[&root]);
     let uri = "file:///t/main.rut";
-    let src = "use flow::{ Flow };\nentry fn main() -> nil {\n    let v = Fl\n}\n";
+    let src = "use flow::{ Flow };\noffer fn main() -> nil {\n    let v = Fl\n}\n";
     let items = s.complete_at(uri, src, "Fl", 1);
     // the name still completes (the bare tier), but NO import edit
     // rides it — the document already imports it
@@ -1533,7 +1533,7 @@ fn a_type_slot_offers_the_auto_import() {
     for (src, needle) in [
         ("fn f(x: Fl) -> nil {\n}\n", "x: Fl"),
         ("fn f() -> Fl {\n    return nil;\n}\n", "-> Fl"),
-        ("entry fn main() -> nil {\n    let c: Fl\n}\n", ": Fl"),
+        ("offer fn main() -> nil {\n    let c: Fl\n}\n", ": Fl"),
         ("struct S {\n    inner: Fl\n}\n", ": Fl"),
     ] {
         let items = s.complete_at(uri, src, needle, 1);
@@ -1572,7 +1572,7 @@ fn a_type_slot_offers_no_value_import() {
     let mut s = S::with_io(&io);
     s.resolve(&[&root]);
     let uri = "file:///t/main.rut";
-    let src = "entry fn main() -> nil {\n    let e: decodeJso\n}\n";
+    let src = "offer fn main() -> nil {\n    let e: decodeJso\n}\n";
     let items = s.complete_at(uri, src, ": decodeJso", 1);
     assert!(
         import_offer(&items, "decode_json").is_none(),
@@ -1597,7 +1597,7 @@ fn the_empty_type_slot_offers_the_import() {
     let mut s = S::with_io(&io);
     s.resolve(&[&root]);
     let uri = "file:///t/main.rut";
-    let src = "entry fn main() -> nil {\n    let v: \n}\n";
+    let src = "offer fn main() -> nil {\n    let v: \n}\n";
     let items = s.complete_at(uri, src, "let v:", 1);
     assert!(
         offers(&items, "u32"),
@@ -2024,7 +2024,7 @@ fn member_completion_steps_through_self_ret_chains() {
         "pub struct Thing {\n inner: i32;\npub fn new(v: i32) -> Self { return Self { inner: v }; }\npub fn m(self) -> Self { return self; }\npub fn done(self) -> i32 { return 1; }\n}\n",
     );
     let uri = "file:///t/main.rut";
-    let src = "use things::{ Thing };\nentry fn main() -> nil {\n    Thing::new(1).m().\n}\n";
+    let src = "use things::{ Thing };\noffer fn main() -> nil {\n    Thing::new(1).m().\n}\n";
     let items = s.complete_at(uri, src, "Thing::new(1).m().", 1);
     let ls = labels(&items);
     assert!(
@@ -2033,7 +2033,7 @@ fn member_completion_steps_through_self_ret_chains() {
     );
 
     // `m` answers `Self`, so the second ring steps to the same type
-    let src = "use things::{ Thing };\nentry fn main() -> nil {\n    Thing::new(1).m().m().\n}\n";
+    let src = "use things::{ Thing };\noffer fn main() -> nil {\n    Thing::new(1).m().m().\n}\n";
     let items = s.complete_at(uri, src, "Thing::new(1).m().m().", 1);
     let ls = labels(&items);
     assert!(
@@ -2061,7 +2061,7 @@ fn http_builder_chain_completes_after_self_steps() {
         include_str!("../../../rut/http/src/mod.rut"),
     );
     let uri = "file:///t/main.rut";
-    let src = "use http::HttpClient;\nentry fn main() -> nil {\n    let r = HttpClient::new().request()\n        .header(\"Content-Type\", \"application/json\").\n}\n";
+    let src = "use http::HttpClient;\noffer fn main() -> nil {\n    let r = HttpClient::new().request()\n        .header(\"Content-Type\", \"application/json\").\n}\n";
     let items = s.complete_at(uri, src, "application/json\").", 1);
     let ls = labels(&items);
     for want in ["method", "url", "header", "body", "build"] {
@@ -2138,7 +2138,7 @@ fn the_typed_prefix_rides_the_cursor_s_own_name_span() {
     let mut s = S::with_io(&io);
     s.resolve(&[&root]);
     let uri = "file:///t/main.rut";
-    let src = "entry fn main() -> nil {\n    let xs = [1];\n    for (let n of xs) {\n    }\n}\n";
+    let src = "offer fn main() -> nil {\n    let xs = [1];\n    for (let n of xs) {\n    }\n}\n";
     // the caret past the typed `n` (the name's own end byte)
     let (pl, pc) = S::pos_at_byte(src, byte_of(src, "let n", 1) + 5);
     let items = s.complete_pos(uri, src, pl, pc);
@@ -2203,7 +2203,7 @@ fn a_computed_head_with_two_same_named_mounted_types_answers_nothing() {
         "pub struct Widget {\n    n: i32,\n\n    pub fn new(n: i32) -> Self { return Self { n: n }; }\n    pub fn bbb(self) -> i32 { return self.n + 2; }\n}\n",
     );
     let uri = "file:///ws/app/src/mod.rut";
-    let src = "entry fn main() -> nil {\n    let w = Widget::new(1);\n    w.\n}\n";
+    let src = "offer fn main() -> nil {\n    let w = Widget::new(1);\n    w.\n}\n";
     let items = s.complete_at(uri, src, "w.", 1);
     assert!(
         items.is_empty(),

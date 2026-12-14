@@ -15,7 +15,7 @@ interface Mark { fn tag(self) -> u32; }
 struct S impl Mark { n: u32;
     pub fn tag(self) -> u32 { return self.n; }
 }
-entry fn main() -> u32 {
+offer fn main() -> u32 {
     let s = S { n: 7 };
     return s.tag();
 }
@@ -30,7 +30,7 @@ struct Flow<T> impl IntoFlow<T> { inner: T;
     pub fn new(v: T) -> Self { return Self { inner: v }; }
     pub fn into(self) -> T { return self.inner; }
 }
-entry fn main() -> u32 {
+offer fn main() -> u32 {
     let f = Flow<u32>::new(9);
     return f.into();
 }
@@ -53,7 +53,7 @@ pub fn make(v: u32) -> Src<i32> { return Src<i32>::new(v); }
 /// spelling) must still fill the row.
 const CONSUMER: &str = "\
 use exporter::{ Src, make };
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let s: Src<i32> = make(4);
     return s.peek() as i32;
 }
@@ -187,7 +187,7 @@ struct Src<T> impl Read3<T> { id: u32;
     pub fn peek(self) -> u32 { return self.id; }
 }
 struct Store { s: Src<i32>; }
-entry fn main() -> u32 {
+offer fn main() -> u32 {
     let st = Store { s: Src<i32> { id: 3 } };
     return st.s.peek();
 }

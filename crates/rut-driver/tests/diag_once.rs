@@ -43,7 +43,7 @@ fn msgs(ds: &[Diag]) -> Vec<String> {
 #[test]
 fn a_dead_fns_unknown_parameter_type_diagnoses_once() {
     let src = "fn task2(x: Nope) {}\n\
-               entry fn main() {}\n";
+               offer fn main() {}\n";
     let ds = compile(src).diags;
     let ms = msgs(&ds);
     assert_eq!(
@@ -68,7 +68,7 @@ fn a_dead_fns_unknown_parameter_type_diagnoses_once() {
 #[test]
 fn a_called_fns_unknown_parameter_type_diagnoses_once() {
     let src = "fn task2(x: Nope) {}\n\
-               entry fn main() { task2(1); }\n";
+               offer fn main() { task2(1); }\n";
     let ds = compile(src).diags;
     let ms = msgs(&ds);
     assert_eq!(
@@ -92,7 +92,7 @@ fn a_called_fns_unknown_parameter_type_diagnoses_once() {
 #[test]
 fn a_generic_fns_env_free_leaf_diagnoses_once() {
     let src = "fn g<T>(x: Nope, y: T) { }\n\
-               entry fn main() { g(1, 2); }\n";
+               offer fn main() { g(1, 2); }\n";
     let ds = compile(src).diags;
     let ms = msgs(&ds);
     assert_eq!(ds.len(), 1, "an env-free leaf is asked once: {ms:?}");
@@ -113,7 +113,7 @@ fn a_generic_fns_env_free_leaf_diagnoses_once() {
 #[test]
 fn env_mentioning_annotations_still_resolve_per_instantiation() {
     let src = "fn id<T>(x: T) -> T { return x; }\n\
-               entry fn main() {\n\
+               offer fn main() {\n\
                \x20   let a: i32 = id(1);\n\
                \x20   let b: str = id(\"s\");\n\
                }\n";
@@ -121,7 +121,7 @@ fn env_mentioning_annotations_still_resolve_per_instantiation() {
     assert!(ds.is_empty(), "both instantiations type: {:?}", msgs(&ds));
 
     let bad = "fn id<T>(x: T) -> T { return x; }\n\
-               entry fn main() {\n\
+               offer fn main() {\n\
                \x20   let a: i32 = id(1);\n\
                \x20   let b: bool = id(\"s\");\n\
                }\n";
@@ -138,13 +138,13 @@ fn env_mentioning_annotations_still_resolve_per_instantiation() {
     );
 }
 
-/// THE ENTRY GATE MASKS ONLY ITSELF: a bad entry signature resolves
+/// THE OFFER GATE MASKS ONLY ITSELF: a bad offer signature resolves
 /// through the signature door and never suppresses the body pass — the
 /// unknown parameter type and the body's own `let` mismatch ride ONE
 /// compile. (At the mask: only the unknown type is reported.)
 #[test]
-fn a_bad_entry_signature_does_not_mask_the_bodys_diagnostics() {
-    let src = "entry fn main(x: Nope) -> nil { let y: i32 = \"s\"; }\n";
+fn a_bad_offer_signature_does_not_mask_the_bodys_diagnostics() {
+    let src = "offer fn main(x: Nope) -> nil { let y: i32 = \"s\"; }\n";
     let ds = compile(src).diags;
     let ms = msgs(&ds);
     assert_eq!(
@@ -163,11 +163,11 @@ fn a_bad_entry_signature_does_not_mask_the_bodys_diagnostics() {
     );
 }
 
-/// THE CONTROL: the same body under a SOUND entry signature reports
+/// THE CONTROL: the same body under a SOUND offer signature reports
 /// the mismatch — unchanged by the mask's death.
 #[test]
-fn a_sound_entry_signature_still_reports_the_bodys_mismatch() {
-    let src = "entry fn main(x: i32) -> nil { let y: i32 = \"s\"; }\n";
+fn a_sound_offer_signature_still_reports_the_bodys_mismatch() {
+    let src = "offer fn main(x: i32) -> nil { let y: i32 = \"s\"; }\n";
     let ds = compile(src).diags;
     let ms = msgs(&ds);
     assert_eq!(ds.len(), 1, "the mismatch, and nothing else: {ms:?}");
@@ -195,7 +195,7 @@ fn a_sound_entry_signature_still_reports_the_bodys_mismatch() {
 fn a_free_generic_param_compare_defers_to_the_completed_substitution() {
     let src = "struct Other<T> { n: T }\n\
                fn g<T>(x: Other<T>, y: T) -> nil { return nil; }\n\
-               entry fn main() -> nil {\n\
+               offer fn main() -> nil {\n\
                \x20   let o = Other<i32> { n: 1 };\n\
                \x20   g(o, 2);\n\
                \x20   return nil;\n\
@@ -216,7 +216,7 @@ fn a_free_generic_param_compare_defers_to_the_completed_substitution() {
 fn the_reversed_param_order_answers_like_the_forward_one() {
     let src = "struct Other<T> { n: T }\n\
                fn g<T>(y: T, x: Other<T>) -> nil { return nil; }\n\
-               entry fn main() -> nil {\n\
+               offer fn main() -> nil {\n\
                \x20   let o = Other<i32> { n: 1 };\n\
                \x20   g(2, o);\n\
                \x20   return nil;\n\
@@ -236,7 +236,7 @@ fn the_reversed_param_order_answers_like_the_forward_one() {
 fn a_genuine_mismatch_still_diagnoses_from_the_ptys_pass() {
     let src = "struct Other<T> { n: T }\n\
                fn g<T>(x: Other<T>, y: T) -> nil { return nil; }\n\
-               entry fn main() -> nil {\n\
+               offer fn main() -> nil {\n\
                \x20   g(\"s\", 2);\n\
                \x20   return nil;\n\
                }\n";
@@ -264,7 +264,7 @@ fn a_genuine_mismatch_still_diagnoses_from_the_ptys_pass() {
 fn an_unbindable_free_generic_still_names_the_inference_failure() {
     let src = "struct Other<T> { n: T }\n\
                fn h<T>(x: Other<T>) -> nil { return nil; }\n\
-               entry fn main() -> nil {\n\
+               offer fn main() -> nil {\n\
                \x20   let o = Other<i32> { n: 1 };\n\
                \x20   h(o);\n\
                \x20   return nil;\n\
@@ -285,20 +285,20 @@ fn an_unbindable_free_generic_still_names_the_inference_failure() {
 // ---------------------------------------------------------------------
 // the refusal poisons the root (F70)
 //
-// A refused generic entry stayed in `ctx.entries`, so the roots loop
+// A refused generic offer stayed in the compiler's offer table, so the roots loop
 // compiled its body as a root under an empty substitution — the false
 // `unknown type `T`` cascaded beside the real refusal. The refusal
-// kills the entry's root-hood; the SIGNATURE refusals do NOT poison
+// kills the offer's root-hood; the SIGNATURE refusals do NOT poison
 // (pinned above).
 // ---------------------------------------------------------------------
 
-/// THE RED PIN: the generic-entry refusal is the ONE diag. At the
+/// THE RED PIN: the generic-offer refusal is the ONE diag. At the
 /// pre-fix tree the program printed THREE — the refusal, the false
 /// `unknown type `T`` from the poisoned root compile, and the body's
 /// own `let` mismatch.
 #[test]
-fn a_refused_generic_entry_poisons_its_root_hood() {
-    let src = "entry fn main<T>(x: T) { let y: i32 = \"s\"; }\n";
+fn a_refused_generic_offer_poisons_its_root_hood() {
+    let src = "offer fn main<T>(x: T) { let y: i32 = \"s\"; }\n";
     let ds = compile(src).diags;
     let ms = msgs(&ds);
     assert_eq!(
@@ -307,7 +307,7 @@ fn a_refused_generic_entry_poisons_its_root_hood() {
         "the refusal, and nothing else — the body rides nothing: {ms:?}"
     );
     assert_eq!(
-        ms[0], "`entry fn main` cannot be generic — the published signature is one concrete shape",
+        ms[0], "`offer fn main` cannot be generic — the offered signature is one concrete shape",
         "{ms:?}"
     );
 }

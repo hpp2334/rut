@@ -2,7 +2,7 @@
 
 The first runnable host example, and the template for the rest of the
 chapter: a Rust program embeds rut, compiles a rut **library** (there
-is no `main` in it), and drives the library through its `entry fn`
+is no `main` in it), and drives the library through its `offer fn`
 surface. The split is two sides — `src/mod.rut` (the rut module) owns the data and the
 logic as a `TodoList` struct with full CRUD; `src/main.rs` owns the
 run: compile, verify, then a scripted conversation of `vm.call`s.
@@ -42,7 +42,7 @@ first, then its methods
 members are module-private. The block below is the struct verbatim —
 `new`, `add`, and `remove` — closed with a `main` so it runs on its
 own; the example file itself has no `main` — it is a library the host
-drives through its `entry fn` surface:
+drives through its `offer fn` surface:
 
 ```rut
 use ink::{ Logger };
@@ -88,7 +88,7 @@ pub struct TodoList {
     }
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("todos");
     let list = TodoList::new();
     list.add("implement the VM");
@@ -116,7 +116,7 @@ is no `?.` sugar), and a `render` built from f-strings.
 ### The handle: one opaque box around the world
 
 Instances of `TodoList` can never cross into Rust — the crossing set
-admits primitives, `str`, `bytes`, and `opaque` only, and `entry fn`
+admits primitives, `str`, `bytes`, and `opaque` only, and `offer fn`
 signatures are checked against that rule **at compile time** (see
 [the host boundary](../core-concepts/host-boundary.md)). So the
 library boxes its whole container once and the host holds the handle:
@@ -131,19 +131,19 @@ fn at(c: opaque, h: u32) -> TodoList {
     return lists!!.lists[h as i32];
 }
 
-entry fn create_container() -> opaque {
+offer fn create_container() -> opaque {
     let ls: ?Lists = Lists { lists: [] };
     return opaque(ls);
 }
 
-entry fn create(c: opaque) -> u32 {
+offer fn create(c: opaque) -> u32 {
     let k = opaque::downcast<?Lists>(c);
     k!!.lists.push(TodoList::new());
     return (k!!.lists.len() - 1) as u32;
 }
 ```
 
-Two things to take away. First, `entry fn` marks the host-callable
+Two things to take away. First, `offer fn` marks the host-callable
 surface — distinct from `pub`, which is use-visibility for other rut
 modules and carries no crossing limits
 ([Modules and visibility](../reference/modules-and-visibility.md)).
@@ -183,7 +183,7 @@ let limits = rut_vm::interp::Limits {
 
 ## Takeaways
 
-- `entry fn` is the host-callable surface; its signatures are checked
+- `offer fn` is the host-callable surface; its signatures are checked
   against the crossing rule at compile time, so a bad plan is a
   diagnostic, never a call-time surprise.
 - State lives rut-side in one `opaque` container the host holds and
@@ -191,8 +191,8 @@ let limits = rut_vm::interp::Limits {
 - Erasure is `opaque(v)`; recovery is `opaque::downcast<T> -> ?T`.
 - Budgets (fuel + heap) are the embedder's call, and every embedder
   mistake comes back as a named trap.
-- The same file works as a library: entries are compilation roots, so
-  a module with no `main` still emits every entry.
+- The same file works as a library: offer fns are compilation roots, so
+  a module with no `main` still emits every offer fn.
 
 Next: [01 — Sort](01-sort.md) scales the pattern to five algorithms
 and shows what recursion costs in fuel. The crossing rules behind this

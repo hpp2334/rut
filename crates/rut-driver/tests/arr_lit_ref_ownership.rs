@@ -57,7 +57,7 @@ fn arr_lit_element_outlives_creating_frame() {
         fn make() -> [Box] {
           return [Box { v: 11i64 }, Box { v: 22i64 }];
         }
-        entry fn main() -> i32 {
+        offer fn main() -> i32 {
           let a = make();
           // churn: force arena recycling so a stale slot would be reused
           let j1 = Box { v: 100i64 };
@@ -82,7 +82,7 @@ fn arr_lit_element_in_late_closure() {
         fn make() -> [Box] {
           return [Box { v: 5 }, Box { v: 6 }];
         }
-        entry fn main() -> i32 {
+        offer fn main() -> i32 {
           let a = make();
           let f = fn (x: i64) -> i64 {
             return a[x as i32].v;
@@ -108,7 +108,7 @@ fn arr_lit_element_interface_dispatch_after_exit() {
         fn make() -> [Box] {
           return [Box { v: 40 }, Box { v: 2 }];
         }
-        entry fn main() -> i32 {
+        offer fn main() -> i32 {
           let a = make();
           let f = fn () -> i64 {
             let g: Get = a[0];
@@ -129,7 +129,7 @@ fn arr_lit_str_element_after_exit() {
         fn make() -> [str] {
           return ["alpha", "beta"];
         }
-        entry fn main() -> i32 {
+        offer fn main() -> i32 {
           let a = make();
           let f = fn () -> i64 {
             return (a[0].len() + a[1].len()) as i64;
@@ -151,7 +151,7 @@ fn generic_box_seal_follows_type_argument() {
         fn wrap<T>(v: T) -> opaque {
           return opaque(v);
         }
-        entry fn main() -> i32 {
+        offer fn main() -> i32 {
           let b = wrap<u64>(7u64);
           let x = unopaque<u64>(b);
           let c = wrap<i64>(9i64);

@@ -405,7 +405,7 @@ fn item_modifiers_are_spanned_nodes_and_the_span_starts_at_the_first() {
     // spanned child in source order (the flags a checker asks for are
     // the node's own derived accessors)
     let src = "pub async fn tick() -> bool { return true; }\n\
-               entry fn main() -> nil { }\n\
+               offer fn main() -> nil { }\n\
                pub(super) use pkg::{A};\n\
                pub mod net;\n\
                mod solo;\n";
@@ -428,18 +428,18 @@ fn item_modifiers_are_spanned_nodes_and_the_span_starts_at_the_first() {
     assert_eq!(f.modifiers[0].span.text(src), "pub");
     assert!(matches!(f.modifiers[1].kind, rut_ast::ModKind::Async));
     assert_eq!(f.modifiers[1].span.text(src), "async");
-    assert!(f.vis() == Vis::Pub && f.is_async() && !f.entry());
+    assert!(f.vis() == Vis::Pub && f.is_async() && !f.is_offer());
 
     let ItemRef::Fn(eh) = items[1] else {
         panic!("expected a fn, got {:?}", items[1]);
     };
     let e = eh.get(ast);
-    let e_lo = src.find("entry fn").unwrap() as u32;
-    assert_eq!(e.span.lo, e_lo, "the entry fn starts at `entry`");
-    assert_eq!(e.modifiers.len(), 1, "entry alone");
-    assert!(matches!(e.modifiers[0].kind, rut_ast::ModKind::Entry));
-    assert_eq!(e.modifiers[0].span.text(src), "entry");
-    assert!(e.entry() && !e.is_async() && e.vis() == Vis::Self_);
+    let e_lo = src.find("offer fn").unwrap() as u32;
+    assert_eq!(e.span.lo, e_lo, "the offer fn starts at `offer`");
+    assert_eq!(e.modifiers.len(), 1, "offer alone");
+    assert!(matches!(e.modifiers[0].kind, rut_ast::ModKind::Offer));
+    assert_eq!(e.modifiers[0].span.text(src), "offer");
+    assert!(e.is_offer() && !e.is_async() && e.vis() == Vis::Self_);
 
     let ItemRef::Use(uh) = items[2] else {
         panic!("expected a use, got {:?}", items[2]);
@@ -472,6 +472,35 @@ fn item_modifiers_are_spanned_nodes_and_the_span_starts_at_the_first() {
     );
     assert!(sd.modifiers.is_empty());
     assert_eq!(sd.vis(), Vis::Self_, "the unannotated default");
+}
+
+#[test]
+fn entry_is_an_ordinary_identifier_and_offer_is_contextual() {
+    // the offer law: `entry` is back to being an ordinary identifier
+    // everywhere — `entry fn` is a parse error (`offer fn` is the one
+    // host-callable modifier), and both `entry` and `offer` name
+    // bindings, params, and fns clean when not spelling the modifier
+    let broken = "entry fn main() { }\n";
+    let (_, diags) = parse(broken, Mode::Impl);
+    assert!(
+        diags
+            .iter()
+            .any(|d| d.msg.contains("expected a declaration, found `entry`")),
+        "`entry fn` no longer parses: {diags:?}"
+    );
+
+    let src = "\
+fn entry() -> i32 {
+    let entry = 1;
+    let offer = entry;
+    return offer;
+}
+";
+    let (_, diags) = parse(src, Mode::Impl);
+    assert!(
+        diags.is_empty(),
+        "`entry`/`offer` are plain names: {diags:?}"
+    );
 }
 
 #[test]

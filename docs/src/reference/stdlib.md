@@ -190,7 +190,7 @@ no-op — a script cannot accidentally spam an embedded host's stdout.
 ```rut
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("app");
     log.info(f"started");
 }
@@ -266,7 +266,7 @@ fn src<T>(xs: [T]) -> Flow<T> {
     });
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let log = Logger::new("flow");
     let nums: [i32] = [];
     nums.push(1); nums.push(2); nums.push(3); nums.push(4);
@@ -307,7 +307,7 @@ element streams; keyed tables are not drained through them.
 ```rut
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("t");
     let x = 3.0f64;
     let y = 4.0f64;
@@ -432,7 +432,7 @@ strbuild pairs with the bodies:
 use ink::{ Logger };
 use strbuild::{ StringBuilder };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("t");
     let k = "name";
     let b = StringBuilder::with_cap(1024);   // octet hint

@@ -11,7 +11,7 @@
 use builtin::{ decode_utf8, encode_utf8 };
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("bytes");
 
     // text <-> octets

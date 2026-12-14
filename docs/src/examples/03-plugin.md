@@ -49,8 +49,8 @@ protocol:
 ```text
 RUST biz (main / tests)      ->  typed Plugin methods, no vm.call
 RUST adapter (src/lib.rs)    ->  the ONLY vm.call sites
-RUT adapter (plugin/src/mod.rut) ->  the ONLY entry fns; one-line forwards
-RUT biz (Moderator)          ->  pure logic + emit, no entry fn
+RUT adapter (plugin/src/mod.rut) ->  the ONLY offer fns; one-line forwards
+RUT biz (Moderator)          ->  pure logic + emit, no offer fn
 ```
 
 The moderator rules themselves are plain rut — flood control (three
@@ -88,12 +88,12 @@ the business logic never spells a crossing.
 ### The handshake: both opaque directions meet
 
 Closures cannot cross the boundary in either direction, so callbacks
-register **by name**: the plugin hands the host the `entry fn` names it
+register **by name**: the plugin hands the host the `offer fn` names it
 wants wired to each topic, and returns the handle to its own state
 (`init` is the entire handshake — bus box in, state handle out):
 
 ```rut
-entry fn init(bus: opaque) -> opaque {
+offer fn init(bus: opaque) -> opaque {
     subscribe(bus, "join", "on_join");
     subscribe(bus, "msg", "on_msg");
     subscribe(bus, "leave", "on_leave");
@@ -140,18 +140,18 @@ rut_vm::pkg_fn!(pkg, "emit", (Opaque<EventBus>, &str, &str) -> (),
 bus stays mutably borrowed *across* the nested call — the value
 boundary's borrow guard is what makes that sound: a second `emit`
 fired from inside `render_line` would trap on the guard instead of
-racing. On the rut side, `render_line` is the one-line entry the host
+racing. On the rut side, `render_line` is the one-line offer fn the host
 re-enters — pure string work, so it runs on its own (the line it
 prints below is the transcript's broadcast row):
 
 ```rut
 use ink::{ Logger };
 
-entry fn render_line(topic: str, payload: str) -> str {
+offer fn render_line(topic: str, payload: str) -> str {
     return f"[{topic}] {payload}";
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("bus");
     log.info(render_line("broadcast", "<ada> hello world"));
 }
@@ -212,7 +212,7 @@ rut run path/to/mod.zip        # the packed source form
 
 The Rust side mirrors the rut layering: business code calls typed
 methods (`p.join("ada")`, `p.msg(...)`), and `vm.call` happens in
-exactly one dispatcher that looks up the subscribed `entry fn` name per
+exactly one dispatcher that looks up the subscribed `offer fn` name per
 topic — unknown topics are dropped, not trapped, so a server keeps
 running when a plugin didn't subscribe.
 

@@ -48,7 +48,7 @@ fn boot() -> TodoList {
     return list;
 }
 
-entry fn main() {
+offer fn main() {
     let list = boot();
     let t: Task = list.last;
     let _ = t.id;
@@ -130,7 +130,7 @@ fn a_private_own_member_refuses_at_the_use_line() {
         "src/mod.rut",
         "use imp::{ Task };\n\
          mod imp;\n\
-         entry fn main() {}\n",
+         offer fn main() {}\n",
     );
     write(&dir, "src/imp/mod.rut", "struct Task { pub id: i64; }\n");
     let out = rut_cmd(&home)
@@ -165,7 +165,7 @@ fn the_single_file_private_refusal_spells_the_file() {
         "src/mod.rut",
         "use imp::{ Task };\n\
          mod imp;\n\
-         entry fn main() {}\n",
+         offer fn main() {}\n",
     );
     write(&dir, "src/imp.rut", "struct Task { pub id: i64; }\n");
     let out = rut_cmd(&home)
@@ -198,7 +198,7 @@ fn the_single_file_module_shape_runs() {
 
 mod imp;
 
-entry fn main() {
+offer fn main() {
     let t = Task { id: 1, title: "first", done: false };
     let _ = t.id;
 }
@@ -234,7 +234,7 @@ fn both_child_spellings_are_the_loud_stray_file() {
     let root = scratch("ambiguous");
     let dir = root.join("todolist");
     write(&dir, "rut.jsonc", r#"{"name": "todolist"}"#);
-    write(&dir, "src/mod.rut", "mod imp;\nentry fn main() {}\n");
+    write(&dir, "src/mod.rut", "mod imp;\noffer fn main() {}\n");
     write(
         &dir,
         "src/imp/mod.rut",

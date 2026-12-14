@@ -132,7 +132,7 @@ struct Point {
 fn the_call_form_miss_names_the_fix() {
     let ds = diags_of(
         "struct Point { x: i32; y: i32; }\
-         entry fn main() { let p = Point(1, 2); }\n",
+         offer fn main() { let p = Point(1, 2); }\n",
     );
     assert!(
         ds.iter().any(|d| d == "`Point` is not callable — construct through a struct method (`Point::new(..)`) or a record literal (`Point { .. }`) where every field is visible"),
@@ -144,7 +144,7 @@ fn the_call_form_miss_names_the_fix() {
 fn an_open_struct_has_no_call_form_either() {
     // openness buys the literal, never the call form — the two
     // construction surfaces stay what they were
-    let ds = diags_of("struct P { pub x: i32; }         entry fn main() { let p = P(1); }\n");
+    let ds = diags_of("struct P { pub x: i32; }         offer fn main() { let p = P(1); }\n");
     assert!(
         ds.iter().any(|d| d == "`P` is not callable — construct through a struct method (`P::new(..)`) or a record literal (`P { .. }`) where every field is visible"),
         "the open struct's call form is the same miss: {ds:?}"
@@ -157,7 +157,7 @@ fn the_arity_voice_is_the_member_calls() {
     // the member call's arity refusal is the one voice (there is no
     // second spelling to agree with)
     let ds = diags_of(&format!(
-        "{POINT}\nentry fn main() {{ let p = Point::from_xy(1.0); }}\n"
+        "{POINT}\noffer fn main() {{ let p = Point::from_xy(1.0); }}\n"
     ));
     assert!(
         ds.iter().any(|d| d == "call arity: 1 args for 2 params"),
@@ -173,7 +173,7 @@ fn the_retired_marker_words_name_the_one_left() {
     // a designated surface — the checker names the one marker left
     for word in ["constructor", "iterable", "fragile"] {
         let ds = diags_of(&format!(
-            "struct P {{ pub x: i32; \n             [{word}] pub fn m(self) -> i32 {{ return self.x; }}         }}                  entry fn main() {{ }}\n"
+            "struct P {{ pub x: i32; \n             [{word}] pub fn m(self) -> i32 {{ return self.x; }}         }}                  offer fn main() {{ }}\n"
         ));
         let want =
             format!("`[{word}]` is not a designated surface — the only marker is `[disposal]`");
@@ -242,7 +242,7 @@ fn a_free_fn_named_like_the_struct_refuses() {
     let ds = diags_of(&format!(
         "{POINT}\n\
          fn Point(tag: i32) -> i32 {{ return tag; }}\n\
-         entry fn main() -> i32 {{\n\
+         offer fn main() -> i32 {{\n\
              let v = Point(7);\n\
              return 0;\n\
          }}\n"
@@ -279,7 +279,7 @@ fn a_used_braced_struct_call_form_refuses() {
         (
             "app",
             "use geometry::{Point};\
-          entry fn main() -> i32 { let p = Point(1.0, 2.0); return 0; }\n",
+          offer fn main() -> i32 { let p = Point(1.0, 2.0); return 0; }\n",
         ),
     ]);
     let ds = g.diags.iter().map(|d| d.msg.clone()).collect::<Vec<_>>();
@@ -299,7 +299,7 @@ fn a_used_struct_member_construction_crosses() {
         (
             "app",
             "use geometry::{Point};\
-             entry fn main() -> i32 {\
+             offer fn main() -> i32 {\
                  let p = Point::from_xy(1.0, 2.0);\
                  if (p.manhattan() != 3.0) { return 1; }\
                  return 0;\

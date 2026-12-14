@@ -63,7 +63,7 @@ pub fn flatten(prog: Program) -> Program {
 /// The FUNCTION-id packing — the same `(scope, local)` bit layout a
 /// [`TypeId`] rides, but a different vocabulary (function ids, not type
 /// ids): rut-ir ships no public fn packing, so the link side spells its
-/// own. One home for every fn-id spell (export rows, entry points).
+/// own. One home for every fn-id spell (export rows, offers).
 pub(crate) fn pack_fid(scope: rut_ir::ScopeId, local: u32) -> u32 {
     ((scope as u32) << rut_ir::id::LOCAL_BITS) | (local & rut_ir::id::LOCAL_MASK)
 }
@@ -87,7 +87,7 @@ fn fid_local(f: u32) -> u32 {
 /// the whole
 /// [`ModuleExports`](rut_ir::program::ModuleExports)), rebased into the
 /// record's own vocabularies and concatenated in link order, no dedup
-/// (two units may export one name — `entry_points` keeps both, so do
+/// (two units may export one name — `offers` keeps both, so do
 /// the exports). Names re-intern into the merged interner; fn locals
 /// rebase into the merged func table and interface rows re-key onto
 /// the merged iface table (a v27 re-export row's
@@ -809,7 +809,7 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
         }
 
         // the merged exports (the honest record): every unit's exported
-        // rows ride the merge, in link order, no dedup — the entry
+        // rows ride the merge, in link order, no dedup — the offer
         // table keeps two units' shared name, and so do the exports.
         // Each family rebases into the record's own vocabulary: names
         // re-intern into the merged interner; fn locals rebase into the
@@ -941,9 +941,9 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                     .collect(),
             });
         }
-        // entry points: function ids
-        for (n, fid) in m.entry_points {
-            out.entry_points.push((nm(n), map_func(fid)));
+        // offers: function ids
+        for (n, fid) in m.offers {
+            out.offers.push((nm(n), map_func(fid)));
         }
 
         func_off += nfuncs;
@@ -1248,7 +1248,7 @@ mod tests {
             pos: vec![],
             host_id: None,
         });
-        p.entry_points.push((main, 0));
+        p.offers.push((main, 0));
         // the dispatch tables ride the blocks (one row per mounted type)
         p.vtables = p
             .types
@@ -1284,7 +1284,7 @@ mod tests {
         // func/const ids offset per module
         assert_eq!(out.funcs.len(), 2);
         let main = out.interner.lookup("main").unwrap();
-        assert_eq!(out.entry_points, vec![(main, 0), (main, 1)]);
+        assert_eq!(out.offers, vec![(main, 0), (main, 1)]);
         assert_eq!(out.funcs[1].code[0], Op::Const { dst: 0, k: 1 });
         // boot block is not duplicated
         assert_eq!(out.type_name(TY_I32), "i32");
@@ -1368,7 +1368,7 @@ mod tests {
             pos: vec![],
             host_id: None,
         });
-        p.entry_points.push((main, 0));
+        p.offers.push((main, 0));
         p
     }
 

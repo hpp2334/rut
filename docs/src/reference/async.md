@@ -46,7 +46,7 @@ async fn countdown(n: u32) -> u32 {
     return i;
 }
 
-entry fn main() {
+offer fn main() {
     launch_future(countdown(3));      // trigger; receipt ignored
 }
 ```
@@ -163,7 +163,7 @@ cycle forms.
 
 ## The driving loop
 
-The engine owns the loop. Build, call the entry, drive to idle, handle
+The engine owns the loop. Build, call the offer fn, drive to idle, handle
 the trap — one door does the whole drive
 ([the embedder's driving contract](embedding.md#the-embedders-driving-contract)):
 

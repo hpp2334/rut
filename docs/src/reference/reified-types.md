@@ -22,7 +22,7 @@ use ink::{ Logger };
 
 struct Point { pub x: i32; pub y: i32; }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("t");
     log.info(f"same={is_same_type<Point, Point>()} other={is_same_type<Point, str>()}");
 }

@@ -32,7 +32,7 @@ fn diags_of(src: &str) -> Vec<String> {
 #[test]
 fn clone_is_gone_and_the_miss_names_the_members() {
     let ds = diags_of(
-        "entry fn main() -> i32 {\n\
+        "offer fn main() -> i32 {\n\
              let a = bytes::from([1u8, 2, 3]);\n\
              let b = a.clone();\n\
              return b.len();\n\
@@ -56,7 +56,7 @@ fn concat_is_the_one_materializer_and_sharing_still_holds() {
     // (assignment never copies — two names, one buffer), and
     // materialization is `bytes::concat`'s job alone
     let ds = diags_of(
-        "entry fn main() -> i32 {\n\
+        "offer fn main() -> i32 {\n\
              let a = bytes::from([1u8]);\n\
              let b = a;\n\
              let j = bytes::concat(a, b);\n\

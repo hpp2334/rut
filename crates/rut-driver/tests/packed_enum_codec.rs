@@ -5,7 +5,7 @@
 //!
 //! The lane under test is the tool's own temporary-run lane: the
 //! directory packs (source zip), the zip remounts, a fresh
-//! session links it, verify gates it, and the entry runs. At the
+//! session links it, verify gates it, and the offer runs. At the
 //! staged-copy rename's absence the packed enum's members spelled
 //! their neighbors' words — the consumer's own shapes mis-attributed
 //! across the boundary, and the custom codec's lanes round-trip through
@@ -30,7 +30,7 @@ fn tree_pkg(name: &str) -> String {
 }
 
 /// The world: a consumer whose enum and custom codec ride the json
-/// pkg across a pack boundary. `extra` spells the entry body's tail.
+/// pkg across a pack boundary. `extra` spells the offer body's tail.
 fn write_world(dir: &Path, body: &str) {
     std::fs::create_dir_all(dir.join("src")).unwrap();
     let manifest = format!(
@@ -91,7 +91,7 @@ fn packed_run(dir: &Path) -> Vec<String> {
     vm.call::<_, ()>("main", ())
         .unwrap_or_else(|e| panic!("run: {} — {}", e.name(), e.msg));
     let out = lines.borrow().clone();
-    assert!(!out.is_empty(), "the entry must log");
+    assert!(!out.is_empty(), "the offer must log");
     out
 }
 
@@ -131,7 +131,7 @@ struct Point2 impl OverriddenJsonCodec {
     }
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("f32");
     let (p, e) = encode_json(Point2::new(3, 4));
     if (e != nil) { log.info("enc-failed"); return; }
@@ -148,7 +148,7 @@ entry fn main() {
 /// The reflect half (the F33 family): a consumer importing
 /// `builtin::reflect` alongside json's generic entries crosses the pack
 /// boundary without the bodyless-stub verify trap — the lane reaches
-/// the entry's own decode outcome, exactly as the one-session
+/// the offer's own decode outcome, exactly as the one-session
 /// directory lane does.
 #[test]
 fn packed_reflect_import_survives_remount() {
@@ -162,7 +162,7 @@ use json::{ encode_json, decode_json };
 
 struct P { pub x: i32; }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("f33");
     let t = type_of<P>();
     let v = Value::of_struct(t, [Value::of<i32>(7)]);
@@ -192,7 +192,7 @@ use ink::{ Logger };
 
 enum Shade { Light, Dark }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("f32");
     let (s, e) = encode_json(Shade::Dark);
     if (e != nil) { log.info("enc-failed"); return; }
@@ -216,7 +216,7 @@ use ink::{ Logger };
 
 struct P { pub x: i32; }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("f32");
     let (s, e) = encode_json(P { x: 1 });
     if (e != nil) { log.info("enc-failed"); return; }

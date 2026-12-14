@@ -14,7 +14,7 @@
 //! — a second diagnostic touching an Err would read as a false error
 //! (the poisoned-names law mirrored for types). Uses of a poison
 //! binding (member calls, field reads), poison annotations in closure
-//! params / cast wants / entry signatures — each is
+//! params / cast wants / offer signatures — each is
 //! quiet beyond the one unknown-type diag.
 //!
 //! The Step-4 closer completes the plan's family list: the unknown fn
@@ -67,7 +67,7 @@ fn failing_annotation_mints_the_poison_not_the_i32_lie() {
     let src = "struct Response {\n\
                \x20   code: i32 = 200;\n\
                }\n\
-               entry fn main() {\n\
+               offer fn main() {\n\
                \x20   let resp: Bogus = Response {};\n\
                }\n";
     let ds = compile(src).diags;
@@ -91,7 +91,7 @@ fn failing_annotation_mints_the_poison_not_the_i32_lie() {
 /// disagreement between a resolving annotation and its initializer.
 #[test]
 fn genuine_mismatch_still_fires() {
-    let src = "entry fn main() {\n\
+    let src = "offer fn main() {\n\
                \x20   let n: i32 = \"s\";\n\
                }\n";
     let ds = compile(src).diags;
@@ -116,7 +116,7 @@ fn poisoned_binding_field_read_is_silent() {
     let src = "struct Response {\n\
                \x20   code: i32 = 200;\n\
                }\n\
-               entry fn main() {\n\
+               offer fn main() {\n\
                \x20   let resp: Bogus = Response {};\n\
                \x20   let c = resp.code;\n\
                }\n";
@@ -134,7 +134,7 @@ fn poisoned_binding_method_call_is_silent() {
     let src = "struct Response {\n\
                \x20   code: i32 = 200;\n\
                }\n\
-               entry fn main() {\n\
+               offer fn main() {\n\
                \x20   let resp: Bogus = Response {};\n\
                \x20   resp.ping();\n\
                }\n";
@@ -150,7 +150,7 @@ fn poisoned_binding_method_call_is_silent() {
 /// the argument unification against the poison param) stay silent.
 #[test]
 fn poisoned_closure_param_is_quiet() {
-    let src = "entry fn main() {\n\
+    let src = "offer fn main() {\n\
                \x20   let f = fn (x: Bogus) { x };\n\
                \x20   let r = f(1);\n\
                }\n";
@@ -173,7 +173,7 @@ fn poisoned_closure_param_is_quiet() {
 /// below.)
 #[test]
 fn poisoned_cast_is_quiet() {
-    let src = "entry fn main() {\n\
+    let src = "offer fn main() {\n\
                \x20   let x: Bogus = 5;\n\
                \x20   let n = x as i32;\n\
                }\n";
@@ -189,7 +189,7 @@ fn poisoned_cast_is_quiet() {
 #[test]
 fn poisoned_is_same_type_test_is_quiet() {
     let src = "use builtin::{ is_same_type };\n\
-               entry fn main() {\n\
+               offer fn main() {\n\
                \x20   if (is_same_type<Bogus, i32>()) {\n\
                \x20       let y = 1;\n\
                \x20   }\n\
@@ -204,12 +204,12 @@ fn poisoned_is_same_type_test_is_quiet() {
     assert_eq!(ms[0], "unknown type `Bogus`", "{ms:?}");
 }
 
-/// A poison entry-fn signature: the failing annotation diagnoses once;
+/// A poison offer-fn signature: the failing annotation diagnoses once;
 /// the crossing check (params and return) stays silent — no
 /// "only primitives ... cross the host boundary" verdict on `<err>`.
 #[test]
-fn poisoned_entry_signature_skips_the_crossing_verdict() {
-    let src = "entry fn main(q: Bogus) {\n\
+fn poisoned_offer_signature_skips_the_crossing_verdict() {
+    let src = "offer fn main(q: Bogus) {\n\
                }\n";
     let ds = compile(src).diags;
     let ms = msgs(&ds);
@@ -220,9 +220,9 @@ fn poisoned_entry_signature_skips_the_crossing_verdict() {
 /// A REAL signature still crosses the crossing verdict (the same
 /// guard never silences an honest refusal).
 #[test]
-fn real_entry_signature_still_refuses_the_crossing() {
+fn real_offer_signature_still_refuses_the_crossing() {
     let src = "struct Wob { n: i32 }\n\
-               entry fn main(w: Wob) {\n\
+               offer fn main(w: Wob) {\n\
                }\n";
     let ds = compile(src).diags;
     let ms = msgs(&ds);
@@ -237,7 +237,7 @@ fn real_entry_signature_still_refuses_the_crossing() {
 /// quiet audit never over-silences. No `<err>` text anywhere.
 #[test]
 fn real_type_field_and_method_misses_still_fire() {
-    let src = "struct Wob { n: i32; \n pub fn get(self) -> i32 { return self.n; } }\n               entry fn main() {\n               \x20   let w = Wob { n: 1 };\n               \x20   let a = w.nope;\n               \x20   let b = w.miss();\n               }\n";
+    let src = "struct Wob { n: i32; \n pub fn get(self) -> i32 { return self.n; } }\n               offer fn main() {\n               \x20   let w = Wob { n: 1 };\n               \x20   let a = w.nope;\n               \x20   let b = w.miss();\n               }\n";
     let ds = compile(src).diags;
     let ms = msgs(&ds);
     assert!(
@@ -260,7 +260,7 @@ fn real_type_field_and_method_misses_still_fire() {
 /// operand.
 #[test]
 fn poisoned_unary_is_quiet() {
-    let src = "entry fn main() {\n\
+    let src = "offer fn main() {\n\
                \x20   let x: Bogus = 5;\n\
                \x20   let a = -x;\n\
                \x20   let b = !x;\n\
@@ -274,7 +274,7 @@ fn poisoned_unary_is_quiet() {
 /// `<err>` stays silent.
 #[test]
 fn poisoned_fn_value_call_is_silent() {
-    let src = "entry fn main() {\n\
+    let src = "offer fn main() {\n\
                \x20   let f: Bogus = 5;\n\
                \x20   f(1);\n\
                }\n";
@@ -287,7 +287,7 @@ fn poisoned_fn_value_call_is_silent() {
 /// silent (the write form is the same guard in the assign lane).
 #[test]
 fn poisoned_index_read_is_silent() {
-    let src = "entry fn main() {\n\
+    let src = "offer fn main() {\n\
                \x20   let v: Bogus = 5;\n\
                \x20   let w = v[0];\n\
                }\n";
@@ -302,7 +302,7 @@ fn poisoned_index_read_is_silent() {
 #[test]
 fn poisoned_generic_unification_binds_quietly() {
     let src = "fn id<T>(x: T) -> T { return x; }\n\
-               entry fn main() {\n\
+               offer fn main() {\n\
                \x20   let x: Bogus = 5;\n\
                \x20   let y = id(x);\n\
                }\n";
@@ -316,7 +316,7 @@ fn poisoned_generic_unification_binds_quietly() {
 /// downstream compile honestly.
 #[test]
 fn poisoned_destructuring_takes_the_initializer_shape() {
-    let src = "entry fn main() {\n\
+    let src = "offer fn main() {\n\
                \x20   let (a, b): Bogus = (1, 2);\n\
                \x20   let c = a + b;\n\
                }\n";
@@ -330,7 +330,7 @@ fn poisoned_destructuring_takes_the_initializer_shape() {
 /// honest, the argument's poison widens quietly (no false mismatch).
 #[test]
 fn real_method_with_poison_arg_stays_honest() {
-    let src = "struct Wob { n: i32; \n pub fn get(self, k: i32) -> i32 { return self.n + k; } }\n               entry fn main() {\n               \x20   let x: Bogus = 5;\n               \x20   let w = Wob { n: 1 };\n               \x20   let a = w.get(x);\n               }\n";
+    let src = "struct Wob { n: i32; \n pub fn get(self, k: i32) -> i32 { return self.n + k; } }\n               offer fn main() {\n               \x20   let x: Bogus = 5;\n               \x20   let w = Wob { n: 1 };\n               \x20   let a = w.get(x);\n               }\n";
     let ds = compile(src).diags;
     let ms = msgs(&ds);
     assert_eq!(ds.len(), 1, "the arg widens quietly: {ms:?}");
@@ -342,12 +342,12 @@ fn real_method_with_poison_arg_stays_honest() {
 /// WITHOUT its arguments — the spelling fails honestly (one diag),
 /// the poison row it mints must not fall through the record-literal
 /// dispatch into `` `<err>` is not a record of this module ``
-/// (the extern-literal entry verdict quoting the poison). Exactly ONE
+/// (the extern-literal offer verdict quoting the poison). Exactly ONE
 /// diag, no `<err>` text anywhere.
 #[test]
 fn bare_generic_literal_mints_no_err_leak() {
     let src = "struct Wrap<T> { v: ?T = nil; }\n\
-               entry fn main() {\n\
+               offer fn main() {\n\
                \x20   let w = Wrap { v: 5 };\n\
                }\n";
     let ds = compile(src).diags;
@@ -373,7 +373,7 @@ fn bare_generic_literal_mints_no_err_leak() {
 #[test]
 fn connector_composite_stays_quiet() {
     let src = "struct Wrap<T> { v: ?T = nil; }\n\
-               entry fn main() {\n\
+               offer fn main() {\n\
                \x20   let x: Bogus = 5;\n\
                \x20   let w = Wrap { v: 5 };\n\
                }\n";
@@ -396,7 +396,7 @@ fn connector_composite_stays_quiet() {
 /// "`<err>` does not satisfy".
 #[test]
 fn bounded_binder_defers_admission_on_a_poison_arg() {
-    let src = "interface Hash { fn hash(self) -> u64; }\n               struct Token impl Hash { v: i32; \n pub fn hash(self) -> u64 { return 9; } }\n               fn p<T requires Hash>(x: T) -> u64 { return x.hash(); }\n               entry fn main() {\n               \x20   let x: Bogus = 5;\n               \x20   let q = p(x);\n               }\n";
+    let src = "interface Hash { fn hash(self) -> u64; }\n               struct Token impl Hash { v: i32; \n pub fn hash(self) -> u64 { return 9; } }\n               fn p<T requires Hash>(x: T) -> u64 { return x.hash(); }\n               offer fn main() {\n               \x20   let x: Bogus = 5;\n               \x20   let q = p(x);\n               }\n";
     let ds = compile(src).diags;
     let ms = msgs(&ds);
     assert_eq!(ds.len(), 1, "admission defers on `<err>`: {ms:?}");
@@ -407,7 +407,7 @@ fn bounded_binder_defers_admission_on_a_poison_arg() {
 /// deferral never over-silences.
 #[test]
 fn bounded_binder_still_rejects_a_real_non_satisfier() {
-    let src = "interface Hash { fn hash(self) -> u64; }\n               struct Token impl Hash { v: i32; \n pub fn hash(self) -> u64 { return 9; } }\n               fn p<T requires Hash>(x: T) -> u64 { return x.hash(); }\n               entry fn main() {\n               \x20   let q = p(\"s\");\n               }\n";
+    let src = "interface Hash { fn hash(self) -> u64; }\n               struct Token impl Hash { v: i32; \n pub fn hash(self) -> u64 { return 9; } }\n               fn p<T requires Hash>(x: T) -> u64 { return x.hash(); }\n               offer fn main() {\n               \x20   let q = p(\"s\");\n               }\n";
     let ds = compile(src).diags;
     let ms = msgs(&ds);
     assert!(
@@ -427,7 +427,7 @@ fn bounded_binder_still_rejects_a_real_non_satisfier() {
 fn unknown_fn_ret_annotation_mints_no_tail_follow_on() {
     let src = "fn f() -> Bogus { return 1; }\n\
                fn g() -> Bogus { }\n\
-               entry fn main() {\n\
+               offer fn main() {\n\
                \x20   let x = f();\n\
                \x20   let y = g();\n\
                }\n";
@@ -455,7 +455,7 @@ fn unknown_fn_ret_annotation_mints_no_tail_follow_on() {
 /// unknown-type diag, no poison text anywhere.
 #[test]
 fn poisoned_tuple_expr_still_destructures() {
-    let src = "entry fn main() -> i64 {\n\
+    let src = "offer fn main() -> i64 {\n\
                \x20   let x: Bogus = 5;\n\
                \x20   let t = (x, 2);\n\
                \x20   let (a, b) = t;\n\
@@ -482,7 +482,7 @@ fn poisoned_tuple_expr_still_destructures() {
 /// binding is poison, and its uses stay silent.
 #[test]
 fn unknown_container_head_cascades_nowhere() {
-    let src = "entry fn main() {\n\
+    let src = "offer fn main() {\n\
                \x20   let v: Vec<Bogus> = nil;\n\
                \x20   let a = v;\n\
                }\n";
@@ -509,7 +509,7 @@ fn compile_reports_a_diag_carrying_unit() {
     std::fs::write(d.join("rut.jsonc"), r#"{"name": "poison"}"#).unwrap();
     std::fs::write(
         d.join("src/mod.rut"),
-        "entry fn main() {\n    let n: Bogus = 10;\n}\n",
+        "offer fn main() {\n    let n: Bogus = 10;\n}\n",
     )
     .unwrap();
     let bytes = pack_zip(&d, &empty()).expect("the source pack succeeds — it does not compile");

@@ -87,7 +87,7 @@ fn source_file_set_rides_manifest_first() {
     write(
         &app,
         "src/mod.rut",
-        "entry fn main() -> i64 { return 0; }\n", // no `use json::` — the dep stays source
+        "offer fn main() -> i64 { return 0; }\n", // no `use json::` — the dep stays source
     );
     let bytes = pack_zip(&app, &empty()).expect("pack");
     let names = names_of(&bytes);
@@ -158,7 +158,7 @@ fn a_manifest_named_file_the_tree_lacks_is_a_read_error() {
     write(
         &app,
         "src/mod.rut",
-        "entry fn main() -> i64 { return 0; }\n",
+        "offer fn main() -> i64 { return 0; }\n",
     );
     let err = pack_zip(&app, &empty()).unwrap_err().to_string();
     assert!(err.contains("has no entry"), "{err}");
@@ -239,7 +239,7 @@ fn a_single_file_child_mounts_beside_the_declaring_file_in_the_zip_lane() {
     std::fs::create_dir_all(app.join("src")).unwrap();
     std::fs::write(
         app.join("src/mod.rut"),
-        "use dep::{go};\nentry fn main() -> i32 { return go(); }\n",
+        "use dep::{go};\noffer fn main() -> i32 { return go(); }\n",
     )
     .unwrap();
     let mut table = std::collections::BTreeMap::new();
@@ -303,7 +303,7 @@ fn packs_the_dep_graph_and_loads_it_by_name() {
     std::fs::create_dir_all(main.join("src")).unwrap();
     std::fs::write(
         main.join("src/mod.rut"),
-        "use m::{ four };\nentry fn main() -> i32 { return four(); }\n",
+        "use m::{ four };\noffer fn main() -> i32 { return four(); }\n",
     )
     .unwrap();
 
@@ -341,7 +341,7 @@ fn packs_the_dep_graph_and_loads_it_by_name() {
     assert_eq!(session.pkg_name(), "main");
     assert_eq!(
         pkg_named(&session, "main").src(),
-        "use m::{ four };\nentry fn main() -> i32 { return four(); }\n",
+        "use m::{ four };\noffer fn main() -> i32 { return four(); }\n",
         "the root mounts as source"
     );
     let sf = pkg_named(&session, "s");
@@ -464,7 +464,7 @@ fn a_packed_re_export_loads_when_the_re_exporter_owns_no_fn() {
     let app = write(
         "app",
         r#"{"name": "app", "deps": {"midx": {"path": "../midx"}}}"#,
-        "use midx::{ f };\nentry fn main() -> i32 { return f(); }\n",
+        "use midx::{ f };\noffer fn main() -> i32 { return f(); }\n",
     );
 
     let bytes = pack_zip(&app, &empty()).unwrap();
@@ -512,7 +512,7 @@ fn the_source_zip_carries_the_src_tree_and_the_child_miss_ledger() {
     std::fs::create_dir_all(pkg.join("src")).unwrap();
     std::fs::write(
         pkg.join("src/mod.rut"),
-        "mod gone;\nuse gone::{ f };\nentry fn main() -> i64 { return f(); }\n",
+        "mod gone;\nuse gone::{ f };\noffer fn main() -> i64 { return f(); }\n",
     )
     .unwrap();
 

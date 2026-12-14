@@ -47,11 +47,11 @@ inconsistent program fails here instead of misbehaving at runtime.
 
 ## What the host can call
 
-Callable names are exactly the program's **`entry fn`s**. Their
+Callable names are exactly the program's **`offer fn`s**. Their
 signatures were checked against the host-crossing rule at
 compile time — primitives, `str`, `bytes`, `opaque`, `?T` over a crossing
 type, and crossing tuples — so a bad surface can never surprise the
-embedder at call time. An `entry fn -> (?T, err)` decodes positionally at
+embedder at call time. An `offer fn -> (?T, err)` decodes positionally at
 `vm.call` as a `(value, err)` pair (below).
 
 Use paths never execute anything: importing a package mounts its
@@ -109,14 +109,14 @@ packages simply has no launcher; `await` stays cold-poll inline
 
 ## The soft-fail law (the err channel)
 
-An `entry fn -> (?T, err)` never produces `Err`. The pair decodes at
+An `offer fn -> (?T, err)` never produces `Err`. The pair decodes at
 `vm.call` as `Ok` — **with data in the pair**: a non-empty `err` string
 means the turn failed softly; an empty `err` means success (nil value =
 "not found"). `Err` remains exclusively the trapped turn: a bug, wiring
 drift, exhausted fuel — the loud channel.
 
 The law for host event loops (**the pump pattern**): per queued event,
-call the turn entry, then —
+call the turn's offer fn, then —
 
 - **`Ok`**: decode the pair. A non-empty err is *reported* (surfaced to
   the user/log, retained) and the loop **keeps draining**: the container

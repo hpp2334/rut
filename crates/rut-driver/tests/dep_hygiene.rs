@@ -78,7 +78,7 @@ fn world(
     write(
         &app,
         "src/mod.rut",
-        "entry fn main() -> i32 { return 1; }\n",
+        "offer fn main() -> i32 { return 1; }\n",
     );
     let a = root.join("a");
     write(&a, "rut.jsonc", &manifest("a", a_deps));
@@ -139,7 +139,7 @@ fn transitive_head_is_mounted_but_undeclared_is_d5() {
     let root = world("d5-text", &[("a", "../a")], &[("b", "../b")], &[]);
     let err = refuse_root(
         &root,
-        "use b::{x};\nentry fn main() -> i32 { return x(); }\n",
+        "use b::{x};\noffer fn main() -> i32 { return x(); }\n",
     );
     assert_eq!(
         err,
@@ -159,7 +159,7 @@ fn declaring_the_transitive_head_compiles() {
     );
     let g = compile_root(
         &root,
-        "use b::{x};\nentry fn main() -> i32 { return x(); }\n",
+        "use b::{x};\noffer fn main() -> i32 { return x(); }\n",
     )
     .expect("the declared use compiles");
     assert!(
@@ -187,7 +187,7 @@ fn the_use_law_is_the_consumers_own_word_at_every_depth() {
     );
     let err = refuse_root(
         &root,
-        "use a::{mid};\nentry fn main() -> i32 { return mid(); }\n",
+        "use a::{mid};\noffer fn main() -> i32 { return mid(); }\n",
     );
     assert_eq!(
         err,
@@ -206,7 +206,7 @@ fn unmounted_head_stays_the_bare_nomodule() {
     let root = world("nomodule", &[("a", "../a")], &[], &[]);
     let err = refuse_root(
         &root,
-        "use nosuch::{thing};\nentry fn main() -> i32 { return 1; }\n",
+        "use nosuch::{thing};\noffer fn main() -> i32 { return 1; }\n",
     );
     assert_eq!(
         err,
@@ -225,7 +225,7 @@ fn root_dev_deps_are_usable_at_the_root() {
     let root = world("dev-root", &[("a", "../a")], &[], &[("b", "../b")]);
     let g = compile_root(
         &root,
-        "use b::{x};\nentry fn main() -> i32 { return x(); }\n",
+        "use b::{x};\noffer fn main() -> i32 { return x(); }\n",
     )
     .expect("the root's dev use compiles");
     assert!(
@@ -252,7 +252,7 @@ fn the_same_dev_name_used_by_a_non_root_is_d5() {
     );
     let err = refuse_root(
         &root,
-        "use a::{mid};\nentry fn main() -> i32 { return mid(); }\n",
+        "use a::{mid};\noffer fn main() -> i32 { return mid(); }\n",
     );
     assert_eq!(
         err,
@@ -278,7 +278,7 @@ fn bundle_world(tag: &str) -> (rut_testkit::Scratch, Vec<u8>) {
     write(
         &app,
         "src/mod.rut",
-        "use u::{leaf};\nentry fn go() -> i32 { return leaf(); }\n",
+        "use u::{leaf};\noffer fn go() -> i32 { return leaf(); }\n",
     );
     let u = root.join("u");
     write(&u, "rut.jsonc", r#"{"name": "u"}"#);
@@ -384,7 +384,7 @@ fn the_compile_door_refuses_through_the_same_resolver() {
     write(
         &root.join("app"),
         "src/mod.rut",
-        "use b::{x};\nentry fn main() -> i32 { return x(); }\n",
+        "use b::{x};\noffer fn main() -> i32 { return x(); }\n",
     );
     // bundle keys: the pack lane needs them
     write(
@@ -418,7 +418,7 @@ fn the_compile_door_refuses_through_the_same_resolver() {
 // ---------------------------------------------------------------------
 
 const B_SRC: &str = "pub fn x() -> i32 { return 3; }\n";
-const C_USES_B: &str = "use b::{x};\nentry fn main() -> i32 { return x(); }\n";
+const C_USES_B: &str = "use b::{x};\noffer fn main() -> i32 { return x(); }\n";
 
 #[test]
 fn hand_world_without_a_row_is_d5_host_clause() {
@@ -514,7 +514,7 @@ fn over_declaration_stays_legal() {
                 .pkg(
                     rut_driver::Pkg::builder(
                         "c",
-                        "entry fn main() -> i32 { return 1; }\n",
+                        "offer fn main() -> i32 { return 1; }\n",
                         Mode::Impl,
                     )
                     .manifest(rut_driver::Manifest::lib("c", &["b"]))
@@ -546,7 +546,7 @@ fn core_names_no_row() {
         .bundle(
             rut_driver::BundleBuilder::module(
                 "solo",
-                "use builtin::{panic};\nentry fn main() -> i32 { return 1; }\n",
+                "use builtin::{panic};\noffer fn main() -> i32 { return 1; }\n",
                 Mode::Impl,
             )
             .build(),

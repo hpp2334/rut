@@ -212,7 +212,7 @@ fn install_writes_the_builtin_mirror() {
     let dir = root.join("hello");
     std::fs::create_dir_all(dir.join("src")).unwrap();
     std::fs::write(dir.join("rut.jsonc"), r#"{"name": "hello", "deps": {}}"#).unwrap();
-    std::fs::write(dir.join("src/mod.rut"), "entry fn main() {\n}\n").unwrap();
+    std::fs::write(dir.join("src/mod.rut"), "offer fn main() {\n}\n").unwrap();
 
     let builtin = home.join(rut_driver::BUILTIN_MIRROR);
     assert!(
@@ -470,7 +470,7 @@ fn scaffolded_project_runs_against_a_local_server() {
     // needed), and `PI` is builtin's own math module const (import-gated
     // `use builtin::math::{ PI }`); the probe prints both
     let probe =
-        "use builtin::math::{ PI };\nuse ink::{ Logger };\n\nentry fn main() {\n    let log = \
+        "use builtin::math::{ PI };\nuse ink::{ Logger };\n\noffer fn main() {\n    let log = \
                  Logger::new(\"probe\");\n    log.info(f\"sqrt={4.0.sqrt()} \
                  pi={PI}\");\n}\n";
     std::fs::write(dir.join("src/mod.rut"), probe).unwrap();

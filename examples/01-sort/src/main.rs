@@ -2,7 +2,7 @@
 //!
 //! `mod.rut` is the application: a sorting library — five algorithms
 //! (insertion / bubble / selection / quicksort / merge sort) behind one
-//! `entry fn` dispatcher. This file is the embedder: compile, verify,
+//! `offer fn` dispatcher. This file is the embedder: compile, verify,
 //! then drive the library — the host owns the session, holds the opaque
 //! bank, and reads results back as one JSON array string (`serialize`);
 //! `Vec<i32>` itself never crosses.

@@ -1340,7 +1340,7 @@ fn the_full_std_world_keeps_the_check_lane_alive() {
         "playground",
         Some(&lock),
         &deps,
-        "entry fn main() {\n}\n",
+        "offer fn main() {\n}\n",
     );
     for (n, zip) in SEVEN_STD {
         let dir = store_dep(&home, n, &seven_pin(n), &url(n));
@@ -1361,7 +1361,7 @@ fn the_full_std_world_keeps_the_check_lane_alive() {
     let uri = proj.join("src/mod.rut").to_str().unwrap().to_string();
     // (a) the doc's own type error surfaces — the full std world
     // never eats it
-    let bad = "entry fn main() {\n    let x = 1 + \"nope\";\n}\n";
+    let bad = "offer fn main() {\n    let x = 1 + \"nope\";\n}\n";
     let a = take(pool.run_until(lsp.analyze(uri.clone(), bad.to_string())));
     assert!(
         a["diags"].as_array().unwrap().iter().any(|d| d["message"]
@@ -1373,7 +1373,7 @@ fn the_full_std_world_keeps_the_check_lane_alive() {
     // (b) the caller forms check clean: the float members (ambient —
     // core auto-rides) and a builtin::math const (`use builtin::math::{ PI }`)
     // plus a plain std use, over the SAME store-mounted world
-    let used = "use builtin::math::{ PI };\nuse ink::{ Logger };\nentry fn main() {\n    let log = Logger::new(\"w\");\n    log.info(f\"{4.0.sqrt()} {PI}\");\n}\n";
+    let used = "use builtin::math::{ PI };\nuse ink::{ Logger };\noffer fn main() {\n    let log = Logger::new(\"w\");\n    log.info(f\"{4.0.sqrt()} {PI}\");\n}\n";
     let a = take(pool.run_until(lsp.analyze(uri, used.to_string())));
     assert_eq!(
         a["diags"].as_array().unwrap().len(),

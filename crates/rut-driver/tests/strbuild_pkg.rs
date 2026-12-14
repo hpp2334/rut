@@ -89,14 +89,14 @@ fn vm_with_heap(heap_limit_bytes: u64) -> Vm {
         .expect("vm")
 }
 
-/// Every fixture entry answers `OK` or a `BAD:<claim>` string naming
+/// Every fixture offer answers `OK` or a `BAD:<claim>` string naming
 /// exactly which pin lied.
-fn assert_ok(entry: &str) {
+fn assert_ok(offer: &str) {
     let mut vm = vm();
     let out: String = vm
-        .call(entry, ())
-        .unwrap_or_else(|e| panic!("{entry}: {e:?}"));
-    assert_eq!(out, "OK", "{entry}");
+        .call(offer, ())
+        .unwrap_or_else(|e| panic!("{offer}: {e:?}"));
+    assert_eq!(out, "OK", "{offer}");
 }
 
 #[test]
@@ -153,7 +153,7 @@ fn negative_cap_is_the_host_invalid_trap() {
 #[test]
 fn builder_growth_charges_the_heap_budget() {
     // the charge law: the host builder consults `charge_public` BEFORE
-    // growing — the same entry that answers OK under a 64 MiB budget
+    // growing — the same offer that answers OK under a 64 MiB budget
     // traps OutOfMemory under a 64 KiB one (the wasm cap governs host
     // growth exactly as it governed the engine cell)
     assert_ok("growth_is_invisible_to_content");

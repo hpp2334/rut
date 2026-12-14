@@ -9,7 +9,7 @@ use common::{empty, pack_zip};
 
 use rut_driver::{BundleBuilder, Session};
 
-const APP: &str = "use util::{twice};\n\nentry fn go() -> i64 {\n    return twice(21);\n}\n";
+const APP: &str = "use util::{twice};\n\noffer fn go() -> i64 {\n    return twice(21);\n}\n";
 const UTIL: &str = "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n";
 
 #[test]
@@ -20,7 +20,7 @@ fn a_bare_module_composes_and_compiles() {
         .bundle(
             BundleBuilder::module(
                 "app",
-                "entry fn go() -> i64 { return 6 * 7; }\n",
+                "offer fn go() -> i64 { return 6 * 7; }\n",
                 rut_ast::parser::Mode::Impl,
             )
             .build(),
@@ -142,7 +142,7 @@ fn the_run_chain_compiles_a_parsed_program() {
     std::fs::write(dir.join("rut.jsonc"), r#"{"name": "app"}"#).unwrap();
     std::fs::write(
         dir.join("src/mod.rut"),
-        "entry fn go() -> i64 { return 42; }\n",
+        "offer fn go() -> i64 { return 42; }\n",
     )
     .unwrap();
     let bytes = pack_zip(&dir, &empty()).expect("pack the app");

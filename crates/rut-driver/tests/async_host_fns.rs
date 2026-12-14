@@ -275,7 +275,7 @@ async fn job(log: opaque, u: str) -> nil {
     logger_log(log, 2, f"after:{u}");
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let log = create_logger("t");
     launch_future(job(log, "a:10"));
 }
@@ -306,7 +306,7 @@ async fn job(log: opaque, u: str) -> nil {
     logger_log(log, 2, f"done:{u}");
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let log = create_logger("t");
     launch_future(job(log, "b:5"));
     launch_future(job(log, "a:20"));
@@ -332,7 +332,7 @@ use ink_host::create_logger;
 use futures::launch_future;
 use fixture::probe;
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let _log = create_logger("t");
     launch_future(probe("ff:15"));
 }
@@ -362,7 +362,7 @@ async fn victim(log: opaque, u: str) -> nil {
     logger_log(log, 2, "unreachable");
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let log = create_logger("t");
     launch_future(victim(log, "x:7"));
 }
@@ -414,7 +414,7 @@ async fn killer(log: opaque, h: LaunchedFutureHandle<nil>) -> nil {
     if (ok) { logger_log(log, 2, "killer:aborted"); }
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let log = create_logger("t");
     let v = launch_future(victim(log));
     launch_future(killer(log, v));
@@ -476,7 +476,7 @@ async fn job(log: opaque, u: str) -> nil {
     logger_log(log, 2, f"got:{v}");
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let log = create_logger("t");
     launch_future(job(log, "k:10"));
 }
@@ -520,7 +520,7 @@ async fn job(log: opaque, u: str) -> nil {
     logger_log(log, 2, f"job:{v}");
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let log = create_logger("t");
     launch_future(job(log, "n:5"));
 }
@@ -556,7 +556,7 @@ async fn job(u: str) -> nil {
     await probe(u);
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     launch_future(job("abi:5"));
 }
 "#;
@@ -625,7 +625,7 @@ async fn job(log: opaque, u: str) -> nil {
     logger_log(log, 2, f"wall:after:{u}");
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let log = create_logger("t");
     launch_future(job(log, "t"));
 }
@@ -719,7 +719,7 @@ entry fn main() -> nil {
 
 // ---- the run-waits lane: the driving protocol over REAL workers ----
 //
-// `entry fn main() { launch_future(work()); }` with a delayed
+// `offer fn main() { launch_future(work()); }` with a delayed
 // `register_async!` row — the user's bug shape. The pre-lane consumer
 // loop (a capped non-parking spin) burned out and exited 0 with the
 // output missing; `run_until_idle(Block)` parks on the machine's wake
@@ -814,7 +814,7 @@ fn threaded_session(app: &str) -> (Vm, Rc<RefCell<Vec<String>>>) {
 }
 
 /// The regression of record: the program shaped exactly like the
-/// user's `mod.rut` — `entry fn main() { launch_future(work()); }`
+/// user's `mod.rut` — `offer fn main() { launch_future(work()); }`
 /// with `work` awaiting the delayed row and writing observable
 /// output. The output must LAND and the run must report idle. This
 /// test FAILS on the pre-lane code: the old consumer loop never
@@ -833,7 +833,7 @@ async fn work(log: opaque, u: str) -> nil {
     logger_log(log, 2, f"slow:after:{u}");
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let log = create_logger("t");
     launch_future(work(log, "t"));
 }
@@ -875,7 +875,7 @@ async fn work(log: opaque) -> nil {
     launch_future(second(log));
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let log = create_logger("t");
     launch_future(work(log));
 }

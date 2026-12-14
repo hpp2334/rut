@@ -69,7 +69,7 @@ fn annotated_lets_are_never_restated() {
 #[test]
 fn inference_miss_stays_silent() {
     let mut s = S::boot();
-    let src = "entry fn main() -> nil {\n    let x = mystery();\n}\n";
+    let src = "offer fn main() -> nil {\n    let x = mystery();\n}\n";
     assert!(s.inlay_all("file:///t/main.rut", src).is_empty());
 }
 
@@ -168,7 +168,7 @@ fn destructured_rows_split_the_init_s_tuple_type() {
     // an arity overflow, a non-tuple init, and a literal overflow all
     // stay silent (never wrong text)
     let mut s = S::boot();
-    let src = "fn pair() -> (i32, str) {\n    return (1, \"x\");\n}\nentry fn main() -> nil {\n    let (n, w) = pair();\n    let (a, b, c) = pair();\n    let (p, q, r) = (1, 2.0);\n    let (x, y) = 5;\n}\n";
+    let src = "fn pair() -> (i32, str) {\n    return (1, \"x\");\n}\noffer fn main() -> nil {\n    let (n, w) = pair();\n    let (a, b, c) = pair();\n    let (p, q, r) = (1, 2.0);\n    let (x, y) = 5;\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     assert_eq!(
         labels(&hs),
@@ -183,7 +183,7 @@ fn tuple_types_render_no_empty_hints() {
     // which leaked a bare `: ` hint — now the type renders as
     // written, in the hint AND the hover (one source)
     let mut s = S::boot();
-    let src = "fn parse(s: str) -> (opaque, str) {\n    return (opaque(s), \"\");\n}\nentry fn main() -> str {\n    let v = parse(\"x\");\n    return \"\";\n}\n";
+    let src = "fn parse(s: str) -> (opaque, str) {\n    return (opaque(s), \"\");\n}\noffer fn main() -> str {\n    let v = parse(\"x\");\n    return \"\";\n}\n";
     let uri = "file:///t/main.rut";
     let hs = s.inlay_all(uri, src);
     // the type hint renders the tuple as written, and the call site's
@@ -292,7 +292,7 @@ fn non_future_await_stays_silent() {
     // a wrong type
     let mut s = S::boot();
     let src =
-        "fn n() -> i32 { return 1; }\nentry fn main() -> nil {\n    const x = await n();\n}\n";
+        "fn n() -> i32 { return 1; }\noffer fn main() -> nil {\n    const x = await n();\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     assert!(hs.is_empty(), "{:?}", labels(&hs));
 }
@@ -302,7 +302,7 @@ fn awaiting_an_optional_future_stays_silent() {
     // strictness: the head is read WITHOUT the `?` peel — the engine
     // rejects awaiting an optional future, so `?Future<..>` misses
     let mut s = S::boot();
-    let src = "fn f() -> ?Future<i32> { return nil; }\nentry fn main() -> nil {\n    const g = f();\n    const x = await g;\n}\n";
+    let src = "fn f() -> ?Future<i32> { return nil; }\noffer fn main() -> nil {\n    const g = f();\n    const x = await g;\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     // the operand itself still types; only the await stays silent
     assert_eq!(labels(&hs), [": ?Future<i32>"], "{hs:?}");
@@ -313,7 +313,7 @@ fn an_async_fn_call_types_future_and_awaits_to_the_ret() {
     // the engine's sugar law: a call to an `async` fn answers
     // `Future<R>` even unawaited (the engine value is the frame)
     let mut s = S::boot();
-    let src = "async fn get() -> i32 { return 1; }\nentry fn main() -> nil {\n    const v = await get();\n    const f = get();\n}\n";
+    let src = "async fn get() -> i32 { return 1; }\noffer fn main() -> nil {\n    const v = await get();\n    const f = get();\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     assert_eq!(labels(&hs), [": i32", ": Future<i32>"], "{hs:?}");
 }
@@ -324,7 +324,7 @@ fn unwritten_async_ret_answers_future_nil() {
     // so the call answers `Future<nil>` (the bare written ret used to
     // leak `: nil`)
     let mut s = S::boot();
-    let src = "async fn job() { }\nentry fn main() -> nil {\n    const f = job();\n}\n";
+    let src = "async fn job() { }\noffer fn main() -> nil {\n    const f = job();\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     assert_eq!(labels(&hs), [": Future<nil>"], "{hs:?}");
 }
@@ -336,7 +336,7 @@ fn an_async_block_types_its_returns_and_the_awaits_chain() {
     // await unwraps it
     let mut s = S::boot();
     let src =
-        "entry fn main() -> nil {\n    const f = async { return 5; };\n    const b = await f;\n}\n";
+        "offer fn main() -> nil {\n    const f = async { return 5; };\n    const b = await f;\n}\n";
     let uri = "file:///t/main.rut";
     let hs = s.inlay_all(uri, src);
     assert_eq!(labels(&hs), [": Future<i32>", ": i32"], "{hs:?}");
@@ -352,7 +352,7 @@ fn a_tail_only_async_block_answers_future_nil() {
     // exactly like the engine — never the tail's type — and the
     // chained await answers that nil honestly
     let mut s = S::boot();
-    let src = "entry fn main() -> nil {\n    const f = async { 5 };\n    const b = await f;\n}\n";
+    let src = "offer fn main() -> nil {\n    const f = async { 5 };\n    const b = await f;\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     assert_eq!(labels(&hs), [": Future<nil>", ": nil"], "{hs:?}");
 }
@@ -371,7 +371,7 @@ fn spelled_call_site_generics_substitute() {
     // `make<i32>()` names `T := i32` — the ret prices under the map,
     // the async wrap rides after (`Future<i32>` → await → `i32`)
     let mut s = S::boot();
-    let src = "async fn make<T>() -> T { return nil; }\nentry fn main() -> nil {\n    const v = await make<i32>();\n}\n";
+    let src = "async fn make<T>() -> T { return nil; }\noffer fn main() -> nil {\n    const v = await make<i32>();\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     assert_eq!(labels(&hs), [": i32"], "{hs:?}");
 }
@@ -384,7 +384,7 @@ fn argument_driven_substitution_matches_structurally() {
     let mut s = S::boot();
     let src = "async fn sleep_like() -> str { return \"\"; }\n\
                async fn drive<T>(f: Future<T>) -> T { return await f; }\n\
-               entry fn main() -> nil {\n    const s = await drive(sleep_like());\n}\n";
+               offer fn main() -> nil {\n    const s = await drive(sleep_like());\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     // the substituted ret (`: str`) plus the call's own param hint
     // (`f:`) — the arity match rides along
@@ -397,7 +397,7 @@ fn residual_type_vars_stay_silent() {
     // silence — the old leak rendered `: T`
     let mut s = S::boot();
     let src =
-        "fn lazy<T>() -> T { return nil; }\nentry fn main() -> nil {\n    const v = lazy();\n}\n";
+        "fn lazy<T>() -> T { return nil; }\noffer fn main() -> nil {\n    const v = lazy();\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     assert!(hs.is_empty(), "{:?}", labels(&hs));
 }
@@ -428,7 +428,7 @@ fn host_surface_async_fn_types_future_and_awaits() {
 #[test]
 fn param_hints_at_a_free_call() {
     let mut s = S::boot();
-    let src = "fn hex_val(c: str, k: i32) -> i32 {\n    return k;\n}\nentry fn main() -> i32 {\n    return hex_val(\"a\", 2);\n}\n";
+    let src = "fn hex_val(c: str, k: i32) -> i32 {\n    return k;\n}\noffer fn main() -> i32 {\n    return hex_val(\"a\", 2);\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     assert_eq!(labels(&hs), ["c:", "k:"], "{hs:?}");
     assert_eq!(hs[0]["kind"], 2, "PARAMETER kind: {}", hs[0]);
@@ -519,7 +519,7 @@ fn arity_mismatch_means_no_hints() {
     // inference doesn't arity-check); only the PARAMETER hints are
     // under test here: mismatch → none, never wrong names
     let mut s = S::boot();
-    let src = "fn f(a: i32, b: i32) -> i32 {\n    return a;\n}\nentry fn main() -> i32 {\n    let x: i32 = f(1);\n    let y: i32 = f(1, 2, 3);\n    let z: i32 = f();\n    return x + y + z;\n}\n";
+    let src = "fn f(a: i32, b: i32) -> i32 {\n    return a;\n}\noffer fn main() -> i32 {\n    let x: i32 = f(1);\n    let y: i32 = f(1, 2, 3);\n    let z: i32 = f();\n    return x + y + z;\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     assert!(hs.is_empty(), "{:?}", labels(&hs));
 }
@@ -581,7 +581,7 @@ fn body_members_price_their_calls() {
     // through the declared signature
     assert_eq!(labels(&hs), [": bytes", "from:", "to:"], "{hs:?}");
     assert_eq!(pos(&hs[0]), end_of(src, "const s", 1));
-    let src = "entry fn main() -> nil {\n    const e = \"ab\".slice(0, 1);\n}\n";
+    let src = "offer fn main() -> nil {\n    const e = \"ab\".slice(0, 1);\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     assert_eq!(labels(&hs), [": str", "from:", "to:"], "{hs:?}");
 }
@@ -594,7 +594,7 @@ fn the_primitive_int_members_price_their_calls() {
     // signature — `: i32`
     let mut s = S::boot();
     let src =
-        "entry fn main() -> nil {\n    const x: i32 = 1;\n    const y = x.wrapping_add(2);\n}\n";
+        "offer fn main() -> nil {\n    const x: i32 = 1;\n    const y = x.wrapping_add(2);\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     // the whole callee family answers: the type inlay AND the param
     // hint — both priced through the declared signature
@@ -677,7 +677,7 @@ fn the_http_chain_prices_through_the_real_members() {
 #[test]
 fn nested_calls_hint_at_their_own_args() {
     let mut s = S::boot();
-    let src = "fn inner(a: i32) -> i32 {\n    return a;\n}\nfn outer(b: i32, c: i32) -> i32 {\n    return b + c;\n}\nentry fn main() -> i32 {\n    return outer(inner(1), 2);\n}\n";
+    let src = "fn inner(a: i32) -> i32 {\n    return a;\n}\nfn outer(b: i32, c: i32) -> i32 {\n    return b + c;\n}\noffer fn main() -> i32 {\n    return outer(inner(1), 2);\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     // by position: outer's first arg STARTS at `inner`, inner's own
     // arg sits inside it
@@ -799,7 +799,7 @@ fn a_closed_scratch_file_never_hands_its_rows_to_the_next_file() {
     // could leak, so it is GREEN-only by construction.
     let mut s = S::boot();
     let b = "file:///t/b.rut";
-    let bsrc = "fn go(n: i32) -> i32 {\n    return n;\n}\nentry fn main() -> nil {\n    let n = go(1);\n}\n";
+    let bsrc = "fn go(n: i32) -> i32 {\n    return n;\n}\noffer fn main() -> nil {\n    let n = go(1);\n}\n";
     let hs_b = s.inlay_all(b, bsrc);
     assert_eq!(hs_b.len(), 2, "B's own hints: {hs_b:?}");
     // a scratch file opens ABOVE B's slot, is cached, then closes

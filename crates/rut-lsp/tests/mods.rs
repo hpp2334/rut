@@ -19,7 +19,7 @@ fn mod_world() -> MemIo {
     let mut io = MemIo::default();
     io.put(
         "file:///ws/app/src/mod.rut",
-        "entry fn main() -> nil {\n}\n",
+        "offer fn main() -> nil {\n}\n",
     );
     io.put(
         "file:///ws/app/src/harness/mod.rut",
@@ -122,7 +122,7 @@ fn the_position_head_walks_ancestors_and_the_pkg_name() {
 
     // the sibling-of-parent resolves
     let doc =
-        "pub struct Cell {\n    x: i32;\n}\nentry fn main() -> nil {\n    let s: layout.Shown\n}\n";
+        "pub struct Cell {\n    x: i32;\n}\noffer fn main() -> nil {\n    let s: layout.Shown\n}\n";
     s.index_mod_at(grid_uri, "app", "layout/grid", doc);
     let items = s.complete_at(grid_uri, doc, "let s: layout.", 1);
     assert!(
@@ -132,7 +132,7 @@ fn the_position_head_walks_ancestors_and_the_pkg_name() {
     );
 
     // the own-pkg head names the root: app's own surface + children
-    let doc = "pub struct Cell {\n    x: i32;\n}\nentry fn main() -> nil {\n    let t: app.\n}\n";
+    let doc = "pub struct Cell {\n    x: i32;\n}\noffer fn main() -> nil {\n    let t: app.\n}\n";
     s.index_mod_at(grid_uri, "app", "layout/grid", doc);
     let items = s.complete_at(grid_uri, doc, "let t: app.", 1);
     let ls = labels(&items);
@@ -143,7 +143,7 @@ fn the_position_head_walks_ancestors_and_the_pkg_name() {
     assert!(ls.contains(&"layout"), "{ls:?}");
 
     // an unknown pkg name: a miss (no mod tier answers)
-    let doc = "pub struct Cell {\n    x: i32;\n}\nentry fn main() -> nil {\n    let u: alien.\n}\n";
+    let doc = "pub struct Cell {\n    x: i32;\n}\noffer fn main() -> nil {\n    let u: alien.\n}\n";
     s.index_mod_at(grid_uri, "app", "layout/grid", doc);
     let items = s.complete_at(grid_uri, doc, "let u: alien.", 1);
     assert!(
@@ -165,7 +165,7 @@ fn the_vis_predicate_mirrors_the_compiler_tiers() {
     // private fn not
     let root_uri = "file:///ws/app/mod.rut";
     let root_doc =
-        "pub mod layout;\nmod secret;\nentry fn main() -> nil {\n    let a: layout.\n}\n";
+        "pub mod layout;\nmod secret;\noffer fn main() -> nil {\n    let a: layout.\n}\n";
     s.index_mod_at(root_uri, "app", "", root_doc);
     let items = s.complete_at(root_uri, root_doc, "let a: layout.", 1);
     let ls = labels(&items);
@@ -194,7 +194,7 @@ fn the_pair_keys_and_the_single_file_display() {
     // REAL name (a single-file child rides its origin basename)
     let mut s = S::boot();
     mount_app(&mut s);
-    let doc = "pub mod layout;\npub mod secret;\nentry fn main() -> nil { }\n";
+    let doc = "pub mod layout;\npub mod secret;\noffer fn main() -> nil { }\n";
     let uri = "file:///ws/app/other.rut";
     s.index_mod_at(uri, "app", "", doc);
     // the secret edge's hover spells the single-file child's real name
@@ -206,7 +206,7 @@ fn the_pair_keys_and_the_single_file_display() {
     let md = markdown(h);
     assert!(md.contains("file module — `layout/mod.rut`"), "{md}");
     // an unindexed child falls back to the dir-form guess
-    let doc2 = "pub mod layout;\npub mod ghost;\nentry fn main() -> nil { }\n";
+    let doc2 = "pub mod layout;\npub mod ghost;\noffer fn main() -> nil { }\n";
     s.index_mod_at(uri, "app", "", doc2);
     let h = s.hover_at(uri, doc2, "ghost", 1);
     let md = markdown(h);
@@ -227,7 +227,7 @@ fn the_editors_squiggle_names_the_file_the_compiler_names() {
     let root = "file:///ws/imp_app/src/mod.rut";
     let child = "file:///ws/imp_app/src/imp.rut";
     s.index_mod_at(child, "app", "imp", "struct Task {\n    id: u32;\n}\n");
-    let doc = "use imp::{ Task };\nmod imp;\nentry fn main() -> nil {\n}\n";
+    let doc = "use imp::{ Task };\nmod imp;\noffer fn main() -> nil {\n}\n";
     s.index_mod_at(root, "app", "", doc);
     let a = s.analyze(root, doc);
     let msgs: Vec<&str> = a["diags"]
@@ -254,10 +254,10 @@ fn hover_names_a_nested_single_file_child_by_its_path() {
         "file:///ws/app/src/mod.rut",
         "app",
         "",
-        "mod m;\nentry fn main() -> nil {\n}\n",
+        "mod m;\noffer fn main() -> nil {\n}\n",
     );
     s.index_mod_at("file:///ws/app/src/m.rut", "app", "m", "mod a;\n");
-    let doc = "mod b;\nentry fn main() -> nil {\n}\n";
+    let doc = "mod b;\noffer fn main() -> nil {\n}\n";
     s.index_mod_at("file:///ws/app/src/m/a.rut", "app", "m/a", doc);
     s.index_mod_at(
         "file:///ws/app/src/m/a/b.rut",
@@ -270,7 +270,7 @@ fn hover_names_a_nested_single_file_child_by_its_path() {
     assert!(md.contains("file module — `m/a/b.rut`"), "{md}");
     // a use segment that names the module renders its file in the
     // hover's code block
-    let use_doc = "mod m;\nuse app::m::a::b::{ Task };\nentry fn main() -> nil {\n}\n";
+    let use_doc = "mod m;\nuse app::m::a::b::{ Task };\noffer fn main() -> nil {\n}\n";
     let md = markdown(s.hover_in("file:///ws/app/src/mod.rut", use_doc, "b::{ Task }", 1, 0));
     assert!(
         md.lines().any(|l| l.trim() == "m/a/b.rut"),
@@ -304,7 +304,7 @@ fn the_display_prefers_the_asking_files_root_among_same_named_packages() {
         "file:///ws/one/app/src/mod.rut",
         "app",
         "",
-        "pub mod imp;\nentry fn main() -> nil {\n}\n",
+        "pub mod imp;\noffer fn main() -> nil {\n}\n",
     );
     s.index_mod_at(
         "file:///ws/one/app/src/imp.rut",
@@ -315,7 +315,7 @@ fn the_display_prefers_the_asking_files_root_among_same_named_packages() {
     // the second `app` — the asking file's package, a single-file child
     // only this package has
     let root = "file:///ws/two/app/src/mod.rut";
-    let doc = "pub mod util;\nentry fn main() -> nil {\n}\n";
+    let doc = "pub mod util;\noffer fn main() -> nil {\n}\n";
     s.index_mod_at(root, "app", "", doc);
     s.index_mod_at(
         "file:///ws/two/app/src/util.rut",
@@ -336,7 +336,7 @@ fn the_one_package_world_display_stays_the_root_relative_path() {
     // display answers exactly as it always did
     let mut s = S::boot();
     let root = "file:///ws/app/src/mod.rut";
-    let doc = "pub mod util;\nentry fn main() -> nil {\n}\n";
+    let doc = "pub mod util;\noffer fn main() -> nil {\n}\n";
     s.index_mod_at(root, "app", "", doc);
     s.index_mod_at(
         "file:///ws/app/src/util.rut",
@@ -357,7 +357,7 @@ fn the_one_package_world_display_stays_the_root_relative_path() {
 
 #[test]
 fn the_mod_name_slot_lists_exactly_the_module_files_beside_the_doc() {
-    // the user's shape (`mod ` on the line above the entry — the parser
+    // the user's shape (`mod ` on the line above the offer — the old parser
     // SWALLOWED `entry` as the decl's name), the fence shape (`mod ` at
     // EOF — the dangling `mod` is an ErrorNode), and `pub mod `: the
     // list is exactly the disk's — no keyword, no grandchild, no
@@ -366,9 +366,9 @@ fn the_mod_name_slot_lists_exactly_the_module_files_beside_the_doc() {
     let mut s = S::with_io(&Rc::new(mod_world()));
     let uri = "file:///ws/app/src/mod.rut";
     for (doc, line, ch) in [
-        ("mod \nentry fn main() -> nil {\n}\n", 0, 4),
+        ("mod \noffer fn main() -> nil {\n}\n", 0, 4),
         ("mod ", 0, 4),
-        ("pub mod \nentry fn main() -> nil {\n}\n", 0, 8),
+        ("pub mod \noffer fn main() -> nil {\n}\n", 0, 8),
     ] {
         let items = s.complete_pos(uri, doc, line, ch);
         assert_eq!(
@@ -397,11 +397,11 @@ fn the_mod_name_slot_lists_exactly_the_module_files_beside_the_doc() {
 fn the_mod_name_slot_filters_on_the_typed_prefix() {
     let mut s = S::with_io(&Rc::new(mod_world()));
     let uri = "file:///ws/app/src/mod.rut";
-    let items = s.complete_pos(uri, "mod har\nentry fn main() -> nil {\n}\n", 0, 7);
+    let items = s.complete_pos(uri, "mod har\noffer fn main() -> nil {\n}\n", 0, 7);
     assert_eq!(labels(&items), ["harness"], "{:?}", labels(&items));
-    let items = s.complete_pos(uri, "mod ut\nentry fn main() -> nil {\n}\n", 0, 6);
+    let items = s.complete_pos(uri, "mod ut\noffer fn main() -> nil {\n}\n", 0, 6);
     assert_eq!(labels(&items), ["util"], "{:?}", labels(&items));
-    let items = s.complete_pos(uri, "mod zz\nentry fn main() -> nil {\n}\n", 0, 6);
+    let items = s.complete_pos(uri, "mod zz\noffer fn main() -> nil {\n}\n", 0, 6);
     assert!(
         items.is_empty(),
         "a dead prefix is an empty list: {:?}",
@@ -419,7 +419,7 @@ fn the_mod_name_slot_never_re_offers_a_declared_child() {
     let uri = "file:///ws/app/src/mod.rut";
     let items = s.complete_pos(
         uri,
-        "mod harness;\nmod \nentry fn main() -> nil {\n}\n",
+        "mod harness;\nmod \noffer fn main() -> nil {\n}\n",
         1,
         4,
     );
@@ -431,12 +431,12 @@ fn the_mod_name_slot_never_re_offers_a_declared_child() {
     );
     let items = s.complete_pos(
         uri,
-        "mod harness;\nmod util;\nmod \nentry fn main() -> nil {\n}\n",
+        "mod harness;\nmod util;\nmod \noffer fn main() -> nil {\n}\n",
         2,
         4,
     );
     assert!(items.is_empty(), "both declared: {:?}", labels(&items));
-    let items = s.complete_pos(uri, "mod har\nentry fn main() -> nil {\n}\n", 0, 7);
+    let items = s.complete_pos(uri, "mod har\noffer fn main() -> nil {\n}\n", 0, 7);
     assert_eq!(
         labels(&items),
         ["harness"],
@@ -453,7 +453,7 @@ fn the_mod_name_slot_is_item_level_and_unterminated_only() {
     // typing edge
     let mut s = S::with_io(&Rc::new(mod_world()));
     let uri = "file:///ws/app/src/mod.rut";
-    let items = s.complete_pos(uri, "entry fn main() -> nil {\n    mod \n}\n", 1, 8);
+    let items = s.complete_pos(uri, "offer fn main() -> nil {\n    mod \n}\n", 1, 8);
     assert!(
         offers(&items, "fn"),
         "the keyword table answers in a block: {:?}",
@@ -464,7 +464,7 @@ fn the_mod_name_slot_is_item_level_and_unterminated_only() {
         "the block never probes the disk: {:?}",
         labels(&items)
     );
-    let items = s.complete_pos(uri, "mod harness;\n\nentry fn main() -> nil {\n}\n", 1, 0);
+    let items = s.complete_pos(uri, "mod harness;\n\noffer fn main() -> nil {\n}\n", 1, 0);
     assert!(
         offers(&items, "fn"),
         "past a complete `mod x;` the bare tier answers: {:?}",
@@ -519,7 +519,7 @@ fn the_mod_name_slot_needs_a_file_uri_and_an_env() {
     let mut s = S::boot();
     let items = s.complete_pos(
         "file:///ws/app/src/mod.rut",
-        "mod \nentry fn main() -> nil {\n}\n",
+        "mod \noffer fn main() -> nil {\n}\n",
         0,
         4,
     );
@@ -528,7 +528,7 @@ fn the_mod_name_slot_needs_a_file_uri_and_an_env() {
     let mut s = S::with_io(&Rc::new(mod_world()));
     let items = s.complete_pos(
         "untitled:app/src/mod.rut",
-        "mod \nentry fn main() -> nil {\n}\n",
+        "mod \noffer fn main() -> nil {\n}\n",
         0,
         4,
     );

@@ -62,7 +62,7 @@ fn advance(pos: [f64], vel: [f64], mass: [f64], dt: f64) -> nil {
     }
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let pi: f64 = 3.141592653589793;
     let solar_mass: f64 = 4.0 * pi * pi;
     let days_per_year: f64 = 365.24;

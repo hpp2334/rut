@@ -123,7 +123,7 @@ fn run_lines(src: &str) -> Vec<String> {
 fn const_reassign_is_refused() {
     let diags = diags_of(
         r#"
-entry fn main() -> nil {
+offer fn main() -> nil {
     const x = 1;
     x = 2;
 }
@@ -142,7 +142,7 @@ fn const_compound_reassign_is_refused() {
     // `+=` reassigns the binding exactly as `=` does
     let diags = diags_of(
         r#"
-entry fn main() -> nil {
+offer fn main() -> nil {
     const total = 0;
     total += 1;
 }
@@ -164,7 +164,7 @@ fn const_field_write_runs() {
     let lines = run_lines(
         r#"
 struct Task { pub done: bool }
-entry fn main() -> nil {
+offer fn main() -> nil {
     const t = Task { done: false };
     t.done = true;
     Logger::new("law").info(f"done={t.done}");
@@ -179,7 +179,7 @@ fn const_index_write_runs() {
     // a Vec's element store rides the binding's handle — not a reassign
     let lines = run_lines(
         r#"
-entry fn main() -> nil {
+offer fn main() -> nil {
     const xs = [1, 2, 3];
     xs[1] = 20;
     Logger::new("law").info(f"{xs[1]}");
@@ -194,7 +194,7 @@ fn plain_let_reassign_stays_legal() {
     // mutability is the DEFAULT — the retired `let mut` spell is gone
     let lines = run_lines(
         r#"
-entry fn main() -> nil {
+offer fn main() -> nil {
     let x = 1;
     x = 2;
     x += 40;
@@ -214,7 +214,7 @@ fn for_of_const_field_write_runs() {
     let lines = run_lines(
         r#"
 struct Task { pub done: bool }
-entry fn main() -> nil {
+offer fn main() -> nil {
     const tasks = [Task { done: false }, Task { done: true }];
     for (const t of tasks) {
         t.done = !t.done;
@@ -237,7 +237,7 @@ fn for_of_const_whole_var_reassign_is_refused() {
     let diags = diags_of(
         r#"
 struct Task { pub done: bool }
-entry fn main() -> nil {
+offer fn main() -> nil {
     let tasks = [Task { done: false }];
     for (const t of tasks) {
         t = Task { done: true };
@@ -260,7 +260,7 @@ fn for_of_plain_let_writes_stay_legal() {
     let lines = run_lines(
         r#"
 struct Task { pub done: bool }
-entry fn main() -> nil {
+offer fn main() -> nil {
     let tasks = [Task { done: false }];
     for (let t of tasks) {
         t.done = true;
@@ -284,7 +284,7 @@ fn for_c_const_header_is_refused() {
     // the dedicated diag
     let diags = diags_of(
         r#"
-entry fn main() -> nil {
+offer fn main() -> nil {
     for (const i = 0; i < 3; i += 1) {
         Logger::new("law").info(f"{i}");
     }
@@ -303,7 +303,7 @@ fn for_c_plain_header_runs_end_to_end() {
     // is not user reassignment and never gates
     let lines = run_lines(
         r#"
-entry fn main() -> nil {
+offer fn main() -> nil {
     let total = 0;
     for (let i = 0; i < 4; i += 1) {
         total += i;
@@ -320,7 +320,7 @@ fn for_c_body_assignment_stays_legal() {
     // the BODY assigning the induction var is legal too (mutable default)
     let lines = run_lines(
         r#"
-entry fn main() -> nil {
+offer fn main() -> nil {
     let n = 3;
     let total = 0;
     for (let i = 0; n > 0; i) {
@@ -343,7 +343,7 @@ fn closure_capture_of_const_reassign_is_refused() {
     // reassigns the binding — the shared compiler lane refuses it
     let diags = diags_of(
         r#"
-entry fn main() -> nil {
+offer fn main() -> nil {
     const base = 10;
     let bump = fn () -> i32 {
         base = base + 1;
@@ -369,7 +369,7 @@ fn closure_capture_of_const_write_through_stays_legal() {
     let lines = run_lines(
         r#"
 struct Task { pub done: bool }
-entry fn main() -> nil {
+offer fn main() -> nil {
     const t = Task { done: false };
     let flip = fn () -> bool {
         t.done = true;
@@ -400,7 +400,7 @@ async fn flip_all(log: opaque, flags: [bool]) -> nil {
     logger_log(log, 2, f"flipped={flipped}");
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let log = create_logger("t");
     launch_future(flip_all(log, [false, true]));
 }
@@ -424,7 +424,7 @@ async fn break_all(log: opaque, flags: [bool]) -> nil {
     }
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let log = create_logger("t");
     launch_future(break_all(log, [false, true]));
 }
@@ -452,7 +452,7 @@ async fn flip_all(log: opaque, flags: [bool]) -> nil {
     logger_log(log, 2, "flipped");
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let log = create_logger("t");
     launch_future(flip_all(log, [false, true]));
 }
@@ -472,7 +472,7 @@ fn read_only_loops_stay_legal() {
     let lines = run_lines(
         r#"
 struct Task { pub done: bool }
-entry fn main() -> nil {
+offer fn main() -> nil {
     let tasks = [Task { done: false }, Task { done: true }];
     let trues = 0;
     for (let t of tasks) {

@@ -55,7 +55,7 @@ fn builtins_resolve_with_no_use_statement() {
     // erasure primitive, its statics, the member calls. (The fns are
     // gated now — the ambient-vocabulary law; the miss table pins it.)
     let v = run_main(
-        "struct Point { pub x: i32; pub y: i32 }\n         entry fn main() -> i32 {\n             let b = opaque(Point { x: 3, y: 4 });\n             let p = opaque::downcast<Point>(b);\n             if (p == nil) { return 1; }\n             let b2 = opaque(7);\n             let n = opaque::downcast<i32>(b2);\n             if (n == nil) { return 2; }\n             return p!.x + p!.y + n!;\n         }\n",
+        "struct Point { pub x: i32; pub y: i32 }\n         offer fn main() -> i32 {\n             let b = opaque(Point { x: 3, y: 4 });\n             let p = opaque::downcast<Point>(b);\n             if (p == nil) { return 1; }\n             let b2 = opaque(7);\n             let n = opaque::downcast<i32>(b2);\n             if (n == nil) { return 2; }\n             return p!.x + p!.y + n!;\n         }\n",
     );
     assert_eq!(v, 14);
 }
@@ -76,7 +76,7 @@ fn the_ambient_prelude_binds_the_vocabulary_beyond_the_gated_names() {
              for (let x of v) { t += x; }\n\
              return t;\n\
          }\n\
-         entry fn main() -> i32 {\n\
+         offer fn main() -> i32 {\n\
              let b = opaque(\"ab\");\n\
              let s = opaque::downcast<str>(b);\n\
              if (s!.len() == 99) { return 99; }\n\
@@ -102,18 +102,18 @@ fn the_gated_names_require_the_import() {
         // `impl` left the grammar (`impl I for T` is unparseable —
         // satisfaction is having the members): the head dies at the
         // item dispatcher
-        ("struct C { }\nimpl Iterable<i32> for C { fn iterate(self, emit: fn(i32) -> bool) { } }\nentry fn main() -> i32 { for (let v of C { }) { } return 0; }\n", "expected a declaration, found `impl`"),
-        ("fn make() -> ?Future<nil> { return nil; }\nentry fn main() -> i32 { let f = make(); return 0; }\n", "`Future` is not in scope"),
-        ("use builtin::{ Future };\nfn make() -> ?Future<nil> { return nil; }\nentry fn main() -> i32 { let f = make(); return 0; }\n", ""),
+        ("struct C { }\nimpl Iterable<i32> for C { fn iterate(self, emit: fn(i32) -> bool) { } }\noffer fn main() -> i32 { for (let v of C { }) { } return 0; }\n", "expected a declaration, found `impl`"),
+        ("fn make() -> ?Future<nil> { return nil; }\noffer fn main() -> i32 { let f = make(); return 0; }\n", "`Future` is not in scope"),
+        ("use builtin::{ Future };\nfn make() -> ?Future<nil> { return nil; }\noffer fn main() -> i32 { let f = make(); return 0; }\n", ""),
         // the ambient-vocabulary flip: EVERY fn gates, the snapshot
         // struct with it — the miss spells the exact use fix
-        ("entry fn main() -> i32 { panic(\"x\"); return 0; }\n", "`panic` is not in scope — `use builtin::{ panic }`"),
-        ("entry fn main() -> i32 { let s = string_join([\"a\", \"b\"]); return s.len() as i32; }\n", "unknown function `string_join`"),
+        ("offer fn main() -> i32 { panic(\"x\"); return 0; }\n", "`panic` is not in scope — `use builtin::{ panic }`"),
+        ("offer fn main() -> i32 { let s = string_join([\"a\", \"b\"]); return s.len() as i32; }\n", "unknown function `string_join`"),
         // the free `capture_stacktrace` fn is gone: the capture entry is
         // the type method, so the old spelling is an unknown fn
-        ("entry fn main() -> i32 { let t = capture_stacktrace(); return t.len(); }\n", "unknown function `capture_stacktrace`"),
-        ("fn f(t: StackTrace) -> i32 { return t.len(); }\nentry fn main() -> i32 { return f(nil); }\n", "`StackTrace` is not in scope — `use builtin::{ StackTrace }`"),
-        ("entry fn main() -> i32 { let b = encode_utf8(\"\"); return b.len(); }\n", "`encode_utf8` is not in scope — `use builtin::{ encode_utf8 }`"),
+        ("offer fn main() -> i32 { let t = capture_stacktrace(); return t.len(); }\n", "unknown function `capture_stacktrace`"),
+        ("fn f(t: StackTrace) -> i32 { return t.len(); }\noffer fn main() -> i32 { return f(nil); }\n", "`StackTrace` is not in scope — `use builtin::{ StackTrace }`"),
+        ("offer fn main() -> i32 { let b = encode_utf8(\"\"); return b.len(); }\n", "`encode_utf8` is not in scope — `use builtin::{ encode_utf8 }`"),
     ] {
         let out = compile(src);
         if !name.is_empty() {
@@ -137,7 +137,7 @@ fn the_gated_names_require_the_import() {
     // with the imports: the gated fns compile and run
     let v = run_main(
         "use builtin::{ panic };\n\
-         entry fn main() -> i32 {\n\
+         offer fn main() -> i32 {\n\
              let s = str::join([\"a\", \"b\"]);\n\
              if (s != \"ab\") { panic(\"join diverged\"); }\n\
              return s.len() as i32;\n\
@@ -149,7 +149,7 @@ fn the_gated_names_require_the_import() {
     // either — the member call is ordinary code (v31: the designated
     // `[iterable]` member is gone, for-of takes a sequence only)
     let v = run_main(
-        "use builtin::{ Future };\n         struct CountUp { n: i32 = 0; \n fn new(n: i32) -> Self { return Self { n: n }; } \n\n             fn iterate(self, emit: fn(i32) -> bool) {\n                 for (let i = 1; i <= self.n; i += 1) { if (!emit(i)) { return; } }\n             }\n         }\n         struct Acc { total: i32 = 0; }\n         entry fn main() -> i32 {\n             let acc: ?Acc = Acc { };\n             CountUp::new(4).iterate(fn (v: i32) -> bool { acc!.total = acc!.total + v; return true; });\n             return acc!.total;\n         }\n",
+        "use builtin::{ Future };\n         struct CountUp { n: i32 = 0; \n fn new(n: i32) -> Self { return Self { n: n }; } \n\n             fn iterate(self, emit: fn(i32) -> bool) {\n                 for (let i = 1; i <= self.n; i += 1) { if (!emit(i)) { return; } }\n             }\n         }\n         struct Acc { total: i32 = 0; }\n         offer fn main() -> i32 {\n             let acc: ?Acc = Acc { };\n             CountUp::new(4).iterate(fn (v: i32) -> bool { acc!.total = acc!.total + v; return true; });\n             return acc!.total;\n         }\n",
     );
     assert_eq!(v, 10);
 }
@@ -159,7 +159,7 @@ fn opaque_downcast_member_carries_the_nullable_contract() {
     // the member form yields the nullable (refval-round2): a
     // mismatch is `nil` — never a zero-value `.0` with a flag
     let v = run_main(
-        "entry fn main() -> i32 {\n\
+        "offer fn main() -> i32 {\n\
              let b = opaque(\"hello\");\n\
              let miss = opaque::downcast<i64>(b);\n\
              if (miss != nil) { return 1; }\n\
@@ -181,7 +181,7 @@ fn the_old_spellings_are_gone() {
     // check's repo-wide grep for `\bOpaque\b` stays zero.
     let old_boot_name = format!("Opa{}ue", "q");
     let src = format!(
-        "entry fn main() -> i32 {{\n             let b = {old}.new(9);\n             return 0;\n         }}\n",
+        "offer fn main() -> i32 {{\n             let b = {old}.new(9);\n             return 0;\n         }}\n",
         old = old_boot_name
     );
     let out = compile(&src);
@@ -192,7 +192,7 @@ fn the_old_spellings_are_gone() {
     );
 
     let out = compile(
-        "entry fn main() -> i32 {\n\
+        "offer fn main() -> i32 {\n\
              let b = opaque(9);\n\
              let n = downcast<i32>(b);\n\
              return n!;\n\
@@ -212,7 +212,7 @@ fn opaque_type_position_resolves_under_both_spellings() {
     let v = run_main(
         "fn keep(o: opaque) -> opaque { return o; }\n\
          fn keep2(o: opaque) -> opaque { return o; }\n\
-         entry fn main() -> i32 {\n\
+         offer fn main() -> i32 {\n\
              let b = keep(opaque(4));\n\
              let b2 = keep2(b);\n\
              let n = opaque::downcast<i32>(b2);\n\

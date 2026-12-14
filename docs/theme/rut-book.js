@@ -1,7 +1,7 @@
 /**
  * rut-book.js — the book's ▶ Run buttons.
  *
- * Every ```rut fenced block whose text contains `entry fn main` gets a
+ * Every ```rut fenced block whose text contains `offer fn main` gets a
  * "▶ Run" button; clicking it compiles + runs the block in-browser on
  * the rut wasm engine (crates/rut-wasm's `RutEngine`, the same module
  * the demo playground ships) and renders the program's output lines,
@@ -316,7 +316,7 @@
     var pre = code.parentElement;
     if (!pre || pre.tagName !== "PRE") return;
     var src = code.textContent;
-    if (src.indexOf("entry fn main") === -1) return; // not a whole program
+    if (src.indexOf("offer fn main") === -1) return; // not a whole program
 
     pre.classList.add("rut-run");
 

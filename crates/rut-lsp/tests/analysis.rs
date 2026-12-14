@@ -32,7 +32,7 @@ fn diag_rows(a: &Value) -> Vec<(String, i64)> {
 fn analyze_end_to_end() {
     let mut s = S::boot();
     let uri = "file:///t/x.rut";
-    let a = s.analyze(uri, "entry fn main() -> nil {\n    let x = ;\n}\n");
+    let a = s.analyze(uri, "offer fn main() -> nil {\n    let x = ;\n}\n");
     let diags = a["diags"].as_array().unwrap();
     assert!(!diags.is_empty(), "parse error must surface: {a}");
     assert_eq!(diags[0]["severity"], 1, "ERROR severity: {}", diags[0]);

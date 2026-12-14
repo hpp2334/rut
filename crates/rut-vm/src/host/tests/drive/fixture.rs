@@ -377,7 +377,7 @@ impl HostMachine {
             frame_yield_slots: vec![(frame_ty, 0), (sleep_ty, 0)],
             consts: vec![],
             funcs,
-            entry_points: vec![],
+            offers: vec![],
             inst_types: vec![],
             inst_fns: vec![],
             templates: vec![],

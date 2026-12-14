@@ -56,7 +56,7 @@ host holds the state and re-passes it every turn — the
 [00 — Todolist](00-todolist.md) pattern at page scale):
 
 ```rut
-entry fn main() -> opaque {
+offer fn main() -> opaque {
     let boot: World = world_boot("booted — type a title, press Add");
     let root = AppRoot {
         world: boot,
@@ -69,7 +69,7 @@ entry fn main() -> opaque {
 
 Every asynchronous fact enters through a door named for its event —
 `on_click`/`on_input` for DOM events, `on_timer` for the clock. Each
-door re-passes the container and answers the entry-err pair:
+door re-passes the container and answers the offer-err pair:
 `(opaque(c), "")` on a clean turn, `(nil, why)` on a soft failure the
 pump reports *while keeping the page alive*.
 

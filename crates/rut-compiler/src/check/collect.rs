@@ -291,11 +291,11 @@ impl<'a> Ctx<'a> {
                     }
                     self.fn_index.push(f.name.ident);
                     self.fn_nodes.push((f.name.ident, fh));
-                    // `entry fn` — the host-callable surface;
+                    // `offer fn` — the host-callable surface;
                     // signature checked against the crossing rule below
-                    if f.entry() {
-                        self.entries.push(f.name.ident);
-                        self.entry_nodes.push((f.name.ident, fh));
+                    if f.is_offer() {
+                        self.offers.push(f.name.ident);
+                        self.offer_nodes.push((f.name.ident, fh));
                     }
                     if is_pub {
                         // name recorded; the func id binds at finalize

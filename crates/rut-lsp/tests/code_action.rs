@@ -122,7 +122,7 @@ fn a_bound_name_answers_no_action() {
     let mut s = S::with_io(&io);
     s.resolve(&[&root]);
     let uri = "file:///t/main.rut";
-    let src = "use json::{ decode_json };\nentry fn main() -> nil {\n    decode_json(\"x\");\n}\n";
+    let src = "use json::{ decode_json };\noffer fn main() -> nil {\n    decode_json(\"x\");\n}\n";
     let actions = s.actions_at(uri, src, "decode_json", 2);
     assert!(
         actions.is_empty(),
@@ -137,7 +137,7 @@ fn a_value_position_offers_the_fn_and_ctor_imports() {
     s.resolve(&[&root]);
     let uri = "file:///t/main.rut";
     // the fn row: an unbound call
-    let call = "entry fn main() -> nil {\n    decode_json(\"x\");\n}\n";
+    let call = "offer fn main() -> nil {\n    decode_json(\"x\");\n}\n";
     let actions = s.actions_at(uri, call, "decode_json", 1);
     assert_eq!(actions.len(), 1, "the fn row's action: {actions:?}");
     assert_eq!(
@@ -147,7 +147,7 @@ fn a_value_position_offers_the_fn_and_ctor_imports() {
     );
     assert_eq!(actions[0]["kind"], "quickfix", "{}", actions[0]);
     // the struct row: an unbound ctor call
-    let ctor = "entry fn main() -> nil {\n    Flow();\n}\n";
+    let ctor = "offer fn main() -> nil {\n    Flow();\n}\n";
     let actions = s.actions_at(uri, ctor, "Flow", 1);
     assert_eq!(actions.len(), 1, "the struct row's action: {actions:?}");
     assert_eq!(actions[0]["title"], "use flow::Flow;", "{}", actions[0]);
@@ -159,7 +159,7 @@ fn a_type_position_never_offers_a_value() {
     let mut s = S::with_io(&io);
     s.resolve(&[&root]);
     let uri = "file:///t/main.rut";
-    let src = "entry fn main() -> nil {\n    let e: decode_json\n}\n";
+    let src = "offer fn main() -> nil {\n    let e: decode_json\n}\n";
     let actions = s.actions_at(uri, src, "decode_json", 1);
     assert!(
         actions.is_empty(),
@@ -184,7 +184,7 @@ fn a_transitive_only_dep_answers_no_action() {
         "pub struct Widget {\nid: i32;\n}\npub fn tag() -> i32 { return 1; }\n",
     );
     let uri = "file:///t/main.rut";
-    let src = "entry fn main() -> nil {\n    let w: Widget\n}\n";
+    let src = "offer fn main() -> nil {\n    let w: Widget\n}\n";
     let actions = s.actions_at(uri, src, "Widget", 1);
     assert!(
         actions.is_empty(),
@@ -199,7 +199,7 @@ fn no_action_off_the_name_shapes() {
     s.resolve(&[&root]);
     let uri = "file:///t/main.rut";
     // the declaring name — its own site binds nothing new
-    let decl = "entry fn main() -> nil {\n}\n";
+    let decl = "offer fn main() -> nil {\n}\n";
     assert!(
         s.actions_at(uri, decl, "main", 1).is_empty(),
         "a declaration offers no fix"

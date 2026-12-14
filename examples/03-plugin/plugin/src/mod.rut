@@ -1,12 +1,12 @@
 // plugin.rut — the moderator plugin of a chat-room server (03-plugin).
 //
 // One file is one module unit: the business logic (`Moderator`, below)
-// and the ADAPTER (the `entry fn` surface) share one scope. The
+// and the ADAPTER (the `offer fn` surface) share one scope. The
 // adapter is the entire host-visible surface.
 //
 // Callbacks cannot cross the boundary as values, so
-// registration is BY NAME: the plugin hands the host the `entry fn` names
-// it wants wired to each topic. The host later fires those `entry fn`s with
+// registration is BY NAME: the plugin hands the host the `offer fn` names
+// it wants wired to each topic. The host later fires those `offer fn`s with
 // the state handle `init` returned.
 
 use server::{ subscribe, emit };
@@ -95,11 +95,11 @@ struct Moderator {
     }
 }
 
-// ---- the adapter: the ONLY entry fns. Registration + one-line forwards.
+// ---- the adapter: the ONLY offer fns. Registration + one-line forwards.
 
 /// The host calls this once with its bus box; the plugin registers its
 /// callback names and returns the handle to its own state.
-entry fn init(bus: opaque) -> opaque {
+offer fn init(bus: opaque) -> opaque {
     subscribe(bus, "join", "on_join");
     subscribe(bus, "msg", "on_msg");
     subscribe(bus, "leave", "on_leave");
@@ -108,33 +108,33 @@ entry fn init(bus: opaque) -> opaque {
     return opaque(mod_);
 }
 
-entry fn on_join(c: opaque, name: str) {
+offer fn on_join(c: opaque, name: str) {
     let mod = opaque::downcast<?Moderator>(c);
     mod!!.on_join(name);
 }
 
-entry fn on_msg(c: opaque, user: str, text: str) {
+offer fn on_msg(c: opaque, user: str, text: str) {
     let mod = opaque::downcast<?Moderator>(c);
     mod!!.on_msg(user, text);
 }
 
-entry fn on_leave(c: opaque, name: str) {
+offer fn on_leave(c: opaque, name: str) {
     let mod = opaque::downcast<?Moderator>(c);
     mod!!.on_leave(name);
 }
 
-entry fn on_tick(c: opaque, n: i64) {
+offer fn on_tick(c: opaque, n: i64) {
     let mod = opaque::downcast<?Moderator>(c);
     mod!!.on_tick(n);
 }
 
 /// The wire formatter — the host calls this NESTED, from inside `emit`,
 /// while the handler that emitted is still parked mid-op.
-entry fn render_line(topic: str, payload: str) -> str {
+offer fn render_line(topic: str, payload: str) -> str {
     return f"[{topic}] {payload}";
 }
 
-entry fn shutdown(c: opaque) -> i64 {
+offer fn shutdown(c: opaque) -> i64 {
     let m = opaque::downcast<?Moderator>(c);
     m!!.say("system", f"shutdown: {m!!.stats()}");
     return m!!.msgs;

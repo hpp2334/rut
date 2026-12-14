@@ -97,7 +97,7 @@ fn expect_lines(tag: &str, deps: &[&str], src: &str, want: &[&str]) {
 const FLOAT_CONSUMER: &str = r#"
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("t");
     let x = 3.0f64;
     let y = 4.0f64;
@@ -140,7 +140,7 @@ fn src<T>(xs: [T]) -> Flow<T> {
     });
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("flow");
     let nums: [i32] = [];
     nums.push(1);
@@ -242,7 +242,7 @@ async fn word() -> str {
     return "data";
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("t");
     launch_future(async {
         let p = await fut();
@@ -296,7 +296,7 @@ async fn probe(log: Logger, url: str) -> nil {
     log.info(f"text={decode_utf8_lossy(b)}");
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("t");
     launch_future(probe(log, "http://127.0.0.1:@PORT@/hello"));
 }
@@ -342,7 +342,7 @@ fn a_http_consumer_runs_through_the_dependency_lane() {
 const INK_CONSUMER: &str = r#"
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("app");
     log.info("started");
     log.debug("detail");
@@ -379,7 +379,7 @@ const JSON_CONSUMER: &str = r#"
 use json::{ encode_json, decode_json };
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("t");
     let (num, en) = decode_json<i64>("64");
     if (en == nil) {
@@ -440,7 +440,7 @@ const SEQUENCE_CONSUMER: &str = r#"
 use builtin::{ decode_utf8_lossy };
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("t");
     let v: [i32] = [];
     v.push(1);
@@ -488,7 +488,7 @@ const STRBUILD_CONSUMER: &str = r#"
 use ink::{ Logger };
 use strbuild::{ StringBuilder };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("t");
     let k = "name";
     let b = StringBuilder::with_cap(1024);

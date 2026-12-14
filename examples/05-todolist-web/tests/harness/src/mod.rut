@@ -6,7 +6,7 @@
 // the tests drive trap shapes through.
 //
 // Event kinds are the frozen numbers from web.d.rut: 1 = EV_DOM,
-// 2 = EV_TIMER. The entry shape is phase 2's: `main` RETURNS the app
+// 2 = EV_TIMER. The offer shape is phase 2's: `main` RETURNS the app
 // container and `on_event` takes it back FIRST — rut has no mutable
 // module state, so the state crosses and the pump
 // re-passes it every turn. The harness keeps no state; its container is
@@ -19,7 +19,7 @@ use web::{
 
 // The boot turn: build the static DOM under the seeded `#app` root and
 // register the listeners; return the app container.
-entry fn main() -> opaque {
+offer fn main() -> opaque {
     let app = ui_get("app");
 
     let input = ui_create("input");
@@ -49,15 +49,15 @@ entry fn main() -> opaque {
     return opaque(state);
 }
 
-/// The harness keeps no state — the container exists to make the entry
+/// The harness keeps no state — the container exists to make the offer
 /// shape honest (the state crosses, every turn).
 struct Harness { }
 
 // The event doors, one per DOM event: the harness keeps no state and
 // only LOGS what crossed — the listener id and the carried value (the
-// glue derives the `entry fn` name from the row's event: on_click,
+// glue derives the `offer fn` name from the row's event: on_click,
 // on_input, on_keydown; on_timer is the timer door). One shape per
-// door — including the phase-3 return: the entry-err pair
+// door — including the phase-3 return: the offer-err pair
 // `(?opaque, str)`, the container re-crossing unchanged. The harness
 // never soft-fails.
 fn log_row(c: opaque, line: str) -> (?opaque, str) {
@@ -68,67 +68,67 @@ fn log_row(c: opaque, line: str) -> (?opaque, str) {
     return (c, "");
 }
 
-entry fn on_click(c: opaque, id: str, detail: str) -> (?opaque, str) {
+offer fn on_click(c: opaque, id: str, detail: str) -> (?opaque, str) {
     return log_row(c, f"dom {id} {detail}");
 }
 
-entry fn on_input(c: opaque, id: str, value: str) -> (?opaque, str) {
+offer fn on_input(c: opaque, id: str, value: str) -> (?opaque, str) {
     return log_row(c, f"dom {id} {value}");
 }
 
-entry fn on_keydown(c: opaque, id: str, detail: str) -> (?opaque, str) {
+offer fn on_keydown(c: opaque, id: str, detail: str) -> (?opaque, str) {
     return log_row(c, f"dom {id} {detail}");
 }
 
-entry fn on_timer(c: opaque, tag: str) -> (?opaque, str) {
+offer fn on_timer(c: opaque, tag: str) -> (?opaque, str) {
     return log_row(c, f"timer {tag}");
 }
 
-// ---- probes: plain entry fns the tests call; each is the ordinary
+// ---- probes: plain offer fns the tests call; each is the ordinary
 // crossing surface, nothing test-only ----
 
-entry fn probe_get(id: str) -> opaque {
+offer fn probe_get(id: str) -> opaque {
     return ui_get(id);
 }
 
-entry fn probe_create(tag: str) -> opaque {
+offer fn probe_create(tag: str) -> opaque {
     return ui_create(tag);
 }
 
-entry fn probe_listen(el: opaque, event: str) -> i64 {
+offer fn probe_listen(el: opaque, event: str) -> i64 {
     return ui_listen(el, event);
 }
 
-entry fn probe_set_input_value(el: opaque, v: str) {
+offer fn probe_set_input_value(el: opaque, v: str) {
     ui_set_input_value(el, v);
 }
 
-entry fn probe_set_text(el: opaque, text: str) {
+offer fn probe_set_text(el: opaque, text: str) {
     ui_set_text(el, text);
 }
 
-entry fn probe_attr(el: opaque, name: str, value: str) {
+offer fn probe_attr(el: opaque, name: str, value: str) {
     ui_attr(el, name, value);
 }
 
-entry fn probe_append(parent: opaque, child: opaque) {
+offer fn probe_append(parent: opaque, child: opaque) {
     ui_append(parent, child);
 }
 
-entry fn probe_remove(parent: opaque, child: opaque) -> bool {
+offer fn probe_remove(parent: opaque, child: opaque) -> bool {
     return ui_remove(parent, child);
 }
 
-entry fn probe_clear(el: opaque) {
+offer fn probe_clear(el: opaque) {
     ui_clear(el);
 }
 
-entry fn probe_after(ms: i64, tag: str) {
+offer fn probe_after(ms: i64, tag: str) {
     tim_after(ms, tag);
 }
 
 /// A foreign opaque — a rut `i32` boxed, no element payload — for the
 /// not-an-element-handle trap.
-entry fn probe_box_int() -> opaque {
+offer fn probe_box_int() -> opaque {
     return opaque(42);
 }

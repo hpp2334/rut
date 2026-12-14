@@ -59,6 +59,6 @@ fn records() {
     log.info(f"same_fields={same_fields} fresh.x={fresh.x}");
 }
 
-entry fn main() {
+offer fn main() {
     records();
 }

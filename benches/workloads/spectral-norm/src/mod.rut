@@ -41,7 +41,7 @@ fn mul_atv(v: [f64], out: [f64], n: i32) -> nil {
     }
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let n = 150;
     let u: [f64] = [0.0; n];
     let v: [f64] = [0.0; n];

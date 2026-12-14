@@ -85,7 +85,7 @@ fn run_main_trap(src: &str) -> rut_vm::Trap {
 fn slice_lowers_to_the_window_native_and_concat_to_the_join() {
     let out = compile_program(
         "use builtin::{ encode_utf8 };\n\
-         entry fn main() -> i32 {\n\
+         offer fn main() -> i32 {\n\
              let b = encode_utf8(\"abcd\");\n\
              let w = b.slice(1, 3);\n\
              let j = bytes::concat(w, b);\n\
@@ -109,7 +109,7 @@ fn slice_lowers_to_the_window_native_and_concat_to_the_join() {
 fn unknown_members_still_diagnose_and_list_slice() {
     let ds: Vec<String> = compile_program(
         "use builtin::{ encode_utf8 };\n\
-         entry fn main() -> i32 {\n\
+         offer fn main() -> i32 {\n\
              let b = encode_utf8(\"ab\");\n\
              return b.nope();\n\
          }\n",
@@ -134,7 +134,7 @@ fn unknown_members_still_diagnose_and_list_slice() {
 fn index_and_iteration_disclosed() {
     let v = run_main(
         "use builtin::{ encode_utf8 };\n\
-         entry fn main() -> str {\n\
+         offer fn main() -> str {\n\
              let b = encode_utf8(\"ab\");\n\
              let sum = 0;\n\
              for (let c of b) { sum += c as i32; }\n\
@@ -161,7 +161,7 @@ fn slice_windows_read_through() {
          fn win(b: bytes) -> bytes {\n\
              return b.slice(1, 5);\n\
          }\n\
-         entry fn main() -> str {\n\
+         offer fn main() -> str {\n\
              let b = encode_utf8(\"abcdefgh\");\n\
              let w = win(b);\n\
              let deep = b.slice(0, 5).slice(1, 3);\n\
@@ -187,7 +187,7 @@ fn slice_windows_read_through() {
 fn slice_bounds_trap() {
     let t = run_main_trap(
         "use builtin::{ encode_utf8 };\n\
-         entry fn main() -> i32 {\n\
+         offer fn main() -> i32 {\n\
              let b = encode_utf8(\"abcd\");\n\
              let w = b.slice(0, 99);\n\
              return w.len();\n\
@@ -197,7 +197,7 @@ fn slice_bounds_trap() {
 
     let t = run_main_trap(
         "use builtin::{ encode_utf8 };\n\
-         entry fn main() -> i32 {\n\
+         offer fn main() -> i32 {\n\
              let b = encode_utf8(\"abcd\");\n\
              let w = b.slice(2, 1);\n\
              return w.len();\n\
@@ -215,7 +215,7 @@ fn slice_bounds_trap() {
 fn concat_materializes_and_flattens_views() {
     let v = run_main(
         "use builtin::{ decode_utf8, encode_utf8 };\n\
-         entry fn main() -> str {\n\
+         offer fn main() -> str {\n\
              let b = encode_utf8(\"abcdef\");\n\
              let j = bytes::concat(b.slice(0, 2), b.slice(2, 4));\n\
              let flat = bytes::concat(b.slice(0, 3).slice(1, 2), b.slice(4, 6));\n\
@@ -239,7 +239,7 @@ fn concat_materializes_and_flattens_views() {
 fn concat_yields_a_fresh_cell() {
     let v = run_main_i32(
         "use builtin::{ decode_utf8, encode_utf8 };\n\
-         entry fn main() -> i32 {\n\
+         offer fn main() -> i32 {\n\
              let b = encode_utf8(\"ab\");\n\
              let j = bytes::concat(b, b);\n\
              if (j != encode_utf8(\"abab\")) { return 1; }\n\

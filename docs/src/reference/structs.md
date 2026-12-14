@@ -21,7 +21,7 @@ struct Rect {
     pub fn area(self) -> f32 { return self.w * self.h; }
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("t");
     let r = Rect { w: 3, h: 4 };
     log.info(f"area={r.area()}");
@@ -86,7 +86,7 @@ struct Point { pub x: i32; pub y: i32; }
 struct Style { pub color: u32 = 0xff00ff; pub width: f32 = 1; }
 struct Rect { pub min: Point; pub max: Point; }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("t");
     let q = Point { x: 9, y: 9 };
     let s = Style {};                     // the declared initializers fill the fields
@@ -136,7 +136,7 @@ use ink::{ Logger };
 
 struct Task { pub id: i32; pub title: str; pub done: bool }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("sh");
     let id = 7;
     let t = Task { id, title: "Eat an apple", done: false };  // `id` is `id: id`
@@ -173,7 +173,7 @@ struct Counter {
     }
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("t");
     let c = Counter { };       // legal: the declared initializers fill both fields
     c.hits = 10;               // legal: hits is not const
@@ -261,7 +261,7 @@ struct Counter {
     pub fn value(self) -> i32 { return self.n; }
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("t");
     let c = Counter::new().bump().bump();
     log.info(f"{c.value()}");
@@ -305,7 +305,7 @@ struct Rect {
     pub fn area(self) -> f32 { return self.w * self.h; }
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("t");
     let r = Rect::from_square(3);
     log.info(f"area={r.area()}");
@@ -443,7 +443,7 @@ use ink::{ Logger };
 
 struct Point { pub x: i32; pub y: i32; }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("t");
     let p = Point { x: 1, y: 2 };
     let q = p;                       // SHARE: q and p name one cell (O(1))
@@ -499,7 +499,7 @@ struct Point { x: i32; y: i32; }
 struct Style { color: u32 = 0xff00ff; width: f32 = 1; }
 struct Rect { min: Point; max: Point; }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("t");
     let q = Point { x: 9, y: 9 };
     let s = Style {};                     // the declared initializers fill the fields
@@ -517,7 +517,7 @@ use ink::{ Logger };
 
 struct Task { id: i32; title: str; done: bool }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("sh");
     let id = 7;
     let t = Task { id, title: "Eat an apple", done: false };  // `id` is `id: id`
@@ -576,7 +576,7 @@ struct Counter {
     fn value(self) -> i32 { return self.n; }
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("t");
     let c = Counter::new().bump().bump();
     log.info(f"{c.value()}");

@@ -25,7 +25,7 @@ fn length(pt: Point) -> f64 {
     return ((pt.x * pt.x + pt.y * pt.y) as f64).sqrt();
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("fns");
     let xs = [1, 2, 3];
     swap(xs, 0, 2);
@@ -55,7 +55,7 @@ types, which is what lets it inhabit a first-class `fn` type:
 ```rut
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("closures");
     let add = fn (a: i32, b: i32) -> i32 { return a + b; };
 
@@ -83,7 +83,7 @@ fn apply(f: fn(i32) -> i32, v: i32) -> i32 {
     return f(v);
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("fns");
     let double = fn (x: i32) -> i32 { return x * 2; };
     log.info(f"apply={apply(double, 21)}");
@@ -108,7 +108,7 @@ with the closure, so both sides always see the current value:
 ```rut
 use ink::{ Logger };
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let log = Logger::new("cap");
     let xs: [i32] = [];
     xs.push(1);
@@ -136,7 +136,7 @@ fn first<T>(xs: [T], fallback: T) -> T {
     return xs[0];
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("generics");
     let head = first([10, 20], -1);      // first<i32> — inferred
     let name = first(["a", "b"], "?");   // first<str> — a separate instance
@@ -183,7 +183,7 @@ fn name<T requires Labeled>(x: T) -> str {
     return w.label();
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("bounds");
     log.info(name(Tag { id: 7 }));
 }
@@ -203,7 +203,7 @@ put methods on `T` itself. Union bounds admit any member:
 fn kind<T requires Ridge | Trench>(x: T) -> str { .. }
 ```
 
-This is exactly how typed JSON entry points are spelled —
+This is exactly how typed JSON offer fns are spelled —
 `decode_json<T requires JsonDeserialize>(s: str)` — see
 [errors and optionality](errors.md). Bounds and unions are covered fully in
 [the reference on type aliases and union bounds](../reference/type-aliases.md).
@@ -223,7 +223,7 @@ fn nudged(pt: Point) -> Point {
     return Point { x: pt.x + 1, y: pt.y };
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("free-fns");
     let p = nudged(Point { x: 2, y: 5 });
     log.info(f"p.x={p.x} p.y={p.y}");
@@ -258,7 +258,7 @@ fn sum(xs: [i32]) -> i32 {
     return total;
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("closures");
     let add = fn (a: i32, b: i32) -> i32 { return a + b; };
     let area_of = fn (r: f32) -> f32 {

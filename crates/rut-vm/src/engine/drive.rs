@@ -233,7 +233,7 @@ impl Vm {
     }
 
     /// One drive step of a future: a re-entrant call of its `yield`
-    /// (the InterpCursor stash/restore — the nested-entry
+    /// (the InterpCursor stash/restore — the nested-offer
     /// machinery), carrying the frame alone. The
     /// answer reads off the state field: null → [`Drive::Done`] (and a
     /// registered awaiter, if any, re-enqueues), else [`Drive::Parked`].
@@ -304,7 +304,7 @@ impl Vm {
             let nregs = self.prog.funcs[fid as usize].regs.len();
             regs.resize(nregs, Slot::int(0));
             if self.running {
-                // nested entry (a drive inside a drive — the host-fn
+                // nested offer (a drive inside a drive — the host-fn
                 // lane): stash the outer cursor, run the callee to its
                 // root ret on a clean frame stack, restore either way
                 let outer = InterpCursor {

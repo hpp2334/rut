@@ -107,7 +107,7 @@ fn quicksort(xs: [i32], lo: i32, hi: i32) {
     quicksort(xs, p + 1, hi);
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("sort");
     let xs = [5, 2, 9, 1, 7, 3, 8, 2];   // the array literal — growable
     quicksort(xs, 0, xs.len() - 1);
@@ -161,7 +161,7 @@ fn erase_and_recover() {
     log.info(f"str recovers: {opaque::downcast<str>(box3) != nil}");   // the box's payload question is downcast's — check and recovery in one spelling
 }
 
-entry fn main() {
+offer fn main() {
     erase_and_recover();
 }
 ```

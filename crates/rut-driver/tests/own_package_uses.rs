@@ -61,7 +61,7 @@ fn boot() -> TodoList {
     return list;
 }
 
-entry fn main() -> i64 {
+offer fn main() -> i64 {
     let list = boot();
     let t: Task = list.last;
     return list.count + t.id;
@@ -206,7 +206,7 @@ mod sub;
 
 pub fn helper() -> i64 { return 4; }
 
-entry fn main() -> i64 { return sub::use_helper(); }
+offer fn main() -> i64 { return sub::use_helper(); }
 "#,
     );
     app.mods.insert(
@@ -239,7 +239,7 @@ fn interior_segments_walk_the_own_tree() {
 
 mod imp;
 
-entry fn main() -> i64 {
+offer fn main() -> i64 {
     let c = Cell { x: 3 };
     return c.x;
 }
@@ -271,7 +271,7 @@ fn the_pkg_name_head_walks_interior_segments_too() {
 
 mod sub;
 
-entry fn main() -> i64 { return go(); }
+offer fn main() -> i64 { return go(); }
 "#,
     );
     app.mods.insert(
@@ -300,7 +300,7 @@ fn a_flat_packages_own_name_is_refused() {
 
 pub fn x() -> i32 { return 1; }
 
-entry fn main() -> i32 { return x(); }
+offer fn main() -> i32 { return x(); }
 "#,
     );
     let g = graph_of(vec![flat.freeze()], "flat");
@@ -322,7 +322,7 @@ fn a_private_leaf_is_not_importable() {
         "app",
         "use imp::{ Task };\n\
          mod imp;\n\
-         entry fn main() -> i32 { return 0; }\n",
+         offer fn main() -> i32 { return 0; }\n",
     );
     app.mods.insert(
         "imp".to_string(),
@@ -334,7 +334,7 @@ fn a_private_leaf_is_not_importable() {
     );
     let src = "use imp::{ Task };\n\
                mod imp;\n\
-               entry fn main() -> i32 { return 0; }\n";
+               offer fn main() -> i32 { return 0; }\n";
     let g = graph_of(vec![app.freeze()], "app");
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
     let d = &g.diags[0];
@@ -358,7 +358,7 @@ fn a_private_leaf_spells_the_single_file_mount() {
         "app",
         "use imp::{ Task };\n\
          mod imp;\n\
-         entry fn main() -> i32 { return 0; }\n",
+         offer fn main() -> i32 { return 0; }\n",
     );
     app.mods.insert(
         "imp".to_string(),
@@ -385,7 +385,7 @@ fn a_missing_leaf_is_the_unknown_import() {
         "app",
         "use imp::{ Ghost };\n\
          mod imp;\n\
-         entry fn main() -> i32 { return 0; }\n",
+         offer fn main() -> i32 { return 0; }\n",
     );
     app.mods.insert(
         "imp".to_string(),
@@ -405,7 +405,7 @@ fn a_missing_leaf_hint_names_the_module_it_lives_in() {
         "app",
         "use imp::{ TodoList };\n\
          mod imp;\n\
-         entry fn main() -> i32 { return 0; }\n",
+         offer fn main() -> i32 { return 0; }\n",
     );
     app.mods.insert(
         "imp".to_string(),
@@ -437,7 +437,7 @@ fn a_bare_call_to_a_sibling_modules_name_names_the_module() {
         "app",
         "use helpers::deep::{ triple };\n\
          mod helpers;\n\
-         entry fn main() -> i32 { return triple(3) + twice(3); }\n",
+         offer fn main() -> i32 { return triple(3) + twice(3); }\n",
     );
     app.mods.insert(
         "helpers".to_string(),
@@ -473,7 +473,7 @@ fn a_deep_walk_miss_reads_the_walked_module() {
         "app",
         "use imp::grid::{ Tool };\n\
          mod imp;\n\
-         entry fn main() -> i32 { return 0; }\n",
+         offer fn main() -> i32 { return 0; }\n",
     );
     app.mods.insert(
         "imp".to_string(),
@@ -505,7 +505,7 @@ fn a_pub_pkg_leaf_imports_within_the_package() {
 
 mod imp;
 
-entry fn main() -> i64 {
+offer fn main() -> i64 {
     let c = Counter { n: 40 };
     c.bump();
     return c.n;
@@ -542,7 +542,7 @@ fn a_head_naming_both_dep_and_mod_edge_is_ambiguous() {
         "app",
         "use util::{ half };\n\
          mod util;\n\
-         entry fn main() -> i32 { return 0; }\n",
+         offer fn main() -> i32 { return 0; }\n",
     )
     .manifest(rut_driver::Manifest::lib("app", &["util"]));
     app.mods.insert(
@@ -567,7 +567,7 @@ fn a_head_naming_both_dep_and_mod_edge_is_ambiguous() {
     assert_eq!(g.diags[0].file.as_deref(), Some("app"));
     let src = "use util::{ half };\n\
                mod util;\n\
-               entry fn main() -> i32 { return 0; }\n";
+               offer fn main() -> i32 { return 0; }\n";
     assert!(
         rendered(src, &g).contains("--> app:1:1"),
         "the arrow names the use line:\n{}",
@@ -587,7 +587,7 @@ fn bindings_do_not_leak_across_files() {
 mod imp;
 mod sub;
 
-entry fn main() -> i64 { return sub::go(); }
+offer fn main() -> i64 { return sub::go(); }
 "#,
     );
     app.mods.insert(
@@ -622,7 +622,7 @@ fn a_child_module_binds_with_its_own_use() {
         r#"mod imp;
 mod sub;
 
-entry fn main() -> i64 { return sub::go(); }
+offer fn main() -> i64 { return sub::go(); }
 "#,
     );
     app.mods.insert(
@@ -652,7 +652,7 @@ fn a_module_name_is_not_an_import() {
         "app",
         "use imp::{ grid };\n\
          mod imp;\n\
-         entry fn main() -> i32 { return 0; }\n",
+         offer fn main() -> i32 { return 0; }\n",
     );
     app.mods.insert(
         "imp".to_string(),
@@ -685,7 +685,7 @@ fn a_true_miss_keeps_todays_text() {
     let mut app = source_pkg(
         "app",
         "use nope::{ x };\n\
-         entry fn main() -> i32 { return 0; }\n",
+         offer fn main() -> i32 { return 0; }\n",
     );
     app.mods.insert(
         "imp".to_string(),
@@ -713,7 +713,7 @@ fn the_own_lanes_bare_names_resolve_everywhere() {
 
 mod imp;
 
-entry fn main() -> i64 {
+offer fn main() -> i64 {
     let c = Color::Green;
     let n: i64 = when (c) {
         Color::Red -> 1,
@@ -760,7 +760,7 @@ fn a_host_dep_keeps_the_d_rut_spelling() {
     let app = source_pkg(
         "app",
         "use myhost::nope::{ x };\n\
-         entry fn main() -> i32 { return 0; }\n",
+         offer fn main() -> i32 { return 0; }\n",
     )
     .manifest(rut_driver::Manifest::lib("app", &["myhost"]))
     .freeze();
@@ -800,7 +800,7 @@ pub mod deep;
 
 fn apply(g: fn(i32) -> i32, v: i32) -> i32 { return g(v); }
 
-entry fn main() -> i64 {
+offer fn main() -> i64 {
     let g = m::f;
     let h = m::deep::twice;
     return (g(1) + apply(m::f, 2) + h(5)) as i64;
@@ -824,7 +824,7 @@ entry fn main() -> i64 {
         "app",
         r#"mod m;
 
-entry fn main() -> i64 {
+offer fn main() -> i64 {
     let g = m::secret;
     let c = m::Color;
     let h = m::hidden;

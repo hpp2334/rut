@@ -86,7 +86,7 @@ fn cross_module_member_call_runs_the_foreign_members() {
             "app",
             "\
 use shapes::Point;
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let p = Point { x: 3.0 };
     let a = p.area();
     return a as i32;
@@ -111,7 +111,7 @@ fn cross_module_boxed_dispatch_runs_both_types() {
             "app",
             "\
 use shapes::{Shape, pick};
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let s: Shape = pick(true);
     let a = s.area();
     return a as i32;
@@ -126,7 +126,7 @@ entry fn main() -> i32 {
             "app",
             "\
 use shapes::{Shape, pick};
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let s: Shape = pick(false);
     let a = s.area();
     return a as i32;
@@ -149,7 +149,7 @@ fn cross_module_interface_param_boundary_carries_the_box() {
             "app",
             "\
 use shapes::{Shape, describe, pick};
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let s: Shape = pick(true);
     let a = describe(s);
     return a as i32;
@@ -175,7 +175,7 @@ fn cross_module_fn_value_position() {
             "\
 use helpers::triple;
 fn apply(f: fn(i32) -> i32, v: i32) -> i32 { return f(v); }
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     return apply(triple, 4);
 }
 ",
@@ -199,7 +199,7 @@ fn consumer_side_satisfaction_of_a_foreign_interface() {
     let out = run_graph(&[
         ("shapes", "pub interface Shape { fn area(self) -> f64; }\npub fn describe(s: Shape) -> f64 { return s.area(); }\n"),
         ("extras", extras),
-        ("app", "use shapes::{Shape, describe};\nuse extras::{Wrap2, log_area};\nstruct Point impl Shape { pub x: f64; \n    pub fn area(self) -> f64 { return 42.0; }\n}\nentry fn main() -> i32 {\n    let p = Point { x: 5.0 };\n    let a = p.area();            // the concrete member, statically\n    let s: Shape = p;            // consumer-side satisfaction, boxed here\n    let b = s.area();            // ...dispatches through the itable\n    let c = describe(s);         // the box crosses the foreign boundary\n    let d = log_area(Wrap2 { x: 1.0 });  // extras proves its own pair\n    return (a + b + c + d) as i32;\n}\n"),
+        ("app", "use shapes::{Shape, describe};\nuse extras::{Wrap2, log_area};\nstruct Point impl Shape { pub x: f64; \n    pub fn area(self) -> f64 { return 42.0; }\n}\noffer fn main() -> i32 {\n    let p = Point { x: 5.0 };\n    let a = p.area();            // the concrete member, statically\n    let s: Shape = p;            // consumer-side satisfaction, boxed here\n    let b = s.area();            // ...dispatches through the itable\n    let c = describe(s);         // the box crosses the foreign boundary\n    let d = log_area(Wrap2 { x: 1.0 });  // extras proves its own pair\n    return (a + b + c + d) as i32;\n}\n"),
     ]);
     assert_eq!(
         out, 133,
@@ -227,7 +227,7 @@ fn generic_foreign_interface_satisfied_by_local_type_static_dispatch() {
             "\
 use traits::Wrap;
 use extras::{Box2, make, try_get};
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let b: Box2<i32> = make();
     if (b.unwrap_or(0) != 7) { return 1; }
     let w: Wrap<i32> = b;
@@ -259,7 +259,7 @@ fn foreign_generic_interface_param_boundary_carries_the_box() {
 use traits::Wrap;
 use extras::boxed;
 fn describe(w: Wrap<i32>) -> i32 { return w.unwrap_or(0); }
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     return describe(boxed());
 }
 ",
@@ -286,7 +286,7 @@ fn two_instantiations_of_one_foreign_generic_interface() {
             "\
 use traits::Wrap;
 use extras::{Box2, make_i, make_s};
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let a: Box2<i32> = make_i();
     let b: Box2<str> = make_s();
     let x: i32 = a.unwrap_or(0);
@@ -323,7 +323,7 @@ pub struct Point impl Shape { pub x: f64;
             "app",
             "\
 use shapes::{Shape, Point};
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let p: Point = Point::of(3.0);
     let s: Shape = p;
     return s.area() as i32;
@@ -412,7 +412,7 @@ fn boxed_foreign_sources_dispatch_through_the_generic_ctx() {
             "app",
             "\
 use kit::{ Readable, source_f64, mutate_ctx };
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let src: Readable<f64> = source_f64(60.0);
     let ctx = mutate_ctx();
     ctx.set<f64>(src, 2.5);
@@ -445,7 +445,7 @@ fn sync(ctx: MutationCtx, remaining: Readable<f64>, pill: Readable<str>) -> f64 
     ctx.set<str>(pill, \"Running\");
     return ctx.get<f64>(remaining);
 }
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let remaining: Readable<f64> = source_f64(60.0);
     let pill: Readable<str> = source_str(\"Ready\");
     let out = sync(mutate_ctx(), remaining, pill);
@@ -473,7 +473,7 @@ fn a_mutation_lambda_writes_through_its_captured_sources() {
             "app",
             "\
 use kit::{ MutationCtx, source_f64, source_bool, mutate_ctx };
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let remaining = source_f64(60.0);
     let running = source_bool(false);
     let f = fn (ctx: MutationCtx) {
@@ -505,7 +505,7 @@ fn an_untracked_box_refuses_the_cross_interface_pass() {
             "\
 use kit::{ MutationCtx, Readable, source_f64, mutate_ctx };
 fn fresh() -> Readable<f64> { return source_f64(1.0); }
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let ctx = mutate_ctx();
     ctx.set<f64>(fresh(), 2.0);
     return 0;
@@ -531,7 +531,7 @@ fn the_write_face_refuses_a_read_only_source() {
             "app",
             "\
 use kit::{ MutationCtx, Readable, static_value, mutate_ctx };
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let lit: Readable<f64> = static_value(9.0);
     let ctx = mutate_ctx();
     ctx.set<f64>(lit, 1.0);

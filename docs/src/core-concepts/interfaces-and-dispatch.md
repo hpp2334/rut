@@ -65,7 +65,7 @@ struct Point impl Area {
     pub fn area(self) -> f64 { return self.x * self.y; }
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("areas");
     let p = Point { x: 3, y: 4 };
     log.info(f"area = {p.area()}");     // a concrete receiver: static
@@ -124,7 +124,7 @@ struct Canvas {
 
 fn blit(g: Canvas, s: Area) { g.render(s.area()); }   // a parameter over any Area
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("shapes");
     let g = Canvas { log: log };
     let mixed: [Area] = [];   // heterogeneous storage
@@ -224,7 +224,7 @@ struct CountUp {
     }
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("iter");
     let ups = CountUp { n: 3 };
     ups.iterate(fn(v: i32) -> bool {

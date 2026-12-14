@@ -55,7 +55,7 @@ fn diags_of(src: &str) -> Vec<String> {
 fn every_kind_round_trips_through_the_box() {
     // i32, f64, bool, str, bytes, a record, a tuple — box, recover,
     // compare: the recovered value IS the sealed one
-    let src = "struct Point { pub x: i32; pub y: i32; }\nentry fn main() -> i32 {\n    let bi = opaque(7);\n    let vi: i32 = unopaque<i32>(bi);\n    let bf = opaque(2.5f64);\n    let vf: f64 = unopaque<f64>(bf);\n    let bb = opaque(true);\n    let vb: bool = unopaque<bool>(bb);\n    let bs = opaque(\"hi\");\n    let vs: str = unopaque<str>(bs);\n    let bz = opaque(bytes::from([1u8, 2u8, 3u8]));\n    let vz: bytes = unopaque<bytes>(bz);\n    let bp = opaque(Point { x: 3, y: 4 });\n    let vp: Point = unopaque<Point>(bp);\n    let bt = opaque((1, 2));\n    let vt: (i32, i32) = unopaque<(i32, i32)>(bt);\n    let acc: i32 = vi + (vf as i32) + (vb as i32) + (vs == \"hi\") as i32\n        + (vz.len() as i32) + vp.x + vp.y + (vt.0 + vt.1);\n    return acc;\n}\n";
+    let src = "struct Point { pub x: i32; pub y: i32; }\noffer fn main() -> i32 {\n    let bi = opaque(7);\n    let vi: i32 = unopaque<i32>(bi);\n    let bf = opaque(2.5f64);\n    let vf: f64 = unopaque<f64>(bf);\n    let bb = opaque(true);\n    let vb: bool = unopaque<bool>(bb);\n    let bs = opaque(\"hi\");\n    let vs: str = unopaque<str>(bs);\n    let bz = opaque(bytes::from([1u8, 2u8, 3u8]));\n    let vz: bytes = unopaque<bytes>(bz);\n    let bp = opaque(Point { x: 3, y: 4 });\n    let vp: Point = unopaque<Point>(bp);\n    let bt = opaque((1, 2));\n    let vt: (i32, i32) = unopaque<(i32, i32)>(bt);\n    let acc: i32 = vi + (vf as i32) + (vb as i32) + (vs == \"hi\") as i32\n        + (vz.len() as i32) + vp.x + vp.y + (vt.0 + vt.1);\n    return acc;\n}\n";
     assert_eq!(run_main(src), 7 + 2 + 1 + 1 + 3 + 3 + 4 + 3);
 }
 
@@ -63,7 +63,7 @@ fn every_kind_round_trips_through_the_box() {
 fn a_record_recovery_shares_the_source_cell() {
     // the alias law through the inverse: the recovery writes through
     // to the source (one cell, everywhere), like downcast's
-    let src = "struct Point { pub x: i32; pub y: i32; }\nentry fn main() -> i32 {\n    let p = Point { x: 1, y: 2 };\n    let b = opaque(p);\n    let back: Point = unopaque<Point>(b);\n    back.x = 99;\n    return p.x;\n}\n";
+    let src = "struct Point { pub x: i32; pub y: i32; }\noffer fn main() -> i32 {\n    let p = Point { x: 1, y: 2 };\n    let b = opaque(p);\n    let back: Point = unopaque<Point>(b);\n    back.x = 99;\n    return p.x;\n}\n";
     assert_eq!(run_main(src), 99);
 }
 
@@ -72,7 +72,7 @@ fn a_mismatch_is_the_bad_unbox_trap() {
     // the erased content is a runtime fact: the box holds i32, f64 is
     // recovered — the trap names both types
     let src = "\
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let b = opaque(7);
     let v: f64 = unopaque<f64>(b);
     return v as i32;
@@ -114,7 +114,7 @@ struct Sq impl Shape { s: f64;
     pub fn new(s: f64) -> Sq { return Sq { s: s }; }
     pub fn area(self) -> f64 { return self.s * self.s; }
 }
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let sq: Shape = Sq::new(3.0);
     let b = opaque(sq);
     let back: Shape = unopaque<Shape>(b);
@@ -127,7 +127,7 @@ interface Shape { fn area(self) -> f64; }
 struct Sq impl Shape { s: f64;
     pub fn area(self) -> f64 { return self.s * self.s; }
 }
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let b = opaque(5);
     let s: Shape = unopaque<Shape>(b);
     return 0;
@@ -160,7 +160,7 @@ entry fn main() -> i32 {
 fn unopaque_takes_an_opaque_box_only() {
     // a non-box operand diagnoses — the erasure is a spelled value
     let ds = diags_of(
-        "entry fn main() -> i32 {\n    let v: i32 = unopaque<i32>(7);\n    return v;\n}\n",
+        "offer fn main() -> i32 {\n    let v: i32 = unopaque<i32>(7);\n    return v;\n}\n",
     );
     assert!(
         ds.iter()

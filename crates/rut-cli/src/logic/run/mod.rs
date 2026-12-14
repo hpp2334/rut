@@ -9,7 +9,7 @@
 //! prints.
 
 mod drive;
-mod entry;
+mod offer;
 
 use std::path::Path;
 
@@ -50,18 +50,18 @@ pub(crate) enum RunError {
     /// the verifier refused the linked program
     #[error("verify: {0}")]
     Verify(String),
-    /// `--entry` named a fn the program does not declare (no entry fns)
-    #[error("run: no `entry fn {name}` — this program declares no entry fns at all")]
-    NoSuchEntryEmpty { name: String },
-    /// `--entry` named a fn the program does not declare
-    #[error("run: no `entry fn {name}` — this program's entry fns: {entries}")]
-    NoSuchEntry { name: String, entries: String },
-    /// the program declares no entry fn
-    #[error("no `entry fn` — nothing to run (declare one: `entry fn main() {{ .. }}`)")]
-    NoEntry,
-    /// several entry fns and no designation
-    #[error("{count} entry fns ({names}) — name one with `--entry <fn>`")]
-    ManyEntries { count: usize, names: String },
+    /// `--offer` named a fn the program does not declare (no offer fns)
+    #[error("run: no `offer fn {name}` — this program declares no offer fns at all")]
+    NoSuchOfferEmpty { name: String },
+    /// `--offer` named a fn the program does not declare
+    #[error("run: no `offer fn {name}` — this program's offer fns: {offers}")]
+    NoSuchOffer { name: String, offers: String },
+    /// the program declares no offer fn
+    #[error("no `offer fn` — nothing to run (declare one: `offer fn main() {{ .. }}`)")]
+    NoOffer,
+    /// several offer fns and no designation
+    #[error("{count} offer fns ({names}) — name one with `--offer <fn>`")]
+    ManyOffers { count: usize, names: String },
     /// the VM refused to boot
     #[error("boot: {0}")]
     Boot(String),
@@ -88,11 +88,11 @@ impl From<RunError> for Failure {
     }
 }
 
-/// One run request: the input path, the optional entry designation and
+/// One run request: the input path, the optional offer designation and
 /// overload budget.
 pub(crate) struct Request<'a> {
     pub(crate) path: &'a str,
-    pub(crate) entry: Option<String>,
+    pub(crate) offer: Option<String>,
     pub(crate) fuel: Option<u64>,
 }
 
@@ -141,7 +141,7 @@ pub(crate) fn execute(
         why: e.to_string(),
     })?;
     refuse_host(&archive, path)?;
-    run_program(archive, req.entry.clone(), req.fuel, log)
+    run_program(archive, req.offer.clone(), req.fuel, log)
 }
 
 /// The host-shape spelling of the refusal, for the lane that holds the
@@ -158,10 +158,10 @@ fn refuse_host(archive: &rut_driver::Bundle, path: &str) -> Result<(), RunError>
 
 /// The one program lane: a decoded source program compiles through the
 /// host chain — a compile with diagnostics dies here (the rustc-style
-/// render over the program's own sources) — then the entry fn runs.
+/// render over the program's own sources) — then the offer fn runs.
 fn run_program(
     archive: rut_driver::Bundle,
-    entry: Option<String>,
+    offer: Option<String>,
     fuel: Option<u64>,
     log: impl FnMut(&str) + 'static,
 ) -> Result<(), RunError> {
@@ -201,8 +201,8 @@ fn run_program(
         .program
         .clone()
         .expect("a verified run carries its program");
-    let entry_name = entry::designate(entry, &prog)?;
-    drive::run_entry(compiled, &entry_name, fuel)
+    let offer_name = offer::designate(offer, &prog)?;
+    drive::run_offer(compiled, &offer_name, fuel)
 }
 
 /// The diag renderer's file → text map over a program's source pkgs —

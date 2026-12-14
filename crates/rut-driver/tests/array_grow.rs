@@ -63,7 +63,7 @@ const VIEW_TRAP: &str = "an array view is fixed-length — copy the elements out
 #[test]
 fn push_pop_len_grows() {
     let src = "\
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let a: [i32] = [1, 2];
     a.push(3);
     let before = a.len();
@@ -79,7 +79,7 @@ entry fn main() -> i32 {
 #[test]
 fn push_grows_past_capacity() {
     let src = "\
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let a: [i32] = [];
     for (let i = 0; i < 1000; i += 1) {
         a.push(i);
@@ -97,7 +97,7 @@ entry fn main() -> i32 {
 #[test]
 fn pop_empty_traps() {
     let src = "\
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let a: [i32] = [];
     return a.pop();
 }
@@ -110,7 +110,7 @@ entry fn main() -> i32 {
 #[test]
 fn view_push_pop_traps() {
     let push = "\
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let a: [i32] = [1, 2, 3];
     let w = a.slice(0, 2)!;
     w.push(9);
@@ -122,7 +122,7 @@ entry fn main() -> i32 {
     assert_eq!(t.msg, VIEW_TRAP, "{}", t.msg);
 
     let pop = "\
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let a: [i32] = [1, 2, 3];
     let w = a.slice(0, 2)!;
     return w.pop();
@@ -136,7 +136,7 @@ entry fn main() -> i32 {
 #[test]
 fn parent_growth_keeps_view_attached() {
     let src = "\
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let a: [i32] = [1, 2];
     let w = a.slice(0, 2)!;
     a.push(9);
@@ -154,7 +154,7 @@ entry fn main() -> i32 {
 #[test]
 fn for_snapshots_length() {
     let src = "\
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let a: [i32] = [1, 2];
     let n = 0;
     let sum = 0;
@@ -179,7 +179,7 @@ fn grow<T>(xs: [T], v: T) -> i32 {
     xs.push(v);
     return xs.len();
 }
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let a: [i32] = [1, 2];
     let n = grow<i32>(a, 3);
     let b: [str] = [\"x\"];
@@ -278,7 +278,7 @@ struct A {
         Logger::new("t").info(f"gone {self.n}");
     }
 }
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let a: [A] = [];
     let x = A { n: 1 };
     a.push(x);
@@ -306,7 +306,7 @@ entry fn main() -> i32 {
 #[test]
 fn opt_prim_round_trip() {
     let src = "\
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let a: [?i64] = [];
     a.push(5);
     a.push(nil);
@@ -330,7 +330,7 @@ entry fn main() -> i32 {
 #[test]
 fn bytes_from_array_copies_live_length() {
     let src = "\
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let a: [u8] = [];
     for (let i = 0; i < 10; i += 1) {
         a.push(i as u8);
@@ -348,7 +348,7 @@ entry fn main() -> i32 {
 #[test]
 fn push_wrong_arity_and_type_diagnose() {
     let arity = "\
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let a: [i32] = [];
     a.push();
     return 0;
@@ -364,7 +364,7 @@ entry fn main() -> i32 {
     );
 
     let ty = "\
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let a: [i32] = [];
     a.push(\"x\");
     return 0;
@@ -383,7 +383,7 @@ entry fn main() -> i32 {
 #[test]
 fn str_bytes_reject_push() {
     let str_src = "\
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     \"x\".push(1);
     return 0;
 }
@@ -398,7 +398,7 @@ entry fn main() -> i32 {
     );
 
     let bytes_src = "\
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let b = bytes::from([1u8]);
     b.push(1);
     return 0;

@@ -66,7 +66,7 @@ struct Point {
     pub y: i32;
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("json");
     let (s, e) = encode_json(Point { x: 1, y: 2 });
     if (e != nil) { return; }
@@ -111,7 +111,7 @@ struct Row {
     pub note: ?str;
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("json");
     let ages: map<str, i32> = map<str, i32>{ "ada": 36, "bob": 25 };
     let tags: map<str, nil> = map<str, nil>{ "red": nil, "blue": nil };

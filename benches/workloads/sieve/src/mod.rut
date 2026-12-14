@@ -23,7 +23,7 @@ fn sieve(limit: i32) -> [i32] {
     return primes;
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let primes = sieve(500000);
     Logger("app").info(f"CHECKSUM {primes.len()}");
 }

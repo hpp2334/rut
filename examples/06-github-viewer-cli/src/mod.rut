@@ -11,7 +11,7 @@
 //   rgh --repo=owner/name --ref=<tag|branch|sha> download <repo-path> [<dest>]
 //
 // THE ASYNC SHAPE: the brain is an async free fn (`rgh_main(args)
-// -> i32`); the host's `boot` entry launches it (`launch_future`), the
+// -> i32`); the host's `boot` offer fn launches it (`launch_future`), the
 // engine's driving loop runs it to idle, and the `exit` row carries
 // the code out. The fetch sites await — `send` resolves at
 // HEADERS; `list` drains the body in one await; `download` walks the
@@ -575,8 +575,8 @@ async fn rgh_main(args: str) -> i32 {
     return code;
 }
 
-// the host-callable entry: launch the brain, return — the engine's
+// the host-callable offer fn: launch the brain, return — the engine's
 // driving loop runs it to idle and `exit` carries the code out
-entry fn boot(args: str) -> nil {
+offer fn boot(args: str) -> nil {
     launch_future(rgh_main(args));
 }

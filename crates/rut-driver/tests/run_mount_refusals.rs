@@ -22,7 +22,7 @@ fn missing_module_names_the_manifest() {
     // nothing else refuses at `.compile()` — the resolver's NoModule
     // text, pointing at the consumer manifest's `deps` table
     let err = rut_driver::Session::builder()
-        .bundle(bare("use missing::thing;\nentry fn main() {}\n"))
+        .bundle(bare("use missing::thing;\noffer fn main() {}\n"))
         .build()
         .compile()
         .expect_err("an unresolved use head refuses the run");

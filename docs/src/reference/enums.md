@@ -18,7 +18,7 @@ use ink::{ Logger };
 enum Color { Red, Green, Blue }
 enum Direction { Up, Down, Left, Right }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("t");
     log.info(f"{Color::Blue} {Direction::Right}");
 }
@@ -43,7 +43,7 @@ use ink::{ Logger };
 
 enum Light { Red, Yellow, Green }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("t");
     let l = Light::Yellow;
     log.info(f"{l == Light::Yellow}");   // true — members are immortal singleton cells
@@ -73,7 +73,7 @@ fn go() { let log = Logger::new("t"); log.info("go"); }
 fn brake() { let log = Logger::new("t"); log.info("brake"); }
 fn stop() { let log = Logger::new("t"); log.info("stop"); }
 
-entry fn main() {
+offer fn main() {
     let l = Light::Yellow;
     when (l) {
         Light::Green  -> { go(); },
@@ -107,7 +107,7 @@ fn dial_flipped(d: Dial) -> Dial {
     };
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("t");
     let d = dial_flipped(dial_default());
     log.info(when (d) {
@@ -156,7 +156,7 @@ struct LightCycle {
     }
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("t");
     let cyc = LightCycle { cur: Light::Red };
     cyc.iterate(fn(l: Light) -> bool {

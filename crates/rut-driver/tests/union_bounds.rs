@@ -55,8 +55,8 @@ fn diags_of(src: &str) -> Vec<String> {
         .collect()
 }
 
-/// Compile, flatten, verify, and run `entry` — its i64 return.
-fn run_entry(src: &str, entry: &str) -> i64 {
+/// Compile, flatten, verify, and run the named offer — its i64 return.
+fn run_offer(src: &str, offer: &str) -> i64 {
     let out = compile_app(src);
     assert!(
         out.diags.is_empty(),
@@ -80,7 +80,7 @@ fn run_entry(src: &str, entry: &str) -> i64 {
         .hosts(rut_vm::interp::HostRegistry::new())
         .build()
         .expect("vm");
-    vm.call::<_, i64>(entry, ()).expect("run")
+    vm.call::<_, i64>(offer, ()).expect("run")
 }
 
 // ---- admission: accept every member, reject a record and a struct ----
@@ -91,7 +91,7 @@ const MULTI_UNION: &str = "fn take<K requires i32 | i64 | bool>(k: K) -> i64 { r
 fn union_bound_admits_each_member_type() {
     let out = compile_app(&format!(
         "{MULTI_UNION}\
-         entry fn probe() -> i64 {{\
+         offer fn probe() -> i64 {{\
              let a = take(5);\n\
              let b = take(6i64);\n\
              let c = take(true);\n\
@@ -109,7 +109,7 @@ fn union_bound_admits_each_member_type() {
 fn union_bound_rejects_record_and_user_struct_naming_the_bound() {
     // a record type is not a member
     let ds = diags_of(&format!(
-        "{MULTI_UNION}         struct Pt {{ x: i32; }}\n         entry fn probe() -> i64 {{ return take(Pt {{ x: 1 }}); }}\n"
+        "{MULTI_UNION}         struct Pt {{ x: i32; }}\n         offer fn probe() -> i64 {{ return take(Pt {{ x: 1 }}); }}\n"
     ));
     assert!(
         ds.iter()
@@ -119,7 +119,7 @@ fn union_bound_rejects_record_and_user_struct_naming_the_bound() {
 
     // a user struct is not a member either
     let ds = diags_of(&format!(
-        "{MULTI_UNION}         struct Tok {{ v: i32; \n pub fn new() -> Self {{ return Self {{ v: 1 }}; }} }}\n                  entry fn probe() -> i64 {{ let t: Tok = Tok::new(); return take(t); }}\n"
+        "{MULTI_UNION}         struct Tok {{ v: i32; \n pub fn new() -> Self {{ return Self {{ v: 1 }}; }} }}\n                  offer fn probe() -> i64 {{ let t: Tok = Tok::new(); return take(t); }}\n"
     ));
     assert!(
         ds.iter()
@@ -139,7 +139,7 @@ fn iface_union_admits_a_satisfying_type_and_fails_outside() {
     // a type carrying `enc` admits through the Enc leg; `str` carries no
     // members and names the whole bound
     let out = compile_app(
-        "interface Enc { fn enc(self) -> bytes; }\n         interface Shade { fn shade(self) -> i32; }\n         struct Token impl Enc { v: i32; \n pub fn enc(self) -> bytes { return bytes(0); } }\n                  fn tag<K requires Enc | Shade>(k: K) -> i64 { return 0; }\n         entry fn probe() -> i64 { let t: Token = Token { v: 1 }; return tag(t); }\n",
+        "interface Enc { fn enc(self) -> bytes; }\n         interface Shade { fn shade(self) -> i32; }\n         struct Token impl Enc { v: i32; \n pub fn enc(self) -> bytes { return bytes(0); } }\n                  fn tag<K requires Enc | Shade>(k: K) -> i64 { return 0; }\n         offer fn probe() -> i64 { let t: Token = Token { v: 1 }; return tag(t); }\n",
     );
     assert!(
         out.diags.is_empty(),
@@ -151,7 +151,7 @@ fn iface_union_admits_a_satisfying_type_and_fails_outside() {
         "interface Enc { fn enc(self) -> bytes; }\n\
          interface Shade { fn shade(self) -> i32; }\n\
          fn tag<K requires Enc | Shade>(k: K) -> i64 { return 0; }\n\
-         entry fn probe() -> i64 { return tag(\"s\"); }\n",
+         offer fn probe() -> i64 { return tag(\"s\"); }\n",
     );
     assert!(
         ds.iter()
@@ -166,13 +166,13 @@ fn mixed_union_admits_concrete_and_iface_members() {
     // admits by id, a member-carrying type admits by the member-set
     // match
     let out = compile_app(
-        "interface Enc { fn enc(self) -> bytes; }\n         struct Token impl Enc { v: i32; \n pub fn enc(self) -> bytes { return bytes(0); } }\n                  fn tag<K requires i32 | Enc>(k: K) -> i64 { return 0; }\n         entry fn probe() -> i64 {\n             let a = tag(5);\n             let t: Token = Token { v: 1 };\n             let b = tag(t);\n             return a + b;\n         }\n",
+        "interface Enc { fn enc(self) -> bytes; }\n         struct Token impl Enc { v: i32; \n pub fn enc(self) -> bytes { return bytes(0); } }\n                  fn tag<K requires i32 | Enc>(k: K) -> i64 { return 0; }\n         offer fn probe() -> i64 {\n             let a = tag(5);\n             let t: Token = Token { v: 1 };\n             let b = tag(t);\n             return a + b;\n         }\n",
     );
     assert!(out.diags.is_empty(), "both members admit: {:?}", out.diags);
 
     // bool is neither
     let ds = diags_of(
-        "interface Enc { fn enc(self) -> bytes; }\n         struct Token impl Enc { v: i32; \n pub fn enc(self) -> bytes { return bytes(0); } }\n                  fn tag<K requires i32 | Enc>(k: K) -> i64 { return 0; }\n         entry fn probe() -> i64 { return tag(true); }\n",
+        "interface Enc { fn enc(self) -> bytes; }\n         struct Token impl Enc { v: i32; \n pub fn enc(self) -> bytes { return bytes(0); } }\n                  fn tag<K requires i32 | Enc>(k: K) -> i64 { return 0; }\n         offer fn probe() -> i64 { return tag(true); }\n",
     );
     assert!(
         ds.iter()
@@ -186,7 +186,7 @@ fn iface_union_through_an_alias_admits() {
     // the union alias carries the interface leg fine as a BOUND; the
     // admission is the same any-member-suffices match
     let out = compile_app(
-        "interface Enc { fn enc(self) -> bytes; }\n         struct Token impl Enc { v: i32; \n pub fn enc(self) -> bytes { return bytes(0); } }\n                  type Mix = i32 | Enc;\n         fn tag<K requires Mix>(k: K) -> i64 { return 0; }\n         entry fn probe() -> i64 {\n             let a = tag(5);\n             let t: Token = Token { v: 1 };\n             return a + tag(t);\n         }\n",
+        "interface Enc { fn enc(self) -> bytes; }\n         struct Token impl Enc { v: i32; \n pub fn enc(self) -> bytes { return bytes(0); } }\n                  type Mix = i32 | Enc;\n         fn tag<K requires Mix>(k: K) -> i64 { return 0; }\n         offer fn probe() -> i64 {\n             let a = tag(5);\n             let t: Token = Token { v: 1 };\n             return a + tag(t);\n         }\n",
     );
     assert!(
         out.diags.is_empty(),
@@ -201,7 +201,7 @@ fn single_iface_bound_stays_legal() {
     // the single-interface law — admission via the structural member-set
     // match
     let out = compile_app(
-        "interface Enc { fn enc(self) -> bytes; }\n         struct Token impl Enc { v: i32; \n pub fn enc(self) -> bytes { return bytes(0); } }\n                  fn seal<T requires Enc>(x: T) -> i64 { return 0; }\n         entry fn probe() -> i64 { let t: Token = Token { v: 1 }; return seal(t); }\n",
+        "interface Enc { fn enc(self) -> bytes; }\n         struct Token impl Enc { v: i32; \n pub fn enc(self) -> bytes { return bytes(0); } }\n                  fn seal<T requires Enc>(x: T) -> i64 { return 0; }\n         offer fn probe() -> i64 { let t: Token = Token { v: 1 }; return seal(t); }\n",
     );
     assert!(
         out.diags.is_empty(),
@@ -221,8 +221,8 @@ fn method_call_resolves_when_every_member_has_the_method() {
     // every member provides `wrapping_mul` (its engine primitive impl),
     // so the body against `K` typechecks and each instantiation runs its
     // own member
-    let out = run_entry(
-        "entry fn dispatch() -> i64 {\
+    let out = run_offer(
+        "offer fn dispatch() -> i64 {\
              let a = lane_of(5);\n\
              let b = lane_of(6i64);\n\
              let c = copy_of(7);\n\
@@ -246,7 +246,7 @@ fn method_call_diagnoses_when_a_member_lacks_the_method() {
     // or not
     let ds = diags_of(
         "fn lane_of<K requires i32 | bool>(k: K) -> i64 { return k.wrapping_mul(3) as i64; }\n\
-         entry fn probe() -> i64 { let a = lane_of(5); return a; }\n",
+         offer fn probe() -> i64 { let a = lane_of(5); return a; }\n",
     );
     assert!(
         ds.iter()
@@ -265,7 +265,7 @@ fn struct_body_method_call_through_the_union_bound() {
 
     let full = format!(
         "{src}\
-         entry fn check() -> i64 {{\
+         offer fn check() -> i64 {{\
              let a: Box<i32, str> = Box::new(5, \"x\");\n\
              let b: Box<i64, str> = Box::new(6i64, \"y\");\n\
              return (a.go() as i64) + (b.go() as i64);\n\
@@ -280,7 +280,7 @@ fn struct_body_method_call_through_the_union_bound() {
 
     // a member WITHOUT the capability inside a struct union bound
     let ds = diags_of(
-        "struct Box<K requires i32 | bool, V> {\n         \x20   k: K;\n         \x20   v: V;\n         \n\n         \x20   pub fn new(k: K, v: V) -> Self { return Self { k: k, v: v }; }\n         \x20   pub fn go(self) -> i32 { let kk = self.k; return kk.wrapping_mul(10) as i32; }\n         }\n                  entry fn probe() -> i64 {             let b: Box<i32, str> = Box::new(5, \"x\");\n             return b.go() as i64;\n         }\n",
+        "struct Box<K requires i32 | bool, V> {\n         \x20   k: K;\n         \x20   v: V;\n         \n\n         \x20   pub fn new(k: K, v: V) -> Self { return Self { k: k, v: v }; }\n         \x20   pub fn go(self) -> i32 { let kk = self.k; return kk.wrapping_mul(10) as i32; }\n         }\n                  offer fn probe() -> i64 {             let b: Box<i32, str> = Box::new(5, \"x\");\n             return b.go() as i64;\n         }\n",
     );
     assert!(
         ds.iter()

@@ -20,10 +20,10 @@ error, `2` usage.
 
 `rgh_main` is an ASYNC free fn (`async fn rgh_main(args: str) -> i32`
 — the [async](../../docs/src/reference/async.md) shape; the cx is
-injected, never spelled). The embedder's one entry is `boot`:
+injected, never spelled). The embedder's one offer fn is `boot`:
 
 ```rut
-entry fn boot(args: str) -> nil {
+offer fn boot(args: str) -> nil {
     launch_future(rgh_main(args));
 }
 ```

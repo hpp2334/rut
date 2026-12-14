@@ -2,8 +2,8 @@
 
 The host is a Rust program. It walks the program's packages off disk (or
 composes them by hand), builds **one frozen program**, binds native
-function **bodies** to declared **surfaces**, and drives rut entry
-points. One value flows end to end: **`Bundle` → `Session` →
+function **bodies** to declared **surfaces**, and drives rut offer
+fns. One value flows end to end: **`Bundle` → `Session` →
 `Compiled` → `Vm`**. Compiling and type-checking rut code never requires any Rust:
 surfaces are declared in rut source ([host fns and declaration
 files](host-fns.md)), and the boot join proves every referenced native
@@ -11,7 +11,7 @@ member has a bound, signature-equal implementation before the first
 instruction runs.
 
 There is no load-time execution: composing and compiling verify and
-link; the host runs entry points explicitly.
+link; the host runs offer fns explicitly.
 
 ## Getting the crates
 
@@ -354,7 +354,7 @@ lives in `rut-native`.
 
 ### The embedder's driving contract
 
-Build, call the entry, drive to idle, handle the trap — the engine
+Build, call the offer fn, drive to idle, handle the trap — the engine
 owns the loop; the host names only its parking policy:
 
 ```rust
@@ -407,7 +407,7 @@ re-runs the turn.
   site for a type that does not cross — [value boundary](value-boundary.md)).
 - Native fns run **outside** the op budget. The host is trusted to be fast —
   or to hand the work to a future ([async host fns](host-fns.md)).
-- Re-entrancy: a body may call `vm.call` on rut entry points. Nested calls draw
+- Re-entrancy: a body may call `vm.call` on rut offer fns. Nested calls draw
   the same fuel pool; borrows held by the outer body are guarded
   ([value boundary](value-boundary.md)).
 - Failures are values: return `Err(Trap)` — `Trap { kind, msg }`. The fn
@@ -591,5 +591,5 @@ stream lanes degrading exactly as `HttpResponse::failed` discloses.
   moderator plugin, loaded from a module directory and from a packed
   source zip; re-entrant `emit` crossings.
 - [06 — GitHub viewer CLI](../examples/06-github-viewer-cli.md): walks the
-  std packages, binds example-local I/O rows, launches an async entry fn,
+  std packages, binds example-local I/O rows, launches an async offer fn,
   and pumps the driving loop to idle.

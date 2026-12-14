@@ -12,7 +12,7 @@ fn add(a: i32, b: i32) -> i32 {
     return a + b;
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("t");
     log.info(f"{add(2, 3)}");
 }
@@ -42,7 +42,7 @@ entry fn main() {
 - Methods are functions in a type's body: the first parameter spelled
   `self` makes it an instance method; absence of `self` makes it a
   struct method (see [Classes and constructors](structs.md)).
-- `entry fn` publishes a function to the embedder (see
+- `offer fn` publishes a function to the embedder (see
   [Modules and visibility](modules-and-visibility.md)); `async fn`
   declares a suspending function (see [Async and await](async.md)).
 - Function types are first-class: `fn apply(f: fn(i32) -> i32, v: i32) -> i32`.
@@ -69,7 +69,7 @@ struct Tally { n: i32;
 
 fn apply(f: fn(Tally, i32) -> i32, t: Tally, k: i32) -> i32 { return f(t, k); }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("t");
     let t = Tally::of(1);
     let f = Tally::plus;                       // fn(Tally, i32) -> i32
@@ -104,7 +104,7 @@ below:
 ```rut
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("t");
     let add = fn (a: i32, b: i32) -> i32 { return a + b; };
     let area_of = fn (r: f32) -> f32 {
@@ -145,7 +145,7 @@ fn first<T>(xs: [T], fallback: T) -> T {
     return xs[0];
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("t");
     let head = first([10, 20], -1);      // first<i32>   — monomorphized
     let name = first(["a", "b"], "?");   // first<str>   — separate instance

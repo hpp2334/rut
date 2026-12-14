@@ -217,7 +217,7 @@ async fn countdown(log: Logger, n: u32) {
     log.info("lift-off");
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("countdown");
     launch_future(countdown(log, 3));
 }

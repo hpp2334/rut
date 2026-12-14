@@ -13,9 +13,9 @@ pub(crate) struct RunArgs {
     /// to run — omitted, the working directory (`.`)
     #[arg(default_value = ".")]
     path: String,
-    /// name the `entry fn` to run — with several, the CLI refuses to guess
+    /// name the `offer fn` to run — with several, the CLI refuses to guess
     #[arg(long, value_name = "FN")]
-    entry: Option<String>,
+    offer: Option<String>,
     /// cap the op budget per turn (absent = uncapped)
     #[arg(long, value_name = "N")]
     fuel: Option<u64>,
@@ -74,7 +74,7 @@ pub(crate) fn run(args: &RunArgs) {
     admit(&args.path);
     let req = logic::run::Request {
         path: &args.path,
-        entry: args.entry.clone(),
+        offer: args.offer.clone(),
         fuel: args.fuel,
     };
     let mut sink = Printer;

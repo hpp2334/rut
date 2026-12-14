@@ -161,7 +161,7 @@ impl<'a> Ctx<'a> {
 
     /// Drain the instantiation queue without a root — the library
     /// shape's compile entry (a pkg may seed method bodies via owner
-    /// requests and carry no `main`/`entry fn`/struct-method roots of
+    /// requests and carry no `main`/`offer fn`/struct-method roots of
     /// its own).
     #[allow(clippy::result_unit_err)] // TcResult's unit marks "diag recorded"
     pub fn drain_queue(&mut self) -> TcResult<()> {

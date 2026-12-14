@@ -25,7 +25,7 @@ construct branches and produces the taken arm's value:
 ```rut
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("if");
     let n = 7;
     let label = if (n > 5) { "big" } else { "small" };
@@ -87,7 +87,7 @@ fn fact(n: i32) -> i32 {
     }
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("tails");
     log.info(f"{classify(72)} {fact(5)}");
 }
@@ -141,7 +141,7 @@ header:
 ```rut
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("for");
     let total = 0;
     for (let i = 0; i < 5; i += 1) {   // the update clause assigns i
@@ -178,7 +178,7 @@ fn describe(n: i32) -> str {
     };
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("t");
     log.info(f"{describe(0)} {describe(2)} {describe(10)}");
 }
@@ -229,7 +229,7 @@ fn go() { let log = Logger::new("t"); log.info("go"); }
 fn brake() { let log = Logger::new("t"); log.info("brake"); }
 fn stop() { let log = Logger::new("t"); log.info("stop"); }
 
-entry fn main() {
+offer fn main() {
     let l = Light::Yellow;
     when (l) {
         Light::Green  -> { go(); },
@@ -250,7 +250,7 @@ use ink::{ Logger };
 
 struct Point { pub x: i32; pub y: i32; }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("t");
     let p: ?Point = Point { x: 7, y: 0 };
     when (p != nil) {

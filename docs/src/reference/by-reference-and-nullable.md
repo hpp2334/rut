@@ -20,7 +20,7 @@ use ink::{ Logger };
 
 struct Point { pub x: i32; pub y: i32; }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("t");
     let p = Point { x: 1, y: 2 };
     let q = p;              // SHARE: one cell, two names — no copy
@@ -104,7 +104,7 @@ fn maybe(v: i32) -> ?Foo {
     return nil;
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let _t: ?Foo = maybe(1);    // T -> ?T boxes — implicit, cannot fail
     let t = _t!;                // ?Foo -> Foo — the assert; traps HERE if nil
     let v = t.x();              // plain receiver — no deref anywhere in sight
@@ -131,7 +131,7 @@ entry fn main() -> nil {
   `[disposal]` member — the cell-death hook
   (see [Rc, dispose, and identity](rc-dispose-identity.md)).
 - Across the host boundary `?T` crosses nil-flattened when its element
-  crosses — an `entry fn -> (?T, err)` is a first-struct host answer.
+  crosses — an `offer fn -> (?T, err)` is a first-struct host answer.
 
 ## `==` — identity for cells, content for text
 
@@ -162,7 +162,7 @@ unreachable — build a new one instead.
 ```rut
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("t");
     let header = bytes::from([1, 2, 3]);
     let alias = header;                                     // shares: one buffer, two names

@@ -16,7 +16,7 @@ language, the types, and the workflow below are the same either way.
 ```rut
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("hello");
     let name = "rut";
     log.info(f"hello, {name}!");
@@ -44,7 +44,7 @@ EOF
 cat > hello/src/mod.rut <<'EOF'
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("hello");
     log.info(f"hello, rut!");
 }
@@ -92,7 +92,7 @@ Three things to notice:
 - **`f"hello, {name}!"`** is a format literal: `{expr}` interpolates any
   expression, rendered through the value's display contract.
 
-`entry fn main()` is the entry the CLI calls.
+`offer fn main()` is the offer fn the CLI calls.
 
 Typing the directory by hand is the lesson — the manifest IS the
 program's door, and now you have written one. For the next directory,
@@ -116,7 +116,7 @@ Extend the file — rut infers, and every type is known at compile time:
 ```rut
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("hello");
     let n = 10;            // i32 — the integer default
     let scale = 1.5;       // f32 — the float default

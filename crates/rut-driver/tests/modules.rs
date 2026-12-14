@@ -56,11 +56,11 @@ fn uses_and_links_a_function() {
     // from its source and links internally
     let out = world(
         "app",
-        "use math::{add};\nentry fn main() -> i32 { return add(2, 3); }\n",
+        "use math::{add};\noffer fn main() -> i32 { return add(2, 3); }\n",
         &[(
             "math",
             "pub fn add(a: i32, b: i32) -> i32 { return a + b; }\n\
-             entry fn main() -> i32 { return add(1, 2); }\n",
+             offer fn main() -> i32 { return add(1, 2); }\n",
         )],
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
@@ -87,7 +87,7 @@ fn uses_of_an_unmounted_module_error() {
     // never a silent binding
     let out = compiled(
         "app",
-        "use math::{add};\nentry fn main() -> i32 { return add(1, 2); }\n",
+        "use math::{add};\noffer fn main() -> i32 { return add(1, 2); }\n",
     );
     assert!(
         out.diags
@@ -115,14 +115,14 @@ fn uses_and_links_a_type() {
              if (n <= 0) { return p.y; }\n\
              return sink(p, n - 1);\n\
          }\n\
-         entry fn main() -> i32 {\n\
+         offer fn main() -> i32 {\n\
              let p: Point = mk();\n\
              let q: Point = origin();\n\
              return sink(p, 1) + q.y;\n\
          }\n",
         &[(
             "geo",
-            "struct Point { pub x: i32; pub y: i32; }\n             pub fn origin() -> Point { return Point { x: 0, y: 0 }; }\n             entry fn main() -> i32 { return 0; }\n",
+            "struct Point { pub x: i32; pub y: i32; }\n             pub fn origin() -> Point { return Point { x: 0, y: 0 }; }\n             offer fn main() -> i32 { return 0; }\n",
         )],
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
@@ -175,10 +175,10 @@ fn the_linked_program_carries_the_whole_exports() {
     let out = world(
         "app",
         "use geo::{Point, origin};\n\
-         entry fn main() -> i32 { let p: Point = origin(); return p.x; }\n",
+         offer fn main() -> i32 { let p: Point = origin(); return p.x; }\n",
         &[(
             "geo",
-            "pub struct Point { pub x: i32; pub y: i32; \n pub fn area(self) -> i32 { return self.x * self.y; } }\n             pub fn origin() -> Point { return Point { x: 0, y: 0 }; }\n             entry fn main() -> i32 { return 0; }\n",
+            "pub struct Point { pub x: i32; pub y: i32; \n pub fn area(self) -> i32 { return self.x * self.y; } }\n             pub fn origin() -> Point { return Point { x: 0, y: 0 }; }\n             offer fn main() -> i32 { return 0; }\n",
         )],
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
@@ -205,7 +205,7 @@ fn graph_compiles_and_links_uses_in_order() {
                         rut_driver::Pkg::builder(
                             "math",
                             "pub fn seven() -> i32 { return 7; }\n\
-                             entry fn main() -> i32 { return seven(); }\n",
+                             offer fn main() -> i32 { return seven(); }\n",
                             Mode::Impl,
                         )
                         .build(),
@@ -216,7 +216,7 @@ fn graph_compiles_and_links_uses_in_order() {
                         rut_driver::Pkg::builder(
                             "app_main",
                             "use math::{ seven };\n\
-                             entry fn main() -> i32 { return seven(); }\n",
+                             offer fn main() -> i32 { return seven(); }\n",
                             Mode::Impl,
                         )
                         .manifest(rut_driver::Manifest::lib("app_main", &["math"]))
@@ -253,7 +253,7 @@ fn graph_threads_a_type_through_a_chain() {
                     .pkg(
                         rut_driver::Pkg::builder(
                             "geo_base",
-                            "struct Point { pub x: i32; pub y: i32; }\n                             pub fn origin() -> Point { return Point { x: 0, y: 0 }; }\n                             entry fn main() -> i32 { return 0; }\n",
+                            "struct Point { pub x: i32; pub y: i32; }\n                             pub fn origin() -> Point { return Point { x: 0, y: 0 }; }\n                             offer fn main() -> i32 { return 0; }\n",
                             Mode::Impl,
                         )
                         .build(),
@@ -265,7 +265,7 @@ fn graph_threads_a_type_through_a_chain() {
                             "geo_mid",
                             "use geo_base::{Point, origin};\n\
                              pub fn shifted() -> Point { return origin(); }\n\
-                             entry fn main() -> i32 { return 0; }\n",
+                             offer fn main() -> i32 { return 0; }\n",
                             Mode::Impl,
                         )
                         .manifest(rut_driver::Manifest::lib("geo_mid", &["geo_base"]))
@@ -276,7 +276,7 @@ fn graph_threads_a_type_through_a_chain() {
                             "app_main",
                             "use geo_base::{Point};\n\
                              use geo_mid::{shifted};\n\
-                             entry fn main() -> i32 { let p: Point = shifted(); return p.x; }\n",
+                             offer fn main() -> i32 { let p: Point = shifted(); return p.x; }\n",
                             Mode::Impl,
                         )
                         .manifest(rut_driver::Manifest::lib(
@@ -318,7 +318,7 @@ fn gen_module_source_compiles() {
     assert!(merged.contains("struct Box<T>"), "Box is here");
     let base_src = std::fs::read_to_string(&base).expect("read base");
     let src = format!(
-        "{merged}\nentry fn main() -> i32 {{\n\
+        "{merged}\noffer fn main() -> i32 {{\n\
              let v: Box<i32> = Box::new();\n\
              v.push(1);\n\
              v.push(2);\n\
@@ -356,7 +356,7 @@ fn loads_a_directory_graph() {
     std::fs::create_dir_all(app.join("src")).unwrap();
     std::fs::write(
         app.join("src/mod.rut"),
-        "use math::{seven};\nentry fn main() -> i32 { return seven(); }\n",
+        "use math::{seven};\noffer fn main() -> i32 { return seven(); }\n",
     )
     .unwrap();
     std::fs::write(lib.join("rut.jsonc"), r#"{"name": "math"}"#).unwrap();
@@ -423,7 +423,7 @@ fn consumer_uses_gen_box() {
                         rut_driver::Pkg::builder(
                             "app_main",
                             "use gen::{ Box };\n\
-                             entry fn main() -> i32 {\n\
+                             offer fn main() -> i32 {\n\
                                  let v: Box<i32> = Box::new();\n\
                                  v.push(1);\n\
                                  v.push(2);\n\
@@ -474,7 +474,7 @@ fn graph_reports_a_missing_dependency() {
     let out = compiled(
         "app_main",
         "use missing::{nope};\n\
-                 entry fn main() -> i32 { return 0; }\n",
+                 offer fn main() -> i32 { return 0; }\n",
     );
     assert!(out.program.is_none());
     assert!(
@@ -494,7 +494,7 @@ fn a_tuple_does_not_forge_a_dependency_record() {
     let out = world(
         "app",
         "use lib::{ Secret };\n\
-         entry fn main() -> i32 {\n\
+         offer fn main() -> i32 {\n\
              let s: Secret = (\"forged\", 9);\n\
              s.show();\n\
              return 0;\n\
@@ -526,7 +526,7 @@ fn a_tuple_does_not_forge_a_record() {
     let ds = compiled(
         "test",
         "struct P { a: u32; s: str; }\n\
-         entry fn main() -> i32 {\n\
+         offer fn main() -> i32 {\n\
              let p: P = (1u32, \"x\");\n\
              return 0;\n\
          }\n",
@@ -572,7 +572,7 @@ fn tuple_widening_does_not_add_optionals() {
             .collect()
     };
     let ds = msgs(
-        "entry fn main() -> i32 {\n\
+        "offer fn main() -> i32 {\n\
                    let t: (u32, str) = (1u32, \"a\");\n\
                    let x: (u32, ?str) = t;\n\
                    return 0;\n\
@@ -585,7 +585,7 @@ fn tuple_widening_does_not_add_optionals() {
     );
 
     let ds = msgs(
-        "entry fn main() -> i32 {\n\
+        "offer fn main() -> i32 {\n\
                    let t: (u32, str) = (1u32, \"a\");\n\
                    let a: ?(u32, ?str) = t;\n\
                    return 0;\n\
@@ -599,7 +599,7 @@ fn tuple_widening_does_not_add_optionals() {
 
     // the identical spelling still widens (the equal-shape lane)
     let ds = msgs(
-        "entry fn main() -> i32 {\n\
+        "offer fn main() -> i32 {\n\
                    let t: (u32, str) = (1u32, \"a\");\n\
                    let x: (u32, str) = t;\n\
                    return 0;\n\

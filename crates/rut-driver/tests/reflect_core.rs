@@ -53,18 +53,18 @@ fn vm_for(src: &str) -> rut_vm::interp::Vm {
         .expect("vm")
 }
 
-/// Compile `src` over the shared dump library and run `entry`,
+/// Compile `src` over the shared dump library and run the named offer,
 /// answer-string out.
-fn probe(src: &str, entry: &str) -> String {
+fn probe(src: &str, offer: &str) -> String {
     let full = format!("{}{}", DUMP_LIB, src);
     let mut vm = vm_for(&full);
-    vm.call::<_, String>(entry, ()).expect("run")
+    vm.call::<_, String>(offer, ()).expect("run")
 }
 
 /// A two-package world: `probe_dep` (plain types, NO reflect
 /// declaration) is used by `app`, which declares the capability —
 /// the used package's surface is what the consumer reflects.
-fn probe_world(root_src: &str, dep_src: &str, entry: &str) -> String {
+fn probe_world(root_src: &str, dep_src: &str, offer: &str) -> String {
     let root_manifest = rut_driver::Manifest {
         builtin: rut_driver::Builtin { reflect: true },
         ..rut_driver::Manifest::lib("app", &["probe_dep"])
@@ -100,7 +100,7 @@ fn probe_world(root_src: &str, dep_src: &str, entry: &str) -> String {
         .hosts(rut_vm::interp::HostRegistry::new())
         .build()
         .expect("vm");
-    vm.call::<_, String>(entry, ()).expect("run")
+    vm.call::<_, String>(offer, ()).expect("run")
 }
 
 /// The shared probe renderer. `dump` walks `Kind` and renders every
@@ -219,7 +219,7 @@ pub struct Circle impl Shape {
 
 fn twice(x: i32) -> i32 { return x * 2; }
 
-entry fn main() -> str {
+offer fn main() -> str {
     let out: [str] = [];
     // the nil value and the twelve primitives (each with its spelled
     // type argument — the surface's exact-count refusal demands it)
@@ -285,7 +285,7 @@ pub struct Doc {
     pub fn new(a: i32, sec: str) -> Doc { return Doc { a: a, sec: sec }; }
 }
 
-entry fn main() -> str {
+offer fn main() -> str {
     let out: [str] = [];
     let v = Value::of<Doc>(Doc::new(4, "rut"));
     // the pub face: field(1) on the private field is nil; field(0) reads
@@ -339,7 +339,7 @@ pub struct Tick {
     pub fn new(step: i32, hits: i32) -> Tick { return Tick { step: step, hits: hits }; }
 }
 
-entry fn main() -> str {
+offer fn main() -> str {
     let out: [str] = [];
     // field(i) reads the CONSTRUCTION-set value — the const field is a
     // slot like any other
@@ -381,7 +381,7 @@ fn const_fields_read_construction_refuse_writes_and_build_totally() {
 const MISSES_SRC: &str = r#"
 pub struct Pt { pub x: i32; }
 
-entry fn main() -> str {
+offer fn main() -> str {
     let out: [str] = [];
     // THE death pin: an I32 box answers get<i64>() nil (no family
     // widening) and get<i32>() hit; the i64 box refuses the narrowing
@@ -491,7 +491,7 @@ fn misses_answer_nil_never_panic_and_never_widen() {
 // ---- entries: birth order, the snapshot, the set's nil half ----
 
 const ENTRIES_SRC: &str = r#"
-entry fn main() -> str {
+offer fn main() -> str {
     let out: [str] = [];
     // birth order: of_map keeps the pairs' given order
     let v = Value::of_map(
@@ -547,7 +547,7 @@ pub struct Pt {
 
 pub enum Color { Red, Green, Blue }
 
-entry fn main() -> str {
+offer fn main() -> str {
     let out: [str] = [];
     let t = type_of<Pt>();
     // the total construction: every field, declaration order, exact
@@ -646,7 +646,7 @@ fn construction_doors_are_total_or_nil() {
 // ---- of_opt: the opt box's one mint ----
 
 const OF_OPT_SRC: &str = r#"
-entry fn main() -> str {
+offer fn main() -> str {
     let out: [str] = [];
     // the full box: the payload kind is the elem's kind
     let full = Value::of_opt(type_of<?i32>(), Value::of<i32>(5))!;
@@ -719,7 +719,7 @@ pub struct Holder<T> impl Show<T> {
     pub fn show(self) -> i32 { return 1; }
 }
 
-entry fn main() -> str {
+offer fn main() -> str {
     let out: [str] = [];
     // declared: the interface half widens by declaration, and the
     // widened value dispatches (CallI)
@@ -786,7 +786,7 @@ pub struct Sq impl I { pub e: i32;
     pub fn m(self) -> i32 { return 9; }
 }
 
-entry fn main() -> str {
+offer fn main() -> str {
     let out: [str] = [];
     // strictly stronger than downcast: an interface-SEALED box answers
     // the concrete get (the seal resolves to the payload cell's exact
@@ -861,7 +861,7 @@ pub struct MyCodec impl Codec {
     pub fn name(s: str) -> str { return str::join(["n:", s]); }
 }
 
-entry fn main() -> str {
+offer fn main() -> str {
     let out: [str] = [];
     let t = Value::of<MyCodec>(MyCodec::new()).ty();
     let iface = type_of<Codec>();
@@ -928,7 +928,7 @@ pub struct Widget impl Start {
 const CROSS_SRC: &str = r#"
 use probe_dep::{ Token, Pair, Start, Widget };
 
-entry fn main() -> str {
+offer fn main() -> str {
     let out: [str] = [];
     // the used package's struct, reflected by its consumer
     let tok = Token::mint(3, "ok");

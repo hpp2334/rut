@@ -99,7 +99,7 @@ fn the_entry(home: &Home) -> std::path::PathBuf {
 const DEEP_ROOT: &str = "pub mod layout;\npub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n";
 const DEEP_LAYOUT: &str = "pub mod grid;\npub fn span() -> i64 { return 5; }\n";
 const DEEP_GRID: &str = "pub fn deep() -> i64 { return 6; }\n";
-const DEEP_APP: &str = "use util::layout::grid::{deep};\nuse util::{twice};\nentry fn go() -> i64 {\n    return twice(21) + deep();\n}\n";
+const DEEP_APP: &str = "use util::layout::grid::{deep};\nuse util::{twice};\noffer fn go() -> i64 {\n    return twice(21) + deep();\n}\n";
 
 /// Rewrite one source-zip entry (the manifest, say) and re-seal — the
 /// doctored-closure fixtures.
@@ -136,8 +136,8 @@ fn linked_program(loaded: &rut_driver::Bundle) -> rut_ir::program::Program {
     g.graph.program.expect("linked program")
 }
 
-/// Mount (the host surface offered) + compile + flatten + run one entry.
-fn run_entry<R: rut_vm::interp::Ret>(loaded: rut_driver::Bundle, entry: &str) -> R {
+/// Mount (the host surface offered) + compile + flatten + run one offer.
+fn run_offer<R: rut_vm::interp::Ret>(loaded: rut_driver::Bundle, offer: &str) -> R {
     let mut program = loaded.pkgs().iter().cloned().fold(
         rut_driver::Bundle::builder().root(loaded.pkg_name()),
         |b, p| b.pkg(p),
@@ -172,7 +172,7 @@ fn run_entry<R: rut_vm::interp::Ret>(loaded: rut_driver::Bundle, entry: &str) ->
         .hosts(rut_vm::interp::HostRegistry::new())
         .build()
         .expect("vm");
-    vm.call::<_, R>(entry, ()).expect("run")
+    vm.call::<_, R>(offer, ()).expect("run")
 }
 
 // ------------------------------------------------------------------
@@ -197,7 +197,7 @@ fn url_dep_mounts_compiles_and_equals_the_dir_twin() {
     write(
         &app,
         "src/mod.rut",
-        "use util::{twice};\n\nentry fn go() -> i64 {\n    return twice(21);\n}\n",
+        "use util::{twice};\n\noffer fn go() -> i64 {\n    return twice(21);\n}\n",
     );
 
     let mut table = BTreeMap::new();
@@ -210,7 +210,7 @@ fn url_dep_mounts_compiles_and_equals_the_dir_twin() {
         !common::pkg_named(&loaded, "util").src().is_empty(),
         "the url dep mounts the zip's source"
     );
-    assert_eq!(run_entry::<i64>(loaded, "go"), 42);
+    assert_eq!(run_offer::<i64>(loaded, "go"), 42);
 
     // the pinned equivalence: the url lane and the path lane compile
     // the identical program
@@ -227,7 +227,7 @@ fn url_dep_mounts_compiles_and_equals_the_dir_twin() {
     write(
         &twin,
         "src/mod.rut",
-        "use util::{twice};\n\nentry fn go() -> i64 {\n    return twice(21);\n}\n",
+        "use util::{twice};\n\noffer fn go() -> i64 {\n    return twice(21);\n}\n",
     );
     let dir_loaded = load(&twin, &empty()).expect("dir load");
     assert_eq!(
@@ -270,7 +270,7 @@ fn the_manifest_pin_retires_loudly_even_with_a_fetcher() {
     write(
         &app,
         "src/mod.rut",
-        "entry fn go() -> i64 {\n    return 1;\n}\n",
+        "offer fn go() -> i64 {\n    return 1;\n}\n",
     );
 
     let mut table = BTreeMap::new();
@@ -330,7 +330,7 @@ fn a_source_zip_stays_closed_no_fetch_at_load() {
     write(
         &app,
         "src/mod.rut",
-        "entry fn go() -> i64 {\n    return 1;\n}\n",
+        "offer fn go() -> i64 {\n    return 1;\n}\n",
     );
     let mut table = BTreeMap::new();
     table.insert(url.to_string(), doctored);
@@ -363,7 +363,7 @@ fn embedder_mount_outranks_the_url_dep() {
     write(
         &app,
         "src/mod.rut",
-        "entry fn go() -> i64 {\n    return 1;\n}\n",
+        "offer fn go() -> i64 {\n    return 1;\n}\n",
     );
 
     let mut program = rut_driver::Bundle::builder()
@@ -412,7 +412,7 @@ fn embedder_offer_mounts_the_store_unpack_tree() {
     write(
         &app,
         "src/mod.rut",
-        "use util::{twice};\nentry fn go() -> i64 {\n    return twice(21);\n}\n",
+        "use util::{twice};\noffer fn go() -> i64 {\n    return twice(21);\n}\n",
     );
 
     // the store entry: primed where install publishes — through the
@@ -466,7 +466,7 @@ fn embedder_offer_mounts_the_store_unpack_tree() {
         !app.join(".rut").exists(),
         "the project dir stays rut.jsonc + rut.lock + src/"
     );
-    let answer: i64 = run_entry(walked, "go");
+    let answer: i64 = run_offer(walked, "go");
     assert_eq!(answer, 42);
     assert!(
         unpack.exists(),
@@ -496,7 +496,7 @@ fn a_cold_depot_records_the_url_dep_and_the_use_fails_at_compile() {
     write(
         &app,
         "src/mod.rut",
-        "use util::{twice};\nentry fn go() -> i64 {\n    return twice(21);\n}\n",
+        "use util::{twice};\noffer fn go() -> i64 {\n    return twice(21);\n}\n",
     );
 
     let home = Home::new("ziptmp"); // a COLD depot — no entry for util
@@ -561,7 +561,7 @@ fn a_gutted_depot_tree_refuses_loudly() {
     write(
         &app,
         "src/mod.rut",
-        "use util::{twice};\nentry fn go() -> i64 {\n    return twice(21);\n}\n",
+        "use util::{twice};\noffer fn go() -> i64 {\n    return twice(21);\n}\n",
     );
 
     // the store entry: the manifest rides, `src/` does not — primed
@@ -815,7 +815,7 @@ fn a_whole_deep_store_tree_mounts_from_the_store() {
         "the deep files read from the store path: {}",
         grid.text
     );
-    let answer: i64 = run_entry(walked, "go");
+    let answer: i64 = run_offer(walked, "go");
     assert_eq!(answer, 48);
     assert!(
         !app.join(".rut").exists(),
@@ -847,7 +847,7 @@ fn sync_wrapper_records_url_dep_miss() {
     write(
         &app,
         "src/mod.rut",
-        "entry fn go() -> i64 {\n    return 1;\n}\n",
+        "offer fn go() -> i64 {\n    return 1;\n}\n",
     );
 
     // the lock pins the url (install's ledger); the depot is empty
@@ -892,7 +892,7 @@ fn pack_url_dep_rode_along_and_deterministic() {
     write(
         &app,
         "src/mod.rut",
-        "use util::{twice};\n\nentry fn go() -> i64 {\n    return twice(21);\n}\n",
+        "use util::{twice};\n\noffer fn go() -> i64 {\n    return twice(21);\n}\n",
     );
 
     let mut map = BTreeMap::new();
@@ -936,7 +936,7 @@ fn pack_url_dep_rode_along_and_deterministic() {
     // the packed artifact runs, straight from the output bytes
     let session = rut_driver::Bundle::parse(&packed).expect("load");
     assert_eq!(session.pkg_name(), "app");
-    assert_eq!(run_entry::<i64>(session, "go"), 42);
+    assert_eq!(run_offer::<i64>(session, "go"), 42);
 
     // determinism across the two spellings too: the map primed the
     // depot, so the fetched shape answers the plain depot-lane pack's
@@ -971,7 +971,7 @@ fn the_origin_rides_from_the_seam_through_the_yield() {
     write(
         &app,
         "src/mod.rut",
-        "use util::{twice};\nentry fn go() -> i64 {\n    return twice(21);\n}\n",
+        "use util::{twice};\noffer fn go() -> i64 {\n    return twice(21);\n}\n",
     );
 
     // the store: primed through the depot's own `put` — exactly the
@@ -1064,7 +1064,7 @@ fn an_unpinned_url_row_records_no_pin_and_never_reads_the_depot() {
     write(
         &app,
         "src/mod.rut",
-        "entry fn go() -> i64 {\n    return 1;\n}\n",
+        "offer fn go() -> i64 {\n    return 1;\n}\n",
     );
 
     let (_, missing) = load_packed(&app, &Table::new().depot())
@@ -1115,7 +1115,7 @@ fn a_lock_pin_mismatch_names_both_hashes() {
     write(
         &app,
         "src/mod.rut",
-        "entry fn go() -> i64 {\n    return 1;\n}\n",
+        "offer fn go() -> i64 {\n    return 1;\n}\n",
     );
 
     let mut table = BTreeMap::new();
@@ -1154,7 +1154,7 @@ fn a_malformed_lock_refuses_loudly_naming_the_file() {
     write(
         &app,
         "src/mod.rut",
-        "entry fn go() -> i64 {\n    return 1;\n}\n",
+        "offer fn go() -> i64 {\n    return 1;\n}\n",
     );
     write(
         &app,
@@ -1192,7 +1192,7 @@ fn the_computed_pins_validate_through_the_served_lock() {
     write(
         &app,
         "src/mod.rut",
-        "use util::{twice};\n\nentry fn go() -> i64 {\n    return twice(21);\n}\n",
+        "use util::{twice};\n\noffer fn go() -> i64 {\n    return twice(21);\n}\n",
     );
 
     let mut map = BTreeMap::new();
@@ -1201,7 +1201,7 @@ fn the_computed_pins_validate_through_the_served_lock() {
     // row through the primed depot
     write_lock(&app, &map);
     let loaded = load(&app, &Table::from(map.clone()).depot()).expect("computed pins load");
-    assert_eq!(run_entry::<i64>(loaded, "go"), 42);
+    assert_eq!(run_offer::<i64>(loaded, "go"), 42);
 
     // and a wrong computed pin refuses: the depot primed with the TRUE
     // sha misses the stale pin's address (the vouching read — the old

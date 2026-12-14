@@ -53,7 +53,7 @@ fn assert_ok(src: &str) {
 #[test]
 fn code_at_reads_the_codepoint_at_an_index() {
     assert_ok(
-        "entry fn main() -> i32 {
+        "offer fn main() -> i32 {
     let s = \"a\\u{1F600}b\"; // ascii, astral, ascii
     if (s.code_at(0) != 0x61) { return 1; }
     if (s.code_at(1) != 0x1F600) { return 2; }
@@ -70,7 +70,7 @@ fn starts_with_tests_the_prefix_at_the_string_start() {
     // window (`slice(pos, len)`) — the old `from` parameter retired
     // with the fused scan member (the ambient-vocabulary flip).
     assert_ok(
-        "entry fn main() -> i32 {
+        "offer fn main() -> i32 {
     let s = \"true false null\";
     if (!s.starts_with(\"true\")) { return 1; }
     if (s.starts_with(\"true false nullx\")) { return 2; } // head longer than the text

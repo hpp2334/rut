@@ -36,7 +36,7 @@ fn hello_world(tag: &str) -> rut_testkit::Scratch {
     let root = scratch(tag);
     let dir = root.join("hello");
     write(&dir, "rut.jsonc", r#"{"name": "hello"}"#);
-    write(&dir, "src/mod.rut", "entry fn main() -> nil { return; }\n");
+    write(&dir, "src/mod.rut", "offer fn main() -> nil { return; }\n");
     root
 }
 
@@ -126,7 +126,7 @@ fn a_run_creates_no_cache_and_a_second_run_compiles_again() {
     write(
         &dir,
         "src/mod.rut",
-        "entry fn main() {\n    let n: Bogus = 10;\n}\n",
+        "offer fn main() {\n    let n: Bogus = 10;\n}\n",
     );
     let out = rut_cmd(&home)
         .args(["run", dir.to_str().unwrap()])
@@ -167,7 +167,7 @@ fn run_in_a_dir_without_a_manifest_refuses_naming_the_cwd_lock() {
 fn a_loose_file_is_not_a_runnable_unit() {
     let home = rut_testkit::Scratch::new("cli-runlane-home");
     let root = scratch("loose");
-    write(&root, "main.rut", "entry fn main() -> nil { return; }\n");
+    write(&root, "main.rut", "offer fn main() -> nil { return; }\n");
     let out = rut_cmd(&home)
         .args(["run", root.join("main.rut").to_str().unwrap()])
         .output()
@@ -212,8 +212,8 @@ fn a_typo_path_never_gets_past_the_door() {
     }
 }
 
-/// A world with several `entry fn`s in the root module (the 02-digest
-/// shape) — `rut run` refuses to guess; `--entry <name>` designates.
+/// A world with several `offer fn`s in the root module (the 02-digest
+/// shape) — `rut run` refuses to guess; `--offer <name>` designates.
 fn two_entries(tag: &str) -> rut_testkit::Scratch {
     let root = scratch(tag);
     let dir = root.join("hello");
@@ -221,36 +221,36 @@ fn two_entries(tag: &str) -> rut_testkit::Scratch {
     write(
         &dir,
         "src/mod.rut",
-        "entry fn main() -> nil { return; }\nentry fn other() -> nil { return; }\n",
+        "offer fn main() -> nil { return; }\noffer fn other() -> nil { return; }\n",
     );
     root
 }
 
 #[test]
-fn several_entry_fns_refuse_to_guess_and_entry_designates() {
+fn several_offer_fns_refuse_to_guess_and_offer_designates() {
     let home = rut_testkit::Scratch::new("cli-runlane-home");
     let root = two_entries("designation");
     let dir = root.join("hello");
 
-    // no --entry: ambiguous, loud, nothing runs
+    // no --offer: ambiguous, loud, nothing runs
     let out = rut_cmd(&home)
         .args(["run", dir.to_str().unwrap()])
         .output()
         .expect("run rut run <dir>");
     assert_eq!(out.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("entry fns"), "{stderr}");
+    assert!(stderr.contains("offer fns"), "{stderr}");
     assert!(
         stderr.contains("main") && stderr.contains("other"),
         "{stderr}"
     );
-    assert!(stderr.contains("--entry"), "{stderr}");
+    assert!(stderr.contains("--offer"), "{stderr}");
 
-    // --entry <name>: the designated entry runs
+    // --offer <name>: the designated offer runs
     let out = rut_cmd(&home)
-        .args(["run", dir.to_str().unwrap(), "--entry", "other"])
+        .args(["run", dir.to_str().unwrap(), "--offer", "other"])
         .output()
-        .expect("run rut run --entry other");
+        .expect("run rut run --offer other");
     assert!(
         out.status.success(),
         "stderr: {}",
@@ -259,29 +259,29 @@ fn several_entry_fns_refuse_to_guess_and_entry_designates() {
 }
 
 #[test]
-fn entry_naming_a_non_entry_fn_is_loud() {
+fn offer_naming_a_non_offer_fn_is_loud() {
     let home = rut_testkit::Scratch::new("cli-runlane-home");
     let root = two_entries("misdesignated");
     let dir = root.join("hello");
     write(
         &dir,
         "src/mod.rut",
-        "fn plain() -> nil { return; }\nentry fn main() -> nil { return; }\n",
+        "fn plain() -> nil { return; }\noffer fn main() -> nil { return; }\n",
     );
     let out = rut_cmd(&home)
-        .args(["run", dir.to_str().unwrap(), "--entry", "plain"])
+        .args(["run", dir.to_str().unwrap(), "--offer", "plain"])
         .output()
-        .expect("run rut run --entry plain");
+        .expect("run rut run --offer plain");
     assert_eq!(out.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("no `entry fn plain`"), "{stderr}");
+    assert!(stderr.contains("no `offer fn plain`"), "{stderr}");
     assert!(stderr.contains("main"), "{stderr}");
 }
 
 #[test]
-fn no_entry_fn_is_nothing_to_run_not_a_source_error() {
+fn no_offer_fn_is_nothing_to_run_not_a_source_error() {
     let home = rut_testkit::Scratch::new("cli-runlane-home");
-    let root = scratch("entryless");
+    let root = scratch("offerless");
     let dir = root.join("hello");
     write(&dir, "rut.jsonc", r#"{"name": "hello"}"#);
     // a pure library shape compiles clean — the designation is where
@@ -297,22 +297,22 @@ fn no_entry_fn_is_nothing_to_run_not_a_source_error() {
         .expect("run rut run <dir>");
     assert_eq!(out.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("no `entry fn`"), "{stderr}");
+    assert!(stderr.contains("no `offer fn`"), "{stderr}");
     assert!(stderr.contains("nothing to run"), "{stderr}");
 }
 
 #[test]
-fn a_dangling_entry_value_is_a_usage_error() {
+fn a_dangling_offer_value_is_a_usage_error() {
     let home = rut_testkit::Scratch::new("cli-runlane-home");
-    let root = hello_world("dangling-entry");
+    let root = hello_world("dangling-offer");
     let dir = root.join("hello");
     let out = rut_cmd(&home)
-        .args(["run", dir.to_str().unwrap(), "--entry"])
+        .args(["run", dir.to_str().unwrap(), "--offer"])
         .output()
-        .expect("run rut run --entry");
+        .expect("run rut run --offer");
     assert_eq!(out.status.code(), Some(2));
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("--entry"), "{stderr}");
+    assert!(stderr.contains("--offer"), "{stderr}");
 }
 
 // ---- diagnostics name file, line, and column ----
@@ -328,7 +328,7 @@ fn a_root_parse_error_refuses_the_run_with_the_diagnostics() {
     write(
         &dir,
         "src/mod.rut",
-        "entry fn main() -> nil {\n    let x = @@;\n    return;\n}\n",
+        "offer fn main() -> nil {\n    let x = @@;\n    return;\n}\n",
     );
     let out = rut_cmd(&home)
         .args(["run", dir.to_str().unwrap()])
@@ -352,7 +352,7 @@ fn an_error_in_a_mod_child_refuses_the_run() {
     write(
         &dir,
         "src/mod.rut",
-        "mod layout;\nentry fn main() -> nil { return; }\n",
+        "mod layout;\noffer fn main() -> nil { return; }\n",
     );
     write(
         &dir,
@@ -385,7 +385,7 @@ fn an_error_in_a_dep_refuses_the_run() {
     write(
         &hello,
         "src/mod.rut",
-        "use widget::{pi};\nentry fn main() -> nil { return; }\n",
+        "use widget::{pi};\noffer fn main() -> nil { return; }\n",
     );
     let widget = root.join("widget");
     write(&widget, "rut.jsonc", r#"{"name": "widget"}"#);
@@ -408,10 +408,10 @@ fn an_error_in_a_dep_refuses_the_run() {
 
 /// A non-nil fn that falls off the end of its body: the compile
 /// diagnoses (`missing return`) and `rut run` exits 1 — the diagnostic
-/// aborts the run BEFORE the entry executes, so the caller never reads
+/// aborts the run BEFORE the offer executes, so the caller never reads
 /// the never-written answer register (the old null-reference crash).
 #[test]
-fn a_missing_return_diagnoses_and_aborts_before_the_entry_runs() {
+fn a_missing_return_diagnoses_and_aborts_before_the_offer_runs() {
     let home = rut_testkit::Scratch::new("cli-runlane-home");
     let root = scratch("missing-return");
     let dir = root.join("hello");
@@ -419,7 +419,7 @@ fn a_missing_return_diagnoses_and_aborts_before_the_entry_runs() {
     write(
         &dir,
         "src/mod.rut",
-        "fn f() -> str {\n    let x = 1;\n}\nentry fn main() -> str {\n    return f();\n}\n",
+        "fn f() -> str {\n    let x = 1;\n}\noffer fn main() -> str {\n    return f();\n}\n",
     );
     let out = rut_cmd(&home)
         .args(["run", dir.to_str().unwrap()])
@@ -448,7 +448,7 @@ fn a_missing_child_mod_is_the_normal_unbound_use_diagnostic() {
     write(
         &dir,
         "src/mod.rut",
-        "use util::{seven};\nmod util;\nentry fn main() -> nil { return; }\n",
+        "use util::{seven};\nmod util;\noffer fn main() -> nil { return; }\n",
     );
     let out = rut_cmd(&home)
         .args(["run", dir.to_str().unwrap()])
@@ -498,7 +498,7 @@ fn a_generic_path_dep_closure_runs() {
         "src/mod.rut",
         r#"use gen::Box;
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let b: Box<i64> = Box::new(42);
     let n = b.get();
     return;

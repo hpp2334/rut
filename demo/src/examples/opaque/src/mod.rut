@@ -100,7 +100,7 @@ fn nested() {
     log.info(f"arr {arr.len()}");
 }
 
-entry fn main() {
+offer fn main() {
     erase_and_recover();
     alias_law();
     share_vs_copy();

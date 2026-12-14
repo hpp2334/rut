@@ -104,14 +104,14 @@ fn a_host_tree_collects_its_decl_rows() {
     let out = compiled_with(
         &[myhost()],
         "use myhost::{ legacy_ping };\nuse myhost::net::{ connect };\n\
-         use myhost::net::tls::handshake;\n\nentry fn main() {}\n",
+         use myhost::net::tls::handshake;\n\noffer fn main() {}\n",
     );
     assert!(out.diags.is_empty(), "the pub rows bind: {:?}", out.diags);
     // an ABSENT name: not collected — the refusal names the walked
     // module (and its `mod.d.rut` record)
     let out = compiled_with(
         &[myhost()],
-        "use myhost::net::tls::nope;\nentry fn main() {}\n",
+        "use myhost::net::tls::nope;\noffer fn main() {}\n",
     );
     assert!(
         out.diags.iter().any(|d| d
@@ -124,7 +124,7 @@ fn a_host_tree_collects_its_decl_rows() {
     // it — a bare `host fn` keeps its privacy
     let out = compiled_with(
         &[myhost()],
-        "use myhost::net::tls::private_probe;\nentry fn main() {}\n",
+        "use myhost::net::tls::private_probe;\noffer fn main() {}\n",
     );
     assert!(
         out.diags.iter().any(|d| d.msg.contains(
@@ -169,7 +169,7 @@ fn the_host_tree_checks_speak_the_mod_d_rut_spelling() {
     );
     let out = compiled_with(
         &[myhost()],
-        "use myhost::net::gone::thing;\nentry fn main() {}\n",
+        "use myhost::net::gone::thing;\noffer fn main() {}\n",
     );
     assert!(
         out.diags.iter().any(|d| d
@@ -191,7 +191,7 @@ fn a_source_tree_collects_exactly_as_before() {
     // the child's pub row binds
     let app = Pkg::builder(
         "app",
-        "mod layout;\nentry fn main() -> i32 { return layout::span(); }\n",
+        "mod layout;\noffer fn main() -> i32 { return layout::span(); }\n",
         Mode::Impl,
     )
     .children(mod_map(&[(
@@ -240,7 +240,7 @@ fn a_pub_use_joins_the_module_exports_a_private_use_does_not() {
     // the pub re-export crosses
     let out = compiled_with(
         &[util.clone(), mid.clone()],
-        "use mid::{ Widget };\nentry fn main() {}\n",
+        "use mid::{ Widget };\noffer fn main() {}\n",
     );
     assert!(
         out.diags.is_empty(),
@@ -251,7 +251,7 @@ fn a_pub_use_joins_the_module_exports_a_private_use_does_not() {
     // `pub(pkg)` row does not cross a package boundary)
     let out = compiled_with(
         &[util.clone(), mid.clone()],
-        "use mid::{ scoped };\nentry fn main() {}\n",
+        "use mid::{ scoped };\noffer fn main() {}\n",
     );
     assert!(
         out.diags.iter().any(|d| d
@@ -262,7 +262,7 @@ fn a_pub_use_joins_the_module_exports_a_private_use_does_not() {
     );
     // the private use imports only: no row — the consumer's use names
     // nothing
-    let out = compiled_with(&[util, mid], "use mid::{ helper };\nentry fn main() {}\n");
+    let out = compiled_with(&[util, mid], "use mid::{ helper };\noffer fn main() {}\n");
     assert!(
         out.diags
             .iter()

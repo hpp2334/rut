@@ -73,12 +73,12 @@ async fn streamed(log: opaque, url: str) -> nil {
     }
 }
 
-entry fn boot(url: str) -> nil {
+offer fn boot(url: str) -> nil {
     let log = create_logger("t");
     launch_future(probe(log, url));
 }
 
-entry fn boot_stream(url: str) -> nil {
+offer fn boot_stream(url: str) -> nil {
     let log = create_logger("t");
     launch_future(streamed(log, url));
 }
@@ -313,7 +313,7 @@ async fn probe(log: opaque, url: str) -> nil {
     logger_log(log, 2, f"read-err={resp!.read_error()!}");
 }
 
-entry fn boot(url: str) -> nil {
+offer fn boot(url: str) -> nil {
     let log = create_logger("t");
     launch_future(probe(log, url));
 }
@@ -431,7 +431,7 @@ async fn probe2(log: opaque, url: str) -> nil {
     logger_log(log, 2, f"late-body={b.len()}");
 }
 
-entry fn boot(url: str) -> nil {
+offer fn boot(url: str) -> nil {
     let log = create_logger("t");
     launch_future(probe(log, url));
     launch_future(probe2(log, url));
@@ -525,7 +525,7 @@ async fn probe(log: opaque) -> nil {
     logger_log(log, 2, "all-sent");
 }
 
-entry fn boot() -> nil {
+offer fn boot() -> nil {
     let log = create_logger("t");
     launch_future(probe(log));
 }
@@ -707,7 +707,7 @@ async fn streamed(log: opaque, url: str) -> nil {
     logger_log(log, 2, f"failed={failed}");
 }
 
-entry fn boot_stream(url: str) -> nil {
+offer fn boot_stream(url: str) -> nil {
     let log = create_logger("t");
     launch_future(streamed(log, url));
 }
@@ -851,7 +851,7 @@ async fn probe(log: opaque, url: str) -> nil {
     }
 }
 
-entry fn boot_abort(url: str) -> nil {
+offer fn boot_abort(url: str) -> nil {
     let log = create_logger("t");
     launch_future(probe(log, url));
 }

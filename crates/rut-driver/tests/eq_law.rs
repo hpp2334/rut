@@ -34,7 +34,7 @@ fn diags_of(src: &str) -> Vec<String> {
 fn struct_eq_is_a_compile_error() {
     let ds = diags_of(
         "struct P { pub x: i32; }\n\
-         entry fn main() -> bool {\n\
+         offer fn main() -> bool {\n\
              let a = P { x: 1 };\n\
              let b = P { x: 1 };\n\
              return a == b;\n\
@@ -51,7 +51,7 @@ fn struct_eq_is_a_compile_error() {
 fn struct_ne_is_the_same_error() {
     let ds = diags_of(
         "struct P { pub x: i32; }\n\
-         entry fn main() -> bool {\n\
+         offer fn main() -> bool {\n\
              let a = P { x: 1 };\n\
              let b = P { x: 2 };\n\
              return a != b;\n\
@@ -67,7 +67,7 @@ fn struct_ne_is_the_same_error() {
 #[test]
 fn tuple_eq_is_a_compile_error() {
     let ds = diags_of(
-        "entry fn main() -> bool {\n\
+        "offer fn main() -> bool {\n\
              let a = (1, 2);\n\
              let b = (1, 2);\n\
              return a == b;\n\
@@ -94,7 +94,7 @@ fn generic_param_eq_is_a_compile_error() {
     let ds = diags_of(
         "struct P { pub x: i32; }\n\
          fn f<T>(a: T, b: T) -> bool { return a == b; }\n\
-         entry fn main() -> bool {\n\
+         offer fn main() -> bool {\n\
              let p = P { x: 1 };\n\
              let q = P { x: 2 };\n\
              return f<P>(p, q);\n\
@@ -109,7 +109,7 @@ fn generic_param_eq_is_a_compile_error() {
     let ds2 = diags_of(
         "struct P { pub x: i32; }\n\
          fn f<T>(a: T, b: T) -> bool { return a == b; }\n\
-         entry fn main() -> bool {\n\
+         offer fn main() -> bool {\n\
              let p = P { x: 1 };\n\
              let q = P { x: 2 };\n\
              return f(p, q);\n\
@@ -126,7 +126,7 @@ fn generic_param_eq_is_a_compile_error() {
 fn a_poison_rhs_is_quiet() {
     let ds = diags_of(
         "struct P { pub x: i32; }\n\
-         entry fn main() -> bool {\n\
+         offer fn main() -> bool {\n\
              let p = P { x: 1 };\n\
              return p == bogus;\n\
          }\n",
@@ -145,7 +145,7 @@ fn a_poison_rhs_is_quiet() {
 fn the_identity_kinds_stay_legal() {
     let ds = diags_of(
         "enum Light { Green, Yellow, Red }\n\
-         entry fn main() -> bool {\n\
+         offer fn main() -> bool {\n\
              let g = Light::Green == Light::Green;\n\
              let m: ?i32 = nil;\n\
              let n = m == nil;\n\

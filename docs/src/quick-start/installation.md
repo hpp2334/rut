@@ -80,7 +80,7 @@ One rut module — compiled, verified, booted, called from Rust — the
 use rut_driver::{BundleBuilder, Session};
 use rut_vm::interp::{HostRegistry, Limits, Vm};
 
-const SRC: &str = "entry fn answer() -> i32 { return 6 * 7; }";
+const SRC: &str = "offer fn answer() -> i32 { return 6 * 7; }";
 
 fn main() -> Result<(), String> {
     // 1. compile the module — the builtin surface is offered
@@ -109,7 +109,7 @@ fn main() -> Result<(), String> {
 }
 ```
 
-`entry fn` is the host-callable surface — what `vm.call` can name.
+`offer fn` is the host-callable surface — what `vm.call` can name.
 `cargo run` prints `42`: a rut value crossed into Rust unchanged, no
 std bindings involved.
 
@@ -214,7 +214,7 @@ EOF
 cat > hello/src/mod.rut <<'EOF'
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("hello");
     log.info(f"hello, rut!");
 }

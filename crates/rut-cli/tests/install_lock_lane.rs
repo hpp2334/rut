@@ -175,7 +175,7 @@ fn a_second_install_waits_for_the_holder_then_proceeds() {
     write(
         &app,
         "src/mod.rut",
-        "use util::{twice};\n\nentry fn main() {\n    let x = twice(21);\n}\n",
+        "use util::{twice};\n\noffer fn main() {\n    let x = twice(21);\n}\n",
     );
     let home = root.join("home");
 

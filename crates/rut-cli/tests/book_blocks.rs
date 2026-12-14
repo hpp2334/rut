@@ -1,5 +1,5 @@
 //! Book code-block gate — every ```rut fenced block under docs/src whose
-//! content contains `entry fn main` compiles AND runs to completion, driven
+//! content contains `offer fn main` compiles AND runs to completion, driven
 //! the way the playground's wasm host drives them (the std closure plus
 //! the tree packages the block's `use` lines name,
 //! math/logger/async host fns bound — the same set the wasm host
@@ -27,7 +27,7 @@ const SKIP: &[(&str, u32, &str)] = &[
         4,
         "imports `greet`, the package the reader builds earlier in the chapter",
     ),
-    // the code tour's boot-entry excerpt: `app.rut`'s one entry names
+    // the code tour's boot-offer excerpt: `app.rut`'s one offer names
     // the package's other modules (`World`/`world_boot`/`AppRoot`) —
     // a fragment of the 05 page's project, never a whole program
     (
@@ -105,7 +105,7 @@ fn book_blocks_compile_and_run() {
         let src = std::fs::read_to_string(path).unwrap();
         for (n, body) in fenced_rut_blocks(&src).into_iter().enumerate() {
             let n = (n + 1) as u32;
-            if !body.contains("entry fn main") {
+            if !body.contains("offer fn main") {
                 continue; // fragments and surfaces are not the gate's business
             }
             seen_runnable += 1;

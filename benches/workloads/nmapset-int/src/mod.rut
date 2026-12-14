@@ -74,6 +74,6 @@ fn churn(n: i32) -> i32 {
     return c;
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     Logger("app").info(f"CHECKSUM {churn(100000)}");
 }

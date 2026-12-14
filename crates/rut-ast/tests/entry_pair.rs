@@ -30,7 +30,7 @@ fn fenced_fixture_three_homes() {
     let src = concat!(
         "use calc::{ sqrt };\n",
         "\n",
-        "entry fn main() -> nil {\n",
+        "offer fn main() -> nil {\n",
         "    let y = sqrt(2.0);\n",
         "    let = ;\n", // E1: broken STMT inside a good fn
         "    let z = 1;\n",
@@ -289,7 +289,7 @@ const EQUIV_SRC: &str = concat!(
     "// the answer\n",
     "const ANSWER = 42;\n",
     "\n",
-    "entry fn main() -> nil {\n",
+    "offer fn main() -> nil {\n",
     "    let s = \"hi\";\n",
     "    print(s);\n",
     "}\n",

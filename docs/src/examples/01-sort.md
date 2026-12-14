@@ -4,7 +4,7 @@ The second runnable host example, in the shape of
 [00 — Todolist](00-todolist.md): five sorting algorithms in rut —
 insertion, bubble, and selection (loop-shaped), plus quicksort and
 merge sort (recursion, in-place vs. out-of-place) — driven from Rust
-through **one** `entry fn` dispatcher. Where 00 is about the boundary,
+through **one** `offer fn` dispatcher. Where 00 is about the boundary,
 this one is about the language: recursion, `when` on strings, the
 const-binding law, wrapping arithmetic, and visible fuel budgets.
 
@@ -54,7 +54,7 @@ struct Bank {
     data: ?[i32];
 }
 
-entry fn serialize(c: opaque) -> str {
+offer fn serialize(c: opaque) -> str {
     let b = opaque::downcast<?Bank>(c);
     let xs: [i32] = b!!.data!;
     let out = "[";
@@ -67,7 +67,7 @@ entry fn serialize(c: opaque) -> str {
     return f"{out}]";
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("sort");
     let bank: ?Bank = Bank { data: [5, 2, 9, 2] };
     let c = opaque(bank);
@@ -86,11 +86,11 @@ array string**, so the host asserts an entire sort in one compare.
 
 ### The dispatcher: `when` on strings, errors as values
 
-Every algorithm sits behind a single string-keyed entry. Unknown names
+Every algorithm sits behind a single string-keyed offer fn. Unknown names
 are an ordinary value, not a trap — the empty string means success:
 
 ```rut
-entry fn sort(c: opaque, algo: str) -> str {
+offer fn sort(c: opaque, algo: str) -> str {
     let b = opaque::downcast<?Bank>(c);
     let unknown = false;
     when (algo) {
@@ -116,7 +116,7 @@ entry fn sort(c: opaque, algo: str) -> str {
 `fill` replaces the bank with `n` pseudo-random values from a
 linear-congruential generator, so sizing a benchmark input is one
 host round-trip, not one per element. The u32 math must **wrap**, and
-rut makes that explicit — plain `*` traps on overflow. The entry is
+rut makes that explicit — plain `*` traps on overflow. The offer fn is
 verbatim (the `Bank` inlined so the block compiles alone), with a
 `main` that fills and prints what one call produces:
 
@@ -125,7 +125,7 @@ use ink::{ Logger };
 
 struct Bank { data: ?[i32]; }   // inlined from above — the block runs alone
 
-entry fn fill(c: opaque, n: u32, seed: u32) {
+offer fn fill(c: opaque, n: u32, seed: u32) {
     let b = opaque::downcast<?Bank>(c);
     let fresh: [i32] = [];
     let x = seed | 1;         // the LCG needs an odd state
@@ -136,7 +136,7 @@ entry fn fill(c: opaque, n: u32, seed: u32) {
     b!!.data = fresh;
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("sort");
     let bank: ?Bank = Bank { data: nil };
     let c = opaque(bank);
@@ -205,8 +205,8 @@ for algo in ["insertion", "bubble", "selection", "quick", "merge"] {
 
 ## Takeaways
 
-- Same host pattern as [00 — Todolist](00-todolist.md), one entry
-  richer: a single string-keyed dispatcher keeps the `entry fn`
+- Same host pattern as [00 — Todolist](00-todolist.md), one offer fn
+  richer: a single string-keyed dispatcher keeps the `offer fn`
   surface small.
 - `[T]` never crosses; a serialized JSON array makes a whole
   result one host-side compare.

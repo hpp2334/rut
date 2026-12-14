@@ -1,14 +1,14 @@
 //! The json pkg's gate (the reflection rewrite; this suite is the
 //! contract). DOM-free and pure — the `store.rs` precedent: every
-//! test drives the pkg through its entry surface on a plain VM and
+//! test drives the pkg through its offer surface on a plain VM and
 //! asserts canonical strings, no DOM, no clock, no host surface.
 //!
 //! The fixtures: `tests/data/jsonpkg` (json — the base surface end to
 //! end, plus the custom codec lane) and `tests/data/jsonlight` (json
-//! alone — the fixture lists only json, a minimal entry set over the
+//! alone — the fixture lists only json, a minimal offer set over the
 //! same base).
 //!
-//! Entry answer shape:
+//! Offer answer shape:
 //!   successes  ->  `OK:<payload>`
 //!   failures   ->  `ERR:<Kind>@<at>:<got>:<expected>`   (decode)
 //!                  `ERR:<Kind>@<at>:<path>`             (encode)
@@ -73,15 +73,15 @@ fn vm_at(dir: &str) -> Vm {
         .expect("vm")
 }
 
-fn dec(entry: &str, doc: &str) -> String {
+fn dec(offer: &str, doc: &str) -> String {
     let mut vm = vm_at(PKG);
-    vm.call(entry, (doc.to_string(),))
-        .unwrap_or_else(|e| panic!("{entry}({doc:?}): {e:?}"))
+    vm.call(offer, (doc.to_string(),))
+        .unwrap_or_else(|e| panic!("{offer}({doc:?}): {e:?}"))
 }
 
-fn dec_expect(entry: &str, doc: &str, want: &str) {
-    let out = dec(entry, doc);
-    assert_eq!(out, want, "{entry}({doc:?})");
+fn dec_expect(offer: &str, doc: &str, want: &str) {
+    let out = dec(offer, doc);
+    assert_eq!(out, want, "{offer}({doc:?})");
 }
 
 // ---- the exactly-one-nil invariant (survey §2.8, §3 matrix 1) ----
@@ -194,8 +194,8 @@ fn narrow_widths_range_check() {
         ("256", "dec_u8", "ERR:WrongType@0::a u8 in range"),
         ("-1", "dec_u8", "ERR:WrongType@0::a u8 in range"),
     ];
-    for (doc, entry, want) in cases {
-        dec_expect(entry, doc, want);
+    for (doc, offer, want) in cases {
+        dec_expect(offer, doc, want);
     }
 }
 
@@ -534,14 +534,14 @@ fn enum_laws() {
 
 #[test]
 fn map_families_decode() {
-    for (entry, doc, want) in [
+    for (offer, doc, want) in [
         ("dec_map_str", "{}", "OK:len=0"),
         ("dec_map_str", r#"{"k":1}"#, "OK:len=1"),
         ("dec_map_i64", r#"{"1":2}"#, "OK:len=1"),
         ("dec_map_bool", r#"{"true":2}"#, "OK:len=1"),
         ("dec_map_u64", r#"{"1":2}"#, "OK:len=1"),
     ] {
-        dec_expect(entry, doc, want);
+        dec_expect(offer, doc, want);
     }
 
     // an unparsable key text is WrongType naming the text
@@ -769,8 +769,8 @@ fn trailing_and_truncated() {
         ("dec_i64", "{}", "ERR:WrongType@0:{:an i64"),
         ("dec_arr", "[1] ]", "ERR:Trailing@4:]:end of input"),
     ];
-    for (entry, doc, want) in cases {
-        dec_expect(entry, doc, want);
+    for (offer, doc, want) in cases {
+        dec_expect(offer, doc, want);
     }
 }
 
@@ -817,7 +817,7 @@ fn reader_surface() {
 // ---- decode_json_bytes: STRICT UTF-8, never the lossy shortcut ----
 
 #[test]
-fn bytes_entry() {
+fn bytes_offer() {
     let mut vm = vm_at(PKG);
     let clean: String = vm.call("dec_bytes_i64", (b"17".to_vec(),)).unwrap();
     assert_eq!(clean, "OK:17");
@@ -934,7 +934,7 @@ fn light_consumer_base_rows() {
     let dec_q: String = vm.call("dec_q", ("null".to_string(),)).unwrap();
     assert_eq!(dec_q, "nil");
     let mut vm = vm_at(LIGHT);
-    // enc_a's own return is the nullable ?str (the entry surface's
+    // enc_a's own return is the nullable ?str (the offer surface's
     // Option crossing); read it as an Option
     let arr: Option<String> = vm.call("enc_a", ()).unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(arr, Some("[1,2]".to_string()));

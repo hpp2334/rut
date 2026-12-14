@@ -64,7 +64,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 // the positional driver decode (`Ret for Value`) — the run envelope's
-// entry-err reader; aliased so the host's own JSON never collides
+// offer-err reader; aliased so the host's own JSON never collides
 use rut_compiler::CompileOutput;
 use rut_vm::Value as RutValue;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -97,7 +97,7 @@ pub struct RutEngine {
     /// An `Rc` because the logger host closure must be `'static`: it
     /// holds a clone, the engine holds the other end.
     output: Rc<RefCell<Vec<String>>>,
-    /// The NET-PARKED session's carried entry-err: main retired at
+    /// The NET-PARKED session's carried offer-err: main retired at
     /// the park (its answer is final across the pump legs — the
     /// resume legs cannot recompute it, the return value is gone),
     /// so the first park stores it here and every leg's envelope
@@ -146,7 +146,7 @@ impl RutEngine {
 
     /// Run the engine's LAST compiled program (the stash `compile` /
     /// `compile_manifest` stamped — LAST-WINS, exactly as a new compile
-    /// replaces the ctx): accumulated output, trap, the entry-err
+    /// replaces the ctx): accumulated output, trap, the offer-err
     /// channel, budgets, and the parked flag (additive fields — older
     /// consumers ignore them). A `run` with no stashed program is LOUD
     /// — the trap names it ("no compiled program — compile first"),
@@ -274,7 +274,7 @@ impl RutEngine {
                     // whole — the page's pump re-drives it one
                     // macrotask per leg (`resume`), and the envelope
                     // says parked:true beside a null trap. The
-                    // entry-err is stored for the legs (the carried
+                    // offer-err is stored for the legs (the carried
                     // answer).
                     *self.net_err.borrow_mut() = Some(e.clone());
                 } else {
@@ -369,7 +369,7 @@ impl RutEngine {
             }
         } else {
             // THE NET LEG: re-drive so the landed completers cross;
-            // the entry-err is the park's carried answer (main
+            // the offer-err is the park's carried answer (main
             // retired there)
             match drive_until_net_park(&mut vm) {
                 Err(t) => {
@@ -379,7 +379,7 @@ impl RutEngine {
                 }
                 Ok(net) => {
                     // the slot is Option<Option<String>>: outer None =
-                    // not net-parked (never here), inner = the entry-err
+                    // not net-parked (never here), inner = the offer-err
                     err = (*self.net_err.borrow()).clone().unwrap_or(None);
                     if net {
                         parked = true;
@@ -393,7 +393,7 @@ impl RutEngine {
             }
         }
         // the channels law: a trap never fills err (and the stored
-        // entry-err dies with the trap — never mixed)
+        // offer-err dies with the trap — never mixed)
         if trap.is_some() {
             err = None;
         }
@@ -830,7 +830,7 @@ fn compile_envelope(out: rut_compiler::CompileOutput, runnable: bool) -> String 
     json
 }
 
-/// The entry-err convention read off a return value: the pair shape's
+/// The offer-err convention read off a return value: the pair shape's
 /// SECOND component, when it is a non-empty `str`. Anything else — nil,
 /// a non-pair, a non-str second, the empty success err — is no err.
 fn err_of_value(v: &RutValue) -> Option<String> {
@@ -846,7 +846,7 @@ fn err_of_value(v: &RutValue) -> Option<String> {
     None
 }
 
-/// Assemble a run envelope: accumulated output, trap, the entry-err
+/// Assemble a run envelope: accumulated output, trap, the offer-err
 /// channel, budgets, and the parked flag (additive fields — older
 /// consumers ignore them).
 ///
@@ -906,7 +906,7 @@ mod tests {
     const FUEL_DEMO: &str = r#"
 use ink::{Logger};
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("case");
     let i = 0;
     while (true) {
@@ -921,7 +921,7 @@ entry fn main() {
     const HELLO: &str = r#"
 use ink::{Logger};
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("case");
     log.info("hello");
 }
@@ -1126,7 +1126,7 @@ use json::{ decode_json };
 use strbuild::{ StringBuilder };
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("book");
     let (n, e) = decode_json<i64>("42");
     if (e == nil) {
@@ -1170,7 +1170,7 @@ async fn countdown(log: Logger, n: u32) {
     log.info("lift-off");
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("countdown");
     launch_future(countdown(log, 3));
 }
@@ -1220,7 +1220,7 @@ async fn waiter(log: Logger, client: HttpClient) {
     log.info(f"status={resp!.status()}");
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("net");
     launch_future(waiter(log, HttpClient::new()));
     log.info("launched");
@@ -1246,7 +1246,7 @@ async fn waiter(log: Logger, client: HttpClient) {
     log.info(f"status={resp!.status()}");
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("net");
     launch_future(waiter(log, HttpClient::new()));
     let i = 0;
@@ -1336,7 +1336,7 @@ async fn drain(log: Logger, client: HttpClient, url: str) {
     log.info(f"drain: status={resp!.status()} bytes={body.len()}");
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("net");
     let client = HttpClient::new();
     launch_future(
@@ -1413,26 +1413,26 @@ entry fn main() {
         assert!(program.is_none());
     }
 
-    // ---- the entry-err channel (err-channel phase 3): "err" beside
+    // ---- the offer-err channel (err-channel phase 3): "err" beside
     // "trap". A (?T, err) main crosses under the ORIGINAL rule (the
     // nullable's element answers it — these cases compile ONLY with the
     // phase-3 `crosses_boundary` arm, so each is the gap-closed pin). ----
 
     const SOFT_FAIL: &str = r#"
-entry fn main() -> (?str, str) {
+offer fn main() -> (?str, str) {
     return (nil, "boom");
 }
 "#;
 
     const SOFT_OK: &str = r#"
-entry fn main() -> (?str, str) {
+offer fn main() -> (?str, str) {
     return ("the value", "");
 }
 "#;
 
     const SOFT_PANIC: &str = r#"
 use builtin::{ panic };
-entry fn main() -> (?str, str) {
+offer fn main() -> (?str, str) {
     panic("wiring drift");
     return (nil, ""); // unreachable: the panic above is the loud answer
 }

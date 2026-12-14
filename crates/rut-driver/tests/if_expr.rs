@@ -63,7 +63,7 @@ fn pick(c: bool) -> i32 {
     a
 }
 
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     pick(true) * 100 + pick(false)
 }
 "#,
@@ -77,7 +77,7 @@ fn arms_compute_and_scope_like_blocks() {
     // lifetime law, in expression arms)
     let v = run_main(
         r#"
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let c = 4 > 3;
     let x = if (c) { let t = 40; t + 2 } else { 0 };
     x
@@ -96,7 +96,7 @@ fn grade(n: i32) -> i32 {
     g
 }
 
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     grade(95) * 100 + grade(85) * 10 + grade(50)
 }
 "#,
@@ -116,7 +116,7 @@ fn f(c: bool) -> i32 {
     x
 }
 
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     f(true) + f(false)
 }
 "#,
@@ -130,7 +130,7 @@ fn if_expression_in_call_argument() {
         r#"
 fn twice(v: i32) -> i32 { return v + v; }
 
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     twice(if (2 > 1) { 5 } else { 50 })
 }
 "#,
@@ -142,7 +142,7 @@ entry fn main() -> i32 {
 fn binary_operand_if_expression() {
     let v = run_main(
         r#"
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let c = true;
     1 + if (c) { 2 } else { 300 }
 }
@@ -155,7 +155,7 @@ entry fn main() -> i32 {
 fn nested_if_atoms() {
     let v = run_main(
         r#"
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let a = true;
     let b = false;
     let x = if (a) { let y = if (b) { 1 } else { 2 }; y } else { 3 };
@@ -170,7 +170,7 @@ entry fn main() -> i32 {
 fn if_and_when_nest_both_ways() {
     let v = run_main(
         r#"
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let c = 4 > 3;
     // if ATOM as the when scrutinee
     let w = when (if (c) { 1 } else { 0 }) {
@@ -197,7 +197,7 @@ fn fact(n: i32) -> i32 {
     if (n <= 1) { 1 } else { n * fact(n - 1) }
 }
 
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let label = if (fact(3) == 6) { 100 } else { 200 };
     fact(5) + label
 }
@@ -212,7 +212,7 @@ fn statement_if_with_trailing_semicolon_discards() {
     // any) are nobody's; the ASSIGNMENTS are the effect
     let v = run_main(
         r#"
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let t = 1;
     if (3 > 2) { t = 10; } else { t = 20; };
     t
@@ -230,7 +230,7 @@ fn no_else_produces_nil_and_runs_the_arm() {
     // (the assignment) is the observable
     let v = run_main(
         r#"
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let c = 3 > 2;
     let t = 0;
     let n = if (c) { t = 5; };
@@ -253,7 +253,7 @@ fn capture_inside_if_arms() {
     // with a width error); each arm observed once
     let v = run_main(
         r#"
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let a = 7;
     let b = 0 - 9;
     let g = fn () -> i32 { let y = if (a > 3) { a } else { 0 - a }; y };
@@ -274,7 +274,7 @@ fn captured_and_reassigned_binding_promotes_through_an_arm() {
         r#"
 struct Box2 { inner: i32; pub fn new(v: i32) -> Self { return Self { inner: v }; } pub fn get(self) -> i32 { return self.inner; } }
 
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let b = Box2::new(1);
     let g = fn () -> i32 { let r = if (true) { b } else { Box2::new(0 - 1) }; r.get() };
     b = Box2::new(2);
@@ -293,7 +293,7 @@ fn ref_typed_arms_merge_through_the_shared_slot() {
         r#"
 struct Box2 { inner: i32; pub fn new(v: i32) -> Self { return Self { inner: v }; } pub fn get(self) -> i32 { return self.inner; } }
 
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let a = Box2::new(30);
     let b = Box2::new(12);
     let c = true;
@@ -313,7 +313,7 @@ fn break_inside_an_arm_binds_to_the_loop() {
     // cross it or `while_never_falls_through` would misread the loop
     let v = run_main(
         r#"
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let n = 0;
     while (n < 10) {
         n = n + 1;
@@ -341,7 +341,7 @@ fn f() -> i32 {
     }
 }
 
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     f()
 }
 "#,
@@ -355,7 +355,7 @@ entry fn main() -> i32 {
 fn reject_disagreeing_arms() {
     let msg = one_diag(
         r#"
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let x = if (true) { 1 } else { "s" };
     x
 }
@@ -370,7 +370,7 @@ fn reject_producing_then_without_else() {
     // no `else` types the whole `nil` — a producing then arm disagrees
     let msg = one_diag(
         r#"
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let c = true;
     let x = if (c) { 1 };
     x
@@ -391,7 +391,7 @@ fn f(c: bool) -> i32 {
     if (c) { 1 }
 }
 
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     f(true)
 }
 "#,
@@ -405,7 +405,7 @@ fn non_bool_condition_still_hints() {
     // at the comparison/literal site (hint-only, per the statement form)
     let msg = one_diag(
         r#"
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let x = if (3) { 1 } else { 2 };
     x;
 }

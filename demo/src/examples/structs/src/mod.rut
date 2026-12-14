@@ -102,6 +102,6 @@ fn structs() {
     // Rect { w: 1, h: 1 };         // ERROR: sealed — w/h are private; use Rect::new(1, 1)
 }
 
-entry fn main() {
+offer fn main() {
     structs();
 }

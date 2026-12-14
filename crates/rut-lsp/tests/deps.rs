@@ -307,7 +307,7 @@ fn a_host_trees_single_file_child_mounts() {
         "/ws/app/rut.jsonc",
         "{\n  \"name\": \"app\",\n  \"deps\": {\"hh\": {\"path\": \"../hh\"}}\n}\n",
     );
-    let app = "use hh::tool::{ helper };\nentry fn main() {\n    let n = helper();\n}\n";
+    let app = "use hh::tool::{ helper };\noffer fn main() {\n    let n = helper();\n}\n";
     io.put("/ws/app/src/mod.rut", app);
     let io = Rc::new(io);
     let mut s = S::with_io(&io);
@@ -386,7 +386,7 @@ fn a_host_trees_child_keeps_its_own_edges() {
         "/ws/app/rut.jsonc",
         "{\n  \"name\": \"app\",\n  \"deps\": {\"hh\": {\"path\": \"../hh\"}}\n}\n",
     );
-    let app = "use hh::tool::inner::{ deep };\nentry fn main() {\n    let n = deep();\n}\n";
+    let app = "use hh::tool::inner::{ deep };\noffer fn main() {\n    let n = deep();\n}\n";
     io.put("/ws/app/src/mod.rut", app);
     let io = Rc::new(io);
     let mut s = S::with_io(&io);
@@ -488,7 +488,7 @@ fn dep_body_methods_ride_the_dep_index() {
     );
     s.index_mod_at("file:///deps/ink/src/mod.rut", "ink", "", INK);
     let consumer =
-        "use ink::{ Logger };\nentry fn main() {\n    let log = Logger::new(\"hello\");\n    log.info(\"hi\");\n}\n";
+        "use ink::{ Logger };\noffer fn main() {\n    let log = Logger::new(\"hello\");\n    log.info(\"hi\");\n}\n";
     let uri = "file:///t/main.rut";
     let hits = s.def_in(uri, consumer, "log.info", 1, 4);
     assert_eq!(hits.len(), 1, "the .info click resolves: {hits:?}");
@@ -515,7 +515,7 @@ fn an_unresolvable_closure_keeps_the_docs_own_errors() {
     // span-preserving in the degraded copy), and nothing lands outside
     // the doc's true misses.
     let mut s = S::boot();
-    let doc = "use ink::{ Logger };\nentry fn main() {\n    let log = Logger(\"x\");\n    let x = y;\n}\n";
+    let doc = "use ink::{ Logger };\noffer fn main() {\n    let log = Logger(\"x\");\n    let x = y;\n}\n";
     let uri = "file:///ws/app/src/mod.rut";
     s.index_mod_at(uri, "app", "", doc);
     let a = s.analyze(uri, doc);
@@ -578,7 +578,7 @@ fn a_resolved_closure_rides_the_ok_branch() {
     // dep's surface binding clean around them
     let mut s = S::boot();
     s.index_mod_at("file:///deps/ink/src/mod.rut", "ink", "", CLEAN_INK);
-    let doc = "use ink::{ Logger };\nentry fn main() {\n    let log = Logger(\"x\");\n    log.info(\"hi\");\n    let x = y;\n}\n";
+    let doc = "use ink::{ Logger };\noffer fn main() {\n    let log = Logger(\"x\");\n    log.info(\"hi\");\n    let x = y;\n}\n";
     let uri = "file:///ws/app/src/mod.rut";
     s.index_mod_at(uri, "app", "", doc);
     let a = s.analyze(uri, doc);
@@ -610,7 +610,7 @@ fn a_dirty_doc_degrades_without_duplication() {
     // merge dedupes the TRUE duplicates (same range AND message) — the
     // degraded set only ever ADDS distinct sites
     let mut s = S::boot();
-    let doc = "use ink::{ Logger };\nentry fn main() {\n    let x = ;\n    let z = q;\n}\n";
+    let doc = "use ink::{ Logger };\noffer fn main() {\n    let x = ;\n    let z = q;\n}\n";
     let uri = "file:///ws/app/src/mod.rut";
     s.index_mod_at(uri, "app", "", doc);
     let a = s.analyze(uri, doc);

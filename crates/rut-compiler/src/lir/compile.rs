@@ -374,7 +374,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // Ret STILL emits — the IR stays verifier-well-formed ("must
         // end in Ret") — and the diagnostic aborts the run before
         // anything executes. `-> nil` fns keep the implicit return;
-        // entry fns ride this same path and are covered.
+        // offer fns ride this same path and are covered.
         // fn bodies are always blocks (the body handle IS one)
         let body_is_block = true;
         if body_is_block && !c.terminated && ret_ty != TY_NIL && !c.ctx.ty_is_err(ret_ty) {

@@ -1,13 +1,13 @@
-//! the VM drive: boot on the compiled run, call the entry, drive to
+//! the VM drive: boot on the compiled run, call the offer, drive to
 //! idle through the engine's protocol.
 
 use super::RunError;
 
-/// Boot the VM, call the designated entry fn, then run the engine's
+/// Boot the VM, call the designated offer fn, then run the engine's
 /// driving protocol ([`rut_vm::interp::Vm::run_until_idle`]) to idle.
-pub(crate) fn run_entry(
+pub(crate) fn run_offer(
     compiled: rut_driver::Compiled,
-    entry: &str,
+    offer: &str,
     fuel: Option<u64>,
 ) -> Result<(), RunError> {
     let limits = rut_vm::interp::Limits {
@@ -28,7 +28,7 @@ pub(crate) fn run_entry(
         })?;
     // (the host bindings were installed against the rows snapshot at
     // `.compile()`; the registry came back on `Compiled`)
-    vm.call::<_, ()>(entry, ()).map_err(|t| RunError::Trap {
+    vm.call::<_, ()>(offer, ()).map_err(|t| RunError::Trap {
         name: t.name().to_string(),
         msg: t.msg,
     })?;
@@ -89,7 +89,7 @@ mod tests {
             },
             hosts: rut_vm::interp::HostRegistry::new(),
         };
-        match run_entry(compiled, "main", None) {
+        match run_offer(compiled, "main", None) {
             Err(RunError::Verify(msg)) => {
                 assert!(msg.contains("names no mounted row"), "{msg}")
             }

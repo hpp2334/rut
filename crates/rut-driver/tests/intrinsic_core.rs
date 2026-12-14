@@ -23,7 +23,7 @@ use builtin::{ StackTrace };\n\
 fn probe(t: StackTrace) -> i32 {\n\
     return t.len();\n\
 }\n\
-entry fn main() -> i32 { return 0; }\n";
+offer fn main() -> i32 { return 0; }\n";
 
 /// The fixture `builtin` pkg (the small engine surface) — a hand-built
 /// package: `builtin` is reserved against user manifests, so the fixture
@@ -153,7 +153,7 @@ fn a_source_literal_of_an_intrinsic_type_is_refused() {
          fn bad() -> StackTrace {\n\
              return StackTrace { };\n\
          }\n\
-         entry fn main() -> i32 { return 0; }\n",
+         offer fn main() -> i32 { return 0; }\n",
     );
     let joined = out
         .diags

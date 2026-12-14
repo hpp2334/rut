@@ -241,7 +241,7 @@ impl<'a> GraphCompiler<'a> {
             // `deps/` group) registers under the same rows the
             // embedder's registry spells
             let host_scope = crate::identity::mount_name(spec);
-            // host functions obey the same crossing rule as `entry fn`
+            // host functions obey the same crossing rule as `offer fn`
             //
             let boot_tt = rut_ir::types::TypeTable::boot();
             // a fresh interner answers the row names: every boot row

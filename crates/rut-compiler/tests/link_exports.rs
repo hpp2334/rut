@@ -58,7 +58,7 @@ fn unit(
             host_id: None,
         });
     }
-    p.entry_points.push((main, 0));
+    p.offers.push((main, 0));
     // the exported fn answers in the unit's own type (its packed row)
     p.exports.funcs.push(ExportedFn {
         name: fname,

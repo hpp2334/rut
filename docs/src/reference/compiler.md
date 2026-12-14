@@ -95,7 +95,7 @@ Laws enforced here:
   value's crossing). A type without the clause is refused there —
   "`X` does not implement `I`"
   ([Interfaces and dispatch](interfaces.md)).
-- **The crossing rule** — an `entry fn`'s published signature may only use
+- **The crossing rule** — an `offer fn`'s published signature may only use
   types that cross the host boundary: primitives, `str`, `bytes`,
   `opaque`, `?T` over a crossing type (nil-flattened), and tuples of
   crossing types. A violation is a compile error, so a bad surface never

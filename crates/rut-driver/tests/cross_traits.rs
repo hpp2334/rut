@@ -156,7 +156,7 @@ fn cross_module_member_call_binds_statically() {
             "app",
             "\
 use shapes::{Point, make_point};
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let p = make_point();
     let a = p.area();
     return 0;
@@ -186,7 +186,7 @@ fn cross_module_iface_call_uses_the_vtable_when_origins_merge() {
             "app",
             "\
 use shapes::{Shape, pick};
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let s: Shape = pick(true);
     let v = s.area();
     return 0;
@@ -236,7 +236,7 @@ fn consumer_satisfies_a_foreign_interface_on_its_own_type() {
         ("extras", EXTRAS),
         (
             "app",
-            "use extras::{Shape, describe};\nstruct Square impl Shape { s: f64; \n    pub fn area(self) -> f64 { return self.s * self.s; }\n}\nentry fn main() -> i32 {\n    let d = describe(Square { s: 3.0 });\n    return 0;\n}\n",
+            "use extras::{Shape, describe};\nstruct Square impl Shape { s: f64; \n    pub fn area(self) -> f64 { return self.s * self.s; }\n}\noffer fn main() -> i32 {\n    let d = describe(Square { s: 3.0 });\n    return 0;\n}\n",
         ),
     ]);
     assert!(g.diags.is_empty(), "{:?}", g.diags);
@@ -282,7 +282,7 @@ fn member_missing_on_the_receiver_is_the_unknown_member_diag() {
             "app",
             "\
 use shapes::{Point, make_point};
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let p = make_point();
     let a = p.area();
     return 0;
@@ -318,7 +318,7 @@ fn iface_typed_parameter_links_and_dispatches_through_the_vtable() {
             "app",
             "\
 use shapes::{Shape, Point, make_point, describe};
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let p = make_point();
     let d = describe(p);
     return 0;
@@ -367,7 +367,7 @@ fn declaration_names_the_missing_interface() {
         ("extras", EXTRAS),
         (
             "app",
-            "use extras::{Shape, describe};\nstruct TheirType { pub n: i32 }\nentry fn main() -> i32 {\n    let d = describe(TheirType { n: 1 });\n    return 0;\n}\n",
+            "use extras::{Shape, describe};\nstruct TheirType { pub n: i32 }\noffer fn main() -> i32 {\n    let d = describe(TheirType { n: 1 });\n    return 0;\n}\n",
         ),
     ]);
     assert!(g.program.is_none(), "a type without the clause must refuse");
@@ -392,7 +392,7 @@ fn declaration_names_the_signature_mismatch() {
         ("extras", EXTRAS),
         (
             "app",
-            "use extras::{Shape, describe};\nstruct Odd impl Shape { n: i32; \n    pub fn area(self) -> i32 { return self.n; }\n}\nentry fn main() -> i32 {\n    let d = describe(Odd { n: 1 });\n    return 0;\n}\n",
+            "use extras::{Shape, describe};\nstruct Odd impl Shape { n: i32; \n    pub fn area(self) -> i32 { return self.n; }\n}\noffer fn main() -> i32 {\n    let d = describe(Odd { n: 1 });\n    return 0;\n}\n",
         ),
     ]);
     assert!(g.program.is_none(), "a mismatched declaration must refuse");
@@ -420,7 +420,7 @@ fn two_phase_exports_carry_interfaces() {
         (
             "app",
             "use shapes::{Shape, Point, make_point};\n\
-             entry fn main() -> i32 {\n\
+             offer fn main() -> i32 {\n\
                  let p = make_point();\n\
                  let a = p.area();\n\
                  return 0;\n\

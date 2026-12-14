@@ -89,7 +89,7 @@ fn unknown_flat_leaf_rejects_at_the_use_line() {
     // the binding case: `Nope` is never referenced — the import alone
     // is the error, diagnosed once, at the line it is written on
     let src = "use util::{ Nope };\n\
-               entry fn main() -> i32 { return 0; }\n";
+               offer fn main() -> i32 { return 0; }\n";
     let g = graph_of(src);
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
     let d = &g.diags[0];
@@ -113,7 +113,7 @@ fn the_single_name_flat_form_rejects_too() {
     // `use util::Nope;` degenerates to the same flat leaf — same gate,
     // same position
     let src = "use util::Nope;\n\
-               entry fn main() -> i32 { return 0; }\n";
+               offer fn main() -> i32 { return 0; }\n";
     let g = graph_of(src);
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
     assert!(
@@ -133,7 +133,7 @@ fn a_valid_flat_import_compiles_and_the_name_runs() {
     // the control: a real leaf compiles with ZERO diagnostics and the
     // imported name stays usable — main calls it, the program runs
     let src = "use util::{ half };\n\
-               entry fn main() -> i32 { return half(10); }\n";
+               offer fn main() -> i32 { return half(10); }\n";
     let g = graph_of(src);
     assert!(g.diags.is_empty(), "zero diagnostics: {:?}", msgs(&g));
     let flat = rut_compiler::link::flatten(g.program.expect("linked program"));
@@ -159,7 +159,7 @@ fn a_private_leaf_errors_at_the_use_line() {
     // fix. The old silence is gone: the error is the import's own,
     // positioned at the line it is written on.
     let src = "use util::{ hidden };\n\
-               entry fn main() -> i32 { return 0; }\n";
+               offer fn main() -> i32 { return 0; }\n";
     let g = graph_of(src);
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
     assert!(
@@ -184,7 +184,7 @@ fn a_flat_leaf_binds_the_module_for_qualified_access() {
     // (`use util::{ sub }` + `sub::top()`), and a PRIVATE mod leaf
     // still refuses, naming the `pub mod` fix
     let src = "use util::{ sub };\n\
-               entry fn main() -> i32 { return sub::one(); }\n";
+               offer fn main() -> i32 { return sub::one(); }\n";
     let g = graph_of(src);
     assert!(
         !msgs(&g)
@@ -195,7 +195,7 @@ fn a_flat_leaf_binds_the_module_for_qualified_access() {
     );
     // the fully-qualified form needs no use at all — the path roots
     // at the dep's own name
-    let src = "entry fn main() -> i32 { return util::sub::one(); }\n";
+    let src = "offer fn main() -> i32 { return util::sub::one(); }\n";
     let g = graph_of(src);
     assert!(
         !msgs(&g)
@@ -261,7 +261,7 @@ fn a_pub_use_re_exported_name_is_the_pkgs_own_export() {
     // lays an export row whose origin is util, so the consumer binds
     // the name like any of mid's exports and the call runs.
     let src = "use mid::{ helper };\n\
-               entry fn main() -> i32 { return helper(); }\n";
+               offer fn main() -> i32 { return helper(); }\n";
     let g = reexport_graph_of(true, src);
     assert!(g.diags.is_empty(), "zero diagnostics: {:?}", msgs(&g));
     assert_eq!(run_main_i32(&g), 3, "the re-exported fn runs");
@@ -273,7 +273,7 @@ fn a_private_use_behind_the_same_import_stays_unknown() {
     // — no row joins its exports, so the consumer's leaf is the
     // unknown import it always was
     let src = "use mid::{ helper };\n\
-               entry fn main() -> i32 { return 0; }\n";
+               offer fn main() -> i32 { return 0; }\n";
     let g = reexport_graph_of(false, src);
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
     assert!(
@@ -317,7 +317,7 @@ fn a_qualified_leaf_reads_the_re_exported_row_of_the_walked_module() {
                 .pkg(
                     rut_driver::Pkg::builder(
                         "app",
-                        "use mid::sub::{ helper };\nentry fn main() -> i32 { return helper(); }\n",
+                        "use mid::sub::{ helper };\noffer fn main() -> i32 { return helper(); }\n",
                         Mode::Impl,
                     )
                     .manifest(rut_driver::Manifest::lib("app", &["mid"]))
@@ -428,29 +428,29 @@ fn a_re_exported_name_binds_inside_the_package() {
         Shape {
             decls: "pub fn f() -> i32 { return 7; }\n",
             name: "f",
-            leaf: "use HEAD::{ f };\nentry fn main() -> i32 { return f(); }\n",
-            qualified: "entry fn main() -> i32 { return HEAD::f(); }\n",
+            leaf: "use HEAD::{ f };\noffer fn main() -> i32 { return f(); }\n",
+            qualified: "offer fn main() -> i32 { return HEAD::f(); }\n",
             want: 7,
         },
         Shape {
             decls: "pub struct S { pub v: i32 }\npub fn make() -> S { return S { v: 7 }; }\n",
             name: "S",
-            leaf: "use HEAD::{ S };\nentry fn main() -> i32 { let s: S = a::make(); return s.v; }\n",
-            qualified: "entry fn main() -> i32 { let s: HEAD::S = a::make(); return s.v; }\n",
+            leaf: "use HEAD::{ S };\noffer fn main() -> i32 { let s: S = a::make(); return s.v; }\n",
+            qualified: "offer fn main() -> i32 { let s: HEAD::S = a::make(); return s.v; }\n",
             want: 7,
         },
         Shape {
             decls: "pub const MAX: i32 = 7;\n",
             name: "MAX",
-            leaf: "use HEAD::{ MAX };\nentry fn main() -> i32 { return MAX; }\n",
-            qualified: "entry fn main() -> i32 { return HEAD::MAX; }\n",
+            leaf: "use HEAD::{ MAX };\noffer fn main() -> i32 { return MAX; }\n",
+            qualified: "offer fn main() -> i32 { return HEAD::MAX; }\n",
             want: 7,
         },
         Shape {
             decls: "pub enum E { A, B }\n",
             name: "E",
-            leaf: "use HEAD::{ E };\nentry fn main() -> i32 { let e = E::A; if (e == E::A) { return 1; } return 0; }\n",
-            qualified: "entry fn main() -> i32 { let e: HEAD::E = a::E::A; if (e == a::E::A) { return 1; } return 0; }\n",
+            leaf: "use HEAD::{ E };\noffer fn main() -> i32 { let e = E::A; if (e == E::A) { return 1; } return 0; }\n",
+            qualified: "offer fn main() -> i32 { let e: HEAD::E = a::E::A; if (e == a::E::A) { return 1; } return 0; }\n",
             want: 1,
         },
     ];
@@ -492,7 +492,7 @@ fn a_cyclic_re_export_refuses() {
     // `a` and `b` re-export each other's `f`; the consumer's `use
     // a::{ f }` walks a -> b -> a and REFUSES at the use line — one
     // diagnostic, naming the cycle.
-    let root = own_root("use a::{ f };\n\nentry fn main() { }\n", 1);
+    let root = own_root("use a::{ f };\n\noffer fn main() { }\n", 1);
     let g = own_graph_of(
         &root,
         &[
@@ -522,7 +522,7 @@ fn every_independent_cycle_is_named_once() {
     let root = "mod a;\nmod b;\nmod c;\nmod d;\n\n\
                 use a::{ f };\n\
                 use c::{ g };\n\n\
-                entry fn main() -> i32 { return f() + g(); }\n";
+                offer fn main() -> i32 { return f() + g(); }\n";
     let g = own_graph_of(
         root,
         &[
@@ -550,7 +550,7 @@ fn a_pub_use_of_a_dependency_name_inside_the_own_lane_binds() {
     // the root imports it through the own lane. Law 3: the row is an
     // export row of `b`, so the binding is handed to somepkg's exports
     // — the root's call runs, and a `pub use` of it re-exports in turn.
-    let root = "mod b;\n\nuse b::{ f };\n\nentry fn main() -> i32 { return f(); }\n";
+    let root = "mod b;\n\nuse b::{ f };\n\noffer fn main() -> i32 { return f(); }\n";
     let app = rut_driver::Pkg::builder("app", root, Mode::Impl)
         .manifest(rut_driver::Manifest::lib("app", &["somepkg"]))
         .children(BTreeMap::from([(
@@ -635,7 +635,7 @@ fn an_unknown_std_leaf_rejects_at_the_use_line() {
     // the probed shape, against a real std pkg: `use ink::{ Nope };`
     // compiled silently before; now it names the miss, at the line
     let src = "use ink::{ Nope };\n\
-               entry fn main() -> i32 { return 0; }\n";
+               offer fn main() -> i32 { return 0; }\n";
     let g = std_graph_of(src);
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
     assert!(
@@ -657,7 +657,7 @@ fn a_valid_std_leaf_compiles_clean() {
     // struct at its root — zero diagnostics, compile only (running it
     // would want ink_host's registered bodies)
     let src = "use ink::{ Logger };\n\
-               entry fn main() -> i32 { return 0; }\n";
+               offer fn main() -> i32 { return 0; }\n";
     let g = std_graph_of(src);
     assert!(g.diags.is_empty(), "zero diagnostics: {:?}", msgs(&g));
 }
@@ -740,49 +740,49 @@ fn a_re_exported_name_binds_across_packages() {
             label: "fn",
             decls: "pub fn f() -> i32 { return 7; }\n",
             names: "f",
-            app: "entry fn main() -> i32 { return f(); }\n",
+            app: "offer fn main() -> i32 { return f(); }\n",
             want: 7,
         },
         Shape {
             label: "generic fn",
             decls: "pub fn ident<T>(v: T) -> T { return v; }\n",
             names: "ident",
-            app: "entry fn main() -> i32 { return ident(5); }\n",
+            app: "offer fn main() -> i32 { return ident(5); }\n",
             want: 5,
         },
         Shape {
             label: "type",
             decls: "pub struct S { pub v: i32 }\npub fn make() -> S { return S { v: 7 }; }\n",
             names: "S, make",
-            app: "entry fn main() -> i32 { let s = make(); return s.v; }\n",
+            app: "offer fn main() -> i32 { let s = make(); return s.v; }\n",
             want: 7,
         },
         Shape {
             label: "struct",
             decls: "pub struct C { pub v: i32 = 0; }\npub fn make() -> C { return C { v: 7 }; }\n",
             names: "C, make",
-            app: "entry fn main() -> i32 { let c: C = make(); return c.v; }\n",
+            app: "offer fn main() -> i32 { let c: C = make(); return c.v; }\n",
             want: 7,
         },
         Shape {
             label: "generic type",
             decls: "pub struct Cell<T> { pub v: T }\npub fn wrap<T>(v: T) -> Cell<T> { return Cell { v: v }; }\n",
             names: "Cell, wrap",
-            app: "entry fn main() -> i32 { let c: Cell<i32> = wrap(5); return c.v; }\n",
+            app: "offer fn main() -> i32 { let c: Cell<i32> = wrap(5); return c.v; }\n",
             want: 5,
         },
         Shape {
             label: "enum",
             decls: "pub enum E { A, B }\n",
             names: "E",
-            app: "entry fn main() -> i32 { let e = E::A; if (e == E::A) { return 1; } return 0; }\n",
+            app: "offer fn main() -> i32 { let e = E::A; if (e == E::A) { return 1; } return 0; }\n",
             want: 1,
         },
         Shape {
             label: "interface",
             decls: "pub interface Shape { fn area(self) -> i32; }\n                    pub struct Sq impl Shape { n: i32; \n pub fn area(self) -> i32 { return self.n; } }\n                    pub fn mk() -> Sq { return Sq { n: 4 }; }\n",
             names: "Shape, Sq, mk",
-            app: "entry fn main() -> i32 { let s: Shape = mk(); return s.area(); }\n",
+            app: "offer fn main() -> i32 { let s: Shape = mk(); return s.area(); }\n",
             want: 4,
         },
     ];
@@ -823,13 +823,13 @@ fn a_re_exported_name_binds_across_packages() {
         "pub fn f() -> i32 { return 7; }\n",
         "pub use utilx::{ f };\n",
         &[],
-        "use midx::{ f };\nentry fn main() -> i32 { return f(); }\n",
+        "use midx::{ f };\noffer fn main() -> i32 { return f(); }\n",
     );
     let twice = cross_chain_graph(
         "pub fn f() -> i32 { return 7; }\n",
         "pub use utilx::{ f };\n",
         &[],
-        "use midx::{ f };\nentry fn main() -> i32 { return f(); }\n",
+        "use midx::{ f };\noffer fn main() -> i32 { return f(); }\n",
     );
     assert_eq!(
         once.program.expect("linked"),
@@ -847,7 +847,7 @@ fn a_re_exported_module_const_stays_refused() {
         "pub const MAX: i32 = 7;\n",
         "pub use utilx::{ MAX };\n",
         &[],
-        "use midx::{ MAX };\nentry fn main() -> i32 { return MAX; }\n",
+        "use midx::{ MAX };\noffer fn main() -> i32 { return MAX; }\n",
     );
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
     assert!(
@@ -868,7 +868,7 @@ fn a_package_private_re_export_stays_inside_the_package() {
         "pub fn f() -> i32 { return 7; }\n",
         "pub(pkg) use utilx::{ f };\n",
         &[],
-        "use midx::{ f };\nentry fn main() -> i32 { return f(); }\n",
+        "use midx::{ f };\noffer fn main() -> i32 { return f(); }\n",
     );
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
     assert!(
@@ -882,7 +882,7 @@ fn a_package_private_re_export_stays_inside_the_package() {
         "pub fn f() -> i32 { return 7; }\n",
         "pub(pkg) use utilx::{ f };\npub fn wrap() -> i32 { return f(); }\n",
         &[],
-        "use midx::{ wrap };\nentry fn main() -> i32 { return wrap(); }\n",
+        "use midx::{ wrap };\noffer fn main() -> i32 { return wrap(); }\n",
     );
     assert!(g.diags.is_empty(), "inside midx it binds: {:?}", msgs(&g));
     assert_eq!(run_main_i32(&g), 7);

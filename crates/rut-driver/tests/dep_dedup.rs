@@ -174,7 +174,7 @@ fn same_name_two_identities_one_program() {
     std::fs::create_dir_all(app.join("src")).unwrap();
     std::fs::write(
         app.join("src/mod.rut"),
-        "use a::{from_a};\nuse b::{from_b};\nentry fn main() -> i64 { return from_a() * 10 + from_b(); }\n",
+        "use a::{from_a};\nuse b::{from_b};\noffer fn main() -> i64 { return from_a() * 10 + from_b(); }\n",
     )
     .unwrap();
     let mut map = std::collections::BTreeMap::new();
@@ -283,7 +283,7 @@ fn same_identity_via_two_routes_mounts_once() {
     std::fs::create_dir_all(app.join("src")).unwrap();
     std::fs::write(
         app.join("src/mod.rut"),
-        "use a::{from_a};\nuse c::{from_c};\nentry fn main() -> i64 { return from_a() + from_c(); }\n",
+        "use a::{from_a};\nuse c::{from_c};\noffer fn main() -> i64 { return from_a() + from_c(); }\n",
     )
     .unwrap();
     let mut map = std::collections::BTreeMap::new();
@@ -507,7 +507,7 @@ pub struct Wrap {
     let app_src = "\
 use wrap::{Wrap};
 
-entry fn main() -> i64 {
+offer fn main() -> i64 {
     let w = Wrap::make(5);
     return w.get();
 }
@@ -640,7 +640,7 @@ pub struct Held {
 use wrap::{Wrap};
 use held::{Held};
 
-entry fn main() -> i64 {
+offer fn main() -> i64 {
     let w = Wrap::make(5);
     let h = Held::make(7);
     return w.get() + h.get();

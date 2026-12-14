@@ -93,7 +93,7 @@ pub fn is_keyword(s: &str) -> bool {
             | "continue"
             | "as"
             | "super"
-            | "entry"
+            | "offer"
             | "mod"
             | "type"
             | "primitive"

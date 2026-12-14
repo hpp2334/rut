@@ -165,7 +165,7 @@ fn dump(x: Shape) -> f64 {            // 1. interface-typed parameter
     return x.area();
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("shapes");
 
     dump(Circle { r: 1.0 });          // 2. the boundary reads the declaration
@@ -240,7 +240,7 @@ struct JsonI64 impl Encodable {
 
 fn dump(x: Encodable) -> str { return x.encode(); }
 
-entry fn main() {
+offer fn main() {
     let s: str = dump(JsonI64::new(64));   // spelled manufacture
 }
 ```
@@ -356,7 +356,7 @@ struct CountUp {
     }
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("t");
     CountUp::new(3).iterate(fn(v: i32) -> bool {
         log.info(f"tick {v}");

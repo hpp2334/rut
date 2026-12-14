@@ -26,19 +26,19 @@ const SRC: &str = r#"
 use fastlane::{ id_i8, id_i64, id_u64, id_f64, id_bool, len_str,
                 sum_bytes, keep_str, keep_bytes, make_ref };
 
-// every entry is one rut body around one host crossing — the fast lane
+// every offer is one rut body around one host crossing — the fast lane
 // is the middle of each round-trip
-entry fn rt_i8(x: i8) -> i8 { return id_i8(x); }
-entry fn rt_i64(x: i64) -> i64 { return id_i64(x); }
-entry fn rt_u64(x: u64) -> u64 { return id_u64(x); }
-entry fn rt_u64_shr(x: u64) -> u64 { return id_u64(x >> 63); }
-entry fn rt_f64(x: f64) -> f64 { return id_f64(x); }
-entry fn rt_bool(b: bool) -> bool { return id_bool(b); }
-entry fn rt_ref_back(x: i64) -> opaque { return make_ref(); }
-entry fn rt_str_len(s: str) -> i64 { return len_str(s); }
-entry fn rt_bytes_sum(b: bytes) -> i64 { return sum_bytes(b); }
-entry fn rt_str_keep(s: str) -> i64 { return keep_str(s); }
-entry fn rt_bytes_keep(b: bytes) -> i64 { return keep_bytes(b); }
+offer fn rt_i8(x: i8) -> i8 { return id_i8(x); }
+offer fn rt_i64(x: i64) -> i64 { return id_i64(x); }
+offer fn rt_u64(x: u64) -> u64 { return id_u64(x); }
+offer fn rt_u64_shr(x: u64) -> u64 { return id_u64(x >> 63); }
+offer fn rt_f64(x: f64) -> f64 { return id_f64(x); }
+offer fn rt_bool(b: bool) -> bool { return id_bool(b); }
+offer fn rt_ref_back(x: i64) -> opaque { return make_ref(); }
+offer fn rt_str_len(s: str) -> i64 { return len_str(s); }
+offer fn rt_bytes_sum(b: bytes) -> i64 { return sum_bytes(b); }
+offer fn rt_str_keep(s: str) -> i64 { return keep_str(s); }
+offer fn rt_bytes_keep(b: bytes) -> i64 { return keep_bytes(b); }
 "#;
 
 /// The host half: identities for the prims, the borrow reads, the owned
@@ -203,7 +203,7 @@ fn owned_params_arrive_as_copies_the_host_keeps() {
 fn embedder_wrong_shape_traps_unchanged() {
     let kept = Rc::new(RefCell::new(String::new()));
     let mut vm = vm_with_surface(kept);
-    // ARG side (value_in — untouched): an integer where the entry takes
+    // ARG side (value_in — untouched): an integer where the offer takes
     // a str is a trap naming both sides, before any slot exists
     let err = vm.call::<_, i64>("rt_str_len", (7i64,)).unwrap_err();
     assert!(

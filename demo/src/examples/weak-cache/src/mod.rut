@@ -28,7 +28,7 @@ fn evict(cache: [Tile], id: i32) -> ?Tile {
     return nil;
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("weak");
     let cache: [Tile] = [];
 

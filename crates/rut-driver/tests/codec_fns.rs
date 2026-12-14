@@ -78,7 +78,7 @@ fn run_main_i32(src: &str) -> i32 {
 fn encode_utf8_roundtrips() {
     let v = run_main(
         "use builtin::{ encode_utf8, decode_utf8, decode_utf8_lossy };\n\
-         entry fn main() -> str {\n\
+         offer fn main() -> str {\n\
              let s = \"héllo\";\n\
              let b = encode_utf8(s);\n\
              let (back, e) = decode_utf8(b);\n\
@@ -105,7 +105,7 @@ fn encode_utf8_roundtrips() {
 fn decode_utf8_success_pin() {
     let v = run_main(
         "use builtin::{ decode_utf8, encode_utf8 };\n\
-         entry fn main() -> str {\n\
+         offer fn main() -> str {\n\
              let (s, e) = decode_utf8(encode_utf8(\"héllo\"));\n\
              if (e != nil) { return \"unexpected-err\"; }\n\
              if (s == nil) { return \"unexpected-nil\"; }\n\
@@ -128,7 +128,7 @@ fn decode_utf8_success_pin() {
 fn decode_utf8_failure_pins_the_exact_octet() {
     let v = run_main(
         "use builtin::{ decode_utf8 };\n\
-         entry fn main() -> str {\n\
+         offer fn main() -> str {\n\
              let (s, e) = decode_utf8(bytes::from([104, 255, 108]));\n\
              if (s != nil) { return \"unexpected-str\"; }\n\
              if (e == nil) { return \"unexpected-nil\"; }\n\
@@ -142,7 +142,7 @@ fn decode_utf8_failure_pins_the_exact_octet() {
 
     let v = run_main(
         "use builtin::{ decode_utf8 };\n\
-         entry fn main() -> str {\n\
+         offer fn main() -> str {\n\
              let (s, e) = decode_utf8(bytes::from([240, 159]));\n\
              if (s != nil) { return \"unexpected-str\"; }\n\
              return e!;\n\
@@ -160,7 +160,7 @@ fn decode_utf8_failure_pins_the_exact_octet() {
 fn decode_utf8_exactly_one_leg() {
     let v = run_main_i32(
         "use builtin::{ decode_utf8 };\n\
-         entry fn main() -> i32 {\n\
+         offer fn main() -> i32 {\n\
              let (s1, e1) = decode_utf8(bytes::from([104, 105]));\n\
              if (s1 == nil) { return 1; }      // success must carry a str\n\
              if (e1 != nil) { return 2; }      // success carries no error\n\
@@ -182,7 +182,7 @@ fn decode_utf8_exactly_one_leg() {
 fn decode_utf8_lossy_substitutes_fffd() {
     let v = run_main(
         "use builtin::{ decode_utf8_lossy, encode_utf8 };\n\
-         entry fn main() -> str {\n\
+         offer fn main() -> str {\n\
              let a = decode_utf8_lossy(bytes::from([97, 255, 98]));\n\
              let b = decode_utf8_lossy(bytes::from([240, 159]));\n\
              let ok = decode_utf8_lossy(encode_utf8(\"héllo\"));\n\
@@ -206,7 +206,7 @@ fn decode_utf8_lossy_substitutes_fffd() {
 fn codec_lowers_to_the_walker_the_op_and_the_nat() {
     let out = compile_program(
         "use builtin::{ encode_utf8, decode_utf8, decode_utf8_lossy };\n\
-         entry fn main() -> i32 {\n\
+         offer fn main() -> i32 {\n\
              let b = encode_utf8(\"abcd\");\n\
              let (s, e) = decode_utf8(b);\n\
              let l = decode_utf8_lossy(b);\n\
@@ -240,7 +240,7 @@ fn codec_fns_are_import_gated() {
     for name in ["encode_utf8", "decode_utf8", "decode_utf8_lossy"] {
         let out = compiled(
             "app_main",
-            &format!("entry fn main() -> i32 {{ let x = {name}(nil); return 0; }}\n"),
+            &format!("offer fn main() -> i32 {{ let x = {name}(nil); return 0; }}\n"),
         );
         assert!(
             out.diags.iter().any(|d| d.msg.contains(&format!(
@@ -254,7 +254,7 @@ fn codec_fns_are_import_gated() {
 
     let v = run_main_i32(
         "use builtin::{ encode_utf8, decode_utf8_lossy };\n\
-         entry fn main() -> i32 {\n\
+         offer fn main() -> i32 {\n\
              let b = encode_utf8(\"abc\");\n\
              return b.len() + decode_utf8_lossy(b).len();\n\
          }\n",
@@ -276,7 +276,7 @@ fn the_members_are_gone_and_panic_gates() {
     // `.encode()` — the miss names the free fn
     let ds: Vec<String> = compiled(
         "app_main",
-        "entry fn main() -> i32 { let b = \"\".encode(); return b.len(); }\n",
+        "offer fn main() -> i32 { let b = \"\".encode(); return b.len(); }\n",
     )
     .diags
     .iter()
@@ -290,7 +290,7 @@ fn the_members_are_gone_and_panic_gates() {
     // `.decode()` — the miss names the free fns
     let ds: Vec<String> = compiled(
         "app_main",
-        "entry fn main() -> i32 { let b = bytes::from([1u8]); return b.decode().len(); }\n",
+        "offer fn main() -> i32 { let b = bytes::from([1u8]); return b.decode().len(); }\n",
     )
     .diags
     .iter()
@@ -305,7 +305,7 @@ fn the_members_are_gone_and_panic_gates() {
     // compiles and the trap IS the observable
     let out = compiled(
         "app_main",
-        "entry fn main() -> i32 { panic(\"boom\"); return 0; }\n",
+        "offer fn main() -> i32 { panic(\"boom\"); return 0; }\n",
     );
     assert!(
         out.diags.iter().any(|d| d
@@ -316,7 +316,7 @@ fn the_members_are_gone_and_panic_gates() {
     );
     let err = make_vm(
         "use builtin::{ panic };\n\
-         entry fn main() -> i32 {\n\
+         offer fn main() -> i32 {\n\
              panic(\"boom\");\n\
              return 0;\n\
          }\n",

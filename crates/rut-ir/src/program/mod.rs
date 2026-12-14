@@ -24,8 +24,8 @@ pub struct Program {
     /// the module's stable scope; `0` if unset
     pub scope: crate::id::ScopeId,
     /// the name context for every [`IdentId`] in this program — type
-    /// names, field names, trait/method names, function names, entry
-    /// points, and the in-memory [`ModuleExports`]. Self-contained:
+    /// names, field names, trait/method names, function names, offers,
+    /// and the in-memory [`ModuleExports`]. Self-contained:
     /// every name the program uses is interned here.
     pub interner: Interner,
     /// the module's exports, for using modules — names are ids into
@@ -61,10 +61,10 @@ pub struct Program {
     pub frame_yield_slots: Vec<(TypeId, u32)>,
     pub consts: Vec<ConstVal>,
     pub funcs: Vec<FuncCode>,
-    /// the entry points: the `entry fn`s, as `(name, fn id)` — the
-    /// names the host calls by string. Entry points face the host;
+    /// the offers: the `offer fn`s, as `(name, fn id)` — the
+    /// names the host calls by string. Offers face the host;
     /// `exports` face using modules.
-    pub entry_points: Vec<(IdentId, u32)>,
+    pub offers: Vec<(IdentId, u32)>,
     /// the owner-anchored instantiation ledger (see [`InstTy`])
     pub inst_types: Vec<InstTy>,
     /// the owner-anchored instantiation fn ledger (see [`InstFn`])
@@ -107,11 +107,11 @@ impl Program {
         self.interner.name(f.name)
     }
 
-    /// The function an entry-point name binds, if any. Linear over the
-    /// (few) entry points — the host calls by string, the table stores
+    /// The function an offered name binds, if any. Linear over the
+    /// (few) offers — the host calls by string, the table stores
     /// ids.
-    pub fn entry_point(&self, name: &str) -> Option<u32> {
-        self.entry_points
+    pub fn offer(&self, name: &str) -> Option<u32> {
+        self.offers
             .iter()
             .find(|(n, _)| self.interner.name(*n) == name)
             .map(|(_, f)| *f)
@@ -119,7 +119,7 @@ impl Program {
 
     /// The async-row registry's door: the first row matching
     /// `(kind, key)`. Linear over the (few) rows — the
-    /// [`Program::entry_point`] precedent: the consumer asks by ids,
+    /// [`Program::offer`] precedent: the consumer asks by ids,
     /// the table stores them.
     pub fn async_row(&self, kind: AsyncKind, key: &[TypeId]) -> Option<&AsyncRow> {
         self.async_rows

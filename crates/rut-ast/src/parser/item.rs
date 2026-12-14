@@ -80,18 +80,18 @@ pub(crate) fn classify_item(p: &mut Parser) -> Option<Frame> {
                 ))))
             }
             "fn" => Some(Frame::Fn(FnFrame::new(Vec::new()))),
-            // `entry fn` — the host-callable surface:
+            // `offer fn` — the host-callable surface:
             // contextual; only special directly before `fn`
-            "entry" if p.at_kw2("fn") => {
+            "offer" if p.at_kw2("fn") => {
                 p.bump();
                 Some(Frame::Fn(FnFrame::new(with_mod(
                     Vec::new(),
                     sp,
-                    ModKind::Entry,
+                    ModKind::Offer,
                 ))))
             }
             // `host` — the one native linkage left: the embedding host
-            // package. `extern` is removed — the loader + `entry fn`
+            // package. `extern` is removed — the loader + `offer fn`
             // cover it. The keyword is still ahead — the frame records
             // it as the item's own leading modifier
             "host" => Some(Frame::Surface(SurfaceFrame::new(Linkage::Host, Vec::new()))),
@@ -148,7 +148,7 @@ pub(crate) fn classify_pub(p: &mut Parser, mods: Vec<ModifierNode>) -> Option<Fr
             "struct" => Some(Frame::Struct(TyDeclFrame::new(mods))),
             "interface" => Some(Frame::Interface(InterfaceFrame::new(mods))),
             // `pub async fn` — the async keyword rides as the chain's
-            // second modifier (`entry` does not combine with `pub` —
+            // second modifier (`offer` does not combine with `pub` —
             // the documented law; classify_item owns the bare forms)
             "async" if p.at_kw2("fn") => {
                 let sp = p.span();

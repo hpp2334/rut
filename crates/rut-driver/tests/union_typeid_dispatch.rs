@@ -62,7 +62,7 @@ fn prim_is_same_type_folds_both_ways() {
     let v = run_main(
         r#"use builtin::{ is_same_type };
 
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     ((is_same_type<f32, f32>()) as i32) * 1000
         + ((is_same_type<f32, f64>()) as i32) * 100
         + ((is_same_type<f64, f64>()) as i32) * 10
@@ -82,7 +82,7 @@ fn width<T requires f32 | f64>() -> i32 {
     ((is_same_type<T, f32>()) as i32) * 10 + ((is_same_type<T, f64>()) as i32)
 }
 
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     width<f32>() * 100 + width<f64>()
 }
 "#,
@@ -105,7 +105,7 @@ fn pick<T requires f32 | f64>(x: T) -> T {
     if (is_same_type<T, f32>()) { x } else { only64(x) }
 }
 
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let a = pick(2.5f32);
     let b = pick(4.5f64);
     if (a == 2.5f32 && b == 4.5) { 1 } else { 0 }
@@ -124,7 +124,7 @@ fn width<T requires f32 | f64>(x: T) -> i32 {
     if (is_same_type<T, f32>()) { 32 } else if (is_same_type<T, f64>()) { 64 } else { 0 }
 }
 
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     width(1.0f32) * 100 + width(2.0f64) * 10
 }
 "#,
@@ -144,7 +144,7 @@ fn pick<T requires f32 | f64>(x: T) -> f64 {
     if (is_same_type<T, f32>()) { 1.0 } else { only64(x) }
 }
 
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     pick(9.0f64) as i32
 }
 "#,
@@ -167,7 +167,7 @@ fn pick<T requires f32 | f64>(x: T) -> f64 {
     }
 }
 
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     pick(5.0f64) as i32
 }
 "#,
@@ -180,7 +180,7 @@ fn no_else_form_runs_only_the_live_arm() {
     let v = run_main(
         r#"use builtin::{ is_same_type };
 
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let n = 0;
     if (is_same_type<f64, f32>()) { n = 10; }
     if (is_same_type<f64, f64>()) { n = n + 1; }
@@ -200,7 +200,7 @@ fn width<T requires f32 | f64>(x: T) -> i32 {
     if (is_same_type<T, f32>()) { 32 } else { 64 }
 }
 
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     width<f64>(1.0) * 10 + width<f32>(2.0)
 }
 "#,
@@ -219,7 +219,7 @@ fn width<T requires f32 | f64>(x: T) -> i32 {
     if (is_same_type<T, f32>()) { 32 } else { 64 }
 }
 
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     width(3)
 }
 "#,
@@ -235,7 +235,7 @@ fn literal_true_still_compiles_both_arms() {
     let msg = one_diag(
         r#"use builtin::{ is_same_type };
 
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let x = if (true) { 1 } else { "s" };
     x
 }

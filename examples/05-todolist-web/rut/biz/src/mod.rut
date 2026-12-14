@@ -44,7 +44,7 @@
 // overturned — its recorded reason predates first-struct fns): every
 // multi-step write is a mutation fn whose ctx exposes get + set; all
 // writes land in the ONE write lane inside the store. The answers stay
-// DATA ((line, err) — the entry-err shape); the timers stay OUT (the
+// DATA ((line, err) — the offer-err shape); the timers stay OUT (the
 // mutations never touch the clock — the app books tim_after from the
 // returned Req). view NEVER writes (the survey §4.2 law, kept).
 //

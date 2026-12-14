@@ -33,7 +33,7 @@ fn msgs(ds: &[Diag]) -> Vec<String> {
 /// whole-path `unknown name \`JsonReader::of\`` over the whole callee.
 #[test]
 fn an_unbound_head_names_the_type_at_the_head_segment() {
-    let src = "entry fn main() {\n    let r = JsonReader::of(\"x\");\n}\n";
+    let src = "offer fn main() {\n    let r = JsonReader::of(\"x\");\n}\n";
     let ds = compile(src).graph.diags;
     let ms = msgs(&ds);
     assert_eq!(ds.len(), 1, "one head miss, and nothing else: {ms:?}");
@@ -51,7 +51,7 @@ fn an_unbound_head_names_the_type_at_the_head_segment() {
 #[test]
 fn an_enum_heads_member_miss_names_the_enum_at_the_member_segment() {
     let src = "enum Dial { Low, High }\n\
-               entry fn main() {\n\
+               offer fn main() {\n\
                \x20   let x = Dial::hidden();\n\
                }\n";
     let ds = compile(src).graph.diags;
@@ -70,7 +70,7 @@ fn an_enum_heads_member_miss_names_the_enum_at_the_member_segment() {
 /// the kind, at the member segment.
 #[test]
 fn a_struct_heads_member_miss_names_the_struct_at_the_member_segment() {
-    let src = "struct C { x: i32 ;\n\n               \x20   pub fn present() -> i32 { return 1; }\n               }\n                              entry fn main() {\n               \x20   let v = C::missing();\n               }\n";
+    let src = "struct C { x: i32 ;\n\n               \x20   pub fn present() -> i32 { return 1; }\n               }\n                              offer fn main() {\n               \x20   let v = C::missing();\n               }\n";
     let ds = compile(src).graph.diags;
     let ms = msgs(&ds);
     assert_eq!(ds.len(), 1, "one member miss, and nothing else: {ms:?}");
@@ -88,7 +88,7 @@ fn a_struct_heads_member_miss_names_the_struct_at_the_member_segment() {
 /// at the member segment.
 #[test]
 fn a_builtin_heads_member_miss_names_the_builtin_type_at_the_member_segment() {
-    let src = "entry fn main() {\n    let b = bytes::nonsense();\n}\n";
+    let src = "offer fn main() {\n    let b = bytes::nonsense();\n}\n";
     let ds = compile(src).graph.diags;
     let ms = msgs(&ds);
     assert_eq!(ds.len(), 1, "one member miss, and nothing else: {ms:?}");
@@ -112,7 +112,7 @@ fn a_builtin_heads_member_miss_names_the_builtin_type_at_the_member_segment() {
 /// `opaque`, resolves as a type head and never reaches this door.)
 #[test]
 fn a_core_name_head_keeps_the_not_in_scope_fix_at_the_head_segment() {
-    let src = "entry fn main() {\n    let p = panic::nope();\n}\n";
+    let src = "offer fn main() {\n    let p = panic::nope();\n}\n";
     let ds = compile(src).graph.diags;
     let ms = msgs(&ds);
     assert_eq!(ds.len(), 1, "one head miss, and nothing else: {ms:?}");

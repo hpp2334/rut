@@ -104,7 +104,7 @@ fn duplicate_body_member_diagnoses() {
     // two members spelling the same name in one body: the second is a
     // duplicate-method error (the one-body duplicate check)
     let ds = diags_of(
-        "struct S { pub x: i32 ;\n pub fn m(self) -> i32 { return 1; } \n pub fn m(self) -> i32 { return 2; } }\n                           entry fn main() -> i32 { return 0; }\n",
+        "struct S { pub x: i32 ;\n pub fn m(self) -> i32 { return 1; } \n pub fn m(self) -> i32 { return 2; } }\n                           offer fn main() -> i32 { return 0; }\n",
     );
     assert!(
         ds.iter().any(|d| d.contains("duplicate method `m` on `S`")),
@@ -117,7 +117,7 @@ fn conformance_is_declared() {
     // S names I on its head — the widening compiles, dispatches, and the
     // probe folds true. The SAME source without the clause refuses with
     // the head fix (no shape-only admission survives).
-    let with = "interface I { fn m(self) -> i32; }\n         struct S impl I { x: i32 ;\n pub fn m(self) -> i32 { return self.x; } }\n                  entry fn main() -> i32 {\n             let s = S { x: 1 };\n             let i: I = s;\n             return i.m();\n         }\n";
+    let with = "interface I { fn m(self) -> i32; }\n         struct S impl I { x: i32 ;\n pub fn m(self) -> i32 { return self.x; } }\n                  offer fn main() -> i32 {\n             let s = S { x: 1 };\n             let i: I = s;\n             return i.m();\n         }\n";
     let out = compile(with);
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let out = compile(&with.replace("struct S impl I", "struct S"));
@@ -137,7 +137,7 @@ fn declaration_names_the_missing_member() {
     let ds = diags_of(
         "interface I { fn m(self) -> i32; }\n\
          struct S impl I { x: i32 }\n\
-         entry fn main() -> i32 {\n\
+         offer fn main() -> i32 {\n\
              let s = S { x: 1 };\n\
              let i: I = s;\n\
              return i.m();\n\
@@ -155,7 +155,7 @@ fn signature_differs_at_the_declaration() {
     // the member is there but shaped differently (an extra parameter) —
     // the declaration proof reports it at the head.
     let ds = diags_of(
-        "interface I { fn m(self) -> nil; }\n         struct S impl I { x: i32 ;\n pub fn m(self, v: i32) -> nil { } }\n                  entry fn main() -> i32 {\n             let s = S { x: 1 };\n             let i: I = s;\n             return 0;\n         }\n",
+        "interface I { fn m(self) -> nil; }\n         struct S impl I { x: i32 ;\n pub fn m(self, v: i32) -> nil { } }\n                  offer fn main() -> i32 {\n             let s = S { x: 1 };\n             let i: I = s;\n             return 0;\n         }\n",
     );
     assert!(
         ds.iter()
@@ -170,7 +170,7 @@ fn empty_interface_needs_the_clause() {
     // head, and a type without the clause refuses.
     let with = "interface Mark { }\n\
          struct S impl Mark { x: i32 }\n\
-         entry fn main() -> i32 {\n\
+         offer fn main() -> i32 {\n\
              let s = S { x: 1 };\n\
              let m: Mark = s;\n\
              return 0;\n\
@@ -192,7 +192,7 @@ fn static_dispatch_when_the_origin_is_single() {
     // `w` is interface-typed with ONE concrete origin — the call binds
     // statically to the member (no vtable hop)
     let out = compiled_module(
-        "interface Get { fn get(self) -> i32; }\n         struct B impl Get { v: i32 ;\n\n             pub fn new(v: i32) -> Self { return Self { v: v }; }\n             pub fn get(self) -> i32 { return self.v; }\n         }\n                  entry fn main() -> i32 {\n             let b = B::new(7);\n             let w: Get = b;\n             return w.get();\n         }\n",
+        "interface Get { fn get(self) -> i32; }\n         struct B impl Get { v: i32 ;\n\n             pub fn new(v: i32) -> Self { return Self { v: v }; }\n             pub fn get(self) -> i32 { return self.v; }\n         }\n                  offer fn main() -> i32 {\n             let b = B::new(7);\n             let w: Get = b;\n             return w.get();\n         }\n",
     );
     assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
     let ir = out.ir_dump();
@@ -207,7 +207,7 @@ fn vtable_dispatch_when_origins_merge() {
     // branch-merged origins: the compiler cannot name one concrete
     // receiver, so the call consults the descriptor (CallI)
     let out = compiled_module(
-        "interface Get { fn get(self) -> i32; }\n         struct A impl Get { v: i32 ;\n pub fn get(self) -> i32 { return self.v; } }\n         struct B impl Get { v: i32 ;\n pub fn get(self) -> i32 { return self.v; } }\n                           fn pick(k: bool) -> Get {\n             if (k) { return A { v: 1 }; }\n             return B { v: 2 };\n         }\n         entry fn main() -> i32 {\n             let g: Get = pick(true);\n             return g.get();\n         }\n",
+        "interface Get { fn get(self) -> i32; }\n         struct A impl Get { v: i32 ;\n pub fn get(self) -> i32 { return self.v; } }\n         struct B impl Get { v: i32 ;\n pub fn get(self) -> i32 { return self.v; } }\n                           fn pick(k: bool) -> Get {\n             if (k) { return A { v: 1 }; }\n             return B { v: 2 };\n         }\n         offer fn main() -> i32 {\n             let g: Get = pick(true);\n             return g.get();\n         }\n",
     );
     assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
     let ir = out.ir_dump();
@@ -220,7 +220,7 @@ fn vtable_dispatch_when_origins_merge() {
 #[test]
 fn for_of_without_a_member_names_the_missing_contract() {
     let ds = diags_of(
-        "struct Count { n: i32 ;\n fn new() -> Self { return Self { n: 0 }; } }\n                  entry fn main() -> i32 {\n             let c = Count::new();\n             for (let v of c) { }\n             return 0;\n         }\n",
+        "struct Count { n: i32 ;\n fn new() -> Self { return Self { n: 0 }; } }\n                  offer fn main() -> i32 {\n             let c = Count::new();\n             for (let v of c) { }\n             return 0;\n         }\n",
     );
     assert!(
         ds.iter()
@@ -234,7 +234,7 @@ fn for_of_without_a_member_names_the_missing_contract() {
 fn self_spells_the_declaring_type() {
     // `-> Self` inside an impl block resolves to the target type
     let out = compile(
-        "struct P { pub x: i32 ;\n\n             fn new(x: i32) -> Self { return Self { x: x }; }\n             fn bump(self) -> Self { return P { x: self.x + 1 }; }\n         }\n                  entry fn main() -> i32 {\n             let p = P::new(1);\n             let q = p.bump();\n             return q.x;\n         }\n",
+        "struct P { pub x: i32 ;\n\n             fn new(x: i32) -> Self { return Self { x: x }; }\n             fn bump(self) -> Self { return P { x: self.x + 1 }; }\n         }\n                  offer fn main() -> i32 {\n             let p = P::new(1);\n             let q = p.bump();\n             return q.x;\n         }\n",
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
 }
@@ -249,7 +249,7 @@ fn reassignment_invalidates_a_stale_origin() {
     // to produce a wrong call). Runtime-checked in rut-cli's e2e
     // (`reassigned_trait_binding_dispatches_as_the_new_type`).
     let out = compiled_module(
-        "interface Get { fn get(self) -> i32; }\n         struct A impl Get { v: i32 ;\n pub fn get(self) -> i32 { return 10; } }\n         struct B impl Get { v: i32 ;\n pub fn get(self) -> i32 { return 20; } }\n                           entry fn main() -> i32 {\n             let w: Get = A { v: 1 };\n             w = B { v: 2 };\n             return w.get();\n         }\n",
+        "interface Get { fn get(self) -> i32; }\n         struct A impl Get { v: i32 ;\n pub fn get(self) -> i32 { return 10; } }\n         struct B impl Get { v: i32 ;\n pub fn get(self) -> i32 { return 20; } }\n                           offer fn main() -> i32 {\n             let w: Get = A { v: 1 };\n             w = B { v: 2 };\n             return w.get();\n         }\n",
     );
     assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
     // whatever call form the origin analysis chose, A's member body must
@@ -296,7 +296,7 @@ fn prim_capability_rides_a_wrapper_and_dispatches_statically() {
     // the wrapped scalar rides inside the ref-repr wrapper
     let src = &format!(
         "{WI}\
-                entry fn main() -> i32 {{\n\
+                offer fn main() -> i32 {{\n\
                     let w: Num = WI::new(5);\n\
                     return w.m();\n\
                 }}\n"
@@ -316,7 +316,7 @@ fn merged_origins_wrapper_and_struct_emit_calli() {
     // call consults the vtable (IR-level — the wrapper fills the same
     // slot as the record)
     let out = compiled_module(
-        "interface Num { fn m(self) -> i32; }\n         struct WI impl Num { inner: i32; \n pub fn new(v: i32) -> Self { return Self { inner: v }; } \n pub fn m(self) -> i32 { return self.inner + 1; } }\n         struct S impl Num { v: i32 ;\n pub fn m(self) -> i32 { return self.v; } }\n                  fn pick(k: bool) -> Num {\n             if (k) { return WI::new(5); }\n             return S { v: 1 };\n         }\n         entry fn main() -> i32 {\n             let w: Num = pick(true);\n             let v = w.m();\n             return 0;\n         }\n",
+        "interface Num { fn m(self) -> i32; }\n         struct WI impl Num { inner: i32; \n pub fn new(v: i32) -> Self { return Self { inner: v }; } \n pub fn m(self) -> i32 { return self.inner + 1; } }\n         struct S impl Num { v: i32 ;\n pub fn m(self) -> i32 { return self.v; } }\n                  fn pick(k: bool) -> Num {\n             if (k) { return WI::new(5); }\n             return S { v: 1 };\n         }\n         offer fn main() -> i32 {\n             let w: Num = pick(true);\n             let v = w.m();\n             return 0;\n         }\n",
     );
     assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
     let ir = out.ir_dump();
@@ -341,7 +341,7 @@ fn dep_manufactures_capability_via_a_wrapper() {
     let out = world(
         "app",
         "use dep::{Tag};\n\
-         entry fn main() -> i32 { return Tag::new(\"s\").m(); }\n",
+         offer fn main() -> i32 { return Tag::new(\"s\").m(); }\n",
         &[(
             "dep",
             "pub struct Tag { inner: str; \n                 pub fn new(v: str) -> Self { return Self { inner: v }; } \n                 pub fn m(self) -> i32 { return 7; }\n             }\n",
@@ -364,7 +364,7 @@ fn struct_vtable_fill_survives_the_link() {
     let out = world(
         "app",
         "use dep::{Num, boxed};\n\
-         entry fn main() -> i32 {\n\
+         offer fn main() -> i32 {\n\
              let w: Num = boxed();\n\
              return w.m();\n\
          }\n",
@@ -431,7 +431,7 @@ fn wrapper_slots_survive_calls_and_vtable_dispatch() {
     // dispatches on the carried type. (The prim-slot shapes this test
     // once pinned died with prim satisfaction — wrappers are the
     // surviving manufacture.)
-    let src = "interface K { fn key(self) -> u64; fn same(self, other: Self) -> bool; }\n               struct KI impl K {\n               \x20   inner: i32;\n               \x20   pub fn new(v: i32) -> Self { return Self { inner: v }; }\n               \x20   pub fn key(self) -> u64 { return (self.inner as u64).wrapping_mul(7); }\n               \x20   pub fn same(self, other: KI) -> bool { return self.inner == other.inner; }\n               }\n               struct KU impl K {\n               \x20   inner: u8;\n               \x20   pub fn new(v: u8) -> Self { return Self { inner: v }; }\n               \x20   pub fn key(self) -> u64 { return self.inner as u64; }\n               \x20   pub fn same(self, other: KU) -> bool { return self.inner == other.inner; }\n               }\n               fn probe(k: K, h: u64) -> bool {\n               \x20   return k.key() == h && k.same(k);\n               }\n               fn pick(k: bool) -> K {\n               \x20   if (k) { return KI::new(5); }\n               \x20   return KU::new(9u8);\n               }\n               entry fn main() -> i32 {\n               \x20   let w: K = KI::new(5);\n               \x20   if (!probe(w, 35)) { return -1; }\n               \x20   let v: K = pick(true);\n               \x20   if (!v.same(v)) { return -2; }\n               \x20   if (v.key() != 35) { return -3; }\n               \x20   return 5;\n               }\n";
+    let src = "interface K { fn key(self) -> u64; fn same(self, other: Self) -> bool; }\n               struct KI impl K {\n               \x20   inner: i32;\n               \x20   pub fn new(v: i32) -> Self { return Self { inner: v }; }\n               \x20   pub fn key(self) -> u64 { return (self.inner as u64).wrapping_mul(7); }\n               \x20   pub fn same(self, other: KI) -> bool { return self.inner == other.inner; }\n               }\n               struct KU impl K {\n               \x20   inner: u8;\n               \x20   pub fn new(v: u8) -> Self { return Self { inner: v }; }\n               \x20   pub fn key(self) -> u64 { return self.inner as u64; }\n               \x20   pub fn same(self, other: KU) -> bool { return self.inner == other.inner; }\n               }\n               fn probe(k: K, h: u64) -> bool {\n               \x20   return k.key() == h && k.same(k);\n               }\n               fn pick(k: bool) -> K {\n               \x20   if (k) { return KI::new(5); }\n               \x20   return KU::new(9u8);\n               }\n               offer fn main() -> i32 {\n               \x20   let w: K = KI::new(5);\n               \x20   if (!probe(w, 35)) { return -1; }\n               \x20   let v: K = pick(true);\n               \x20   if (!v.same(v)) { return -2; }\n               \x20   if (v.key() != 35) { return -3; }\n               \x20   return 5;\n               }\n";
     assert_eq!(run_main(src), 5);
 }
 
@@ -456,7 +456,7 @@ fn pub_struct_methods_cross_private_ones_stay_home() {
     let pub_only = world(
         "app",
         "use counter::{Counter, fresh, peek};\n\
-         entry fn main() -> i32 {\n\
+         offer fn main() -> i32 {\n\
          \x20   let c = fresh().bump();\n\
          \x20   if (peek(c) != 1) { return -1; }\n\
          \x20   return 0;\n\
@@ -474,7 +474,7 @@ fn pub_struct_methods_cross_private_ones_stay_home() {
     let private = world(
         "app",
         "use counter::{fresh};\n\
-         entry fn main() -> i32 {\n\
+         offer fn main() -> i32 {\n\
          \x20   let c = fresh();\n\
          \x20   return c.secret();\n\
          }\n",
@@ -504,14 +504,14 @@ fn run_main_src(p: rut_ir::program::Program) -> i32 {
 #[test]
 fn engine_contract_hints_spell_the_body_form() {
     let ds =
-        diags_of("fn f(x: Iterable) -> i32 { return 0; }\nentry fn main() -> i32 { return 0; }\n");
+        diags_of("fn f(x: Iterable) -> i32 { return 0; }\noffer fn main() -> i32 { return 0; }\n");
     assert!(
         ds.iter()
             .any(|d| d.contains("`Iterable` is gone") && d.contains("takes a sequence")),
         "the Iterable hint names the sequence law: {ds:?}"
     );
     let ds =
-        diags_of("fn f(x: Disposal) -> i32 { return 0; }\nentry fn main() -> i32 { return 0; }\n");
+        diags_of("fn f(x: Disposal) -> i32 { return 0; }\noffer fn main() -> i32 { return 0; }\n");
     assert!(
         ds.iter()
             .any(|d| d.contains("[disposal]") && d.contains("struct T") && !d.contains("impl T")),
@@ -527,7 +527,7 @@ fn one_field_struct_body_method_runs() {
          \x20   fn doubled(self) -> Meters { return Meters::new(self.inner * 2.0); }\n\
          \x20   fn get(self) -> f64 { return self.inner; }\n\
          }\n\
-         entry fn main() -> i32 {\n\
+         offer fn main() -> i32 {\n\
          \x20   let m = Meters::new(2.0).doubled();\n\
          \x20   if (m.get() == 4.0) { return 1; }\n\
          \x20   return 0;\n\
@@ -548,7 +548,7 @@ struct Box<K requires Hash> {
 }
 ";
     let ok = compile(&format!(
-        "{shape}entry fn main() -> i32 {{\n\
+        "{shape}offer fn main() -> i32 {{\n\
          \x20   let b: Box<Token> = Box::new(Token {{ v: 1 }});\n\
          \x20   return b.slot().hash() as i32;\n\
          }}\n"
@@ -556,7 +556,7 @@ struct Box<K requires Hash> {
     assert!(ok.diags.is_empty(), "{:?}", ok.diags);
 
     let bad = diags_of(&format!(
-        "{shape}entry fn main() -> i32 {{\n\
+        "{shape}offer fn main() -> i32 {{\n\
          \x20   let b: Box<str> = Box::new(\"k\");\n\
          \x20   return 0;\n\
          }}\n"
@@ -573,7 +573,7 @@ fn an_enum_has_no_methods() {
     let ds = diags_of(
         "enum E { A, B }\n\
          fn pick() -> E { return E::A; }\n\
-         entry fn main() -> i32 { return E::default(); }\n",
+         offer fn main() -> i32 { return E::default(); }\n",
     );
     assert!(
         ds.iter()

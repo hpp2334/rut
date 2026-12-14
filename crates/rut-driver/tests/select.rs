@@ -143,7 +143,7 @@ async fn raced(log: opaque) -> nil {
     }
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let log = create_logger("t");
     launch_future(raced(log));
 }
@@ -179,7 +179,7 @@ async fn fetch_or_timeout(log: opaque) -> nil {
     }
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let log = create_logger("t");
     launch_future(fetch_or_timeout(log));
 }
@@ -225,7 +225,7 @@ async fn raced(log: opaque) -> nil {
     logger_log(log, 2, "raced done");
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let log = create_logger("t");
     launch_future(raced(log));
 }
@@ -295,7 +295,7 @@ async fn raced(log: opaque) -> nil {
     }
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let log = create_logger("t");
     launch_future(raced(log));
 }
@@ -341,7 +341,7 @@ async fn raced(log: opaque) -> nil {
     }
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let log = create_logger("t");
     launch_future(raced(log));
 }
@@ -388,7 +388,7 @@ async fn raced(log: opaque) -> nil {
     logger_log(log, 2, f"winner {i}:{v}");
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let log = create_logger("t");
     launch_future(raced(log));
 }
@@ -438,7 +438,7 @@ async fn settle_later(log: opaque, done: Completer<str>) -> nil {
     logger_log(log, 2, f"resolve {first} then {second}");
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let log = create_logger("t");
     let (f, done) = completer<str>();
     launch_future(waiter(log, f));
@@ -468,7 +468,7 @@ async fn waiter(log: opaque, f: Future<u32>, done: Completer<u32>) -> nil {
     logger_log(log, 2, f"answer {v}");
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let log = create_logger("t");
     let (f, done) = completer<u32>();
     launch_future(waiter(log, f, done));
@@ -510,7 +510,7 @@ async fn fetch_or_timeout(log: opaque) -> nil {
     }
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let log = create_logger("t");
     launch_future(fetch_or_timeout(log));
 }
@@ -546,7 +546,7 @@ async fn waiter(f: Future<str>, done: Completer<str>) -> nil {
     let _ = v;
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     launch_future(raced());
     let (f, done) = completer<str>();
     launch_future(waiter(f, done));

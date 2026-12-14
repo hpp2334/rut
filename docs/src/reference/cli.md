@@ -16,7 +16,7 @@ checkout, or a plain `cargo build --release`
 ([installation](../quick-start/installation.md)).
 
 ```sh
-rut run [<dir | mod.zip>] [--entry <fn>] [--fuel N]
+rut run [<dir | mod.zip>] [--offer <fn>] [--fuel N]
 rut new <dir>
 rut install [<dir>] [--locked]
 rut fmt <file.rut | dir> [--check]
@@ -64,7 +64,7 @@ Flags and defaults:
 
 | item | behavior |
 |---|---|
-| `--entry <fn>` | name the `entry fn` to run. Without the flag: exactly one `entry fn` runs the program; several refuse to guess (exit 1, naming the set); none reports `no `entry fn` — nothing to run` — a library shape compiles clean, the designation is where the run stops. A named fn that is not an entry is a loud error |
+| `--offer <fn>` | name the `offer fn` to run. Without the flag: exactly one `offer fn` runs the program; several refuse to guess (exit 1, naming the set); none reports `no `offer fn` — nothing to run` — a library shape compiles clean, the designation is where the run stops. A named fn that is not an offer fn is a loud error |
 | `--fuel N` | cap the op budget per turn. Fuel is opt-in: without the flag the run is uncapped; a missing or unparsable value is a loud error (exit 2) — no silent default |
 | heap limit | fixed at 64 MiB, charged at every heap allocation |
 | interrupts | no interrupt lane: `interrupt_every` is construct-time config that gates nothing today — a runaway program is bounded by the opt-in fuel budget (the per-op tick), never preempted |
@@ -78,11 +78,11 @@ Bodies bound by `run` (each rides the chain as a `.host(..)` binding):
 | `strbuild::pkg()` | the string-builder rows |
 | `http::pkg()` | the std HTTP lanes |
 
-Execution: the **designated entry fn** is called once with no
-arguments and a `()` expectation — an entry fn that declares parameters
+Execution: the **designated offer fn** is called once with no
+arguments and a `()` expectation — an offer fn that declares parameters
 or a result arrow traps at the boundary instead of running. There is no
-`main` convention: the entry's name is whatever it declares, and
-without `--entry` exactly one `entry fn` must exist. Then the async
+`main` convention: the offer fn's name is whatever it declares, and
+without `--offer` exactly one `offer fn` must exist. Then the async
 driving loop runs — drain the ready queue, advance the virtual clock to
 the next timer deadline, repeat until no frames and no pending work
 remain. The loop is capped, so a program that never idles fails loudly
@@ -165,7 +165,7 @@ The three created files, for `rut new hello` — all verbatim:
 // hello/src/mod.rut
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("hello");
     let name = "rut";
     log.info(f"hello, {name}!");
@@ -360,7 +360,7 @@ The file extension selects the parser mode:
 
 | file | mode | `run` | `fmt` | `dump` |
 |---|---|---|---|---|
-| `*.rut` | implementation | the package's designated `entry fn` (a loose file is refused) | formats implementation files | AST + IR of the module |
+| `*.rut` | implementation | the package's designated `offer fn` (a loose file is refused) | formats implementation files | AST + IR of the module |
 | `*.d.rut` | declaration | refused (exit 2) | formats the surface | the surface's AST + IR |
 
 ## Exit codes

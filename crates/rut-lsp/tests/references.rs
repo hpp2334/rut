@@ -140,7 +140,7 @@ fn scope_exit_never_leaks_a_use() {
 #[test]
 fn fn_refs_cover_calls_and_the_decl_toggle() {
     let mut s = S::boot();
-    let src = "fn make() -> i32 {\n    return 1;\n}\nentry fn main() -> i32 {\n    let a = make();\n    let b = make();\n    return a + b;\n}\n";
+    let src = "fn make() -> i32 {\n    return 1;\n}\noffer fn main() -> i32 {\n    let a = make();\n    let b = make();\n    return a + b;\n}\n";
     let uri = "file:///t/main.rut";
     let call1 = byte_of(src, "= make();", 1) + 2;
     let call2 = byte_of(src, "= make();", 2) + 2;
@@ -348,7 +348,7 @@ fn sibling_duplicates_scope_the_reference_set() {
     let mut s = S::boot();
     s.index_file("file:///t/a.rut", "fn helper() -> i32 { return 1; }\n");
     let src =
-        "fn helper() -> i32 { return 2; }\nentry fn main() -> nil {\n    let x = helper();\n}\n";
+        "fn helper() -> i32 { return 2; }\noffer fn main() -> nil {\n    let x = helper();\n}\n";
     let uri = "file:///t/main.rut";
     let hits = s.refs_in(uri, src, "fn helper()", 1, 3, true);
     let mut offs = ref_offsets(src, uri, &hits);
@@ -372,10 +372,10 @@ fn sibling_duplicates_scope_the_reference_set() {
 #[test]
 fn misses_stay_empty() {
     let mut s = S::boot();
-    let src = "entry fn main() -> nil {\n}\n";
+    let src = "offer fn main() -> nil {\n}\n";
     let hits = s.refs_at("file:///t/main.rut", src, "fn", 1, true);
     assert!(hits.is_empty(), "keywords have no references: {hits:?}");
-    let src = "entry fn main() -> nil {\n    let x = mystery();\n}\n";
+    let src = "offer fn main() -> nil {\n    let x = mystery();\n}\n";
     let hits = s.refs_at("file:///t/main.rut", src, "mystery", 1, true);
     assert!(hits.is_empty(), "unknown names too: {hits:?}");
 }
@@ -396,7 +396,7 @@ fn qualified_paths_reference_through_the_module_lane() {
         "layout",
         layout_src,
     );
-    let one = "mod layout;\nentry fn main() -> i32 { return layout::span(); }\n";
+    let one = "mod layout;\noffer fn main() -> i32 { return layout::span(); }\n";
     let uri = "file:///ws/pkg/src/mod.rut";
     s.index_mod_at(uri, "pkg", "", one);
     let hits = s.refs_in(uri, one, "layout::span()", 1, 9, false);
@@ -436,7 +436,7 @@ fn qualified_leaves_never_leak_through_use_rows() {
         "layout",
         "use helper::{ two };\npub fn span() -> i32 { return 1; }\n",
     );
-    let doc = "mod layout;\nentry fn main() -> i32 { return layout::two(); }\n";
+    let doc = "mod layout;\noffer fn main() -> i32 { return layout::two(); }\n";
     let uri = "file:///ws/pkg/src/mod.rut";
     s.index_mod_at(uri, "pkg", "", doc);
     let hits = s.refs_in(uri, doc, "layout::two()", 1, 9, true);
@@ -466,7 +466,7 @@ fn cross_package_module_consts_have_no_references() {
         "math",
         "pub const PI2: f64 = 6.28;\npub fn half() -> f64 { return 1.0; }\n",
     );
-    let doc = "entry fn main() -> f64 {\n    return calc::math::PI2;\n}\n";
+    let doc = "offer fn main() -> f64 {\n    return calc::math::PI2;\n}\n";
     let uri = "file:///t/main.rut";
     let hits = s.refs_in(uri, doc, "calc::math::PI2", 1, 13, true);
     assert!(
@@ -636,7 +636,7 @@ both_uri_shapes! {
         let mut s = S::boot();
         s.index_mod_at(WIDGET_URI, "gadgets", "", WIDGET_SRC);
         let uri = "file:///t/main.rut";
-        let src = "use gadgets::{ Widget };\nentry fn main() -> nil {\n    let w = Widget { id: 1 };\n}\n";
+        let src = "use gadgets::{ Widget };\noffer fn main() -> nil {\n    let w = Widget { id: 1 };\n}\n";
         let hits = s.refs_in(uri, src, "use gadgets", 1, 4, true);
         assert_eq!(hits.len(), 1, "{hits:?}");
         assert_eq!(hits[0]["uri"], uri, "{hits:?}");

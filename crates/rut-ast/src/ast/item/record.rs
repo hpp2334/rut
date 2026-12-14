@@ -153,7 +153,7 @@ pub fn item_is_async(modifiers: &[ModifierNode]) -> bool {
 
 /// the item modifier set. Member kinds (`static`/`const`/`marker`)
 /// land on the decls inside type bodies; the item kinds
-/// (`entry`/`host`/`intrinsic`) belong to the module-level item decls
+/// (`offer`/`host`/`intrinsic`) belong to the module-level item decls
 /// and land with them.
 #[derive(Clone, Debug)]
 pub enum ModKind {
@@ -167,8 +167,8 @@ pub enum ModKind {
     Const,
     /// `[disposal]` etc. — the span covers the brackets
     Marker(IdentId),
-    /// `entry fn` — the host-callable declaration surface
-    Entry,
+    /// `offer fn` — the host-callable declaration surface
+    Offer,
     /// `host` — the native linkage (the embedding host package)
     Host,
     /// `intrinsic` — the engine linkage (the engine package's own rows)

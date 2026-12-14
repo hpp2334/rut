@@ -74,7 +74,7 @@ fn open_struct_literal_crosses_the_module_door() {
     let point = "pub struct Point {\n    pub x: i32;\n    pub y: i32;\n}\n";
     let pkg = modpkg(
         "pkg",
-        "mod a;\nuse a::{ Point };\nentry fn main() -> i32 {\n    let p = Point { x: 1, y: 2 };\n    return p.x + p.y;\n}\n",
+        "mod a;\nuse a::{ Point };\noffer fn main() -> i32 {\n    let p = Point { x: 1, y: 2 };\n    return p.x + p.y;\n}\n",
         vec![("a", Vis::Self_, point)],
     );
     let ds = diags(&[pkg], "pkg");
@@ -89,7 +89,7 @@ fn sealed_struct_literal_names_the_invisible_field() {
     let point = "pub struct Point {\n    pub x: i32;\n    pub y: i32;\n    _sealed: nil;\n}\n";
     let pkg = modpkg(
         "pkg",
-        "mod a;\nuse a::{ Point };\nentry fn main() -> i32 {\n    let p = Point { x: 1, y: 2 };\n    return p.x + p.y;\n}\n",
+        "mod a;\nuse a::{ Point };\noffer fn main() -> i32 {\n    let p = Point { x: 1, y: 2 };\n    return p.x + p.y;\n}\n",
         vec![("a", Vis::Self_, point)],
     );
     let ds = diags(&[pkg], "pkg");
@@ -114,7 +114,7 @@ fn private_defaulted_field_still_seals() {
     let point = "pub struct Point {\n    pub x: i32;\n    _sealed: nil = nil;\n}\n";
     let pkg = modpkg(
         "pkg",
-        "mod a;\nuse a::{ Point };\nentry fn main() -> i32 {\n    let p = Point { x: 1 };\n    return p.x;\n}\n",
+        "mod a;\nuse a::{ Point };\noffer fn main() -> i32 {\n    let p = Point { x: 1 };\n    return p.x;\n}\n",
         vec![("a", Vis::Self_, point)],
     );
     let ds = diags(&[pkg], "pkg");
@@ -131,7 +131,7 @@ fn pkg_visibility_opens_in_package_and_seals_across_it() {
     let point = "pub struct Point {\n    pub x: i32;\n    pub(pkg) y: i32;\n}\n";
     let same = modpkg(
         "pkg",
-        "mod a;\nuse a::{ Point };\nentry fn main() -> i32 {\n    let p = Point { x: 1, y: 2 };\n    return p.x + p.y;\n}\n",
+        "mod a;\nuse a::{ Point };\noffer fn main() -> i32 {\n    let p = Point { x: 1, y: 2 };\n    return p.x + p.y;\n}\n",
         vec![("a", Vis::Self_, point)],
     );
     let ds = diags(&[same], "pkg");
@@ -139,12 +139,12 @@ fn pkg_visibility_opens_in_package_and_seals_across_it() {
 
     let dep = modpkg(
         "dep",
-        "pub mod a;\nentry fn main() -> i32 { return 0; }\n",
+        "pub mod a;\noffer fn main() -> i32 { return 0; }\n",
         vec![("a", Vis::Pub, point)],
     );
     let app = modpkg(
         "app",
-        "use dep::a::{ Point };\nentry fn main() -> i32 {\n    let p = Point { x: 1, y: 2 };\n    return p.x + p.y;\n}\n",
+        "use dep::a::{ Point };\noffer fn main() -> i32 {\n    let p = Point { x: 1, y: 2 };\n    return p.x + p.y;\n}\n",
         vec![],
     );
     let ds = diags(&[dep, app], "app");
@@ -160,7 +160,7 @@ fn pkg_visibility_opens_in_package_and_seals_across_it() {
 fn empty_struct_literal_is_open() {
     let pkg = modpkg(
         "pkg",
-        "mod a;\nuse a::{ Marker };\nentry fn main() -> i32 {\n    let _m = Marker { };\n    return 0;\n}\n",
+        "mod a;\nuse a::{ Marker };\noffer fn main() -> i32 {\n    let _m = Marker { };\n    return 0;\n}\n",
         vec![("a", Vis::Self_, "pub struct Marker { }\n")],
     );
     let ds = diags(&[pkg], "pkg");
@@ -173,7 +173,7 @@ fn empty_struct_literal_is_open() {
 fn used_generic_literal_follows_the_field_rows() {
     let open = modpkg(
         "pkg",
-        "mod a;\nuse a::{ Box };\nentry fn main() -> i32 {\n    let b: Box<i32> = Box { v: 7 };\n    return b.v;\n}\n",
+        "mod a;\nuse a::{ Box };\noffer fn main() -> i32 {\n    let b: Box<i32> = Box { v: 7 };\n    return b.v;\n}\n",
         vec![("a", Vis::Self_, "pub struct Box<T> { pub v: T; }\n")],
     );
     let ds = diags(&[open], "pkg");
@@ -184,7 +184,7 @@ fn used_generic_literal_follows_the_field_rows() {
 
     let sealed = modpkg(
         "pkg",
-        "mod a;\nuse a::{ Box };\nentry fn main() -> i32 {\n    let b: Box<i32> = Box { v: 7 };\n    return 0;\n}\n",
+        "mod a;\nuse a::{ Box };\noffer fn main() -> i32 {\n    let b: Box<i32> = Box { v: 7 };\n    return 0;\n}\n",
         vec![("a", Vis::Self_, "pub struct Box<T> { v: T; }\n")],
     );
     let ds = diags(&[sealed], "pkg");
@@ -199,7 +199,7 @@ fn used_generic_literal_follows_the_field_rows() {
 #[test]
 fn covered_after_visible() {
     let ds = compile(
-        "struct P { pub a: i32; pub b: str; }\nentry fn main() -> i32 {\n    let p = P { a: 1 };\n    return p.a;\n}\n",
+        "struct P { pub a: i32; pub b: str; }\noffer fn main() -> i32 {\n    let p = P { a: 1 };\n    return p.a;\n}\n",
     );
     assert!(
         ds.iter()
@@ -242,7 +242,7 @@ fn host_struct_row_is_parse_only() {
 fn self_in_a_field_type_resolves_to_the_declaring_class() {
     let ds = compile(
         "struct Node { pub v: i32; pub next: ?Self; }\n\
-         entry fn main() -> i32 {\n\
+         offer fn main() -> i32 {\n\
              let n = Node { v: 1, next: nil };\n\
              let m = Node { v: 2, next: n };\n\
              return m.next!.v;\n\
@@ -257,7 +257,7 @@ fn self_in_a_field_type_resolves_to_the_declaring_class() {
 fn self_in_a_generic_field_resolves_to_the_instantiation() {
     let ds = compile(
         "struct Link<T> { pub v: T; pub next: ?Self; }\n\
-         entry fn main() -> i32 {\n\
+         offer fn main() -> i32 {\n\
              let a: Link<i32> = Link { v: 1, next: nil };\n\
              let b: Link<i32> = Link { v: 2, next: a };\n\
              return b.next!.v;\n\
@@ -274,7 +274,7 @@ fn same_package_child_module_defaults_are_carried() {
     let style = "pub struct Style {\n    pub color: u32 = 7;\n    pub width: f32 = 1;\n}\n";
     let pkg = modpkg(
         "pkg",
-        "mod a;\nuse a::{ Style };\nentry fn main() -> i32 {\n    let s = Style { };\n    return s.color as i32;\n}\n",
+        "mod a;\nuse a::{ Style };\noffer fn main() -> i32 {\n    let s = Style { };\n    return s.color as i32;\n}\n",
         vec![("a", Vis::Self_, style)],
     );
     let ds = diags(&[pkg], "pkg");
@@ -293,7 +293,7 @@ fn cross_package_literal_needs_every_field() {
     let dep = modpkg("dep", "pub mod a;\n", vec![("a", Vis::Pub, style)]);
     let app = modpkg(
         "app",
-        "use dep::a::{ Style };\nentry fn main() -> i32 {\n    let s = Style { };\n    return 0;\n}\n",
+        "use dep::a::{ Style };\noffer fn main() -> i32 {\n    let s = Style { };\n    return 0;\n}\n",
         vec![],
     );
     let ds = diags(&[dep, app], "app");

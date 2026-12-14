@@ -21,7 +21,7 @@ fn stage(entries: &[(&str, &str)]) -> Vec<(String, Vec<u8>)> {
 fn round_trip_and_determinism() {
     let entries = stage(&[
         ("rut.jsonc", "{\"name\": \"app\"}"),
-        ("src/mod.rut", "entry fn main() {}\n"),
+        ("src/mod.rut", "offer fn main() {}\n"),
         ("src/util/mod.rut", "pub fn one() -> i64 { return 1; }\n"),
         ("deps/gen@e3b0c44298fc1c14/rut.jsonc", "{\"name\": \"gen\"}"),
         ("deps/gen@e3b0c44298fc1c14/src/mod.rut", "pub fn bag() {}\n"),
@@ -53,7 +53,7 @@ fn deflate_reads_back() {
         w.start_file("rut.jsonc", opts).unwrap();
         w.write_all(b"{\"name\": \"app\"}").unwrap();
         w.start_file("src/mod.rut", opts).unwrap();
-        w.write_all(b"entry fn main() {}\n").unwrap();
+        w.write_all(b"offer fn main() {}\n").unwrap();
         w.finish().unwrap();
     }
     let parsed = read_srczip(&buf.into_inner()).unwrap();

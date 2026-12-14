@@ -858,7 +858,7 @@ async fn stream_first(url: str) -> nil {
     out(f"late-body={b.len()}");
 }
 
-entry fn boot_oneshot(url: str) -> nil {
+offer fn boot_oneshot(url: str) -> nil {
     launch_future(body_first(url));
     launch_future(stream_first(url));
 }

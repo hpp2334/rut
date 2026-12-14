@@ -71,7 +71,7 @@ fn omitted_field_without_an_initializer_diagnoses() {
     // value — the literal must cover it or the field must declare an
     // initializer
     let msg = one_diag(
-        "struct P { pub a: i32; pub b: str; }\n         entry fn main() -> i32 {\n             let p = P { a: 1 };\n             return p.a;\n         }\n",
+        "struct P { pub a: i32; pub b: str; }\n         offer fn main() -> i32 {\n             let p = P { a: 1 };\n             return p.a;\n         }\n",
     );
     assert!(
         msg.contains("missing field `b` in the `P` literal (the every-field-covered law)"),
@@ -86,7 +86,7 @@ fn missing_struct_literal_field_names_the_field_and_type() {
     // field and the literal's type
     let msg = one_diag(
         "struct Tagged { x: i32; tag: str; }\n\
-         entry fn main() -> i32 {\n\
+         offer fn main() -> i32 {\n\
              let t = Tagged { x: 1 };\n\
              return t.x;\n\
          }\n",
@@ -102,7 +102,7 @@ fn omitted_field_with_a_declared_initializer_takes_it() {
     // the legal omission: the field's initializer covers it — `p.b`
     // observes `"hi"`, not the zero string
     let n = run_main(
-        "struct P { pub a: i32; pub b: str = \"hi\"; }\n         entry fn main() -> i32 {\n             let p = P { a: 1 };\n             if (p.b == \"hi\") { return p.a + 10; }\n             return -1;\n         }\n",
+        "struct P { pub a: i32; pub b: str = \"hi\"; }\n         offer fn main() -> i32 {\n             let p = P { a: 1 };\n             if (p.b == \"hi\") { return p.a + 10; }\n             return -1;\n         }\n",
     );
     assert_eq!(n, 11);
 }
@@ -114,7 +114,7 @@ fn struct_literal_omission_takes_the_declared_initializer() {
     // the initializer's value is what runs
     let n = run_main(
         "struct C { n: i32 = 42; }\n\
-         entry fn main() -> i32 {\n\
+         offer fn main() -> i32 {\n\
              let c = C { };\n\
              return c.n;\n\
          }\n",
@@ -128,7 +128,7 @@ fn struct_literal_omission_takes_the_declared_initializer() {
 fn duplicate_record_literal_field_diagnoses() {
     // last-wins is gone: the second spelling of a field is a duplicate
     let msg = one_diag(
-        "struct P { pub a: i32; }\n         entry fn main() -> i32 {\n             let p = P { a: 1, a: 2 };\n             return p.a;\n         }\n",
+        "struct P { pub a: i32; }\n         offer fn main() -> i32 {\n             let p = P { a: 1, a: 2 };\n             return p.a;\n         }\n",
     );
     assert!(
         msg.contains("duplicate field `a` in the `P` literal"),
@@ -142,7 +142,7 @@ fn duplicate_struct_literal_field_diagnoses() {
     // second spelling too
     let msg = one_diag(
         "struct Dup { a: i32; }\n\
-         entry fn main() -> i32 {\n\
+         offer fn main() -> i32 {\n\
              let d = Dup { a: 1, a: 2 };\n\
              return d.a;\n\
          }\n",
@@ -211,7 +211,7 @@ fn const_field_compound_assign_refuses() {
     let msg = one_diag(
         "struct Counter { pub const step: i32 = 1; pub hits: i32 = 0;\n\
          \x20   pub fn bump(self) -> Self { self.step += 1; return self; } }\n\
-         entry fn main() -> i32 { return 0; }\n",
+         offer fn main() -> i32 { return 0; }\n",
     );
     assert!(
         msg.contains(&format!("cannot reassign `Counter.step` — {MSG}")),
@@ -226,7 +226,7 @@ fn const_field_direct_assign_refuses() {
     let msg = one_diag(
         "struct Counter { pub const step: i32 = 1; pub hits: i32 = 0;\n\
          \x20   pub fn bump(self) -> Self { self.step = 5; return self; } }\n\
-         entry fn main() -> i32 { return 0; }\n",
+         offer fn main() -> i32 { return 0; }\n",
     );
     assert!(
         msg.contains(&format!("cannot reassign `Counter.step` — {MSG}")),
@@ -234,7 +234,7 @@ fn const_field_direct_assign_refuses() {
     );
     let msg = one_diag(
         "struct Counter { pub const step: i32 = 1; pub hits: i32 = 0; }\n\
-         entry fn main() -> i32 {\n\
+         offer fn main() -> i32 {\n\
          \x20   let c = Counter { };\n\
          \x20   c.step = 5;\n\
          \x20   return c.step;\n\
@@ -255,7 +255,7 @@ fn const_field_construction_stays_legal() {
     let n = run_main(
         "struct Counter { pub const step: i32 = 1; pub hits: i32 = 0;\n\
          \x20   pub fn bump(self) -> Self { self.hits += self.step; return self; } }\n\
-         entry fn main() -> i32 {\n\
+         offer fn main() -> i32 {\n\
          \x20   let c = Counter { };\n\
          \x20   c.hits = 10;\n\
          \x20   return c.bump().hits;\n\
@@ -273,7 +273,7 @@ fn const_field_write_through_stays_legal() {
         "struct Log { pub const lines: [str];\n\
          \x20   pub fn add(self, s: str) -> Self { self.lines.push(s); return self; } }\n\
          struct Cells { pub const xs: [i32]; }\n\
-         entry fn main() -> i32 {\n\
+         offer fn main() -> i32 {\n\
          \x20   let log = Log { lines: [] };\n\
          \x20   let log = log.add(\"a\").add(\"b\");\n\
          \x20   let cells = Cells { xs: [1, 2] };\n\
@@ -291,7 +291,7 @@ fn const_field_read_is_ordinary() {
     let n = run_main(
         "struct Counter { pub const step: i32 = 7; pub hits: i32 = 0;\n\
          \x20   pub fn bump(self) -> Self { self.hits += self.step; return self; } }\n\
-         entry fn main() -> i32 {\n\
+         offer fn main() -> i32 {\n\
          \x20   let c = Counter { };\n\
          \x20   return c.bump().hits;\n\
          }\n",
@@ -310,7 +310,7 @@ fn const_field_foreign_package_refuses() {
     );
     let app = modpkg(
         "app",
-        "use dep::a::{ C };\nentry fn main() -> i32 {\n    let c = C { x: 1 };\n    c.x = 2;\n    return c.x;\n}\n",
+        "use dep::a::{ C };\noffer fn main() -> i32 {\n    let c = C { x: 1 };\n    c.x = 2;\n    return c.x;\n}\n",
         vec![],
     );
     let ds = pkg_diags(&[dep, app], "app");
@@ -327,7 +327,7 @@ fn const_field_foreign_package_refuses() {
 fn const_field_generic_instantiation_refuses() {
     let msg = one_diag(
         "struct Box<T> { const inner: T; }\n\
-         entry fn main() -> i32 {\n\
+         offer fn main() -> i32 {\n\
          \x20   let b: Box<i32> = Box { inner: 1 };\n\
          \x20   b.inner = 2;\n\
          \x20   return b.inner;\n\

@@ -72,7 +72,7 @@ fn five() -> i32 {
     5
 }
 
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     five()
 }
 "#,
@@ -91,7 +91,7 @@ fn fact(n: i32) -> i32 {
     if (n <= 1) { 1 } else { n * fact(n - 1) }
 }
 
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     fact(6)
 }
 "#,
@@ -117,7 +117,7 @@ fn bare() -> i32 {
     x
 }
 
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     sum() + bare()
 }
 "#,
@@ -137,7 +137,7 @@ fn make() -> Box2 {
     b
 }
 
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     make().get() + 2
 }
 "#,
@@ -167,7 +167,7 @@ fn mixed(c: bool) -> i32 {
     2
 }
 
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     find([4, 5, 6], 5) + mixed(false)
 }
 "#,
@@ -186,7 +186,7 @@ fn pick(c: bool) -> i32 {
     if (c) { return 1; } else { return 2; }
 }
 
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     pick(true) + pick(false) * 10
 }
 "#,
@@ -205,7 +205,7 @@ fn f(c: bool) -> i32 {
     else { 20 }
 }
 
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     f(true) + f(false)
 }
 "#,
@@ -224,7 +224,7 @@ fn grade(n: i32) -> i32 {
     else { 2 }
 }
 
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     grade(95) * 100 + grade(85) * 10 + grade(50)
 }
 "#,
@@ -237,7 +237,7 @@ fn lambda_block_tail_answers() {
     // 9 — the lambda BLOCK form's tail is the lambda's answer
     let v = run_main(
         r#"
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let g: fn() -> i32 = fn () -> i32 { 41 };
     g() + 1
 }
@@ -256,7 +256,7 @@ fn five() -> i32 {
     5
 }
 
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     five() + five()
 }
 "#,
@@ -273,7 +273,7 @@ fn capture_inside_tail_stays_linked() {
         r#"
 struct Box2 { inner: i32; pub fn new(v: i32) -> Self { return Self { inner: v }; } pub fn get(self) -> i32 { return self.inner; } }
 
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let b = Box2::new(40);
     let f = fn () -> i32 { b.get() + 2 };
     f()
@@ -292,7 +292,7 @@ fn captured_and_reassigned_binding_promotes_through_tail() {
         r#"
 struct Box2 { inner: i32; pub fn new(v: i32) -> Self { return Self { inner: v }; } pub fn get(self) -> i32 { return self.inner; } }
 
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let b = Box2::new(1);
     let f = fn () -> i32 { b.get() };
     b = Box2::new(2);
@@ -309,7 +309,7 @@ fn when_block_arms_produce_values() {
     // unify under the same law
     let v = run_main(
         r#"
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let x = 1;
     let w = when (x) {
         0 -> { 10 },
@@ -333,7 +333,7 @@ fn when_arm_block_locals_die_before_the_value_lands() {
     // out of the dying scope (the register-lifetime law in arm blocks)
     let v = run_main(
         r#"
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let x = 0;
     let w = when (x) {
         0 -> { let t = 40; t },
@@ -354,7 +354,7 @@ fn when_nil_arm_blocks_stay_statement_blocks() {
         r#"
 struct Cell { total: i32 = 0; }
 
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let c = Cell { };
     let total = 0;
     when (true) {
@@ -379,7 +379,7 @@ fn f() -> i32 {
     "s"
 }
 
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     f()
 }
 "#,
@@ -397,7 +397,7 @@ fn f() -> nil {
     1
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     f();
 }
 "#,
@@ -414,7 +414,7 @@ fn f(c: bool) -> i32 {
     if (c) { 1 } else { "s" }
 }
 
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     f(true)
 }
 "#,
@@ -433,7 +433,7 @@ fn f(c: bool) -> i32 {
     if (c) { 1 }
 }
 
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     f(true)
 }
 "#,
@@ -446,7 +446,7 @@ entry fn main() -> i32 {
 fn reject_lambda_block_tail_mismatch() {
     let msg = one_diag(
         r#"
-entry fn main() -> nil {
+offer fn main() -> nil {
     let g: fn() -> i32 = fn () -> i32 { "s" };
     let n = g();
 }
@@ -464,7 +464,7 @@ fn f() -> str {
     let x = 1;
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let s = f();
 }
 "#,

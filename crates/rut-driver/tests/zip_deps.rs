@@ -56,7 +56,7 @@ fn host_pkg(dir: &Path, name: &str) {
     );
 }
 
-fn run_entry<R: rut_vm::interp::Ret>(loaded: rut_driver::Bundle, entry: &str) -> R {
+fn run_offer<R: rut_vm::interp::Ret>(loaded: rut_driver::Bundle, offer: &str) -> R {
     let mut program = rut_driver::Bundle::builder().root(loaded.pkg_name());
     for p in loaded.pkgs().iter().cloned() {
         program = program.pkg(p);
@@ -88,7 +88,7 @@ fn run_entry<R: rut_vm::interp::Ret>(loaded: rut_driver::Bundle, entry: &str) ->
         .hosts(rut_vm::interp::HostRegistry::new())
         .build()
         .expect("vm");
-    vm.call::<_, R>(entry, ()).expect("run")
+    vm.call::<_, R>(offer, ()).expect("run")
 }
 
 // ------------------------------------------------------------------
@@ -124,7 +124,7 @@ fn a_source_zip_dep_packs_mounts_and_runs() {
     write(
         &app,
         "src/mod.rut",
-        "use util::{answer};\nentry fn go() -> i64 { return answer(); }\n",
+        "use util::{answer};\noffer fn go() -> i64 { return answer(); }\n",
     );
     let zip_sha = rut_driver::EntryMeta::of("util", url, &zip)
         .sha256()
@@ -140,7 +140,7 @@ fn a_source_zip_dep_packs_mounts_and_runs() {
     map.insert(url.to_string(), zip.clone());
     let loaded = load(&app, &Table::from(map).depot()).expect("mount the zip dep");
     assert_eq!(loaded.pkg_name(), "app");
-    let answer: i64 = run_entry(loaded, "go");
+    let answer: i64 = run_offer(loaded, "go");
     assert_eq!(answer, 42);
 }
 
@@ -203,7 +203,7 @@ fn a_packed_zip_embeds_its_path_deps_and_the_consumer_sees_them() {
     write(
         &app,
         "src/mod.rut",
-        "use ink::{tag};\nentry fn go() -> str { return tag(); }\n",
+        "use ink::{tag};\noffer fn go() -> str { return tag(); }\n",
     );
     let zip_sha = rut_driver::EntryMeta::of("ink", url, &zip)
         .sha256()
@@ -218,7 +218,7 @@ fn a_packed_zip_embeds_its_path_deps_and_the_consumer_sees_them() {
     let mut map = BTreeMap::new();
     map.insert(url.to_string(), zip.clone());
     let loaded = load(&app, &Table::from(map).depot()).expect("mount");
-    let tag: String = run_entry(loaded, "go");
+    let tag: String = run_offer(loaded, "go");
     assert_eq!(tag, "ink");
 }
 
@@ -254,7 +254,7 @@ fn a_stale_pin_misses_at_the_depot_door() {
     write(
         &app,
         "src/mod.rut",
-        "entry fn main() -> i64 { return 1; }\n",
+        "offer fn main() -> i64 { return 1; }\n",
     );
     write(
         &app,

@@ -29,7 +29,7 @@ fn write(dir: &Path, rel: &str, text: &str) {
     std::fs::write(p, text).unwrap();
 }
 
-const ROOT: &str = "pub mod m;\nuse m::a::b::{ bf };\nentry fn main() -> i32 { return bf(); }\n";
+const ROOT: &str = "pub mod m;\nuse m::a::b::{ bf };\noffer fn main() -> i32 { return bf(); }\n";
 const CHILD: &str = "pub fn bf() -> i32 { return 1; }\n";
 
 /// The plan's shape: the single-file parent `src/m/a.rut` declaring

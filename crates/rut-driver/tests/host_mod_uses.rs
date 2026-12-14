@@ -95,7 +95,7 @@ fn compile(host: rut_driver::Pkg, src: &str) -> rut_compiler::GraphOutput {
 fn a_qualified_host_use_binds_and_calls() {
     let out = compile(
         myhost(),
-        "use myhost::net::{ connect };\n\nentry fn main() -> i64 {\n    return connect(\"hello\");\n}\n",
+        "use myhost::net::{ connect };\n\noffer fn main() -> i64 {\n    return connect(\"hello\");\n}\n",
     );
     assert!(out.diags.is_empty(), "diags: {:?}", out.diags);
     assert!(out.program.is_some());
@@ -107,7 +107,7 @@ fn a_deep_single_name_spelling_binds() {
     // popped into names by the use grammar
     let out = compile(
         myhost(),
-        "use myhost::net::tls::handshake;\n\nentry fn main() -> i64 {\n    return handshake(7);\n}\n",
+        "use myhost::net::tls::handshake;\n\noffer fn main() -> i64 {\n    return handshake(7);\n}\n",
     );
     assert!(out.diags.is_empty(), "diags: {:?}", out.diags);
 }
@@ -127,7 +127,7 @@ fn a_deep_braced_spelling_binds_like_its_unbraced_kin() {
     // the expectation is binding.
     let out = compile(
         myhost(),
-        "use myhost::net::tls::{ handshake };\n\nentry fn main() -> i64 {\n    return handshake(7);\n}\n",
+        "use myhost::net::tls::{ handshake };\n\noffer fn main() -> i64 {\n    return handshake(7);\n}\n",
     );
     assert!(out.diags.is_empty(), "diags: {:?}", out.diags);
     assert!(out.program.is_some());
@@ -138,7 +138,7 @@ fn a_flat_root_row_binds_unchanged() {
     // phase 1's lane: the flat use of a ROOT row is today's shape
     let out = compile(
         myhost(),
-        "use myhost::{ legacy_ping };\n\nentry fn main() -> nil {\n    let _ = legacy_ping();\n}\n",
+        "use myhost::{ legacy_ping };\n\noffer fn main() -> nil {\n    let _ = legacy_ping();\n}\n",
     );
     assert!(out.diags.is_empty(), "diags: {:?}", out.diags);
 }
@@ -152,7 +152,7 @@ fn a_flat_use_never_reaches_into_the_tree() {
     // row lives in `net`, the flat spelling walks no tree)
     let out = compile(
         myhost(),
-        "use myhost::{ connect };\n\nentry fn main() -> nil {\n    let _ = connect(\"x\");\n}\n",
+        "use myhost::{ connect };\n\noffer fn main() -> nil {\n    let _ = connect(\"x\");\n}\n",
     );
     assert!(
         out.diags
@@ -167,7 +167,7 @@ fn a_flat_use_never_reaches_into_the_tree() {
 fn a_wrong_leaf_is_diagnosed_against_the_walked_module() {
     let out = compile(
         myhost(),
-        "use myhost::net::{ nope };\n\nentry fn main() -> nil {}\n",
+        "use myhost::net::{ nope };\n\noffer fn main() -> nil {}\n",
     );
     assert!(
         out.diags.iter().any(|d| d
@@ -181,7 +181,7 @@ fn a_wrong_leaf_is_diagnosed_against_the_walked_module() {
     // the root-relative `net/tls`, names the module for both spellings)
     let out = compile(
         myhost(),
-        "use myhost::net::tls::{ nope };\n\nentry fn main() -> nil {}\n",
+        "use myhost::net::tls::{ nope };\n\noffer fn main() -> nil {}\n",
     );
     assert!(
         out.diags.iter().any(|d| d
@@ -192,7 +192,7 @@ fn a_wrong_leaf_is_diagnosed_against_the_walked_module() {
     );
     let out = compile(
         myhost(),
-        "use myhost::net::tls::nope;\n\nentry fn main() -> nil {}\n",
+        "use myhost::net::tls::nope;\n\noffer fn main() -> nil {}\n",
     );
     assert!(
         out.diags.iter().any(|d| d
@@ -224,7 +224,7 @@ fn a_bare_host_fn_leaf_does_not_cross() {
     };
     let out = compile(
         host,
-        "use myhost::net::{ connect };\n\nentry fn main() -> nil {\n    let _ = connect(\"x\");\n}\n",
+        "use myhost::net::{ connect };\n\noffer fn main() -> nil {\n    let _ = connect(\"x\");\n}\n",
     );
     assert!(
         out.diags
@@ -254,7 +254,7 @@ fn a_bare_mod_edge_is_invisible_from_outside() {
     };
     let out = compile(
         host,
-        "use myhost::net::{ connect };\n\nentry fn main() -> nil {\n    let _ = connect(\"x\");\n}\n",
+        "use myhost::net::{ connect };\n\noffer fn main() -> nil {\n    let _ = connect(\"x\");\n}\n",
     );
     assert!(
         out.diags.iter().any(|d| d
@@ -281,7 +281,7 @@ fn a_qualified_host_call_runs_the_registered_body() {
             // the app DECLARES its use (the myhost host surface)
             rut_driver::Pkg::builder(
                 "app",
-                "use myhost::net::{ connect };\nuse myhost::net::tls::handshake;\nuse myhost::{ legacy_ping };\n\nentry fn main() -> i64 {\n    let _ = legacy_ping();\n    return handshake(connect(\"abc\"));\n}\n",
+                "use myhost::net::{ connect };\nuse myhost::net::tls::handshake;\nuse myhost::{ legacy_ping };\n\noffer fn main() -> i64 {\n    let _ = legacy_ping();\n    return handshake(connect(\"abc\"));\n}\n",
                 rut_driver::Mode::Impl,
             )
             .manifest(rut_driver::Manifest::lib("app", &["myhost"]))
@@ -352,7 +352,7 @@ fn an_async_mod_row_binds_through_the_qualified_spelling() {
         // the app DECLARES its uses (futures + the fixture surface)
         rut_driver::Pkg::builder(
             "app",
-            "use futures::{ launch_future };\nuse fixture::net::{ probe };\n\nasync fn job() -> nil {\n    let n = await probe(\"k\");\n    let _ = n;\n}\n\nentry fn main() -> nil {\n    launch_future(job());\n}\n",
+            "use futures::{ launch_future };\nuse fixture::net::{ probe };\n\nasync fn job() -> nil {\n    let n = await probe(\"k\");\n    let _ = n;\n}\n\noffer fn main() -> nil {\n    launch_future(job());\n}\n",
             rut_driver::Mode::Impl,
         )
         .manifest(rut_driver::Manifest::lib("app", &["fixture", "futures"]))

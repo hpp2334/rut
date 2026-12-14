@@ -15,7 +15,7 @@ both_uri_shapes! {
 #[test]
 fn the_check_lane_compiles_every_open_files_live_text() {
     let mut s = S::boot();
-    let root = "mod util;\nuse app::util::{ f };\nentry fn main() -> nil {\n    let x: i32 = f();\n}\n";
+    let root = "mod util;\nuse app::util::{ f };\noffer fn main() -> nil {\n    let x: i32 = f();\n}\n";
     let disk = "pub fn f() -> i32 { return 1; }\n";
     let live = "pub fn f() -> str { return \"s\"; }\n";
     let (ru, cu) = ("file:///ws/app/mod.rut", "file:///ws/app/util/mod.rut");
@@ -46,7 +46,7 @@ fn a_named_push_is_checked_at_the_package_root() {
     // at the package root `""` — the shape a walk-mounted entry file
     // already has.
     let root = "file:///ws/pkg/mod.rut";
-    let root_src = "mod kid;\nentry fn main() -> nil {\n    let x: i32 = kid::one();\n}\n";
+    let root_src = "mod kid;\noffer fn main() -> nil {\n    let x: i32 = kid::one();\n}\n";
     let mut s = S::boot();
     s.index_mod_at("file:///ws/pkg/kid/mod.rut", "pkg", "kid", "pub fn one() -> i32 { return 1; }\n");
     s.index_file_as(root, root_src, Some("pkg"));
@@ -54,12 +54,12 @@ fn a_named_push_is_checked_at_the_package_root() {
     assert!(d.is_empty(), "{d:?}"); // the root's `mod kid;` resolves: the file sits at ""
     // the named push turns the check lane on: a type mismatch publishes
     // (the parse-only lane would stay silent)
-    let bad = "mod kid;\nentry fn main() -> nil {\n    let x: i32 = kid::one();\n    let y: i32 = \"s\";\n}\n";
+    let bad = "mod kid;\noffer fn main() -> nil {\n    let x: i32 = kid::one();\n    let y: i32 = \"s\";\n}\n";
     let d = s.analyze(root, bad)["diags"].as_array().unwrap().clone();
     assert_eq!(d.len(), 1, "{d:?}");
     assert!(d[0]["message"].as_str().unwrap().contains("but the initializer is `str`"), "{d:?}");
     // a parse diagnostic still publishes on the same lane
-    let broken = "mod kid;\nentry fn main() -> nil {\n    let x: i32 = ;\n}\n";
+    let broken = "mod kid;\noffer fn main() -> nil {\n    let x: i32 = ;\n}\n";
     let d = s.analyze(root, broken)["diags"].as_array().unwrap().clone();
     assert!(!d.is_empty(), "the named push publishes its parse diagnostics");
 }
@@ -69,8 +69,8 @@ const A_LIB: &str = "file:///ws/a/lib.rut";
 const A_DISK: &str = "pub fn make() -> i32 { return 1; }\n";
 const A_LIVE: &str =
     "\n\npub fn make() -> str { return \"s\"; }\npub fn extra() -> i32 { return 2; }\n";
-const USE_MAKE: &str = "use a::{ make };\nentry fn main() -> nil {\n    let x = make();\n}\n";
-const USE_EXTRA: &str = "use a::{ extra };\nentry fn main() -> nil {\n    let x = extra();\n}\n";
+const USE_MAKE: &str = "use a::{ make };\noffer fn main() -> nil {\n    let x = make();\n}\n";
+const USE_EXTRA: &str = "use a::{ extra };\noffer fn main() -> nil {\n    let x = extra();\n}\n";
 
 both_uri_shapes! {
 #[test]
@@ -121,7 +121,7 @@ both_uri_shapes! {
 fn body_over_decl_applies_to_unstamped_surfaces_too() {
     let surface = "pub host fn make() -> i32;\n";
     let body = "pub fn make() -> i32 { return 1; }\n";
-    let src = "use pkg::{ make };\nentry fn main() -> nil {\n    let x = make();\n}\n";
+    let src = "use pkg::{ make };\noffer fn main() -> nil {\n    let x = make();\n}\n";
     let uri = "file:///t/main.rut";
     let mut s = S::boot();
     s.index_file_as("file:///deps/pkg/pkg.d.rut", surface, Some("pkg"));
@@ -169,7 +169,7 @@ both_uri_shapes! {
 #[test]
 fn definition_on_a_middle_path_segment_opens_the_module() {
     let mut s = S::boot();
-    let doc = "mod layout;\nentry fn main() -> i32 { return layout::span(); }\n";
+    let doc = "mod layout;\noffer fn main() -> i32 { return layout::span(); }\n";
     let uri = "file:///ws/app/mod.rut";
     s.index_mod_at("file:///ws/app/layout/mod.rut", "app", "layout", "pub fn span() -> i32 { return 1; }\n");
     let md = markdown(s.hover_in(uri, doc, "layout::span", 1, 2));
@@ -195,13 +195,13 @@ fn definition_on_an_unknown_receiver_falls_through_to_the_name_lanes() {
     // the receiver must resolve to nothing — since the numerics
     // re-spell an i32 receiver RESOLVES (the width declares a body),
     // and a resolved receiver is final: no fall-through
-    let src = "fn bump() -> i32 { return 1; }\nentry fn main() -> i32 {\n    let x = mystery();\n    return x.bump();\n}\n";
+    let src = "fn bump() -> i32 { return 1; }\noffer fn main() -> i32 {\n    let x = mystery();\n    return x.bump();\n}\n";
     let hits = s.def_in(uri, src, "x.bump", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(pos_pair(&hits[0]["range"]["start"]), (0, 3), "{hits:?}");
     // the resolved receiver is final — `bump` is no member of i32 and
     // the bare-name lanes never leak past it
-    let src = "fn bump() -> i32 { return 1; }\nentry fn main() -> i32 {\n    let x = 1;\n    return x.bump();\n}\n";
+    let src = "fn bump() -> i32 { return 1; }\noffer fn main() -> i32 {\n    let x = 1;\n    return x.bump();\n}\n";
     let hits = s.def_in(uri, src, "x.bump", 1, 2);
     assert!(
         hits.is_empty(),
@@ -230,7 +230,7 @@ both_uri_shapes! {
 #[test]
 fn a_flat_packages_own_name_is_not_a_head() {
     let uri = "file:///ws/flat/mod.rut";
-    let doc = "pub fn x() -> i32 { return 1; }\nuse flat::{ x };\nentry fn main() -> nil {\n    let a = x();\n}\n";
+    let doc = "pub fn x() -> i32 { return 1; }\nuse flat::{ x };\noffer fn main() -> nil {\n    let a = x();\n}\n";
     let mut s = S::boot();
     s.index_mod_at(uri, "flat", "", "pub fn x() -> i32 { return 1; }\n");
     // delta 7: the compiler's law wins — a flat package (no `mod` rows
@@ -248,7 +248,7 @@ fn a_flat_packages_own_name_is_not_a_head() {
     // [].) HEAD answered [] here and answers [] after.
     let leaf = s.def_in(uri, doc, "{ x }", 1, 2);
     assert!(leaf.is_empty(), "{leaf:?}");
-    let typing = "pub fn x() -> i32 { return 1; }\nuse flat::\nentry fn main() -> nil {\n}\n";
+    let typing = "pub fn x() -> i32 { return 1; }\nuse flat::\noffer fn main() -> nil {\n}\n";
     let items = s.complete_at(uri, typing, "use flat::", 1);
     // the head the compiler refuses offers nothing — completion's
     // cross use tier included (the one-file mirror of the two-file
@@ -272,7 +272,7 @@ fn a_two_file_flat_packages_leaf_still_resolves() {
     let sibling_uri = "file:///deps/pkg/extra.d.rut";
     let body_uri = "file:///deps/pkg/mod.rut";
     let sibling = "pub fn x() -> i32;\n";
-    let body = "use pkg::{ x };\nentry fn main() -> nil {\n    let a = x();\n}\n";
+    let body = "use pkg::{ x };\noffer fn main() -> nil {\n    let a = x();\n}\n";
     let mut s = S::boot();
     s.index_mod_at(sibling_uri, "pkg", "", sibling);
     s.index_mod_at(body_uri, "pkg", "", body);
@@ -293,7 +293,7 @@ fn a_two_file_flat_packages_leaf_still_resolves() {
     assert!(md.contains("pub fn x() -> i32") && md.contains("extra.d.rut:1"), "{md}");
     // completion after the head: the cross use tier too — a head the
     // compiler refuses offers nothing
-    let typing = "use pkg::\nentry fn main() -> nil {\n}\n";
+    let typing = "use pkg::\noffer fn main() -> nil {\n}\n";
     let items = s.complete_at(body_uri, typing, "use pkg::", 1);
     assert!(labels(&items).is_empty(), "{:?}", labels(&items));
 }
@@ -334,7 +334,7 @@ fn an_open_scratch_file_is_invisible_to_other_documents() {
     // inference window (the call_ty resolution lane — a two-seg
     // `Type::new` path types syntactically and would leak)
     let bsrc = "struct Box2 { n: i32; }\npub fn make() -> Box2 { return Box2 { n: 1 }; }\n";
-    let asrc = "entry fn main() -> nil {\n    let b = make();\n}\n";
+    let asrc = "offer fn main() -> nil {\n    let b = make();\n}\n";
     let mut s = S::boot();
     s.analyze(b, bsrc);
     let md = markdown(s.hover_at(a, asrc, "b =", 1));
@@ -409,7 +409,7 @@ fn reference_scans_resolve_each_file_under_its_own_package_context() {
         "file:///ws/app/x/mod.rut",
         "app",
         "x",
-        "use app::helper::{ two };\nentry fn main() -> i32 {\n    return helper::two();\n}\n",
+        "use app::helper::{ two };\noffer fn main() -> i32 {\n    return helper::two();\n}\n",
     );
     let hits = s.refs_in("file:///ws/app/helper/mod.rut", hsrc, "two", 1, 0, false);
     // stays: delta 9 realized by d9cd1f00 and kept by the one-world store —

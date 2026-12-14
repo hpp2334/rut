@@ -166,7 +166,7 @@ fn a_pattern_tail_answers_the_enum_member() {
 #[test]
 fn type_and_fn_names_jump_to_their_decls() {
     let mut s = S::boot();
-    let src = "struct Circle {\n    r: f64;\n}\nfn make() -> Circle {\n    return Circle::new(1.0);\n}\nentry fn main() -> nil {\n    let c = make();\n    let d = make();\n}\n";
+    let src = "struct Circle {\n    r: f64;\n}\nfn make() -> Circle {\n    return Circle::new(1.0);\n}\noffer fn main() -> nil {\n    let c = make();\n    let d = make();\n}\n";
     // the type token in `Circle::new` → the struct decl ident
     let hits = s.def_at("file:///t/main.rut", src, "Circle::new(1.0)", 1);
     assert_eq!(hits.len(), 1, "{hits:?}");
@@ -253,7 +253,7 @@ fn un_imported_names_answer_nothing() {
     // `use` hint)
     let mut s = S::boot();
     s.index_file(WIDGET_URI, WIDGET_SRC);
-    let src = "entry fn main() -> nil {\n    let w = Widget::new();\n}\n";
+    let src = "offer fn main() -> nil {\n    let w = Widget::new();\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, "= Widget::new();", 1, 2);
     assert!(hits.is_empty(), "an un-imported name is no jump: {hits:?}");
 }
@@ -266,7 +266,7 @@ fn sibling_duplicates_answer_the_file_own_decl() {
     let mut s = S::boot();
     s.index_file("file:///t/a.rut", "fn make() -> i32 { return 1; }\n");
     s.index_file("file:///t/b.rut", "fn make() -> i32 { return 2; }\n");
-    let src = "fn make() -> i32 { return 3; }\nentry fn main() -> nil {\n    let x = make();\n}\n";
+    let src = "fn make() -> i32 { return 3; }\noffer fn main() -> nil {\n    let x = make();\n}\n";
     let uri = "file:///t/main.rut";
     let hits = s.def_in(uri, src, "= make();", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
@@ -288,7 +288,7 @@ fn a_both_files_dep_answers_from_the_body() {
     let body = "pub fn make() -> i32 { return 1; }\n";
     s.index_mod_at("file:///deps/pkg/pkg.d.rut", "pkg", "", surface);
     s.index_mod_at("file:///deps/pkg/mod.rut", "pkg", "", body);
-    let src = "use pkg::{ make };\nentry fn main() -> nil {\n    let x = make();\n}\n";
+    let src = "use pkg::{ make };\noffer fn main() -> nil {\n    let x = make();\n}\n";
     let uri = "file:///t/main.rut";
     // the use leaf: the body's `make`, not the surface's
     let hits = s.def_in(uri, src, "{ make }", 1, 2);
@@ -315,7 +315,7 @@ fn a_decl_only_host_pkg_lands_in_the_surface() {
     let mut s = S::boot();
     let surface = "pub host fn sqrt(x: f64) -> f64;\n";
     s.index_mod_at("file:///deps/calc/calc.d.rut", "calc", "", surface);
-    let src = "use calc::{ sqrt };\nentry fn main() -> nil {\n    let x = sqrt(1.0);\n}\n";
+    let src = "use calc::{ sqrt };\noffer fn main() -> nil {\n    let x = sqrt(1.0);\n}\n";
     let uri = "file:///t/main.rut";
     let hits = s.def_in(uri, src, "{ sqrt }", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
@@ -346,7 +346,7 @@ fn a_mounted_root_beats_the_ambient_surface_twin() {
         "",
         surface,
     );
-    let src = "use ink_host::{ create_logger };\nentry fn main() -> nil {\n    create_logger(\"a\");\n}\n";
+    let src = "use ink_host::{ create_logger };\noffer fn main() -> nil {\n    create_logger(\"a\");\n}\n";
     let uri = "file:///t/main.rut";
     // the pkg head: the MOUNTED surface's file top, never the ambient
     let hits = s.def_in(uri, src, "use ink_host::", 1, 4);
@@ -389,7 +389,7 @@ fn a_ctor_decl_click_answers_itself() {
 #[test]
 fn a_fn_decl_click_answers_itself_despite_a_foreign_twin() {
     let mut s = S::boot();
-    let src = "fn make() -> i32 { return 1; }\nentry fn main() -> nil {\n    let x = make();\n}\n";
+    let src = "fn make() -> i32 { return 1; }\noffer fn main() -> nil {\n    let x = make();\n}\n";
     s.index_file(
         "file:///ws/other/lib.rut",
         "fn make() -> i32 { return 2; }\n",
@@ -457,7 +457,7 @@ fn a_middle_use_segment_jumps_to_the_mod_edge() {
         "layout",
         layout,
     );
-    let src = "use gadgets::layout::{ Column };\nentry fn main() -> nil {\n}\n";
+    let src = "use gadgets::layout::{ Column };\noffer fn main() -> nil {\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, "gadgets::layout", 1, 9);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], "file:///deps/gadgets/mod.rut");
@@ -468,14 +468,14 @@ fn a_middle_use_segment_jumps_to_the_mod_edge() {
 #[test]
 fn a_pkg_head_with_no_indexed_pkg_is_an_honest_miss() {
     let mut s = S::boot();
-    let src = "use ghost::{ Thing };\nentry fn main() -> nil {\n}\n";
+    let src = "use ghost::{ Thing };\noffer fn main() -> nil {\n}\n";
     let hits = s.def_at("file:///t/main.rut", src, "use ghost::", 1);
     assert!(hits.is_empty(), "{hits:?}");
 }
 
 // ---- the own-package lanes (the uri's stamp keys them) ----
 
-const APP_ROOT: &str = "mod helpers;\nentry fn main() -> nil {\n}\n";
+const APP_ROOT: &str = "mod helpers;\noffer fn main() -> nil {\n}\n";
 const APP_URI: &str = "file:///ws/app/mod.rut";
 const HELPERS_SRC: &str = "pub struct Slot {\n    n: i32;\n}\n";
 const HELPERS_URI: &str = "file:///ws/app/helpers/mod.rut";
@@ -563,7 +563,7 @@ fn an_own_pkg_use_path_resolves_intra_package() {
     // head opens the root module (the doc itself) at its top, the
     // segment rides the mounting edge, the leaf lands in the child
     let mut s = S::boot();
-    let doc = "mod helpers;\nuse app::helpers::{ Slot };\nentry fn main() -> nil {\n}\n";
+    let doc = "mod helpers;\nuse app::helpers::{ Slot };\noffer fn main() -> nil {\n}\n";
     let uri = APP_URI;
     s.index_mod_at(uri, "app", "", doc);
     // the stale indexed text (the doc's own rows must win)
@@ -600,7 +600,7 @@ fn an_own_mod_edge_use_head_resolves_through_the_ancestor_walk() {
     // top, the `deep` segment its mounting edge, the leaf the walked
     // path's decl
     let mut s = S::boot();
-    let doc = "use helpers::deep::{ Gem };\nmod helpers;\nentry fn main() -> nil {\n}\n";
+    let doc = "use helpers::deep::{ Gem };\nmod helpers;\noffer fn main() -> nil {\n}\n";
     let uri = APP_URI;
     s.index_mod_at(uri, "app", "", doc);
     let helpers = "mod deep;\npub struct Slot {\n    n: i32;\n}\n";
@@ -767,12 +767,12 @@ fn misses_stay_misses() {
     // keywords and unknown names are empty; a PRIMITIVE's name has a
     // decl to jump to since the numerics re-spell (the widths declare
     // on their own bodies) — pinned below, not here
-    let src = "entry fn main() -> nil {\n}\n";
+    let src = "offer fn main() -> nil {\n}\n";
     let hits = s.def_at("file:///t/main.rut", src, "fn", 1);
     assert!(hits.is_empty(), "{hits:?}");
     // `i32` names the integer primitive's own body now — the jump
     // lands on the declaring row in the vouched mirror
-    let src = "entry fn main() -> nil {\n    let x = i32::max(1);\n}\n";
+    let src = "offer fn main() -> nil {\n    let x = i32::max(1);\n}\n";
     let hits = s.def_at("file:///t/main.rut", src, "i32::max", 1);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], ".rut/builtin/src/primitives.rut");
@@ -784,7 +784,7 @@ fn misses_stay_misses() {
         (want as usize, want as usize + "i32".len()),
         "the primitive body's own name: {hits:?}"
     );
-    let src = "entry fn main() -> nil {\n    let x = mystery();\n}\n";
+    let src = "offer fn main() -> nil {\n    let x = mystery();\n}\n";
     let hits = s.def_at("file:///t/main.rut", src, "mystery", 1);
     assert!(hits.is_empty(), "{hits:?}");
 }
@@ -797,7 +797,7 @@ fn nan_definition_lands_on_the_declared_const() {
     common::put_core_tree(&mut io);
     let io = std::rc::Rc::new(io);
     let mut s = S::with_io(&io);
-    let src = "use builtin::{ NAN };\nentry fn main() -> nil {\n    let x = NAN;\n}\n";
+    let src = "use builtin::{ NAN };\noffer fn main() -> nil {\n    let x = NAN;\n}\n";
     let hits = s.def_at("file:///t/main.rut", src, "NAN", 1);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], ".rut/builtin/src/codec.rut");
@@ -866,7 +866,7 @@ fn qualified_paths_resolve_through_the_module_lane() {
     );
     let layout_src = "mod grid;\npub fn span() -> i32 { return 1; }\n";
     let grid_src = "pub fn cell() -> i32 { return 2; }\n";
-    let doc = "mod layout;\nentry fn main() -> i32 { return layout::span(); }\n";
+    let doc = "mod layout;\noffer fn main() -> i32 { return layout::span(); }\n";
     let uri = "file:///ws/pkg/src/mod.rut";
     s.index_mod_at(uri, "pkg", "", doc);
     let hits = s.def_in(uri, doc, "layout::span()", 1, 9);
@@ -881,7 +881,7 @@ fn qualified_paths_resolve_through_the_module_lane() {
         "the module's decl ident",
     );
     // the nested walk
-    let nested = "mod layout;\nentry fn main() -> i32 { return layout::grid::cell(); }\n";
+    let nested = "mod layout;\noffer fn main() -> i32 { return layout::grid::cell(); }\n";
     let hits = s.def_in(uri, nested, "layout::grid::cell", 1, 15);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], "file:///ws/pkg/src/layout/grid.rut");
@@ -915,12 +915,12 @@ fn qualified_paths_resolve_through_the_module_lane() {
         "the use-bound module's ident",
     );
     // the own pkg head
-    let pkgdoc = "mod layout;\nentry fn main() -> i32 { return pkg::layout::span(); }\n";
+    let pkgdoc = "mod layout;\noffer fn main() -> i32 { return pkg::layout::span(); }\n";
     let hits = s.def_in(uri, pkgdoc, "pkg::layout::span", 1, 15);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], "file:///ws/pkg/src/layout/mod.rut");
     // the negative: no binding → empty, never the flat sweep
-    let ghost = "entry fn main() -> i32 { return layout::span(); }\n";
+    let ghost = "offer fn main() -> i32 { return layout::span(); }\n";
     let hits = s.def_in("file:///t/ghost.rut", ghost, "layout::span()", 1, 9);
     assert!(
         hits.is_empty(),
@@ -947,17 +947,17 @@ fn pkg_rooted_dep_names_resolve() {
     );
     s.index_mod_at("file:///deps/calc/src/math.rut", "calc", "math", math_src);
     let uri = "file:///t/main.rut";
-    let doc = "entry fn main() -> f64 {\n    return calc::math::sqrt(4.0);\n}\n";
+    let doc = "offer fn main() -> f64 {\n    return calc::math::sqrt(4.0);\n}\n";
     let hits = s.def_in(uri, doc, "calc::math::sqrt", 1, 13);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], "file:///deps/calc/src/math.rut");
     assert_target(math_src, &hits[0], "sqrt(x", 1, 4, "the dep module's ident");
     // the type position: the type ladder takes no dep head
-    let doc2 = "entry fn main() -> i32 {\n    let a: calc::math::Angle = nil;\n    return 0;\n}\n";
+    let doc2 = "offer fn main() -> i32 {\n    let a: calc::math::Angle = nil;\n    return 0;\n}\n";
     let hits = s.def_in(uri, doc2, "calc::math::Angle", 1, 14);
     assert!(hits.is_empty(), "no type jump through a dep head: {hits:?}");
     // the non-pub leaf: no jump
-    let doc3 = "entry fn main() -> i32 {\n    return calc::math::hidden();\n}\n";
+    let doc3 = "offer fn main() -> i32 {\n    return calc::math::hidden();\n}\n";
     let hits = s.def_in(uri, doc3, "calc::math::hidden", 1, 13);
     assert!(hits.is_empty(), "a non-pub leaf is no jump: {hits:?}");
     // the flat dep: no root, no jump
@@ -967,7 +967,7 @@ fn pkg_rooted_dep_names_resolve() {
         "",
         "pub fn top() -> i32 { return 10; }\n",
     );
-    let flatdoc = "entry fn main() -> i32 {\n    return flatdep::top();\n}\n";
+    let flatdoc = "offer fn main() -> i32 {\n    return flatdep::top();\n}\n";
     let hits = s.def_in("file:///t/flat.rut", flatdoc, "flatdep::top", 1, 10);
     assert!(hits.is_empty(), "a flat dep roots nothing: {hits:?}");
 }
@@ -981,7 +981,7 @@ fn qualified_annotation_receiver_resolves_members() {
     let mut s = S::boot();
     let m_src = "pub struct Counter {\n    n: i32;\n\n    pub fn bump(self) -> i32 { return self.n + 1; }\n}\npub fn mk(n: i32) -> Counter { return Counter { n: n }; }\n";
     s.index_mod_at("file:///ws/pkg/src/m.rut", "pkg", "m", m_src);
-    let doc = "mod m;\nentry fn main() -> i32 {\n    let c: m::Counter = m::mk(41);\n    return c.bump();\n}\n";
+    let doc = "mod m;\noffer fn main() -> i32 {\n    let c: m::Counter = m::mk(41);\n    return c.bump();\n}\n";
     let uri = "file:///ws/pkg/src/mod.rut";
     s.index_mod_at(uri, "pkg", "", doc);
     let hits = s.def_in(uri, doc, "c.bump();", 1, 2);
@@ -998,7 +998,7 @@ fn qualified_annotation_receiver_resolves_members() {
         "pub mod math;\n",
     );
     s.index_mod_at("file:///deps/calc/src/math.rut", "calc", "math", math_src);
-    let doc3 = "entry fn main() -> f64 {\n    return calc::math::PI2;\n}\n";
+    let doc3 = "offer fn main() -> f64 {\n    return calc::math::PI2;\n}\n";
     let hits = s.def_in(uri, doc3, "calc::math::PI2", 1, 13);
     assert!(
         hits.is_empty(),
@@ -1453,7 +1453,7 @@ fn definition_at_a_tail_s_end_byte_still_rides_the_tail() {
     // tail — the member law answers it, like every mid-tail byte.
     let mut s = S::boot();
     let uri = "file:///t/main.rut";
-    let src = "enum Color { Red, Green }\nentry fn main() -> nil {\n    let c = Color::Red;\n}\n";
+    let src = "enum Color { Red, Green }\noffer fn main() -> nil {\n    let c = Color::Red;\n}\n";
     let hits = s.def_in(uri, src, "Color::Red", 1, 10);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], uri, "{hits:?}");
@@ -1470,7 +1470,7 @@ fn fn_use_caret_past_the_name_still_answers_the_fn() {
     // enclosing stmt).
     let mut s = S::boot();
     let uri = "file:///t/main.rut";
-    let src = "fn helper() -> i32 {\n    return 1;\n}\nentry fn main() -> nil {\n    let x = helper();\n}\n";
+    let src = "fn helper() -> i32 {\n    return 1;\n}\noffer fn main() -> nil {\n    let x = helper();\n}\n";
     s.analyze(uri, src);
     // the caret past the use-site `helper` (the `(` that follows)
     let (l, c) = S::pos_at_byte(src, byte_of(src, "helper", 2) + 6);
@@ -1550,7 +1550,7 @@ fn struct_lit_tail_caret_past_the_name_typedefs_the_type() {
     let mut s = S::boot();
     s.index_mod_at(WIDGET_URI, "gadgets", "", WIDGET_SRC);
     let uri = "file:///t/main.rut";
-    let src = "use gadgets::{ Widget };\nentry fn main() -> nil {\n    let w = gadgets::Widget { id: 1 };\n}\n";
+    let src = "use gadgets::{ Widget };\noffer fn main() -> nil {\n    let w = gadgets::Widget { id: 1 };\n}\n";
     s.analyze(uri, src);
     // the caret past the literal's tail (the ` {` that follows)
     let (l, c) = S::pos_at_byte(src, byte_of(src, "gadgets::Widget", 1) + 15);

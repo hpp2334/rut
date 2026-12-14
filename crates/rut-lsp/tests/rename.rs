@@ -120,7 +120,7 @@ fn a_free_fn_rename_edits_decl_use_leaf_and_qualified_calls() {
     let m = "file:///ws/pkg/src/m/mod.rut";
     let m_src = "pub fn f() -> i32 { return 1; }\n";
     s.index_mod_at(m, "pkg", "m", m_src);
-    let src = "mod m;\nuse m::{ f };\nentry fn main() -> i32 { return m::f() + f(); }\n";
+    let src = "mod m;\nuse m::{ f };\noffer fn main() -> i32 { return m::f() + f(); }\n";
     s.index_mod_at(root, "pkg", "", src);
     let a = s.rename_in(root, src, "m::f()", 1, 3, "g");
     let hits = edits(&a);
@@ -149,7 +149,7 @@ fn a_type_rename_edits_every_type_position() {
     let m_src = "pub struct Box2<T> {\n    pub v: T,\n\n    pub fn get(self) -> T { return self.v; }\n}\npub fn mk_box<T>(v: T) -> Box2<T> { return Box2 { v: v }; }\n";
     s.index_mod_at(m, "pkg", "m", m_src);
     let src =
-        "mod m;\nuse m::{ Box2 };\nentry fn main() -> nil {\n    let b: Box2<i32> = m::mk_box(1);\n}\n";
+        "mod m;\nuse m::{ Box2 };\noffer fn main() -> nil {\n    let b: Box2<i32> = m::mk_box(1);\n}\n";
     s.index_mod_at(root, "pkg", "", src);
     let hits = edits(&s.rename_at(root, src, "Box2<i32>", 1, "Pair"));
     assert_eq!(
@@ -367,7 +367,7 @@ fn a_mod_edge_rename_is_refused() {
         "m",
         "pub fn f() -> i32 { return 1; }\n",
     );
-    let src = "mod m;\nentry fn main() -> i32 { return m::f(); }\n";
+    let src = "mod m;\noffer fn main() -> i32 { return m::f(); }\n";
     s.index_mod_at(root, "pkg", "", src);
     let a = s.rename_in(root, src, "mod m;", 1, 4, "n");
     assert!(edits_empty(&a), "{a:?}");

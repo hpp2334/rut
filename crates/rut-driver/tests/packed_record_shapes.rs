@@ -41,7 +41,7 @@ struct TodoList {
     }
 }
 
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let list = TodoList::new();
     list.add("a");
     let d = list.add("b");

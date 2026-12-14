@@ -61,7 +61,7 @@ fn builtin_compiles_clean_and_publishes_its_exports() {
         "app_main",
         "use builtin::{ StackTrace, Weak, Future, DisposalContext, \
          panic, encode_utf8, decode_utf8, decode_utf8_lossy, NAN };\n\
-         entry fn main() -> i32 { return 0; }\n",
+         offer fn main() -> i32 { return 0; }\n",
     );
     assert!(
         out.diags.is_empty(),
@@ -74,7 +74,7 @@ fn builtin_compiles_clean_and_publishes_its_exports() {
 fn str_join_is_a_type_method_and_runs() {
     assert_eq!(
         run_main(
-            "entry fn main() -> i32 {\n\
+            "offer fn main() -> i32 {\n\
              let s = str::join([\"a\", \"b\", \"c\"]);\n\
              if (s == \"abc\") { return 7; }\n\
              return 1;\n\
@@ -88,7 +88,7 @@ fn str_join_is_a_type_method_and_runs() {
 fn nan_is_declared_and_not_equal_to_itself() {
     assert_eq!(
         run_main(
-            "use builtin::{ NAN };\nentry fn main() -> i32 {\n    if (NAN != NAN) { return 3; }\n    return 0;\n}\n"
+            "use builtin::{ NAN };\noffer fn main() -> i32 {\n    if (NAN != NAN) { return 3; }\n    return 0;\n}\n"
         ),
         3
     );
@@ -100,7 +100,7 @@ fn weak_i32_compiles_and_traps_in_new() {
     // `weak_new` row traps on a non-reference referent at run time
     let err = vm_for(
         "use builtin::{ Weak };\n\
-         entry fn main() -> i32 { let w = Weak::new(3); return 0; }\n",
+         offer fn main() -> i32 { let w = Weak::new(3); return 0; }\n",
     )
     .call::<_, i32>("main", ())
     .expect_err("a primitive weak referent traps");
@@ -119,16 +119,16 @@ fn intrinsic_is_the_engine_packages_linkage_only() {
     for (what, src) in [
         (
             "fn",
-            "intrinsic fn f() -> i32;\nentry fn main() -> i32 { return 0; }\n",
+            "intrinsic fn f() -> i32;\noffer fn main() -> i32 { return 0; }\n",
         ),
         (
             "struct",
-            "intrinsic struct S { }\nentry fn main() -> i32 { return 0; }\n",
+            "intrinsic struct S { }\noffer fn main() -> i32 { return 0; }\n",
         ),
         (
             "primitive",
             "intrinsic primitive str { fn len(self) -> i32; }\n\
-             entry fn main() -> i32 { return 0; }\n",
+             offer fn main() -> i32 { return 0; }\n",
         ),
     ] {
         let out = compiled("app_main", src);
@@ -147,7 +147,7 @@ fn a_plain_bodyless_fn_names_the_explicit_lane() {
     // bodyless fn is told the one spelling it could have used.
     let out = compiled(
         "app_main",
-        "fn f() -> i32;\nentry fn main() -> i32 { return 0; }\n",
+        "fn f() -> i32;\noffer fn main() -> i32 { return 0; }\n",
     );
     assert!(
         out.diags
@@ -163,7 +163,7 @@ fn a_plain_bodyless_fn_names_the_explicit_lane() {
 fn retired_names_are_ordinary_unknown_names() {
     let out = compiled(
         "app_main",
-        "entry fn main() -> i32 { let x = Option.some(1); return 0; }\n",
+        "offer fn main() -> i32 { let x = Option.some(1); return 0; }\n",
     );
     assert!(
         out.diags
@@ -176,7 +176,7 @@ fn retired_names_are_ordinary_unknown_names() {
     let out = compiled(
         "app_main",
         "use builtin::{ Option };\n\
-         entry fn main() -> i32 { let x = Option.some(1); return 0; }\n",
+         offer fn main() -> i32 { let x = Option.some(1); return 0; }\n",
     );
     assert!(
         out.diags
@@ -192,7 +192,7 @@ fn string_join_is_not_part_of_builtins_exports() {
     let out = compiled(
         "app_main",
         "use builtin::{ string_join };\n\
-         entry fn main() -> i32 { return 0; }\n",
+         offer fn main() -> i32 { return 0; }\n",
     );
     assert!(
         out.diags
@@ -209,7 +209,7 @@ fn own_assert_helper_still_resolves() {
         "use builtin::{ panic };\n\
          fn assert(c: bool, m: str) { if (!c) { panic(m); } }\n\
          fn check(total: i32) { assert(total == 42, \"checksum failed\"); }\n\
-         entry fn main() -> i32 { check(7); return 0; }\n",
+         offer fn main() -> i32 { check(7); return 0; }\n",
     )
     .call::<_, i32>("main", ())
     .expect_err("the failing assert must trap");
@@ -219,7 +219,7 @@ fn own_assert_helper_still_resolves() {
     let v = vm_for(
         "use builtin::{ panic };\n\
          fn assert(c: bool, m: str) { if (!c) { panic(m); } }\n\
-         entry fn main() -> i32 { assert(1 == 1, \"never\"); return 5; }\n",
+         offer fn main() -> i32 { assert(1 == 1, \"never\"); return 5; }\n",
     )
     .call::<_, i32>("main", ())
     .expect("run");
@@ -230,7 +230,7 @@ fn own_assert_helper_still_resolves() {
 fn unresolved_assert_is_an_ordinary_unknown_fn() {
     let out = compiled(
         "app_main",
-        "entry fn main() -> i32 { assert(1 == 1, \"fine\"); return 0; }\n",
+        "offer fn main() -> i32 { assert(1 == 1, \"fine\"); return 0; }\n",
     );
     assert!(
         out.diags
@@ -266,7 +266,7 @@ fn the_four_engine_structs_carry_one_hidden_private_opaque_slot() {
          fn probe(s: StackTrace, w: Weak<i32>, f: Future<i32>, d: DisposalContext) -> i32 {\n\
              return 0;\n\
          }\n\
-         entry fn main() -> i32 { return 0; }\n",
+         offer fn main() -> i32 { return 0; }\n",
     );
     assert!(
         out.diags.is_empty(),
@@ -313,7 +313,7 @@ fn the_engine_types_have_no_source_constructor() {
             "app_main",
             &format!(
                 "use builtin::{{ StackTrace, Future }};\n\
-                 entry fn main() -> i32 {{ {src} return 0; }}\n"
+                 offer fn main() -> i32 {{ {src} return 0; }}\n"
             ),
         );
         assert!(
@@ -332,7 +332,7 @@ fn the_engine_types_expose_no_source_field() {
         "app_main",
         "use builtin::{ StackTrace };\n\
          fn peek(s: StackTrace) -> i32 { return s.h; }\n\
-         entry fn main() -> i32 { return 0; }\n",
+         offer fn main() -> i32 { return 0; }\n",
     );
     let joined = out
         .diags
@@ -355,7 +355,7 @@ fn stacktrace_capture_is_the_one_capture_entry_and_lowers_to_the_engine_row() {
              let t = StackTrace::capture();\n\
              return t.len();\n\
          }\n\
-         entry fn main() -> i32 { return go(); }\n",
+         offer fn main() -> i32 { return go(); }\n",
     );
     assert!(
         out.diags.is_empty(),

@@ -4,7 +4,7 @@
 // here only.
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("sibling");
     let pad = 1;
     let tag = "sibling-local";

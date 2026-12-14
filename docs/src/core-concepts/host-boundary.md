@@ -41,7 +41,7 @@ let compiled = rut_driver::Session::builder()
     .compile()?;
 
 let mut vm = Vm::new_from_compiled(compiled)?.limits(limits).hosts(hosts).build()?;
-vm.call::<_, ()>("main", ())?;      // an entry point
+vm.call::<_, ()>("main", ())?;      // an offer fn
 vm.run_until_idle(rut_vm::interp::Wait::Block)?;   // idle or trap
 ```
 
@@ -73,7 +73,7 @@ runtime negotiation:
   `?bytes`, `?opaque` — `Option<String>`, `Option<Vec<u8>>`, and the
   opaque handles mint the nullable box, with `None` as the flat `nil`.
 - **Tuples** cross field by field, which makes the error convention —
-  `(value, err)` — a first-struct entry answer. The two channels stay
+  `(value, err)` — a first-struct offer answer. The two channels stay
   distinct by law: a *returned* `err` is data the host reads and acts
   on; a *panic* is drift and arrives on the trap channel, never filling
   an err field.

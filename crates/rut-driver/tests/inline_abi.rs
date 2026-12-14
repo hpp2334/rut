@@ -104,7 +104,7 @@ fn main_of(p: &rut_ir::program::Program) -> &rut_ir::program::FuncCode {
 fn mix64_shaped_free_fn_flattens() {
     let out = compile(
         "fn mix64(bits: u64) -> u64 { return (14695981039346656037u64 ^ bits).wrapping_mul(1099511628211u64); }\n\
-         entry fn main() -> u64 {\n\
+         offer fn main() -> u64 {\n\
          \x20   let h = 0u64;\n\
          \x20   for (let i = 0; i < 4; i += 1) {\n\
          \x20       h = mix64(h ^ i as u64);\n\
@@ -131,7 +131,7 @@ fn mix64_shaped_free_fn_flattens() {
 #[test]
 fn iface_heavy_checksum_parity() {
     let checksum = run_main(
-        "interface K {\n         \x20   fn key(self) -> u64;\n         \x20   fn key_eq(self, other: Self) -> bool;\n         }\n         fn mix(bits: u64) -> u64 { return (bits ^ 14695981039346656037u64).wrapping_mul(1099511628211u64); }\n         struct KI impl K {\n         \x20   inner: i32;\n         \x20   pub fn new(v: i32) -> Self { return Self { inner: v }; }\n         \x20   pub fn key(self) -> u64 { return mix(self.inner as u64); }\n         \x20   pub fn key_eq(self, other: KI) -> bool { return self.inner == other.inner; }\n         }\n         struct KU impl K {\n         \x20   inner: u8;\n         \x20   pub fn new(v: u8) -> Self { return Self { inner: v }; }\n         \x20   pub fn key(self) -> u64 { return mix(self.inner as u64); }\n         \x20   pub fn key_eq(self, other: KU) -> bool { return self.inner == other.inner; }\n         }\n         struct Pt impl K { x: i32 ;\n\n         \x20   pub fn key(self) -> u64 { return mix(self.x as u64); }\n         \x20   pub fn key_eq(self, other: Pt) -> bool { return self.x == other.x; }\n         }\n                  fn pick(k: bool) -> K {\n         \x20   if (k) { return KI::new(5); }\n         \x20   return KU::new(9u8);\n         }\n         entry fn main() -> i32 {\n         \x20   let acc: i32 = 0;\n         \x20   let a = KI::new(5);\n         \x20   if (a.key_eq(KI::new(5))) { acc += 1; }\n         \x20   if (!a.key_eq(KI::new(6))) { acc += 10; }\n         \x20   let h1 = a.key();\n         \x20   let b = KU::new(9u8);\n         \x20   if (b.key_eq(KU::new(9u8))) { acc += 100; }\n         \x20   let h2 = b.key();\n         \x20   if (h1 == h2) { acc += 1000; }\n         \x20   let p = Pt { x: 3 };\n         \x20   let q = Pt { x: 3 };\n         \x20   if (p.key_eq(q)) { acc += 10000; }\n         \x20   if (!p.key_eq(Pt { x: 4 })) { acc += 100000; }\n         \x20   let wa: K = a;\n         \x20   if (wa.key_eq(a)) { acc += 1000000; }\n         \x20   if (wa.key() == h1) { acc += 10000000; }\n         \x20   let v: K = pick(true);\n         \x20   if (v.key_eq(KI::new(5))) { acc += 100000000; }\n         \x20   return acc;\n         }\n",
+        "interface K {\n         \x20   fn key(self) -> u64;\n         \x20   fn key_eq(self, other: Self) -> bool;\n         }\n         fn mix(bits: u64) -> u64 { return (bits ^ 14695981039346656037u64).wrapping_mul(1099511628211u64); }\n         struct KI impl K {\n         \x20   inner: i32;\n         \x20   pub fn new(v: i32) -> Self { return Self { inner: v }; }\n         \x20   pub fn key(self) -> u64 { return mix(self.inner as u64); }\n         \x20   pub fn key_eq(self, other: KI) -> bool { return self.inner == other.inner; }\n         }\n         struct KU impl K {\n         \x20   inner: u8;\n         \x20   pub fn new(v: u8) -> Self { return Self { inner: v }; }\n         \x20   pub fn key(self) -> u64 { return mix(self.inner as u64); }\n         \x20   pub fn key_eq(self, other: KU) -> bool { return self.inner == other.inner; }\n         }\n         struct Pt impl K { x: i32 ;\n\n         \x20   pub fn key(self) -> u64 { return mix(self.x as u64); }\n         \x20   pub fn key_eq(self, other: Pt) -> bool { return self.x == other.x; }\n         }\n                  fn pick(k: bool) -> K {\n         \x20   if (k) { return KI::new(5); }\n         \x20   return KU::new(9u8);\n         }\n         offer fn main() -> i32 {\n         \x20   let acc: i32 = 0;\n         \x20   let a = KI::new(5);\n         \x20   if (a.key_eq(KI::new(5))) { acc += 1; }\n         \x20   if (!a.key_eq(KI::new(6))) { acc += 10; }\n         \x20   let h1 = a.key();\n         \x20   let b = KU::new(9u8);\n         \x20   if (b.key_eq(KU::new(9u8))) { acc += 100; }\n         \x20   let h2 = b.key();\n         \x20   if (h1 == h2) { acc += 1000; }\n         \x20   let p = Pt { x: 3 };\n         \x20   let q = Pt { x: 3 };\n         \x20   if (p.key_eq(q)) { acc += 10000; }\n         \x20   if (!p.key_eq(Pt { x: 4 })) { acc += 100000; }\n         \x20   let wa: K = a;\n         \x20   if (wa.key_eq(a)) { acc += 1000000; }\n         \x20   if (wa.key() == h1) { acc += 10000000; }\n         \x20   let v: K = pick(true);\n         \x20   if (v.key_eq(KI::new(5))) { acc += 100000000; }\n         \x20   return acc;\n         }\n",
     );
     assert_eq!(checksum, 111_110_111);
 }
@@ -142,7 +142,7 @@ fn iface_heavy_checksum_parity() {
 /// ref-repr receiver, ever.
 #[test]
 fn slot_path_still_binds_statically() {
-    let src = "interface T { fn m(self) -> i32; }\n               struct WI impl T { inner: i32; \n pub fn new(v: i32) -> Self { return Self { inner: v }; } \n pub fn m(self) -> i32 { return self.inner + 100; } }\n               entry fn main() -> i32 {\n               \x20   let w = WI::new(5);\n               \x20   let hk: T = w;\n               \x20   return hk.m();\n               }\n";
+    let src = "interface T { fn m(self) -> i32; }\n               struct WI impl T { inner: i32; \n pub fn new(v: i32) -> Self { return Self { inner: v }; } \n pub fn m(self) -> i32 { return self.inner + 100; } }\n               offer fn main() -> i32 {\n               \x20   let w = WI::new(5);\n               \x20   let hk: T = w;\n               \x20   return hk.m();\n               }\n";
     let out = compile(src);
     assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
     let ir = out.ir_dump();
@@ -171,7 +171,7 @@ fn cross_module_member_call_binds_the_exporters_fn() {
     let out = world(
         "app",
         "use dep::{WI, make};\n\
-         entry fn main() -> i32 {\n\
+         offer fn main() -> i32 {\n\
          \x20   let w = make();\n\
          \x20   return w.m();\n\
          }\n",

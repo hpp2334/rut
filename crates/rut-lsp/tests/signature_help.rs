@@ -37,7 +37,7 @@ fn slot_of(h: &Value) -> (String, Option<i64>, Vec<String>) {
 #[test]
 fn free_call_active_param_first_and_middle() {
     let mut s = S::boot();
-    let src = "fn hex_val(c: str, k: i32) -> i32 {\n    return k;\n}\nentry fn main() -> i32 {\n    return hex_val(\"a\", 2);\n}\n";
+    let src = "fn hex_val(c: str, k: i32) -> i32 {\n    return k;\n}\noffer fn main() -> i32 {\n    return hex_val(\"a\", 2);\n}\n";
     let uri = "file:///t/main.rut";
     // on the first arg (the cursor inside the string literal)
     let (lbl, slot, pieces) = slot_of(&s.sig_at(uri, src, "\"a\"", 1));
@@ -68,7 +68,7 @@ fn zero_param_call_shows_the_signature_without_an_active_slot() {
 #[test]
 fn nested_calls_answer_at_their_own_depth() {
     let mut s = S::boot();
-    let src = "fn inner(a: i32) -> i32 {\n    return a;\n}\nfn outer(b: i32, c: i32) -> i32 {\n    return b + c;\n}\nentry fn main() -> i32 {\n    return outer(inner(1), 2);\n}\n";
+    let src = "fn inner(a: i32) -> i32 {\n    return a;\n}\nfn outer(b: i32, c: i32) -> i32 {\n    return b + c;\n}\noffer fn main() -> i32 {\n    return outer(inner(1), 2);\n}\n";
     let uri = "file:///t/main.rut";
     // inside the inner call: inner's signature, first slot
     let (lbl, slot, _) = slot_of(&s.sig_in(uri, src, "inner(1)", 1, 6));
@@ -93,7 +93,7 @@ fn nested_calls_answer_at_their_own_depth() {
 #[test]
 fn one_param_call_answers_right_after_its_closer() {
     let mut s = S::boot();
-    let src = "fn g(c: str) -> i32 {\n    return 1;\n}\nentry fn main() -> i32 {\n    let x = g()";
+    let src = "fn g(c: str) -> i32 {\n    return 1;\n}\noffer fn main() -> i32 {\n    let x = g()";
     let uri = "file:///t/main.rut";
     // `g()|`: the cursor right after the just-typed `)` still rides the
     // call — the verbatim signature with the first slot active (zero
@@ -107,7 +107,7 @@ fn one_param_call_answers_right_after_its_closer() {
 #[test]
 fn zero_param_call_answers_right_after_its_closer() {
     let mut s = S::boot();
-    let src = "fn mk() -> i32 {\n    return 1;\n}\nentry fn main() -> i32 {\n    let v = mk()";
+    let src = "fn mk() -> i32 {\n    return 1;\n}\noffer fn main() -> i32 {\n    let v = mk()";
     // `mk()|`: the empty call answers through its closer — the
     // signature, no active slot (no parameter to ride)
     let (lbl, slot, pieces) = slot_of(&s.sig_in("file:///t/main.rut", src, "mk()", 2, 4));
@@ -134,16 +134,16 @@ fn the_next_keystroke_past_the_closer_dismisses() {
     let mut s = S::boot();
     let uri = "file:///t/main.rut";
     // `g();|`: the `;` typed after the closer is out of the call
-    let src = "fn g(c: str) -> i32 {\n    return 1;\n}\nentry fn main() -> i32 {\n    let x = g();";
+    let src = "fn g(c: str) -> i32 {\n    return 1;\n}\noffer fn main() -> i32 {\n    let x = g();";
     let h = s.sig_in(uri, src, "g();", 1, 4);
     assert!(h.is_null(), "{h}");
     // `f() |`: so is the space
-    let src = "fn f(a: i32, b: i32) -> i32 {\n    return a;\n}\nentry fn main() -> i32 {\n    f() ";
+    let src = "fn f(a: i32, b: i32) -> i32 {\n    return a;\n}\noffer fn main() -> i32 {\n    f() ";
     let h = s.sig_in(uri, src, "f() ", 1, 4);
     assert!(h.is_null(), "{h}");
     // `f(a, b)|`: a COMPLETE call past its closer is silent too — two
     // args for two params leaves no slot (never wrong, never clamped)
-    let src = "fn f(a: i32, b: i32) -> i32 {\n    return a;\n}\nentry fn main() -> i32 {\n    let x = f(1, 2)";
+    let src = "fn f(a: i32, b: i32) -> i32 {\n    return a;\n}\noffer fn main() -> i32 {\n    let x = f(1, 2)";
     let h = s.sig_in(uri, src, "f(1, 2)", 1, 7);
     assert!(h.is_null(), "{h}");
 }
@@ -151,7 +151,7 @@ fn the_next_keystroke_past_the_closer_dismisses() {
 #[test]
 fn nested_call_answers_the_outer_right_after_its_closer() {
     let mut s = S::boot();
-    let src = "fn inner(a: i32) -> i32 {\n    return a;\n}\nfn outer(b: i32, c: i32) -> i32 {\n    return b + c;\n}\nentry fn main() -> i32 {\n    let r = outer(inner(1))";
+    let src = "fn inner(a: i32) -> i32 {\n    return a;\n}\nfn outer(b: i32, c: i32) -> i32 {\n    return b + c;\n}\noffer fn main() -> i32 {\n    let r = outer(inner(1))";
     let uri = "file:///t/main.rut";
     // `outer(inner(1))|`: the cursor right after the OUTER closer — the
     // outer call answers (one arg in, still being typed) with the slot
@@ -224,7 +224,7 @@ fn chained_receiver_is_an_honest_miss_but_the_first_call_helps() {
 #[test]
 fn too_many_arguments_means_no_help() {
     let mut s = S::boot();
-    let src = "fn f(a: i32, b: i32) -> i32 {\n    return a;\n}\nentry fn main() -> i32 {\n    let x: i32 = f(1, 2, 3);\n    return x;\n}\n";
+    let src = "fn f(a: i32, b: i32) -> i32 {\n    return a;\n}\noffer fn main() -> i32 {\n    let x: i32 = f(1, 2, 3);\n    return x;\n}\n";
     let uri = "file:///t/main.rut";
     // three args for two params — on the third arg there is no slot
     // left: no help, never wrong help
@@ -250,7 +250,7 @@ fn ambiguous_callee_stays_silent() {
 #[test]
 fn unknown_callee_stays_silent() {
     let mut s = S::boot();
-    let src = "entry fn main() -> nil {\n    mystery(1, 2);\n}\n";
+    let src = "offer fn main() -> nil {\n    mystery(1, 2);\n}\n";
     let h = s.sig_at("file:///t/main.rut", src, "1, 2", 1);
     assert!(h.is_null(), "{h}");
 }
@@ -260,7 +260,7 @@ fn unknown_callee_stays_silent() {
 #[test]
 fn f_string_commas_do_not_count() {
     let mut s = S::boot();
-    let src = "fn inner(a: i32, b: i32) -> i32 {\n    return a;\n}\nfn show(c: str, a: i32, b: i32) -> i32 {\n    return a;\n}\nentry fn main() -> i32 {\n    return show(f\"{inner(1, 2)}-{inner(3, 4)}\", 5, 6);\n}\n";
+    let src = "fn inner(a: i32, b: i32) -> i32 {\n    return a;\n}\nfn show(c: str, a: i32, b: i32) -> i32 {\n    return a;\n}\noffer fn main() -> i32 {\n    return show(f\"{inner(1, 2)}-{inner(3, 4)}\", 5, 6);\n}\n";
     let uri = "file:///t/main.rut";
     // the f-string carries four commas inside its holes (nested
     // calls) and its literal — all inside ONE token. If any of them
@@ -277,7 +277,7 @@ fn f_string_commas_do_not_count() {
 #[test]
 fn record_literal_fields_do_not_count_as_arguments() {
     let mut s = S::boot();
-    let src = "struct Point {\n    pub x: f64;\n    pub y: f64;\n}\nfn place(p: Point, k: i32) -> f64 {\n    return p.x;\n}\nentry fn main() -> f64 {\n    return place(Point { x: 1.0, y: 2.0 }, 3);\n}\n";
+    let src = "struct Point {\n    pub x: f64;\n    pub y: f64;\n}\nfn place(p: Point, k: i32) -> f64 {\n    return p.x;\n}\noffer fn main() -> f64 {\n    return place(Point { x: 1.0, y: 2.0 }, 3);\n}\n";
     let uri = "file:///t/main.rut";
     // the literal's `y: 2.0` comma is inside `{}` — the cursor on
     // `3` reads slot 1, not slot 2
@@ -292,7 +292,7 @@ fn record_literal_fields_do_not_count_as_arguments() {
 #[test]
 fn a_control_paren_does_not_hide_the_enclosing_call() {
     let mut s = S::boot();
-    let src = "fn f(a: i32, b: i32) -> i32 {\n    return a;\n}\nentry fn main() -> i32 {\n    let x = f(1, if (true) { 2 } else { 3 });\n    return x;\n}\n";
+    let src = "fn f(a: i32, b: i32) -> i32 {\n    return a;\n}\noffer fn main() -> i32 {\n    let x = f(1, if (true) { 2 } else { 3 });\n    return x;\n}\n";
     let uri = "file:///t/main.rut";
     // the cursor on the `if` head (before its paren): the innermost
     // unclosed CALL paren is f's — its `(` is skipped as a non-call
@@ -307,7 +307,7 @@ fn a_control_paren_does_not_hide_the_enclosing_call() {
 #[test]
 fn doc_lines_render_as_documentation() {
     let mut s = S::boot();
-    let src = "// hex digit value\nfn hex_val(c: str) -> i32 {\n    return 1;\n}\nentry fn main() -> i32 {\n    return hex_val(\"a\");\n}\n";
+    let src = "// hex digit value\nfn hex_val(c: str) -> i32 {\n    return 1;\n}\noffer fn main() -> i32 {\n    return hex_val(\"a\");\n}\n";
     let h = s.sig_at("file:///t/main.rut", src, "\"a\"", 1);
     assert_eq!(h["activeParameter"], 0, "the first slot: {h}");
     assert_eq!(
@@ -326,7 +326,7 @@ fn the_paren_only_the_request_saw_still_answers() {
     // sits between the parens the stored doc does not have (no analyze
     // ever ran). The src rides the request, so the query syncs FIRST
     // and answers on the CURRENT text: the stored-lane race is dead.
-    let src = "fn f(a: i32) -> i32 {\n    return a;\n}\nentry fn main() -> i32 {\n    f()\n}\n";
+    let src = "fn f(a: i32) -> i32 {\n    return a;\n}\noffer fn main() -> i32 {\n    f()\n}\n";
     let (lbl, slot, _) = slot_of(&s.sig_pos(uri, src, (4, 6)));
     assert_eq!(lbl, "fn f(a: i32) -> i32");
     assert_eq!(slot, Some(0));
@@ -341,7 +341,7 @@ fn a_ctor_member_call_with_more_args_than_params_stays_silent() {
     // (v31: `Two::mk(..)` is the braced struct's construction path —
     // the callee is the two-seg member)
     let mut s = S::boot();
-    let src = "struct Two {\n    a: i32;\n    b: i32;\n\n    pub fn mk(a: i32, b: i32) -> Self { return Self { a: a, b: b }; }\n}\nentry fn main() -> nil {\n    let t = Two::mk(1, 2, 3);\n}\n";
+    let src = "struct Two {\n    a: i32;\n    b: i32;\n\n    pub fn mk(a: i32, b: i32) -> Self { return Self { a: a, b: b }; }\n}\noffer fn main() -> nil {\n    let t = Two::mk(1, 2, 3);\n}\n";
     let uri = "file:///t/main.rut";
     // three args for two params — on the third there is no slot left
     let h = s.sig_at(uri, src, "3);", 1);
@@ -361,7 +361,7 @@ fn a_no_ctor_struct_callee_stays_silent() {
     // with the positional grammar and v31 retired the designation: no
     // help, never wrong help
     let mut s = S::boot();
-    let src = "struct Plain {\n    n: i32;\n}\nentry fn main() -> nil {\n    let _p = Plain();\n}\n";
+    let src = "struct Plain {\n    n: i32;\n}\noffer fn main() -> nil {\n    let _p = Plain();\n}\n";
     let h = s.sig_in("file:///t/main.rut", src, "Plain(", 1, 5);
     assert!(h.is_null(), "{h}");
 }

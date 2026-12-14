@@ -203,7 +203,7 @@ struct Tally { n: i32;
     pub fn plus(self, k: i32) -> i32 { return self.n + k; }
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("t");
     let b = Tally::of(1);
     let f: fn(Tally, i32) -> i32 = Tally::plus;   // the member value
@@ -225,7 +225,7 @@ struct Bar { n: i32;
     pub fn g(self, x: str) -> i32 { return self.n + x.len(); }
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("t");
     let b = Bar::mk(1);
     let y = Bar::g;
@@ -247,7 +247,7 @@ struct Tally { n: i32;
     pub fn plus(self, k: i32) -> i32 { return self.n + k; }
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("t");
     let mk = Tally::of;
     let b = mk(4);
@@ -273,7 +273,7 @@ fn via_value(t: Tally) -> i32 {
     return f(t);
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("t");
     let a = Tally::of(0);
     let b = Tally::of(0);
@@ -298,7 +298,7 @@ struct Pair { pub a: i32; pub b: i32;
     pub fn zero() -> i32 { return 0; }
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("t");
     let f = Pair::sum;
     let g = Pair::zero;
@@ -321,7 +321,7 @@ struct Counter { n: i32;
     pub fn bump(self) -> i32 { self.n += 1; return self.n; }
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("t");
     let b = Counter::of(0);
     let y = Counter::bump;
@@ -344,7 +344,7 @@ struct Box<T> { v: T;
     pub fn get(self) -> T { return self.v; }
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("t");
     let f: fn(Box<i32>) -> i32 = Box::get;
     let b = Box<i32>::make(9);
@@ -365,7 +365,7 @@ struct Bar { n: i32;
     pub fn put<T>(self, v: T) -> i32 { return 1; }
 }
 
-entry fn main() {
+offer fn main() {
     let f = Bar::put;
     let _ = f;
 }
@@ -386,7 +386,7 @@ struct Box<T> { v: T;
     pub fn make(v: T) -> Self { return Self { v: v }; }
 }
 
-entry fn main() {
+offer fn main() {
     let f: fn(i32) -> i32 = Box::make;
 }
 "#,
@@ -408,7 +408,7 @@ struct A { n: i32;
     pub async fn go(self) -> i32 { return self.n; }
 }
 
-entry fn main() {
+offer fn main() {
     let f = A::go;
 }
 "#,
@@ -428,7 +428,7 @@ fn a_cross_module_head_names_its_module() {
     let root_src = r#"
 mod a;
 
-entry fn main() {
+offer fn main() {
     let f = C::g;
     let _ = f;
 }
@@ -460,7 +460,7 @@ struct C { n: i32;
     fn secret(self) -> i32 { return self.n; }
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("t");
     let b = C::of(2);
     let f = C::secret;
@@ -484,7 +484,7 @@ struct Pair { pub a: i32;
     pub fn make() -> Self { return Self { a: 0 }; }
 }
 
-entry fn main() {
+offer fn main() {
     let f = Box<i32, str>::make;
     let _ = f;
     let g = Pair<i32>::make;
@@ -512,7 +512,7 @@ fn an_enum_head_with_generics_is_refused() {
         r#"
 enum Color { Red, Blue }
 
-entry fn main() {
+offer fn main() {
     let f = Color<i32>::red;
     let _ = f;
 }
@@ -536,7 +536,7 @@ fn a_used_struct_member_is_a_value_and_a_direct_call() {
 use ink::{ Logger };
 use libx::{ Bar };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("t");
     let b = Bar::of(1);
     let f = Bar::g;
@@ -559,7 +559,7 @@ fn a_used_generic_struct_member_is_a_value_and_a_direct_call() {
 use ink::{ Logger };
 use libx::{ Cell };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("t");
     let c = Cell<i32>::of(4);
     let f: fn(Cell<i32>) -> i32 = Cell::get;
@@ -583,7 +583,7 @@ fn the_three_spellings_agree_on_a_used_structs_interface_param() {
 use ink::{ Logger };
 use libx::{ Circle, Holder };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("t");
 
     let h1 = Holder<i32>::of(0);
@@ -614,7 +614,7 @@ fn a_used_struct_method_read_names_the_value_spelling() {
         r#"
 use libx::{ Holder };
 
-entry fn main() {
+offer fn main() {
     let h = Holder<i32>::of(0);
     let y = h.show;
     let _ = y;
@@ -635,7 +635,7 @@ fn a_used_enum_miss_is_diagnosed() {
         r#"
 use libx::{ E };
 
-entry fn main() {
+offer fn main() {
     let v = E::Nope;
     let _ = v;
 }
@@ -656,7 +656,7 @@ use ink::{ Logger };
 
 mod m;
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("t");
     let b = m::Bar::of(1);
     let f = m::Bar::g;
@@ -687,7 +687,7 @@ struct Bar { n: i32;
     pub fn g(self, x: i32) -> i32 { return self.n + x; }
 }
 
-entry fn main() {
+offer fn main() {
     let b = Bar::of(1);
     let x = Bar::g(b);
     let y = Bar::g(b, "s");
@@ -718,7 +718,7 @@ struct Bar { n: i32;
     pub fn put<T>(self, v: T) -> i32 { self.n = self.n + 1; return self.n; }
 }
 
-entry fn main() {
+offer fn main() {
     let b = Bar::of(0);
     let x = Bar::put(b, 1);
     let _ = x;
@@ -739,7 +739,7 @@ struct Bar { n: i32;
     pub fn put<T>(self, v: T) -> i32 { self.n = self.n + 1; return self.n; }
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("t");
     let b = Bar::of(0);
     let x = Bar::put<i32>(b, 7);
@@ -759,7 +759,7 @@ struct Bar { n: i32;
     pub fn mk(n: i32) -> Self { return Self { n: n }; }
 }
 
-entry fn main() {
+offer fn main() {
     let b = Bar::mk(1);
     let y = b.mk(2);
     let _ = y;
@@ -785,7 +785,7 @@ struct Bar { n: i32;
     pub fn g(self, x: i32) -> i32 { return self.n + x; }
 }
 
-entry fn main() {
+offer fn main() {
     let b = Bar::of(1);
     let y = b.g;
     let _ = y;
@@ -803,7 +803,7 @@ entry fn main() {
 fn a_builtin_head_names_the_builtin_type() {
     let ds = diags(
         r#"
-entry fn main() {
+offer fn main() {
     let f = str::len;
 }
 "#,
@@ -823,7 +823,7 @@ interface Shape {
     fn area(self) -> i32;
 }
 
-entry fn main() {
+offer fn main() {
     let f = Shape::area;
 }
 "#,
@@ -840,7 +840,7 @@ entry fn main() {
 fn an_unresolved_qualified_path_joins_with_colons() {
     let ds = diags(
         r#"
-entry fn main() {
+offer fn main() {
     let f = Nope::thing;
 }
 "#,
@@ -863,7 +863,7 @@ struct Tally { n: i32;
     pub fn plus(self, k: i32) -> i32 { return self.n + k; }
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("t");
     let f: (fn (Tally, i32) -> u64) = fn (t, n) -> u64 { return t.plus(n) as u64; };
     let b = Tally::of(1);

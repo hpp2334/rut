@@ -33,7 +33,7 @@ pub enum RootRet {
 }
 
 impl Vm {
-    /// Call an entry point with prepared argument slots — the raw
+    /// Call an offered fn with prepared argument slots — the raw
     /// host lane ([`Vm::call`] is the typed twin; the caller owns the
     /// argument refs). The answer is the root slot plus its declared
     /// type; the pending reference (when the type is ref-repr) transfers
@@ -45,18 +45,18 @@ impl Vm {
     /// the callee returns or traps (a propagated nested trap keeps the
     /// outer frame resumable; resuming re-runs the host fn from its op,
     /// the standing host-fn-trap rule).
-    pub(crate) fn call_slot(&mut self, entry: &str, args: &[Slot]) -> Result<RootRet, Trap> {
-        let Some(func) = self.prog.entry_point(entry) else {
+    pub(crate) fn call_slot(&mut self, offer: &str, args: &[Slot]) -> Result<RootRet, Trap> {
+        let Some(func) = self.prog.offer(offer) else {
             return Err(Trap::new(
                 TrapKind::Invalid,
-                format!("no entry point `{entry}`"),
+                format!("no offered fn `{offer}`"),
             ));
         };
         let nparams = self.prog.funcs[func as usize].params.len();
         if args.len() != nparams {
             return Err(Trap::new(
                 TrapKind::Invalid,
-                format!("`{entry}` takes {nparams} params, {} given", args.len()),
+                format!("`{offer}` takes {nparams} params, {} given", args.len()),
             ));
         }
         let nregs = self.prog.funcs[func as usize].regs.len();
@@ -65,7 +65,7 @@ impl Vm {
             regs[i] = *a;
         }
         if self.running {
-            // nested entry: stash the outer cursor, run the callee to its
+            // nested offer: stash the outer cursor, run the callee to its
             // root ret on a clean frame stack, restore either way
             let outer = InterpCursor {
                 frames: std::mem::take(&mut self.frames),
@@ -96,7 +96,7 @@ impl Vm {
 
     /// Call a compiled function id with prepared argument slots — the
     /// nested-run door the reflect dispatch row rides ([`Vm::call_slot`]
-    /// minus the entry-point lookup; the caller owns the arg refs, the
+    /// minus the offer lookup; the caller owns the arg refs, the
     /// callee's root ret slot transfers to the caller with its pending
     /// reference — the RAW slot, never decoded through the host
     /// `Value` row: an honestly sealed composite would not survive the
@@ -117,7 +117,7 @@ impl Vm {
         }
         self.root_ret_raw = true;
         if self.running {
-            // nested entry: stash the outer cursor, run the callee to its
+            // nested offer: stash the outer cursor, run the callee to its
             // root ret on a clean frame stack, restore either way
             let outer = InterpCursor {
                 frames: std::mem::take(&mut self.frames),
@@ -271,11 +271,11 @@ impl Vm {
         self.run_loop()
     }
 
-    pub(crate) fn entry_point_ret_ty(&self, entry: &str) -> Result<TypeId, Trap> {
+    pub(crate) fn offer_ret_ty(&self, offer: &str) -> Result<TypeId, Trap> {
         let f = self
             .prog
-            .entry_point(entry)
-            .ok_or_else(|| Trap::new(TrapKind::Invalid, format!("no entry point `{entry}`")))?;
+            .offer(offer)
+            .ok_or_else(|| Trap::new(TrapKind::Invalid, format!("no offered fn `{offer}`")))?;
         Ok(self.prog.funcs[f as usize].ret)
     }
 }

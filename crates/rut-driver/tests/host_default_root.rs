@@ -168,7 +168,7 @@ fn a_stray_body_beside_a_host_manifest_refuses_the_src_shell() {
             ("rut.jsonc", r#"{"name": "h", "type": "host"}"#),
             ("src/h.d.rut", "pub host fn ping() -> bool;\n"),
             ("src/mod.d.rut", "pub host fn root_row() -> bool;\n"),
-            ("mod.rut", "entry fn main() {}\n"),
+            ("mod.rut", "offer fn main() {}\n"),
         ],
     );
     let err = load_path(&dir, &empty()).expect_err("the stray refuses the pack");

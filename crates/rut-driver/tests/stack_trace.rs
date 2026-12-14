@@ -131,7 +131,7 @@ fn chain_src() -> String {
     s.push_str(&pad(25));
     s.push_str("    return b_big();\n"); // line 85, col 12
     s.push_str("}\n");
-    s.push_str("entry fn main() -> str {\n    return a_big();\n}\n"); // call at line 88, col 12
+    s.push_str("offer fn main() -> str {\n    return a_big();\n}\n"); // call at line 88, col 12
     s
 }
 
@@ -141,7 +141,7 @@ fn capture_lowers_to_the_engine_row() {
         .bundle(
             rut_driver::BundleBuilder::module(
                 "test",
-                "use builtin::{ StackTrace };\nfn go() -> i32 {\n    let t = StackTrace::capture();\n    return t.len();\n}\nentry fn main() -> i32 {\n    return go();\n}\n",
+                "use builtin::{ StackTrace };\nfn go() -> i32 {\n    let t = StackTrace::capture();\n    return t.len();\n}\noffer fn main() -> i32 {\n    return go();\n}\n",
                 Mode::Impl,
             )
             .build(),
@@ -208,7 +208,7 @@ fn frame_names_order_and_depth_are_exact() {
         s2.push_str(&pad(25));
         s2.push_str("    return b_big();\n");
         s2.push_str("}\n");
-        s2.push_str("entry fn main() -> i32 {\n");
+        s2.push_str("offer fn main() -> i32 {\n");
         s2.push_str("    return a_big();\n");
         s2.push_str("}\n");
         s2
@@ -257,7 +257,7 @@ fn members_report_positions_individually() {
     sum.push_str("    if (t.col(1) != 12) { return 4; }\n");
     sum.push_str("    return 9;\n");
     sum.push_str("}\n"); // line 30
-    sum.push_str("entry fn main() -> i32 {\n    return c_big();\n}\n"); // call at line 31, col 12
+    sum.push_str("offer fn main() -> i32 {\n    return c_big();\n}\n"); // call at line 31, col 12
     assert_eq!(run_main(&sum), 9);
 }
 
@@ -265,7 +265,7 @@ fn members_report_positions_individually() {
 fn out_of_range_index_traps_loud() {
     // `grab` is tiny, so it checker-inlines into main — the trace has one
     // frame (see the inline-law test); the LOUD part is what's pinned:
-    let src = "use builtin::{ StackTrace };\nfn grab() -> i32 {\n    let t = StackTrace::capture();\n    return t.name(5).len();\n}\nentry fn main() -> i32 {\n    return grab();\n}\n";
+    let src = "use builtin::{ StackTrace };\nfn grab() -> i32 {\n    let t = StackTrace::capture();\n    return t.name(5).len();\n}\noffer fn main() -> i32 {\n    return grab();\n}\n";
     let (_flat, mut vm) = compile_vm(src);
     let err = vm.call::<_, i32>("main", ()).unwrap_err();
     assert_eq!(err.kind, rut_vm::TrapKind::IndexOutOfBounds);
@@ -281,7 +281,7 @@ fn out_of_range_index_traps_loud() {
     );
 
     // a negative index is out of range too — the index is a bug, not data
-    let src = "use builtin::{ StackTrace };\nfn grab() -> i32 {\n    let t = StackTrace::capture();\n    return t.line(-1);\n}\nentry fn main() -> i32 {\n    return grab();\n}\n";
+    let src = "use builtin::{ StackTrace };\nfn grab() -> i32 {\n    let t = StackTrace::capture();\n    return t.line(-1);\n}\noffer fn main() -> i32 {\n    return grab();\n}\n";
     let (_flat, mut vm) = compile_vm(src);
     let err = vm.call::<_, i32>("main", ()).unwrap_err();
     assert_eq!(err.kind, rut_vm::TrapKind::IndexOutOfBounds);
@@ -355,7 +355,7 @@ fn grab() -> i32 {
     let b = read(t, 1);
     return a * 1000 + b;
 }
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     return grab();
 }
 "#;
@@ -369,7 +369,7 @@ fn capture_reflects_the_pipelines_frames_the_inline_law() {
     // statements): the capture inside it reports the frame it LANDED in
     // — `main` — with the ORIGINAL capture-site position. The trace is
     // the pipeline's truth, not the source's shape.
-    let src = "use builtin::{ StackTrace };\nfn tiny() -> i32 {\n    let t = StackTrace::capture();\n    if (t.len() != 1) { return 1; }\n    if (t.name(0) != \"main\") { return 2; }\n    if (t.line(0) != 3) { return 3; }\n    if (t.col(0) != 13) { return 4; }\n    return 5;\n}\nentry fn main() -> i32 {\n    return tiny();\n}\n";
+    let src = "use builtin::{ StackTrace };\nfn tiny() -> i32 {\n    let t = StackTrace::capture();\n    if (t.len() != 1) { return 1; }\n    if (t.name(0) != \"main\") { return 2; }\n    if (t.line(0) != 3) { return 3; }\n    if (t.col(0) != 13) { return 4; }\n    return 5;\n}\noffer fn main() -> i32 {\n    return tiny();\n}\n";
     assert_eq!(run_main(src), 5);
 }
 
@@ -382,7 +382,7 @@ fn recursion_pads_every_frame() {
     src.push_str("    if (n == 0) {\n        let t = StackTrace::capture();\n        return t.len() * 100 + t.name(0).len();\n    }\n");
     src.push_str("    return down(n - 1);\n");
     src.push_str("}\n");
-    src.push_str("entry fn main() -> i32 {\n    return down(2);\n}\n");
+    src.push_str("offer fn main() -> i32 {\n    return down(2);\n}\n");
     // frames: down, down, down, main → len 4; name(0) is "down" (4 chars)
     assert_eq!(run_main(&src), 404);
 }
@@ -439,6 +439,6 @@ fn discarded_capture_releases_cleanly() {
     src.push_str("    StackTrace::capture();\n");
     src.push_str("    return 3;\n");
     src.push_str("}\n");
-    src.push_str("entry fn main() -> i32 {\n    let a = noiser();\n    StackTrace::capture();\n    return a;\n}\n");
+    src.push_str("offer fn main() -> i32 {\n    let a = noiser();\n    StackTrace::capture();\n    return a;\n}\n");
     assert_eq!(run_main(&src), 3);
 }

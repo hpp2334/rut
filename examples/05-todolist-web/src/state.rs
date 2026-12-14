@@ -17,7 +17,7 @@ use crate::backend::DomBackend;
 /// One asynchronous fact, host → rut: an event row for ONE door. The
 /// host owns the listener rows (id → element + event name), so it
 /// knows the event struct when it enqueues — the DOM row NAMES its
-/// event and the pump derives the `entry fn` (`on_click`, `on_input`,
+/// event and the pump derives the `offer fn` (`on_click`, `on_input`,
 /// `on_keydown`, ...); rut never re-derives a struct from a kind code.
 /// `value` is the element's current value when the element IS an
 /// input (the detail law), "" otherwise.
@@ -153,9 +153,9 @@ impl<D: DomBackend> WebState<D> {
 /// `vm.call`, FIFO across turns. An event pushed mid-turn is absorbed by
 /// the queue and runs as the NEXT turn — sequential, never stacked.
 ///
-/// Every turn hands the app ITS container back (phase 2's entry shape,
+/// Every turn hands the app ITS container back (phase 2's offer shape,
 /// `on_<event>(c, id, detail)` / `on_timer(c, tag)`), and (err-channel
-/// phase 3) the turn answers the entry-err pair `(?opaque, str)`:
+/// phase 3) the turn answers the offer-err pair `(?opaque, str)`:
 ///
 /// * `Err` — a trapped turn: a BUG, wiring drift. The pump aborts LOUD
 ///   (`r?`), exactly as ever.
@@ -183,7 +183,7 @@ pub fn drain_queue<D: DomBackend>(
         })?;
         state.borrow_mut().begin_turn();
         // THE DOOR: named for the event struct the host already knows —
-        // the DOM row's event names the `entry fn`; the timer has its own.
+        // the DOM row's event names the `offer fn`; the timer has its own.
         let r = match ev {
             WebEvent::Dom { id, event, value } => {
                 let export = format!("on_{event}");

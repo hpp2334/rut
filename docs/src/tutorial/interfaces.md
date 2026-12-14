@@ -50,7 +50,7 @@ struct Circle impl Shape { r: f64;
 }
 
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("interfaces");
     let c = Circle { r: 1.0 };
     log.info(f"{c.name()}={c.area()}");
@@ -108,7 +108,7 @@ struct Circle {
 }
 
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("interfaces");
     let c = Circle::new(1.0);
     log.info(f"r={c.r}");
@@ -155,7 +155,7 @@ fn describe(s: Shape) -> str {
     return f"{s.name()}={s.area()}";
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("interfaces");
     log.info(describe(Circle { r: 1.0 }));    // Circle declares Shape
     log.info(describe(Square { side: 3.0 })); // and so does Square
@@ -203,7 +203,7 @@ struct Square impl Shape { side: f64;
 }
 
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("interfaces");
     let s: Shape = Square { side: 2.0 };   // admitted by the declaration
     log.info(f"area={s.area()}");
@@ -237,7 +237,7 @@ struct Square impl Shape { side: f64;
 
 
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("interfaces");
     let shapes: [Shape] = [];   // each push reads the declaration
     shapes.push(Circle { r: 1.0 });
@@ -279,7 +279,7 @@ struct NumI64 impl Show {
 
 fn print_it(x: Show) -> str { return x.show(); }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("interfaces");
     log.info(print_it(NumI64::new(64)));    // spelled manufacture
 }
@@ -346,7 +346,7 @@ struct CountUp { n: i32;
 }
 
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("iter");
     let ups = CountUp { n: 4 };
     let got: [i32] = [];   // shared: survives the closure's captures
@@ -403,7 +403,7 @@ fn describe(s: Shape) -> str {
     return f"{s.name()}={s.area()}";
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("interfaces");
 
     let c: Shape = Circle { r: 1.0 };        // declared-conformance assertion

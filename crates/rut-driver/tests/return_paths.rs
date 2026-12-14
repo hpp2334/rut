@@ -48,7 +48,7 @@ fn one_diag(src: &str) -> String {
     msgs[0].clone()
 }
 
-/// Compile, then execute the entry through the driver's run lane —
+/// Compile, then execute the offer through the driver's run lane —
 /// the accepts prove the law does not fire on them and the program
 /// still runs to completion.
 fn run_ok(src: &str) {
@@ -81,7 +81,7 @@ fn f() -> str {
     let x = 1;
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let s = f();
 }
 "#,
@@ -104,7 +104,7 @@ fn pick(c: bool) -> str {
     if (c) { return "a"; }
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let s = pick(true);
 }
 "#,
@@ -118,7 +118,7 @@ fn reject_lambda_block_fall_through() {
     // 3 — the lambda BLOCK form has the same hole the fn body had
     let msg = one_diag(
         r#"
-entry fn main() -> nil {
+offer fn main() -> nil {
     let g: fn() -> str = fn () -> str { let x = 1; };
     let s = g();
 }
@@ -139,7 +139,7 @@ fn format_list(items: i32) -> str {
     let n = items;
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let s = format_list(3);
 }
 "#,
@@ -161,7 +161,7 @@ fn read(c: bool) -> str {
     }
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let s = read(false);
 }
 "#,
@@ -181,7 +181,7 @@ fn pick(c: bool) -> str {
     if (c) { return "a"; } else { return "b"; }
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let s = pick(true);
 }
 "#,
@@ -197,7 +197,7 @@ fn bump(n: i32) -> nil {
     let m = n + 1;
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     bump(1);
 }
 "#,
@@ -210,7 +210,7 @@ fn accept_lambda_forms_that_return() {
     // anonymous block form with an explicit `return` — both clean
     run_ok(
         r#"
-entry fn main() -> nil {
+offer fn main() -> nil {
     let g: fn() -> str = fn () -> str { return "x"; };
     let h: fn() -> str = () -> str => "y";
     let s = g();
@@ -235,7 +235,7 @@ fn read(c: bool) -> str {
     }
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let s = read(true);
 }
 "#,
@@ -253,7 +253,7 @@ fn dead() -> str {
     let y = 1;
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let s = dead();
 }
 "#,

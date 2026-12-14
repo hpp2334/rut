@@ -34,7 +34,7 @@ fn hex_digits() -> [str] {
 }
 
 /// bytes -> lowercase hex string.
-entry fn hex_enc(data: bytes) -> str {
+offer fn hex_enc(data: bytes) -> str {
     let d = hex_digits();
     let out = "";
     for (let b of data) {
@@ -66,7 +66,7 @@ fn hex_val(c: str) -> i32 {
     return -1;
 }
 
-entry fn hex_dec(s: str) -> (bytes, str) {
+offer fn hex_dec(s: str) -> (bytes, str) {
     if (s.len() % 2 != 0) {
         return (bytes::zeroed(0), "hex: odd-length input");
     }
@@ -103,7 +103,7 @@ fn b64_table(url: bool) -> [str] {
     return t;
 }
 
-entry fn b64_enc(data: bytes, url: bool) -> str {
+offer fn b64_enc(data: bytes, url: bool) -> str {
     let t = b64_table(url);
     let n = data.len();
     let out = "";
@@ -134,7 +134,7 @@ entry fn b64_enc(data: bytes, url: bool) -> str {
     return out;
 }
 
-entry fn b64_dec(s: str, url: bool) -> (bytes, str) {
+offer fn b64_dec(s: str, url: bool) -> (bytes, str) {
     let t = b64_table(url);
     let vals: [u32] = [];
     let pad = 0;
@@ -190,7 +190,7 @@ entry fn b64_dec(s: str, url: bool) -> (bytes, str) {
 
 /// CRC-32/ISO-HDLC (the zlib/PNG/zip one): reflected poly 0xEDB88320,
 /// bitwise — no table. "123456789" -> 0xCBF43926.
-entry fn crc32(data: bytes) -> u32 {
+offer fn crc32(data: bytes) -> u32 {
     let crc: u32 = 0xFFFFFFFFu32;
     for (let b of data) {
         crc = crc ^ b as u32;
@@ -205,7 +205,7 @@ entry fn crc32(data: bytes) -> u32 {
     return crc ^ 0xFFFFFFFFu32;
 }
 
-entry fn fnv1a32(data: bytes) -> u32 {
+offer fn fnv1a32(data: bytes) -> u32 {
     let h: u32 = 2166136261u32;
     for (let b of data) {
         h = (h ^ b as u32).wrapping_mul(16777619);
@@ -215,7 +215,7 @@ entry fn fnv1a32(data: bytes) -> u32 {
 
 /// FNV-1a 64: only `x.wrapping_mul(y)` and `^` — no 64-bit shifts needed, so the u64
 /// words never even exercise the shift path.
-entry fn fnv1a64(data: bytes) -> u64 {
+offer fn fnv1a64(data: bytes) -> u64 {
     let h: u64 = 14695981039346656037u64;
     for (let b of data) {
         h = (h ^ b as u64).wrapping_mul(1099511628211u64);
@@ -223,7 +223,7 @@ entry fn fnv1a64(data: bytes) -> u64 {
     return h;
 }
 
-entry fn djb2(data: bytes) -> u64 {
+offer fn djb2(data: bytes) -> u64 {
     let h: u64 = 5381;
     for (let b of data) {
         h = h.wrapping_mul(33).wrapping_add(b as u64);
@@ -232,7 +232,7 @@ entry fn djb2(data: bytes) -> u64 {
 }
 
 /// sdbm: h = c + h*65599 (== c + (h<<6) + (h<<16) - h, mod 2^64).
-entry fn sdbm(data: bytes) -> u64 {
+offer fn sdbm(data: bytes) -> u64 {
     let h: u64 = 0;
     for (let b of data) {
         h = (b as u64).wrapping_add(h.wrapping_mul(65599));
@@ -890,21 +890,21 @@ fn sha512_impl(msg: bytes) -> bytes {
     return bytes::from(out);
 }
 
-entry fn md5(data: bytes) -> bytes {
+offer fn md5(data: bytes) -> bytes {
     return md5_impl(data);
 }
-entry fn sha1(data: bytes) -> bytes {
+offer fn sha1(data: bytes) -> bytes {
     return sha1_impl(data);
 }
-entry fn sha256(data: bytes) -> bytes {
+offer fn sha256(data: bytes) -> bytes {
     return sha256_impl(data);
 }
-entry fn sha512(data: bytes) -> bytes {
+offer fn sha512(data: bytes) -> bytes {
     return sha512_impl(data);
 }
 
 /// One name, one call — the 01-sort dispatcher pattern on strings.
-entry fn digest(algo: str, data: bytes) -> (bytes, str) {
+offer fn digest(algo: str, data: bytes) -> (bytes, str) {
     return
         when (algo) {
             "md5" -> (md5_impl(data), ""),
@@ -1387,9 +1387,9 @@ fn unwrap_box(r: (opaque, str)) -> opaque {
 /// and the exactly-one-non-nil convention holds (the err channel tells
 /// absence-as-failure apart from a legitimately-absent value). The
 /// parser's own internals keep the `(opaque, str)` pair — only the
-/// entry surface crosses, under the ORIGINAL rule (?opaque crosses
+/// offer surface crosses, under the ORIGINAL rule (?opaque crosses
 /// because opaque does).
-entry fn json_dec(s: str) -> (?opaque, str) {
+offer fn json_dec(s: str) -> (?opaque, str) {
     let v = json_parse(s);
     if (v.1 != "") {
         return (nil, v.1);
@@ -1410,7 +1410,7 @@ fn json_parse(s: str) -> (opaque, str) {
     return v;
 }
 
-entry fn json_enc(o: opaque) -> str {
+offer fn json_enc(o: opaque) -> str {
     let j = opaque::downcast<Json>(o);
     // the member+writer route: `j.encode(w)` binds Json's own
     // inherent member — the tree's tagged-union shape rides this
@@ -1421,14 +1421,14 @@ entry fn json_enc(o: opaque) -> str {
     if (e != nil) {
         // unreachable for any tree this file builds (the private
         // decoder caps depth at 64; the writer's cap is 128) — and the
-        // entry's str surface has no err slot to carry the writer's
+        // offer's str surface has no err slot to carry the writer's
         // Depth/NotFinite anyway
         return "";
     }
     return out!;
 }
 
-entry fn json_roundtrip(s: str) -> (str, str) {
+offer fn json_roundtrip(s: str) -> (str, str) {
     let v = json_parse(s);
     if (v.1 != "") {
         return ("", v.1);
@@ -1446,7 +1446,7 @@ entry fn json_roundtrip(s: str) -> (str, str) {
 }
 
 /// A hand-built document for the embedder demo.
-entry fn sample_doc() -> opaque {
+offer fn sample_doc() -> opaque {
     let tags = jarr();
     tags.arr.push(opaque(jstr("tiny")));
     tags.arr.push(opaque(jstr("fast")));

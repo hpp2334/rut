@@ -96,7 +96,7 @@ fn ir_dump(app_src: &str) -> String {
 #[test]
 fn opt_prim_element_ops_lower_to_the_prim_store() {
     let src = r#"
-        entry fn main() -> i64 {
+        offer fn main() -> i64 {
             let a: [?i64] = [nil; 8];
             a[0] = 5;
             a[1] = 6;
@@ -158,7 +158,7 @@ fn opt_prim_element_ops_lower_to_the_prim_store() {
 #[test]
 fn reference_elements_keep_the_cell_backing() {
     let src = r#"
-        entry fn main() -> i64 {
+        offer fn main() -> i64 {
             let a: [?str] = [nil; 4];
             a[0] = "x";
             let n: i64 = 0;
@@ -194,7 +194,7 @@ fn reference_elements_keep_the_cell_backing() {
 fn i64_nil_round_trip_and_extremes() {
     let checksum = run_main(
         r#"
-        entry fn main() -> i64 {
+        offer fn main() -> i64 {
             let a: [?i64] = [nil; 16];
             for (let i = 0; i < 16; i += 1) {
                 if (i % 2 == 0) {
@@ -241,7 +241,7 @@ fn i64_nil_round_trip_and_extremes() {
 fn u64_high_bit_payloads_round_trip() {
     let checksum = run_main(
         r#"
-        entry fn main() -> i64 {
+        offer fn main() -> i64 {
             let u: [?u64] = [nil; 4];
             u[0] = 9223372036854775808u64;
             u[1] = 18446744073709551615u64;
@@ -273,7 +273,7 @@ fn u64_high_bit_payloads_round_trip() {
 fn float_and_narrow_int_payloads_round_trip() {
     let checksum = run_main(
         r#"
-        entry fn main() -> i64 {
+        offer fn main() -> i64 {
             let f: [?f64] = [3.5, -0.25, nil];
             let fs: f64 = 0.0;
             for (let i = 0; i < 3; i += 1) {
@@ -319,7 +319,7 @@ fn float_and_narrow_int_payloads_round_trip() {
 fn iteration_order_unchanged() {
     let checksum = run_main(
         r#"
-        entry fn main() -> i64 {
+        offer fn main() -> i64 {
             let a: [?i32] = [nil; 12];
             for (let i = 0; i < 12; i += 1) {
                 if (i % 3 != 0) {
@@ -357,7 +357,7 @@ fn iteration_order_unchanged() {
 fn opt_array_rides_the_prim_store() {
     let checksum = run_main(
         r#"
-        entry fn main() -> i64 {
+        offer fn main() -> i64 {
             let v: [?i64] = [];
             for (let i = 0; i < 5000; i += 1) {
                 v.push((i as i64).wrapping_mul(3));
@@ -401,7 +401,7 @@ fn opt_array_rides_the_prim_store() {
 fn reads_are_values_not_handles() {
     let checksum = run_main(
         r#"
-        entry fn main() -> i64 {
+        offer fn main() -> i64 {
             let a: [?i64] = [nil; 2];
             a[0] = 10;
             let x = a[0];
@@ -444,7 +444,7 @@ fn reads_are_values_not_handles() {
 #[test]
 fn prim_store_release_walk_skips_element_slots() {
     let src = r#"
-        entry fn main() -> i64 {
+        offer fn main() -> i64 {
             let v: [?i64] = [];
             for (let i = 0; i < 100000; i += 1) {
                 v.push(i as i64);

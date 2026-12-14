@@ -137,7 +137,7 @@ fn round(fr: [str]) -> i64 {
     return s;
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let fr = frags();
     let reps = rounds_n();
     let total: i64 = 0;

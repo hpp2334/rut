@@ -186,7 +186,7 @@ fn install_publishes_the_store_layout_and_reruns_are_store_first() {
     let (root, app) = consumer_world(
         "layout consumer",
         &format!(r#""util": {{"url": "{url}"}}"#),
-        "use util::{twice};\n\nentry fn main() {\n    let x = twice(21);\n}\n",
+        "use util::{twice};\n\noffer fn main() {\n    let x = twice(21);\n}\n",
     );
     let home = root.join("home");
 
@@ -301,7 +301,7 @@ fn a_zip_dep_publishes_the_unpacked_tree_and_runs_offline() {
     write(
         &app,
         "src/mod.rut",
-        "use gen::{twice};\n\nentry fn main() {\n    let x = twice(21);\n}\n",
+        "use gen::{twice};\n\noffer fn main() {\n    let x = twice(21);\n}\n",
     );
     let home = root.join("home");
 
@@ -368,7 +368,7 @@ fn unpinned_rows_refuse_loudly_at_the_gate() {
     let (root, app) = consumer_world(
         "unpinned consumer",
         &format!(r#""util": {{"url": "{url}"}}"#),
-        "use util::{twice};\n\nentry fn main() {\n    let x = twice(21);\n}\n",
+        "use util::{twice};\n\noffer fn main() {\n    let x = twice(21);\n}\n",
     );
     let home = root.join("home");
 
@@ -405,7 +405,7 @@ fn cold_run_names_every_missing_dep_at_once() {
     let (root, app) = consumer_world(
         "agg consumer",
         &format!(r#""a": {{"url": "{url_a}"}}, "b": {{"url": "{url_b}"}}"#),
-        "entry fn main() -> nil { return; }\n",
+        "offer fn main() -> nil { return; }\n",
     );
     let lock = rut_driver::LockFile::from_rows(vec![
         rut_driver::LockRow {
@@ -467,7 +467,7 @@ fn generic_dep_world(tag: &str) -> (rut_testkit::Scratch, PathBuf, PathBuf) {
         "src/mod.rut",
         r#"use gen::Box;
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let b: Box<i64> = Box::new(42);
     let n = b.get();
     return;

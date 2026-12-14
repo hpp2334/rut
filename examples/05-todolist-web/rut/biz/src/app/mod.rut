@@ -1,6 +1,6 @@
 // app/ — THE APP (the shell; the views live below). A PRIVATE child of
 // the biz root (`mod app;`): nothing outside the package imports it —
-// the ABI is the entry doors (`main`, `on_click`, `on_input`,
+// the ABI is the offer doors (`main`, `on_click`, `on_input`,
 // `on_timer`), and the shell reads the world and the domain through
 // the `world.`/`domain.` qualified positions.
 
@@ -29,7 +29,7 @@ pub struct AppRoot {
 // host holds for the page's life. The store boots its atoms; the note$
 // atom takes the boot line BEFORE the first paint, so the status line
 // is pixel-identical from turn one (survey §4.5).
-entry fn main() -> opaque {
+offer fn main() -> opaque {
     let boot: world::World = world::world_boot("booted — type a title, press Add");
     let root = AppRoot {
         world: boot,
@@ -42,7 +42,7 @@ entry fn main() -> opaque {
 // The RE-ENTRY DOORS: one per event struct, NAMED FOR THE DOM EVENT
 // that produced it — the glue owns the listener rows (id -> element +
 // event name), so it knows the struct when it enqueues and derives the
-// `entry fn` (`on_click`, `on_input`, `on_keydown`, ...) instead of
+// `offer fn` (`on_click`, `on_input`, `on_keydown`, ...) instead of
 // shipping rut a kind code to re-derive. Every door re-passes the
 // container and answers the ENTRY-ERR shape: (opaque(c), "") on a
 // clean turn, (nil, why) on a soft failure — the container does NOT
@@ -60,7 +60,7 @@ fn take_app(c: opaque) -> AppRoot {
     return r;
 }
 
-/// The DOM-event body shared by every `on_<event>` `entry fn`: the
+/// The DOM-event body shared by every `on_<event>` `offer fn`: the
 /// framework resolves the firing listener id to the widget's OWN event
 /// mutation and runs it through the ONE write lane (tur's
 /// onClick/onInput, framework-side). `detail` is the listened input's
@@ -78,13 +78,13 @@ fn dom_event(r: AppRoot, id: str, detail: str) -> (?opaque, str) {
 }
 
 /// The user clicked a widget (button, check, quiet del).
-entry fn on_click(c: opaque, id: str, detail: str) -> (?opaque, str) {
+offer fn on_click(c: opaque, id: str, detail: str) -> (?opaque, str) {
     let r: AppRoot = take_app(c);
     return dom_event(r, id, detail);
 }
 
 /// The user typed into the field — the value travels as `value`.
-entry fn on_input(c: opaque, id: str, value: str) -> (?opaque, str) {
+offer fn on_input(c: opaque, id: str, value: str) -> (?opaque, str) {
     let r: AppRoot = take_app(c);
     return dom_event(r, id, value);
 }
@@ -94,7 +94,7 @@ entry fn on_input(c: opaque, id: str, value: str) -> (?opaque, str) {
 /// line's tail, one write lane). The answer's own err leg (a rejected
 /// title, a lost id) is DATA: the status line tells the user, and the
 /// err channel tells the host.
-entry fn on_timer(c: opaque, tag: str) -> (?opaque, str) {
+offer fn on_timer(c: opaque, tag: str) -> (?opaque, str) {
     let r: AppRoot = take_app(c);
     let ans = r.world.answer_ev.run(tag);
     if (ans.1 != "") {

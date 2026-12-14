@@ -74,7 +74,7 @@ fn run_main(modules: &[(&str, &str)]) -> i32 {
         .hosts(rut_vm::interp::HostRegistry::new())
         .build()
         .expect("vm");
-    vm.call("main", ()).expect("the entry runs")
+    vm.call("main", ()).expect("the offer runs")
 }
 
 // ---------------------------------------------------------------------------
@@ -92,7 +92,7 @@ pub fn tagged<A>(v: A) -> u64 {
     let wrapper = fn (x: opaque) -> A { return unopaque<A>(x); };
     return wrapper(b) as u64;
 }
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let a = tagged<i32>(7);
     let b = tagged<u64>(3000000000u64);
     if (a != 7) { return 1; }
@@ -130,7 +130,7 @@ pub fn via_i32(v: i32) -> u64 { return tagged<i32>(v); }
 const TAG_APP: &str = "\
 use kit::{ tagged };
 use mid::{ via_i32 };
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let a = via_i32(7);
     let b = tagged<u64>(3000000000u64);
     if (a != 7) { return 1; }
@@ -194,7 +194,7 @@ const RE_APP: &str = "\
 use aux::{ Marker };
 use base::{ Readable, Mutation, mk };
 use mid::{ drive };
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let m: Mutation<i32> = mk<i32>(fn (_a: i32) { return; });
     return m.emit(3) as i32 + drive() as i32;
 }
@@ -225,7 +225,7 @@ fn transitive_exports_reread_their_reshipped_iface_ids() {
 const RE_APP_TRANSITIVE: &str = "\
 use aux::{ Marker };
 use mid::{ drive };
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     return drive() as i32;
 }
 ";

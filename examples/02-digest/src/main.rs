@@ -64,7 +64,7 @@ fn sdbm(b: &[u8]) -> u64 {
     h
 }
 
-// entry shorthands (the session pattern from 00-todolist / 01-sort)
+// offer shorthands (the session pattern from 00-todolist / 01-sort)
 fn rut_hex_enc(vm: &mut rut_vm::interp::Vm, data: &[u8]) -> String {
     vm.call("hex_enc", (data.to_vec(),)).unwrap()
 }
@@ -240,7 +240,7 @@ fn main() {
     println!("hex_dec(\"zz\")   = {err:?}");
     let (_v, err): (Vec<u8>, String) = vm.call("b64_dec", ("!*", false)).unwrap();
     println!("b64_dec(\"!*\")   = {err:?}");
-    // the entry-err shape: json_dec crosses as `(?opaque, str)` — the
+    // the offer-err shape: json_dec crosses as `(?opaque, str)` — the
     // failure leg is (None, why), the success leg (Some(doc), "") — the
     // nil-flattened decode, pinned by this demo
     let (o, err): (Option<rut_vm::OpaqueRef>, String) = vm.call("json_dec", ("{,}",)).unwrap();

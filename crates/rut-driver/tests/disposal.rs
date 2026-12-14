@@ -124,7 +124,7 @@ struct A { pub n: i32 = 0;  [disposal] fn release(self, cx: DisposalContext) { L
 fn the_heap_returns_to_baseline_through_the_disposal_drain() {
     let src = format!(
         r#"{DISP}
-entry fn main() -> i32 {{
+offer fn main() -> i32 {{
     let acc = 0;
     for (let i = 0; i < 50; i += 1) {{
         let a = A {{ n: i }};
@@ -169,7 +169,7 @@ entry fn main() -> i32 {{
 fn a_field_read_after_the_mint_does_not_elide_dispose() {
     let src = format!(
         r#"{DISP}
-entry fn main() -> i32 {{
+offer fn main() -> i32 {{
     let a = A {{ n: 1 }};
     let x = a.n;
     return x;
@@ -189,7 +189,7 @@ fn the_disposal_row_rides_the_program() {
     let src = r#"
 use builtin::{ DisposalContext };
 struct A { pub n: i32 = 0;  [disposal] fn release(self, cx: DisposalContext) { } }
-entry fn main() -> i32 { let a = A { n: 9 }; return 0; }
+offer fn main() -> i32 { let a = A { n: 9 }; return 0; }
 "#;
     let out = compiled("app_main", src);
     assert!(out.diags.is_empty(), "diags: {:?}", out.diags);
@@ -241,7 +241,7 @@ entry fn main() -> i32 { let a = A { n: 9 }; return 0; }
 fn disposal_requires_the_import() {
     let body = r#"
 struct A { pub n: i32 = 0;  [disposal] fn release(self, cx: DisposalContext) { } }
-entry fn main() -> i32 { let a = A { n: 9 }; return a.n; }
+offer fn main() -> i32 { let a = A { n: 9 }; return a.n; }
 "#;
     // no use at all: the cx-type miss names the fix
     let out = compiled("app_main", body);
@@ -258,7 +258,7 @@ entry fn main() -> i32 { let a = A { n: 9 }; return a.n; }
     // the removed `impl Disposal for Q` spelling dies at the parser
     // (`impl` is no item — disposal is the `[disposal]` marker on the
     // type's own body)
-    let gone = "use builtin::{ DisposalContext };\nstruct Q { }\nimpl Disposal for Q { fn dispose(self, cx: DisposalContext) { } }\nentry fn main() -> i32 { return 0; }\n".to_string();
+    let gone = "use builtin::{ DisposalContext };\nstruct Q { }\nimpl Disposal for Q { fn dispose(self, cx: DisposalContext) { } }\noffer fn main() -> i32 { return 0; }\n".to_string();
     let out = compiled("app_main", &gone);
     assert!(
         out.diags

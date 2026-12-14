@@ -28,7 +28,7 @@ fn pack_world() -> Vec<u8> {
     .unwrap();
     std::fs::write(
         app.join("src/mod.rut"),
-        "use lib::{ four };\nentry fn main() -> i64 { return four(); }\n",
+        "use lib::{ four };\noffer fn main() -> i64 { return four(); }\n",
     )
     .unwrap();
     let fs = rut_native::Disk::new();
@@ -57,7 +57,7 @@ fn source_zip_mounts_from_bytes_and_runs() {
         .find(|p| p.name() == "app")
         .expect("the root mounted");
     assert!(
-        app.src().contains("entry fn main"),
+        app.src().contains("offer fn main"),
         "source bodies, not binaries"
     );
     let lib = bundle

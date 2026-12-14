@@ -15,7 +15,7 @@
  *
  * Derived from the compiler's own tables (the code is the truth):
  *   - keywords:  `crates/rut-ast/src/parser/mod.rs` `RESERVED_KW`, plus the
- *     contextual words the parser matches by interner text: `entry`,
+ *     contextual words the parser matches by interner text: `offer`,
  *     `host` (a host-package row), `primitive` (core's boot item),
  *     `mod` (the module introducer, item.rs — symmetric with `type`),
  *     `break`/`continue` (stmt.rs), `self`/`Self` (expr.rs, item.rs),
@@ -56,7 +56,7 @@ const KEYWORDS = {
     'static async await is host ' +
     // contextual words — ordinary identifiers elsewhere, keywords in
     // their slots
-    'entry primitive mod break continue self Self super as type',
+    'offer primitive mod break continue self Self super as type',
 
   literal: 'true false nil',
 
@@ -234,9 +234,9 @@ function boot(hljs) {
   var highlight = hljs.highlightElement || hljs.highlightBlock;
   var blocks = document.querySelectorAll('pre code.language-rut');
   Array.prototype.forEach.call(blocks, function (el) {
-    // mdbook's book.js adds the `hljs` class to EVERY code block — even
+    // mdbook's book.js adds the `hljs` struct to EVERY code block — even
     // ones it could not highlight — so neither `:not(.hljs)` nor the
-    // class alone can mean "already done". Skip only blocks our own pass
+    // struct alone can mean "already done". Skip only blocks our own pass
     // already handled, or that verifiably carry rut spans.
     if (el.getAttribute('data-rut-hljs')) return;
     if (el.querySelector('.hljs-keyword, .hljs-literal, .hljs-type, .hljs-string, .hljs-comment, .hljs-number, .hljs-subst')) return;

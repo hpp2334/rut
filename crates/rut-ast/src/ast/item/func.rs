@@ -17,7 +17,7 @@ use crate::slot_alloc;
 use crate::Name;
 use rut_ir::IdentId;
 
-/// `pub(..)? async? entry? fn Name<..>(params) -> T { body }` — or
+/// `pub(..)? async? offer? fn Name<..>(params) -> T { body }` — or
 /// the crossing signature (`host fn f(..);`): one node per kind; the
 /// linkage rides the modifier chain and the parse mode gates the body
 /// (Decl mode spells `;` — `body: None`; an Impl-mode bodyless `fn` is
@@ -28,7 +28,7 @@ pub struct FnNode {
     /// one is spelled, `fn` otherwise
     pub span: Span,
     /// the modifier chain in source order — `vis()`/`is_async()`/
-    /// `entry()`/`linkage()` derive from it
+    /// `is_offer()`/`linkage()` derive from it
     pub modifiers: Vec<ModifierNode>,
     pub name: Name,
     pub generics: Vec<IdentId>,
@@ -58,11 +58,11 @@ impl FnNode {
     pub fn is_async(&self) -> bool {
         item_is_async(&self.modifiers)
     }
-    /// spelled `entry`? — the host-callable surface
-    pub fn entry(&self) -> bool {
+    /// spelled `offer`? — the host-callable surface
+    pub fn is_offer(&self) -> bool {
         self.modifiers
             .iter()
-            .any(|m| matches!(m.kind, ModKind::Entry))
+            .any(|m| matches!(m.kind, ModKind::Offer))
     }
     /// the spelled linkage — `Plain` / `Host` / `Intrinsic`
     /// (`host fn`, `intrinsic fn`)

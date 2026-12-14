@@ -1,4 +1,4 @@
-//! The store's DOM-FREE gate: the domain driven through its entry
+//! The store's DOM-FREE gate: the domain driven through its offer fn
 //! surface on a plain Vm — no browser, no DOM turns. The laws checked
 //! here: a request never touches the list (the list changes only when
 //! `answer` lands), answers are data (rejections and lost ids), an
@@ -40,7 +40,7 @@
 //! crossings (the embedder
 //! half registers the surface), and the contract is all-or-nothing —
 //! so the fake-DOM bodies bind below, and NO test fires one: the store
-//! world is bare (no t1_mount), every entry is a plain rut call.
+//! world is bare (no t1_mount), every offer fn is a plain rut call.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -78,7 +78,7 @@ fn vm() -> (Vm, OpaqueRef) {
     (v, c)
 }
 
-// ---- the machine: the entry surface, signatures unchanged ------------
+// ---- the machine: the offer surface, signatures unchanged ------------
 
 #[test]
 fn a_foreign_container_traps_loud() {

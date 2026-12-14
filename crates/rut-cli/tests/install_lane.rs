@@ -190,7 +190,7 @@ fn consumer_world(tag: &str, deps: &str) -> rut_testkit::Scratch {
     write(
         &app,
         "src/mod.rut",
-        "use util::{twice};\n\nentry fn main() {\n    let x = twice(21);\n}\n",
+        "use util::{twice};\n\noffer fn main() {\n    let x = twice(21);\n}\n",
     );
     root
 }
@@ -390,7 +390,7 @@ fn locked_refuses_manifest_set_drift() {
     write(
         &app,
         "src/mod.rut",
-        "use util::{twice};\nuse extra::{thrice};\n\nentry fn main() {\n    let x = twice(21) + thrice(3);\n}\n",
+        "use util::{twice};\nuse extra::{thrice};\n\noffer fn main() {\n    let x = twice(21) + thrice(3);\n}\n",
     );
 
     let (code, _, err) = rut(&home, &["install", app.to_str().unwrap()]);
@@ -827,7 +827,7 @@ fn install_accepts_a_package_that_fails_codegen_and_the_run_reports_it() {
     write(
         &app,
         "src/mod.rut",
-        "entry fn main() {\n    let n: Bogus = 10;\n}\n",
+        "offer fn main() {\n    let n: Bogus = 10;\n}\n",
     );
     let home = root.join("home");
 

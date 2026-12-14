@@ -1307,18 +1307,18 @@ fn compile_program_inner(
     // intern attribute to THIS unit's own scope (the seed block sits
     // above the own block; the default greatest-base attribution would
     // steal the ids into the requester's space).
-    // the entry surface's crossing contract is compile-time: bad signatures are source diagnostics, never call-time
+    // the offer surface's crossing contract is compile-time: bad signatures are source diagnostics, never call-time
     // surprises for the embedder. The gate masks only ITSELF: a bad
     // signature rides WITH the bodies' diagnostics — the unit flows on,
     // and the stage-end check after the roots owns the fail
-    ctx.check_entries();
+    ctx.check_offers();
     // module consts (load-time expression check)
     ctx.compile_module_consts();
-    // compilation roots: every `entry fn` — the host-callable
+    // compilation roots: every `offer fn` — the host-callable
     // surface. A module may have none (pure library shape);
     // `main` is an ordinary name, never a root by convention.
     let mut roots: Vec<Inst> = Vec::new();
-    for name in ctx.entries.clone() {
+    for name in ctx.offers.clone() {
         if ctx.find_free_fn(name) {
             roots.push(Inst {
                 key: FnKey::Free(name),
@@ -1414,18 +1414,18 @@ fn compile_program_inner(
         diags.append(&mut ctx.diags);
         return fail(diags);
     }
-    // finalize the entry table: `entry fn`s — the whole
+    // finalize the offer table: `offer fn`s — the whole
     // host-callable surface (`main` is an ordinary name: a
-    // `pub fn main` crosses no entry row, only the crossing-checked
-    // `entry fn`s do).
-    let mut entry_points: Vec<(IdentId, u32)> = Vec::new();
-    for n in ctx.entries.clone() {
+    // `pub fn main` crosses no offer row, only the crossing-checked
+    // `offer fn`s do).
+    let mut offers: Vec<(IdentId, u32)> = Vec::new();
+    for n in ctx.offers.clone() {
         if let Some(&f) = ctx.inst_map.get(&Inst {
             key: FnKey::Free(n),
             subst: vec![],
             iface_origins: vec![],
         }) {
-            entry_points.push((n, f));
+            offers.push((n, f));
         }
     }
     // exports: every `pub` fn + its signature, for using modules
@@ -2932,7 +2932,7 @@ fn compile_program_inner(
         frame_yield_slots,
         consts: ctx.consts,
         funcs,
-        entry_points,
+        offers,
         inst_types: ledger_types,
         inst_fns: ledger_fns,
         templates,

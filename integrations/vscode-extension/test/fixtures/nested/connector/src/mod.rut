@@ -4,7 +4,7 @@
 // sibling project's world must not shadow it.
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("connector");
     log.info("hi");
     let tag = "connector-local";

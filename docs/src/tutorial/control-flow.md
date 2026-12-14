@@ -12,7 +12,7 @@ Braces are always required, whatever the body length:
 ```rut
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("flow");
     for (let hits of [0, 5, 12]) {
         let first = false;
@@ -54,7 +54,7 @@ fn grade(n: i32) -> str {
     band
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("if-expr");
     for (let n of [95, 72, 10]) {
         let verdict = if (n > 50) { "pass" } else { "fail" };
@@ -83,7 +83,7 @@ where it shines.
 ```rut
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("sieve");
     let i = 2;
     let limit = 12;
@@ -110,7 +110,7 @@ its own walk through its members (see
 ```rut
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("loops");
     let n = 0;
     for (let w of ["rut", "runs", "rut"]) {
@@ -139,7 +139,7 @@ variable is reassigned by the loop).
 ```rut
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("loops");
     let xs = [3, 1, 4];
     let n = xs.len();
@@ -173,7 +173,7 @@ fn swap(xs: [i32], a: i32, b: i32) {
     // no return — the function's type is nil
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("swap");
     let xs = [1, 2, 3];
     swap(xs, 0, 2);
@@ -206,7 +206,7 @@ fn fact(n: i32) -> i32 {
     }
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("tail");
     log.info(f"{plus_one(41)} {fact(5)}");
 }
@@ -237,7 +237,7 @@ fn classify(n: i32) -> str {
     };
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("when");
     for (let n of [0, 2, 9]) {
         log.info(f"{n}: {classify(n)}");
@@ -262,7 +262,7 @@ fn go()    { Logger::new("light").info("go"); }
 fn brake() { Logger::new("light").info("brake"); }
 fn stop()  { Logger::new("light").info("stop"); }
 
-entry fn main() {
+offer fn main() {
     let l = Light::Yellow;
     when (l) {
         Light::Green  -> { go(); },
@@ -329,7 +329,7 @@ fn describe(n: i32) -> str {
     };
 }
 
-entry fn main() {
+offer fn main() {
     drive(Light::Red);
     let log = Logger::new("light");
     log.info(describe(0));
@@ -350,7 +350,7 @@ use ink::{ Logger };
 
 struct Point { pub x: i32; pub y: i32 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("nullable");
     let p: ?Point = Point { x: 1, y: 2 };
     when (p != nil) {
@@ -386,7 +386,7 @@ fn light_for(i: i32) -> Light {
     };
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("light");
     log.info(f"{light_for(0)} {light_for(1)} {light_for(5)}");
 }
@@ -427,7 +427,7 @@ fn classify(n: i32) -> str {
     };
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("lights");
 
     for (let n of [0, 2, 9]) {

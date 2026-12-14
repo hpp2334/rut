@@ -13,7 +13,7 @@ Module scope contains **declarations only**: `use`, `const`, `fn`,
 `struct`, `enum`, `interface`. Every statement lives
 inside a function — and **loading a module executes nothing**. There is
 no load-time side-effect ordering to reason about; the host loads your
-module and calls one of its `entry fn`s (`entry fn main` for a plain
+module and calls one of its `offer fn`s (`offer fn main` for a plain
 program).
 
 Module-level `const` initializers must be load-time literals — `42`,
@@ -31,7 +31,7 @@ const app_name = "app";                  // any literal works
 
 fn main_body() { /* statements live here */ }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("app");
     let origin = Point { x: 0, y: 0 }; // record literals live in function bodies
     log.info(f"{app_name} v{version} origin.x={origin.x}");
@@ -174,7 +174,7 @@ to *your* `rut.jsonc` `deps`):
 use greet::{ Greeting };
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("app");
     let g = Greeting::new("rut");
     g.add("hello");
@@ -269,25 +269,25 @@ along transitively:
 }
 ```
 
-## `entry fn` — the host-facing surface
+## `offer fn` — the host-facing surface
 
-`pub` publishes a name to other *rut* modules. `entry` publishes a
+`pub` publishes a name to other *rut* modules. `offer` publishes a
 function to the *embedding host*, with its signature checked against
 the boundary's crossing rules at compile time:
 
 ```rut
-entry fn hex_enc(data: bytes) -> str { .. }
+offer fn hex_enc(data: bytes) -> str { .. }
 ```
 
-An embedded application drives these entries; `rut run` executes the
-program's entry designation — exactly one `entry fn` runs it, several
-take `--entry <name>`. See
+An embedded application drives these offer fns; `rut run` executes the
+program's run designation — exactly one `offer fn` runs it, several
+take `--offer <name>`. See
 [the host boundary](../core-concepts/host-boundary.md).
 
 ## Tooling
 
 ```sh
-rut run <dir | mod.zip> [--entry <fn>] [--fuel N]     # compile and run in-process
+rut run <dir | mod.zip> [--offer <fn>] [--fuel N]     # compile and run in-process
 rut fmt <file.rut | dir> [--check]                    # format in place
 rut pack <dir> [-o out.zip]                           # one self-contained source zip
 rut dump <file.rut>                                   # dump module info

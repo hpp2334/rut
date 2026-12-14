@@ -15,7 +15,7 @@ Allowed at module scope:
 | binding | `const name: T = expr;` (also under `pub`) |
 | enum / struct / interface | `enum E { .. }`, `struct C { .. }`, `interface I { .. }` — a struct body declares its own fields and methods |
 | function | `fn f(..) { .. }`, `async fn f(..) { .. }` |
-| entry point | `entry fn f(..) { .. }` |
+| offer fn | `offer fn f(..) { .. }` |
 | alias | `type X = A;` (see [Type aliases and union bounds](type-aliases.md)) |
 
 `let` is a function-local binding; a module-scope `let` is a diagnostic
@@ -73,7 +73,7 @@ the rows, never in the grammar ([Module bundles](bundles.md)).
 ```rut
 use ink::Logger;
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("uses");
     let v: [i32] = [];
     log.info(f"{v.len()}");
@@ -229,12 +229,12 @@ already declared in module `a```. A fn and a type of one name across
 sibling modules is legal — the collision the old precedence rule used
 to arbitrate cannot even spell.
 
-**`entry fn` by name.** The host calls entry fns BY NAME, so a
-program may spell many differently-named entries (a dispatcher's
-surface; the run lane picks with `--entry`, and without the flag
-several entries refuse to guess). What may not repeat is a NAME: two
-sibling modules both spelling `entry fn main` refuse at the second —
-the ambiguity the entry gate owns.
+**`offer fn` by name.** The host calls offer fns BY NAME, so a
+program may spell many differently-named offer fns (a dispatcher's
+surface; the run lane picks with `--offer`, and without the flag
+several offer fns refuse to guess). What may not repeat is a NAME: two
+sibling modules both spelling `offer fn main` refuse at the second —
+the ambiguity the offer gate owns.
 
 **`pub use` — the re-export.** A use may carry the `pub` prefix, with
 the same scoped forms every declaration takes:
@@ -390,11 +390,11 @@ There is no mutable module state: program state is constructed in
 `main`, or held by the embedder and passed across the boundary. **No
 user code runs at load.**
 
-### Entry points
+### Offer fns
 
-The embedder loads a module and then explicitly calls an entry
-function — `entry fn main` for a script; an entry fn is sync. `entry
-fn` publishes a function to the *embedder*; `entry` is orthogonal to
+The embedder loads a module and then explicitly calls an offer
+function — `offer fn main` for a script; an offer fn is sync. `offer
+fn` publishes a function to the *embedder*; `offer` is orthogonal to
 visibility and does not combine with `pub`. Consequences of
 declarations-only loading: no use side-effect ordering, no load-order
 bugs, deterministic and cheap loads.

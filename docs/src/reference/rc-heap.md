@@ -65,7 +65,7 @@ fn work() {
     log.info("working — 4 octets in flight");
 }   // buf's count reaches zero here
 
-entry fn main() {
+offer fn main() {
     work();   // the boundary drains: dispose runs after main's body
 }
 ```

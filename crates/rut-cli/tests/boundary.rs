@@ -1,6 +1,6 @@
 //! The typed host boundary: `Vm::call` in Rust
 //! types — `Value`/`Slot` never leave the crate. Mirrors e2e's
-//! entry-driven shape but through the typed API.
+//! offer-driven shape but through the typed API.
 
 /// The toolchain libs a single-file case declares by use (`ink`) —
 /// walked from the tree as real packages.
@@ -57,7 +57,7 @@ fn compile(src: &str, module: &str) -> rut_driver::Compiled {
     }
 }
 
-fn entry_vm(src: &str) -> rut_vm::interp::Vm {
+fn offer_vm(src: &str) -> rut_vm::interp::Vm {
     let out = compile(src, "m");
     assert!(
         out.graph.diags.is_empty(),
@@ -83,18 +83,18 @@ const SRC: &str = r#"
 struct Row { id: i32; }
 struct Box { rows: [Row]; }
 
-entry fn num() -> i64 { return 42; }
-entry fn half() -> f64 { return 1.5; }
-entry fn flag() -> bool { return true; }
-entry fn greet() -> str { return "hey"; }
-entry fn echo_bytes(v: bytes) -> bytes { return v; }
-entry fn pair(v: i32) -> (i32, bool) {
+offer fn num() -> i64 { return 42; }
+offer fn half() -> f64 { return 1.5; }
+offer fn flag() -> bool { return true; }
+offer fn greet() -> str { return "hey"; }
+offer fn echo_bytes(v: bytes) -> bytes { return v; }
+offer fn pair(v: i32) -> (i32, bool) {
     return when (v > 0) { true -> (v, true), else -> (0, false) };
 }
-entry fn triple() -> (i64, f64, str) { let a: i64 = 1; let b: f64 = 2.5; return (a, b, "three"); }
-entry fn nothing() -> nil { return; }
-entry fn make() -> opaque { let b: ?Box = Box { rows: [] }; return opaque(b); }
-entry fn put(c: opaque) -> u32 {
+offer fn triple() -> (i64, f64, str) { let a: i64 = 1; let b: f64 = 2.5; return (a, b, "three"); }
+offer fn nothing() -> nil { return; }
+offer fn make() -> opaque { let b: ?Box = Box { rows: [] }; return opaque(b); }
+offer fn put(c: opaque) -> u32 {
     let b = opaque::downcast<?Box>(c);
     b!!.rows.push(Row { id: 1 });
     return b!!.rows.len() as u32;
@@ -103,7 +103,7 @@ entry fn put(c: opaque) -> u32 {
 
 #[test]
 fn typed_prims_and_tuples() {
-    let mut vm = entry_vm(SRC);
+    let mut vm = offer_vm(SRC);
     assert_eq!(vm.call::<_, i64>("num", ()).unwrap(), 42);
     assert_eq!(vm.call::<_, f64>("half", ()).unwrap(), 1.5);
     assert!(vm.call::<_, bool>("flag", ()).unwrap());
@@ -122,7 +122,7 @@ fn typed_prims_and_tuples() {
 
 #[test]
 fn typed_str_and_bytes() {
-    let mut vm = entry_vm(SRC);
+    let mut vm = offer_vm(SRC);
     // an owned copy — the explicit "I keep this data" shape
     assert_eq!(vm.call::<_, String>("greet", ()).unwrap(), "hey");
     let back = vm
@@ -133,7 +133,7 @@ fn typed_str_and_bytes() {
 
 #[test]
 fn typed_opaque_roundtrip() {
-    let mut vm = entry_vm(SRC);
+    let mut vm = offer_vm(SRC);
     let c: rut_vm::OpaqueRef = vm.call::<_, rut_vm::OpaqueRef>("make", ()).unwrap();
     let n: u32 = vm.call("put", (c.clone(),)).unwrap();
     assert_eq!(n, 1);
@@ -143,7 +143,7 @@ fn typed_opaque_roundtrip() {
 
 #[test]
 fn typed_wrong_shape_is_a_named_trap() {
-    let mut vm = entry_vm(SRC);
+    let mut vm = offer_vm(SRC);
     // rut says `str`, the embedder asked for i64 — the trap names both
     let err = vm.call::<_, i64>("greet", ()).unwrap_err();
     assert!(err.msg.contains("boundary:"), "{}", err.msg);
@@ -162,18 +162,18 @@ fn typed_wrong_shape_is_a_named_trap() {
     );
 }
 
-// ---- the entry-err shape (err-channel phase 3): `(?T, err)` crosses
-// under the ORIGINAL entry rule — the nullable's element answers it, no
+// ---- the offer-err shape (err-channel phase 3): `(?T, err)` crosses
+// under the ORIGINAL offer rule — the nullable's element answers it, no
 // err carve-out — and decodes NIL-FLATTENED: the null slot is `None` /
 // `Value::Nil`, a some-slot is the payload. The exactly-one-non-nil
 // channel convention is the CALLER's, documented, not the boundary's. ----
 
 const OPT_ERR: &str = r#"
-entry fn find(b: bool) -> (?i64, str) {
+offer fn find(b: bool) -> (?i64, str) {
     if (b) { return (7, ""); }
     return (nil, "not found");
 }
-entry fn give_str(b: bool) -> (?str, str) {
+offer fn give_str(b: bool) -> (?str, str) {
     if (b) { return ("payload", ""); }
     return (nil, "boom");
 }
@@ -181,7 +181,7 @@ entry fn give_str(b: bool) -> (?str, str) {
 
 #[test]
 fn opt_err_pairs_cross_and_decode_nil_flattened() {
-    let mut vm = entry_vm(OPT_ERR);
+    let mut vm = offer_vm(OPT_ERR);
     // the value channel live: (payload, "") — exactly-one-non-nil
     let (v, e): (Option<i64>, String) = vm.call("find", (true,)).unwrap();
     assert_eq!((v, e.as_str()), (Some(7), ""));
@@ -198,7 +198,7 @@ fn opt_err_pairs_cross_and_decode_nil_flattened() {
 
 #[test]
 fn the_driver_result_decodes_positionally() {
-    let mut vm = entry_vm(OPT_ERR);
+    let mut vm = offer_vm(OPT_ERR);
     // `Ret for Value`: the whole crossing as one tagged value — the raw
     // shape envelope-style decoders read, `?T` already flattened
     let v: rut_vm::Value = vm.call("find", (false,)).unwrap();
@@ -217,7 +217,7 @@ fn a_non_crossable_nullable_still_rejects() {
     // no carve-out: `?Bag` fails exactly as `Bag` does — the nullable's
     // ELEMENT answers the crossing rule (Bag is a struct: a cell type,
     // never a crossing currency)
-    let src = "struct Bag { f: fn(i64) -> i64; }\nentry fn bad() -> (?Bag, str) { return (nil, \"x\"); }\n";
+    let src = "struct Bag { f: fn(i64) -> i64; }\noffer fn bad() -> (?Bag, str) { return (nil, \"x\"); }\n";
     let out = compile(src, "m");
     assert!(
         out.graph
@@ -236,9 +236,9 @@ fn typed_host_box_roundtrip() {
     // the host boxes a Rust payload, hands it in as `opaque`, reads the
     // SAME box back — the payload never crosses as data
     let src = r#"
-entry fn ident(o: opaque) -> opaque { return o; }
+offer fn ident(o: opaque) -> opaque { return o; }
 "#;
-    let mut vm = entry_vm(src);
+    let mut vm = offer_vm(src);
     let boxed = rut_vm::Opaque::alloc(&mut vm, vec!["a".to_string(), "b".to_string()])
         .expect("alloc host box");
     let back: rut_vm::Opaque<Vec<String>> = vm.call("ident", (boxed,)).expect("typed crossing");

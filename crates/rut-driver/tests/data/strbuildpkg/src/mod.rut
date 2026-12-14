@@ -1,7 +1,7 @@
 use strbuild::{ StringBuilder };
 
 // the strbuild pkg's unit pins (this fixture is the member contract;
-// the share/copy law lives here too). Every entry answers a
+// the share/copy law lives here too). Every offer answers a
 // canonical string — `OK...` or `BAD:<claim>` — so the Rust-side suite
 // asserts exact values.
 //
@@ -29,7 +29,7 @@ fn check(got: str, want: str) -> str {
 
 // ---- append/len/build round trips ----
 
-entry fn roundtrip() -> str {
+offer fn roundtrip() -> str {
     let b = StringBuilder::new();
     b.append("he");
     b.append("llo");
@@ -39,13 +39,13 @@ entry fn roundtrip() -> str {
     return check(b.build(), "hello world");
 }
 
-entry fn roundtrip_empty() -> str {
+offer fn roundtrip_empty() -> str {
     let b = StringBuilder::new();
     if (b.len() != 0) { return "BAD:len"; }
     return check(b.build(), "");
 }
 
-entry fn roundtrip_astral() -> str {
+offer fn roundtrip_astral() -> str {
     let b = StringBuilder::with_cap(16);
     b.append("a\u{1F600}b");            // ascii, astral, ascii
     if (b.len() != 3) { return "BAD:len"; }
@@ -54,7 +54,7 @@ entry fn roundtrip_astral() -> str {
 
 // ---- the codepoint rule ----
 
-entry fn append_code_law() -> str {
+offer fn append_code_law() -> str {
     let b = StringBuilder::with_cap(16);
     b.append("a");
     b.append_code(0x1F600);             // astral: 1 codepoint, 4 octets
@@ -64,7 +64,7 @@ entry fn append_code_law() -> str {
     return check(b.build(), "a\u{1F600}\u{2026}z");
 }
 
-entry fn append_code_surrogate_mints_fffd() -> str {
+offer fn append_code_surrogate_mints_fffd() -> str {
     // invalid scalars mint U+FFFD — the host fn's rule, not the pkg's
     let c = StringBuilder::with_cap(4);
     c.append_code(0xD800);
@@ -74,7 +74,7 @@ entry fn append_code_surrogate_mints_fffd() -> str {
 
 // ---- the growth law ----
 
-entry fn growth_is_invisible_to_content() -> str {
+offer fn growth_is_invisible_to_content() -> str {
     let b = StringBuilder::with_cap(8);
     let i: i32 = 0;
     while (i < 131072) {
@@ -92,7 +92,7 @@ entry fn growth_is_invisible_to_content() -> str {
 
 // ---- the share/copy law ----
 
-entry fn share_copy_law() -> str {
+offer fn share_copy_law() -> str {
     let b = StringBuilder::new();
     b.append("one");
     let alias = b;                      // shares the ONE instance cell
@@ -110,7 +110,7 @@ fn sink(b: StringBuilder) {
     b.append("(sunk)");
 }
 
-entry fn param_shares_the_cell() -> str {
+offer fn param_shares_the_cell() -> str {
     // the param-shares-the-cell law: the parameter is the caller's
     // instance cell — appends through it land in the caller's document
     let b = StringBuilder::new();
@@ -119,7 +119,7 @@ entry fn param_shares_the_cell() -> str {
     return check(b.build(), "a(sunk)");
 }
 
-entry fn finish_under_alias() -> str {
+offer fn finish_under_alias() -> str {
     // finishing THROUGH an alias answers the shared buffer; the built
     // str is immune to later appends through either name
     let b = StringBuilder::new();
@@ -134,7 +134,7 @@ entry fn finish_under_alias() -> str {
 
 // ---- with_cap: honored as the mint, advisory as behavior ----
 
-entry fn cap_hint_is_advisory() -> str {
+offer fn cap_hint_is_advisory() -> str {
     let a = StringBuilder::new();            // grows from small
     let z = StringBuilder::with_cap(0);      // explicit 0: the same path
     let h = StringBuilder::with_cap(4096);   // pre-sized past the need
@@ -154,6 +154,6 @@ entry fn cap_hint_is_advisory() -> str {
 
 // the negative hint: the host fn's `Invalid` trap, unchanged by the
 // face (asserted Rust-side — a trap cannot ride a str answer)
-entry fn neg_cap() -> nil {
+offer fn neg_cap() -> nil {
     let _ = StringBuilder::with_cap(-1);
 }

@@ -30,25 +30,25 @@ struct Store {
     fn get(self, k: str) -> i64 { return store_get(self.h, k); }
 }
 
-entry fn make() -> opaque { return store_new(); }
-entry fn put(c: opaque, k: str, v: i64) -> nil { store_set(c, k, v); }
-entry fn get(c: opaque, k: str) -> i64 { return store_get(c, k); }
-entry fn size(c: opaque) -> i64 { return store_size(c); }
-entry fn wrap_put(c: opaque, k: str, v: i64) -> nil {
+offer fn make() -> opaque { return store_new(); }
+offer fn put(c: opaque, k: str, v: i64) -> nil { store_set(c, k, v); }
+offer fn get(c: opaque, k: str) -> i64 { return store_get(c, k); }
+offer fn size(c: opaque) -> i64 { return store_size(c); }
+offer fn wrap_put(c: opaque, k: str, v: i64) -> nil {
     let s = Store::adopt(c);
     s.set(k, v);
 }
-entry fn wrap_get(c: opaque, k: str) -> i64 {
+offer fn wrap_get(c: opaque, k: str) -> i64 {
     return Store::adopt(c).get(k);
 }
-entry fn erase_laws(c: opaque) -> bool {
+offer fn erase_laws(c: opaque) -> bool {
     // on a host payload box: nothing recovers from it — the recovery
     // answers `nil` for every T, never a trap
     let i64_hit = opaque::downcast<i64>(c) != nil;
     let str_hit = opaque::downcast<str>(c) != nil;
     return !i64_hit && !str_hit;
 }
-entry fn share(c: opaque) -> opaque {
+offer fn share(c: opaque) -> opaque {
     // a host box IS a handle — returning it shares identity (v1.1)
     return c;
 }
@@ -271,7 +271,7 @@ struct Node {
     fn new(name: str) -> Self { return Self { name: name, tag: opaque(0), tags: [] }; }
 }
 
-entry fn churn(n: i64) -> nil {
+offer fn churn(n: i64) -> nil {
     for (let i = 0i64; i < n; i += 1) {
         let node = Node::new(f"n{i}");
         node.tags.push(f"t{i}");

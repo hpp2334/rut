@@ -871,7 +871,7 @@ pub mod rut_new {
         format!("file://{}", calc(rel))
     }
 
-    pub const ROOT: &str = "mod child;\nmod m;\n\npub const LIMIT: i32 = 7;\nconst HIDDEN: i32 = 3;\n\npub fn rootfn() -> i32 { return 1; }\nfn rootpriv() -> i32 { return 2; }\n\npub struct RootTy {\n    pub a: i32,\n}\n\nentry fn main() -> nil {\n    let x = m::mk(41).bump();\n}\n";
+    pub const ROOT: &str = "mod child;\nmod m;\n\npub const LIMIT: i32 = 7;\nconst HIDDEN: i32 = 3;\n\npub fn rootfn() -> i32 { return 1; }\nfn rootpriv() -> i32 { return 2; }\n\npub struct RootTy {\n    pub a: i32,\n}\n\noffer fn main() -> nil {\n    let x = m::mk(41).bump();\n}\n";
 
     /// `child`'s on-disk head (a pin's open document replaces it —
     /// this indexed text is what the index lane laid down on the uri,

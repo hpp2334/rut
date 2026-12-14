@@ -120,7 +120,7 @@ fn run(src: &str) -> Vec<String> {
 
 #[test]
 fn array_pipeline_map_filter_take_into_array_sink() {
-    // the README surface: spelled entry, adapters, the array sink
+    // the README surface: spelled offer, adapters, the array sink
     // (adapted at landing: `count`/`for_each` are Flow's one-drive
     // consumers, not the array's — the drain reads the wrapper's field)
     let lines = run(r#"
@@ -133,7 +133,7 @@ fn src<T>(xs: [T]) -> Flow<T> {
     });
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let log = Logger::new("flow");
     let nums: [i32] = [];
     nums.push(1); nums.push(2); nums.push(3); nums.push(4); nums.push(5); nums.push(6);
@@ -165,7 +165,7 @@ fn src<T>(xs: [T]) -> Flow<T> {
     });
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let log = Logger::new("flow");
     let nums: [i32] = [];
     let i = 0;
@@ -200,7 +200,7 @@ fn builtin_sources_array_str_bytes() {
 use flow::{ Flow };
 use ink::{ Logger };
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let log = Logger::new("flow");
     let a: [i32] = [7, 8, 9];
     let n1: i32 = Flow::new(fn (emit: fn(i32) -> bool) -> nil { for (let x of a) { if (!emit(x)) { return; } } }).count();
@@ -227,7 +227,7 @@ fn src<T>(xs: [T]) -> Flow<T> {
     });
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let log = Logger::new("flow");
     let nums: [i32] = [];
     nums.push(10); nums.push(20); nums.push(30);
@@ -279,7 +279,7 @@ struct CountUp {
     }
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let log = Logger::new("flow");
     let nums: [i32] = [];
     nums.push(1); nums.push(2);
@@ -331,7 +331,7 @@ struct Tube<T> {
     }
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let log = Logger::new("foreign");
     let nums: [i32] = [];
     nums.push(5); nums.push(6); nums.push(7);
@@ -361,7 +361,7 @@ fn src<T>(xs: [T]) -> Flow<T> {
     });
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let log = Logger::new("flow");
     let empty: [i32] = [];
     log.info(f"empty n={empty.len()} walked={src(empty).count()}");
@@ -408,7 +408,7 @@ struct Counting {
     }
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let log = Logger::new("flow");
     let c: Counting = Counting::new();
     let stopped: [i32] = [];
@@ -452,7 +452,7 @@ fn src<T>(xs: [T]) -> Flow<T> {
     });
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let log = Logger::new("flow");
     let nums: [i32] = [];
     nums.push(1); nums.push(2);
@@ -490,7 +490,7 @@ fn src<T>(xs: [T]) -> Flow<T> {
     });
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let nums: [i32] = [];
     let out: [i32] = ArrFlow<i32>::from_flow(src(nums).map(fn(x) { return x * 2; })).collected();
 }
@@ -546,7 +546,7 @@ fn for_of_over_a_flow_is_refused() {
             r#"
 use flow::{ ArrFlow, Flow, IntoFlow };
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let nums: [i32] = [];
     nums.push(1); nums.push(2);
     let pipe: Flow<i32> = Flow::new(fn (emit: fn(i32) -> bool) -> nil {

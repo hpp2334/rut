@@ -242,7 +242,7 @@ fn definition_on_the_mod_edge_names_the_child_file_top() {
     // stamp the index lane laid down, which opening adopts) and the
     // analyzed doc; the `helpers`
     // ident in `pub mod helpers;` jumps to the mounted child at 0:0
-    let root = "pub mod helpers;\nentry fn main() -> nil {\n}\n";
+    let root = "pub mod helpers;\noffer fn main() -> nil {\n}\n";
     let child = "pub struct Slot {\n    pub n: i32;\n}\n";
     let ru = "file:///ws/edgemod/mod.rut";
     let cu = "file:///ws/edgemod/helpers/mod.rut";

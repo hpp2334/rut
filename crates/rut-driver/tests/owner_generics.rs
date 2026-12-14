@@ -108,7 +108,7 @@ fn session_of(modules: &[(&str, &str, bool)]) -> rut_driver::Bundle {
     program.build()
 }
 
-fn run_entry<R: rut_vm::interp::Ret>(world: &rut_driver::Bundle, root: &str, entry: &str) -> R {
+fn run_offer<R: rut_vm::interp::Ret>(world: &rut_driver::Bundle, root: &str, offer: &str) -> R {
     let g = graph_of(compiled_world(world, root));
     assert!(g.diags.is_empty(), "{:?}", g.diags);
     let flat = rut_compiler::link::flatten(g.program.expect("linked program"));
@@ -123,7 +123,7 @@ fn run_entry<R: rut_vm::interp::Ret>(world: &rut_driver::Bundle, root: &str, ent
         .hosts(rut_vm::interp::HostRegistry::new())
         .build()
         .expect("vm");
-    vm.call::<_, R>(entry, ()).expect("run")
+    vm.call::<_, R>(offer, ()).expect("run")
 }
 
 /// The pinned identity world: `cells` (a generic struct pkg, linked —
@@ -145,7 +145,7 @@ use cells::{Cell};
 use maker::{make};
 use builtin::{ is_same_type };
 
-entry fn go() -> i64 {
+offer fn go() -> i64 {
     let made = make();
     let mine: Cell<i64> = Cell { v: 1 };
     // the identity law: the lib's `Cell<i64>` and the consumer's ARE one
@@ -165,7 +165,7 @@ fn cross_module_type_identity_is_one_row() {
         ("maker", MAKER_SRC, false),
         ("app", CONSUMER_SRC, false),
     ]);
-    let got: i64 = run_entry(&s, "app", "go");
+    let got: i64 = run_offer(&s, "app", "go");
     assert_eq!(
         got, 7,
         "the lib's instantiation and the consumer's are one type"
@@ -180,7 +180,7 @@ const TYPEID_APP_SRC: &str = "\
 use cells::{Cell};
 use builtin::{ is_same_type };
 
-entry fn go() -> u32 {
+offer fn go() -> u32 {
     let mine: Cell<i64> = Cell { v: 1 };
     // the identity law through the vocabulary: the used type's
     // instantiation and the consumer's spelling ARE one type, so the
@@ -192,7 +192,7 @@ entry fn go() -> u32 {
 }
 
 // every instantiation is its own identity: map<K,V> spellings differ
-entry fn shapes() -> u32 {
+offer fn shapes() -> u32 {
     if (is_same_type<map<str, i32>, map<str, bool>>()) {
         return 0;
     }
@@ -210,7 +210,7 @@ pub fn which<T>() -> u32 {
     return 0;
 }
 
-entry fn generic() -> u32 {
+offer fn generic() -> u32 {
     return which<i32>() + which<i64>();
 }
 
@@ -220,7 +220,7 @@ fn probe(x: i64) -> i64 {
     return x;
 }
 
-entry fn fn_value_is_the_fns_type() -> i64 {
+offer fn fn_value_is_the_fns_type() -> i64 {
     let f = probe;
     return f(7);
 }
@@ -229,13 +229,13 @@ entry fn fn_value_is_the_fns_type() -> i64 {
 #[test]
 fn the_type_vocabulary_answers_the_identity_law() {
     let s = session_of(&[("cells", CELLS_SRC, false), ("app", TYPEID_APP_SRC, false)]);
-    let cross: u32 = run_entry(&s, "app", "go");
+    let cross: u32 = run_offer(&s, "app", "go");
     assert_eq!(cross, 1, "the type question unifies across the link");
-    let shapes: u32 = run_entry(&s, "app", "shapes");
+    let shapes: u32 = run_offer(&s, "app", "shapes");
     assert_eq!(shapes, 1, "every instantiation is its own identity");
-    let generic: u32 = run_entry(&s, "app", "generic");
+    let generic: u32 = run_offer(&s, "app", "generic");
     assert_eq!(generic, 96, "the fold substitutes per member");
-    let f: i64 = run_entry(&s, "app", "fn_value_is_the_fns_type");
+    let f: i64 = run_offer(&s, "app", "fn_value_is_the_fns_type");
     assert_eq!(f, 7, "a fn value carries the fn's own type");
 }
 
@@ -252,7 +252,7 @@ pub fn touch(c: Cell<i64>) -> i64 {
     return c2.v;
 }
 
-entry fn go2() -> i64 {
+offer fn go2() -> i64 {
     return touch(Cell { v: 9 });
 }
 ";
@@ -387,7 +387,7 @@ fn consumer_requests_route_to_the_source_owner() {
 use pairz::{Pair};
 use builtin::{ is_same_type };
 
-entry fn go() -> i64 {
+offer fn go() -> i64 {
     let p = Pair<i64, str> { fst: 40, snd: \"x\" };
     let q: Pair<i64, str> = p;
     if (is_same_type<Pair<i64, str>, Pair<i64, str>>()) {
@@ -397,7 +397,7 @@ entry fn go() -> i64 {
 }
 ";
     let s = session_of(&[("pairz", pairz, false), ("app", app, false)]);
-    let got: i64 = run_entry(&s, "app", "go");
+    let got: i64 = run_offer(&s, "app", "go");
     assert_eq!(got, 42, "the request compiled in the owner; identity holds");
 }
 
@@ -436,7 +436,7 @@ fn packaged_generic_owner_serves_consumer_requests() {
          pub fn make() -> Pair<i64, str> {\n\
          \x20   return Pair { fst: 5, snd: \"x\" };\n\
          }\n\n\
-         entry fn go() -> i64 {\n\
+         offer fn go() -> i64 {\n\
          \x20   return make().fst;\n\
          }\n",
     );
@@ -464,7 +464,7 @@ fn packaged_generic_owner_serves_consumer_requests() {
         source_pkg(
             "consumer",
             "use pairz::{ Pair };\nuse app::{ make };\nuse builtin::{ is_same_type };\n\n\
-             entry fn go2() -> i64 {\n\
+             offer fn go2() -> i64 {\n\
              \x20   let mine: Pair<i64, str> = make();\n\
              \x20   if (is_same_type<Pair<i64, str>, Pair<i64, str>>()) {\n\
              \x20       return mine.fst + 1;\n\
@@ -477,7 +477,7 @@ fn packaged_generic_owner_serves_consumer_requests() {
         .manifest(rut_driver::Manifest::lib("consumer", &["pairz", "app"]))
         .build(),
     );
-    let got: i64 = run_entry(&session, "consumer", "go2");
+    let got: i64 = run_offer(&session, "consumer", "go2");
     assert_eq!(got, 6, "the packaged instantiation served the consumer");
 
     // a request the packed closure lacked answers the same way: the
@@ -491,7 +491,7 @@ fn packaged_generic_owner_serves_consumer_requests() {
         rut_driver::Pkg::builder(
             "late",
             "use pairz::{ Pair };\n\n\
-             entry fn go3() -> i64 {\n\
+             offer fn go3() -> i64 {\n\
              \x20   let p = Pair<i64, str> { fst: 1, snd: \"x\" };\n\
              \x20   return p.fst;\n\
              }\n",
@@ -538,7 +538,7 @@ fn source_zip_matches_the_directory_with_a_generic_lib() {
         &app,
         "src/mod.rut",
         "use pairz::{ Pair };\n\n\
-         entry fn go() -> i64 {\n\
+         offer fn go() -> i64 {\n\
          \x20   let p = Pair<i64, str> { fst: 21, snd: \"x\" };\n\
          \x20   return p.fst * 2;\n\
          }\n",

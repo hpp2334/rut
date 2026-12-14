@@ -111,7 +111,7 @@ pub(crate) fn leaf_zip(tag: &str, name: &str, body: &str) -> Vec<u8> {
 pub(crate) fn hello_world(tag: &str) -> rut_testkit::Scratch {
     let dir = scratch(tag);
     write(&dir, "rut.jsonc", r#"{"name": "hello"}"#);
-    write(&dir, "src/mod.rut", "entry fn main() -> nil { return; }\n");
+    write(&dir, "src/mod.rut", "offer fn main() -> nil { return; }\n");
     dir
 }
 
@@ -120,7 +120,7 @@ pub(crate) fn hello_world(tag: &str) -> rut_testkit::Scratch {
 pub(crate) fn locked_project(tag: &str, rows: &[(&str, &str, &str)]) -> rut_testkit::Scratch {
     let dir = scratch(tag);
     write(&dir, "rut.jsonc", r#"{"name": "app"}"#);
-    write(&dir, "src/mod.rut", "entry fn main() -> nil { return; }\n");
+    write(&dir, "src/mod.rut", "offer fn main() -> nil { return; }\n");
     let lock = rut_driver::LockFile::from_rows(
         rows.iter()
             .map(|(pkg, url, sha)| rut_driver::LockRow {

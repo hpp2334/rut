@@ -130,7 +130,7 @@ fn consumer_compiles_against_a_decl_source_zip_url_dep() {
     write(
         &app,
         "src/mod.rut",
-        "use logger_host::{log};\n\nentry fn main() -> nil {\n    log(\"hello from the CDN surface\");\n}\n",
+        "use logger_host::{log};\n\noffer fn main() -> nil {\n    log(\"hello from the CDN surface\");\n}\n",
     );
 
     let mut table = BTreeMap::new();
@@ -242,7 +242,7 @@ fn the_retired_manifest_pin_refuses() {
             r#"{{"name": "app", "deps": {{"logger_host": {{"url": "{url}", "sha256": "{wrong}"}}}}}}"#
         ),
     );
-    write(&app, "src/mod.rut", "entry fn main() -> nil {}\n");
+    write(&app, "src/mod.rut", "offer fn main() -> nil {}\n");
     let mut table = BTreeMap::new();
     table.insert(url.to_string(), bytes.clone());
     let err = load(&app, &common::Table::from(table).depot())
@@ -275,7 +275,7 @@ fn url_host_source_zip_is_a_leaf_no_fetch_walk() {
             r#"{{"name": "app", "deps": {{"gen": {{"path": "../gen"}}, "logger_host": {{"url": "{url}"}}}}}}"#
         ),
     );
-    write(&app, "src/mod.rut", "entry fn main() -> nil {}\n");
+    write(&app, "src/mod.rut", "offer fn main() -> nil {}\n");
     // the path dep needs its dir to exist (never fetched — only the
     // url row goes through the fetcher)
     let gen = root_dir.join("gen");
@@ -330,7 +330,7 @@ fn std_then_a_decl_source_zip_consumer_runs_the_pattern() {
     write(
         &app,
         "src/mod.rut",
-        "use logger_host::{log};\n\nentry fn main() -> i32 {\n    log(\"hi\");\n    return 7;\n}\n",
+        "use logger_host::{log};\n\noffer fn main() -> i32 {\n    log(\"hi\");\n    return 7;\n}\n",
     );
     let mut table = BTreeMap::new();
     table.insert(url.to_string(), bytes);

@@ -49,6 +49,6 @@ fn literals(name: str) {
     log.info(f#"== {t} =={sql}quote={quote}"#);   // multi-line format literal
 }
 
-entry fn main() {
+offer fn main() {
     literals("rut");
 }

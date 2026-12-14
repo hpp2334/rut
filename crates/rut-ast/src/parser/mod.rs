@@ -573,7 +573,7 @@ impl Parser<'_> {
     }
 
     /// A word that can begin a module item — the item-level resync's
-    /// boundary. Contextual words (`async`/`entry`) are included: at
+    /// boundary. Contextual words (`async`/`offer`) are included: at
     /// module scope a stop before them is still progress.
     fn item_start_word(w: &str) -> bool {
         matches!(
@@ -589,7 +589,7 @@ impl Parser<'_> {
                 | "primitive"
                 | "intrinsic"
                 | "fn"
-                | "entry"
+                | "offer"
                 | "host"
                 | "async"
         )

@@ -21,7 +21,7 @@ instantiate: only consumer-spelled generic shapes materialize — at their
              declaring package, from that package's source
 link:        rebase + merge into one program — arithmetic only
 verify:      re-check every function before any code executes
-run:         boot the VM and drive the entry point
+run:         boot the VM and drive the offer fn
 ```
 
 | stage | what happens | more |

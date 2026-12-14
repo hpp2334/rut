@@ -5,13 +5,13 @@ Each surface declaration has one implementer:
 | keyword | implementation lives in | bound at link against |
 |---|---|---|
 | `host fn` / `host struct` | the **embedding Rust** — a typed registration | the load-time contract (below) |
-| `entry fn` | a **lib's own rut source** — a body | nothing; the embedder looks the name up |
+| `offer fn` | a **lib's own rut source** — a body | nothing; the embedder looks the name up |
 | `intrinsic primitive <boot> { .. }` | the **compiler** — the ambient boot vocabulary | nothing; the decl is the primitive's member contract |
 | `intrinsic fn` / `intrinsic struct` | the **compiler** — a lowered intrinsic, legal only in `builtin` | nothing; the gate is the `use` line |
 
 rut→rut names resolve through use paths
-([modules and visibility](modules-and-visibility.md)); host→rut entry
-points are `entry fn` ([loading and the embed loop](loading.md)).
+([modules and visibility](modules-and-visibility.md)); host→rut offer
+fns are `offer fn` ([loading and the embed loop](loading.md)).
 
 Surfaces live in **declaration files** — `.d.rut` — so compiling rut code
 never requires any Rust, and a host pkg ships its surface as plain source
@@ -86,7 +86,7 @@ Rules:
   primitives, `str`, `bytes`, and `opaque`. Returns may additionally use
   the answer optionals `?str` / `?bytes` / `?opaque`. Named records never
   cross — a `host struct` decl is surface, not a signature type — and the
-  anonymous-tuple lane belongs to the `entry fn` surface
+  anonymous-tuple lane belongs to the `offer fn` surface
   ([value boundary](value-boundary.md)). Everything else (user structs,
   `[T]`, interface-typed values, closures) is a compile error on the
   declaration.
@@ -390,7 +390,7 @@ requires the bodies to be bound.
 
 The chat-bus plugin is the canonical walkthrough: a Rust server binds
 `server::subscribe`/`server::emit` over its own `EventBus` box, the plugin
-subscribes rut `entry fn` names per topic, and every `emit` re-enters rut to
+subscribes rut `offer fn` names per topic, and every `emit` re-enters rut to
 format the wire line — see [03 — Plugin](../examples/03-plugin.md). For a
-full application host with mounted std packages and an async entry, see
+full application host with mounted std packages and an async offer fn, see
 [06 — GitHub viewer CLI](../examples/06-github-viewer-cli.md).

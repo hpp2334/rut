@@ -60,7 +60,7 @@ fn an_impl_module_still_dumps_ast_and_ir() {
     let file = write(
         &dir,
         "good.rut",
-        "entry fn main() -> i32 {\n    return 0;\n}\n",
+        "offer fn main() -> i32 {\n    return 0;\n}\n",
     );
     let out = dump(&file);
     let rendered = text(&out);
@@ -84,7 +84,7 @@ fn a_compile_diag_renders_its_line_and_column() {
     let file = write(
         &dir,
         "bad.rut",
-        "entry fn main() {\n    let x = \"s\" + 1;\n}\n",
+        "offer fn main() {\n    let x = \"s\" + 1;\n}\n",
     );
     let out = dump(&file);
     let rendered = text(&out);

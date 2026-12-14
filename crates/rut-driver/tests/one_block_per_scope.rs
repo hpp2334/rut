@@ -87,7 +87,7 @@ use alpha::{ wrapped };
 use common::{ bump };
 use beta::{ beta_bump };
 
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     let mine = fn (x: u64) -> u64 { return x + 5u64; };
     if (mine(10u64) != 15u64) { return 1; }
     let w = wrapped(10u64);
@@ -147,7 +147,7 @@ fn run_main(modules: &[(&str, &str)]) -> i32 {
         .hosts(rut_vm::interp::HostRegistry::new())
         .build()
         .expect("vm");
-    vm.call("main", ()).expect("the entry runs")
+    vm.call("main", ()).expect("the offer runs")
 }
 
 const WORLD: &[(&str, &str)] = &[
@@ -162,7 +162,7 @@ fn a_re_shipped_block_registers_once_per_scope() {
     let g = graph(WORLD);
     assert!(g.diags.is_empty(), "{}", diags_of(&g));
     let prog = rut_compiler::link::flatten(g.program.expect("program"));
-    // the entry's own closure: a function-typed register of its own
+    // the offer's own closure: a function-typed register of its own
     let main = prog
         .funcs
         .iter()

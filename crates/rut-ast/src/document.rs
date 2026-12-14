@@ -821,15 +821,15 @@ fn main() -> nil {
         let mut new = old.clone();
         new.insert(34, ' ');
         assert_edit_cold(&mut d, &old, &new);
-        // and the corpus edit of ground truth 4 replayed: [861,867)
-        // (`try fn`) becomes `{`, so `entry fn` becomes `en{` — the
+        // and the corpus edit of ground truth 4 replayed: [870,876)
+        // (`fer fn`) becomes `{`, so `offer fn` becomes `of{` — the
         // surviving `count` body's span must be the cold parse's, not
-        // the old `entry`'s end
+        // the old `offer`'s end
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../benches/workloads/binary-trees/src/mod.rut");
         let src = std::fs::read_to_string(&path).expect("the binary-trees corpus file");
         let mut d = Doc::parse(Mode::Impl, src.clone());
-        let new = format!("{}{{{}", &src[..861], &src[867..]);
+        let new = format!("{}{{{}", &src[..870], &src[876..]);
         assert_edit_cold(&mut d, &src, &new);
     }
 

@@ -112,7 +112,7 @@ async fn grab(path: str) -> bytes {
     return body;
 }
 
-entry fn main() {
+offer fn main() {
     launch_future(grab("/etc/hostname"));
 }
 ```

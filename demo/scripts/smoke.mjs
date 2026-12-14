@@ -105,7 +105,7 @@ console.log('\n[1] the runner law: missing/invalid artifact => mode "error"');
   check(!missing.isLive, 'the error runner is not live');
   let threw = false;
   try {
-    missing.compile('entry fn main() {}');
+    missing.compile('offer fn main() {}');
   } catch {
     threw = true;
   }
@@ -216,7 +216,7 @@ console.log('\n[2b] fuel off by default: >10M ops of bounded work, no cap');
   const src = [
     'use ink::{Logger};',
     '',
-    'entry fn main() {',
+    'offer fn main() {',
     '    let log = Logger::new("case");',
     '    let i = 0;',
     '    while (i < 2000000) {',
@@ -456,7 +456,7 @@ if (!existsSync(LSP_ARTIFACT)) {
     ['values-and-pointers', /^struct Point \{/, 'struct', 'keyword'],
     ['values-and-pointers', /const p = Point \{/, 'const', 'keyword'],
     ['sieve', /^use ink::\{Logger\};/, 'use', 'keyword'],
-    ['sieve', /^entry fn main\(\) \{/, 'entry', 'keyword'],
+    ['sieve', /^offer fn main\(\) \{/, 'offer', 'keyword'],
     // the rest of the use line: the path segment classifies namespace
     // (lowercase), the imported name type (capitalized)
     ['sieve', /^use ink::\{Logger\};/, 'ink', 'namespace'],
@@ -484,13 +484,13 @@ if (!existsSync(LSP_ARTIFACT)) {
     ['closures-generics', /^fn map<T, U>\(v: \[T\], f: fn\(T\) -> U\) -> \[U\] \{/, 'map', 'function'],
     ['ex-closures-generics', /fn sum\(xs: \[i32\]\) -> i32 \{/, 'sum', 'function'],
     // the dotted use path: `math` is a lowercase path SEGMENT here (the
-    // module head chain `core::math`), so the path-segment law colors it
+    // module head chain `builtin::math`), so the path-segment law colors it
     // namespace (the sieve census's `ink` row); the braced import `PI`
     // rides the capitalization law (type). The old calc row pinned the
     // lowercase-braced-import tier (`function`) — that tier lives on in
     // the ex-structs `panic` row
-    ['ex-records', /^use core::math::\{ PI \};/, 'math', 'namespace'],
-    ['ex-structs', /^use core::\{ panic \};/, 'panic', 'function'],
+    ['ex-records', /^use builtin::math::\{ PI \};/, 'math', 'namespace'],
+    ['ex-structs', /^use builtin::\{ panic \};/, 'panic', 'function'],
     // strings
     ['hello-format', /let name = "rut";/, '"rut"', 'string'],
     ['when-exhaustive', /"red\+red"/, '"red+red"', 'string'],
@@ -646,7 +646,7 @@ if (!existsSync(LSP_ARTIFACT)) {
     // a buffer: `mix(Red,` -> slot 1, `mix(Red,)` -> slot 1 KEPT
     // through the trailing comma + closer (the src rides every call —
     // the stored doc never saw these parens)
-    const head = 'enum Color { Red, Green, Blue }\n\nfn mix(a: Color, b: Color) -> str {\n    return "x";\n}\n\nentry fn main() {\n    mix(';
+    const head = 'enum Color { Red, Green, Blue }\n\nfn mix(a: Color, b: Color) -> str {\n    return "x";\n}\n\noffer fn main() {\n    mix(';
     const typed = (tail) => head + tail;
     const lastLine = (src) => src.split('\n').length - 1;
     const inFlight = slotOf(await sigAt(typed('Color::Red,'), lastLine(typed('Color::Red,')), typed('Color::Red,').length));
@@ -666,7 +666,7 @@ if (!existsSync(LSP_ARTIFACT)) {
 
     // the zero-param call: the bare label, NO slot (the bubble renders
     // no bold piece)
-    const zeroSrc = 'fn mk() -> i32 {\n    return 1;\n}\nentry fn main() {\n    let v = mk()';
+    const zeroSrc = 'fn mk() -> i32 {\n    return 1;\n}\noffer fn main() {\n    let v = mk()';
     const zero = slotOf(await lsp.signatureHelp('file:///smoke/zero.rut', 4, zeroSrc.length, zeroSrc));
     check(
       zero !== null &&
@@ -740,7 +740,7 @@ console.log('\n[7] the dep lane: CDN-shaped boot over the primed store (offline 
 
   env.setFile(api.MANIFEST_PATH, api.renderManifestText(manifestRows));
   env.setFile(api.LOCK_PATH, api.renderLockText(lockRows));
-  env.setFile(api.PLAYGROUND_DOC, 'entry fn main() {\n}\n');
+  env.setFile(api.PLAYGROUND_DOC, 'offer fn main() {\n}\n');
 
   const table = await dep.parseManifest(api.renderManifestText(manifestRows));
   check(!table.error, 'the rendered manifest parses', JSON.stringify(table));
@@ -758,7 +758,7 @@ console.log('\n[7] the dep lane: CDN-shaped boot over the primed store (offline 
 
   // the mounted world answers through the project doc — the uri spelled
   // the walk's origin way, so the doc rides its (pkg, mod-path) stamp
-  const brace = 'use flow::{\nentry fn main() {\n}\n';
+  const brace = 'use flow::{\noffer fn main() {\n}\n';
   const items = await dep.complete(api.PLAYGROUND_DOC, 0, 'use flow::{'.length, brace);
   check(
     items.some((i) => i.label === 'Flow'),
@@ -769,7 +769,7 @@ console.log('\n[7] the dep lane: CDN-shaped boot over the primed store (offline 
     api.PLAYGROUND_DOC,
     0,
     'use myhost::{'.length,
-    'use myhost::{\nentry fn main() {\n}\n',
+    'use myhost::{\noffer fn main() {\n}\n',
   );
   check(
     hostItems.some((i) => i.label === 'legacy_ping'),
@@ -786,7 +786,7 @@ console.log('\n[7] the dep lane: CDN-shaped boot over the primed store (offline 
   // a use of its flat row compiles clean over the mounted world
   const hostUse = await dep.analyze(
     api.PLAYGROUND_DOC,
-    'use myhost::{ legacy_ping };\nentry fn main() {\n    let ok = legacy_ping();\n}\n',
+    'use myhost::{ legacy_ping };\noffer fn main() {\n    let ok = legacy_ping();\n}\n',
   );
   check(
     hostUse.diags.length === 0,
@@ -796,7 +796,7 @@ console.log('\n[7] the dep lane: CDN-shaped boot over the primed store (offline 
 
   // the check lane lights for the project doc: a type error squiggles
   // (parse-only would stay silent — the walk's stamp is the difference)
-  const bad = 'use flow::{ Flow };\nentry fn main() {\n    let x = 1 + "nope";\n}\n';
+  const bad = 'use flow::{ Flow };\noffer fn main() {\n    let x = 1 + "nope";\n}\n';
   const a = await dep.analyze(api.PLAYGROUND_DOC, bad);
   check(
     a.diags.some((d) => d.message.includes('operands must have equal width')),
@@ -806,7 +806,7 @@ console.log('\n[7] the dep lane: CDN-shaped boot over the primed store (offline 
   // and the happy path: the same doc over a clean use carries NO check diag
   const clean = await dep.analyze(
     api.PLAYGROUND_DOC,
-    'use flow::{ Flow };\nentry fn main() {\n    let f: Flow<i32> = Flow::new(fn (emit: fn(i32) -> bool) -> nil { });\n}\n',
+    'use flow::{ Flow };\noffer fn main() {\n    let f: Flow<i32> = Flow::new(fn (emit: fn(i32) -> bool) -> nil { });\n}\n',
   );
   check(
     clean.diags.length === 0,

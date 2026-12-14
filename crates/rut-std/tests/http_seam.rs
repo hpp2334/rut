@@ -90,12 +90,12 @@ async fn streamed(log: opaque, url: str) -> nil {
     }
 }
 
-entry fn boot(url: str) -> nil {
+offer fn boot(url: str) -> nil {
     let log = create_logger("t");
     launch_future(probe(log, url));
 }
 
-entry fn boot_stream(url: str) -> nil {
+offer fn boot_stream(url: str) -> nil {
     let log = create_logger("t");
     launch_future(streamed(log, url));
 }
@@ -138,12 +138,12 @@ async fn drained(log: opaque, url: str) -> nil {
     }
 }
 
-entry fn boot_flood(url: str) -> nil {
+offer fn boot_flood(url: str) -> nil {
     let log = create_logger("t");
     launch_future(flooded(log, url));
 }
 
-entry fn boot_drain(url: str) -> nil {
+offer fn boot_drain(url: str) -> nil {
     let log = create_logger("t");
     launch_future(drained(log, url));
 }
@@ -254,22 +254,22 @@ async fn send_loser(log: opaque, url: str) -> nil {
     logger_log(log, 2, "done");
 }
 
-entry fn boot_flood_abort(url: str) -> nil {
+offer fn boot_flood_abort(url: str) -> nil {
     let log = create_logger("t");
     launch_future(flood_abort(log, url));
 }
 
-entry fn boot_read_loser(url: str) -> nil {
+offer fn boot_read_loser(url: str) -> nil {
     let log = create_logger("t");
     launch_future(read_loser(log, url));
 }
 
-entry fn boot_drain_abort(url: str) -> nil {
+offer fn boot_drain_abort(url: str) -> nil {
     let log = create_logger("t");
     launch_future(drain_abort(log, url));
 }
 
-entry fn boot_send_loser(url: str) -> nil {
+offer fn boot_send_loser(url: str) -> nil {
     let log = create_logger("t");
     launch_future(send_loser(log, url));
 }
@@ -297,7 +297,7 @@ async fn nil_use(log: opaque, url: str) -> nil {
     logger_log(log, 2, f"body={b.len()}");
 }
 
-entry fn boot_nil_use(url: str) -> nil {
+offer fn boot_nil_use(url: str) -> nil {
     let log = create_logger("t");
     launch_future(nil_use(log, url));
 }

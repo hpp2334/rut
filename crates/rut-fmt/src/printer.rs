@@ -1157,7 +1157,7 @@ impl<'a> P<'a> {
 
     fn fn_header(&mut self, f: &FnNode, with_vis: bool) {
         // the spelled head, in source order: `pub host async fn` /
-        // `entry fn`.
+        // `offer fn`.
         if with_vis {
             if let Some(v) = vis_opt(f.vis()) {
                 self.text(v);
@@ -1171,8 +1171,8 @@ impl<'a> P<'a> {
         if f.is_async() {
             self.text("async ");
         }
-        if f.entry() {
-            self.text("entry ");
+        if f.is_offer() {
+            self.text("offer ");
         }
         self.text("fn ");
         self.text(self.a.name(f.name.ident));

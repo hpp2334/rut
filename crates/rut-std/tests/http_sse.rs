@@ -23,7 +23,7 @@ const PKG_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut");
 
 /// the probes: the follow door, the loop the book will show. `events`
 /// is the plan's consumer verbatim — one loop, `close()`-free; the
-/// close and mid-stream-facts probes ride their own entries.
+/// close and mid-stream-facts probes ride their own offers.
 const SRC: &str = r#"
 use http::{ HttpClient };
 use sse::{ EventSource, SseEvent };
@@ -96,17 +96,17 @@ async fn facts_probe(log: opaque, url: str) -> nil {
     logger_log(log, 2, "sse-ended");
 }
 
-entry fn boot(url: str) -> nil {
+offer fn boot(url: str) -> nil {
     let log = create_logger("t");
     launch_future(events(log, url));
 }
 
-entry fn boot_close(url: str) -> nil {
+offer fn boot_close(url: str) -> nil {
     let log = create_logger("t");
     launch_future(events_then_close(log, url));
 }
 
-entry fn boot_facts(url: str) -> nil {
+offer fn boot_facts(url: str) -> nil {
     let log = create_logger("t");
     launch_future(facts_probe(log, url));
 }

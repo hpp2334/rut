@@ -42,10 +42,10 @@ host-enqueued turns through doors named for their events. The pattern:
   as an opaque; the pump hands it back on every turn:
 
   ```rut
-  entry fn main() -> opaque;
-  entry fn on_click(c: opaque, id: str, detail: str) -> (?opaque, str);
-  entry fn on_input(c: opaque, id: str, value: str) -> (?opaque, str);
-  entry fn on_timer(c: opaque, tag: str) -> (?opaque, str);
+  offer fn main() -> opaque;
+  offer fn on_click(c: opaque, id: str, detail: str) -> (?opaque, str);
+  offer fn on_input(c: opaque, id: str, value: str) -> (?opaque, str);
+  offer fn on_timer(c: opaque, tag: str) -> (?opaque, str);
   ```
 
 * **THE ABI IS THE PAGE: `main` + the doors — nothing else.** The
@@ -54,11 +54,11 @@ host-enqueued turns through doors named for their events. The pattern:
   the law gate counts the module's exports and fails on a fourth.
 * **every asynchronous fact enters through a DOOR NAMED FOR ITS
   EVENT.** One door per struct — `on_click`/`on_input` for DOM events
-  (the glue owns the listener rows and derives the `entry fn` from the
+  (the glue owns the listener rows and derives the `offer fn` from the
   row's event name), `on_timer` for the clock; the host is the only
   writer of the queue (a FIFO with a re-entrancy guard — `events are
   queue, never stack`).
-* **the turn answers the entry-err pair** (err-channel phase 3). A
+* **the turn answers the offer-err pair** (err-channel phase 3). A
   clean turn returns `(opaque(c), "")` — the container re-crosses, the
   state-crossing law made explicit. A SOFT FAILURE returns
   `(nil, why)`: the pump decodes the err, reports it, and **keeps
@@ -477,7 +477,7 @@ re-litigated):
 * `on_event` grew a **leading container param**: rut has no mutable
   module state, so the boot turn's returned opaque crosses back on
   every turn.
-* `on_event` grew the **entry-err return**: the machine's `answer`
+* `on_event` grew the **offer-err return**: the machine's `answer`
   lines split into the `(line, err)` pair — a commit is `(line, "")`,
   a rejection or a lost id is `("", why)` — and the app surfaces the
   why through `(?opaque, str)`'s err channel instead of pretending
@@ -512,7 +512,7 @@ real):
   derivation's pull-on-read), deadline-then-sequence commits
   (deadline order ACROSS kinds on the virtual clock), the client
   gate, duplicate rejects, lost ids, the stale-listener trap
-  re-pointed at the registry, the re-entrancy guard, the entry-err
+  re-pointed at the registry, the re-entrancy guard, the offer-err
   soft-fail containment.
 * **the store (17)** — the machine's laws DOM-free (a request never
   touches the list; a rejected title is an answer; latencies differ

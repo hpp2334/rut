@@ -3,7 +3,7 @@
 // The shape: the HOST owns the session. It asks for a bank (`create`),
 // gets back a handle it can hold and pass around (an `opaque` box —
 // the one cell an embedder may keep), and drives FIVE
-// sorting algorithms through one `entry fn` dispatcher. The data never
+// sorting algorithms through one `offer fn` dispatcher. The data never
 // leaves rut: `[i32]` cannot cross the host boundary,
 // so the host reads results back as a JSON array (`serialize`), one
 // element at a time (`get`), or as a verdict (`is_sorted`).
@@ -146,21 +146,21 @@ fn merge_sort(xs: [i32]) {
 // ---- the container ----
 
 /// The host-held bank: one opaque box around the data being sorted.
-/// `create` boxes it; every entry takes it back as its first argument
+/// `create` boxes it; every offer fn takes it back as its first argument
 /// and recovers it with `opaque::downcast<T>` (a wrong box is `nil`).
 struct Bank {
     data: [i32];
 }
 
-// ---- the host surface (entry = callable by the embedder) ----
+// ---- the host surface (offer fn = callable by the embedder) ----
 
-entry fn create() -> opaque {
+offer fn create() -> opaque {
     let b: ?Bank = Bank { data: [] };
     return opaque(b);
 }
 
 /// Host-supplied data, one element per call — exact inputs.
-entry fn push(c: opaque, x: i32) {
+offer fn push(c: opaque, x: i32) {
     let b = opaque::downcast<?Bank>(c);
     let xs: [i32] = b!!.data;
     xs.push(x);
@@ -172,7 +172,7 @@ entry fn push(c: opaque, x: i32) {
 /// `x.wrapping_mul(y)`/`wrapping_add` methods keep the u32 math in range
 /// (plain `*`
 /// traps; plain `<<` would too — xorshift is out).
-entry fn fill(c: opaque, n: u32, seed: u32) {
+offer fn fill(c: opaque, n: u32, seed: u32) {
     let b = opaque::downcast<?Bank>(c);
     let fresh: [i32] = [];
     let x = seed | 1;         // the LCG needs an odd state
@@ -186,7 +186,7 @@ entry fn fill(c: opaque, n: u32, seed: u32) {
 /// Sort the bank in place. The `str` return is the error channel:
 /// `""` means success; an unknown name answers its message —
 /// an ordinary value, not a trap.
-entry fn sort(c: opaque, algo: str) -> str {
+offer fn sort(c: opaque, algo: str) -> str {
     let b = opaque::downcast<?Bank>(c);
     let xs: [i32] = b!!.data;
     let unknown = false;
@@ -204,14 +204,14 @@ entry fn sort(c: opaque, algo: str) -> str {
     return "";
 }
 
-entry fn len(c: opaque) -> i32 {
+offer fn len(c: opaque) -> i32 {
     let b = opaque::downcast<?Bank>(c);
     let xs: [i32] = b!!.data;
     return xs.len();
 }
 
 /// Element `i`, or `0` past the end — pair with `has`.
-entry fn get(c: opaque, i: i32) -> i32 {
+offer fn get(c: opaque, i: i32) -> i32 {
     let b = opaque::downcast<?Bank>(c);
     let xs: [i32] = b!!.data;
     if (i < 0 || i >= xs.len()) {
@@ -220,7 +220,7 @@ entry fn get(c: opaque, i: i32) -> i32 {
     return xs[i];
 }
 
-entry fn has(c: opaque, i: i32) -> bool {
+offer fn has(c: opaque, i: i32) -> bool {
     let b = opaque::downcast<?Bank>(c);
     let xs: [i32] = b!!.data;
     return i >= 0 && i < xs.len();
@@ -228,7 +228,7 @@ entry fn has(c: opaque, i: i32) -> bool {
 
 /// The machine-checkable form: a JSON array — `[1, 2, 3]`. One string
 /// crosses, so the host can assert a whole result in one compare.
-entry fn serialize(c: opaque) -> str {
+offer fn serialize(c: opaque) -> str {
     let b = opaque::downcast<?Bank>(c);
     let xs: [i32] = b!!.data;
     let out = "[";
@@ -242,7 +242,7 @@ entry fn serialize(c: opaque) -> str {
 }
 
 /// The human listing the embedder prints.
-entry fn render(c: opaque) -> str {
+offer fn render(c: opaque) -> str {
     let b = opaque::downcast<?Bank>(c);
     let xs: [i32] = b!!.data;
     let out = f"Bank[{xs.len()}]";
@@ -252,7 +252,7 @@ entry fn render(c: opaque) -> str {
     return out;
 }
 
-entry fn is_sorted(c: opaque) -> bool {
+offer fn is_sorted(c: opaque) -> bool {
     let b = opaque::downcast<?Bank>(c);
     let xs: [i32] = b!!.data;
     return sorted_up(xs);

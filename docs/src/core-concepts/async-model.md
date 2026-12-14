@@ -31,7 +31,7 @@ async fn countdown(log: Logger, n: u32) -> nil {
     }
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let log = Logger::new("countdown");
     launch_future(countdown(log, 3));  // the other consume: launch
 }
@@ -106,7 +106,7 @@ object (see [memory](memory.md)); coroutine frames get no special case.
 
 ## The driving loop
 
-The engine owns the loop: build, call the entry, ride
+The engine owns the loop: build, call the offer fn, ride
 `vm.run_until_idle(wait)` to idle or trap — the embedder never writes
 a pump ([the embedder's driving
 contract](../reference/embedding.md#the-embedders-driving-contract)):

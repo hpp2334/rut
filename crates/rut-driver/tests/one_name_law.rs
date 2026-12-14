@@ -20,7 +20,7 @@
 //! - the conservative boundary: fn↔fn across siblings still refuses
 //!   (the compile keys are name-keyed); type↔type rides the same
 //!   gate, pinned in `mods.rs`;
-//! - the entry gate (conservative on NAME): a name spelled by two
+//! - the offer gate (conservative on NAME): a name spelled by two
 //!   sibling modules' entries is ambiguous — differently-named
 //!   entries stay legal (the host calls them by name);
 //! - ambient shadowing: a user fn named like an engine name (`panic`)
@@ -59,7 +59,7 @@ fn diags_of(src: &str) -> Vec<String> {
     compile(src).diags.iter().map(|d| d.msg.clone()).collect()
 }
 
-/// compile + run: the entry fn hands an i32 back through the typed
+/// compile + run: the offer fn hands an i32 back through the typed
 /// host boundary.
 fn run_returns(src: &str) -> Result<i64, String> {
     let out = compile(src);
@@ -180,14 +180,14 @@ fn same_file_kind_pairs_refuse_citing_the_first() {
         ("type X = i64;", "alias"),
     ] {
         // fn spelled FIRST still errors AT the fn (pass order)
-        let ds = diags_of(&format!("fn X() {{ }}\n{decl}\nentry fn main() {{ }}\n"));
+        let ds = diags_of(&format!("fn X() {{ }}\n{decl}\noffer fn main() {{ }}\n"));
         assert!(
             ds.iter().any(|d| d.contains("duplicate name `X`")
                 && d.contains(&format!("the {kind} already declares it in this file"))),
             "fn x {kind}: {ds:?}"
         );
         // and with the type spelled first, the fn is simply second
-        let ds = diags_of(&format!("{decl}\nfn X() {{ }}\nentry fn main() {{ }}\n"));
+        let ds = diags_of(&format!("{decl}\nfn X() {{ }}\noffer fn main() {{ }}\n"));
         assert!(
             ds.iter().any(|d| d.contains("duplicate name `X`")
                 && d.contains(&format!("the {kind} already declares it in this file"))),
@@ -196,25 +196,25 @@ fn same_file_kind_pairs_refuse_citing_the_first() {
     }
     // const↔const and const↔fn/const↔type (module consts ride pass 2 in source
     // order, so the citation follows the source order)
-    let ds = diags_of("const V = 1;\nconst V = 2;\nentry fn main() { }\n");
+    let ds = diags_of("const V = 1;\nconst V = 2;\noffer fn main() { }\n");
     assert!(
         ds.iter().any(|d| d.contains("duplicate name `V`")
             && d.contains("the module const already declares it in this file")),
         "const x const: {ds:?}"
     );
-    let ds = diags_of("fn V() { }\nconst V = 1;\nentry fn main() { }\n");
+    let ds = diags_of("fn V() { }\nconst V = 1;\noffer fn main() { }\n");
     assert!(
         ds.iter().any(|d| d.contains("duplicate name `V`")
             && d.contains("the fn already declares it in this file")),
         "fn x let: {ds:?}"
     );
-    let ds = diags_of("const V = 1;\nfn V() { }\nentry fn main() { }\n");
+    let ds = diags_of("const V = 1;\nfn V() { }\noffer fn main() { }\n");
     assert!(
         ds.iter().any(|d| d.contains("duplicate name `V`")
             && d.contains("the module const already declares it in this file")),
         "const x fn: {ds:?}"
     );
-    let ds = diags_of("struct V { pub v: i32 }\nconst V = 1;\nentry fn main() { }\n");
+    let ds = diags_of("struct V { pub v: i32 }\nconst V = 1;\noffer fn main() { }\n");
     assert!(
         ds.iter().any(|d| d.contains("duplicate name `V`")
             && d.contains("the struct already declares it in this file")),
@@ -230,7 +230,7 @@ fn same_file_kind_pairs_refuse_citing_the_first() {
         "enum m { M }",
         "const m = 1;",
     ] {
-        let ds = diags_of(&format!("mod m;\n{decl}\nentry fn main() {{ }}\n"));
+        let ds = diags_of(&format!("mod m;\n{decl}\noffer fn main() {{ }}\n"));
         assert!(
             ds.iter().any(|d| d.contains("duplicate name `m`")
                 && d.contains("the `mod` edge already declares it in this file")),
@@ -239,13 +239,13 @@ fn same_file_kind_pairs_refuse_citing_the_first() {
     }
     // and the edge second-spelled against a type (both pass 1a — the
     // SOURCE order decides the citation)
-    let ds = diags_of("struct m { }\nmod m;\nentry fn main() { }\n");
+    let ds = diags_of("struct m { }\nmod m;\noffer fn main() { }\n");
     assert!(
         ds.iter().any(|d| d.contains("duplicate name `m`")
             && d.contains("the struct already declares it in this file")),
         "struct x mod edge: {ds:?}"
     );
-    let ds = diags_of("mod m;\nstruct m { }\nentry fn main() { }\n");
+    let ds = diags_of("mod m;\nstruct m { }\noffer fn main() { }\n");
     assert!(
         ds.iter().any(|d| d.contains("duplicate name `m`")
             && d.contains("the `mod` edge already declares it in this file")),
@@ -272,7 +272,7 @@ fn decl_vs_use_refuses_with_the_use_citation() {
             modpkg("pkga", "pub fn Foo() -> i32 { return 1; }\n", vec![]),
             modpkg(
                 "app",
-                &format!("use pkga::{{ Foo }};\n{decl}\nentry fn main() {{ }}\n"),
+                &format!("use pkga::{{ Foo }};\n{decl}\noffer fn main() {{ }}\n"),
                 vec![],
             ),
         ];
@@ -289,7 +289,7 @@ fn decl_vs_use_refuses_with_the_use_citation() {
             modpkg("pkga", "pub fn Foo() -> i32 { return 1; }\n", vec![]),
             modpkg(
                 "app",
-                &format!("{decl}\nuse pkga::{{ Foo }};\nentry fn main() {{ }}\n"),
+                &format!("{decl}\nuse pkga::{{ Foo }};\noffer fn main() {{ }}\n"),
                 vec![],
             ),
         ];
@@ -315,7 +315,7 @@ fn the_abc_illustration_siblings_bind_freely_the_third_file_collides() {
         modpkg("pkgb", "pub fn Foo() -> i32 { return 2; }\n", vec![]),
         modpkg(
             "app",
-            "use pkga::{ Foo };\nuse pkgb::{ Foo };\nentry fn main() -> i32 { return Foo(); }\n",
+            "use pkga::{ Foo };\nuse pkgb::{ Foo };\noffer fn main() -> i32 { return Foo(); }\n",
             vec![],
         ),
     ];
@@ -333,7 +333,7 @@ fn the_abc_illustration_siblings_bind_freely_the_third_file_collides() {
         modpkg("pkga", "pub fn Foo() -> i32 { return 1; }\n", vec![]),
         modpkg(
             "app",
-            "use pkga::{ Foo };\nentry fn main() -> i32 { return Foo(); }\n",
+            "use pkga::{ Foo };\noffer fn main() -> i32 { return Foo(); }\n",
             vec![],
         ),
     ];
@@ -349,7 +349,7 @@ fn use_in_a_third_file_binds_one_of_the_siblings() {
         modpkg("b", "pub fn mk() -> i32 { return 4; }\n", vec![]),
         modpkg(
             "app",
-            "use a::{ mk };\nentry fn main() -> i32 { return mk(); }\n",
+            "use a::{ mk };\noffer fn main() -> i32 { return mk(); }\n",
             vec![],
         ),
     ];
@@ -363,10 +363,10 @@ fn fn_vs_type_in_sibling_modules_is_legal_each_file_resolves_its_own() {
     // a's `Config` is the struct, b's `Config` is the fn — the
     // file scopes never meet, and every file resolves its own
     let pkgs = vec![
-        modpkg("dep", "entry fn main() -> i32 { return 0; }\n", vec![]),
+        modpkg("dep", "offer fn main() -> i32 { return 0; }\n", vec![]),
         modpkg(
             "pkg",
-            "mod a;\nmod b;\nentry fn main() -> i32 {\n    let c: a::Config = a::mk(20);\n    return c.n + b::Config(1);\n}\n",
+            "mod a;\nmod b;\noffer fn main() -> i32 {\n    let c: a::Config = a::mk(20);\n    return c.n + b::Config(1);\n}\n",
             vec![
                 (
                     "a",
@@ -389,10 +389,10 @@ fn consts_share_names_across_siblings() {
     // a's `LIMIT` is 3, b's is 5 — the value lane resolves per file
     // (const_in), the qualified spellings never blur
     let pkgs = vec![
-        modpkg("dep", "entry fn main() -> i32 { return 0; }\n", vec![]),
+        modpkg("dep", "offer fn main() -> i32 { return 0; }\n", vec![]),
         modpkg(
             "pkg",
-            "mod a;\nmod b;\nentry fn main() -> i32 { return a::LIMIT + b::LIMIT; }\n",
+            "mod a;\nmod b;\noffer fn main() -> i32 { return a::LIMIT + b::LIMIT; }\n",
             vec![
                 ("a", Vis::Self_, "pub const LIMIT = 3;\n"),
                 ("b", Vis::Self_, "pub const LIMIT = 5;\n"),
@@ -410,7 +410,7 @@ fn fn_fn_same_file_refuses_in_the_registry() {
     // refusal citing the first — and never the program-wide
     // "already declared in module" text (that shape belongs to the
     // conservative CROSS-module gate only)
-    let ds = diags_of("fn dup() { }\nfn dup() { }\nentry fn main() { }\n");
+    let ds = diags_of("fn dup() { }\nfn dup() { }\noffer fn main() { }\n");
     assert!(
         ds.iter().any(|d| d.contains("duplicate name `dup`")
             && d.contains("the fn already declares it in this file")),
@@ -433,10 +433,10 @@ fn fn_fn_across_siblings_still_refuses_conservatively() {
     // (the matrix above), and the type↔type twin is pinned in
     // `mods.rs` (`duplicate_names_across_modules_are_loud`).
     let pkgs = vec![
-        modpkg("dep", "entry fn main() -> i32 { return 0; }\n", vec![]),
+        modpkg("dep", "offer fn main() -> i32 { return 0; }\n", vec![]),
         modpkg(
             "pkg",
-            "mod a;\nmod b;\nentry fn main() -> i32 { return 0; }\n",
+            "mod a;\nmod b;\noffer fn main() -> i32 { return 0; }\n",
             vec![
                 ("a", Vis::Self_, "pub fn dup() -> i32 { return 1; }\n"),
                 ("b", Vis::Self_, "pub fn dup() -> i32 { return 2; }\n"),
@@ -453,23 +453,23 @@ fn fn_fn_across_siblings_still_refuses_conservatively() {
     );
 }
 
-// ---- the entry gate ------------------------------------------------------
+// ---- the offer gate ------------------------------------------------------
 
 #[test]
-fn entry_fn_twice_in_sibling_modules_refuses() {
-    // the entry gate (conservative on NAME): the host calls entry fns
+fn offer_fn_twice_in_sibling_modules_refuses() {
+    // the offer gate (conservative on NAME): the host calls offer fns
     // by name, so the AMBIGUITY is a name spelled by two modules'
-    // entries — the shape the old program-wide fn law used to catch.
-    // Differently-named entries stay legal (the examples' dispatcher
+    // offers — the shape the old program-wide fn law used to catch.
+    // Differently-named offers stay legal (the examples' dispatcher
     // surface spells many).
     let pkgs = vec![
-        modpkg("dep", "entry fn main() -> i32 { return 0; }\n", vec![]),
+        modpkg("dep", "offer fn main() -> i32 { return 0; }\n", vec![]),
         modpkg(
             "pkg",
-            "mod a;\nmod b;\nentry fn main() -> i32 { return 0; }\n",
+            "mod a;\nmod b;\noffer fn main() -> i32 { return 0; }\n",
             vec![
-                ("a", Vis::Self_, "entry fn main() -> i32 { return 1; }\n"),
-                ("b", Vis::Self_, "entry fn main() -> i32 { return 2; }\n"),
+                ("a", Vis::Self_, "offer fn main() -> i32 { return 1; }\n"),
+                ("b", Vis::Self_, "offer fn main() -> i32 { return 2; }\n"),
             ],
         ),
     ];
@@ -477,21 +477,21 @@ fn entry_fn_twice_in_sibling_modules_refuses() {
     assert!(
         diags
             .iter()
-            .any(|d| d.contains("duplicate `entry fn` `main`")
+            .any(|d| d.contains("duplicate `offer fn` `main`")
                 && d.contains("already spells it")
-                && d.contains("the host calls entry fns by name")),
+                && d.contains("the host calls offer fns by name")),
         "{diags:?}"
     );
-    // the control: differently-named entries in sibling modules are
+    // the control: differently-named offers in sibling modules are
     // the host-callable surface, one fn per name
     let ok = vec![
-        modpkg("dep", "entry fn main() -> i32 { return 0; }\n", vec![]),
+        modpkg("dep", "offer fn main() -> i32 { return 0; }\n", vec![]),
         modpkg(
             "pkg",
-            "mod a;\nmod b;\nentry fn main() -> i32 { return 0; }\n",
+            "mod a;\nmod b;\noffer fn main() -> i32 { return 0; }\n",
             vec![
-                ("a", Vis::Self_, "entry fn aux() -> i32 { return 1; }\n"),
-                ("b", Vis::Self_, "entry fn zip() -> i32 { return 2; }\n"),
+                ("a", Vis::Self_, "offer fn aux() -> i32 { return 1; }\n"),
+                ("b", Vis::Self_, "offer fn zip() -> i32 { return 2; }\n"),
             ],
         ),
     ];
@@ -509,7 +509,7 @@ fn a_user_fn_named_like_an_engine_name_is_legal_and_wins() {
     assert_eq!(
         run_returns(
             "fn panic(code: i32) -> i32 { return code + 1; }\n\
-             entry fn main() -> i32 { return panic(41); }\n",
+             offer fn main() -> i32 { return panic(41); }\n",
         )
         .expect("the file's own panic answers"),
         42

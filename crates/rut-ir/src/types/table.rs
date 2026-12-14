@@ -249,7 +249,7 @@ impl TypeTable {
     }
 
     /// The crossing rule: the value shapes a
-    /// host may hold and pass back. `entry fn` is the host-callable surface,
+    /// host may hold and pass back. `offer fn` is the host-callable surface,
     /// so **host functions obey the same rule** — primitives, `str`, `nil`,
     /// `bytes`, `?T` over crossable, anonymous tuples of crossable types,
     /// and `opaque`. Named records (user structs/structs) never cross. The

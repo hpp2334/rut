@@ -16,42 +16,42 @@ const SRC: &str = r#"
 use re::{ boost, borrow_conflict, borrow_read, borrow_try, count_spin, grind, host_boom, widget_new };
 
 // plain rut math the host calls back into
-entry fn inner(x: i64) -> i64 {
+offer fn inner(x: i64) -> i64 {
     return x + 1;
 }
 
 // host fn nested-calls `inner`; the outer frame's local `x` must survive
 // the round trip untouched
-entry fn outer(x: i64) -> i64 {
+offer fn outer(x: i64) -> i64 {
     let y = boost(x);
     return y * 2 + x;
 }
 
 // called from INSIDE a host `with_mut` — its `borrow_try` must see the
 // guard and fail
-entry fn poke(b: opaque) -> i64 {
+offer fn poke(b: opaque) -> i64 {
     return borrow_try(b);
 }
 
-entry fn outer_borrow(b: opaque) -> i64 {
+offer fn outer_borrow(b: opaque) -> i64 {
     let r = borrow_conflict(b);
     return r + borrow_read(b);
 }
 
-entry fn new_widget() -> opaque {
+offer fn new_widget() -> opaque {
     return widget_new();
 }
 
-entry fn boom(i: i64) -> i64 {
+offer fn boom(i: i64) -> i64 {
     let xs: [i32] = [];
     return xs[i as i32] as i64;
 }
 
-entry fn trigger_boom(i: i64) -> i64 {
+offer fn trigger_boom(i: i64) -> i64 {
     return host_boom(i);
 }
 
-entry fn spin(n: i64) -> i64 {
+offer fn spin(n: i64) -> i64 {
     let s = 0i64;
     for (let i = 0i64; i < n; i += 1) {
         s += i;
@@ -59,11 +59,11 @@ entry fn spin(n: i64) -> i64 {
     return s;
 }
 
-entry fn grind_caller(n: i64) -> i64 {
+offer fn grind_caller(n: i64) -> i64 {
     return grind(n);
 }
 
-entry fn watchdog(n: i64) -> i64 {
+offer fn watchdog(n: i64) -> i64 {
     return count_spin(n);
 }
 "#;

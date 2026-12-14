@@ -56,7 +56,7 @@ fn describe(f: Flavor) -> str {
     };
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger("case");
     let name = "rut";
     let n = 41 + 1;
@@ -96,7 +96,7 @@ ${pad}    return c_big();
 fn a_big() -> str {
 ${pad}    return b_big();
 }
-entry fn main() -> nil {
+offer fn main() -> nil {
     let r = a_big();
     let log = Logger("trace");
     log.info(r);
@@ -126,7 +126,7 @@ fn grab() -> i32 {
     let t = StackTrace::capture();
     return t.name(9).len();
 }
-entry fn main() -> i32 {
+offer fn main() -> i32 {
     return grab();
 }
 `;

@@ -22,7 +22,7 @@ fn mirrored() -> S {
 #[test]
 fn map_hovers_as_the_core_primitive() {
     let mut s = S::boot();
-    let src = "entry fn main() -> nil {\n    let t: map<str, i32> = map<str, i32>::new();\n}\n";
+    let src = "offer fn main() -> nil {\n    let t: map<str, i32> = map<str, i32>::new();\n}\n";
     let md = markdown(s.hover_at(URI, src, "map<str, i32>", 1));
     assert!(md.contains("primitive map<K, V> {"), "{md}");
     for member in [
@@ -42,7 +42,7 @@ fn map_hovers_as_the_core_primitive() {
 #[test]
 fn a_map_receiver_completes_the_seven_members() {
     let mut s = S::boot();
-    let src = "entry fn main() -> nil {\n    let t = map<str, i32>::new();\n    t.\n}\n";
+    let src = "offer fn main() -> nil {\n    let t = map<str, i32>::new();\n    t.\n}\n";
     let items = s.complete_at(URI, src, "t.", 1);
     let ls = labels(&items);
     for want in ["new", "with_capacity", "put", "get", "has", "remove", "len"] {
@@ -55,7 +55,7 @@ fn a_map_member_signature_renders_the_primitive_row() {
     let mut s = S::boot();
     let src = "\
 type Ages = map<str, i32>;
-entry fn main() -> nil {
+offer fn main() -> nil {
     let t = Ages{ \"a\": 1 };
     t.put(\"b\", 2);
 }
@@ -76,7 +76,7 @@ fn map_and_its_members_jump_to_the_core_primitive() {
     let mut s = mirrored();
     let src = "\
 type Ages = map<str, i32>;
-entry fn main() -> nil {
+offer fn main() -> nil {
     let t = Ages{ \"a\": 1 };
     t.put(\"b\", 2);
 }
@@ -101,7 +101,7 @@ entry fn main() -> nil {
 fn a_map_literal_key_is_a_value_use_and_the_head_types_the_binding() {
     let mut s = S::boot();
     let src = "\
-entry fn main() -> nil {
+offer fn main() -> nil {
     let k = \"a\";
     let t = map<str, i32>{ k: 1 };
     let x = t[k];
@@ -124,7 +124,7 @@ fn an_alias_map_literal_and_its_reads_type_as_the_table() {
     let mut s = S::boot();
     let src = "\
 type Ages = map<str, i32>;
-entry fn main() -> nil {
+offer fn main() -> nil {
     let t = Ages{ \"a\": 1 };
     let x = t[\"a\"];
     let y = t.get(\"b\");
@@ -150,7 +150,7 @@ fn a_map_compound_assignment_checks_clean() {
     let mut s = S::boot();
     let src = "\
 type Ages = map<str, i32>;
-entry fn main() -> nil {
+offer fn main() -> nil {
     let t = Ages{ \"a\": 1 };
     t[\"a\"] += 1;
     t[\"b\"] = 2;
@@ -165,7 +165,7 @@ fn the_loop_binders_type_the_entry_pair_and_its_names() {
     let mut s = S::boot();
     let src = "\
 type Ages = map<str, i32>;
-entry fn main() -> nil {
+offer fn main() -> nil {
     let t = Ages{ \"a\": 1 };
     for (const p of t) {
         let q = p;

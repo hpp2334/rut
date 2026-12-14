@@ -90,7 +90,7 @@ fn churn(p: str, n: i32) -> i32 {
     return c;
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let n = 50000;
     Logger("app").info(f"CHECKSUM {churn(build_parent(n), n)}");
 }

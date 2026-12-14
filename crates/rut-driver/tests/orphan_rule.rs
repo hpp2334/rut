@@ -127,7 +127,7 @@ fn consumer_proves_a_foreign_interface_on_its_own_type() {
         ("fmt", IFACE),
         (
             "app",
-            "use fmt::{Mark};\npub fn prove(x: Mark) -> i32 { return x.mark(); }\nstruct Thing impl Mark { n: i32; \n\n    pub fn mark(self) -> i32 { return self.n; }\n}\nentry fn main() -> i32 {\n    let t = Thing { n: 7 };\n    return prove(t);\n}\n",
+            "use fmt::{Mark};\npub fn prove(x: Mark) -> i32 { return x.mark(); }\nstruct Thing impl Mark { n: i32; \n\n    pub fn mark(self) -> i32 { return self.n; }\n}\noffer fn main() -> i32 {\n    let t = Thing { n: 7 };\n    return prove(t);\n}\n",
         ),
     ]);
     assert!(g.diags.is_empty(), "{}", diags_of(&g));
@@ -140,7 +140,7 @@ fn the_owning_pkg_proves_its_interface_on_its_own_type() {
     // type in one module, the members on the type's inherent impl
     let g = graph(&[(
         "app",
-        "interface Mark { fn mark(self) -> i32; }\nstruct Thing impl Mark { n: i32; \n\n    pub fn mark(self) -> i32 { return self.n; }\n}\nentry fn main() -> i32 { let t = Thing { n: 7 }; return t.mark(); }\n",
+        "interface Mark { fn mark(self) -> i32; }\nstruct Thing impl Mark { n: i32; \n\n    pub fn mark(self) -> i32 { return self.n; }\n}\noffer fn main() -> i32 { let t = Thing { n: 7 }; return t.mark(); }\n",
     )]);
     assert!(g.diags.is_empty(), "{}", diags_of(&g));
 }
@@ -156,7 +156,7 @@ fn a_consumer_wraps_a_foreign_type_to_prove_the_interface() {
         ("box", BOX),
         (
             "app",
-            "use mark::{Mark};\nuse box::{IntBox};\nstruct MarkedBox impl Mark {\n    inner: IntBox;\n\n    pub fn new(v: IntBox) -> Self { return Self { inner: v }; }\n    pub fn mark(self) -> i32 { return self.inner.get(); }\n}\nentry fn main() -> i32 {\n    let m: MarkedBox = MarkedBox::new(IntBox::new(7));\n    return m.mark();\n}\n",
+            "use mark::{Mark};\nuse box::{IntBox};\nstruct MarkedBox impl Mark {\n    inner: IntBox;\n\n    pub fn new(v: IntBox) -> Self { return Self { inner: v }; }\n    pub fn mark(self) -> i32 { return self.inner.get(); }\n}\noffer fn main() -> i32 {\n    let m: MarkedBox = MarkedBox::new(IntBox::new(7));\n    return m.mark();\n}\n",
         ),
     ]);
     assert!(g.diags.is_empty(), "{}", diags_of(&g));
@@ -171,7 +171,7 @@ fn impl_is_not_an_item() {
     // spelled `impl ..` dies at the item dispatcher
     let g = graph(&[(
         "app",
-        "use mark::{Mark};\nstruct Thing { pub n: i32 }\nimpl Mark for Thing {\n    fn mark(self) -> i32 { return self.n; }\n}\nentry fn main() -> i32 { return 0; }\n",
+        "use mark::{Mark};\nstruct Thing { pub n: i32 }\nimpl Mark for Thing {\n    fn mark(self) -> i32 { return self.n; }\n}\noffer fn main() -> i32 { return 0; }\n",
     )]);
     assert!(g.program.is_none(), "`impl` is no item any more");
     let ds = diags_of(&g);
@@ -183,9 +183,9 @@ fn impl_is_not_an_item() {
 #[test]
 fn consumer_type_rides_the_owner_anchored_walker() {
     // the json side of the same law the other rows pin: a CONSUMER's
-    // own type rides json's generic entry (the used package's struct
+    // own type rides json's generic offer (the used package's struct
     // is what the walker reflects — the pub fields are the shape, the
-    // boundary check at the entry sees no member at all) and the
+    // boundary check at the offer sees no member at all) and the
     // document comes back
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut program = rut_driver::Bundle::builder();
@@ -202,7 +202,7 @@ fn consumer_type_rides_the_owner_anchored_walker() {
         .pkg(
             rut_driver::Pkg::builder(
                 "main",
-                "use json::{ encode_json };\n\nstruct Todo { pub name: str; pub n: i64; }\n\nentry fn main() -> ?str {\n    let (doc, e) = encode_json(Todo { name: \"a\", n: 1 });\n    if (e != nil) { return nil; }\n    return doc;\n}\n",
+                "use json::{ encode_json };\n\nstruct Todo { pub name: str; pub n: i64; }\n\noffer fn main() -> ?str {\n    let (doc, e) = encode_json(Todo { name: \"a\", n: 1 });\n    if (e != nil) { return nil; }\n    return doc;\n}\n",
                 Mode::Impl,
             )
             // the root declares the tree pkgs it names (the
@@ -232,7 +232,7 @@ fn no_map_unit_is_inert() {
     // untouched through the bare single-module run chain
     let out = compiled(
         "app",
-        "interface Mark { fn mark(self) -> i32; }\nstruct Thing impl Mark { n: i32; \n\n    pub fn mark(self) -> i32 { return self.n; }\n}\nentry fn main() -> i32 { let t = Thing { n: 7 }; return t.mark(); }\n",
+        "interface Mark { fn mark(self) -> i32; }\nstruct Thing impl Mark { n: i32; \n\n    pub fn mark(self) -> i32 { return self.n; }\n}\noffer fn main() -> i32 { let t = Thing { n: 7 }; return t.mark(); }\n",
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     assert!(out.program.is_some());

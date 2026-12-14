@@ -28,7 +28,7 @@ pub struct Vm {
 ```
 
 A VM is single-threaded by construction (`!Send`). The host holds one
-and drives it with methods: `call` an entry point, then
+and drives it with methods: `call` an offer fn, then
 `run_until_idle(wait)` — the engine's driving loop to idle or trap —
 or, for a frame-per-tick event loop or a test, the raw doors
 (`run_ready` to drain woken frames, `next_deadline` for the timer

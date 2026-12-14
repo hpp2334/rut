@@ -10,7 +10,7 @@
 //!
 //! The fixture: `tests/data/ssepkg` (sse — the parser surface).
 //!
-//! Entry answer shape:
+//! Offer answer shape:
 //!   a nil next() answer   ->  `N`
 //!   a dispatched event    ->  `EV:<event>|<data>|<id or ->`
 //!   facts ride the same string, `-` when nil
@@ -74,12 +74,12 @@ fn vm_at(dir: &str) -> Vm {
         .expect("vm")
 }
 
-fn expect(entry: &str, want: &str) {
+fn expect(offer: &str, want: &str) {
     let mut vm = vm_at(PKG);
     let out: String = vm
-        .call(entry, ())
-        .unwrap_or_else(|e| panic!("{entry}: {e:?}"));
-    assert_eq!(out, want, "{entry}");
+        .call(offer, ())
+        .unwrap_or_else(|e| panic!("{offer}: {e:?}"));
+    assert_eq!(out, want, "{offer}");
 }
 
 // ---- the terminators ----

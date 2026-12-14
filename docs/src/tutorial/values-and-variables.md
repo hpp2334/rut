@@ -30,7 +30,7 @@ iterates as one-codepoint `str`s, and codepoints read as `u32`
 ```rut
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("vars");
     let a = 10;          // a mutable binding — the default
     a = 30;              // OK — `let` may reassign
@@ -73,7 +73,7 @@ the expected type only while it fits the default.
 ```rut
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("numbers");
     let a = 10;                        // i32
     let b = 10u8;                      // u8 via suffix
@@ -96,7 +96,7 @@ they never trap.
 ```rut
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("casts");
     let cast = 300 as u8;   // 44 — keeps the low 8 bits
     log.info(f"cast={cast}");
@@ -125,7 +125,7 @@ ever happens implicitly.
 ```rut
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("text");
     let name = "rut";
     let s = "hi\tname";              // plain: escapes processed
@@ -147,7 +147,7 @@ identifiers, calls, arithmetic — except nested string literals
 ```rut
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("text");
     log.info(f"open{{close}} braces");   // prints: open{close} braces
 }
@@ -176,7 +176,7 @@ part of the value):
 ```rut
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("text");
     let sql = r#"
         select id, name
@@ -208,7 +208,7 @@ a literal, a repeat, or the empty literal plus `push`:
 ```rut
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("arrays");
     let arr = [1, 2, 3];         // [i32] — the literal allocates the cell
     let zero: [u8] = [0u8; 34];  // 34 slots of 0
@@ -239,7 +239,7 @@ U+FFFD) — gated builtin fns, imported with `use builtin::{ .. }` — while
 use builtin::{ decode_utf8_lossy, encode_utf8 };
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("bytes");
     let b = encode_utf8("rut runs");
     let ok = decode_utf8_lossy(b) == "rut runs";   // true — content comparison
@@ -263,7 +263,7 @@ use ink::{ Logger };
 
 struct Point { pub x: i32; pub y: i32 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("sharing");
     let p = Point { x: 1, y: 2 };
     let q = p;          // q and p name ONE cell
@@ -306,7 +306,7 @@ fn divmod(a: i32, b: i32) -> (i32, i32) {
     return (a / b, a % b);
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("tuples");
     let (q, r) = divmod(17, 5);   // destructuring
     let t = (1, true);
@@ -373,7 +373,7 @@ fn literals(name: str) {
     log.info(f"a={a} e={e} d64={d64} ch={ch} p.x={p.x} zero[0]={zero[0]} len={grow.len()} bin={bin.len()}");
 }
 
-entry fn main() {
+offer fn main() {
     literals("rut");
 }
 ```

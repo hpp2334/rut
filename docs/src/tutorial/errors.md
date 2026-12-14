@@ -26,7 +26,7 @@ struct Node {
     pub right: ?Node;
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("nodes");
     let n = Node { value: 1, left: nil, right: nil };
     log.info(f"left is nil: {n.left == nil}");
@@ -47,7 +47,7 @@ first where absence is expected:
 ```rut
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("optional");
     let scores: map<str, i32> = map<str, i32>{ "rut": 41 };
     let n = 0;
@@ -104,7 +104,7 @@ Nullable halves make both slots explicit — this is the standard
 library's own shape, `(?T, ?E)`:
 
 ```rut
-// json's entry points — bare types, no bound
+// json's offer fns — bare types, no bound
 fn decode_json<T>(s: str) -> (?T, ?DecodeJsonError);
 fn encode_json<T>(v: T) -> (?str, ?EncodeJsonError);
 ```
@@ -115,7 +115,7 @@ The caller destructures and checks the err half first:
 use json::{ decode_json };
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("json");
     let (n, e) = decode_json<i64>("42");
     if (e == nil) {
@@ -159,7 +159,7 @@ The caller picks: branch on `kind`, or just render the fields:
 use json::{ decode_json };
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("json");
     let (bad, be) = decode_json<i64>("[1,2,3]");
     if (be != nil) {
@@ -219,7 +219,7 @@ use ink::{ Logger };
 
 struct Point { pub x: i32; pub y: i32 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("opaque");
     let box1 = opaque(Point { x: 1, y: 2 });
     let p = opaque::downcast<Point>(box1);   // ?Point
@@ -244,7 +244,7 @@ point 1 2
 use json::{ decode_json, encode_json };
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("json");
 
     // a successful decode: (value, nil)

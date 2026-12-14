@@ -113,7 +113,7 @@ fn parked_machine(
         frame_yield_slots: vec![(frame_ty, 0)],
         consts: vec![],
         funcs: vec![wrap],
-        entry_points: vec![],
+        offers: vec![],
         inst_types: vec![],
         inst_fns: vec![],
         templates: vec![],

@@ -25,7 +25,7 @@ use ink::{ Logger };
 
 struct Node { pub next: ?Node }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("cells");
     let a: ?Node = Node { next: nil };
     let b = a;              // one retain
@@ -78,7 +78,7 @@ struct Connection {
     }
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("rc");
     let conn = Connection::open("tcp://edge", log);
     log.info("main is done — the count hits zero at the boundary");
@@ -127,7 +127,7 @@ struct View {
     observer: ?Weak<Model>;      // a back-pointer that closes no cycle
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("rc");
     let m = Model { name: "doc" };
     let v = View { model: nil, observer: Weak::new(m) };   // observe without owning

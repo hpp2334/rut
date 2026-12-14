@@ -8,7 +8,7 @@ The split:
 
 | file | role |
 |---|---|
-| `mod.rut` | **the rut part** — `TodoList` struct with full CRUD (`add` / `len` / `title_of` / `render` / `set_done` / `remove`) + the `entry fn` surface the host calls. No `main` — it's a library |
+| `mod.rut` | **the rut part** — `TodoList` struct with full CRUD (`add` / `len` / `title_of` / `render` / `set_done` / `remove`) + the `offer fn` surface the host calls. No `main` — it's a library |
 | `src/main.rs` | **the Rust part** — the embedder: compile → verify → drive the run through `vm.call` |
 | `tests/session.rs` | asserts the whole CRUD run; runs under `cargo test --workspace` |
 
@@ -53,15 +53,15 @@ fuel used: 978 of Some(1000000)
 
 ## What it demonstrates
 
-- **`entry fn`** — the host-callable surface ([loading](../../docs/src/reference/loading.md)),
+- **`offer fn`** — the host-callable surface ([loading](../../docs/src/reference/loading.md)),
   distinct from
   `pub` (rut-module visibility,
   [modules and visibility](../../docs/src/reference/modules-and-visibility.md) — no type
-  limits there). An entry's signature is checked against the crossing
-  rule **at compile time**: a `TodoList` parameter on an entry is a
+  limits there). An offer's signature is checked against the crossing
+  rule **at compile time**: a `TodoList` parameter on an offer fn is a
   source diagnostic, never a call-time failure.
-- **module shape** — entries are compilation roots, so a library module
-  with no entry still emits every entry it declares (`entry fn main`
+- **module shape** — offer fns are compilation roots, so a library module
+  with no offer fn still emits every offer fn it declares (`offer fn main`
   stays the ordinary script name)
 - **budgets** ([resource limits](../../docs/src/reference/resource-limits.md)) — the
   run executes under fuel + heap limits;

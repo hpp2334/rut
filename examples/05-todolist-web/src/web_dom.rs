@@ -44,6 +44,9 @@ pub struct El {
 type StateRc = Rc<RefCell<WebState<WebDom>>>;
 type WeakSlot = Rc<RefCell<Option<Weak<RefCell<WebState<WebDom>>>>>>;
 
+/// One retained listener: its registration id beside the JS closure.
+type ListenerClosure = (i64, Closure<dyn FnMut()>);
+
 /// The DOM exception's message, carried — never silently swallowed.
 fn js_err(v: JsValue) -> String {
     js_sys::Error::from(v).to_string().into()
@@ -54,7 +57,7 @@ pub struct WebDom {
     window: web_sys::Window,
     document: web_sys::Document,
     /// the registry owns its Closures for the page's life
-    listener_closures: RefCell<Vec<(i64, Closure<dyn FnMut()>)>>,
+    listener_closures: RefCell<Vec<ListenerClosure>>,
     timer_closures: RefCell<Vec<Closure<dyn FnMut()>>>,
 }
 
@@ -309,8 +312,12 @@ pub extern "C" fn rut_web_alloc(len: usize) -> *mut u8 {
 
 /// Compile + boot the page with the app source at `[ptr, ptr+len)`.
 /// Returns 0, or -1 with `rut_web_last_error` filled.
+///
+/// # Safety
+/// `ptr` must point at `src_len` readable bytes for the whole call —
+/// the JS glue passes `rut_web_alloc`'s return with the same length.
 #[no_mangle]
-pub extern "C" fn rut_web_boot(src_ptr: *const u8, src_len: usize) -> i32 {
+pub unsafe extern "C" fn rut_web_boot(src_ptr: *const u8, src_len: usize) -> i32 {
     let bytes = unsafe { core::slice::from_raw_parts(src_ptr, src_len) };
     let src = match core::str::from_utf8(bytes) {
         Ok(s) => s,

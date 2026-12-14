@@ -37,7 +37,7 @@ fn util_world(tag: &str) -> rut_testkit::Scratch {
     write(
         &app,
         "src/mod.rut",
-        "use util::{ twice };\n\nentry fn go() -> i64 {\n    return twice(21);\n}\n",
+        "use util::{ twice };\n\noffer fn go() -> i64 {\n    return twice(21);\n}\n",
     );
     let util = root.join("util");
     write(&util, "rut.jsonc", r#"{"name": "util"}"#);
@@ -87,14 +87,14 @@ fn bundle_parse_once_offers_many_across_runs() {
     }
     // and the source-zip lane answers what the dir lane answers
     assert_eq!(
-        run_entry(last.unwrap()),
-        run_entry(linked_program(&dir_run)),
+        run_offer(last.unwrap()),
+        run_offer(linked_program(&dir_run)),
         "source zip == dir, run for run"
     );
 }
 
-/// Boot a linked program and call its entry — the run-behavior probe.
-fn run_entry(program: rut_ir::program::Program) -> i64 {
+/// Boot a linked program and call its offer — the run-behavior probe.
+fn run_offer(program: rut_ir::program::Program) -> i64 {
     let flat = rut_compiler::link::flatten(program);
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))
@@ -129,7 +129,7 @@ fn pkg_host_offers_the_host_bodies() {
                 .pkg(
                     rut_driver::Pkg::builder(
                         "app",
-                        "use sample_host::{ twice };\n\nentry fn go() -> i64 {\n    return twice(20);\n}\n",
+                        "use sample_host::{ twice };\n\noffer fn go() -> i64 {\n    return twice(20);\n}\n",
                         rut_driver::Mode::Impl,
                     )
                     .manifest(rut_driver::Manifest::lib("app", &["sample_host"]))
@@ -171,7 +171,7 @@ fn pkg_host_offers_the_host_bodies() {
 /// mounted data (the data door).
 #[test]
 fn a_built_bundle_assembles_and_the_run_compiles() {
-    let src = "entry fn go() -> i64 {\n    return 6 * 7;\n}\n";
+    let src = "offer fn go() -> i64 {\n    return 6 * 7;\n}\n";
     let inline = rut_driver::BundleBuilder::module("app", src, rut_driver::Mode::Impl).build();
     // assembly, never compilation: the handle carries text, not bytes
     let via_handle = rut_driver::Session::builder()

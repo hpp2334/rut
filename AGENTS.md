@@ -527,7 +527,7 @@ order:
   `rut-book` → `rut.hpp2334.com`); the demo target
   (`node scripts/deploy.cjs`) is unchanged.
 - Book run buttons: qualifying ```rut blocks (those containing
-  `entry fn main`) get a "▶ Run" button (docs/theme/rut-book.js) that
+  `offer fn main`) get a "▶ Run" button (docs/theme/rut-book.js) that
   runs the block in-browser on the rut wasm engine. The artifact is
   the wasm-bindgen PAIR built from `crates/rut-wasm`
   (`wasm-pack build crates/rut-wasm --target no-modules --out-dir

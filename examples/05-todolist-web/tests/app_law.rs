@@ -20,7 +20,7 @@
 //!      prefix), no `struct=`/quoted `"struct"`, and no tag literals or
 //!      DOM method names.
 //!   3. the render path is really the framework's (`t1_render` once
-//!      per turn, in the entry's paint), events really enter through
+//!      per turn, in the offer's paint), events really enter through
 //!      the framework's mutation resolution (`t1_event`, widgets
 //!      carrying `.on_click(...)`/`.on_input(...)`), rows are keyed —
 //!      and THE FLUSH IS GONE: `refresh` appears nowhere (pull-on-read
@@ -235,7 +235,7 @@ fn the_biz_layer_never_sinks_to_the_dom_vocabulary() {
 
 #[test]
 fn the_widgets_are_the_whole_ui_story_and_the_pull_is_the_freshness() {
-    // the entry: the render is the framework's — ONE t1_render per
+    // the offer fn: the render is the framework's — ONE t1_render per
     // turn, in paint — and events enter through the framework's
     // mutation resolution (tur's onClick/onInput, framework-run)
     assert_eq!(
@@ -291,28 +291,28 @@ fn the_widgets_are_the_whole_ui_story_and_the_pull_is_the_freshness() {
     );
     // THE ABI IS THE PAGE: exactly `main` + the doors. Every other
     // host-callable surface is a test spec under tests/, never an
-    // `entry fn` of the app module.
+    // `offer fn` of the app module.
     assert_eq!(
-        BIZ.match_indices("entry fn ").count(),
+        BIZ.match_indices("offer fn ").count(),
         4,
         "the app module exports main + the three event doors — \
          nothing else (probes live in tests/*.rut fixtures)"
     );
     assert!(
-        !BIZ.contains("entry fn store_")
-            && !BIZ.contains("entry fn atom_")
-            && !BIZ.contains("entry fn probe_"),
+        !BIZ.contains("offer fn store_")
+            && !BIZ.contains("offer fn atom_")
+            && !BIZ.contains("offer fn probe_"),
         "the store/atom probes are a test spec, not app ABI"
     );
-    // THE DOORS: one entry per event struct, NAMED FOR THE DOM EVENT
+    // THE DOORS: one offer fn per event struct, NAMED FOR THE DOM EVENT
     // that produced it — the glue owns the listener rows and derives
-    // the `entry fn` (on_click, on_input, ...; on_timer for the clock), so
-    // the kind-coded mega-entry is a tombstone: the host knows the
+    // the `offer fn` (on_click, on_input, ...; on_timer for the clock), so
+    // the kind-coded mega offer fn is a tombstone: the host knows the
     // struct when it enqueues; rut never re-derives it from an integer.
     for door in [
-        "entry fn on_click(",
-        "entry fn on_input(",
-        "entry fn on_timer(",
+        "offer fn on_click(",
+        "offer fn on_input(",
+        "offer fn on_timer(",
     ] {
         assert!(
             BIZ.contains(door),
@@ -320,7 +320,7 @@ fn the_widgets_are_the_whole_ui_story_and_the_pull_is_the_freshness() {
         );
     }
     assert!(
-        !BIZ.contains("entry fn on_event(") && !BIZ.contains("kind: i32"),
+        !BIZ.contains("offer fn on_event(") && !BIZ.contains("kind: i32"),
         "the kind-coded on_event is gone — doors, not codes"
     );
     assert!(

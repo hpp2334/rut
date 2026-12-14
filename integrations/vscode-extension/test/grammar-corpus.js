@@ -260,7 +260,7 @@ const SNIPPETS = [
     },
     {
         name: 'M6 return arrow operator',
-        src: 'entry fn main() -> nil {}',
+        src: 'offer fn main() -> nil {}',
         text: '->',
         scope: 'keyword.operator.rut',
     },
@@ -344,11 +344,11 @@ const SNIPPETS = [
     // phase-3: the fallback mirrors the semantic classifier's use-line law —
     // path segments: capitalized -> type, lowercase -> namespace; brace
     // imports: capitalized -> type, lowercase -> function — plus the
-    // text-based `entry` keyword fold.
+    // text-based `offer` keyword fold.
     {
-        name: 'entry keyword',
-        src: 'entry fn main() { }',
-        text: 'entry',
+        name: 'offer keyword',
+        src: 'offer fn main() { }',
+        text: 'offer',
         scope: 'keyword.other.rut',
     },
     {

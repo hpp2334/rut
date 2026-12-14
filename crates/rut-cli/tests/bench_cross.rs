@@ -31,14 +31,14 @@ fn nop4_rut(a: i64, b: i64, c: i64, d: i64) -> i64 {
     return a + b + c + d;
 }
 
-entry fn host_nop(x: i64) -> i64 { return nop(x); }
+offer fn host_nop(x: i64) -> i64 { return nop(x); }
 
-entry fn host_nop4(a: i64, b: i64, c: i64, d: i64) -> i64 { return nop4(a, b, c, d); }
+offer fn host_nop4(a: i64, b: i64, c: i64, d: i64) -> i64 { return nop4(a, b, c, d); }
 
 // a sweep the test asserts at zero: the host crossing and the inline
 // twin must agree bit-for-bit on every value (the bench row's checksum
 // law — host loop and rut loop accumulate the same sums)
-entry fn twins_agree(n: i64) -> i64 {
+offer fn twins_agree(n: i64) -> i64 {
     let fails: i64 = 0;
     let i: i64 = 0;
     while (i < n) {

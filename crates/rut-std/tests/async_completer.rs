@@ -82,7 +82,7 @@ async fn waiter(f: Future<?str>) -> i32 {
     return 1;
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let (f, done) = completer<?str>();
     launch_future(waiter(f));
     let ok = done.resolve(nil);
@@ -104,7 +104,7 @@ async fn waiter(f: Future<str>) -> i32 {
     return 1;
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let (f, done) = completer<str>();
     launch_future(waiter(f));
     let ok = done.resolve("settled");

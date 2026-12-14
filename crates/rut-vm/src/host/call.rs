@@ -13,7 +13,7 @@ use crate::host::convert::value_in;
 use crate::host::ret::Ret;
 
 impl Vm {
-    /// The typed host boundary: call an entry point with Rust values,
+    /// The typed host boundary: call an offered fn with Rust values,
     /// get a Rust value back — `Value`/`Slot` are internal marshaling formats,
     /// never seen by the embedder. Re-entrancy, budgets, and trap
     /// semantics are exactly the raw `Vm::call_slot` lane's.
@@ -23,30 +23,30 @@ impl Vm {
     /// shape. The decoded slot's pending reference (when the return type
     /// is ref-repr) is released after the decode: `from_slot` cloned its
     /// own handle/copy.
-    pub fn call<A: CallArgs, R: Ret>(&mut self, entry: &str, args: A) -> Result<R, Trap> {
+    pub fn call<A: CallArgs, R: Ret>(&mut self, offer: &str, args: A) -> Result<R, Trap> {
         let values = args.into_values();
-        // the engine door owns the "no entry point" text; this read
+        // the engine door owns the "no offered fn" text; this read
         // supplies the declared return/param types for the crossing
-        let ty = self.entry_point_ret_ty(entry)?;
+        let ty = self.offer_ret_ty(offer)?;
         let func = self
             .prog
-            .entry_point(entry)
-            .expect("entry_point_ret_ty resolved the entry point");
+            .offer(offer)
+            .expect("offer_ret_ty resolved the offered fn");
         let nparams = self.prog.funcs[func as usize].params.len();
         if values.len() != nparams {
             return Err(Trap::new(
                 TrapKind::Invalid,
-                format!("`{entry}` takes {nparams} params, {} given", values.len()),
+                format!("`{offer}` takes {nparams} params, {} given", values.len()),
             ));
         }
         let mut slots = Vec::with_capacity(nparams);
         for (i, v) in values.iter().enumerate() {
             let pty = self.param_ty(func, i);
             slots.push(value_in(self, v, pty).map_err(|m| {
-                Trap::new(TrapKind::Invalid, format!("`{entry}` argument {i}: {m}"))
+                Trap::new(TrapKind::Invalid, format!("`{offer}` argument {i}: {m}"))
             })?);
         }
-        let RootRet::Value { slot, .. } = self.call_slot(entry, &slots)? else {
+        let RootRet::Value { slot, .. } = self.call_slot(offer, &slots)? else {
             // only `call_fid_ret_slot` sets the capture lane
             unreachable!("the typed call lane never captures its root ret")
         };

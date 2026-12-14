@@ -3611,7 +3611,7 @@ this section is the only committed artifact.
 ## Adding a workload
 
 1. Add the rut side as a workload dir — `benches/workloads/NAME/`
-   (`rut.jsonc` + `src/mod.rut`; `entry fn main`, log `CHECKSUM
+   (`rut.jsonc` + `src/mod.rut`; `offer fn main`, log `CHECKSUM
    <value>` via the logger) — and `NAME.js` (`console.log("CHECKSUM " + v)`),
    computing identical results with the same integer widths / float
    order. The runner discovers dir workloads only (`NAME/rut.jsonc` is
@@ -3885,7 +3885,7 @@ batch:
   run; re-measured 5× at 663.8–703.4 ms straddling the before-reading
   with fuel bit-identical run-to-run — scheduler noise on a shared
   box, not the fusion (the identical op stream is the proof).
-- **Phases 2–3** (StackTrace, then the entry-err contract): all 26
+- **Phases 2–3** (StackTrace, then the offer-err contract): all 26
   `expected.json` pins bit-identical at each gate — no row calls
   capture, and no row's source adopts the `(?T, err)` shape.
 - **The base-vs-phase-3 worktree proof** (phase 3's close): a rut-only
@@ -3906,7 +3906,7 @@ shape (the survey §1.5 probe: 5 survivors → 2, the two-return join
 left) and every future inlined `(T, err)` call site are what the row
 guards. Capture (`StackTrace::capture`, phase 2) is opt-in,
 pay-per-capture (~30 ns base + ~0.2 ns/frame, members lazy) — recorded
-here, not a row; the entry-err contract (phase 3) crossed no bench
+here, not a row; the offer-err contract (phase 3) crossed no bench
 surface. Gates at each phase: workspace green (655 → 666 → 675
 passed), wasm32 exit 0, foreign stash untouched.
 

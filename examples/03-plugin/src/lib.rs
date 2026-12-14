@@ -1,7 +1,7 @@
 //! 03-plugin — the host side of the chat-server example, as a small SDK.
 //!
 //! The layering (see README): rut's business logic is a plain struct
-//! (`Moderator`), the crossing protocol lives in ~15 lines of `entry fn`
+//! (`Moderator`), the crossing protocol lives in ~15 lines of `offer fn`
 //! shims, and this side mirrors it — [`Plugin`] is the typed embedder
 //! surface; `vm.call` happens in exactly one place (`Plugin::fire`),
 //! plus the `emit` host fn's nested render call.
@@ -21,7 +21,7 @@ use rut_vm::{Opaque, OpaqueRef, Trap, TrapKind};
 /// state lives here; the host fns reach it only through the `with`/
 /// `with_mut` guards, so no host state is captured in closures at all.
 struct EventBus {
-    subscriptions: HashMap<String, String>, // topic -> rut `entry fn` name
+    subscriptions: HashMap<String, String>, // topic -> rut `offer fn` name
     lines: Vec<String>,                     // the transcript, in order
     emits: u64,
     renders: u64, // nested vm.call count — the re-entrancy proof

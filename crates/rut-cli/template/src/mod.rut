@@ -1,6 +1,6 @@
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("hello");
     let name = "rut";
     log.info(f"hello, {name}!");

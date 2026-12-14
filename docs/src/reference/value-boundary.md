@@ -18,7 +18,7 @@ a compile error on the declaration or binding — never a call-time failure.
 - **Returns** cross over the same set **plus** the answer optionals
   `?str`, `?bytes`, `?opaque`.
 - Tuples cross field-by-field; each field must itself cross.
-- Entry fns follow the same rule in both directions: `?T` crosses iff `T`
+- Offer fns follow the same rule in both directions: `?T` crosses iff `T`
   crosses, decoded nil-flattened.
 - Everything else — structs, `[T]`, interface-typed
   values, closures — stays inside the VM. Seal polymorphic values in the
@@ -110,10 +110,10 @@ Instances are per-map/per-logger, never per-op.
 ## Calling in
 
 ```rust
-// entry fn half(x: f64) -> f64
+// offer fn half(x: f64) -> f64
 let y: f64 = vm.call("half", (2.0,))?;
 
-// entry fn find(id: i64) -> (?str, err) — the two-channel shape
+// offer fn find(id: i64) -> (?str, err) — the two-channel shape
 let (name, err): (Option<String>, String) = vm.call("find", (7i64,))?;
 if !err.is_empty() { /* "failed" */ }
 

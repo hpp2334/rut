@@ -6,7 +6,7 @@ use ink::{ Logger };
 // sign/zero extension against regressions; intloop is the i32 sibling.
 // Scale: 1_000_000 iterations. Canonical reference: 3233084592993726820.
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let h: u64 = 14695981039346656037u64;
     for (let i = 0; i < 1000000; i += 1) {
         h = h.wrapping_mul(1099511628211u64);

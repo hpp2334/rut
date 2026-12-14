@@ -47,7 +47,7 @@ fn await_outside_an_async_fn_diagnoses() {
         r#"
 use futures::sleep;
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     await sleep(5);
 }
 "#,
@@ -63,7 +63,7 @@ async fn work() -> nil {
     await 7;
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     work();
 }
 "#,
@@ -90,7 +90,7 @@ async fn work(f: NotWoven) -> nil {
     await f;
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     work(NotWoven { });
 }
 "#,
@@ -113,7 +113,7 @@ async fn awaiter(h: LaunchedFutureHandle<nil>) -> nil {
     await h;
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     awaiter(launch_future(work()));
 }
 "#,
@@ -135,7 +135,7 @@ use futures::launch_future;
 
 async fn work() -> nil { }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     launch_future(launch_future(work()));
 }
 "#,
@@ -153,7 +153,7 @@ fn an_async_fn_parameter_named_cx_is_an_ordinary_value() {
     let src = r#"
 async fn work(cx: i32) -> i32 { return cx + 1; }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     work(7);
 }
 "#;
@@ -175,7 +175,7 @@ async fn work() -> nil {
     let x = cx.bogus();
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     work();
 }
 "#,
@@ -186,7 +186,7 @@ async fn work() -> nil {
     let x = nosuchname.bogus();
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     work();
 }
 "#,
@@ -203,8 +203,8 @@ fn use_builtin_run_context_is_an_unknown_import() {
     // the RunContext type is gone from builtin's surface — the import
     // misses exactly like any other name builtin never declared, and
     // no message is coined for it
-    let run_context = one_diag("use builtin::{ RunContext };\nentry fn main() -> nil { }\n");
-    let no_such = one_diag("use builtin::{ ZzNoSuch };\nentry fn main() -> nil { }\n");
+    let run_context = one_diag("use builtin::{ RunContext };\noffer fn main() -> nil { }\n");
+    let no_such = one_diag("use builtin::{ ZzNoSuch };\noffer fn main() -> nil { }\n");
     assert_eq!(
         run_context.replace("RunContext", "ZzNoSuch"),
         no_such,
@@ -221,7 +221,7 @@ fn a_generic_async_fn_refuses_at_its_declaration() {
     // the weave's generic refusal lives at registration now: a generic
     // async fn refuses whether or not anything ever calls it
     let src = "async fn g<T>(x: T) -> T { return x; }\n\
-               entry fn main() -> nil { }\n";
+               offer fn main() -> nil { }\n";
     let ds = graph_diags(src);
     assert_eq!(ds.len(), 1, "expected exactly one diagnostic, got {ds:?}");
     assert!(
@@ -246,7 +246,7 @@ fn a_dead_async_method_refuses_at_its_declaration() {
     // law 3: an async METHOD is refused, dead or called — the private
     // method below is no root-skipped body anymore, so the compile
     // lane's own refusal fires without a call site
-    let src = "struct Wob { n: i32 ;\n\n               \x20   async fn tick(self) -> nil { }\n               }\n                              entry fn main() -> nil { }\n";
+    let src = "struct Wob { n: i32 ;\n\n               \x20   async fn tick(self) -> nil { }\n               }\n                              offer fn main() -> nil { }\n";
     let ds = graph_diags(src);
     assert_eq!(ds.len(), 1, "expected exactly one diagnostic, got {ds:?}");
     assert!(
@@ -270,7 +270,7 @@ fn a_dead_async_method_refuses_at_its_declaration() {
 fn a_dead_pub_async_method_refuses_at_its_declaration() {
     // the pub half: an exported async method roots eagerly — for the
     // refusal only (the surface rows still carry no async method)
-    let src = "struct Wob { n: i32 ;\n\n               \x20   pub async fn tick(self) -> nil { }\n               }\n                              entry fn main() -> nil { }\n";
+    let src = "struct Wob { n: i32 ;\n\n               \x20   pub async fn tick(self) -> nil { }\n               }\n                              offer fn main() -> nil { }\n";
     let ds = graph_diags(src);
     assert_eq!(ds.len(), 1, "expected exactly one diagnostic, got {ds:?}");
     assert!(
@@ -320,7 +320,7 @@ fn launch(f: Future<nil>) -> MyHandle {
 
 async fn tick() -> nil { }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     launch(tick());
 }
 "#;
@@ -365,7 +365,7 @@ async fn drive_plain(f: Future<(u32, str)>) -> i32 {
     return v.1.len();
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let (fa, da) = completer<?str>();
     let s = select_all([fa]);
     launch_future(drive_plain(s));
@@ -395,7 +395,7 @@ async fn drive_nullable(f: Future<(u32, ?str)>) -> i32 {
     return 1;
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let (fa, da) = completer<?str>();
     let s = select_all([fa]);
     launch_future(drive_nullable(s));

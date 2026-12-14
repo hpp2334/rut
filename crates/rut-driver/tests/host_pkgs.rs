@@ -95,7 +95,7 @@ fn a_consumer_compiles_against_a_loaded_host_pkg() {
     let out = compile_app(
         "\n\
          use server::{ subscribe, emit };\n\
-         entry fn main() -> nil {\n\
+         offer fn main() -> nil {\n\
          \x20   let bus: opaque = opaque(0);\n\
          \x20   subscribe(bus, \"join\", \"on_join\");\n\
          \x20   emit(bus, \"join\", \"ada\");\n\
@@ -108,7 +108,7 @@ fn a_consumer_compiles_against_a_loaded_host_pkg() {
     let out = compile_app(
         "\n\
          use server::{ subscribe };\n\
-         entry fn main() -> nil {\n\
+         offer fn main() -> nil {\n\
          \x20   subscribe(\"not a bus\", \"join\", \"on_join\");\n\
          }\n",
     );
@@ -229,7 +229,7 @@ fn the_surface_only_dev_state_mounts_as_a_decl_unit() {
         // the app DECLARES its use (the `s` surface)
         rut_driver::Pkg::builder(
             "app",
-            "use s::{ ping };\nentry fn main() -> nil { ping(1); }\n",
+            "use s::{ ping };\noffer fn main() -> nil { ping(1); }\n",
             Mode::Impl,
         )
         .manifest(rut_driver::Manifest::lib("app", &["s"]))
@@ -574,7 +574,7 @@ fn a_missing_installer_panics_naming_the_pkg_and_blanket_installs_boot_clean() {
             // the app DECLARES its uses (both host surfaces)
             rut_driver::Pkg::builder(
                 "app",
-                "use ink_host::{ create_logger };\nuse server::{ subscribe };\nentry fn main() -> opaque {\n    let log = create_logger(\"t\");\n    let bus: opaque = opaque(0);\n    subscribe(bus, \"join\", \"on_join\");\n    return log;\n}\n",
+                "use ink_host::{ create_logger };\nuse server::{ subscribe };\noffer fn main() -> opaque {\n    let log = create_logger(\"t\");\n    let bus: opaque = opaque(0);\n    subscribe(bus, \"join\", \"on_join\");\n    return log;\n}\n",
                 Mode::Impl,
             )
             .manifest(rut_driver::Manifest::lib("app", &["ink_host", "server"]))

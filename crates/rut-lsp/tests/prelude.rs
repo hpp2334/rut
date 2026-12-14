@@ -49,7 +49,7 @@ fn the_ambient_primitives_complete_plain_and_core_pub_names_wait_for_use() {
     // vocabulary is ambient, the action is gated.
     let mut s = S::boot();
     let uri = "file:///t/main.rut";
-    let bare = "entry fn main() -> nil {\n    let b = StackTr\n}\n";
+    let bare = "offer fn main() -> nil {\n    let b = StackTr\n}\n";
     let items = s.complete_at(uri, bare, "StackTr", 1);
     assert!(
         !offers(&items, "StackTrace"),
@@ -57,7 +57,7 @@ fn the_ambient_primitives_complete_plain_and_core_pub_names_wait_for_use() {
         labels(&items)
     );
     // panic — gated like every core fn (the ambient-vocabulary law)
-    let bare = "entry fn main() -> nil {\n    pan\n}\n";
+    let bare = "offer fn main() -> nil {\n    pan\n}\n";
     let items = s.complete_at(uri, bare, "pan", 1);
     assert!(
         !offers(&items, "panic"),
@@ -66,7 +66,7 @@ fn the_ambient_primitives_complete_plain_and_core_pub_names_wait_for_use() {
     );
 
     // the gated names: off bare, on after the use — exactly like Weak
-    let used = "use builtin::{ StackTrace, panic };\nentry fn main() -> nil {\n    let b = StackTr\n    pan\n}\n";
+    let used = "use builtin::{ StackTrace, panic };\noffer fn main() -> nil {\n    let b = StackTr\n    pan\n}\n";
     let items = s.complete_at(uri, used, "StackTr", 1);
     assert!(
         offers(&items, "StackTrace"),
@@ -81,7 +81,7 @@ fn the_ambient_primitives_complete_plain_and_core_pub_names_wait_for_use() {
     );
 
     // the other gated name: off bare, on after the use
-    let bare = "entry fn main() -> nil {\n    let w = Wea\n}\n";
+    let bare = "offer fn main() -> nil {\n    let w = Wea\n}\n";
     let items = s.complete_at(uri, bare, "Wea", 1);
     assert!(
         !offers(&items, "Weak"),
@@ -105,7 +105,7 @@ fn definition_on_a_builtin_name_jumps_to_the_vouched_store_mirror() {
     // when every copy byte-equals the embedded tree, never a label
     let (mut s, _io) = mirrored();
     let src =
-        "use builtin::{ StackTrace };\nentry fn main() -> nil {\n    let b = StackTrace();\n}\n";
+        "use builtin::{ StackTrace };\noffer fn main() -> nil {\n    let b = StackTrace();\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, "StackTrace()", 1, 0);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], ".rut/builtin/src/stacktrace.rut");
@@ -134,7 +134,7 @@ fn a_drifted_mirror_drops_the_jump() {
     let io = Rc::new(io);
     let mut s = S::with_io(&io);
     let src =
-        "use builtin::{ StackTrace };\nentry fn main() -> nil {\n    let b = StackTrace();\n}\n";
+        "use builtin::{ StackTrace };\noffer fn main() -> nil {\n    let b = StackTrace();\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, "StackTrace()", 1, 0);
     assert!(
         hits.is_empty(),
@@ -154,7 +154,7 @@ fn without_an_env_the_prelude_jump_drops() {
     // as a drifted copy; the prelude's door never guesses)
     let mut s = S::boot();
     let src =
-        "use builtin::{ StackTrace };\nentry fn main() -> nil {\n    let b = StackTrace();\n}\n";
+        "use builtin::{ StackTrace };\noffer fn main() -> nil {\n    let b = StackTrace();\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, "StackTrace()", 1, 0);
     assert!(hits.is_empty(), "no env, no vouch, no jump: {hits:?}");
 }
@@ -163,7 +163,7 @@ fn without_an_env_the_prelude_jump_drops() {
 fn hover_over_a_core_name_renders_the_row() {
     let mut s = S::boot();
     let src =
-        "use builtin::{ StackTrace };\nentry fn main() -> nil {\n    let b = StackTrace();\n}\n";
+        "use builtin::{ StackTrace };\noffer fn main() -> nil {\n    let b = StackTrace();\n}\n";
     let md = markdown(s.hover_in("file:///t/main.rut", src, "StackTrace()", 1, 0));
     assert!(md.contains("StackTrace"), "{md}");
     assert!(
@@ -182,7 +182,7 @@ fn a_primitive_member_answers_every_door() {
     let (mut s, _io) = mirrored();
 
     // hover renders the row
-    let src = "entry fn main() -> nil {\n    const x: i32 = 1;\n    x.wrapping_add(2);\n}\n";
+    let src = "offer fn main() -> nil {\n    const x: i32 = 1;\n    x.wrapping_add(2);\n}\n";
     let md = markdown(s.hover_in("file:///t/main.rut", src, ".wrapping_add", 1, 2));
     assert!(
         md.contains("fn wrapping_add(self, y: i32) -> i32"),
@@ -191,7 +191,7 @@ fn a_primitive_member_answers_every_door() {
     assert!(md.contains("in `i32`"), "the owning primitive: {md}");
 
     // completion offers the members
-    let src = "entry fn main() -> nil {\n    const x: i32 = 1;\n    x.\n}\n";
+    let src = "offer fn main() -> nil {\n    const x: i32 = 1;\n    x.\n}\n";
     let items = s.complete_at("file:///t/main.rut", src, "x.", 1);
     assert!(
         offers(&items, "wrapping_add") && offers(&items, "checked_add"),
@@ -200,7 +200,7 @@ fn a_primitive_member_answers_every_door() {
     );
 
     // definition jumps to the declaring row in the prelude
-    let src = "entry fn main() -> nil {\n    const x: i32 = 1;\n    x.wrapping_add(2);\n}\n";
+    let src = "offer fn main() -> nil {\n    const x: i32 = 1;\n    x.wrapping_add(2);\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, ".wrapping_add", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], ".rut/builtin/src/primitives.rut");
@@ -228,13 +228,13 @@ fn a_core_struct_member_answers_every_door_from_a_user_file() {
     let (mut s, _io) = mirrored();
 
     // hover renders the member row
-    let src = "use builtin::{ StackTrace };\nentry fn main() -> nil {\n    let t: StackTrace = StackTrace::capture();\n    t.len();\n}\n";
+    let src = "use builtin::{ StackTrace };\noffer fn main() -> nil {\n    let t: StackTrace = StackTrace::capture();\n    t.len();\n}\n";
     let md = markdown(s.hover_in("file:///t/main.rut", src, ".len", 1, 2));
     assert!(md.contains("fn len(self) -> i32"), "the verbatim row: {md}");
     assert!(md.contains("in `StackTrace`"), "the owning struct: {md}");
 
     // completion offers the member
-    let src = "use builtin::{ StackTrace };\nentry fn main() -> nil {\n    let t: StackTrace = StackTrace::capture();\n    t.\n}\n";
+    let src = "use builtin::{ StackTrace };\noffer fn main() -> nil {\n    let t: StackTrace = StackTrace::capture();\n    t.\n}\n";
     let items = s.complete_at("file:///t/main.rut", src, "t.", 1);
     assert!(
         offers(&items, "len"),
@@ -243,7 +243,7 @@ fn a_core_struct_member_answers_every_door_from_a_user_file() {
     );
 
     // definition jumps to the declaring row in the prelude
-    let src = "use builtin::{ StackTrace };\nentry fn main() -> nil {\n    let t: StackTrace = StackTrace::capture();\n    t.len();\n}\n";
+    let src = "use builtin::{ StackTrace };\noffer fn main() -> nil {\n    let t: StackTrace = StackTrace::capture();\n    t.len();\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, ".len", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], ".rut/builtin/src/stacktrace.rut");

@@ -6,8 +6,8 @@ example:
 
 | Project | Run | Demonstrates |
 |---|---|---|
-| [`00-todolist/`](00-todolist/) | `cargo run -p todolist` | an `entry fn` surface over a rut `struct` — the host drives CRUD through `opaque` handles, and the list is a builtin `[Todo]` |
-| [`01-sort/`](01-sort/) | `cargo run -p sort` | a sorting library behind one dispatcher entry; `Result` at the boundary, known-input gates |
+| [`00-todolist/`](00-todolist/) | `cargo run -p todolist` | an `offer fn` surface over a rut `struct` — the host drives CRUD through `opaque` handles, and the list is a builtin `[Todo]` |
+| [`01-sort/`](01-sort/) | `cargo run -p sort` | a sorting library behind one dispatcher offer fn; `Result` at the boundary, known-input gates |
 | [`02-digest/`](02-digest/) | `cargo run -p digests` | byte-level codecs and hashes (MD5/SHA/base64/CRC/FNV), the host as test oracle |
 | [`03-plugin/`](03-plugin/) | `cargo run -p plugin` | a module directory + [source `.zip`](../docs/src/reference/source-zip.md) chat-moderator plugin; re-entrant `vm.call`, both `opaque` directions; the moderator's muted list is a builtin `[str]`, and the packed source zip carries its own closure |
 | [`04-custom-async/`](04-custom-async/) | parse-only — no runnable harness yet (the disclosed follow-up); the dir carries its `rut.jsonc` for the shape law | a user-written launcher (`launch_custom`) over the CLOSED builtin `Future` struct — launch and cancellation audits. The engine mints every future (`async fn`/`async {}`/`sleep`); a user type cannot BE a future. `await` targets engine-woven futures — `select2`/`select_all` are the competition surface (`join` on a launched receipt is compile-gated in this build) |
@@ -463,7 +463,7 @@ The run recipes:
 - **A module dir**: `[deps] http = { path = ".../rut/http" }` —
   `rut run <dir>`; http's own `[deps]` pulls http_host AND strbuild
   (the builder's header accumulator). The fetch sites `await`, so
-  the program's entry runs under the launcher (`use futures::
+  the program's offer fn runs under the launcher (`use futures::
   launch_future`).
 - **The worked example**: [`06-github-viewer-cli/`](06-github-viewer-cli/)
   — `rgh` consumes the pair from an embedder (`http::pkg()`, the
@@ -490,7 +490,7 @@ async fn fetch(log: Logger, url: str) -> nil {
     log.info(f"status={r!.status()} ok={r!.ok()} len={b.len()}");
 }
 
-entry fn main() {
+offer fn main() {
     let log = Logger("demo");
     launch_future(fetch(log, "https://example.com"));
 }

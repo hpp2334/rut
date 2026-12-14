@@ -45,7 +45,7 @@ trap on overflow; these never do:
 ```rut
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("ladder");
     let v: u8 = 250;
     v = v.wrapping_add(10);            // 4 — two's-complement wrap
@@ -68,7 +68,7 @@ way. Pick per call site: a checksum wraps, a length checks.
 use builtin::{ encode_utf8 };
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("str");
     let s = "héllo rut";
     log.info(f"len={s.len()} first={s.code_at(0)}");
@@ -109,7 +109,7 @@ The text↔octet conversions are the gated codec fns — `encode_utf8`,
 use builtin::{ decode_utf8, decode_utf8_lossy, encode_utf8 };
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("bytes");
     let b = encode_utf8("rut runs");
     let (text, err) = decode_utf8(b);   // STRICT: success is (str, nil)
@@ -168,7 +168,7 @@ down, in builtin's `math` — `use builtin::math::{ PI }` or qualified
 ```rut
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("array");
     let xs: [i32] = [];                       // the empty literal
     xs.push(10);                              // amortized O(1)
@@ -204,7 +204,7 @@ grow or shrink).
 ```rut
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("map");
     let counts: map<str, i32> = map<str, i32>{};
     let fresh = counts.put("rut", 1);          // answers true when the key was NEWLY added
@@ -261,7 +261,7 @@ fn src<T>(xs: [T]) -> Flow<T> {
     });
 }
 
-entry fn main() -> nil {
+offer fn main() -> nil {
     let log = Logger::new("flow");
     let nums: [i32] = [];
     nums.push(1); nums.push(2); nums.push(3); nums.push(4); nums.push(5);
@@ -318,7 +318,7 @@ reference](../reference/stdlib.md#flow-the-push-pipeline).
 use strbuild::{ StringBuilder };
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("strbuild");
     let n = 3;
     let b = StringBuilder::new();     // or StringBuilder::with_cap(1024)
@@ -347,7 +347,7 @@ the builder appends into one growable cell and copies once, at
 use ink::{ Logger };
 use builtin::math::{ PI };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("math");
     let x: f64 = -2.0;
     let a: f64 = 3.0;
@@ -382,7 +382,7 @@ on the primitive's own body, always available.
 use json::{ decode_json, encode_json };
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("json");
     let (n, e) = decode_json<i64>("42");               // (?i64, ?E) — see errors
     let (s, ee) = encode_json([1, 2, 3]);              // bare types ride the walker
@@ -424,7 +424,7 @@ All output goes through a logger:
 ```rut
 use ink::{ Logger };
 
-entry fn main() {
+offer fn main() {
     let n = 3;
     let log = Logger::new("app");
     log.info(f"started with {n} items");
@@ -462,7 +462,7 @@ use ink::{ Logger };
 // assert is plain rut code now: the helper a package writes over panic
 fn assert(c: bool, m: str) { if (!c) { panic(m); } }
 
-entry fn main() {
+offer fn main() {
     let log = Logger::new("std");
 
     // [T]: build, pop, read

@@ -104,7 +104,7 @@ fn lcg(n: usize, seed: u32) -> Vec<u8> {
     out
 }
 
-// entry shorthands — typed crossings
+// offer shorthands — typed crossings
 fn rut_digest(vm: &mut rut_vm::interp::Vm, algo: &str, data: &[u8]) -> String {
     let (v, _e): (Vec<u8>, String) = vm.call("digest", (algo, data.to_vec())).unwrap();
     hex(&v)

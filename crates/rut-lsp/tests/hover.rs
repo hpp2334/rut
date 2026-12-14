@@ -102,7 +102,7 @@ fn body_method_hover_shows_the_modifier_prefix_verbatim() {
     // signature IS the whole prefix — the `[disposal]` marker (the one
     // left), `pub`, `async` ride the slice
     let mut s = S::boot();
-    let src = "use builtin::{ DisposalContext };\nstruct Ctx {\ninternal: opaque;\n\n[disposal] pub fn close(self, cx: DisposalContext) -> nil { return; }\npub async fn open(cap: i32) -> Self { return Self { internal: cap }; }\n}\nentry fn main() -> nil {\nlet c = Ctx::open(1);\n}\n";
+    let src = "use builtin::{ DisposalContext };\nstruct Ctx {\ninternal: opaque;\n\n[disposal] pub fn close(self, cx: DisposalContext) -> nil { return; }\npub async fn open(cap: i32) -> Self { return Self { internal: cap }; }\n}\noffer fn main() -> nil {\nlet c = Ctx::open(1);\n}\n";
     let md = markdown(s.hover_at("file:///t/hov.rut", src, "close", 1));
     assert!(
         md.contains("[disposal] pub fn close(self, cx: DisposalContext) -> nil"),
@@ -145,20 +145,20 @@ fn main() -> nil { let x = length(3); }
 fn item_modifier_prefixes_render_verbatim() {
     // span law v3.1 for items: the decl span starts at the item's
     // FIRST token, so the verbatim signature IS the whole prefix —
-    // `pub async fn` and `entry fn` render as written
+    // `pub async fn` and `offer fn` render as written
     let mut s = S::boot();
     let src = "\
 pub async fn tick() -> bool { return true; }
-entry fn main() -> nil { let b = tick(); }
+offer fn main() -> nil { let b = tick(); }
 ";
     let md = markdown(s.hover_at("file:///t/hov.rut", src, "tick", 1));
     assert!(md.contains("pub async fn tick() -> bool"), "{md}");
     let src = "\
-entry fn run() -> i32 { return 7; }
-entry fn main() -> nil { let n = run(); }
+offer fn run() -> i32 { return 7; }
+offer fn main() -> nil { let n = run(); }
 ";
     let md = markdown(s.hover_at("file:///t/hov2.rut", src, "run", 1));
-    assert!(md.contains("entry fn run() -> i32"), "{md}");
+    assert!(md.contains("offer fn run() -> i32"), "{md}");
 }
 
 #[test]
@@ -170,7 +170,7 @@ fn pub_type_prefixes_render_verbatim() {
 pub struct Stack<T> {
 items: [T];
 }
-entry fn main() -> nil { let s: Stack<i32> = nil; }
+offer fn main() -> nil { let s: Stack<i32> = nil; }
 ";
     let md = markdown(s.hover_at("file:///t/hov.rut", src, "Stack", 1));
     assert!(md.contains("pub struct Stack<T> {"), "{md}");
@@ -185,7 +185,7 @@ fn generic_heads_render_verbatim_including_bounds() {
 pub struct Map<K requires Hashable, V> {
 items: [(K, V)];
 }
-entry fn main() -> nil { let m: Map<i32, i32> = nil; }
+offer fn main() -> nil { let m: Map<i32, i32> = nil; }
 ";
     let md = markdown(s.hover_at("file:///t/hov.rut", src, "Map", 1));
     assert!(
@@ -254,7 +254,7 @@ fn ambiguity_lists_the_file_scope_own_ambiguity() {
     // file's twin is not the file scope's ambiguity.
     let mut s = S::boot();
     s.index_file("file:///t/a.rut", "fn helper() -> i32 { return 1; }\n");
-    let src = "struct Box2 {\n    pub n: i32;\n\n    fn helper(self) -> i32 { return self.n; }\n}\nfn helper() -> i32 { return 2; }\nentry fn main() -> nil { let h = helper(); }\n";
+    let src = "struct Box2 {\n    pub n: i32;\n\n    fn helper(self) -> i32 { return self.n; }\n}\nfn helper() -> i32 { return 2; }\noffer fn main() -> nil { let h = helper(); }\n";
     let md = markdown(s.hover_at("file:///t/main.rut", src, "helper();", 1));
     assert!(md.contains("multiple definitions"), "{md}");
     assert!(md.contains("main.rut"), "the file's own two decls: {md}");
@@ -271,7 +271,7 @@ fn sibling_duplicates_answer_the_file_own_binding() {
     let mut s = S::boot();
     s.index_file("file:///t/a.rut", "fn helper() -> i32 { return 1; }\n");
     s.index_file("file:///t/b.rut", "fn helper() -> i32 { return 2; }\n");
-    let src = "// the local helper\nfn helper() -> i32 { return 3; }\nentry fn main() -> nil { let h = helper(); }\n";
+    let src = "// the local helper\nfn helper() -> i32 { return 3; }\noffer fn main() -> nil { let h = helper(); }\n";
     let uri = "file:///t/main.rut";
     // the call site: the file's own fn — no candidate list
     let md = markdown(s.hover_at(uri, src, "helper();", 1));
@@ -302,7 +302,7 @@ fn an_unbound_sibling_name_hovers_nothing() {
     let mut s = S::boot();
     s.index_file("file:///t/a.rut", "fn helper() -> i32 { return 1; }\n");
     s.index_file("file:///t/b.rut", "fn helper() -> i32 { return 2; }\n");
-    let src = "entry fn main() -> nil { let h = helper(); }\n";
+    let src = "offer fn main() -> nil { let h = helper(); }\n";
     let h = s.hover_at("file:///t/main.rut", src, "helper", 1);
     assert!(no_hover(&h), "an unbound sibling name answers nothing: {h}");
 }
@@ -317,7 +317,7 @@ fn a_use_bound_name_hovers_through_the_import() {
         "pub fn tag() -> i32 { return 1; }\npub struct Cog {\n    pub n: i32;\n}\npub const LIMIT: i32 = 9;\n",
     );
     let uri = "file:///t/main.rut";
-    let src = "use gadgets::{ tag, Cog, LIMIT };\nentry fn main() -> nil {\n    let n = tag();\n    let c: Cog = nil;\n    let m = LIMIT;\n}\n";
+    let src = "use gadgets::{ tag, Cog, LIMIT };\noffer fn main() -> nil {\n    let n = tag();\n    let c: Cog = nil;\n    let m = LIMIT;\n}\n";
     let md = markdown(s.hover_in(uri, src, "= tag();", 1, 2));
     assert!(md.contains("pub fn tag() -> i32"), "{md}");
     assert!(
@@ -352,7 +352,7 @@ fn str_join_hovers_as_a_primitive_type_method() {
     // `str::join` is the primitive's type-method — a member of the
     // `str` surface, not a gated free fn
     let mut s = S::boot();
-    let src = "entry fn main() -> nil {\n    let s = str::join([\"a\", \"b\"]);\n}\n";
+    let src = "offer fn main() -> nil {\n    let s = str::join([\"a\", \"b\"]);\n}\n";
     let md = markdown(s.hover_in("file:///t/hov.rut", src, "str::join", 1, 5));
     assert!(md.contains("fn join(parts: [str]) -> str"), "{md}");
     assert!(md.contains("builtin"), "the member's provenance: {md}");
@@ -930,7 +930,7 @@ fn qualified_type_positions_render_with_colon2() {
     // name-resolution law's spelling (a dotted join would read value
     // access into the annotation)
     let mut s = S::boot();
-    let src = "mod layout;\nentry fn main() -> nil {\n    let p: layout::Point = nil;\n}\n";
+    let src = "mod layout;\noffer fn main() -> nil {\n    let p: layout::Point = nil;\n}\n";
     let md = markdown(s.hover_in("file:///t/hov.rut", src, "let p:", 1, 4));
     assert!(md.contains("let p: layout::Point"), "{md}");
 }
@@ -942,7 +942,7 @@ fn mod_decl_hover_shows_kind_mount_and_children() {
     // child count read off the mounted index in the chain
     let mut s = S::boot();
     mount_gadgets(&mut s);
-    let doc = "pub mod layout;\nmod secret;\nentry fn main() -> nil { }\n";
+    let doc = "pub mod layout;\nmod secret;\noffer fn main() -> nil { }\n";
     let uri = "file:///ws/gadgets/main.rut";
     // stamp the uri (the index lane's push) so the own-package edges key
     s.index_mod_at(uri, "gadgets", "", doc);
@@ -964,7 +964,7 @@ fn use_segment_hover_resolves_through_the_dep_tree() {
     // resolved module (kind, mounted file, child count)
     let mut s = S::boot();
     mount_gadgets(&mut s);
-    let doc = "use gadgets::layout::{ Column };\nentry fn main() -> nil {\n    let c: Column<i32> = Column { w: 1 };\n}\n";
+    let doc = "use gadgets::layout::{ Column };\noffer fn main() -> nil {\n    let c: Column<i32> = Column { w: 1 };\n}\n";
     let md = markdown(s.hover_at("file:///t/hov.rut", doc, "layout", 1));
     assert!(md.contains("layout/mod.rut"), "{md}");
     assert!(md.contains("file module"), "{md}");
@@ -977,7 +977,7 @@ fn use_segment_hover_resolves_through_the_dep_tree() {
         "the root mounts layout + secret: {md}"
     );
     // a use the chain cannot walk: no hover, never wrong text
-    let doc2 = "use gadgets::secret::open;\nentry fn main() -> nil { }\n";
+    let doc2 = "use gadgets::secret::open;\noffer fn main() -> nil { }\n";
     let h = s.hover_at("file:///t/hov2.rut", doc2, "secret", 1);
     assert!(no_hover(&h), "a non-pub edge resolves to no hover: {h}");
 }
@@ -987,7 +987,7 @@ fn use_leaf_through_mods_hovers() {
     // the leaf name still hovers its type through the use graph
     let mut s = S::boot();
     mount_gadgets(&mut s);
-    let doc = "use gadgets::layout::{ Column };\nentry fn main() -> nil {\n    let c: Column<i32> = Column { w: 1 };\n}\n";
+    let doc = "use gadgets::layout::{ Column };\noffer fn main() -> nil {\n    let c: Column<i32> = Column { w: 1 };\n}\n";
     let md = markdown(s.hover_at("file:///t/hov.rut", doc, "Column", 2));
     assert!(md.contains("struct Column"), "{md}");
 }
@@ -1103,7 +1103,7 @@ fn the_async_family_hovers_engine_true_texts() {
     // chained await — each hover types the binding the way the engine
     // values it
     let mut s = S::boot();
-    let src = "async fn get() -> i32 { return 1; }\nentry fn main() -> nil {\nconst f = get();\nconst g = async { return 5; };\nconst v = await f;\n}\n";
+    let src = "async fn get() -> i32 { return 1; }\noffer fn main() -> nil {\nconst f = get();\nconst g = async { return 5; };\nconst v = await f;\n}\n";
     let uri = "file:///t/hov.rut";
     let md = markdown(s.hover_in(uri, src, "const f = get", 1, 6));
     assert!(md.contains("const f: Future<i32>"), "{md}");
@@ -1173,7 +1173,7 @@ fn qualified_path_through_own_mod_edge_hovers() {
     // signature + the declaring module's provenance
     let mut s = S::boot();
     mount_layout_pkg(&mut s);
-    let doc = "mod layout;\nentry fn main() -> i32 { return layout::span(); }\n";
+    let doc = "mod layout;\noffer fn main() -> i32 { return layout::span(); }\n";
     let uri = "file:///ws/pkg/src/mod.rut";
     s.index_mod_at(uri, "pkg", "", doc);
     let md = markdown(s.hover_in(uri, doc, "layout::span()", 1, 9));
@@ -1197,7 +1197,7 @@ fn qualified_path_hovers_from_an_unstamped_doc() {
     // law finds the mounted child
     let mut s = S::boot();
     mount_layout_pkg(&mut s);
-    let doc = "mod layout;\nentry fn main() -> i32 { return layout::span(); }\n";
+    let doc = "mod layout;\noffer fn main() -> i32 { return layout::span(); }\n";
     let md = markdown(s.hover_in("file:///t/scratch.rut", doc, "layout::span()", 1, 9));
     assert!(md.contains("pub fn span() -> i32"), "{md}");
 }
@@ -1208,7 +1208,7 @@ fn qualified_type_position_answers_through_the_lane() {
     // — the same lane answers type positions
     let mut s = S::boot();
     mount_layout_pkg(&mut s);
-    let doc = "mod layout;\nentry fn main() -> nil { let p: layout::Point = nil; }\n";
+    let doc = "mod layout;\noffer fn main() -> nil { let p: layout::Point = nil; }\n";
     let md = markdown(s.hover_in("file:///ws/pkg/src/mod.rut", doc, "layout::Point", 1, 12));
     assert!(md.contains("pub struct Point"), "{md}");
 }
@@ -1253,7 +1253,7 @@ fn qualified_path_walks_nested_modules() {
     // answers in the deepest module's file scope
     let mut s = S::boot();
     mount_layout_pkg(&mut s);
-    let doc = "mod layout;\nentry fn main() -> i32 { return layout::grid::cell(); }\n";
+    let doc = "mod layout;\noffer fn main() -> i32 { return layout::grid::cell(); }\n";
     let uri = "file:///ws/pkg/src/mod.rut";
     s.index_mod_at(uri, "pkg", "", doc);
     let md = markdown(s.hover_in(uri, doc, "layout::grid::cell", 1, 15));
@@ -1269,7 +1269,7 @@ fn qualified_path_through_the_own_pkg_head_hovers() {
     // own lane's pkg-head rule (`pkg::layout::span()`)
     let mut s = S::boot();
     mount_layout_pkg(&mut s);
-    let doc = "mod layout;\nentry fn main() -> i32 { return pkg::layout::span(); }\n";
+    let doc = "mod layout;\noffer fn main() -> i32 { return pkg::layout::span(); }\n";
     let uri = "file:///ws/pkg/src/mod.rut";
     s.index_mod_at(uri, "pkg", "", doc);
     let md = markdown(s.hover_in(uri, doc, "pkg::layout::span", 1, 15));
@@ -1294,7 +1294,7 @@ fn qualified_path_without_the_binding_answers_nothing() {
         "file:///ws/other/lib.rut",
         "pub fn span() -> i32 { return 9; }\n",
     );
-    let doc = "entry fn main() -> i32 { return layout::span(); }\n";
+    let doc = "offer fn main() -> i32 { return layout::span(); }\n";
     let h = s.hover_in("file:///t/scratch.rut", doc, "layout::span()", 1, 9);
     assert!(
         no_hover(&h),
@@ -1329,25 +1329,25 @@ fn pkg_rooted_dep_name_answers_through_the_lane() {
     );
     let uri = "file:///t/main.rut";
     // the fn cell
-    let doc = "entry fn main() -> f64 {\n    return calc::math::sqrt(4.0);\n}\n";
+    let doc = "offer fn main() -> f64 {\n    return calc::math::sqrt(4.0);\n}\n";
     let md = markdown(s.hover_in(uri, doc, "calc::math::sqrt", 1, 13));
     assert!(md.contains("pub fn sqrt(x: f64) -> f64"), "{md}");
     assert!(md.contains("math.rut"), "the module's provenance: {md}");
     // the let cell: module consts cross NO package boundary through a
     // qualified path (the compiler refuses `mathkit::advanced::SCALE`
     // and the use-bound `advanced::SCALE` in every lane) — silent
-    let doc3 = "entry fn main() -> f64 {\n    return calc::math::PI2;\n}\n";
+    let doc3 = "offer fn main() -> f64 {\n    return calc::math::PI2;\n}\n";
     let h = s.hover_in(uri, doc3, "calc::math::PI2", 1, 13);
     assert!(
         no_hover(&h),
         "a module const is silent behind a dep head: {h}"
     );
     // the type cell: the type ladder takes no dep head
-    let doc2 = "entry fn main() -> i32 {\n    let a: calc::math::Angle = nil;\n    return 0;\n}\n";
+    let doc2 = "offer fn main() -> i32 {\n    let a: calc::math::Angle = nil;\n    return 0;\n}\n";
     let h = s.hover_in(uri, doc2, "calc::math::Angle", 1, 14);
     assert!(no_hover(&h), "the type ladder takes no dep head: {h}");
     // the non-pub leaf is silent cross-package
-    let doc4 = "entry fn main() -> i32 {\n    return calc::math::hidden();\n}\n";
+    let doc4 = "offer fn main() -> i32 {\n    return calc::math::hidden();\n}\n";
     let h = s.hover_in(uri, doc4, "calc::math::hidden", 1, 13);
     assert!(no_hover(&h), "a non-pub leaf is silent cross-package: {h}");
     // a FLAT dep roots nothing
@@ -1357,7 +1357,7 @@ fn pkg_rooted_dep_name_answers_through_the_lane() {
         "",
         "pub fn top() -> i32 { return 10; }\n",
     );
-    let flatdoc = "entry fn main() -> i32 {\n    return flatdep::top();\n}\n";
+    let flatdoc = "offer fn main() -> i32 {\n    return flatdep::top();\n}\n";
     let h = s.hover_in("file:///t/flat.rut", flatdoc, "flatdep::top", 1, 10);
     assert!(no_hover(&h), "a flat dep roots nothing: {h}");
 }
@@ -1394,7 +1394,7 @@ fn qualified_leaves_are_the_module_own_decls_only() {
             "pub use helper::{ two };\npub fn span() -> i32 { return 1; }\n",
         ),
     ];
-    let doc = "mod layout;\nentry fn main() -> i32 { return layout::two(); }\n";
+    let doc = "mod layout;\noffer fn main() -> i32 { return layout::two(); }\n";
     for (tag, layout_src) in variants {
         s.index_mod_at(LAYOUT_URI, "pkg", "layout", layout_src);
         let h = s.hover_in(ROOT_URI, doc, "layout::two()", 1, 9);
@@ -1412,14 +1412,14 @@ fn qualified_leaves_are_the_module_own_decls_only() {
         "layout",
         "pub fn span() -> i32 { return 1; }\npub const LIMIT: i32 = 5;\nfn internal() -> i32 { return 2; }\n",
     );
-    let amb = "mod layout;\nentry fn main() -> i32 { return layout::keep(1); }\n";
+    let amb = "mod layout;\noffer fn main() -> i32 { return layout::keep(1); }\n";
     let h = s.hover_in(ROOT_URI, amb, "layout::keep", 1, 9);
     assert!(
         no_hover(&h),
         "an ambient name is no leaf of the module: {h}"
     );
     // the non-pub leaf from OUTSIDE the declaring subtree
-    let internal = "mod layout;\nentry fn main() -> i32 { return layout::internal(); }\n";
+    let internal = "mod layout;\noffer fn main() -> i32 { return layout::internal(); }\n";
     let h = s.hover_in(ROOT_URI, internal, "layout::internal", 1, 9);
     assert!(no_hover(&h), "a private leaf is silent from outside: {h}");
 }
@@ -1463,7 +1463,7 @@ fn qualified_tail_never_falls_through_to_the_file_own_name() {
         "layout",
         "pub fn span() -> i32 { return 1; }\n",
     );
-    let doc = "fn span() -> i32 { return 9; }\nentry fn main() -> i32 { return layout::span(); }\n";
+    let doc = "fn span() -> i32 { return 9; }\noffer fn main() -> i32 { return layout::span(); }\n";
     let uri = "file:///t/main.rut";
     let h = s.hover_in(uri, doc, "layout::span()", 1, 9);
     assert!(no_hover(&h), "an unbound head answers nothing: {h}");
@@ -1532,7 +1532,7 @@ fn qualified_annotation_receiver_resolves_members() {
     // and the member answers (the compiler compiles the shape)
     let mut s = S::boot();
     mount_counter_pkg(&mut s);
-    let doc = "mod m;\nentry fn main() -> i32 {\n    let c: m::Counter = m::mk(41);\n    return c.bump();\n}\n";
+    let doc = "mod m;\noffer fn main() -> i32 {\n    let c: m::Counter = m::mk(41);\n    return c.bump();\n}\n";
     let uri = "file:///ws/pkg/src/mod.rut";
     s.index_mod_at(uri, "pkg", "", doc);
     let md = markdown(s.hover_in(uri, doc, "c.bump();", 1, 2));
@@ -1548,7 +1548,7 @@ fn qualified_inferred_receiver_resolves_members() {
     // ret types the binding (`Counter`), the member answers
     let mut s = S::boot();
     mount_counter_pkg(&mut s);
-    let doc = "mod m;\nentry fn main() -> i32 {\n    let c = m::mk(41);\n    return c.bump();\n}\n";
+    let doc = "mod m;\noffer fn main() -> i32 {\n    let c = m::mk(41);\n    return c.bump();\n}\n";
     let uri = "file:///ws/pkg/src/mod.rut";
     s.index_mod_at(uri, "pkg", "", doc);
     // the binding itself types as Counter
@@ -1568,7 +1568,7 @@ fn qualified_chained_receiver_resolves_members() {
     // `m::mk(41).bump()` — the chained callee's ret drives the member
     let mut s = S::boot();
     mount_counter_pkg(&mut s);
-    let doc = "mod m;\nentry fn main() -> i32 {\n    return m::mk(41).bump();\n}\n";
+    let doc = "mod m;\noffer fn main() -> i32 {\n    return m::mk(41).bump();\n}\n";
     let uri = "file:///ws/pkg/src/mod.rut";
     s.index_mod_at(uri, "pkg", "", doc);
     let md = markdown(s.hover_in(uri, doc, ".bump();", 1, 1));
@@ -1585,7 +1585,7 @@ fn use_bound_bare_call_receiver_resolves_members() {
     // computed-head lane
     let mut s = S::boot();
     mount_counter_pkg(&mut s);
-    let doc = "mod m;\nuse m::{ mk };\nentry fn main() -> i32 {\n    let c = mk(41);\n    return c.bump();\n}\n";
+    let doc = "mod m;\nuse m::{ mk };\noffer fn main() -> i32 {\n    let c = mk(41);\n    return c.bump();\n}\n";
     let uri = "file:///ws/pkg/src/mod.rut";
     s.index_mod_at(uri, "pkg", "", doc);
     let md = markdown(s.hover_in(uri, doc, "c.bump();", 1, 2));
@@ -1601,7 +1601,7 @@ fn unknown_member_on_a_resolved_receiver_stays_silent() {
     // — the member lane's None is FINAL (never the bare-name lanes)
     let mut s = S::boot();
     mount_counter_pkg(&mut s);
-    let doc = "mod m;\nentry fn main() -> i32 {\n    let c: m::Counter = m::mk(41);\n    return c.nonexist();\n}\n";
+    let doc = "mod m;\noffer fn main() -> i32 {\n    let c: m::Counter = m::mk(41);\n    return c.nonexist();\n}\n";
     let uri = "file:///ws/pkg/src/mod.rut";
     s.index_mod_at(uri, "pkg", "", doc);
     let h = s.hover_in(uri, doc, "c.nonexist();", 1, 2);
@@ -1624,7 +1624,7 @@ fn field_typed_receiver_with_a_sibling_module_type_resolves_members() {
         "m",
         "pub struct Counter {\n    pub n: i32;\n\n    pub fn bump(self) -> i32 { return self.n + 1; }\n}\npub fn mk(n: i32) -> Counter { return Counter { n: n }; }\n",
     );
-    let doc = "mod m;\nstruct Holder {\n    pub c: m::Counter;\n}\nentry fn main() -> i32 {\n    let h = Holder { c: m::mk(1) };\n    return h.c.bump();\n}\n";
+    let doc = "mod m;\nstruct Holder {\n    pub c: m::Counter;\n}\noffer fn main() -> i32 {\n    let h = Holder { c: m::mk(1) };\n    return h.c.bump();\n}\n";
     let uri = "file:///ws/pkg/src/mod.rut";
     s.index_mod_at(uri, "pkg", "", doc);
     let md = markdown(s.hover_in(uri, doc, "h.c.bump();", 1, 4));
@@ -1641,7 +1641,7 @@ fn declared_receiver_resolves_members() {
     // unbound shape). The member rides the binding's type.
     let mut s = S::boot();
     mount_counter_pkg(&mut s);
-    let doc = "mod m;\nuse m::{ Counter };\nuse builtin::{ is_same_type };\nentry fn main() -> i32 {\n    let q: Counter = m::mk(41);\n    if (is_same_type<Counter, Counter>()) { return q.bump(); }\n    return 0;\n}\n";
+    let doc = "mod m;\nuse m::{ Counter };\nuse builtin::{ is_same_type };\noffer fn main() -> i32 {\n    let q: Counter = m::mk(41);\n    if (is_same_type<Counter, Counter>()) { return q.bump(); }\n    return 0;\n}\n";
     let uri = "file:///ws/pkg/src/mod.rut";
     s.index_mod_at(uri, "pkg", "", doc);
     let md = markdown(s.hover_in(uri, doc, "q.bump();", 1, 2));
@@ -1663,7 +1663,7 @@ fn generic_qualified_receiver_resolves_members() {
         "m",
         "pub struct Box2<T> {\n    pub v: T;\n\n    pub fn get(self) -> T { return self.v; }\n}\npub fn mk_box<T>(v: T) -> Box2<T> { return Box2 { v: v }; }\n",
     );
-    let doc = "mod m;\nentry fn main() -> i32 {\n    let b: m::Box2<i32> = m::mk_box(41);\n    return b.get();\n}\n";
+    let doc = "mod m;\noffer fn main() -> i32 {\n    let b: m::Box2<i32> = m::mk_box(41);\n    return b.get();\n}\n";
     let uri = "file:///ws/pkg/src/mod.rut";
     s.index_mod_at(uri, "pkg", "", doc);
     let md = markdown(s.hover_in(uri, doc, "b.get();", 1, 2));
@@ -1691,7 +1691,7 @@ fn intra_package_module_const_answers_through_the_lane() {
         "core_mod",
         "pub const LIMIT: i32 = 9;\npub fn tag() -> i32 { return LIMIT; }\n",
     );
-    let doc = "mod core_mod;\nentry fn main() -> i32 {\n    return core_mod::LIMIT;\n}\n";
+    let doc = "mod core_mod;\noffer fn main() -> i32 {\n    return core_mod::LIMIT;\n}\n";
     let uri = "file:///t/main.rut";
     let md = markdown(s.hover_in(uri, doc, "core_mod::LIMIT", 1, 13));
     assert!(md.contains("pub const LIMIT: i32 = 9"), "{md}");
@@ -2287,7 +2287,7 @@ fn a_braced_struct_callee_hover_appends_no_ctor_section() {
     // the struct's `new` member lives on the two-seg lane
     // (`Logger::new(..)`), never donated to the bare callee
     let mut s = S::boot();
-    let src = "struct Logger {\n    msg: str;\n\n    pub fn new(msg: str) -> Self { return Self { msg: msg }; }\n    pub fn show(self) -> str { return self.msg; }\n}\nentry fn main() -> nil {\n    let l = Logger::new(\"hello\");\n    let bad = Logger(\"hi\");\n}\n";
+    let src = "struct Logger {\n    msg: str;\n\n    pub fn new(msg: str) -> Self { return Self { msg: msg }; }\n    pub fn show(self) -> str { return self.msg; }\n}\noffer fn main() -> nil {\n    let l = Logger::new(\"hello\");\n    let bad = Logger(\"hi\");\n}\n";
     let md = markdown(s.hover_in("file:///t/main.rut", src, "= Logger(", 1, 2));
     assert!(md.contains("struct Logger {"), "the struct block stays primary: {md}");
     assert!(!md.contains("constructor:"), "the ctor section is gone: {md}");
@@ -2301,7 +2301,7 @@ fn a_no_ctor_struct_callee_hover_appends_nothing() {
     // a braced struct with no call form: the callee hover is the
     // struct block alone — no construction section exists to append
     let mut s = S::boot();
-    let src = "struct Plain {\n    n: i32;\n}\nentry fn main() -> nil {\n    let _p = Plain();\n}\n";
+    let src = "struct Plain {\n    n: i32;\n}\noffer fn main() -> nil {\n    let _p = Plain();\n}\n";
     let md = markdown(s.hover_in("file:///t/main.rut", src, "= Plain(", 1, 2));
     assert!(md.contains("struct Plain {"), "{md}");
     assert!(!md.contains("constructor:"), "no ctor, no section: {md}");
@@ -2317,7 +2317,7 @@ fn an_argument_path_hovers_the_binding_never_the_ctor() {
     // (Logger)`) still answers the bare struct block, never a
     // construction section
     let mut s = S::boot();
-    let src = "struct Logger {\n    msg: str;\n\n    pub fn new(msg: str) -> Self { return Self { msg: msg }; }\n    pub fn show(self) -> str { return self.msg; }\n}\nfn use_it(msg: str) -> str {\n    let l = Logger::new(msg);\n    return l.show();\n}\nfn take_val(v: Logger) -> str {\n    return v.msg;\n}\nfn show(v: Logger) -> str {\n    return v.msg;\n}\nentry fn main() -> nil {\n    let l = Logger::new(\"hi\");\n    let _a = show(Logger);\n}\n";
+    let src = "struct Logger {\n    msg: str;\n\n    pub fn new(msg: str) -> Self { return Self { msg: msg }; }\n    pub fn show(self) -> str { return self.msg; }\n}\nfn use_it(msg: str) -> str {\n    let l = Logger::new(msg);\n    return l.show();\n}\nfn take_val(v: Logger) -> str {\n    return v.msg;\n}\nfn show(v: Logger) -> str {\n    return v.msg;\n}\noffer fn main() -> nil {\n    let l = Logger::new(\"hi\");\n    let _a = show(Logger);\n}\n";
     let md = markdown(s.hover_in("file:///t/main.rut", src, "= Logger::new(msg)", 1, 15));
     assert!(md.contains("msg: str"), "{md}");
     assert!(md.contains("parameter"), "{md}");
@@ -2352,7 +2352,7 @@ fn a_member_call_tail_hovers_the_method_unchanged() {
     // `Logger::new(..)`'s tail resolves through the member law → the
     // method's verbatim render — no ctor section appends there
     let mut s = S::boot();
-    let src = "struct Logger {\n    msg: str;\n\n    pub fn new(msg: str) -> Self { return Self { msg: msg }; }\n}\nentry fn main() -> nil {\n    let l = Logger::new(\"hi\");\n}\n";
+    let src = "struct Logger {\n    msg: str;\n\n    pub fn new(msg: str) -> Self { return Self { msg: msg }; }\n}\noffer fn main() -> nil {\n    let l = Logger::new(\"hi\");\n}\n";
     let md = markdown(s.hover_in("file:///t/main.rut", src, "Logger::new", 1, 10));
     assert!(md.contains("pub fn new(msg: str) -> Self"), "{md}");
     assert!(md.contains("in `Logger`"), "{md}");
@@ -2369,7 +2369,7 @@ fn the_self_lanes_carry_no_ctor_section() {
     // `Self` (the value spelling) and `Self` (the type slot) render
     // the enclosing type, unchanged — no ctor section
     let mut s = S::boot();
-    let src = "struct Logger {\n    msg: str;\n\n    pub fn new(msg: str) -> Self { return Self { msg: msg }; }\n}\nentry fn main() -> nil {\n    let l = Logger::new(\"hi\");\n}\n";
+    let src = "struct Logger {\n    msg: str;\n\n    pub fn new(msg: str) -> Self { return Self { msg: msg }; }\n}\noffer fn main() -> nil {\n    let l = Logger::new(\"hi\");\n}\n";
     let md = markdown(s.hover_in("file:///t/main.rut", src, "return Self", 1, 7));
     assert!(md.contains("struct Logger {"), "{md}");
     assert!(!md.contains("constructor:"), "the Self lane appends nothing: {md}");
@@ -2390,7 +2390,7 @@ fn a_foreign_struct_donates_nothing_to_the_files_own_braced_struct() {
         "file:///ws/aaa.rut",
         "pub struct Logger {\n inner: i32;\n}\n",
     );
-    let src = "struct Logger {\n    msg: str;\n}\nentry fn main() -> nil {\n    let l = Logger(\"x\");\n}\n";
+    let src = "struct Logger {\n    msg: str;\n}\noffer fn main() -> nil {\n    let l = Logger(\"x\");\n}\n";
     let md = markdown(s.hover_in("file:///t/main.rut", src, "= Logger(", 1, 2));
     assert!(md.contains("msg: str"), "the file's own struct block: {md}");
     assert!(!md.contains("inner: i32"), "never the foreign field: {md}");
@@ -2407,7 +2407,7 @@ fn an_unbound_struct_name_hovers_nothing() {
         "file:///ws/aaa.rut",
         "pub struct Widget {\n inner: i32;\n}\n",
     );
-    let src = "entry fn main() -> nil {\n    let w = Widget(1);\n}\n";
+    let src = "offer fn main() -> nil {\n    let w = Widget(1);\n}\n";
     let h = s.hover_in("file:///t/main.rut", src, "= Widget(", 1, 2);
     assert!(no_hover(&h), "{h}");
 }
@@ -2420,7 +2420,7 @@ fn an_ambiguous_own_struct_lists_candidates_with_no_section() {
     // refuses; a mid-edit state): hover lists the candidates, never a
     // pick
     let mut s = S::boot();
-    let src = "struct Logger {\n    n: i32;\n}\nstruct Logger {\n    s: str;\n}\nentry fn main() -> nil {\n    let l = Logger(1);\n}\n";
+    let src = "struct Logger {\n    n: i32;\n}\nstruct Logger {\n    s: str;\n}\noffer fn main() -> nil {\n    let l = Logger(1);\n}\n";
     let md = markdown(s.hover_in("file:///t/main.rut", src, "= Logger(", 1, 2));
     assert!(md.contains("multiple definitions"), "{md}");
 }
@@ -2437,7 +2437,7 @@ fn qualified_tail_caret_past_the_name_still_answers_the_member() {
     // `definition_at_a_tail_s_end_byte_still_rides_the_tail`).
     let mut s = S::boot();
     let uri = "file:///t/main.rut";
-    let src = "enum Color { Red, Green }\nentry fn main() -> nil {\n    let c = Color::Red;\n}\n";
+    let src = "enum Color { Red, Green }\noffer fn main() -> nil {\n    let c = Color::Red;\n}\n";
     s.analyze(uri, src);
     // the caret past the tail `Red` (the `;` that follows)
     let (l, c) = S::pos_at_byte(src, byte_of(src, "Color::Red", 1) + 10);
@@ -2490,7 +2490,7 @@ struct P impl Shape {
     x: f64;
     pub fn area(self) -> f64 { return self.x; }
 }
-entry fn main() -> nil { let p: P = nil; }
+offer fn main() -> nil { let p: P = nil; }
 ";
     // the second `Shape` occurrence is the clause use
     let md = markdown(s.hover_at("file:///t/impl-hov.rut", src, "Shape", 2));

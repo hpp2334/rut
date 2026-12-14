@@ -332,7 +332,7 @@ fn the_registration_contract_speaks_the_path_spelling() {
         // the app DECLARES its use (the myhost host surface)
         rut_driver::Pkg::builder(
             "app",
-            "use myhost::{legacy_ping};\n\nentry fn main() -> nil {\n    let _ = legacy_ping();\n}\n",
+            "use myhost::{legacy_ping};\n\noffer fn main() -> nil {\n    let _ = legacy_ping();\n}\n",
             rut_driver::Mode::Impl,
         )
         .manifest(rut_driver::Manifest::lib("app", &["myhost"]))
@@ -488,7 +488,7 @@ fn the_same_leaf_name_in_two_mods_is_legal() {
         // the app DECLARES its use (the duo host surface)
         rut_driver::Pkg::builder(
             "app",
-            "use duo::a::{ probe };\n\nentry fn main() -> i64 {\n    return probe(\"hey\");\n}\n",
+            "use duo::a::{ probe };\n\noffer fn main() -> i64 {\n    return probe(\"hey\");\n}\n",
             rut_driver::Mode::Impl,
         )
         .manifest(rut_driver::Manifest::lib("app", &["duo"]))
@@ -527,7 +527,7 @@ fn ensure_host_synthesizes_the_path_qualified_surface() {
         // the app DECLARES its use (the myhost host surface)
         rut_driver::Pkg::builder(
             "app",
-            "use myhost::{ legacy_ping };\nuse myhost::net::tls::handshake;\n\nentry fn main() -> bool {\n    return legacy_ping();\n}\n",
+            "use myhost::{ legacy_ping };\nuse myhost::net::tls::handshake;\n\noffer fn main() -> bool {\n    return legacy_ping();\n}\n",
             rut_driver::Mode::Impl,
         )
         .manifest(rut_driver::Manifest::lib("app", &["myhost"]))
@@ -595,7 +595,7 @@ fn a_stray_body_beside_a_host_manifest_refuses_the_src_shell() {
                 "src/net/mod.d.rut",
                 "pub host fn connect(url: str) -> opaque;\n",
             ),
-            ("mod.rut", "entry fn main() {}\n"),
+            ("mod.rut", "offer fn main() {}\n"),
         ],
     );
     // the standing law through the pack lane: rut code rides only
