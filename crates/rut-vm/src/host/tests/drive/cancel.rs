@@ -23,7 +23,7 @@ fn cancel_retires_the_frame_and_idle_arrives_when_the_lots_empty() {
         Idle::WouldBlock,
         "the frame parks in the poll set first"
     );
-    assert!(m.vm.first_host_pending().is_some(), "parked");
+    assert_eq!(m.vm.pending_tasks(), 1, "parked");
     assert!(m.vm.cancel(m.frame), "the cancel flags a live frame");
     let idle = m.vm.run_until_idle(Wait::Block).expect("clean run");
     assert_eq!(
@@ -32,7 +32,7 @@ fn cancel_retires_the_frame_and_idle_arrives_when_the_lots_empty() {
         "idle on the emptying lots — no settle needed"
     );
     assert_eq!(m.vm.pending_tasks(), 0, "every lot empty");
-    assert!(m.vm.first_host_pending().is_none(), "the poll set emptied");
+    assert_eq!(m.aborts(), 1, "the abort closure fired exactly once");
     let st =
         m.vm.record_field(m.frame, af::STATE_FIELD as usize)
             .expect("the state lane");

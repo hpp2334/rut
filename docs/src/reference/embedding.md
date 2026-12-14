@@ -351,7 +351,6 @@ lives in `rut-native`.
 | `vm.pending_tasks() -> usize` | unfinished async work |
 | `vm.fuel_used` / `vm.heap_usage()` | budget meters |
 | `vm.alloc_opaque_str(s)` | mint an `opaque` box over host-built text (the logger's named logger) |
-| `vm.call_host_row(row, &[Value])` | dispatch a registered row by name (test/tooling reads) |
 
 ### The embedder's driving contract
 

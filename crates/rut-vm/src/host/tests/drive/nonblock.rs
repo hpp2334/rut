@@ -18,8 +18,9 @@ fn run_until_idle_nonblock_answers_wouldblock_and_drains() {
         Idle::WouldBlock,
         "parked host work and a no-park policy: WouldBlock"
     );
-    assert!(
-        m.vm.first_host_pending().is_some(),
+    assert_eq!(
+        m.vm.pending_tasks(),
+        1,
         "the driven frame sits in the poll set, unanswered"
     );
 
@@ -67,8 +68,5 @@ fn run_until_idle_nonblock_never_parks_the_deadline_arm() {
         unsafe { st.r.is_null() },
         "the timer frame retired before the WouldBlock verdict"
     );
-    assert!(
-        m.vm.first_host_pending().is_some(),
-        "only the host park remains"
-    );
+    assert_eq!(m.vm.pending_tasks(), 1, "only the host park remains");
 }

@@ -32,10 +32,6 @@ fn run_until_idle_block_drains_a_settling_host_future() {
         t0.elapsed() >= Duration::from_millis(25),
         "Block parked until the settle; it did not return early"
     );
-    assert!(
-        m.vm.first_host_pending().is_none(),
-        "the settled frame left the poll set"
-    );
     assert_eq!(m.vm.pending_tasks(), 0, "nothing left pending");
     let answer =
         m.vm.record_field(m.frame, af::ANSWER_FIELD as usize)
@@ -91,10 +87,6 @@ fn run_until_idle_tolerates_a_spurious_wake_and_re_parks() {
     assert!(
         t0.elapsed() >= Duration::from_millis(45),
         "the spurious wake did not end the run — the re-park waited out the settle"
-    );
-    assert!(
-        m.vm.first_host_pending().is_none(),
-        "the settle emptied the poll set"
     );
     let answer =
         m.vm.record_field(m.frame, af::ANSWER_FIELD as usize)

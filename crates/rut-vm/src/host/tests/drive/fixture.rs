@@ -16,12 +16,19 @@ use rut_ir::types::{
     FieldInfo, FieldVis, PrimTy, Repr, RutType, TyKind, TypeId, TY_BOOL, TY_I32, TY_I64, TY_NIL,
     TY_OPAQUE,
 };
+use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::mpsc;
 
 pub(super) struct HostMachine {
     pub(super) vm: Vm,
     pub(super) cell: Completer<i64>,
     pub(super) frame: Slot,
+    /// the mint channel: `mint_state` receives each fresh
+    /// settle handle through it
+    rx: mpsc::Receiver<Completer<i64>>,
+    /// the probe row's abort-closure bump counter
+    aborts: Rc<Cell<usize>>,
     /// the mini sleep fixture's type ids (the timer lane)
     ckpt_ty: TypeId,
     sleep_ty: TypeId,
@@ -60,6 +67,7 @@ impl HostMachine {
         let s_wrap = interner.intern("probe__yield.wrap");
         let s_mini_yield = interner.intern("mini__yield");
         let s_mini_wrap = interner.intern("mini__yield.wrap");
+        let s_probe = interner.intern("probe");
 
         // the own block is scope 1 (the id law: a hand-built unit
         // interns into ITS block, never into the boot block)
@@ -162,8 +170,9 @@ impl HostMachine {
         // the mini sleep's engine-backed pair (the
         // `__sleep_yield` precedent: a compiled wrapper seals
         // the raw frame into a box and calls the bodyless
-        // thunk). Fid order here IS the wiring below;
-        // `__start` dispatches by name through `call_host_row`.
+        // thunk). Fid order here IS the wiring below; `__start`
+        // dispatches by name through `crate::testing::call_row` — the
+        // drive tests' mint lane (`mint_state` rides it too).
         const YIELD_FID: u32 = 1;
         const TAKE_FID: u32 = 2;
         const CANCEL_FID: u32 = 3;
@@ -321,6 +330,10 @@ impl HostMachine {
                 pos: vec![],
                 host_id: None,
             },
+            // the compiler's decl-row thunk (fid 7): the weave
+            // never dispatches it — the call site mints the frame
+            // — so the registered body is the teaching trap
+            thunk(s_probe, vec![], TY_I64),
         ];
 
         let prog = Program {
@@ -377,11 +390,19 @@ impl HostMachine {
         // ONE-closure sugar, and the mini sleep's yield row ----
         let mut hosts = HostRegistry::new();
         let (tx, rx) = mpsc::channel::<Completer<i64>>();
-        crate::register_async!(hosts, "probe", () -> i64, move |c: Completer<i64>| {
-            // the fixture's one mint — the test takes the
-            // settle handle through the channel
-            let _ = tx.send(c);
-        });
+        // the abort hook is the fixture's own counter: the cancel
+        // test pins "the abort closure fired exactly once"
+        let aborts = Rc::new(Cell::new(0usize));
+        let a = aborts.clone();
+        crate::register_async!(
+            hosts, "probe", () -> i64,
+            move |c: Completer<i64>| {
+                // the fixture's one mint — the test takes the
+                // settle handle through the channel
+                let _ = tx.send(c);
+            },
+            move |_c: Completer<i64>| { a.set(a.get() + 1); }
+        );
         crate::register!(
             hosts,
             "mini__yield",
@@ -431,9 +452,7 @@ impl HostMachine {
 
         // ---- the frame mint (the call site's shape): `__start`
         // answers the state cell; the cold frame arms it ----
-        let out = vm
-            .call_host_row("probe__start", &[])
-            .expect("the start row");
+        let out = crate::testing::call_row(&mut vm, "probe__start", &[]).expect("the start row");
         let Value::Opaque(_) = &out else {
             panic!("__start answers an opaque, got {out:?}");
         };
@@ -453,9 +472,31 @@ impl HostMachine {
             vm,
             cell,
             frame,
+            rx,
+            aborts,
             ckpt_ty,
             sleep_ty,
         }
+    }
+
+    /// Mint a FRESH state cell for the marshal lane: the
+    /// `__start` row mints the wake-wired completer and channels
+    /// it back; the returned `OpaqueRef` is the state cell the
+    /// row probes drive.
+    pub(super) fn mint_state(&mut self) -> (OpaqueRef, Completer<i64>) {
+        let out =
+            crate::testing::call_row(&mut self.vm, "probe__start", &[]).expect("the start row");
+        let Value::Opaque(cell) = out else {
+            panic!("__start answers an opaque, got a different Value");
+        };
+        let completer = self.rx.try_recv().expect("the fixture's completer");
+        (cell, completer)
+    }
+
+    /// The probe row's abort-closure bump count (the cancel
+    /// test's exactly-once pin).
+    pub(super) fn aborts(&self) -> usize {
+        self.aborts.get()
     }
 
     /// Launch the frame — the machine's only work. It parks on

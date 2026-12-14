@@ -401,7 +401,7 @@ entry fn main() -> nil {{
 fn abort_before_first_drive_never_runs_the_body() {
     let src = r#"
 use ink_host::{ create_logger, logger_log };
-use futures::launch_future;
+use futures::{ launch_future, LaunchedFutureHandle };
 
 async fn job(log: opaque) -> nil {
     logger_log(log, 2, "body-ran");
@@ -409,25 +409,25 @@ async fn job(log: opaque) -> nil {
 
 entry fn main() -> nil {
     let log = create_logger("t");
-    launch_future(job(log));
+    let h: LaunchedFutureHandle<nil> = launch_future(job(log));
+    let ok = h.abort();
+    if (ok) { logger_log(log, 2, "aborted"); }
 }
 "#;
     let (mut vm, sink) = setup(src);
     vm.call::<_, ()>("main", ()).expect("main");
-    // the launched frame sits in the queue; cancel it BEFORE any drive
-    let task = vm_first_ready(&mut vm);
-    assert!(vm.cancel(task), "abort on a fresh task answers true");
+    // the abort is in-rut: the handle flagged the fresh task before any
+    // drive — main logged the receipt, the queue still holds the victim
     vm.run_ready().expect("drive the flagged task");
-    assert!(
-        sink.borrow().is_empty(),
-        "the s0 probe saw the flag — the body never ran"
+    assert_eq!(
+        *sink.borrow(),
+        vec!["aborted"],
+        "the handle's abort answered true; the flagged body never ran"
     );
-}
-
-/// The queued task slot — the test-side stand-in for the receipt's
-/// frame edge (the VM's queue owns the launched frame).
-fn vm_first_ready(vm: &mut Vm) -> rut_vm::Slot {
-    vm.first_ready()
+    assert!(
+        !sink.borrow().iter().any(|l| l == "body-ran"),
+        "the body never ran"
+    );
 }
 
 // ---- the yield ABI: the frame alone ----

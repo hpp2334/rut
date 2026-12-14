@@ -162,11 +162,6 @@ impl HostPkgContext {
         self.scopes.contains_key(scope)
     }
 
-    /// The mounted scopes, in name order.
-    pub fn scopes(&self) -> impl Iterator<Item = &str> {
-        self.scopes.keys().map(String::as_str)
-    }
-
     /// The flat full-name table — the raw lane's `verify_against`
     /// input.
     pub fn flatten(&self) -> ExpectedHostFns {

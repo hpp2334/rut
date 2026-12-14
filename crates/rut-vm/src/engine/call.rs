@@ -4,7 +4,8 @@
 //! type, never the host's tagged `Value` row. [`Vm::call_slot`] /
 //! [`Vm::resume_slot`] answer it; [`Vm::call_fid_ret_slot`] keeps its raw
 //! capture lane; [`Vm::call_host`] is the hot op-path crossing and
-//! [`Vm::call_host_entry`] the direct one.
+//! `call_host_entry` the direct one — the test lane (`#[cfg(test)]`,
+//! ridden by `crate::testing::call_row`).
 
 use super::frame::InterpCursor;
 use super::*;
@@ -236,11 +237,12 @@ impl Vm {
     }
 
     /// Invoke a host slot's body directly on prepared argument slots — the
-    /// engine's one host-call unit for the row/tooling lane (the hot op
+    /// engine's one host-call unit for the test lane (the hot op
     /// path is [`Vm::call_host`], which owns the register write-back). The
     /// binding was resolved at boot; a body reports its trap through the
     /// channel. The answer is the raw out slot plus the join's frozen
     /// ret-is-ref bit — the caller owns the reference.
+    #[cfg(test)]
     pub(crate) fn call_host_entry(
         &mut self,
         func: u32,
@@ -252,15 +254,6 @@ impl Vm {
             return Err(t);
         }
         Ok((out, slot.ret_is_ref))
-    }
-
-    /// The trap channel (host-fn ABI): record the trap and return a
-    /// placeholder slot. `call_host` checks the flag the moment the body
-    /// returns — the trap fires before the dst write. Return the
-    /// placeholder (or anything); the pending flag wins.
-    pub fn trap(&mut self, kind: TrapKind, msg: impl Into<String>) -> Slot {
-        self.host_trap = Some(Trap::new(kind, msg.into()));
-        Slot::int(0)
     }
 
     pub(crate) fn trap_taken(&mut self, t: Trap) -> Slot {

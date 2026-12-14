@@ -193,8 +193,8 @@ impl Store {
         self.deaths.set(self.deaths.get() + 1);
     }
 
-    /// Live entries — the host-facing leak probe (unit tests and
-    /// [`Heap::opaque_live`]).
+    /// Live entries — the test-only leak probe (`Heap::opaque_live`).
+    #[cfg(test)]
     pub(crate) fn live(&self) -> usize {
         self.live.get()
     }

@@ -150,10 +150,7 @@ fn a_struct_row_named_hframe_decoy_is_never_host_polled() {
         Idle::Drained,
         "the parked decoy is not host work — nothing pending"
     );
-    assert!(
-        vm.first_host_pending().is_none(),
-        "the name does not classify: a Struct row named `#hframe@…` never joins the poll set"
-    );
+    assert_eq!(vm.pending_tasks(), 0, "the decoy is not host work");
     let st = vm
         .record_field(frame, af::STATE_FIELD as usize)
         .expect("the state lane");
@@ -178,13 +175,5 @@ fn an_async_frame_row_named_plain_joins_the_poll_set() {
         Idle::WouldBlock,
         "the plain-named frame parked and counts as host work"
     );
-    let pending = vm.first_host_pending();
-    assert!(
-        pending.is_some(),
-        "the kind classifies regardless of name: `plain` sits in the poll set"
-    );
-    assert!(
-        pending.is_some_and(|s| Slot::same_ref(s, frame)),
-        "the parked frame itself is the poll-set entry"
-    );
+    assert_eq!(vm.pending_tasks(), 1, "the frame is the one pending lot");
 }

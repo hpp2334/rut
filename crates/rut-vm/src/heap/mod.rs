@@ -97,9 +97,10 @@ impl Heap {
         }
     }
 
-    /// Live opaque-store entries — the host-facing leak probe: every
+    /// Live opaque-store entries — the test-only leak probe: every
     /// living `Opaque` handle pins one entry, a settled machine reads 0.
-    pub fn opaque_live(&self) -> usize {
+    #[cfg(test)]
+    pub(crate) fn opaque_live(&self) -> usize {
         self.arena.store.live()
     }
 

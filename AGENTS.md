@@ -277,6 +277,13 @@ door. There is no public `verify` function — an embedder calls
 `Vm::builder()…build()` and cannot forget the gate. A refusal carries
 `VmErrorKind::Verify`, a boot failure `VmErrorKind::Boot`.
 
+**The public-face law:** a `pub` item on the machine exists for an
+embedder path (the tables in `docs/src/reference/embedding.md`); a test
+never gets a `pub` door on `Vm`/`Heap`. Test-only access lives in
+`crates/rut-vm/src/testing.rs` (compiled only under `#[cfg(test)]`), and a
+test asserts the protocol's answers (`pending_tasks`, `Idle`) or the
+fixture's own slots — never a queue or poll-set receipt.
+
 Within a ring, one file is one concern and `mod.rs` is a surface
 (module decls + re-exports + the ring's primary type) — never a
 catch-all. Tests are sibling files (`tests.rs`/`tests/`), never

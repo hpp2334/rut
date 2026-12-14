@@ -3,11 +3,13 @@
 // HOST cell — the Completer box `__start` answers. Every fixture
 // future here registers through `rut_vm::register_async!` (the ONE
 // closure law) and drives on the virtual clock: await ordering,
-// launch-driven concurrency, the fail path's trap at the await, the
-// cancel arm (the frame's cancelled flag) with late results
-// discarded, and the direct row marshal (`__start`/`__yield`/`__take`).
+// launch-driven concurrency, the fail path's trap at the await, and
+// the victim abort (the task retires; the late host answer is
+// discarded — the `__cancel` arm itself is rut-vm's fixture
+// coverage). The compiled rows' shapes are pinned
+// (`__start`/`__yield`/`__take`/`__cancel`).
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -21,7 +23,7 @@ const INK_HOST_DECL: &str = include_str!("../../../rut/ink_host/src/ink_host.d.r
 // The fixture surface: three async rows whose virtual behavior is
 // spelled in the argument — `key:ms` completes at +ms (`probe`),
 // fails at +ms with `kaboom:key` (`boom`), or never settles on its
-// own (`hang`, the cancel lane's victim).
+// own (`hang`, the abort lane's victim).
 const FIXTURE_DECL: &str = "\
 pub host async fn probe(u: str) -> str;
 pub host async fn boom(u: str) -> str;
@@ -36,8 +38,6 @@ struct Fixture {
     fail_dues: RefCell<Vec<(u64, String, Completer<String>)>>,
     /// hang: no deadline — settles only when the test says so
     hung: RefCell<Vec<Completer<String>>>,
-    /// the cancel arm's receipts
-    cancels: Cell<usize>,
 }
 
 fn split_arg(u: &str) -> (String, u64) {
@@ -59,12 +59,6 @@ impl Fixture {
     }
     fn hang_start(&self, c: Completer<String>, _u: String) {
         self.hung.borrow_mut().push(c);
-    }
-    fn bump_cancel(&self) {
-        self.cancels.set(self.cancels.get() + 1);
-    }
-    fn cancel_count(&self) -> usize {
-        self.cancels.get()
     }
     fn complete_due(&self, now: u64) -> bool {
         let mut settled = false;
@@ -110,9 +104,11 @@ impl Fixture {
 }
 
 /// Mount the world, register the fixture rows through `register_async!`
-/// (both macro forms — `hang` carries the abort closure), and pass the
-/// boot join: `expected_host_fns` must have EXPANDED the async
-/// rows into their families, or the verify panics here.
+/// (the plain form — this fixture covers the victim abort + the late
+/// result's discard; the host row's cancel arm lives in rut-vm's
+/// fixture tests), and pass the boot join: `expected_host_fns` must
+/// have EXPANDED the async rows into their families, or the verify
+/// panics here.
 /// The pkgs as one program — the demand-side reads and the compile all
 /// compose over the same program value.
 fn program_of(pkgs: &[Pkg]) -> rut_driver::Bundle {
@@ -214,10 +210,8 @@ fn setup(src: &str) -> (Vm, Rc<RefCell<Vec<String>>>, Rc<Fixture>) {
     rut_vm::register_async!(hosts, "fixture::boom", (String,) -> String,
         move |c: Completer<String>, u: String| { fx3.boom_start(c, u) });
     let fx4 = fx.clone();
-    let fx5 = fx.clone();
     rut_vm::register_async!(hosts, "fixture::hang", (String,) -> String,
-        move |c: Completer<String>, u: String| { fx4.hang_start(c, u) },
-        move |_c: Completer<String>| { fx5.bump_cancel() });
+        move |c: Completer<String>, u: String| { fx4.hang_start(c, u) });
     // the boot join over the EXPANDED expectations — the decl
     // grammar spells one row, the embedder binds five bodies
     hosts.verify_against(&ctx.flatten());
@@ -399,10 +393,10 @@ entry fn main() -> nil {
     );
 }
 
-// ---- cancellation: the frame's flag maps to the cancel arm ----
+// ---- victim abort: the retired task's late host answer is discarded ----
 
 #[test]
-fn cancel_maps_the_data_path_to_the_arm_and_discards_late_results() {
+fn aborting_the_victim_retires_it_and_discards_the_late_host_result() {
     let src = r#"
 use ink_host::{ create_logger, logger_log };
 use futures::{ launch_future, sleep, LaunchedFutureHandle };
@@ -451,27 +445,20 @@ entry fn main() -> nil {
         1,
         "the victim retired; the hung host future is the one still parked"
     );
-    // the task is gone; the host frame is the poll set's business —
-    // cancel it through the receipt and the arm fires
-    let frame = vm
-        .first_host_pending()
-        .expect("the hung future is reachable");
-    assert!(vm.cancel(frame), "a parked host future cancels");
-    vm.run_ready()
-        .expect("the cancel spin drives the launched frame");
-    assert_eq!(fx.cancel_count(), 1, "the abort closure fired exactly once");
-    vm.run_ready()
-        .expect("the next spin retires the poll set's entry");
-    assert_eq!(
-        vm.pending_tasks(),
-        0,
-        "the cancelled host frame left the set"
-    );
-    // the late result: the worker completes after the cancel — the
-    // disclosed best-effort law says it is discarded, never trapped
+    // the late result: the worker completes after the victim is gone —
+    // the disclosed best-effort law says the answer is written to a
+    // frame nobody resumes past the await: discarded, never trapped.
+    // Observed without a poll-set receipt — the poll set drains on the
+    // emptying lots alone.
     fx.settle_hung("late");
-    vm.run_ready().expect("the late settle spins clean");
+    vm.run_until_idle(rut_vm::interp::Wait::Block)
+        .expect("the late settle drains");
     assert_eq!(vm.pending_tasks(), 0);
+    assert!(
+        sink.borrow().iter().any(|l| l == "killer:aborted"),
+        "the killer's receipt survives the drain: {:?}",
+        sink.borrow()
+    );
     assert!(!sink.borrow().iter().any(|l| l == "unreachable"));
 }
 
@@ -591,78 +578,21 @@ entry fn main() -> nil {
             "`{full}` takes the state cell alone"
         );
     }
+    // the start row is the ONE exception: the call argument in, the
+    // fresh state cell out
+    let start = p
+        .funcs
+        .iter()
+        .find(|f| name_of(f.name) == "fixture::probe__start")
+        .expect("the start row exists");
+    assert_eq!(start.params, vec![rut_ir::types::TY_STR]);
+    assert_eq!(start.ret, rut_ir::types::TY_OPAQUE);
     let wrap = p
         .funcs
         .iter()
         .find(|f| name_of(f.name) == "fixture::probe__yield.wrap")
         .expect("the sealing wrapper exists");
     assert_eq!(wrap.params.len(), 1, "the wrapper takes the frame alone");
-}
-
-// ---- the rows, driven directly: the marshal lane end to end ----
-
-#[test]
-fn the_rows_drive_directly_through_call_host_row() {
-    let src = r#"
-use futures::launch_future;
-use fixture::probe;
-
-async fn job(u: str) -> nil {
-    await probe(u);
-}
-
-entry fn main() -> nil {
-    launch_future(job("direct:25"));
-}
-"#;
-    use rut_vm::Value;
-    let (mut vm, _sink, fx) = setup(src);
-    vm.call::<_, ()>("main", ()).expect("main");
-    // a fresh state cell, minted straight through the start row
-    let cell = vm
-        .call_host_row("fixture::probe__start", &[Value::Str("k:0".into())])
-        .expect("start answers the state cell");
-    let Value::Opaque(cell) = cell else {
-        panic!("the start row answers the state cell box, got {cell:?}");
-    };
-    // the resumption probe answers pending before the settle...
-    let p = vm
-        .call_host_row("fixture::probe__yield", &[Value::Opaque(cell.clone())])
-        .expect("yield probes");
-    assert_eq!(p, Value::I64(rut_vm::PENDING as i64));
-    // ...and a take before the settle is the misuse trap
-    let early = vm.call_host_row("fixture::probe__take", &[Value::Opaque(cell.clone())]);
-    assert!(
-        early
-            .err()
-            .map(|t| t.msg.contains("still pending"))
-            .unwrap_or(false),
-        "a pending take traps"
-    );
-    // settle through the fixture's due lane (deadline 0)
-    assert!(fx.complete_due(0), "the fixture settled");
-    // the probe flips to ready, the take marshals ON the VM thread
-    let p = vm
-        .call_host_row("fixture::probe__yield", &[Value::Opaque(cell.clone())])
-        .expect("yield probes");
-    assert_eq!(p, Value::I64(rut_vm::READY as i64));
-    let ans = vm
-        .call_host_row("fixture::probe__take", &[Value::Opaque(cell.clone())])
-        .expect("take");
-    assert_eq!(
-        ans,
-        Value::Str("done:k".into()),
-        "the answer crossed through the phase-1 return lane"
-    );
-    // the decl row itself never runs — the weave mints the future
-    let err = vm
-        .call_host_row("fixture::probe", &[Value::Str("k".into())])
-        .expect_err("the decl row traps");
-    assert!(
-        err.msg.contains("called through its decl row"),
-        "the decl row is the teaching trap: {}",
-        err.msg
-    );
 }
 
 // ---- the thread law: a REAL worker completes across the boundary ----

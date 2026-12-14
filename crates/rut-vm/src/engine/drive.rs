@@ -121,12 +121,6 @@ impl Vm {
             + self.host_pending.len()
     }
 
-    /// The ready queue's front slot, without driving it — a test/
-    /// tooling read for receipts held engine-side.
-    pub fn first_ready(&self) -> Slot {
-        *self.ready.front().unwrap()
-    }
-
     /// Drain the ready queue, then poll the host futures, then drain
     /// again — until a spin produces no completion (the poll wakes
     /// awaiters into the ready queue; one pass settles a completed
@@ -153,7 +147,7 @@ impl Vm {
     /// caller re-polls — the immediate-return shape (parking on the
     /// post-poll epoch could hang on work that already landed).
     /// Spurious wakeups are fine — the caller re-polls regardless.
-    pub fn wait_hosts(&self, timeout: Option<Duration>) -> bool {
+    pub(crate) fn wait_hosts(&self, timeout: Option<Duration>) -> bool {
         self.host_wakes
             .wait_since_for(self.host_seen.get(), timeout)
     }
@@ -477,12 +471,5 @@ impl Vm {
             n += 1;
         }
         Ok(n)
-    }
-
-    /// The queued host-future slots, front first — the test/tooling
-    /// read for a frame the embedder wants to `cancel` (the
-    /// `first_ready` precedent, host side).
-    pub fn first_host_pending(&self) -> Option<Slot> {
-        self.host_pending.first().copied()
     }
 }
