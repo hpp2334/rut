@@ -13,6 +13,10 @@ use rut_ir::program::{ConstVal, Program};
 use crate::heap::{Heap, ReleasePlan, Slot, Trap, TrapKind};
 use crate::image::Image;
 
+use super::budget::Budget;
+use super::drive::Sched;
+use super::frame::Cursor;
+use super::host_abi::HostLane;
 use super::{HostSlot, HostWakesHandle, Limits, Vm};
 
 /// Everything the boot split hands the engine: the verified program and
@@ -69,31 +73,16 @@ impl Vm {
             prog: program,
             heap,
             image,
-            frames: Vec::new(),
-            cur_func: 0,
-            cur_pc: 0,
-            cur_regs: Vec::new(),
-            cur_ret_dst: None,
-            running: false,
-            root_ret_raw: false,
-            root_ret_slot: None,
-            fuel: limits.fuel,
-            fuel_used: 0,
-            interrupt_every: limits.interrupt_every.max(1),
-            since_check: 0,
-            host_slots,
-            host_keep,
-            host_trap: None,
-            slot_scratch: Vec::new(),
+            cursor: Cursor::default(),
+            budget: Budget {
+                fuel: limits.fuel,
+                fuel_used: 0,
+            },
+            hosts: HostLane::new(host_slots, host_keep),
             const_slots,
             reg_pool: Vec::new(),
             thread_table,
-            ready: std::collections::VecDeque::new(),
-            timers: std::collections::BTreeMap::new(),
-            now_ms: 0,
-            host_pending: Vec::new(),
-            host_wakes,
-            host_seen: std::cell::Cell::new(0),
+            sched: Sched::new(host_wakes),
         })
     }
 }

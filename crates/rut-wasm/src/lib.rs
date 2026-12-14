@@ -182,7 +182,6 @@ impl RutEngine {
             } else {
                 Some(heap_bytes)
             },
-            interrupt_every: 1024,
         };
         // the playground host's bindings, BEFORE the Vm: the logger routes
         // into the output cell. The installs
@@ -289,7 +288,7 @@ impl RutEngine {
             }
         };
         // read the counters BEFORE the machine moves into the parked slot
-        let fuel_used = vm.fuel_used;
+        let fuel_used = vm.fuel_used();
         let heap = vm.heap_usage();
         if net_parked {
             *self.parked.borrow_mut() = Some(vm);
@@ -397,7 +396,7 @@ impl RutEngine {
         if trap.is_some() {
             err = None;
         }
-        let fuel_used = vm.fuel_used;
+        let fuel_used = vm.fuel_used();
         let heap = vm.heap_usage();
         if parked {
             *self.parked.borrow_mut() = Some(vm);

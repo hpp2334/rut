@@ -10,8 +10,8 @@ use super::*;
 impl Vm {
     pub(super) fn run_loop(&mut self) -> Result<RootRet, Trap> {
         loop {
-            let pc = self.cur_pc;
-            let len = self.prog.funcs[self.cur_func as usize].code.len() as u32;
+            let pc = self.cursor.cur.pc;
+            let len = self.prog.funcs[self.cursor.cur.func as usize].code.len() as u32;
             if pc < len {
                 let table = self.thread_table; // Copy — a 680-byte fn-ptr array
                 match rut_vm_threaded::run(self, pc, &table)? {
@@ -30,23 +30,23 @@ impl Vm {
     /// Execute exactly one op with the match interpreter. Returns
     /// `Some(root)` if this was the root `ret`.
     pub(super) fn step_one(&mut self) -> Result<Option<RootRet>, Trap> {
-        if !self.running {
-            return Ok(Some(RootRet::Captured));
+        if !self.cursor.running {
+            return Ok(Some(RootRet::None));
         }
         let prog = Rc::clone(&self.prog);
-        let Some(op) = prog.funcs[self.cur_func as usize]
+        let Some(op) = prog.funcs[self.cursor.cur.func as usize]
             .code
-            .get(self.cur_pc as usize)
+            .get(self.cursor.cur.pc as usize)
         else {
             // fell off the end — verifier rejects this shape; be safe
             return Ok(self.do_ret(Slot::int(0)));
         };
-        self.tick(self.cur_pc)?;
+        self.tick(self.cursor.cur.pc)?;
         // `Ret` is the one op that can end the run — handle it here so the
         // root return value surfaces cleanly
         if let Op::Ret { val } = op {
             let v = val
-                .map(|r| self.cur_regs[r as usize])
+                .map(|r| self.cursor.cur.regs[r as usize])
                 .unwrap_or(Slot::int(0));
             return Ok(self.do_ret(v));
         }
@@ -58,7 +58,7 @@ impl Vm {
                 repr,
             } => {
                 self.op_arr_get(*dst, *arr, *idx, *repr)?;
-                self.cur_pc += 1;
+                self.cursor.cur.pc += 1;
             }
             Op::ArrSet {
                 arr,
@@ -67,7 +67,7 @@ impl Vm {
                 repr,
             } => {
                 self.op_arr_set(*arr, *idx, *val, *repr)?;
-                self.cur_pc += 1;
+                self.cursor.cur.pc += 1;
             }
             Op::ArrGetF {
                 dst,
@@ -77,7 +77,7 @@ impl Vm {
                 repr,
             } => {
                 self.op_arr_get_f(*dst, *obj, *field, *idx, *repr)?;
-                self.cur_pc += 1;
+                self.cursor.cur.pc += 1;
             }
             Op::ArrSetF {
                 obj,
@@ -87,7 +87,7 @@ impl Vm {
                 repr,
             } => {
                 self.op_arr_set_f(*obj, *field, *idx, *val, *repr)?;
-                self.cur_pc += 1;
+                self.cursor.cur.pc += 1;
             }
             Op::GetF {
                 dst,
@@ -96,7 +96,7 @@ impl Vm {
                 repr,
             } => {
                 self.op_getf(*dst, *obj, *field, *repr)?;
-                self.cur_pc += 1;
+                self.cursor.cur.pc += 1;
             }
             Op::SetF {
                 obj,
@@ -105,7 +105,7 @@ impl Vm {
                 repr,
             } => {
                 self.op_setf(*obj, *field, *val, *repr)?;
-                self.cur_pc += 1;
+                self.cursor.cur.pc += 1;
             }
             Op::MakeRecord {
                 dst,
@@ -114,7 +114,7 @@ impl Vm {
                 argc,
             } => {
                 self.op_make_record(*dst, *ty, *argv_off, *argc)?;
-                self.cur_pc += 1;
+                self.cursor.cur.pc += 1;
             }
             Op::Call {
                 func,
@@ -127,9 +127,9 @@ impl Vm {
                     // nested `vm.call` that ran out of fuel) parks here, so
                     // `resume()` re-runs the host fn instead of skipping it
                     self.call_host(*func, *argv_off, *argc, *dst)?;
-                    self.cur_pc += 1;
+                    self.cursor.cur.pc += 1;
                 } else {
-                    self.cur_pc += 1;
+                    self.cursor.cur.pc += 1;
                     self.op_call(*func, *argv_off, *argc, *dst);
                 }
             }
@@ -139,7 +139,7 @@ impl Vm {
                 argc,
                 dst,
             } => {
-                self.cur_pc += 1;
+                self.cursor.cur.pc += 1;
                 self.op_call_i(*slot, *argv_off, *argc, *dst)?;
             }
             Op::CallFn {
@@ -148,7 +148,7 @@ impl Vm {
                 argc,
                 dst,
             } => {
-                self.cur_pc += 1;
+                self.cursor.cur.pc += 1;
                 self.op_call_fn(*fval, *argv_off, *argc, *dst)?;
             }
             Op::CallNat {
@@ -159,7 +159,7 @@ impl Vm {
                 dst,
             } => {
                 self.call_nat(*nat, *recv, *argv_off, *argc, *dst)?;
-                self.cur_pc += 1;
+                self.cursor.cur.pc += 1;
             }
             Op::ArrLit {
                 dst,
@@ -168,7 +168,7 @@ impl Vm {
                 argc,
             } => {
                 self.op_arr_lit(*dst, *ty, *argv_off, *argc)?;
-                self.cur_pc += 1;
+                self.cursor.cur.pc += 1;
             }
             Op::BrTable {
                 idx,
@@ -176,19 +176,19 @@ impl Vm {
                 count,
                 default,
             } => {
-                let table = &self.prog.funcs[self.cur_func as usize].labels
+                let table = &self.prog.funcs[self.cursor.cur.func as usize].labels
                     [*table_off as usize..*table_off as usize + *count as usize];
-                let raw = self.cur_regs[*idx as usize];
+                let raw = self.cursor.cur.regs[*idx as usize];
                 // null names no member: the default arm
                 let m = if unsafe { raw.r.is_null() } {
                     u32::MAX as usize
                 } else {
                     cell_of(raw).as_enum_member().unwrap_or(u32::MAX) as usize
                 };
-                self.cur_pc = table.get(m).copied().unwrap_or(*default);
+                self.cursor.cur.pc = table.get(m).copied().unwrap_or(*default);
             }
             _ => {
-                self.cur_pc += 1;
+                self.cursor.cur.pc += 1;
                 self.step(op.clone())?;
             }
         }

@@ -311,7 +311,7 @@ macro_rules! handler_fallible {
                 HostSig::new(&[$($n::TY,)*], R::TY);
             #[allow(non_snake_case, unused_variables, unused_mut)] // the `let`s carry the type-param names (A1..A8)
             fn entry(vm: &mut Vm, slots: &[Slot], ctx: Ctx) -> Slot {
-                // SAFETY: ctx is Box<F>, owned by vm.host_keep for the
+                // SAFETY: ctx is Box<F>, owned by vm.hosts for the
                 // machine's lifetime; single thread
                 let f = unsafe { &mut *(ctx as *mut F) };
                 let mut run = || -> Result<R, Trap> {
@@ -344,7 +344,7 @@ macro_rules! handler_infallible {
                 HostSig::new(&[$($n::TY,)*], R::TY);
             #[allow(non_snake_case, unused_variables, unused_mut)] // the `let`s carry the type-param names (A1..A8)
             fn entry(vm: &mut Vm, slots: &[Slot], ctx: Ctx) -> Slot {
-                // SAFETY: as the fallible impl — Box<F> via host_keep
+                // SAFETY: as the fallible impl — Box<F> via vm.hosts
                 let f = unsafe { &mut *(ctx as *mut F) };
                 let out = {
                     // params through the unchecked fast lane (`read`) —

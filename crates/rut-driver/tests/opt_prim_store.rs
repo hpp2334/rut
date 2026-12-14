@@ -56,7 +56,6 @@ fn run_main(app_src: &str) -> i64 {
     let limits = rut_vm::interp::Limits {
         fuel: Some(50_000_000),
         heap_limit_bytes: Some(64 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     rut_vm::interp::Vm::builder()
         .program(Rc::new(prog))
@@ -461,7 +460,6 @@ fn prim_store_release_walk_skips_element_slots() {
     let limits = rut_vm::interp::Limits {
         fuel: Some(50_000_000),
         heap_limit_bytes: Some(64 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     let mut vm = rut_vm::interp::Vm::builder()
         .program(Rc::new(prog))

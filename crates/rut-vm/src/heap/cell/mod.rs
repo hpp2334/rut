@@ -84,7 +84,7 @@ pub enum CellData {
 /// One captured frame — the `RawFrame`, rut-only shape: the
 /// frame's function id and the CALL-SITE pc (the op that pushed the
 /// frame; for the innermost frame, the capture op itself).
-/// No name, no source position — capture is a raw walk of `vm.frames`
+/// No name, no source position — capture is a raw walk of `vm.cursor.frames`
 /// and symbolication pays for the lookups only when someone reads them.
 /// A `TraceBox` (the `core` trace rows' opaque payload) owns the
 /// vector; the struct cell only holds the box.

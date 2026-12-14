@@ -10,25 +10,24 @@ destruction — no JIT, no garbage-collection pass, no background threads.
 pub struct Vm {
     pub prog: Rc<Program>,        // the linked program
     heap: Heap,                   // the RC heap — refcounted, self-managed
-    frames: Vec<SavedFrame>,      // saved frames (the call stack)
-    cur_func: u32, cur_pc: u32,   // the ACTIVE frame
-    cur_regs: Vec<Slot>, cur_ret_dst: Option<Reg>,
-    fuel: Option<u64>,            // per-op budget
-    interrupt_every: u32,         // cadence field; nothing gates on it today
-    host_slots: Vec<HostSlot>,    // the host-fn dispatch row (joined from
-                                  // the HostRegistry at construction)
-    ready: VecDeque<Slot>,        // launched/parked frames to (re)drive
-    timers: BTreeMap<u64, Vec<Slot>>,  // sleep deadlines -> wake lists
-    now_ms: u64,                  // the VM's virtual clock
+    cursor: Cursor,               // the frame machine: the call stack + the ACTIVE frame
+    budget: Budget,               // fuel: the per-op countdown + the ops-spent counter
+    hosts: HostLane,              // the host-fn dispatch rows (joined from
+                                  // the HostRegistry at construction) and the trap channel
+    sched: Sched,                 // the async driving loop: ready frames, sleep
+                                  // timers, the virtual clock, the wake cell
     ...
 }
 ```
 
-A `Vm` is single-threaded by construction. Saved frames are plain
-records `{ func, pc, regs, ret_dst }`; calls push, returns pop. Register
-files are recycled through a pool, and per-function side tables
-(reference-typed register indices, per-type field layouts, baked type
-representations) keep the hot loop free of type-table lookups.
+A `Vm` is single-threaded by construction. A frame position is one
+record, `Frame { func, pc, regs, ret_dst }` — the call stack holds
+saved ones, the machine's cursor holds the active one; calls push,
+returns pop, and a nested run (a host fn calling back into rut) swaps
+the whole cursor out and back. Register files are recycled through a
+pool, and per-function side tables (reference-typed register indices,
+per-type field layouts, baked type representations) keep the hot loop
+free of type-table lookups.
 
 ## The interpreter loop
 
@@ -48,9 +47,8 @@ at the op.
   `[disposal]` contract), and frees
   ([The Rc heap and destructors](rc-heap.md)).
 - Fuel is accounted per op — one cheap tick per op, checked every op;
-  the heap budget is charged per allocation. `interrupt_every` is a
-  construct-time cadence field that today gates nothing (no interrupt
-  lane, natives never preempted).
+  the heap budget is charged per allocation. There is no interrupt lane:
+  nothing preempts a running program between fuel ticks.
 
 ## The host boundary
 
@@ -110,7 +108,6 @@ clean.
 pub struct Limits {
     pub fuel: Option<u64>,          // per-op countdown
     pub heap_limit_bytes: Option<u64>,
-    pub interrupt_every: u32,       // cadence field; nothing gates on it today
 }
 ```
 
@@ -121,11 +118,10 @@ pub struct Limits {
 - **Heap budget** is checked at every allocation; over-limit allocation
   traps `OutOfMemory` the same parkable way.
 - **Heap accounting** is live: `heap_usage()` reports current bytes,
-  `fuel_used` accumulates across resumes.
-- **No interrupt lane.** `interrupt_every` is a construct-time cadence
-  field that today gates nothing — there is no host-requested stop and no
-  preemption point. Native (host) bodies run outside the fuel budget and
-  are expected to be fast.
+  `fuel_used()` accumulates across resumes.
+- **No interrupt lane.** There is no host-requested stop and no
+  preemption point; a runaway program is bounded by fuel alone. Native
+  (host) bodies run outside the fuel budget and are expected to be fast.
 - `Vm::new_from_compiled(c)?.limits(l).build()` takes the limits
   (`.limits(..)` on the builder, or the parts a `Compiled` hands
   over); unset limits mean unbounded fuel and heap — embedders that

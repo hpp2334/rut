@@ -118,7 +118,6 @@ fn main() {
     let limits = rut_vm::interp::Limits {
         fuel: Some(250_000_000),
         heap_limit_bytes: Some(64 * 1024 * 1024),
-        interrupt_every: 1024,
     };
 
     // the installs rode the chain (the ONE world's body set —

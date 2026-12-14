@@ -82,7 +82,6 @@ fn session(fuel: u64, heap: u64) -> rut_vm::interp::Vm {
     let limits = rut_vm::interp::Limits {
         fuel: Some(fuel),
         heap_limit_bytes: Some(heap),
-        interrupt_every: 1024,
     };
     rut_vm::interp::Vm::new_from_compiled(compiled)
         .expect("compiled parts")
@@ -485,7 +484,7 @@ fn stress_8k_under_raised_budgets() {
     assert_eq!(rut_digest(&mut vm, "md5", &data), md5_hex(&data));
     assert_eq!(rut_digest(&mut vm, "sha256", &data), sha256_hex(&data));
     assert_eq!(rut_digest(&mut vm, "sha512", &data), sha512_hex(&data));
-    assert!(vm.fuel_used < 500_000_000);
+    assert!(vm.fuel_used() < 500_000_000);
 }
 
 #[test]

@@ -168,7 +168,6 @@ fn boot(
     let limits = rut_vm::interp::Limits {
         fuel: Some(4_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     let sink = Rc::new(RefCell::new(Vec::<String>::new()));
     let mut hosts = rut_vm::interp::HostRegistry::new();

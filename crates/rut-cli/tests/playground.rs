@@ -89,7 +89,6 @@ fn classics_run_clean() {
         let limits = rut_vm::interp::Limits {
             fuel: Some(5_000_000),
             heap_limit_bytes: Some(4 * 1024 * 1024),
-            interrupt_every: 1024,
         };
         // the bindings BEFORE the Vm: the compiled program
         // carries ink_host's thunks (mount = declare =

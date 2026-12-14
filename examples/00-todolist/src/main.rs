@@ -54,7 +54,6 @@ fn main() {
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(4 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     let mut vm = rut_vm::interp::Vm::new_from_compiled(compiled)
         .expect("compiled parts")
@@ -107,5 +106,5 @@ fn main() {
     let n: i32 = vm.call("len", (c.clone(), other)).unwrap();
     println!("second list #{other}: {n} todos");
 
-    println!("fuel used: {} of {:?}", vm.fuel_used, Some(1_000_000u64));
+    println!("fuel used: {} of {:?}", vm.fuel_used(), Some(1_000_000u64));
 }

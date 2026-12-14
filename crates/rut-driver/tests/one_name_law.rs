@@ -77,7 +77,6 @@ fn run_returns(src: &str) -> Result<i64, String> {
         .limits(rut_vm::interp::Limits {
             fuel: Some(1_000_000),
             heap_limit_bytes: Some(4 * 1024 * 1024),
-            interrupt_every: 1024,
         })
         .hosts(rut_vm::interp::HostRegistry::new())
         .build()
@@ -158,7 +157,6 @@ fn run_main_pkgs(pkgs: &[Pkg], entry: &str) -> i64 {
         .limits(rut_vm::interp::Limits {
             fuel: Some(2_000_000),
             heap_limit_bytes: Some(16 * 1024 * 1024),
-            interrupt_every: 1024,
         })
         .hosts(rut_vm::interp::HostRegistry::new())
         .build()

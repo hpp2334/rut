@@ -176,7 +176,6 @@ fn boot(
     let limits = rut_vm::interp::Limits {
         fuel: Some(250_000_000),
         heap_limit_bytes: Some(64 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     // the raw rgh_host rows join the compiled registry
     let hosts = &mut compiled.hosts;
@@ -878,7 +877,6 @@ fn the_one_shot_law_degrades_second_takers() {
     let limits = rut_vm::interp::Limits {
         fuel: Some(4_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     // the raw rgh_host rows join the compiled registry
     let hosts = &mut compiled.hosts;
@@ -976,13 +974,13 @@ fn the_real_tree_stays_inside_the_embedder_budget() {
     );
     assert_eq!(code, 0);
     assert_eq!(sinks.out_lines().len(), 296);
-    assert!(vm.fuel_used < 250_000_000, "fuel {}", vm.fuel_used);
+    assert!(vm.fuel_used() < 250_000_000, "fuel {}", vm.fuel_used());
     assert!(
-        vm.fuel_used < 25_000_000,
+        vm.fuel_used() < 25_000_000,
         "an order of magnitude of headroom (fuel {})",
-        vm.fuel_used
+        vm.fuel_used()
     );
-    println!("list of the real 351-entry tree: {} fuel", vm.fuel_used);
+    println!("list of the real 351-entry tree: {} fuel", vm.fuel_used());
 }
 
 // ------------------------------------------------- the live smoke ------
@@ -1003,7 +1001,6 @@ fn live_smoke_over_the_real_cdn() {
     let limits = rut_vm::interp::Limits {
         fuel: Some(250_000_000),
         heap_limit_bytes: Some(64 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     // the raw rgh_host rows join the compiled registry
     let hosts = &mut compiled.hosts;

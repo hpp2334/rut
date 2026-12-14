@@ -196,10 +196,10 @@ how the table above gets its numbers:
 println!("fill(16, seed=42), each algorithm:");
 for algo in ["insertion", "bubble", "selection", "quick", "merge"] {
     vm.call::<_, ()>("fill", (c.clone(), 16u32, 42u32)).unwrap();
-    let before = vm.fuel_used;
+    let before = vm.fuel_used();
     vm.call::<_, String>("sort", (c.clone(), algo)).unwrap();
     let sorted: bool = vm.call("is_sorted", (c.clone(),)).unwrap();
-    println!("  {algo:<9} {sorted}  fuel {:>6}  {}", vm.fuel_used - before, ser(&mut vm));
+    println!("  {algo:<9} {sorted}  fuel {:>6}  {}", vm.fuel_used() - before, ser(&mut vm));
 }
 ```
 

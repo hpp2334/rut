@@ -5,19 +5,19 @@ impl Vm {
     pub(super) fn step(&mut self, op: Op) -> Result<(), Trap> {
         macro_rules! r {
             ($i:expr) => {
-                self.cur_regs[$i as usize]
+                self.cursor.cur.regs[$i as usize]
             };
         }
         match op {
             Op::LoopHead => {}
             #[allow(unreachable_patterns)]
             Op::Pad { .. } => unreachable!("layout pin, never constructed"),
-            Op::Mov { dst, src } => self.cur_regs[dst as usize] = r!(src),
+            Op::Mov { dst, src } => self.cursor.cur.regs[dst as usize] = r!(src),
             Op::MovRef { dst, src } => {
                 let v = r!(src);
                 self.heap.retain(v);
-                let old = self.cur_regs[dst as usize];
-                self.cur_regs[dst as usize] = v;
+                let old = self.cursor.cur.regs[dst as usize];
+                self.cursor.cur.regs[dst as usize] = v;
                 self.heap.release(old);
             }
             Op::Const { dst, k } => {
@@ -28,17 +28,19 @@ impl Vm {
                 if is_ref {
                     self.heap.retain(s);
                 }
-                let old = self.cur_regs[dst as usize];
-                self.cur_regs[dst as usize] = s;
+                let old = self.cursor.cur.regs[dst as usize];
+                self.cursor.cur.regs[dst as usize] = s;
                 if is_ref {
                     self.heap.release(old);
                 }
             }
-            Op::ConstRaw { dst, bits } => self.cur_regs[dst as usize] = Slot { i: bits as i64 },
+            Op::ConstRaw { dst, bits } => {
+                self.cursor.cur.regs[dst as usize] = Slot { i: bits as i64 }
+            }
 
             Op::Not { dst, a } => {
                 let v = !r!(a).as_bool();
-                self.cur_regs[dst as usize] = Slot::bool(v);
+                self.cursor.cur.regs[dst as usize] = Slot::bool(v);
             }
             // threaded scalar ops are handled by rut-vm-threaded; they never
             // reach this match
@@ -56,119 +58,121 @@ impl Vm {
             // remaining scalar ops run here (the `T_SLOW` path)
             Op::MulI { prim, dst, a, b } => {
                 let v = self.arith_int::<{ IOP_MUL }, false>(prim, r!(a), r!(b))?;
-                self.cur_regs[dst as usize] = v;
+                self.cursor.cur.regs[dst as usize] = v;
             }
             Op::DivI { prim, dst, a, b } => {
                 let v = self.arith_int::<{ IOP_DIV }, false>(prim, r!(a), r!(b))?;
-                self.cur_regs[dst as usize] = v;
+                self.cursor.cur.regs[dst as usize] = v;
             }
             Op::ModI { prim, dst, a, b } => {
                 let v = self.arith_int::<{ IOP_MOD }, false>(prim, r!(a), r!(b))?;
-                self.cur_regs[dst as usize] = v;
+                self.cursor.cur.regs[dst as usize] = v;
             }
             Op::AndI { prim, dst, a, b } => {
                 let v = self.bitop_int::<{ BOP_AND }>(prim, r!(a), r!(b))?;
-                self.cur_regs[dst as usize] = v;
+                self.cursor.cur.regs[dst as usize] = v;
             }
             Op::OrI { prim, dst, a, b } => {
                 let v = self.bitop_int::<{ BOP_OR }>(prim, r!(a), r!(b))?;
-                self.cur_regs[dst as usize] = v;
+                self.cursor.cur.regs[dst as usize] = v;
             }
             Op::XorI { prim, dst, a, b } => {
                 let v = self.bitop_int::<{ BOP_XOR }>(prim, r!(a), r!(b))?;
-                self.cur_regs[dst as usize] = v;
+                self.cursor.cur.regs[dst as usize] = v;
             }
             Op::ShlI { prim, dst, a, b } => {
                 let v = self.bitop_int::<{ BOP_SHL }>(prim, r!(a), r!(b))?;
-                self.cur_regs[dst as usize] = v;
+                self.cursor.cur.regs[dst as usize] = v;
             }
             Op::ShrI { prim, dst, a, b } => {
                 let v = self.bitop_int::<{ BOP_SHR }>(prim, r!(a), r!(b))?;
-                self.cur_regs[dst as usize] = v;
+                self.cursor.cur.regs[dst as usize] = v;
             }
             Op::WrapShlI { prim, dst, a, b } => {
                 let v = self.bitop_int::<{ BOP_WRAPSHL }>(prim, r!(a), r!(b))?;
-                self.cur_regs[dst as usize] = v;
+                self.cursor.cur.regs[dst as usize] = v;
             }
             Op::EqI { prim, dst, a, b } => {
                 let v = self.cmp_int::<{ COP_EQ }>(prim, r!(a), r!(b));
-                self.cur_regs[dst as usize] = Slot::bool(v);
+                self.cursor.cur.regs[dst as usize] = Slot::bool(v);
             }
             Op::NeI { prim, dst, a, b } => {
                 let v = self.cmp_int::<{ COP_NE }>(prim, r!(a), r!(b));
-                self.cur_regs[dst as usize] = Slot::bool(v);
+                self.cursor.cur.regs[dst as usize] = Slot::bool(v);
             }
             Op::GtI { prim, dst, a, b } => {
                 let v = self.cmp_int::<{ COP_GT }>(prim, r!(a), r!(b));
-                self.cur_regs[dst as usize] = Slot::bool(v);
+                self.cursor.cur.regs[dst as usize] = Slot::bool(v);
             }
             Op::LeI { prim, dst, a, b } => {
                 let v = self.cmp_int::<{ COP_LE }>(prim, r!(a), r!(b));
-                self.cur_regs[dst as usize] = Slot::bool(v);
+                self.cursor.cur.regs[dst as usize] = Slot::bool(v);
             }
             Op::GeI { prim, dst, a, b } => {
                 let v = self.cmp_int::<{ COP_GE }>(prim, r!(a), r!(b));
-                self.cur_regs[dst as usize] = Slot::bool(v);
+                self.cursor.cur.regs[dst as usize] = Slot::bool(v);
             }
             Op::NegI { prim, dst, a } => {
                 let v = self.neg_int(prim, r!(a))?;
-                self.cur_regs[dst as usize] = v;
+                self.cursor.cur.regs[dst as usize] = v;
             }
             Op::DivF { prim, dst, a, b } => {
-                self.cur_regs[dst as usize] = self.arith_float::<{ FOP_DIV }>(prim, r!(a), r!(b));
+                self.cursor.cur.regs[dst as usize] =
+                    self.arith_float::<{ FOP_DIV }>(prim, r!(a), r!(b));
             }
             Op::ModF { prim, dst, a, b } => {
-                self.cur_regs[dst as usize] = self.arith_float::<{ FOP_MOD }>(prim, r!(a), r!(b));
+                self.cursor.cur.regs[dst as usize] =
+                    self.arith_float::<{ FOP_MOD }>(prim, r!(a), r!(b));
             }
             Op::NegF { prim, dst, a } => {
-                self.cur_regs[dst as usize] = self.neg_float(prim, r!(a));
+                self.cursor.cur.regs[dst as usize] = self.neg_float(prim, r!(a));
             }
             Op::EqF { dst, a, b } => {
                 let v = self.cmp_float::<{ COP_EQ }>(r!(a), r!(b));
-                self.cur_regs[dst as usize] = Slot::bool(v);
+                self.cursor.cur.regs[dst as usize] = Slot::bool(v);
             }
             Op::LtF { dst, a, b } => {
                 let v = self.cmp_float::<{ COP_LT }>(r!(a), r!(b));
-                self.cur_regs[dst as usize] = Slot::bool(v);
+                self.cursor.cur.regs[dst as usize] = Slot::bool(v);
             }
             Op::NeF { dst, a, b } => {
                 let v = self.cmp_float::<{ COP_NE }>(r!(a), r!(b));
-                self.cur_regs[dst as usize] = Slot::bool(v);
+                self.cursor.cur.regs[dst as usize] = Slot::bool(v);
             }
             Op::GtF { dst, a, b } => {
                 let v = self.cmp_float::<{ COP_GT }>(r!(a), r!(b));
-                self.cur_regs[dst as usize] = Slot::bool(v);
+                self.cursor.cur.regs[dst as usize] = Slot::bool(v);
             }
             Op::LeF { dst, a, b } => {
                 let v = self.cmp_float::<{ COP_LE }>(r!(a), r!(b));
-                self.cur_regs[dst as usize] = Slot::bool(v);
+                self.cursor.cur.regs[dst as usize] = Slot::bool(v);
             }
             Op::GeF { dst, a, b } => {
                 let v = self.cmp_float::<{ COP_GE }>(r!(a), r!(b));
-                self.cur_regs[dst as usize] = Slot::bool(v);
+                self.cursor.cur.regs[dst as usize] = Slot::bool(v);
             }
             Op::StrCmp { eq, dst, a, b } => {
                 // UTF-8 byte equality IS string equality
                 let sa = cell_of(r!(a)).as_bytes();
                 let sb = cell_of(r!(b)).as_bytes();
-                self.cur_regs[dst as usize] = Slot::bool((sa == sb) == eq);
+                self.cursor.cur.regs[dst as usize] = Slot::bool((sa == sb) == eq);
             }
             Op::ArrayCmp { eq, dst, a, b } => {
                 let same = cell_of(r!(a)).array_eq(cell_of(r!(b)));
-                self.cur_regs[dst as usize] = Slot::bool(same == eq);
+                self.cursor.cur.regs[dst as usize] = Slot::bool(same == eq);
             }
             Op::RefEq { eq, dst, a, b } => {
                 let v = Slot::same_ref(r!(a), r!(b)) == eq;
-                self.cur_regs[dst as usize] = Slot::bool(v);
+                self.cursor.cur.regs[dst as usize] = Slot::bool(v);
             }
 
-            Op::Jmp { target } => self.cur_pc = target,
+            Op::Jmp { target } => self.cursor.cur.pc = target,
             Op::Br {
                 cond,
                 then_t,
                 else_t,
             } => {
-                self.cur_pc = if r!(cond).as_bool() { then_t } else { else_t };
+                self.cursor.cur.pc = if r!(cond).as_bool() { then_t } else { else_t };
             }
             Op::BrTable {
                 idx,
@@ -177,7 +181,7 @@ impl Vm {
                 default,
             } => {
                 let prog = Rc::clone(&self.prog);
-                let table = &prog.funcs[self.cur_func as usize].labels
+                let table = &prog.funcs[self.cursor.cur.func as usize].labels
                     [table_off as usize..table_off as usize + count as usize];
                 let raw = r!(idx);
                 // a null slot names no member: the dispatch falls to the
@@ -188,7 +192,7 @@ impl Vm {
                 } else {
                     cell_of(raw).as_enum_member().unwrap_or(u32::MAX) as usize
                 };
-                self.cur_pc = table.get(m).copied().unwrap_or(default);
+                self.cursor.cur.pc = table.get(m).copied().unwrap_or(default);
             }
 
             Op::Call {
@@ -226,8 +230,8 @@ impl Vm {
                     _ => 0,
                 };
                 let c = self.heap.alloc_record_zeroed(ty, n)?;
-                let old = self.cur_regs[dst as usize];
-                self.cur_regs[dst as usize] = c;
+                let old = self.cursor.cur.regs[dst as usize];
+                self.cursor.cur.regs[dst as usize] = c;
                 self.heap.release(old);
             }
             Op::MakeRecord {
@@ -250,8 +254,8 @@ impl Vm {
             } => self.op_setf(obj, field, val, repr)?,
             Op::Own { dst, src, ty } => {
                 let v = self.heap.own(r!(src), ty, &self.prog.types)?;
-                let old = self.cur_regs[dst as usize];
-                self.cur_regs[dst as usize] = v;
+                let old = self.cursor.cur.regs[dst as usize];
+                self.cursor.cur.regs[dst as usize] = v;
                 if self.is_ref(ty) {
                     self.heap.release(old);
                 }
@@ -275,8 +279,8 @@ impl Vm {
                     default_slot_repr(repr),
                     &self.prog.types,
                 )?;
-                let old = self.cur_regs[dst as usize];
-                self.cur_regs[dst as usize] = c;
+                let old = self.cursor.cur.regs[dst as usize];
+                self.cursor.cur.regs[dst as usize] = c;
                 self.heap.release(old);
             }
             Op::ArrLit {
@@ -320,8 +324,8 @@ impl Vm {
                 // frame teardown over-releases and frees the "immortal"
                 // cell while the singleton map still points at it
                 self.heap.retain(c);
-                let old = self.cur_regs[dst as usize];
-                self.cur_regs[dst as usize] = c;
+                let old = self.cursor.cur.regs[dst as usize];
+                self.cursor.cur.regs[dst as usize] = c;
                 self.heap.release(old);
             }
             Op::TidOf { dst, obj } => {
@@ -329,7 +333,7 @@ impl Vm {
                 // report the sentinel so `downcast<T>` compares false for
                 // every T and yields None — never a trap
                 let ty = self.tid_ty(r!(obj));
-                self.cur_regs[dst as usize] = Slot::int(ty.as_bits() as i64);
+                self.cursor.cur.regs[dst as usize] = Slot::int(ty.as_bits() as i64);
             }
             Op::Unbox { dst, box_, ty } => {
                 let b = r!(box_);
@@ -361,8 +365,8 @@ impl Vm {
                     self.heap.retain(v);
                 }
                 let c = self.heap.alloc_opaque(v, ty)?;
-                let old = self.cur_regs[dst as usize];
-                self.cur_regs[dst as usize] = c;
+                let old = self.cursor.cur.regs[dst as usize];
+                self.cursor.cur.regs[dst as usize] = c;
                 self.heap.release(old);
             }
 
@@ -388,8 +392,8 @@ impl Vm {
                     }
                 }
                 let c = self.heap.alloc_closure(func, caps)?;
-                let old = self.cur_regs[dst as usize];
-                self.cur_regs[dst as usize] = c;
+                let old = self.cursor.cur.regs[dst as usize];
+                self.cursor.cur.regs[dst as usize] = c;
                 self.heap.release(old);
             }
 
@@ -399,7 +403,7 @@ impl Vm {
             }
             Op::Conv { dst, src, from, to } => {
                 let v = self.convert(r!(src), from, to)?;
-                self.cur_regs[dst as usize] = v;
+                self.cursor.cur.regs[dst as usize] = v;
             }
             Op::StrCodeAt { dst, s, idx } => {
                 let str_cell = cell_of(r!(s));
@@ -431,7 +435,7 @@ impl Vm {
                 };
                 // the u32 codepoint, straight into the slot (the char
                 // exorcism: no char intermediate ever leaves this op)
-                self.cur_regs[dst as usize] = Slot::int(c as u32 as i64);
+                self.cursor.cur.regs[dst as usize] = Slot::int(c as u32 as i64);
             }
         }
         Ok(())

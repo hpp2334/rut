@@ -64,7 +64,6 @@ fn vm_at(dir: &str) -> Vm {
     let limits = rut_vm::interp::Limits {
         fuel: Some(400_000_000),
         heap_limit_bytes: Some(256 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     rut_vm::interp::Vm::builder()
         .program(Rc::new(flat))

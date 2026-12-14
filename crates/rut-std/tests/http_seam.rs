@@ -537,7 +537,6 @@ fn boot_src(
     let limits = rut_vm::interp::Limits {
         fuel: Some(4_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     let vm = rut_vm::interp::Vm::builder()
         .program(Rc::new(prog))

@@ -69,7 +69,6 @@ if !compiled.graph.diags.is_empty() { /* render and exit */ }
 let limits = rut_vm::interp::Limits {
     fuel: Some(1_000_000),
     heap_limit_bytes: Some(64 * 1024 * 1024),
-    interrupt_every: 1024,       // construct-time; nothing gates on it today
 };
 let mut vm = rut_vm::interp::Vm::new_from_compiled(compiled)?
     .limits(limits)              // the budget is the caller's, not the run's
@@ -349,7 +348,7 @@ lives in `rut-native`.
 | `vm.next_deadline() -> Option<u64>` | the earliest timer deadline, if any |
 | `vm.set_now(t_ms)` | advance the virtual clock |
 | `vm.pending_tasks() -> usize` | unfinished async work |
-| `vm.fuel_used` / `vm.heap_usage()` | budget meters |
+| `vm.fuel_used()` / `vm.heap_usage()` | budget meters |
 | `vm.alloc_opaque_str(s)` | mint an `opaque` box over host-built text (the logger's named logger) |
 
 ### The embedder's driving contract
@@ -390,7 +389,6 @@ tests ([resource limits](resource-limits.md)).
 pub struct Limits {
     pub fuel: Option<u64>,          // ops per turn; None = unlimited
     pub heap_limit_bytes: Option<u64>,
-    pub interrupt_every: u32,       // construct-time cadence; nothing gates on it today
 }
 ```
 

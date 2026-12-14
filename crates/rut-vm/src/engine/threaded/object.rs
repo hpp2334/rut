@@ -126,7 +126,7 @@ impl Vm {
             unreachable_op!("op_brtable: unexpected op")
         };
         let prog = Rc::clone(&self.prog);
-        let table = &prog.funcs[self.cur_func as usize].labels
+        let table = &prog.funcs[self.cursor.cur.func as usize].labels
             [*table_off as usize..*table_off as usize + *count as usize];
         let raw = unsafe { *regs.add(*idx as usize) };
         // null names no member: the default arm

@@ -479,6 +479,5 @@ pub fn limits() -> rut_vm::interp::Limits {
         // resource guard that matters is memory, not instructions.
         fuel: None,
         heap_limit_bytes: Some(4 * 1024 * 1024),
-        interrupt_every: 1024,
     }
 }

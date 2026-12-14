@@ -85,7 +85,6 @@ fn setup_with(src: &str, extra_pkgs: &[rut_driver::Pkg]) -> (Vm, Rc<RefCell<Vec<
     let limits = Limits {
         fuel: Some(4_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     let vm = Vm::builder()
         .program(Rc::new(flat))

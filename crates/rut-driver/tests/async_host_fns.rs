@@ -218,7 +218,6 @@ fn setup(src: &str) -> (Vm, Rc<RefCell<Vec<String>>>, Rc<Fixture>) {
     let limits = Limits {
         fuel: Some(4_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     let vm = Vm::builder()
         .program(Rc::new(flat))
@@ -692,7 +691,6 @@ offer fn main() -> nil {
     let limits = Limits {
         fuel: Some(4_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     let mut vm = Vm::builder()
         .program(Rc::new(flat))
@@ -802,7 +800,6 @@ fn threaded_session(app: &str) -> (Vm, Rc<RefCell<Vec<String>>>) {
     let limits = Limits {
         fuel: Some(4_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     let vm = Vm::builder()
         .program(Rc::new(flat))

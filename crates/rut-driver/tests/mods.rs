@@ -91,7 +91,6 @@ fn run_main(program: rut_driver::Bundle) -> i64 {
         .limits(rut_vm::interp::Limits {
             fuel: Some(2_000_000),
             heap_limit_bytes: Some(16 * 1024 * 1024),
-            interrupt_every: 1024,
         })
         .hosts(rut_vm::interp::HostRegistry::new())
         .build()
@@ -828,7 +827,6 @@ fn run_main_pkgs(pkgs: &[rut_driver::Pkg], entry: &str) -> i64 {
         .limits(rut_vm::interp::Limits {
             fuel: Some(2_000_000),
             heap_limit_bytes: Some(16 * 1024 * 1024),
-            interrupt_every: 1024,
         })
         .hosts(rut_vm::interp::HostRegistry::new())
         .build()
@@ -1847,7 +1845,6 @@ fn member_visibility_fields_cross_package_runs() {
             .limits(rut_vm::interp::Limits {
                 fuel: Some(2_000_000),
                 heap_limit_bytes: Some(16 * 1024 * 1024),
-                interrupt_every: 1024,
             })
             .hosts(rut_vm::interp::HostRegistry::new())
             .build()

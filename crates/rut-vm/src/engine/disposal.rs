@@ -94,11 +94,11 @@ impl Vm {
                 self.heap.retain(s);
             }
         }
-        let was_running = self.running;
-        self.running = false;
-        self.enter(fid, regs, None);
-        let r = self.run_loop();
-        self.running = was_running;
+        debug_assert!(
+            !self.cursor.running,
+            "the disposal drain runs on an idle machine"
+        );
+        let r = self.run_idle(fid, regs);
         // the dispose body's root answer is discarded; a ref answer's
         // pending reference is the caller's to release
         r.map(|answer| self.discard_root_ret(answer))

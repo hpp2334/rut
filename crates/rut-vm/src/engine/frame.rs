@@ -1,5 +1,6 @@
-//! The frame machine: the saved-frame stack, the swappable interpreter
-//! cursor, the register-file pool, entry, and the one `Ret` body.
+//! The frame machine: the one `Frame` shape, the `Cursor` it lives in,
+//! the register-file pool, entry, the two run doors, and the one `Ret`
+//! body.
 //!
 //! `do_ret` releases the returning frame's reference-typed registers (the
 //! destructors), transfers the pending root reference once, and either
@@ -7,24 +8,24 @@
 
 use super::*;
 
-pub(super) struct SavedFrame {
+/// One frame position — the only shape a frame takes. A saved frame on
+/// the call stack and the active frame are both this record.
+#[derive(Default)]
+pub(super) struct Frame {
     pub(super) func: u32,
     pub(super) pc: u32,
     pub(super) regs: Vec<Slot>,
     pub(super) ret_dst: Option<Reg>,
 }
 
-/// The full interpreter cursor, swappable for a re-entrant `vm.call`
-/// (a host fn may call back into rut). The outer frame's
-/// registers and frame stack are stashed while the nested call runs on a
-/// fresh stack; both Ok and Trap restore the outer cursor exactly, so a
-/// propagated nested trap leaves the outer frame resumable.
-pub(super) struct InterpCursor {
-    pub(super) frames: Vec<SavedFrame>,
-    pub(super) func: u32,
-    pub(super) pc: u32,
-    pub(super) regs: Vec<Slot>,
-    pub(super) ret_dst: Option<Reg>,
+/// The frame machine's whole state, in one value: the saved frames, the
+/// active frame, and whether one is active. A nested run stashes all of
+/// it with `mem::take` and puts all of it back.
+#[derive(Default)]
+pub(super) struct Cursor {
+    pub(super) frames: Vec<Frame>,
+    pub(super) cur: Frame,
+    pub(super) running: bool,
 }
 
 impl Vm {
@@ -51,26 +52,25 @@ impl Vm {
 
     pub(super) fn enter(&mut self, func: u32, regs: Vec<Slot>, ret_dst: Option<Reg>) {
         // save current frame if there is one
-        if self.running {
-            self.frames.push(SavedFrame {
-                func: self.cur_func,
-                pc: self.cur_pc,
-                regs: std::mem::take(&mut self.cur_regs),
-                ret_dst: self.cur_ret_dst,
-            });
+        if self.cursor.running {
+            self.cursor
+                .frames
+                .push(std::mem::take(&mut self.cursor.cur));
         }
-        self.cur_func = func;
-        self.cur_pc = 0;
-        self.cur_regs = regs;
-        self.cur_ret_dst = ret_dst;
-        self.running = true;
+        self.cursor.cur = Frame {
+            func,
+            pc: 0,
+            regs,
+            ret_dst,
+        };
+        self.cursor.running = true;
     }
 
     /// Execute `Ret`: returns the root answer if this was the root frame.
     pub(super) fn do_ret(&mut self, val: Slot) -> Option<RootRet> {
-        let ret_ty = self.prog.funcs[self.cur_func as usize].ret;
-        let func = self.cur_func;
-        let dst = self.cur_ret_dst;
+        let ret_ty = self.prog.funcs[self.cursor.cur.func as usize].ret;
+        let func = self.cursor.cur.func;
+        let dst = self.cursor.cur.ret_dst;
         let is_ref = self.is_ref(ret_ty);
         // retain ONCE for the pending transfer to the caller — the frame
         // release below drops the callee register's own reference
@@ -78,21 +78,18 @@ impl Vm {
             self.heap.retain(val);
         }
         // release the active frame's registers (destructors)
-        let regs = std::mem::take(&mut self.cur_regs);
+        let regs = std::mem::take(&mut self.cursor.cur.regs);
         for &i in &self.image.ref_regs[func as usize] {
             self.heap.release(regs[i as usize]);
         }
         self.put_regs(regs);
-        match self.frames.pop() {
+        match self.cursor.frames.pop() {
             Some(f) => {
-                self.cur_func = f.func;
-                self.cur_pc = f.pc;
-                self.cur_regs = f.regs;
-                self.cur_ret_dst = f.ret_dst;
+                self.cursor.cur = f;
                 if let Some(d) = dst {
                     // the dst register takes ownership of the pending ref
-                    let old = self.cur_regs[d as usize];
-                    self.cur_regs[d as usize] = val;
+                    let old = self.cursor.cur.regs[d as usize];
+                    self.cursor.cur.regs[d as usize] = val;
                     let dty = self.regs_ty(d);
                     if self.is_ref(dty) {
                         self.heap.release(old);
@@ -104,15 +101,7 @@ impl Vm {
                 None
             }
             None => {
-                self.running = false;
-                // the dispatch lane's raw capture: the ret slot
-                // transfers as-is (the pending reference rides with
-                // it — never released here), and the caller reads it
-                // through `root_ret_slot`
-                if self.root_ret_raw {
-                    self.root_ret_slot = Some(val);
-                    return Some(RootRet::Captured);
-                }
+                self.cursor.running = false;
                 // the caller owns the pending reference (the caller-
                 // release law): decode nothing here
                 Some(RootRet::Value {
@@ -121,5 +110,35 @@ impl Vm {
                 })
             }
         }
+    }
+
+    /// Enter and run to the root `Ret` — on an IDLE machine only (the
+    /// caller's guarantee: `cursor.running` is false).
+    pub(super) fn run_idle(&mut self, func: u32, regs: Vec<Slot>) -> Result<RootRet, Trap> {
+        self.enter(func, regs, None);
+        self.run_loop()
+    }
+
+    /// The one nested-entry door: run `func` to its root `Ret` on a clean
+    /// frame stack. A running machine hands its whole cursor over and gets
+    /// it back whether the callee returns or traps — a propagated nested
+    /// trap keeps the outer frame resumable (resuming re-runs the host fn
+    /// from its op). Queued `dispose` calls drain before the restore. The
+    /// answer follows `RootRet`: a ref answer's pending reference is the
+    /// caller's.
+    pub(super) fn run_to_root(&mut self, func: u32, regs: Vec<Slot>) -> Result<RootRet, Trap> {
+        if !self.cursor.running {
+            let r = self.run_idle(func, regs);
+            return self.drain_disposal(r);
+        }
+        let outer = std::mem::take(&mut self.cursor);
+        let r = self.run_idle(func, regs);
+        let r = self.drain_disposal(r);
+        self.cursor = outer;
+        r
+    }
+
+    pub fn is_running(&self) -> bool {
+        self.cursor.running
     }
 }

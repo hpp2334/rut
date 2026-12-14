@@ -129,7 +129,6 @@ fn setup_bundle(program: rut_driver::Bundle) -> (Vm, std::rc::Rc<std::cell::RefC
     let limits = Limits {
         fuel: Some(8_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     let vm = Vm::builder()
         .program(std::rc::Rc::new(flat))

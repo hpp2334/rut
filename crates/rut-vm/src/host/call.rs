@@ -47,8 +47,7 @@ impl Vm {
             })?);
         }
         let RootRet::Value { slot, .. } = self.call_slot(offer, &slots)? else {
-            // only `call_fid_ret_slot` sets the capture lane
-            unreachable!("the typed call lane never captures its root ret")
+            unreachable!("a call that entered a frame answers its root slot")
         };
         let out = R::from_slot(self, slot, ty)?;
         if self.is_ref(ty) {
@@ -62,8 +61,7 @@ impl Vm {
     /// pending reference is released after the decode.
     pub fn resume<R: Ret>(&mut self) -> Result<R, Trap> {
         let RootRet::Value { slot, ty } = self.resume_slot()? else {
-            // the resume lane never captures its root ret
-            unreachable!("the typed resume lane never captures its root ret")
+            unreachable!("a resume of a running frame answers its root slot")
         };
         let out = R::from_slot(self, slot, ty)?;
         if self.is_ref(ty) {

@@ -69,7 +69,6 @@ fn setup(src: &str) -> (Vm, Rc<RefCell<Vec<String>>>) {
     let limits = Limits {
         fuel: Some(4_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     let vm = Vm::builder()
         .program(Rc::new(flat))
@@ -573,9 +572,9 @@ offer fn main() -> nil {
 "#;
     let (mut vm, sink) = setup(src);
     vm.call::<_, ()>("main", ()).expect("main");
-    let before = vm.fuel_used;
+    let before = vm.fuel_used();
     vm.run_ready().expect("the drive");
-    let after = vm.fuel_used;
+    let after = vm.fuel_used();
     assert!(
         after > before,
         "a drive step charges fuel: {before} -> {after}"
@@ -735,7 +734,6 @@ offer fn main() -> nil {
     let limits = Limits {
         fuel: Some(4_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     let mut vm = Vm::builder()
         .program(Rc::new(flat))

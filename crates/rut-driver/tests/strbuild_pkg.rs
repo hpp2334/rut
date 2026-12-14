@@ -67,7 +67,6 @@ fn vm_with_heap(heap_limit_bytes: u64) -> Vm {
     let limits = Limits {
         fuel: Some(50_000_000),
         heap_limit_bytes: Some(heap_limit_bytes),
-        interrupt_every: 1024,
     };
     // the builder's bodies (the host strbuild pkg): the fixture's
     // closure declares the `strbuild_host` rows through the pkg's own dep

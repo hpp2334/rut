@@ -101,7 +101,6 @@ fn run_graph(g: &rut_compiler::GraphOutput) -> Result<i64, String> {
     let limits = Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(4 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     let mut vm = Vm::builder()
         .program(std::rc::Rc::new(prog))

@@ -59,7 +59,6 @@ fn run(src: &str) -> Result<Vec<String>, String> {
     let limits = Limits {
         fuel: Some(10_000_000),
         heap_limit_bytes: Some(8 << 20),
-        interrupt_every: 1024,
     };
     let mut vm = Vm::builder()
         .program(Rc::new(prog))

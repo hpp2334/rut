@@ -35,7 +35,6 @@ fn make_vm(src: &str) -> rut_vm::interp::Vm {
     let limits = rut_vm::interp::Limits {
         fuel: Some(50_000_000),
         heap_limit_bytes: Some(64 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     rut_vm::interp::Vm::builder()
         .program(Rc::new(prog))
@@ -255,7 +254,6 @@ fn run_logged(src: &str) -> (rut_vm::interp::Vm, Vec<String>) {
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     let mut vm = rut_vm::interp::Vm::builder()
         .program(Rc::new(prog))

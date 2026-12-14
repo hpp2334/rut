@@ -134,7 +134,6 @@ fn run(program: rut_driver::Bundle) -> i32 {
         .limits(rut_vm::interp::Limits {
             fuel: Some(2_000_000),
             heap_limit_bytes: Some(16 * 1024 * 1024),
-            interrupt_every: 1024,
         })
         .hosts(rut_vm::interp::HostRegistry::new())
         .build()

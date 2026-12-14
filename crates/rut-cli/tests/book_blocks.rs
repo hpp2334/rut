@@ -180,7 +180,6 @@ fn book_blocks_compile_and_run() {
             let limits = rut_vm::interp::Limits {
                 fuel: Some(5_000_000),
                 heap_limit_bytes: Some(4 * 1024 * 1024),
-                interrupt_every: 1024,
             };
             // the bindings BEFORE the Vm: the same set the wasm
             // host's RutEngine::run installs — the buttons' answers are the truth

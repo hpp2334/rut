@@ -88,7 +88,6 @@ fn vm_with_surface(pkg_dir: &str) -> Vm {
     let limits = rut_vm::interp::Limits {
         fuel: Some(20_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     let mut hosts = rut_vm::interp::HostRegistry::new();
     hosts.install_host_pkg(&ctx, rut_std::bench_cross::pkg());

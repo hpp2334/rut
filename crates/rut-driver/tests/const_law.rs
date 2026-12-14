@@ -105,7 +105,6 @@ fn run_lines(src: &str) -> Vec<String> {
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(4 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     let mut vm = rut_vm::interp::Vm::builder()
         .program(Rc::new(prog))
@@ -555,7 +554,6 @@ fn async_setup(src: &str) -> (rut_vm::interp::Vm, Rc<RefCell<Vec<String>>>) {
     let limits = rut_vm::interp::Limits {
         fuel: Some(4_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     let vm = rut_vm::interp::Vm::builder()
         .program(Rc::new(flat))

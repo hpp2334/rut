@@ -227,7 +227,6 @@ fn main() {
     let limits = Limits {
         fuel: args.fuel,
         heap_limit_bytes: args.heap_bytes,
-        interrupt_every: 1024,
     };
     let prog = Rc::new(prog);
     let mut exec_ms: Vec<f64> = Vec::with_capacity(args.iters);
@@ -276,7 +275,7 @@ fn main() {
         let t = Instant::now();
         let res = vm.call::<_, ()>("main", ());
         exec_ms.push(t.elapsed().as_secs_f64() * 1e3);
-        fuel = fuel.max(vm.fuel_used);
+        fuel = fuel.max(vm.fuel_used());
         heap_peak_bytes = heap_peak_bytes.max(vm.heap_peak());
         if let Err(trap) = res {
             trapped = Some(format!("{}: {}", trap.name(), trap.msg));

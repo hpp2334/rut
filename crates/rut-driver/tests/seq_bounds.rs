@@ -40,7 +40,6 @@ fn make_vm_with_fuel(src: &str, fuel: u64) -> rut_vm::interp::Vm {
     let limits = rut_vm::interp::Limits {
         fuel: Some(fuel),
         heap_limit_bytes: Some(64 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(prog))

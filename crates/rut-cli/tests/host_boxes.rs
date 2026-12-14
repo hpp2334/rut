@@ -106,7 +106,6 @@ fn session(dropped: &Rc<Cell<bool>>) -> rut_vm::interp::Vm {
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(4 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     // bindings BEFORE the Vm: install + contract + boot
     let mut hosts = rut_vm::interp::HostRegistry::new();
@@ -309,7 +308,6 @@ offer fn churn(n: i64) -> nil {
     let limits = rut_vm::interp::Limits {
         fuel: Some(10_000_000),
         heap_limit_bytes: Some(8 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     let mut hosts0 = rut_vm::interp::HostRegistry::new();
     hosts0.install_host_pkg(&ctx, rut_std::logger::pkg(|_msg| {}));

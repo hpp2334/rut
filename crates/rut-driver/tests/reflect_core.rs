@@ -43,7 +43,6 @@ fn vm_for(src: &str) -> rut_vm::interp::Vm {
     let limits = rut_vm::interp::Limits {
         fuel: Some(4_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(prog))
@@ -92,7 +91,6 @@ fn probe_world(root_src: &str, dep_src: &str, offer: &str) -> String {
     let limits = rut_vm::interp::Limits {
         fuel: Some(4_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(prog))

@@ -100,7 +100,6 @@ fn setup(src: &str) -> (Vm, std::rc::Rc<std::cell::RefCell<Vec<String>>>) {
     let limits = Limits {
         fuel: Some(8_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     let vm = Vm::builder()
         .program(std::rc::Rc::new(flat))

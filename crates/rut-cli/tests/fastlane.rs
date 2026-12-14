@@ -104,7 +104,6 @@ fn vm_with_surface(kept_str: Rc<RefCell<String>>) -> Vm {
     let limits = rut_vm::interp::Limits {
         fuel: Some(20_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     let mut hosts = rut_vm::interp::HostRegistry::new();
     install_fastlane(&mut hosts, kept_str);

@@ -110,7 +110,7 @@ impl VmBuilder {
         self
     }
 
-    /// Fuel/heap/interrupt budgets. Unset ⇒ uncapped.
+    /// Fuel/heap budgets. Unset ⇒ uncapped.
     pub fn limits(mut self, limits: Limits) -> Self {
         self.limits = Some(limits);
         self

@@ -67,7 +67,7 @@ Flags and defaults:
 | `--offer <fn>` | name the `offer fn` to run. Without the flag: exactly one `offer fn` runs the program; several refuse to guess (exit 1, naming the set); none reports `no `offer fn` — nothing to run` — a library shape compiles clean, the designation is where the run stops. A named fn that is not an offer fn is a loud error |
 | `--fuel N` | cap the op budget per turn. Fuel is opt-in: without the flag the run is uncapped; a missing or unparsable value is a loud error (exit 2) — no silent default |
 | heap limit | fixed at 64 MiB, charged at every heap allocation |
-| interrupts | no interrupt lane: `interrupt_every` is construct-time config that gates nothing today — a runaway program is bounded by the opt-in fuel budget (the per-op tick), never preempted |
+| interrupts | no interrupt lane and no interrupt knob: a runaway program is bounded by the opt-in fuel budget (the per-op tick), never preempted |
 
 Bodies bound by `run` (each rides the chain as a `.host(..)` binding):
 

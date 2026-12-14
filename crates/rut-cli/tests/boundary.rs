@@ -67,7 +67,6 @@ fn offer_vm(src: &str) -> rut_vm::interp::Vm {
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(4 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     // the bindings, BEFORE the Vm — offer = declare, the install rides
     // the chain's registry

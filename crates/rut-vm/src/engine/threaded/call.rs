@@ -29,11 +29,11 @@ impl Vm {
             // call-frame trim there lands here too (crossing-fastpath
             // phase 2: the Rc::clone borrow split and the write-back
             // `type_repr` lookup both live below that call).
-            self.cur_pc = pc;
+            self.cursor.cur.pc = pc;
             self.call_host(*func, *argv_off, *argc, *dst)?;
             Ok(Flow::Next(pc + 1))
         } else {
-            self.cur_pc = pc + 1;
+            self.cursor.cur.pc = pc + 1;
             self.op_call(*func, *argv_off, *argc, *dst);
             Ok(Flow::Redispatch)
         }
@@ -54,7 +54,7 @@ impl Vm {
         else {
             unreachable_op!("op_call_i: unexpected op")
         };
-        self.cur_pc = pc + 1;
+        self.cursor.cur.pc = pc + 1;
         self.op_call_i(*slot, *argv_off, *argc, *dst)?;
         Ok(Flow::Redispatch)
     }
@@ -74,7 +74,7 @@ impl Vm {
         else {
             unreachable_op!("op_call_fn: unexpected op")
         };
-        self.cur_pc = pc + 1;
+        self.cursor.cur.pc = pc + 1;
         self.op_call_fn(*fval, *argv_off, *argc, *dst)?;
         Ok(Flow::Redispatch)
     }
@@ -95,10 +95,10 @@ impl Vm {
         else {
             unreachable_op!("op_call_nat: unexpected op")
         };
-        // pin the cursor to this op: the capture native reads cur_pc as
-        // frame 0's call site, and a trap inside the nat parks AT the nat
-        // (the same shape `call_host` keeps for its crossing)
-        self.cur_pc = pc;
+        // pin the cursor to this op: the capture native reads
+        // cursor.cur.pc as frame 0's call site, and a trap inside the nat
+        // parks AT the nat (the same shape `call_host` keeps for its crossing)
+        self.cursor.cur.pc = pc;
         self.call_nat(*nat, *recv, *argv_off, *argc, *dst)?;
         Ok(Flow::Next(pc + 1))
     }

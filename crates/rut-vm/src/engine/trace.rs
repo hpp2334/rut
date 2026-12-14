@@ -27,16 +27,16 @@ pub(crate) struct TraceBox {
 /// user's `StackTrace::capture()` caller — frame 0, at the call site.
 /// Nothing is skipped: the trace is the user's call chain.
 pub(crate) fn capture(vm: &Vm) -> Vec<TraceFrame> {
-    let mut frames = Vec::with_capacity(vm.frames.len() + 1);
+    let mut frames = Vec::with_capacity(vm.cursor.frames.len() + 1);
     // frame 0: the function executing the capture — its call site is
-    // this very crossing (both engines keep cur_pc pinned to it).
+    // this very crossing (both engines keep cursor.cur.pc pinned to it).
     frames.push(TraceFrame {
-        func: vm.cur_func,
-        pc: vm.cur_pc,
+        func: vm.cursor.cur.func,
+        pc: vm.cursor.cur.pc,
     });
     // every saved frame's pc is the RESUME point (call op + 1), so the
     // call site is one before it
-    for f in vm.frames.iter().rev() {
+    for f in vm.cursor.frames.iter().rev() {
         frames.push(TraceFrame {
             func: f.func,
             pc: f.pc.saturating_sub(1),

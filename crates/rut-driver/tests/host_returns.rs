@@ -200,7 +200,6 @@ fn run_app(src: &str, some: bool) -> (i64, u64) {
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     let hosts = registry(std::rc::Rc::new(std::cell::Cell::new(some)));
     // the load-time contract: the lanes verify by identity (the rets

@@ -13,7 +13,6 @@ pub(crate) fn run_offer(
     let limits = rut_vm::interp::Limits {
         fuel,
         heap_limit_bytes: Some(64 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     // the installs rode the chain (`.pkg(..)`); the compiled run
     // carries the joined registry — the builder door takes it whole and

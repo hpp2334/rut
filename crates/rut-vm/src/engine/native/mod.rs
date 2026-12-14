@@ -121,6 +121,6 @@ impl Vm {
 
     /// Read operand register `i` (the natives take `&self` for this).
     pub(super) fn reg(&self, i: Reg) -> Slot {
-        self.cur_regs[i as usize]
+        self.cursor.cur.regs[i as usize]
     }
 }

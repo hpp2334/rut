@@ -19,6 +19,7 @@ use rut_ir::types::{PrimTy, Repr, TyKind, TypeId};
 use crate::heap::{cell_of, CellData, CellVal, Heap, OpaqueRef, Slot, Trap, TrapKind};
 
 mod boot;
+mod budget;
 mod call;
 mod consts;
 pub(crate) mod disposal;
@@ -61,21 +62,9 @@ use util::*;
 pub(crate) use scalar::fits;
 
 /// The machine's runtime budgets. `fuel: None` and
-/// `heap_limit_bytes: None` are uncapped (the mechanism law); the
-/// interrupt cadence only drives the hosted lanes' checks.
-#[derive(Clone, Debug)]
+/// `heap_limit_bytes: None` are uncapped (the mechanism law).
+#[derive(Clone, Debug, Default)]
 pub struct Limits {
     pub fuel: Option<u64>,
     pub heap_limit_bytes: Option<u64>,
-    pub interrupt_every: u32,
-}
-
-impl Default for Limits {
-    fn default() -> Limits {
-        Limits {
-            fuel: None,
-            heap_limit_bytes: None,
-            interrupt_every: 1024,
-        }
-    }
 }

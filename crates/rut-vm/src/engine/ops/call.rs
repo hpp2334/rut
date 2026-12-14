@@ -13,7 +13,7 @@ impl Vm {
         off: u32,
         argc: u16,
     ) -> &'p [Reg] {
-        &prog.funcs[self.cur_func as usize].argv[off as usize..off as usize + argc as usize]
+        &prog.funcs[self.cursor.cur.func as usize].argv[off as usize..off as usize + argc as usize]
     }
 
     /// `Call` — shared by `step` and the `run_loop` fast path.
@@ -27,7 +27,7 @@ impl Vm {
         let nregs = self.prog.funcs[func as usize].regs.len();
         let mut regs = self.take_regs(nregs);
         for (i, &a) in args.iter().enumerate() {
-            regs[i] = self.cur_regs[a as usize];
+            regs[i] = self.cursor.cur.regs[a as usize];
             if self.is_ref(self.param_ty(func, i)) {
                 self.heap.retain(regs[i]);
             }
@@ -50,7 +50,7 @@ impl Vm {
         let recv = args[0];
         let ty = self
             .scalar_recv_ty(recv)
-            .unwrap_or_else(|| self.effective_ty(self.cur_regs[recv as usize]));
+            .unwrap_or_else(|| self.effective_ty(self.cursor.cur.regs[recv as usize]));
         let fid = self
             .prog
             .vtables
@@ -77,7 +77,7 @@ impl Vm {
         let nregs = self.prog.funcs[fid as usize].regs.len();
         let mut regs = self.take_regs(nregs);
         for (i, &a) in args.iter().enumerate() {
-            regs[i] = self.cur_regs[a as usize];
+            regs[i] = self.cursor.cur.regs[a as usize];
             if self.is_ref(self.param_ty(fid, i)) {
                 self.heap.retain(regs[i]);
             }
@@ -98,7 +98,7 @@ impl Vm {
     ) -> Result<(), Trap> {
         let prog = Rc::clone(&self.prog);
         let args = self.cur_argv(&prog, argv_off, argc);
-        let cell = cell_of(self.cur_regs[fval as usize]);
+        let cell = cell_of(self.cursor.cur.regs[fval as usize]);
         let (fid, captures): (u32, &[Slot]) = match &cell.data {
             CellData::Closure { func, captures } => (*func, captures.as_slice()),
             _ => return Err(Trap::new(TrapKind::Invalid, "call on non-closure")),
@@ -109,7 +109,7 @@ impl Vm {
         let nregs = self.prog.funcs[fid as usize].regs.len();
         let mut regs = self.take_regs(nregs);
         for (i, &a) in args.iter().enumerate().take(declared) {
-            regs[i] = self.cur_regs[a as usize];
+            regs[i] = self.cursor.cur.regs[a as usize];
             if self.is_ref(self.param_ty(fid, i)) {
                 self.heap.retain(regs[i]);
             }

@@ -7,7 +7,7 @@
 //! These methods are the **single source of truth** for the threaded op
 //! behavior, called by both the native `become` handlers and the portable
 //! wasm loop. They read/write registers through the `regs` pointer passed
-//! as an argument (not `self.cur_regs`), so the hot loop keeps state in
+//! as an argument (not `self.cursor.cur.regs`), so the hot loop keeps state in
 //! registers.
 //!
 //! Ops not implemented here map to `T_SLOW` and run through the match
@@ -30,30 +30,31 @@ impl Machine for Vm {
     type Word = Slot;
 
     fn thread_state(&mut self) -> ThreadState<Slot> {
-        let f = &self.prog.funcs[self.cur_func as usize];
+        let f = &self.prog.funcs[self.cursor.cur.func as usize];
         ThreadState {
             code: f.code.as_ptr(),
-            tags: self.image.op_tags[self.cur_func as usize].as_ptr(),
-            regs: self.cur_regs.as_mut_ptr(),
-            pc: self.cur_pc,
+            tags: self.image.op_tags[self.cursor.cur.func as usize].as_ptr(),
+            regs: self.cursor.cur.regs.as_mut_ptr(),
+            pc: self.cursor.cur.pc,
             fuel: self
+                .budget
                 .fuel
                 .map(|f| f.min(i64::MAX as u64) as i64)
                 .unwrap_or(-1),
-            fuel_used: self.fuel_used,
+            fuel_used: self.budget.fuel_used,
         }
     }
 
     fn sync(&mut self, pc: u32, fuel: i64, fuel_used: u64) {
-        self.cur_pc = pc;
-        self.fuel_used = fuel_used;
-        self.fuel = if fuel < 0 { None } else { Some(fuel as u64) };
+        self.cursor.cur.pc = pc;
+        self.budget.fuel_used = fuel_used;
+        self.budget.fuel = if fuel < 0 { None } else { Some(fuel as u64) };
     }
 
     fn park(&mut self, pc: u32, fuel_used: u64) -> Trap {
-        self.cur_pc = pc;
-        self.fuel_used = fuel_used;
-        self.fuel = Some(0);
+        self.cursor.cur.pc = pc;
+        self.budget.fuel_used = fuel_used;
+        self.budget.fuel = Some(0);
         Trap::new(
             TrapKind::OutOfFuel,
             "fuel exhausted — the frame is parked; add fuel and resume()",
@@ -61,17 +62,17 @@ impl Machine for Vm {
     }
 
     fn sync_fuel(&mut self, fuel: i64, fuel_used: u64) {
-        self.fuel_used = fuel_used;
-        self.fuel = if fuel < 0 { None } else { Some(fuel as u64) };
+        self.budget.fuel_used = fuel_used;
+        self.budget.fuel = if fuel < 0 { None } else { Some(fuel as u64) };
     }
 
     fn frame_ptrs(&mut self) -> (*const Op, *const u8, *mut Slot, u32) {
-        let f = &self.prog.funcs[self.cur_func as usize];
+        let f = &self.prog.funcs[self.cursor.cur.func as usize];
         (
             f.code.as_ptr(),
-            self.image.op_tags[self.cur_func as usize].as_ptr(),
-            self.cur_regs.as_mut_ptr(),
-            self.cur_pc,
+            self.image.op_tags[self.cursor.cur.func as usize].as_ptr(),
+            self.cursor.cur.regs.as_mut_ptr(),
+            self.cursor.cur.pc,
         )
     }
 

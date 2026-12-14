@@ -147,7 +147,6 @@ fn boot(
     let limits = rut_vm::interp::Limits {
         fuel: Some(4_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     let sink = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
     let mut hosts = rut_vm::interp::HostRegistry::new();
@@ -356,7 +355,6 @@ offer fn boot(url: str) -> nil {
     let limits = rut_vm::interp::Limits {
         fuel: Some(4_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     let mut vm = rut_vm::interp::Vm::builder()
         .program(Rc::new(prog))
@@ -472,7 +470,6 @@ offer fn boot(url: str) -> nil {
     let limits = rut_vm::interp::Limits {
         fuel: Some(4_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     let mut vm = rut_vm::interp::Vm::builder()
         .program(Rc::new(prog))
@@ -568,7 +565,6 @@ offer fn boot() -> nil {
     let limits = rut_vm::interp::Limits {
         fuel: Some(4_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     let mut vm = rut_vm::interp::Vm::builder()
         .program(Rc::new(prog))
@@ -741,7 +737,6 @@ offer fn boot_stream(url: str) -> nil {
     let limits = rut_vm::interp::Limits {
         fuel: Some(4_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     let mut vm = rut_vm::interp::Vm::builder()
         .program(Rc::new(prog))
@@ -882,7 +877,6 @@ offer fn boot_abort(url: str) -> nil {
     let limits = rut_vm::interp::Limits {
         fuel: Some(4_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     let mut vm = rut_vm::interp::Vm::builder()
         .program(Rc::new(prog))

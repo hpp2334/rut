@@ -57,7 +57,7 @@ fn with_logger_use(src: &str) -> String {
 fn run_case(src: &str, fuel: u64) -> (Vec<String>, Option<String>, u64) {
     let (lines, trap, vm) = run_case_keep_vm(src, fuel);
     let out = lines.borrow().clone();
-    (out, trap, vm.fuel_used)
+    (out, trap, vm.fuel_used())
 }
 
 /// The `run_case` shape, handing back the live Vm (and the shared line
@@ -81,7 +81,6 @@ fn run_case_keep_vm(
     let limits = rut_vm::interp::Limits {
         fuel: Some(fuel),
         heap_limit_bytes: Some(4 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     // the bindings, BEFORE the Vm; the contract check panics
     // before any rut code runs
@@ -898,7 +897,6 @@ fn offer_vm(src: &str) -> rut_vm::interp::Vm {
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(4 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     // the compiled program carries ink_host's thunks (mount =
     // declare) — install them, sink discarded
@@ -1445,7 +1443,6 @@ offer fn main() -> nil {
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(4 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     let mut hosts = rut_vm::interp::HostRegistry::new();
     hosts.install_host_pkg(
@@ -1513,7 +1510,6 @@ offer fn main() -> nil {
     let limits = rut_vm::interp::Limits {
         fuel: Some(4_000_000),
         heap_limit_bytes: Some(4 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     let mut hosts = rut_vm::interp::HostRegistry::new();
     hosts.install_host_pkg(
@@ -2869,7 +2865,6 @@ offer fn put(c: opaque) -> u32 {
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(8 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     let ctx = case_ctx();
     let mut hosts0 = rut_vm::interp::HostRegistry::new();

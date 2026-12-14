@@ -18,7 +18,7 @@ use std::cell::RefCell;
 macro_rules! set_raw {
     ($vm:expr, $dst:expr, $v:expr) => {
         if let Some(d) = $dst {
-            $vm.cur_regs[d as usize] = $v;
+            $vm.cursor.cur.regs[d as usize] = $v;
         }
     };
 }
@@ -103,8 +103,8 @@ impl Vm {
         let Some(d) = dst else {
             return Ok(());
         };
-        let old = self.cur_regs[d as usize];
-        self.cur_regs[d as usize] = match stored {
+        let old = self.cursor.cur.regs[d as usize];
+        self.cursor.cur.regs[d as usize] = match stored {
             Some(v) => {
                 self.heap.retain(v);
                 v

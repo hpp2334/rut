@@ -20,7 +20,6 @@ fn limits() -> Limits {
     Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(4 * 1024 * 1024),
-        interrupt_every: 1024,
     }
 }
 

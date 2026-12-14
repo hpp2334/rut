@@ -85,7 +85,6 @@ fn vm_of(out: rut_compiler::GraphOutput) -> rut_vm::interp::Vm {
         .limits(rut_vm::interp::Limits {
             fuel: Some(50_000_000),
             heap_limit_bytes: Some(64 * 1024 * 1024),
-            interrupt_every: 1024,
         })
         .build()
         .expect("vm")

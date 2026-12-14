@@ -13,16 +13,12 @@ verification, and the interpreter's execution and budgeting model.
 pub struct Vm {
     pub prog: Rc<Program>,        // the linked program
     heap: Heap,                   // the RC heap — refcounted, self-managed
-    frames: Vec<SavedFrame>,      // saved frames (the call stack)
-    cur_func: u32, cur_pc: u32,   // the ACTIVE frame
-    cur_regs: Vec<Slot>, cur_ret_dst: Option<Reg>,
-    fuel: Option<u64>,            // per-op budget
-    interrupt_every: u32,         // cadence field; nothing gates on it today
-    host_slots: Vec<HostSlot>,    // the host-fn dispatch row (joined from
-                                  // the HostRegistry at construction)
-    ready: VecDeque<Slot>,        // launched/parked frames to (re)drive
-    timers: BTreeMap<u64, Vec<Slot>>,  // sleep deadlines -> wake lists
-    now_ms: u64,                  // the VM's virtual clock
+    cursor: Cursor,               // the frame machine: the call stack + the ACTIVE frame
+    budget: Budget,               // fuel: the per-op countdown + the ops-spent counter
+    hosts: HostLane,              // the host-fn dispatch rows (joined from
+                                  // the HostRegistry at construction) and the trap channel
+    sched: Sched,                 // the async driving loop: ready frames, sleep
+                                  // timers, the virtual clock, the wake cell
     ...
 }
 ```
@@ -143,18 +139,16 @@ Two knobs make it safe to run third-party code: a **heap budget** and
 (`Vm::add_fuel`):
 
 ```rust
-Limits { fuel: Option<u64>,            // one unit per op, counts down
-         heap_limit_bytes: Option<u64>,// checked at every allocation
-         interrupt_every: u32 }        // cadence field; nothing gates on it today
+Limits { fuel: Option<u64>,             // one unit per op, counts down
+         heap_limit_bytes: Option<u64> } // checked at every allocation
 ```
 
 Fuel is a cheap per-op tick — one unit decremented and checked on every
 op — and the heap budget is charged per allocation. The heap limit has no
 live setter: a heap trap is cleared by dropping references so the retry
-fits, or by rebuilding the VM with a larger budget. `interrupt_every` is
-construct-time only and **today gates nothing**: there is no interrupt
-lane, and natives are never preempted
-([resource limits](../reference/resource-limits.md)).
+fits, or by rebuilding the VM with a larger budget. There is no
+interrupt lane: nothing preempts a running program — natives included —
+between fuel ticks ([resource limits](../reference/resource-limits.md)).
 
 - Exhaustion is **resumable**: the trap parks the frame exactly where
   it was — the frame *is* the loop state — so the host can add fuel and

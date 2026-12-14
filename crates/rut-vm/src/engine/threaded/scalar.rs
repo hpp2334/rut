@@ -1,28 +1,6 @@
 //! Threaded scalar bodies: the frame-local moves/consts, arithmetic,
-//! bitwise, compares, conversions, branches, and the per-op fuel tick.
+//! bitwise, compares, conversions, branches.
 use super::*;
-
-impl Vm {
-    /// One op of fuel for the match path: parks at `pc` on
-    /// exhaustion so `resume()` re-executes it.
-    pub(in crate::engine) fn tick(&mut self, pc: u32) -> Result<(), Trap> {
-        self.fuel_used += 1;
-        self.since_check += 1;
-        if let Some(fuel) = self.fuel {
-            if fuel == 0 {
-                self.cur_pc = pc;
-                return Err(Trap::new(
-                    TrapKind::OutOfFuel,
-                    "fuel exhausted — the frame is parked; add fuel and resume()",
-                ));
-            }
-            self.fuel = Some(fuel - 1);
-        } else if self.since_check >= self.interrupt_every {
-            self.since_check = 0;
-        }
-        Ok(())
-    }
-}
 
 impl Vm {
     pub(super) unsafe fn t_mov(
@@ -199,8 +177,8 @@ impl Vm {
         };
         let v = unsafe { *regs.add(*src as usize) };
         self.heap.retain(v);
-        let old = self.cur_regs[*dst as usize];
-        self.cur_regs[*dst as usize] = v;
+        let old = self.cursor.cur.regs[*dst as usize];
+        self.cursor.cur.regs[*dst as usize] = v;
         self.heap.release(old);
         Ok(Flow::Next(pc + 1))
     }

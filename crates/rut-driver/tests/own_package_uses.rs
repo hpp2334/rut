@@ -175,7 +175,6 @@ fn run_main(g: rut_compiler::GraphOutput, expected: i64) {
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))

@@ -84,7 +84,6 @@ fn source_zip_mounts_from_bytes_and_runs() {
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(4 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     let mut vm = rut_vm::interp::Vm::builder()
         .program(Rc::new(flat))

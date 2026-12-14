@@ -13,8 +13,8 @@ impl Vm {
         idx: Reg,
         repr: Repr,
     ) -> Result<(), Trap> {
-        let i = unsafe { self.cur_regs[idx as usize].i };
-        let cell = cell_of(self.cur_regs[arr as usize]);
+        let i = unsafe { self.cursor.cur.regs[idx as usize].i };
+        let cell = cell_of(self.cursor.cur.regs[arr as usize]);
         // the primitive-optional store: decode the raw
         // element; non-nil mints a fresh opt VALUE whose reference passes
         // to dst — release the displaced value, retain nothing.
@@ -29,12 +29,12 @@ impl Vm {
         if let Repr::OptPrimLoad(_) = repr {
             let v = opt_elem_get_load(cell, i)?;
             // dst is a prim register (the payload's own type) — no rc
-            self.cur_regs[dst as usize] = v;
+            self.cursor.cur.regs[dst as usize] = v;
             return Ok(());
         }
         let v = seq_get(cell, i)?;
-        let old = self.cur_regs[dst as usize];
-        self.cur_regs[dst as usize] = v;
+        let old = self.cursor.cur.regs[dst as usize];
+        self.cursor.cur.regs[dst as usize] = v;
         if repr.is_ref() {
             self.heap.retain(v);
             self.heap.release(old);
@@ -48,8 +48,8 @@ impl Vm {
     /// handle law).
     #[inline(always)]
     fn store_dst_ref(&mut self, dst: Reg, v: Slot, owned: bool) -> Result<(), Trap> {
-        let old = self.cur_regs[dst as usize];
-        self.cur_regs[dst as usize] = v;
+        let old = self.cursor.cur.regs[dst as usize];
+        self.cursor.cur.regs[dst as usize] = v;
         if !owned {
             self.heap.retain(v);
         }
@@ -66,9 +66,9 @@ impl Vm {
         val: Reg,
         repr: Repr,
     ) -> Result<(), Trap> {
-        let i = unsafe { self.cur_regs[idx as usize].i };
-        let cell = cell_of(self.cur_regs[arr as usize]);
-        let v = self.cur_regs[val as usize];
+        let i = unsafe { self.cursor.cur.regs[idx as usize].i };
+        let cell = cell_of(self.cursor.cur.regs[arr as usize]);
+        let v = self.cursor.cur.regs[val as usize];
         // the primitive-optional store: encode into the raw element; no rc
         // on either side (the displaced element is raw bits)
         if let Repr::OptPrim(_) = repr {
@@ -99,8 +99,8 @@ impl Vm {
         idx: Reg,
         repr: Repr,
     ) -> Result<(), Trap> {
-        let i = unsafe { self.cur_regs[idx as usize].i };
-        let obj_cell = cell_of(self.cur_regs[obj as usize]);
+        let i = unsafe { self.cursor.cur.regs[idx as usize].i };
+        let obj_cell = cell_of(self.cursor.cur.regs[obj as usize]);
         // the primitive-optional store: resolve the backing (the record's
         // array field, or the window itself), then the same decode/mint law
         // as `op_arr_get`
@@ -115,7 +115,7 @@ impl Vm {
         if let Repr::OptPrimLoad(_) = repr {
             let arr_cell = f_arr_cell(obj_cell, field)?;
             let v = opt_elem_get_load(arr_cell, i)?;
-            self.cur_regs[dst as usize] = v; // prim dst — no rc
+            self.cursor.cur.regs[dst as usize] = v; // prim dst — no rc
             return Ok(());
         }
         let v = match &obj_cell.data {
@@ -137,8 +137,8 @@ impl Vm {
                 ))
             }
         };
-        let old = self.cur_regs[dst as usize];
-        self.cur_regs[dst as usize] = v;
+        let old = self.cursor.cur.regs[dst as usize];
+        self.cursor.cur.regs[dst as usize] = v;
         if repr.is_ref() {
             self.heap.retain(v);
             self.heap.release(old);
@@ -156,9 +156,9 @@ impl Vm {
         val: Reg,
         repr: Repr,
     ) -> Result<(), Trap> {
-        let i = unsafe { self.cur_regs[idx as usize].i };
-        let v = self.cur_regs[val as usize];
-        let obj_cell = cell_of(self.cur_regs[obj as usize]);
+        let i = unsafe { self.cursor.cur.regs[idx as usize].i };
+        let v = self.cursor.cur.regs[val as usize];
+        let obj_cell = cell_of(self.cursor.cur.regs[obj as usize]);
         // the primitive-optional store: encode; no rc on either side
         if let Repr::OptPrim(_) = repr {
             let arr_cell = f_arr_cell(obj_cell, field)?;
@@ -220,14 +220,17 @@ impl Vm {
             && self.image.type_repr[elem.scope_id() as usize][elem.local_id() as usize].is_ref()
         {
             for &e in elems {
-                let v = self.cur_regs[e as usize];
+                let v = self.cursor.cur.regs[e as usize];
                 self.heap.retain(v);
             }
         }
-        let vals: Vec<Slot> = elems.iter().map(|&e| self.cur_regs[e as usize]).collect();
+        let vals: Vec<Slot> = elems
+            .iter()
+            .map(|&e| self.cursor.cur.regs[e as usize])
+            .collect();
         let c = self.heap.alloc_array(elem, vals, &self.prog.types)?;
-        let old = self.cur_regs[dst as usize];
-        self.cur_regs[dst as usize] = c;
+        let old = self.cursor.cur.regs[dst as usize];
+        self.cursor.cur.regs[dst as usize] = c;
         self.heap.release(old);
         Ok(())
     }

@@ -6,7 +6,6 @@
 //! and polls host frames to quiescence; [`Vm::run_until_idle`] is the
 //! driving protocol an embedder's loop calls under its [`Wait`] policy.
 
-use super::frame::InterpCursor;
 use super::*;
 
 /// The outcome of one drive step: the driven frame either
@@ -48,12 +47,63 @@ pub enum Idle {
     WouldBlock,
 }
 
+/// The async driving loop's whole state: the ready queue, the virtual
+/// clock's timers, the host futures' poll set, and the park lane (the
+/// machine's one wake cell and the epoch the current turn's poll
+/// started at). Private to this module — only the driving loop touches
+/// the queues.
+pub(in crate::engine) struct Sched {
+    /// launched/parked frames to (re)drive — plain cell handles, each
+    /// queue entry owning one reference (retained on enqueue, released
+    /// on pop)
+    ready: std::collections::VecDeque<Slot>,
+    /// sleep deadlines (the VM's virtual clock) → the frames they wake
+    timers: std::collections::BTreeMap<u64, Vec<Slot>>,
+    /// the virtual clock (deterministic: hosts advance it explicitly)
+    now_ms: u64,
+    /// host futures parked on their Completers — the driving loop's
+    /// poll set. Each entry owns one reference (as `ready` does); the
+    /// poll drives each once per spin, releases on completion, and
+    /// keeps pending entries for the next spin.
+    host_pending: Vec<Slot>,
+    /// the machine's ONE wake cell — the registry's Arc, carried over
+    /// by the boot join. Every host future's settle bumps it
+    /// (`Completer::complete`/`fail` → `HostWakes::bump`), so a
+    /// driving loop parked on it wakes exactly when a settle lands.
+    /// One cell per machine, shared by every host future in it.
+    wakes: HostWakesHandle,
+    /// the wake-cell epoch the CURRENT driving turn's poll started at:
+    /// `run_until_idle` snapshots it before each `run_ready`, and
+    /// `wait_hosts` parks for a settle SINCE it. A settle that lands
+    /// between the poll and the park moves the cell past this epoch,
+    /// so the park answers at once and the loop re-polls (the
+    /// race-free re-check — a park against the post-poll epoch could
+    /// hang on work that already landed). Single-threaded machine:
+    /// a `Cell`, no sync.
+    seen: std::cell::Cell<u64>,
+}
+
+impl Sched {
+    /// The one constructor — the machine's one wake cell (the
+    /// registry's Arc, carried over by the boot join).
+    pub(in crate::engine) fn new(wakes: HostWakesHandle) -> Sched {
+        Sched {
+            ready: std::collections::VecDeque::new(),
+            timers: std::collections::BTreeMap::new(),
+            now_ms: 0,
+            host_pending: Vec::new(),
+            wakes,
+            seen: std::cell::Cell::new(0),
+        }
+    }
+}
+
 impl Vm {
     /// `launch_future`'s engine half: the queue owns one reference from
     /// here on (retained; released when the entry is driven).
     pub fn launch(&mut self, fut: Slot) {
         self.heap.retain(fut);
-        self.ready.push_back(fut);
+        self.sched.ready.push_back(fut);
     }
 
     /// `LaunchedFutureHandle::abort`'s engine half: flag the task's
@@ -88,7 +138,29 @@ impl Vm {
     /// mint; the timer map holds the reference until it fires).
     pub fn arm_timer(&mut self, deadline_ms: u64, fut: Slot) {
         self.heap.retain(fut);
-        self.timers.entry(deadline_ms).or_default().push(fut);
+        self.sched.timers.entry(deadline_ms).or_default().push(fut);
+    }
+
+    /// The virtual clock (deterministic tests: hosts advance it; the
+    /// sleep future's yield arms deadlines against it).
+    pub fn now_ms(&self) -> u64 {
+        self.sched.now_ms
+    }
+    /// Advance/reset the virtual clock. `next_deadline` answers the
+    /// earliest sleep deadline; the host sets the clock to it (or
+    /// sleeps wall-time and sets the wall value).
+    pub fn set_now(&mut self, t_ms: u64) {
+        self.sched.now_ms = t_ms;
+    }
+
+    /// The machine's ONE wake cell (a clone of the Arc the boot join
+    /// carried over from the registry) — the sugars mint every host
+    /// future's `Completer` against
+    /// it, and the driving loop's park lane (`wait_hosts`, ridden by
+    /// `run_until_idle`) waits on it. Every settle bumps the
+    /// generation; a waiter that parked before it wakes.
+    pub fn host_wakes(&self) -> HostWakesHandle {
+        self.sched.wakes.clone()
     }
 
     /// Expire due timers into the ready queue; answer the earliest
@@ -96,12 +168,12 @@ impl Vm {
     /// timer is armed.
     pub fn next_deadline(&mut self) -> Option<u64> {
         loop {
-            let (&d, _) = self.timers.iter().next()?;
-            if d <= self.now_ms {
-                if let Some(waiting) = self.timers.remove(&d) {
+            let (&d, _) = self.sched.timers.iter().next()?;
+            if d <= self.sched.now_ms {
+                if let Some(waiting) = self.sched.timers.remove(&d) {
                     // the timer entry's references transfer to the queue
                     for s in waiting {
-                        self.ready.push_back(s);
+                        self.sched.ready.push_back(s);
                     }
                 }
             } else {
@@ -116,9 +188,9 @@ impl Vm {
     /// (the disclosed best-effort cancellation law: the thread runs to
     /// its blocking completion).
     pub fn pending_tasks(&self) -> usize {
-        self.ready.len()
-            + self.timers.values().map(|v| v.len()).sum::<usize>()
-            + self.host_pending.len()
+        self.sched.ready.len()
+            + self.sched.timers.values().map(|v| v.len()).sum::<usize>()
+            + self.sched.host_pending.len()
     }
 
     /// Drain the ready queue, then poll the host futures, then drain
@@ -141,15 +213,16 @@ impl Vm {
     /// atomics and this cell, so a parked driver cannot race the heap.
     ///
     /// The park's epoch is the snapshot the driving turn took BEFORE
-    /// its poll (`host_seen`), never the generation at park time: a
+    /// its poll (`sched.seen`), never the generation at park time: a
     /// settle that landed between the poll and this park already moved
     /// the cell past it, so the door answers `true` at once and the
     /// caller re-polls — the immediate-return shape (parking on the
     /// post-poll epoch could hang on work that already landed).
     /// Spurious wakeups are fine — the caller re-polls regardless.
     pub(crate) fn wait_hosts(&self, timeout: Option<Duration>) -> bool {
-        self.host_wakes
-            .wait_since_for(self.host_seen.get(), timeout)
+        self.sched
+            .wakes
+            .wait_since_for(self.sched.seen.get(), timeout)
     }
 
     /// The driving protocol, engine-owned — the one loop a host loop
@@ -189,7 +262,7 @@ impl Vm {
             // poll or in the park lane — moves the cell past it, so
             // the park below can never miss one (the pre-poll
             // snapshot is the race-free re-check's whole trick)
-            self.host_seen.set(self.host_wakes.generation());
+            self.sched.seen.set(self.sched.wakes.generation());
             self.run_ready()?;
             if self.pending_tasks() == 0 {
                 return Ok(Idle::Drained);
@@ -201,8 +274,10 @@ impl Vm {
                     // timeout path just runs the clock out). The
                     // host-parked read is internal — the poll set's
                     // size is the loop's business, not a public door.
-                    if wait == Wait::Block && !self.host_pending.is_empty() {
-                        self.wait_hosts(Some(Duration::from_millis(d.saturating_sub(self.now_ms))));
+                    if wait == Wait::Block && !self.sched.host_pending.is_empty() {
+                        self.wait_hosts(Some(Duration::from_millis(
+                            d.saturating_sub(self.sched.now_ms),
+                        )));
                     }
                     self.set_now(d);
                 }
@@ -233,8 +308,8 @@ impl Vm {
     }
 
     /// One drive step of a future: a re-entrant call of its `yield`
-    /// (the InterpCursor stash/restore — the nested-offer
-    /// machinery), carrying the frame alone. The
+    /// (`run_to_root` — the frame machine's nested-offer door swaps the
+    /// whole cursor out and back), carrying the frame alone. The
     /// answer reads off the state field: null → [`Drive::Done`] (and a
     /// registered awaiter, if any, re-enqueues), else [`Drive::Parked`].
     pub fn drive(&mut self, fut: Slot) -> Result<Drive, Trap> {
@@ -267,13 +342,11 @@ impl Vm {
         let r = if self.prog.funcs[fid as usize].host_id.is_some() {
             // the engine-backed thunk: a bodyless FuncCode
             // whose host body implements `Future::yield` — the sleep
-            // future's timer dance. Run the crossing directly on the
-            // frame: the crossing borrows it (the
+            // future's timer dance. Run the crossing through the host
+            // lane's door: the crossing borrows the frame (the
             // op_call rc law — retain per ref param, release after).
-            let host = self.host_slots[fid as usize];
             let params = self.prog.funcs[fid as usize].params.clone();
-            const INLINE_ARITY: usize = 8;
-            let mut snapshot = [Slot::null(); INLINE_ARITY];
+            let mut snapshot = [Slot::null(); 2];
             for (i, &s) in [fut].iter().enumerate() {
                 let ty = params.get(i).copied().unwrap_or(TypeId::from_bits(0));
                 snapshot[i] = s;
@@ -281,16 +354,14 @@ impl Vm {
                     self.heap.retain(s);
                 }
             }
-            let _ = (host.code)(self, &snapshot[..1], host.ctx);
+            let crossed = self.call_host_entry(fid, &snapshot);
             for (i, &s) in [fut].iter().enumerate() {
                 if self.is_ref(params.get(i).copied().unwrap_or(TypeId::from_bits(0))) {
                     self.heap.release(s);
                 }
             }
-            if let Some(t) = self.host_trap.take() {
-                return Err(t);
-            }
-            Ok(RootRet::Captured)
+            crossed?;
+            Ok(RootRet::None)
         } else {
             // the call ABI (op_call_i's law): retain each argument the
             // callee's signature takes by reference; the callee's root
@@ -303,35 +374,7 @@ impl Vm {
             }
             let nregs = self.prog.funcs[fid as usize].regs.len();
             regs.resize(nregs, Slot::int(0));
-            if self.running {
-                // nested offer (a drive inside a drive — the host-fn
-                // lane): stash the outer cursor, run the callee to its
-                // root ret on a clean frame stack, restore either way
-                let outer = InterpCursor {
-                    frames: std::mem::take(&mut self.frames),
-                    func: self.cur_func,
-                    pc: self.cur_pc,
-                    regs: std::mem::take(&mut self.cur_regs),
-                    ret_dst: self.cur_ret_dst,
-                };
-                self.running = false;
-                self.enter(fid, regs, None);
-                let r = self.run_loop();
-                // queued `dispose` calls run before the cursor restore —
-                // a cancellation checkpoint's released locals dispose here
-                let r = self.drain_disposal(r);
-                self.frames = outer.frames;
-                self.cur_func = outer.func;
-                self.cur_pc = outer.pc;
-                self.cur_regs = outer.regs;
-                self.cur_ret_dst = outer.ret_dst;
-                self.running = true;
-                r
-            } else {
-                self.enter(fid, regs, None);
-                let r = self.run_loop();
-                self.drain_disposal(r)
-            }
+            self.run_to_root(fid, regs)
         };
         // a trap (including OutOfFuel) parks the frame at pc; a root
         // answer is discarded (a ref value's pending reference is ours)
@@ -425,11 +468,12 @@ impl Vm {
         ) {
             return;
         }
-        if self.host_pending.iter().any(|s| Slot::same_ref(*s, fut)) {
+        let queued = &self.sched.host_pending;
+        if queued.iter().any(|s| Slot::same_ref(*s, fut)) {
             return;
         }
         self.heap.retain(fut);
-        self.host_pending.push(fut);
+        self.sched.host_pending.push(fut);
     }
 
     /// One poll spin over the host-pending set: drive each frame once
@@ -445,11 +489,11 @@ impl Vm {
     fn poll_hosts(&mut self) -> Result<bool, Trap> {
         let mut completed = false;
         let mut i = 0usize;
-        while i < self.host_pending.len() {
-            let fut = self.host_pending[i];
+        while i < self.sched.host_pending.len() {
+            let fut = self.sched.host_pending[i];
             match self.drive(fut) {
                 Ok(Drive::Done) => {
-                    self.host_pending.remove(i);
+                    self.sched.host_pending.remove(i);
                     self.heap.release(fut);
                     completed = true;
                 }
@@ -464,7 +508,7 @@ impl Vm {
     /// host-poll spin can re-drain after a completion wake).
     fn drain_ready(&mut self) -> Result<usize, Trap> {
         let mut n = 0;
-        while let Some(fut) = self.ready.pop_front() {
+        while let Some(fut) = self.sched.ready.pop_front() {
             let r = self.drive(fut);
             self.heap.release(fut);
             r?;

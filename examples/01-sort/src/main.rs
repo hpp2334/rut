@@ -42,7 +42,6 @@ fn main() {
     let limits = rut_vm::interp::Limits {
         fuel: Some(5_000_000),
         heap_limit_bytes: Some(8 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     let mut vm = rut_vm::interp::Vm::new_from_compiled(compiled)
         .expect("compiled parts")
@@ -70,12 +69,12 @@ fn main() {
     println!("fill(16, seed=42), each algorithm:");
     for algo in ["insertion", "bubble", "selection", "quick", "merge"] {
         vm.call::<_, ()>("fill", (c.clone(), 16u32, 42u32)).unwrap();
-        let before = vm.fuel_used;
+        let before = vm.fuel_used();
         vm.call::<_, String>("sort", (c.clone(), algo)).unwrap();
         let sorted: bool = vm.call("is_sorted", (c.clone(),)).unwrap();
         println!(
             "  {algo:<9} {sorted}  fuel {:>6}  {}",
-            vm.fuel_used - before,
+            vm.fuel_used() - before,
             ser(&mut vm)
         );
     }
@@ -86,5 +85,5 @@ fn main() {
         vm.call::<_, String>("sort", (c.clone(), "bogus")).unwrap()
     );
 
-    println!("fuel used: {} of {:?}", vm.fuel_used, Some(5_000_000u64));
+    println!("fuel used: {} of {:?}", vm.fuel_used(), Some(5_000_000u64));
 }

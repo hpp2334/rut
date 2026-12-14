@@ -156,7 +156,7 @@ A trap renders as its kind plus message, e.g. `IndexOutOfBounds: index 9,
 len 3`, `OutOfFuel: fuel exhausted — the frame is parked; add fuel and
 resume()`. Traps do not carry captures — the trace surface is the opt-in
 rut-side snapshot — but the host that receives `Err(Trap)` gets the kind,
-the message, and (via `vm.fuel_used`, `heap_usage()`) the budget context
+the message, and (via `vm.fuel_used()`, `heap_usage()`) the budget context
 ([VM core](vm-core.md)).
 
 ## Where the surfaces live

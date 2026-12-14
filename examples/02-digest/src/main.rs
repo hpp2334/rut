@@ -131,7 +131,6 @@ fn main() {
     let limits = rut_vm::interp::Limits {
         fuel: Some(50_000_000),
         heap_limit_bytes: Some(64 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     let mut vm = rut_vm::interp::Vm::new_from_compiled(compiled)
         .expect("compiled parts")
@@ -172,14 +171,14 @@ fn main() {
             ("sha256", sha256_hex(data)),
             ("sha512", sha512_hex(data)),
         ] {
-            let before = vm.fuel_used;
+            let before = vm.fuel_used();
             // v1.1 error convention: `(T, err)` — the tuple crosses typed
             let (got, _err): (Vec<u8>, String) = vm.call("digest", (algo, data.clone())).unwrap();
             let ok = hex(&got) == want;
             all_ok &= ok;
             println!(
                 "  {algo:<7} {label:<13} fuel {:>7}  {}  {}",
-                vm.fuel_used - before,
+                vm.fuel_used() - before,
                 hex(&got),
                 verdict(ok)
             );
@@ -257,7 +256,7 @@ fn main() {
     );
     println!("json_dec(\"{{\\\"a\\\":1}}\") = ok ({})", err.is_empty());
 
-    println!("fuel used: {} of {:?}", vm.fuel_used, Some(50_000_000u64));
+    println!("fuel used: {} of {:?}", vm.fuel_used(), Some(50_000_000u64));
     println!("all cross-checks: {}", verdict(all_ok));
 }
 

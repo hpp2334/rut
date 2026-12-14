@@ -52,7 +52,6 @@ fn run_main(src: &str) -> i32 {
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(4 * 1024 * 1024),
-        interrupt_every: 1024,
     };
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(prog))
