@@ -1,6 +1,6 @@
 ---
 name: Git End
-description: EXPLICIT USER REQUEST ONLY — finish the CURRENT branch by rebasing it onto the latest main and squash-merging it into main as one linear commit. Use only when the user asks for this by name ("use git-end") or in their own words ("rebase and squash-merge this branch"); never infer it from "finish", "merge", or a branch merely being ready. It demands a clean tree and a non-main branch; fetches `origin main` (or the sole remote's main; stops if a configured remote cannot be fetched, uses local `main` only in a remote-less repo); fast-forwards local main when the remote is ahead, uses local main when it is ahead, stops when they diverge; rebases with `--rebase-merges`; squash-merges on main using the supplied message, else a single commit's message, else a message generated from the branch's landed change — semantic and precise, derived from the combined diff with the commit messages as intent evidence, never a composition of the commit messages; verifies the squash commit is single-parent and its tree equals the branch tip; then pushes the verified commit to the remote's main and, on the full success path, deletes the ended branch — remote and local (a push rejected because the remote moved mid-ritual discards its unpushed squash commit and re-runs the whole ritual against the newer main, at most five push attempts — a remote that keeps moving is livelock; only exhausted retries, a failed check, or a push rejected for another reason preserve the branch as the recovery point; a remote-less repo records local-only and still cleans up). It never runs gates, resolves conflicts (a conflict aborts the rebase), or bypasses hooks.
+description: EXPLICIT USER REQUEST ONLY — finish the CURRENT branch by rebasing it onto the latest main and squash-merging it into main as one linear commit. Use only when the user asks for this by name ("use git-end") or in their own words ("rebase and squash-merge this branch"); never infer it from "finish", "merge", or a branch merely being ready. It demands a clean tree and a non-main branch; fetches `origin main` (or the sole remote's main; stops if a configured remote cannot be fetched, uses local `main` only in a remote-less repo); fast-forwards local main when the remote is ahead, uses local main when it is ahead, stops when they diverge; rebases with `--rebase-merges`; squash-merges on main using the supplied message, else a single commit's message, else a message generated from the branch's landed change — semantic and precise, derived from the combined diff with the commit messages as intent evidence, never a composition of the commit messages; verifies the squash commit is single-parent and its tree equals the branch tip; then pushes the verified commit to the remote's main and, on the full success path, deletes the ended branch — remote and local (a push rejected because the remote moved mid-ritual discards its unpushed squash commit and re-runs the whole ritual against the newer main, at most five push attempts — a remote that keeps moving is livelock; only exhausted retries, a failed check, or a push rejected for another reason preserve the branch as the recovery point; a remote-less repo records local-only and still cleans up). It resolves rebase/merge conflicts itself — both intents must survive the resolution (the branch's change AND main's incoming change), the repo's gates run after any resolution because it is new merged code nobody has confirmed (a red gate stops the run, branch preserved), and only an unresolvable contradiction or a failed gate stops the ritual; it never bypasses hooks.
 ---
 
 # Git End
@@ -34,7 +34,11 @@ the commit message; use it verbatim.
    is a human act.
 3. **The rebase happens on the feature branch, onto `main`.** Use
    `--rebase-merges` so merge commits on the branch cannot silently drop
-   content. Any conflict aborts the rebase and restores the branch.
+   content. A conflict is RESOLVED by the agent — the branch's change and
+   main's incoming change must both survive the resolution — and the
+   repo's gates run after any resolution (a red gate stops the ritual,
+   the branch preserved). Only an unresolvable contradiction aborts the
+   rebase and stops the run.
 4. **The squash merge happens on `main`, as exactly one commit.** The
    commit's parent is the pre-merge `main`; the commit's tree must equal
    the rebased branch tip's tree. No merge commit, no second commit.
@@ -160,10 +164,33 @@ agent's description of the branch's landed change — nothing else.
 git rebase --rebase-merges "$MAIN_SHA"
 ```
 
-- **Conflict or any rebase failure:** capture the unmerged paths
-  (`git diff --name-only --diff-filter=U`), run `git rebase --abort`,
-  verify `git rev-parse HEAD` is back at `OLD_TIP`, and stop with the
-  paths in the report. Never hand-resolve a conflict here.
+- **Conflict — the AGENT resolves it (never the user, never a
+  wholesale side-pick):**
+  1. capture the unmerged paths (`git diff --name-only --diff-filter=U`);
+  2. read BOTH intents first — the branch's commits being replayed
+     (`git log --format='%h %s'` and their diffs, from the pre-rebase
+     branch) AND the incoming main commits (`git log --format='%h %s'`
+     plus diffs, from the merge base of the branch's pre-rebase tip and
+     `MAIN_SHA` to `MAIN_SHA`);
+  3. resolve each conflicted file so BOTH intents survive: the branch's
+     change lands AND main's incoming change keeps its meaning. Where
+     the two touched the same region, synthesize the union both imply —
+     a function one side moved and the other reshaped lands moved AND
+     reshaped; a door one side re-homed and the other deleted stays
+     deleted when it had no remaining caller. Never guess at a shape,
+     never drop a side silently;
+  4. if a region demands OPPOSITE shapes with no faithful synthesis,
+     `git rebase --abort`, verify `git rev-parse HEAD` is back at
+     `OLD_TIP`, and stop with BOTH intents described in the report;
+  5. `git add <resolved paths>` then `git rebase --continue`, repeating
+     per replayed commit;
+  6. when the rebase completes with any resolution, run the repo's gate
+     set (per AGENTS.md — at minimum `cargo fmt --all --check`,
+     `cargo clippy --workspace --all-targets`, `cargo nextest run`, plus
+     every lane the touched files trigger). A red gate means the
+     resolution is suspect: stop, branch preserved, gate output and the
+     resolved paths in the report. The gates do NOT run on a clean
+     rebase — the caller confirmed the branch green.
 - **Success:** `REBASED_TIP=$(git rev-parse HEAD)`, and record what is
   about to land (`SQUASHED_COUNT=$(git rev-list --count
   "$MAIN_SHA".."$REBASED_TIP")`, `SUBJECTS=$(git log
@@ -250,7 +277,8 @@ timeout 60 git push "$REMOTE" main   # skip the whole block when no remote exist
   4. jump back to step 2 (fresh fetch, fast-forward, pin the new
      `MAIN_SHA`), REUSING the message resolved in step 3 verbatim, and
      re-run steps 4–6 as normal. A rebase conflict on the retry follows
-     the standard abort-and-stop path — never hand-resolve.
+     the standard resolution path above — resolve both intents, then
+     gates.
   Never force-push, never pull or rebase the squash commit onto the
   remote — the retry re-runs the whole ritual on the branch; it does not
   rewrite the refused commit.
@@ -300,7 +328,11 @@ Remote:    pushed <remote>/main → <NEW_SHA>   (note "on attempt <n>" when
            refusal: <first rejection line>, landed commit left local,
            branch preserved; or: local-only — no remote configured)
 Tree:      main tree == branch tip tree; working tree clean
-Not done:  no gate run, no conflict resolution
+Conflicts: <files resolved, one line each on how both intents survived;
+           or "none">
+Gates:     <ran green after resolution — the lane list; or "not run —
+           clean rebase, caller-confirmed green">
+Not done:  no hook bypass, no force push
 ```
 
 ## Decision table
@@ -319,7 +351,8 @@ Not done:  no gate run, no conflict resolution
 | Local main ahead of `<remote>/main` | Use local main; record the unpushed count. |
 | Local main and `<remote>/main` diverged | Stop; human reconciliation required. |
 | Multiple commits and no message supplied | Generate it from the branch's combined diff (commit messages as intent evidence, diff wins) — one semantic subject naming the mechanism plus a precise body; never a composition of the commit messages; note "generated" in the report. |
-| Rebase conflict/failure | Record unmerged paths, `git rebase --abort`, stop. |
+| Rebase conflict | The AGENT resolves it: read both intents, synthesize so both survive, `git add` + `git rebase --continue`; gates run after any resolution. Unresolvable contradiction → abort + stop, branch PRESERVED. |
+| Gate fails after a conflict resolution | Stop — the resolution is suspect; branch preserved, gate output + resolved paths in the report. |
 | Rebase leaves nothing ahead / tree already matches main | Report "nothing to squash"; do not merge or reset. |
 | Squash stages nothing | `git reset --hard "$MAIN_SHA"` on main, stop. |
 | Commit hook/signing fails | `git reset --hard "$MAIN_SHA"` on main, stop; branch preserved. |
@@ -338,9 +371,11 @@ Not done:  no gate run, no conflict resolution
   commit (the mid-ritual retry discards an unpushed, refused squash and
   re-creates it on the newer main — that re-run is the ritual, not a
   rewrite; deleting the ended branch IS the ritual — success path only).
-- Resolving rebase or merge conflicts, stash handling, or touching a
-  dirty tree.
-- Running the gates (`cargo fmt`, clippy, nextest, book, pack-std …);
-  the caller confirms the branch is green before ending it.
+- Stash handling, or touching a dirty tree (a dirty pre-flight tree
+  still stops the ritual — the user commits or stashes and reruns).
+- Running the gates on a CLEAN rebase — the caller confirms the branch
+  green before ending it. Conflict resolutions are the one exception:
+  the ritual runs the gates there because the resolution is new merged
+  code nobody has confirmed.
 - Editing source, docs, plans, or `~/.opencode/plan/QUEUE.md`.
 - Worktrees/clones/`cd`: the ritual happens in the current worktree.
