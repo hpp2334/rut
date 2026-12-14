@@ -1,12 +1,12 @@
 //! The machine struct and its accessors. The image tables and the four
-//! domain groups (`Cursor`, `Budget`, `HostLane`, `Sched`) are
+//! domain groups (`Frame` stack, `Budget`, `HostLane`, `Sched`) are
 //! `pub(in crate::engine)` (the capsule law); only `prog` and `heap` are
 //! visible above the engine, and an embedder reads the machine through
 //! its doors.
 
 use super::budget::Budget;
 use super::drive::Sched;
-use super::frame::Cursor;
+use super::frame::Frame;
 use super::host_abi::HostLane;
 use super::*;
 use crate::image::Image;
@@ -16,8 +16,8 @@ pub struct Vm {
     pub(crate) heap: Heap,
     /// the precomputed executable image (ring 1)
     pub(in crate::engine) image: Image,
-    /// the frame machine: the call stack, the active frame, the active bit
-    pub(in crate::engine) cursor: Cursor,
+    /// the frame machine: the ONE call stack, the active frame at `last()`
+    pub(in crate::engine) frames: Vec<Frame>,
     /// the per-op fuel countdown + the ops-spent counter
     pub(in crate::engine) budget: Budget,
     /// the host dispatch rows, their bodies, the trap channel
@@ -89,7 +89,7 @@ impl Vm {
     }
 
     pub(in crate::engine) fn regs_ty(&self, r: Reg) -> TypeId {
-        self.prog.funcs[self.cursor.cur.func as usize]
+        self.prog.funcs[self.top_rut().func as usize]
             .regs
             .get(r as usize)
             .copied()

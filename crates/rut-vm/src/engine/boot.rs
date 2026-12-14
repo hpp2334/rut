@@ -15,7 +15,6 @@ use crate::image::Image;
 
 use super::budget::Budget;
 use super::drive::Sched;
-use super::frame::Cursor;
 use super::host_abi::HostLane;
 use super::{HostSlot, HostWakesHandle, Limits, Vm};
 
@@ -73,7 +72,7 @@ impl Vm {
             prog: program,
             heap,
             image,
-            cursor: Cursor::default(),
+            frames: Vec::new(),
             budget: Budget {
                 fuel: limits.fuel,
                 fuel_used: 0,

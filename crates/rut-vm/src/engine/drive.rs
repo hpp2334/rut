@@ -307,11 +307,11 @@ impl Vm {
         }
     }
 
-    /// One drive step of a future: a re-entrant call of its `yield`
-    /// (`run_to_root` — the frame machine's nested-offer door swaps the
-    /// whole cursor out and back), carrying the frame alone. The
-    /// answer reads off the state field: null → [`Drive::Done`] (and a
-    /// registered awaiter, if any, re-enqueues), else [`Drive::Parked`].
+    /// One drive step of a future: run its `yield` (`run_root` — the
+    /// frame machine's root-run door, stacked above whatever crossing is
+    /// running), carrying the frame alone. The answer reads off the
+    /// state field: null → [`Drive::Done`] (and a registered awaiter, if
+    /// any, re-enqueues), else [`Drive::Parked`].
     pub fn drive(&mut self, fut: Slot) -> Result<Drive, Trap> {
         if unsafe { fut.r.is_null() } {
             return Err(Trap::new(TrapKind::NilDeref, "drive on nil"));
@@ -339,12 +339,14 @@ impl Vm {
                     ),
                 )
             })?;
-        let r = if self.prog.funcs[fid as usize].host_id.is_some() {
+        if self.prog.funcs[fid as usize].host_id.is_some() {
             // the engine-backed thunk: a bodyless FuncCode
             // whose host body implements `Future::yield` — the sleep
             // future's timer dance. Run the crossing through the host
             // lane's door: the crossing borrows the frame (the
             // op_call rc law — retain per ref param, release after).
+            // The door itself pushes/pops the crossing's `Frame::Host`,
+            // so a nested rut call inside the body stacks above it.
             let params = self.prog.funcs[fid as usize].params.clone();
             let mut snapshot = [Slot::null(); 2];
             for (i, &s) in [fut].iter().enumerate() {
@@ -361,7 +363,6 @@ impl Vm {
                 }
             }
             crossed?;
-            Ok(RootRet::None)
         } else {
             // the call ABI (op_call_i's law): retain each argument the
             // callee's signature takes by reference; the callee's root
@@ -374,11 +375,12 @@ impl Vm {
             }
             let nregs = self.prog.funcs[fid as usize].regs.len();
             regs.resize(nregs, Slot::int(0));
-            self.run_to_root(fid, regs)
-        };
-        // a trap (including OutOfFuel) parks the frame at pc; a root
-        // answer is discarded (a ref value's pending reference is ours)
-        self.discard_root_ret(r?);
+            // a trap (including OutOfFuel) parks the frame at pc; the
+            // root answer is discarded (a ref value's pending reference
+            // is ours)
+            let ans = self.run_root(fid, regs)?;
+            self.discard_root_ret(ans);
+        }
         let st = cell_of(fut);
         let _ = st;
         // the outcome is the state field

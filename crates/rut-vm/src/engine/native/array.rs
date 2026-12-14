@@ -15,7 +15,7 @@ impl Vm {
             _ => return Err(Trap::new(TrapKind::Invalid, "len on non-sequence")),
         };
         if let Some(d) = dst {
-            self.cursor.cur.regs[d as usize] = Slot::int(n);
+            self.set_reg(d, Slot::int(n));
         }
         Ok(())
     }

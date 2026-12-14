@@ -10,8 +10,8 @@ use super::*;
 impl Vm {
     pub(super) fn run_loop(&mut self) -> Result<RootRet, Trap> {
         loop {
-            let pc = self.cursor.cur.pc;
-            let len = self.prog.funcs[self.cursor.cur.func as usize].code.len() as u32;
+            let pc = self.top_rut().pc;
+            let len = self.prog.funcs[self.top_rut().func as usize].code.len() as u32;
             if pc < len {
                 let table = self.thread_table; // Copy — a 680-byte fn-ptr array
                 match rut_vm_threaded::run(self, pc, &table)? {
@@ -30,24 +30,19 @@ impl Vm {
     /// Execute exactly one op with the match interpreter. Returns
     /// `Some(root)` if this was the root `ret`.
     pub(super) fn step_one(&mut self) -> Result<Option<RootRet>, Trap> {
-        if !self.cursor.running {
-            return Ok(Some(RootRet::None));
-        }
         let prog = Rc::clone(&self.prog);
-        let Some(op) = prog.funcs[self.cursor.cur.func as usize]
+        let Some(op) = prog.funcs[self.top_rut().func as usize]
             .code
-            .get(self.cursor.cur.pc as usize)
+            .get(self.top_rut().pc as usize)
         else {
             // fell off the end — verifier rejects this shape; be safe
             return Ok(self.do_ret(Slot::int(0)));
         };
-        self.tick(self.cursor.cur.pc)?;
+        self.tick(self.top_rut().pc)?;
         // `Ret` is the one op that can end the run — handle it here so the
         // root return value surfaces cleanly
         if let Op::Ret { val } = op {
-            let v = val
-                .map(|r| self.cursor.cur.regs[r as usize])
-                .unwrap_or(Slot::int(0));
+            let v = val.map(|r| self.reg(r)).unwrap_or(Slot::int(0));
             return Ok(self.do_ret(v));
         }
         match op {
@@ -58,7 +53,7 @@ impl Vm {
                 repr,
             } => {
                 self.op_arr_get(*dst, *arr, *idx, *repr)?;
-                self.cursor.cur.pc += 1;
+                self.top_rut_mut().pc += 1;
             }
             Op::ArrSet {
                 arr,
@@ -67,7 +62,7 @@ impl Vm {
                 repr,
             } => {
                 self.op_arr_set(*arr, *idx, *val, *repr)?;
-                self.cursor.cur.pc += 1;
+                self.top_rut_mut().pc += 1;
             }
             Op::ArrGetF {
                 dst,
@@ -77,7 +72,7 @@ impl Vm {
                 repr,
             } => {
                 self.op_arr_get_f(*dst, *obj, *field, *idx, *repr)?;
-                self.cursor.cur.pc += 1;
+                self.top_rut_mut().pc += 1;
             }
             Op::ArrSetF {
                 obj,
@@ -87,7 +82,7 @@ impl Vm {
                 repr,
             } => {
                 self.op_arr_set_f(*obj, *field, *idx, *val, *repr)?;
-                self.cursor.cur.pc += 1;
+                self.top_rut_mut().pc += 1;
             }
             Op::GetF {
                 dst,
@@ -96,7 +91,7 @@ impl Vm {
                 repr,
             } => {
                 self.op_getf(*dst, *obj, *field, *repr)?;
-                self.cursor.cur.pc += 1;
+                self.top_rut_mut().pc += 1;
             }
             Op::SetF {
                 obj,
@@ -105,7 +100,7 @@ impl Vm {
                 repr,
             } => {
                 self.op_setf(*obj, *field, *val, *repr)?;
-                self.cursor.cur.pc += 1;
+                self.top_rut_mut().pc += 1;
             }
             Op::MakeRecord {
                 dst,
@@ -114,7 +109,7 @@ impl Vm {
                 argc,
             } => {
                 self.op_make_record(*dst, *ty, *argv_off, *argc)?;
-                self.cursor.cur.pc += 1;
+                self.top_rut_mut().pc += 1;
             }
             Op::Call {
                 func,
@@ -123,13 +118,13 @@ impl Vm {
                 dst,
             } => {
                 if self.prog.funcs[*func as usize].host_id.is_some() {
-                    // run with the cursor AT this op: a trap (including a
+                    // run with the frame AT this op: a trap (including a
                     // nested `vm.call` that ran out of fuel) parks here, so
                     // `resume()` re-runs the host fn instead of skipping it
                     self.call_host(*func, *argv_off, *argc, *dst)?;
-                    self.cursor.cur.pc += 1;
+                    self.top_rut_mut().pc += 1;
                 } else {
-                    self.cursor.cur.pc += 1;
+                    self.top_rut_mut().pc += 1;
                     self.op_call(*func, *argv_off, *argc, *dst);
                 }
             }
@@ -139,8 +134,10 @@ impl Vm {
                 argc,
                 dst,
             } => {
-                self.cursor.cur.pc += 1;
-                self.op_call_i(*slot, *argv_off, *argc, *dst)?;
+                // the body owns the pc law: it pins the frame at the op
+                // for the crossing, advances past it before the enter
+                let pc = self.top_rut().pc;
+                self.op_call_i(*slot, *argv_off, *argc, *dst, pc)?;
             }
             Op::CallFn {
                 fval,
@@ -148,7 +145,7 @@ impl Vm {
                 argc,
                 dst,
             } => {
-                self.cursor.cur.pc += 1;
+                self.top_rut_mut().pc += 1;
                 self.op_call_fn(*fval, *argv_off, *argc, *dst)?;
             }
             Op::CallNat {
@@ -159,7 +156,7 @@ impl Vm {
                 dst,
             } => {
                 self.call_nat(*nat, *recv, *argv_off, *argc, *dst)?;
-                self.cursor.cur.pc += 1;
+                self.top_rut_mut().pc += 1;
             }
             Op::ArrLit {
                 dst,
@@ -168,7 +165,7 @@ impl Vm {
                 argc,
             } => {
                 self.op_arr_lit(*dst, *ty, *argv_off, *argc)?;
-                self.cursor.cur.pc += 1;
+                self.top_rut_mut().pc += 1;
             }
             Op::BrTable {
                 idx,
@@ -176,19 +173,19 @@ impl Vm {
                 count,
                 default,
             } => {
-                let table = &self.prog.funcs[self.cursor.cur.func as usize].labels
+                let table = &self.prog.funcs[self.top_rut().func as usize].labels
                     [*table_off as usize..*table_off as usize + *count as usize];
-                let raw = self.cursor.cur.regs[*idx as usize];
+                let raw = self.reg(*idx);
                 // null names no member: the default arm
                 let m = if unsafe { raw.r.is_null() } {
                     u32::MAX as usize
                 } else {
                     cell_of(raw).as_enum_member().unwrap_or(u32::MAX) as usize
                 };
-                self.cursor.cur.pc = table.get(m).copied().unwrap_or(*default);
+                self.top_rut_mut().pc = table.get(m).copied().unwrap_or(*default);
             }
             _ => {
-                self.cursor.cur.pc += 1;
+                self.top_rut_mut().pc += 1;
                 self.step(op.clone())?;
             }
         }

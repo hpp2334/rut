@@ -248,7 +248,7 @@ impl RutEngine {
         // envelope (the pre-protocol loop swallowed it).
         let mut drive_trap: Option<rut_vm::Trap> = None;
         let mut net_parked = false;
-        if out.is_ok() && !vm.is_running() {
+        if out.is_ok() {
             match drive_until_net_park(&mut vm) {
                 Err(t) => drive_trap = Some(t),
                 // the verdict IS the net park — the envelope's
@@ -261,7 +261,7 @@ impl RutEngine {
             (_, Some(t)) => {
                 *self.net_err.borrow_mut() = None;
                 // the FUEL park: OutOfFuel beside a live frame
-                net_parked = t.kind == rut_vm::TrapKind::OutOfFuel && vm.is_running();
+                net_parked = t.kind == rut_vm::TrapKind::OutOfFuel && vm.is_parked();
                 (Some(t.name()), None)
             }
             (Ok(v), None) => {
@@ -283,7 +283,7 @@ impl RutEngine {
             }
             (Err(t), None) => {
                 *self.net_err.borrow_mut() = None;
-                net_parked = t.kind == rut_vm::TrapKind::OutOfFuel && vm.is_running();
+                net_parked = t.kind == rut_vm::TrapKind::OutOfFuel && vm.is_parked();
                 (Some(t.name()), None)
             }
         };
@@ -331,7 +331,7 @@ impl RutEngine {
                 )
             }
         };
-        let fuel_leg = vm.is_running();
+        let fuel_leg = vm.is_parked();
         let mut trap: Option<String> = None;
         let mut parked = false;
         let mut err: Option<String> = None;
@@ -340,29 +340,27 @@ impl RutEngine {
             match vm.resume::<RutValue>() {
                 Ok(v) => {
                     err = err_of_value(&v);
-                    if !vm.is_running() {
-                        // the frame retired cleanly — the async set
-                        // may hold waits: the same drive + net
-                        // verdict as a fresh run
-                        match drive_until_net_park(&mut vm) {
-                            Err(t) => {
+                    // the frame retired cleanly — the async set
+                    // may hold waits: the same drive + net
+                    // verdict as a fresh run
+                    match drive_until_net_park(&mut vm) {
+                        Err(t) => {
+                            *self.net_err.borrow_mut() = None;
+                            trap = Some(t.name());
+                        }
+                        Ok(net) => {
+                            if net {
+                                parked = true;
+                                *self.net_err.borrow_mut() = Some(err.clone());
+                            } else {
                                 *self.net_err.borrow_mut() = None;
-                                trap = Some(t.name());
-                            }
-                            Ok(net) => {
-                                if net {
-                                    parked = true;
-                                    *self.net_err.borrow_mut() = Some(err.clone());
-                                } else {
-                                    *self.net_err.borrow_mut() = None;
-                                }
                             }
                         }
                     }
                 }
                 Err(t) => {
                     *self.net_err.borrow_mut() = None;
-                    parked = t.kind == rut_vm::TrapKind::OutOfFuel && vm.is_running();
+                    parked = t.kind == rut_vm::TrapKind::OutOfFuel && vm.is_parked();
                     trap = Some(t.name());
                 }
             }
@@ -373,7 +371,7 @@ impl RutEngine {
             match drive_until_net_park(&mut vm) {
                 Err(t) => {
                     *self.net_err.borrow_mut() = None;
-                    parked = t.kind == rut_vm::TrapKind::OutOfFuel && vm.is_running();
+                    parked = t.kind == rut_vm::TrapKind::OutOfFuel && vm.is_parked();
                     trap = Some(t.name());
                 }
                 Ok(net) => {

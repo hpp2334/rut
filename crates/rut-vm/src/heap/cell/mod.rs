@@ -81,11 +81,12 @@ pub enum CellData {
     },
 }
 
-/// One captured frame — the `RawFrame`, rut-only shape: the
+/// One captured frame — the `RawFrame`, rut-or-host shape: the
 /// frame's function id and the CALL-SITE pc (the op that pushed the
-/// frame; for the innermost frame, the capture op itself).
-/// No name, no source position — capture is a raw walk of `vm.cursor.frames`
-/// and symbolication pays for the lookups only when someone reads them.
+/// frame; for the innermost rut frame, the capture op itself; a host
+/// crossing carries no pc — it reads 0). No name, no source position —
+/// capture is a raw walk of `vm.frames` (the one unified stack) and
+/// symbolication pays for the lookups only when someone reads them.
 /// A `TraceBox` (the `core` trace rows' opaque payload) owns the
 /// vector; the struct cell only holds the box.
 #[derive(Clone, Copy, Debug)]

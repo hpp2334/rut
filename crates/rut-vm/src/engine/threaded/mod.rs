@@ -7,7 +7,7 @@
 //! These methods are the **single source of truth** for the threaded op
 //! behavior, called by both the native `become` handlers and the portable
 //! wasm loop. They read/write registers through the `regs` pointer passed
-//! as an argument (not `self.cursor.cur.regs`), so the hot loop keeps state in
+//! as an argument (not `self.top_rut().regs`), so the hot loop keeps state in
 //! registers.
 //!
 //! Ops not implemented here map to `T_SLOW` and run through the match
@@ -30,12 +30,15 @@ impl Machine for Vm {
     type Word = Slot;
 
     fn thread_state(&mut self) -> ThreadState<Slot> {
-        let f = &self.prog.funcs[self.cursor.cur.func as usize];
+        let func = self.top_rut().func;
+        let pc = self.top_rut().pc;
+        let f = &self.prog.funcs[func as usize];
+        let code = f.code.as_ptr();
         ThreadState {
-            code: f.code.as_ptr(),
-            tags: self.image.op_tags[self.cursor.cur.func as usize].as_ptr(),
-            regs: self.cursor.cur.regs.as_mut_ptr(),
-            pc: self.cursor.cur.pc,
+            code,
+            tags: self.image.op_tags[func as usize].as_ptr(),
+            regs: self.top_rut_mut().regs.as_mut_ptr(),
+            pc,
             fuel: self
                 .budget
                 .fuel
@@ -46,13 +49,13 @@ impl Machine for Vm {
     }
 
     fn sync(&mut self, pc: u32, fuel: i64, fuel_used: u64) {
-        self.cursor.cur.pc = pc;
+        self.top_rut_mut().pc = pc;
         self.budget.fuel_used = fuel_used;
         self.budget.fuel = if fuel < 0 { None } else { Some(fuel as u64) };
     }
 
     fn park(&mut self, pc: u32, fuel_used: u64) -> Trap {
-        self.cursor.cur.pc = pc;
+        self.top_rut_mut().pc = pc;
         self.budget.fuel_used = fuel_used;
         self.budget.fuel = Some(0);
         Trap::new(
@@ -67,12 +70,14 @@ impl Machine for Vm {
     }
 
     fn frame_ptrs(&mut self) -> (*const Op, *const u8, *mut Slot, u32) {
-        let f = &self.prog.funcs[self.cursor.cur.func as usize];
+        let func = self.top_rut().func;
+        let f = &self.prog.funcs[func as usize];
+        let code = f.code.as_ptr();
         (
-            f.code.as_ptr(),
-            self.image.op_tags[self.cursor.cur.func as usize].as_ptr(),
-            self.cursor.cur.regs.as_mut_ptr(),
-            self.cursor.cur.pc,
+            code,
+            self.image.op_tags[func as usize].as_ptr(),
+            self.top_rut_mut().regs.as_mut_ptr(),
+            self.top_rut().pc,
         )
     }
 

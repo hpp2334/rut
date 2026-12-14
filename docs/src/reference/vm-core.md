@@ -10,7 +10,8 @@ destruction — no JIT, no garbage-collection pass, no background threads.
 pub struct Vm {
     pub prog: Rc<Program>,        // the linked program
     heap: Heap,                   // the RC heap — refcounted, self-managed
-    cursor: Cursor,               // the frame machine: the call stack + the ACTIVE frame
+    frames: Vec<Frame>,           // the frame machine: the ONE call stack —
+                                  // rut frames + host crossings, active at last()
     budget: Budget,               // fuel: the per-op countdown + the ops-spent counter
     hosts: HostLane,              // the host-fn dispatch rows (joined from
                                   // the HostRegistry at construction) and the trap channel
@@ -20,11 +21,13 @@ pub struct Vm {
 }
 ```
 
-A `Vm` is single-threaded by construction. A frame position is one
-record, `Frame { func, pc, regs, ret_dst }` — the call stack holds
-saved ones, the machine's cursor holds the active one; calls push,
-returns pop, and a nested run (a host fn calling back into rut) swaps
-the whole cursor out and back. Register files are recycled through a
+A `Vm` is single-threaded by construction. The call stack is one
+`frames: Vec<Frame>` with the active frame at `last()`: a rut frame is
+one record, `RutFrame { func, pc, regs, ret_dst }`, and a host dispatch
+pushes a `Frame::Host` for its body's duration, so rut and host frames
+interleave on the one stack. Calls push, returns pop — and a nested run
+(a host fn calling back into rut) enters directly above the host frame;
+nothing is swapped out. Register files are recycled through a
 pool, and per-function side tables (reference-typed register indices,
 per-type field layouts, baked type representations) keep the hot loop
 free of type-table lookups.
@@ -66,13 +69,15 @@ work, no allocation.
   the body's Rust shape, not written by hand.
 - A host body records a trap in a VM-side channel rather than returning
   `Result`; the trap fires before any destination register is written.
-- **Re-entrant calls** (a host fn calling back into rut) run the callee
-  on a fresh frame stack under the same budget. The outer cursor is
-  stash/restore: on return or trap the outer frame is exactly as it was,
-  so a propagated nested trap parks the outer frame *at the host op* and
+- **Re-entrant calls** (a host fn calling back into rut) enter on the
+  same frame stack, directly above the crossing's `Frame::Host`, under
+  the same budget. Returns stop at the host frame and hand the value
+  back to the body; a propagated nested trap unwinds only the frames
+  above it, leaving the outer frame parked *at the host op*, and
   `resume()` re-runs the host fn. A host fn that prefers to handle the
   situation itself can catch the trap, add fuel, and retry its nested
-  call.
+  call. `Vm::is_parked()` answers whether the stack holds a fuel-parked
+  rut frame — the resume door's shape.
 - The async host-fn lane (`register_async!`) binds a Rust async body to
   the minted `{scope}::{name}__start/__yield/__take/__cancel` rows the
   compiler weaves for `host async fn` declarations

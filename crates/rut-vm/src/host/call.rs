@@ -46,9 +46,7 @@ impl Vm {
                 Trap::new(TrapKind::Invalid, format!("`{offer}` argument {i}: {m}"))
             })?);
         }
-        let RootRet::Value { slot, .. } = self.call_slot(offer, &slots)? else {
-            unreachable!("a call that entered a frame answers its root slot")
-        };
+        let RootRet { slot, .. } = self.call_slot(offer, &slots)?;
         let out = R::from_slot(self, slot, ty)?;
         if self.is_ref(ty) {
             self.heap.release(slot);
@@ -60,9 +58,7 @@ impl Vm {
     /// declared return type rides the raw answer; the decoded slot's
     /// pending reference is released after the decode.
     pub fn resume<R: Ret>(&mut self) -> Result<R, Trap> {
-        let RootRet::Value { slot, ty } = self.resume_slot()? else {
-            unreachable!("a resume of a running frame answers its root slot")
-        };
+        let RootRet { slot, ty } = self.resume_slot()?;
         let out = R::from_slot(self, slot, ty)?;
         if self.is_ref(ty) {
             self.heap.release(slot);

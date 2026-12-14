@@ -7,7 +7,7 @@
 
 use super::*;
 
-/// The engine's root answer: a raw slot, or none.
+/// The engine's root answer: the root slot plus its declared return type.
 ///
 /// The loop never decodes its answer through the host `Value` row — it
 /// hands the caller the root `Slot` and its declared `TypeId`. When the
@@ -18,13 +18,12 @@ use super::*;
 // is private and the `engine` re-export is `pub(crate)`, so the type is
 // unnameable outside the crate.
 #[derive(Clone, Copy)]
-pub enum RootRet {
-    /// The root value's slot and its declared return type; the pending
-    /// reference (when the type is ref-repr) is the caller's.
-    Value { slot: Slot, ty: TypeId },
-    /// No value crosses — a driven host thunk (`Vm::drive`'s host
-    /// branch) or a step on an idle machine.
-    None,
+pub struct RootRet {
+    /// the root value's slot; the pending reference (when the type is
+    /// ref-repr) is the caller's.
+    pub slot: Slot,
+    /// the callee's declared return type (the ref verdict's key)
+    pub ty: TypeId,
 }
 
 impl Vm {
@@ -35,11 +34,11 @@ impl Vm {
     /// to the caller.
     ///
     /// Traps unwind here. Re-entrant: a host fn holding `&mut Vm` may
-    /// call back into rut — the nested call runs on a fresh frame stack
-    /// under the same budget, and the outer cursor is restored whether
-    /// the callee returns or traps (a propagated nested trap keeps the
-    /// outer frame resumable; resuming re-runs the host fn from its op,
-    /// the standing host-fn-trap rule).
+    /// call back into rut — the nested run stacks directly above the
+    /// crossing's `Frame::Host` under the same budget, and a propagated
+    /// nested trap unwinds only the nested frames (the outer run stays
+    /// resumable; resuming re-runs the host fn from its op, the standing
+    /// host-fn-trap rule).
     pub(crate) fn call_slot(&mut self, offer: &str, args: &[Slot]) -> Result<RootRet, Trap> {
         let Some(func) = self.prog.offer(offer) else {
             return Err(Trap::new(
@@ -59,7 +58,7 @@ impl Vm {
         for (i, a) in args.iter().enumerate() {
             regs[i] = *a;
         }
-        self.run_to_root(func, regs)
+        self.run_root(func, regs)
     }
 
     /// Call a compiled function id with prepared argument slots — the
@@ -82,32 +81,34 @@ impl Vm {
         for (i, s) in args.into_iter().enumerate() {
             regs[i] = s;
         }
-        let r = self.run_to_root(func, regs)?;
-        let RootRet::Value { slot, .. } = r else {
-            unreachable!("a root ret that ran a frame carries the root slot")
-        };
-        Ok(slot)
+        Ok(self.run_root(func, regs)?.slot)
     }
 
-    /// Drop a root answer the caller does not want. A `Value`'s pending
-    /// reference is released (the caller owns it — the retain-once law);
-    /// `None` holds nothing.
+    /// Drop a root answer the caller does not want. A ref-typed answer's
+    /// pending reference is released (the caller owns it — the
+    /// retain-once law).
     pub(super) fn discard_root_ret(&mut self, r: RootRet) {
-        if let RootRet::Value { slot, ty } = r {
-            if self.is_ref(ty) {
-                self.heap.release(slot);
-            }
+        if self.is_ref(r.ty) {
+            self.heap.release(r.slot);
         }
     }
 
-    /// Resume after a budget trap (the frame IS the loop state). The
-    /// answer is the root slot plus its declared type; the pending
-    /// reference transfers to the caller (see [`RootRet`]).
+    /// Resume after a budget trap (the parked frame stack IS the loop
+    /// state). The answer is the root slot plus its declared type; the
+    /// pending reference transfers to the caller (see [`RootRet`]).
     pub(crate) fn resume_slot(&mut self) -> Result<RootRet, Trap> {
-        if !self.cursor.running {
+        if !self.is_parked() {
             return Err(Trap::new(TrapKind::Invalid, "nothing to resume"));
         }
-        self.run_loop()
+        match self.run_loop() {
+            Ok(v) => self.drain_disposal(v),
+            Err(t) => {
+                if t.kind != TrapKind::OutOfFuel {
+                    self.unwind_to(0);
+                }
+                Err(t)
+            }
+        }
     }
 
     pub(crate) fn offer_ret_ty(&self, offer: &str) -> Result<TypeId, Trap> {

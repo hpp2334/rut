@@ -167,8 +167,8 @@ the embedder binds them with one closure per future; see
 ## Re-entrancy, traps, budgets
 
 - A native fn receives a context that may call **back into rut**
-  (`vm.call`) — nested calls run under the same budget on a fresh
-  frame stack.
+  (`vm.call`) — nested calls run under the same budget on the same
+  call stack, stacked directly above the host frame.
 - Native code runs **outside the op budget**: the host is trusted to be
   fast, or to hand back a future instead of blocking. A trap raised
   inside a native fn propagates to the host as an `Err(Trap)` with the

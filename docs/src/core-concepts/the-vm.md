@@ -13,7 +13,8 @@ verification, and the interpreter's execution and budgeting model.
 pub struct Vm {
     pub prog: Rc<Program>,        // the linked program
     heap: Heap,                   // the RC heap — refcounted, self-managed
-    cursor: Cursor,               // the frame machine: the call stack + the ACTIVE frame
+    frames: Vec<Frame>,           // the frame machine: the ONE call stack —
+                                  // rut frames + host crossings, active at last()
     budget: Budget,               // fuel: the per-op countdown + the ops-spent counter
     hosts: HostLane,              // the host-fn dispatch rows (joined from
                                   // the HostRegistry at construction) and the trap channel

@@ -6,6 +6,7 @@
 //! the VM trades in (threaded op handlers, vtables): a code pointer, a state
 //! word, and the frozen `is_ref` bit for the refcount law.
 
+use super::frame::Frame;
 use super::*;
 use crate::engine::Vm;
 use crate::heap::Slot;
@@ -85,6 +86,10 @@ impl Vm {
     /// indirect call — no Rc, no name work, no `Value` enum, no envelope.
     /// The adapter (`HostHandler::entry`) reads the typed args itself and
     /// reports traps through the channel (§3.7 of the boundary plan).
+    ///
+    /// The crossing IS a stack frame: `Frame::Host` pushes for the
+    /// body's duration, so a nested rut call stacks above it and the
+    /// trace sees the crossing.
     pub(super) fn call_host(
         &mut self,
         func: u32,
@@ -108,7 +113,7 @@ impl Vm {
         // threaded loop's raw pointers run on).
         let args: &[Reg] = unsafe {
             let prog = &*Rc::as_ptr(&self.prog);
-            let f = self.cursor.cur.func as usize;
+            let f = self.top_rut().func as usize;
             &prog.funcs[f].argv[argv_off as usize..argv_off as usize + argc as usize]
         };
         // snapshot the args: the register file may swap inside the body
@@ -118,18 +123,24 @@ impl Vm {
         let mut spill: Vec<Slot> = Vec::new();
         let snapshot: &[Slot] = if args.len() <= INLINE_ARITY {
             for (i, a) in args.iter().enumerate() {
-                inline[i] = self.cursor.cur.regs[*a as usize];
+                inline[i] = self.reg(*a);
             }
             &inline[..args.len()]
         } else {
             spill = std::mem::take(&mut self.hosts.scratch); // reused, never in practice
-            spill.extend(args.iter().map(|a| self.cursor.cur.regs[*a as usize]));
+            spill.extend(args.iter().map(|a| self.reg(*a)));
             &spill
         };
         // ONE indirect call — the same unit an op dispatch pays. The
         // adapter converts, invokes the body, and reports traps through
         // the channel.
+        self.frames.push(Frame::Host { func });
         let out = (slot.code)(self, snapshot, slot.ctx);
+        let popped = self.frames.pop();
+        debug_assert!(
+            matches!(popped, Some(Frame::Host { func: f }) if f == func),
+            "the host crossing's frame is the stack top"
+        );
         if args.len() > INLINE_ARITY {
             self.hosts.scratch = spill;
         }
@@ -142,29 +153,38 @@ impl Vm {
         // `type_repr` lookup on the hot path.
         if let Some(d) = reg_opt(dst) {
             if slot.ret_is_ref {
-                let old = std::mem::replace(&mut self.cursor.cur.regs[d as usize], out);
+                let old = self.swap_reg(d, out);
                 self.heap.release(old);
             } else {
-                self.cursor.cur.regs[d as usize] = out;
+                self.set_reg(d, out);
             }
         }
         Ok(())
     }
 
-    /// Invoke a host slot's body directly on prepared argument slots — the
-    /// engine's one host-call unit for the drive lane's thunk crossing
+    /// Invoke a host slot's body directly on prepared argument slots —
+    /// the engine's one host-call unit for the drive lane's thunk crossing
     /// and the test row lane (`crate::testing::call_row`); the hot op
     /// path is [`Vm::call_host`], which owns the register write-back. The
     /// binding was resolved at boot; a body reports its trap through the
-    /// channel. The answer is the raw out slot plus the join's frozen
-    /// ret-is-ref bit — the caller owns the reference.
+    /// channel. The crossing's `Frame::Host` pushes for the body's
+    /// duration (the same law `call_host` keeps), so a nested rut call
+    /// stacks above it and the trace sees the crossing. The answer is
+    /// the raw out slot plus the join's frozen ret-is-ref bit — the
+    /// caller owns the reference.
     pub(crate) fn call_host_entry(
         &mut self,
         func: u32,
         args: &[Slot],
     ) -> Result<(Slot, bool), Trap> {
         let slot = self.hosts.slots[func as usize];
+        self.frames.push(Frame::Host { func });
         let out = (slot.code)(self, args, slot.ctx);
+        let popped = self.frames.pop();
+        debug_assert!(
+            matches!(popped, Some(Frame::Host { func: f }) if f == func),
+            "the host crossing's frame is the stack top"
+        );
         if let Some(t) = self.hosts.trap.take() {
             return Err(t);
         }

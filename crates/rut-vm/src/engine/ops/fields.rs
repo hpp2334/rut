@@ -40,7 +40,7 @@ impl Vm {
         field: u32,
         repr: Repr,
     ) -> Result<(), Trap> {
-        let raw = self.nil_checked(self.cursor.cur.regs[obj as usize])?;
+        let raw = self.nil_checked(self.reg(obj))?;
         // the downcast ALIAS handoff (refval-round2): the `?T`
         // result IS the opaque box, so the nullable deref (field 0) reads
         // the box's payload slot at the payload's own repr — a store slot
@@ -54,8 +54,7 @@ impl Vm {
                 (crate::heap::store::OpaqueEntry::Rut(r), 0) => r.slot,
                 _ => return Err(Trap::new(TrapKind::Invalid, "field on non-record")),
             };
-            let old = self.cursor.cur.regs[dst as usize];
-            self.cursor.cur.regs[dst as usize] = v;
+            let old = self.swap_reg(dst, v);
             if repr.is_ref() {
                 self.heap.retain(v);
                 self.heap.release(old);
@@ -70,8 +69,7 @@ impl Vm {
                 .ok_or_else(|| Trap::new(TrapKind::Invalid, "field index out of range"))?,
             _ => return Err(Trap::new(TrapKind::Invalid, "field on non-record")),
         };
-        let old = self.cursor.cur.regs[dst as usize];
-        self.cursor.cur.regs[dst as usize] = v;
+        let old = self.swap_reg(dst, v);
         if repr.is_ref() {
             self.heap.retain(v);
             self.heap.release(old);
@@ -88,14 +86,14 @@ impl Vm {
         val: Reg,
         repr: Repr,
     ) -> Result<(), Trap> {
-        let raw = self.nil_checked(self.cursor.cur.regs[obj as usize])?;
+        let raw = self.nil_checked(self.reg(obj))?;
         // a store slot is never a record (defensive, the same trap the
         // old box cells hit) — check the tag BEFORE any cell deref
         if crate::heap::store::is_entry(raw) {
             return Err(Trap::new(TrapKind::Invalid, "field-set on non-record"));
         }
         let cell = cell_of(raw);
-        let v = self.cursor.cur.regs[val as usize];
+        let v = self.reg(val);
         let old = if let CellData::Record { fields } = &cell.data {
             fields
                 .borrow_mut()
@@ -156,7 +154,7 @@ impl Vm {
         src: Reg,
         ty: TypeId,
     ) -> Result<(), Trap> {
-        let raw = self.cursor.cur.regs[src as usize];
+        let raw = self.reg(src);
         let elem = match self.prog.types.kind(ty) {
             TyKind::Opt { elem } => *elem,
             _ => unreachable!("MakeOpt on a non-nullable type"),
@@ -178,8 +176,7 @@ impl Vm {
         if let CellData::Record { fields } = &cell_of(c).data {
             fields.borrow_mut().set(0, v);
         }
-        let old = self.cursor.cur.regs[dst as usize];
-        self.cursor.cur.regs[dst as usize] = c;
+        let old = self.swap_reg(dst, c);
         if self.is_ref(ty) {
             self.heap.release(old);
         }
@@ -201,15 +198,14 @@ impl Vm {
         if let CellData::Record { fields } = &cell_of(c).data {
             let mut fb = fields.borrow_mut();
             for &i in &self.image.data_ref_fields[ty.scope_id() as usize][ty.local_id() as usize] {
-                let v = self.cursor.cur.regs[vals[i as usize] as usize];
+                let v = self.reg(vals[i as usize]);
                 self.heap.retain(v);
             }
             for (i, &vre) in vals.iter().enumerate() {
-                fb.set(i, self.cursor.cur.regs[vre as usize]);
+                fb.set(i, self.reg(vre));
             }
         }
-        let old = self.cursor.cur.regs[dst as usize];
-        self.cursor.cur.regs[dst as usize] = c;
+        let old = self.swap_reg(dst, c);
         self.heap.release(old);
         Ok(())
     }
@@ -290,8 +286,7 @@ impl Vm {
                 _ => unreachable!("exactly one leg is non-nil"),
             }
         }
-        let old = self.cursor.cur.regs[dst as usize];
-        self.cursor.cur.regs[dst as usize] = tuple;
+        let old = self.swap_reg(dst, tuple);
         self.heap.release(old);
         Ok(())
     }

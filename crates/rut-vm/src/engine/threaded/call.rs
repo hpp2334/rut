@@ -29,11 +29,11 @@ impl Vm {
             // call-frame trim there lands here too (crossing-fastpath
             // phase 2: the Rc::clone borrow split and the write-back
             // `type_repr` lookup both live below that call).
-            self.cursor.cur.pc = pc;
+            self.top_rut_mut().pc = pc;
             self.call_host(*func, *argv_off, *argc, *dst)?;
             Ok(Flow::Next(pc + 1))
         } else {
-            self.cursor.cur.pc = pc + 1;
+            self.top_rut_mut().pc = pc + 1;
             self.op_call(*func, *argv_off, *argc, *dst);
             Ok(Flow::Redispatch)
         }
@@ -54,9 +54,16 @@ impl Vm {
         else {
             unreachable_op!("op_call_i: unexpected op")
         };
-        self.cursor.cur.pc = pc + 1;
-        self.op_call_i(*slot, *argv_off, *argc, *dst)?;
-        Ok(Flow::Redispatch)
+        // the body owns the pc law (the same one `step_one` rides): it
+        // pins the frame at the op for the crossing, advances past it
+        // before the enter. `true` = a rut frame was pushed (Redispatch
+        // re-reads the new frame's state); `false` = the host crossing
+        // ran in this frame (continue at pc + 1).
+        if self.op_call_i(*slot, *argv_off, *argc, *dst, pc)? {
+            Ok(Flow::Redispatch)
+        } else {
+            Ok(Flow::Next(pc + 1))
+        }
     }
 
     pub(super) unsafe fn t_call_fn(
@@ -74,7 +81,7 @@ impl Vm {
         else {
             unreachable_op!("op_call_fn: unexpected op")
         };
-        self.cursor.cur.pc = pc + 1;
+        self.top_rut_mut().pc = pc + 1;
         self.op_call_fn(*fval, *argv_off, *argc, *dst)?;
         Ok(Flow::Redispatch)
     }
@@ -95,10 +102,10 @@ impl Vm {
         else {
             unreachable_op!("op_call_nat: unexpected op")
         };
-        // pin the cursor to this op: the capture native reads
-        // cursor.cur.pc as frame 0's call site, and a trap inside the nat
+        // pin the frame to this op: the capture host crossing reads the
+        // caller's pc as frame 0's call site, and a trap inside the nat
         // parks AT the nat (the same shape `call_host` keeps for its crossing)
-        self.cursor.cur.pc = pc;
+        self.top_rut_mut().pc = pc;
         self.call_nat(*nat, *recv, *argv_off, *argc, *dst)?;
         Ok(Flow::Next(pc + 1))
     }

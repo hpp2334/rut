@@ -29,7 +29,7 @@ fn vm_with(types: TypeTable, reg_ty: &[TypeId]) -> Vm {
         ..Program::default()
     };
     let mut vm = crate::testing::boot(prog, crate::interp::HostRegistry::new());
-    vm.cursor.cur.regs = vec![Slot::null(); reg_ty.len()];
+    vm.enter(0, vec![Slot::null(); reg_ty.len()], None);
     vm
 }
 
@@ -71,8 +71,8 @@ fn tuple_ty(types: &mut TypeTable, k: TypeId, v: TypeId) -> TypeId {
 
 /// `map::new` into `dst`, with `cap`/`ty` spelled in r14/r15.
 fn new_map(vm: &mut Vm, ty: TypeId, dst: Reg) {
-    vm.cursor.cur.regs[14] = Slot::int(0);
-    vm.cursor.cur.regs[15] = Slot::int(ty.as_bits() as i64);
+    vm.top_rut_mut().regs[14] = Slot::int(0);
+    vm.top_rut_mut().regs[15] = Slot::int(ty.as_bits() as i64);
     vm.nat_table_new(&[14, 15], Some(dst)).unwrap();
 }
 
@@ -243,28 +243,25 @@ fn unit_map_stores_no_values() {
     );
     new_map(&mut vm, m, 0);
     let key = vm.heap.alloc_str("a".into()).unwrap();
-    vm.cursor.cur.regs[1] = key;
+    vm.top_rut_mut().regs[1] = key;
     vm.nat_table_put(Some(0), &[1], Some(3)).unwrap();
-    assert!(vm.cursor.cur.regs[3].as_bool(), "fresh");
+    assert!(vm.reg(3).as_bool(), "fresh");
     assert!(vm.nat_table_has(Some(0), &[1], Some(3)).is_ok());
-    assert!(vm.cursor.cur.regs[3].as_bool());
+    assert!(vm.reg(3).as_bool());
     // the get is a miss-by-value: a unit map has no value cell
     vm.nat_table_get(Some(0), &[1], Some(2)).unwrap();
-    assert!(
-        unsafe { vm.cursor.cur.regs[2].r }.is_null(),
-        "unit get is null"
-    );
+    assert!(unsafe { vm.reg(2).r }.is_null(), "unit get is null");
     // the pair walk yields a nil value
-    vm.cursor.cur.regs[13] = Slot::int(tup.as_bits() as i64);
-    vm.cursor.cur.regs[12] = Slot::null();
+    vm.top_rut_mut().regs[13] = Slot::int(tup.as_bits() as i64);
+    vm.top_rut_mut().regs[12] = Slot::null();
     vm.nat_table_entries(Some(0), &[13], Some(12)).unwrap();
-    let arr = vm.cursor.cur.regs[12];
+    let arr = vm.reg(12);
     let items = cell_of(arr).seq_items_copy().unwrap();
     assert_eq!(items.len(), 1);
     assert!(unsafe { record_field(items[0], 1).r }.is_null());
     assert_eq!(cell_of(record_field(items[0], 0)).as_bytes(), b"a");
     vm.heap.release(key);
-    vm.cursor.cur.regs[1] = Slot::null();
+    vm.top_rut_mut().regs[1] = Slot::null();
 }
 
 #[test]
@@ -285,13 +282,13 @@ fn gets_are_rc_neutral_and_replace_remove_death_release() {
     let map_base = vm.heap.used_bytes();
 
     let key = vm.heap.alloc_str("k".into()).unwrap();
-    vm.cursor.cur.regs[1] = key;
+    vm.top_rut_mut().regs[1] = key;
     let payload = vm.heap.alloc_str("v".into()).unwrap();
-    vm.cursor.cur.regs[4] = payload;
+    vm.top_rut_mut().regs[4] = payload;
     vm.op_make_opt(2, 4, opt).unwrap();
     // the box aliases the payload: release the payload register's ref
-    vm.heap.release(vm.cursor.cur.regs[4]);
-    vm.cursor.cur.regs[4] = Slot::null();
+    vm.heap.release(vm.reg(4));
+    vm.top_rut_mut().regs[4] = Slot::null();
     vm.nat_table_put(Some(0), &[1, 2], Some(3)).unwrap();
 
     // 1000 gets: retain + release of the same box — rc neutral
@@ -303,36 +300,36 @@ fn gets_are_rc_neutral_and_replace_remove_death_release() {
 
     // a replace releases the displaced box (the payload string dies)
     let payload2 = vm.heap.alloc_str("w".into()).unwrap();
-    vm.cursor.cur.regs[4] = payload2;
+    vm.top_rut_mut().regs[4] = payload2;
     vm.op_make_opt(2, 4, opt).unwrap();
-    vm.heap.release(vm.cursor.cur.regs[4]);
-    vm.cursor.cur.regs[4] = Slot::null();
+    vm.heap.release(vm.reg(4));
+    vm.top_rut_mut().regs[4] = Slot::null();
     vm.nat_table_put(Some(0), &[1, 2], Some(3)).unwrap();
     // removing releases the second box; the register ref keeps it
     // alive until we drop it
     vm.nat_table_remove(Some(0), &[1], Some(3)).unwrap();
-    vm.heap.release(vm.cursor.cur.regs[2]);
-    vm.cursor.cur.regs[2] = Slot::null();
+    vm.heap.release(vm.reg(2));
+    vm.top_rut_mut().regs[2] = Slot::null();
     vm.heap.release(key);
-    vm.cursor.cur.regs[1] = Slot::null();
+    vm.top_rut_mut().regs[1] = Slot::null();
     assert_eq!(vm.heap.used_bytes(), map_base);
 
     // death: a live entry's box is released by the cell's own walk
     let key = vm.heap.alloc_str("d".into()).unwrap();
-    vm.cursor.cur.regs[1] = key;
+    vm.top_rut_mut().regs[1] = key;
     let payload = vm.heap.alloc_str("x".into()).unwrap();
-    vm.cursor.cur.regs[4] = payload;
+    vm.top_rut_mut().regs[4] = payload;
     vm.op_make_opt(2, 4, opt).unwrap();
-    vm.heap.release(vm.cursor.cur.regs[4]);
-    vm.cursor.cur.regs[4] = Slot::null();
+    vm.heap.release(vm.reg(4));
+    vm.top_rut_mut().regs[4] = Slot::null();
     vm.nat_table_put(Some(0), &[1, 2], Some(3)).unwrap();
-    let map = vm.cursor.cur.regs[0];
-    vm.cursor.cur.regs[0] = Slot::null();
+    let map = vm.reg(0);
+    vm.top_rut_mut().regs[0] = Slot::null();
     vm.heap.release(map); // the map dies, releasing the stored box
-    vm.heap.release(vm.cursor.cur.regs[2]);
-    vm.cursor.cur.regs[2] = Slot::null();
+    vm.heap.release(vm.reg(2));
+    vm.top_rut_mut().regs[2] = Slot::null();
     vm.heap.release(key);
-    vm.cursor.cur.regs[1] = Slot::null();
+    vm.top_rut_mut().regs[1] = Slot::null();
     assert_eq!(vm.heap.used_bytes(), base, "every cell returned");
 }
 
@@ -355,22 +352,22 @@ fn pair_snapshot_is_birth_ordered_and_survives_replace() {
     for name in ["b", "a", "c"] {
         let k = vm.heap.alloc_str(name.into()).unwrap();
         keys.push(k);
-        vm.cursor.cur.regs[1] = k;
+        vm.top_rut_mut().regs[1] = k;
         let p = vm.heap.alloc_str(format!("{name}!")).unwrap();
-        vm.cursor.cur.regs[4] = p;
+        vm.top_rut_mut().regs[4] = p;
         vm.op_make_opt(2, 4, opt).unwrap();
-        vm.heap.release(vm.cursor.cur.regs[4]);
-        vm.cursor.cur.regs[4] = Slot::null();
+        vm.heap.release(vm.reg(4));
+        vm.top_rut_mut().regs[4] = Slot::null();
         vm.nat_table_put(Some(0), &[1, 2], Some(3)).unwrap();
     }
     // the register still holds the last box; let the map own its refs
-    vm.heap.release(vm.cursor.cur.regs[2]);
-    vm.cursor.cur.regs[2] = Slot::null();
+    vm.heap.release(vm.reg(2));
+    vm.top_rut_mut().regs[2] = Slot::null();
 
-    vm.cursor.cur.regs[13] = Slot::int(tup.as_bits() as i64);
-    vm.cursor.cur.regs[12] = Slot::null();
+    vm.top_rut_mut().regs[13] = Slot::int(tup.as_bits() as i64);
+    vm.top_rut_mut().regs[12] = Slot::null();
     vm.nat_table_entries(Some(0), &[13], Some(12)).unwrap();
-    let arr = vm.cursor.cur.regs[12];
+    let arr = vm.reg(12);
     let items = cell_of(arr).seq_items_copy().unwrap();
     assert_eq!(items.len(), 3);
     let names: Vec<&[u8]> = items
@@ -381,15 +378,15 @@ fn pair_snapshot_is_birth_ordered_and_survives_replace() {
 
     // replace "a" AFTER the snapshot: the tuple keeps its own value
     // (the stored box was retained into the record)
-    vm.cursor.cur.regs[1] = keys[1];
+    vm.top_rut_mut().regs[1] = keys[1];
     let p = vm.heap.alloc_str("CHANGED".into()).unwrap();
-    vm.cursor.cur.regs[4] = p;
+    vm.top_rut_mut().regs[4] = p;
     vm.op_make_opt(2, 4, opt).unwrap();
-    vm.heap.release(vm.cursor.cur.regs[4]);
-    vm.cursor.cur.regs[4] = Slot::null();
+    vm.heap.release(vm.reg(4));
+    vm.top_rut_mut().regs[4] = Slot::null();
     vm.nat_table_put(Some(0), &[1, 2], Some(3)).unwrap();
-    vm.heap.release(vm.cursor.cur.regs[2]);
-    vm.cursor.cur.regs[2] = Slot::null();
+    vm.heap.release(vm.reg(2));
+    vm.top_rut_mut().regs[2] = Slot::null();
     assert_eq!(
         cell_of(record_field(items[1], 1)).as_bytes(),
         b"a!",
@@ -397,15 +394,15 @@ fn pair_snapshot_is_birth_ordered_and_survives_replace() {
     );
 
     // dropping the map must not free the tuple's payload
-    let map = vm.cursor.cur.regs[0];
-    vm.cursor.cur.regs[0] = Slot::null();
+    let map = vm.reg(0);
+    vm.top_rut_mut().regs[0] = Slot::null();
     vm.heap.release(map);
     assert_eq!(cell_of(record_field(items[1], 1)).as_bytes(), b"a!");
 
     vm.heap.release(arr);
-    vm.cursor.cur.regs[12] = Slot::null();
+    vm.top_rut_mut().regs[12] = Slot::null();
     for k in keys {
         vm.heap.release(k);
     }
-    vm.cursor.cur.regs[1] = Slot::null();
+    vm.top_rut_mut().regs[1] = Slot::null();
 }

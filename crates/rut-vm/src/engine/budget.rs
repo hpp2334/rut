@@ -18,7 +18,7 @@ impl Vm {
         self.budget.fuel_used += 1;
         if let Some(fuel) = self.budget.fuel {
             if fuel == 0 {
-                self.cursor.cur.pc = pc;
+                self.top_rut_mut().pc = pc;
                 return Err(Trap::new(
                     TrapKind::OutOfFuel,
                     "fuel exhausted — the frame is parked; add fuel and resume()",

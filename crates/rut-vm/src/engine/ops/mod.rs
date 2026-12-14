@@ -13,8 +13,7 @@ mod seq;
 impl Vm {
     /// move a sum payload into dst with ref discipline
     pub(in crate::engine) fn move_sum_val(&mut self, dst: Reg, val: Slot, ty: TypeId) {
-        let old = self.cursor.cur.regs[dst as usize];
-        self.cursor.cur.regs[dst as usize] = val;
+        let old = self.swap_reg(dst, val);
         if self.is_ref(ty) {
             self.heap.retain(val);
             self.heap.release(old);
@@ -37,8 +36,7 @@ impl Vm {
         v: Slot,
     ) -> Result<(), Trap> {
         if let Some(d) = dst {
-            let old = self.cursor.cur.regs[d as usize];
-            self.cursor.cur.regs[d as usize] = v;
+            let old = self.swap_reg(d, v);
             // store_result is used for freshly minted cells: the register
             // now owns the mint's single reference; release the old ref if
             // the dst register is ref-typed

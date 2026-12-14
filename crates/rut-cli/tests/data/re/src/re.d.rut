@@ -13,3 +13,12 @@ pub host fn borrow_conflict(w: opaque) -> i64;
 pub host fn host_boom(x: i64) -> i64;
 pub host fn grind(x: i64) -> i64;
 pub host fn count_spin(x: i64) -> i64;
+
+// the frame pins: the trace hop (the crossing a capture walks over), the
+// reflect-dispatch hop (a dispatched body recalls the host), the leak
+// probe (the host catches a nested trap), and the mid-crossing resume
+// refusal.
+pub host fn trace_hop() -> str;
+pub host fn hop_host(n: i64) -> i64;
+pub host fn catch_boom() -> i64;
+pub host fn resume_probe() -> i64;

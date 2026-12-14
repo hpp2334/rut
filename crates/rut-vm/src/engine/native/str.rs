@@ -23,8 +23,7 @@ impl Vm {
                 if matches!(self.prog.types.kind(ty), TyKind::Str) {
                     if let Some(d) = dst {
                         self.heap.retain(v);
-                        let old = self.cursor.cur.regs[d as usize];
-                        self.cursor.cur.regs[d as usize] = v;
+                        let old = self.swap_reg(d, v);
                         self.heap.release(old);
                     }
                     return Ok(());
@@ -49,8 +48,7 @@ impl Vm {
                     let v = self.reg(args[0]);
                     if let Some(d) = dst {
                         self.heap.retain(v);
-                        let old = self.cursor.cur.regs[d as usize];
-                        self.cursor.cur.regs[d as usize] = v;
+                        let old = self.swap_reg(d, v);
                         self.heap.release(old);
                     }
                     return Ok(());
@@ -102,7 +100,7 @@ impl Vm {
                 // so `len` is the byte length with no UTF-8 walk at all.
                 let n = cell_of(self.reg(recv.unwrap())).char_len() as i64;
                 if let Some(d) = dst {
-                    self.cursor.cur.regs[d as usize] = Slot::int(n);
+                    self.set_reg(d, Slot::int(n));
                 }
             }
             Nat::StrStartsWith => {
@@ -139,7 +137,7 @@ impl Vm {
                     text.chars().take(head.chars().count()).eq(head.chars())
                 };
                 if let Some(d) = dst {
-                    self.cursor.cur.regs[d as usize] = Slot::bool(ok);
+                    self.set_reg(d, Slot::bool(ok));
                 }
             }
             Nat::StrSlice => {

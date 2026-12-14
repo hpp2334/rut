@@ -177,8 +177,8 @@ impl Vm {
         };
         let v = unsafe { *regs.add(*src as usize) };
         self.heap.retain(v);
-        let old = self.cursor.cur.regs[*dst as usize];
-        self.cursor.cur.regs[*dst as usize] = v;
+        let old = unsafe { *regs.add(*dst as usize) };
+        unsafe { *regs.add(*dst as usize) = v };
         self.heap.release(old);
         Ok(Flow::Next(pc + 1))
     }

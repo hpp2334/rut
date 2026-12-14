@@ -23,9 +23,10 @@ pub(crate) struct DisposeBox;
 
 impl Vm {
     /// Run queued `dispose` calls after a successful root call. A trap from
-    /// the main call skips the drain (unwinding semantics are OQ).
-    pub(super) fn drain_disposal(&mut self, r: Result<RootRet, Trap>) -> Result<RootRet, Trap> {
-        let v = r?;
+    /// the main call skips the drain (unwinding semantics are OQ). A trap
+    /// from a dispose body releases the answer this drain was carrying
+    /// before it propagates.
+    pub(super) fn drain_disposal(&mut self, v: RootRet) -> Result<RootRet, Trap> {
         while let Some((obj, fid)) = self.heap.take_pending_dispose() {
             let done = match self.mint_disposal_context() {
                 Ok(cx) => {
@@ -36,7 +37,11 @@ impl Vm {
                 Err(e) => Err(e),
             };
             self.heap.release(obj);
-            done?;
+            if let Err(t) = done {
+                // the drain dies: the pending answer is the caller's ref
+                self.discard_root_ret(v);
+                return Err(t);
+            }
         }
         Ok(v)
     }
@@ -95,12 +100,22 @@ impl Vm {
             }
         }
         debug_assert!(
-            !self.cursor.running,
-            "the disposal drain runs on an idle machine"
+            !self.is_parked(),
+            "the disposal drain runs on a quiescent machine"
         );
-        let r = self.run_idle(fid, regs);
-        // the dispose body's root answer is discarded; a ref answer's
-        // pending reference is the caller's to release
-        r.map(|answer| self.discard_root_ret(answer))
+        let base = self.frames.len();
+        self.enter(fid, regs, None);
+        match self.run_loop() {
+            // the dispose body's root answer is discarded; a ref answer's
+            // pending reference is the caller's to release
+            Ok(answer) => {
+                self.discard_root_ret(answer);
+                Ok(())
+            }
+            Err(t) => {
+                self.unwind_to(base);
+                Err(t)
+            }
+        }
     }
 }

@@ -68,15 +68,19 @@ naming the mount edge and the fix
 
 `StackTrace::capture() -> StackTrace` (a builtin `intrinsic struct`
 member — import-gated like every builtin struct:
-`use builtin::{ StackTrace }`) walks the frame stack and stores raw
-frames:
+`use builtin::{ StackTrace }`) walks the VM's one call stack and stores
+raw frames:
 
-- the active frame innermost, then every saved frame outward, as
-  `(func, call-site pc)` pairs — about 8 bytes per frame;
+- the active frame innermost, then every frame outward — rut frames and
+  host crossings interleaved — as `(func, call-site pc)` pairs, a host
+  crossing storing `(func, 0)` (a crossing has no pc) — about 8 bytes
+  per frame;
 - **no name lookup, no source access, no symbolication at capture** —
   capture is cheap enough for any error path;
-- saved-frame pcs are resume points, so symbolication backs one op to the
-  call site;
+- a rut frame below another rut frame is suspended at a call, so
+  symbolication backs one op to the call site; the rut frame a host
+  crossing rides is pinned at the call site already — the caller's pc
+  stays at the host op for the dispatch;
 - target-independent by construction — the same walk runs on wasm.
 
 The result lives behind the intrinsic struct's hidden `opaque` slot
@@ -115,14 +119,18 @@ pay-per-capture.
 
 Members symbolicate **on access**, against the loaded program:
 
-- `name(i)` — one interner lookup for frame *i*'s function name.
+- `name(i)` — one interner lookup for frame *i*'s function name; a host
+  crossing answers its registered row name (e.g. `re::boost`).
 - `line(i)` / `col(i)` — one direct read of the function's position table
   (pc → `(line, col)`, parallel to the pc → byte-offset span table;
-  [Typed bytecode](typed-bytecode.md)).
+  [Typed bytecode](typed-bytecode.md)); a host crossing answers `0` / `0`
+  — it has no rut position.
 - `render()` — the only whole-trace pass, innermost first:
 
 ```text
 at c_big (app_main:28:13)          # names + positions available
+at re::boost (<host>)              # a host crossing: the registered
+                                   # row name, no rut position
 at c_big (app_main #3 @ pc 25)      # stripped: pc-only degradation
 ```
 

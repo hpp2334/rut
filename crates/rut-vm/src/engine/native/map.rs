@@ -18,7 +18,7 @@ use std::cell::RefCell;
 macro_rules! set_raw {
     ($vm:expr, $dst:expr, $v:expr) => {
         if let Some(d) = $dst {
-            $vm.cursor.cur.regs[d as usize] = $v;
+            $vm.set_reg(d, $v);
         }
     };
 }
@@ -103,14 +103,17 @@ impl Vm {
         let Some(d) = dst else {
             return Ok(());
         };
-        let old = self.cursor.cur.regs[d as usize];
-        self.cursor.cur.regs[d as usize] = match stored {
-            Some(v) => {
-                self.heap.retain(v);
-                v
-            }
-            None => Slot::null(),
-        };
+        let old = self.reg(d);
+        self.set_reg(
+            d,
+            match stored {
+                Some(v) => {
+                    self.heap.retain(v);
+                    v
+                }
+                None => Slot::null(),
+            },
+        );
         // the register is `?V` (a ref) by construction; gate the release
         // on the static type like `store_result` does
         if self.is_ref(self.regs_ty(d)) {

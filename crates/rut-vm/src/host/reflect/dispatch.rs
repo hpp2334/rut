@@ -287,7 +287,8 @@ pub(super) fn reflect_opt_row(
 /// INLINE: the engine computes the slot with the compiler's own
 /// iface-slot math (`slot_of` — global slots across interfaces
 /// continuous), reads `prog.vtables[t]`, and runs the fid on a nested
-/// run loop (the call_raw machinery, cursor stashed). `nil` = the
+/// run root (the `call_fid_ret_slot` door, stacked above the crossing).
+/// `nil` = the
 /// undeclared answer (no slot, no row); a DECLARED pair's row is
 /// always filled (fill ≡ declaration), so a filled row missing here is
 /// the boot gate's business, never a runtime nil. The result seals

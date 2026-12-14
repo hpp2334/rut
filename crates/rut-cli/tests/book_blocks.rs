@@ -208,13 +208,11 @@ fn book_blocks_compile_and_run() {
             }
             // the async driving loop (the wasm host's own): drain ready
             // tasks and advance the virtual clock — idle without launches
-            if !vm.is_running() {
-                for _ in 0..1_000_000 {
-                    if (vm.run_ready().is_err() || vm.next_deadline().is_none())
-                        && vm.pending_tasks() == 0
-                    {
-                        break;
-                    }
+            for _ in 0..1_000_000 {
+                if (vm.run_ready().is_err() || vm.next_deadline().is_none())
+                    && vm.pending_tasks() == 0
+                {
+                    break;
                 }
             }
             println!("{rel}#{n}: ok ({} lines)", lines.borrow().len());

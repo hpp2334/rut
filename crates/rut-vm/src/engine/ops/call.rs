@@ -13,7 +13,7 @@ impl Vm {
         off: u32,
         argc: u16,
     ) -> &'p [Reg] {
-        &prog.funcs[self.cursor.cur.func as usize].argv[off as usize..off as usize + argc as usize]
+        &prog.funcs[self.top_rut().func as usize].argv[off as usize..off as usize + argc as usize]
     }
 
     /// `Call` — shared by `step` and the `run_loop` fast path.
@@ -27,7 +27,7 @@ impl Vm {
         let nregs = self.prog.funcs[func as usize].regs.len();
         let mut regs = self.take_regs(nregs);
         for (i, &a) in args.iter().enumerate() {
-            regs[i] = self.cursor.cur.regs[a as usize];
+            regs[i] = self.reg(a);
             if self.is_ref(self.param_ty(func, i)) {
                 self.heap.retain(regs[i]);
             }
@@ -36,7 +36,12 @@ impl Vm {
     }
 
     /// `CallI` — shared by `step` and the `run_loop` fast path; the
-    /// receiver is `argv[0]`.
+    /// receiver is `argv[0]`. The caller hands in the op's own `pc` (the
+    /// threaded dispatchers carry it in an argument — the frame's stored
+    /// pc may be stale) and owns the pc law through the bool answer:
+    /// `true` = a rut frame was pushed (execution continues in the
+    /// callee; the caller redispatches), `false` = the host crossing ran
+    /// (`call_host`) and the frame's pc advanced past the op.
     #[inline(always)]
     pub(in crate::engine) fn op_call_i(
         &mut self,
@@ -44,13 +49,17 @@ impl Vm {
         argv_off: u32,
         argc: u16,
         dst: Reg,
-    ) -> Result<(), Trap> {
+        pc: u32,
+    ) -> Result<bool, Trap> {
+        // pin the frame AT this op: a trap (inside the host crossing or
+        // the enter prep) parks here, so `resume()` re-runs the call
+        self.top_rut_mut().pc = pc;
         let prog = Rc::clone(&self.prog);
         let args = self.cur_argv(&prog, argv_off, argc);
         let recv = args[0];
         let ty = self
             .scalar_recv_ty(recv)
-            .unwrap_or_else(|| self.effective_ty(self.cursor.cur.regs[recv as usize]));
+            .unwrap_or_else(|| self.effective_ty(self.reg(recv)));
         let fid = self
             .prog
             .vtables
@@ -72,18 +81,21 @@ impl Vm {
         // `Future::yield`. Run the host crossing; there is no frame to
         // enter (the same law `Op::Call` applies to host fns).
         if self.prog.funcs[fid as usize].host_id.is_some() {
-            return self.call_host(fid, argv_off, argc, dst);
+            self.call_host(fid, argv_off, argc, dst)?;
+            self.top_rut_mut().pc = pc + 1;
+            return Ok(false);
         }
         let nregs = self.prog.funcs[fid as usize].regs.len();
         let mut regs = self.take_regs(nregs);
         for (i, &a) in args.iter().enumerate() {
-            regs[i] = self.cursor.cur.regs[a as usize];
+            regs[i] = self.reg(a);
             if self.is_ref(self.param_ty(fid, i)) {
                 self.heap.retain(regs[i]);
             }
         }
+        self.top_rut_mut().pc = pc + 1;
         self.enter(fid, regs, reg_opt(dst));
-        Ok(())
+        Ok(true)
     }
 
     /// `CallFn` — shared by `step` and the `run_loop` fast path. Reads the
@@ -98,7 +110,7 @@ impl Vm {
     ) -> Result<(), Trap> {
         let prog = Rc::clone(&self.prog);
         let args = self.cur_argv(&prog, argv_off, argc);
-        let cell = cell_of(self.cursor.cur.regs[fval as usize]);
+        let cell = cell_of(self.reg(fval));
         let (fid, captures): (u32, &[Slot]) = match &cell.data {
             CellData::Closure { func, captures } => (*func, captures.as_slice()),
             _ => return Err(Trap::new(TrapKind::Invalid, "call on non-closure")),
@@ -109,7 +121,7 @@ impl Vm {
         let nregs = self.prog.funcs[fid as usize].regs.len();
         let mut regs = self.take_regs(nregs);
         for (i, &a) in args.iter().enumerate().take(declared) {
-            regs[i] = self.cursor.cur.regs[a as usize];
+            regs[i] = self.reg(a);
             if self.is_ref(self.param_ty(fid, i)) {
                 self.heap.retain(regs[i]);
             }

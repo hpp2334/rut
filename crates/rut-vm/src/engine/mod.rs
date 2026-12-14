@@ -2,9 +2,10 @@
 //! loop, disposal, stack traces — and the raw root answer ([`RootRet`]).
 //!
 //! The engine speaks `Slot` only: it names the heap below it and the
-//! image's precomputed tables, never a host type. Its cursor and queues
-//! are `pub(in crate::engine)` (the capsule law); the host ring reaches
-//! the machine only through the `pub(crate)` doors re-exported here.
+//! image's precomputed tables, never a host type. Its frame stack and
+//! queues are `pub(in crate::engine)` (the capsule law); the host ring
+//! reaches the machine only through the `pub(crate)` doors re-exported
+//! here.
 //!
 //! `mod.rs` is a surface: module declarations, the runtime `Limits` the
 //! machine boots with, and the re-exports.
