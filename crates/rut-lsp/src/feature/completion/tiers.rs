@@ -6,7 +6,6 @@
 
 use super::rows::{filtered, push_item, BindRow, CompletionOut, Row};
 use super::CompletionKind;
-use crate::doc::Mode;
 use crate::env::Io;
 use crate::resolve;
 use crate::resolve::mods;
@@ -102,8 +101,7 @@ pub(super) fn bare_tier_out(w: &World, file: FileId) -> Vec<CompletionOut> {
 /// `super::mod_name` (the loader's child spellings — the mount law's
 /// home is rut-driver's `mount_edges`). The slot's FILE facts derive
 /// from the file's own entry: the directory from its origin
-/// (`file://` uris only — [`super::mod_name::file_dir`]), the flavor
-/// from its stamp (a `.d.rut` doc — children spell `mod.d.rut`).
+/// (`file://` uris only — [`super::mod_name::file_dir`]).
 /// No filesystem to ask (no env, or a non-`file://` uri) is an empty
 /// list — a miss is an empty list, never the bare dump. The gate: a
 /// name the open document ALREADY declares never re-offers (a
@@ -117,12 +115,11 @@ pub(super) fn mod_name_tier_out(
     prefix: &str,
 ) -> Vec<CompletionOut> {
     let dir = super::mod_name::file_dir(&w.file(file).stamp.origin);
-    let decl = w.file(file).stamp.mode == Mode::Decl;
     let (Some(dir), Some(io)) = (dir.as_deref(), io) else {
         return Vec::new();
     };
     let mut out: Vec<CompletionOut> = Vec::new();
-    for c in super::mod_name::list_child_mods(io, dir, decl) {
+    for c in super::mod_name::list_child_mods(io, dir) {
         // the declared gate — another `mod` decl of the open doc
         // owning the name kills the candidate
         if w.file(file)

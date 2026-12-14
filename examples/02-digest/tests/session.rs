@@ -62,7 +62,7 @@ fn session(fuel: u64, heap: u64) -> rut_vm::interp::Vm {
     let program = load();
     let compiled = rut_driver::Session::builder()
         .bundle(program)
-        // json's writer rides the strbuild pkg — its `strbuild_host` rows
+        // json's writer rides the strbuild pkg — its host rows
         // are in this closure's declared set, so the bodies install here
         .host(rut_std::strbuild::pkg())
         .build()

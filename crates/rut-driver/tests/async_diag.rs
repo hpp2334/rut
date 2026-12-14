@@ -3,10 +3,6 @@
 // no-launcher mode proves ruling 8 (users may write their own
 // launchers — the engine knows none of these names).
 
-use std::collections::BTreeMap;
-
-use rut_driver::Mode;
-
 fn graph_diags(src: &str) -> Vec<rut_ast::lexer::diag::Diag> {
     let program = rut_native::dir_pkgs(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
@@ -17,7 +13,7 @@ fn graph_diags(src: &str) -> Vec<rut_ast::lexer::diag::Diag> {
     .cloned()
     .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
     .pkg(
-        rut_driver::Pkg::builder("app", src, Mode::Impl)
+        rut_driver::Pkg::builder("app", src)
             .manifest(rut_driver::Manifest::lib("app", &["futures"]))
             .build(),
     )
@@ -297,13 +293,12 @@ fn a_user_launcher_over_the_same_future_surface() {
     // a minimal private launcher, typed by the SAME core surface: the
     // engine's standard set is untouched, the receipt is a user struct,
     // and the driving API is the engine half the user's row binds to
-    let engine = rut_driver::Pkg::host_surface(
+    // the launcher rows spelled inline — the open surface: the engine
+    // knows none of these names, the pkg's own rows are the launcher
+    let engine = rut_driver::Pkg::builder(
         "my_engine",
-        include_str!("../../../rut/async_host/src/engine.d.rut"),
-        "engine.d.rut",
-        BTreeMap::new(),
+        "pub host async fn __launch(f: opaque) -> opaque;\n",
     )
-    .expect("engine surface")
     .build();
     let src = r#"
 use builtin::{ Future };
@@ -329,7 +324,7 @@ offer fn main() -> nil {
             rut_driver::Bundle::builder()
                 .pkg(engine)
                 .pkg(
-                    rut_driver::Pkg::builder("app", src, Mode::Impl)
+                    rut_driver::Pkg::builder("app", src)
                         .manifest(rut_driver::Manifest::lib("app", &["my_engine"]))
                         .build(),
                 )

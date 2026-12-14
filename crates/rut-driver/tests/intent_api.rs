@@ -113,16 +113,9 @@ fn run_offer(program: rut_ir::program::Program) -> i64 {
 fn pkg_host_offers_the_host_bodies() {
     let mut sample = rut_vm::HostPkg::new("sample_host");
     sample.register::<_, (i64,), i64, _>("twice", |_vm: &mut rut_vm::interp::Vm, v: i64| v * 2);
-    // the demand side: the host surface's `.d.rut` row lowers through
-    // the compose door (the surface text the rows derive from)
-    let surface = rut_driver::Pkg::host_surface(
-        "sample_host",
-        "pub host fn twice(v: i64) -> i64;\n",
-        "sample_host.d.rut",
-        Default::default(),
-    )
-    .expect("the surface lowers")
-    .build();
+    // the demand side: the row derives from the pkg's own source
+    let surface =
+        rut_driver::Pkg::builder("sample_host", "pub host fn twice(v: i64) -> i64;\n").build();
     let compiled = rut_driver::Session::builder()
         .bundle(
             rut_driver::Bundle::builder()
@@ -130,7 +123,6 @@ fn pkg_host_offers_the_host_bodies() {
                     rut_driver::Pkg::builder(
                         "app",
                         "use sample_host::{ twice };\n\noffer fn go() -> i64 {\n    return twice(20);\n}\n",
-                        rut_driver::Mode::Impl,
                     )
                     .manifest(rut_driver::Manifest::lib("app", &["sample_host"]))
                     .build(),
@@ -172,7 +164,7 @@ fn pkg_host_offers_the_host_bodies() {
 #[test]
 fn a_built_bundle_assembles_and_the_run_compiles() {
     let src = "offer fn go() -> i64 {\n    return 6 * 7;\n}\n";
-    let inline = rut_driver::BundleBuilder::module("app", src, rut_driver::Mode::Impl).build();
+    let inline = rut_driver::BundleBuilder::module("app", src).build();
     // assembly, never compilation: the handle carries text, not bytes
     let via_handle = rut_driver::Session::builder()
         .bundle(inline)
@@ -180,7 +172,7 @@ fn a_built_bundle_assembles_and_the_run_compiles() {
         .compile()
         .expect("the run compiles the member");
     let via_data = rut_driver::Session::builder()
-        .bundle(rut_driver::BundleBuilder::module("app", src, rut_driver::Mode::Impl).build())
+        .bundle(rut_driver::BundleBuilder::module("app", src).build())
         .build()
         .compile()
         .expect("the data-door offer compiles");

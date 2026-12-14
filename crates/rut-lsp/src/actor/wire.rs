@@ -98,19 +98,10 @@ pub struct DepRow {
     pub source: DepSource,
 }
 
-/// one entry source: the path a pkg indexes, and the mode it indexes in.
-#[derive(Serialize)]
-pub struct EntrySource {
-    pub path: String,
-    /// `"Decl"` or `"Impl"`
-    pub mode: &'static str,
-}
-
 /// the parsed `rut.jsonc` — the editor-shaped dep table.
 #[derive(Serialize)]
 pub struct DepTable {
     pub name: Option<String>,
-    pub entries: Vec<EntrySource>,
     pub deps: Vec<DepRow>,
     pub dev_deps: Vec<DepRow>,
 }
@@ -149,15 +140,6 @@ impl From<&crate::load::dep_walk::WalkOut> for WalkOut {
     }
 }
 
-/// the entry-source mode as the envelope spells it (the variant name —
-/// the manifest's entry key decided it, `entry.type` → Decl).
-pub fn mode_str(m: crate::doc::Mode) -> &'static str {
-    match m {
-        crate::doc::Mode::Decl => "Decl",
-        crate::doc::Mode::Impl => "Impl",
-    }
-}
-
 impl From<&crate::load::manifest::DepSource> for DepSource {
     fn from(s: &crate::load::manifest::DepSource) -> DepSource {
         match s {
@@ -183,14 +165,6 @@ impl From<&crate::load::manifest::DepTable> for DepTable {
     fn from(t: &crate::load::manifest::DepTable) -> DepTable {
         DepTable {
             name: t.name.clone(),
-            entries: t
-                .entries
-                .iter()
-                .map(|e| EntrySource {
-                    path: e.path.clone(),
-                    mode: mode_str(e.mode),
-                })
-                .collect(),
             deps: t.deps.iter().map(DepRow::from).collect(),
             dev_deps: t.dev_deps.iter().map(DepRow::from).collect(),
         }

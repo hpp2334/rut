@@ -37,23 +37,47 @@ const PKGS: &[(&str, &str)] = &[
     ("ink", "ink"),
     ("http", "http"),
     ("futures", "futures"),
-    ("ink_host", "ink_host"),
-    ("http_host", "http_host"),
-    ("strbuild_host", "strbuild_host"),
-    ("async_host", "async_host"),
     ("bench-cross", "bench_cross"),
 ];
+
+/// The live std tag, derived from the lock template (the carrier the
+/// CLI scaffold pins — the cut advances it; no tag number here).
+const LOCK_TEMPLATE: &str = include_str!("../../rut-cli/template/rut.lock");
+
+/// The `std-vNN` the lock template pins: the numeric max of its
+/// `@std-v` url tokens (the same derivation `rut new`'s version prose
+/// spells).
+fn lock_tag() -> String {
+    const TOKEN: &str = "@std-v";
+    let mut rest = LOCK_TEMPLATE;
+    let mut max = 0u64;
+    while let Some(at) = rest.find(TOKEN) {
+        let tail = &rest[at + TOKEN.len()..];
+        let end = tail
+            .find(|c: char| !c.is_ascii_digit())
+            .unwrap_or(tail.len());
+        if let Ok(n) = tail[..end].parse::<u64>() {
+            max = max.max(n);
+        }
+        rest = tail;
+    }
+    assert!(max > 0, "the lock template pins no std tag");
+    format!("std-v{max}")
+}
 
 /// One artifact's bytes + its url, keyed by the DEPS KEY a consumer
 /// row spells (the manifest name). The bytes are the LIVE tree's fresh
 /// pack — the committed envelope lane is gone — and the url is a
 /// stand-in string: the fetcher here IS the test's in-memory table,
 /// so any url a publisher might name works (the one transport is a
-/// source zip ending `.zip`).
+/// source zip ending `.zip`). The tag is the lock template's own.
 fn artifact(key: &str) -> (String, Vec<u8>) {
     let tree = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut")).join(key);
     let bytes = pack_zip(&tree, &empty()).unwrap_or_else(|e| panic!("pack rut/{key}: {e}"));
-    let url = format!("https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std/{key}.zip");
+    let url = format!(
+        "https://cdn.jsdelivr.net/gh/hpp2334/rut@{}/dist/std/{key}.zip",
+        lock_tag()
+    );
     (url, bytes)
 }
 
@@ -112,9 +136,8 @@ fn load_compile_run(
         rut_driver::Bundle::builder().root(loaded.pkg_name()),
         |b, p| b.pkg(p),
     );
-    program = program.pkg(
-        rut_native::tree_pkg("strbuild_host").expect("the toolchain tree's rut/strbuild_host"),
-    );
+    program =
+        program.pkg(rut_native::tree_pkg("strbuild").expect("the toolchain tree's rut/strbuild"));
     let g = rut_driver::Session::builder()
         .bundle(program.build())
         .build()
@@ -148,17 +171,15 @@ fn retired_manifest_keys_refuse_at_the_parse() {
     // parse, never silently); the wire pair itself parses
     // legal-optional on the ONE grammar (the pack door stamps it)
     let err = rut_driver::bundle::parse_manifest(
-        r#"{"name": "sample_host", "type": "host", "consts": {"PI": 3.141592653589793}}"#,
+        r#"{"name": "sample", "consts": {"PI": 3.141592653589793}}"#,
     )
     .unwrap_err();
     assert!(
         err.to_string().starts_with("consts: retired"),
         "the refusal names the key: {err}"
     );
-    let err = rut_driver::bundle::parse_manifest(
-        r#"{"name": "sample_host", "type": "host", "namespace": "Math"}"#,
-    )
-    .unwrap_err();
+    let err = rut_driver::bundle::parse_manifest(r#"{"name": "sample", "namespace": "Math"}"#)
+        .unwrap_err();
     assert!(
         err.to_string().contains("namespace: retired"),
         "the refusal names the key: {err}"
@@ -174,9 +195,9 @@ fn retired_manifest_keys_refuse_at_the_parse() {
 fn the_pin_set_loads_and_duplicates_first_mount_wins() {
     // 06-github-viewer-cli's pin set, loaded over the fresh-packed
     // artifacts: two archives (json's and http's) carry the SAME
-    // strbuild (+ strbuild_host) groups — first-mount-wins mounts one
-    // body, and the per-archive ledger namespacing means neither
-    // archive argues about a scope number. The consumer binds json's
+    // strbuild groups — first-mount-wins mounts one body, and the
+    // per-archive ledger namespacing means neither archive argues
+    // about a scope number. The consumer binds json's
     // Writer struct + trait from its source over a LOCAL impl
     // (the concrete surface law — no owner-anchored instantiation).
     let mut table = BTreeMap::new();
@@ -310,8 +331,8 @@ fn the_packed_gen_compiles_deterministically() {
 fn a_concrete_struct_lib_serves_from_the_source_zip() {
     // strbuild: a source-zip lib whose structs are CONCRETE — the
     // methods cross on the exports' inherent rows, the builder's
-    // bodies ride the host pkg's rows (bound by the embedder below) —
-    // the exact shape the CDN lane delivers for lib pkgs
+    // bodies ride the pkg's OWN host rows (bound by the embedder
+    // below) — the exact shape the CDN lane delivers for lib pkgs
     let (url, bytes) = artifact("strbuild");
     let base = rut_testkit::Scratch::new("std-cdn-sb");
     let mut table = BTreeMap::new();
@@ -338,9 +359,7 @@ fn a_concrete_struct_lib_serves_from_the_source_zip() {
         rut_driver::Bundle::builder().root(session.pkg_name()),
         |b, p| b.pkg(p),
     );
-    world = world.pkg(
-        rut_native::tree_pkg("strbuild_host").expect("the toolchain tree's rut/strbuild_host"),
-    );
+    world = world.pkg(rut_native::tree_pkg("strbuild").expect("the toolchain tree's rut/strbuild"));
     let world = world.build();
     let ctx = world.host_pkg_ctx();
     let mut hosts = rut_vm::interp::HostRegistry::new();
@@ -374,17 +393,15 @@ fn a_concrete_struct_lib_serves_from_the_source_zip() {
         .expect("vm");
     let out: String = vm.call("main", ()).expect("run");
     assert_eq!(out, "hello, cdn");
-    // and strbuild_host rode the zip as a host decl-surface group,
-    // mounted under its row key, rows registered under the pkg's
-    // bare name
-    let sbh = common::pkg_named(&session, "strbuild_host");
-    // the host body: its rows mount under the pkg's bare-name scope
+    // and strbuild rode the zip as a source group, mounted under its
+    // row key, its own rows registered under the pkg's bare name
+    let sb = common::pkg_named(&session, "strbuild");
     assert!(
         rut_driver::Bundle::builder()
-            .pkg(sbh.clone())
+            .pkg(sb.clone())
             .build()
             .host_pkg_ctx()
-            .is_mounted("strbuild_host"),
-        "strbuild_host rides as a host body (rows under its bare-name scope)"
+            .is_mounted("strbuild"),
+        "strbuild's rows mount under its bare-name scope"
     );
 }

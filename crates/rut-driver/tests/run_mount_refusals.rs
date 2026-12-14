@@ -9,11 +9,11 @@
 //! its observable — a mounted pkg answers to its spec, first offer
 //! wins — is pinned by `intent_api.rs` and the run-chain tests).
 
-use rut_driver::{Mode, RunError};
+use rut_driver::RunError;
 
 /// A bare world: one source module, nothing else offered.
 fn bare(src: &str) -> rut_driver::Bundle {
-    rut_driver::BundleBuilder::module("app", src, rut_ast::parser::Mode::Impl).build()
+    rut_driver::BundleBuilder::module("app", src).build()
 }
 
 #[test]
@@ -41,7 +41,7 @@ fn malformed_specifier_refuses_the_mount() {
         rut_driver::Session::builder()
             .bundle(
                 rut_driver::Bundle::builder()
-                    .pkg(rut_driver::Pkg::builder(spec, "", Mode::Impl).build())
+                    .pkg(rut_driver::Pkg::builder(spec, "").build())
                     .root(spec)
                     .build(),
             )

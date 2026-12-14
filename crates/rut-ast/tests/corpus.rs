@@ -1,7 +1,7 @@
 //! Corpus conformance — the runnable example projects
 //! (`examples/**`), the playground classics (`demo/src/examples/`),
 //! the stdlib (`rut/**`), and the bench workloads: every `*.rut` in
-//! the repo parses with zero diags (declaration mode for `*.d.rut`).
+//! the repo parses with zero diags — one grammar, every file.
 //! Together they are the parser's conformance suite.
 //!
 //! The file also carries the grammar-law pins that rode the v1
@@ -15,7 +15,7 @@
 mod common;
 
 use common::parse;
-use rut_ast::parser::Mode;
+
 use rut_ast::{ItemRef, ParamRef, TyRef, Vis};
 
 fn corpus() -> Vec<std::path::PathBuf> {
@@ -53,12 +53,7 @@ fn corpus_parses_clean() {
         let Ok(src) = std::fs::read_to_string(f) else {
             continue;
         };
-        let mode = if f.to_string_lossy().ends_with(".d.rut") {
-            rut_ast::parser::Mode::Decl
-        } else {
-            rut_ast::parser::Mode::Impl
-        };
-        let (doc, diags) = common::parse(&src, mode);
+        let (doc, diags) = common::parse(&src);
         let ast = doc.ast();
         if !diags.is_empty() {
             let first = &diags[0];
@@ -85,7 +80,7 @@ fn enum_member_values_are_gone() {
     // broken member region may leave an Error slot beside the survivors;
     // the count here is the LIVE members)
     for (src, want_members) in [("enum T { a = 1 }", 1), ("enum E { A = 1, B }", 2)] {
-        let (doc, diags) = parse(src, Mode::Impl);
+        let (doc, diags) = parse(src);
         let ast = doc.ast();
         assert_eq!(diags.len(), 1, "one diag, no cascade: {src} -> {diags:?}");
         assert!(
@@ -105,28 +100,25 @@ fn enum_member_values_are_gone() {
 #[test]
 fn the_reserved_trio_are_ordinary_identifiers() {
     // the lexer's hard-ban trio (`private`/`void`/`in`) retired: the
-    // words are plain identifiers now — they lex and parse clean, in
-    // BOTH modes, like the retired 13 before them
-    for (label, src, mode) in [
+    // words are plain identifiers now — they lex and parse clean,
+    // like the retired 13 before them
+    for (label, src) in [
         (
             "binding",
             "fn f() -> nil { let private = 1; let void = private; let x = void; }",
-            Mode::Impl,
         ),
-        ("fn name", "fn in() -> nil { }", Mode::Impl),
-        ("struct name", "struct void { pub n: i32 }", Mode::Impl),
+        ("fn name", "fn in() -> nil { }"),
+        ("struct name", "struct void { pub n: i32 }"),
         (
             "method call",
             "fn f() -> nil { let m = 1; let k = m.private(m); }",
-            Mode::Impl,
         ),
         (
             "decl param",
             "pub host fn del(private: opaque, in: bytes) -> any;",
-            Mode::Decl,
         ),
     ] {
-        let (_, diags) = parse(src, mode);
+        let (_, diags) = parse(src);
         assert!(
             diags.is_empty(),
             "{label}: reserved-trio word drew a diag: {diags:?}"
@@ -142,7 +134,7 @@ fn interface_is_reserved_and_trait_is_not() {
     // parses clean everywhere
     assert!(rut_ast::parser::is_reserved_kw("interface"));
     let src = "fn f() -> nil { let trait = 1; let y = trait; }";
-    let (_, diags) = parse(src, Mode::Impl);
+    let (_, diags) = parse(src);
     assert!(
         diags.is_empty(),
         "`trait` must lex and parse as an identifier: {diags:?}"
@@ -150,7 +142,7 @@ fn interface_is_reserved_and_trait_is_not() {
     // ...and `interface` no longer hard-errors at lex — the word flows
     // through the parser like any identifier token
     let src = "fn f() -> nil { let x = interface; }";
-    let (_, diags) = parse(src, Mode::Impl);
+    let (_, diags) = parse(src);
     assert!(
         !diags.iter().any(|d| d.msg.contains("reserved word")),
         "`interface` must not be a lexer hard-ban anymore: {diags:?}"
@@ -165,13 +157,13 @@ fn where_is_an_ordinary_identifier() {
     // (no tailored skip arm anymore)
     assert!(!rut_ast::parser::is_reserved_kw("where"));
     let src = "fn f() -> nil { let where = 1; let y = where; }";
-    let (_, diags) = parse(src, Mode::Impl);
+    let (_, diags) = parse(src);
     assert!(
         diags.is_empty(),
         "`where` must parse as an ident: {diags:?}"
     );
     let src = "fn where(where: i32) -> i32 { return where; }";
-    let (_, diags) = parse(src, Mode::Impl);
+    let (_, diags) = parse(src);
     assert!(diags.is_empty(), "`where` names a fn + param: {diags:?}");
 }
 
@@ -181,7 +173,7 @@ fn extern_is_an_ordinary_identifier() {
     // is a plain identifier now
     assert!(!rut_ast::parser::is_reserved_kw("extern"));
     let src = "fn f() -> nil { let extern = 1; let y = extern; }";
-    let (_, diags) = parse(src, Mode::Impl);
+    let (_, diags) = parse(src);
     assert!(
         diags.is_empty(),
         "`extern` must lex and parse as an identifier: {diags:?}"
@@ -191,35 +183,28 @@ fn extern_is_an_ordinary_identifier() {
 #[test]
 fn retired_reservations_are_ordinary_identifiers() {
     // the 13 absence-phrased reservations retired: the words are plain
-    // identifiers now, in BOTH modes — they parse clean, and the old
+    // identifiers now — they parse clean, and the old
     // hard lex errors (`switch`, `match`, `null`, `var`, `delete`,
     // `any`, …) are gone. `let x = null;` degrades to an
     // unresolved-name error at RESOLUTION, not a lex/parse diag.
-    for (label, src, mode) in [
-        (
-            "binding",
-            "fn f() -> nil { let null = 5; let var = null; }",
-            Mode::Impl,
-        ),
-        ("fn name", "fn match() -> nil { }", Mode::Impl),
-        ("struct name", "struct var { pub n: i32 }", Mode::Impl),
+    for (label, src) in [
+        ("binding", "fn f() -> nil { let null = 5; let var = null; }"),
+        ("fn name", "fn match() -> nil { }"),
+        ("struct name", "struct var { pub n: i32 }"),
         (
             "method call",
             "fn f() -> nil { let m = 1; let k = m.delete(m); }",
-            Mode::Impl,
         ),
         (
             "with ident",
             "fn f() -> nil { let with = 1; let with2 = with; }",
-            Mode::Impl,
         ),
         (
             "decl param + answer",
             "pub host fn del(m: opaque, k: bytes) -> any;",
-            Mode::Decl,
         ),
     ] {
-        let (_, diags) = parse(src, mode);
+        let (_, diags) = parse(src);
         assert!(
             diags.is_empty(),
             "{label}: retired reservation drew a diag: {diags:?}"
@@ -246,7 +231,7 @@ fn const_is_a_reserved_head_not_an_identifier() {
             "fn f(xs: Vec<i32>) -> nil { for (let const of xs) { } }",
         ),
     ] {
-        let (_, diags) = parse(src, Mode::Impl);
+        let (_, diags) = parse(src);
         assert!(!diags.is_empty(), "{label}: must refuse: {diags:?}");
     }
     // the keyword itself parses as the head, in every shape
@@ -256,7 +241,7 @@ fn const_is_a_reserved_head_not_an_identifier() {
         "fn f() -> nil { const x: i32 = 1; }",
         "fn f(xs: Vec<i32>) -> nil { for (const t of xs) { } }",
     ] {
-        let (_, diags) = parse(src, Mode::Impl);
+        let (_, diags) = parse(src);
         assert!(diags.is_empty(), "`{src}` must parse clean: {diags:?}");
     }
 }
@@ -268,7 +253,7 @@ fn fstring_holes_allow_string_arguments() {
     // "bind it first" stays a style note, not a lex error
     let src =
         "fn f() -> nil { let name = Option.some(\"x\"); print(f\"n={name.unwrap_or(\"?\")}\"); }";
-    let (_, diags) = parse(src, Mode::Impl);
+    let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
 }
 
@@ -276,11 +261,11 @@ fn fstring_holes_allow_string_arguments() {
 fn tuples_parse_and_destructure() {
     // tuples are records with numeric fields
     let src = "fn f() -> nil { let x = (1, 2); let (a, b) = x; let n = x.0; }";
-    let (_, diags) = parse(src, Mode::Impl);
+    let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
     // a one-element paren is still a grouping, not a tuple
     let src = "fn f() -> nil { let x = (1); }";
-    let (_, diags) = parse(src, Mode::Impl);
+    let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
 }
 
@@ -288,11 +273,11 @@ fn tuples_parse_and_destructure() {
 fn pointers_and_nil_parse() {
     // `?T` types, the `nil` literal
     let src = "fn f() -> nil { let p: ?i32 = 7; if (p != nil) { } }";
-    let (_, diags) = parse(src, Mode::Impl);
+    let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
     // anonymous closures: `fn (params) { .. }` — no arrow
     let src = "fn f() -> nil { let g = fn (a: i32) -> bool { return a > 0; }; }";
-    let (_, diags) = parse(src, Mode::Impl);
+    let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
 }
 
@@ -300,7 +285,7 @@ fn pointers_and_nil_parse() {
 fn nil_is_the_empty_type_and_value() {
     // v1.2: `unit` is gone; `nil` names the empty type and its value
     let src = "fn f() -> nil { let u: nil = nil; }";
-    let (_, diags) = parse(src, Mode::Impl);
+    let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
 }
 
@@ -309,19 +294,19 @@ fn empty_parens_are_the_ordinary_error() {
     // v1.2 repealed `()` both ways — now through the ORDINARY ladder:
     // the value arm says "expected an expression", the type arm
     // "expected a type name" (the empty type/value is `nil`)
-    let (_, diags) = parse("fn f() -> nil { let x = (); }", Mode::Impl);
+    let (_, diags) = parse("fn f() -> nil { let x = (); }");
     assert!(
         diags
             .iter()
             .any(|d| d.msg.contains("expected an expression")),
         "`()` value diag is the ordinary error: {diags:?}"
     );
-    let (_, diags) = parse("fn f() -> () { }", Mode::Impl);
+    let (_, diags) = parse("fn f() -> () { }");
     assert!(
         diags.iter().any(|d| d.msg.contains("expected a type name")),
         "`()` type diag is the ordinary error: {diags:?}"
     );
-    let (_, diags) = parse("fn f() -> nil { let x: () = nil; }", Mode::Impl);
+    let (_, diags) = parse("fn f() -> nil { let x: () = nil; }");
     assert!(
         diags.iter().any(|d| d.msg.contains("expected a type name")),
         "`()` annotation diag is the ordinary error: {diags:?}"
@@ -332,15 +317,15 @@ fn empty_parens_are_the_ordinary_error() {
 fn bracket_array_and_async_parse() {
     // `[T]` is the array type spelling
     let src = "fn f(xs: [i32]) -> i32 { return xs.len(); }";
-    let (_, diags) = parse(src, Mode::Impl);
+    let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
     // `async fn` — the async spelling
     let src = "async fn tick() -> nil { }";
-    let (_, diags) = parse(src, Mode::Impl);
+    let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
     // the fn type with an omitted return is `nil`
     let src = "fn run(f: fn(i32)) -> nil { f(1); }";
-    let (_, diags) = parse(src, Mode::Impl);
+    let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
 }
 
@@ -348,22 +333,22 @@ fn bracket_array_and_async_parse() {
 fn repeat_and_address_of_parse() {
     // `[v; n]` — a VALUE and a count; no type-in-expression form
     let src = "fn f() -> nil { let a: [i32] = [0; 8]; let b: [?i32] = [nil; 8]; }";
-    let (_, diags) = parse(src, Mode::Impl);
+    let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
     // the count is a full expression
     let src = "fn f(n: i32) -> nil { let a: [f64] = [1.5; n * 2 + 1]; }";
-    let (_, diags) = parse(src, Mode::Impl);
+    let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
     // bindings share — a `T` widens into `?T`, no `&` needed
     let src = "fn f() -> nil { let p: ?i32 = 7; let q: ?Point = Point { x: 1 }; let y: i32 = p; }";
-    let (_, diags) = parse(src, Mode::Impl);
+    let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
     // binary `&` and `*` still parse
     let src = "fn f(a: i32, b: i32) -> i32 { return a & b; }";
-    let (_, diags) = parse(src, Mode::Impl);
+    let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
     let src = "fn f(a: i32, b: i32) -> i32 { return a * b; }";
-    let (_, diags) = parse(src, Mode::Impl);
+    let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
 }
 
@@ -374,7 +359,7 @@ fn nullable_types_parse() {
     // ELEMENT — TyArray(TyOpt)), while `?[T]` is `[T] | nil` (nullable
     // ARRAY — TyOpt(TyArray)); `??T` chains, `?[?T]` nests the other way.
     let src = "fn f(a: [?i32], b: ?[i32], c: ??i32, d: ?[?i32]) -> ?i32 { return a[0]; }";
-    let (doc, diags) = parse(src, Mode::Impl);
+    let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert!(diags.is_empty(), "{diags:?}");
     let items = ast.root().items(ast);
@@ -438,11 +423,11 @@ fn nullable_types_parse() {
     );
     // `?` composes with generics and fn types
     let src = "fn f(v: Vec<?Point>) -> fn(?i32) -> ?str { panic(\"\"); }";
-    let (_, diags) = parse(src, Mode::Impl);
+    let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
     // each union member carries its own `?` — prefix, before the member
     let src = "type U = ?i32 | ?str;";
-    let (_, diags) = parse(src, Mode::Impl);
+    let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
 }
 
@@ -458,7 +443,7 @@ fn the_postfix_nullable_spelling_is_an_ordinary_error() {
         "fn f() -> [i32]? { return nil; }",
         "type U = i32? | str?;",
     ] {
-        let (_, diags) = parse(src, Mode::Impl);
+        let (_, diags) = parse(src);
         assert!(
             !diags.is_empty() && !diags.iter().any(|d| d.msg.contains("removed")),
             "`{src}` must fail through the ordinary ladder: {diags:?}"
@@ -476,7 +461,7 @@ fn the_postfix_question_expression_is_an_ordinary_error() {
         "fn f() -> nil { let x = f()?; }",
         "fn f() -> nil { return x?; }",
     ] {
-        let (_, diags) = parse(src, Mode::Impl);
+        let (_, diags) = parse(src);
         assert!(
             !diags.is_empty() && !diags.iter().any(|d| d.msg.contains("removed")),
             "`{src}` must fail through the ordinary ladder: {diags:?}"
@@ -488,22 +473,19 @@ fn the_postfix_question_expression_is_an_ordinary_error() {
 fn removed_pointer_spellings_are_ordinary_errors() {
     // `*T` in type position and `&x` / `*x` in expression position
     // fall to the ordinary prefix errors — no tailored removal diags
-    let (_, diags) = parse("fn f(p: *i32) -> nil { }", Mode::Impl);
+    let (_, diags) = parse("fn f(p: *i32) -> nil { }");
     assert!(
         diags.iter().any(|d| d.msg.contains("expected a type name")),
         "`*T` should hit the ordinary type error: {diags:?}"
     );
-    let (_, diags) = parse("fn f() -> nil { let p: ?i32 = &7; }", Mode::Impl);
+    let (_, diags) = parse("fn f() -> nil { let p: ?i32 = &7; }");
     assert!(
         diags
             .iter()
             .any(|d| d.msg.contains("expected an expression")),
         "`&x` should hit the ordinary expression error: {diags:?}"
     );
-    let (_, diags) = parse(
-        "fn f() -> nil { let p: ?i32 = 7; let y: i32 = *p; }",
-        Mode::Impl,
-    );
+    let (_, diags) = parse("fn f() -> nil { let p: ?i32 = 7; let y: i32 = *p; }");
     assert!(
         diags
             .iter()
@@ -517,7 +499,7 @@ fn the_array_name_is_gone_from_the_grammar() {
     // the `Array` name is removed — the type is `[T]`, construction is
     // `[v; n]`; `[]` stays the empty list literal
     let src = "fn f() -> nil { let a: [i32] = []; }";
-    let (_, diags) = parse(src, Mode::Impl);
+    let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
 }
 
@@ -533,7 +515,7 @@ pub mod widget;
 pub(pkg) mod ui;
 pub(super) mod internal;
 ";
-    let (doc, diags) = parse(src, Mode::Impl);
+    let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
@@ -555,7 +537,7 @@ pub(super) mod internal;
 fn use_paths_split_path_and_names() {
     // the leaf brace list / single name split off the mod path;
     // path[0] is always the package
-    let (doc, diags) = parse("use pkg::A::B::{C, D};\n", Mode::Impl);
+    let (doc, diags) = parse("use pkg::A::B::{C, D};\n");
     let ast = doc.ast();
     assert!(diags.is_empty(), "{diags:?}");
     let items = ast.root().items(ast);
@@ -570,7 +552,7 @@ fn use_paths_split_path_and_names() {
         k => panic!("expected a use item, got {k:?}"),
     }
     // the single-name leaf: the LAST segment pops into names
-    let (doc, diags) = parse("use pkg::A::B::C;\n", Mode::Impl);
+    let (doc, diags) = parse("use pkg::A::B::C;\n");
     let ast = doc.ast();
     assert!(diags.is_empty(), "{diags:?}");
     let items = ast.root().items(ast);
@@ -594,7 +576,7 @@ fn flat_uses_degenerate_to_the_package_path() {
         ("use pkg::{A, B};\n", vec!["A", "B"]),
         ("use pkg::A;\n", vec!["A"]),
     ] {
-        let (doc, diags) = parse(src, Mode::Impl);
+        let (doc, diags) = parse(src);
         let ast = doc.ast();
         assert!(diags.is_empty(), "{src}: {diags:?}");
         let items = ast.root().items(ast);
@@ -615,7 +597,7 @@ fn flat_uses_degenerate_to_the_package_path() {
 fn use_with_an_empty_leaf_diagnoses() {
     // `use pkg::A::B;` imports nothing — mods are not values. One diag
     // naming the fix; the item still parses (recovery).
-    let (doc, diags) = parse("use pkg::A::B;\n", Mode::Impl);
+    let (doc, diags) = parse("use pkg::A::B;\n");
     let ast = doc.ast();
     assert_eq!(diags.len(), 1, "one diag, no cascade: {diags:?}");
     assert!(
@@ -645,19 +627,14 @@ fn a_star_at_the_use_leaf_is_refused_at_the_star() {
     // the flat star — at the leaf, under either visibility: ONE diag at
     // the star, the walked path kept whole, no leaf, the group absent,
     // the node the frame's partial rung (incomplete)
-    for (src, mode, want_path, want_pub) in [
-        ("use pkg::*;\n", Mode::Impl, vec!["pkg"], false),
-        ("use pkg::a::*;\n", Mode::Impl, vec!["pkg", "a"], false),
-        (
-            "use pkg::a::b::*;\n",
-            Mode::Impl,
-            vec!["pkg", "a", "b"],
-            false,
-        ),
-        ("pub use pkg::*;\n", Mode::Impl, vec!["pkg"], true),
-        ("pub use builtin::*;\n", Mode::Decl, vec!["builtin"], true),
+    for (src, want_path, want_pub) in [
+        ("use pkg::*;\n", vec!["pkg"], false),
+        ("use pkg::a::*;\n", vec!["pkg", "a"], false),
+        ("use pkg::a::b::*;\n", vec!["pkg", "a", "b"], false),
+        ("pub use pkg::*;\n", vec!["pkg"], true),
+        ("pub use builtin::*;\n", vec!["builtin"], true),
     ] {
-        let (doc, diags) = parse(src, mode);
+        let (doc, diags) = parse(src);
         let ast = doc.ast();
         assert_eq!(diags.len(), 1, "{src}: one diag, no cascade: {diags:?}");
         assert_eq!(diags[0].msg, STAR_MSG, "{src}: the law's sentence");
@@ -681,7 +658,7 @@ fn a_star_at_the_use_leaf_is_refused_at_the_star() {
     }
     // the item survives beside its neighbours — never a fence
     let src = "use pkg::*;\nfn f() -> nil { }\n";
-    let (doc, diags) = parse(src, Mode::Impl);
+    let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert_eq!(diags.len(), 1, "one diag: {diags:?}");
     assert_eq!(diags[0].msg, STAR_MSG);
@@ -750,7 +727,7 @@ fn a_star_in_a_brace_list_is_refused_and_skipped() {
             true,
         ),
     ] {
-        let (doc, diags) = parse(src, Mode::Impl);
+        let (doc, diags) = parse(src);
         let ast = doc.ast();
         assert_eq!(diags.len(), 1, "{src}: one diag, no cascade: {diags:?}");
         assert_eq!(diags[0].msg, STAR_MSG, "{src}: the law's sentence");
@@ -790,7 +767,7 @@ fn an_empty_brace_list_on_a_walked_path_is_a_leaf_less_use() {
         ("use pkg::a::{ };\n", vec!["pkg", "a"], "{ }"),
         ("use pkg::a::b::{ };\n", vec!["pkg", "a", "b"], "{ }"),
     ] {
-        let (doc, diags) = parse(src, Mode::Impl);
+        let (doc, diags) = parse(src);
         let ast = doc.ast();
         assert!(
             diags.is_empty(),
@@ -824,7 +801,7 @@ fn pub_use_parses_with_the_reexport_vis() {
         ("pub(pkg) use pkg::A;\n", Vis::Pkg),
         ("use pkg::{A};\n", Vis::Self_),
     ] {
-        let (doc, diags) = parse(src, Mode::Impl);
+        let (doc, diags) = parse(src);
         let ast = doc.ast();
         assert!(diags.is_empty(), "{src}: {diags:?}");
         let items = ast.root().items(ast);
@@ -850,8 +827,8 @@ fn pub_use_parses_with_the_reexport_vis() {
             k => panic!("{src}: expected a use item, got {k:?}"),
         }
     }
-    // Decl-mode files parse it too (a `.d.rut` surface may re-export)
-    let (doc, diags) = parse("pub use builtin::{ opaque };\n", Mode::Decl);
+    // a `pub use` rides any file (a module may re-export)
+    let (doc, diags) = parse("pub use builtin::{ opaque };\n");
     let ast = doc.ast();
     assert!(diags.is_empty(), "{diags:?}");
     match ast.root().items(ast)[0] {
@@ -869,7 +846,7 @@ fn inline_mod_blocks_are_an_ordinary_error() {
     // ordinary ladder's, no tailored skip arm anymore). In DECL files
     // the inline form is legal current syntax.
     let src = "mod W { fn f() -> nil { } }\nfn g() -> nil { }\n";
-    let (doc, diags) = parse(src, Mode::Impl);
+    let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert!(
         !diags.is_empty() && !diags.iter().any(|d| d.msg.contains("gone")),
@@ -889,7 +866,7 @@ fn pub_mod_and_pub_self_are_the_ordinary_scope_error() {
     // the paren spellings hit the ordinary pub(..) scope error (the
     // same one `pub(crate)` draws); the bare default and the widened
     // forms keep parsing
-    let (doc, diags) = parse("pub(mod) type T = i64;\n", Mode::Impl);
+    let (doc, diags) = parse("pub(mod) type T = i64;\n");
     let ast = doc.ast();
     assert!(
         diags
@@ -898,7 +875,7 @@ fn pub_mod_and_pub_self_are_the_ordinary_scope_error() {
         "{diags:?}"
     );
     assert!(matches!(ast.root().items(ast)[0], ItemRef::Alias(_)));
-    let (_, diags) = parse("pub(self) mod m;", Mode::Impl);
+    let (_, diags) = parse("pub(self) mod m;");
     assert!(
         diags
             .iter()
@@ -906,10 +883,7 @@ fn pub_mod_and_pub_self_are_the_ordinary_scope_error() {
         "{diags:?}"
     );
     // the surviving set: `pub(super)`, `pub(pkg)`, `pub`
-    let (doc, diags) = parse(
-        "pub(super) mod a;\npub(pkg) mod b;\npub mod c;\n",
-        Mode::Impl,
-    );
+    let (doc, diags) = parse("pub(super) mod a;\npub(pkg) mod b;\npub mod c;\n");
     assert!(diags.is_empty(), "{diags:?}");
     let ast = doc.ast();
     let items = ast.root().items(ast);
@@ -936,10 +910,10 @@ fn mut_is_retired_an_ordinary_identifier_and_a_generic_error() {
         ("param named mut", "fn f(mut: i32) -> i32 { return mut; }"),
         ("binding named mut", "fn f() -> nil { let mut = 5; }"),
     ] {
-        let (_, diags) = parse(src, Mode::Impl);
+        let (_, diags) = parse(src);
         assert!(diags.is_empty(), "{label}: `mut` drew a diag: {diags:?}");
     }
-    let (_, diags) = parse("fn f() -> nil { let mut x = 1; }", Mode::Impl);
+    let (_, diags) = parse("fn f() -> nil { let mut x = 1; }");
     assert!(
         !diags.is_empty(),
         "`let mut x` must refuse — `x` is a stray token after the name"
@@ -963,7 +937,7 @@ fn inf_is_the_infinity_float_literal() {
     use rut_ast::lexer::token::FloatSuffix;
     use rut_ast::{ExprRef, Lit, StmtRef, UnOp};
 
-    let (doc, diags) = parse("fn f() -> nil { let a = inf; let b = -inf; }", Mode::Impl);
+    let (doc, diags) = parse("fn f() -> nil { let a = inf; let b = -inf; }");
     let ast = doc.ast();
     assert!(diags.is_empty(), "{diags:?}");
     let body = common::first_fn_body(ast);
@@ -995,7 +969,7 @@ fn inf_is_the_infinity_float_literal() {
 
     // `inf` as a NAME — a plain ident, zero diags (expression USE of
     // the name reads the literal; the binding itself is ordinary)
-    let (doc, diags) = parse("fn f() -> nil { let inf = 1.0; }", Mode::Impl);
+    let (doc, diags) = parse("fn f() -> nil { let inf = 1.0; }");
     let ast = doc.ast();
     assert!(diags.is_empty(), "{diags:?}");
     let body = common::first_fn_body(ast);
@@ -1013,7 +987,7 @@ fn nan_is_the_nan_float_literal() {
     use rut_ast::lexer::token::FloatSuffix;
     use rut_ast::{ExprRef, Lit, StmtRef, UnOp};
 
-    let (doc, diags) = parse("fn f() -> nil { let a = nan; let b = -nan; }", Mode::Impl);
+    let (doc, diags) = parse("fn f() -> nil { let a = nan; let b = -nan; }");
     let ast = doc.ast();
     assert!(diags.is_empty(), "{diags:?}");
     let body = common::first_fn_body(ast);
@@ -1044,7 +1018,7 @@ fn nan_is_the_nan_float_literal() {
     }
 
     // `nan` as a NAME — a plain ident, zero diags
-    let (doc, diags) = parse("fn f() -> nil { let nan = 1.0; }", Mode::Impl);
+    let (doc, diags) = parse("fn f() -> nil { let nan = 1.0; }");
     let ast = doc.ast();
     assert!(diags.is_empty(), "{diags:?}");
     let body = common::first_fn_body(ast);

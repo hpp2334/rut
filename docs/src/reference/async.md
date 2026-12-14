@@ -104,7 +104,7 @@ Rules:
 
 ## The standard launcher set
 
-Launchers are **host surface** — ordinary rut code over the closed
+Launchers are **host rows** — ordinary rut code over the closed
 `Future` struct, provided by the `rut/futures` package (users may
 write their own the same way):
 
@@ -114,8 +114,9 @@ pub fn sleep(ms: u32) -> Future<nil>;
 // LaunchedFutureHandle<T>: the receipt — one member, abort() -> bool
 ```
 
-Each embedder offers `rut/async_host` (the rows `__launch`, `__abort`,
-`__sleep`, `__sleep_yield`) plus `rut/futures`, and installs the row
+Each embedder offers `rut/futures` (the rows `__launch`, `__abort`,
+`__sleep`, `__sleep_yield` ride the package's own module tree) and
+installs the row
 bodies. A world that offers neither simply has no launcher; `await`
 still works inline.
 
@@ -124,7 +125,7 @@ way out, `opaque::downcast<Future<nil>>(b) -> ?Future<nil>` recovers it
 on the way in ([opaque — erasure and downcast](opaque.md)). `sleep(ms)` is
 literally that downcast over the engine's minted sleep frame.
 
-Host async fns declared in a declaration file —
+Host async fns declared in any package's source —
 `pub host async fn fetch(url: str) -> bytes;` — mint the same cold
 frames; the embedder backs them with a `Completer`
 ([the host futures bridge](host-futures.md)).

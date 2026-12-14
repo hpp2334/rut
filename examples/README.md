@@ -22,7 +22,8 @@ else's `deps` is mounted-not-nameable — the D5 diagnostic names the
 mount edge and the row to add; the old ambient tier is gone).
 `02` declares its third-party pkg as a URL row pinned to the
 committed artifact (`json` — a generic owner, served from the committed
-source zip and monomorphizing at the link); `00` and `01` declare no
+source zip and monomorphized per instantiation when that source
+compiles); `00` and `01` declare no
 deps. Their embedders (`src/main.rs`,
 `tests/session.rs`) mount through the manifest lane
 (the packer over the primed depot — the committed artifacts ARE the
@@ -53,10 +54,11 @@ the `dist/std-vNN/` envelope of the latest tag. Old tags serve their
 own immutable commits; every zip is source, so stale bytes simply
 recompile with the running toolchain instead of loading a stale IR
 artifact.
-The CDN delivers the **host surfaces**, the **concrete-class
-libs** (`http` — 06 rides it), and the **generic owners** (`flow`,
-`json`, `futures`) as source trees: the examples' `JsonArr<Todo>` and
-map shapes monomorphize when their source compiles at the link. And
+The CDN delivers the std packages as source trees — the
+host-row carriers (`ink`, `strbuild`, `futures`), the concrete-class
+lib (`http` — 06 rides it), and the generic owners (`flow`, `json`):
+the examples' `JsonArr<Todo>` and
+map shapes monomorphize when their source compiles. And
 every packed source zip is CLOSED: a packed json carries its
 `strbuild` source tree under `deps/`, so its wrappers resolve wherever
 it travels ([dependency kinds](../docs/src/reference/dependency-kinds.md),
@@ -245,9 +247,10 @@ The run recipe:
 ## The std `strbuild` package — the struct contract, the mut law, the row
 
 `rut/strbuild/` is a std pkg — a rut struct over
-the HOST builder (the `ink`/`Logger` pattern): the `strbuild_host`
-decl pkg declares the five rows (`sb_new`/`sb_push`/`sb_push_code`/
-`sb_len`/`sb_finish`, registered under the pkg-name scope), the
+the HOST builder (the `ink`/`Logger` pattern): the pkg's own
+`pub host fn` rows declare the five crossings (`sb_new`/`sb_push`/
+`sb_push_code`/`sb_len`/`sb_finish`, registered under the pkg-name
+scope), the
 bodies live in `rut-std` (`strbuild::pkg()`), and core ships zero
 string-building machinery. The whole rut contract is one struct:
 
@@ -283,7 +286,8 @@ for zero need). The rulings, user-visible as spells:
   twice answers the same text; the built `str` is immune to later
   appends.
 - **`with_cap` is a hint, not a promise** — honored as the mint
-  allocation (the host struct-rounds it, engine-style), advisory as
+  allocation (the host rounds it to the block store's struct sizes,
+  engine-style), advisory as
   behavior: every cap answers identical content and `len`; a negative
   hint is the host fn's `Invalid` trap.
 - **`append_code` inherits the engine's rule**: a surrogate mints
@@ -342,23 +346,21 @@ Run recipe:
   primitive table — the `nmap-primmap` twin was retired with the
   nmapset-hostops takeover, see `benches/README.md`'s section).
 
-## The std `http` lane — two pkgs, one feature, an async-only face
+## The std `http` lane — one pkg, one feature, an async-only face
 
-`rut/http_host/` and `rut/http/` are a std pkg PAIR (grep
-`rut/` — both count), redesigned around the host
-future lane (`pub host async fn` + `register_async!`). They arrive
-together:
+`rut/http/` is one std pkg, redesigned around the host
+future lane (`pub host async fn` + `register_async!`). Its rows and
+its rut face ship together:
 
-- **`http_host`** — the pure declaration surface, organized as a MOD
-  TREE (the host-surface pilot): `pub mod net;` + `pub mod stream;`
-  in the root `.d.rut`, the rows in `net/mod.d.rut` and
-  `stream/mod.d.rut` beside it. THREE async rows (the request, the
+- **The rows** — declared in the pkg's own MOD TREE: `pub mod net;` +
+  `pub mod stream;` in `src/mod.rut`, the rows in `net/mod.rut` and
+  `stream/mod.rut` beside it. THREE async rows (the request, the
   drain, the stream read — each expands into its
   `__start`/`__yield`/`__take`/`__cancel` family the weave drives)
   and FIVE sync readbacks, all concrete over the crossing set:
 
   ```rut
-  // net/mod.d.rut — the request lane + the readbacks
+  // net/mod.rut — the request lane + the readbacks
   pub host async fn http_send(c: opaque, method: str, url: str,
                               headers: str, body: bytes) -> opaque;
   pub host fn http_status(r: opaque) -> i32;      // 0 = transport error
@@ -366,15 +368,15 @@ together:
   pub host fn http_read_err(r: opaque) -> ?str;   // sticky mid-read failure
   pub host fn http_resp_stream(r: opaque) -> opaque; // mints the reader
 
-  // stream/mod.d.rut — the body lanes
+  // stream/mod.rut — the body lanes
   pub host async fn http_body(r: opaque) -> bytes;
   pub host async fn http_stream_next(s: opaque) -> ?bytes;
   ```
 
-  The tree changes the naming: the rows register path-qualified
-  (`http_host::net::http_send__start` et al), consumers spell the
-  paths in their uses (`use http_host::net::{ .. }` /
-  `use http_host::stream::{ .. }` — as `rut/http` does), and the
+  The tree drives the naming: the rows register path-qualified
+  (`http::net::http_send__start` et al), consumers spell the
+  paths in their uses (`use http::net::{ .. }` /
+  `use http::stream::{ .. }` — as the pkg's own root does), and the
   embedder registers the bodies scope-relatively (`"net::http_send"`,
   `"stream::http_body"`).
 
@@ -393,8 +395,9 @@ together:
   answers nil, `body` the short drain, `http_read_err` goes non-nil
   and stays (sticky) — never a trap; a failed completer is NOT the
   mid-read path.
-- **`http`** — the rut face over the handles (the ink pattern — a
-  rut struct over host rows, shipped as source), ASYNC-ONLY and
+- **The face** — the rut surface over the handles (the ink pattern —
+  a rut struct over host rows, shipped in the same pkg as source),
+  ASYNC-ONLY and
   unsuffixed: only the operations that really wait are async points;
   everything else is sync construction sugar. `HttpClient()`
   with the five verbs as BUILD sugars (`get`/`post`/`put`/`patch`/
@@ -461,12 +464,12 @@ network.
 The run recipes:
 
 - **A module dir**: `[deps] http = { path = ".../rut/http" }` —
-  `rut run <dir>`; http's own `[deps]` pulls http_host AND strbuild
+  `rut run <dir>`; http's own `[deps]` pulls strbuild
   (the builder's header accumulator). The fetch sites `await`, so
   the program's offer fn runs under the launcher (`use futures::
   launch_future`).
 - **The worked example**: [`06-github-viewer-cli/`](06-github-viewer-cli/)
-  — `rgh` consumes the pair from an embedder (`http::pkg()`, the
+  — `rgh` consumes the pkg from an embedder (`http::pkg()`, the
   reqwest lane) plus example-local CLI-I/O rows, its brain an async
   free fn launched through `boot` + `launch_future`, with the fixture
   lane (`http::pkg_with`, keyed on method+URL) as its offline
@@ -491,7 +494,7 @@ async fn fetch(log: Logger, url: str) -> nil {
 }
 
 offer fn main() {
-    let log = Logger("demo");
+    let log = Logger::new("demo");
     launch_future(fetch(log, "https://example.com"));
 }
 ```

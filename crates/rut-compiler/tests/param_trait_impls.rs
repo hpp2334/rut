@@ -13,14 +13,12 @@
 //! deterministic generic-instance emission (four compiles, identical
 //! programs).
 
-use rut_ast::parser::Mode;
-
 /// A compile-and-run harness: the test source composed as the root
 /// module over the auto core, compiled — the same loop the example
 /// suites run.
 fn boot(src: &str) -> Result<rut_vm::interp::Vm, String> {
     let compiled = rut_driver::Session::builder()
-        .bundle(rut_driver::BundleBuilder::module("testroot", src, Mode::Impl).build())
+        .bundle(rut_driver::BundleBuilder::module("testroot", src).build())
         .build()
         .compile()
         .map_err(|e| e.to_string())?;
@@ -50,7 +48,7 @@ fn boot(src: &str) -> Result<rut_vm::interp::Vm, String> {
 /// shape refusals come back as one span-0 diagnostic.
 fn compile(src: &str) -> rut_compiler::GraphOutput {
     match rut_driver::Session::builder()
-        .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
+        .bundle(rut_driver::BundleBuilder::module("test", src).build())
         .build()
         .compile()
     {

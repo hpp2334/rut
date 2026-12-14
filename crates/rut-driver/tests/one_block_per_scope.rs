@@ -21,8 +21,6 @@
 //! its block and its base; a later export record's re-shipped copy is
 //! not appended again.
 
-use rut_driver::Mode;
-
 /// The dependency: its own block carries the `fn(u64) -> u64` row —
 /// late in the block, behind a dozen filler structs, so a row spelled
 /// through the NEXT scope's block lands past that scope's real rows
@@ -107,7 +105,7 @@ fn graph(modules: &[(&str, &str)]) -> rut_compiler::GraphOutput {
             .filter(|s| *s != *spec)
             .collect();
         program = program.pkg(
-            rut_driver::Pkg::builder(spec, src, Mode::Impl)
+            rut_driver::Pkg::builder(spec, src)
                 .manifest(rut_driver::Manifest::lib(spec, &heads))
                 .build(),
         );

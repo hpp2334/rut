@@ -123,7 +123,7 @@ fn source_file_set_rides_manifest_first() {
         "a source zip carries no IR payload: {names:?}"
     );
 
-    // the OLD envelope's spelling (the repealed keys) REFUSES at the
+    // the OLD envelope's spelling (the retired keys) REFUSES at the
     // dep manifest parse — no lane repacks it
     let bad = root.join("bad");
     write(
@@ -138,7 +138,8 @@ fn source_file_set_rides_manifest_first() {
         r#"{"name": "app", "deps": {"bad": {"path": "../bad"}}}"#,
     );
     let err = pack_zip(&app, &empty()).unwrap_err().to_string();
-    assert!(err.contains("entry.lib: repealed"), "{err}");
+    assert!(err.contains("entry: retired"), "{err}");
+    assert!(err.contains("src/mod.rut"), "{err}");
 }
 
 #[test]
@@ -274,16 +275,12 @@ fn packs_the_dep_graph_and_loads_it_by_name() {
         "pub fn four() -> i32 { return 4; }\n",
     )
     .unwrap();
-    // the dep's dep: a host pkg (declaration-only surface)
+    // the dep's dep: a pkg whose own module declares host rows
     let s = base.join("s");
     std::fs::create_dir_all(&s).unwrap();
-    std::fs::write(
-        s.join("rut.jsonc"),
-        r#"{"name": "s", "type": "host", "entry": {"type": "./s.d.rut"}}"#,
-    )
-    .unwrap();
+    std::fs::write(s.join("rut.jsonc"), r#"{"name": "s"}"#).unwrap();
     std::fs::create_dir_all(s.join("src")).unwrap();
-    std::fs::write(s.join("src/s.d.rut"), "pub host fn ping(x: i32) -> i32;\n").unwrap();
+    std::fs::write(s.join("src/mod.rut"), "pub host fn ping(x: i32) -> i32;\n").unwrap();
     // m uses s
     std::fs::write(
         m.join("rut.jsonc"),
@@ -317,7 +314,7 @@ fn packs_the_dep_graph_and_loads_it_by_name() {
         format!("{m_dir}/rut.jsonc"),
         format!("{m_dir}/src/mod.rut"),
         format!("{s_dir}/rut.jsonc"),
-        format!("{s_dir}/src/s.d.rut"),
+        format!("{s_dir}/src/mod.rut"),
     ];
     want.sort();
     let mut got = names.clone();
@@ -353,7 +350,7 @@ fn packs_the_dep_graph_and_loads_it_by_name() {
             .build()
             .host_pkg_ctx()
             .is_mounted("s"),
-        "the host pkg rode along as a host body"
+        "the dep's host rows ride under its bare-name scope"
     );
     let mf = pkg_named(&session, "m");
     assert_eq!(mf.manifest().name.as_deref(), Some("m"));

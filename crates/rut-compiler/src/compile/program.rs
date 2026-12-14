@@ -489,6 +489,32 @@ fn compile_program_inner(
     // pkg spec. Every decl's origin IS its module — no source crosses
     // a boundary, the origin map is gone.
     ctx.own_spec = module_name.to_string();
+    // THE COMPILE LAW: the unit's own host rows collect here, from the
+    // same AST the ordinary decls compile from (the one parse, one
+    // grammar). Each row lays its bodyless thunk (the `HostThunk`
+    // inst, `compile_host_thunk` filling it from `host_row_sigs` at
+    // the drain) and registers the wire signature under the interned
+    // registration name — `pkg::path::name` through the row's own
+    // `full_name`, the scope the bare half of the mount key spells. A
+    // non-crossing signature refuses at the row's own span; the pub
+    // rows' export rows lay beside the ordinary export loop below.
+    let (host_rows, host_diags) = crate::host::collect(ast, mods);
+    if !host_diags.is_empty() {
+        diags.extend(host_diags);
+        return fail(diags);
+    }
+    let host_scope = crate::identity::mount_name(module_name);
+    let mut laid_host_rows: Vec<(crate::session::HostRow, rut_ir::IdentId, u32)> = Vec::new();
+    for row in host_rows {
+        let id = ctx.intern(&row.full_name(host_scope));
+        ctx.host_row_sigs.insert(id, (row.params.clone(), row.ret));
+        let fid = ctx.ensure_inst(crate::check::Inst {
+            key: crate::check::FnKey::HostThunk(id),
+            subst: vec![],
+            iface_origins: vec![],
+        });
+        laid_host_rows.push((row, id, fid));
+    }
     // the binding gate: the names this module's `use` statements wrote
     // — read off the AST before any binding runs
     for it in ast.root().items(ast) {
@@ -1512,6 +1538,31 @@ fn compile_program_inner(
             }
         }
     }
+    // the unit's own host rows: the PUB rows lay their export rows —
+    // `host` carries the registration name (`pkg::path::name`), the
+    // linkage flags the row family, and the checker-facing `params`
+    // are the VALUE signature (the declared type parameters ride
+    // `type_params`; the call site prepends one linked type id per
+    // parameter — the host-row convention). A narrower vis stays
+    // intra-package: the thunk exists, the export row does not.
+    for (row, id, fid) in &laid_host_rows {
+        if !row.is_pub {
+            continue;
+        }
+        let value_params = row.params[row.type_params..].to_vec();
+        exports.funcs.push(rut_ir::program::ExportedFn {
+            name: ctx.intern(&row.rel_name()),
+            params: value_params,
+            ret: row.ret,
+            local: *fid,
+            scope: None,
+            is_async: row.is_async,
+            type_params: row.type_params as u32,
+            gated_origin: ctx.gated_origin(&row.path),
+            host: Some(*id),
+            linkage: rut_ir::program::Linkage::Host,
+        });
+    }
     // the `pub use` const re-exports, laid as export rows spelled by
     // the importing file's mod path — the re-exported const's own
     // spelling on this pkg's exports (the consumer's `math::PI` and
@@ -1688,6 +1739,11 @@ fn compile_program_inner(
             continue;
         }
         let fd = node.get(ctx.ast);
+        // a host row crosses through its own export row (the host lay
+        // above) — never this lane
+        if matches!(fd.linkage(), rut_ast::Linkage::Host) {
+            continue;
+        }
         if fd.generics.is_empty() || fd.is_async() {
             continue;
         }
@@ -2344,6 +2400,11 @@ fn compile_program_inner(
                 continue;
             }
             let fd = node.get(ctx.ast);
+            // a host row's thunk is the unit lay's `HostThunk` inst —
+            // the row never roots as a body (there is no body)
+            if matches!(fd.linkage(), rut_ast::Linkage::Host) {
+                continue;
+            }
             if !fd.generics.is_empty() {
                 continue;
             }
@@ -2778,7 +2839,7 @@ fn compile_program_inner(
         if ty_id != TY_F64 {
             continue;
         }
-        let Some(bits) = crate::decl::const_lit_bits(ctx.ast, init) else {
+        let Some(bits) = crate::host::const_lit_bits(ctx.ast, init) else {
             continue;
         };
         let row_name = row_name_of(&mut ctx, &mod_path, name);

@@ -8,13 +8,12 @@
 //! declared (plus mod names, which no exports carry); visibility is
 //! the validated-must-bind law's (plan10 phase 2) — a leaf that binds
 //! nothing errors AT the use line, a private row naming the `pub` fix —
-//! while `.d.rut` surfaces and std packages keep loading clean. The
+//! while std packages keep loading clean. The
 //! binding case runs against a LOCAL dep — no std drift.
 
 use std::collections::BTreeMap;
 
 use rut_ast::Vis;
-use rut_driver::Mode;
 
 const DEP: &str = "util";
 
@@ -26,7 +25,6 @@ fn dep_pkg() -> rut_driver::Pkg {
         "pub fn half(x: i32) -> i32 { return x / 2; }\n\
          fn hidden() -> i32 { return 7; }\n\
          pub mod sub;\n",
-        Mode::Impl,
     )
     .children(BTreeMap::from([(
         "sub".to_string(),
@@ -49,7 +47,7 @@ fn graph_of(app_src: &str) -> rut_compiler::GraphOutput {
             rut_driver::Bundle::builder()
                 .pkg(dep_pkg())
                 .pkg(
-                    rut_driver::Pkg::builder("app", app_src, Mode::Impl)
+                    rut_driver::Pkg::builder("app", app_src)
                         .manifest(rut_driver::Manifest::lib("app", &[DEP]))
                         .build(),
                 )
@@ -220,20 +218,16 @@ fn reexport_graph_of(reexport: bool, app_src: &str) -> rut_compiler::GraphOutput
         .bundle(
             rut_driver::Bundle::builder()
                 .pkg(
-                    rut_driver::Pkg::builder(
-                        "util",
-                        "pub fn helper() -> i32 { return 3; }\n",
-                        Mode::Impl,
-                    )
-                    .build(),
+                    rut_driver::Pkg::builder("util", "pub fn helper() -> i32 { return 3; }\n")
+                        .build(),
                 )
                 .pkg(
-                    rut_driver::Pkg::builder("mid", mid_root, Mode::Impl)
+                    rut_driver::Pkg::builder("mid", mid_root)
                         .manifest(rut_driver::Manifest::lib("mid", &["util"]))
                         .build(),
                 )
                 .pkg(
-                    rut_driver::Pkg::builder("app", app_src, Mode::Impl)
+                    rut_driver::Pkg::builder("app", app_src)
                         .manifest(rut_driver::Manifest::lib("app", &["mid"]))
                         .build(),
                 )
@@ -289,7 +283,7 @@ fn a_qualified_leaf_reads_the_re_exported_row_of_the_walked_module() {
     // the qualified lane: `mid`'s `sub` module re-exports `util`'s
     // `helper`, so `use mid::sub::{ helper }` binds the export row
     // the walked module laid — the call runs.
-    let mid = rut_driver::Pkg::builder("mid", "pub mod sub;\n", Mode::Impl)
+    let mid = rut_driver::Pkg::builder("mid", "pub mod sub;\n")
         .manifest(rut_driver::Manifest::lib("mid", &["util"]))
         .children(BTreeMap::from([(
             "sub".to_string(),
@@ -305,19 +299,14 @@ fn a_qualified_leaf_reads_the_re_exported_row_of_the_walked_module() {
         .bundle(
             rut_driver::Bundle::builder()
                 .pkg(
-                    rut_driver::Pkg::builder(
-                        "util",
-                        "pub fn helper() -> i32 { return 3; }\n",
-                        Mode::Impl,
-                    )
-                    .build(),
+                    rut_driver::Pkg::builder("util", "pub fn helper() -> i32 { return 3; }\n")
+                        .build(),
                 )
                 .pkg(mid)
                 .pkg(
                     rut_driver::Pkg::builder(
                         "app",
                         "use mid::sub::{ helper };\noffer fn main() -> i32 { return helper(); }\n",
-                        Mode::Impl,
                     )
                     .manifest(rut_driver::Manifest::lib("app", &["mid"]))
                     .build(),
@@ -347,7 +336,7 @@ fn a_qualified_leaf_reads_the_re_exported_row_of_the_walked_module() {
 /// files (`a` the declarations, `b`/`c` the re-export hops). Every
 /// module is a `pub mod` child, single-file form.
 fn own_graph_of(root_src: &str, modules: &[(&str, String)]) -> rut_compiler::GraphOutput {
-    let pkg = rut_driver::Pkg::builder("app", root_src, Mode::Impl)
+    let pkg = rut_driver::Pkg::builder("app", root_src)
         .children(
             modules
                 .iter()
@@ -549,7 +538,7 @@ fn a_pub_use_of_a_dependency_name_inside_the_own_lane_binds() {
     // export row of `b`, so the binding is handed to somepkg's exports
     // — the root's call runs, and a `pub use` of it re-exports in turn.
     let root = "mod b;\n\nuse b::{ f };\n\noffer fn main() -> i32 { return f(); }\n";
-    let app = rut_driver::Pkg::builder("app", root, Mode::Impl)
+    let app = rut_driver::Pkg::builder("app", root)
         .manifest(rut_driver::Manifest::lib("app", &["somepkg"]))
         .children(BTreeMap::from([(
             "b".to_string(),
@@ -565,12 +554,8 @@ fn a_pub_use_of_a_dependency_name_inside_the_own_lane_binds() {
         .bundle(
             rut_driver::Bundle::builder()
                 .pkg(
-                    rut_driver::Pkg::builder(
-                        "somepkg",
-                        "pub fn f() -> i32 { return 3; }\n",
-                        Mode::Impl,
-                    )
-                    .build(),
+                    rut_driver::Pkg::builder("somepkg", "pub fn f() -> i32 { return 3; }\n")
+                        .build(),
                 )
                 .pkg(app)
                 .root("app")
@@ -594,8 +579,8 @@ fn a_pub_use_of_a_dependency_name_inside_the_own_lane_binds() {
 
 // ---- the std lane: same gate, the toolchain tree's ink pkg ----
 
-/// The toolchain tree's ink walk (`rut/ink`): the pkg plus its
-/// `ink_host` dep; only the root's closure compiles.
+/// The toolchain tree's ink walk (`rut/ink`): only the root's
+/// closure compiles.
 fn std_graph_of(app_src: &str) -> rut_compiler::GraphOutput {
     let tree = rut_native::dir_pkgs(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/ink"),
@@ -607,7 +592,7 @@ fn std_graph_of(app_src: &str) -> rut_compiler::GraphOutput {
         .cloned()
         .fold(rut_driver::Bundle::builder().root("app"), |b, p| b.pkg(p))
         .pkg(
-            rut_driver::Pkg::builder("app", app_src, Mode::Impl)
+            rut_driver::Pkg::builder("app", app_src)
                 .manifest(rut_driver::Manifest::lib("app", &["ink"]))
                 .build(),
         )
@@ -653,7 +638,7 @@ fn an_unknown_std_leaf_rejects_at_the_use_line() {
 fn a_valid_std_leaf_compiles_clean() {
     // and the legitimate std import stays clean: `Logger` is ink's pub
     // struct at its root — zero diagnostics, compile only (running it
-    // would want ink_host's registered bodies)
+    // would want ink's registered bodies)
     let src = "use ink::{ Logger };\n\
                offer fn main() -> i32 { return 0; }\n";
     let g = std_graph_of(src);
@@ -672,7 +657,7 @@ fn cross_chain_graph(
     midx_mods: &[(&str, String)],
     app: &str,
 ) -> rut_compiler::GraphOutput {
-    let midx = rut_driver::Pkg::builder("midx", midx_root, Mode::Impl)
+    let midx = rut_driver::Pkg::builder("midx", midx_root)
         .manifest(rut_driver::Manifest::lib("midx", &["utilx"]))
         .children(
             midx_mods
@@ -694,10 +679,10 @@ fn cross_chain_graph(
     match rut_driver::Session::builder()
         .bundle(
             rut_driver::Bundle::builder()
-                .pkg(rut_driver::Pkg::builder("utilx", utilx, Mode::Impl).build())
+                .pkg(rut_driver::Pkg::builder("utilx", utilx).build())
                 .pkg(midx)
                 .pkg(
-                    rut_driver::Pkg::builder("app", app, Mode::Impl)
+                    rut_driver::Pkg::builder("app", app)
                         .manifest(rut_driver::Manifest::lib("app", &["midx"]))
                         .build(),
                 )

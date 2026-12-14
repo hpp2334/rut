@@ -4,14 +4,12 @@
 mod common;
 use common::empty;
 
-use rut_ast::parser::Mode;
-
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
 fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
     graph_of(
         rut_driver::Session::builder()
-            .bundle(rut_driver::BundleBuilder::module(spec, src, Mode::Impl).build())
+            .bundle(rut_driver::BundleBuilder::module(spec, src).build())
             .build()
             .compile(),
     )
@@ -36,10 +34,10 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compil
 /// internally.
 fn world(root: &str, src: &str, deps: &[(&str, &str)]) -> rut_compiler::GraphOutput {
     let names: Vec<&str> = deps.iter().map(|(n, _)| *n).collect();
-    let mut program = rut_driver::BundleBuilder::module(root, src, Mode::Impl)
+    let mut program = rut_driver::BundleBuilder::module(root, src)
         .manifest(rut_driver::Manifest::lib(root, &names));
     for (name, dep_src) in deps {
-        program = program.pkg(rut_driver::Pkg::builder(name, dep_src, Mode::Impl).build());
+        program = program.pkg(rut_driver::Pkg::builder(name, dep_src).build());
     }
     graph_of(
         rut_driver::Session::builder()
@@ -206,7 +204,6 @@ fn graph_compiles_and_links_uses_in_order() {
                             "math",
                             "pub fn seven() -> i32 { return 7; }\n\
                              offer fn main() -> i32 { return seven(); }\n",
-                            Mode::Impl,
                         )
                         .build(),
                     )
@@ -217,7 +214,6 @@ fn graph_compiles_and_links_uses_in_order() {
                             "app_main",
                             "use math::{ seven };\n\
                              offer fn main() -> i32 { return seven(); }\n",
-                            Mode::Impl,
                         )
                         .manifest(rut_driver::Manifest::lib("app_main", &["math"]))
                         .build(),
@@ -254,7 +250,6 @@ fn graph_threads_a_type_through_a_chain() {
                         rut_driver::Pkg::builder(
                             "geo_base",
                             "struct Point { pub x: i32; pub y: i32; }\n                             pub fn origin() -> Point { return Point { x: 0, y: 0 }; }\n                             offer fn main() -> i32 { return 0; }\n",
-                            Mode::Impl,
                         )
                         .build(),
                     )
@@ -266,7 +261,6 @@ fn graph_threads_a_type_through_a_chain() {
                             "use geo_base::{Point, origin};\n\
                              pub fn shifted() -> Point { return origin(); }\n\
                              offer fn main() -> i32 { return 0; }\n",
-                            Mode::Impl,
                         )
                         .manifest(rut_driver::Manifest::lib("geo_mid", &["geo_base"]))
                         .build(),
@@ -277,7 +271,6 @@ fn graph_threads_a_type_through_a_chain() {
                             "use geo_base::{Point};\n\
                              use geo_mid::{shifted};\n\
                              offer fn main() -> i32 { let p: Point = shifted(); return p.x; }\n",
-                            Mode::Impl,
                         )
                         .manifest(rut_driver::Manifest::lib(
                             "app_main",
@@ -413,9 +406,9 @@ fn consumer_uses_gen_box() {
             .bundle(
                 rut_driver::Bundle::builder()
                     // base first: the gen source uses its base import
-                    .pkg(rut_driver::Pkg::builder("base", base_src.as_str(), Mode::Impl).build())
+                    .pkg(rut_driver::Pkg::builder("base", base_src.as_str()).build())
                     .pkg(
-                        rut_driver::Pkg::builder("gen", coll_src.as_str(), Mode::Impl)
+                        rut_driver::Pkg::builder("gen", coll_src.as_str())
                             .manifest(rut_driver::Manifest::lib("gen", &["base"]))
                             .build(),
                     )
@@ -429,7 +422,6 @@ fn consumer_uses_gen_box() {
                                  v.push(2);\n\
                                  return v.len();\n\
                              }\n",
-                            Mode::Impl,
                         )
                         // the consumer declares the head it names (the
                         // nameability law — mounted-but-undeclared is D5)

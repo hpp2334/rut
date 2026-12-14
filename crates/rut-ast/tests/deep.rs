@@ -5,7 +5,6 @@
 mod common;
 
 use common::parse;
-use rut_ast::parser::Mode;
 
 fn in_fn(body: &str) -> String {
     format!("fn f() -> nil {{ {body} }}")
@@ -25,7 +24,7 @@ fn depth_budget_is_a_diag_not_a_crash() {
         "(".repeat(100_000),
         ")".repeat(100_000)
     );
-    let (_, diags) = parse(&src, Mode::Impl);
+    let (_, diags) = parse(&src);
     assert!(
         diags.iter().any(|d| d.msg.contains("nesting too deep")),
         "want a nesting diag, got: {diags:?}"
@@ -37,7 +36,7 @@ fn unary_chain_is_one_diag() {
     // 100k prefix `!` — v1 recursed parse_unary per op; the frame machine
     // sweeps iteratively and bounds the chain by the expression budget
     let src = in_fn(&format!("let x = {}1;", "!".repeat(100_000)));
-    let (_, diags) = parse(&src, Mode::Impl);
+    let (_, diags) = parse(&src);
     assert!(
         diags.iter().any(|d| d.msg.contains("nesting too deep")),
         "want one nesting diag, got: {diags:?}"
@@ -55,7 +54,7 @@ fn unary_chain_is_one_diag() {
 fn block_budget_still_1024() {
     // 1023 nested if-bodies + the fn body = 1024 block frames: in budget
     let ok = in_fn(&nested_ifs(1023, "let x = 1;"));
-    let (_, diags) = parse(&ok, Mode::Impl);
+    let (_, diags) = parse(&ok);
     assert!(
         diags.is_empty(),
         "1024 block frames must parse clean: {diags:?}"
@@ -63,7 +62,7 @@ fn block_budget_still_1024() {
 
     // far beyond: one "nesting too deep"
     let deep = in_fn(&nested_ifs(4_000, "let x = 1;"));
-    let (_, diags) = parse(&deep, Mode::Impl);
+    let (_, diags) = parse(&deep);
     assert!(
         diags.iter().any(|d| d.msg.contains("nesting too deep")),
         "want a nesting diag, got: {diags:?}"
@@ -73,14 +72,14 @@ fn block_budget_still_1024() {
 #[test]
 fn expression_budget_is_64() {
     let ok = in_fn(&format!("let x = {}1{};", "(".repeat(63), ")".repeat(63)));
-    let (_, diags) = parse(&ok, Mode::Impl);
+    let (_, diags) = parse(&ok);
     assert!(
         diags.is_empty(),
         "63 nested parens must parse clean: {diags:?}"
     );
 
     let deep = in_fn(&format!("let x = {}1{};", "(".repeat(100), ")".repeat(100)));
-    let (_, diags) = parse(&deep, Mode::Impl);
+    let (_, diags) = parse(&deep);
     assert!(
         diags.iter().any(|d| d.msg.contains("nesting too deep")),
         "want a nesting diag, got: {diags:?}"
@@ -106,7 +105,7 @@ fn parses_on_a_tiny_stack() {
     let child = std::thread::Builder::new()
         .stack_size(96 * 1024) // 96 KiB — a fraction of the 1 MiB default
         .spawn(move || {
-            let (_, diags) = parse(&src, Mode::Impl);
+            let (_, diags) = parse(&src);
             assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
         })
         .expect("spawn");
@@ -135,7 +134,6 @@ fn malformed_input_terminates() {
         "fn f() -> nil { let ",
         "fn f() -> nil { let x = (1, }",
         "fn f() -> nil { for (let x }",
-        "host struct K {",
         "fn f() -> nil { let x = f\"{;",
         "$",
         "fn f() -> nil { ] }",
@@ -143,7 +141,7 @@ fn malformed_input_terminates() {
         "fn f<K where K",
     ];
     for src in cases {
-        let (doc, diags) = parse(src, Mode::Impl);
+        let (doc, diags) = parse(src);
         let ast = doc.ast();
         let _ = std::format!("{:?}", ast.root());
         // termination itself is the contract; most cases also diagnose
@@ -156,7 +154,7 @@ fn malformed_input_terminates() {
         "when (x) {",
         "fn f() -> nil { let ",
     ] {
-        let (_, diags) = parse(src, Mode::Impl);
+        let (_, diags) = parse(src);
         assert!(!diags.is_empty(), "`{src}` should produce diags");
     }
 }

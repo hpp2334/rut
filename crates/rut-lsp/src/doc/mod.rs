@@ -25,7 +25,7 @@ use self::names::classify_ast;
 use self::recover::finalize;
 use self::tokens::classify_token;
 
-pub use self::doc::{mode_of, Document};
+pub use self::doc::Document;
 pub(crate) use self::doc::{node_at_caret, on_name};
 pub(crate) use self::legend::is_cap;
 pub use self::legend::{is_keyword, is_primitive_ty, TokenType};
@@ -42,7 +42,7 @@ pub use rut_ast::lexer::diag::Diag;
 pub use rut_ast::lexer::lexer::canonical;
 pub use rut_ast::lexer::span::Span;
 pub use rut_ast::lexer::token::{FloatSuffix, IntSuffix, Token};
-pub use rut_ast::parser::{Mode, PRIMITIVE_TYS, RESERVED_KW};
+pub use rut_ast::parser::{PRIMITIVE_TYS, RESERVED_KW};
 
 /// Classify a whole document: token-level structs, then AST-level name
 /// structs at their recorded spans (which win at equal positions).

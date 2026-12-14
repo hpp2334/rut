@@ -938,7 +938,7 @@ One honest scoping note: the plan expected this row's churn to be
 with no Rust block behind it; the cell itself is already recycled by the
 arena free list. The json-decode row therefore cannot show pooling GAINS —
 it can only surface overhead — and the pool tiers exactly the host
-payloads that stay boxed (NativeTable, host structs; the close-out
+payloads that stay boxed (NativeTable, host-side structs; the close-out
 below records where the batch ended).
 
 Deltas vs the phase-5 baseline (same row, the day-of-record numbers; full
@@ -1046,7 +1046,8 @@ rows, and closing the union-provenance holes (`docs/src/reference/type-aliases.m
 ## Performance log — crossing-nop: the crossing-tax baseline (Sep 2026)
 
 New row for the crossing-fastpath batch, phase 0. `crossing-nop` mounts
-`rut/bench-cross` (host pkg: `nop(x: i64) -> i64`, the identity, and
+`rut/bench-cross` (the crossing-tax pkg: `nop(x: i64) -> i64`, the
+identity, and
 `nop4(a..d: i64) -> i64`, the sum — bodies deliberately EMPTY, bound
 infallibly in rut-std's `bench_cross::pkg()`) and runs four loops
 of 2M iterations each: **A** = N host `nop` calls, **B** = N calls of an
@@ -1139,7 +1140,9 @@ debug verification; embedder marshalling (`Vm::call`, `value_in`,
 `Ret::from_slot`) keeps every check — that input is Rust-shaped and
 `value_in` checks it before slots exist. The SAFETY case is in-source:
 the join verified the binding against the mounted `.d.rut` row
-(`verify_against`, the load verifier's pre-boot panic — `docs/src/reference/module-binary.md`) and the checker typed the
+(`verify_against`, the load verifier's pre-boot panic —
+`docs/src/reference/loading.md`, the load verifier) and the checker
+typed the
 call site against the same row, so the shape was **checked once**,
 upstream of every call. No `.d.rut` surface change, no repr change, no
 version bump.
@@ -1203,7 +1206,7 @@ through `entry`, the nil trap through BOTH adapter families, the
 box payload-token trap, the borrow kind match, the owned copies, and
 the fast/checked split demonstrated on one slot — 300 crosses as
 `44i8` unchecked and traps "does not fit" checked), plus the
-`rut-cli` `fastlane` driver tests over a real `.d.rut` pkg
+`rut-cli` `fastlane` driver tests over a real host-row pkg
 (`tests/data/fastlane`): end-to-end round-trips, borrow/owned shapes,
 and the embedder wrong-shape traps unchanged.
 
@@ -3432,7 +3435,7 @@ the multiply); word-FNV lets only each word's LOW BYTES reach the
 probe-index bits. For keys ≤ 8 bytes with a constant first byte
 (`'k'`) the low bits of the hash are CONSTANT across the whole key
 set — 19 slots for 50k keys, linear probing into five ~5.5k-slot
-runs. The module format's little-endian law (`docs/src/reference/module-binary.md`) makes this platform-independent fact, not
+runs. The module format's little-endian law made this platform-independent fact, not
 an accident: a finisher is not optional in any word-bundled design.
 
 ### Path A — same-result batching: closed, with the algebra pinned
@@ -3571,14 +3574,14 @@ this section is the only committed artifact.
   the record-valued `refvals` row, the same way — the experimental
   `refcolumn` twin was reverted with its batch's verdict),
   `json-decode`, and `crossing-nop` (all mount `ink` for the logger,
-  whose `ink_host` bodies the CLI binds). `crossing-nop` additionally
-  mounts `bench-cross`, the phase-0 crossing-tax host pkg, which the
+  whose host rows the CLI binds). `crossing-nop` additionally
+  mounts `bench-cross`, the phase-0 crossing-tax pkg, whose host rows the
   CLI deliberately does not bind — its rut lane is probe-only (the
   in-process probe installs the pkg on the mount check; wall/RSS are
   blank and the checksum comes from the probe). The probe binds the
   bodies a workload mounts (logger, strbuild, bench-cross) only when
   its dep graph declares them (the host-surface check is exact in both
-  directions — `docs/src/reference/module-binary.md`).
+  directions — `docs/src/reference/loading.md`, the load verifier).
 - The map rows' JS twins carry small adaptations: JS
   `Map`/`Set` have no insert-or-replace primitive, so the add-vs-
   replace split costs one extra `has` probe per put compared with

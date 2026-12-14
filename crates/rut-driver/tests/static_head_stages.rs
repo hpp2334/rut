@@ -13,11 +13,10 @@
 
 use rut_ast::lexer::diag::Diag;
 use rut_ast::lexer::span::Span;
-use rut_ast::parser::Mode;
 
 fn compile(src: &str) -> rut_driver::Compiled {
     rut_driver::Session::builder()
-        .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
+        .bundle(rut_driver::BundleBuilder::module("test", src).build())
         .build()
         .compile()
         .expect("the module composes")

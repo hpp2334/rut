@@ -1,9 +1,8 @@
 //! `strbuild`'s host half: the growable string builder's five native
-//! functions `strbuild_host::sb_new` / `sb_push` / `sb_push_code` /
+//! functions `strbuild::sb_new` / `sb_push` / `sb_push_code` /
 //! `sb_len` / `sb_finish` (the ink/Logger pattern — the builder's state
-//! is an `opaque` handle owning Rust state rut never sees; the rows are
-//! declared in `rut/strbuild_host/` under the pkg-name scope, the
-//! rut struct over them lives in `rut/strbuild/`).
+//! is an `opaque` handle owning Rust state rut never sees; the rows
+//! ride `rut/strbuild`'s own module tree as `pub host fn`).
 //!
 //! Core ships ZERO string-building machinery: the engine's growable
 //! cell is gone, and the builder is this host package. The laws move
@@ -122,11 +121,11 @@ impl BuilderBuf {
     }
 }
 
-/// Build `strbuild_host`'s pkg. The bindings are TYPED: the derived
-/// signatures match `rut/strbuild_host/strbuild_host.d.rut`, and the
+/// Build `strbuild`'s pkg. The bindings are TYPED: the derived
+/// signatures match `rut/strbuild`'s own `pub host fn` rows, and the
 /// install checks the contract before any rut code runs.
 pub fn pkg() -> HostPkg {
-    let mut pkg = HostPkg::new("strbuild_host");
+    let mut pkg = HostPkg::new("strbuild");
     pkg.register::<_, (i32,), OpaqueRef, _>(
         "sb_new",
         |vm: &mut Vm, cap: i32| -> Result<OpaqueRef, Trap> {

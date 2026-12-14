@@ -6,11 +6,10 @@
 
 mod common;
 
-use rut_ast::parser::Mode;
 use rut_fmt::{format, Style};
 
 fn fmt(src: &str) -> String {
-    format(src, Mode::Impl, &Style::default()).unwrap_or_else(|ds| panic!("refused: {}", ds[0].msg))
+    format(src, &Style::default()).unwrap_or_else(|ds| panic!("refused: {}", ds[0].msg))
 }
 
 #[test]

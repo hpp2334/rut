@@ -6,7 +6,7 @@
   // children — `store/`, `widget/`, `lowering/`, `diff/`,
   // `components/` (each its own `mod.rut`).
   //
-  // `web` is the HOST DECL surface: the embedder
+  // `web` is the crossing pkg: the embedder
   // registers it in both lanes (src/mount.rs), so it rides no manifest
   // path here — the registration prefix every crossing carries is `web`.
   // The DECLARATION is still structural, not absent: this pkg's diff

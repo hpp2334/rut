@@ -7,12 +7,12 @@
 mod common;
 
 use common::{last_fn_body, parse};
-use rut_ast::parser::Mode;
+
 use rut_ast::{Ast, Doc, ExprRef, FieldInit, ItemRef, Lit, MethodRef, StmtRef, TyRef};
 
 /// the one let's initializer in the last fn's body (clean parse required)
 fn let_init(src: &str) -> (Doc, ExprRef) {
-    let (doc, diags) = parse(src, Mode::Impl);
+    let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     match last_fn_body(ast).get(ast).stmts[0] {
@@ -80,7 +80,7 @@ fn shorthand_desugars_to_a_single_seg_path() {
 fn self_literal_takes_shorthand() {
     let src = "struct P { x: i32; y: i32;\n\
                fn with(x: i32) -> P { let p = Self { x, y: 0 }; p } }";
-    let (doc, diags) = parse(src, Mode::Impl);
+    let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
@@ -164,7 +164,7 @@ fn a_dotted_key_is_not_a_shorthand_field() {
 #[test]
 fn bare_name_at_eof_asks_for_the_closing_brace() {
     let src = "struct Task { id: i32 }\nfn f() -> Task { let t = Task { id";
-    let (_, diags) = parse(src, Mode::Impl);
+    let (_, diags) = parse(src);
     assert!(
         diags.iter().any(|d| d.msg.contains("expected `}`")),
         "`Task {{ id` at EOF asks for the closing brace: {diags:?}"

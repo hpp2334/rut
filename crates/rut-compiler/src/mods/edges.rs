@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use rut_ast::parser::{parse_with_recover, Mode};
+use rut_ast::parser::parse_with_recover;
 use rut_ast::{Ast, ItemRef, Vis};
 
 use super::ModSource;
@@ -17,8 +17,8 @@ use super::ModSource;
 /// both spellings present
 /// (the loud ambiguity), a directory without its module file, and
 /// nothing there at all. The directory form's spelling is the
-/// caller's flavor (`mod.rut` for a lib body tree, `mod.d.rut` for a
-/// host surface tree); the single-file form is always `NAME.rut`.
+/// caller's `child_file` (`mod.rut` — the one convention); the
+/// single-file form is always `NAME.rut`.
 pub enum ChildLookup {
     /// a child file read; `canon` is its canonical identity (the
     /// cycle guard's key — a symlinked alias repeats it) and `file`
@@ -41,8 +41,8 @@ pub enum ChildLookup {
 /// The directory a `mod NAME;` declaration mounts its child in — the
 /// parent FILE's directory, never a directory named after the parent's
 /// mod path. `mod b;` in `m/a.rut` probes beside `a.rut` (`m/`), so the
-/// child is `m/b.rut` / `m/b/mod.rut`; the root file (`mod.rut`,
-/// `mod.d.rut`, a spelled surface) mounts at the package root (`""`).
+/// child is `m/b.rut` / `m/b/mod.rut`; the root file (`mod.rut`) mounts
+/// at the package root (`""`).
 ///
 /// THE ONE HOME of the rule: every lane that holds a parent's
 /// root-relative record derives its probe base here — the source-zip
@@ -59,8 +59,8 @@ pub fn child_dir(parent_file: &str) -> &str {
 /// The two root-relative spellings a `mod NAME;` in `parent_file`
 /// probes: the directory form beside the declaring file
 /// (`<dir>/NAME/<child_file>`) and the single-file form
-/// (`<dir>/NAME.rut`). `child_file` is the caller's flavor (`mod.rut`
-/// for a lib body tree, `mod.d.rut` for a host surface tree).
+/// (`<dir>/NAME.rut`). `child_file` is the caller's convention
+/// (`mod.rut` — the one spelling).
 pub fn child_probes(parent_file: &str, name: &str, child_file: &str) -> (String, String) {
     let dir = child_dir(parent_file);
     let stem = if dir.is_empty() {
@@ -241,13 +241,11 @@ pub(crate) fn mod_edges_of(ast: &Ast) -> Vec<(String, Vis)> {
 /// identity (`root_canon`) opens the chain — a child aliasing back
 /// onto the root file is a cycle too.
 ///
-/// The flavor is explicit: `mode` is the parse mode the tree speaks
-/// ([`Mode::Impl`] for a lib body tree, [`Mode::Decl`] for a host
-/// surface tree) and `child_file` the directory form's module file
-/// name the lookup resolves against (`"mod.rut"` / `"mod.d.rut"`) —
-/// the diagnostics name that spelling (the single-file form spells
-/// itself). The ROOT is always the directory form (`mod.rut`/`mod.d.rut`
-/// beside the manifest) — only child edges carry two spellings.
+/// The flavor is one: every package is source — the parse speaks the
+/// one grammar and `child_file` names the directory form's module
+/// file the lookup resolves against (`"mod.rut"`; the diagnostics
+/// name that spelling). The single-file form (`NAME.rut` beside the
+/// declaring file) spells itself.
 ///
 /// A file that fails to PARSE mounts with no children: the syntax
 /// error is the compile's loud half, and decl-walking a broken file
@@ -259,12 +257,11 @@ pub(crate) fn mod_edges_of(ast: &Ast) -> Vec<(String, Vis)> {
 pub fn mount_mod_children(
     root_text: &str,
     root_canon: &str,
-    mode: Mode,
     child_file: &str,
     read: &mut dyn FnMut(&str, &str) -> Result<ChildLookup, String>,
     miss: &mut dyn FnMut(MidMiss),
 ) -> Result<BTreeMap<String, ModSource>, String> {
-    let p = parse_with_recover(root_text.to_string(), mode);
+    let p = parse_with_recover(root_text.to_string());
     if !p.ast().is_clean() {
         return Ok(BTreeMap::new()); // the compile reports the syntax, loudly
     }
@@ -303,7 +300,7 @@ pub fn mount_mod_children(
                 // declarations are the next edges; a broken parse
                 // mounts childless (the compile reports the syntax,
                 // loudly)
-                let cp = parse_with_recover(text.clone(), mode);
+                let cp = parse_with_recover(text.clone());
                 let child = if cp.ast().is_clean() {
                     files.insert(path.to_string(), file.clone());
                     Child::Declares(mod_edges_of(cp.ast()))

@@ -1172,10 +1172,13 @@ fn mint_frame(c: &mut FnCompiler, layout: Layout, vals: &[u16], tys: &[TypeId], 
 
 /// Mint the engine-backed sleep future once: the sleep
 /// frame, its two-state checkpoint enum, the `Future<nil>` impl row,
-/// and the engine-thunk yield (`__sleep_yield` — arm_timer on the
-/// fresh arm, done on the resumed one). The host set's `sleep` wraps
-/// the minted frame; the VM's timer map does the waiting.
-pub(crate) fn ensure_sleep_future(ctx: &mut Ctx) -> TcResult<()> {
+/// and the engine-thunk yield (`{host}_yield` — arm_timer on the
+/// fresh arm, done on the resumed one). `host` is the CALLED row's
+/// own registration name (`futures::__sleep`) — the thunk and its
+/// sealing wrapper derive their names from it directly, so no package
+/// name is hard-coded in the compiler. The host set's `sleep` wrapper
+/// is the only intended caller; the VM's timer map does the waiting.
+pub(crate) fn ensure_sleep_future(ctx: &mut Ctx, host: &str) -> TcResult<()> {
     if ctx.sleep_minted {
         return Ok(());
     }
@@ -1254,11 +1257,39 @@ pub(crate) fn ensure_sleep_future(ctx: &mut Ctx) -> TcResult<()> {
     let slot = ctx
         .iface_slot(fut_inst, 0)
         .expect("Future has exactly one member");
-    let thunk_name = ctx.intern("async_host::__sleep_yield");
-    // the host thunk must EXIST (the wrapper calls it; the join resolves
-    // its binding) even though the fill now points at the wrapper
-    ctx.ensure_inst(crate::check::Inst {
+    // the yield pair derives from the CALLED row's registration name:
+    // `futures::__sleep` spells `futures::__sleep_yield` +
+    // `futures::__sleep_yield.wrap` — the row family one home owns.
+    let thunk_name = ctx.intern(&format!("{host}_yield"));
+    let wrap_name = ctx.intern(&format!("{host}_yield.wrap"));
+    // both FuncCodes write HERE, at the mint (the `ensure_host_async`
+    // pattern): the thunk is the bodyless host row the join binds,
+    // the wrapper the sealing fn the vtable fill points at. A
+    // declared local row's fid REUSES the unit lay's inst (the key
+    // dedups), so the owning package's own thunk id stays one.
+    let thunk_fid = ctx.ensure_inst(crate::check::Inst {
         key: crate::check::FnKey::HostThunk(thunk_name),
+        subst: vec![],
+        iface_origins: vec![],
+    });
+    ctx.funcs[thunk_fid as usize] = rut_ir::program::FuncCode {
+        name: thunk_name,
+        // the host thunk: params spell the ROW — the crossing is an
+        // `opaque` box (the wrapper sealed it); `host_id` routes the
+        // registry to the registered body
+        regs: vec![],
+        params: vec![TY_OPAQUE],
+        ret: TY_NIL,
+        n_captures: 0,
+        argv: vec![],
+        labels: vec![],
+        code: vec![],
+        spans: vec![],
+        pos: vec![],
+        host_id: Some(thunk_name),
+    };
+    let wfid = ctx.ensure_inst(crate::check::Inst {
+        key: crate::check::FnKey::HostThunk(wrap_name),
         subst: vec![],
         iface_origins: vec![],
     });
@@ -1268,41 +1299,111 @@ pub(crate) fn ensure_sleep_future(ctx: &mut Ctx) -> TcResult<()> {
     // points at this tiny compiler-minted fn, which seals the frame
     // into an erasure box and calls the host thunk; the row's wire is
     // then a box, the shared ABI is untouched.
-    let wrap_name = ctx.intern("async_host::__sleep_yield.wrap");
-    let wfid = ctx.ensure_inst(crate::check::Inst {
-        key: crate::check::FnKey::HostThunk(wrap_name),
-        subst: vec![],
-        iface_origins: vec![],
-    });
+    ctx.funcs[wfid as usize] = rut_ir::program::FuncCode {
+        name: wrap_name,
+        // the wrapper spells the mint's OWN frame row (the tracked
+        // id, never a position-derived spelling)
+        regs: vec![frame_ty, TY_OPAQUE],
+        params: vec![frame_ty],
+        ret: TY_NIL,
+        n_captures: 0,
+        argv: vec![1],
+        labels: vec![],
+        code: vec![
+            Op::Box {
+                dst: 1,
+                val: 0,
+                ty: frame_ty,
+            },
+            Op::Call {
+                func: thunk_fid,
+                argv_off: 0,
+                argc: 1,
+                dst: NOREG,
+            },
+            // well-formedness: the fn ends in Ret — the
+            // threaded `Call` answers Next(pc+1), so without this the
+            // dispatch walks past the code
+            Op::Ret { val: None },
+        ],
+        spans: vec![],
+        pos: vec![],
+        host_id: None,
+    };
     ctx.extra_vtable_fills.push((frame_ty, slot, wfid));
     ctx.frame_yield_slot.insert(frame_ty, slot);
-    // the mint's own record: the sealing wrapper compiles LATER (its
-    // HostThunk inst drains with the queue) and spells this frame row —
-    // the tracked id, never a re-derivation
+    // the mint's own record: the tracked frame row id — the drain's
+    // AsyncRow reads it directly (no re-derivation)
     ctx.sleep_frame_ty = Some(frame_ty);
     Ok(())
 }
 
 /// The engine-backed yield pair for one row (the sleep pair's cousins):
 /// ensure the bodyless host thunk (its `host_id` names the embedder's
-/// registered body) and the sealing wrapper the vtable fill binds. The
+/// registered body) and the sealing wrapper the vtable fill binds,
+/// both derived from the CALLED row's own registration name. The
 /// select/completer wrappers are SHARED — every instantiation's fill
 /// points at the same fn, so their frame register is spelled `opaque`
 /// (the seal is the erasure; the bodies unbox through the crossing,
 /// never through a recorded type). Answers `(thunk fid, wrap fid)`.
-pub(crate) fn ensure_engine_yield_pair(ctx: &mut Ctx, row: &str) -> TcResult<(u32, u32)> {
-    let thunk_name = ctx.intern(&format!("async_host::{row}"));
-    let wrap_name = ctx.intern(&format!("async_host::{row}.wrap"));
+pub(crate) fn ensure_engine_yield_pair(ctx: &mut Ctx, host: &str) -> TcResult<(u32, u32)> {
+    let thunk_name = ctx.intern(&format!("{host}_yield"));
+    let wrap_name = ctx.intern(&format!("{host}_yield.wrap"));
     let thunk_fid = ctx.ensure_inst(crate::check::Inst {
         key: crate::check::FnKey::HostThunk(thunk_name),
         subst: vec![],
         iface_origins: vec![],
     });
+    // the bodyless thunk: `host_id` names the registered row
+    ctx.funcs[thunk_fid as usize] = rut_ir::program::FuncCode {
+        name: thunk_name,
+        regs: vec![],
+        params: vec![TY_OPAQUE],
+        ret: TY_NIL,
+        n_captures: 0,
+        argv: vec![],
+        labels: vec![],
+        code: vec![],
+        spans: vec![],
+        pos: vec![],
+        host_id: Some(thunk_name),
+    };
     let wfid = ctx.ensure_inst(crate::check::Inst {
         key: crate::check::FnKey::HostThunk(wrap_name),
         subst: vec![],
         iface_origins: vec![],
     });
+    // the sealing wrapper (shared across instantiations — the frame
+    // register is `opaque`, the seal is the erasure, not a re-type)
+    ctx.funcs[wfid as usize] = rut_ir::program::FuncCode {
+        name: wrap_name,
+        regs: vec![TY_OPAQUE, TY_OPAQUE],
+        params: vec![TY_OPAQUE],
+        ret: TY_NIL,
+        n_captures: 0,
+        argv: vec![1],
+        labels: vec![],
+        code: vec![
+            Op::Box {
+                dst: 1,
+                val: 0,
+                ty: TY_OPAQUE,
+            },
+            Op::Call {
+                func: thunk_fid,
+                argv_off: 0,
+                argc: 1,
+                dst: NOREG,
+            },
+            // well-formedness: the fn ends in Ret — the
+            // threaded `Call` answers Next(pc+1), so without this the
+            // dispatch walks past the code
+            Op::Ret { val: None },
+        ],
+        spans: vec![],
+        pos: vec![],
+        host_id: None,
+    };
     Ok((thunk_fid, wfid))
 }
 
@@ -1310,12 +1411,15 @@ pub(crate) fn ensure_engine_yield_pair(ctx: &mut Ctx, row: &str) -> TcResult<(u3
 /// (idempotent per pair): the select frame `#frame@select2<Either2<A, B>>`
 /// — the standard engine layout plus the two child slots — the shared
 /// two-state checkpoint enum, the `Future<Either2<A, B>>` impl row, and
-/// the engine-thunk yield (`__select2_yield`: launch the cohort on the
-/// fresh arm, arbitrate and cancel the loser on the resumed one). The
-/// host set's `select2` wrapper is the only intended caller; the names
-/// are what the engine bodies re-derive from the children at runtime.
+/// the engine-thunk yield (`{host}_yield`: launch the cohort on the
+/// fresh arm, arbitrate and cancel the loser on the resumed one).
+/// `host` is the CALLED row's own registration name — the yield pair
+/// derives from it. The host set's `select2` wrapper is the only
+/// intended caller; the names are what the engine bodies re-derive
+/// from the children at runtime.
 pub(crate) fn ensure_select_future(
     ctx: &mut Ctx,
+    host: &str,
     a_ans: TypeId,
     b_ans: TypeId,
     sp: rut_ast::lexer::span::Span,
@@ -1358,7 +1462,7 @@ pub(crate) fn ensure_select_future(
             },
         ],
     )?;
-    let (thunk_fid, wfid) = ensure_engine_yield_pair(ctx, "__select2_yield")?;
+    let (thunk_fid, wfid) = ensure_engine_yield_pair(ctx, host)?;
     finish_engine_future(ctx, frame_ty, composite, thunk_fid, wfid);
     ctx.select_minted.insert((a_ans, b_ans), frame_ty);
     Ok(())
@@ -1368,10 +1472,12 @@ pub(crate) fn ensure_select_future(
 /// (idempotent per element): the cohort frame
 /// `#frame@select_all<T>` — the standard engine layout plus the sealed
 /// `[Future<T>]` slot — and the `(u32, T)` tuple as the answer lane's
-/// composite. The yield (`__select_all_yield`) launches every cohort
-/// member on the fresh arm and arbitrates the first retirement.
+/// composite. The yield (`{host}_yield`) launches every cohort
+/// member on the fresh arm and arbitrates the first retirement;
+/// `host` is the CALLED row's own registration name.
 pub(crate) fn ensure_select_all_future(
     ctx: &mut Ctx,
+    host: &str,
     t_ans: TypeId,
     _sp: rut_ast::lexer::span::Span,
 ) -> TcResult<()> {
@@ -1396,7 +1502,7 @@ pub(crate) fn ensure_select_all_future(
             is_const: false,
         }],
     )?;
-    let (thunk_fid, wfid) = ensure_engine_yield_pair(ctx, "__select_all_yield")?;
+    let (thunk_fid, wfid) = ensure_engine_yield_pair(ctx, host)?;
     finish_engine_future(ctx, frame_ty, composite, thunk_fid, wfid);
     ctx.select_all_minted.insert(t_ans, frame_ty);
     Ok(())
@@ -1406,9 +1512,10 @@ pub(crate) fn ensure_select_all_future(
 /// (idempotent per answer): the manual frame `#frame@completer<T>` —
 /// the standard engine layout, no body. `completer()` mints it cold;
 /// `resolve` stores the answer and retires the frame engine-side, and
-/// the yield (`__completer_yield`) is a no-op except for the cancelled
+/// the yield (`{host}_yield`, derived from the CALLED row's
+/// registration name) is a no-op except for the cancelled
 /// retire — the future progresses when the resolution RIGHT fires.
-pub(crate) fn ensure_completer_future(ctx: &mut Ctx, t_ans: TypeId) -> TcResult<()> {
+pub(crate) fn ensure_completer_future(ctx: &mut Ctx, host: &str, t_ans: TypeId) -> TcResult<()> {
     if ctx.completer_minted.contains_key(&t_ans) {
         return Ok(());
     }
@@ -1422,7 +1529,7 @@ pub(crate) fn ensure_completer_future(ctx: &mut Ctx, t_ans: TypeId) -> TcResult<
         t_ans,
         vec![],
     )?;
-    let (thunk_fid, wfid) = ensure_engine_yield_pair(ctx, "__completer_yield")?;
+    let (thunk_fid, wfid) = ensure_engine_yield_pair(ctx, host)?;
     finish_engine_future(ctx, frame_ty, t_ans, thunk_fid, wfid);
     ctx.completer_minted.insert(t_ans, frame_ty);
     Ok(())
@@ -1517,168 +1624,21 @@ fn finish_engine_future(
     ctx.frame_yield_slot.insert(frame_ty, slot);
 }
 
-/// The engine-backed sleep pair: the host THUNK — bodyless,
-/// `host_id` names the embedder's registered body, params spell the
-/// row's `(opaque)` crossing — and the sealing WRAPPER the vtable fill
-/// binds (`ensure_sleep_future`): params spell the engine-wide yield
-/// ABI (the raw frame), the code seals it into an erasure box and
-/// calls the thunk. The driving loop's call sites (await, drive) keep
-/// their raw frame register; the box lives and dies inside the
-/// wrapper's own frame (ref-typed locals release at exit).
+/// A `HostThunk` inst's FuncCode — TWO table lookups, one shape. A
+/// DECLARED local row (the unit lay's `host_row_sigs`) is the
+/// bodyless `FuncCode` whose `host_id` names the registration string
+/// the embedder binds; the intrinsic table's native rows (v36) mint
+/// the same shape over the engine's pre-bound names. The engine-backed
+/// yield pairs (`{host}_yield` + `.wrap`) write their FuncCodes at the
+/// MINT (`ensure_sleep_future` / `ensure_engine_yield_pair` — the
+/// `ensure_host_async` pattern), so nothing re-derives them here, and
+/// a key in neither table (a minted WRAPPER, mostly) keeps the code
+/// its mint already wrote.
 pub(crate) fn compile_host_thunk(ctx: &mut Ctx, fid: u32, thunk_name: IdentId) -> TcResult<()> {
-    const THUNK: &str = "async_host::__sleep_yield";
-    const WRAP: &str = "async_host::__sleep_yield.wrap";
-    if thunk_name == ctx.intern(WRAP) {
-        // the wrapper: seal r0 (the frame), call the host thunk with
-        // the box. Requires the sleep mint (the frame type and the
-        // thunk's fid all exist once `ensure_sleep_future` ran) — and
-        // the mint TRACKS the frame row's id: the wrapper spells the
-        // real `(scope, local)` ids, never a position-derived spelling
-        let frame_ty = match ctx.sleep_frame_ty {
-            Some(f) => f,
-            None => {
-                ctx.err(
-                    ctx.ast.root().span(ctx.ast),
-                    "the sleep yield wrapper needs the engine-minted frame type",
-                );
-                return Err(());
-            }
-        };
-        let thunk_key = crate::check::FnKey::HostThunk(ctx.intern(THUNK));
-        let thunk_fid = ctx
-            .inst_map
-            .get(&crate::check::Inst {
-                key: thunk_key,
-                subst: vec![],
-                iface_origins: vec![],
-            })
-            .copied()
-            .expect("the sleep thunk is ensured before its wrapper compiles");
-        let fc = rut_ir::program::FuncCode {
-            name: thunk_name,
-            regs: vec![frame_ty, TY_OPAQUE],
-            params: vec![frame_ty],
-            ret: TY_NIL,
-            n_captures: 0,
-            argv: vec![1],
-            labels: vec![],
-            code: vec![
-                Op::Box {
-                    dst: 1,
-                    val: 0,
-                    ty: frame_ty,
-                },
-                Op::Call {
-                    func: thunk_fid,
-                    argv_off: 0,
-                    argc: 1,
-                    dst: NOREG,
-                },
-                // well-formedness: the fn ends in Ret — the
-                // threaded `Call` answers Next(pc+1), so without this the
-                // dispatch walks past the code
-                Op::Ret { val: None },
-            ],
-            spans: vec![],
-            pos: vec![],
-            host_id: None,
-        };
-        ctx.funcs[fid as usize] = fc;
-        return Ok(());
-    }
-    if thunk_name == ctx.intern(THUNK) {
-        // the host thunk: params spell the ROW — the crossing is an
-        // `opaque` box (the wrapper sealed it); `host_id` routes the
-        // registry to the registered body
-        let fc = rut_ir::program::FuncCode {
-            name: thunk_name,
-            regs: vec![TY_OPAQUE],
-            params: vec![TY_OPAQUE],
-            ret: TY_NIL,
-            n_captures: 0,
-            argv: vec![],
-            labels: vec![],
-            code: vec![],
-            spans: vec![],
-            pos: vec![],
-            host_id: Some(thunk_name),
-        };
-        ctx.funcs[fid as usize] = fc;
-        return Ok(());
-    }
-    // the select/completer pairs: the same two shapes under their own
-    // names. The wrappers are SHARED across instantiations — the frame
-    // register is spelled `opaque` (the seal is the erasure, not a
-    // re-type), so one wrapper serves every composite's fill.
-    for row in ["__select2_yield", "__select_all_yield", "__completer_yield"] {
-        let wrap = ctx.intern(&format!("async_host::{row}.wrap"));
-        if thunk_name == wrap {
-            // the thunk was ensured beside the mint (`ensure_engine_yield_pair`)
-            let thunk_key = crate::check::Inst {
-                key: crate::check::FnKey::HostThunk(ctx.intern(&format!("async_host::{row}"))),
-                subst: vec![],
-                iface_origins: vec![],
-            };
-            let thunk_fid = ctx
-                .inst_map
-                .get(&thunk_key)
-                .copied()
-                .expect("the yield thunk is ensured before its wrapper compiles");
-            let fc = rut_ir::program::FuncCode {
-                name: thunk_name,
-                regs: vec![TY_OPAQUE, TY_OPAQUE],
-                params: vec![TY_OPAQUE],
-                ret: TY_NIL,
-                n_captures: 0,
-                argv: vec![1],
-                labels: vec![],
-                code: vec![
-                    Op::Box {
-                        dst: 1,
-                        val: 0,
-                        ty: TY_OPAQUE,
-                    },
-                    Op::Call {
-                        func: thunk_fid,
-                        argv_off: 0,
-                        argc: 1,
-                        dst: NOREG,
-                    },
-                    // well-formedness: the fn ends in Ret — the
-                    // threaded `Call` answers Next(pc+1), so without this the
-                    // dispatch walks past the code
-                    Op::Ret { val: None },
-                ],
-                spans: vec![],
-                pos: vec![],
-                host_id: None,
-            };
-            ctx.funcs[fid as usize] = fc;
-            return Ok(());
-        }
-        let thunk = ctx.intern(&format!("async_host::{row}"));
-        if thunk_name == thunk {
-            let fc = rut_ir::program::FuncCode {
-                name: thunk_name,
-                regs: vec![TY_OPAQUE],
-                params: vec![TY_OPAQUE],
-                ret: TY_NIL,
-                n_captures: 0,
-                argv: vec![],
-                labels: vec![],
-                code: vec![],
-                spans: vec![],
-                pos: vec![],
-                host_id: Some(thunk_name),
-            };
-            ctx.funcs[fid as usize] = fc;
-            return Ok(());
-        }
-    }
-    // the intrinsic table's native rows (v36): a bodyless
-    // `FuncCode` whose `host_id` names the engine's pre-bound row.
-    if let Some((params, ret)) = ctx.native_thunks.get(&thunk_name).cloned() {
-        let fc = rut_ir::program::FuncCode {
+    // the unit's own declared rows: the bodyless `FuncCode` whose
+    // `host_id` routes the registry to the embedder's registered body
+    if let Some((params, ret)) = ctx.host_row_sigs.get(&thunk_name).cloned() {
+        ctx.funcs[fid as usize] = rut_ir::program::FuncCode {
             name: thunk_name,
             regs: vec![],
             params,
@@ -1691,7 +1651,24 @@ pub(crate) fn compile_host_thunk(ctx: &mut Ctx, fid: u32, thunk_name: IdentId) -
             pos: vec![],
             host_id: Some(thunk_name),
         };
-        ctx.funcs[fid as usize] = fc;
+        return Ok(());
+    }
+    // the intrinsic table's native rows (v36): a bodyless
+    // `FuncCode` whose `host_id` names the engine's pre-bound row.
+    if let Some((params, ret)) = ctx.native_thunks.get(&thunk_name).cloned() {
+        ctx.funcs[fid as usize] = rut_ir::program::FuncCode {
+            name: thunk_name,
+            regs: vec![],
+            params,
+            ret,
+            n_captures: 0,
+            argv: vec![],
+            labels: vec![],
+            code: vec![],
+            spans: vec![],
+            pos: vec![],
+            host_id: Some(thunk_name),
+        };
     }
     Ok(())
 }
@@ -1746,7 +1723,7 @@ pub(crate) fn ensure_host_async(
         ctx.err(
             sp,
             format!(
-                "`{}` is an async host fn, but its export row carries no registration name — only `.d.rut` host rows can cross async",
+                "`{}` is an async host fn, but its export row carries no registration name — only declared host rows can cross async",
                 ctx.name(name)
             ),
         );

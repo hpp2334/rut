@@ -1,6 +1,6 @@
 //! The strbuild pkg's gate (the strbuild batch; this suite is the
 //! contract): the six-member struct face over the HOST builder
-//! (`strbuild_host::*` — the ink/Logger pattern; core ships zero
+//! (`strbuild::*` — the ink/Logger pattern; core ships zero
 //! string-building machinery), driven as a real `[deps]` pkg through
 //! the `strbuildpkg` fixture. json_pkg's conventions: canonical-string
 //! answers, plain VM, no DOM.
@@ -46,7 +46,7 @@ fn vm_with_heap(heap_limit_bytes: u64) -> Vm {
             rut_driver::Bundle::builder().root(loaded.pkg_name()),
             |b, p| b.pkg(p),
         )
-        .pkg(rut_native::tree_pkg("strbuild_host").expect("the toolchain tree's rut/strbuild_host"))
+        .pkg(rut_native::tree_pkg("strbuild").expect("the toolchain tree's rut/strbuild"))
         .build();
     let g = rut_driver::Session::builder()
         .bundle(program)
@@ -68,8 +68,8 @@ fn vm_with_heap(heap_limit_bytes: u64) -> Vm {
         fuel: Some(50_000_000),
         heap_limit_bytes: Some(heap_limit_bytes),
     };
-    // the builder's bodies (the host strbuild pkg): the fixture's
-    // closure declares the `strbuild_host` rows through the pkg's own dep
+    // the builder's bodies: the fixture's closure declares the
+    // `strbuild` rows (they ride the pkg's own module tree)
     let ctx = loaded
         .pkgs()
         .iter()

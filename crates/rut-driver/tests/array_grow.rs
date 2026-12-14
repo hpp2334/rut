@@ -7,13 +7,11 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use rut_ast::parser::Mode;
-
 /// One source pkg over the auto core — the chain's graph. Parse/check
 /// refusals come back as one span-0 diagnostic.
 fn compile(src: &str) -> rut_compiler::GraphOutput {
     match rut_driver::Session::builder()
-        .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
+        .bundle(rut_driver::BundleBuilder::module("test", src).build())
         .build()
         .compile()
     {
@@ -205,7 +203,7 @@ fn run_logged(src: &str) -> (rut_vm::interp::Vm, Vec<String>) {
         .pkgs()
         .iter()
         .chain(std::iter::once(
-            &rut_native::tree_pkg("strbuild_host").expect("the toolchain tree's rut/strbuild_host"),
+            &rut_native::tree_pkg("strbuild").expect("the toolchain tree's rut/strbuild"),
         ))
         .cloned()
         .collect();
@@ -214,7 +212,7 @@ fn run_logged(src: &str) -> (rut_vm::interp::Vm, Vec<String>) {
         .cloned()
         .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
         .pkg(
-            rut_driver::Pkg::builder("app_main", &combined, Mode::Impl)
+            rut_driver::Pkg::builder("app_main", &combined)
                 .manifest(rut_driver::Manifest::lib("app_main", &["ink"]))
                 .build(),
         )
@@ -242,7 +240,7 @@ fn run_logged(src: &str) -> (rut_vm::interp::Vm, Vec<String>) {
     let mut hosts = rut_vm::interp::HostRegistry::new();
     hosts.install_host_pkg(
         &ctx,
-        rut_std::logger::pkg(move |msg| {
+        rut_std::ink::pkg(move |msg| {
             sink.borrow_mut().push(msg.to_string());
         }),
     );

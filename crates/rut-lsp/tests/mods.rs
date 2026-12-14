@@ -489,26 +489,23 @@ fn the_mod_name_slot_is_item_level_and_unterminated_only() {
 }
 
 #[test]
-fn the_mod_name_slot_follows_the_document_flavor() {
-    // the flavor is `mode_of`'s — a `.d.rut` doc's children spell
-    // `mod.d.rut`, and the single-file twin never answers there
+fn the_mod_name_slot_spells_the_child_file() {
+    // the loader's child spelling is the only dir form — `NAME/mod.rut`.
+    // A stray `net/mod.d.rut` (a file the loader never reads) does NOT
+    // make `net` a candidate: the list is exactly the loader's
+    // spellings beside the open document.
     let mut io = mod_world();
     io.put(
         "file:///ws/app/src/net/mod.d.rut",
         "interface Peer {\n    send(msg: str);\n}\n",
     );
     let mut s = S::with_io(&Rc::new(io));
-    let items = s.complete_pos("file:///ws/app/src/mod.d.rut", "mod ", 0, 4);
+    let items = s.complete_pos("file:///ws/app/src/mod.rut", "mod ", 0, 4);
     assert_eq!(
         labels(&items),
-        ["net"],
-        "the Decl flavor's list: {:?}",
+        ["harness", "util"],
+        "the loader's spellings only — no `.d.rut` lookalikes: {:?}",
         labels(&items)
-    );
-    assert_eq!(
-        item(&items, "net")["detail"],
-        "file module — `net/mod.d.rut`",
-        "the child file spelling follows the flavor"
     );
 }
 

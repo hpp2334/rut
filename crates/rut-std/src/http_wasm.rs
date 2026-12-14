@@ -1,5 +1,5 @@
 //! The std HTTP lane's wasm door (the fetch lane): [`pkg_fetch`] binds
-//! the seven `http_host` rows over the browser window's `fetch` — the
+//! the seven `http` rows over the browser window's `fetch` — the
 //! playground's transport, and the swappable-backend seam's second
 //! reference backend beside the reqwest lane (which stays native).
 //!
@@ -94,7 +94,7 @@ impl HttpBackend for FetchBackend {
 }
 
 /// The wasm flavor of the reqwest lane's `pkg()`: install the seven
-/// `http_host` rows over the browser's `fetch`. `http_send` resolves
+/// `http` rows over the browser's `fetch`. `http_send` resolves
 /// at HEADERS; the body pumps through the stream's default reader one
 /// read per step. Transport failure maps to status 0 + the message
 /// (the kept law); a window-less host answers the immediate failure.

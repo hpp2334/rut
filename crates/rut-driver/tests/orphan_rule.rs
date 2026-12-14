@@ -20,7 +20,6 @@
 //!   in its modern form).
 
 use rut_compiler::GraphOutput;
-use rut_driver::Mode;
 
 /// An interface pkg — LINKED into its users (its names bind as used
 /// decls carrying the exporter's spec).
@@ -38,7 +37,7 @@ const BOX: &str = "pub struct Box<T> {\n    v: T;\n\n    pub fn new(v: T) -> Sel
 fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
     graph_of(
         rut_driver::Session::builder()
-            .bundle(rut_driver::BundleBuilder::module(spec, src, Mode::Impl).build())
+            .bundle(rut_driver::BundleBuilder::module(spec, src).build())
             .build()
             .compile(),
     )
@@ -53,11 +52,11 @@ fn compiled_std(spec: &str, src: &str) -> rut_compiler::GraphOutput {
             // the root DECLARES its host-surface use (the structural form; the
             // offer stays the walked tree pkg)
             .bundle(
-                rut_driver::BundleBuilder::module(spec, src, Mode::Impl)
-                    .manifest(rut_driver::Manifest::lib(spec, &["strbuild_host"]))
+                rut_driver::BundleBuilder::module(spec, src)
+                    .manifest(rut_driver::Manifest::lib(spec, &["strbuild"]))
                     .pkg(
-                        rut_native::tree_pkg("strbuild_host")
-                            .expect("the toolchain tree's rut/strbuild_host"),
+                        rut_native::tree_pkg("strbuild")
+                            .expect("the toolchain tree's rut/strbuild"),
                     )
                     .build(),
             )
@@ -93,7 +92,7 @@ fn graph(modules: &[(&str, &str)]) -> GraphOutput {
             .filter(|s| *s != *spec)
             .collect();
         program = program.pkg(
-            rut_driver::Pkg::builder(spec, src, Mode::Impl)
+            rut_driver::Pkg::builder(spec, src)
                 .manifest(rut_driver::Manifest::lib(spec, &heads))
                 .build(),
         );
@@ -198,12 +197,11 @@ fn consumer_type_rides_the_owner_anchored_walker() {
         }
     }
     let program = program
-        .pkg(rut_native::tree_pkg("strbuild_host").expect("the toolchain tree's rut/strbuild_host"))
+        .pkg(rut_native::tree_pkg("strbuild").expect("the toolchain tree's rut/strbuild"))
         .pkg(
             rut_driver::Pkg::builder(
                 "main",
                 "use json::{ encode_json };\n\nstruct Todo { pub name: str; pub n: i64; }\n\noffer fn main() -> ?str {\n    let (doc, e) = encode_json(Todo { name: \"a\", n: 1 });\n    if (e != nil) { return nil; }\n    return doc;\n}\n",
-                Mode::Impl,
             )
             // the root declares the tree pkgs it names (the
             // nameability law — mounted-but-undeclared is D5)

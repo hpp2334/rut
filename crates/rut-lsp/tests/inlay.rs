@@ -403,19 +403,19 @@ fn residual_type_vars_stay_silent() {
 }
 
 #[test]
-fn host_surface_async_fn_types_future_and_awaits() {
-    // the reversed v1 ruling: a surface fn's written ret IS the
-    // crossing's contract — `probe(x)` answers `Future<bytes>`,
-    // `await probe(x)` answers `bytes`
+fn host_async_fn_types_future_and_awaits() {
+    // a host row's written ret IS the crossing's contract —
+    // `probe(x)` answers `Future<bytes>`, `await probe(x)` answers
+    // `bytes`
     let mut s = S::boot();
     s.index_file(
-        "file:///t/host.d.rut",
+        "file:///t/host/src/mod.rut",
         "pub host async fn probe(r: opaque) -> bytes;\n",
     );
     let src = "fn go() -> nil {\n    const p = probe(opaque(0));\n    const b = await probe(opaque(0));\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     // the type texts, plus each call's own `r:` param hint (the
-    // surface fn records its params; the arity match rides along)
+    // host row records its params; the arity match rides along)
     assert_eq!(
         labels(&hs),
         [": Future<bytes>", "r:", ": bytes", "r:"],

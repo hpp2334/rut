@@ -108,8 +108,8 @@ The extension rides the same model:
   count) and resolves use-path segments to their mounted modules.
 - **The mod-name slot completes the disk**: typing `mod ` (or
   `pub mod `) at an item position lists the module files beside the
-  current file — folders containing the flavor's module file
-  (`mod.rut`, or `mod.d.rut` beside a `.d.rut` doc) and single-file
+  current file — folders containing the module file
+  (`mod.rut`) and single-file
   `NAME.rut` siblings, never anything else (the loader's loud
   ambiguity, empty folders, and names the doc already declares stay
   out). The probe hands the injected env a `file://` path — the open
@@ -207,8 +207,8 @@ delete, and no fetch on it, by construction.
   anchors it at the real `$RUT_HOME`/`~/.rut`). A dir whose
   `meta.json` vouches the `rut.lock` pin mounts through the same dir
   lanes path deps use — its `unpack/` tree, embedded
-  `deps/<identity>/` groups included, so `ink` brings its host surface
-  `ink_host` along with zero manifest rows of your own. First mount
+  `deps/<identity>/` groups included, so `json` brings its `strbuild`
+  dep along with zero manifest rows of your own. First mount
   wins: a name your manifest (or an earlier group) already mounted
   never re-mounts from a ride-along.
 - **The pin is law at the mount door**: the pin's only source is the
@@ -235,10 +235,9 @@ delete, and no fetch on it, by construction.
   `$RUT_HOME` — indexed through the same lane path deps use, over
   `file://` uris — no virtual `bundle:` documents. The pkg segment
   opens the dep's root module at the top (the unpacked root
-  `mod.rut`, or the `.d.rut` surface when that is all there is), a
+  `mod.rut`), a
   middle segment lands on its `pub mod` edge, the leaf on its
-  declaration (the body file, when a package ships both a `.d.rut`
-  surface and a `mod.rut` body) — `flow` → the unpacked root,
+  declaration — `flow` → the unpacked root,
   `Flow` → the `pub struct Flow` line; `layout` → `pub mod layout;`,
   `Column` → the child file's struct.
   Own-package paths ride the same lanes keyed on the doc's place in

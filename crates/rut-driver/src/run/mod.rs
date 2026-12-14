@@ -51,12 +51,10 @@
 
 use std::collections::BTreeMap;
 
-use rut_ast::parser::Mode;
-
 pub use crate::program::Bundle;
 use rut_compiler::compile::ir_dump_of;
 use rut_compiler::graph::{compile_graph, GraphOutput};
-use rut_compiler::{Mounted, MountedBody};
+use rut_compiler::Mounted;
 
 // the mount act's staging half — source-zip bytes in, the engine's
 // staged rows out ([`stage_srczip`; the row vocabulary is
@@ -73,9 +71,10 @@ pub(crate) struct Walk {
     pub pkg_name: String,
 }
 
-/// What one offer IS — the classification of the offered package, the
-/// same lib/host pair the manifest `type` field spells. Kinds as
-/// variants, not methods. Crate-internal: the public door is
+/// What one offer IS — a whole program (`Offer::Lib`, the frozen
+/// [`Bundle`]) or the embedding Rust's own host bodies
+/// (`Offer::Host`, a `rut_vm::HostPkg`). Kinds as variants, not
+/// methods. Crate-internal: the public door is
 /// `SessionBuilder::bundle(..)` (a whole program) + `.host(..)` (the
 /// bodies).
 #[allow(clippy::large_enum_variant)]
@@ -214,15 +213,19 @@ pub(crate) fn host_pkg_context<'a>(
     use rut_ir::types::{TY_I32, TY_NIL, TY_OPAQUE};
     let mut ctx = rut_vm::interp::HostPkgContext::default();
     for (spec, m) in modules {
-        let MountedBody::Host { host_funcs, .. } = &m.body else {
-            continue; // only host bodies declare host rows
-        };
-        // the registration scope is the pkg's BARE name (the same
-        // spelling `ensure_host` registers under — an identity-
+        // the rows are DERIVED, not stored: each mounted pkg's source
+        // parses and lowers through the one row-lowering (the
+        // compiler's host-row module) at this door
+        // (`rut_compiler::host::rows_of_pkg`)
+        let rows = rut_compiler::host::rows_of_pkg(m);
+        if rows.is_empty() {
+            continue;
+        }
+        // the registration scope is the pkg's BARE name (an identity-
         // keyed group's rows land where the embedder's registry
         // spells them)
         let scope = crate::bundle::mount_name(spec);
-        for row in host_funcs {
+        for row in rows {
             let rel = row.rel_name();
             ctx.declare(scope, &rel, row.params.clone(), row.ret);
             if !row.is_async {
@@ -300,9 +303,9 @@ impl RutRun {
     /// Mount one walked pkg — the DATA door beside the [`Offer`]
     /// classification: the walks' yield (the pack flow's discovery
     /// engine, [`crate::run::Walk`]) and the hand mounts' builder shape
-    /// (`Mounted::source(..).manifest(..)`, `Mounted::host(..)`)
-    /// enter the run here — whole program values (a parsed [`Bundle`],
-    /// an assembled source member) offer through [`RutRun::pkg`]
+    /// ([`rut_compiler::Mounted`] over `Pkg::builder(..)`) enter the
+    /// run here — whole program values (a parsed [`Bundle`], an
+    /// assembled source member) offer through [`RutRun::pkg`]
     /// instead. First offer wins, exactly like the classification.
     pub(crate) fn mount(mut self, pkg: Mounted) -> Self {
         self.pkgs.entry(pkg.spec.clone()).or_insert(pkg);
@@ -378,15 +381,14 @@ impl RutRun {
             // written in
             let layout_for =
                 |from: &str| rut_compiler::graph::mod_inputs_of(pkg, vec![(0, from.to_string())]);
-            // the root's own uses — a source body's parse (every mounted
-            // body is source; the flat shape is exactly today's check)
-            if let MountedBody::Source { text, is_decl } = &pkg.body {
-                let mode = if *is_decl { Mode::Decl } else { Mode::Impl };
+            // the root's own uses — the one parse (every mounted body
+            // is source; host rows ride beside ordinary code)
+            {
                 // the recovering entry: the closure check wants the
                 // whole file's `use` heads even beside syntax diags
                 // the body stays mounted (the match borrows) — clone to
                 // move into the closure check's parse
-                let p = rut_ast::parser::parse_with_recover(text.to_string(), mode);
+                let p = rut_ast::parser::parse_with_recover(pkg.body.clone());
                 if p.ast().is_clean() {
                     let layout = layout_for("");
                     for name in
@@ -399,12 +401,11 @@ impl RutRun {
                 }
             }
             // the mounted mod tree's files are units too: their `use`
-            // statements join the same closure check — every mounted
-            // body is source
+            // statements join the same closure check
             for m in pkg.mods.values() {
                 // recovering: a file beside its syntax diags still
                 // joins the closure check
-                let p = rut_ast::parser::parse_with_recover(m.text.clone(), Mode::Impl);
+                let p = rut_ast::parser::parse_with_recover(m.text.clone());
                 if !p.ast().is_clean() {
                     continue; // the compile reports the syntax
                 }

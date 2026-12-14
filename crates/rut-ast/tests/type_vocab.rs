@@ -8,12 +8,12 @@
 mod common;
 
 use common::{first_fn_body, let_init, parse};
-use rut_ast::parser::Mode;
+
 use rut_ast::{ExprRef, StmtRef, TyRef};
 
 #[test]
 fn builtin_typeof_takes_one_type_operand() {
-    let (doc, diags) = parse("fn f() { let x = __builtin_typeof i32; }", Mode::Impl);
+    let (doc, diags) = parse("fn f() { let x = __builtin_typeof i32; }");
     assert!(diags.is_empty(), "clean parse expected: {diags:?}");
     let ast = doc.ast();
     let ExprRef::Typeid(t) = let_init(ast, first_fn_body(ast)) else {
@@ -31,10 +31,8 @@ fn builtin_typeof_takes_one_type_operand() {
 fn builtin_typeof_operand_spells_generic_shapes() {
     // a map shape with its arguments and an alias-expanded spelling are
     // the same node shape — one type operand
-    let (doc, diags) = parse(
-        "fn f() { let a = __builtin_typeof map<str, f64>; let b = __builtin_typeof u32; }",
-        Mode::Impl,
-    );
+    let (doc, diags) =
+        parse("fn f() { let a = __builtin_typeof map<str, f64>; let b = __builtin_typeof u32; }");
     assert!(diags.is_empty(), "clean parse expected: {diags:?}");
     let ast = doc.ast();
     match first_fn_body(ast).get(ast).stmts[0] {
@@ -53,7 +51,7 @@ fn builtin_typeof_operand_spells_generic_shapes() {
 
 #[test]
 fn builtin_typeof_in_type_position_is_the_misplacement() {
-    let (_, diags) = parse("fn f() { let x: __builtin_typeof i32 = 1; }", Mode::Impl);
+    let (_, diags) = parse("fn f() { let x: __builtin_typeof i32 = 1; }");
     assert!(
         diags
             .iter()
@@ -64,7 +62,7 @@ fn builtin_typeof_in_type_position_is_the_misplacement() {
 
 #[test]
 fn a_malformed_builtin_typeof_operand_anchors_at_the_keyword() {
-    let (_, diags) = parse("fn f() { let x = __builtin_typeof; }", Mode::Impl);
+    let (_, diags) = parse("fn f() { let x = __builtin_typeof; }");
     assert!(
         diags.iter().any(|d| d.span.lo == 17
             && d.span.hi == 33
@@ -76,7 +74,7 @@ fn a_malformed_builtin_typeof_operand_anchors_at_the_keyword() {
 #[test]
 fn the_word_is_reserved() {
     // a binding may not carry it — it is the vocabulary, not a name
-    let (_, diags) = parse("fn f() { let __builtin_typeof = 1; }", Mode::Impl);
+    let (_, diags) = parse("fn f() { let __builtin_typeof = 1; }");
     assert!(
         diags.iter().any(|d| d.msg.contains("expected")),
         "`__builtin_typeof` must not bind as a name: {diags:?}"
@@ -89,7 +87,6 @@ fn builtin_typeof_is_an_atom_under_operators() {
     // frame's postfix loop owns what follows
     let (_, diags) = parse(
         "fn f() { let a = __builtin_typeof u32 == __builtin_typeof u64; let b = __builtin_typeof i64 + 1; }",
-        Mode::Impl,
     );
     assert!(diags.is_empty(), "clean parse expected: {diags:?}");
 }

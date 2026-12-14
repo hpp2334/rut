@@ -7,7 +7,7 @@
 mod common;
 
 use common::parse;
-use rut_ast::parser::Mode;
+
 use rut_ast::ItemRef;
 
 const REFUSAL: &str = "declares its fields in a braced body";
@@ -15,7 +15,7 @@ const REFUSAL: &str = "declares its fields in a braced body";
 #[test]
 fn positional_decl_refused() {
     let src = "struct W(i64);\n";
-    let (_, diags) = parse(src, Mode::Impl);
+    let (_, diags) = parse(src);
     assert!(
         diags.iter().any(|d| d.msg.contains(REFUSAL)),
         "{src}: the positional spelling is refused: {diags:?}"
@@ -27,7 +27,7 @@ fn generic_positional_head_refused() {
     // the binder IN the wrapped arg (`Tail<T>([T])`) and the blanket
     // wrapper (`DebugWrap<T>(T)`) — every head shape refuses alike
     for src in ["struct Tail<T>([T]);\n", "struct DebugWrap<T>(T);\n"] {
-        let (_, diags) = parse(src, Mode::Impl);
+        let (_, diags) = parse(src);
         assert!(
             diags.iter().any(|d| d.msg.contains(REFUSAL)),
             "{src}: the positional spelling is refused: {diags:?}"
@@ -40,7 +40,7 @@ fn bounded_generic_positional_head_refused() {
     // the struct `requires` grammar composes with the head — the `(`
     // after it is still the refusal
     let src = "struct HashWrap<K requires Hashable>(K);\n";
-    let (_, diags) = parse(src, Mode::Impl);
+    let (_, diags) = parse(src);
     assert!(
         diags.iter().any(|d| d.msg.contains(REFUSAL)),
         "{src}: the positional spelling is refused: {diags:?}"
@@ -50,7 +50,7 @@ fn bounded_generic_positional_head_refused() {
 #[test]
 fn pub_positional_decl_refused() {
     let src = "pub struct TheirJson(TheirType);\n";
-    let (_, diags) = parse(src, Mode::Impl);
+    let (_, diags) = parse(src);
     assert!(
         diags.iter().any(|d| d.msg.contains(REFUSAL)),
         "{src}: the positional spelling is refused: {diags:?}"
@@ -67,7 +67,7 @@ fn wrapped_type_form_does_not_matter() {
         "struct Opt(?i64);\n",
         "struct Arr([[i32]]);\n",
     ] {
-        let (_, diags) = parse(src, Mode::Impl);
+        let (_, diags) = parse(src);
         assert!(
             diags.iter().any(|d| d.msg.contains(REFUSAL)),
             "{src}: the positional spelling is refused: {diags:?}"
@@ -77,7 +77,7 @@ fn wrapped_type_form_does_not_matter() {
 
 #[test]
 fn empty_parens_refused() {
-    let (_, diags) = parse("struct Foo();\n", Mode::Impl);
+    let (_, diags) = parse("struct Foo();\n");
     assert!(
         diags.iter().any(|d| d.msg.contains(REFUSAL)),
         "the empty positional form refuses under the one diag: {diags:?}"
@@ -88,10 +88,7 @@ fn empty_parens_refused() {
 fn body_after_positional_form_refused() {
     // the method-only body spelling dies with the mode — the `(` is
     // the refusal either way
-    let (_, diags) = parse(
-        "struct Foo(i32) { fn get(self) -> i32 { return 0; } }\n",
-        Mode::Impl,
-    );
+    let (_, diags) = parse("struct Foo(i32) { fn get(self) -> i32 { return 0; } }\n");
     assert!(
         diags.iter().any(|d| d.msg.contains(REFUSAL)),
         "the positional spelling is refused: {diags:?}"
@@ -103,7 +100,7 @@ fn next_item_survives_the_fence() {
     // identity damage → an ErrorNode in the item list; the next
     // item's own parse is untouched
     let src = "struct W(i64);\nfn after() -> i32 { return 7; }\n";
-    let (doc, diags) = parse(src, Mode::Impl);
+    let (doc, diags) = parse(src);
     assert!(
         diags.iter().any(|d| d.msg.contains(REFUSAL)),
         "{src}: the refusal names the braced fix: {diags:?}"
@@ -127,7 +124,7 @@ fn next_item_survives_the_fence() {
 fn braced_one_field_equivalent_parses_clean() {
     // the law's replacement spelling: the one-field braced body
     let src = "struct W { inner: i64; }\n";
-    let (doc, diags) = parse(src, Mode::Impl);
+    let (doc, diags) = parse(src);
     assert!(diags.is_empty(), "{src}: clean: {diags:?}");
     let ast = doc.ast();
     let ItemRef::Struct(ch) = ast.root().items(ast)[0] else {
@@ -142,7 +139,7 @@ fn braced_one_field_equivalent_parses_clean() {
 fn class_is_not_a_declaration() {
     // `class` is an ordinary identifier now — at module scope the
     // dispatcher draws the ordinary expected-declaration diagnostic
-    let (_, diags) = parse("class Foo(i32);\n", Mode::Impl);
+    let (_, diags) = parse("class Foo(i32);\n");
     assert!(
         diags
             .iter()

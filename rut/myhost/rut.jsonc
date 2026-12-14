@@ -1,15 +1,10 @@
 {
-  // myhost/ — the host-surface MOD TREE shape (the host-.d.rut-mod-tree
-  // plan, phase 1): a `type = "host"` pkg whose surface organizes as a
-  // module tree — `pub mod net;` in the root, the children in
-  // `NAME/mod.d.rut` beside the declaring file, recursively. The rows
-  // register path-qualified (`myhost::net::connect`), the root's own
-  // rows stay flat (`myhost::legacy_ping`); the embedding Rust binds
-  // them through the pkg scope (`HostPkg::new("myhost")` +
+  // myhost/ — the host-surface MOD TREE shape: an ordinary pkg whose
+  // rows organize as a module tree — `pub mod net;` in the root, the
+  // children in `NAME/mod.rut` beside the declaring file, recursively.
+  // The rows register path-qualified (`myhost::net::connect`), the
+  // root's own rows stay flat (`myhost::legacy_ping`); the embedding
+  // Rust binds them through the pkg scope (`HostPkg::new("myhost")` +
   // `"net::connect"`).
-  "name": "myhost",
-  "type": "host",
-  "entry": {
-    "type": "./myhost.d.rut"
-  }
+  "name": "myhost"
 }

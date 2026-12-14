@@ -23,8 +23,6 @@
 //!    sensitive mistyping (a generic fn's return reading as a DIFFERENT
 //!    interface).
 
-use rut_driver::Mode;
-
 fn graph(modules: &[(&str, &str)]) -> rut_compiler::GraphOutput {
     let mut program = rut_driver::Bundle::builder();
     for (spec, src) in modules {
@@ -34,7 +32,7 @@ fn graph(modules: &[(&str, &str)]) -> rut_compiler::GraphOutput {
             .filter(|s| *s != *spec)
             .collect();
         program = program.pkg(
-            rut_driver::Pkg::builder(spec, src, Mode::Impl)
+            rut_driver::Pkg::builder(spec, src)
                 .manifest(rut_driver::Manifest::lib(spec, &heads))
                 .build(),
         );

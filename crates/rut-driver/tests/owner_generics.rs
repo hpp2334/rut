@@ -9,8 +9,6 @@
 
 use std::path::Path;
 
-use rut_driver::Mode;
-
 mod common;
 use common::{dep_dir, empty, pack_zip};
 
@@ -49,7 +47,7 @@ fn bundle_manifest(name: &str, _entry: &str, extra: &str) -> String {
 /// A pkg under composition — the builder, so the call site stamps its
 /// declaration before freezing.
 fn source_pkg(name: &str, src: &str) -> rut_driver::PkgBuilder {
-    rut_driver::Pkg::builder(name, src, Mode::Impl)
+    rut_driver::Pkg::builder(name, src)
 }
 
 /// The pkg list of a composed world, plus one more — the push-shape
@@ -74,10 +72,7 @@ fn compiled_world(
         .cloned()
         .fold(
             rut_driver::Bundle::builder()
-                .pkg(
-                    rut_native::tree_pkg("strbuild_host")
-                        .expect("the toolchain tree's rut/strbuild_host"),
-                )
+                .pkg(rut_native::tree_pkg("strbuild").expect("the toolchain tree's rut/strbuild"))
                 .root(root),
             |b, p| b.pkg(p),
         )
@@ -100,7 +95,7 @@ fn session_of(modules: &[(&str, &str, bool)]) -> rut_driver::Bundle {
             .filter(|s| *s != *spec)
             .collect();
         program = program.pkg(
-            rut_driver::Pkg::builder(spec, src, Mode::Impl)
+            rut_driver::Pkg::builder(spec, src)
                 .manifest(rut_driver::Manifest::lib(spec, &heads))
                 .build(),
         );
@@ -494,7 +489,6 @@ fn packaged_generic_owner_serves_consumer_requests() {
              \x20   let p = Pair<i64, str> { fst: 1, snd: \"x\" };\n\
              \x20   return p.fst;\n\
              }\n",
-            Mode::Impl,
         )
         .manifest(rut_driver::Manifest::lib("late", &["pairz"]))
         .build(),

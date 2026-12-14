@@ -2,8 +2,6 @@
 //! impls ride the exports, and a package-local conformance does not
 //! cross.
 
-use rut_ast::parser::Mode;
-
 fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compiler::GraphOutput {
     match c {
         Ok(c) => c.graph,
@@ -19,10 +17,10 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compil
 
 fn world(root: &str, src: &str, deps: &[(&str, &str)]) -> rut_compiler::GraphOutput {
     let names: Vec<&str> = deps.iter().map(|(n, _)| *n).collect();
-    let mut program = rut_driver::BundleBuilder::module(root, src, Mode::Impl)
+    let mut program = rut_driver::BundleBuilder::module(root, src)
         .manifest(rut_driver::Manifest::lib(root, &names));
     for (name, dep_src) in deps {
-        program = program.pkg(rut_driver::Pkg::builder(name, dep_src, Mode::Impl).build());
+        program = program.pkg(rut_driver::Pkg::builder(name, dep_src).build());
     }
     graph_of(
         rut_driver::Session::builder()

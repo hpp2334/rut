@@ -8,7 +8,7 @@
 //! TCP server.
 
 use rut_std::http::{pkg, pkg_with, FixtureReply, HttpFixture};
-use rut_std::{async_host, logger, strbuild};
+use rut_std::{futures, ink, strbuild};
 use rut_vm::interp::Vm;
 use std::rc::Rc;
 
@@ -23,9 +23,9 @@ const PKG_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut");
 const SRC: &str = r#"
 use builtin::{ encode_utf8 };
 use http::{ HttpClient, ClientQueryMethod };
-use http_host::net::{ http_status, http_err, http_read_err };
+use http::net::{ http_status, http_err, http_read_err };
 use futures::launch_future;
-use ink_host::{ create_logger, logger_log };
+use ink::{ create_logger, logger_log };
 
 async fn probe(log: opaque, url: str) -> nil {
     let client = HttpClient::new();
@@ -96,19 +96,19 @@ fn http_world(app_src: &str) -> rut_driver::Bundle {
         program = program.pkg(p.clone());
     }
     let tree = std::path::Path::new(PKG_DIR);
-    for d in ["ink_host", "http_host", "http"] {
+    for d in ["ink", "http"] {
         let b = offer_pkgs(&tree.join(d)).unwrap_or_else(|e| panic!("mount {d}: {e}"));
         for p in b.pkgs() {
             program = program.pkg(p.clone());
         }
     }
     program = program.pkg(
-        rut_driver::Pkg::builder("app", app_src, rut_driver::Mode::Impl)
+        rut_driver::Pkg::builder("app", app_src)
             // the app declares the heads it names (the nameability
             // law — mounted-but-undeclared is D5)
             .manifest(rut_driver::Manifest::lib(
                 "app",
-                &["http", "http_host", "futures", "async_host", "ink_host"],
+                &["http", "futures", "ink"],
             ))
             .build(),
     );
@@ -153,11 +153,11 @@ fn boot(
     let sink2 = sink.clone();
     hosts.install_host_pkg(
         &ctx,
-        logger::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
+        ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
     );
-    hosts.install_host_pkg(&ctx, async_host::pkg());
+    hosts.install_host_pkg(&ctx, futures::pkg());
     // the http face's responses build through the strbuild pkg's
-    // StringBuilder — its `strbuild_host` rows are declared here, so
+    // StringBuilder — its `strbuild` rows are declared here, so
     // the bodies install alongside the async set
     hosts.install_host_pkg(&ctx, strbuild::pkg());
     let (http_pkg, fx) = pkg_with(fixture);
@@ -297,7 +297,7 @@ fn the_body_lane_answers_the_short_drain_after_a_mid_read_death() {
 use builtin::{ encode_utf8 };
 use http::HttpClient;
 use futures::launch_future;
-use ink_host::{ create_logger, logger_log };
+use ink::{ create_logger, logger_log };
 
 async fn probe(log: opaque, url: str) -> nil {
     let client = HttpClient::new();
@@ -335,11 +335,11 @@ offer fn boot(url: str) -> nil {
     let sink2 = sink.clone();
     hosts.install_host_pkg(
         &ctx,
-        logger::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
+        ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
     );
-    hosts.install_host_pkg(&ctx, async_host::pkg());
+    hosts.install_host_pkg(&ctx, futures::pkg());
     // the http face's responses build through the strbuild pkg's
-    // StringBuilder — its `strbuild_host` rows are declared here, so
+    // StringBuilder — its `strbuild` rows are declared here, so
     // the bodies bind alongside the async set
     hosts.install_host_pkg(&ctx, strbuild::pkg());
     let (http_pkg, fx) = pkg_with(|_m, _u, _h, _b| {
@@ -377,7 +377,7 @@ fn the_one_shot_law_degrades_second_takers() {
 use builtin::{ encode_utf8 };
 use http::HttpClient;
 use futures::launch_future;
-use ink_host::{ create_logger, logger_log };
+use ink::{ create_logger, logger_log };
 
 async fn probe(log: opaque, url: str) -> nil {
     let client = HttpClient::new();
@@ -452,11 +452,11 @@ offer fn boot(url: str) -> nil {
     let sink2 = sink.clone();
     hosts.install_host_pkg(
         &ctx,
-        logger::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
+        ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
     );
-    hosts.install_host_pkg(&ctx, async_host::pkg());
+    hosts.install_host_pkg(&ctx, futures::pkg());
     // the http face's responses build through the strbuild pkg's
-    // StringBuilder — its `strbuild_host` rows are declared here, so
+    // StringBuilder — its `strbuild` rows are declared here, so
     // the bodies bind alongside the async set
     hosts.install_host_pkg(&ctx, strbuild::pkg());
     let (http_pkg, fx) = pkg_with(|_m, _u, _h, _b| {
@@ -502,7 +502,7 @@ fn the_builder_walks_every_verb_and_header() {
 use builtin::{ encode_utf8 };
 use http::{ HttpClient, ClientQueryMethod };
 use futures::launch_future;
-use ink_host::{ create_logger, logger_log };
+use ink::{ create_logger, logger_log };
 
 async fn probe(log: opaque) -> nil {
     let client = HttpClient::new();
@@ -544,11 +544,11 @@ offer fn boot() -> nil {
     let sink2 = sink.clone();
     hosts.install_host_pkg(
         &ctx,
-        logger::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
+        ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
     );
-    hosts.install_host_pkg(&ctx, async_host::pkg());
+    hosts.install_host_pkg(&ctx, futures::pkg());
     // the http face's responses build through the strbuild pkg's
-    // StringBuilder — its `strbuild_host` rows are declared here, so
+    // StringBuilder — its `strbuild` rows are declared here, so
     // the bodies install alongside the async set
     hosts.install_host_pkg(&ctx, strbuild::pkg());
     let seen = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
@@ -591,16 +591,15 @@ offer fn boot() -> nil {
 
 #[test]
 fn the_decl_rows_join_both_lanes() {
-    let program =
-        offer_pkgs(&std::path::Path::new(PKG_DIR).join("http_host")).expect("mount http_host");
+    let program = offer_pkgs(&std::path::Path::new(PKG_DIR).join("http")).expect("mount http");
     // the pilot's tree: net/ (send + the readbacks) and stream/ (the
     // body lanes) — every row carries the mod path it lives under,
     // and the registration strings are path-qualified
     let m = program
         .pkgs()
         .iter()
-        .find(|p| p.name() == "http_host")
-        .expect("http_host mounted");
+        .find(|p| p.name() == "http")
+        .expect("http mounted");
     assert_eq!(
         m.children().keys().collect::<Vec<_>>(),
         vec!["net", "stream"]
@@ -614,9 +613,7 @@ fn the_decl_rows_join_both_lanes() {
     // surface — every row path-qualified under net/ or stream/, and
     // the declared row set (the family stripped) exactly the seven.
     let ctx = program.host_pkg_ctx();
-    let rows = ctx
-        .rows_of("http_host")
-        .expect("the http_host scope mounted");
+    let rows = ctx.rows_of("http").expect("the http scope mounted");
     assert!(
         rows.keys()
             .all(|k| k.starts_with("net::") || k.starts_with("stream::")),
@@ -624,18 +621,18 @@ fn the_decl_rows_join_both_lanes() {
     );
     let mut got: Vec<String> = rows
         .keys()
-        .map(|k| format!("http_host::{}", k.split("__").next().unwrap_or(k)))
+        .map(|k| format!("http::{}", k.split("__").next().unwrap_or(k)))
         .collect();
     got.sort();
     got.dedup();
     let mut want = vec![
-        "http_host::net::http_send".to_string(),
-        "http_host::net::http_status".to_string(),
-        "http_host::net::http_err".to_string(),
-        "http_host::net::http_read_err".to_string(),
-        "http_host::net::http_resp_stream".to_string(),
-        "http_host::stream::http_body".to_string(),
-        "http_host::stream::http_stream_next".to_string(),
+        "http::net::http_send".to_string(),
+        "http::net::http_status".to_string(),
+        "http::net::http_err".to_string(),
+        "http::net::http_read_err".to_string(),
+        "http::net::http_resp_stream".to_string(),
+        "http::stream::http_body".to_string(),
+        "http::stream::http_stream_next".to_string(),
     ];
     want.sort();
     assert_eq!(
@@ -643,12 +640,16 @@ fn the_decl_rows_join_both_lanes() {
         "net first, then stream, declaration order — the split surface"
     );
     // the fixture lane installs the whole family over the virtual clock
+    // (the closure flattens strbuild's rows in — rut/http declares the
+    // dep — so the strbuild bodies ride beside the http set)
     let mut hosts = rut_vm::interp::HostRegistry::new();
     let (http_pkg, _fx) = pkg_with(|_m, _u, _h, _b| Ok(FixtureReply::ok(200, b"")));
+    hosts.install_host_pkg(&ctx, strbuild::pkg());
     hosts.install_host_pkg(&ctx, http_pkg);
     hosts.verify_against(&ctx.flatten()); // panics on drift
                                           // the reqwest lane installs the SAME rows — no network at install time
     let mut hosts = rut_vm::interp::HostRegistry::new();
+    hosts.install_host_pkg(&ctx, strbuild::pkg());
     hosts.install_host_pkg(&ctx, pkg());
     hosts.verify_against(&ctx.flatten());
 }
@@ -675,7 +676,7 @@ fn a_worker_thread_streams_through_the_reqwest_lane() {
     let stream_src = r#"
 use http::HttpClient;
 use futures::launch_future;
-use ink_host::{ create_logger, logger_log };
+use ink::{ create_logger, logger_log };
 
 async fn streamed(log: opaque, url: str) -> nil {
     let client = HttpClient::new();
@@ -725,11 +726,11 @@ offer fn boot_stream(url: str) -> nil {
     let sink2 = sink.clone();
     hosts.install_host_pkg(
         &ctx,
-        logger::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
+        ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
     );
-    hosts.install_host_pkg(&ctx, async_host::pkg());
+    hosts.install_host_pkg(&ctx, futures::pkg());
     // the http face's responses build through the strbuild pkg's
-    // StringBuilder — its `strbuild_host` rows are declared here, so
+    // StringBuilder — its `strbuild` rows are declared here, so
     // the bodies bind alongside the async set
     hosts.install_host_pkg(&ctx, strbuild::pkg());
     hosts.install_host_pkg(&ctx, pkg()); // the reqwest lane
@@ -810,10 +811,10 @@ fn a_cancelled_stream_read_aborts_the_wire() {
     let url = format!("http://{addr}/abort");
     let src = r#"
 use builtin::{ encode_utf8 };
-use http_host::net::{ http_send, http_read_err, http_resp_stream };
-use http_host::stream::{ http_stream_next };
+use http::net::{ http_send, http_read_err, http_resp_stream };
+use http::stream::{ http_stream_next };
 use futures::{ launch_future, sleep, LaunchedFutureHandle };
-use ink_host::{ create_logger, logger_log };
+use ink::{ create_logger, logger_log };
 
 async fn probe(log: opaque, url: str) -> nil {
     let r: opaque = await http_send(opaque(nil), "GET", url, "", encode_utf8(""));
@@ -868,9 +869,9 @@ offer fn boot_abort(url: str) -> nil {
     let sink2 = sink.clone();
     hosts.install_host_pkg(
         &ctx,
-        logger::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
+        ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
     );
-    hosts.install_host_pkg(&ctx, async_host::pkg());
+    hosts.install_host_pkg(&ctx, futures::pkg());
     hosts.install_host_pkg(&ctx, strbuild::pkg());
     hosts.install_host_pkg(&ctx, pkg()); // the reqwest lane
     hosts.verify_against(&ctx.flatten());

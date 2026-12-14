@@ -8,7 +8,7 @@
 mod common;
 
 use common::span_free;
-use rut_ast::parser::{parse_with_recover, Mode};
+use rut_ast::parser::parse_with_recover;
 use rut_ast::{AstPrinter, Doc, ExprRef, ItemRef};
 use rut_fmt::{format, Style};
 
@@ -198,7 +198,6 @@ fn first_diff(want: &str, got: &str) -> String {
 /// the group must drop there. RED at base: both print with their group.
 #[test]
 fn paren_minimality_statement_value() {
-    let mode = Mode::Impl;
     let cells: [(&str, &str, &str); 2] = [
         (
             "lambda",
@@ -213,7 +212,7 @@ fn paren_minimality_statement_value() {
     ];
     let mut failures: Vec<String> = Vec::new();
     for (kind, src, want) in cells {
-        let in_doc = parse_with_recover(src.to_string(), mode);
+        let in_doc = parse_with_recover(src.to_string());
         if !in_doc.ast().is_clean() {
             failures.push(format!(
                 "{kind}: the INPUT does not parse clean: {}",
@@ -221,7 +220,7 @@ fn paren_minimality_statement_value() {
             ));
             continue;
         }
-        let out = match format(src, mode, &Style::default()) {
+        let out = match format(src, &Style::default()) {
             Ok(o) => o,
             Err(ds) => {
                 failures.push(format!("{kind}: fmt refused: {}", ds[0].msg));
@@ -233,7 +232,7 @@ fn paren_minimality_statement_value() {
                 "{kind}: the statement's value kept a group: `{out}` != `{want}`"
             ));
         }
-        let out_doc = parse_with_recover(out.clone(), mode);
+        let out_doc = parse_with_recover(out.clone());
         if !out_doc.ast().is_clean() {
             failures.push(format!(
                 "{kind}: the OUTPUT does not parse clean (a load-bearing \
@@ -257,7 +256,7 @@ fn paren_minimality_statement_value() {
             ));
             continue;
         }
-        let again = match format(&out, mode, &Style::default()) {
+        let again = match format(&out, &Style::default()) {
             Ok(a) => a,
             Err(ds) => {
                 failures.push(format!("{kind}: fmt(fmt) refused: {}", ds[0].msg));
@@ -277,7 +276,6 @@ fn paren_minimality_statement_value() {
 
 #[test]
 fn paren_matrix_every_kind_in_every_role() {
-    let mode = Mode::Impl;
     // the table names every variant exactly once
     assert_eq!(
         KINDS.len() + UNSPELLABLE.len(),
@@ -304,7 +302,7 @@ fn paren_matrix_every_kind_in_every_role() {
     // the honesty pass: each representative parses clean, to its kind
     for (kind, child) in KINDS {
         let src = format!("const r = ({child});\n");
-        let doc = parse_with_recover(src, mode);
+        let doc = parse_with_recover(src);
         if !doc.ast().is_clean() {
             failures.push(format!(
                 "{kind}: the representative does not parse clean: {}",
@@ -331,7 +329,7 @@ fn paren_matrix_every_kind_in_every_role() {
             cells += 1;
             let src = spell(role, child);
             let name = format!("{kind} x {}", role_name);
-            let in_doc = parse_with_recover(src.clone(), mode);
+            let in_doc = parse_with_recover(src.clone());
             if !in_doc.ast().is_clean() {
                 failures.push(format!(
                     "{name}: the INPUT does not parse clean: {}",
@@ -339,14 +337,14 @@ fn paren_matrix_every_kind_in_every_role() {
                 ));
                 continue;
             }
-            let out = match format(&src, mode, &Style::default()) {
+            let out = match format(&src, &Style::default()) {
                 Ok(o) => o,
                 Err(ds) => {
                     failures.push(format!("{name}: fmt refused: {}", ds[0].msg));
                     continue;
                 }
             };
-            let out_doc = parse_with_recover(out.clone(), mode);
+            let out_doc = parse_with_recover(out.clone());
             if !out_doc.ast().is_clean() {
                 failures.push(format!(
                     "{name}: the OUTPUT does not parse clean (a load-bearing \
@@ -370,7 +368,7 @@ fn paren_matrix_every_kind_in_every_role() {
                 ));
                 continue;
             }
-            let again = match format(&out, mode, &Style::default()) {
+            let again = match format(&out, &Style::default()) {
                 Ok(a) => a,
                 Err(ds) => {
                     failures.push(format!("{name}: fmt(fmt) refused: {}", ds[0].msg));

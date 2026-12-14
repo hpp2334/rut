@@ -80,18 +80,15 @@ fn the_queries_answer_over_the_synced_text() {
 }
 
 #[test]
-fn an_open_host_child_honours_its_mounts_mode() {
-    // F49: opening a host tree's single-file child must answer the tree
-    // the mount parsed — Decl. The filename (`tool.rut`) says Impl, so
-    // at base the mount's doc carried an Impl parse and the surface
-    // syntax squiggled `declaration keyword in an implementation file`.
+fn an_open_walked_child_resolves_its_dep_names() {
+    // F49's observable face: opening a walked tree's single-file child
+    // answers the walk's mount — the child's host row parses clean and
+    // the names it declares resolve (the open buffer is the truth for
+    // its own file).
     use std::rc::Rc;
     let mut io = MemIo::default();
-    io.put(
-        "/ws/hh/rut.jsonc",
-        "{\n  \"name\": \"hh\",\n  \"type\": \"host\"\n}\n",
-    );
-    io.put("/ws/hh/src/mod.d.rut", "pub mod tool;\n");
+    io.put("/ws/hh/rut.jsonc", "{\n  \"name\": \"hh\"\n}\n");
+    io.put("/ws/hh/src/mod.rut", "pub mod tool;\n");
     let child = "pub host fn helper() -> i32;\n";
     io.put("/ws/hh/src/tool.rut", child);
     let io = Rc::new(io);
@@ -103,7 +100,7 @@ fn an_open_host_child_honours_its_mounts_mode() {
     let diags = a["diags"].as_array().unwrap();
     assert!(
         diags.is_empty(),
-        "the mount's mode is the open document's: {a}"
+        "the walked child parses clean when opened: {a}"
     );
 }
 

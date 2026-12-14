@@ -6,7 +6,8 @@ the page's brain is a **rut project of TWO packages** (`rut/`): `ui`
 (the framework — the atom store machinery, the t1 widget framework,
 the component vocabulary, one module) and `biz` (the domain-as-
 mutations and the app shell, one module), with the `web` crossing in
-its own host-pkg dir (`web/`, `rut.jsonc` + `web.d.rut` — it rides no
+its own pkg dir (`web/`, `rut.jsonc` + `src/mod.rut` — the rows are
+`pub host fn` decls; it rides no
 deps row; the embedder registers it). Three `rut.jsonc` total, two of
 them consumer packages.
 Pure rut: no `main` loop on the rut side, no event loop, no async
@@ -22,9 +23,9 @@ cannot name it even to import it.
 
 The `web` crossing is **example-local** by the phase-0 survey's
 decision: the crossing is **example-local**, declared in its own
-host-pkg dir (`web/` — the shape law's fold; it still rides NO deps
+pkg dir (`web/` — the shape law's fold; it still rides NO deps
 row, so the two-package count is unchanged). Both lanes register it
-by hand (`src/mount.rs`), the `ink_host` precedent.
+by hand (`src/mount.rs`), the std `ink` precedent.
 
 ## What it teaches
 
@@ -263,7 +264,7 @@ to be the wrong extreme too: rut's landed visibility is `pub` or
 module-private, so separate packages could not keep framework tables
 private from each other, and the layering lived only in the law gate.
 The redesign merges the tree into TWO packages, one directory, one
-module, one entry file each ([loading](../../docs/src/reference/loading.md)) —
+module, one root file each ([loading](../../docs/src/reference/loading.md)) —
 the framework's private
 tables are private FOR REAL inside `ui`'s one module, and the law
 that remains is enforced by type visibility, not just by grep:
@@ -271,9 +272,9 @@ that remains is enforced by type visibility, not just by grep:
 ```
 examples/05-todolist-web/
 ├── index.html  loader.js  gen/     the page shell (gitignored gen/)
-├── web/                            the `web` host DECL surface as a pkg
-│   ├── rut.jsonc                    dir (rides no deps row): the embedder
-│   └── web.d.rut                    registers it in both lanes
+├── web/                            the `web` host-row pkg
+│   ├── rut.jsonc                    (rides no deps row): the embedder
+│   └── src/mod.rut                  registers it in both lanes
 ├── src/                            the Rust host: state/pump, hosts,
 │                                   backends (web + fake twin), mount
 ├── tests/                          the gates (95 tests, see Gates)
@@ -282,34 +283,36 @@ examples/05-todolist-web/
 │   │                               ABI stays main + the doors)
 └── rut/                            TWO packages, TWO manifests
     ├── ui/                         THE FRAMEWORK package
-    │   ├── rut.jsonc               name = "ui"; no entry keys —
-    │   │                           mod.rut IS the lib
-    │   ├── mod.rut                 the root module: the law header +
-    │   │                           the five `mod` declarations
-    │   ├── store/mod.rut           §1 the atom store kernel (Store,
-    │   │                           Source/Derived/Mutation; the plumbing
-    │   │                           private to the file)
-    │   ├── widget/mod.rut          §2 the Widget type + builders
-    │   ├── lowering/mod.rut        §3 the lowering table (pure)
-    │   ├── diff/mod.rut            §4 T1Root + the keyed diff
-    │   └── components/mod.rut      §5 the component vocabulary
+    │   ├── rut.jsonc               name = "ui" — src/mod.rut IS the
+    │   │                           lib (the root needs no key)
+    │   └── src/                    the module TREE
+    │       ├── mod.rut             the root module: the law header +
+    │       │                       the five `mod` declarations
+    │       ├── store/mod.rut       §1 the atom store kernel (Store,
+    │       │                       Source/Derived/Mutation; the plumbing
+    │       │                       private to the file)
+    │       ├── widget/mod.rut      §2 the Widget type + builders
+    │       ├── lowering/mod.rut    §3 the lowering table (pure)
+    │       ├── diff/mod.rut        §4 T1Root + the keyed diff
+    │       └── components/mod.rut  §5 the component vocabulary
     └── biz/                        THE DOMAIN package AND the project
         │                           root (the ABI spec stays `app`)
-        ├── rut.jsonc               name = "app"; `deps` ui; no entry
-        │                           keys
-        ├── mod.rut                 the root module: the law header +
-        │                           the three `mod` declarations
-        ├── domain/mod.rut          Todo/Req + the machine's pure scans
-        ├── world/mod.rut           World (the handles bundle) + boot
-        └── app/mod.rut             the app shell + the two view
-                                    builders
+        ├── rut.jsonc               name = "app"; `deps` ui
+        └── src/                    the module TREE
+            ├── mod.rut             the root module: the law header +
+            │                       the three `mod` declarations
+            ├── domain/mod.rut       Todo/Req + the machine's pure scans
+            ├── world/mod.rut        World (the handles bundle) + boot
+            └── app/mod.rut          the app shell + the two view
+                                     builders
 ```
 
 * **one module, a file tree** (file
   modules, [project structure](../../docs/src/reference/project-structure.md)):
-  each package's body is a module TREE — the root module is `mod.rut`
-  beside the manifest, and `mod NAME;` declarations mount the children
-  (`NAME/mod.rut`). Cross-file references are qualified positions
+  each package's body is a module TREE — the root module is
+  `src/mod.rut` under the manifest, and `mod NAME;` declarations mount
+  the children
+  (`NAME/mod.rut` beside it, inside `src/`). Cross-file references are qualified positions
   (`domain.Todo`, `store.Source` — intra-package only, spelled with the
   dot), `use` statements are the cross-package door, and the visibility
   tiers keep the framework's privates private for real: `pub` crosses
@@ -428,18 +431,18 @@ retired; freshness is the read's job now.
 
 | path | what |
 |---|---|
-| `rut/biz/rut.jsonc` | the root manifest — name `app`, deps `ui`; the module tree the native lane walks (no entry keys — `mod.rut` is the lib) |
+| `rut/biz/rut.jsonc` | the root manifest — name `app`, deps `ui`; the module tree the native lane walks (`mod.rut` is the lib) |
 | `rut/ui/rut.jsonc` | the framework manifest — name `ui`, no deps (the keyed table is the `map` primitive) |
-| `web.d.rut` | the `web` crossing's DECL surface ([host fns](../../docs/src/reference/host-fns.md), scope = the pkg name) — flat at the example root, registered by hand in both lanes, verified both ways at boot |
-| `rut/ui/mod.rut` + `ui/*/mod.rut` | the framework, one module TREE ([project structure](../../docs/src/reference/project-structure.md)): the root (law header + the five `mod` decls); `store/` §1 the store kernel (the `Readable`/`Writable` interfaces, the handles, `Store` — the plumbing private to the file); `widget/` §2 the `Widget` type + fluent builders + the raw constructors; `lowering/` §3 the lowering table; `diff/` §4 `T1Root` + the keyed diff; `components/` §5 the component vocabulary |
-| `rut/biz/mod.rut` + `biz/*/mod.rut` | the domain + app, one module TREE: the root (law header + the three `mod` decls); `domain/` `Todo`/`Req` + the pure scans; `world/` `World` + boot; `app/` `AppRoot`/`main`/the event doors (`on_click`/`on_input`/`on_timer`)/`paint`/`view`, the list + row builders |
+| `web/src/mod.rut` | the `web` crossing's `pub host fn` rows ([host fns](../../docs/src/reference/host-fns.md), scope = the pkg name) — the pkg dir sits flat at the example root, registered by hand in both lanes, verified both ways at boot |
+| `rut/ui/src/mod.rut` + `ui/src/*/mod.rut` | the framework, one module TREE ([project structure](../../docs/src/reference/project-structure.md)): the root (law header + the five `mod` decls); `store/` §1 the store kernel (the `Readable`/`Writable` interfaces, the handles, `Store` — the plumbing private to the file); `widget/` §2 the `Widget` type + fluent builders + the raw constructors; `lowering/` §3 the lowering table; `diff/` §4 `T1Root` + the keyed diff; `components/` §5 the component vocabulary |
+| `rut/biz/src/mod.rut` + `biz/src/*/mod.rut` | the domain + app, one module TREE: the root (law header + the three `mod` decls); `domain/` `Todo`/`Req` + the pure scans; `world/` `World` + boot; `app/` `AppRoot`/`main`/the event doors (`on_click`/`on_input`/`on_timer`)/`paint`/`view`, the list + row builders |
 | `src/state.rs` | the turn law: the FIFO queue, the one pump, the re-entrancy guard (`events are queue, never stack`) |
 | `src/hosts.rs` | the 10 registry bindings, written ONCE generic over the backend |
 | `src/backend.rs` | the `DomBackend` seam both lanes implement |
 | `src/web_dom.rs` | wasm32: web_sys bodies + the raw `rut_web_alloc/boot/pump/last_error` ABI |
 | `src/fake_dom.rs` | the host twin: a HashMap element tree with the same semantics (appendChild moves) + a virtual timer clock |
 | `src/host.rs` | the native page owner (boot/fire/advance/pump) |
-| `src/mount.rs` | the run's mount — TWO LANES over one closure: `rut_native::load_dir_with` on `rut/biz` (native) and the per-package `mirror_pkgs` mirror (wasm); both offer `web.d.rut` by hand (`web_pkg`) |
+| `src/mount.rs` | the run's mount — TWO LANES over one closure: `rut_native::load_dir_with` on `rut/biz` (native) and the per-package `mirror_pkgs` mirror (wasm); both offer the `web` pkg by hand (`web_pkg`) |
 | `index.html` / `loader.js` | the page shell: a static `#app` root + ~50 lines of JS that fetch the biz module's tree and hand it over as a JSON path→source map (the manifest's `mod` declarations, mirrored); the stylesheet keys ONLY lowered tokens |
 | `gen/` | wasm-bindgen's generated browser glue (gitignored) — produced by the build recipe below, never committed |
 | `tests/store.rs` | the store's laws, DOM-free over `tests/store_probe/` (18: the 9 machine laws + the 8 atom twins + the foreign-container guard) |
@@ -450,7 +453,7 @@ retired; freshness is the read's job now.
 | `tests/mount_lane.rs` | the P3 proof: manifest lane == mirror lane, byte-identical (1 test) |
 | `tests/e2e-browser.mjs` | the through-the-artifact gate (see Gates) — plain node tier + real-browser tier |
 
-## The surface (`web.d.rut`, at the example root)
+## The surface (`web/src/mod.rut`)
 
 `ui_get` · `ui_create` · `ui_set_text` · `ui_attr` · `ui_append` ·
 `ui_remove` · `ui_clear` · `ui_set_input_value` · `ui_listen` ·

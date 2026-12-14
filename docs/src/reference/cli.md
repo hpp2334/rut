@@ -73,10 +73,10 @@ Bodies bound by `run` (each rides the chain as a `.host(..)` binding):
 
 | chain step | purpose |
 |---|---|
-| `logger::pkg` (sink: stdout) | the logger; silent no-op unless the program uses `ink` |
-| `async_host::pkg()` | the async launchers |
-| `strbuild::pkg()` | the string-builder rows |
-| `http::pkg()` | the std HTTP lanes |
+| `rut_std::ink::pkg` (sink: stdout) | the logger; silent no-op unless the program uses `ink` |
+| `rut_std::futures::pkg()` | the async launchers |
+| `rut_std::strbuild::pkg()` | the string-builder rows |
+| `rut_std::http::pkg()` | the std HTTP lanes |
 
 Execution: the **designated offer fn** is called once with no
 arguments and a `()` expectation — an offer fn that declares parameters
@@ -88,8 +88,11 @@ the next timer deadline, repeat until no frames and no pending work
 remain. The loop is capped, so a program that never idles fails loudly
 instead of hanging.
 
-A `.d.rut` input is refused: a declaration file is a surface, not a
-runnable module ([host fns and declaration files](host-fns.md)).
+The run compiles the whole offered world before it looks for the
+designated offer fn — a package whose sources declare only host rows
+compiles clean and stops at the ordinary `no `offer fn` — nothing to
+run` refusal; its rows are for the embedder to bind
+([host fns](host-fns.md)).
 
 ## `new`
 
@@ -130,9 +133,9 @@ The three created files, for `rut new hello` — all verbatim:
   // The pins live in `rut.lock` beside this file (machine-generated:
   // the scaffold wrote them; `rut install` re-pins after a dep edit —
   // the sha256 key is retired from manifest rows). Unused deps are
-  // legal: host pkgs merge inert unless the program mounts their pkg,
-  // and every source pkg compiles only as part of the closure — this
-  // hello (ink only) runs clean with the full set declared.
+  // legal: a source pkg compiles only as part of the closure — there
+  // is no separate binary to carry a dead dep — so this hello (ink
+  // only) runs clean with the full set declared.
   "name": "hello",
   "deps": {
     "ink": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/ink.zip" },
@@ -152,13 +155,13 @@ The three created files, for `rut new hello` — all verbatim:
   "format": "rutlock",
   "format_version": 1,
   "deps": [
-    { "pkg": "flow",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/flow.zip",     "sha256": "785025e1d2ec7f8111c7e7bbb6f83ea1c51ed304cd8ee3be681a3b2486dcff29" },
-    { "pkg": "futures",  "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/futures.zip",  "sha256": "768c2bf38ae19a44373398d9d71dd8d58ab7b8909a9289fcc6e8503bd34cbe20" },
-    { "pkg": "http",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/http.zip",     "sha256": "2a1f85726cb27b82f412be865c75335bf26cbe6a015f931c267f675d53d8c63f" },
-    { "pkg": "ink",      "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/ink.zip",      "sha256": "e061d91fd5e3038cb9c882247268e8fc0de2bdfbd914c39cf058769999cb2887" },
-    { "pkg": "json",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/json.zip",     "sha256": "33e5561a1338fe33fdd8136179dcca7d8bb81c566da2f56846b116b947bd220d" },
-    { "pkg": "sse",      "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/sse.zip",      "sha256": "65d61f04f69b1ee5f48ce7425f2d9662fbed03f9941091b270a1c05dcc9d278a" },
-    { "pkg": "strbuild", "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/strbuild.zip", "sha256": "12cdce62b99386d05013f922010a0f16c34657c771aa5f099001a002befe73e8" }
+    { "pkg": "flow",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/flow.zip",     "sha256": "7fd2d47421e17df567606ca816b9352495fed28571277d359771c84416aba587" },
+    { "pkg": "futures",  "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/futures.zip",  "sha256": "fcaebf6ac411ff70810db41da2c84f9bd148092299f2f88312e1a8d15479739d" },
+    { "pkg": "http",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/http.zip",     "sha256": "75684cdeba176cd9a3cea9c5e46839a51e5300a5abf9de04ece3873b6d2a59ff" },
+    { "pkg": "ink",      "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/ink.zip",      "sha256": "a62a6b6d6adbecfcfef5149480391549a5b0e34a7d2606125bd09067e1ac3796" },
+    { "pkg": "json",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/json.zip",     "sha256": "c8d6a88dce38003d9de590366313068fa1b35ea3a21ad7dd50318b7394fc7eb7" },
+    { "pkg": "sse",      "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/sse.zip",      "sha256": "0ee07baacb8d76e9cf6c8f18d2850ffa1fd50ef14944382c167db628871dcd14" },
+    { "pkg": "strbuild", "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/strbuild.zip", "sha256": "24915c87c2117a554bb796894f6aacfb5025932fe402a11e07530afca141c0a5" }
   ]
 }
 
@@ -292,7 +295,6 @@ The canonical formatter. Behavior:
   collected (sorted) and formatted;
 - style comes from the nearest ancestor `rut.jsonc`'s `style` block; no
   manifest → defaults ([project structure](project-structure.md));
-- `.d.rut` files are formatted in declaration mode;
 - a file that does not parse clean is **refused** (diagnostics listed,
   nonzero exit) — fmt never reformats on a parse error;
 - the formatted text is **re-parsed before it is written**: an output
@@ -317,9 +319,9 @@ Packs a module directory into **one deterministic artifact** — same
 input, same bytes — the **source zip**: `rut.jsonc` at the zip root,
 the module tree under `src/`, and every dep embedded as its own source
 tree under `deps/<name>@<fp16>/`
-([source packages and the source zip](source-zip.md)). There is no mode
-flag: the artifact is always source, and a host pkg packs like any other
-directory (its `.d.rut` surface rides under `src/`).
+([source packages and the source zip](source-zip.md)). The artifact is
+always source — every package packs the same way, its `src/` tree the
+whole story.
 
 `-o` overrides the default sibling output (`<dir>.zip`). The packer
 never downloads: a url dep missing from the global dep store refuses
@@ -351,17 +353,17 @@ rut dump main.rut
 Prints the compiler's view of one file: the `== AST ==` section followed
 by `== IR ==` (per-function typed register tables and op listings).
 Compilation is the same offered-world pipeline `run` uses, minus
-execution and verification. `.d.rut` inputs dump in declaration mode —
-useful for inspecting a host surface's slots.
+execution and verification.
 
-## Declaration mode
+## Inputs
 
-The file extension selects the parser mode:
+One parse mode — every tool takes the same grammar:
 
-| file | mode | `run` | `fmt` | `dump` |
-|---|---|---|---|---|
-| `*.rut` | implementation | the package's designated `offer fn` (a loose file is refused) | formats implementation files | AST + IR of the module |
-| `*.d.rut` | declaration | refused (exit 2) | formats the surface | the surface's AST + IR |
+| input | `run` | `fmt` | `dump` |
+|---|---|---|---|
+| a package directory | the package's designated `offer fn` | formats every `.rut` under it | — |
+| its packed source zip (`.zip`) | the package's designated `offer fn` | — | — |
+| a loose `.rut` file | refused | formats the file | AST + IR of the module |
 
 ## Exit codes
 
@@ -369,7 +371,7 @@ The file extension selects the parser mode:
 |---|---|
 | `0` | success |
 | `1` | compile diagnostics; no program emitted; a VM verify failure; VM boot failure; a trap at run; `fmt` refuses a file that does not parse; `fmt --check` found drift; a `pack` output-write failure |
-| `2` | usage errors (missing arguments); unreadable input file; `run` on a `.d.rut`; `run` on a host package; `run` on an input that is neither a module directory nor a source zip (`.zip`); a url dep missing from the global dep store (the install-first refusal — `run`/`pack` never download); `fmt` finds no `.rut` files under a directory; a url dep the root's `rut.lock` does not pin, or whose fetched bytes break the lock's pin (the poisoned store entry is evicted); `install` on a path that is not a module directory (a zip included); `install --locked` drift, including the missing-lock refusal; `install` on a directory whose graph fails to mount against the computed pins; `new` onto an existing `rut.jsonc`/`src/mod.rut`/`rut.lock`, or an illegal package name; a `pack` refusal — a `.rut` outside the `src/` shell, an undeclared `.rut` under `src/`, a dep row the closure cannot embed, a url dep the lock does not pin |
+| `2` | usage errors (missing arguments); unreadable input file; `run` on an input that is neither a module directory nor a source zip (`.zip`); a url dep missing from the global dep store (the install-first refusal — `run`/`pack` never download); `fmt` finds no `.rut` files under a directory; a url dep the root's `rut.lock` does not pin, or whose fetched bytes break the lock's pin (the poisoned store entry is evicted); `install` on a path that is not a module directory (a zip included); `install --locked` drift, including the missing-lock refusal; `install` on a directory whose graph fails to mount against the computed pins; `new` onto an existing `rut.jsonc`/`src/mod.rut`/`rut.lock`, or an illegal package name; a `pack` refusal — a `.rut` outside the `src/` shell, an undeclared `.rut` under `src/`, a dep row the closure cannot embed, a url dep the lock does not pin |
 
 Diagnostics go to stderr; the success summaries (`pack`'s packed line,
 `install`'s resolved/verified lines and lock reports) go to

@@ -13,39 +13,20 @@
 //! The editor law is baked here, exactly once: recovery always on (the
 //! tree survives broken code — the queries answer on best effort),
 //! docs always (rut-ast grafts them at allocation — always on there
-//! too). The MODE is the caller's input — `mode_of` spells the
-//! filename convention (a `.d.rut` path parses in declaration mode,
-//! everything else full `Mode::Impl`), and every uri-holding call site
-//! derives through it. `src` is the Doc's own normalized text (the
-//! artifact law: the tree carries no text) — every span indexes it.
+//! too). ONE grammar for every document — the language has one parse,
+//! and `host fn` rows are ordinary declarations beside ordinary
+//! source. `src` is the Doc's own normalized text (the artifact law:
+//! the tree carries no text) — every span indexes it.
 use std::cell::OnceCell;
 
 use rut_ast::lexer::diag::Diag;
 use rut_ast::lexer::source::Edit;
 use rut_ast::lexer::span::Span;
 use rut_ast::lexer::token::Token;
-use rut_ast::parser::Mode;
 use rut_ast::{AnyHandle, Ast, Doc};
 
 use super::line_index::LineIndex;
 use super::{classify, symbols, Symbol, TokenType};
-
-/// `.d.rut` parses in declaration mode; everything else is
-/// full `Mode::Impl` — the filename convention, THE authority on which
-/// grammar a document parses (the manifest/bundle rows follow it too).
-///
-/// A MOUNT OWNS ITS OWN WORD: a file a mount laid down parses and
-/// stamps with the mode its tree was mounted with (a host tree's
-/// `tool.rut` is Decl however its name reads), so this convention
-/// answers only for a file no mount owns — an open document's scratch,
-/// the scan lane's filename default.
-pub fn mode_of(path: &str) -> Mode {
-    if path.ends_with(".d.rut") {
-        Mode::Decl
-    } else {
-        Mode::Impl
-    }
-}
 
 /// the editor's per-document bundle — see the module doc. A capsule:
 /// ONE construction lane (`parse`), every part read through named
@@ -84,14 +65,14 @@ pub(crate) fn on_name(sp: Span, pos: u32) -> bool {
 }
 
 impl Document {
-    /// the editor entry: mode supplied by the caller (`mode_of` spells
-    /// the filename convention), editor opts baked — recovering always
-    /// (rut-ast's only entry is the recovering one), docs always (they
-    /// graft onto the decl nodes at allocation). Takes the source BY
-    /// VALUE — it moves into the artifact; a caller holding an owned
-    /// String clones to move, a fresh read moves for free.
-    pub fn parse(mode: Mode, src: String) -> Document {
-        let doc = Doc::parse(mode, src);
+    /// the editor entry — ONE grammar for every document, editor opts
+    /// baked: recovering always (rut-ast's only entry is the
+    /// recovering one), docs always (they graft onto the decl nodes at
+    /// allocation). Takes the source BY VALUE — it moves into the
+    /// artifact; a caller holding an owned String clones to move, a
+    /// fresh read moves for free.
+    pub fn parse(src: String) -> Document {
+        let doc = Doc::parse(src);
         let lines = LineIndex::of(&doc);
         Document {
             doc,

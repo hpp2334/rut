@@ -113,17 +113,12 @@ pub(crate) fn execute(req: &Request<'_>) -> Result<Report, FmtError> {
                 });
             }
         };
-        let mode = if f.to_string_lossy().ends_with(".d.rut") {
-            rut_ast::parser::Mode::Decl
-        } else {
-            rut_ast::parser::Mode::Impl
-        };
-        match rut_fmt::format(&src, mode, &style) {
+        match rut_fmt::format(&src, &style) {
             Ok(out) => {
                 if out != src {
                     changed.push(f.display().to_string());
                     if !check {
-                        if let Err(why) = readback(&out, mode) {
+                        if let Err(why) = readback(&out) {
                             return Err(FmtError::Readback {
                                 path: f.display().to_string(),
                                 why,
@@ -166,8 +161,8 @@ pub(crate) fn execute(req: &Request<'_>) -> Result<Report, FmtError> {
 /// anything lands on disk. `Err` is the refusal line's tail; the
 /// caller labels it `fmt: <file>: ` and exits non-zero, so the file
 /// stays untouched.
-fn readback(out: &str, mode: rut_ast::parser::Mode) -> Result<(), &'static str> {
-    let doc = rut_ast::parser::parse_with_recover(out.to_string(), mode);
+fn readback(out: &str) -> Result<(), &'static str> {
+    let doc = rut_ast::parser::parse_with_recover(out.to_string());
     if doc.ast().is_clean() {
         Ok(())
     } else {
@@ -195,7 +190,6 @@ fn style_for(f: &Path) -> Result<rut_fmt::Style, String> {
 #[cfg(test)]
 mod tests {
     use super::readback;
-    use rut_ast::parser::Mode;
 
     /// law 5 at the door: a printer output that does not parse clean
     /// is refused — the caller exits non-zero before any write, so the
@@ -205,9 +199,9 @@ mod tests {
     #[test]
     fn the_write_door_refuses_what_does_not_read_back() {
         assert_eq!(
-            readback("fn f() {\n    let x = P { a: 1 }.a;\n}\n", Mode::Impl),
+            readback("fn f() {\n    let x = P { a: 1 }.a;\n}\n"),
             Err("the formatted text does not parse clean")
         );
-        assert_eq!(readback("fn f() {}\n", Mode::Impl), Ok(()));
+        assert_eq!(readback("fn f() {}\n"), Ok(()));
     }
 }

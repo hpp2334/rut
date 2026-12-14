@@ -17,14 +17,7 @@ fn a_bare_module_composes_and_compiles() {
     // the bare single-module world: `BundleBuilder::module` is the
     // whole program, its name the root — the core prelude auto-rides
     let compiled = Session::builder()
-        .bundle(
-            BundleBuilder::module(
-                "app",
-                "offer fn go() -> i64 { return 6 * 7; }\n",
-                rut_ast::parser::Mode::Impl,
-            )
-            .build(),
-        )
+        .bundle(BundleBuilder::module("app", "offer fn go() -> i64 { return 6 * 7; }\n").build())
         .build()
         .compile()
         .expect("the bare world composes");
@@ -45,9 +38,9 @@ fn a_dep_pair_composes_through_pkgs_and_the_reads_answer() {
     // the dep-carrying world: the root's manifest declares the use,
     // the dep rides `Pkg::builder` — then the reads answer (the root,
     // the rows in mount order, the src/children faces)
-    let program = BundleBuilder::module("app", APP, rut_ast::parser::Mode::Impl)
+    let program = BundleBuilder::module("app", APP)
         .manifest(rut_driver::Manifest::lib("app", &["util"]))
-        .pkg(rut_driver::Pkg::builder("util", UTIL, rut_ast::parser::Mode::Impl).build())
+        .pkg(rut_driver::Pkg::builder("util", UTIL).build())
         .build();
     assert_eq!(program.pkg_name(), "app");
     assert_eq!(program.pkgs().len(), 2, "the root, then the dep");
@@ -55,7 +48,6 @@ fn a_dep_pair_composes_through_pkgs_and_the_reads_answer() {
     assert_eq!(program.pkgs()[0].src(), APP);
     assert_eq!(program.pkgs()[1].name(), "util");
     assert_eq!(program.pkgs()[1].src(), UTIL);
-    assert_eq!(program.pkgs()[1].mode(), rut_ast::parser::Mode::Impl);
     let compiled = Session::builder()
         .bundle(program)
         .build()
@@ -74,17 +66,17 @@ fn a_dep_pair_composes_through_pkgs_and_the_reads_answer() {
 }
 
 #[test]
-fn a_decl_module_mounts_as_its_own_mode() {
-    // `Mode::Decl` is the surface-only dev state: the pkg's mode read
-    // answers Decl and the compile keeps it a decl unit (nothing to
-    // run — the program composes, the compile answers)
-    let program = BundleBuilder::module(
-        "host",
-        "pub host fn ping(x: i32) -> i32;\n",
-        rut_ast::parser::Mode::Decl,
-    )
-    .build();
-    assert_eq!(program.pkgs()[0].mode(), rut_ast::parser::Mode::Decl);
+fn a_host_row_pkg_composes_and_answers_the_demand_side() {
+    // a host row rides any pkg's source: the compose door takes the
+    // text, the demand side derives the row from it
+    let program = BundleBuilder::module("host", "pub host fn ping(x: i32) -> i32;\n").build();
+    let expected = program.expected_host_fns();
+    assert_eq!(
+        expected.len(),
+        1,
+        "the declared row rides the demand side: {expected:?}"
+    );
+    assert!(expected.contains_key("host::ping"));
 }
 
 #[test]
@@ -95,27 +87,17 @@ fn a_parsed_bundle_answers_the_program_reads_and_the_demand_side() {
     let base = rut_testkit::Scratch::new("program-value");
     let dir = base.join("host");
     std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("rut.jsonc"), r#"{"name": "host"}"#).unwrap();
     std::fs::write(
-        dir.join("rut.jsonc"),
-        r#"{"name": "host", "type": "host", "entry": {"type": "./mod.d.rut"}}"#,
-    )
-    .unwrap();
-    std::fs::write(
-        dir.join("src/mod.d.rut"),
+        dir.join("src/mod.rut"),
         "pub host fn ping(x: i32) -> i32;\n",
     )
     .unwrap();
-    let bytes = pack_zip(&dir, &empty()).expect("pack the host pkg");
-    let program = rut_driver::Bundle::parse(&bytes).expect("the decl root parses");
-    assert!(program.is_host());
+    let bytes = pack_zip(&dir, &empty()).expect("pack the pkg");
+    let program = rut_driver::Bundle::parse(&bytes).expect("the root parses");
     assert_eq!(program.pkg_name(), "host");
     assert_eq!(program.pkgs().len(), 1);
     assert_eq!(program.pkgs()[0].name(), "host");
-    assert_eq!(
-        program.pkgs()[0].mode(),
-        rut_ast::parser::Mode::Decl,
-        "the host surface is a decl unit"
-    );
     assert_eq!(
         program.pkgs()[0].src(),
         "pub host fn ping(x: i32) -> i32;\n"

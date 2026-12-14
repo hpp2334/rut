@@ -9,13 +9,11 @@
 //! own calls. Interface bounds admit by the structural member-set
 //! match; an interface-typed instantiation satisfies nothing.
 
-use rut_ast::parser::Mode;
-
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
 fn compile(src: &str) -> rut_compiler::GraphOutput {
     match rut_driver::Session::builder()
-        .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
+        .bundle(rut_driver::BundleBuilder::module("test", src).build())
         .build()
         .compile()
     {

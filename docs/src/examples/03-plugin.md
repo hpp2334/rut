@@ -6,7 +6,7 @@ first example built on two things at once: **re-entrant `vm.call`**
 rut while the first call is still parked) and **both `opaque`
 directions** (rut hands the host a handle to its own state; the host
 hands rut a handle to the server's event bus). It is also the
-packaging example: the plugin loads from a **module directory** and
+packaging example: the plugin loads from a **package directory** and
 from a **source `.zip`** packed from that directory at runtime — the
 two forms of one contract
 ([the source zip](../reference/source-zip.md)).
@@ -163,8 +163,8 @@ offer fn main() {
 
 ### The packaging: one directory, two load forms
 
-The plugin is a **module directory** — a manifest naming the entry
-plus its deps, loadable as-is and packable unchanged
+The plugin is a **package directory** — a manifest naming the
+package plus its deps, loadable as-is and packable unchanged
 ([Project structure and rut.jsonc](../reference/project-structure.md)):
 
 ```jsonc
@@ -186,10 +186,11 @@ is one artifact and one load door, so a packaged plugin compiles from
 source exactly like the directory
 ([the source zip](../reference/source-zip.md)).
 
-`server/` is the interesting dependency: a **pure declaration
-surface** — a host package whose manifest points at a `.d.rut` decl
-file, with the Rust embedder binding the bodies
-([Host fns and declaration files](../reference/host-fns.md)):
+`server/` is the interesting dependency: an **ordinary package**
+whose `src/mod.rut` declares the two crossing rows — bodiless
+`pub host fn` signatures beside ordinary source — with the Rust
+embedder binding the bodies under the package's own name scope
+([Host fns](../reference/host-fns.md)):
 
 ```rut
 pub host fn subscribe(bus: opaque, topic: str, handler: str);
@@ -202,10 +203,10 @@ pub host fn emit(bus: opaque, topic: str, payload: str);
 zip: the plugin's own `rut.jsonc` + `src/` and the `server`
 dependency's source tree under `deps/` — writes `plugin.zip` to temp,
 and loads it back through the identical `Plugin::load`. The transcript
-equality print is the proof. The CLI drives the same loader for any self-contained module:
+equality print is the proof. The CLI drives the same loader for any self-contained package:
 
 ```sh
-rut run path/to/mod            # a module directory (rut.jsonc)
+rut run path/to/mod            # a package directory (rut.jsonc)
 rut pack path/to/mod           # -> mod.zip
 rut run path/to/mod.zip        # the packed source form
 ```
@@ -218,9 +219,9 @@ running when a plugin didn't subscribe.
 
 ## Takeaways
 
-- **One directory is one module**; the manifest names the entry and
-  the deps, and the same directory packs to a source `.zip` unchanged,
-  its dependency closure embedded as source.
+- **One directory is one package**; the manifest names the package
+  and the deps, and the same directory packs to a source `.zip`
+  unchanged, its dependency closure embedded as source.
 - **Registration by name, not by closure** — callbacks never cross
   the boundary as values, in either direction.
 - **Re-entrancy is sound by construction**: a host fn can call back

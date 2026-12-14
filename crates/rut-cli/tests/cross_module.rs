@@ -22,7 +22,7 @@ fn run_graph(modules: &[(&str, &str)]) -> i32 {
             .filter(|s| *s != *spec)
             .collect();
         program = program.pkg(
-            rut_driver::Pkg::builder(spec, src, rut_driver::Mode::Impl)
+            rut_driver::Pkg::builder(spec, src)
                 .manifest(rut_driver::Manifest::lib(spec, &heads))
                 .build(),
         );
@@ -60,7 +60,7 @@ fn compile_expect_err(modules: &[(&str, &str)]) -> Vec<String> {
             .filter(|s| *s != *spec)
             .collect();
         program = program.pkg(
-            rut_driver::Pkg::builder(spec, src, rut_driver::Mode::Impl)
+            rut_driver::Pkg::builder(spec, src)
                 .manifest(rut_driver::Manifest::lib(spec, &heads))
                 .build(),
         );

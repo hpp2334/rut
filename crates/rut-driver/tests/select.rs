@@ -8,7 +8,6 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use rut_driver::Mode;
 use rut_vm::interp::{HostRegistry, Limits, Vm};
 
 fn setup(src: &str) -> (Vm, Rc<RefCell<Vec<String>>>) {
@@ -34,13 +33,13 @@ fn setup_with(src: &str, extra_pkgs: &[rut_driver::Pkg]) -> (Vm, Rc<RefCell<Vec<
         .iter()
         .cloned(),
     );
-    let mut deps: Vec<&str> = vec!["futures", "ink", "ink_host"];
+    let mut deps: Vec<&str> = vec!["futures", "ink"];
     deps.extend(extra_pkgs.iter().map(|p| p.name()));
     pkgs.extend(extra_pkgs.iter().cloned());
     // the root DECLARES its uses structurally (the async pair + the
     // ink world it logs through + any extra dep packages)
     pkgs.push(
-        rut_driver::Pkg::builder("app", src, Mode::Impl)
+        rut_driver::Pkg::builder("app", src)
             .manifest(rut_driver::Manifest::lib("app", &deps))
             .build(),
     );
@@ -78,9 +77,9 @@ fn setup_with(src: &str, extra_pkgs: &[rut_driver::Pkg]) -> (Vm, Rc<RefCell<Vec<
     let mut hosts = HostRegistry::new();
     hosts.install_host_pkg(
         &ctx,
-        rut_std::logger::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
+        rut_std::ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
     );
-    hosts.install_host_pkg(&ctx, rut_std::async_host::pkg());
+    hosts.install_host_pkg(&ctx, rut_std::futures::pkg());
     hosts.verify_against(&expected);
     let limits = Limits {
         fuel: Some(4_000_000),
@@ -120,7 +119,7 @@ fn run_loop(vm: &mut Vm, cap: usize) {
 #[test]
 fn select2_answers_the_first_ready() {
     let src = r#"
-use ink_host::{ create_logger, logger_log };
+use ink::{ create_logger, logger_log };
 use futures::{ launch_future, sleep, select2, Either2 };
 
 async fn slow(log: opaque) -> str {
@@ -161,7 +160,7 @@ fn select2_types_the_two_sides_distinctly() {
     // `select2<str, nil>`: the timeout side answers nil — the winner's
     // type is the fn signature's Either2<T, U>, no casts anywhere.
     let src = r#"
-use ink_host::{ create_logger, logger_log };
+use ink::{ create_logger, logger_log };
 use futures::{ launch_future, sleep, select2, Either2 };
 
 async fn fetch(log: opaque) -> str {
@@ -197,7 +196,7 @@ fn select2_cancels_the_loser_through_its_drop_path() {
     let src = r#"
 use builtin::{ DisposalContext };
 use ink::{ Logger };
-use ink_host::{ create_logger, logger_log };
+use ink::{ create_logger, logger_log };
 use futures::{ launch_future, sleep, select2, Either2 };
 
 struct Tracked {
@@ -261,7 +260,7 @@ fn select2_over_select2_composes_the_composite() {
     // runtime. Distinct answer types on every lane pin the whole
     // spelling: `Either2<Either2<str, u32>, nil>`.
     let src = r#"
-use ink_host::{ create_logger, logger_log };
+use ink::{ create_logger, logger_log };
 use futures::{ launch_future, sleep, select2, Either2 };
 
 async fn slow(log: opaque) -> str {
@@ -326,7 +325,7 @@ pub async fn dep_fetch() -> str {
 }
 "#;
     let src = r#"
-use ink_host::{ create_logger, logger_log };
+use ink::{ create_logger, logger_log };
 use futures::{ launch_future, sleep, select2, Either2 };
 use lib::{ dep_fetch };
 
@@ -345,7 +344,7 @@ offer fn main() -> nil {
     launch_future(raced(log));
 }
 "#;
-    let dep = rut_driver::Pkg::builder("lib", DEP, Mode::Impl)
+    let dep = rut_driver::Pkg::builder("lib", DEP)
         .manifest(rut_driver::Manifest::lib("lib", &["futures"]))
         .build();
     let (mut vm, sink) = setup_with(src, &[dep]);
@@ -364,7 +363,7 @@ fn select_all_answers_the_winner_index_and_value() {
     let src = r#"
 use builtin::{ Future, DisposalContext };
 use ink::{ Logger };
-use ink_host::{ create_logger, logger_log };
+use ink::{ create_logger, logger_log };
 use futures::{ launch_future, sleep, select_all };
 
 struct Tracked {
@@ -422,7 +421,7 @@ fn completer_resolves_a_parked_awaiter() {
     // second resolve (false — already retired).
     let src = r#"
 use builtin::{ Future };
-use ink_host::{ create_logger, logger_log };
+use ink::{ create_logger, logger_log };
 use futures::{ launch_future, sleep, completer, Completer };
 
 async fn waiter(log: opaque, f: Future<str>) -> nil {
@@ -458,7 +457,7 @@ fn completer_answers_before_the_await() {
     // already-done at the probe: the await falls straight through
     let src = r#"
 use builtin::{ Future };
-use ink_host::{ create_logger, logger_log };
+use ink::{ create_logger, logger_log };
 use futures::{ launch_future, completer, Completer };
 
 async fn waiter(log: opaque, f: Future<u32>, done: Completer<u32>) -> nil {
@@ -485,7 +484,7 @@ fn completer_feeds_a_select_race() {
     // (no async block), raced against a sleep through select2.
     let src = r#"
 use builtin::{ Future };
-use ink_host::{ create_logger, logger_log };
+use ink::{ create_logger, logger_log };
 use futures::{ launch_future, sleep, select2, completer, Completer, Either2 };
 
 // the callback side: settle the future when the "response" arrives

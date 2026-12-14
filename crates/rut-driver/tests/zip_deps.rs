@@ -39,21 +39,11 @@ fn lib_pkg(dir: &Path, name: &str) {
     );
 }
 
-/// A host pkg (a pure `.d.rut` surface) — the zip rides it without a
-/// `src/mod.rut`.
-fn host_pkg(dir: &Path, name: &str) {
-    write(
-        dir,
-        "rut.jsonc",
-        &format!(
-            r#"{{ "name": "{name}", "type": "host", "entry": {{ "type": "./{name}.d.rut" }} }}"#
-        ),
-    );
-    write(
-        dir,
-        &format!("src/{name}.d.rut"),
-        "pub host fn ping(x: i32) -> i32;\n",
-    );
+/// A pkg whose own module declares host rows — an ordinary package,
+/// the zip rides it exactly like any source tree.
+fn host_row_pkg(dir: &Path, name: &str) {
+    write(dir, "rut.jsonc", &format!(r#"{{ "name": "{name}" }}"#));
+    write(dir, "src/mod.rut", "pub host fn ping(x: i32) -> i32;\n");
 }
 
 fn run_offer<R: rut_vm::interp::Ret>(loaded: rut_driver::Bundle, offer: &str) -> R {
@@ -146,18 +136,18 @@ fn a_source_zip_dep_packs_mounts_and_runs() {
 #[test]
 fn a_packed_zip_embeds_its_path_deps_and_the_consumer_sees_them() {
     let root = scratch("embed");
-    // ink's shape: a lib over a host surface, the host a path dep
-    let host = root.join("ink_host");
-    host_pkg(&host, "ink_host");
+    // ink's shape: a lib over a row-carrying dep, the dep a path row
+    let rows = root.join("rows");
+    host_row_pkg(&rows, "rows");
     let ink = root.join("ink");
     write(
         &ink,
         "rut.jsonc",
         r#"{
-  // ink — the lib over the host surface (a path dep, the dev shape)
+  // ink — the lib over its dep (a path row, the dev shape)
   "name": "ink",
   "deps": {
-    "ink_host": { "path": "../ink_host" }
+    "rows": { "path": "../rows" }
   }
 }"#,
     );
@@ -168,12 +158,12 @@ fn a_packed_zip_embeds_its_path_deps_and_the_consumer_sees_them() {
     );
     let zip = pack_zip(&ink, &empty()).expect("pack");
     let entries = rut_driver::bundle::read_srczip(&zip).expect("read back");
-    // the host dep rode under its identity dir, and the rewritten
+    // the dep rode under its identity dir, and the rewritten
     // manifest points inside
     assert!(
         entries
             .iter()
-            .any(|(n, _)| n.starts_with("deps/ink_host@") && n.ends_with("/src/ink_host.d.rut")),
+            .any(|(n, _)| n.starts_with("deps/rows@") && n.ends_with("/src/mod.rut")),
         "{:?}",
         entries.iter().map(|(n, _)| n).collect::<Vec<_>>()
     );
@@ -183,11 +173,11 @@ fn a_packed_zip_embeds_its_path_deps_and_the_consumer_sees_them() {
         .map(|(_, b)| String::from_utf8_lossy(b).into_owned())
         .unwrap();
     assert!(
-        manifest.contains(r#""path": "deps/ink_host@"#),
+        manifest.contains(r#""path": "deps/rows@"#),
         "the row points inside: {manifest}"
     );
     assert!(
-        !manifest.contains("../ink_host") && !manifest.contains("\"url\""),
+        !manifest.contains("../rows") && !manifest.contains("\"url\""),
         "the external path and the url rows drop: {manifest}"
     );
     // the consumer runs it (the embedded host surface mounts through
@@ -302,72 +292,34 @@ fn the_pack_tree_gates_refuse_stray_and_undeclared_rut_code() {
 }
 
 #[test]
-fn a_nested_custom_root_packs_its_declared_children() {
-    // F54: a host root spelled `./app/mod.d.rut` records its children
-    // relative to the ROOT FILE's directory (`tool/mod.d.rut`), while
-    // the gate compares against the `src/`-relative path
-    // (`app/tool/mod.d.rut`). The legal layout must pack.
-    let root = scratch("nested-root");
-    let hh = root.join("hh");
-    write(
-        &hh,
-        "rut.jsonc",
-        r#"{ "name": "hh", "type": "host", "entry": { "type": "./app/mod.d.rut" } }"#,
-    );
-    write(&hh, "src/app/mod.d.rut", "pub mod tool;\n");
-    write(
-        &hh,
-        "src/app/tool/mod.d.rut",
-        "pub host fn helper() -> i32;\n",
-    );
-    let zip = pack_zip(&hh, &empty()).expect("a nested custom root is a legal layout");
-    let entries = rut_driver::bundle::read_srczip(&zip).expect("read back");
-    assert!(
-        entries.iter().any(|(n, _)| n == "src/app/tool/mod.d.rut"),
-        "{:?}",
-        entries.iter().map(|(n, _)| n).collect::<Vec<_>>()
-    );
-}
-
-#[test]
-fn a_lib_documentation_surface_never_declares_a_colliding_stray() {
-    // F54, law 7: the prefix arm reads the MOUNT's own root — always
-    // `src/mod.rut` for a lib pkg — never the manifest's documentation
-    // surface. A lib's nested `entry.type` must not whitelist a stray
-    // whose path collides with a real child's record under it.
-    let root = scratch("lib-surface-stray");
+fn an_undeclared_nested_stray_refuses() {
+    // gate B is the ONE `src/` rule: the root file and the mounted
+    // children's records — nothing else under `src/` rides, whatever
+    // its nesting or its name
+    let root = scratch("nested-stray");
     let lib = root.join("libsurf");
-    write(
-        &lib,
-        "rut.jsonc",
-        r#"{ "name": "libsurf", "type": "lib", "entry": { "type": "./app/out.d.rut" } }"#,
-    );
+    write(&lib, "rut.jsonc", r#"{ "name": "libsurf" }"#);
     write(&lib, "src/mod.rut", "pub mod tool;\n");
     write(
         &lib,
         "src/tool/mod.rut",
         "pub fn tool() -> i64 { return 1; }\n",
     );
-    write(
-        &lib,
-        "src/app/out.d.rut",
-        "/// documented surface, no body yet.\n",
-    );
-    // the clean tree (the documentation surface + the real child)
-    // packs — the surface file itself stays declared
-    pack_zip(&lib, &empty()).expect("clean lib tree packs");
-    // the colliding stray: the child record `tool/mod.rut` must NOT
-    // gain the documentation surface's `app/` prefix
+    // the clean tree packs
+    pack_zip(&lib, &empty()).expect("clean tree packs");
+    // an undeclared stray — nested or flat — refuses, naming the file
     write(&lib, "src/app/tool/mod.rut", "fn stray() {}\n");
-    let err = pack_zip(&lib, &empty()).expect_err("a colliding stray refuses");
+    let err = pack_zip(&lib, &empty()).expect_err("a stray refuses");
     assert!(
         err.to_string().contains("nothing declares this module"),
         "{err}"
     );
-    // the control: a non-colliding stray refuses too
+    // the control: a non-nested stray refuses too
     std::fs::remove_file(lib.join("src/app/tool/mod.rut")).unwrap();
-    write(&lib, "src/app/tool/modx.rut", "fn stray() {}\n");
-    let err = pack_zip(&lib, &empty()).expect_err("a non-colliding stray refuses");
+    std::fs::remove_dir(lib.join("src/app/tool")).unwrap();
+    std::fs::remove_dir(lib.join("src/app")).unwrap();
+    write(&lib, "src/modx.rut", "fn stray() {}\n");
+    let err = pack_zip(&lib, &empty()).expect_err("a non-nested stray refuses");
     assert!(
         err.to_string().contains("nothing declares this module"),
         "{err}"

@@ -138,9 +138,9 @@ If you are **writing scripts**: assignments never deep-copy; cleanup
 runs when the last reference dies; a miss is `nil`, a failure is a
 returned `err` string, and a crash is a loud trap with a real stack
 trace. If you are **embedding**: you declare your API once in a rut
-declaration file, bind it with typed Rust closures, and the compiler
-plus the load-time verifier reject every mismatched shape before any
-script runs — there is no bridge boilerplate to maintain.
+package's source (as host rows), bind it with typed Rust closures, and
+the compiler plus the load-time verifier reject every mismatched shape
+before any script runs — there is no bridge boilerplate to maintain.
 
 The rest of this section walks each pillar in depth; the tutorial shows
 the day-to-day syntax, and the reference pins down exact rules.

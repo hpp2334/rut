@@ -12,9 +12,9 @@ both sides.
 ## The embedding model
 
 ```rust
-// the surface offers as a pkg — a .d.rut lowered to host rows
-let gfx = rut_driver::Pkg::host_surface("gfx", GFX_DECL, "gfx.d.rut", Default::default())
-    .expect("the surface lowers");
+// the rows offer as an ordinary pkg — source composed through the
+// builder (host rows are source rows)
+let gfx = rut_driver::Pkg::builder("gfx", GFX_SRC).build();
 
 // the raw lane: bind the bodies on a bare registry, full `scope::name`
 // strings (the HostPkg/pkg_fn! builder lane is [host fns](../reference/host-fns.md))
@@ -31,7 +31,7 @@ hosts.register::<_, (i32, i32), Opaque<Canvas>, _>(
 let world = rut_driver::Bundle::builder()
     .root("app")                    // the entry package's name
     .pkg(app)                       // the program pkg (source elided)
-    .pkg(gfx.clone())               // the host surface it mounts
+    .pkg(gfx.clone())               // the host-row pkg it mounts
     .build();
 hosts.verify_against(&world.expected_host_fns())?;
 
@@ -50,9 +50,11 @@ packed source zip through the one wire door,
 `rut_driver::Bundle::parse`
 ([the source zip](../reference/source-zip.md)).
 
-The declaration file (a *host package*) spells the surface in rut:
+The package's source spells the rows in rut — the same tree any
+package has:
 
 ```rut
+// gfx/src/mod.rut
 pub host fn newCanvas(w: i32, h: i32) -> opaque;
 pub host fn circle(h: opaque, x: f32, y: f32, r: f32) -> nil;
 ```
@@ -105,15 +107,11 @@ re-entrant call traps with `borrowed by host` instead of racing. Guards
 clear on return. This is sound forever because the heap never moves
 objects (see [memory](memory.md)).
 
-## Wrapping host state: host structs and wrapper structs
+## Wrapping host state: wrapper structs
 
-`host struct Name { fields }` is the host-linked record surface: fields
-only, all public by the crossing law, declared in a `.d.rut`. Methods
-stay separate `host fn` rows.
-
-For behavior over native state, `opaque` carries the handle and a rut
-struct wraps it — ordinary source the compiler can see and optimize
-around:
+`opaque` carries the native handle and a rut struct wraps it — the
+wrapper struct is the ONE native-record shape, ordinary source the
+compiler can see and optimize around:
 
 ```rut
 struct Canvas {
@@ -125,8 +123,8 @@ struct Canvas {
 }
 ```
 
-Every method is exactly one host call — the same crossing a magic host
-struct would have paid — but the wrapper can also carry body methods,
+Every method is exactly one host call — the same crossing any direct
+row would have paid — but the wrapper can also carry body methods,
 validation, and convenience the native side never needed to know about.
 The payoff for keeping the boundary this small: host resources die
 deterministically. When the wrapper's last reference goes, the handle's
@@ -136,15 +134,16 @@ collection.
 
 ## Host functions are rows, dispatched by slot
 
-Each declared row gets a stable slot id at compile time; calls compile
-to slot dispatch, so names are binding-time labels only — renaming a
-Rust-side binding target fails the join instead of silently rebinding.
-The surface grammar is small:
+Each declared row gets a stable slot at boot; calls compile to slot
+dispatch through the row's bodyless thunk, so names are binding-time
+labels only — renaming a Rust-side binding target fails the join
+instead of silently rebinding. The surface grammar is small:
 
 ```rut
 host fn name(params) -> T;        // concrete signature; no generics —
                                   // a generic has no shape to check
-host struct Name { fields };      // flat record of crossing fields
+host async fn name(params) -> T;  // the async twin — one closure binds
+                                  // the whole five-row family
 ```
 
 The engine's own surface does not sit outside that law: `builtin` is
@@ -156,8 +155,9 @@ the four structs (`StackTrace`, `Weak<T>`, `Future<T>`,
 `DisposalContext`) declares no field: the compiler synthesizes exactly
 one private `opaque` slot (field 0) into the compiled type and the
 descriptor its exports carry, and the engine mints the struct by its
-type name + slot 0. The crossing set is the host pkg's law, and a struct never
-crosses. Builtin's contracts are spellings on those source types — the
+type name + slot 0. The crossing set is the host row's law, and a
+struct never crosses. Builtin's contracts are spellings on those
+source types — the
 `[disposal]` marker and the intrinsic members — with no interface
 machinery behind them. Async rows (`pub host async fn`) are declared
 like any row and expand into a small row family the driving loop uses —
@@ -187,5 +187,4 @@ diagnostic instead of a runtime mystery.
 
 The full details live in the reference: [embedding and native
 modules](../reference/embedding.md), [the value boundary and
-borrows](../reference/value-boundary.md), and [host fns and
-declaration files](../reference/host-fns.md).
+borrows](../reference/value-boundary.md), and [host fns](../reference/host-fns.md).

@@ -4,10 +4,10 @@
 
 use std::collections::BTreeMap;
 
-use rut_ast::parser::{parse_with_recover, Mode};
+use rut_ast::parser::parse_with_recover;
 use rut_ast::{Ast, ItemRef, Linkage, Vis};
 
-use crate::session::{Mounted, MountedBody};
+use crate::session::Mounted;
 
 /// One collected declaration: the name, the visibility it was declared
 /// with, the kind, the fn async marker, and — for a `pub use`
@@ -47,8 +47,8 @@ pub(crate) enum DeclKind {
     /// row, unchanged). The leaf gates read it like any decl; law 5's
     /// walk follows its [`DeclRow::path`] to the DECLARING module
     Use,
-    /// a `host fn` surface row (a `type = "host"` pkg's `.d.rut`
-    /// files) — the leaf a qualified use validates against
+    /// a `host fn` row of any package's module tree — the leaf a
+    /// qualified use validates against
     HostFn,
 }
 
@@ -76,94 +76,47 @@ pub(crate) struct ModuleSet {
 /// fails to parse) — the caller folds each into its diagnostics. A
 /// pkg with no mod children collects to the root unit alone.
 ///
-/// The flavor rides the body: a source body speaks Impl and names
-/// `mod.rut`; a host body (`type = "host"`) speaks Decl over its
-/// retained surface text (`root_surface`) and names `mod.d.rut` — the
-/// same files the mount staged, re-parsed for their declaration
-/// rows (the host rows ride as [`DeclKind::HostFn`], so a qualified
-/// use validates against the path-carrying tree). A hand-built host
-/// body with no retained surface (`builtin`, a `.host(..)` mount)
-/// collects no root unit — its rows carry no mod tree to speak of.
+/// ONE flavor: every pkg is source. The root unit is the pkg's body
+/// text (`src/mod.rut`), each child its own parse — a `host fn` row
+/// rides as [`DeclKind::HostFn`], so a qualified use validates against
+/// the path-carrying tree.
 pub(crate) fn collect_module_set(spec: &str, pkg: &Mounted) -> (ModuleSet, Vec<String>) {
     let mut problems: Vec<String> = Vec::new();
     let mut set = ModuleSet::default();
-    // the flavor: a host body's tree speaks Decl and mounts
-    // `NAME/mod.d.rut`; everything else is the lib shape
-    let host = matches!(&pkg.body, MountedBody::Host { .. });
-    let (mode, child_file) = if host {
-        (Mode::Decl, crate::decl::DECL_CHILD_FILE)
-    } else {
-        (Mode::Impl, "mod.rut")
-    };
-    // the root unit: the body text (source bodies and host surfaces —
-    // a compiled root's children still collect below, the root's AST
-    // rides the binary)
-    let root_declares: BTreeMap<String, Vis> = match &pkg.body {
-        MountedBody::Source { text, is_decl } => {
-            let m = if *is_decl { Mode::Decl } else { Mode::Impl };
-            // the body stays mounted (the match borrows) — clone to move
-            let p = parse_with_recover(text.to_string(), m);
-            if !p.ast().is_clean() {
-                problems.extend(
-                    p.ast()
-                        .errors()
-                        .iter()
-                        .map(|d| format!("`{spec}` (mod.rut): {}", d.msg)),
-                );
-                BTreeMap::new()
-            } else {
-                let decls = decl_rows(p.ast());
-                let declared: BTreeMap<String, Vis> = decls
+    let child_file = "mod.rut";
+    // the root unit: the body text — every package's root module
+    let root_declares: BTreeMap<String, Vis> = {
+        // the body stays owned by the pkg (the field read borrows) —
+        // clone to move into the parse
+        let p = parse_with_recover(pkg.body.clone());
+        if !p.ast().is_clean() {
+            problems.extend(
+                p.ast()
+                    .errors()
                     .iter()
-                    .filter(|d| d.kind == DeclKind::Mod)
-                    .map(|d| (d.name.clone(), d.vis))
-                    .collect();
-                set.units.push(ModuleUnit {
-                    path: String::new(),
-                    decls,
-                });
-                declared
-            }
+                    .map(|d| format!("`{spec}` ({child_file}): {}", d.msg)),
+            );
+            BTreeMap::new()
+        } else {
+            let decls = decl_rows(p.ast());
+            let declared: BTreeMap<String, Vis> = decls
+                .iter()
+                .filter(|d| d.kind == DeclKind::Mod)
+                .map(|d| (d.name.clone(), d.vis))
+                .collect();
+            set.units.push(ModuleUnit {
+                path: String::new(),
+                decls,
+            });
+            declared
         }
-        MountedBody::Host {
-            root_surface: Some(text),
-            ..
-        } => {
-            // the surface stays mounted (the match borrows) — clone to move
-            let p = parse_with_recover(text.to_string(), Mode::Decl);
-            if !p.ast().is_clean() {
-                problems.extend(
-                    p.ast()
-                        .errors()
-                        .iter()
-                        .map(|d| format!("`{spec}` ({child_file}): {}", d.msg)),
-                );
-                BTreeMap::new()
-            } else {
-                let decls = decl_rows(p.ast());
-                // the rows are the parse's own (`pub host fn` leaves —
-                // a host surface carries no consts: the lane died with
-                // calc_host, and the lowering refuses a surface const)
-                let declared: BTreeMap<String, Vis> = decls
-                    .iter()
-                    .filter(|d| d.kind == DeclKind::Mod)
-                    .map(|d| (d.name.clone(), d.vis))
-                    .collect();
-                set.units.push(ModuleUnit {
-                    path: String::new(),
-                    decls,
-                });
-                declared
-            }
-        }
-        _ => BTreeMap::new(),
     };
     // the children, mod-path order — each its own module root
     let mut child_decls: BTreeMap<String, BTreeMap<String, Vis>> = BTreeMap::new();
     for (path, m) in &pkg.mods {
         // the child file's text stays mounted (the map borrows) — clone
         // to move into the child parse
-        let p = parse_with_recover(m.text.clone(), mode);
+        let p = parse_with_recover(m.text.clone());
         if !p.ast().is_clean() {
             problems.extend(
                 p.ast()
@@ -294,11 +247,11 @@ pub(crate) fn decl_rows(ast: &Ast) -> Vec<DeclRow> {
             continue;
         }
         let (name, vis, kind, is_async) = match it {
-            // a `host fn` surface row — the host tree's leaf decl: the
-            // declaring `pub` rides it, so a qualified use validates
-            // (`pub host fn` crosses, a bare `host fn` is private).
-            // The crossing row IS an FnNode — the LINKAGE keys the
-            // arm, never a node split; the guard rides FIRST
+            // a `host fn` row — any package's leaf decl: the declaring
+            // `pub` rides it, so a qualified use validates (`pub host
+            // fn` crosses, a bare `host fn` is private). The crossing
+            // row IS an FnNode — the LINKAGE keys the arm, never a
+            // node split; the guard rides FIRST
             ItemRef::Fn(h) if matches!(h.get(ast).linkage(), Linkage::Host) => {
                 let d = h.get(ast);
                 (d.name.ident, d.vis(), DeclKind::HostFn, d.is_async())

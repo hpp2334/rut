@@ -1373,6 +1373,19 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 );
                 return Some(Err(()));
             }
+            // a generic row's wire leads with one linked type id per
+            // declared type parameter — a VALUE cannot supply those
+            // (a call through a value prepends nothing; the thunk's
+            // argv would swallow the first argument into the type-id
+            // slot), so the generic refusal answers exactly like the
+            // local lane's (`fn_value_of_node`'s host arm)
+            if ef.type_params != 0 {
+                self.ctx.err(sp, format!(
+                    "`{}` is generic — call it (spelling the type arguments there); a bare fn path has none to give",
+                    self.ctx.name(name)
+                ));
+                return Some(Err(()));
+            }
             return Some(self.make_fn_value(ef.func, ef.params, ef.ret, sp));
         }
         // a used GENERIC fn has no monomorphic value — diagnose at the
@@ -1402,6 +1415,35 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         sp: rut_ast::lexer::span::Span,
     ) -> TcResult<TypeId> {
         let fd = fnode.get(self.ctx.ast).clone();
+        // the compile law: a host row used as a value mints the SAME
+        // thunk the call lane aims at — the bodyless `FuncCode`'s fid
+        // over the row's value signature (the same lowering
+        // `local_host_extern` spells for the call lane)
+        if fd.linkage() == rut_ast::Linkage::Host {
+            // a generic row's wire leads with one linked type id per
+            // declared type parameter — a VALUE cannot supply those
+            // (a call through a value prepends nothing), so the
+            // generic refusal answers exactly like the plain lane's
+            if !fd.generics.is_empty() {
+                self.ctx.err(sp, format!(
+                    "`{}` is generic — call it (spelling the type arguments there); a bare fn path has none to give",
+                    self.ctx.name(name)
+                ));
+                return Err(());
+            }
+            if fd.is_async() {
+                self.ctx.err(
+                    sp,
+                    format!(
+                        "`{}` is async — call it; async fns have no value in this build",
+                        self.ctx.name(name)
+                    ),
+                );
+                return Err(());
+            }
+            let ef = self.local_host_extern(name, fnode, sp)?;
+            return self.make_fn_value(ef.func, ef.params, ef.ret, sp);
+        }
         if fd.is_async() {
             self.ctx.err(
                 sp,

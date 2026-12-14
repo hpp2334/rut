@@ -64,7 +64,7 @@ fn packed_run(dir: &Path) -> Vec<String> {
     let sink = lines.clone();
     let compiled = rut_driver::Session::builder()
         .bundle(archive)
-        .host(rut_std::logger::pkg(move |m| {
+        .host(rut_std::ink::pkg(move |m| {
             sink.borrow_mut().push(m.to_string());
         }))
         .host(rut_std::strbuild::pkg())

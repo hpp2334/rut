@@ -32,7 +32,6 @@ pub use comments::CommentRun;
 pub use style::Style;
 
 use rut_ast::lexer::diag::Diag;
-use rut_ast::parser::Mode;
 
 /// Format one rut source.
 ///
@@ -45,8 +44,8 @@ use rut_ast::parser::Mode;
 /// at — `is_clean` is the gate, `ast.errors()` the full report (the
 /// recovering parse collects every diag, not just the first). The
 /// caller renders them (`rut fmt` labels the group with the real path).
-pub fn format(src: &str, mode: Mode, style: &Style) -> Result<String, Vec<Diag>> {
-    let doc = rut_ast::parser::parse_with_recover(src.to_string(), mode);
+pub fn format(src: &str, style: &Style) -> Result<String, Vec<Diag>> {
+    let doc = rut_ast::parser::parse_with_recover(src.to_string());
     let ast = doc.ast();
     if !ast.is_clean() {
         return Err(ast.errors().to_vec());
@@ -64,11 +63,11 @@ pub fn format(src: &str, mode: Mode, style: &Style) -> Result<String, Vec<Diag>>
 /// Format a source, preserving the caller's trailing newline convention:
 /// the printer always ends the output with exactly one `\n` unless the
 /// input was wholly empty.
-pub fn format_or_passthrough(src: &str, mode: Mode, style: &Style) -> String {
+pub fn format_or_passthrough(src: &str, style: &Style) -> String {
     if src.trim().is_empty() {
         return src.to_string();
     }
-    format(src, mode, style).unwrap_or_else(|ds| {
+    format(src, style).unwrap_or_else(|ds| {
         // the refusal path — the formatted text is the ORIGINAL (the
         // caller decides what to do with the diags); where the CLI
         // still needs a String this keeps the file untouched

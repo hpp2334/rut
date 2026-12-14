@@ -213,7 +213,6 @@ export interface DepRow {
 /** the parsed `rut.jsonc` */
 export interface DepTable {
   name: string | null;
-  entries: Array<{ path: string; mode: 'Decl' | 'Impl' }>;
   deps: DepRow[];
   dev_deps: DepRow[];
 }
@@ -387,7 +386,7 @@ export class RutLsp {
   /**
    * the READ-ONLY dep walk: one call, the whole walked world — each
    * root's `rut.lock` feeds the pin ledger, its `rut.jsonc` walks
-   * (entries, mod trees, path rows recursing, url rows mounting from
+   * (root modules, mod trees, path rows recursing, url rows mounting from
    * the global dep store when its meta vouches the pin). The answer
    * carries the refused url rows (`missing`); the mounted world lands
    * in the core's defs store, exactly like `indexFile`-indexed files.

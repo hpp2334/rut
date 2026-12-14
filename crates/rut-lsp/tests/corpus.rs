@@ -38,8 +38,7 @@ fn corpus() -> Vec<std::path::PathBuf> {
     out
 }
 
-/// analyze one corpus file at a uri spelling its mode (`.d.rut` →
-/// Decl — the filename convention the server itself rides)
+/// analyze one corpus file at its repo path — one grammar, every file
 fn analyze_corpus_file(s: &mut S, path: &std::path::Path, raw: &str) -> (String, Value) {
     let src = raw.replace("\r\n", "\n");
     let uri = format!("file:///corpus/{}", path.display());
@@ -69,8 +68,8 @@ fn corpus_classifies() {
             );
             prev_hi = t.hi;
         }
-        // symbols exist for every Impl file, selection ⊆ range
-        if !path.to_string_lossy().ends_with(".d.rut") {
+        // symbols exist for every corpus file, selection ⊆ range
+        {
             let syms = a["symbols"].as_array().unwrap();
             assert!(!syms.is_empty(), "{}: no document symbols", path.display());
             for x in syms {

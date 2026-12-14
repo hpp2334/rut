@@ -35,12 +35,12 @@ fn manifest_envelope_spells_the_dep_table() {
     // the unpinned refusal, never a guessed pin
     let out = take(pool.run_until(lsp.parse_manifest(PLUGIN_SHAPE.to_string())));
     assert_eq!(out["name"], "plugin");
-    // the body rides the src/mod.rut convention (the entry keys are repealed)
-    assert_eq!(
-        out["entries"],
-        serde_json::json!([{ "path": "src/mod.rut", "mode": "Impl" }]),
-        "the entry carries its mode: {}",
-        out["entries"]
+    // the envelope is exactly `{ name, deps, dev_deps }` — the
+    // entry keys are retired (the root module is `src/mod.rut`, the
+    // convention every lane reads)
+    assert!(
+        out.get("entries").is_none() && out.get("host").is_none(),
+        "no entry rows on the wire: {out}"
     );
     let rows = out["deps"].as_array().unwrap();
     let server = rows.iter().find(|r| r["name"] == "server").unwrap();
@@ -62,14 +62,20 @@ fn manifest_envelope_spells_the_dep_table() {
 }
 
 #[test]
-fn a_decl_entry_and_the_error_envelope() {
+fn the_retired_keys_and_the_error_envelope() {
     let (lsp, mut pool) = Lsp::spawn_native();
-    let src = r#"{ "name": "host", "type": "host", "entry": { "type": "./surface.d.rut" } }"#;
-    let out = take(pool.run_until(lsp.parse_manifest(src.to_string())));
-    assert_eq!(
-        out["entries"],
-        serde_json::json!([{ "path": "src/surface.d.rut", "mode": "Decl" }]),
-        "entry.type indexes in Decl mode"
+    let out =
+        take(pool.run_until(lsp.parse_manifest(r#"{ "name": "h", "type": "host" }"#.to_string())));
+    assert!(
+        out["error"].as_str().unwrap().contains("type: retired"),
+        "the package kind is gone — the key refuses loudly: {out}"
+    );
+    let out = take(pool.run_until(
+        lsp.parse_manifest(r#"{ "name": "h", "entry": { "type": "./s.rut" } }"#.to_string()),
+    ));
+    assert!(
+        out["error"].as_str().unwrap().contains("entry: retired"),
+        "the entry override is gone — the key refuses loudly: {out}"
     );
     // a malformed manifest is the error envelope — the host's hint
     let bad = take(pool.run_until(lsp.parse_manifest("{\"name\": six}".to_string())));

@@ -63,9 +63,9 @@ impl<'a> TyView<'a> {
     }
 
     /// the spelled linkage — `Plain` / `Host` / `Intrinsic`
-    /// (`host struct`; every boot primitive is intrinsic by law).
-    /// DERIVED from the modifier chain at read; the link-free kinds
-    /// answer `Plain` (the grammar spells no linkage on them)
+    /// (host rows are fns only; every boot primitive is intrinsic by
+    /// law). DERIVED from the modifier chain at read; the link-free
+    /// kinds answer `Plain` (the grammar spells no linkage on them)
     pub(crate) fn linkage(&self) -> Linkage {
         if self.h.is::<PrimitiveNode>() {
             return Linkage::Intrinsic;
@@ -111,10 +111,7 @@ impl<'a> TyView<'a> {
     /// the declared visibility — the completion/hover tier gate reads
     /// it (`pub(pkg)`/`pub(super)` are not `pub`). A primitive is the
     /// ambient boot vocabulary and answers `Vis::Pub` by kind (it takes
-    /// no visibility). THE VIS LAW, one accessor branch
-    /// ([`Linkage::forces_pub`]): a crossing decl — `Host` linkage —
-    /// answers `Vis::Pub` unless it spelled a narrower scope of its own;
-    /// the embedder's own contract is public by construction.
+    /// no visibility).
     pub(crate) fn vis(&self) -> Vis {
         if self.h.is::<PrimitiveNode>() {
             return Vis::Pub;
@@ -123,25 +120,14 @@ impl<'a> TyView<'a> {
         macro_rules! v {
             ($t:ty) => {
                 if let Some(d) = self.h.downcast::<$t>() {
-                    let d = d.get(ast);
-                    return match d.vis() {
-                        Vis::Self_ if d.linkage().forces_pub() => Vis::Pub,
-                        v => v,
-                    };
-                }
-            };
-        }
-        v!(StructNode);
-        macro_rules! pv {
-            ($t:ty) => {
-                if let Some(d) = self.h.downcast::<$t>() {
                     return d.get(ast).vis();
                 }
             };
         }
-        pv!(InterfaceNode);
-        pv!(EnumNode);
-        pv!(AliasNode);
+        v!(StructNode);
+        v!(InterfaceNode);
+        v!(EnumNode);
+        v!(AliasNode);
         unreachable!("a type view addresses a type decl node")
     }
 

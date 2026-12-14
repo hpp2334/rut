@@ -8,11 +8,11 @@ mod common;
 
 use common::parse;
 use rut_ast::lexer::span::Span;
-use rut_ast::parser::Mode;
+
 use rut_ast::{AnyHandle, ExprRef, ItemRef, MethodNode, StmtRef, TyRef, UseNode};
 
 fn let_init_of(src: &str) -> (rut_ast::Doc, ExprRef) {
-    let (doc, diags) = parse(src, Mode::Impl);
+    let (doc, diags) = parse(src);
     assert!(
         diags.is_empty(),
         "fixture must parse clean: {src:?} -> {diags:?}"
@@ -124,7 +124,7 @@ fn a_missing_member_is_a_partial_method_node_at_the_cursor() {
     // METHOD shape with an absent member, the span covers the partial
     // region, and one diag still reports the gap
     let src = "fn f(obj: C) -> i32 { let x = obj.; return 0; }\n";
-    let (doc, diags) = parse(src, Mode::Impl);
+    let (doc, diags) = parse(src);
     assert_eq!(diags.len(), 1, "the member gap is still one diag");
     assert!(diags[0].msg.contains("member name"), "{:?}", diags);
     let ast = doc.ast();
@@ -161,7 +161,7 @@ fn trailing_dot_rung(
     src: &str,
     recv_dot: &str,
 ) -> (rut_ast::Doc, Vec<rut_ast::lexer::diag::Diag>, u32) {
-    let (doc, diags) = parse(src, Mode::Impl);
+    let (doc, diags) = parse(src);
     let ast = doc.ast();
     let Some(ItemRef::Fn(h)) = ast.root().items(ast).first() else {
         panic!("fn expected")
@@ -277,7 +277,6 @@ fn a_same_line_member_parses_exactly_as_before_the_law() {
     // predicate compares the member to its DOT, never to the receiver
     let (doc, diags) = parse(
         "fn f(obj: C) -> i32 {\n    let a = obj.field;\n    let b = obj\n        .method();\n    return a;\n}\n",
-        Mode::Impl,
     );
     assert!(diags.is_empty(), "same-line members parse clean: {diags:?}");
     let ast = doc.ast();
@@ -314,10 +313,7 @@ fn a_same_line_member_parses_exactly_as_before_the_law() {
 #[test]
 fn the_tuple_index_rides_the_same_line_predicate() {
     // `.0` on its dot's line parses exactly as before the law …
-    let (doc, diags) = parse(
-        "fn f(t: (i32, i32)) -> i32 {\n    let a = t.0;\n    return a;\n}\n",
-        Mode::Impl,
-    );
+    let (doc, diags) = parse("fn f(t: (i32, i32)) -> i32 {\n    let a = t.0;\n    return a;\n}\n");
     assert!(diags.is_empty(), "{diags:?}");
     let ast = doc.ast();
     let stmts = &ast
@@ -369,7 +365,7 @@ fn the_tuple_index_rides_the_same_line_predicate() {
 #[test]
 fn an_unclosed_call_records_the_absent_rparen() {
     let src = "fn f(g: fn(i32) -> i32) -> i32 { let x = g(1; return 0; }\n";
-    let (doc, diags) = parse(src, Mode::Impl);
+    let (doc, diags) = parse(src);
     assert_eq!(diags.len(), 1, "the missing `)` is still one diag");
     let ast = doc.ast();
     for i in ast.root().items(ast) {
@@ -408,7 +404,7 @@ fn a_member_call_keeps_its_member_when_only_the_args_fail() {
     // `obj.m(` — the member parsed, the args never will: the partial
     // METHOD shape carries the member for the resolver doors
     let src = "fn f(obj: C) -> i32 { let x = obj.m(; return 0; }\n";
-    let (doc, diags) = parse(src, Mode::Impl);
+    let (doc, diags) = parse(src);
     assert!(!diags.is_empty(), "the arg gap is diagnosed");
     let ast = doc.ast();
     for i in ast.root().items(ast) {
@@ -435,7 +431,7 @@ fn a_member_call_keeps_its_member_when_only_the_args_fail() {
 fn an_unclosed_use_group_is_a_partial_use_node() {
     // `use p::` at the typing edge — the partial use keeps the path
     let src = "use p::;\nlet ok = 1;\n";
-    let (doc, diags) = parse(src, Mode::Impl);
+    let (doc, diags) = parse(src);
     assert!(!diags.is_empty(), "the leaf gap is diagnosed");
     let ast = doc.ast();
     let items = ast.root().items(ast);
@@ -461,7 +457,7 @@ fn an_unclosed_use_group_is_a_partial_use_node() {
 #[test]
 fn the_flat_and_braced_use_leaves_are_complete() {
     let parse_clean = |src: &str| {
-        let (doc, diags) = parse(src, Mode::Impl);
+        let (doc, diags) = parse(src);
         assert!(diags.is_empty(), "{src:?} -> {diags:?}");
         doc
     };
@@ -491,7 +487,7 @@ fn a_refused_star_leaf_is_a_partial_use() {
     // leaf, the node INCOMPLETE — and a real node sits at the star for
     // the cursor's walk (the consumer convention `node_at(pos - 1)`)
     let src = "use p::*;\n";
-    let (doc, diags) = parse(src, Mode::Impl);
+    let (doc, diags) = parse(src);
     assert_eq!(diags.len(), 1, "one diag: {diags:?}");
     let ast = doc.ast();
     let items = ast.root().items(ast);
@@ -512,7 +508,7 @@ fn a_refused_star_leaf_is_a_partial_use() {
     // inside a brace list the star is skipped and the group closes —
     // the node is COMPLETE
     for src in ["use p::{ * };\n", "use p::{ A, * };\n"] {
-        let (doc, diags) = parse(src, Mode::Impl);
+        let (doc, diags) = parse(src);
         assert_eq!(diags.len(), 1, "{src}: one diag: {diags:?}");
         let ast = doc.ast();
         let items = ast.root().items(ast);

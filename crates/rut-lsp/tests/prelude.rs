@@ -285,24 +285,22 @@ fn a_core_struct_member_answers_every_door_from_a_user_file() {
     );
 }
 
-/// a host mod-tree dep laid as the store lays it (the unpacked tree):
-/// a `type = "host"` manifest whose surface is a MOD TREE — the root
-/// `.d.rut` carries `pub mod net;`, the child rides `net/mod.d.rut`.
-/// The walk mounts the tree Decl-flavored; the rows complete, the
-/// surface type-checks, and F12 lands in the real child files.
+/// a host-row mod-tree dep laid as the store lays it (the unpacked
+/// tree): an ordinary pkg whose rows organize as a MOD TREE — the root
+/// `src/mod.rut` carries `pub mod net;` beside its own `pub host fn`
+/// row, the child rides `net/mod.rut`. The walk mounts the tree; the
+/// rows complete, the pkg type-checks, and F12 lands in the real
+/// child files.
 #[test]
 fn a_host_mod_tree_dep_mounts_through_the_walk() {
     let mut io = MemIo::default();
+    io.put("/ws/myhost/rut.jsonc", "{\n  \"name\": \"myhost\"\n}\n");
     io.put(
-        "/ws/myhost/rut.jsonc",
-        "{\n  \"name\": \"myhost\",\n  \"type\": \"host\"\n}\n",
-    );
-    io.put(
-        "/ws/myhost/src/mod.d.rut",
+        "/ws/myhost/src/mod.rut",
         "pub mod net;\npub host fn legacy_ping() -> bool;\n",
     );
     io.put(
-        "/ws/myhost/src/net/mod.d.rut",
+        "/ws/myhost/src/net/mod.rut",
         "pub host fn connect(url: str) -> opaque;\n",
     );
     io.put(
@@ -355,10 +353,10 @@ fn a_host_mod_tree_dep_mounts_through_the_walk() {
     let netdoc = "use myhost::net::{ connect };\nfn main() -> nil {\n}\n";
     let hits = s.def_in(entry, netdoc, "{ connect }", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
-    assert_eq!(hits[0]["uri"], "file:///ws/myhost/src/net/mod.d.rut");
+    assert_eq!(hits[0]["uri"], "file:///ws/myhost/src/net/mod.rut");
     let hits = s.def_in(entry, netdoc, "myhost::net", 1, 9);
     assert_eq!(hits.len(), 1, "{hits:?}");
-    assert_eq!(hits[0]["uri"], "file:///ws/myhost/src/mod.d.rut");
+    assert_eq!(hits[0]["uri"], "file:///ws/myhost/src/mod.rut");
     assert_target(
         "pub mod net;\npub host fn legacy_ping() -> bool;\n",
         &hits[0],

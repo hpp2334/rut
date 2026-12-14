@@ -5,14 +5,12 @@
 mod common;
 
 use common::parse;
-use rut_ast::parser::Mode;
-use rut_ast::{ItemRef, Vis};
 
-const IMPL: Mode = Mode::Impl;
+use rut_ast::{ItemRef, Vis};
 
 #[test]
 fn module_const_parses_to_its_own_item() {
-    let (doc, diags) = parse("const ANSWER: i32 = 42;\npub const NAME = \"rut\";\n", IMPL);
+    let (doc, diags) = parse("const ANSWER: i32 = 42;\npub const NAME = \"rut\";\n");
     assert!(diags.is_empty(), "clean parse: {diags:?}");
     let ast = doc.ast();
     let items = ast.root().items(ast);
@@ -36,7 +34,7 @@ fn module_const_parses_to_its_own_item() {
 
 #[test]
 fn module_scope_let_is_one_diagnostic_with_the_const_fix() {
-    let (doc, diags) = parse("let token = 1;\n", IMPL);
+    let (doc, diags) = parse("let token = 1;\n");
     assert_eq!(diags.len(), 1, "exactly one diagnostic: {diags:?}");
     assert!(
         diags[0]
@@ -56,7 +54,7 @@ fn module_scope_let_is_one_diagnostic_with_the_const_fix() {
 
 #[test]
 fn pub_module_scope_let_names_the_pub_const_spelling() {
-    let (doc, diags) = parse("pub let token = 1;\n", IMPL);
+    let (doc, diags) = parse("pub let token = 1;\n");
     assert_eq!(diags.len(), 1, "exactly one diagnostic: {diags:?}");
     assert!(
         diags[0].msg.contains("`pub const`"),
@@ -81,7 +79,7 @@ fn local_const_and_for_const_are_untouched() {
                \x20       print(t);\n\
                \x20   }\n\
                }\n";
-    let (doc, diags) = parse(src, IMPL);
+    let (doc, diags) = parse(src);
     assert!(diags.is_empty(), "clean parse: {diags:?}");
     assert!(doc.ast().is_clean());
 }

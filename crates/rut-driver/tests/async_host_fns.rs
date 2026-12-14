@@ -10,15 +10,13 @@
 // (`__start`/`__yield`/`__take`/`__cancel`).
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use rut_driver::Mode;
 use rut_driver::Pkg;
 use rut_vm::interp::{HostRegistry, Limits, Vm};
 use rut_vm::Completer;
 
-const INK_HOST_DECL: &str = include_str!("../../../rut/ink_host/src/ink_host.d.rut");
+const INK_SRC: &str = include_str!("../../../rut/ink/src/mod.rut");
 
 // The fixture surface: three async rows whose virtual behavior is
 // spelled in the argument — `key:ms` completes at +ms (`probe`),
@@ -121,25 +119,21 @@ fn program_of(pkgs: &[Pkg]) -> rut_driver::Bundle {
 /// The linked program over the same pkgs `setup` walks — the ABI pins
 /// read the compiled tables directly, the VM never boots.
 fn linked(src: &str) -> rut_ir::program::Program {
-    let ink_host = Pkg::host_surface("ink_host", INK_HOST_DECL, "ink_host.d.rut", BTreeMap::new())
-        .expect("the ink_host surface is valid")
-        .build();
-    let fixture = Pkg::host_surface("fixture", FIXTURE_DECL, "fixture.d.rut", BTreeMap::new())
-        .expect("the fixture surface is valid")
-        .build();
+    let ink = Pkg::builder("ink", INK_SRC).build();
+    let fixture = Pkg::builder("fixture", FIXTURE_DECL).build();
     let mut pkgs: Vec<Pkg> = rut_native::dir_pkgs(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
     )
     .expect("the async pair walks")
     .pkgs()
     .to_vec();
-    pkgs.push(ink_host);
+    pkgs.push(ink);
     pkgs.push(fixture);
     pkgs.push(
-        rut_driver::Pkg::builder("app", src, Mode::Impl)
+        rut_driver::Pkg::builder("app", src)
             .manifest(rut_driver::Manifest::lib(
                 "app",
-                &["fixture", "futures", "ink_host"],
+                &["fixture", "futures", "ink"],
             ))
             .build(),
     );
@@ -157,27 +151,23 @@ fn linked(src: &str) -> rut_ir::program::Program {
 }
 
 fn setup(src: &str) -> (Vm, Rc<RefCell<Vec<String>>>, Rc<Fixture>) {
-    let ink_host = Pkg::host_surface("ink_host", INK_HOST_DECL, "ink_host.d.rut", BTreeMap::new())
-        .expect("the ink_host surface is valid")
-        .build();
-    let fixture = Pkg::host_surface("fixture", FIXTURE_DECL, "fixture.d.rut", BTreeMap::new())
-        .expect("the fixture surface is valid")
-        .build();
+    let ink = Pkg::builder("ink", INK_SRC).build();
+    let fixture = Pkg::builder("fixture", FIXTURE_DECL).build();
     let mut pkgs: Vec<Pkg> = rut_native::dir_pkgs(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
     )
     .expect("the async pair walks")
     .pkgs()
     .to_vec();
-    pkgs.push(ink_host);
+    pkgs.push(ink);
     pkgs.push(fixture);
     // the root DECLARES its uses structurally (the async pair, the
-    // lowered ink_host + fixture surfaces)
+    // lowered ink + fixture rows)
     pkgs.push(
-        rut_driver::Pkg::builder("app", src, Mode::Impl)
+        rut_driver::Pkg::builder("app", src)
             .manifest(rut_driver::Manifest::lib(
                 "app",
-                &["fixture", "futures", "ink_host"],
+                &["fixture", "futures", "ink"],
             ))
             .build(),
     );
@@ -199,9 +189,9 @@ fn setup(src: &str) -> (Vm, Rc<RefCell<Vec<String>>>, Rc<Fixture>) {
     let mut hosts = HostRegistry::new();
     hosts.install_host_pkg(
         &ctx,
-        rut_std::logger::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
+        rut_std::ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
     );
-    hosts.install_host_pkg(&ctx, rut_std::async_host::pkg());
+    hosts.install_host_pkg(&ctx, rut_std::futures::pkg());
     let fx = Rc::new(Fixture::default());
     let fx2 = fx.clone();
     rut_vm::register_async!(hosts, "fixture::probe", (String,) -> String,
@@ -264,7 +254,7 @@ fn run_loop(vm: &mut Vm, fx: &Fixture, cap: usize) {
 #[test]
 fn await_orders_after_completion() {
     let src = r#"
-use ink_host::{ create_logger, logger_log };
+use ink::{ create_logger, logger_log };
 use futures::launch_future;
 use fixture::probe;
 
@@ -295,7 +285,7 @@ offer fn main() -> nil {
 #[test]
 fn two_awaits_run_concurrently_and_settle_by_deadline() {
     let src = r#"
-use ink_host::{ create_logger, logger_log };
+use ink::{ create_logger, logger_log };
 use futures::launch_future;
 use fixture::probe;
 
@@ -327,7 +317,7 @@ offer fn main() -> nil {
 #[test]
 fn a_launched_host_future_settles_without_an_awaiter() {
     let src = r#"
-use ink_host::create_logger;
+use ink::create_logger;
 use futures::launch_future;
 use fixture::probe;
 
@@ -352,7 +342,7 @@ offer fn main() -> nil {
 #[test]
 fn a_failed_completer_traps_with_its_message() {
     let src = r#"
-use ink_host::{ create_logger, logger_log };
+use ink::{ create_logger, logger_log };
 use futures::launch_future;
 use fixture::boom;
 
@@ -397,7 +387,7 @@ offer fn main() -> nil {
 #[test]
 fn aborting_the_victim_retires_it_and_discards_the_late_host_result() {
     let src = r#"
-use ink_host::{ create_logger, logger_log };
+use ink::{ create_logger, logger_log };
 use futures::{ launch_future, sleep, LaunchedFutureHandle };
 use fixture::hang;
 
@@ -466,7 +456,7 @@ offer fn main() -> nil {
 #[test]
 fn await_delivers_the_host_answer() {
     let src = r#"
-use ink_host::{ create_logger, logger_log };
+use ink::{ create_logger, logger_log };
 use futures::launch_future;
 use fixture::probe;
 
@@ -495,7 +485,7 @@ fn await_delivers_through_user_frames_and_type_checks() {
     // the rgh shape: a user async fn awaits another user async fn whose
     // body awaits the HOST row — the value crosses two answer lanes
     let src = r#"
-use ink_host::{ create_logger, logger_log };
+use ink::{ create_logger, logger_log };
 use futures::launch_future;
 use fixture::probe;
 
@@ -545,7 +535,7 @@ offer fn main() -> nil {
 
 #[test]
 fn the_host_yield_rows_take_the_state_cell_alone() {
-    // law 3: the four `async_host` rows cross one opaque argument —
+    // law 3: the four engine-future rows cross one opaque argument —
     // the state cell — and the sealing wrapper takes the frame alone
     let src = r#"
 use futures::launch_future;
@@ -602,19 +592,14 @@ fn a_worker_thread_completes_and_the_poll_lane_drives_it() {
     // session by hand instead of `setup`. Its start closure spawns
     // std::thread — `std::thread` lives in the EMBEDDER closure only;
     // rut-vm touches atomics + the Mutex slot.
-    let ink_host = Pkg::host_surface("ink_host", INK_HOST_DECL, "ink_host.d.rut", BTreeMap::new())
-        .expect("ink_host")
-        .build();
-    let fixture = Pkg::host_surface(
+    let ink = Pkg::builder("ink", INK_SRC).build();
+    let fixture = Pkg::builder(
         "fixture",
         &format!("{FIXTURE_DECL}pub host async fn wall(u: str) -> str;\n"),
-        "fixture.d.rut",
-        BTreeMap::new(),
     )
-    .expect("fixture")
     .build();
     let app = r#"
-use ink_host::{ create_logger, logger_log };
+use ink::{ create_logger, logger_log };
 use futures::launch_future;
 use fixture::wall;
 
@@ -635,16 +620,16 @@ offer fn main() -> nil {
     .expect("the async pair walks")
     .pkgs()
     .to_vec();
-    pkgs.push(ink_host);
+    pkgs.push(ink);
     pkgs.push(fixture);
     // the root declares its heads (the Q2-4a sweep's law — the uses
     // diagnostic (D5) fires for a hand root that names an undeclared
-    // mounted pkg): app rides the ink_host surface + the futures pair
+    // mounted pkg): app rides the ink rows + futures
     pkgs.push(
-        rut_driver::Pkg::builder("app", app, Mode::Impl)
+        rut_driver::Pkg::builder("app", app)
             .manifest(rut_driver::Manifest::lib(
                 "app",
-                &["ink_host", "futures", "async_host", "fixture"],
+                &["ink", "futures", "fixture"],
             ))
             .build(),
     );
@@ -666,9 +651,9 @@ offer fn main() -> nil {
     let mut hosts = HostRegistry::new();
     hosts.install_host_pkg(
         &ctx,
-        rut_std::logger::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
+        rut_std::ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
     );
-    hosts.install_host_pkg(&ctx, rut_std::async_host::pkg());
+    hosts.install_host_pkg(&ctx, rut_std::futures::pkg());
     let fx = Rc::new(Fixture::default());
     let fx2 = fx.clone();
     rut_vm::register_async!(hosts, "fixture::probe", (String,) -> String,
@@ -727,40 +712,31 @@ offer fn main() -> nil {
 // worktree check in this commit's body.)
 
 /// The threaded session the run-waits tests ride (the wall test's
-/// hand build, shared): ink_host + a ONE-row fixture surface (`slow`
+/// hand build, shared): ink + a ONE-row fixture pkg (`slow`
 /// — a real worker that sleeps ~100 ms of wall time before
 /// completing), the logger sink, and the same limits the fixture
 /// harness uses. The test calls `main`; the drive to idle is the
 /// protocol's own door ([`rut_vm::interp::Wait::Block`] — the CLI
 /// consumer's exact path).
 fn threaded_session(app: &str) -> (Vm, Rc<RefCell<Vec<String>>>) {
-    let ink_host = Pkg::host_surface("ink_host", INK_HOST_DECL, "ink_host.d.rut", BTreeMap::new())
-        .expect("ink_host")
-        .build();
-    let fixture = Pkg::host_surface(
-        "fixture",
-        "pub host async fn slow(u: str) -> str;\n",
-        "fixture.d.rut",
-        BTreeMap::new(),
-    )
-    .expect("fixture")
-    .build();
+    let ink = Pkg::builder("ink", INK_SRC).build();
+    let fixture = Pkg::builder("fixture", "pub host async fn slow(u: str) -> str;\n").build();
     let mut pkgs: Vec<Pkg> = rut_native::dir_pkgs(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
     )
     .expect("the async pair walks")
     .pkgs()
     .to_vec();
-    pkgs.push(ink_host);
+    pkgs.push(ink);
     pkgs.push(fixture);
     // the root declares its heads (the D5 law — a hand root that names
-    // an undeclared mounted pkg refuses); `async_host` rides with the
+    // an undeclared mounted pkg refuses); futures rides with the
     // futures pair
     pkgs.push(
-        rut_driver::Pkg::builder("app", app, Mode::Impl)
+        rut_driver::Pkg::builder("app", app)
             .manifest(rut_driver::Manifest::lib(
                 "app",
-                &["ink_host", "futures", "async_host", "fixture"],
+                &["ink", "futures", "fixture"],
             ))
             .build(),
     );
@@ -782,9 +758,9 @@ fn threaded_session(app: &str) -> (Vm, Rc<RefCell<Vec<String>>>) {
     let mut hosts = HostRegistry::new();
     hosts.install_host_pkg(
         &ctx,
-        rut_std::logger::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
+        rut_std::ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
     );
-    hosts.install_host_pkg(&ctx, rut_std::async_host::pkg());
+    hosts.install_host_pkg(&ctx, rut_std::futures::pkg());
     // the delayed row: a REAL worker thread sleeps ~100 ms of wall
     // time, then completes — long enough that the pre-lane burnout
     // loop (no park) could never catch it
@@ -820,7 +796,7 @@ fn threaded_session(app: &str) -> (Vm, Rc<RefCell<Vec<String>>>) {
 #[test]
 fn the_run_waits_for_a_delayed_worker_and_reports_idle() {
     let app = r#"
-use ink_host::{ create_logger, logger_log };
+use ink::{ create_logger, logger_log };
 use futures::launch_future;
 use fixture::slow;
 
@@ -856,7 +832,7 @@ offer fn main() -> nil {
 #[test]
 fn a_derived_launch_settles_before_idle() {
     let app = r#"
-use ink_host::{ create_logger, logger_log };
+use ink::{ create_logger, logger_log };
 use futures::launch_future;
 use fixture::slow;
 

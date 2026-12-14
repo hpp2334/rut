@@ -204,9 +204,8 @@ async function main() {
     let symbols = 0;
     for (const file of files) {
         const src = fs.readFileSync(file, 'utf8');
-        // the absolute path AS the uri — the .d.rut suffix survives, so the
-        // module's mode_of picks Decl for host surfaces (& co.); a mode
-        // mistake here would light them up as diagnostics.
+        // the absolute path AS the uri — one grammar, every file; a
+        // parse mistake here would light the corpus up as diagnostics.
         const uri = `file://${file}`;
         const a = await rut.analyze(uri, src);
         if (a.diags.length !== 0) {
@@ -218,13 +217,11 @@ async function main() {
         if (!(a.tokens.data && a.tokens.data.length > 0)) {
             bad.push(`${path.relative(REPO, file)}: empty token stream`);
         }
-        if (!path.basename(file).endsWith('.d.rut')) {
-            // Impl-mode files yield document symbols (corpus_classifies' law)
-            if (!a.symbols.length) {
-                bad.push(`${path.relative(REPO, file)}: no document symbols`);
-            }
-            symbols += a.symbols.length;
+        // every corpus file yields document symbols (corpus_classifies' law)
+        if (!a.symbols.length) {
+            bad.push(`${path.relative(REPO, file)}: no document symbols`);
         }
+        symbols += a.symbols.length;
     }
 
     // ---- the fixture: a current-grammar sample, analyzed clean ----
@@ -428,37 +425,10 @@ async function main() {
         for (const [name, { url, sha256 }] of Object.entries(stdPins)) {
             const dir = `.rut/deps/${name}@${sha256.slice(0, 16)}`;
             files.set(`${dir}/meta.json`, JSON.stringify({ name, url, sha256, format_version: 2 }));
-            if (name === 'ink') {
-                // the unpack law: ink's zip carries its host dep as an
-                // embedded group under the extracted tree, and ink's own
-                // manifest points its path row into it — the fixture
-                // mirrors the shape (the group's bytes are the repo's
-                // own ink_host sources, what the zip packs)
-                files.set(
-                    `${dir}/unpack/rut.jsonc`,
-                    JSON.stringify({
-                        name: 'ink',
-                        deps: { ink_host: { path: 'deps/ink_host' } },
-                    }),
-                );
-                files.set(
-                    `${dir}/unpack/deps/ink_host/rut.jsonc`,
-                    JSON.stringify({
-                        name: 'ink_host',
-                        type: 'host',
-                        entry: { type: './ink_host.d.rut' },
-                    }),
-                );
-                files.set(
-                    `${dir}/unpack/deps/ink_host/src/ink_host.d.rut`,
-                    fs.readFileSync(
-                        path.join(REPO, 'rut', 'ink_host', 'src', 'ink_host.d.rut'),
-                        'utf8',
-                    ),
-                );
-            } else {
-                files.set(`${dir}/unpack/rut.jsonc`, JSON.stringify({ name }));
-            }
+            // the unpack law: one package kind — the unpacked tree is a
+            // manifest + the `src/` module tree, the host rows riding
+            // the pkg's own source (the repo's merged ink root)
+            files.set(`${dir}/unpack/rut.jsonc`, JSON.stringify({ name }));
             files.set(
                 `${dir}/unpack/src/mod.rut`,
                 fs.readFileSync(path.join(REPO, 'rut', name, 'src', 'mod.rut'), 'utf8'),
@@ -1797,14 +1767,11 @@ async function main() {
         const manifest = fs.readFileSync(manifestPath, 'utf8');
         const table = await dep.parseManifest(manifest);
         assert.strictEqual(table.name, 'plugin', `manifest name: ${JSON.stringify(table)}`);
-        // the body rides the src/mod.rut convention (the entry keys are
-        // repealed — the root module is a file under the `src/` shell,
-        // never a manifest key)
-        assert.deepStrictEqual(
-            table.entries,
-            [{ path: 'src/mod.rut', mode: 'Impl' }],
-            `entry modes: ${JSON.stringify(table.entries)}`,
-        );
+        // the envelope is exactly `{ name, deps, dev_deps }` — the entry
+        // keys are retired (the root module is `src/mod.rut`, a file
+        // under the `src/` shell, never a manifest key)
+        assert.strictEqual('entries' in table, false, `no entries row: ${JSON.stringify(table)}`);
+        assert.strictEqual('host' in table, false, `no host flag: ${JSON.stringify(table)}`);
         const row = (name) => table.deps.find((r) => r.name === name);
         assert.deepStrictEqual(
             row('server'),
@@ -1866,14 +1833,16 @@ async function main() {
         assert.strictEqual('peer_deps' in table, false, 'the envelope carries no peer_deps row');
         smokes++;
 
-        // entry.type indexes in Decl mode (the envelope spells the variant)
-        const hostManifest =
-            '{ "name": "host", "type": "host", "entry": { "type": "./surface.d.rut" } }';
+        // the package kind is GONE: the retired keys refuse loudly (the
+        // strict-keys law's retirement messages)
+        const hostManifest = '{ "name": "host", "type": "host" }';
         const host = await dep.parseManifest(hostManifest);
-        assert.deepStrictEqual(
-            host.entries,
-            [{ path: 'src/surface.d.rut', mode: 'Decl' }],
-            `decl entry: ${JSON.stringify(host.entries)}`,
+        assert.ok(host.error?.includes('type: retired'), `type refuses: ${JSON.stringify(host)}`);
+        const entryManifest = '{ "name": "host", "entry": { "type": "./surface.rut" } }';
+        const entryOut = await dep.parseManifest(entryManifest);
+        assert.ok(
+            entryOut.error?.includes('entry: retired'),
+            `entry refuses: ${JSON.stringify(entryOut)}`,
         );
         // a malformed manifest is the ERROR envelope — the host's hint
         // (named `manifestErr`, NOT `bad` — that name is the lane's
@@ -2857,8 +2826,7 @@ async function main() {
         const manifestPath = path.join(REPO, 'examples', '03-plugin', 'plugin', 'rut.jsonc');
         const table = await core.parseManifest(fs.readFileSync(manifestPath, 'utf8'));
         assert.ok(!table.error, `manifest parse: ${JSON.stringify(table)}`);
-        eqKeys(table, ['name', 'entries', 'deps', 'dev_deps'], 'dep table');
-        eqKeys(table.entries[0], ['path', 'mode'], 'entry source');
+        eqKeys(table, ['name', 'deps', 'dev_deps'], 'dep table');
         eqKeys(table.deps[0], ['name', 'source'], 'dep row');
         eqKeys(
             table.deps.find((r) => r.source.kind === 'path').source,

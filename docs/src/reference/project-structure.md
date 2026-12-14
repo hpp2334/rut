@@ -1,17 +1,17 @@
 # Project structure and rut.jsonc
 
 One directory is one module; its `rut.jsonc` names the exact package it
-answers to and how to reach its surface. The body is a **file module
+answers to. The body is a **file module
 tree** under the package's `src/` shell: the root module is
 `src/mod.rut`, and `mod NAME;` declarations in it mount child modules
 (`src/NAME/mod.rut` beside the declaring file, or the single-file
 `NAME.rut` next to it) — recursively, so the whole module tree lives
-under `src/`, and only the module tree does: the manifest, `rut.lock`,
-and `rut.scopes` stay at the package root. The shell is law, not
+under `src/`, and only the module tree does: the manifest and
+`rut.lock` stay at the package root. The shell is law, not
 convention — a `.rut` outside `src/` refuses at the pack door and in
-the source-zip grammar alike ([Module bundles](bundles.md)). The manifest is
+the source-zip grammar alike ([source packages and the source zip](source-zip.md)). The manifest is
 what makes the directory **the runnable unit**: `rut run <dir>` (or its
-packed artifact — the source `.zip` or the compiled `.rutbundle`) is
+packed artifact — the source `.zip`) is
 the only run lane — a loose `.rut` file is not
 a program ([the rut CLI](cli.md)). This page is the manifest grammar,
 the resolution laws, and where everything lives in the toolchain tree.
@@ -19,30 +19,14 @@ the resolution laws, and where everything lives in the toolchain tree.
 ## The manifest
 
 ```jsonc
-// rut/greet/rut.jsonc — a body package (the body is src/mod.rut)
+// rut/greet/rut.jsonc — a package: the body is src/mod.rut
 {
   "name": "greet"
 }
 
-// rut/strbuild_host/rut.jsonc — a pure declaration surface (a host pkg);
-// the spelled surface resolves under src/ (the file is src/strbuild_host.d.rut)
-{
-  "name": "strbuild_host",
-  "type": "host",
-  "entry": { "type": "./strbuild_host.d.rut" }
-}
-
-// the same surface, the default-root spelling: src/mod.d.rut IS the
-// root — entry.type is optional on a host pkg (http_host's shape)
-{
-  "name": "http_host",
-  "type": "host"
-}
-
 // a consumer (an app directory): a `path` row for a sibling package
-// of your own, url rows for the toolchain's packages (source zips;
-// a `.rutbundle` url names the compiled wire) — the pins live
-// in the app's rut.lock (`rut install` writes it)
+// of your own, url rows for the toolchain's packages (source zips) —
+// the pins live in the app's rut.lock (`rut install` writes it)
 {
   "name": "app",
 
@@ -58,31 +42,31 @@ The keys, all of them:
 
 | key | meaning |
 |---|---|
-| `name` | the package's use-path name: bare `[a-zA-Z0-9_]+` only. A scoped or quoted spelling is a manifest error. |
-| `entry.type` | the declaration surface: one `.d.rut` file — the ONLY entry key left. OPTIONAL on a host pkg: when absent, `src/mod.d.rut` is the root surface (lib parity with a body's `src/mod.rut`), and when spelled it wins — the path resolves under `src/`. Neither present is the loud no-entry error naming both spellings. On a lib pkg it is documentation surface (a surface-only dev state mounts as a declaration unit; `host fn` text there is refused) |
-| `type` | the declared kind: `type = "host"` for a **host pkg** — a pure declaration surface whose `host fn`s the embedder binds at load ([Host fns and declaration files](host-fns.md)); the surface organizes as a module tree of `mod.d.rut` files under `src/`, rooted at the default root or the spelled `entry.type` ([below](#host-surface-trees)); `type = "lib"` (or absent) is the ordinary source package. The kind is never inferred — an `entry.type`-only manifest with no kind and no `src/mod.rut` is an error naming both fixes |
-| `deps` | the transitively mounted dependencies — and the declaration table: a pkg may `use` exactly the heads its manifest names (`deps` ∪ `builtin`, plus `dev-deps` at the program root), so a head riding someone else's `deps` is mounted but not nameable ([Nameability](dependency-kinds.md#nameability)). One source per descriptor: `pkg = { path = "..." }` (relative to this manifest) or `pkg = { url = "https://…" }` (a remote artifact — a `.zip` source archive or a `.rutbundle` compiled bundle; the extension is the kind) — never both, never neither. Url rows carry **no pin**: the `sha256` key is retired from the grammar, and the pins live in the walk root's `rut.lock` beside this manifest — `rut install` writes it and every load verifies against it ([Dependency kinds](dependency-kinds.md), [The rut CLI](cli.md)). `optional` is rejected here. |
+| `name` | the package's use-path name: bare `[a-zA-Z0-9_]+` only. A scoped or quoted spelling is a manifest error. It is also the host rows' registration scope — the embedding Rust opens its bindings under this one name ([Host fns](host-fns.md)) |
+| `deps` | the transitively mounted dependencies — and the declaration table: a pkg may `use` exactly the heads its manifest names (`deps` ∪ `builtin`, plus `dev-deps` at the program root), so a head riding someone else's `deps` is mounted but not nameable ([Nameability](dependency-kinds.md#nameability)). One source per descriptor: `pkg = { path = "..." }` (relative to this manifest) or `pkg = { url = "https://…" }` (a remote source zip) — never both, never neither. Url rows carry **no pin**: the `sha256` key is retired from the grammar, and the pins live in the walk root's `rut.lock` beside this manifest — `rut install` writes it and every load verifies against it ([Dependency kinds](dependency-kinds.md), [The rut CLI](cli.md)). `optional` is rejected here. |
 | `dev-deps` | mounted only while building/testing this pkg itself — never in a consumer's world. Descriptors are **`path`-only**: a dev row is directory-time metadata for the declarer's own build, nothing to fetch ([Dependency kinds](dependency-kinds.md)) |
 | `style` | formatter knobs: `indent_width` (1–8, default 4), `max_width` (≥ 20, default 100). Schema-free at the manifest layer — unknown keys ride; malformed values are formatter errors, never compile errors. Resolution: the nearest ancestor manifest of the formatted file; no manifest → defaults. |
+| `builtin` | the engine capabilities' participation contract: `builtin: { reflect: true }` is the one spelling today — it lets THIS pkg `use builtin::reflect::..` (default false; the declaration does not travel — a consumer spells its own) |
 
 The bundle wire pair `format`/`format_version` is **legal-optional**
-on the ONE grammar — every lane: `rut pack --mode bin` stamps the
-pair into the packed manifest at the pack door, the bundle reader
+on the ONE grammar — every lane: `rut pack` stamps the
+pair into the packed manifest at the pack door, the source-zip reader
 gates on it, and a directory manifest carrying it is unusual but
-harmless and legal. Two keys are **retired** and refuse loudly —
+harmless and legal. Five keys are **retired** and refuse loudly —
 everywhere, nothing grandfathered — each error naming the fix:
-`consts` (a host surface declares `pub host fn` rows only — constants
-live in a lib module, as ordinary module consts; see [Host fns and
-declaration files](host-fns.md)), and `namespace` (module paths and `pub use`
-re-exports are the spellings).
+`type` (*"there is one package kind; a `host fn` row rides any
+package's module tree"*), `entry` (*"the root module is `src/mod.rut`
+under the package, declared by `mod NAME;`"*),
+`consts` (constants live beside the rows as ordinary module consts; see
+[Host fns](host-fns.md)), `namespace` (module paths and `pub use`
+re-exports are the spellings), and `host_scope`
+(the registration scope is the package name).
 
 The **grammar is strict at the top level**: the keys above are all of
 them, and any other top-level key refuses naming the key — `manifest:
 unknown key 'whatever'`. There is no forward-compat lane: a typo is a
 manifest error, never a silent ignore, and the retired keys refuse the
-same way (`peer-deps` and `inline` are unknown keys now); `host_scope`
-keeps its dedicated retirement refusal — the registration scope is
-the package name.
+same way (`peer-deps` and `inline` are unknown keys now).
 
 The **body keys are repealed**: `entry.lib` and `entry.libs` refuse
 loudly — on every lane, the packed manifest included — each error
@@ -169,51 +153,28 @@ package are qualified positions (`layout::Column`, `widget::mk(3)` —
 the `::` spelling); `use` statements stay the only cross-package door
 (`use tur_kit::layout::{ Column }`).
 
-### Host surface trees
+### Host rows in the tree
 
-A `type = "host"` package has no body — but its `.d.rut` surface
-organizes as the same kind of tree. The **root surface** follows the
-same discovery law a body's `src/mod.rut` does: `src/mod.d.rut` is the
-default root (lib parity), and a spelled `entry.type` still wins,
-resolved under `src/` — `strbuild_host.d.rut`, `net/mod.d.rut` and every other
-flat host pkg keep their custom root names, moved under the shell.
-Neither present is the loud no-entry
-error naming both spellings. `mod NAME;` in the surface file mounts
-`NAME/mod.d.rut` **beside the declaring file** — or the single-file
-`NAME.rut` when there is no such directory — recursively and
-cycle-guarded, exactly like a body tree with `mod.d.rut` as the module
-file (both spellings present is the loud ambiguity):
+A `host fn` row is a declaration like any other, so it rides the same
+tree: a root row sits in `src/mod.rut`, and the rows of a sub-module
+sit in that module's file. The registration naming follows the module
+path — a row under `net/` registers as `pkg::net::name` (async
+families ride the qualified name too — `pkg::net::send__start` et
+al), while the root's own rows keep the flat `pkg::name` shape.
+Consumers spell the tree in their uses (`use http::net::{ send }`),
+and the embedding Rust registers the bodies scope-relatively
+(`"net::send"` under `HostPkg::new("http")` — [embedding and native
+modules](embedding.md)). The `pub` on both the `mod` edge and the
+host row is what a consumer's `use` crosses:
 
 ```
-http_host/
-├── rut.jsonc           # type = "host" — no entry keys: src/mod.d.rut IS the root
+myhost/
+├── rut.jsonc           # { "name": "myhost" }
 └── src/
-    ├── mod.d.rut       # the root surface: pub mod net;  pub mod stream;
-    ├── net/
-    │   └── mod.d.rut   # http_host::net — the request lane + readbacks
-    └── stream/
-        └── mod.d.rut   # http_host::stream — the body lanes
+    ├── mod.rut         # the root: pub mod net;  + a flat row
+    └── net/
+        └── mod.rut     # myhost::net — the tree's rows
 ```
-
-The tree is **declaration-lawed like everything else**: a declared
-child with no `NAME/mod.d.rut` beside it (the whole tree under `src/`)
-is a loud error naming the
-declaring file, a `src/mod.rut` beside a host manifest still refuses (the
-pkg is a pure surface — the message points at `mod.d.rut`), and the
-`pub` on both the `mod` edge and the `host fn` row is what a
-consumer's `use` crosses.
-
-What the tree changes is the **registration naming**: a row under
-`net/` registers as `pkg::net::name` (async families ride the
-qualified name too — `pkg::net::send__start` et al), while the root's
-own rows keep the flat `pkg::name` shape. Consumers spell the tree in
-their uses (`use http_host::net::{ send }`), and the embedding Rust
-registers the bodies scope-relatively (`"net::send"` under
-`HostPkg::new("http_host")` — [embedding and native
-modules](embedding.md)). Packing rides the same additive envelope a
-body tree uses: the tree travels as `rut.mods` source rows inside the
-bundle, and a FLAT host pkg packs byte-identically (no rows entry) —
-[module bundles](bundles.md).
 
 ## The toolchain tree
 
@@ -223,12 +184,11 @@ rut/
 │   ├── rut-ast/          # the frontend: src/lexer/ (spans, tokens,
 │   │                     #   the lexer, diagnostics, the splice), the
 │   │                     #   flat arena AST + dumper, and the frame
-│   │                     #   machine (src/parser: Mode::Impl
-│   │                     #   | Mode::Decl)
+│   │                     #   machine (src/parser — one grammar)
 │   ├── rut-compiler/     # the compiler: check/ (resolve, typecheck,
 │   │                     #   monomorphize) + lir/ (bodies, peephole,
 │   │                     #   SROA, async lowering), then link (the
-│   │                     #   terminal pass); the dep graph, mods, decl
+│   │                     #   terminal pass); the dep graph, mods, host
 │   ├── rut-ir/           # the IR: sym, types, ops, binary,
 │   │                     #   async_frame, id — what a program IS
 │   ├── rut-vm/           # heap, interpreter, verifier, driving loop
@@ -236,7 +196,7 @@ rut/
 │   ├── rut-driver/       # the run chain: Bundle, Session, Compiled; bundles, pack, the store
 │   ├── rut-native/       # the host half: Disk, MemDepot, HttpRemote, dir_pkgs, rut_home
 │   ├── rut-fmt/          # the formatter
-│   ├── rut-std/          # host bodies: log, strbuild, http, async
+│   ├── rut-std/          # host bodies: ink, strbuild, http, futures
 │   ├── rut-wasm/         # the wasm ABI (compile/run envelope)
 │   ├── rut-lsp/          # the language core: the queries + the sealed
 │   │                     #   `doc` module (classifier, Document); the
@@ -283,9 +243,12 @@ demand:
 | package | shape |
 |---|---|
 | `builtin` | the language's engine surface — the intrinsic primitives (the float math members on `f32`/`f64` included), the four intrinsic structs, the intrinsic fns, and the constants, written in rut as `intrinsic` declarations the compiler lowers; auto-mounted into every compilation unit, and reserved against user packages |
-| `ink_host`, `async_host`, `bench_cross` | host pkgs — flat `.d.rut` surfaces; bodies live in `rut-std` |
-| `http_host` | host pkg, the surface-tree pilot — the default `src/mod.d.rut` root over the std HTTP rows, `net/` + `stream/` mods ([project structure](#host-surface-trees)); bodies in `rut-std` |
-| `ink`, `http`, `strbuild`, `futures` | rut structs over host rows (published compiled — methods cross on the exports' inherent rows) |
+| `ink` | the logger — its two `pub host fn` rows and the `Logger` wrapper struct in one package; bodies in `rut-std` (`ink::pkg`) |
+| `strbuild` | the string builder — the five rows beside the `StringBuilder` struct; bodies in `rut-std` |
+| `futures` | the launcher rows (`__launch`/`__abort`/`__sleep`/…) beside the typed surface (`launch_future`, `sleep`); bodies in `rut-std` |
+| `http` | the std HTTP lanes — the rows in the pkg's own `net/` + `stream/` mods, the `HttpClient` face over them; bodies in `rut-std` |
+| `bench-cross` | the crossing-tax benchmark rows (host rows, bodies in `rut-std`) |
+| `myhost` | the mod-tree pilot — an ordinary pkg whose rows organize under `net/` ([above](#host-rows-in-the-tree)) |
 | `flow` | the push pipeline (`Flow<E>`; its `ArrFlow` wrapper over the builtin `[T]` — a set is `map<K, nil>`) |
 | `json` | the serde pkg — owns the wrapper families over `[T]` and the primitive `map<K, V>`, plain `deps` ([Dependency kinds](dependency-kinds.md)) |
 | `sse` | the pure-rut event-stream pkg (over `http` + `futures`) — `EventSource` reconnects + `SseParser` |

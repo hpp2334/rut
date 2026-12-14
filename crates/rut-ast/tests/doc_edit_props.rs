@@ -16,7 +16,7 @@
 
 use rut_ast::lexer::lexer::canonical;
 use rut_ast::lexer::source::Edit;
-use rut_ast::parser::Mode;
+
 use rut_ast::{AstPrinter, Doc};
 
 // ── the deterministic PRNG (no rand dep — xorshift64) ──
@@ -163,8 +163,8 @@ fn chain_at(doc: &Doc, pos: u32) -> Vec<(&'static str, (u32, u32))> {
     out
 }
 
-fn assert_edit_cold(file: &str, seq: usize, step: usize, doc: &Doc, new: &str, mode: Mode) {
-    let cold = Doc::parse(mode, new.to_string());
+fn assert_edit_cold(file: &str, seq: usize, step: usize, doc: &Doc, new: &str) {
+    let cold = Doc::parse(new.to_string());
     // tokens ≡ cold lex (the Eof rides the whole-span window)
     let dt = doc.tokens_in(doc.span());
     let ct = cold.tokens_in(cold.span());
@@ -223,9 +223,9 @@ fn assert_edit_cold(file: &str, seq: usize, step: usize, doc: &Doc, new: &str, m
     assert_eq!(doc.line_of(len), cold.line_of(len));
 }
 
-fn assert_sequence(file: &str, seq: usize, text0: &str, seed: u64, steps: usize, mode: Mode) {
+fn assert_sequence(file: &str, seq: usize, text0: &str, seed: u64, steps: usize) {
     let norm = canonical(text0).into_owned();
-    let mut doc = Doc::parse(mode, norm.clone());
+    let mut doc = Doc::parse(norm.clone());
     let mut old = norm;
     let mut rng = Rng::new(seed ^ (seq as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15));
     for step in 0..steps {
@@ -237,7 +237,7 @@ fn assert_sequence(file: &str, seq: usize, text0: &str, seed: u64, steps: usize,
             new,
             "{file} seq {seq} step {step}: lost the text"
         );
-        assert_edit_cold(file, seq, step, &doc, &new, mode);
+        assert_edit_cold(file, seq, step, &doc, &new);
         old = new;
     }
 }
@@ -269,14 +269,6 @@ fn corpus() -> Vec<std::path::PathBuf> {
     out
 }
 
-fn mode_of(path: &std::path::Path) -> Mode {
-    if path.to_string_lossy().ends_with(".d.rut") {
-        Mode::Decl
-    } else {
-        Mode::Impl
-    }
-}
-
 #[test]
 fn edited_docs_equal_cold_parses_over_the_corpus() {
     // law 5: equal bytes under two names give equal seeds
@@ -293,10 +285,9 @@ fn edited_docs_equal_cold_parses_over_the_corpus() {
         }
         let seed = seed_of(raw.as_bytes());
         let steps = if raw.len() > 16 * 1024 { 2 } else { 6 };
-        let mode = mode_of(f);
         for seq in 0..16 {
             let file = f.to_string_lossy().into_owned();
-            assert_sequence(&file, seq, &raw, seed, steps, mode);
+            assert_sequence(&file, seq, &raw, seed, steps);
             steps_total += steps;
         }
     }
@@ -331,15 +322,15 @@ let broken = "unterminated
 let tail = 1;
 "###;
     for seq in 0..3 {
-        assert_sequence("STRESS", seq, STRESS, 0x5eed + seq as u64, 6, Mode::Impl);
+        assert_sequence("STRESS", seq, STRESS, 0x5eed + seq as u64, 6);
     }
     // the fence residue answers through the edit: an unterminated
     // string keeps its residue reachable
-    let mut doc = Doc::parse(Mode::Impl, STRESS.to_string());
+    let mut doc = Doc::parse(STRESS.to_string());
     let old = doc.text(doc.span()).to_string();
     let new = old.replace("let nums = [0xFF,", "let nums2 = [0xFF,");
     doc.edit(Edit::between(&old, &new));
-    let cold = Doc::parse(Mode::Impl, new);
+    let cold = Doc::parse(new);
     assert_eq!(
         AstPrinter::json_of(doc.ast()),
         AstPrinter::json_of(cold.ast()),

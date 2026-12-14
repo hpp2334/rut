@@ -1,30 +1,19 @@
-//! The manifest grammar — a module manifest (`name`, `type`, +
-//! `entry`) or a consumer manifest (`deps`, `dev-deps`), or both,
-//! parsed into [`Manifest`].
+//! The manifest grammar — a package manifest (`name`, plus the
+//! optional `deps`/`dev-deps`/`style`/`builtin` tables), parsed into
+//! [`Manifest`].
 //!
 //! **One directory is one module.** Its manifest names the exact
-//! package it answers to and how to reach its surface:
+//! package it answers to:
 //!
 //! ```json
-//! {
-//!   "name": "calc",
-//!   "type": "host",
-//!   "entry": { "type": "./calc.d.rut" }
-//! }
+//! { "name": "calc" }
 //! ```
 //!
-//! (`entry.type` is the surface — the ONLY entry key left. On a host
-//! pkg it is OPTIONAL: `mod.d.rut` beside the manifest is the
-//! auto-discovered default root, lib-parity with a body's `mod.rut`,
-//! and a spelled `entry.type` still wins. The body is `mod.rut` beside
-//! the manifest, the package's root module; its `mod` declarations
-//! mount the child tree. The repealed `entry.lib` / `entry.libs` keys
-//! refuse loudly everywhere, naming the fix — no lane grandfathered.)
-//!
-//! The declared kind: `"type": "lib"` (the default) is the ordinary
-//! source package; `"type": "host"` is a pure declaration surface the
-//! embedding Rust binds at run time — a host pkg SPELLS itself, the
-//! kind is never inferred.
+//! The root module is `src/mod.rut` under the package — there is no
+//! `type` key, no `entry` key, no `.d.rut` surface: ONE package kind,
+//! and any module of any package may declare `host fn` rows beside
+//! ordinary source. The retired `type` and `entry` keys refuse loudly
+//! at the walk, naming the law (no silent ignore, no compat lane).
 //!
 //! A consumer mounts modules by exact name → directory:
 //!
@@ -70,8 +59,8 @@
 //! malformed file's error keeps the parser's own wording under a
 //! `line N:` prefix that names the ORIGINAL file's line. Everything
 //! above the syntax is PATH-TARGETED — a value-law error names the
-//! key's path (`deps.gen: unknown key 'feats'`, `entry: expected a
-//! string for 'lib'`), never a line. The old `_`-prefixed prose lane
+//! key's path (`deps.gen: unknown key 'feats'`), never a line. The old
+//! `_`-prefixed prose lane
 //! (`"_comment"`) RETIRED with the JSONC cutover — an `_`-key refuses
 //! loudly naming the fix; and duplicate keys are last-wins (standard
 //! JSON semantics — the grammar adds no machinery).
@@ -98,16 +87,17 @@ use walk::{syntax_error, underscore_refused, walk_top_lane};
 // the manifest DATA — one home in the pure compiler; the grammar's
 // siblings (walk, descriptor, expect) import these through `super::`,
 // and the crate's `bundle::…` spellings re-export through here
-pub use rut_compiler::manifest::{valid_spec, Builtin, Entry, Manifest, ManifestError, PkgType};
+pub use rut_compiler::manifest::{valid_spec, Builtin, Manifest, ManifestError};
 
 /// Parse the manifest: **JSONC** syntax (comments + trailing commas,
 /// stripped by `jsonc::strip` before the parser sees them — the
 /// positions never move), then standard JSON (`serde_json`), then this
-/// format's value laws — top-level `name`, `type` (the declared kind),
-/// the `entry` object, and the dep objects `deps` / `dev-deps` whose
-/// values are descriptor objects. Unknown top-level keys refuse loudly
-/// naming the key. Syntax errors keep the `line N:` prefix (the
-/// ORIGINAL file's line); value laws are path-targeted.
+/// format's value laws — top-level `name` and the dep objects `deps` /
+/// `dev-deps` whose values are descriptor objects. Unknown top-level
+/// keys refuse loudly naming the key (the retired `type`/`entry` keys
+/// keep their dedicated retirement refusals). Syntax errors keep the
+/// `line N:` prefix (the ORIGINAL file's line); value laws are
+/// path-targeted.
 pub fn parse_manifest(text: &str) -> Result<Manifest, ManifestError> {
     parse_manifest_lane(text, false)
 }
@@ -133,17 +123,13 @@ fn parse_manifest_lane(text: &str, engine_own: bool) -> Result<Manifest, Manifes
         return Err(ManifestError("manifest: expected a JSON object".into()));
     };
     let mut m = Manifest::default();
-    // was `type` spelled? (the no-inference law keys on it: an absent
-    // kind with an `entry.type`-only pkg is the ambiguity)
-    let mut declared_type = false;
     for (key, value) in root {
         if key.starts_with('_') {
             // the retired prose lane — loud, never a silent ignore
             return Err(underscore_refused_top(key));
         }
-        walk_top_lane(key, value, &mut declared_type, &mut m)?;
+        walk_top_lane(key, value, &mut m)?;
     }
-    m.type_declared = declared_type;
     // THE RESERVED NAME: `builtin` names the language's engine package.
     // It rides every world by law; a user manifest cannot name it or
     // declare a dep under it (first-mount-wins would otherwise let a
@@ -173,34 +159,6 @@ fn parse_manifest_lane(text: &str, engine_own: bool) -> Result<Manifest, Manifes
             )));
         }
     }
-    // The declared kind's rules. Host-pkg-ness is DECLARED (`type =
-    // "host"`), never inferred: a host pkg is pure surface, so deps of
-    // any kind are refused. (The body refusal is the mount doors' law
-    // — they probe `mod.rut`/`mod.d.rut`; the repealed entry keys
-    // already refuse at the walk, so a manifest cannot spell a body.)
-    if m.pkg_type == PkgType::Host {
-        // deps of any kind — name the table AND the row (D4 style):
-        // a host pkg is pure surface; the wrapper lib declares the
-        // dep, never the host pkg
-        for (table, rows) in [("deps", &m.deps), ("dev-deps", &m.dev_deps)] {
-            if let Some(spec) = rows.keys().next() {
-                return Err(ManifestError(format!(
-                    "`{spec}` appears in `[{table}]` of a `type = \"host\"` pkg — \
-                     a host pkg is pure surface; the wrapper lib declares the dep, \
-                     never the host pkg"
-                )));
-            }
-        }
-        // `entry.type` is OPTIONAL on a host pkg: `mod.d.rut`
-        // beside the manifest is the default root (lib parity with
-        // a body's `mod.rut`). The manifest cannot see files, so
-        // the BOTH-missing refusal is the mount doors' law — they
-        // probe `mod.d.rut` and name both spellings.
-    }
-    // the no-inference law: the manifest cannot see `mod.rut` (a
-    // file), so an `entry.type`-only pkg with no declared kind is the
-    // ambiguity — the MOUNT DOORS refuse it, naming both fixes (the
-    // manifest text alone cannot see the file)
     Ok(m)
 }
 

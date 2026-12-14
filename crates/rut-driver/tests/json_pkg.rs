@@ -26,7 +26,7 @@ const LIGHT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/jsonlight")
 
 fn vm_at(dir: &str) -> Vm {
     let loaded = common::load(Path::new(dir), &empty()).expect("mount");
-    // json's writer rides the strbuild pkg — its `strbuild_host` rows
+    // json's writer rides the strbuild pkg — its `strbuild` rows
     // are in this closure's declared set, so the bodies install
     // through the same chain; the walker's `core_host` reflect rows
     // are the engine's own seeded pkg (never a registry entry)
@@ -38,7 +38,7 @@ fn vm_at(dir: &str) -> Vm {
             rut_driver::Bundle::builder().root(loaded.pkg_name()),
             |b, p| b.pkg(p),
         )
-        .pkg(rut_native::tree_pkg("strbuild_host").expect("the toolchain tree's rut/strbuild_host"))
+        .pkg(rut_native::tree_pkg("strbuild").expect("the toolchain tree's rut/strbuild"))
         .build();
     let compiled = rut_driver::Session::builder()
         .bundle(program)

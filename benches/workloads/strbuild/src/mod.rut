@@ -55,7 +55,7 @@ fn frags() -> [str] {
     let letters = "abcde";
     let k: i32 = 0;
     for (let c of letters) {
-        let b = StringBuilder();
+        let b = StringBuilder::new();
         let letter = f"{c}";
         let n = 2 * k + 1;
         for (let j = 0; j < n; j += 1) {
@@ -152,5 +152,5 @@ offer fn main() -> nil {
         total = total.wrapping_mul(31 as i64).wrapping_add(s);
     }
     let final_c = total.wrapping_mul(31 as i64).wrapping_add(reps as i64);
-    Logger("app").info(f"CHECKSUM {final_c}");
+    Logger::new("app").info(f"CHECKSUM {final_c}");
 }

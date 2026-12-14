@@ -81,12 +81,12 @@ driving and the audit over the same `Future` surface, so the producer
 never knows which launcher started it:
 
 ```rut
-use async_host::{ __abort, __launch };
+use futures::{ __abort, __launch };
 
 fn launch_custom(f: Future<nil>, log: ?AuditLog) -> CustomLaunched {
     __launch(opaque(f));
     log.note_launch();
-    return CustomLaunched { fut: f, log: log, alive: true };
+    return CustomLaunched { task: f, log: log, alive: true };
 }
 ```
 

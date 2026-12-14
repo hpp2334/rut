@@ -22,23 +22,12 @@ use rut_ir::IdentId;
 pub enum Linkage {
     /// no linkage modifier spelled — the ordinary form
     Plain,
-    /// `host` — the embedding host package's row
+    /// `host` — a bodiless signature row the embedding Rust binds
+    /// under the package-name scope
     Host,
     /// `intrinsic` — the engine implements the declaration (legal only
     /// in the engine package; it keeps the spelled `pub`/private dial)
     Intrinsic,
-}
-
-impl Linkage {
-    /// THE VIS LAW — one accessor branch: a crossing decl (`Host`
-    /// linkage) is the embedder's own contract, public by construction
-    /// — `Vis::Pub` unless it spelled a narrower scope of its own. The
-    /// type views and the member views derive through this one
-    /// statement; a `Plain`/`Intrinsic` decl keeps its spelled (or
-    /// module-private default) vis.
-    pub fn forces_pub(self) -> bool {
-        matches!(self, Linkage::Host)
-    }
 }
 
 /// the spelled linkage — the item accessors' shared derivation
@@ -84,9 +73,8 @@ impl StructNode {
     pub fn vis(&self) -> Vis {
         item_vis(&self.modifiers)
     }
-    /// the spelled linkage — `Plain` / `Host` / `Intrinsic` (a
-    /// `host struct` is the declaration-file record spelling; an
-    /// `intrinsic struct` is the engine's hidden-layout type)
+    /// the spelled linkage — `Plain` / `Intrinsic` (an `intrinsic
+    /// struct` is the engine's hidden-layout type)
     pub fn linkage(&self) -> Linkage {
         item_linkage(&self.modifiers)
     }
@@ -225,7 +213,7 @@ pub struct MethodDeclNode {
     pub bounds: Vec<(IdentId, TyRef)>,
     pub params: Vec<crate::ast::item::ParamRef>,
     pub ret: Option<TyRef>,
-    /// `None` in interfaces / surface structs / diagnosed bodiless forms
+    /// `None` in interfaces / intrinsic members / bodiless signatures
     pub body: Option<Handle<BlockNode>>,
     pub doc: DocData,
 }

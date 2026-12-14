@@ -7,7 +7,6 @@
 //! statement governs which names the call site sees.
 
 use rut_compiler::GraphOutput;
-use rut_driver::Mode;
 
 /// The shapes library: the interface AND both satisfying types live
 /// here (each type's inherent impl carries `area`).
@@ -55,7 +54,7 @@ fn graph(modules: &[(&str, &str)]) -> GraphOutput {
             .filter(|s| *s != *spec)
             .collect();
         program = program.pkg(
-            rut_driver::Pkg::builder(spec, src, Mode::Impl)
+            rut_driver::Pkg::builder(spec, src)
                 .manifest(rut_driver::Manifest::lib(spec, &heads))
                 .build(),
         );
@@ -83,7 +82,7 @@ fn linked(modules: &[(&str, &str)]) -> rut_driver::Compiled {
             .filter(|s| *s != *spec)
             .collect();
         program = program.pkg(
-            rut_driver::Pkg::builder(spec, src, Mode::Impl)
+            rut_driver::Pkg::builder(spec, src)
                 .manifest(rut_driver::Manifest::lib(spec, &heads))
                 .build(),
         );

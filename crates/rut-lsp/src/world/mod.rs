@@ -35,7 +35,7 @@ pub(crate) use decls::{decls_of, DeclMap};
 
 use std::collections::HashMap;
 
-use crate::doc::{mode_of, Document, Mode};
+use crate::doc::Document;
 
 /// a rooted path, lexically normalized — `.` dropped, `..` collapsed
 /// segment by segment (a path dep's origins carry the joined `..` —
@@ -95,7 +95,6 @@ pub(crate) struct Stamp {
     pub src_path: Option<String>, // an embedded source's true store path (the prelude)
     pub module: Option<String>, // the manifest name a `use` path spells
     pub mod_path: Option<String>, // `""` is the package root; `None` is not a package file
-    pub mode: Mode,     // always derived: the lane's word, else `mode_of(origin)`
 }
 
 impl Stamp {
@@ -107,13 +106,11 @@ impl Stamp {
             src_path: None,
             module: None,
             mod_path: None,
-            mode: mode_of(uri),
         }
     }
 
     /// the host's workspace push (`index_file` unstamped, `index_mod_at`
-    /// at a package's mod path); the parse mode is the uri's filename
-    /// convention — the same authority the manifest rows follow
+    /// at a package's mod path)
     pub(crate) fn workspace(uri: &str, pkg: Option<&str>, mod_path: Option<&str>) -> Stamp {
         Stamp {
             lane: Lane::Workspace,
@@ -121,13 +118,11 @@ impl Stamp {
             src_path: None,
             module: pkg.map(str::to_string),
             mod_path: mod_path.map(str::to_string),
-            mode: mode_of(uri),
         }
     }
 
     /// a mounted dep file — the flat shape (`mod_path` `None`) or one
-    /// file module of a mod-carrying pkg; the mode is the uri's
-    /// filename convention
+    /// file module of a mod-carrying pkg
     pub(crate) fn dep(name: &str, uri: &str, mod_path: Option<&str>) -> Stamp {
         Stamp {
             lane: Lane::Dep,
@@ -135,7 +130,6 @@ impl Stamp {
             src_path: None,
             module: Some(name.to_string()),
             mod_path: mod_path.map(str::to_string),
-            mode: mode_of(uri),
         }
     }
 }
@@ -150,8 +144,8 @@ pub(crate) struct File {
     /// the document — the pipeline owner (text, tokens, tree) the
     /// views join over
     pub doc: Document,
-    /// the per-file stamp — lane/origin/module/mod_path/mode, ONE
-    /// record built at the mount site
+    /// the per-file stamp — lane/origin/module/mod_path, ONE record
+    /// built at the mount site
     pub stamp: Stamp,
     /// an open file's buffer is the truth
     pub open: bool,
@@ -163,7 +157,7 @@ impl File {
     /// parse mounted source into a world file — closed (a loader's
     /// lane laid it down; the buffer opens later)
     pub(crate) fn from_src(stamp: Stamp, src: String) -> File {
-        let doc = Document::parse(stamp.mode, src);
+        let doc = Document::parse(src);
         let decls = decls_of(&doc);
         File {
             doc,

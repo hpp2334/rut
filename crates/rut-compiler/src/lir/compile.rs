@@ -127,8 +127,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return super::asyncfn::compile_async_fn(ctx, inst, fid);
         }
         let (params, ret, generics, body, fn_name) = match found {
-            // Fn bodies are always blocks — a bodiless signature (the
-            // crossing rows, Decl mode) is not queued
+            // Fn bodies are always blocks — a bodiless signature (an
+            // intrinsic row; a host row never queues — its thunk is
+            // the unit lay's `HostThunk` inst) is not queued
             FoundDecl::Fn(fh) => {
                 let f = fh.get(ctx.ast);
                 let Some(b) = f.body else {

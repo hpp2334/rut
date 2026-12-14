@@ -18,7 +18,6 @@ use std::collections::BTreeMap;
 
 use rut_ast::Vis;
 use rut_compiler::ModSource;
-use rut_driver::Mode;
 
 fn mod_source(path: &str, vis: Vis, text: &str) -> rut_compiler::ModSource {
     mod_file_source(path, vis, text, "mod.rut")
@@ -28,7 +27,7 @@ fn mod_source(path: &str, vis: Vis, text: &str) -> rut_compiler::ModSource {
 /// diagnostics spell that physical name. The directory form records
 /// the lane's root-relative path (`<path>/mod.rut`).
 fn mod_file_source(path: &str, vis: Vis, text: &str, file: &str) -> rut_compiler::ModSource {
-    let record = if file == "mod.rut" || file == "mod.d.rut" {
+    let record = if file == "mod.rut" {
         if path.is_empty() {
             file.to_string()
         } else {
@@ -124,8 +123,8 @@ impl PkgComp {
     /// Freeze into the program value's open record.
     fn freeze(self) -> rut_driver::Pkg {
         let name = self.name.expect("pkg name");
-        let mut b = rut_driver::Pkg::builder(&name, &self.src.unwrap_or_default(), Mode::Impl)
-            .children(self.mods);
+        let mut b =
+            rut_driver::Pkg::builder(&name, &self.src.unwrap_or_default()).children(self.mods);
         if let Some(m) = self.manifest {
             b = b.manifest(m);
         }
@@ -745,16 +744,16 @@ pub struct Boxed { pub v: i64; }
 
 #[test]
 fn a_host_dep_keeps_the_d_rut_spelling() {
-    // the DEP lanes keep their flavor: a host surface's walk misses
-    // name `mod.d.rut` — the file that exists
+    // the DEP lanes keep their flavor: a host-row pkg's walk misses
+    // name `mod.rut` — the file that exists
     let root = "pub mod net;\npub host fn legacy_ping() -> bool;\n";
     let mut children = BTreeMap::new();
     children.insert(
         "net".to_string(),
         mod_source("net", Vis::Pub, "pub host fn connect(url: str) -> i64;\n"),
     );
-    let host = rut_driver::Pkg::host_surface("myhost", root, "myhost.d.rut", children)
-        .expect("lowers")
+    let host = rut_driver::Pkg::builder("myhost", root)
+        .children(children)
         .build();
     let app = source_pkg(
         "app",
@@ -768,8 +767,8 @@ fn a_host_dep_keeps_the_d_rut_spelling() {
     assert!(
         g.diags[0]
             .msg
-            .contains("`nope` is not a module of `myhost` — no `mod nope;` under mod.d.rut"),
-        "the miss names the Decl flavor's file — the file that exists: {}",
+            .contains("`nope` is not a module of `myhost` — no `mod nope;` under mod.rut"),
+        "the miss names the file the mount laid down: {}",
         g.diags[0].msg
     );
 }

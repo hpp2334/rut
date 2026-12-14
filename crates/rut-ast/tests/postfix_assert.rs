@@ -7,12 +7,12 @@
 mod common;
 
 use common::{first_fn_body, parse};
-use rut_ast::parser::Mode;
+
 use rut_ast::{BinOp, ExprRef, StmtRef, UnOp};
 
 /// the fn's first statement's initializer expression
 fn init_of(src: &str) -> (rut_ast::Doc, ExprRef) {
-    let (doc, diags) = parse(src, Mode::Impl);
+    let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     match first_fn_body(ast).get(ast).stmts[0] {
@@ -82,7 +82,7 @@ fn assert_chains_into_the_postfix_loop() {
     assert!(matches!(ih.get(ast).recv, ExprRef::Assert(_)));
 
     // `t![0] = v;` — the assert rides the assign CHAIN HEAD
-    let (doc, diags) = parse("fn f() -> nil { let v = 0; t![0] = v; }", Mode::Impl);
+    let (doc, diags) = parse("fn f() -> nil { let v = 0; t![0] = v; }");
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let s = first_fn_body(ast).get(ast).stmts[1];
@@ -172,7 +172,7 @@ fn assert_absorbs_into_postfix_children_bare() {
     ];
     for (kind, child) in cells {
         let src = format!("fn f() -> nil {{ let v = {child}!; }}");
-        let (doc, diags) = parse(&src, Mode::Impl);
+        let (doc, diags) = parse(&src);
         let ast = doc.ast();
         assert!(
             diags.is_empty(),

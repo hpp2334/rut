@@ -1,9 +1,9 @@
-// http_host/net/mod.d.rut — the tree's REQUEST lane: `http_send` and
-// the response readbacks. The rows here register path-qualified
-// (`http_host::net::http_send` and family; the sync readbacks
-// `http_host::net::http_status` et al) — the embedder spells them
-// scope-relative (`"net::http_send"`), `rut/http` imports them
-// qualified (`use http_host::net::{ .. }`).
+// http/net/mod.rut — the tree's REQUEST lane: `http_send` and the
+// response readbacks. The rows register path-qualified
+// (`http::net::http_send` and family; the sync readbacks
+// `http::net::http_status` et al) — the embedder spells them
+// scope-relative (`"net::http_send"`), the pkg's root imports them
+// (`use net::{ .. }`).
 //
 // The handles: `http_send` answers the RESPONSE handle (opaque) — the
 // send resolves at HEADERS, the response body stays UNREAD (true
@@ -17,9 +17,9 @@
 // (a mid-read wire death is DATA: `http_stream_next` answers nil,
 // `http_body` the short drain, the readback names it — never a trap).
 //
-// The crossings: `c` is the client handle (the rut/http `HttpClient`
-// face carries it; the lanes own their client state, so it passes
-// through untouched); `method` is the canonical verb str
+// The crossings: `c` is the client handle (the `HttpClient` face
+// carries it; the lanes own their client state, so it passes through
+// untouched); `method` is the canonical verb str
 // ("GET"/"POST"/"PUT"/"PATCH"/"DELETE"); `headers` is "\n"-joined
 // `Name: value` lines ("" = none); request `body` bytes with empty =
 // none (the empty-vs-none merge at the crossing is disclosed).

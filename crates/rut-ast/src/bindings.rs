@@ -102,8 +102,8 @@ pub(crate) fn compute(doc: &crate::Doc) -> Vec<Binding> {
         match item {
             ItemRef::Fn(h) => {
                 let d: &FnNode = h.get(ast);
-                // a bodiless signature (Decl mode / the crossing rows)
-                // binds nothing — no body, no scope
+                // a bodiless signature (the `;` rows / the crossing
+                // rows) binds nothing — no body, no scope
                 if let Some(b) = d.body {
                     let scope = cx.scope_of(b.span(ast));
                     cx.push_params(&d.params, scope);

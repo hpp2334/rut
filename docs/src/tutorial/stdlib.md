@@ -441,7 +441,8 @@ started with 3 items
 
 `Logger` is a plain rut struct over a host-provided handle; the
 embedder chooses the sink (the `rut` CLI prints to stdout). The same
-pattern — declare a host surface in a `.d.rut`, wrap it in a rut struct —
+pattern — declare host rows in a package's source, wrap the `opaque`
+handle in a rut struct —
 is how *any* embedder package reaches rut code; see
 [embedding and native modules](../reference/embedding.md).
 

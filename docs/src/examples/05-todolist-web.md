@@ -93,10 +93,10 @@ commits are visible across kinds).
 
 ### The ten crossings
 
-`web.d.rut` (flat at the example root, registered by hand in both
-lanes) declares the whole host surface. Elements cross as `opaque`
-handles; everything else is strings, ints, and bools — no app names,
-no data shipping, no callbacks ([the host
+The example-local `web` package — `web/src/mod.rut`, registered by
+hand in both lanes — declares the whole host surface. Elements cross
+as `opaque` handles; everything else is strings, ints, and bools — no
+app names, no data shipping, no callbacks ([the host
 boundary](../core-concepts/host-boundary.md)):
 
 ```rut

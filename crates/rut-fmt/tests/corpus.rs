@@ -9,7 +9,7 @@
 mod common;
 
 use common::span_free;
-use rut_ast::parser::{parse_with_recover, Mode};
+use rut_ast::parser::parse_with_recover;
 use rut_ast::ItemRef;
 
 fn corpus() -> Vec<std::path::PathBuf> {
@@ -38,14 +38,6 @@ fn corpus() -> Vec<std::path::PathBuf> {
     out
 }
 
-fn mode_of(f: &std::path::Path) -> Mode {
-    if f.file_name().unwrap().to_str().unwrap().ends_with(".d.rut") {
-        Mode::Decl
-    } else {
-        Mode::Impl
-    }
-}
-
 #[test]
 fn corpus_formats_reparse_clean_and_are_idempotent() {
     let files = corpus();
@@ -57,9 +49,8 @@ fn corpus_formats_reparse_clean_and_are_idempotent() {
     let mut failures = Vec::new();
     for f in &files {
         let src = std::fs::read_to_string(f).unwrap();
-        let mode = mode_of(f);
         // the parser's own gate first — the formatter's input law
-        let base = parse_with_recover(src.clone(), mode);
+        let base = parse_with_recover(src.clone());
         if !base.ast().is_clean() {
             failures.push(format!(
                 "{}: does not parse at base ({} diags)",
@@ -68,7 +59,7 @@ fn corpus_formats_reparse_clean_and_are_idempotent() {
             ));
             continue;
         }
-        let out = match rut_fmt::format(&src, mode, &rut_fmt::Style::default()) {
+        let out = match rut_fmt::format(&src, &rut_fmt::Style::default()) {
             Ok(o) => o,
             Err(ds) => {
                 failures.push(format!(
@@ -79,7 +70,7 @@ fn corpus_formats_reparse_clean_and_are_idempotent() {
                 continue;
             }
         };
-        let reparsed = parse_with_recover(out.clone(), mode);
+        let reparsed = parse_with_recover(out.clone());
         if !reparsed.ast().is_clean() {
             failures.push(format!(
                 "{}: FORMATTED text does not reparse: {}",
@@ -88,7 +79,7 @@ fn corpus_formats_reparse_clean_and_are_idempotent() {
             ));
             continue;
         }
-        let out2 = match rut_fmt::format(&out, mode, &rut_fmt::Style::default()) {
+        let out2 = match rut_fmt::format(&out, &rut_fmt::Style::default()) {
             Ok(o) => o,
             Err(ds) => {
                 failures.push(format!(
@@ -125,13 +116,12 @@ fn corpus_dump_trees_match_through_format() {
     let mut failures = Vec::new();
     for f in &files {
         let src = std::fs::read_to_string(f).unwrap();
-        let mode = mode_of(f);
-        let p1 = parse_with_recover(src.clone(), mode);
+        let p1 = parse_with_recover(src.clone());
         let want = span_free(&rut_ast::AstPrinter::text_of(p1.ast(), p1.text(p1.span())));
-        let Ok(out) = rut_fmt::format(&src, mode, &rut_fmt::Style::default()) else {
+        let Ok(out) = rut_fmt::format(&src, &rut_fmt::Style::default()) else {
             continue; // covered by the other test's message
         };
-        let p2 = parse_with_recover(out.clone(), mode);
+        let p2 = parse_with_recover(out.clone());
         let got = span_free(&rut_ast::AstPrinter::text_of(p2.ast(), p2.text(p2.span())));
         if got != want {
             // find the first differing line for a readable failure
@@ -178,13 +168,13 @@ struct Circle {
     pub fn area(self) -> f64 { return self.r * 3.0; }
 }
 ";
-    let p = parse_with_recover(src.to_string(), Mode::Impl);
+    let p = parse_with_recover(src.to_string());
     assert!(
         p.ast().is_clean(),
         "the fixture must parse clean: {:?}",
         p.ast().errors()
     );
-    let out = rut_fmt::format(src, Mode::Impl, &rut_fmt::Style::default()).expect("fmt accepts it");
+    let out = rut_fmt::format(src, &rut_fmt::Style::default()).expect("fmt accepts it");
     assert!(
         out.contains("pub interface Shape {"),
         "vis prefix as spelled: {out}"
@@ -195,14 +185,13 @@ struct Circle {
         "the body method prints in the type body: {out}"
     );
     assert!(!out.contains("impl "), "no impl spelling anywhere: {out}");
-    let q = parse_with_recover(out.clone(), Mode::Impl);
+    let q = parse_with_recover(out.clone());
     assert!(
         q.ast().is_clean(),
         "the formatted text must reparse clean: {:?}",
         q.ast().errors()
     );
-    let out2 =
-        rut_fmt::format(&out, Mode::Impl, &rut_fmt::Style::default()).expect("fmt(fmt) accepts it");
+    let out2 = rut_fmt::format(&out, &rut_fmt::Style::default()).expect("fmt(fmt) accepts it");
     assert_eq!(out2, out, "formatting must be idempotent");
 }
 
@@ -213,14 +202,12 @@ struct Circle {
 fn one_field_body_prints_fields_then_methods() {
     let with_body =
         "struct Meters {\n    inner: f64;\n    pub fn get(self) -> f64 { return self.inner; }\n}\n";
-    let out =
-        rut_fmt::format(with_body, Mode::Impl, &rut_fmt::Style::default()).expect("fmt accepts it");
+    let out = rut_fmt::format(with_body, &rut_fmt::Style::default()).expect("fmt accepts it");
     assert!(out.contains("struct Meters {"), "{out}");
     assert!(out.contains("inner: f64;"), "{out}");
     assert!(out.contains("pub fn get(self) -> f64"), "{out}");
     let bare = "struct JsonI64 { inner: i64; }\n";
-    let out =
-        rut_fmt::format(bare, Mode::Impl, &rut_fmt::Style::default()).expect("fmt accepts it");
+    let out = rut_fmt::format(bare, &rut_fmt::Style::default()).expect("fmt accepts it");
     assert!(out.contains("struct JsonI64 {"), "{out}");
     assert!(out.contains("inner: i64;"), "{out}");
 }
@@ -229,7 +216,7 @@ fn one_field_body_prints_fields_then_methods() {
 #[test]
 fn struct_requires_prints() {
     let src = "struct Box<K requires Hash> {\n    pub k: K;\n}\n";
-    let out = rut_fmt::format(src, Mode::Impl, &rut_fmt::Style::default()).expect("fmt accepts it");
+    let out = rut_fmt::format(src, &rut_fmt::Style::default()).expect("fmt accepts it");
     assert!(out.contains("struct Box<K requires Hash> {"), "{out}");
 }
 
@@ -239,7 +226,7 @@ fn struct_requires_prints() {
 #[test]
 fn one_field_body_trailing_comment_stays_on_the_decl() {
     let src = "struct M { inner: i64; fn f(self) -> i64 { return self.inner; }\n} // trailing note\nfn g() { }\n";
-    let out = rut_fmt::format(src, Mode::Impl, &rut_fmt::Style::default()).expect("fmt accepts it");
+    let out = rut_fmt::format(src, &rut_fmt::Style::default()).expect("fmt accepts it");
     assert!(out.contains("} // trailing note"), "{out}");
     assert!(
         out.contains("// trailing note\nfn g()"),
@@ -250,7 +237,7 @@ fn one_field_body_trailing_comment_stays_on_the_decl() {
 #[test]
 fn fields_only_body_trailing_comment_stays_on_the_decl() {
     let src = "struct A { pub x: i32; } // trailing note\nfn g() { }\n";
-    let out = rut_fmt::format(src, Mode::Impl, &rut_fmt::Style::default()).expect("fmt accepts it");
+    let out = rut_fmt::format(src, &rut_fmt::Style::default()).expect("fmt accepts it");
     assert!(out.contains("} // trailing note"), "{out}");
     assert!(
         !out.contains("x: i32; // trailing note"),
@@ -269,7 +256,7 @@ fn fields_only_body_trailing_comment_stays_on_the_decl() {
 fn use_leaves_round_trip_and_a_star_is_refused() {
     // the refusal: the same sentence, one diag, from the parse the
     // formatter refuses to guess at
-    let err = rut_fmt::format("use pkg::*;\n", Mode::Impl, &rut_fmt::Style::default())
+    let err = rut_fmt::format("use pkg::*;\n", &rut_fmt::Style::default())
         .expect_err("a star is refused");
     assert_eq!(err.len(), 1, "exactly one diag: {err:?}");
     assert_eq!(
@@ -277,22 +264,20 @@ fn use_leaves_round_trip_and_a_star_is_refused() {
         "there is no `*` in a `use` — a `use` names its leaves (`use pkg::{ A, B }`)"
     );
     let p = |src: &str| {
-        let parsed = parse_with_recover(src.to_string(), Mode::Impl);
+        let parsed = parse_with_recover(src.to_string());
         assert!(
             parsed.ast().is_clean(),
             "the fixture must parse clean: {:?}",
             parsed.ast().errors()
         );
-        let out =
-            rut_fmt::format(src, Mode::Impl, &rut_fmt::Style::default()).expect("fmt accepts it");
-        let q = parse_with_recover(out.clone(), Mode::Impl);
+        let out = rut_fmt::format(src, &rut_fmt::Style::default()).expect("fmt accepts it");
+        let q = parse_with_recover(out.clone());
         assert!(
             q.ast().is_clean(),
             "the formatted text must reparse clean: {:?}",
             q.ast().errors()
         );
-        let out2 = rut_fmt::format(&out, Mode::Impl, &rut_fmt::Style::default())
-            .expect("fmt(fmt) accepts it");
+        let out2 = rut_fmt::format(&out, &rut_fmt::Style::default()).expect("fmt(fmt) accepts it");
         assert_eq!(out2, out, "formatting must be idempotent: {src:?}");
         out
     };
@@ -311,7 +296,7 @@ fn use_leaves_round_trip_and_a_star_is_refused() {
     // that reparses to the same leaf-less tree (the round-trip is the
     // assertion — not the spacing)
     let out = p("use pkg::a::{ };\n");
-    let q = parse_with_recover(out.clone(), Mode::Impl);
+    let q = parse_with_recover(out.clone());
     let ast = q.ast();
     let items = ast.root().items(ast);
     let Some(ItemRef::Use(h)) = items.iter().find(|i| matches!(i, ItemRef::Use(_))) else {
@@ -333,13 +318,13 @@ pub use util::{ helper, Widget };
 pub(pkg) use util::{ scoped };
 use util::{ hidden };
 ";
-    let p = parse_with_recover(src.to_string(), Mode::Impl);
+    let p = parse_with_recover(src.to_string());
     assert!(
         p.ast().is_clean(),
         "the fixture must parse clean: {:?}",
         p.ast().errors()
     );
-    let out = rut_fmt::format(src, Mode::Impl, &rut_fmt::Style::default()).expect("fmt accepts it");
+    let out = rut_fmt::format(src, &rut_fmt::Style::default()).expect("fmt accepts it");
     assert!(
         out.contains("pub use util::{ helper, Widget };"),
         "the pub prefix prints: {out}"
@@ -353,13 +338,12 @@ use util::{ hidden };
         .find(|l| l.starts_with("use "))
         .unwrap_or_else(|| panic!("the private use prints bare: {out}"));
     assert_eq!(bare, "use util::{ hidden };", "{out}");
-    let q = parse_with_recover(out.clone(), Mode::Impl);
+    let q = parse_with_recover(out.clone());
     assert!(
         q.ast().is_clean(),
         "the formatted text must reparse clean: {:?}",
         q.ast().errors()
     );
-    let out2 =
-        rut_fmt::format(&out, Mode::Impl, &rut_fmt::Style::default()).expect("fmt(fmt) accepts it");
+    let out2 = rut_fmt::format(&out, &rut_fmt::Style::default()).expect("fmt(fmt) accepts it");
     assert_eq!(out2, out, "formatting must be idempotent");
 }

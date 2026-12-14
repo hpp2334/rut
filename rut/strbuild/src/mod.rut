@@ -1,7 +1,7 @@
 // strbuild/src/mod.rut — the 10th std pkg: the growable string
-// builder, a struct over HOST fns (the ink/Logger pattern — the
-// `strbuild_host` decl pkg declares the rows, this pkg is the rut
-// face over them; the bodies live in `rut-std`). Core ships zero
+// builder, a struct over HOST rows (the ink/Logger pattern — the rows
+// live in this pkg, registered under its name, and the bodies live in
+// `rut-std`). Core ships zero
 // string-building machinery: the builder's state is one `opaque`
 // handle owning the host's buffer, and every member is ONE forwarded
 // host call — the share law rides the box (appends through an alias
@@ -41,7 +41,11 @@
 // append_i64 have no host fn and no call site — adding one is a
 // surface conversation for zero need.
 
-use strbuild_host::{ sb_new, sb_push, sb_push_code, sb_len, sb_finish };
+pub host fn sb_new(cap: i32) -> opaque;
+pub host fn sb_push(b: opaque, s: str);
+pub host fn sb_push_code(b: opaque, cp: u32);
+pub host fn sb_len(b: opaque) -> i32;
+pub host fn sb_finish(b: opaque) -> str;
 
 pub struct StringBuilder {
     out: opaque; // the host box — the whole pkg is this field

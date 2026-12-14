@@ -56,13 +56,13 @@ pub(crate) fn execute(req: &Request<'_>) -> Result<Report, DumpError> {
     let src = load(path)?;
     // the recovering entry: always a tree; the AST render slices the
     // Doc's own normalized text (the artifact law)
-    let p = rut_ast::parser::parse_with_recover(src.clone(), mode_of(path));
+    let p = rut_ast::parser::parse_with_recover(src.clone());
     let ast_dump = rut_ast::AstPrinter::text_of(p.ast(), p.text(p.span()));
     if !p.ast().is_clean() {
         return Err(DumpError::Ast(render(&src, p.ast().errors())));
     }
     let compiled = match rut_driver::Session::builder()
-        .bundle(rut_driver::BundleBuilder::module(MODULE, &src, mode_of(path)).build())
+        .bundle(rut_driver::BundleBuilder::module(MODULE, &src).build())
         .build()
         .compile()
     {
@@ -109,17 +109,4 @@ fn load(path: &str) -> Result<String, DumpError> {
         path: path.to_string(),
         source: e,
     })
-}
-
-/// `.d.rut` parses in declaration mode — a surface, not a runnable
-/// module. The mode rides the parse AND the mount:
-/// [`rut_driver::BundleBuilder::module`]'s `mode` parameter carries it
-/// into the graph mount, so the surface mounts Decl rather than being
-/// refused as an implementation file.
-fn mode_of(path: &str) -> rut_ast::parser::Mode {
-    if path.ends_with(".d.rut") {
-        rut_ast::parser::Mode::Decl
-    } else {
-        rut_ast::parser::Mode::Impl
-    }
 }

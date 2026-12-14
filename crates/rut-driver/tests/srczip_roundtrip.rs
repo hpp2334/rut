@@ -106,12 +106,12 @@ fn grammar_refusals() {
 }
 
 const MANIFEST: &str = r#"{
-  // ink — the logger package: rut source wrapping the `ink_host`
-  // host surface in the `Logger` struct.
+  // ink — the logger package: rut source with the `Logger` struct
+  // (its `pub host fn` rows ride the same tree).
   "name": "ink",
     "deps": {
-    "ink_host": {
-      "path": "../ink_host"
+    "logger": {
+      "path": "../logger"
     },
     "widget": { "url": "https://cdn.example/widget.zip" }
   }
@@ -121,8 +121,8 @@ const MANIFEST: &str = r#"{
 fn rewrite_paths_every_dep() {
     let mut idents = BTreeMap::new();
     idents.insert(
-        "ink_host".to_string(),
-        "deps/ink_host@a1b2c3d4e5f60718".to_string(),
+        "logger".to_string(),
+        "deps/logger@a1b2c3d4e5f60718".to_string(),
     );
     idents.insert(
         "widget".to_string(),
@@ -135,14 +135,14 @@ fn rewrite_paths_every_dep() {
         "comments ride: {out}"
     );
     assert!(
-        out.contains(r#""path": "deps/ink_host@a1b2c3d4e5f60718""#),
+        out.contains(r#""path": "deps/logger@a1b2c3d4e5f60718""#),
         "{out}"
     );
     assert!(
         out.contains(r#""path": "deps/widget@b1b2c3d4e5f60718""#),
         "{out}"
     );
-    assert!(!out.contains("../ink_host"), "{out}");
+    assert!(!out.contains("../logger"), "{out}");
     assert!(!out.contains("cdn.example"), "{out}");
     // the rewritten manifest parses and the fields survive
     let m = parse_manifest(&out).unwrap();
@@ -154,8 +154,8 @@ fn rewrite_paths_every_dep() {
 fn rewrite_refuses_drift() {
     let mut idents = BTreeMap::new();
     idents.insert(
-        "ink_host".to_string(),
-        "deps/ink_host@a1b2c3d4e5f60718".to_string(),
+        "logger".to_string(),
+        "deps/logger@a1b2c3d4e5f60718".to_string(),
     );
     // a dep the closure did not collect stays behind → refuse
     assert!(rewrite_for_zip(MANIFEST, &idents, &[]).is_err());

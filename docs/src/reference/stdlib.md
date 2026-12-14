@@ -16,7 +16,8 @@ The standard library splits in two:
   any of them wholesale; nothing in the engine knows their names.
 
 Anything else — `gfx`, `imaging`, your own `my_map` — is an **embedder
-package**: a declaration file plus Rust bodies registered the same way
+package**: an ordinary package whose `host fn` rows the Rust bodies
+bind, registered the same way
 ([embedding and native modules](embedding.md)).
 
 ## builtin — the primitive set and its source
@@ -47,7 +48,7 @@ launcher's `f: Future<T>`, a `downcast<Future<..>>`).
 The `[disposal]` marker needs
 NO import — the marker word is the designation, not a name. The
 ambient/gated split is documented in
-[Host fns and declaration files](host-fns.md) and
+[Host fns](host-fns.md) and
 [Modules and visibility](modules-and-visibility.md).
 
 ### Functions
@@ -159,29 +160,29 @@ The family is f64-only: the width falls out of the float members
 
 ## The swappable set
 
-A **rut pkg** below is an ordinary source package — every module
-links, and the published bundle form is compiled (there is no inline
-lane; see [the compiler pipeline](compiler.md)). A **host pkg** is the
-declaration surface whose bodies the embedder binds.
+Every package below is an ordinary source package — every module
+links ([the compiler pipeline](compiler.md)). A package may carry
+`host fn` rows beside its structs: the rows are part of the package's
+own module tree, and the embedding Rust binds their bodies
+([host fns](host-fns.md)).
 
-| package | kind | surface |
-|---|---|---|
-| `ink_host` | host pkg | `create_logger(name: str) -> opaque`, `logger_log(log: opaque, level: i32, msg: str)` |
-| `ink` | rut pkg (over `ink_host`) | the `Logger` struct |
-| `flow` | rut pkg | the push pipeline (`Flow<E>`, the wrappers — no container dep) |
-| `json` | rut pkg (`strbuild` as a dep) | `encode_json` / `decode_json` / `decode_json_bytes` + the serde interfaces and the wrapper families (the keyed table is the `map` primitive) |
-| `strbuild_host` / `strbuild` | host pkg + rut pkg | the builder rows; the `StringBuilder` struct |
-| `async_host` / `futures` | host pkg + rut pkg | the launcher rows; `launch_future` / `sleep` |
-| `http_host` / `http` | host pkg (a mod-tree surface: `net/` + `stream/`) + rut pkg | the std HTTP lanes |
-| `sse` | rut pkg (over `http` + `futures`) | the WHATWG `text/event-stream` surface — `EventSource` reconnects + `SseParser` |
-| `bench-cross` | host pkg | the crossing-tax benchmark rows |
+| package | surface |
+|---|---|
+| `ink` | the logger — the `create_logger`/`logger_log` host rows beside the `Logger` struct |
+| `flow` | the push pipeline (`Flow<E>`, the wrappers — no container dep) |
+| `json` | `encode_json` / `decode_json` / `decode_json_bytes` + the serde interfaces and the wrapper families (the keyed table is the `map` primitive) |
+| `strbuild` | the builder — the five host rows beside the `StringBuilder` struct |
+| `futures` | the launcher host rows; `launch_future` / `sleep` |
+| `http` | the std HTTP lanes — the host rows in the pkg's own `net/` + `stream/` mods, the `HttpClient` face over them |
+| `sse` | the WHATWG `text/event-stream` surface — `EventSource` reconnects + `SseParser` |
+| `bench-cross` | the crossing-tax benchmark host rows |
 
 Keyed collections are **not** a package: `map<K, V>` is a builtin boot
 primitive — the literal/index/compound/pair forms, the closed key set,
 and the "a set is `map<K, nil>`" rule live on
 [Primitive types](primitive-types.md#keyed-tables--mapk-v).
 
-### `ink_host` and `ink` — logging
+### `ink` — logging
 
 There is no global output built-in. All logging goes through a
 used logger; the host owns the sink, and an uninstalled sink is a silent
@@ -203,16 +204,15 @@ started
 `Logger::new("app")` constructs through the struct's `new` struct
 method — construction is a method call.
 
-| method | level passed to `ink_host` |
+| method | level passed to `logger_log` |
 |---|---|
 | `debug(msg)` | 0 |
 | `info(msg)` / `log(msg)` | 1 |
 | `warn(msg)` | 2 |
 | `error(msg)` | 3 |
 
-Embedder side: `.pkg(rut_std::logger::pkg(|s| println!("{s}")))`
-on the run chain ([embedding](embedding.md)). Offering `ink` pulls
-`ink_host` along (`deps`).
+Embedder side: `.host(rut_std::ink::pkg(|s| println!("{s}")))` on the
+run chain ([embedding](embedding.md)).
 
 ### `[T]` — the builtin sequence
 
@@ -421,12 +421,11 @@ member/element after the first requires one.
 
 ### `strbuild` — the builder
 
-The builder is a host package now (the `ink`/`Logger` pattern): the
-`strbuild_host` decl pkg declares the five rows (`sb_new` / `sb_push` /
-`sb_push_code` / `sb_len` / `sb_finish`, registered under the
-pkg-name scope), and the `strbuild` package wraps them in the
-`StringBuilder` struct. builtin ships no string-building machinery; offering
-strbuild pairs with the bodies:
+The builder follows the `ink` pattern: the five rows (`sb_new` /
+`sb_push` / `sb_push_code` / `sb_len` / `sb_finish`, registered under
+the package name) are `strbuild`'s own host rows beside the
+`StringBuilder` struct they back. builtin ships no string-building
+machinery; offering strbuild pairs with the bodies:
 
 ```rut
 use ink::{ Logger };
@@ -463,28 +462,28 @@ consults the embedder's heap budget BEFORE growing (the geometric
 next-capacity is charged), so the wasm 4 MiB cap governs builder growth
 exactly as it governs engine allocations.
 
-Embedder side: `.pkg(rut_std::strbuild::pkg())` on the run chain.
-Offering `strbuild` pulls `strbuild_host` along (`deps`); offering
-`json` pulls both (its writer rides the builder).
+Embedder side: `.host(rut_std::strbuild::pkg())` on the run chain.
+Offering `json` pulls `strbuild` along (`deps` — its writer rides the
+builder).
 
 For the common accumulator shape no builder is needed at all:
 `out = f"{out}{t}"` appends in place, linear in the total output
 ([f-strings](literals-and-inference.md)).
 
-### `async`, `http`, and `sse`
+### `futures`, `http`, and `sse`
 
-- `async_host` declares the engine rows (`__launch`, `__abort`,
-  `__sleep`, `__sleep_yield`); `futures` restores the typed surface:
-  `launch_future(f: Future<T>) -> LaunchedFutureHandle<T>`,
+- `futures` declares the engine rows beside its typed surface — the
+  `__launch`/`__abort`/`__sleep`/`__sleep_yield` host rows and the
+  face over them: `launch_future(f: Future<T>) -> LaunchedFutureHandle<T>`,
   `LaunchedFutureHandle::abort() -> bool`, `sleep(ms: u32) -> Future<nil>`.
   Each embedder offers `rut/futures` (a `rut_native::tree_pkg` walk) and
-  installs `rut_std::async_host::pkg()` on the chain; a world that
+  installs `rut_std::futures::pkg()` on the chain; a world that
   offers neither has no launcher
   ([launched futures](launched-futures.md), [host futures](host-futures.md)).
-- `http_host` declares the transport rows (three async, five sync
-  readbacks) as a surface tree — `net/` carries the send + the
+- `http` declares the transport rows (three async, five sync
+  readbacks) in its own module tree — `net/` carries the send + the
   response readbacks, `stream/` the body lanes ([project
-  structure](project-structure.md)); `http` wraps them in `HttpClient`
+  structure](project-structure.md)); the same package wraps them in `HttpClient`
   / `RequestBuilder` / `Request` / `Response` / `ByteStream` (+ the
   `SendError` details struct beside the response struct) — async
   only at the points that really wait, and `HttpClient::new()`
@@ -605,14 +604,15 @@ For the common accumulator shape no builder is needed at all:
   ([the float math surface](#the-float-math-surface)). `futures` is an
   ordinary tree package: the host offers it
   (`rut_native::tree_pkg(..)`) when the program's surface names it,
-  and binds the bodies (`rut_std::async_host::pkg()`) on the chain
+  and binds the bodies (`rut_std::futures::pkg()`) on the chain
   ([embedding](embedding.md)).
   The `rut` CLI offers the tree packages a loose file names by `use`
   ([the rut CLI](cli.md)).
-- The rut packages over host rows (`ink`, `strbuild`,
-  `futures`, `http`) pull their decl pkg along (`deps`) — the embedder
-  pairs the mount with the bodies (`rut_std::logger::pkg()` et al),
-  exactly ink + `logger::pkg`. `json`, `flow`, and `sse` pull their
+- The packages over host rows (`ink`, `strbuild`,
+  `futures`, `http`) carry their rows in their own module trees — the
+  embedder pairs the mount with the bodies
+  (`rut_std::ink::pkg()` et al), exactly ink + `ink::pkg`.
+  `json`, `flow`, and `sse` pull their
   own wrapper-deps the same way (`sse` is pure rut — `http` +
   `futures` are its deps); there is no special compilation lane —
   every module links ([the compiler pipeline](compiler.md)).

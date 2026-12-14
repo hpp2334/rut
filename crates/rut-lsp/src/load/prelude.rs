@@ -63,9 +63,8 @@ fn mod_path_of(rel: &str) -> Option<String> {
 }
 
 /// one mounted tree file: its own store-path origin, the package name on
-/// the `module` stamp, the real `src_path` (the definition URI), the
-/// file's module path, and the parse mode the store path's filename
-/// convention names.
+/// the `module` stamp, the real `src_path` (the definition URI), and
+/// the file's module path.
 fn tree_file(lane: Lane, pkg: &str, rel: &str, src: &str, mod_path: Option<String>) -> File {
     let path = store_path(BUILTIN_MIRROR, rel);
     File::from_src(
@@ -75,7 +74,6 @@ fn tree_file(lane: Lane, pkg: &str, rel: &str, src: &str, mod_path: Option<Strin
             src_path: Some(path.clone()),
             module: Some(pkg.to_string()),
             mod_path,
-            mode: crate::doc::mode_of(&path),
         },
         src.to_string(),
     )

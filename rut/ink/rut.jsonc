@@ -1,13 +1,11 @@
 {
-  // ink/ — the logger package: rut source wrapping the `ink_host`
-  // host surface in the `Logger` struct. Publishes COMPILED (the
-  // linkable-structs phase): the struct's methods cross on the surface's
-  // inherent rows, so `Logger()` and `logger.log(..)` bind in every
-  // consumer from this pkg's binary — no source ever crosses.
-  "name": "ink",
-    "deps": {
-    "ink_host": {
-      "path": "../ink_host"
-    }
-  }
+  // ink/ — the logger package: the host rows (`create_logger`/
+  // `logger_log`, registered under the package name — the embedding
+  // Rust binds them via `rut_std::ink::pkg()`) beside the `Logger`
+  // struct that wraps the returned `opaque` handle. Publishes SOURCE
+  // (the source zip is the only package artifact — there is no
+  // compiled wire): every consumer compiles this pkg's rut as part of
+  // its own closure, so `Logger()` and `logger.log(..)` bind from the
+  // source at the consumer's compile.
+  "name": "ink"
 }

@@ -23,8 +23,6 @@ use common::{empty, pack_zip};
 
 use std::path::Path;
 
-use rut_driver::Mode;
-
 fn scratch(tag: &str) -> rut_testkit::Scratch {
     rut_testkit::Scratch::new(&format!("dep-hygiene-{tag}"))
 }
@@ -428,8 +426,8 @@ fn hand_world_without_a_row_is_d5_host_clause() {
     let err = rut_driver::Session::builder()
         .bundle(
             rut_driver::Bundle::builder()
-                .pkg(rut_driver::Pkg::builder("b", B_SRC, Mode::Impl).build())
-                .pkg(rut_driver::Pkg::builder("c", C_USES_B, Mode::Impl).build())
+                .pkg(rut_driver::Pkg::builder("b", B_SRC).build())
+                .pkg(rut_driver::Pkg::builder("c", C_USES_B).build())
                 .root("c")
                 .build(),
         )
@@ -448,7 +446,7 @@ fn manifest_lib_fills_the_tables_structurally() {
     // the builder door: `Pkg::builder(..).manifest(Manifest::lib(..))` stamps the
     // structural form — no json text anywhere — and the use is
     // declared
-    let c = rut_driver::Pkg::builder("c", C_USES_B, Mode::Impl)
+    let c = rut_driver::Pkg::builder("c", C_USES_B)
         .manifest(rut_driver::Manifest::lib("c", &["b"]))
         .build();
     assert!(
@@ -458,7 +456,7 @@ fn manifest_lib_fills_the_tables_structurally() {
     let compiled = rut_driver::Session::builder()
         .bundle(
             rut_driver::Bundle::builder()
-                .pkg(rut_driver::Pkg::builder("b", B_SRC, Mode::Impl).build())
+                .pkg(rut_driver::Pkg::builder("b", B_SRC).build())
                 .pkg(c)
                 .root("c")
                 .build(),
@@ -483,12 +481,8 @@ fn parse_manifest_stamps_the_same_law() {
     let compiled = rut_driver::Session::builder()
         .bundle(
             rut_driver::Bundle::builder()
-                .pkg(rut_driver::Pkg::builder("b", B_SRC, Mode::Impl).build())
-                .pkg(
-                    rut_driver::Pkg::builder("c", C_USES_B, Mode::Impl)
-                        .manifest(m)
-                        .build(),
-                )
+                .pkg(rut_driver::Pkg::builder("b", B_SRC).build())
+                .pkg(rut_driver::Pkg::builder("c", C_USES_B).manifest(m).build())
                 .root("c")
                 .build(),
         )
@@ -510,15 +504,11 @@ fn over_declaration_stays_legal() {
     let compiled = rut_driver::Session::builder()
         .bundle(
             rut_driver::Bundle::builder()
-                .pkg(rut_driver::Pkg::builder("b", B_SRC, Mode::Impl).build())
+                .pkg(rut_driver::Pkg::builder("b", B_SRC).build())
                 .pkg(
-                    rut_driver::Pkg::builder(
-                        "c",
-                        "offer fn main() -> i32 { return 1; }\n",
-                        Mode::Impl,
-                    )
-                    .manifest(rut_driver::Manifest::lib("c", &["b"]))
-                    .build(),
+                    rut_driver::Pkg::builder("c", "offer fn main() -> i32 { return 1; }\n")
+                        .manifest(rut_driver::Manifest::lib("c", &["b"]))
+                        .build(),
                 )
                 .root("c")
                 .build(),
@@ -547,7 +537,6 @@ fn core_names_no_row() {
             rut_driver::BundleBuilder::module(
                 "solo",
                 "use builtin::{panic};\noffer fn main() -> i32 { return 1; }\n",
-                Mode::Impl,
             )
             .build(),
         )

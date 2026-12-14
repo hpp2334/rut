@@ -1,11 +1,14 @@
 {
   // futures/ — the standard launcher surface, in rut: the
-  // typed half of the embedder's async set. Publishes COMPILED (the
-  // linkable-structs phase): the generic `launch_future<T>` and the
-  // generic handle struct link like any other export — a consumer
-  // instantiates and requests the bodies from this pkg (owner-anchored
-  // generics), and `LaunchedFutureHandle::abort` crosses on the surface's
-  // inherent rows.
+  // typed half of the embedder's async set, beside the host rows it
+  // drives (the `__launch`/`__abort`/`__sleep`/… crossing set,
+  // registered under the package name — the embedding Rust binds them
+  // via `rut_std::futures::pkg()`). Publishes SOURCE (the source zip
+  // is the only package artifact — there is no compiled wire): the
+  // generic `launch_future<T>` and the generic handle struct compile
+  // inside every consumer's closure — consumer-spelled shapes
+  // monomorphize at the consumer's own compile, and
+  // `LaunchedFutureHandle::abort` binds from the source.
   //
   // The laws the types encode:
   // `Future<T>` — cold, yours to hold: await it or launch it (launch
@@ -17,10 +20,5 @@
   // engine mints the race, library law cancels the losers.
   // `completer<T>()` — the manually-resolvable future primitive: the
   // mint plus the resolution RIGHT (`Completer<T>`).
-  "name": "futures",
-    "deps": {
-    "async_host": {
-      "path": "../async_host"
-    }
-  }
+  "name": "futures"
 }

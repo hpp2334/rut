@@ -9,7 +9,6 @@
 //! writes THROUGH the field stay legal, and the gate is absolute
 //! (own module, foreign package, generic instantiation).
 
-use rut_ast::parser::Mode;
 use rut_ast::Vis;
 use rut_compiler::ModSource;
 use rut_driver::Pkg;
@@ -18,7 +17,7 @@ use rut_driver::Pkg;
 /// shape refusals come back as one span-0 diagnostic.
 fn compile(src: &str) -> rut_compiler::GraphOutput {
     match rut_driver::Session::builder()
-        .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
+        .bundle(rut_driver::BundleBuilder::module("test", src).build())
         .build()
         .compile()
     {
@@ -157,7 +156,7 @@ fn duplicate_struct_literal_field_diagnoses() {
 /// Two-package shape (`record_literals.rs`'s helpers): `pkgs` linked
 /// with lib manifests, `entry` compiled; the diag strings come back.
 fn modpkg(spec: &str, root: &str, mods: Vec<(&str, Vis, &str)>) -> Pkg {
-    Pkg::builder(spec, root, Mode::Impl)
+    Pkg::builder(spec, root)
         .children(
             mods.into_iter()
                 .map(|(p, v, t)| {

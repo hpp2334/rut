@@ -41,12 +41,10 @@ use rut_vm::OpaqueRef;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use rut_driver::Mode;
-
 fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
     graph_of(
         rut_driver::Session::builder()
-            .bundle(rut_driver::BundleBuilder::module(spec, src, Mode::Impl).build())
+            .bundle(rut_driver::BundleBuilder::module(spec, src).build())
             .build()
             .compile(),
     )
@@ -61,11 +59,11 @@ fn compiled_std(spec: &str, src: &str) -> rut_compiler::GraphOutput {
             // the root DECLARES its host-surface use (the structural form; the
             // offer stays the walked tree pkg)
             .bundle(
-                rut_driver::BundleBuilder::module(spec, src, Mode::Impl)
-                    .manifest(rut_driver::Manifest::lib(spec, &["strbuild_host"]))
+                rut_driver::BundleBuilder::module(spec, src)
+                    .manifest(rut_driver::Manifest::lib(spec, &["strbuild"]))
                     .pkg(
-                        rut_native::tree_pkg("strbuild_host")
-                            .expect("the toolchain tree's rut/strbuild_host"),
+                        rut_native::tree_pkg("strbuild")
+                            .expect("the toolchain tree's rut/strbuild"),
                     )
                     .build(),
             )
@@ -154,7 +152,7 @@ fn run_logged(src: &str) -> (Vec<String>, Option<String>) {
         .pkgs()
         .iter()
         .chain(std::iter::once(
-            &rut_native::tree_pkg("strbuild_host").expect("the toolchain tree's rut/strbuild_host"),
+            &rut_native::tree_pkg("strbuild").expect("the toolchain tree's rut/strbuild"),
         ))
         .cloned()
         .collect();
@@ -170,7 +168,7 @@ fn run_logged(src: &str) -> (Vec<String>, Option<String>) {
                     .pkg(
                         // the root DECLARES its uses structurally (ink; the
                         // logger use is appended above)
-                        rut_driver::Pkg::builder("app_main", &combined, Mode::Impl)
+                        rut_driver::Pkg::builder("app_main", &combined)
                             .manifest(rut_driver::Manifest::lib("app_main", &["ink"]))
                             .build(),
                     )
@@ -196,7 +194,7 @@ fn run_logged(src: &str) -> (Vec<String>, Option<String>) {
     let mut hosts = rut_vm::interp::HostRegistry::new();
     hosts.install_host_pkg(
         &ctx,
-        rut_std::logger::pkg(move |msg| {
+        rut_std::ink::pkg(move |msg| {
             sink.borrow_mut().push(msg.to_string());
         }),
     );
@@ -457,7 +455,7 @@ offer fn main() -> i32 {
     let program = program_of(&world).pkg(
         // the root DECLARES its uses structurally (the weak_host
         // surface's names)
-        rut_driver::Pkg::builder("app_main", src, Mode::Impl)
+        rut_driver::Pkg::builder("app_main", src)
             .manifest(rut_driver::Manifest::lib("app_main", &["weak_host"]))
             .build(),
     );
@@ -835,7 +833,6 @@ fn user_struct_named_weak_is_an_ordinary_call() {
          \x20   pub fn new(v: i32) -> Weak { return Weak { n: v }; }\n\
          \x20   pub fn get(self) -> i32 { return self.n; }\n\
          }\n",
-        Mode::Impl,
     )
     .build();
     let app = rut_driver::Pkg::builder(
@@ -845,7 +842,6 @@ fn user_struct_named_weak_is_an_ordinary_call() {
              let w = Weak::new(3);\n\
              return w.get();\n\
          }\n",
-        Mode::Impl,
     )
     .manifest(rut_driver::Manifest::lib("app_main", &["wk"]))
     .build();

@@ -8,7 +8,6 @@
 //! and method-inlining retired with it: methods stay real calls (the
 //! one-signature law — the receiver IS `argv[0]`, one `Call`).
 
-use rut_ast::parser::Mode;
 use rut_ir::ops::Op;
 
 /// One source pkg over the auto core — the chain's graph. Closure and
@@ -16,7 +15,7 @@ use rut_ir::ops::Op;
 fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
     graph_of(
         rut_driver::Session::builder()
-            .bundle(rut_driver::BundleBuilder::module(spec, src, Mode::Impl).build())
+            .bundle(rut_driver::BundleBuilder::module(spec, src).build())
             .build()
             .compile(),
     )
@@ -39,7 +38,7 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compil
 /// record's `ir_dump` is the IR sites' read).
 fn compile(src: &str) -> rut_driver::Compiled {
     match rut_driver::Session::builder()
-        .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
+        .bundle(rut_driver::BundleBuilder::module("test", src).build())
         .build()
         .compile()
     {
@@ -56,10 +55,10 @@ fn compile(src: &str) -> rut_driver::Compiled {
 /// internally.
 fn world(root: &str, src: &str, deps: &[(&str, &str)]) -> rut_driver::Compiled {
     let names: Vec<&str> = deps.iter().map(|(n, _)| *n).collect();
-    let mut program = rut_driver::BundleBuilder::module(root, src, Mode::Impl)
+    let mut program = rut_driver::BundleBuilder::module(root, src)
         .manifest(rut_driver::Manifest::lib(root, &names));
     for (name, dep_src) in deps {
-        program = program.pkg(rut_driver::Pkg::builder(name, dep_src, Mode::Impl).build());
+        program = program.pkg(rut_driver::Pkg::builder(name, dep_src).build());
     }
     match rut_driver::Session::builder()
         .bundle(program.build())

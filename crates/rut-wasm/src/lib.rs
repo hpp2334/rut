@@ -94,7 +94,7 @@ pub struct RutEngine {
     /// single-threaded) and `drop_frame` retires it.
     parked: RefCell<Option<rut_vm::interp::Vm>>,
     /// accumulated output lines — `run` resets, `resume` accumulates.
-    /// An `Rc` because the logger host closure must be `'static`: it
+    /// An `Rc` because the ink (logger) closure must be `'static`: it
     /// holds a clone, the engine holds the other end.
     output: Rc<RefCell<Vec<String>>>,
     /// The NET-PARKED session's carried offer-err: main retired at
@@ -194,21 +194,21 @@ impl RutEngine {
         let output = Rc::clone(&self.output);
         hosts.install_host_pkg(
             &ctx,
-            rut_std::logger::pkg(move |s| {
+            rut_std::ink::pkg(move |s| {
                 if let Ok(mut g) = output.try_borrow_mut() {
                     g.push(s.to_string());
                 }
             }),
         );
-        // the async host set: launch/abort/sleep bodies for the
-        // `async_host` rows the playground offers in `compile_playground`
-        hosts.install_host_pkg(&ctx, rut_std::async_host::pkg());
-        // the string builder's bodies (the host strbuild pkg): a program
+        // the async set: launch/abort/sleep bodies for the `futures` rows
+        // the playground offers in `compile_playground`
+        hosts.install_host_pkg(&ctx, rut_std::futures::pkg());
+        // the string builder's bodies (the strbuild pkg): a program
         // only reaches them when it declares `use strbuild::` (or `use
         // json::` — json's writer rides the builder)
         hosts.install_host_pkg(&ctx, rut_std::strbuild::pkg());
-        // the fetch lane's bodies (the host http rows): a program only
-        // reaches them when it declares `use http::` / `use http_host::`
+        // the fetch lane's bodies (the http rows): a program only
+        // reaches them when it declares `use http::`
         // — the browser window's fetch, the wasm flavor of the std
         // lane. The JS trio is target-gated: native builds (this
         // crate's test rlib) bind the seam's immediate-fail backend
@@ -459,55 +459,19 @@ impl rut_std::http::HttpBackend for NoFetchBackend {
 
 // ---- compile ----
 
-/// The wasm host's children map — a `mod NAME;` child per row (no
-/// filesystem on wasm32): the map attaches to the pkg compose door
-/// directly, the records the Decl flavor's directory-form spelling
-/// (every embedded child is a `pub mod`).
-fn mount_children(children: &[(&str, &str)]) -> BTreeMap<String, rut_compiler::ModSource> {
-    children
-        .iter()
-        .map(|(p, t)| {
-            (
-                p.to_string(),
-                rut_compiler::ModSource {
-                    path: p.to_string(),
-                    vis: rut_ast::Vis::Pub,
-                    text: t.to_string(),
-                    file: format!("{p}/mod.d.rut"),
-                },
-            )
-        })
-        .collect()
-}
-
-/// One embedded host surface as a pkg compose lane: the `.d.rut` text
-/// lowers with its (include_str!-fed) mod tree, under the registration
-/// scope the spec spells. A declared child with no map entry is the
-/// lowering's loud refusal (the expect names it at the mount). The
-/// lane stays UNFROZEN — a surface stamps its manifest before
-/// `.build()`.
-fn host_surface(
-    spec: &str,
-    src: &str,
-    origin: &str,
-    children: &[(&str, &str)],
-) -> rut_driver::PkgBuilder {
-    rut_driver::Pkg::host_surface(spec, src, origin, mount_children(children))
-        .expect("the embedded surface is valid")
-}
-
 /// One std pkg composed from the repo tree's OWN files — the source AND
 /// the manifest ride `include_str!`, so `rut/<name>/rut.jsonc` stays
 /// the single source of truth (no hand-maintained dep table here; the
 /// parsed structural form carries the `deps` rows). `children` mounts
 /// the pkg's file modules beside the root (`json`'s writer module —
-/// `pub mod writer;` in the root, `writer.rut` the module file).
+/// `pub mod writer;` in the root, `writer.rut` the module file; `http`'s
+/// `net`/`stream` module dirs — `pub mod net;` in the root,
+/// `net/mod.rut` the module file).
 macro_rules! std_pkg {
     ($name:literal) => {
         rut_driver::Pkg::builder(
             $name,
             include_str!(concat!("../../../rut/", $name, "/src/mod.rut")),
-            rut_ast::parser::Mode::Impl,
         )
         .manifest(
             rut_driver::parse_manifest(include_str!(concat!("../../../rut/", $name, "/rut.jsonc")))
@@ -531,7 +495,6 @@ macro_rules! std_pkg {
         rut_driver::Pkg::builder(
             $name,
             include_str!(concat!("../../../rut/", $name, "/src/mod.rut")),
-            rut_ast::parser::Mode::Impl,
         )
         .manifest(
             rut_driver::parse_manifest(include_str!(concat!("../../../rut/", $name, "/rut.jsonc")))
@@ -544,9 +507,9 @@ macro_rules! std_pkg {
 
 /// The playground's library offers (§0.9 of the host-pkgs plan): wasm
 /// has no filesystem, so the toolchain libs this host ships are
-/// EMBEDDED — `ink_host`'s host surface lowered from its `.d.rut`, the
-/// source pkgs through the [`std_pkg!`] macro (source + manifest, both
-/// `include_str!`d from the tree). This host's choice, not the
+/// EMBEDDED — the source pkgs through the [`std_pkg!`] macro (source +
+/// manifest, both `include_str!`d from the tree; each pkg carries its
+/// own host rows beside its source). This host's choice, not the
 /// engine's: the driver knows none of these names.
 ///
 /// `manifest_text` is the `main` lane's optional consumer manifest —
@@ -572,7 +535,7 @@ fn compile_playground(
     // the string lane's own render: the tree UI's structured AST rides
     // every envelope, diags or not — the recovering ENTRY is the
     // recover choice; always a tree
-    let p = rut_ast::parser::parse_with_recover(src.to_string(), rut_ast::parser::Mode::Impl);
+    let p = rut_ast::parser::parse_with_recover(src.to_string());
     let parse_diags = p.ast().errors().to_vec();
     let ast_json = rut_ast::AstPrinter::json_of(p.ast());
     if !parse_diags.is_empty() {
@@ -589,82 +552,26 @@ fn compile_playground(
     }
     // the `.compile()` product's host registry is the run-side install
     // snapshot: `run` takes it (the one registry per compile) and
-    // boots with it — the ctx ceremony is gone, the registry travels
-    let ink_host = host_surface(
-        "ink_host",
-        include_str!("../../../rut/ink_host/src/ink_host.d.rut"),
-        "ink_host.d.rut",
-        &[],
-    )
-    .build();
-    // the async set: the engine rows lower from their decl,
-    // the typed launcher surface offers as a linked source pkg —
-    // `rut_std::async_host::pkg()` binds the crossings in `run`
-    let async_host = host_surface(
-        "async_host",
-        include_str!("../../../rut/async_host/src/engine.d.rut"),
-        "engine.d.rut",
-        &[],
-    )
-    .build();
-    // the book lane (the run buttons in docs/): `json` and `strbuild`
-    // complete the CLI's loose-file host set — a book block that
-    // `use json::` / `use strbuild::` gets the same packages `rut run`
-    // offers, so the book's buttons answer exactly like the CLI.
-    // strbuild's rows ride the `strbuild_host` decl surface (the
-    // ink/ink_host pattern), lowered here exactly like `ink_host`
-    // above; the bodies bind in `run` (`rut_std::strbuild::pkg()`)
-    let strbuild_host = host_surface(
-        "strbuild_host",
-        include_str!("../../../rut/strbuild_host/src/strbuild_host.d.rut"),
-        "strbuild_host.d.rut",
-        &[],
-    )
-    .build();
-    // the http pair: the decl surface lowers exactly like the other
-    // host surfaces — its MOD TREE rides the children map (`net/` the
-    // request lane + readbacks, `stream/` the body lanes; the rows
-    // register path-qualified) — and the struct face mounts as a
-    // source pkg through `std_pkg!` below. A `use http::` block now
-    // resolves here exactly the way the CLI's does; the bodies bind
-    // in `run` (`rut_std::http_wasm::pkg_fetch()` — the fetch lane,
-    // the wasm flavor of the std transport). The old note ("the HTTP
-    // pair stays CLI-only: reqwest does not build on wasm32") is
-    // superseded by the swappable-backend seam — this host brings its
-    // OWN backend, and rut/http + rut/http_host stay byte-identical.
-    let http_host = host_surface(
-        "http_host",
-        include_str!("../../../rut/http_host/src/mod.d.rut"),
-        "mod.d.rut",
-        &[
-            (
-                "net",
-                include_str!("../../../rut/http_host/src/net/mod.d.rut"),
-            ),
-            (
-                "stream",
-                include_str!("../../../rut/http_host/src/stream/mod.d.rut"),
-            ),
-        ],
-    )
-    .build();
+    // boots with it — the ctx ceremony is gone, the registry travels.
+    // Every std pkg is a SOURCE pkg — the host rows ride inside their
+    // package's own modules (`ink`'s two logger rows, `futures`'s
+    // engine rows, `strbuild`'s builder rows, `http`'s net/stream
+    // rows) — so the offer is six `std_pkg!` mounts, nothing else.
     // the library world (everything but the program's own source): the
     // run-side install snapshot reads its declared rows. Every source
     // pkg mounts through `std_pkg!` — the tree's own rut.jsonc is the
     // dep law.
     let lib_pkgs = vec![
-        ink_host,
-        // `ink`'s `use ink_host::` resolves against the offered surface
-        // above
         std_pkg!("ink"),
         std_pkg!("flow"),
-        async_host,
         std_pkg!("futures"),
-        strbuild_host,
         std_pkg!("strbuild"),
         std_pkg!("json"),
-        http_host,
-        std_pkg!("http"),
+        std_pkg!(
+            "http",
+            "net" => "net/mod",
+            "stream" => "stream/mod",
+        ),
     ];
     // the library world as its own program: the rows snapshot `run`'s
     // installs answer to reads off it (owned; the compile-time world
@@ -714,8 +621,7 @@ fn compile_playground(
     // THE PROGRAM VALUE: the `main` root (its manifest the declaration
     // above), every library pkg beside it — one frozen `Bundle` the
     // run chain consumes
-    let mut program = rut_driver::BundleBuilder::module("main", src, rut_ast::parser::Mode::Impl)
-        .manifest(main_manifest);
+    let mut program = rut_driver::BundleBuilder::module("main", src).manifest(main_manifest);
     for pkg in libs.pkgs().to_vec() {
         program = program.pkg(pkg);
     }
@@ -1025,76 +931,6 @@ offer fn main() {
         assert_eq!(field(&j, "output"), "[]", "{j}");
     }
 
-    // ---- the wasm SURFACE MOUNT (the host-mod-tree plan): the wasm
-    // host has no filesystem — a surface's `mod NAME;` children mount
-    // from the in-memory map through the SAME declaration-driven core
-    // the FS lane runs, and the rows come out path-qualified ----
-
-    #[test]
-    fn a_host_surface_mounts_its_mod_tree_from_the_memory_map() {
-        let pkg = host_surface(
-            "tree_host",
-            "pub mod net;\npub host fn legacy_ping() -> bool;\n",
-            "tree_host.d.rut",
-            &[("net", "pub host async fn probe(k: str) -> i64;\n")],
-        )
-        .build();
-        // the demand-side read: the lowered rows, keyed by the full
-        // registration name (the pkg scope prefixes at the mount)
-        let program = rut_driver::Bundle::builder().pkg(pkg.clone()).build();
-        let expected = program.expected_host_fns();
-        assert!(
-            expected.contains_key("tree_host::legacy_ping")
-                && expected.contains_key("tree_host::net::probe"),
-            "the root row stays flat, the tree row registers path-qualified: {expected:?}"
-        );
-        assert!(
-            expected.contains_key("tree_host::net::probe__start"),
-            "the child's async row keeps its lane — the row family rides the same qualified name"
-        );
-        assert!(
-            expected.contains_key("tree_host::net::probe__start"),
-            "the child's async row keeps its lane — the row family rides the same qualified name"
-        );
-        assert_eq!(
-            pkg.children().keys().collect::<Vec<_>>(),
-            vec!["net"],
-            "the tree rode the pkg"
-        );
-        // a declared child with no map entry is the loud missing-child
-        // spelling, named for the wasm host's map lane
-        let err = std::panic::catch_unwind(|| {
-            host_surface("broken", "pub mod gone;\n", "broken.d.rut", &[]).build()
-        })
-        .expect_err("the missing child must panic at the mount");
-        let msg = err.downcast_ref::<String>().cloned().unwrap_or_default();
-        assert!(msg.contains("`mod gone;`"), "{msg}");
-    }
-
-    #[test]
-    fn the_default_root_spelling_mounts_in_memory() {
-        // the lib-parity amendment: a host surface may ride the
-        // `mod.d.rut` ROOT spelling (the directory lanes' default) —
-        // the in-memory mount is name-blind, the tree still mounts and
-        // the rows still register path-qualified
-        let pkg = host_surface(
-            "root_host",
-            "pub mod net;\npub host fn legacy_ping() -> bool;\n",
-            "mod.d.rut",
-            &[("net", "pub host fn connect(url: str) -> opaque;\n")],
-        )
-        .build();
-        let expected = rut_driver::Bundle::builder()
-            .pkg(pkg)
-            .build()
-            .expected_host_fns();
-        assert!(
-            expected.contains_key("root_host::legacy_ping")
-                && expected.contains_key("root_host::net::connect"),
-            "the rows register path-qualified: {expected:?}"
-        );
-    }
-
     #[test]
     fn fresh_run_supersedes_a_parked_frame_and_resets_output() {
         let engine = RutEngine::new();
@@ -1115,7 +951,7 @@ offer fn main() {
     }
 
     // ---- the book lane's mounts: `use json::` / `use strbuild::`
-    // resolve inside THIS host exactly like the CLI's loose-file set —
+    // resolve inside THIS host exactly like the CLI's run chain —
     // the docs run buttons must answer the same `rut run` does ----
 
     const BOOK_JSON: &str = r#"

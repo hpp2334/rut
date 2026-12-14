@@ -132,7 +132,7 @@ let back: rut_vm::OpaqueRef = vm.call("stash", (b,))?;
 
 ## Cross-links
 
-- Declaring and binding the surface: [host fns and declaration files](host-fns.md).
+- Declaring and binding the rows: [host fns](host-fns.md).
 - Wrapping host state in rut structs: [native containers API surface](native-containers.md).
 - Async bodies and the `Completer`: [the host futures bridge](host-futures.md).
 - Budgets and traps: [resource limits](resource-limits.md).

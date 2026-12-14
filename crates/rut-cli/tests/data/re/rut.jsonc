@@ -1,9 +1,6 @@
 {
-  // re/ — the reentrancy test host pkg: a pure declaration surface; the
-  // test binds the bodies (reentrancy.rs) and verifies the contract.
-  "name": "re",
-  "type": "host",
-  "entry": {
-    "type": "./re.d.rut"
-  }
+  // re/ — the reentrancy test's host rows: they live beside ordinary
+  // source; the test binds the bodies (reentrancy.rs) and verifies the
+  // contract.
+  "name": "re"
 }

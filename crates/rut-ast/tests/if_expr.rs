@@ -7,11 +7,11 @@
 mod common;
 
 use common::{last_fn_body, parse};
-use rut_ast::parser::Mode;
+
 use rut_ast::{Ast, AstPrinter, BlockNode, Doc, ElseBranch, ExprRef, Handle, Lit, StmtRef};
 
 fn fn_body(src: &str) -> (Doc, Handle<BlockNode>) {
-    let (doc, diags) = parse(src, Mode::Impl);
+    let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let body = last_fn_body(ast);
@@ -184,10 +184,7 @@ fn nested_if_atoms_in_expr_positions() {
 fn parens_stay_required() {
     // the guard: `if` without `(` never enters the frame — the spelling
     // diagnoses (the record-literal path is closed to it too: reserved)
-    let (_, diags) = parse(
-        "fn f(c: bool) -> i32 { let x = if c { 1 } else { 2 }; x }",
-        Mode::Impl,
-    );
+    let (_, diags) = parse("fn f(c: bool) -> i32 { let x = if c { 1 } else { 2 }; x }");
     assert!(!diags.is_empty(), "paren-less `if` must diagnose");
 }
 

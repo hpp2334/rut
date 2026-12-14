@@ -35,7 +35,7 @@ fn bundle_with(src: &str, children: &[(&str, &str)]) -> rut_driver::Bundle {
         );
     }
     program = program.pkg(
-        rut_driver::Pkg::builder("app", src, rut_driver::Mode::Impl)
+        rut_driver::Pkg::builder("app", src)
             .children(map)
             .manifest(rut_driver::Manifest::lib("app", &["ink"]))
             .build(),
@@ -73,13 +73,12 @@ fn bundle_dep(app_src: &str) -> rut_driver::Bundle {
              \x20   pub fn of(v: T) -> Self { return Self { v: v }; }\n\
              \x20   pub fn show(self, s: Shape) -> i32 { return s.area(); }\n\
              }\n",
-            rut_driver::Mode::Impl,
         )
         .manifest(rut_driver::Manifest::lib("libx", &[]))
         .build(),
     );
     program = program.pkg(
-        rut_driver::Pkg::builder("app", app_src, rut_driver::Mode::Impl)
+        rut_driver::Pkg::builder("app", app_src)
             .manifest(rut_driver::Manifest::lib("app", &["ink", "libx"]))
             .build(),
     );
@@ -123,7 +122,7 @@ fn setup_bundle(program: rut_driver::Bundle) -> (Vm, std::rc::Rc<std::cell::RefC
     let mut hosts = HostRegistry::new();
     hosts.install_host_pkg(
         &ctx,
-        rut_std::logger::pkg(move |m| sink.borrow_mut().push(m.to_string())),
+        rut_std::ink::pkg(move |m| sink.borrow_mut().push(m.to_string())),
     );
     hosts.verify_against(&ctx.flatten());
     let limits = Limits {

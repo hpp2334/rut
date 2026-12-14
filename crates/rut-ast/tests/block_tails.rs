@@ -6,11 +6,11 @@
 mod common;
 
 use common::{first_fn_body, parse};
-use rut_ast::parser::Mode;
+
 use rut_ast::{BlockNode, Doc, ElseBranch, ExprRef, Handle, Lit, StmtRef, WhenArmNode};
 
 fn fn_body(src: &str) -> (Doc, Handle<BlockNode>) {
-    let (doc, diags) = parse(src, Mode::Impl);
+    let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let body = first_fn_body(ast);
@@ -57,7 +57,7 @@ fn tail_after_statements() {
 fn let_still_demands_its_semicolon_before_another_statement() {
     // the tail law is `}`-only: a `;`-less let followed by another
     // statement still diagnoses
-    let (_, diags) = parse("fn f() -> i32 { let x = 1 let y = 2; y }", Mode::Impl);
+    let (_, diags) = parse("fn f() -> i32 { let x = 1 let y = 2; y }");
     assert!(
         diags
             .iter()
@@ -68,7 +68,7 @@ fn let_still_demands_its_semicolon_before_another_statement() {
 
 #[test]
 fn let_still_demands_its_semicolon_before_the_brace() {
-    let (_, diags) = parse("fn f() -> i32 { let x = 1 }", Mode::Impl);
+    let (_, diags) = parse("fn f() -> i32 { let x = 1 }");
     assert!(
         diags.iter().any(|d| d.msg.contains("expected `;`")),
         "`let` never becomes a tail: {diags:?}"
@@ -182,6 +182,6 @@ fn expression_statement_then_closing_brace_of_outer_block_is_still_a_tail() {
 fn recovery_without_semicolon_still_resyncs() {
     // a broken expr mid-block keeps the recovery law: the incomplete
     // expression diagnoses, the parse ends (no hang, no panic)
-    let (_, diags) = parse("fn f() -> i32 { let a = 1 + }", Mode::Impl);
+    let (_, diags) = parse("fn f() -> i32 { let a = 1 + }");
     assert!(!diags.is_empty(), "the broken expr must diagnose");
 }

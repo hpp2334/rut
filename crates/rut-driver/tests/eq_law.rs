@@ -9,13 +9,11 @@
 //! diagnosed at its own site). The pins here hold the message, the
 //! quiet rhs, and the identity kinds staying legal.
 
-use rut_ast::parser::Mode;
-
 /// Compile-only harness: keeps the diagnostics (the identity
 /// kinds' run-time proof lives with the runtime's `same_ref`).
 fn compile_program(src: &str) -> rut_driver::Compiled {
     rut_driver::Session::builder()
-        .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
+        .bundle(rut_driver::BundleBuilder::module("test", src).build())
         .build()
         .compile()
         .expect("the module composes")

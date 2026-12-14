@@ -1,4 +1,4 @@
-//! The backend seam of the `web` host pkg: one trait, two bodies. The
+//! The backend seam of the `web` pkg's host rows: one trait, two bodies. The
 //! 11 crossings' TRAP laws and the registry bindings are written once
 //! (generic over [`DomBackend`]); the wasm32 half implements the trait
 //! over web_sys, the host-lane twin implements it over a `HashMap`-backed

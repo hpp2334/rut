@@ -734,6 +734,13 @@ pub struct Ctx<'a> {
     /// `(params, ret)` — `compile_host_thunk` mints the bodyless
     /// `FuncCode` with `host_id` naming the engine's pre-bound row.
     pub native_thunks: std::collections::HashMap<IdentId, (Vec<TypeId>, TypeId)>,
+    /// The unit's OWN host rows, keyed by the interned registration
+    /// name (`pkg::path::name`) → the wire `(params, ret)`: recorded
+    /// by the unit lay's `host::collect` walk (and idempotently by the
+    /// local call lane), read by `compile_host_thunk` — a declared
+    /// row's thunk is the bodyless `FuncCode` whose `host_id` names
+    /// the registration string the embedder binds.
+    pub host_row_sigs: std::collections::HashMap<IdentId, (Vec<TypeId>, TypeId)>,
     /// Dep modules bound by a use (`use calc::{ math }`) — the
     /// module-qualified access forms (`math::sqrt(x)`, `math::PI`, and
     /// the pkg-rooted `calc::math::sqrt(x)`) resolve through these
@@ -1166,6 +1173,7 @@ impl<'a> Ctx<'a> {
             extern_enums: std::collections::HashMap::new(),
             extern_generic_fns: std::collections::HashMap::new(),
             native_thunks: std::collections::HashMap::new(),
+            host_row_sigs: std::collections::HashMap::new(),
             extern_mods: std::collections::HashMap::new(),
             inst_data: std::collections::HashMap::new(),
             type_inst: std::collections::HashMap::new(),
@@ -1709,11 +1717,6 @@ impl<'a> Ctx<'a> {
                     ItemRef::Struct(h) => h.get(self.ast).fields.clone(),
                     _ => Vec::new(),
                 };
-                // a host struct crosses by construction — its fields
-                // carry no dial, so `forces_pub` is the row's answer
-                // (the same branch the collection stamps)
-                let host =
-                    matches!(d.node, ItemRef::Struct(h) if h.get(self.ast).linkage().forces_pub());
                 let fvis = members
                     .iter()
                     .find_map(|&f| {
@@ -1721,11 +1724,7 @@ impl<'a> Ctx<'a> {
                             return None;
                         };
                         let fd = fh.get(self.ast);
-                        (fd.name.ident == name).then_some(if host {
-                            Some(Vis::Pub)
-                        } else {
-                            fd.vis()
-                        })
+                        (fd.name.ident == name).then_some(fd.vis())
                     })
                     .flatten();
                 return self.member_vis_err(dname, d.node.span(self.ast), name, fvis);
@@ -2817,7 +2816,7 @@ impl<'a> Ctx<'a> {
     /// `?T` — a nil-able cell (the `mk_array`
     /// shape). The three crossing elems answer their BOOT rows (the
     /// legal-host-returns phase): a source-spelled `?str`/`?bytes`/
-    /// `?opaque` and a `.d.rut` row's `-> ?T` are ONE type — the boot
+    /// `?opaque` and a host row's `-> ?T` are ONE type — the boot
     /// id — so a wrapper fn returning a host row's optional widens by
     /// identity, never by shape (the nominal law). The boot rows ARE
     /// `Opt { elem }` of exactly these elems, and every program's table
@@ -2938,7 +2937,7 @@ mod tests {
     /// different value leaf is not.
     #[test]
     fn spells_same_compares_map_key_and_val() {
-        let doc = rut_ast::parser::parse_with_recover(String::new(), rut_ast::parser::Mode::Impl);
+        let doc = rut_ast::parser::parse_with_recover(String::new());
         let mut ctx = Ctx::new(doc.ast());
         let name = ctx.interner.intern("map<i32, i32>");
         let a = push_own(
@@ -3005,7 +3004,7 @@ mod tests {
     /// key set.
     #[test]
     fn type_from_text_round_trips_a_map() {
-        let doc = rut_ast::parser::parse_with_recover(String::new(), rut_ast::parser::Mode::Impl);
+        let doc = rut_ast::parser::parse_with_recover(String::new());
         let mut ctx = Ctx::new(doc.ast());
         let spelled = ctx
             .type_from_text("map<str, i32>")

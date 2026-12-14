@@ -188,5 +188,5 @@ fn churn(n: i32, gn: i32) -> i64 {
 
 offer fn main() -> nil {
     let c = churn(100000, 200000);
-    Logger("app").info(f"CHECKSUM {c}");
+    Logger::new("app").info(f"CHECKSUM {c}");
 }

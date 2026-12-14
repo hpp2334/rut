@@ -5,11 +5,11 @@
 mod common;
 
 use common::{last_fn_body, let_init, parse};
-use rut_ast::parser::Mode;
+
 use rut_ast::{Ast, AstPrinter, Doc, ExprRef, ItemRef, StmtRef, TyRef};
 
 fn init(src: &str) -> (Doc, ExprRef) {
-    let (doc, diags) = parse(src, Mode::Impl);
+    let (doc, diags) = parse(src);
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let ast = doc.ast();
     let e = let_init(ast, last_fn_body(ast));
@@ -128,10 +128,7 @@ fn printer_exposes_key_field_colon_and_value() {
 
 #[test]
 fn for_of_destructures_like_a_let() {
-    let (doc, diags) = parse(
-        "fn f(m: i32) { for (const (k, v) of m) { let _x = k; } }",
-        Mode::Impl,
-    );
+    let (doc, diags) = parse("fn f(m: i32) { for (const (k, v) of m) { let _x = k; } }");
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let body = last_fn_body(ast);
@@ -153,10 +150,7 @@ fn for_of_destructures_like_a_let() {
 
 #[test]
 fn plain_for_of_keeps_an_absent_pattern() {
-    let (doc, diags) = parse(
-        "fn f(m: i32) { for (const p of m) { let _x = p; } }",
-        Mode::Impl,
-    );
+    let (doc, diags) = parse("fn f(m: i32) { for (const p of m) { let _x = p; } }");
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let body = last_fn_body(ast);
@@ -170,10 +164,7 @@ fn plain_for_of_keeps_an_absent_pattern() {
 
 #[test]
 fn binding_pass_registers_every_destructured_loop_name() {
-    let (doc, diags) = parse(
-        "fn f(m: i32) { for (const (k, v) of m) { let _x = k; } }",
-        Mode::Impl,
-    );
+    let (doc, diags) = parse("fn f(m: i32) { for (const (k, v) of m) { let _x = k; } }");
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let names: Vec<&str> = doc
         .bindings()
@@ -189,20 +180,17 @@ fn an_unterminated_record_literal_still_returns() {
     // the recovery loop must make progress at EOF: an f-string hole
     // whose expression opens a record literal and never closes used to
     // spin the struct frame forever
-    let (doc, diags) = parse("fn f() { let x = f\"CHECKSUM {sint {\n", Mode::Impl);
+    let (doc, diags) = parse("fn f() { let x = f\"CHECKSUM {sint {\n");
     assert!(!diags.is_empty(), "the incomplete text reports its gap");
     assert!(!doc.is_empty());
-    let (doc2, diags2) = parse("fn f() { let x = Point {\n", Mode::Impl);
+    let (doc2, diags2) = parse("fn f() { let x = Point {\n");
     assert!(!diags2.is_empty(), "the open literal reports its brace");
     assert!(!doc2.is_empty());
 }
 
 #[test]
 fn primitive_map_declaration_is_an_item() {
-    let (doc, diags) = parse(
-        "intrinsic primitive map<K, V> { fn len(self) -> i32; }",
-        Mode::Impl,
-    );
+    let (doc, diags) = parse("intrinsic primitive map<K, V> { fn len(self) -> i32; }");
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let ast = doc.ast();
     let ItemRef::Primitive(h) = ast.root().items(ast)[0] else {

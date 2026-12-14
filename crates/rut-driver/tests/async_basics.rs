@@ -2,19 +2,17 @@
 // The weave (checkpoint brtable, the await expansion, the cancelled
 // probe → drop path), the driving loop (ready + timer queues,
 // drive / next_deadline / cancel), and the standard host set
-// (async_host + futures). Trigger→completion is observed through
-// the ink_host logger's recording native — the fmt batch's semantic-test
+// (futures' own rows). Trigger→completion is observed through
+// the ink logger's recording native — the fmt batch's semantic-test
 // pattern; diagnostics are pinned per message.
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use rut_driver::Mode;
 use rut_driver::Pkg;
 use rut_vm::interp::{HostRegistry, Limits, Vm};
 
-const INK_HOST_DECL: &str = include_str!("../../../rut/ink_host/src/ink_host.d.rut");
+const INK_SRC: &str = include_str!("../../../rut/ink/src/mod.rut");
 
 /// The pkgs as one program — the demand-side reads and the compile all
 /// compose over the same program value.
@@ -26,21 +24,18 @@ fn program_of(pkgs: &[Pkg]) -> rut_driver::Bundle {
 }
 
 fn setup(src: &str) -> (Vm, Rc<RefCell<Vec<String>>>) {
-    let ink_host = Pkg::host_surface("ink_host", INK_HOST_DECL, "ink_host.d.rut", BTreeMap::new())
-        .expect("the ink_host surface is valid")
-        .build();
+    let ink = Pkg::builder("ink", INK_SRC).build();
     let mut pkgs: Vec<Pkg> = rut_native::dir_pkgs(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
     )
-    .expect("the async pair walks")
+    .expect("the futures pkg walks")
     .pkgs()
     .to_vec();
-    pkgs.push(ink_host);
-    // the root DECLARES its uses structurally (the async pair + the
-    // lowered ink_host surface)
+    pkgs.push(ink);
+    // the root DECLARES its uses structurally (futures + the ink rows)
     pkgs.push(
-        rut_driver::Pkg::builder("app", src, Mode::Impl)
-            .manifest(rut_driver::Manifest::lib("app", &["futures", "ink_host"]))
+        rut_driver::Pkg::builder("app", src)
+            .manifest(rut_driver::Manifest::lib("app", &["futures", "ink"]))
             .build(),
     );
     let expected = program_of(&pkgs).expected_host_fns();
@@ -62,9 +57,9 @@ fn setup(src: &str) -> (Vm, Rc<RefCell<Vec<String>>>) {
     let mut hosts = HostRegistry::new();
     hosts.install_host_pkg(
         &ctx,
-        rut_std::logger::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
+        rut_std::ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
     );
-    hosts.install_host_pkg(&ctx, rut_std::async_host::pkg());
+    hosts.install_host_pkg(&ctx, rut_std::futures::pkg());
     hosts.verify_against(&expected);
     let limits = Limits {
         fuel: Some(4_000_000),
@@ -82,21 +77,18 @@ fn setup(src: &str) -> (Vm, Rc<RefCell<Vec<String>>>) {
 /// The linked program over the same pkgs `setup` walks — the ABI pins
 /// read the compiled tables directly, the VM never boots.
 fn linked(src: &str) -> rut_ir::program::Program {
-    let ink_host = Pkg::host_surface("ink_host", INK_HOST_DECL, "ink_host.d.rut", BTreeMap::new())
-        .expect("the ink_host surface is valid")
-        .build();
+    let ink = Pkg::builder("ink", INK_SRC).build();
     let mut pkgs: Vec<Pkg> = rut_native::dir_pkgs(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
     )
-    .expect("the async pair walks")
+    .expect("the futures pkg walks")
     .pkgs()
     .to_vec();
-    pkgs.push(ink_host);
-    // the root DECLARES its uses structurally (the async pair + the
-    // lowered ink_host surface)
+    pkgs.push(ink);
+    // the root DECLARES its uses structurally (futures + the ink rows)
     pkgs.push(
-        rut_driver::Pkg::builder("app", src, Mode::Impl)
-            .manifest(rut_driver::Manifest::lib("app", &["futures", "ink_host"]))
+        rut_driver::Pkg::builder("app", src)
+            .manifest(rut_driver::Manifest::lib("app", &["futures", "ink"]))
             .build(),
     );
     let compiled = rut_driver::Session::builder()
@@ -138,7 +130,7 @@ fn run_loop(vm: &mut Vm, cap: usize) {
 #[test]
 fn launch_runs_to_completion() {
     let src = r#"
-use ink_host::{ create_logger, logger_log };
+use ink::{ create_logger, logger_log };
 use futures::launch_future;
 
 async fn work(log: opaque, n: u32) -> nil {
@@ -163,7 +155,7 @@ offer fn main() -> nil {
 #[test]
 fn park_and_resume_through_sleep() {
     let src = r#"
-use ink_host::{ create_logger, logger_log };
+use ink::{ create_logger, logger_log };
 use futures::{ launch_future, sleep };
 
 async fn tick(log: opaque) -> nil {
@@ -192,7 +184,7 @@ offer fn main() -> nil {
 #[test]
 fn nested_awaits() {
     let src = r#"
-use ink_host::{ create_logger, logger_log };
+use ink::{ create_logger, logger_log };
 use futures::{ launch_future, sleep };
 
 async fn inner(log: opaque, tag: str) -> nil {
@@ -231,7 +223,7 @@ offer fn main() -> nil {
 #[test]
 fn abort_after_park_runs_the_drop_path_then_reports_false() {
     let src = r#"
-use ink_host::{ create_logger, logger_log };
+use ink::{ create_logger, logger_log };
 use futures::{ launch_future, sleep, LaunchedFutureHandle };
 
 async fn victim(log: opaque) -> nil {
@@ -275,7 +267,7 @@ offer fn main() -> nil {
 
 // ---- disposal at the cancellation checkpoint ----
 
-/// A `[disposal]`-marked local that logs through the ink_host logger when
+/// A `[disposal]`-marked local that logs through the ink logger when
 /// the engine releases it — the disposal analog of the old on_drop
 /// observation closures.
 const DROPLOG: &str = r#"
@@ -301,7 +293,7 @@ fn abort_after_park_disposes_locals_at_the_checkpoint() {
     let src = format!(
         r#"{DROPLOG}
 use builtin::{{ DisposalContext }};
-use ink_host::{{ create_logger, logger_log }};
+use ink::{{ create_logger, logger_log }};
 use futures::{{ launch_future, sleep, LaunchedFutureHandle }};
 
 async fn victim(log: opaque) -> nil {{
@@ -348,7 +340,7 @@ fn dispose_locals_fire_in_reverse_order_at_the_checkpoint() {
     let src = format!(
         r#"{DROPLOG}
 use builtin::{{ DisposalContext }};
-use ink_host::{{ create_logger, logger_log }};
+use ink::{{ create_logger, logger_log }};
 use futures::{{ launch_future, sleep, LaunchedFutureHandle }};
 
 async fn victim(log: opaque) -> nil {{
@@ -399,7 +391,7 @@ offer fn main() -> nil {{
 #[test]
 fn abort_before_first_drive_never_runs_the_body() {
     let src = r#"
-use ink_host::{ create_logger, logger_log };
+use ink::{ create_logger, logger_log };
 use futures::{ launch_future, LaunchedFutureHandle };
 
 async fn job(log: opaque) -> nil {
@@ -458,14 +450,14 @@ offer fn main() -> nil {
     // the eight engine-thunk FuncCodes: the four rows and their .wrap
     // twins
     for full in [
-        "async_host::__sleep_yield",
-        "async_host::__sleep_yield.wrap",
-        "async_host::__select2_yield",
-        "async_host::__select2_yield.wrap",
-        "async_host::__select_all_yield",
-        "async_host::__select_all_yield.wrap",
-        "async_host::__completer_yield",
-        "async_host::__completer_yield.wrap",
+        "futures::__sleep_yield",
+        "futures::__sleep_yield.wrap",
+        "futures::__select2_yield",
+        "futures::__select2_yield.wrap",
+        "futures::__select_all_yield",
+        "futures::__select_all_yield.wrap",
+        "futures::__completer_yield",
+        "futures::__completer_yield.wrap",
     ] {
         let f = p
             .funcs
@@ -514,7 +506,7 @@ offer fn main() -> nil {
 fn a_bound_sleep_future_drives_and_aborts_through_the_box() {
     let src = r#"
 use builtin::{ Future };
-use ink_host::{ create_logger, logger_log };
+use ink::{ create_logger, logger_log };
 use futures::{ launch_future, sleep, LaunchedFutureHandle };
 
 async fn parker(log: opaque) -> nil {
@@ -558,7 +550,7 @@ offer fn main() -> nil {
 #[test]
 fn fuel_is_charged_per_drive_step() {
     let src = r#"
-use ink_host::{ create_logger, logger_log };
+use ink::{ create_logger, logger_log };
 use futures::launch_future;
 
 async fn work(log: opaque) -> nil {
@@ -589,7 +581,7 @@ fn async_local_captured_by_closure_shares_its_slot() {
     // rebind inside the closure is visible in the async body after the
     // call (and across the park, since the cell rides the frame)
     let src = r#"
-use ink_host::{ create_logger, logger_log };
+use ink::{ create_logger, logger_log };
 use futures::{ launch_future, sleep };
 
 struct Box2 { pub v: i32 }
@@ -637,7 +629,7 @@ pub async fn fetch(x: i32) -> i32 {
 }
 "#;
     let src = r#"
-use ink_host::{ create_logger, logger_log };
+use ink::{ create_logger, logger_log };
 use futures::{ launch_future };
 use kit::{ fetch };
 
@@ -651,29 +643,24 @@ offer fn main() -> nil {
     launch_future(go(log));
 }
 "#;
-    // setup's shape plus the kit pkg: the async pair, the kit (its own
-    // manifest declaring the futures dep), the lowered ink_host, app
-    let ink_host = Pkg::host_surface("ink_host", INK_HOST_DECL, "ink_host.d.rut", BTreeMap::new())
-        .expect("the ink_host surface is valid")
-        .build();
+    // setup's shape plus the kit pkg: futures, the kit (its own
+    // manifest declaring the futures dep), ink's rows, app
+    let ink = Pkg::builder("ink", INK_SRC).build();
     let mut pkgs: Vec<Pkg> = rut_native::dir_pkgs(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
     )
-    .expect("the async pair walks")
+    .expect("the futures pkg walks")
     .pkgs()
     .to_vec();
     pkgs.push(
-        rut_driver::Pkg::builder("kit", KIT, Mode::Impl)
+        rut_driver::Pkg::builder("kit", KIT)
             .manifest(rut_driver::Manifest::lib("kit", &["futures"]))
             .build(),
     );
-    pkgs.push(ink_host);
+    pkgs.push(ink);
     pkgs.push(
-        rut_driver::Pkg::builder("app", src, Mode::Impl)
-            .manifest(rut_driver::Manifest::lib(
-                "app",
-                &["futures", "ink_host", "kit"],
-            ))
+        rut_driver::Pkg::builder("app", src)
+            .manifest(rut_driver::Manifest::lib("app", &["futures", "ink", "kit"]))
             .build(),
     );
     let expected = program_of(&pkgs).expected_host_fns();
@@ -727,9 +714,9 @@ offer fn main() -> nil {
     let mut hosts = HostRegistry::new();
     hosts.install_host_pkg(
         &ctx,
-        rut_std::logger::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
+        rut_std::ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
     );
-    hosts.install_host_pkg(&ctx, rut_std::async_host::pkg());
+    hosts.install_host_pkg(&ctx, rut_std::futures::pkg());
     hosts.verify_against(&expected);
     let limits = Limits {
         fuel: Some(4_000_000),

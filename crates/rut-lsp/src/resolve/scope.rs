@@ -8,20 +8,19 @@
 //!
 //! Assignment law: a SCOPE or binding question lives here
 //! (`file_scope` and its layers, `ambiguous_scope`, the one-name
-//! refusal, the qualified lane, `prefer_mounted`/`prefer_bodies`);
+//! refusal, the qualified lane, `prefer_mounted`);
 //! a surface or enumeration question lives beside it in
 //! [`crate::resolve::exports`].
 
 use rut_ast::Vis;
 
-use crate::doc::Mode;
 use crate::world::ty::Ty;
 use crate::world::views::{ConstView, FnView, ModView, TyView, UseView};
 use crate::world::{File, FileId, World};
 /// one file-scope resolve — the layers' views in the walk order the
 /// queries spell ([`file_scope`]). Every layer is exact inside:
-/// own decls in source order, use-bound rows body-preferred
-/// (`prefer_bodies`), ambient rows mounted-preferred.
+/// own decls in source order, use-bound rows mounted-preferred
+/// (`prefer_mounted`), ambient rows mounted-preferred.
 #[derive(Clone, Default)]
 pub(crate) struct FileScope<'a> {
     /// the type decls the scope binds, walk order
@@ -430,9 +429,9 @@ fn leaf_scope<'a>(
 /// ([`crate::resolve::mods::use_walk`]); the walk's
 /// own carrying law (the use tier's): a mod-carrying package
 /// scopes the flat spelling to its root, a flat package's whole
-/// world answers. The body-over-decl preference rides inside
-/// ([`prefer_bodies`] — a pkg indexing both its `.d.rut`
-/// surface and its body answers from the body); the queried file
+/// world answers. The mounted-over-embed preference rides inside
+/// ([`prefer_mounted`] — a real store mount outranks the embedded
+/// prelude); the queried file
 /// is excluded (layer 1 already spoke for it — by identity).
 fn use_bound<'a>(
     w: &'a World,
@@ -474,8 +473,8 @@ fn use_bound<'a>(
     // binds only inside its own package"), and the editor never answers
     // what the compiler refuses. The let sweep rides
     // [`crate::resolve::pkg::same_pkg`] — the gate's ONE home (the
-    // asking file's own package answers; a host surface carries no
-    // consts — the host-const lane died with calc_host). Pub TYPES and
+    // asking file's own package answers; the core's declared `pub
+    // const` is the one import-gated crossing). Pub TYPES and
     // FNS still cross — their push is unchanged.
     let asking = w.file(file).stamp.module.as_deref();
     for &id in &in_scope {
@@ -528,11 +527,11 @@ fn use_bound<'a>(
         }
     }
     out.types
-        .extend(prefer_bodies(&tys).into_iter().map(|(_, t)| t));
+        .extend(prefer_mounted(&tys).into_iter().map(|(_, t)| t));
     out.consts
-        .extend(prefer_bodies(&consts).into_iter().map(|(_, l)| l));
+        .extend(prefer_mounted(&consts).into_iter().map(|(_, l)| l));
     out.fns
-        .extend(prefer_bodies(&fns).into_iter().map(|(_, f)| f));
+        .extend(prefer_mounted(&fns).into_iter().map(|(_, f)| f));
 }
 
 /// layer 3 — the world's AMBIENT rows (the primitive items: the names
@@ -609,11 +608,11 @@ pub(crate) fn type_via_imports<'a>(w: &'a World, file: FileId, name: &str) -> Op
             }
         }
     }
-    let hits = prefer_bodies(&hits);
+    let hits = prefer_mounted(&hits);
     // one DECLARATION answers — every hit the same node; a distinct
     // candidate is silence, never the old first-take. The staging
-    // above is the preference (mounted over embeds, bodies over
-    // surfaces), NOT a pick: what survives it must still be one
+    // above is the preference (mounted over embeds), NOT a pick: what
+    // survives it must still be one
     // declaration
     let mut one = hits.iter().map(|&(_, t)| t);
     if let Some(first) = one.next() {
@@ -1101,15 +1100,14 @@ impl<'a> FileScope<'a> {
     }
 }
 
-// ---- the staged preferences — mounted-over-embed, body-over-decl ----
+// ---- the staged preference — mounted-over-embed ----
 
 /// the ambient layer's mounted-over-embed pick: the MOUNTED carriers
 /// (real origins) when any exist, else the embedded prelude — the
 /// zero-fetch fallback (the old flat `type_decl`'s precedence, kept
 /// as the ambient fallback shape). THE one home of the preference;
-/// [`prefer_bodies`] stages it first (a mounted carrier outranks the
-/// prelude, above the body law), and the inference pass's ctor lane
-/// rides it over its own window.
+/// the collectors stage it before the one-name refusal, and the
+/// inference pass's ctor lane rides it over its own window.
 pub(crate) fn prefer_mounted<'a, T: Copy>(pairs: &[(&'a File, T)]) -> Vec<(&'a File, T)> {
     let mounted: Vec<(&File, T)> = pairs
         .iter()
@@ -1120,28 +1118,5 @@ pub(crate) fn prefer_mounted<'a, T: Copy>(pairs: &[(&'a File, T)]) -> Vec<(&'a F
         pairs.to_vec()
     } else {
         mounted
-    }
-}
-
-/// body-over-decl — THE single preference: a package that indexes
-/// BOTH its `.d.rut` surface (`mode == Decl`) and its `mod.rut` body
-/// answers from the body; the surface hits ride only when they are all
-/// there is. One precedence above the body law: a MOUNTED dep outranks
-/// the ambient prelude — the prelude is the zero-fetch fast path for
-/// the ONE embedded pkg, a fallback, never the answer when the real
-/// thing is mounted (its `src_path` marks it) — staged first through
-/// [`prefer_mounted`]. The generic payload keeps one law for every
-/// shape the layers collect (spans, views).
-pub(crate) fn prefer_bodies<'a, T: Copy>(hits: &[(&'a File, T)]) -> Vec<(&'a File, T)> {
-    let pool = prefer_mounted(hits);
-    let bodies: Vec<(&File, T)> = pool
-        .iter()
-        .copied()
-        .filter(|(f, _)| f.stamp.mode != Mode::Decl)
-        .collect();
-    if bodies.is_empty() {
-        pool
-    } else {
-        bodies
     }
 }

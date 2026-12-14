@@ -8,7 +8,7 @@
 mod common;
 
 use common::parse;
-use rut_ast::parser::Mode;
+
 use rut_ast::{
     AnyHandle, AstPrinter, BinaryNode, BlockNode, ErrorNode, LetStmtNode, MethodDeclNode,
     ModuleNode, NodeKind, StructNode, TyPathNode, WhenArmNode, WhenStmtNode,
@@ -44,7 +44,7 @@ const BROKEN: &str = "const ok = 1;\noops here\n";
 
 #[test]
 fn node_at_finds_the_deepest_node() {
-    let (doc, diags) = parse(SRC, Mode::Impl);
+    let (doc, diags) = parse(SRC);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
 
@@ -82,7 +82,7 @@ fn node_at_finds_the_deepest_node() {
 
 #[test]
 fn node_at_lands_on_error_fences() {
-    let (doc, diags) = parse(BROKEN, Mode::Impl);
+    let (doc, diags) = parse(BROKEN);
     let ast = doc.ast();
     assert_eq!(diags.len(), 2, "the fence owns its region's diags");
     let pos = BROKEN.find("oops").unwrap() as u32;
@@ -98,7 +98,7 @@ fn node_at_lands_on_error_fences() {
 
 #[test]
 fn ancestors_walk_the_closed_positions() {
-    let (doc, _) = parse(SRC, Mode::Impl);
+    let (doc, _) = parse(SRC);
     let ast = doc.ast();
     // inside the when arm's body block — the chain crosses BlockNode
     // and WhenArmNode (positions that hold exactly one kind and never
@@ -126,7 +126,7 @@ fn ancestors_walk_the_closed_positions() {
 
 #[test]
 fn parent_rows_answer_the_owners() {
-    let (doc, _) = parse(SRC, Mode::Impl);
+    let (doc, _) = parse(SRC);
     let ast = doc.ast();
     // the method's parent is its type decl; the method body block's
     // parent is the method; the root has no parent
@@ -160,7 +160,7 @@ fn parent_rows_answer_the_owners() {
 
 #[test]
 fn span_of_agrees_with_the_typed_span() {
-    let (doc, _) = parse(SRC, Mode::Impl);
+    let (doc, _) = parse(SRC);
     let ast = doc.ast();
     let root = ast.root();
     let any = root.any();
@@ -179,7 +179,7 @@ fn span_of_agrees_with_the_typed_span() {
 
 #[test]
 fn subtree_of_the_root_is_the_tree() {
-    let (doc, _) = parse(SRC, Mode::Impl);
+    let (doc, _) = parse(SRC);
     let ast = doc.ast();
     let whole = AstPrinter::json_of(ast);
     let window = AstPrinter::json(&AstPrinter::subtree(ast, ast.root().any()));
@@ -188,7 +188,7 @@ fn subtree_of_the_root_is_the_tree() {
 
 #[test]
 fn subtree_prints_the_closed_positions_and_the_fence() {
-    let (doc, _) = parse(SRC, Mode::Impl);
+    let (doc, _) = parse(SRC);
     let ast = doc.ast();
     // the method body block — a closed position (Handle<BlockNode>)
     let pos = SRC.find("v + 1").unwrap() as u32;
@@ -237,7 +237,7 @@ fn subtree_prints_the_closed_positions_and_the_fence() {
         "the pat window prints the PatLit row: {json}"
     );
     // the error fence window (from the broken module)
-    let (broken, _) = parse(BROKEN, Mode::Impl);
+    let (broken, _) = parse(BROKEN);
     let broken_ast = broken.ast();
     let fence = broken_ast
         .node_at(BROKEN.find("oops").unwrap() as u32)
@@ -251,7 +251,7 @@ fn subtree_prints_the_closed_positions_and_the_fence() {
 
 #[test]
 fn a_dead_slot_prints_the_dead_row() {
-    let (doc, _) = parse(SRC, Mode::Impl);
+    let (doc, _) = parse(SRC);
     let ast = doc.ast();
     // a fabricated address into a dead (never-allocated) slot
     let dead = AnyHandle {
@@ -270,7 +270,7 @@ fn a_dead_slot_prints_the_dead_row() {
 #[test]
 #[should_panic(expected = "stale AnyHandle")]
 fn span_of_refuses_a_dead_slot() {
-    let (doc, _) = parse(SRC, Mode::Impl);
+    let (doc, _) = parse(SRC);
     let ast = doc.ast();
     let dead = AnyHandle {
         kind: BlockNode::KIND,
@@ -284,8 +284,8 @@ fn same_tree_same_bytes() {
     // the canonical-comparable obligation: two cold parses of the
     // same text produce byte-identical JSON, text, node_at answers,
     // and subtree windows — the edit≡cold tests will diff these bytes
-    let (da_doc, da) = parse(SRC, Mode::Impl);
-    let (db_doc, db) = parse(SRC, Mode::Impl);
+    let (da_doc, da) = parse(SRC);
+    let (db_doc, db) = parse(SRC);
     let (a, b) = (da_doc.ast(), db_doc.ast());
     assert_eq!(da.len(), db.len(), "clean parse, twice");
     assert_eq!(AstPrinter::json_of(a), AstPrinter::json_of(b));
@@ -308,7 +308,7 @@ fn same_tree_same_bytes() {
 #[test]
 fn impl_clause_types_hang_off_the_type_head() {
     let src = "struct C impl Foo<Bar> { x: i32; }\nstruct S impl A, B { y: i32; }\n";
-    let (doc, diags) = parse(src, Mode::Impl);
+    let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
 
@@ -349,7 +349,7 @@ fn impl_clause_types_hang_off_the_type_head() {
 #[test]
 fn impl_clause_names_are_in_the_inventory() {
     let src = "struct C impl Shape<Inner> { x: i32; }\nstruct S impl Marker { y: i32; }\n";
-    let (doc, diags) = parse(src, Mode::Impl);
+    let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let names = rut_ast::name_positions(ast);

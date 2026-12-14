@@ -5,12 +5,12 @@
 //! compiles under its own scope, post-order), the pipeline front
 //! (`compile/` — parse → check → LIR per unit, the seed types, the IR
 //! dump), the compile-time mount table (`session/`), the mod-tree law
-//! (`mods/`), the `.d.rut` surface lowering (`decl.rs`), and the
-//! mechanical link pass (`link.rs` — relocation and merge). The fusion
-//! of `check/` and `lir/` is the M1 design, not an accident: the
-//! typechecker's monomorphization queue (`check/inst.rs`) drives the
-//! body compiler (`lir::FnCompiler`) and the body compiler reports
-//! back through `check::Ctx`.
+//! (`mods/`), the host-row lowering (`host.rs` — the one row-lowering
+//! every lane shares), and the mechanical link pass (`link.rs` —
+//! relocation and merge). The fusion of `check/` and `lir/` is the M1
+//! design, not an accident: the typechecker's monomorphization queue
+//! (`check/inst.rs`) drives the body compiler (`lir::FnCompiler`) and
+//! the body compiler reports back through `check::Ctx`.
 //!
 //! PROVABLY PURE, and the dependency line IS the proof: this crate's
 //! `[dependencies]` are exactly `rut-ast` + `rut-ir` — no fs, no
@@ -20,8 +20,8 @@
 //! [`session::Session`]'s public mount door, and calls
 //! [`graph::compile_graph`]; the VM consumes the linked program — it
 //! never names this crate. The row vocabulary the driver stages
-//! ([`Mounted`], [`MountedBody`], the manifest data in
-//! [`manifest`]) is this crate's public input face.
+//! ([`Mounted`], the manifest data in [`manifest`]) is this crate's
+//! public input face.
 
 // the fused middle-end — resolve + typecheck with body compilation
 pub mod check;
@@ -38,8 +38,9 @@ pub mod compile;
 // the mount table + its resolve laws; the staged row vocabulary
 pub mod session;
 
-// the mod-tree law and the `.d.rut` surface lowering
-pub mod decl;
+// the mod-tree law and the host-row lowering (the one row-lowering
+// every lane shares)
+pub mod host;
 pub mod mods;
 
 // the mechanical link pass (relocation and merge, arithmetic only)
@@ -65,4 +66,4 @@ pub use link::{link, LinkError};
 pub use mods::ModSource;
 /// The staged row vocabulary — the public input face the driver's
 /// load lane constructs and mounts.
-pub use session::{Mounted, MountedBody};
+pub use session::{HostRow, Mounted};

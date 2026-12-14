@@ -20,12 +20,12 @@ type IfaceRespell = (
     Vec<(String, String, Vec<String>)>,
 );
 use rut_ast::lexer::span::Span;
-use rut_ast::parser::{parse_with_recover, Mode};
+use rut_ast::parser::parse_with_recover;
 
 use rut_ast::{Ast, ItemRef, Vis};
 
 use crate::compile::Seeds;
-use crate::session::{MountedBody, Session};
+use crate::session::{Mounted, Session};
 
 /// A resolved module: the claim ticket into the walk's tables — the
 /// pushed program's index and the unit's scope. One compilation model:
@@ -48,9 +48,6 @@ pub(super) struct GraphCompiler<'a> {
     /// linked SOURCE units' exact compile inputs — the recompile a
     /// request-heavy owner gets replays them verbatim, seeds aside
     pub(super) unit_src: HashMap<String, UnitSrc>,
-    /// how each ensured spec is mounted (source / host) —
-    /// the request resolution reads it to pick the owner arm
-    pub(super) body_kind: HashMap<String, u8>,
     /// instantiation requests routed to declaring packages, with the
     /// requesting unit's spec (its program holds the argument rows the
     /// seed blocks copy)
@@ -88,7 +85,6 @@ pub(super) struct GraphCompiler<'a> {
 /// exports).
 pub(super) struct UnitSrc {
     pub(super) text: String,
-    pub(super) is_decl: bool,
     pub(super) bound: Vec<(
         rut_ir::ScopeId,
         rut_ir::program::ModuleExports,
@@ -154,17 +150,11 @@ impl<'a> GraphCompiler<'a> {
                 return None;
             }
         };
-        match &module.body {
-            MountedBody::Host { .. } => {
-                self.body_kind.insert(spec.clone(), 2);
-                self.ensure_host(&spec)
-            }
-            MountedBody::Source { text, is_decl } => {
-                self.body_kind.insert(spec.clone(), 0);
-                let scope = self.alloc_scope(&spec)?;
-                self.ensure_source(&spec, module, text, *is_decl, scope)
-            }
-        }
+        // ONE body shape, ONE compile path: every package's body is its
+        // root module's source (`src/mod.rut`), host rows included —
+        // the rows ride the unit's own compile (the compile law).
+        let scope = self.alloc_scope(&spec)?;
+        self.ensure_source(&spec, module, scope)
     }
 
     /// The declaration-gated ensure — the use law at the graph (D5's
@@ -204,182 +194,35 @@ impl<'a> GraphCompiler<'a> {
         Some(scope)
     }
 
-    /// The native-module path: no rut body — synthesize
-    /// a placeholder program whose bodyless funcs the embedder
-    /// implements. Intrinsics (compiler-lowered) ride the same
-    /// exports. `builtin` rides it too: no funcs, just the native
-    /// type/trait/fn names of the prelude.
-    fn ensure_host(&mut self, spec: &str) -> Option<Unit> {
-        let module = self.session.resolve(spec).ok()?;
-        let MountedBody::Host {
-            host_funcs,
-            root_surface: _,
-        } = &module.body
-        else {
-            return None;
-        };
-        // the collection's loud half, the same consult the source lane
-        // spells (`ensure_source`'s dep-cache arm): the host pkg's
-        // `mod.d.rut` set is collected for the use validation anyway
-        // (`dep_mod_table`'s cache pays for it once), and its problems —
-        // a mounted child nothing declares, a child that fails to
-        // parse — join the graph diags here, never stay cached-only.
-        // The use-line walk stays the loud half it is; the collection
-        // problems join it.
-        if !module.mods.is_empty() {
-            if let Some(problems) = self.dep_mount_problems(spec) {
-                for p in problems {
-                    self.diags.push(Diag::new(Span::new(0, 0), p));
-                }
-            }
-        }
-        {
-            use rut_ir::program::{FuncCode, Program};
-            // the host-fn registration scope IS the package NAME (the
-            // registration naming has no override) — the bare name
-            // half of a mount key, so an identity-keyed group (a
-            // `deps/` group) registers under the same rows the
-            // embedder's registry spells
-            let host_scope = crate::identity::mount_name(spec);
-            // host functions obey the same crossing rule as `offer fn`
-            //
-            let boot_tt = rut_ir::types::TypeTable::boot();
-            // a fresh interner answers the row names: every boot row
-            // carries a well-known symbol, and the named-vs-tuple
-            // question only arises for `Data` rows — a boot signature
-            // spells the fixed crossing table, never a record
-            let names = rut_ir::Interner::default();
-            for row in host_funcs {
-                let bad = row
-                    .params
-                    .iter()
-                    .any(|p| !boot_tt.crosses_boundary(&names, *p))
-                    || !boot_tt.crosses_boundary(&names, row.ret);
-                if bad {
-                    self.diags.push(Diag::new(
-                        Span::new(0, 0),
-                        format!(
-                            "host function `{}`: only primitives, `str`, `nil`, `bytes`, `?T` over those, anonymous tuples of crossable types, and `opaque` cross the host boundary",
-                            row.full_name(host_scope),
-                        ),
-                    ));
-                    return None;
-                }
-            }
-            let scope = self.alloc_scope(spec)?;
-            let mut exports = rut_ir::program::ModuleExports::default();
-            let mut funcs = Vec::new();
-            for (i, row) in host_funcs.iter().enumerate() {
-                // the registration name: `pkg::path::name` through the
-                // row's own full_name — the ONE source (flat rows are
-                // the `path = ""` case, spelling today's shape)
-                let host = row.full_name(host_scope);
-                // the export row's name: the row's mod-path-qualified
-                // spelling (`net::connect`) — the qualified-use binding
-                // composes the consumer's use path against it; root
-                // rows stay bare (`connect`), the flat byte-identical
-                // shape
-                let qual = row.rel_name();
-                // the checker-facing signature is the VALUE parameters:
-                // the leading `u32` per declared type parameter is the
-                // compiler's own lane (the call site prepends the ids),
-                // never a value the caller passes
-                let value_params = row.params[row.type_params..].to_vec();
-                exports.funcs.push(rut_ir::program::ExportedFn {
-                    name: exports.names.intern(&qual),
-                    params: value_params,
-                    ret: row.ret,
-                    local: i as u32,
-                    scope: None,
-                    is_async: row.is_async,
-                    type_params: row.type_params as u32,
-                    gated_origin: false,
-                    // the registration name rides the export row: the
-                    // importer derives the minted row family's host ids
-                    // from it, so `register_async!`'s one literal stays
-                    // the source of truth on both sides
-                    host: Some(exports.names.intern(&host)),
-                    linkage: rut_ir::program::Linkage::Host,
-                });
-                funcs.push(FuncCode {
-                    name: exports.names.intern(&qual),
-                    params: row.params.clone(),
-                    ret: row.ret,
-                    n_captures: 0,
-                    regs: vec![],
-                    argv: vec![],
-                    labels: vec![],
-                    code: vec![],
-                    spans: vec![],
-                    pos: vec![],
-                    host_id: Some(exports.names.intern(&host)),
-                });
-            }
-            let interner = exports.names.clone();
-            // the host lane never interns module rows — the table is the
-            // boot block (a real block table, never the empty Default
-            // shape: ids the rows spell are boot ids, and they must
-            // resolve through this program's own table)
-            let program = Program {
-                name: spec.to_string(),
-                scope,
-                interner,
-                exports,
-                types: rut_ir::types::TypeTable::boot(),
-                funcs,
-                ..Default::default()
-            };
-            let idx = self.programs.len();
-            self.programs.push(program);
-            let unit = Unit { idx, scope };
-            self.done.insert(spec.to_string(), unit.clone());
-            Some(unit)
-        }
-    }
-
     /// The compile path: parse the module's source, resolve its uses,
     /// compile the unit, link it. The unit's text is its own source —
     /// every decl's origin IS this module, so no origin map exists.
     /// `scope` was assigned by the dispatcher before the deps ensured.
+    /// One body shape: every package compiles this way, host rows
+    /// included (the rows ride the unit's own compile — the compile
+    /// law).
     fn ensure_source(
         &mut self,
         spec: &str,
-        module: &crate::session::Mounted,
-        src: &str,
-        is_decl: bool,
+        module: &Mounted,
         scope: rut_ir::ScopeId,
     ) -> Option<Unit> {
         // the unit's text: this module's source, then the mounted mod
         // files (phase 3 — each file keeps its own module scope; the
         // concatenation is the compilation's byte layout, the file
         // ranges attribute every decl to its module).
-        let mut combined = src.to_string();
+        let mut combined = module.body.clone();
         let mut files: Vec<(u32, String)> = vec![(0, String::new())];
         for (path, m) in &module.mods {
             combined.push('\n');
             files.push((combined.len() as u32, path.clone()));
             combined.push_str(&m.text);
         }
-        // a declaration-mode pkg (a `.d.rut` surface) is body-free — a
-        // mod tree under it is incoherent (the children are bodies);
-        // refuse loudly, compile flat
-        if is_decl && !module.mods.is_empty() {
-            self.diags.push(Diag::new(
-                Span::new(0, 0),
-                format!(
-                    "`{spec}` is a declaration-mode pkg (`.d.rut`) and mounts {} file module(s) — \
-                     surface files are body-free; move the `mod` tree under an implementation pkg",
-                    module.mods.len()
-                ),
-            ));
-            return None;
-        }
         // the file layout BEFORE the parse: a failed parse's diags
         // attribute the same way (the file ranges are byte
         // arithmetic, text aside)
         let layout = mod_inputs_of(module, files);
-        let mode = if is_decl { Mode::Decl } else { Mode::Impl };
-        let parsed = parse_with_recover(combined.clone(), mode);
+        let parsed = parse_with_recover(combined.clone());
         if !parsed.ast().is_clean() {
             self.diags.extend(attribute_diags(
                 parsed.ast().errors().to_vec(),
@@ -554,7 +397,6 @@ impl<'a> GraphCompiler<'a> {
             spec.to_string(),
             UnitSrc {
                 text: combined,
-                is_decl,
                 bound,
                 layout,
                 own_uses,
@@ -720,20 +562,9 @@ pub fn mod_inputs_of(
 ) -> crate::check::ModInputs {
     // the mounted children's records ride their `ModSource` (the file
     // lane's root-relative path, the rows/archive lanes' directory
-    // form); the ROOT names the root's OWN file: the entry's spelled
-    // `type` (src-relative, the archive lane's root record shape),
-    // else the body flavor's default (`mod.rut`/`mod.d.rut` — the
-    // convention's own spelling when the manifest names none)
-    let root_file: String = match module.entry.type_path.as_deref() {
-        Some(tp) => {
-            let rel = crate::manifest::src_rel(tp);
-            rel.strip_prefix("src/").unwrap_or(&rel).to_string()
-        }
-        None => match &module.body {
-            crate::session::MountedBody::Host { .. } => crate::decl::DECL_CHILD_FILE.to_string(),
-            _ => "mod.rut".to_string(),
-        },
-    };
+    // form); the ROOT names its own file: every package's root is
+    // `mod.rut` — the convention's own spelling, one kind
+    let root_file: String = "mod.rut".to_string();
     let mut mod_files: std::collections::BTreeMap<String, Option<String>> = module
         .mods
         .iter()
@@ -1079,20 +910,12 @@ impl GraphCompiler<'_> {
                 // declared: visibility stays the binding's business
                 // exactly as today — a private row keeps importing, and
                 // what the exports never carried keeps failing at its
-                // use site. A compiled dep's decls ride its binary (the
-                // binding gate answers), and an undeclared head keeps
-                // its D5 shape at the binding.
-                if !self.dep_rows_readable(&dep_name) {
-                    continue;
-                }
+                // use site.
                 let mut bad: Vec<Diag> = Vec::new();
                 {
                     let Some(table) = self.dep_mod_table(&dep_name) else {
                         continue;
                     };
-                    // no root rows to read (a hand-built host surface
-                    // like `builtin` collects no root unit) — nothing
-                    // validates here
                     let Some(rows) = table.get("") else { continue };
                     for n in names {
                         let text = ast.name(n.ident);
@@ -1174,20 +997,14 @@ impl GraphCompiler<'_> {
                 }
             };
             // the leaf names: each must be a `pub` decl of the walked
-            // module (when the dep's rows are readable — a source body
-            // and a host surface both carry their text; a compiled
-            // unit's decls ride its binary, the binding gate answers)
-            let rows_readable = self.dep_rows_readable(&dep_name);
-            // the verdicts compute under the table borrow, then diagnose
+            // module — every body is source, every dep's rows are
+            // readable, the leaf gate always runs
             let mut verdicts: Vec<Option<String>> = Vec::new();
             {
                 let Some(table) = self.dep_mod_table(&dep_name) else {
                     continue;
                 };
                 let Some(rows) = table.get(&at) else { continue };
-                if rows.is_empty() && !rows_readable {
-                    continue; // a compiled unit's decls are its binary's
-                }
                 for n in names {
                     let text = ast.name(n.ident);
                     match rows.iter().find(|d| d.name == text) {
@@ -1219,10 +1036,9 @@ impl GraphCompiler<'_> {
     }
 
     /// The dep's per-module decl rows (parsed once per spec — the
-    /// consumers share it). A `MountedBody::Host` dep collects from its
-    /// root surface + mounted tree (the body carries `root_surface`,
-    /// the pkg carries `mods`), so a qualified-use leaf naming a host
-    /// row validates against the path-carrying rows.
+    /// consumers share it). Every dep is source: the collection reads
+    /// the root body + mounted tree, so a qualified-use leaf naming a
+    /// host row validates against the path-carrying rows.
     fn dep_mod_table(
         &mut self,
         spec: &str,
@@ -1256,22 +1072,6 @@ impl GraphCompiler<'_> {
         }
         self.dep_problems.get(spec).cloned()
     }
-
-    /// Does the dep's decl text ride the pkg (a source body or a host
-    /// surface)? Its per-module rows are then collectible — the leaf
-    /// gate runs. A compiled unit's rows ride its binary instead.
-    fn dep_rows_readable(&self, spec: &str) -> bool {
-        self.session
-            .resolve(spec)
-            .map(|m| {
-                matches!(
-                    m.body,
-                    crate::session::MountedBody::Source { .. }
-                        | crate::session::MountedBody::Host { .. }
-                )
-            })
-            .unwrap_or(false)
-    }
 }
 
 #[cfg(test)]
@@ -1290,7 +1090,6 @@ mod tests {
             visiting: HashSet::new(),
             diags: Vec::new(),
             unit_src: HashMap::new(),
-            body_kind: HashMap::new(),
             requests: Vec::new(),
             seed_pool: HashMap::new(),
             seeded_keys: HashSet::new(),

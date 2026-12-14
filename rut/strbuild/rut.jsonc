@@ -1,24 +1,16 @@
 {
   // strbuild — the 10th std pkg: the growable string builder, a rut
-  // struct over the `strbuild_host` decl pkg's host fns (the ink/Logger
-  // pattern; the bodies live in `rut-std`). One field, one forwarded
-  // host call per member — no copy, no re-buffering, the share law rides
-  // the host box.
+  // struct over the pkg's own host rows (the ink/Logger pattern; the
+  // bodies live in `rut-std`, which binds them under the pkg's name).
+  // One field, one forwarded host call per member — no copy, no
+  // re-buffering, the share law rides the host box.
   //
-  // `[deps] strbuild_host` below is the edge: a strbuild mount pulls the
-  // decl pkg, whose rows register under the pkg-name scope —
-  // mounting strbuild adds those declared rows, so an
-  // embedder pairs the mount with `strbuild::pkg()` (exactly ink +
-  // `logger::pkg`).
+  // Mounting strbuild adds its declared rows, so an embedder pairs the
+  // mount with `strbuild::pkg()` (exactly ink + `ink::pkg()`).
   //
-  // Publishes COMPILED (the linkable-structs phase): StringBuilder's
-  // methods cross on the surface's inherent rows, so `b.append(...)`
-  // binds in every consumer from this pkg's binary — the ordinary call
-  // boundary, no source ever crossing.
-  "name": "strbuild",
-    "deps": {
-    "strbuild_host": {
-      "path": "../strbuild_host"
-    }
-  }
+  // Publishes SOURCE (the source zip is the only package artifact —
+  // there is no compiled wire): every consumer compiles this pkg's rut
+  // as part of its own closure, so `b.append(...)` binds from the
+  // source at the consumer's compile.
+  "name": "strbuild"
 }

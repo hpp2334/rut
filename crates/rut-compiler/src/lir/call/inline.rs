@@ -369,8 +369,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if fd.is_async() {
             return false; // `async` is diagnosed when the body is compiled
         }
-        // a bodiless signature (the crossing rows, Decl mode) has no
-        // statements to splice — never a fastpath candidate
+        // a bodiless signature (an intrinsic row; a host row's thunk
+        // never queues here) has no statements to splice — never a
+        // fastpath candidate
         let Some(body) = fd.body else {
             return false;
         };

@@ -1,9 +1,8 @@
-//! The decl root's CLI face: `rut pack <host-dir>` works (the source zip
-//! lands), `rut run <host.zip>` refuses with intent (a host package
-//! carries a declaration surface — nothing to run), and `rut install
-//! <host-dir>` works (its declaration surface is a legal package
-//! input). The mechanism tests are pinned driver-side
-//! (`decl_bundles.rs`).
+//! Host rows ride ANY package: `rut pack <dir>` over a pkg whose root
+//! declares `pub host fn log(line: str);` works (the source zip lands),
+//! `rut run <pkg.zip>` answers the ordinary no-entry diagnostic (a
+//! host-rows-only program has nothing to call — no `offer fn`), and `rut
+//! install <dir>` works (a source pkg is a legal install input).
 
 use std::path::Path;
 use std::process::Command;
@@ -29,27 +28,19 @@ fn rut_cmd(home: &Path) -> Command {
     cmd
 }
 
-fn host_world(tag: &str) -> rut_testkit::Scratch {
+fn host_row_world(tag: &str) -> rut_testkit::Scratch {
     let root = scratch(tag);
-    let dir = root.join("logger_host");
-    write(
-        &dir,
-        "rut.jsonc",
-        r#"{"name": "logger_host", "type": "host", "entry": {"type": "./logger_host.d.rut"}}"#,
-    );
-    write(
-        &dir,
-        "src/logger_host.d.rut",
-        "pub host fn log(line: str);\n",
-    );
+    let dir = root.join("logger");
+    write(&dir, "rut.jsonc", r#"{"name": "logger"}"#);
+    write(&dir, "src/mod.rut", "pub host fn log(line: str);\n");
     root
 }
 
 #[test]
-fn pack_a_host_dir_run_refuses_the_zip_and_install_accepts_the_dir() {
+fn pack_a_host_row_pkg_run_answers_no_offer_and_install_accepts_the_dir() {
     let home = rut_testkit::Scratch::new("cli-decl-home");
-    let root = host_world("cliface");
-    let dir = root.join("logger_host");
+    let root = host_row_world("cliface");
+    let dir = root.join("logger");
 
     // pack works, prints the output path
     let out = rut_cmd(&home)
@@ -62,33 +53,31 @@ fn pack_a_host_dir_run_refuses_the_zip_and_install_accepts_the_dir() {
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
     );
-    let zip = root.join("logger_host.zip");
+    let zip = root.join("logger.zip");
     assert!(zip.is_file(), "the packed source zip lands");
-    assert!(String::from_utf8_lossy(&out.stdout).contains("logger_host.zip"));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("logger.zip"));
 
-    // `rut run` on the host zip refuses with intent — nothing to run,
-    // bind the rows from the embedder
+    // `rut run` on the host-rows-only program refuses with the ordinary
+    // missing-offer diagnostic — the rows compile, there is just no
+    // `offer fn` to call
     let out = rut_cmd(&home)
         .args(["run", zip.to_str().unwrap()])
         .output()
         .expect("run rut run");
-    assert!(!out.status.success(), "a host package has nothing to run");
+    assert!(!out.status.success(), "no `offer fn` — nothing to run");
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("host package"), "{stderr}");
-    assert!(stderr.contains("declaration surface"), "{stderr}");
+    assert!(stderr.contains("no `offer fn`"), "{stderr}");
     assert!(stderr.contains("nothing to run"), "{stderr}");
-    assert!(stderr.contains("logger_host"), "{stderr}");
 
-    // install accepts the declaration directory — its closure is empty
-    // (a host manifest refuses dep tables), and the source pack
-    // validates the surface
+    // install accepts the directory — its closure is empty, and the
+    // source pack validates the module tree
     let out = rut_cmd(&home)
         .args(["install", dir.to_str().unwrap()])
         .output()
         .expect("run rut install");
     assert!(
         out.status.success(),
-        "install must accept a host directory: stdout: {}\nstderr: {}",
+        "install must accept the directory: stdout: {}\nstderr: {}",
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
     );

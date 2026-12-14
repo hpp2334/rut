@@ -143,11 +143,10 @@ impl Candidate<'_> {
             CandRow::Ty(t) => (
                 t.head(),
                 // the kind words: the form names the kind, the linkage
-                // spells the crossing row (`host struct` — one node, the
-                // linkage derives off the modifiers)
+                // spells the engine row (`intrinsic` — the engine
+                // package's own linkage)
                 match t.form() {
                     TyForm::Struct => match t.linkage() {
-                        rut_ast::Linkage::Host => "host struct",
                         rut_ast::Linkage::Intrinsic => "intrinsic struct",
                         _ => "struct",
                     },

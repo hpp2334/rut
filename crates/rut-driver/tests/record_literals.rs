@@ -13,13 +13,12 @@
 //! `Linkage::Host`, its fields carry no dial, and `Linkage::forces_pub`
 //! is the public-field answer.
 
-use rut_ast::parser::Mode;
 use rut_ast::Vis;
 use rut_compiler::ModSource;
 use rut_driver::Pkg;
 
 fn modpkg(spec: &str, root: &str, mods: Vec<(&str, Vis, &str)>) -> Pkg {
-    Pkg::builder(spec, root, Mode::Impl)
+    Pkg::builder(spec, root)
         .children(
             mods.into_iter()
                 .map(|(p, v, t)| {
@@ -208,30 +207,27 @@ fn covered_after_visible() {
     );
 }
 
-/// The host-struct matrix row's mechanics — the AST-level proof (the row
-/// itself is vacuous: host records are parse-only surface, so no rut
-/// value type and no literal exist to audit). `Linkage::Host` is the
-/// crossing law: its fields carry no dial, and `forces_pub` is the one
-/// public-field answer the collection stamps.
+/// `host struct` is NOT grammar: the surface frame accepts `fn` and
+/// `async fn` after `host` — a record head answers the ordinary
+/// "expected `fn` after `host`" error.
 #[test]
-fn host_struct_row_is_parse_only() {
+fn host_struct_is_not_grammar() {
     use rut_ast::parser::parse_with_recover;
     let doc = parse_with_recover(
         "pub host struct Location {\n    file: str,\n    line: i32,\n}\n".to_string(),
-        Mode::Decl,
     );
-    assert!(doc.ast().is_clean(), "{:?}", doc.ast().errors());
-    let ast = doc.ast();
-    let rut_ast::ItemRef::Struct(h) = ast.root().items(ast)[0] else {
-        panic!("expected a struct node");
-    };
-    let d = h.get(ast);
-    assert_eq!(d.linkage(), rut_ast::Linkage::Host);
-    assert!(d.linkage().forces_pub(), "the crossing law is public");
-    let field = d.fields[0].as_field().expect("a real field").get(ast);
     assert!(
-        field.vis().is_none(),
-        "host struct fields carry no visibility dial"
+        !doc.ast().is_clean(),
+        "host struct refuses: {:?}",
+        doc.ast().errors()
+    );
+    assert!(
+        doc.ast()
+            .errors()
+            .iter()
+            .any(|d| d.msg.contains("expected `fn` after `host`")),
+        "{:?}",
+        doc.ast().errors()
     );
 }
 

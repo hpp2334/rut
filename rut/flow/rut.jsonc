@@ -8,9 +8,9 @@
   // `SetFlow` retired with the nmapset experiment). The package has no
   // container dependency: `map` and `[T]` are boot primitives.
   //
-  // Publishes COMPILED (the linkable-classes phase), mirroring json's
-  // manifest shape; the binary carries the generic bodies as templates
-  // (the v22 delivery law), so a consumer's `Flow<i32>` monomorphizes
-  // at the consumer's link.
+  // Publishes SOURCE (the source zip is the only package artifact —
+  // there is no compiled wire): a consumer's `Flow<i32>` compiles
+  // inside the consumer's own closure — consumer-spelled shapes
+  // monomorphize at the consumer's own compile.
   "name": "flow"
 }

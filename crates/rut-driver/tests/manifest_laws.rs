@@ -2,7 +2,7 @@
 //! module, moved (the JSONC front stage, the strict-keys law, the
 //! retired-key refusals, the dep tables, the `.zip` url law).
 
-use rut_driver::bundle::{parse_manifest, Manifest, PkgType};
+use rut_driver::bundle::{parse_manifest, Manifest};
 
 const GEN: &str = r#"
 // gen — a hermetic fixture package (parser laws only)
@@ -12,16 +12,11 @@ const GEN: &str = r#"
 "#;
 
 #[test]
-fn parses_name_and_entry() {
-    // the post-repeal shape: the body is `mod.rut` beside the
-    // manifest — the manifest names the pkg, spells its kind and
-    // (for a host pkg) its surface. A lib pkg like gen carries no
-    // entry keys at all.
+fn parses_the_name() {
+    // the one-package shape: the manifest names the pkg; the root
+    // module is `src/mod.rut` — no `type`, no `entry`
     let m = parse_manifest(GEN).unwrap();
     assert_eq!(m.name.as_deref(), Some("gen"));
-    assert_eq!(m.entry.type_path, None);
-    assert_eq!(m.pkg_type, PkgType::Lib);
-    assert!(!m.type_declared);
 }
 
 #[test]
@@ -71,92 +66,27 @@ fn deps_parse() {
 }
 
 #[test]
-fn pkg_type_defaults_to_lib_and_both_spellings_parse() {
-    // absent `type` ⇒ lib — the ordinary source package
-    let m = parse_manifest(r#"{"name": "gen"}"#).unwrap();
-    assert_eq!(m.pkg_type, PkgType::Lib);
-    let m = parse_manifest(r#"{"name": "gen", "type": "lib"}"#).unwrap();
-    assert_eq!(m.pkg_type, PkgType::Lib);
-    assert!(m.type_declared);
-    // a host pkg SPELLS itself
-    let m = parse_manifest(
-        r#"{"name": "ink_host", "type": "host", "entry": {"type": "./ink_host.d.rut"}}"#,
-    )
-    .unwrap();
-    assert_eq!(m.pkg_type, PkgType::Host);
-}
-
-#[test]
-fn pkg_type_bad_value_is_path_targeted() {
-    let err = parse_manifest(r#"{"name": "x", "type": "Host"}"#).unwrap_err();
+fn the_kind_and_entry_keys_refuse_with_the_retirement_message() {
+    // THE ONE-PACKAGE LAW: `type` and `entry` are retired — one
+    // package kind (a `host fn` row rides any package's module tree),
+    // one root (`src/mod.rut`). Each refusal names the law; both fire
+    // shape-blind (the value never reaches a type law).
+    let err = parse_manifest(r#"{"name": "x", "type": "lib"}"#).unwrap_err();
     assert_eq!(
         err.to_string(),
-        "type: expected 'lib' or 'host', found 'Host'"
+        "type: retired — there is one package kind; a `host fn` row rides any package's module tree"
     );
-    let err = parse_manifest(r#"{"name": "x", "type": "native"}"#).unwrap_err();
+    let err = parse_manifest(r#"{"name": "x", "type": "host"}"#).unwrap_err();
+    assert!(err.to_string().starts_with("type: retired"), "{err}");
+    let err = parse_manifest(r#"{"name": "x", "type": 3}"#).unwrap_err();
+    assert!(err.to_string().starts_with("type: retired"), "{err}");
+    let err = parse_manifest(r#"{"name": "x", "entry": {"type": "./x.rut"}}"#).unwrap_err();
     assert_eq!(
         err.to_string(),
-        "type: expected 'lib' or 'host', found 'native'"
+        "entry: retired — the root module is `src/mod.rut` under the package, declared by `mod NAME;`"
     );
-}
-
-#[test]
-fn host_pkg_refuses_every_deps_table() {
-    for table in ["deps", "dev-deps"] {
-        let err = parse_manifest(&format!(
-            r#"{{"name": "h", "type": "host", "entry": {{"type": "./h.d.rut"}}, "{table}": {{"ink": {{"path": "../ink"}}}}}}"#
-        ))
-        .unwrap_err();
-        let want = format!(
-            "`ink` appears in `[{table}]` of a `type = \"host\"` pkg — a host pkg is pure surface; the wrapper lib declares the dep, never the host pkg",
-            table = table
-        );
-        assert_eq!(err.to_string(), want, "[{table}]");
-    }
-}
-
-#[test]
-fn host_pkg_entry_type_is_optional_mod_d_rut_is_the_default_root() {
-    // the lib-parity amendment: `mod.d.rut` beside the manifest is
-    // the auto-discovered default root, so `entry.type` is
-    // OPTIONAL — the manifest cannot see files, so the
-    // BOTH-missing refusal is the mount doors' law
-    let m = parse_manifest(r#"{"name": "h", "type": "host"}"#).unwrap();
-    assert_eq!(m.pkg_type, PkgType::Host);
-    assert_eq!(m.entry.type_path, None);
-    // a spelled entry still parses (and wins at the mount doors)
-    let m =
-        parse_manifest(r#"{"name": "h", "type": "host", "entry": {"type": "./h.d.rut"}}"#).unwrap();
-    assert_eq!(m.entry.type_path.as_deref(), Some("./h.d.rut"));
-}
-
-#[test]
-fn host_pkg_refuses_a_body() {
-    // post-repeal, NO manifest can spell a body — the keys refuse
-    // at the walk, before the host law fires (the mount doors
-    // probe `mod.rut` and refuse the file-form body)
-    let err = parse_manifest(
-        r#"{"name": "h", "type": "host", "entry": {"type": "./h.d.rut", "lib": "./h.rut"}}"#,
-    )
-    .unwrap_err();
-    assert!(err.to_string().contains("entry.lib: repealed"), "{err}");
-}
-
-#[test]
-fn host_manifest_still_refuses_its_other_laws() {
-    // nothing changes the host laws (and `entry.type` stays optional —
-    // the default-root discovery is the mount doors' law, never the
-    // manifest's)
-    for table in ["deps", "dev-deps"] {
-        let err = parse_manifest(&format!(
-            r#"{{"name": "h", "type": "host", "entry": {{"type": "./h.d.rut"}}, "{table}": {{"ink": {{"path": "../ink"}}}}}}"#
-        ))
-        .unwrap_err();
-        assert!(
-            err.to_string().contains("a host pkg is pure surface"),
-            "[{table}]: {err}"
-        );
-    }
+    let err = parse_manifest(r#"{"entry": 3}"#).unwrap_err();
+    assert!(err.to_string().starts_with("entry: retired"), "{err}");
 }
 
 #[test]
@@ -183,10 +113,6 @@ fn jsonc_comments_and_trailing_commas_parse() {
 {
   // the header prose
   "name": "gen", /* beside the value */
-  "entry": {
-// the surface
-"type": "./gen.d.rut", // trailing prose
-  },
   "deps": {
 "core": { "path": "rut/core", }, // the descriptor's tail
   },
@@ -195,7 +121,6 @@ fn jsonc_comments_and_trailing_commas_parse() {
     )
     .unwrap();
     assert_eq!(m.name.as_deref(), Some("gen"));
-    assert_eq!(m.entry.type_path.as_deref(), Some("./gen.d.rut"));
     assert_eq!(m.deps.get("core").unwrap().get("path").unwrap(), "rut/core");
     assert_eq!(m.style.get("indent").map(String::as_str), Some("2"));
 }
@@ -212,7 +137,7 @@ fn a_syntax_error_after_jsonc_syntax_names_the_original_line() {
     // the front stage's position law, through parse_manifest: the
     // comment block and the elided comma above do not move the line
     let err = parse_manifest(
-        "{\n  // the header\n  /* multi\n     line */\n  \"name\": \"x\",\n  \"entry\": {\"type\": six},\n}",
+        "{\n  // the header\n  /* multi\n     line */\n  \"name\": \"x\",\n  \"style\": {\"indent\": six},\n}",
     )
     .unwrap_err();
     let msg = err.to_string();
@@ -274,12 +199,7 @@ fn unknown_top_level_keys_refuse_loudly_naming_the_key() {
 }
 
 #[test]
-fn the_known_objects_must_be_objects() {
-    let err = parse_manifest(r#"{"entry": "./x.rut"}"#).unwrap_err();
-    assert_eq!(
-        err.to_string(),
-        "entry: expected an object, found \"./x.rut\""
-    );
+fn the_known_tables_must_be_objects() {
     let err = parse_manifest(r#"{"deps": []}"#).unwrap_err();
     assert_eq!(err.to_string(), "deps: expected an object, found []");
     let err = parse_manifest(r#"{"style": "indent=2"}"#).unwrap_err();
@@ -290,75 +210,6 @@ fn the_known_objects_must_be_objects() {
     // and so must the whole document
     let err = parse_manifest("[1, 2]").unwrap_err();
     assert_eq!(err.to_string(), "manifest: expected a JSON object");
-}
-
-#[test]
-fn the_ambiguity_law_rides_the_declared_kind_flag() {
-    // the no-inference law: the manifest cannot see `mod.rut` (a
-    // file), so the grammar only records whether `type` was
-    // spelled — the MOUNT DOORS refuse the ambiguity
-    // (`entry.type` + no declared kind + no `mod.rut`), naming
-    // both fixes. Here: the flag travels.
-    let m = parse_manifest(r#"{"name": "rt", "entry": {"type": "./rt.d.rut"}}"#).unwrap();
-    assert!(!m.type_declared, "the kind was not spelled");
-    // either spelling records it
-    let m = parse_manifest(r#"{"name": "rt", "type": "host", "entry": {"type": "./rt.d.rut"}}"#)
-        .unwrap();
-    assert_eq!(m.pkg_type, PkgType::Host);
-    assert!(m.type_declared);
-    // an EXPLICIT `type = "lib"` with a surface and no body is the
-    // sanctioned surface-only dev state — spelled, so no ambiguity
-    let m = parse_manifest(r#"{"name": "dev", "type": "lib", "entry": {"type": "./dev.d.rut"}}"#)
-        .unwrap();
-    assert_eq!(m.pkg_type, PkgType::Lib);
-    assert!(m.type_declared);
-    // an UNDECLARED kind with a spelled surface parses here — the
-    // ambiguity (no body on disk) refuses at the MOUNT DOORS,
-    // naming both fixes; the manifest records only the flag
-    let m = parse_manifest(r#"{"name": "rt", "entry": {"type": "./rt.d.rut"}}"#).unwrap();
-    assert_eq!(m.pkg_type, PkgType::Lib);
-    assert!(!m.type_declared);
-}
-
-#[test]
-fn the_repealed_entry_keys_refuse_loudly() {
-    // THE REPEAL: the directory grammar refuses all three keys, each
-    // naming the fix — the root module is `mod.rut`; structure
-    // lives in `mod` directories; the compiled view derives from
-    // the surface
-    let err = parse_manifest(r#"{"name": "x", "entry": {"lib": "./x.rut"}}"#).unwrap_err();
-    assert_eq!(
-        err.to_string(),
-        "entry.lib: repealed — the root module is `mod.rut` beside the manifest: rename the file, drop the key"
-    );
-    let err = parse_manifest(r#"{"name": "x", "entry": {"libs": ["./a.rut"]}}"#).unwrap_err();
-    assert_eq!(
-        err.to_string(),
-        "entry.libs: repealed — structure lives in `mod` directories: each file becomes `NAME/mod.rut` and the root declares `mod NAME;`"
-    );
-    let err = parse_manifest(r#"{"name": "x", "entry": {"ir": "./x.rutc"}}"#).unwrap_err();
-    assert_eq!(
-        err.to_string(),
-        "entry.ir: repealed — the compiled view derives from the surface `entry.type` at pack time: drop the key"
-    );
-    // and the refusal fires even value-shaped wrong (the key's
-    // existence is the crime, not its value)
-    let err = parse_manifest(r#"{"entry": {"libs": "./a.rut"}}"#).unwrap_err();
-    assert!(err.to_string().starts_with("entry.libs: repealed"), "{err}");
-}
-
-#[test]
-fn entry_keys_are_path_targeted() {
-    // the plan's canonical shape: the table's path, the key named
-    // in the message — the refusal fires even value-shaped wrong
-    // (the key's existence is the crime, not its value)
-    let err = parse_manifest(r#"{"entry": {"lib": 3}}"#).unwrap_err();
-    assert!(err.to_string().starts_with("entry.lib: repealed"), "{err}");
-    let err = parse_manifest(r#"{"entry": {"libs": ["./a.rut", 1]}}"#).unwrap_err();
-    assert!(err.to_string().starts_with("entry.libs: repealed"), "{err}");
-    // unknown entry keys refuse (the entry strictness)
-    let err = parse_manifest(r#"{"entry": {"type": "./x.d.rut", "feats": 1}}"#).unwrap_err();
-    assert_eq!(err.to_string(), "entry: unknown key 'feats'");
 }
 
 #[test]
@@ -378,12 +229,6 @@ fn underscore_keys_retire_loudly_everywhere() {
     assert_eq!(
         err.to_string(),
         "manifest: `_comment` — the `_`-prefixed prose lane retired; JSONC comments are the prose now (write a `//` comment above the key)"
-    );
-    let err = parse_manifest(r#"{"entry": {"_note": "why", "lib": "./x.rut"}}"#).unwrap_err();
-    assert!(
-        err.to_string()
-            .starts_with("entry: `_note` — the `_`-prefixed prose lane retired"),
-        "{err}"
     );
     let err =
         parse_manifest(r#"{"deps": {"_private": "why", "core": {"path": "p"}}}"#).unwrap_err();
@@ -406,10 +251,7 @@ fn host_scope_retires_loudly_and_inline_refuses() {
     // the package name. `inline` (the retired source-inlining
     // flag) lost its forward-compat ride with the strict-keys law:
     // it refuses as the unknown key it now is.
-    let err = parse_manifest(
-        r#"{"name": "ink_host", "entry": {"type": "./ink_host.d.rut"}, "host_scope": "ink_host"}"#,
-    )
-    .unwrap_err();
+    let err = parse_manifest(r#"{"name": "ink", "host_scope": "ink"}"#).unwrap_err();
     assert!(err.to_string().starts_with("host_scope: retired"), "{err}");
     assert!(
         err.to_string()
@@ -461,13 +303,11 @@ fn dev_tables_parse() {
 
 #[test]
 fn manifest_lib_builds_presence_only_rows_the_grammar_rejects() {
-    // the structural constructor: a lib manifest whose deps rows
+    // the structural constructor: a manifest whose deps rows
     // are presence-only (empty descriptor maps) — legal HERE only,
     // the same shape as text refuses
     let m = Manifest::lib("app", &["ink", "gen"]);
     assert_eq!(m.name.as_deref(), Some("app"));
-    assert_eq!(m.pkg_type, PkgType::Lib);
-    assert!(!m.type_declared);
     assert!(m.deps.contains_key("ink") && m.deps.contains_key("gen"));
     assert!(m.deps.get("ink").unwrap().is_empty(), "presence-only");
     // the json grammar keeps its law: a pathless descriptor in TEXT

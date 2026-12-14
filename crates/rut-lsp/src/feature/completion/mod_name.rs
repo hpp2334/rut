@@ -15,7 +15,6 @@ pub(crate) struct ModCandidate {
     pub name: String,
     pub file: String,
 }
-
 /// the doc uri's directory, `file://` uris only — the scheme KEPT
 /// (`file:///ws/app/src/mod.rut` → `file:///ws/app/src`): the probe
 /// hands the env a `file://`-shaped path (the doc uri's directory,
@@ -33,28 +32,27 @@ pub(crate) fn file_dir(uri: &str) -> Option<String> {
 /// current file, exactly the user's rule: the ONE directory probed is
 /// the open document's own directory, and a candidate is what the
 /// LOADER mounts there ([`rut_driver::mount_edges`]'s spellings, the one
-/// home of that law): a folder containing the document flavor's
-/// module file (`mod.d.rut` for a `.d.rut` doc, else `mod.rut`), or —
-/// Impl flavor only — the single-file `NAME.rut` twin. Nothing else:
+/// home of that law): a folder containing the module file
+/// (`mod.rut`), or the single-file `NAME.rut` twin. Nothing else:
 /// not the indexed chain (it can be stale, it cannot see an
 /// undeclared sibling — the disk is the truth the loader reads), not
 /// a nested folder, not an empty folder, not the document's own kind
-/// (`mod.rut`, any `*.d.rut`), and a name under BOTH spellings is the
+/// (`mod.rut`). A name under BOTH spellings is the
 /// loader's loud ambiguity — never offered. Non-identifier or
 /// reserved-word names drop. Sorted by name; no dir → nothing.
-pub(crate) fn list_child_mods(io: &dyn Io, dir: &str, decl: bool) -> Vec<ModCandidate> {
+pub(crate) fn list_child_mods(io: &dyn Io, dir: &str) -> Vec<ModCandidate> {
     let Some(entries) = io.read_dir(dir) else {
         return Vec::new();
     };
-    // the flavor's child file — the convention's own spelling
-    // (`NAME/mod.d.rut` for a host surface tree, `NAME/mod.rut` beside)
-    let child_file = if decl { "mod.d.rut" } else { "mod.rut" };
+    // the child file — the convention's own spelling (`NAME/mod.rut`
+    // beside)
+    let child_file = "mod.rut";
     let mut out: Vec<ModCandidate> = Vec::new();
     for e in entries {
         if e.ends_with(".rut") {
-            // the file form: the doc's own kind never rides, and the
-            // Decl flavor never probes the single-file twin
-            if decl || e == "mod.rut" || e.ends_with(".d.rut") {
+            // the file form: the doc's own kind never rides, and a
+            // stray `.d.rut` (a file the loader never reads) never offers
+            if e == "mod.rut" || e.ends_with(".d.rut") {
                 continue;
             }
             let name = e.strip_suffix(".rut").unwrap_or(&e).to_string();

@@ -19,9 +19,9 @@ use rut_ir::IdentId;
 
 /// `pub(..)? async? offer? fn Name<..>(params) -> T { body }` — or
 /// the crossing signature (`host fn f(..);`): one node per kind; the
-/// linkage rides the modifier chain and the parse mode gates the body
-/// (Decl mode spells `;` — `body: None`; an Impl-mode bodyless `fn` is
-/// core's compiler-lowered intrinsic surface).
+/// linkage rides the modifier chain. The bodiless `;` signatures are
+/// legal spelling everywhere — a bodyless *plain* `fn` is the
+/// checker's gate (builtin's compiler-lowered intrinsic surface).
 #[derive(Clone, Debug)]
 pub struct FnNode {
     /// starts at the item's FIRST token — the leading modifier when
@@ -36,9 +36,8 @@ pub struct FnNode {
     pub bounds: Vec<(IdentId, TyRef)>,
     pub params: Vec<ParamRef>,
     pub ret: Option<TyRef>,
-    /// `None` for the bodiless signatures (Decl mode's `fn f(..);`,
-    /// core's Impl-mode intrinsic surface, the crossing rows) — the
-    /// parse mode gates the body
+    /// `None` for the bodiless signatures (`fn f(..);` — the host
+    /// rows and builtin's intrinsic surface) — the `;` closed them
     pub body: Option<Handle<BlockNode>>,
     /// did the body's block eat its own `}`? `false` when the parse
     /// closed the body at EOF — the fn is still open (the edit lane's

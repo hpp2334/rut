@@ -4,11 +4,11 @@
 //! `doc.ast()`.
 
 use rut_ast::lexer::diag::Diag;
-use rut_ast::parser::{parse_with_recover, Mode};
+use rut_ast::parser::parse_with_recover;
 use rut_ast::{Ast, BlockNode, Doc, ExprRef, Handle, ItemRef, StmtRef};
 
-pub fn parse(src: &str, mode: Mode) -> (Doc, Vec<Diag>) {
-    let doc = parse_with_recover(src.to_string(), mode);
+pub fn parse(src: &str) -> (Doc, Vec<Diag>) {
+    let doc = parse_with_recover(src.to_string());
     let diags = doc.ast().errors().to_vec();
     (doc, diags)
 }

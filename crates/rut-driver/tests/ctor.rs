@@ -16,7 +16,6 @@
 //! - cross-module: the construction surface that crosses is the `pub`
 //!   member (`Point::from_xy(..)`), never a call form.
 
-use rut_ast::parser::Mode;
 use rut_vm::interp::{HostRegistry, Limits, Vm};
 
 /// One source pkg over the auto core — the chain's graph. Closure and
@@ -24,7 +23,7 @@ use rut_vm::interp::{HostRegistry, Limits, Vm};
 /// exercise construction, not use discipline.
 fn compile(src: &str) -> rut_compiler::GraphOutput {
     match rut_driver::Session::builder()
-        .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
+        .bundle(rut_driver::BundleBuilder::module("test", src).build())
         .build()
         .compile()
     {
@@ -72,7 +71,7 @@ fn graph(modules: &[(&str, &str)]) -> rut_compiler::GraphOutput {
             .filter(|s| *s != *spec)
             .collect();
         program = program.pkg(
-            rut_driver::Pkg::builder(spec, src, Mode::Impl)
+            rut_driver::Pkg::builder(spec, src)
                 .manifest(rut_driver::Manifest::lib(spec, &heads))
                 .build(),
         );
@@ -189,7 +188,6 @@ fn markers_outside_body_members_stay_parse_rejects() {
     // member's marker dies at the parser
     let p = rut_ast::parser::parse_with_recover(
         "interface I { [disposal] fn make() -> i32; }".to_string(),
-        Mode::Impl,
     );
     let diags = p.ast().errors().to_vec();
     assert!(
@@ -202,7 +200,6 @@ fn markers_outside_body_members_stay_parse_rejects() {
     // bracket groups)
     let p = rut_ast::parser::parse_with_recover(
         "[disposal] fn make() -> i32 { return 0; }".to_string(),
-        Mode::Impl,
     );
     assert!(
         !p.ast().is_clean(),
@@ -214,7 +211,6 @@ fn markers_outside_body_members_stay_parse_rejects() {
     let p = rut_ast::parser::parse_with_recover(
         "struct C { }\ninterface I { fn m(self); }\nimpl I for C { [disposal] fn m(self) { } }"
             .to_string(),
-        Mode::Impl,
     );
     assert!(
         p.ast()

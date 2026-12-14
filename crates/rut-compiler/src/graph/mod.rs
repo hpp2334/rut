@@ -1,15 +1,13 @@
 //! Mounted-graph compilation — the graph compiler.
 //!
-//! Walks a root module's `use` statements through a [`Session`]. Every
-//! module compiles under its own scope and LINKS: its `ModuleExports`
-//! binds into each using module, struct methods cross on the exports'
-//! inherent rows (the linkable-structs phase), and a generic export's
-//! instantiations are requested from the declaring package
-//! (owner-anchored generics). No source crosses a boundary — there is
-//! no splice, no second compilation model.
-//!
-//! The dispatch is on the mounted [`MountedBody`](crate::session::MountedBody): a source body takes
-//! the compile path, a host body synthesizes its placeholder program.
+//! Every module compiles under its own scope and LINKS: its
+//! `ModuleExports` binds into each using module, struct methods cross
+//! on the exports' inherent rows (the linkable-structs phase), and a
+//! generic export's instantiations are requested from the declaring
+//! package (owner-anchored generics). No source crosses a boundary —
+//! there is no splice, no second compilation model. One body shape:
+//! every package is source (`src/mod.rut`), host rows included — the
+//! rows ride the unit's own compile.
 //!
 //! Programs are pushed in post-order, so the link order registers every
 //! scope before a dependent references it.
@@ -98,7 +96,6 @@ pub(crate) fn compile_units(session: &Session, root_spec: &str) -> Units {
         visiting: HashSet::new(),
         diags: Vec::new(),
         unit_src: HashMap::new(),
-        body_kind: HashMap::new(),
         requests: Vec::new(),
         seed_pool: HashMap::new(),
         seeded_keys: HashSet::new(),

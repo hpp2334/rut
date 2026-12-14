@@ -116,9 +116,7 @@ impl Sinks {
 fn brain(src: &str) -> rut_driver::Pkg {
     let m = rut_driver::parse_manifest(include_str!("../rut.jsonc"))
         .expect("the rgh manifest is valid");
-    rut_driver::Pkg::builder("rgh", src, rut_driver::Mode::Impl)
-        .manifest(m)
-        .build()
+    rut_driver::Pkg::builder("rgh", src).manifest(m).build()
 }
 
 /// Compile `src` as the brain over the ONE world (`world::decl_world`
@@ -155,9 +153,9 @@ fn compile_brain(src: &str, extra_hosts: Vec<rut_vm::HostPkg>) -> rut_driver::Co
 }
 
 /// Boot the brain over the fixture lane. Mounts what the embedder
-/// mounts (the ONE world's decl surface + the brain's libs + the
-/// example's own host pkg), runs the peer gate, compiles `mod.rut`
-/// (the brain) in Impl mode, verifies, binds the one world's body set
+/// mounts (the ONE world's declared rows + the brain's libs + the
+/// example's own host rows), runs the peer gate, compiles `mod.rut`
+/// (the brain), verifies, binds the one world's body set
 /// (`world::host_pkgs` — the fixture lane passed in as the http
 /// member) + the rgh_host rows over the sinks (exit RECORDS — the
 /// one-way door is the embedder's), and checks the decl ↔ bodies
@@ -239,7 +237,7 @@ fn boot(
 
 /// launch + pump: `boot` launches the brain, the driving loop runs to
 /// idle over the virtual clock (settle the fixture dues, advance to
-/// the next due/deadline — the async_host_fns shape), the exit code
+/// the next due/deadline — the async rows' settle shape), the exit code
 /// reads out of the recording lane
 fn run(vm: &mut Vm, fx: &HttpFixture, sinks: &Sinks, args: &[&str]) -> i32 {
     vm.call::<_, ()>("boot", (args.join("\n"),)).unwrap();

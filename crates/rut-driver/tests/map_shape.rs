@@ -2,8 +2,6 @@
 //! vocabulary, so a field or signature that merely SPELLS it compiles
 //! (the literal/index/call lowerings are later phases).
 
-use rut_driver::Mode;
-
 #[test]
 fn map_in_a_field_and_signature_compiles() {
     let src = r#"
@@ -16,7 +14,7 @@ fn keep(m: map<str, i32>) -> map<str, i32> {
 }
 "#;
     let compiled = rut_driver::Session::builder()
-        .bundle(rut_driver::BundleBuilder::module("app", src, Mode::Impl).build())
+        .bundle(rut_driver::BundleBuilder::module("app", src).build())
         .build()
         .compile()
         .expect("map in a field/signature compiles");
@@ -31,7 +29,7 @@ fn keep(m: map<str, i32>) -> map<str, i32> {
 fn map_needs_two_type_arguments() {
     let src = "fn keep(m: map<str>) {}";
     let compiled = rut_driver::Session::builder()
-        .bundle(rut_driver::BundleBuilder::module("app", src, Mode::Impl).build())
+        .bundle(rut_driver::BundleBuilder::module("app", src).build())
         .build()
         .compile()
         .expect("compile reports");

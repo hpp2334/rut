@@ -30,7 +30,7 @@ fn compile_graph(modules: &[(&str, &str)]) -> rut_ir::program::Program {
             .filter(|s| *s != *spec)
             .collect();
         program = program.pkg(
-            rut_driver::Pkg::builder(spec, src, rut_driver::Mode::Impl)
+            rut_driver::Pkg::builder(spec, src)
                 .manifest(rut_driver::Manifest::lib(spec, &heads))
                 .build(),
         );

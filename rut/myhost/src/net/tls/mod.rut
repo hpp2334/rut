@@ -1,4 +1,4 @@
-// myhost/net/tls/mod.d.rut — the tree's second level (the mount
+// myhost/net/tls/mod.rut — the tree's second level (the mount
 // recurses; cycle-guarded by canonical file identity): the row
 // registers as `myhost::net::tls::handshake`.
 

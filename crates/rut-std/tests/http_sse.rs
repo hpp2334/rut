@@ -10,9 +10,8 @@
 //! `http.rs` — the fixture lane is feature-free (the http_seam
 //! precedent).
 
-use rut_ast::parser::Mode;
 use rut_std::http::{pkg_with, FixtureReply, HttpFixture};
-use rut_std::{async_host, logger, strbuild};
+use rut_std::{futures, ink, strbuild};
 use rut_vm::interp::Vm;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -28,7 +27,7 @@ const SRC: &str = r#"
 use http::{ HttpClient };
 use sse::{ EventSource, SseEvent };
 use futures::launch_future;
-use ink_host::{ create_logger, logger_log };
+use ink::{ create_logger, logger_log };
 
 async fn events(log: opaque, url: str) -> nil {
     let src = EventSource::follow(HttpClient::new(), url)
@@ -121,7 +120,7 @@ fn boot(
     .expect("the async pair walks")
     .pkgs()
     .to_vec();
-    for d in ["ink_host", "http_host", "http", "sse"] {
+    for d in ["ink", "http", "sse"] {
         world.extend(
             rut_native::dir_pkgs(&std::path::Path::new(PKG_DIR).join(d))
                 .unwrap_or_else(|e| panic!("mount {d}: {e}"))
@@ -130,19 +129,10 @@ fn boot(
                 .cloned(),
         );
     }
-    let mut bb = rut_driver::BundleBuilder::module("app", SRC, Mode::Impl).manifest(
-        rut_driver::Manifest::lib(
-            "app",
-            &[
-                "http",
-                "http_host",
-                "futures",
-                "async_host",
-                "ink_host",
-                "sse",
-            ],
-        ),
-    );
+    let mut bb = rut_driver::BundleBuilder::module("app", SRC).manifest(rut_driver::Manifest::lib(
+        "app",
+        &["http", "futures", "ink", "sse"],
+    ));
     for p in world {
         bb = bb.pkg(p);
     }
@@ -174,11 +164,11 @@ fn boot(
     let sink2 = sink.clone();
     hosts.install_host_pkg(
         &ctx,
-        logger::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
+        ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
     );
-    hosts.install_host_pkg(&ctx, async_host::pkg());
+    hosts.install_host_pkg(&ctx, futures::pkg());
     // the http face's responses build through the strbuild pkg's
-    // StringBuilder — its `strbuild_host` rows are declared here, so
+    // StringBuilder — its `strbuild` rows are declared here, so
     // the bodies install alongside the async set
     hosts.install_host_pkg(&ctx, strbuild::pkg());
     let (http_pkg, fx) = pkg_with(fixture);

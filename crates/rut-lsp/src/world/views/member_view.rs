@@ -100,7 +100,9 @@ impl<'a> MemberView<'a> {
         let spelled = |mods: &[rut_ast::ModifierNode]| -> Option<Vis> {
             mods.iter().find_map(rut_ast::ModifierNode::vis)
         };
-        let force_pub = self.ty.ambient() || self.ty.linkage().forces_pub();
+        // a primitive's members are the ambient boot vocabulary —
+        // public by construction
+        let force_pub = self.ty.ambient();
         if let Some(d) = self.h.downcast::<FieldDeclNode>() {
             let d = d.get(ast);
             return spelled(&d.modifiers)

@@ -13,12 +13,13 @@ export interface Diag {
   msg: string;
 }
 
-// ---- the AST tree (one TS shape per `dump.rs` kind word, 1:1) ----
+// ---- the AST tree (one TS shape per the printer's kind word, 1:1) ----
 
 export type Span2 = [number, number];
 export type VisTag = "pub" | "super" | "pkg" | "self";
-/** the SurfaceFn `linkage` field — the wire emits exactly these two words */
-export type LinkageTag = "host" | "builtin";
+/** the `linkage` field — the wire emits the word only when the decl
+ * spells a non-plain linkage (plain prints nothing) */
+export type LinkageTag = "host" | "intrinsic";
 export type BinOpTag =
   | "Add" | "Sub" | "Mul" | "Div" | "Mod"
   | "Eq" | "Ne" | "Lt" | "Gt" | "Le" | "Ge"
@@ -26,10 +27,11 @@ export type BinOpTag =
   | "BitAnd" | "BitOr" | "BitXor" | "Shl" | "Shr";
 export type UnOpTag = "Neg" | "Not";
 
-// concrete companions (mirrors of the dump.rs companion types)
+// concrete companions (mirrors of the printer's companion types)
 export interface AstSeg { name: string; span: Span2; generics?: AstNode[] }
 export interface AstMember { ident: string }
-export interface AstStructField {
+/** one record literal's entry (`key: value`, or a bare shorthand key) */
+export interface AstRecordField {
   ident: string;
   span: Span2;
   key: AstNode;
@@ -49,21 +51,15 @@ export interface AstModDecl extends Base { kind: "ModDecl"; vis: VisTag; name: s
 export interface AstUse extends Base { kind: "Use"; vis: VisTag; path: string[]; names: string[] }
 export interface AstAlias extends Base { kind: "Alias"; vis: VisTag; name: string; target: AstNode }
 export interface AstModuleConst extends Base { kind: "ModuleConst"; vis: VisTag; name: string; ty?: AstNode; init: AstNode }
-export interface AstEnum extends Base { kind: "Enum"; vis: VisTag; name: string; members: AstMember[] }
-export interface AstStructDecl extends Base { kind: "Struct"; vis: VisTag; name: string; generics?: string[]; fields: AstNode[]; methods: AstNode[] }
-export interface AstClass extends Base { kind: "Struct"; vis: VisTag; name: string; generics?: string[]; fields: AstNode[]; methods: AstNode[]; bounds?: AstBound[] }
-export interface AstInterface extends Base { kind: "Interface"; vis: VisTag; name: string; generics?: string[]; methods: AstNode[] }
-export interface AstImpl extends Base { kind: "Impl"; generics?: string[]; target: AstNode; methods: AstNode[] }
-export interface AstFn extends Base { kind: "Fn"; vis: VisTag; async?: true; name: string; generics?: string[]; params: AstNode[]; ret?: AstNode; bounds?: AstBound[]; body: AstNode }
-export interface AstSurfaceFn extends Base { kind: "SurfaceFn"; vis: VisTag; linkage: LinkageTag; is_async?: true; name: string; generics?: string[]; params: AstNode[]; ret?: AstNode }
-export interface AstSurfaceStruct extends Base { kind: "SurfaceStruct"; vis: VisTag; name: string; fields: AstNode[] }
-export interface AstBuiltinTy extends Base { kind: "BuiltinTy"; vis: VisTag; linkage: string; name: string; generics?: string[]; members: AstNode[] }
-export interface AstBuiltinPrimitive extends Base { kind: "BuiltinPrimitive"; linkage: string; name: string; generics?: string[]; members: AstNode[] }
-export interface AstBuiltinImpl extends Base { kind: "BuiltinImpl"; prim: string; methods: AstNode[] }
+export interface AstEnum extends Base { kind: "Enum"; vis: VisTag; name: string; body: Span2; members: AstMember[] }
+export interface AstStruct extends Base { kind: "Struct"; vis: VisTag; name: string; body: Span2; generics?: string[]; fields: AstNode[]; methods: AstNode[]; linkage?: LinkageTag; bounds?: AstBound[]; impls?: AstNode[] }
+export interface AstInterface extends Base { kind: "Interface"; vis: VisTag; name: string; body: Span2; generics?: string[]; methods: AstNode[] }
+export interface AstFn extends Base { kind: "Fn"; vis: VisTag; linkage?: LinkageTag; async?: true; name: string; generics?: string[]; params: AstNode[]; ret?: AstNode; bounds?: AstBound[]; body?: AstNode }
+export interface AstPrimitive extends Base { kind: "Primitive"; name: string; body: Span2; generics?: string[]; members: AstNode[] }
 export interface AstError extends Base { kind: "Error"; diag?: string } // one diag per message; JSON.parse keeps the last
 
 // ---- members & statements ----
-export interface AstFieldDecl extends Base { kind: "FieldDecl"; vis?: VisTag; static?: true; name: string; ty: AstNode; init?: AstNode }
+export interface AstFieldDecl extends Base { kind: "FieldDecl"; vis?: VisTag; static?: true; const?: true; name: string; ty: AstNode; init?: AstNode }
 export interface AstMethodDecl extends Base { kind: "MethodDecl"; vis?: VisTag; async?: true; marker?: string; name: string; generics?: string[]; params: AstNode[]; ret?: AstNode; bounds?: AstBound[]; body?: AstNode }
 export interface AstParam extends Base { kind: "Param"; name: string; ty?: AstNode }
 export interface AstSelfParam extends Base { kind: "SelfParam" }
@@ -107,7 +103,7 @@ export interface AstBinary extends Base { kind: "Binary"; op: BinOpTag; lhs: Ast
 export interface AstAssign extends Base { kind: "Assign"; op?: BinOpTag; target: AstNode; value: AstNode }
 export interface AstLambda extends Base { kind: "Lambda"; params: AstNode[]; ret?: AstNode; body: AstNode }
 export interface AstFStr extends Base { kind: "FStr"; parts: AstFPart[] }
-export interface AstStruct extends Base { kind: "Struct"; ty: AstNode; fields: AstStructField[] }
+export interface AstRecord extends Base { kind: "Record"; ty: AstNode; fields: AstRecordField[] }
 export interface AstTuple extends Base { kind: "Tuple"; elems: AstNode[] }
 export interface AstArrayLit extends Base { kind: "ArrayLit"; elems: AstNode[] }
 export interface AstArrayRepeat extends Base { kind: "ArrayRepeat"; value: AstNode; count: AstNode }
@@ -118,8 +114,7 @@ export interface AstCast extends Base { kind: "Cast"; expr: AstNode; ty: AstNode
 
 export type AstNode =
   | AstModule | AstModDecl | AstUse | AstAlias | AstModuleConst | AstEnum
-  | AstStructDecl | AstClass | AstInterface | AstImpl | AstFn | AstSurfaceFn
-  | AstSurfaceStruct | AstBuiltinTy | AstBuiltinPrimitive | AstBuiltinImpl
+  | AstStruct | AstInterface | AstFn | AstPrimitive
   | AstError
   | AstFieldDecl | AstMethodDecl | AstParam | AstSelfParam | AstBlock
   | AstLetStmt | AstIf | AstWhile | AstForOf | AstForC | AstReturn | AstBreak
@@ -128,7 +123,7 @@ export type AstNode =
   | AstTyPath | AstTyFn | AstTyOpt | AstTyArray | AstTyTuple | AstTyUnion
   | AstLit | AstAsyncBlock | AstPath | AstCall | AstMethodCall | AstFieldExpr
   | AstIndex | AstUnary | AstBinary | AstAssign | AstLambda | AstFStr
-  | AstStruct | AstTuple | AstArrayLit | AstArrayRepeat | AstWhenExpr
+  | AstRecord | AstTuple | AstArrayLit | AstArrayRepeat | AstWhenExpr
   | AstAwait | AstIs | AstCast;
 
 export interface CompileResult {

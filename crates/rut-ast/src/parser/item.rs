@@ -18,7 +18,7 @@ use crate::parser::expr::{ExprFrame, ExprMode};
 use crate::parser::frame::{pub_scope, Done, Frame, PubFrame, Step};
 use crate::parser::stmt::BlockFrame;
 use crate::parser::ty::TypeFrame;
-use crate::parser::{with_doc, Mode, Name, Parser};
+use crate::parser::{with_doc, Name, Parser};
 
 // ---- item dispatch ----
 
@@ -158,7 +158,7 @@ pub(crate) fn classify_pub(p: &mut Parser, mods: Vec<ModifierNode>) -> Option<Fr
             "fn" => Some(Frame::Fn(FnFrame::new(mods))),
             "host" => Some(Frame::Surface(SurfaceFrame::new(Linkage::Host, mods))),
             // `pub intrinsic` — the engine linkage keeps the spelled
-            // `pub` dial (it does NOT force pub, unlike `host`)
+            // `pub` dial
             "intrinsic" => Some(Frame::Surface(SurfaceFrame::new(Linkage::Intrinsic, mods))),
             _ => {
                 p.err_here(format!("`pub` must precede a declaration, found `{kw}`"));
@@ -386,11 +386,10 @@ impl UseFrame {
 // ---- mod decl ----
 
 /// `pub? mod NAME;` — a file-module DECLARATION: the body lives in the
-/// sibling `NAME/mod.rut` (a `.d.rut` tree: `NAME/mod.d.rut`); the
-/// loader mounts it. ONE mod grammar, both modes — the inline
-/// `mod NAME { .. }` block form is gone from the grammar, so a stray
-/// block is the ordinary ``expected `;` `` error, declaration file or
-/// implementation file alike.
+/// sibling `NAME/mod.rut` (or the single-file `NAME.rut`); the loader
+/// mounts it. ONE mod grammar — the inline `mod NAME { .. }` block
+/// form is gone from the grammar, so a stray block is the ordinary
+/// ``expected `;` `` error.
 pub(crate) struct ModDeclFrame {
     modifiers: Vec<ModifierNode>,
     lo: u32,
@@ -1017,8 +1016,6 @@ impl InterfaceFrame {
 pub(crate) enum BodyMode {
     /// struct body: fields first, then methods
     Struct,
-    /// `host struct` body: fields only, no initializers
-    HostStruct,
     /// `intrinsic struct` body: no fields, bodiless methods only
     IntrinsicStruct,
     /// interface body: bodiless method signatures
@@ -1079,27 +1076,19 @@ impl TypeBodyFrame {
     fn mode_noun(&self) -> &'static str {
         match self.mode {
             BodyMode::Interface => "interfaces declare method signatures",
-            BodyMode::HostStruct => "host structs declare fields",
             BodyMode::IntrinsicStruct => "intrinsic structs declare bodiless methods",
             BodyMode::Struct => "type bodies declare fields and methods",
         }
     }
 
     pub(crate) fn step(&mut self, p: &mut Parser) -> Step {
-        let strict = matches!(
-            self.mode,
-            BodyMode::Struct
-                | BodyMode::HostStruct
-                | BodyMode::IntrinsicStruct
-                | BodyMode::Interface
-        );
         let brace = p.expect(Tok::LBrace);
-        if strict && brace.is_none() {
+        if brace.is_none() {
             return Step::Pop(Done::Failed);
         }
-        // the body's left boundary — lo at the `{` (a missing brace in
-        // the recovering mode degenerates to the last consumed token)
-        self.body_lo = brace.map_or(p.prev_end, |s| s.lo);
+        // the body's left boundary — lo at the `{` (the guard above
+        // bailed when it never landed)
+        self.body_lo = brace.expect("the `{` was checked above").lo;
         self.stage = TbStage::Members;
         self.members_top(p)
     }
@@ -1180,59 +1169,6 @@ impl TypeBodyFrame {
             self.before = p.pos;
             self.dmark = p.mark();
             match self.mode {
-                BodyMode::HostStruct => {
-                    let lo = p.span();
-                    while let Tok::Ident(m) = p.tok().clone() {
-                        match m.as_str() {
-                            "pub" => {
-                                p.bump();
-                                let _ = pub_scope(p);
-                                p.err(
-                                    lo,
-                                    "host struct fields carry no visibility — all fields are public",
-                                );
-                            }
-                            "static" | "async" | "const" => {
-                                p.bump();
-                                p.err(lo, format!("host struct fields carry no modifiers — `{m}` is not declarable here"));
-                            }
-                            _ => break,
-                        }
-                    }
-                    match p.tok().clone() {
-                        // parse (bodiless) to stay in sync; the methods are
-                        // dropped — the struct keeps fields only
-                        Tok::Ident(kw) if kw == "fn" => {
-                            p.err(lo, "host structs declare fields only — methods live in rut wrapper structs");
-                            self.stage = TbStage::Method;
-                            return Step::Push(Frame::Method(MethodFrame::new(
-                                Vec::new(),
-                                lo.lo,
-                                false,
-                                false,
-                            )));
-                        }
-                        Tok::Ident(_) => {
-                            let name = p.expect_ident("a field name").unwrap_or(Name {
-                                id: IdentId(0),
-                                span: lo,
-                            });
-                            p.expect(Tok::Colon);
-                            self.stage = TbStage::FieldTy;
-                            self.f_lo = lo;
-                            self.f_mods = Vec::new();
-                            self.f_name = name;
-                            return Step::Push(Frame::Type(TypeFrame::new(p)));
-                        }
-                        _ => {
-                            let found = p.peek(0).describe();
-                            p.err_here(format!("expected a field, found {found}"));
-                            p.sync_stmt();
-                            let (before, mark) = (self.before, self.dmark);
-                            self.fields.push(FieldRef::Error(p.fence(before, mark)));
-                        }
-                    }
-                }
                 BodyMode::IntrinsicStruct => {
                     let lo = p.span();
                     let mut mods: Vec<ModifierNode> = Vec::new();
@@ -1373,14 +1309,6 @@ impl TypeBodyFrame {
                                 "there is no `const fn` — const rides fields, not methods",
                             );
                         }
-                        if p.mode == Mode::Decl
-                            && mods.iter().any(|m| matches!(m.kind, ModKind::Marker(_)))
-                        {
-                            p.err(
-                                lo,
-                                "a declaration file carries no bracket markers — `[disposal]` rides a source struct's body",
-                            );
-                        }
                         self.seen_method = true;
                         self.stage = TbStage::Method;
                         return Step::Push(Frame::Method(MethodFrame::new(
@@ -1480,22 +1408,6 @@ impl TypeBodyFrame {
                 debug_assert!(matches!(self.stage, TbStage::FieldTy));
                 self.f_ty = Some(t);
                 if p.eat_punct(Tok::Eq) {
-                    if matches!(self.mode, BodyMode::HostStruct) {
-                        p.err(
-                            p.span(),
-                            "host struct fields have no initializers — the host constructs the record",
-                        );
-                    }
-                    // the mode gates the body: a declaration file
-                    // computes nothing — struct fields carry no
-                    // initializers there (the parse stays in sync, the
-                    // initializer rides the node for recovery)
-                    if p.mode == Mode::Decl {
-                        p.err(
-                            p.span(),
-                            "a declaration file computes nothing — struct fields carry no initializers",
-                        );
-                    }
                     self.stage = TbStage::FieldInit;
                     Step::Push(Frame::Expr(ExprFrame::new(p, ExprMode::Full)))
                 } else {
@@ -1651,7 +1563,7 @@ impl MethodFrame {
     }
 
     fn finish_sig(&mut self, p: &mut Parser) -> Step {
-        if self.with_body && p.mode == Mode::Impl {
+        if self.with_body {
             self.stage = MeStage::Body;
             return Step::Push(Frame::Block(BlockFrame::lax(p, self.lo)));
         }
@@ -1822,28 +1734,20 @@ impl FnFrame {
     }
 
     /// The fn body. A bodiless signature (`fn f(..);`) is the legal
-    /// spelling in a declaration file AND in an implementation file —
-    /// the latter is core's compiler-lowered intrinsic surface (the
-    /// checker restricts it to `core`). A braced body in a
-    /// declaration file is implementation and diagnoses.
+    /// spelling in every file — the checker gates the bodyless *plain*
+    /// fn (it is builtin's compiler-lowered intrinsic surface and the
+    /// host rows' shape). A braced body rides the block frame.
     fn body(&mut self, p: &mut Parser) -> Step {
         if matches!(p.tok(), Tok::Semi) {
             p.bump();
             return self.pop(p);
         }
-        if p.mode == Mode::Decl {
-            p.err(
-                Span::new(self.lo, self.lo + 2),
-                "implementation in a declaration file",
-            );
-        }
         self.stage = FnSStage::Body;
         Step::Push(Frame::Block(BlockFrame::lax(p, self.lo)))
     }
 
-    /// The bodiless pop (a Decl-mode signature, core's Impl-mode
-    /// intrinsic, and the EOF rung): the fn node carries NO body — the
-    /// parse mode gated it (`fn f(..);` is the whole signature).
+    /// The bodiless pop (a `fn f(..);` signature and the EOF rung):
+    /// the fn node carries NO body (`fn f(..);` is the whole signature).
     fn pop(&mut self, p: &mut Parser) -> Step {
         let f = with_doc!(
             p,
@@ -1917,7 +1821,7 @@ impl FnFrame {
             }
             (FnSStage::Body, Done::Failed) if matches!(p.tok(), Tok::Eof) => {
                 // the incomplete rung at EOF: the body is being typed —
-                // the synthesized bodiless fn (the decl-mode
+                // the synthesized bodiless fn (the `fn f(..);`
                 // precedent) keeps a real item at the cursor
                 self.pop(p)
             }
@@ -1927,7 +1831,7 @@ impl FnFrame {
     }
 }
 
-// ---- host surface declarations (.d.rut) and primitive items ----
+// ---- the linkage spellings (host rows, intrinsic rows, primitives) ----
 
 pub(crate) struct SurfaceFrame {
     /// the dispatch linkage (the modifier chain's derived view stays
@@ -1978,12 +1882,6 @@ impl SurfaceFrame {
         // keyword keep its own span.
         match p.tok().clone() {
             Tok::Ident(k) if k == "host" => {
-                if p.mode == Mode::Impl {
-                    p.err(
-                        sp,
-                        "declaration keyword in an implementation file — `host` belongs in a `.d.rut`",
-                    );
-                }
                 self.modifiers.push(ModifierNode {
                     span: sp,
                     kind: ModKind::Host,
@@ -1991,12 +1889,6 @@ impl SurfaceFrame {
                 p.bump();
             }
             Tok::Ident(k) if k == "intrinsic" => {
-                if p.mode == Mode::Decl {
-                    p.err(
-                        sp,
-                        "`intrinsic` is the engine package's linkage; a declaration file spells `host`",
-                    );
-                }
                 self.modifiers.push(ModifierNode {
                     span: sp,
                     kind: ModKind::Intrinsic,
@@ -2098,20 +1990,9 @@ impl SurfaceFrame {
                 }
             }
             Tok::Ident(k) if k == "fn" => self.host_fn_tail(p),
-            Tok::Ident(k) if k == "struct" => {
-                p.bump();
-                let Some(name) = p.expect_ident("a struct name") else {
-                    return Step::Pop(Done::Failed);
-                };
-                self.name = name;
-                self.stage = SuStage::Members;
-                Step::Push(Frame::TypeBody(TypeBodyFrame::new(BodyMode::HostStruct)))
-            }
             _ => {
                 let found = p.peek(0).describe();
-                p.err_here(format!(
-                    "expected `fn` or `struct` after `host`, found {found}"
-                ));
+                p.err_here(format!("expected `fn` after `host`, found {found}"));
                 Step::Pop(Done::Failed)
             }
         }
@@ -2156,17 +2037,12 @@ impl SurfaceFrame {
                 self.pop_fn(p)
             }
             (SuStage::Ret, Done::Failed) => Step::Pop(Done::Failed),
-            // a host/intrinsic struct body arrives as (fields, methods)
+            // the intrinsic struct's body arrives as (fields, methods)
             (SuStage::Members, Done::Body(fields, methods, body_span, closed)) => {
-                // ONE NODE PER KIND: the `host struct` / `intrinsic
-                // struct` row is a `StructNode` — the linkage rides the
-                // modifier chain; a host struct carries fields only,
-                // an intrinsic struct carries bodiless methods only
-                let methods = if matches!(self.linkage, Linkage::Intrinsic) {
-                    methods
-                } else {
-                    Vec::new()
-                };
+                // ONE NODE PER KIND: the `intrinsic struct` row is a
+                // `StructNode` — the linkage rides the modifier chain;
+                // it carries bodiless methods only (the body frame
+                // refuses the fields, the fence holes ride along)
                 let node = with_doc!(
                     p,
                     StructNode {
@@ -2204,7 +2080,7 @@ impl SurfaceFrame {
     fn pop_fn(&mut self, p: &mut Parser) -> Step {
         // ONE NODE PER KIND: the crossing signature (`host fn`) is an
         // `FnNode` — linkage rides the modifier chain, the body stays
-        // `None` (the parse mode gated it)
+        // `None` (the row's body the embedder binds)
         let node = with_doc!(
             p,
             FnNode {

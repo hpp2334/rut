@@ -1,4 +1,4 @@
-// re/re.d.rut — the re-entrancy + borrow-guard surface: a widget box, its boost op, the borrow probes, and the
+// re/src/mod.rut — the re-entrancy + borrow-guard rows: a widget box, its boost op, the borrow probes, and the
 // spin/grind drivers.
 
 pub host fn widget_new() -> opaque;

@@ -14,8 +14,6 @@ use std::path::Path;
 mod common;
 use common::{empty, pack_zip};
 
-use rut_driver::Mode;
-
 /// The consumer-local record shape: `Todo` is the app's own struct and
 /// the element of the builtin `[T]` — the array rides a FIELD of the
 /// app's own struct, and `[]` + `push` is called from inside a METHOD —
@@ -67,7 +65,7 @@ fn app_dir(tag: &str) -> rut_testkit::Scratch {
 fn dir_lane() -> rut_compiler::GraphOutput {
     let program = rut_driver::Bundle::builder()
         .pkg(
-            rut_driver::Pkg::builder("app", TODO_APP, Mode::Impl)
+            rut_driver::Pkg::builder("app", TODO_APP)
                 .manifest(rut_driver::Manifest::lib("app", &[]))
                 .build(),
         )

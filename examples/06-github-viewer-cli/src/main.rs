@@ -54,7 +54,7 @@ fn main() {
     // the std closure walks through the manifest lane (rut.jsonc is
     // the url carrier; the committed artifact seeds the fetcher) — the
     // brain's source IS the walk's root, riding the manifest it read —
-    // and the embedder's extra offer rides beside it: the async pair
+    // and the embedder's extra offer rides beside it: the futures pkg
     // (its declared row already mounted it; the re-offer is inert by
     // first-pkg-wins). The passes run
     // for real, peer gate included
@@ -69,11 +69,11 @@ fn main() {
     for p in loaded.pkgs() {
         program = program.pkg(p.clone());
     }
-    // the async pair (the launcher set `boot` drives)
+    // the futures pkg (the launcher set `boot` drives)
     for p in world::walk_pkgs(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
     )
-    .expect("the async pair walks")
+    .expect("the futures pkg walks")
     .pkgs()
     {
         program = program.pkg(p.clone());

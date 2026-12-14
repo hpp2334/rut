@@ -1,7 +1,7 @@
 //! VM-verified equivalence — the user's third ruling: reformatting must
 //! never change program behavior. Each probe runs the FULL pipeline
 //! (compile → link → `Vm::call`) on the original and on its formatted
-//! text; both must log IDENTICAL lines through `ink_host`. This is the
+//! text; both must log IDENTICAL lines through `ink`. This is the
 //! honest compensation for the AST's absent paren nodes: only the VM
 //! can prove the re-paren table preserved meaning.
 
@@ -26,7 +26,7 @@ fn run(src: &str) -> Result<Vec<String>, String> {
         // the probe DECLARES its uses structurally — the world's
         // heads (the fmt lane must not change them, and doesn't:
         // both texts compile over the same declaration)
-        rut_driver::Pkg::builder("probe", src, rut_ast::parser::Mode::Impl)
+        rut_driver::Pkg::builder("probe", src)
             .manifest(rut_driver::Manifest::lib("probe", &["ink", "futures"]))
             .build(),
     );
@@ -47,14 +47,14 @@ fn run(src: &str) -> Result<Vec<String>, String> {
     let mut hosts = HostRegistry::new();
     hosts.install_host_pkg(
         &ctx,
-        rut_std::logger::pkg(move |msg: &str| {
+        rut_std::ink::pkg(move |msg: &str| {
             sink_lines.borrow_mut().push(msg.to_string());
         }),
     );
     // the async intrinsics' bodies (`__launch`/`__abort`/`__sleep`) —
-    // declared by the mounted async_host pkg, bound here like the CLI's
+    // declared by the mounted futures pkg, bound here like the CLI's
     // run chain binds them; inert for probes that never launch
-    hosts.install_host_pkg(&ctx, rut_std::async_host::pkg());
+    hosts.install_host_pkg(&ctx, rut_std::futures::pkg());
     hosts.verify_against(&ctx.flatten());
     let limits = Limits {
         fuel: Some(10_000_000),
@@ -80,17 +80,13 @@ fn run(src: &str) -> Result<Vec<String>, String> {
 fn probe(name: &str, src: &str) {
     let want = run(src).unwrap_or_else(|e| panic!("{name}: original does not run: {e}"));
     assert!(!want.is_empty(), "{name}: the probe logged nothing");
-    let fmted = rut_fmt::format(src, rut_ast::parser::Mode::Impl, &rut_fmt::Style::default())
+    let fmted = rut_fmt::format(src, &rut_fmt::Style::default())
         .unwrap_or_else(|ds| panic!("{name}: fmt refused: {}", ds[0].msg));
     let got = run(&fmted).unwrap_or_else(|e| panic!("{name}: FORMATTED text does not run: {e}"));
     assert_eq!(want, got, "{name}: the VM output changed under formatting");
     // idempotence rides along (cheap here, asserted corpus-wide elsewhere)
-    let again = rut_fmt::format(
-        &fmted,
-        rut_ast::parser::Mode::Impl,
-        &rut_fmt::Style::default(),
-    )
-    .unwrap_or_else(|ds| panic!("{name}: fmt(fmt) refused: {}", ds[0].msg));
+    let again = rut_fmt::format(&fmted, &rut_fmt::Style::default())
+        .unwrap_or_else(|ds| panic!("{name}: fmt(fmt) refused: {}", ds[0].msg));
     assert_eq!(fmted, again, "{name}: fmt(fmt(x)) != fmt(x)");
 }
 
@@ -241,7 +237,7 @@ offer fn main() {
 "#;
     let want = run(src).unwrap_or_else(|e| panic!("shorthand: original does not run: {e}"));
     assert_eq!(want, vec!["7 Eat an apple false"]);
-    let fmted = rut_fmt::format(src, rut_ast::parser::Mode::Impl, &rut_fmt::Style::default())
+    let fmted = rut_fmt::format(src, &rut_fmt::Style::default())
         .unwrap_or_else(|ds| panic!("shorthand: fmt refused: {}", ds[0].msg));
     assert!(
         fmted.contains("Task { id, title:"),
@@ -252,12 +248,8 @@ offer fn main() {
         want, got,
         "shorthand: the VM output changed under formatting"
     );
-    let again = rut_fmt::format(
-        &fmted,
-        rut_ast::parser::Mode::Impl,
-        &rut_fmt::Style::default(),
-    )
-    .unwrap_or_else(|ds| panic!("shorthand: fmt(fmt) refused: {}", ds[0].msg));
+    let again = rut_fmt::format(&fmted, &rut_fmt::Style::default())
+        .unwrap_or_else(|ds| panic!("shorthand: fmt(fmt) refused: {}", ds[0].msg));
     assert_eq!(fmted, again, "shorthand: fmt(fmt(x)) != fmt(x)");
 }
 

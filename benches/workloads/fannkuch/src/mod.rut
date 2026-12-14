@@ -70,5 +70,5 @@ fn fannkuch(n: i32) -> i32 {
 }
 
 offer fn main() -> nil {
-    Logger("app").info(f"CHECKSUM {fannkuch(7)}");
+    Logger::new("app").info(f"CHECKSUM {fannkuch(7)}");
 }

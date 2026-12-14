@@ -55,8 +55,8 @@ fn the_manifest_lane_and_the_mirror_lane_agree() {
          exactly rut/biz/rut.jsonc's closure (minus the ABI root)"
     );
 
-    // same host surface: the `.d.rut` pkg rides the manifest (its
-    // registration scope IS the pkg name), and the mirror states the
+    // same host rows: the `web` pkg's rows are declared in the tree
+    // (its registration scope IS the pkg name), and the mirror states the
     // same rows
     let mirror_program = mirror
         .iter()

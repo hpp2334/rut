@@ -1,4 +1,5 @@
-//! The wasm32 half: the SAME `web.d.rut` surface bound over web_sys —
+//! The wasm32 half: the SAME `web` surface (`web/src/mod.rut`) bound
+//! over web_sys —
 //! the real page. The backend is thin (one web call per crossing, the
 //! survey §4.2 bodies verbatim); the page's brain is the shared state:
 //! the queue, the turn law, the re-entrancy guard live in
@@ -257,21 +258,15 @@ fn boot_page(rows: &str) -> Result<(), String> {
             None => Ok(rut_compiler::mods::ChildLookup::Missing),
         }
     };
-    let children = rut_compiler::mods::mount_mod_children(
-        &root,
-        "biz",
-        rut_ast::parser::Mode::Impl,
-        "mod.rut",
-        &mut read,
-        &mut |_| {},
-    )
-    .map_err(|e| format!("the app's module tree did not mount: {e}"))?;
+    let children =
+        rut_compiler::mods::mount_mod_children(&root, "biz", "mod.rut", &mut read, &mut |_| {})
+            .map_err(|e| format!("the app's module tree did not mount: {e}"))?;
     // the SAME declaration the native mirror's `biz_pkg` states
     // (mount.rs): the manifest row set (ui + the std closure + the
     // structural `web` row) is what makes the app's crossings nameable
     // — a pkg composed without its manifest refuses its own `use`s at
     // the link (nameability is declaration-scoped)
-    let app = rut_driver::Pkg::builder("app", &root, rut_ast::parser::Mode::Impl)
+    let app = rut_driver::Pkg::builder("app", &root)
         .children(children)
         .manifest(crate::mount::biz_manifest())
         .build();

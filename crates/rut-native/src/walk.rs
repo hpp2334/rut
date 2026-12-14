@@ -2,8 +2,8 @@
 //! filesystem. The Packer ([`rut_driver::Packer::pack`]) is a
 //! directory's one DOOR to the wire (pack + parse); what stays here is
 //! the OFFER lane the hosts and tests ride — the walked pkgs for
-//! someone else's program (a mount-only yield: source and host bodies,
-//! no compile, no emission — exactly the shape a hand-mounted world
+//! someone else's program (a mount-only yield: source pkgs, no
+//! compile, no emission — exactly the shape a hand-mounted world
 //! composes against). [`dir_pkgs`] rides that Packer — the source pack
 //! stages the closure without compiling, and
 //! [`rut_driver::Bundle::parse`] answers the program value.

@@ -23,10 +23,10 @@ use rut_vm::interp::Vm;
 const PKG: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/ssepkg");
 
 /// The pure-pkg harness: `json_pkg.rs`'s `vm_at` shape — `load_dir`
-/// walks sse's dep closure (the http, http_host, futures, async_host,
+/// walks sse's dep closure (the http, futures,
 /// strbuild trees mount transitively). The parser tests call no host
-/// rows, but the closure's DECLARED set carries the http_host /
-/// async_host / strbuild_host rows, so their bodies bind at Vm::new
+/// rows, but the closure's DECLARED set carries the http /
+/// strbuild rows, so their bodies bind at Vm::new
 /// (the json_pkg precedent: install exactly the rows the program
 /// declares — here through the feature-free fixture lane, whose arm
 /// never fires: a parser test that sends would answer a loud Err).
@@ -54,7 +54,7 @@ fn vm_at(dir: &str) -> Vm {
     // the closure's declared rows: the async set, strbuild (the http
     // face's StringBuilder), and the http rows over a never-fired
     // fixture (the parser tests send nothing)
-    hosts.install_host_pkg(&ctx, rut_std::async_host::pkg());
+    hosts.install_host_pkg(&ctx, rut_std::futures::pkg());
     hosts.install_host_pkg(&ctx, rut_std::strbuild::pkg());
     let (http_pkg, _fx) = rut_std::http::pkg_with(|_m, _u, _h, _b| {
         Err("sse_pkg: the parser fixture never sends".to_string())

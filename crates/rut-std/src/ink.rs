@@ -1,9 +1,10 @@
 //! `ink`'s host half: the native-module functions
-//! `ink_host::create_logger` / `ink_host::logger_log`.
+//! `ink::create_logger` / `ink::logger_log` (the rows ride `rut/ink`'s
+//! own module tree as `pub host fn`).
 //!
 //! The logger's state is an `opaque` handle owning the name string
-//! — rut never sees the host's layout. The `ink_host` module is
-//! mounted by the driver (`rut-driver`); a host installs the bodies.
+//! — rut never sees the host's layout. The rows are declared in
+//! `rut/ink`'s source; a host installs the bodies.
 //! Bindings are the MAGIC shape: the `&str` params are
 //! zero-copy borrows of the block store, scoped to exactly the call by
 //! the handler's HRTB — the old `arg_bytes` stash is gone.
@@ -15,15 +16,15 @@ use rut_vm::interp::{HostPkg, Vm};
 use rut_vm::OpaqueRef;
 use rut_vm::Trap;
 
-/// Build `ink_host`'s pkg, routing messages to `sink`. The bindings
+/// Build `ink`'s pkg, routing messages to `sink`. The bindings
 /// are TYPED: the derived signatures match
-/// rut/ink_host/ink_host.d.rut, and the install checks the contract at
-/// boot time.
+/// rut/ink's own `pub host fn` rows, and the install checks the
+/// contract at boot time.
 pub fn pkg<F>(sink: F) -> HostPkg
 where
     F: FnMut(&str) + 'static,
 {
-    let mut pkg = HostPkg::new("ink_host");
+    let mut pkg = HostPkg::new("ink");
     let sink = Rc::new(RefCell::new(sink));
     let sink2 = sink.clone();
     pkg.register::<_, (&str,), OpaqueRef, _>("create_logger", |vm: &mut Vm, name: &str| {

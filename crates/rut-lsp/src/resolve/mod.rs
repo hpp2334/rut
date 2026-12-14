@@ -33,6 +33,6 @@ pub(crate) use member::{
 };
 pub(crate) use scope::{
     ambiguous_scope, bound_has, file_scope, functions, module_const_ty, one_name_refused,
-    prefer_bodies, prefer_mounted, qualified_module, qualified_scope, type_decl, type_via_imports,
+    prefer_mounted, qualified_module, qualified_scope, type_decl, type_via_imports,
     use_bound_scope, CandRow, Candidate, FileScope,
 };

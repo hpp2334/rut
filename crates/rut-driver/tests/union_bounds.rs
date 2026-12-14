@@ -17,14 +17,12 @@
 //!   concrete member's own member (different members → different
 //!   engines).
 
-use rut_driver::Mode;
-
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
 fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
     graph_of(
         rut_driver::Session::builder()
-            .bundle(rut_driver::BundleBuilder::module(spec, src, Mode::Impl).build())
+            .bundle(rut_driver::BundleBuilder::module(spec, src).build())
             .build()
             .compile(),
     )

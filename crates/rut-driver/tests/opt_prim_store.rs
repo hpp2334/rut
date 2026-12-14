@@ -10,8 +10,6 @@
 
 use std::rc::Rc;
 
-use rut_driver::Mode;
-
 fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compiler::GraphOutput {
     match c {
         Ok(c) => c.graph,
@@ -26,7 +24,7 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compil
 }
 
 fn world_with(app_src: &str) -> rut_driver::Bundle {
-    rut_driver::BundleBuilder::module("app_main", app_src, Mode::Impl).build()
+    rut_driver::BundleBuilder::module("app_main", app_src).build()
 }
 
 /// The chain's graph over a composed world — the entrypoint is

@@ -80,7 +80,7 @@ fn session(dropped: &Rc<Cell<bool>>) -> rut_vm::interp::Vm {
         program = program.pkg(p.clone());
     }
     program = program.pkg(
-        rut_driver::Pkg::builder("app_boxes", SRC, rut_driver::Mode::Impl)
+        rut_driver::Pkg::builder("app_boxes", SRC)
             .manifest(rut_driver::Manifest::lib("app_boxes", &["boxes"]))
             .build(),
     );
@@ -110,7 +110,7 @@ fn session(dropped: &Rc<Cell<bool>>) -> rut_vm::interp::Vm {
     // bindings BEFORE the Vm: install + contract + boot
     let mut hosts = rut_vm::interp::HostRegistry::new();
     install(&mut hosts, dropped);
-    hosts.verify_against(&expected); // tests/data/boxes/boxes.d.rut ↔ the bodies
+    hosts.verify_against(&expected); // tests/data/boxes/src/mod.rut ↔ the bodies
     rut_vm::interp::Vm::builder()
         .program(Rc::new(prog))
         .limits(limits)
@@ -120,7 +120,7 @@ fn session(dropped: &Rc<Cell<bool>>) -> rut_vm::interp::Vm {
 }
 
 /// Bind the `boxes` bodies over a real `HashMap` payload. Typed per
-/// tests/data/boxes/boxes.d.rut; the contract verifies in `session`.
+/// tests/data/boxes/src/mod.rut; the contract verifies in `session`.
 fn install(hosts: &mut rut_vm::interp::HostRegistry, dropped: &Rc<Cell<bool>>) {
     let dropped = dropped.clone();
     rut_vm::register!(hosts, "boxes::store_new", () -> OpaqueRef, move |vm: &mut Vm| {
@@ -278,12 +278,11 @@ offer fn churn(n: i64) -> nil {
 }
 "#;
     let mut program = rut_driver::Bundle::builder();
+    program =
+        program.pkg(rut_native::tree_pkg("strbuild").expect("the toolchain tree's rut/strbuild"));
     program = program.pkg(
-        rut_native::tree_pkg("strbuild_host").expect("the toolchain tree's rut/strbuild_host"),
-    );
-    program = program.pkg(
-        rut_driver::Pkg::builder("churn", src, rut_driver::Mode::Impl)
-            .manifest(rut_driver::Manifest::lib("churn", &["strbuild_host"]))
+        rut_driver::Pkg::builder("churn", src)
+            .manifest(rut_driver::Manifest::lib("churn", &["strbuild"]))
             .build(),
     );
     let program = program.root("churn").build();
@@ -310,7 +309,7 @@ offer fn churn(n: i64) -> nil {
         heap_limit_bytes: Some(8 * 1024 * 1024),
     };
     let mut hosts0 = rut_vm::interp::HostRegistry::new();
-    hosts0.install_host_pkg(&ctx, rut_std::logger::pkg(|_msg| {}));
+    hosts0.install_host_pkg(&ctx, rut_std::ink::pkg(|_msg| {}));
     let mut vm = rut_vm::interp::Vm::builder()
         .program(Rc::new(prog))
         .limits(limits)

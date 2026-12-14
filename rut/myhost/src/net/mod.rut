@@ -1,4 +1,4 @@
-// myhost/net/mod.d.rut — the tree's first level: the rows here
+// myhost/net/mod.rut — the tree's first level: the rows here
 // register path-qualified (`myhost::net::connect`).
 
 pub mod tls;

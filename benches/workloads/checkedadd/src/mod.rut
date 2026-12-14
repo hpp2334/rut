@@ -32,5 +32,5 @@ offer fn main() -> nil {
         }
     }
     s = s.wrapping_add(bad);
-    Logger("app").info(f"CHECKSUM {s}");
+    Logger::new("app").info(f"CHECKSUM {s}");
 }

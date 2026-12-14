@@ -25,10 +25,10 @@ Anything else — calls, any statement — is a compile error:
 *statements are not allowed at module scope — modules contain
 declarations only*.
 
-`host fn` / `host struct` declarations are
-signature-only native surfaces: they live in declaration files
-(`.d.rut`), never as executable bodies in `.rut`; `host` is the
-embedder's linkage. The engine's own surface is `builtin`, whose
+`host fn` / `host async fn` declarations are bodiless signature rows
+the embedding Rust binds: any module of any package may declare them
+beside ordinary source; `host` is the embedder's linkage, never a
+second language mode. The engine's own surface is `builtin`, whose
 `intrinsic` declarations the compiler implements. `intrinsic primitive
 <boot> { .. }` is builtin's ambient boot vocabulary — a top-level item
 in builtin's source, taking no visibility.
@@ -40,14 +40,13 @@ spellings, probed beside the declaring file in order (the whole tree
 under the package's `src/` shell — [Project
 structure](project-structure.md)):
 
-1. the **directory form** — `NAME/mod.rut` (or `NAME/mod.d.rut` on a
-   host surface tree);
+1. the **directory form** — `NAME/mod.rut`;
 2. the **single-file form** — `NAME.rut` in the same directory.
 
 Both spellings present is a loud ambiguity error naming both — the
 mount is undecidable until you delete one. There are no inline
 `mod X { .. }` blocks anywhere — files are the one mechanism, ONE mod
-grammar in declaration and implementation files alike; a stray block
+grammar in every module file; a stray block
 is the ordinary ``expected `;` `` error. The package's
 root module is `src/mod.rut` under its manifest ([Project
 structure](project-structure.md)); a child's own declarations may
@@ -63,10 +62,9 @@ single-file `imp.rut` mounts at module path `imp` exactly as the
 visibility read identically over either shape. `mod` versus `pub mod`
 feeds the same visibility law every declaration follows (below): a
 `pub mod` child's `pub` members cross packages; a plain `mod` child is
-the package's own. A host surface tree organizes the same way —
-`NAME/mod.d.rut` beside the declaring `.d.rut` — and a published
-group's mod tree rides the rows envelope over the wire, structure in
-the rows, never in the grammar ([Module bundles](bundles.md)).
+the package's own. A `host fn` row under a `mod` child registers
+path-qualified (`pkg::net::name` — the registration scope is the
+package name; [Host fns](host-fns.md)).
 
 ### Uses
 
@@ -340,7 +338,7 @@ names follow the same import law; the engine's weave never needs the
 import, only source that spells one of the names does. The `[disposal]`
 marker needs no import — the marker word
 is the designation, not a name
-([Host fns and declaration files](host-fns.md)).
+([Host fns](host-fns.md)).
 Package code (`flow`, `ink`, `json`, ...) mounts only through
 `use`.
 
@@ -441,9 +439,9 @@ declaration head, and `let` is not a module-scope item.
 > constant. A dependency's module consts are ordinary load-time
 > constants: a `use` names them (builtin's `use builtin::{ NAN }`), and a
 > `pub use` of one is a re-export edge on the exporter's exports —
-> there is no separate host-surface const spelling (a `.d.rut`
-> declares `pub host fn` rows only; see [Host fns and declaration
-> files](host-fns.md#the-surface-grammar)).
+> there is no separate const spelling on a host row: constants live
+> beside the rows as ordinary module consts, and a host row is a fn
+> row ([Host fns](host-fns.md#the-surface-grammar)).
 
 ## Visibility
 

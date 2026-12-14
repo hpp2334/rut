@@ -10,12 +10,12 @@
 
 use rut_ast::lexer::lexer::lex_normalized;
 use rut_ast::lexer::token::Tok;
-use rut_ast::parser::{parse_with_recover, Mode};
+use rut_ast::parser::parse_with_recover;
 
 #[test]
 fn the_leaf_layer_is_one_call_away_and_deterministic() {
     let src = "fn main() -> nil {\n    let x = 1;\n}\n";
-    let doc = parse_with_recover(src.to_string(), Mode::Impl);
+    let doc = parse_with_recover(src.to_string());
     let text = doc.text(doc.span());
     let (toks_a, diags, comments, _) = lex_normalized(text, true);
     let (toks_b, _, _, _) = lex_normalized(text, false);
@@ -50,7 +50,7 @@ fn comments_collect_with_the_rustc_doc_convention() {
         "/* plain block */\n",                                     // plain
         "fn main() -> nil {\n}\n",
     );
-    let doc = parse_with_recover(src.to_string(), Mode::Impl);
+    let doc = parse_with_recover(src.to_string());
     let text = doc.text(doc.span());
     let (_, diags, comments, _) = lex_normalized(text, true);
     assert!(diags.is_empty(), "{diags:?}");
@@ -81,7 +81,6 @@ fn comments_collect_with_the_rustc_doc_convention() {
 fn trailing_spaces_trim_off_line_comment_spans_only() {
     let doc = parse_with_recover(
         "// trailing spaces   \nfn main() -> nil {\n}\n/* keep  */\n".to_string(),
-        Mode::Impl,
     );
     let text = doc.text(doc.span());
     let (_, _, comments, _) = lex_normalized(text, true);
@@ -103,7 +102,7 @@ fn fstring_hole_interiors_are_not_document_trivia() {
     // a comment inside an f-string hole is FStr TOKEN interior — the
     // bytes belong to the token, not to the document trivia table
     let src = "fn main() -> nil {\n    let s = f\"{ x /* hole */ }\";\n}\n";
-    let doc = parse_with_recover(src.to_string(), Mode::Impl);
+    let doc = parse_with_recover(src.to_string());
     let text = doc.text(doc.span());
     let (_, _, comments, _) = lex_normalized(text, true);
     assert!(
@@ -115,7 +114,7 @@ fn fstring_hole_interiors_are_not_document_trivia() {
 #[test]
 fn an_unterminated_block_comment_collects_and_diagnoses() {
     let src = "fn main() -> nil {\n}\n/* never closed";
-    let doc = parse_with_recover(src.to_string(), Mode::Impl);
+    let doc = parse_with_recover(src.to_string());
     let text = doc.text(doc.span());
     let (_, diags, comments, _) = lex_normalized(text, true);
     assert!(

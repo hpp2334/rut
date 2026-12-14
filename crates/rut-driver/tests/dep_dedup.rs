@@ -17,8 +17,6 @@
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
-use rut_ast::parser::Mode;
-
 const SIBS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/sibs");
 
 mod common;
@@ -43,10 +41,10 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compil
 /// internally.
 fn world(root: &str, src: &str, deps: &[(&str, &str)]) -> rut_compiler::GraphOutput {
     let names: Vec<&str> = deps.iter().map(|(n, _)| *n).collect();
-    let mut program = rut_driver::BundleBuilder::module(root, src, Mode::Impl)
+    let mut program = rut_driver::BundleBuilder::module(root, src)
         .manifest(rut_driver::Manifest::lib(root, &names));
     for (name, dep_src) in deps {
-        program = program.pkg(rut_driver::Pkg::builder(name, dep_src, Mode::Impl).build());
+        program = program.pkg(rut_driver::Pkg::builder(name, dep_src).build());
     }
     graph_of(
         rut_driver::Session::builder()
@@ -516,14 +514,14 @@ offer fn main() -> i64 {
     // each hand pkg declares the head it names (the nameability law —
     // the declarations bound uses, never the reverse)
     let program = rut_driver::Bundle::builder()
-        .pkg(rut_driver::Pkg::builder("cell", cell_src, Mode::Impl).build())
+        .pkg(rut_driver::Pkg::builder("cell", cell_src).build())
         .pkg(
-            rut_driver::Pkg::builder("wrap", wrap_src, Mode::Impl)
+            rut_driver::Pkg::builder("wrap", wrap_src)
                 .manifest(rut_driver::Manifest::lib("wrap", &["cell"]))
                 .build(),
         )
         .pkg(
-            rut_driver::Pkg::builder("app", app_src, Mode::Impl)
+            rut_driver::Pkg::builder("app", app_src)
                 .manifest(rut_driver::Manifest::lib("app", &["wrap"]))
                 .build(),
         )
@@ -650,20 +648,20 @@ offer fn main() -> i64 {
         rut_driver::Session::builder()
             .bundle(
                 rut_driver::Bundle::builder()
-                    .pkg(rut_driver::Pkg::builder("cell", cell_src, Mode::Impl).build())
+                    .pkg(rut_driver::Pkg::builder("cell", cell_src).build())
                     .pkg(
-                        rut_driver::Pkg::builder("wrap", wrap_src, Mode::Impl)
+                        rut_driver::Pkg::builder("wrap", wrap_src)
                             .manifest(rut_driver::Manifest::lib("wrap", &["cell"]))
                             .build(),
                     )
-                    .pkg(rut_driver::Pkg::builder("boxx", box_src, Mode::Impl).build())
+                    .pkg(rut_driver::Pkg::builder("boxx", box_src).build())
                     .pkg(
-                        rut_driver::Pkg::builder("held", held_src, Mode::Impl)
+                        rut_driver::Pkg::builder("held", held_src)
                             .manifest(rut_driver::Manifest::lib("held", &["boxx"]))
                             .build(),
                     )
                     .pkg(
-                        rut_driver::Pkg::builder("app", app_src, Mode::Impl)
+                        rut_driver::Pkg::builder("app", app_src)
                             .manifest(rut_driver::Manifest::lib("app", &["wrap", "held"]))
                             .build(),
                     )

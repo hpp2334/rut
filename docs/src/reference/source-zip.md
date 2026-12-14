@@ -133,9 +133,11 @@ rut run app.zip         # parses the packed source zip as-is
 ```
 
 Both lanes end at `Bundle::parse` and compile in-process. There is no run
-cache: every run compiles the sources it was given. A host package (a
-`.d.rut` surface with no body) is refused with intent — bind its rows
-from the embedder ([host fns](host-fns.md)) — and a run never downloads:
+cache: every run compiles the sources it was given. A package whose
+sources declare only host rows (no `offer fn`) compiles clean and stops
+at the ordinary refusal — `no `offer fn` — nothing to run`; its rows
+are for the embedder to bind ([host fns](host-fns.md)) — and a run
+never downloads:
 every url dep must already sit in the global dep store ([the rut CLI](cli.md)).
 
 ## `rut pack`

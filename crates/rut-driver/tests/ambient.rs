@@ -8,13 +8,11 @@
 //! crossing in lockstep); the old boot/free call spellings are gone
 //! (their removal is pinned in `the_old_spellings_are_gone` below).
 
-use rut_ast::parser::Mode;
-
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
 fn compile(src: &str) -> rut_compiler::GraphOutput {
     match rut_driver::Session::builder()
-        .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
+        .bundle(rut_driver::BundleBuilder::module("test", src).build())
         .build()
         .compile()
     {
@@ -101,18 +99,42 @@ fn the_gated_names_require_the_import() {
         // `impl` left the grammar (`impl I for T` is unparseable —
         // satisfaction is having the members): the head dies at the
         // item dispatcher
-        ("struct C { }\nimpl Iterable<i32> for C { fn iterate(self, emit: fn(i32) -> bool) { } }\noffer fn main() -> i32 { for (let v of C { }) { } return 0; }\n", "expected a declaration, found `impl`"),
-        ("fn make() -> ?Future<nil> { return nil; }\noffer fn main() -> i32 { let f = make(); return 0; }\n", "`Future` is not in scope"),
-        ("use builtin::{ Future };\nfn make() -> ?Future<nil> { return nil; }\noffer fn main() -> i32 { let f = make(); return 0; }\n", ""),
+        (
+            "struct C { }\nimpl Iterable<i32> for C { fn iterate(self, emit: fn(i32) -> bool) { } }\noffer fn main() -> i32 { for (let v of C { }) { } return 0; }\n",
+            "expected a declaration, found `impl`",
+        ),
+        (
+            "fn make() -> ?Future<nil> { return nil; }\noffer fn main() -> i32 { let f = make(); return 0; }\n",
+            "`Future` is not in scope",
+        ),
+        (
+            "use builtin::{ Future };\nfn make() -> ?Future<nil> { return nil; }\noffer fn main() -> i32 { let f = make(); return 0; }\n",
+            "",
+        ),
         // the ambient-vocabulary flip: EVERY fn gates, the snapshot
         // struct with it — the miss spells the exact use fix
-        ("offer fn main() -> i32 { panic(\"x\"); return 0; }\n", "`panic` is not in scope — `use builtin::{ panic }`"),
-        ("offer fn main() -> i32 { let s = string_join([\"a\", \"b\"]); return s.len() as i32; }\n", "unknown function `string_join`"),
+        (
+            "offer fn main() -> i32 { panic(\"x\"); return 0; }\n",
+            "`panic` is not in scope — `use builtin::{ panic }`",
+        ),
+        (
+            "offer fn main() -> i32 { let s = string_join([\"a\", \"b\"]); return s.len() as i32; }\n",
+            "unknown function `string_join`",
+        ),
         // the free `capture_stacktrace` fn is gone: the capture entry is
         // the type method, so the old spelling is an unknown fn
-        ("offer fn main() -> i32 { let t = capture_stacktrace(); return t.len(); }\n", "unknown function `capture_stacktrace`"),
-        ("fn f(t: StackTrace) -> i32 { return t.len(); }\noffer fn main() -> i32 { return f(nil); }\n", "`StackTrace` is not in scope — `use builtin::{ StackTrace }`"),
-        ("offer fn main() -> i32 { let b = encode_utf8(\"\"); return b.len(); }\n", "`encode_utf8` is not in scope — `use builtin::{ encode_utf8 }`"),
+        (
+            "offer fn main() -> i32 { let t = capture_stacktrace(); return t.len(); }\n",
+            "unknown function `capture_stacktrace`",
+        ),
+        (
+            "fn f(t: StackTrace) -> i32 { return t.len(); }\noffer fn main() -> i32 { return f(nil); }\n",
+            "`StackTrace` is not in scope — `use builtin::{ StackTrace }`",
+        ),
+        (
+            "offer fn main() -> i32 { let b = encode_utf8(\"\"); return b.len(); }\n",
+            "`encode_utf8` is not in scope — `use builtin::{ encode_utf8 }`",
+        ),
     ] {
         let out = compile(src);
         if !name.is_empty() {

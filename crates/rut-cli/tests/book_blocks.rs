@@ -122,14 +122,11 @@ fn book_blocks_compile_and_run() {
             let mut program = rut_driver::Bundle::builder();
             let mut heads: Vec<&str> = Vec::new();
             for (name, dir) in [
-                ("ink_host", "rut/ink_host"),
                 ("ink", "rut/ink"),
                 ("flow", "rut/flow"),
                 ("json", "rut/json"),
                 ("strbuild", "rut/strbuild"),
-                ("async_host", "rut/async_host"),
                 ("futures", "rut/futures"),
-                ("http_host", "rut/http_host"),
                 ("http", "rut/http"),
             ] {
                 if body.contains(&format!("use {name}::")) {
@@ -142,7 +139,7 @@ fn book_blocks_compile_and_run() {
                 }
             }
             program = program.pkg(
-                rut_driver::Pkg::builder("main", &body, rut_driver::Mode::Impl)
+                rut_driver::Pkg::builder("main", &body)
                     .manifest(rut_driver::Manifest::lib("main", &heads))
                     .build(),
             );
@@ -186,9 +183,9 @@ fn book_blocks_compile_and_run() {
             let mut hosts = rut_vm::interp::HostRegistry::new();
             hosts.install_host_pkg(
                 &ctx,
-                rut_std::logger::pkg(move |msg| sink.borrow_mut().push(msg.to_string())),
+                rut_std::ink::pkg(move |msg| sink.borrow_mut().push(msg.to_string())),
             );
-            hosts.install_host_pkg(&ctx, rut_std::async_host::pkg());
+            hosts.install_host_pkg(&ctx, rut_std::futures::pkg());
             hosts.install_host_pkg(&ctx, rut_std::strbuild::pkg());
             let mut vm = match rut_vm::interp::Vm::builder()
                 .program(Rc::new(prog))

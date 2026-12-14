@@ -5,14 +5,12 @@
 //! interface objects implement nothing), and cross-module `pub type`
 //! export.
 
-use rut_ast::parser::Mode;
-
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
 fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
     graph_of(
         rut_driver::Session::builder()
-            .bundle(rut_driver::BundleBuilder::module(spec, src, Mode::Impl).build())
+            .bundle(rut_driver::BundleBuilder::module(spec, src).build())
             .build()
             .compile(),
     )
@@ -27,11 +25,11 @@ fn compiled_std(spec: &str, src: &str) -> rut_compiler::GraphOutput {
             // the root DECLARES its host-surface use (the structural form; the
             // offer stays the walked tree pkg)
             .bundle(
-                rut_driver::BundleBuilder::module(spec, src, Mode::Impl)
-                    .manifest(rut_driver::Manifest::lib(spec, &["strbuild_host"]))
+                rut_driver::BundleBuilder::module(spec, src)
+                    .manifest(rut_driver::Manifest::lib(spec, &["strbuild"]))
                     .pkg(
-                        rut_native::tree_pkg("strbuild_host")
-                            .expect("the toolchain tree's rut/strbuild_host"),
+                        rut_native::tree_pkg("strbuild")
+                            .expect("the toolchain tree's rut/strbuild"),
                     )
                     .build(),
             )
@@ -59,7 +57,7 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compil
 /// exercise alias and bound semantics, not use discipline.
 fn compile(src: &str) -> rut_compiler::GraphOutput {
     match rut_driver::Session::builder()
-        .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
+        .bundle(rut_driver::BundleBuilder::module("test", src).build())
         .build()
         .compile()
     {
@@ -80,10 +78,10 @@ fn compile(src: &str) -> rut_compiler::GraphOutput {
 /// internally.
 fn world(root: &str, src: &str, deps: &[(&str, &str)]) -> rut_compiler::GraphOutput {
     let names: Vec<&str> = deps.iter().map(|(n, _)| *n).collect();
-    let mut program = rut_driver::BundleBuilder::module(root, src, Mode::Impl)
+    let mut program = rut_driver::BundleBuilder::module(root, src)
         .manifest(rut_driver::Manifest::lib(root, &names));
     for (name, dep_src) in deps {
-        program = program.pkg(rut_driver::Pkg::builder(name, dep_src, Mode::Impl).build());
+        program = program.pkg(rut_driver::Pkg::builder(name, dep_src).build());
     }
     graph_of(
         rut_driver::Session::builder()

@@ -29,7 +29,7 @@ pub(super) fn check_dep_key(table: &str, key: &str) -> Result<(), ManifestError>
 /// — so the key refuses loudly (the `host_scope` treatment: a silent
 /// ignore would surface as an unpinned fetch later). `optional` is
 /// rejected (not a deps key — the strict-keys law); any other key is
-/// the entry strictness — a path-targeted error.
+/// the table strictness — a path-targeted error.
 pub(super) fn parse_deps_descriptor(
     table: &str,
     spec: &str,
@@ -97,7 +97,7 @@ pub(super) fn parse_deps_descriptor(
 /// name-based at the root (the dev pass mounts the table it sees), so
 /// the descriptor carries no flags and no group key (`lib`/`optional`
 /// were the peer machinery's bits and died with `peer-deps`). Any
-/// other key is the entry strictness — a path-targeted error.
+/// other key is the table strictness — a path-targeted error.
 pub(super) fn parse_dev_descriptor(
     table: &str,
     spec: &str,

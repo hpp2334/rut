@@ -3,20 +3,18 @@
 //! the flat/positional error views, fail-fast, docs-at-allocation,
 //! and the span×src join.
 
-use rut_ast::parser::{parse, parse_with_recover, Mode};
+use rut_ast::parser::{parse, parse_with_recover};
 use rut_ast::Doc;
 use rut_ast::{ExprRef, FieldRef, ItemRef, MemberRef, ParamRef, StmtRef};
-
-const IMPL: Mode = Mode::Impl;
 
 #[test]
 fn fail_fast_is_err_first_diag_no_tree() {
     // clean source: Ok, and Ok implies clean
-    let doc = parse("fn main() -> nil {\n}\n".to_string(), IMPL).unwrap();
+    let doc = parse("fn main() -> nil {\n}\n".to_string()).unwrap();
     assert!(doc.ast().is_clean());
 
     // broken source: Err IS the first diag
-    let err = match parse("fn main( -> nil {\n    let = ;\n}\n".to_string(), IMPL) {
+    let err = match parse("fn main( -> nil {\n    let = ;\n}\n".to_string()) {
         Err(d) => d,
         Ok(_) => panic!("fail-fast must stop at the first diag"),
     };
@@ -42,7 +40,7 @@ fn fenced_fixture_three_homes() {
         "\n",
         "/* never closed\n", // E3: LEX — unterminated comment
     );
-    let doc = parse_with_recover(src.to_string(), IMPL);
+    let doc = parse_with_recover(src.to_string());
     let ast = doc.ast();
 
     assert!(!ast.is_clean());
@@ -132,7 +130,7 @@ fn recovered_fixture_member_slots() {
         "    y: i64;\n",
         "}\n",
     );
-    let doc = parse_with_recover(src.to_string(), IMPL);
+    let doc = parse_with_recover(src.to_string());
     let ast = doc.ast();
     assert!(!ast.is_clean());
 
@@ -176,7 +174,7 @@ fn recovered_fixture_member_slots() {
 #[test]
 fn enum_members_fence_in_the_list() {
     let src = "enum Color {\n    Red,\n    3,\n    Green,\n}\n";
-    let doc = parse_with_recover(src.to_string(), IMPL);
+    let doc = parse_with_recover(src.to_string());
     let ast = doc.ast();
     let items = ast.root().items(ast);
     let ItemRef::Enum(eh) = items[0] else {
@@ -200,7 +198,7 @@ fn enum_members_fence_in_the_list() {
 #[test]
 fn docs_ride_the_tree_and_views_borrow() {
     let src = "// adds one\nfn inc(x: i64) -> i64 { x + 1 }\n";
-    let doc = parse_with_recover(src.to_string(), IMPL);
+    let doc = parse_with_recover(src.to_string());
     let ast = doc.ast();
     let text = doc.text(doc.span());
     let items = ast.root().items(ast);
@@ -218,7 +216,7 @@ fn docs_ride_the_tree_and_views_borrow() {
 
     // docs are ALWAYS on (the editor law baked into the parse lane):
     // a second parse of the same source grafts the same chain
-    let doc2 = parse_with_recover(src.to_string(), IMPL);
+    let doc2 = parse_with_recover(src.to_string());
     let ItemRef::Fn(h2) = doc2.ast().root().items(doc2.ast())[0] else {
         panic!()
     };
@@ -236,7 +234,7 @@ fn docs_ride_the_tree_and_views_borrow() {
 #[test]
 fn the_doc_owns_the_normalized_text() {
     // CRLF input: spans index the NORMALIZED text the Doc carries
-    let doc = parse_with_recover("fn main() -> nil {\r}\r\n".to_string(), IMPL);
+    let doc = parse_with_recover("fn main() -> nil {\r}\r\n".to_string());
     assert_eq!(doc.text(doc.span()), "fn main() -> nil {\n}\n");
     let items = doc.ast().root().items(doc.ast());
     let ItemRef::Fn(h) = items[0] else { panic!() };
@@ -249,10 +247,8 @@ fn the_doc_owns_the_normalized_text() {
 #[test]
 fn broken_init_is_a_slot_not_a_lost_let() {
     // `let a = 2 + ;` — the LET survives; only the missing RHS is the hole
-    let doc = parse_with_recover(
-        "fn f() -> nil {\n    let a = 2 + ;\n    let b = 1;\n}\n".to_string(),
-        IMPL,
-    );
+    let doc =
+        parse_with_recover("fn f() -> nil {\n    let a = 2 + ;\n    let b = 1;\n}\n".to_string());
     let ast = doc.ast();
     let items = ast.root().items(ast);
     let ItemRef::Fn(h) = items[0] else { panic!() };
@@ -305,8 +301,8 @@ fn tree_spans(doc: &Doc) -> String {
 fn the_crlf_twin_parses_to_the_identical_tree_and_spans() {
     let crlf = EQUIV_SRC.replace('\n', "\r\n");
     assert!(crlf.contains("\r\n"), "the twin is really CRLF");
-    let lf = parse_with_recover(EQUIV_SRC.to_string(), IMPL);
-    let twin = parse_with_recover(crlf, IMPL);
+    let lf = parse_with_recover(EQUIV_SRC.to_string());
+    let twin = parse_with_recover(crlf);
     // the Doc is the artifact: the twin's text IS the LF original, and
     // every span indexes that (never the raw CRLF)
     assert_eq!(twin.text(twin.span()), EQUIV_SRC);
@@ -331,7 +327,7 @@ fn a_lone_cr_normalizes_like_crlf() {
     // exactly like the paired form — no `\r` survives anywhere, so no
     // span can ever index one
     let lone = "fn f() -> nil {\r    return 1;\r}\r";
-    let doc = parse_with_recover(lone.to_string(), IMPL);
+    let doc = parse_with_recover(lone.to_string());
     assert_eq!(doc.text(doc.span()), "fn f() -> nil {\n    return 1;\n}\n");
     assert!(
         !doc.text(doc.span()).contains('\r'),
@@ -339,6 +335,6 @@ fn a_lone_cr_normalizes_like_crlf() {
         doc.text(doc.span())
     );
     // the lone-\r twin spans exactly like its LF spelling
-    let lf = parse_with_recover("fn f() -> nil {\n    return 1;\n}\n".to_string(), IMPL);
+    let lf = parse_with_recover("fn f() -> nil {\n    return 1;\n}\n".to_string());
     assert_eq!(tree_spans(&doc), tree_spans(&lf));
 }

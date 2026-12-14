@@ -102,5 +102,5 @@ fn main_checksum(n: i32) -> i32 {
 }
 
 offer fn main() -> nil {
-    Logger("app").info(f"CHECKSUM {main_checksum(200000)}");
+    Logger::new("app").info(f"CHECKSUM {main_checksum(200000)}");
 }

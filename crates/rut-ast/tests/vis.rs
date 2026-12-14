@@ -9,7 +9,7 @@
 mod common;
 
 use common::parse;
-use rut_ast::parser::Mode;
+
 use rut_ast::{AstPrinter, FieldRef, ItemRef, Linkage, MethodRef, Vis};
 
 #[test]
@@ -28,7 +28,7 @@ struct Widget {
     fn secret(self) -> i32 { return self.plain; }
 }
 ";
-    let (doc, diags) = parse(src, Mode::Impl);
+    let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
@@ -65,10 +65,7 @@ fn member_pub_mod_self_are_the_ordinary_scope_error() {
     // the paren spellings are repealed — each draws the ordinary
     // pub(..) scope error, and the member still parses (the default)
     // so the tail stays sane
-    let (_, diags) = parse(
-        "struct C { pub(mod) n: i32; pub(self) m: i32; }",
-        Mode::Impl,
-    );
+    let (_, diags) = parse("struct C { pub(mod) n: i32; pub(self) m: i32; }");
     assert_eq!(diags.len(), 2, "one diag per repealed spelling: {diags:?}");
     assert!(
         diags
@@ -89,7 +86,7 @@ struct Sink {
     pub async fn later(self) -> nil { }
 }
 ";
-    let (doc, diags) = parse(src, Mode::Impl);
+    let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
@@ -119,7 +116,7 @@ fn member_modifiers_are_spanned_nodes_and_the_span_starts_at_the_first() {
     // checker asks for are the node's own derived accessors)
     let src =
         "struct C { pub static ready: bool;\n    [disposal] pub async fn drop_it(self) { }\n}\n";
-    let (doc, diags) = parse(src, Mode::Impl);
+    let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
@@ -185,7 +182,7 @@ fn member_const_field_parses_beside_pub() {
     // modifier chain in source order — a spanned child beside `pub` —
     // and the accessor derives from the nodes, never stored
     let src = "struct P { pub const x: i32; }";
-    let (doc, diags) = parse(src, Mode::Impl);
+    let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
@@ -217,7 +214,7 @@ fn member_const_field_carries_its_initializer() {
     // the declared initializer is the const field's one writer — it
     // rides the node unchanged, exactly as on an ordinary field
     let src = "struct P { const x: i32 = 1; }";
-    let (doc, diags) = parse(src, Mode::Impl);
+    let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
@@ -237,10 +234,7 @@ fn member_const_field_carries_its_initializer() {
 fn const_fn_in_a_type_body_is_diagnosed() {
     // methods may not carry `const` — there is no `const fn`; the
     // refusal mirrors the `static fn` family
-    let (_, diags) = parse(
-        "struct C { const fn f(self) -> i32 { return 0; } }",
-        Mode::Impl,
-    );
+    let (_, diags) = parse("struct C { const fn f(self) -> i32 { return 0; } }");
     assert_eq!(diags.len(), 1, "one diag: {diags:?}");
     assert!(
         diags[0]
@@ -254,7 +248,7 @@ fn const_fn_in_a_type_body_is_diagnosed() {
 fn const_field_without_a_name_recovers_as_a_field_error() {
     // `const }` — the modifier parses, the missing name/ty fences the
     // member: an ErrorNode beside the survivors, the body stays sane
-    let (doc, diags) = parse("struct P { const }", Mode::Impl);
+    let (doc, diags) = parse("struct P { const }");
     assert!(
         !diags.is_empty(),
         "the bare `const` must diagnose: {diags:?}"
@@ -273,10 +267,7 @@ fn const_field_without_a_name_recovers_as_a_field_error() {
 #[test]
 fn const_field_dump_carries_the_const_flag() {
     // the dump exposes the const dial beside the static flag
-    let (doc, diags) = parse(
-        "struct P { static cap: i32 = 2; pub const x: i32 = 1; }",
-        Mode::Impl,
-    );
+    let (doc, diags) = parse("struct P { static cap: i32 = 2; pub const x: i32 = 1; }");
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let json = AstPrinter::json_of(ast);
@@ -288,15 +279,12 @@ fn const_field_dump_carries_the_const_flag() {
 fn private_is_an_ordinary_identifier() {
     // the lexer's hard-ban retired: `private` is a plain identifier —
     // it names bindings and fns clean
-    let (_, diags) = parse(
-        "fn f() -> nil { let private = 1; let y = private; }",
-        Mode::Impl,
-    );
+    let (_, diags) = parse("fn f() -> nil { let private = 1; let y = private; }");
     assert!(
         diags.is_empty(),
         "`private` must parse as an identifier: {diags:?}"
     );
-    let (_, diags) = parse("fn private() -> nil { }", Mode::Impl);
+    let (_, diags) = parse("fn private() -> nil { }");
     assert!(diags.is_empty(), "`private` names a fn: {diags:?}");
 }
 
@@ -304,7 +292,7 @@ fn private_is_an_ordinary_identifier() {
 fn pub_scope_rejects_unknown_scope() {
     // the scope diagnostic fires on a body method exactly as on a
     // field — the member still parses
-    let (_, diags) = parse("struct C { pub(crate) fn m(self) -> nil { } }", Mode::Impl);
+    let (_, diags) = parse("struct C { pub(crate) fn m(self) -> nil { } }");
     assert!(
         diags
             .iter()
@@ -316,7 +304,7 @@ fn pub_scope_rejects_unknown_scope() {
 #[test]
 fn body_methods_parse_clean() {
     // the member-home law: a type body declares its methods
-    let (doc, diags) = parse("struct C { fn m(self) -> nil { } }", Mode::Impl);
+    let (doc, diags) = parse("struct C { fn m(self) -> nil { } }");
     assert!(diags.is_empty(), "body methods must parse: {diags:?}");
     let ast = doc.ast();
     let ItemRef::Struct(ch) = ast.root().items(ast)[0] else {
@@ -330,7 +318,7 @@ fn impl_is_not_an_item() {
     // `impl` left the grammar — the word is an ordinary identifier at
     // module scope, so the item dispatcher draws its expected-decl
     // diagnostic
-    let (_, diags) = parse("struct T { pub x: i32 } impl I for T;", Mode::Impl);
+    let (_, diags) = parse("struct T { pub x: i32 } impl I for T;");
     assert!(
         diags
             .iter()
@@ -346,7 +334,7 @@ fn interface_bodies_accept_async_and_no_self_sigs() {
         async fn poll(self) -> bool;\n\
         fn yield_now(cx: u32);\n\
     }";
-    let (doc, diags) = parse(src, Mode::Impl);
+    let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
@@ -367,7 +355,7 @@ fn interface_bodies_accept_async_and_no_self_sigs() {
 #[test]
 fn struct_body_methods_attach() {
     let src = "struct P { pub x: i32; fn new(x: i32) -> Self { return Self { x: x }; } }         interface Show { fn show(self) -> str; }         struct Q { pub y: i32; fn show(self) -> str { return \"\"; } }";
-    let (doc, diags) = parse(src, Mode::Impl);
+    let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
@@ -384,7 +372,7 @@ fn interface_vis_parses_into_the_item() {
     let src = "pub interface Show {\n\
         fn show(self) -> str;\n\
     }";
-    let (doc, diags) = parse(src, Mode::Impl);
+    let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
@@ -409,7 +397,7 @@ fn item_modifiers_are_spanned_nodes_and_the_span_starts_at_the_first() {
                pub(super) use pkg::{A};\n\
                pub mod net;\n\
                mod solo;\n";
-    let (doc, diags) = parse(src, Mode::Impl);
+    let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
@@ -481,7 +469,7 @@ fn entry_is_an_ordinary_identifier_and_offer_is_contextual() {
     // host-callable modifier), and both `entry` and `offer` name
     // bindings, params, and fns clean when not spelling the modifier
     let broken = "entry fn main() { }\n";
-    let (_, diags) = parse(broken, Mode::Impl);
+    let (_, diags) = parse(broken);
     assert!(
         diags
             .iter()
@@ -496,7 +484,7 @@ fn entry() -> i32 {
     return offer;
 }
 ";
-    let (_, diags) = parse(src, Mode::Impl);
+    let (_, diags) = parse(src);
     assert!(
         diags.is_empty(),
         "`entry`/`offer` are plain names: {diags:?}"
@@ -506,10 +494,11 @@ fn entry() -> i32 {
 #[test]
 fn intrinsic_keeps_the_spelled_vis_dial() {
     // the intrinsic linkage is NOT a visibility: the spelled `pub` and
-    // the unannotated default both survive; only `host` forces pub
+    // the unannotated default both survive — the spelled dial is the
+    // whole truth on every linkage
     let src = "pub intrinsic fn open() -> nil;\nintrinsic fn closed() -> nil;\n\
                pub intrinsic struct A { }\nintrinsic struct B { }\n";
-    let (doc, diags) = parse(src, Mode::Impl);
+    let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
@@ -545,7 +534,7 @@ fn intrinsic_keeps_the_spelled_vis_dial() {
 #[test]
 fn interface_member_pub_is_diagnosed() {
     // the interface's visibility rules govern — members take no `pub`
-    let (_, diags) = parse("interface Show { pub fn show(self) -> str; }", Mode::Impl);
+    let (_, diags) = parse("interface Show { pub fn show(self) -> str; }");
     assert!(
         diags
             .iter()
@@ -557,7 +546,7 @@ fn interface_member_pub_is_diagnosed() {
 #[test]
 fn interface_member_marker_is_diagnosed() {
     // `[marker]` is an inherent-impl spelling — never an interface's
-    let (_, diags) = parse("interface I { [disposal] fn it(self) -> i32; }", Mode::Impl);
+    let (_, diags) = parse("interface I { [disposal] fn it(self) -> i32; }");
     assert!(
         diags
             .iter()
@@ -569,7 +558,7 @@ fn interface_member_marker_is_diagnosed() {
 #[test]
 fn interface_non_fn_member_is_diagnosed() {
     // interfaces declare method signatures — nothing else
-    let (_, diags) = parse("interface I { x: i32; }", Mode::Impl);
+    let (_, diags) = parse("interface I { x: i32; }");
     assert!(
         diags
             .iter()
@@ -584,7 +573,7 @@ fn interface_const_member_is_diagnosed() {
     // `const` rides fields, not interfaces — no new refusal code: the
     // word breaks the member loop and the terminal `— expected `fn``
     // refusal answers
-    let (_, diags) = parse("interface I { const x: i32; }", Mode::Impl);
+    let (_, diags) = parse("interface I { const x: i32; }");
     assert!(
         diags
             .iter()

@@ -249,20 +249,19 @@ fn mod_decl_names_classify_as_namespace() {
     assert_eq!(types_of(&toks, "theme"), vec![t::NAMESPACE]);
     assert_eq!(types_of(&toks, "mod"), vec![t::KEYWORD, t::KEYWORD]);
 
-    // the DECL file's file-form edges classify the same as the
-    // implementation file's — ONE mod grammar, both modes
+    // the mod edges classify the same at any uri — ONE mod grammar,
+    // every file
     let src = "mod net;\npub mod stream;\n";
-    let a = s.analyze("file:///t/mods.d.rut", src);
+    let a = s.analyze("file:///t/mods.rut", src);
     assert!(a["diags"].as_array().unwrap().is_empty(), "{a}");
     let toks = decode_tokens(src, &a);
     assert_eq!(types_of(&toks, "net"), vec![t::NAMESPACE]);
     assert_eq!(types_of(&toks, "stream"), vec![t::NAMESPACE]);
 
-    // the inline block form is GONE from the grammar: a stray block in
-    // a `.d.rut` is the ordinary ``expected `;` `` error — refusal
-    // parity with an implementation file
+    // the inline block form is GONE from the grammar: a stray block is
+    // the ordinary ``expected `;` `` error — at any uri
     let src = "mod net {\n    mod stream;\n}\n";
-    let a = s.analyze("file:///t/modblock.d.rut", src);
+    let a = s.analyze("file:///t/modblock.rut", src);
     assert!(
         a["diags"].as_array().unwrap().iter().any(|d| d["message"]
             .as_str()
@@ -346,11 +345,11 @@ fn use_lines_classify_by_the_capitalization_law() {
 fn multi_seg_use_paths_classify_each_lane() {
     // `use pkg::mod::{ name };` — the interior segments are the module
     // heads (namespace), the brace leaf the import (function when
-    // lowercase) — mirroring the corpus's `use http_host::net::{ .. };`
+    // lowercase) — mirroring the corpus's `use http::net::{ .. };`
     let mut s = S::boot();
-    let src = "use http_host::net::{ http_send };\noffer fn main() -> nil {}\n";
+    let src = "use http::net::{ http_send };\noffer fn main() -> nil {}\n";
     let toks = toks_of(&mut s, "file:///t/multiseg.rut", src);
-    assert_eq!(types_of(&toks, "http_host"), vec![t::NAMESPACE]);
+    assert_eq!(types_of(&toks, "http"), vec![t::NAMESPACE]);
     assert_eq!(types_of(&toks, "net"), vec![t::NAMESPACE]);
     assert_eq!(types_of(&toks, "http_send"), vec![t::FUNCTION]);
 }
@@ -409,8 +408,8 @@ fn broken_source_still_classifies_and_recovers_symbols() {
     // the intact call shape beside the damage still colors (`main` a
     // function), the reserved words never drop theirs
     assert_eq!(types_of(&toks, "main"), vec![t::FUNCTION], "{toks:?}");
-    // a damaged `.d.rut` still answers a tree (symbols present)
-    let a = s.analyze("file:///t/broken.d.rut", "struct B {\n    fn m();\n");
+    // a damaged file still answers a tree (symbols present)
+    let a = s.analyze("file:///t/broken.rut", "struct B {\n    fn m();\n");
     let _syms = a["symbols"].as_array().unwrap();
 }
 

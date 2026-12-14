@@ -10,7 +10,6 @@
 //! after a `return` — no false positive). The accepts also RUN: the
 //! diagnostics are the only guard, so the clean shapes must execute.
 
-use rut_driver::Mode;
 use rut_vm::interp::Vm;
 
 /// One source pkg over the auto core — the chain's graph. Closure and
@@ -18,7 +17,7 @@ use rut_vm::interp::Vm;
 fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
     graph_of(
         rut_driver::Session::builder()
-            .bundle(rut_driver::BundleBuilder::module(spec, src, Mode::Impl).build())
+            .bundle(rut_driver::BundleBuilder::module(spec, src).build())
             .build()
             .compile(),
     )
@@ -53,7 +52,7 @@ fn one_diag(src: &str) -> String {
 /// still runs to completion.
 fn run_ok(src: &str) {
     let compiled = rut_driver::Session::builder()
-        .bundle(rut_driver::BundleBuilder::module("app", src, Mode::Impl).build())
+        .bundle(rut_driver::BundleBuilder::module("app", src).build())
         .build()
         .compile()
         .expect("compile");

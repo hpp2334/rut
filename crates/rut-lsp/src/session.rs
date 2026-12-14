@@ -99,14 +99,11 @@ impl Session {
     /// [`File::open_scratch`](crate::world::File::open_scratch) — an
     /// open document no loader ever stamped.
     ///
-    /// A DOCUMENT'S PARSE MODE IS ITS MOUNT'S WHEN A MOUNT OWNS THE
-    /// URI, THE FILENAME'S OTHERWISE. A file the world already holds
-    /// keeps the tree its mount parsed ([`File::from_src`] parsed with
-    /// `stamp.mode`; the sync only edits it), so a host tree's
-    /// `tool.rut` stays Decl however its name reads; a uri no mount
-    /// owns is a scratch, and [`Stamp::scratch`](crate::world::Stamp::scratch)
-    /// derives its mode from the filename. No re-parse here revises a
-    /// mount's word.
+    /// A DOCUMENT'S PARSE IS ONE GRAMMAR: a file the world already
+    /// holds keeps its document (the sync only edits it — the tree
+    /// repairs incrementally), a uri no mount owns is a scratch, and
+    /// [`Stamp::scratch`](crate::world::Stamp::scratch) stamps it
+    /// origin-only. No re-parse here revises a mount's word.
     pub(crate) fn sync(&mut self, uri: &str, src: &str) -> FileId {
         let id = match self.world.open(uri).or_else(|| self.world.get(uri)) {
             Some(id) => id,
@@ -174,23 +171,11 @@ impl Session {
         }
     }
 
-    /// the walk's named-dep mount lane: mount one dep source
-    /// file under its module NAME (replace-by-origin) — the FLAT
-    /// mount (`mod_path` `None`).
-    pub(crate) fn index_named_at(&mut self, uri: &str, name: &str, src: String) {
-        self.drop_shifted_inlays(uri);
-        let file = crate::load::manifest::mount_file(name, uri, None, src);
-        self.world.mount(file);
-    }
-
     /// [`event_loop::Cmd::IndexModAt`]'s body: mount one dep source
     /// file at a MOD PATH (the pkg root `""`, a mounted child its
     /// `<path>`), answering the parsed file's own `mod` declarations —
     /// the walk's next hop (structure lives in the parse, never in
-    /// path munging). `mode` is THE MOUNT'S WORD: the grammar the
-    /// caller parsed the tree with (a host tree's children are Decl
-    /// whatever their filenames say; the scan lane passes the
-    /// filename default). The reply describes the PUSHED text even when
+    /// path munging). The reply describes the PUSHED text even when
     /// the file is open (the host walks what is on disk): the decls
     /// read off the built file BEFORE the mount — an open file keeps
     /// its buffer and drops the incoming text.
@@ -200,12 +185,8 @@ impl Session {
         pkg: &str,
         mod_path: &str,
         src: String,
-        mode: crate::doc::Mode,
     ) -> Vec<wire::ModDecl> {
-        let mut stamp = crate::world::Stamp::workspace(uri, Some(pkg), Some(mod_path));
-        // the lane's word: a mount stamps the mode it parsed with; the
-        // filename convention answers only where no mount owns the file
-        stamp.mode = mode;
+        let stamp = crate::world::Stamp::workspace(uri, Some(pkg), Some(mod_path));
         self.mount_mod_file(stamp, src)
     }
 
@@ -220,10 +201,8 @@ impl Session {
         pkg: &str,
         mod_path: &str,
         src: String,
-        mode: crate::doc::Mode,
     ) -> Vec<wire::ModDecl> {
-        let mut stamp = crate::world::Stamp::dep(pkg, uri, Some(mod_path));
-        stamp.mode = mode;
+        let stamp = crate::world::Stamp::dep(pkg, uri, Some(mod_path));
         self.mount_mod_file(stamp, src)
     }
 

@@ -19,16 +19,16 @@ fn comments_in_every_table_position() {
   // before the root's first key
   "name": "x", // after a value
   /* a block comment on its own line */
-  "entry": {
-    // inside entry
-    "type": "./x.d.rut", /* beside a value */
-  },
   "deps": {
     // inside the deps table
     "core": {
       // inside a descriptor
-      "path": "rut/core", // trailing prose
+      "path": "rut/core", /* beside a value */
     },
+  },
+  "dev-deps": {
+    // inside the dev table
+    "gen": { "path": "../gen", },
   },
   "style": {
     // inside style
@@ -39,14 +39,14 @@ fn comments_in_every_table_position() {
     let m = parse_manifest(text).expect("comments in every position parse");
     assert_eq!(m.name.as_deref(), Some("x"));
     assert_eq!(
-        m.entry.type_path.as_deref(),
-        Some("./x.d.rut"),
-        "the entry table's row rides"
-    );
-    assert_eq!(
         m.deps["core"].get("path").map(String::as_str),
         Some("rut/core"),
         "the descriptor's row rides"
+    );
+    assert_eq!(
+        m.dev_deps["gen"].get("path").map(String::as_str),
+        Some("../gen"),
+        "the dev table's row rides"
     );
     assert_eq!(
         m.style.get("indent").map(String::as_str),
@@ -99,12 +99,12 @@ fn comment_marks_in_keys_ride_into_the_unknown_key_refusal() {
 #[test]
 fn trailing_commas_at_every_nesting_level() {
     // object levels through the manifest: root, deps table, descriptor,
-    // dev-deps, entry, style
+    // dev-deps, builtin, style
     let text = r#"{
   "name": "x",
-  "entry": {"type": "./x.d.rut",},
   "deps": {"core": {"path": "rut/core",},},
   "dev-deps": {"p": {"path": "..",}},
+  "builtin": {"reflect": true,},
   "style": {"indent": "2",},
 }"#;
     let m = parse_manifest(text).expect("trailing commas at every object level parse");
@@ -113,11 +113,7 @@ fn trailing_commas_at_every_nesting_level() {
         Some("rut/core")
     );
     assert_eq!(m.dev_deps["p"].get("path").map(String::as_str), Some(".."));
-    assert_eq!(
-        m.entry.type_path.as_deref(),
-        Some("./x.d.rut"),
-        "the entry table rides"
-    );
+    assert!(m.builtin.reflect, "the builtin table rides");
     assert_eq!(m.style.get("indent").map(String::as_str), Some("2"));
     // the ARRAY level through the lock (the same front stage): the
     // deps list and each row object
@@ -165,10 +161,10 @@ fn real_commas_ride() {
 
 #[test]
 fn crlf_lines_survive_comments_and_trailing_commas() {
-    let text = "{\r\n  // header\r\n  \"name\": \"x\", /* mid */\r\n  \"entry\": {\"type\": \"./x.d.rut\",},\r\n}\r\n";
+    let text = "{\r\n  // header\r\n  \"name\": \"x\", /* mid */\r\n  \"style\": {\"indent\": \"2\",},\r\n}\r\n";
     let m = parse_manifest(text).expect("CRLF survives the stage");
     assert_eq!(m.name.as_deref(), Some("x"));
-    assert_eq!(m.entry.type_path.as_deref(), Some("./x.d.rut"));
+    assert_eq!(m.style.get("indent").map(String::as_str), Some("2"));
 }
 
 // ---- block comments: first `*/` closes; no nesting ----
@@ -223,7 +219,7 @@ fn syntax_errors_name_the_original_line_after_jsonc_syntax() {
     // above the mistake do not move the line the parser reports —
     // the refusal carries the `line N:` prefix naming the ORIGINAL
     // file's line
-    let text = "{\n  // the header\n  /* multi\n     line */\n  \"name\": \"x\",\n  \"entry\": {\"type\": six},\n}";
+    let text = "{\n  // the header\n  /* multi\n     line */\n  \"name\": \"x\",\n  \"style\": {\"indent\": six},\n}";
     let err = parse_manifest(text).unwrap_err();
     assert!(err.to_string().starts_with("line 6:"), "{err}");
 }

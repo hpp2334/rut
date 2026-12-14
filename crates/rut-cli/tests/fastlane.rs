@@ -76,9 +76,9 @@ fn vm_with_surface(kept_str: Rc<RefCell<String>>) -> Vm {
     for p in walked.pkgs() {
         program = program.pkg(p.clone());
     }
-    // the root DECLARES its use (the fastlane host surface's names)
+    // the root DECLARES its use (the fastlane pkg's names)
     program = program.pkg(
-        rut_driver::Pkg::builder("app", SRC, rut_driver::Mode::Impl)
+        rut_driver::Pkg::builder("app", SRC)
             .manifest(rut_driver::Manifest::lib("app", &["fastlane"]))
             .build(),
     );

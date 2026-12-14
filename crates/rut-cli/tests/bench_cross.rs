@@ -1,11 +1,11 @@
 //! The `bench_cross` benchmark pkg (the crossing-fastpath plan, phase
 //! 0): the two nops crossing end to end the way the bench row drives
-//! them — rut code calls the host surface, the host answers, the result
+//! them — rut code calls the host rows, the host answers, the result
 //! feeds a rut accumulator. The bodies are the identity / a four-way
 //! sum, so an equality check against the inline rut twins also proves
 //! the crossing preserves bits exactly (including negatives).
 //!
-//! Covered per the phase: both `.d.rut` surfaces (the committed
+//! Covered per the phase: both trees (the committed
 //! `rut/bench-cross` pkg and this fixture mirror) declare the SAME
 //! contract and both compile against the one binding set; the host
 //! answers round-trip; the inline twins agree with the host on a sweep
@@ -60,9 +60,9 @@ fn vm_with_surface(pkg_dir: &str) -> Vm {
     for p in walked.pkgs() {
         program = program.pkg(p.clone());
     }
-    // the root DECLARES its use (the bench_cross surface's names)
+    // the root DECLARES its use (the bench_cross pkg's names)
     program = program.pkg(
-        rut_driver::Pkg::builder("app", SRC, rut_driver::Mode::Impl)
+        rut_driver::Pkg::builder("app", SRC)
             .manifest(rut_driver::Manifest::lib("app", &["bench_cross"]))
             .build(),
     );

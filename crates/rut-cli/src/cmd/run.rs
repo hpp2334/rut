@@ -35,10 +35,6 @@ impl Sink for Printer {
 /// a package directory carrying `rut.jsonc`, or a packed source zip
 /// (`.zip`).
 fn admit(path: &str) {
-    if path.ends_with(".d.rut") {
-        eprintln!("run: {path} is a declaration file (a `.d.rut` surface) — nothing to run");
-        std::process::exit(2);
-    }
     let p = Path::new(path);
     if p.is_dir() {
         // a directory without its manifest is not a runnable unit —

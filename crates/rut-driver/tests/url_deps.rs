@@ -20,7 +20,7 @@ use common::{
     dep_dir, empty, load, load_packed, pack_zip, pack_zip_primed, packer, write_lock, Table,
 };
 
-use rut_driver::{Depot, Mode};
+use rut_driver::Depot;
 
 // ------------------------------------------------------------------
 // the fixture world: real dirs, real packed bundles
@@ -142,9 +142,8 @@ fn run_offer<R: rut_vm::interp::Ret>(loaded: rut_driver::Bundle, offer: &str) ->
         rut_driver::Bundle::builder().root(loaded.pkg_name()),
         |b, p| b.pkg(p),
     );
-    program = program.pkg(
-        rut_native::tree_pkg("strbuild_host").expect("the toolchain tree's rut/strbuild_host"),
-    );
+    program =
+        program.pkg(rut_native::tree_pkg("strbuild").expect("the toolchain tree's rut/strbuild"));
     let g = rut_driver::Session::builder()
         .bundle(program.build())
         .build()
@@ -367,7 +366,7 @@ fn embedder_mount_outranks_the_url_dep() {
 
     let mut program = rut_driver::Bundle::builder()
         // the embedder's own mount, offered first
-        .pkg(rut_driver::Pkg::builder("util", "// the embedder's", Mode::Impl).build());
+        .pkg(rut_driver::Pkg::builder("util", "// the embedder's").build());
     let mut table = BTreeMap::new();
     table.insert(url.to_string(), bytes);
     write_lock(&app, &table);
@@ -455,7 +454,7 @@ fn embedder_offer_mounts_the_store_unpack_tree() {
         .find(|p| rut_driver::bundle::mount_name(p.name()) == "util")
         .expect("the zip dep mounted");
     assert!(
-        util.mode() == Mode::Impl && util.src().contains("// mounted from the store"),
+        util.src().contains("// mounted from the store"),
         "the pkg mounts the STORE tree as a source pkg, got {:?}",
         util.src()
     );
@@ -801,7 +800,7 @@ fn a_whole_deep_store_tree_mounts_from_the_store() {
         .find(|p| rut_driver::bundle::mount_name(p.name()) == "util")
         .expect("the dep mounted");
     assert!(
-        util.mode() == Mode::Impl && util.src().starts_with("// mounted from the store"),
+        util.src().starts_with("// mounted from the store"),
         "the pkg mounts the STORE tree as a source pkg, got {:?}",
         util.src()
     );

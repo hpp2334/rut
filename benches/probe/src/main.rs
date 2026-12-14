@@ -126,7 +126,7 @@ fn main() {
     let path = std::path::Path::new(&args.workload);
 
     // ---- compile (frontend + LIR + binary emit) ----
-    // A loose `.rut` workload uses the toolchain libs (`ink`+`ink_host`)
+    // A loose `.rut` workload uses the toolchain libs (`ink`)
     // — third-party pkgs walked from the tree. A
     // module-DIR workload (`rut.jsonc`, every dir under
     // `benches/workloads/`) walks its own `[deps]` graph instead —
@@ -193,7 +193,7 @@ fn main() {
         // dir-workload lane (rut run / the walked closure) is.
         let program = program
             .pkg(
-                rut_driver::Pkg::builder("bench", &src, rut_driver::Mode::Impl)
+                rut_driver::Pkg::builder("bench", &src)
                     .manifest(rut_driver::Manifest::lib(
                         "bench",
                         &["ink", "json", "strbuild"],
@@ -233,22 +233,22 @@ fn main() {
     let mut fuel: u64 = 0;
     let mut heap_peak_bytes: u64 = 0;
     let mut trapped: Option<String> = None;
-    // the workloads log their final `CHECKSUM <value>` through `ink_host`;
+    // the workloads log their final `CHECKSUM <value>` through `ink`;
     // capture it so the runner can pin this lane like any runtime's stdout
     let logs: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
 
     for _ in 0..args.iters {
         let mut hosts = rut_vm::interp::HostRegistry::new();
-        // the logger's bodies (the host ink pkg) — mounted only when the
+        // the logger's bodies (the `ink` rows) — mounted only when the
         // workload's dep graph declares `ink` (a dir workload that logs
         // must); the strict `verify_against` below trips on an install
         // whose surface no mounted package declares (the `empty` dir
         // mounts nothing)
-        if ctx.is_mounted("ink_host") {
+        if ctx.is_mounted("ink") {
             let logs = Rc::clone(&logs);
             hosts.install_host_pkg(
                 &ctx,
-                rut_std::logger::pkg(move |msg| logs.borrow_mut().push(msg.to_string())),
+                rut_std::ink::pkg(move |msg| logs.borrow_mut().push(msg.to_string())),
             );
         }
         // the crossing-tax benchmark's nops (the crossing-fastpath plan,
@@ -256,9 +256,9 @@ fn main() {
         if ctx.is_mounted("bench_cross") {
             hosts.install_host_pkg(&ctx, rut_std::bench_cross::pkg());
         }
-        // the string builder's bodies (the host strbuild pkg) — same
+        // the string builder's bodies — same
         // gate (a `use strbuild::` / `use json::` pulls it)
-        if ctx.is_mounted("strbuild_host") {
+        if ctx.is_mounted("strbuild") {
             hosts.install_host_pkg(&ctx, rut_std::strbuild::pkg());
         }
         hosts.verify_against(&ctx.flatten());
@@ -268,7 +268,7 @@ fn main() {
             .hosts(hosts)
             .build()
             .unwrap_or_else(|e| fail(format!("boot: {}", e.msg)));
-        // the workloads log their final checksum through `ink_host`; the
+        // the workloads log their final checksum through `ink`; the
         // sink above captures it for the JSON `checksum` field, so stdout
         // stays a single JSON object. Bindings + contract happened
         // pre-Vm above.

@@ -12,7 +12,6 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use rut_driver::Mode;
 use rut_driver::Pkg;
 
 /// The case world: the toolchain lib these cases use (`ink`'s Logger)
@@ -44,7 +43,7 @@ fn program(src: &str) -> rut_driver::Bundle {
         .into_iter()
         .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
         .pkg(
-            rut_driver::Pkg::builder("test", &combined, Mode::Impl)
+            rut_driver::Pkg::builder("test", &combined)
                 .manifest(rut_driver::Manifest::lib("test", &["ink"]))
                 .build(),
         )
@@ -99,7 +98,7 @@ fn run_lines(src: &str) -> Vec<String> {
     let mut hosts = rut_vm::interp::HostRegistry::new();
     hosts.install_host_pkg(
         &ctx,
-        rut_std::logger::pkg(move |msg| sink.borrow_mut().push(msg.to_string())),
+        rut_std::ink::pkg(move |msg| sink.borrow_mut().push(msg.to_string())),
     );
     hosts.verify_against(&ctx.flatten());
     let limits = rut_vm::interp::Limits {
@@ -388,7 +387,7 @@ offer fn main() -> nil {
 fn async_for_of_const_var_runs() {
     let (mut vm, sink) = async_setup(
         r#"
-use ink_host::{ create_logger, logger_log };
+use ink::{ create_logger, logger_log };
 use futures::launch_future;
 
 async fn flip_all(log: opaque, flags: [bool]) -> nil {
@@ -414,7 +413,7 @@ offer fn main() -> nil {
 fn async_for_of_const_reassign_diagnoses() {
     let diags = async_diags_of(
         r#"
-use ink_host::{ create_logger, logger_log };
+use ink::{ create_logger, logger_log };
 use futures::launch_future;
 
 async fn break_all(log: opaque, flags: [bool]) -> nil {
@@ -441,7 +440,7 @@ offer fn main() -> nil {
 fn async_for_of_plain_let_write_stays_legal() {
     let (mut vm, sink) = async_setup(
         r#"
-use ink_host::{ create_logger, logger_log };
+use ink::{ create_logger, logger_log };
 use futures::launch_future;
 
 async fn flip_all(log: opaque, flags: [bool]) -> nil {
@@ -493,27 +492,20 @@ offer fn main() -> nil {
     assert_eq!(lines, vec!["trues=1"]);
 }
 
-const INK_HOST_DECL: &str = include_str!("../../../rut/ink_host/src/ink_host.d.rut");
+const INK_SRC: &str = include_str!("../../../rut/ink/src/mod.rut");
 
 fn async_pkgs(src: &str) -> Vec<Pkg> {
-    let ink_host = Pkg::host_surface(
-        "ink_host",
-        INK_HOST_DECL,
-        "ink_host.d.rut",
-        std::collections::BTreeMap::new(),
-    )
-    .expect("the ink_host surface is valid")
-    .build();
+    let ink = Pkg::builder("ink", INK_SRC).build();
     let mut pkgs: Vec<Pkg> = rut_native::dir_pkgs(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
     )
     .expect("the async pair walks")
     .pkgs()
     .to_vec();
-    pkgs.push(ink_host);
+    pkgs.push(ink);
     pkgs.push(
-        rut_driver::Pkg::builder("app", src, Mode::Impl)
-            .manifest(rut_driver::Manifest::lib("app", &["futures", "ink_host"]))
+        rut_driver::Pkg::builder("app", src)
+            .manifest(rut_driver::Manifest::lib("app", &["futures", "ink"]))
             .build(),
     );
     pkgs
@@ -547,9 +539,9 @@ fn async_setup(src: &str) -> (rut_vm::interp::Vm, Rc<RefCell<Vec<String>>>) {
     let mut hosts = rut_vm::interp::HostRegistry::new();
     hosts.install_host_pkg(
         &ctx,
-        rut_std::logger::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
+        rut_std::ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
     );
-    hosts.install_host_pkg(&ctx, rut_std::async_host::pkg());
+    hosts.install_host_pkg(&ctx, rut_std::futures::pkg());
     hosts.verify_against(&expected);
     let limits = rut_vm::interp::Limits {
         fuel: Some(4_000_000),

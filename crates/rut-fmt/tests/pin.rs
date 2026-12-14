@@ -5,16 +5,16 @@
 mod common;
 
 use common::span_free;
-use rut_ast::parser::{parse_with_recover, Mode};
+use rut_ast::parser::parse_with_recover;
 use rut_ast::AstPrinter;
 use rut_fmt::{format, Style};
 
 fn fmt(src: &str) -> String {
-    format(src, Mode::Impl, &Style::default()).unwrap_or_else(|ds| panic!("refused: {}", ds[0].msg))
+    format(src, &Style::default()).unwrap_or_else(|ds| panic!("refused: {}", ds[0].msg))
 }
 
 fn fmt_style(src: &str, style: &Style) -> String {
-    format(src, Mode::Impl, style).unwrap_or_else(|ds| panic!("refused: {}", ds[0].msg))
+    format(src, style).unwrap_or_else(|ds| panic!("refused: {}", ds[0].msg))
 }
 
 // ---- comments ----
@@ -571,7 +571,7 @@ fn short_stays_flat() {
     );
 }
 
-// ---- decl mode / the primitive item ----
+// ---- the primitive item ----
 
 #[test]
 fn impl_mode_round_trips_a_primitive_int() {
@@ -583,13 +583,13 @@ fn impl_mode_round_trips_a_primitive_int() {
                fn checked_add(self, y: i32) -> (i32, bool);\n\
                fn from_code(n: u32) -> str;\n\
                }\n";
-    let out = format(src, Mode::Impl, &Style::default()).unwrap();
+    let out = format(src, &Style::default()).unwrap();
     assert_eq!(
         out,
         "intrinsic primitive i32 {\n    fn wrapping_add(self, y: i32) -> i32;\n    fn checked_add(self, y: i32) -> (i32, bool);\n    fn from_code(n: u32) -> str;\n}\n"
     );
     // the round trip is exact
-    assert_eq!(format(&out, Mode::Impl, &Style::default()).unwrap(), out);
+    assert_eq!(format(&out, &Style::default()).unwrap(), out);
 }
 
 #[test]
@@ -599,12 +599,12 @@ fn impl_mode_round_trips_a_generic_primitive() {
                fn put(self, k: K, v: V) -> bool;\n\
                fn get(self, k: K) -> ?V;\n\
                }\n";
-    let out = format(src, Mode::Impl, &Style::default()).unwrap();
+    let out = format(src, &Style::default()).unwrap();
     assert_eq!(
         out,
         "intrinsic primitive map<K, V> {\n    fn put(self, k: K, v: V) -> bool;\n    fn get(self, k: K) -> ?V;\n}\n"
     );
-    assert_eq!(format(&out, Mode::Impl, &Style::default()).unwrap(), out);
+    assert_eq!(format(&out, &Style::default()).unwrap(), out);
 }
 
 #[test]
@@ -618,12 +618,12 @@ fn impl_mode_round_trips_a_primitive_float() {
                fn fma(self, y: f64, z: f64) -> f64;\n\
                fn signum(self) -> f64;\n\
                }\n";
-    let out = format(src, Mode::Impl, &Style::default()).unwrap();
+    let out = format(src, &Style::default()).unwrap();
     assert_eq!(
         out,
         "intrinsic primitive f64 {\n    fn sqrt(self) -> f64;\n    fn pow(self, y: f64) -> f64;\n    fn atan2(self, x: f64) -> f64;\n    fn fma(self, y: f64, z: f64) -> f64;\n    fn signum(self) -> f64;\n}\n"
     );
-    assert_eq!(format(&out, Mode::Impl, &Style::default()).unwrap(), out);
+    assert_eq!(format(&out, &Style::default()).unwrap(), out);
 }
 
 #[test]
@@ -639,30 +639,32 @@ fn impl_mode_round_trips_the_intrinsic_surface() {
                intrinsic primitive str {\n\
                fn len(self) -> i32;\n\
                }\n";
-    let out = format(src, Mode::Impl, &Style::default()).unwrap();
+    let out = format(src, &Style::default()).unwrap();
     assert_eq!(
         out,
         "pub intrinsic fn panic(msg: str) -> nil;\n\npub intrinsic struct StackTrace {\n    pub fn len(self) -> i32;\n}\n\nintrinsic primitive str {\n    fn len(self) -> i32;\n}\n"
     );
-    assert_eq!(format(&out, Mode::Impl, &Style::default()).unwrap(), out);
+    assert_eq!(format(&out, &Style::default()).unwrap(), out);
 }
 
 #[test]
-fn decl_mode_round_trips_a_host_fn() {
+fn round_trips_a_host_fn_row() {
+    // a host row is an ordinary decl in any body file — the printer
+    // reprints the bodiless signature with its `;`
     let src = "pub host fn string_len(s: str) -> i32;\n";
-    let out = format(src, Mode::Decl, &Style::default()).unwrap();
+    let out = format(src, &Style::default()).unwrap();
     assert_eq!(out, src);
-    assert_eq!(format(&out, Mode::Decl, &Style::default()).unwrap(), out);
+    assert_eq!(format(&out, &Style::default()).unwrap(), out);
 }
 
 #[test]
 fn impl_mode_round_trips_a_bodiless_intrinsic() {
-    // a bodiless `pub fn` is core's intrinsic surface — the Impl lane
+    // a bodiless `pub fn` is core's intrinsic surface — the printer
     // prints the signature with its `;`, never a body
     let src = "pub fn panic(msg: str) -> nil;\n";
-    let out = format(src, Mode::Impl, &Style::default()).unwrap();
+    let out = format(src, &Style::default()).unwrap();
     assert_eq!(out, src);
-    assert_eq!(format(&out, Mode::Impl, &Style::default()).unwrap(), out);
+    assert_eq!(format(&out, &Style::default()).unwrap(), out);
 }
 
 // ---- block tails (the `}`-closed last statement: no `;`) ----
@@ -720,7 +722,7 @@ fn an_async_block_keeps_its_tail_through_formatting() {
     // The formatted output's dump must hold the whole
     // `Block { stmts: [], tail: Binary }`.
     let out = fmt("fn f() {\n    let x = async { 1 + 2 };\n}");
-    let p = parse_with_recover(out, Mode::Impl);
+    let p = parse_with_recover(out);
     assert!(
         p.ast().is_clean(),
         "the formatted text must reparse clean: {:?}",
@@ -856,7 +858,7 @@ fn plain_headers_print_exactly_as_before() {
 
 #[test]
 fn a_source_with_diags_is_refused_never_guessed() {
-    let ds = format("fn f( {", Mode::Impl, &Style::default());
+    let ds = format("fn f( {", &Style::default());
     assert!(ds.is_err());
 }
 
@@ -932,8 +934,8 @@ fn postfix_assert_reprints() {
 fn postfix_assert_reprint_preserves_the_tree() {
     let src = "fn f() -> nil { let v = (a + b)!.m(1)!; }";
     let out = fmt(src);
-    let in_doc = parse_with_recover(src.to_string(), Mode::Impl);
-    let out_doc = parse_with_recover(out.clone(), Mode::Impl);
+    let in_doc = parse_with_recover(src.to_string());
+    let out_doc = parse_with_recover(out.clone());
     assert!(
         in_doc.ast().is_clean() && out_doc.ast().is_clean(),
         "both sides parse clean"

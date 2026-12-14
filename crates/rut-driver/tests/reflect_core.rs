@@ -20,8 +20,6 @@
 //! `type_of` feeding construction; and a used package's struct
 //! reflected by its consumer.
 
-use rut_ast::parser::Mode;
-
 /// Compile one root pkg over the auto core with the reflect capability
 /// declared, flatten, verify, and hand back a live VM.
 fn vm_for(src: &str) -> rut_vm::interp::Vm {
@@ -31,7 +29,7 @@ fn vm_for(src: &str) -> rut_vm::interp::Vm {
     };
     let out = rut_driver::Session::builder()
         .bundle(
-            rut_driver::BundleBuilder::module("app", src, Mode::Impl)
+            rut_driver::BundleBuilder::module("app", src)
                 .manifest(manifest)
                 .build(),
         )
@@ -70,18 +68,14 @@ fn probe_world(root_src: &str, dep_src: &str, offer: &str) -> String {
     };
     let out = rut_driver::Session::builder()
         .bundle(
-            rut_driver::BundleBuilder::module(
-                "app",
-                &format!("{}{}", DUMP_LIB, root_src),
-                Mode::Impl,
-            )
-            .manifest(root_manifest)
-            .pkg(
-                rut_driver::Pkg::builder("probe_dep", dep_src, Mode::Impl)
-                    .manifest(rut_driver::Manifest::lib("probe_dep", &[]))
-                    .build(),
-            )
-            .build(),
+            rut_driver::BundleBuilder::module("app", &format!("{}{}", DUMP_LIB, root_src))
+                .manifest(root_manifest)
+                .pkg(
+                    rut_driver::Pkg::builder("probe_dep", dep_src)
+                        .manifest(rut_driver::Manifest::lib("probe_dep", &[]))
+                        .build(),
+                )
+                .build(),
         )
         .build()
         .compile()

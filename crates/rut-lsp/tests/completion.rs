@@ -164,10 +164,10 @@ fn declare_direct(names: &[&str]) -> (Rc<MemIo>, String) {
 
 /// the transitive world — the module-tier twin of the auto-import
 /// twin's world: the root declares `http` + `pads` (path deps) while
-/// `http`'s OWN manifest declares `http_host` — the walk mounts it
+/// `http`'s OWN manifest declares `relay` — the walk mounts it
 /// (transitive by design; goto-def into http's files needs it), but
 /// the root never declared it, so the compiler refuses `use
-/// http_host::…` (the D5 diagnostic)
+/// relay::…` (the D5 diagnostic)
 fn transitive_world() -> (Rc<MemIo>, String) {
     let mut io = MemIo::default();
     io.put(
@@ -177,17 +177,14 @@ fn transitive_world() -> (Rc<MemIo>, String) {
     io.put("/ws/proj/src/mod.rut", "fn main() -> nil {\n}\n");
     io.put(
         "/ws/http/rut.jsonc",
-        "{\n  \"name\": \"http\",\n  \"deps\": {\"http_host\": {\"path\": \"/ws/http_host\"}}\n}\n",
+        "{\n  \"name\": \"http\",\n  \"deps\": {\"relay\": {\"path\": \"/ws/relay\"}}\n}\n",
     );
     io.put(
         "/ws/http/src/mod.rut",
         "pub fn get() -> str {\n    return \"\";\n}\n",
     );
-    io.put(
-        "/ws/http_host/rut.jsonc",
-        "{\n  \"name\": \"http_host\"\n}\n",
-    );
-    io.put("/ws/http_host/src/mod.rut", "pub fn listen() -> nil {\n}\n");
+    io.put("/ws/relay/rut.jsonc", "{\n  \"name\": \"relay\"\n}\n");
+    io.put("/ws/relay/src/mod.rut", "pub fn listen() -> nil {\n}\n");
     io.put("/ws/pads/rut.jsonc", "{\n  \"name\": \"pads\"\n}\n");
     io.put(
         "/ws/pads/src/mod.rut",
@@ -634,8 +631,8 @@ fn a_transitive_only_dep_never_auto_imports() {
 fn a_transitive_only_dep_never_rides_the_use_module_tier() {
     // the module-name tier's twin of `a_transitive_only_dep_never_auto_imports`:
     // `use <cursor>` competes on the SAME direct-dep gate — `http`'s
-    // own dep `http_host` mounts into the chain (transitive by
-    // design), but the compiler refuses `use http_host::…`
+    // own dep `relay` mounts into the chain (transitive by
+    // design), but the compiler refuses `use relay::…`
     // (nameability is declaration-scoped, the D5 diagnostic), so the
     // tier never OFFERS it — a plain offer the compile would reject
     // is a trap. The declared `pads` is the positive control.
@@ -656,18 +653,18 @@ fn a_transitive_only_dep_never_rides_the_use_module_tier() {
         "the ambient prelude rides its origin: {ls:?}"
     );
     assert!(
-        !ls.contains(&"http_host"),
+        !ls.contains(&"relay"),
         "a transitive-only dep never offers on the module tier: {ls:?}"
     );
     // `use h⏐` — the prefix filters through the gate
     let items = s.complete_pos(uri, "use h", 0, 5);
     let ls = labels(&items);
     assert!(ls.contains(&"http"), "{ls:?}");
-    assert!(!ls.contains(&"http_host"), "{ls:?}");
+    assert!(!ls.contains(&"relay"), "{ls:?}");
     // typing the transitive name in full still never offers
-    let items = s.complete_pos(uri, "use http_host", 0, 13);
+    let items = s.complete_pos(uri, "use relay", 0, 13);
     assert!(
-        !offers(&items, "http_host"),
+        !offers(&items, "relay"),
         "the mounted-but-undeclared module stays off: {:?}",
         labels(&items)
     );
@@ -875,14 +872,14 @@ fn use_path_completion_lists_the_modules_exports() {
 both_uri_shapes! {
 #[test]
 fn use_path_completion_lists_the_dep_fns_and_mods() {
-    // a dep index (the host-surface shape: `pub host fn` rows — a
-    // host surface carries no consts, the host-const lane died with
-    // calc_host) + a mod-carrying dep: the names tier offers the fns
+    // a dep index (host rows beside ordinary source: `pub host fn`
+    // rows — a dep carries no consts beyond its own module consts)
+    // + a mod-carrying dep: the names tier offers the fns
     // and the dep's `pub mod` children
     let mut s = S::boot();
     s.index_mod_at(
-        "file:///deps/strbuild_host.d.rut",
-        "strbuild_host",
+        "file:///deps/strbuild/src/mod.rut",
+        "strbuild",
         "",
         "pub host fn append(b: str) -> str;\n",
     );
@@ -894,12 +891,12 @@ fn use_path_completion_lists_the_dep_fns_and_mods() {
         "pub fn deg(x: i32) -> i32 { return x; }\n",
     );
     let uri = "file:///t/main.rut";
-    let items = s.complete_pos(uri, "use strbuild_host::", 0, 18);
+    let items = s.complete_pos(uri, "use strbuild::", 0, 13);
     let ls = labels(&items);
     assert!(ls.contains(&"append"), "the module's fns complete: {ls:?}");
     assert!(
         !ls.contains(&"LIMIT"),
-        "no invented consts (the host-const lane is gone): {ls:?}"
+        "no invented consts (host rows are fns): {ls:?}"
     );
     // the dep's mod tree walks: `use gadgets::` offers the `pub mod` child
     let items = s.complete_pos(uri, "use gadgets::", 0, 13);
@@ -1213,7 +1210,7 @@ fn colon2_completion_lists_the_dep_module_statics() {
         "file:///deps/gadgets/math.rut",
         "gadgets",
         "math",
-        "pub use strbuild_host::{ LIMIT };\npub fn deg(x: f64) -> f64 { return x; }\n",
+        "pub use strbuild::{ LIMIT };\npub fn deg(x: f64) -> f64 { return x; }\n",
     );
     let uri = "file:///t/main.rut";
     let src = "use gadgets::{ math };\noffer fn main() -> nil {\n    let x = math::\n}\n";
@@ -2234,8 +2231,8 @@ fn an_auto_import_tier_offers_no_foreign_module_const() {
     // does not cross packages; it binds only inside its own package" —
     // probed live: the run errors naming exactly that). The
     // tier's lets loop rides `pkg::same_pkg`: only the asking file's
-    // own package answers a const (a host surface carries none — the
-    // host-const lane died with calc_host). The types and fns loops
+    // own package answers a const (the core's declared `pub const` is
+    // the one import-gated crossing). The types and fns loops
     // are untouched: pub types and fns DO cross packages (the control).
     let (mut s, _io) = rut_new::boot();
     let uri = rut_new::at("src/child/mod.rut");
@@ -2263,8 +2260,8 @@ fn a_qualified_use_tier_answers_no_foreign_module_const() {
     // law 6 / F82: `use calc::math::{CP⏐` — the walked surface's Let
     // rows rode the enumeration, answering `CPI` — the leaf import the
     // compiler refuses (the same crossing law as F81). The Const push
-    // rides `pkg::same_pkg` (a host surface carries no consts — the
-    // host-const lane died with calc_host);
+    // rides `pkg::same_pkg` (only the core's declared `pub const`
+    // crosses — the import-gated surface);
     // the walked pub fn still answers (the control).
     let (mut s, _io) = rut_new::boot();
     let uri = rut_new::at("src/child/mod.rut");

@@ -8,7 +8,7 @@
 mod common;
 
 use common::{first_fn_body, parse};
-use rut_ast::parser::Mode;
+
 use rut_ast::{BlockNode, FnNode, ItemRef, Span, StmtRef};
 
 #[test]
@@ -16,7 +16,7 @@ fn block_spans_end_at_their_own_brace() {
     //        0         1         2
     //        01234567890123 4567890123456789 0123456789
     let src = "fn f() {\n    let x = 1;\n}\nfn g() {}\n";
-    let (doc, diags) = parse(src, Mode::Impl);
+    let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     // `f`'s body `}` sits at 24..25 — the block's hi is the byte after
@@ -36,7 +36,7 @@ fn a_when_arm_ends_at_its_own_last_token() {
     //    77..81   `else`  — arm 1's own first token
     //   109..110  `}`     — arm 1's body closer
     let src = "fn f(n: i32) {\n    when (n) {\n        1 -> {\n            a\n        }\n        else -> {\n            b\n        }\n    }\n}\n";
-    let (doc, diags) = parse(src, Mode::Impl);
+    let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let body = first_fn_body(ast);
@@ -78,7 +78,7 @@ fn a_block_that_never_saw_its_brace_spans_nothing() {
     //   29..31  `fn`    — the fn item's first token
     //   36..38  `->`    — the fn's last consumed token (hi = 38)
     let src = "struct Thing {\npub x: i32;\n}\nfn f() -> \n";
-    let (doc, _) = parse(src, Mode::Impl);
+    let (doc, _) = parse(src);
     let ast = doc.ast();
     assert!(!ast.is_clean(), "the unfinished fn must diagnose");
     let mut f = None;

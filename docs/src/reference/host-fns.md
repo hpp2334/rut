@@ -1,10 +1,10 @@
-# Host fns and declaration files
+# Host fns
 
 Each surface declaration has one implementer:
 
-| keyword | implementation lives in | bound at link against |
+| keyword | implementation lives in | bound at boot against |
 |---|---|---|
-| `host fn` / `host struct` | the **embedding Rust** — a typed registration | the load-time contract (below) |
+| `host fn` / `host async fn` | the **embedding Rust** — a typed registration | the load-time contract (below) |
 | `offer fn` | a **lib's own rut source** — a body | nothing; the embedder looks the name up |
 | `intrinsic primitive <boot> { .. }` | the **compiler** — the ambient boot vocabulary | nothing; the decl is the primitive's member contract |
 | `intrinsic fn` / `intrinsic struct` | the **compiler** — a lowered intrinsic, legal only in `builtin` | nothing; the gate is the `use` line |
@@ -13,31 +13,31 @@ rut→rut names resolve through use paths
 ([modules and visibility](modules-and-visibility.md)); host→rut offer
 fns are `offer fn` ([loading and the embed loop](loading.md)).
 
-Surfaces live in **declaration files** — `.d.rut` — so compiling rut code
-never requires any Rust, and a host pkg ships its surface as plain source
-that any consumer compiles and any embedder binds.
+## Host rows live in ordinary packages
 
-## Host pkgs
-
-A package directory whose manifest declares `type = "host"` is a **host
-pkg** — pure surface, no rut source:
+A host row is a **bodiless signature the embedding Rust binds** — and
+it lives beside ordinary source, in the module tree of any package:
 
 ```jsonc
-// server/rut.jsonc
+// server/rut.jsonc — one package kind; there is no type key
 {
-  "name": "server",
-  "type": "host",
-  "entry": { "type": "./server.d.rut" }
+  "name": "server"
 }
 ```
 
 ```rut
-// server/src/server.d.rut
+// server/src/mod.rut — the rows ride the module tree like any decl
 pub host fn subscribe(bus: opaque, topic: str, handler: str) -> nil;
 pub host fn emit(bus: opaque, topic: str, payload: str) -> nil;
 ```
 
-Consumers reach a host pkg two ways:
+Any module of any package may declare `host fn` / `host async fn`
+rows — a root row registers as `pkg::name`, a row under a `mod` tree
+registers path-qualified (`pkg::net::name`). The **scope is the
+package's own name** — one name, spelled in the manifest, and the same
+name the embedding Rust opens its builder with (below).
+
+Consumers reach such a package the ordinary ways:
 
 - declared in the manifest's `deps`
   ([project structure](project-structure.md), [dependency kinds](dependency-kinds.md));
@@ -50,16 +50,22 @@ Consumers reach a host pkg two ways:
   hand lanes beside it
   ([embedding and native modules](embedding.md)).
 
-The loader lowers the declared signatures into the mounted package's
-exports at load time; the compiler type-checks calls against them. A host pkg packs into a
-source zip like any dep — its `.d.rut` surface rides under `src/`
+The rows compile in the owning package's own units, like every other
+decl it owns: each row lays one bodyless thunk whose registration name
+is the path-qualified `pkg::path::name`, and a `pub` row joins the
+package's exports (the spelled visibility gates the export exactly as
+it gates any decl — a narrower row stays intra-package, still declared,
+its thunk still present for the package's own calls). A consumer's
+compile type-checks calls against the declared signatures; the bodies
+bind at boot, from the embedding Rust. The package packs into a source
+zip like any dep — its rows are source rows under `src/`
 ([source packages and the source zip](source-zip.md)).
 
-The engine's own surface is not a host pkg: `builtin` is one package of
-`intrinsic` declarations — `intrinsic fn`, `intrinsic struct`, and
-`intrinsic primitive` — that the compiler implements. `host` stays the
-embedder's linkage; it is never used for the language's own rows
-([builtin and the swappable packages](stdlib.md)).
+The engine's own surface does not spell `host`: `builtin` is one
+package of `intrinsic` declarations — `intrinsic fn`, `intrinsic
+struct`, and `intrinsic primitive` — that the compiler implements.
+`host` stays the embedder's linkage; it is never used for the
+language's own rows ([builtin and the swappable packages](stdlib.md)).
 
 ## The surface grammar
 
@@ -67,10 +73,8 @@ embedder's linkage; it is never used for the language's own rows
 host fn name(params) -> T;            // concrete signature; generics are a
                                       // compile error — a generic parameter
                                       // has no shape the boundary checks
-host struct Name { fields }           // flat record; every field a crossing
-                                      // type; no methods, no field
-                                      // initializers — the shape IS the
-                                      // whole surface
+host async fn name(params) -> T;      // the async twin — a five-row family
+                                      // the driving loop joins (below)
 
 // builtin's source only — the engine surface
 intrinsic fn panic(msg: str) -> nil;  // compiler-lowered; no body
@@ -85,21 +89,17 @@ Rules:
 - **The crossing set** — `host fn` signatures are concrete over: nil, the
   primitives, `str`, `bytes`, and `opaque`. Returns may additionally use
   the answer optionals `?str` / `?bytes` / `?opaque`. Named records never
-  cross — a `host struct` decl is surface, not a signature type — and the
-  anonymous-tuple lane belongs to the `offer fn` surface
+  cross, and the anonymous-tuple lane belongs to the `offer fn` surface
   ([value boundary](value-boundary.md)). Everything else (user structs,
   `[T]`, interface-typed values, closures) is a compile error on the
   declaration.
-- **No consts on a host surface** — a `pub const` in a `.d.rut` is a
-  loud load error: *a host surface declares `pub host fn` rows only;
-  the host-surface const lane is gone (declare the constants in a lib
-  module, as ordinary module consts)*. Constants are a lib's
-  vocabulary: builtin's `NAN` and the `math` family are the shape —
-  declared `pub const` in a module, bound through `use`
-  ([builtin and the swappable packages](stdlib.md)). The manifest's old
-  `consts` table is retired too: the key refuses loudly on the ONE
-  grammar, every lane (directory door, source-zip reader, zip boundary —
-  nothing old mounts; stale bytes re-pack).
+- **No consts on a host row** — a host row is a fn row; constants
+  live beside it as ordinary module consts. builtin's `NAN` and the
+  `math` family are the shape — declared `pub const` in a module, bound
+  through `use` ([builtin and the swappable packages](stdlib.md)). The
+  manifest's old `consts` table is retired too: the key refuses loudly
+  on the ONE grammar, every lane (directory door, source-zip reader,
+  zip boundary — nothing old mounts; stale bytes re-pack).
 - **`any` is not in the language.** An `any` spelling fails at
   resolution as an unknown type — there is no `any` type to write.
   Seal polymorphic values with `opaque(v)` / `opaque::downcast<T>(v)`
@@ -121,11 +121,18 @@ Rules:
   (`StackTrace::capture`, `Weak::upgrade`) —
   the compiler-owned lowering table implements them; no host row is
   declared for the language's own surface.
+- **`opaque` wraps native state; wrapper structs are the one
+  native-record shape.** Native state crosses as an `opaque` handle,
+  and rut wraps the handle in a struct of its own — the wrapper-struct
+  pattern ([native containers API surface](native-containers.md)).
+  Destructors still run deterministically: when a box's rc hits 0, the
+  payload's finalize hook runs, then Rust `Drop`
+  ([the Rc heap](rc-heap.md)).
 
-builtin's `pub` names — the intrinsics and the structs — are **import-gated**:
-they resolve only through `use builtin::{ .. }`, the way a package's names
-do. Using one without the use line is a resolution miss that names the
-fix, never a bare "unknown name":
+builtin's `pub` names — the intrinsics and the structs — are
+**import-gated**: they resolve only through `use builtin::{ .. }`, the
+way a package's names do. Using one without the use line is a
+resolution miss that names the fix, never a bare "unknown name":
 
 ```text
 `Future` is not in scope — `use builtin::{ Future }`
@@ -138,66 +145,26 @@ ambient names (the primitive items) are the other set: vocabulary by
 kind, no `use` ever, and an unused name in a `use builtin` line stays a
 lint, not an error ([builtin and the swappable packages](stdlib.md)).
 
-- **`opaque` wraps native state; `host struct` is a record surface.**
-  Native state crosses as an `opaque` handle, and rut wraps the handle in
-  a struct of its own — the wrapper-struct pattern
-  ([native containers API surface](native-containers.md)). A `host struct`
-  is the flat crossing record itself, not a behavior surface. Destructors
-  still run deterministically: when a box's rc hits 0, the payload's
-  finalize hook runs, then Rust `Drop` ([the Rc heap](rc-heap.md)).
-
-## Declaration mode
-
-A `.d.rut` is parsed in **declaration mode**: declarations only, each
-complete as a surface.
-
-| allowed | notes |
-|---|---|
-| `use` / `pub` | visibility exactly as in a module; non-exported decls are known inside the file, nameable nowhere else |
-| `enum` | the member list is the whole definition |
-| `interface` | member signatures are the whole definition — signatures-only fits the surface model |
-| `struct` | fields (no field initializers — a declaration file computes nothing), then bodiless `fn ..;` signatures; no bracket markers |
-| `host fn` / `host struct` | `host fn`: signatures only, concrete over the crossing set; `host struct`: fields only, all public by the crossing law (methods stay separate `host fn` rows) |
-
-A declaration file declares structs, host fns, host structs, enums,
-and interfaces. A plain `struct` in a `.d.rut` is the
-declaration-file type row: fields and bodiless method signatures, no
-initializers, no bodies, no bracket markers. `host struct` is the
-host-linked record surface — fields only, all public by the crossing
-law, with methods as separate `host fn` rows. An initializer there
-diagnoses *"a declaration file computes nothing — struct fields carry no
-initializers"*, and a bracket marker diagnoses *"a declaration file
-carries no bracket markers — `[disposal]` rides a source struct's
-body"*. A `host struct` carrying a method, a visibility, or an
-initializer diagnoses in kind: *"host structs declare fields only —
-methods live in rut wrapper structs"*, *"host struct fields carry no
-visibility — all fields are public"*, and *"host struct fields have no
-initializers — the host constructs the record"*. Forbidden — the parser
-errors *"implementation in a declaration file"*: any braced fn body,
-statements. A declaration struct body carries bodiless method
-signatures. Symmetrically, a `.rut` file that spells `host` errors
-*"belongs in a `.d.rut`"*.
-
 ## Signatures are derived, not hand-written
 
-The registered callable's Rust shape **is** the `.d.rut` row. The
-**installer lane** is a `HostPkg` builder per pkg — rows under bare
-names, the scope (the pkg's name) spelled once — handed to the chain
-with `.host(hp)`:
+The registered callable's Rust shape **is** the rut row. The
+**installer lane** is a `HostPkg` builder per package — rows under bare
+names (or the mod path for a row under a `mod` tree), the scope (the
+package's name) spelled once — handed to the chain with `.host(hp)`:
 
 ```rust
-// one builder per host pkg; the scope string appears exactly once
-let mut logger = rut_vm::HostPkg::new("server");
-rut_vm::pkg_fn!(logger, "make", (&str,) -> OpaqueRef,
-    |vm: &mut Vm, name: &str| vm.alloc_opaque_str(name::to_string()));
-rut_vm::pkg_fn!(logger, "emit", (OpaqueRef, &str, &str) -> (),
+// one builder per package; the scope string appears exactly once
+let mut server = rut_vm::HostPkg::new("server");
+rut_vm::pkg_fn!(server, "subscribe", (OpaqueRef, &str, &str) -> (),
+    |_vm, _bus, _topic, _handler| Ok(()));
+rut_vm::pkg_fn!(server, "emit", (OpaqueRef, &str, &str) -> (),
     |_vm, _bus, _topic, _payload| Ok(()));
 
 // the built pkg rides the run chain; .compile() installs it against
 // the mounted rows snapshot
 let compiled = rut_driver::Session::builder()
     /* ..bundles.. */
-    .host(logger.build())
+    .host(server.build())
     .build()
     .compile()?;
 ```
@@ -214,7 +181,7 @@ machinery:
 ```rust
 let mut hosts = rut_vm::interp::HostRegistry::new();
 hosts.register::<_, (&str,), OpaqueRef, _>(
-    "server::make", |vm: &mut Vm, name: &str| vm.alloc_opaque_str(name::to_string()),
+    "server::make", |vm: &mut Vm, name: &str| vm.alloc_opaque_str(name.to_string()),
 );
 ```
 
@@ -227,17 +194,17 @@ hosts.register::<_, (&str,), OpaqueRef, _>(
   ([embedding and native modules](embedding.md)).
 - `&str` / `&[u8]` params are zero-copy borrows scoped to exactly the
   call ([value boundary](value-boundary.md)).
-- One installer per pkg: a duplicate row name inside a builder panics,
-  a second `.host(..)` pkg for the same scope panics (at the
+- One installer per scope: a duplicate row name inside a builder
+  panics, a second `.host(..)` pkg for the same scope panics (at the
   `.compile()` install), and a pkg
   cannot spell another pkg's rows — the scope comes solely from
   `HostPkg::new`.
 
 ## The load-time contract — asymmetric, by design
 
-Offering a host pkg **declares**; the embedding Rust **binds**. The
-`.compile()` install checks the two sides against each other, per
-pkg, against the mounted rows snapshot
+Offering a package that declares host rows **declares**; the embedding
+Rust **binds**. The `.compile()` install checks the two sides against
+each other, per pkg, against the mounted rows snapshot
 (`program.host_pkg_ctx()` on the parsed program value — the same
 snapshot exposed for hosts that bind outside the chain):
 
@@ -249,15 +216,15 @@ snapshot exposed for hosts that bind outside the chain):
 - **scope NOT offered** — the whole pkg merges **inert**: no panic, no
   gate. Blanket installs are legal (the CLI installs all of them; a
   program that offers a subset carries the rest as dead bindings), and
-  rows the decl does not name ride as inert extras.
+  rows the sources do not name ride as inert extras.
 
 The raw lane's `verify_against(&program.expected_host_fns())`
 re-checks the whole flat table and
 panics on all three mismatch structs:
 
 1. **declared but unbound** — a rut call would trap mid-run;
-2. **bound but undeclared** — no surface declares what the host installed;
-3. **signature drift** — the decl says `(opaque, str, str) -> nil`, the
+2. **bound but undeclared** — no source declares what the host installed;
+3. **signature drift** — the row says `(opaque, str, str) -> nil`, the
    binding took `(opaque, i64, str)`.
 
 The law follows the offer: **offer what you bind** — with the asymmetry
@@ -266,18 +233,21 @@ host-binds-but-rut-never-declares rides inert.
 
 ## Slots, not strings
 
-Compiling a declaration file assigns every host fn a **stable slot id** in
-declaration order; the `Program` carries the slot table. Calls compile
-to `callnat { slot }` — names are binding-time labels, resolved once at
-boot, never dispatch keys, never in IR. A typo'd binding is a startup
-error, never a runtime one. IR cannot inline into native bodies; if a body
-should be optimizable, it is rut source — the wrapper struct is exactly
-that place.
+Compiling the owning package lays every host row a **bodyless thunk**
+whose registration name — the path-qualified `pkg::path::name` — is
+the thunk's `host_id`, and the `Program` carries the rows in its
+exports. Calls compile to ordinary calls at the thunk; at boot the
+join resolves each `host_id` against the registry exactly once and
+installs the body in a fixed slot. Names are binding-time labels,
+resolved once at boot — never dispatch keys, never in IR. A typo'd
+binding is a startup error, never a runtime one. IR cannot inline into
+native bodies; if a body should be optimizable, it is rut source — the
+wrapper struct is exactly that place.
 
 ## Async host fns
 
 ```rut
-// http_host/src/net/mod.d.rut — an async row expands into a five-row
+// http/src/net/mod.rut — an async row expands into a five-row
 // family on the path-qualified name
 pub host async fn http_send(c: opaque, method: str, url: str,
                             headers: str, body: bytes) -> opaque;
@@ -288,11 +258,11 @@ wake-wired completer and hands it to the closure as its FIRST
 parameter — the closure spawns the work, hands out a clone, and
 returns (the cell is never minted by hand). On the installer
 lane the row name is the scope-relative spelling — bare for a root
-row, the mod path for a row under a surface tree (`net::http_send`;
+row, the mod path for a row under a module tree (`net::http_send`;
 the scope itself prefixes once, at the install):
 
 ```rust
-let mut http = rut_vm::HostPkg::new("http_host");
+let mut http = rut_vm::HostPkg::new("http");
 rut_vm::pkg_async_fn!(http, "net::http_send",
     (OpaqueRef, &str, &str, &str, &[u8]) -> OpaqueRef,
     |done: rut_vm::Completer<OpaqueRef>, c: OpaqueRef, method: &str,
@@ -311,7 +281,7 @@ rut_vm::pkg_async_fn!(http, "net::http_send",
 
 // the raw lane (bare registry, full `scope::path::name` strings) — the
 // escape hatch, same emitter:
-// rut_vm::register_async!(hosts, "http_host::net::http_send", ...);
+// rut_vm::register_async!(hosts, "http::net::http_send", ...);
 ```
 
 `pkg_async_fn!(pkg, name, (P…) -> R, start [, abort])` (and its raw
@@ -352,39 +322,27 @@ contract and the embedder-side doors are in
 the rut-side disclosures are in
 [builtin and the swappable packages](stdlib.md#async-http-and-sse).
 
-## Declaration files as artifacts
+## Packages as artifacts
 
-A published package ships source:
+A published package ships source — one artifact kind:
 
 | artifact | role |
 |---|---|
-| `src/**.rut` | the body source — compiled by the consumer's own toolchain ([source packages and the source zip](source-zip.md)) |
-| `src/**.d.rut` | the surface text — hand-written, editable, publishable (humans, LSP); for a host pkg it IS the package (no body), for a lib pkg it documents a surface derived from the body |
+| `src/**.rut` | the source — bodies and host rows alike, compiled by the consumer's own toolchain ([source packages and the source zip](source-zip.md)) |
 
-- A body package's exports are derived from its source at consumer
-  compile: the declarations are the source's own `pub` rows, and a
-  consumer's use, member set, and types validate there. There are no
-  separately compiled exports to drift from what compiles.
-- A host pkg has no body: its `.d.rut` text IS the interface the
-  consumer compiles against, and the embedder binds the bodies at the
-  chain's `.host(..)` step. A declared-but-unbound row is a boot error.
-- Publishing is not encryption: a package is shared as source, and local
-  names are visible by construction. What publishing guarantees is API
+- A package's exports are derived from its source at consumer
+  compile: the declarations are the source's own `pub` rows — host
+  rows included — and a consumer's use, member set, and types validate
+  there. There are no separately compiled exports to drift from what
+  compiles.
+- A package whose rows are all host rows compiles clean and complete:
+  checking passes against the declared signatures; only running
+  requires the bodies to be bound. `rut run` answers the ordinary
+  `no `offer fn` — nothing to run` refusal — the rows are for the
+  embedder to bind ([the rut CLI](cli.md)).
+- Publishing is not encryption: a package is shared as source, and
+  local names are visible by construction. What publishing guarantees is API
   discipline — the exports are the `pub` set.
-
-## Exports resolution during compilation
-
-When module `M` uses package `p`, the compiler resolves `p`'s exports
-from what the world mounted:
-
-1. **source** — `p`'s rut source on the source path: compile it normally
-   (the ordinary lane — a directory or an embedded source-zip tree);
-2. **host registry** — for host pkgs, the `.d.rut` the embedder ships
-   beside the registered implementation.
-
-Bodies resolve only at link/run for host rows. Compiling `M` against a
-host package is legal and complete — checking passes; only running
-requires the bodies to be bound.
 
 ## End-to-end shape
 

@@ -197,7 +197,7 @@ fn session(fuel: Option<u64>, invocations: &Rc<Cell<u32>>) -> rut_vm::interp::Vm
         program = program.pkg(p.clone());
     }
     program = program.pkg(
-        rut_driver::Pkg::builder("app_re", &src(), rut_driver::Mode::Impl)
+        rut_driver::Pkg::builder("app_re", &src())
             // reflect rides this fixture too: the dispatch pin dispatches
             // through `builtin::reflect`'s `Value`
             .manifest(rut_driver::Manifest {
@@ -232,7 +232,7 @@ fn session(fuel: Option<u64>, invocations: &Rc<Cell<u32>>) -> rut_vm::interp::Vm
     // bindings BEFORE the Vm: install + contract + boot
     let mut hosts = rut_vm::interp::HostRegistry::new();
     install(&mut hosts, invocations);
-    hosts.verify_against(&expected); // tests/data/re/re.d.rut ↔ the bodies
+    hosts.verify_against(&expected); // tests/data/re/src/mod.rut ↔ the bodies
 
     rut_vm::interp::Vm::builder()
         .program(Rc::new(prog))

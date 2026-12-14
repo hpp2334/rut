@@ -147,12 +147,12 @@ fn shout(msg: str) -> str {   // module-private: no `pub`, never importable
 
 The app names its dependencies in `deps`, by url or path. One table
 carries two laws: **mounting** is transitive — each package pulls its
-own dependencies along (`ink` brings the host surface `ink_host`; you
-never spell it) — while **nameability** is declaration-scoped: the app
-may `use` exactly the heads its own manifest names. `ink_host` mounts
-here, but only `ink` declared it, so only `ink`'s sources may name it;
-an app-level `use ink_host::` is refused, naming the fix (add the row
-to *your* `rut.jsonc` `deps`):
+own dependencies along — while **nameability** is declaration-scoped:
+the app may `use` exactly the heads its own manifest names. `json`'s
+manifest names `strbuild`, so an app that mounts `json` has `strbuild`
+mounted too — but only `json` declared it, so only `json`'s sources may
+name it; an app-level `use strbuild::` is refused, naming the fix (add
+the row to *your* `rut.jsonc` `deps`):
 
 ```jsonc
 // greet/app/rut.jsonc

@@ -1,4 +1,4 @@
-//! The host `.d.rut` MOD TREE, phase 2: QUALIFIED BINDING — a consumer
+//! The host-row MOD TREE, phase 2: QUALIFIED BINDING — a consumer
 //! spells `use myhost::net::{ connect }` (deep paths included,
 //! `myhost::net::tls::handshake`) and the leaf binds through the
 //! externs gate against the dep exports' path-qualified row; calling
@@ -29,11 +29,11 @@ fn mod_source(path: &str, vis: rut_ast::Vis, text: &str) -> rut_compiler::ModSou
         path: path.to_string(),
         vis,
         text: text.to_string(),
-        file: format!("{path}/mod.d.rut"),
+        file: format!("{path}/mod.rut"),
     }
 }
 
-/// The plan's target shape, hand-lowered: root + net + net/tls.
+/// The plan's target shape, hand-composed: root + net + net/tls.
 fn myhost() -> rut_driver::Pkg {
     let root = "pub mod net;\npub host fn legacy_ping() -> bool;\n";
     let mut children = BTreeMap::new();
@@ -53,8 +53,8 @@ fn myhost() -> rut_driver::Pkg {
             "pub host fn handshake(c: i64) -> i64;\n",
         ),
     );
-    rut_driver::Pkg::host_surface("myhost", root, "myhost.d.rut", children)
-        .expect("lowers")
+    rut_driver::Pkg::builder("myhost", root)
+        .children(children)
         .build()
 }
 
@@ -77,7 +77,7 @@ fn compile(host: rut_driver::Pkg, src: &str) -> rut_compiler::GraphOutput {
         .pkg(host)
         .pkg(
             // the app DECLARES its use (the host surface's spec)
-            rut_driver::Pkg::builder("app", src, rut_driver::Mode::Impl)
+            rut_driver::Pkg::builder("app", src)
                 .manifest(rut_driver::Manifest::lib("app", &[&head]))
                 .build(),
         )
@@ -218,8 +218,8 @@ fn a_bare_host_fn_leaf_does_not_cross() {
                 "host fn connect(url: str) -> i64;\n",
             ),
         );
-        rut_driver::Pkg::host_surface("myhost", root, "myhost.d.rut", children)
-            .expect("lowers")
+        rut_driver::Pkg::builder("myhost", root)
+            .children(children)
             .build()
     };
     let out = compile(
@@ -248,8 +248,8 @@ fn a_bare_mod_edge_is_invisible_from_outside() {
                 "pub host fn connect(url: str) -> i64;\n",
             ),
         );
-        rut_driver::Pkg::host_surface("myhost", root, "myhost.d.rut", children)
-            .expect("lowers")
+        rut_driver::Pkg::builder("myhost", root)
+            .children(children)
             .build()
     };
     let out = compile(
@@ -260,7 +260,7 @@ fn a_bare_mod_edge_is_invisible_from_outside() {
         out.diags.iter().any(|d| d
             .msg
             .contains("`net` is not visible from outside the package")
-            && d.msg.contains("`myhost`'s mod.d.rut")),
+            && d.msg.contains("`myhost`'s mod.rut")),
         "the edge gate names the surface file: {:?}",
         out.diags
     );
@@ -282,7 +282,6 @@ fn a_qualified_host_call_runs_the_registered_body() {
             rut_driver::Pkg::builder(
                 "app",
                 "use myhost::net::{ connect };\nuse myhost::net::tls::handshake;\nuse myhost::{ legacy_ping };\n\noffer fn main() -> i64 {\n    let _ = legacy_ping();\n    return handshake(connect(\"abc\"));\n}\n",
-                rut_driver::Mode::Impl,
             )
             .manifest(rut_driver::Manifest::lib("app", &["myhost"]))
             .build(),
@@ -332,8 +331,8 @@ fn an_async_mod_row_binds_through_the_qualified_spelling() {
                 "pub host async fn probe(k: str) -> i64;\n",
             ),
         );
-        rut_driver::Pkg::host_surface("fixture", root, "fixture.d.rut", children)
-            .expect("lowers")
+        rut_driver::Pkg::builder("fixture", root)
+            .children(children)
             .build()
     };
     let futures = rut_native::dir_pkgs(
@@ -353,7 +352,6 @@ fn an_async_mod_row_binds_through_the_qualified_spelling() {
         rut_driver::Pkg::builder(
             "app",
             "use futures::{ launch_future };\nuse fixture::net::{ probe };\n\nasync fn job() -> nil {\n    let n = await probe(\"k\");\n    let _ = n;\n}\n\noffer fn main() -> nil {\n    launch_future(job());\n}\n",
-            rut_driver::Mode::Impl,
         )
         .manifest(rut_driver::Manifest::lib("app", &["fixture", "futures"]))
         .build(),

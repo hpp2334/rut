@@ -55,9 +55,10 @@ const BUILD_QJS = join(HERE, "tools", "build-quickjs.sh");
 
 const ALL_RUNTIMES = ["rut", "node", "qjs"];
 
-// Workloads whose rut lane mounts a HOST package the CLI deliberately
-// does not bind. The CLI binds the std host set only (logger, strbuild,
-// async, http); `bench_cross` is the crossing-tax benchmark's pkg, so
+// Workloads whose rut lane mounts a pkg whose host rows the CLI
+// deliberately does not bind. The CLI binds the std bodies only (ink,
+// strbuild, futures, http); `bench_cross` is the crossing-tax
+// benchmark's pkg, so
 // `rut run` cannot compile this workload. The in-process probe installs
 // the pkg on the mount check — it is this workload's rut measurement,
 // checksum included.
@@ -517,7 +518,8 @@ for (const name of workloadNames) {
   const jsFile = join(WORKLOADS_DIR, `${name}.js`);
   const entry = { workload: name, runtimes: [], checksums: {} };
   const checked = [];
-  // a probe-only rut lane: `rut run` cannot compile a host pkg the CLI
+  // a probe-only rut lane: `rut run` cannot compile a pkg whose host
+  // rows the CLI
   // does not bind, so the probe (which installs the pkg the dep graph
   // mounts) already ran above the runtime loop — see PROBE_ONLY_RUT
   const probeOnlyRut =
@@ -656,7 +658,7 @@ console.log(
   "* VM heap peak is rut's self-accounted live-cell high-water (RFC 0039), not process memory.",
 );
 console.log(
-  "* crossing-nop's rut lane is probe-only: it mounts `bench_cross`, a host pkg the CLI deliberately does not bind; the in-process probe binds it (wall/RSS —, checksum from the probe).",
+  "* crossing-nop's rut lane is probe-only: it mounts `bench_cross`, whose host rows the CLI deliberately does not bind; the in-process probe binds them (wall/RSS —, checksum from the probe).",
 );
 if (mismatches.length) {
   console.log(`\n!! cross-runtime checksum mismatch in: ${mismatches.map((m) => `${m.workload}/${m.runtime}`).join(", ")}`);

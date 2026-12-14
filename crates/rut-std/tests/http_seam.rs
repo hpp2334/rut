@@ -1,7 +1,7 @@
 //! The seam suite: the embedder's own-backend lane over `pkg_over`.
 //! A fake `HttpBackend` — in this file, the crate's test home being
 //! `tests/` (the same shelf the fixture suite lives on, no
-//! `#[cfg(test)]` tree) — drives the seven `http_host` rows through
+//! `#[cfg(test)]` tree) — drives the seven `http` rows through
 //! the rut face: headers-then-chunks pumped from a real worker
 //! thread, the immediate transport failure answering on the channel
 //! (`(nil, SendError)` — the status field's 0 is never the face's
@@ -22,7 +22,7 @@
 //! untouched by the seam).
 
 use rut_std::http::{pkg_over, HttpBackend, HttpBodyWriter, HttpRequest, HttpResponse};
-use rut_std::{async_host, logger, strbuild};
+use rut_std::{futures, ink, strbuild};
 use rut_vm::interp::Vm;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -38,10 +38,10 @@ const PKG_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut");
 const SRC: &str = r#"
 use builtin::{ encode_utf8 };
 use http::HttpClient;
-use http_host::net::{ http_send, http_read_err, http_resp_stream };
-use http_host::stream::{ http_body, http_stream_next };
+use http::net::{ http_send, http_read_err, http_resp_stream };
+use http::stream::{ http_body, http_stream_next };
 use futures::{ launch_future, sleep, select2, LaunchedFutureHandle, Either2 };
-use ink_host::{ create_logger, logger_log };
+use ink::{ create_logger, logger_log };
 
 async fn probe(log: opaque, url: str) -> nil {
     let client = HttpClient::new();
@@ -150,7 +150,7 @@ offer fn boot_drain(url: str) -> nil {
 
 // ---- the cancel probes (the wire-abort) ------------------------------
 //
-// The probes drive the `http_host` ROWS directly: the cancel lane's
+// The probes drive the `http` ROWS directly: the cancel lane's
 // wire-abort fires when the HOST frame itself is cancelled — the
 // futures package's module surface (a `select2` loser, or
 // `LaunchedFutureHandle::abort` over the launched row future). A
@@ -284,7 +284,7 @@ const TRAP_SRC: &str = r#"
 use builtin::{ encode_utf8 };
 use http::HttpClient;
 use futures::launch_future;
-use ink_host::{ create_logger, logger_log };
+use ink::{ create_logger, logger_log };
 
 async fn nil_use(log: opaque, url: str) -> nil {
     let client = HttpClient::new();
@@ -484,19 +484,19 @@ fn boot_src(
         program = program.pkg(p.clone());
     }
     let tree = std::path::Path::new(PKG_DIR);
-    for d in ["ink_host", "http_host", "http"] {
+    for d in ["ink", "http"] {
         let b = rut_native::dir_pkgs(&tree.join(d)).unwrap_or_else(|e| panic!("mount {d}: {e}"));
         for p in b.pkgs() {
             program = program.pkg(p.clone());
         }
     }
     program = program.pkg(
-        rut_driver::Pkg::builder("app", src, rut_driver::Mode::Impl)
+        rut_driver::Pkg::builder("app", src)
             // the app declares the heads it names (the nameability
             // law — mounted-but-undeclared is D5)
             .manifest(rut_driver::Manifest::lib(
                 "app",
-                &["http", "http_host", "futures", "async_host", "ink_host"],
+                &["http", "futures", "ink"],
             ))
             .build(),
     );
@@ -525,11 +525,11 @@ fn boot_src(
     let sink2 = sink.clone();
     hosts.install_host_pkg(
         &ctx,
-        logger::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
+        ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
     );
-    hosts.install_host_pkg(&ctx, async_host::pkg());
+    hosts.install_host_pkg(&ctx, futures::pkg());
     // the http face's responses build through the strbuild pkg's
-    // StringBuilder — its `strbuild_host` rows are declared here, so
+    // StringBuilder — its `strbuild` rows are declared here, so
     // the bodies install alongside the async set
     hosts.install_host_pkg(&ctx, strbuild::pkg());
     hosts.install_host_pkg(&ctx, pkg_over(backend.clone()));

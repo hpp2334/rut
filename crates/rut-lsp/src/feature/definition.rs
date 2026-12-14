@@ -43,9 +43,9 @@ use crate::resolve::DefLocation;
 /// Empty when nothing resolves (keywords, unknown names, primitives
 /// with no surface decl).
 ///
-/// The resolver family's bodies-flavored door: body-vs-surface is the
-/// pick policy INSIDE the walk (`prefer_bodies` — the
-/// mounted-over-embed rule, then the body over the `.d.rut` surface).
+/// The resolver family's mounted-flavored door: the mounted-over-embed
+/// preference is the pick policy INSIDE the walk (`prefer_mounted` —
+/// a real store mount outranks the embedded prelude).
 /// The plan's declaration flavor (`get_declaration`) is consciously
 /// superseded — the wire this face serves spells no
 /// `textDocument/declaration` request (the three-lane ABI is frozen),

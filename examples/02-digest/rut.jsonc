@@ -21,7 +21,7 @@
   // pairs the load with `strbuild::pkg()` (the tests do; exactly ink +
   // `logger::pkg`).
   "name": "digests",
-    "deps": {
+  "deps": {
     "json": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/json.zip" }
   }
 }

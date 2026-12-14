@@ -1,4 +1,4 @@
-//! The 11 registry bindings: the Rust shape IS the `.d.rut`
+//! The 11 registry bindings: the Rust shape IS the declared host
 //! row, written ONCE generic over the backend — the wasm32 half and the
 //! twin share every trap law. Fallible bodies (`Result<_, Trap>`) carry
 //! backend messages verbatim under `web::<fn>: `; the handle plumbing

@@ -6,12 +6,12 @@
 mod common;
 
 use common::{first_fn_body, parse};
-use rut_ast::parser::Mode;
+
 use rut_ast::{Doc, ExprRef, FPartAst, Lit, StmtRef};
 
 /// the statement's initializer expression of `fn f() { let x = INIT; }`
 fn init_of(src: &str) -> (Doc, ExprRef) {
-    let (doc, diags) = parse(src, Mode::Impl);
+    let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     match first_fn_body(ast).get(ast).stmts[0] {
@@ -70,7 +70,7 @@ fn raw_string_pattern_matches_in_when() {
         "    };\n",
         "}"
     );
-    let (_, diags) = parse(src, Mode::Impl);
+    let (_, diags) = parse(src);
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
 }
 
@@ -81,7 +81,7 @@ fn level0_still_diagnoses_newlines() {
         "fn f() {\n    let a = r\"x\ny\";\n}",
         "fn f() {\n    let a = \"x\ny\";\n}",
     ] {
-        let (_, diags) = parse(src, Mode::Impl);
+        let (_, diags) = parse(src);
         assert!(
             diags.iter().any(|d| d.msg.contains("unterminated")),
             "{src:?}: expected an unterminated-literal diag"

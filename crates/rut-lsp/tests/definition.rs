@@ -278,11 +278,12 @@ fn sibling_duplicates_answer_the_file_own_decl() {
 
 both_uri_shapes! {
 #[test]
-fn a_both_files_dep_answers_from_the_body() {
-    // the dep indexes a pkg's `.d.rut` surface (Decl) AND its root
-    // `mod.rut` body (Impl): the leaf resolves to the BODY's
-    // declaring ident, and the pkg head lands at the body root's
-    // file top (0:0)
+fn a_stale_twin_answers_both_rows() {
+    // no body-over-decl preference: a world carrying TWO roots under
+    // one module name (a stale `.d.rut` twin beside the `mod.rut`
+    // root — a shape the loader never lays down) answers BOTH
+    // declarations, in store order — the honest candidate list,
+    // never a pick
     let mut s = S::boot();
     let surface = "pub host fn make() -> i32;\n";
     let body = "pub fn make() -> i32 { return 1; }\n";
@@ -290,20 +291,18 @@ fn a_both_files_dep_answers_from_the_body() {
     s.index_mod_at("file:///deps/pkg/mod.rut", "pkg", "", body);
     let src = "use pkg::{ make };\noffer fn main() -> nil {\n    let x = make();\n}\n";
     let uri = "file:///t/main.rut";
-    // the use leaf: the body's `make`, not the surface's
+    // the use leaf: both rows, store order
     let hits = s.def_in(uri, src, "{ make }", 1, 2);
-    assert_eq!(hits.len(), 1, "{hits:?}");
-    assert_eq!(hits[0]["uri"], "file:///deps/pkg/mod.rut");
-    assert_target(body, &hits[0], "make()", 1, 4, "the body's ident");
-    // a use site rides the same preference
-    let hits = s.def_in(uri, src, "= make();", 1, 2);
-    assert_eq!(hits.len(), 1, "{hits:?}");
-    assert_eq!(hits[0]["uri"], "file:///deps/pkg/mod.rut");
-    // the pkg head: the body root, file top
+    assert_eq!(hits.len(), 2, "{hits:?}");
+    assert_eq!(hits[0]["uri"], "file:///deps/pkg/pkg.d.rut");
+    assert_target(surface, &hits[0], "make()", 1, 4, "the first row's ident");
+    assert_eq!(hits[1]["uri"], "file:///deps/pkg/mod.rut");
+    assert_target(body, &hits[1], "make()", 1, 4, "the second row's ident");
+    // the pkg head: the first-mounted root's file top
     let hits = s.def_in(uri, src, "use pkg::", 1, 4);
     assert_eq!(hits.len(), 1, "{hits:?}");
-    assert_eq!(hits[0]["uri"], "file:///deps/pkg/mod.rut");
-    assert_eq!(span_of(body, &hits[0]), (0, 0), "file top: {hits:?}");
+    assert_eq!(hits[0]["uri"], "file:///deps/pkg/pkg.d.rut");
+    assert_eq!(span_of(surface, &hits[0]), (0, 0), "file top: {hits:?}");
 }
 }
 
@@ -333,27 +332,27 @@ both_uri_shapes! {
 fn a_mounted_root_beats_the_ambient_surface_twin() {
     // the transitive-mount world: a pkg the walk mounted (a real
     // file:// origin) AND the ambient dep-lane twin's index of the
-    // same name (scheme-less `rut/…`) both carry a flat Decl root —
+    // same name (scheme-less `rut/…`) both carry a flat root —
     // the mount wins for the pkg head and the leaf
     let mut s = S::boot();
-    let surface = "pub host fn create_logger(name: str) -> opaque;\n";
+    let row = "pub host fn create_logger(name: str) -> opaque;\n";
     // the ambient twin registered first (the boot-time shape), the
     // mounted twin second
-    s.index_mod_at("rut/ink_host/src/ink_host.d.rut", "ink_host", "", surface);
+    s.index_mod_at("rut/ink/src/mod.rut", "ink", "", row);
     s.index_mod_at(
-        "file:///ws/.rut/deps/ink-eb2b568316ef/deps/ink_host@7e9a5d738fbd9797/src/ink_host.d.rut",
-        "ink_host",
+        "file:///ws/.rut/deps/ink-eb2b568316ef/deps/ink@7e9a5d738fbd9797/src/mod.rut",
+        "ink",
         "",
-        surface,
+        row,
     );
-    let src = "use ink_host::{ create_logger };\noffer fn main() -> nil {\n    create_logger(\"a\");\n}\n";
+    let src = "use ink::{ create_logger };\noffer fn main() -> nil {\n    create_logger(\"a\");\n}\n";
     let uri = "file:///t/main.rut";
-    // the pkg head: the MOUNTED surface's file top, never the ambient
-    let hits = s.def_in(uri, src, "use ink_host::", 1, 4);
+    // the pkg head: the MOUNTED root's file top, never the ambient
+    let hits = s.def_in(uri, src, "use ink::", 1, 4);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(
         hits[0]["uri"],
-        "file:///ws/.rut/deps/ink-eb2b568316ef/deps/ink_host@7e9a5d738fbd9797/src/ink_host.d.rut"
+        "file:///ws/.rut/deps/ink-eb2b568316ef/deps/ink@7e9a5d738fbd9797/src/mod.rut"
     );
     assert_eq!(span_of(src, &hits[0]), (0, 0), "file top: {hits:?}");
     // the leaf: the MOUNTED one among the twins

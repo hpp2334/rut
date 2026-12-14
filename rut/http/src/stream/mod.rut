@@ -1,8 +1,8 @@
-// http_host/stream/mod.d.rut — the tree's BODY lanes: the drain and
-// the chunk read, both async (the host future lane). The rows register
-// path-qualified (`http_host::stream::http_body__start` et al) — the
-// embedder spells them scope-relative (`"stream::http_body"`),
-// `rut/http` imports them qualified (`use http_host::stream::{ .. }`).
+// http/stream/mod.rut — the tree's BODY lanes: the drain and the
+// chunk read, both async (the host future lane). The rows register
+// path-qualified (`http::stream::http_body__start` et al) — the
+// embedder spells them scope-relative (`"stream::http_body"`), the
+// pkg's root imports them (`use stream::{ .. }`).
 //
 // THE ONE-SHOT LAW lives across both mods: body xor stream per
 // response. `http_body` drains the remaining wire in ONE future (a

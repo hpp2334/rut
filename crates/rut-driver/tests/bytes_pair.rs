@@ -10,12 +10,10 @@
 //! ambient-vocabulary flip retired the `.encode()`/`.decode()`
 //! members): every source here imports them.
 
-use rut_ast::parser::Mode;
-
 fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
     graph_of(
         rut_driver::Session::builder()
-            .bundle(rut_driver::BundleBuilder::module(spec, src, Mode::Impl).build())
+            .bundle(rut_driver::BundleBuilder::module(spec, src).build())
             .build()
             .compile(),
     )
@@ -38,7 +36,7 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compil
 /// Compile-only harness: keeps the IR dump for the lowering assertions.
 fn compile_program(src: &str) -> rut_driver::Compiled {
     rut_driver::Session::builder()
-        .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
+        .bundle(rut_driver::BundleBuilder::module("test", src).build())
         .build()
         .compile()
         .expect("the module composes")

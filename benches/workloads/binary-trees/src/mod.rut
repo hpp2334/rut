@@ -33,5 +33,5 @@ fn count(n: ?Node) -> i32 {
 
 offer fn main() -> nil {
     let root = make(14, 1);
-    Logger("app").info(f"CHECKSUM {count(root)}");
+    Logger::new("app").info(f"CHECKSUM {count(root)}");
 }

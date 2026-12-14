@@ -6,8 +6,6 @@
 //! needs no declaration. The smoke run proves the doors end to end:
 //! the rows are the linked program's own tables, read-only.
 
-use rut_ast::parser::Mode;
-
 /// One source pkg over the auto core, optionally declaring the
 /// reflect capability. Closure and shape refusals come back as one
 /// span-0 diagnostic.
@@ -18,7 +16,7 @@ fn graph_of(src: &str, reflect: bool) -> rut_compiler::GraphOutput {
     };
     match rut_driver::Session::builder()
         .bundle(
-            rut_driver::BundleBuilder::module("app", src, Mode::Impl)
+            rut_driver::BundleBuilder::module("app", src)
                 .manifest(manifest)
                 .build(),
         )
@@ -426,10 +424,10 @@ fn reexport_world(
         },
         ..rut_driver::Manifest::lib("app", &["probe_dep"])
     };
-    rut_driver::BundleBuilder::module("app", root_src, Mode::Impl)
+    rut_driver::BundleBuilder::module("app", root_src)
         .manifest(root_manifest)
         .pkg(
-            rut_driver::Pkg::builder("probe_dep", dep_src, Mode::Impl)
+            rut_driver::Pkg::builder("probe_dep", dep_src)
                 .manifest(dep_manifest)
                 .build(),
         )
@@ -609,13 +607,12 @@ fn the_ambient_qualified_spelling_refuses_through_the_tombstone() {
                 file: "gated/mod.rut".to_string(),
             },
         );
-        rut_driver::BundleBuilder::module("app", root_src, Mode::Impl)
+        rut_driver::BundleBuilder::module("app", root_src)
             .manifest(root_manifest)
             .pkg(
                 rut_driver::Pkg::builder(
                     "thatlib",
                     "pub mod gated;\npub fn ping() -> i32 { return 1; }\n",
-                    Mode::Impl,
                 )
                 .children(children)
                 .manifest(dep_manifest)
@@ -695,7 +692,6 @@ fn the_compiled_dep_lane_gates_the_reexport_origin() {
                  offer fn go() -> i32 {\n\
                  \x20   return 0;\n\
                  }\n",
-                Mode::Impl,
             )
             .manifest(rut_driver::Manifest::lib("consumer", &["probe_dep"]))
             .build(),
@@ -743,7 +739,6 @@ fn the_compiled_dep_lane_gates_the_reexport_origin() {
                  \x20   if (t.name() != \"i32\") { return 2; }\n\
                  \x20   return 0;\n\
                  }\n",
-                Mode::Impl,
             )
             .manifest(rut_driver::Manifest {
                 builtin: rut_driver::Builtin { reflect: true },

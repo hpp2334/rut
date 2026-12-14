@@ -1,16 +1,13 @@
 //! The source-zip staging — the Bundle-reading half of the mount act.
 //! Archive entries go in, the engine's staged rows
 //! ([`rut_compiler::Mounted`]) come out: the row vocabulary is the
-//! compiler's public input face (`rut_compiler::{Mounted, MountedBody}`),
-//! and this module is the load lane that stages it. Nothing compiles
-//! here.
+//! compiler's public input face, and this module is the load lane that
+//! stages it. Nothing compiles here.
 
 use std::collections::BTreeMap;
 
-use rut_ast::parser::Mode;
-
 use rut_compiler::mods::{child_dir, child_probes, mount_mod_children, ChildLookup, ModSource};
-use rut_compiler::{Mounted, MountedBody};
+use rut_compiler::Mounted;
 
 /// one zip entry's text, decoded — `None` when the name is absent
 /// (a missing module is the caller's loud error to name)
@@ -39,7 +36,6 @@ fn srczip_mods(
     prefix: &str,
     root_rel: &str,
     root_text: &str,
-    mode: Mode,
     child_file: &str,
 ) -> Result<BTreeMap<String, ModSource>, String> {
     let base = format!("{prefix}src/");
@@ -54,7 +50,7 @@ fn srczip_mods(
         .to_string();
     // THE ROOT'S OWN DIRECTORY — the display law's prefix (the FS
     // lane's record is the found file relative to the ROOT FILE's
-    // directory: `tool/mod.d.rut` under a root at `src/app/mod.d.rut`,
+    // directory: `tool/mod.rut` under a root at `src/app/mod.rut`,
     // `mod.rut`'s own directory empty for the default root)
     let root_dir = child_dir(&root_record).to_string();
     let display = |rel: &str| -> String {
@@ -106,7 +102,6 @@ fn srczip_mods(
     mount_mod_children(
         root_text,
         &format!("{prefix}{root_rel}"),
-        mode,
         child_file,
         &mut read,
         &mut |_| {},
@@ -173,89 +168,22 @@ fn stage_package(
         .name
         .clone()
         .ok_or_else(|| format!("{prefix}rut.jsonc: no `name`"))?;
-    // the entry mount, by pkg type — the dir lane's own dispatch: a
-    // HOST pkg's surface is a `.d.rut` (a spelled `entry.type` wins,
-    // `src/mod.d.rut` the default root), LOWERED to host rows — the
-    // rows are `pub host fn` only (a surface `pub const` refuses at
-    // the lowering; the host-surface const lane is gone); a LIB
-    // pkg's body is `src/mod.rut` (a spelled decl surface on a lib
-    // is the dir lane's law — refused here, named)
-    let pkg = match manifest.pkg_type {
-        crate::bundle::PkgType::Host => {
-            let rel = match &manifest.entry.type_path {
-                Some(tp) => tp.trim_start_matches("./").to_string(),
-                None => "mod.d.rut".to_string(),
-            };
-            let root_rel = format!("src/{rel}");
-            let root_text = zip_text(entries, &format!("{prefix}{root_rel}")).ok_or_else(|| {
-                format!("{prefix}: no {root_rel} — the entry surface the manifest names")
-            })?;
-            let mods = srczip_mods(
-                entries,
-                prefix,
-                &root_rel,
-                &root_text,
-                Mode::Decl,
-                "mod.d.rut",
-            )?;
-            let mut m = rut_compiler::decl::lower_decl_module(
-                &root_text,
-                &mods,
-                &format!("{prefix}{root_rel}"),
-            )
-            .map_err(|e| format!("{prefix}{root_rel}: {e}"))?;
-            m.entry = manifest.entry.clone();
-            m
-        }
-        crate::bundle::PkgType::Lib => {
-            // the dir lane's own mount law: `src/mod.rut` is the root
-            // body when it exists (a spelled `entry.type` beside it is
-            // the surface, never the root); no `mod.rut` with a
-            // spelled `entry.type` is the surface-only dev state; a
-            // lib with neither refuses
-            let body_rel = "src/mod.rut";
-            let body_text = zip_text(entries, &format!("{prefix}{body_rel}"));
-            let (root_rel, root_text, is_decl) = if let Some(text) = body_text {
-                ("src/mod.rut".to_string(), text, false)
-            } else if let Some(tp) = &manifest.entry.type_path {
-                let rel = format!("src/{}", tp.trim_start_matches("./"));
-                let text = zip_text(entries, &format!("{prefix}{rel}")).ok_or_else(|| {
-                    format!("{prefix}: no {rel} — the entry surface the manifest names")
-                })?;
-                (rel, text, true)
-            } else {
-                return Err(format!(
-                    "{prefix}: no {body_rel} — the entry module the manifest names"
-                ));
-            };
-            let mods = if is_decl {
-                // the surface-only dev state mounts no children (the
-                // compile refuses a decl-mode pkg carrying mods — the
-                // dir lane's law)
-                Default::default()
-            } else {
-                srczip_mods(
-                    entries,
-                    prefix,
-                    &root_rel,
-                    &root_text,
-                    Mode::Impl,
-                    "mod.rut",
-                )?
-            };
-            Mounted {
-                spec: String::new(),
-                entry: manifest.entry.clone(),
-                body: MountedBody::Source {
-                    text: root_text,
-                    is_decl,
-                },
-                mods,
-                manifest: crate::bundle::Manifest::default(),
-                mounted_by: None,
-                engine_core: false,
-            }
-        }
+    // the entry mount — ONE shape: `src/mod.rut` is the root module
+    // (its declared `host fn` rows ride beside ordinary source, the
+    // compile lowers them); its `mod` declarations mount the child
+    // tree (`NAME/mod.rut` beside the declaring file, or the
+    // single-file `NAME.rut`)
+    let root_rel = "src/mod.rut";
+    let root_text = zip_text(entries, &format!("{prefix}{root_rel}"))
+        .ok_or_else(|| format!("{prefix}: no {root_rel} — the root module the manifest names"))?;
+    let mods = srczip_mods(entries, prefix, root_rel, &root_text, "mod.rut")?;
+    let pkg = Mounted {
+        spec: String::new(),
+        body: root_text,
+        mods,
+        manifest: crate::bundle::Manifest::default(),
+        mounted_by: None,
+        engine_core: false,
     };
     // the embedded groups the manifest's rewritten rows name — the
     // `deps` closure, PLUS the root's own `dev-deps` (a dev-dep's rows

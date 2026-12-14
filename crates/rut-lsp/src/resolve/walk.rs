@@ -12,8 +12,8 @@ use super::def::Def;
 use crate::doc::is_cap;
 use crate::resolve::pkg::{import_map, matches_pkg};
 use crate::resolve::{
-    ambiguous_scope, file_scope, member, prefer_bodies, qualified_module, qualified_scope, CandRow,
-    MemberHit, MemberTarget,
+    ambiguous_scope, file_scope, member, prefer_mounted, qualified_module, qualified_scope,
+    CandRow, MemberHit, MemberTarget,
 };
 use crate::world::{File, FileId, World};
 
@@ -549,11 +549,10 @@ pub(crate) fn head_refused(w: &World, file: FileId, pkg: &str) -> bool {
 
 /// the pkg's ROOT file — where a pkg-head click lands. Among the
 /// world's `matches_pkg` files only the root-shaped ones count: the
-/// lib root `mod.rut` (`mod_path == Some("")` — how a dep walk /
+/// root `mod.rut` (`mod_path == Some("")` — how a dep walk /
 /// bundle loader stamps the root) first, then the flat roots
-/// (`mod_path == None` — how a host `calc.d.rut` and a flat dep's
-/// root file mount), tie-broken body-over-decl (the
-/// `prefer_bodies` law). Equals once more tie-broken toward the
+/// (`mod_path == None` — how a flat dep's root file mounts).
+/// Equals once more tie-broken toward the
 /// MOUNTED closure: a scheme'd origin (`file://`, `bundle:`) is a real
 /// artifact this workspace pinned, the scheme-less one an ambient
 /// embed answering for a name nothing mounted — the mount wins, the
@@ -572,11 +571,7 @@ pub(crate) fn pkg_root_index(w: &World, file: FileId, pkg: &str) -> Option<FileI
         .collect();
     roots.sort_by_key(|id| {
         let f = w.file(*id);
-        (
-            f.stamp.mod_path.is_none(),
-            f.stamp.mode == crate::doc::Mode::Decl,
-            !f.stamp.origin.contains("://"),
-        )
+        (f.stamp.mod_path.is_none(), !f.stamp.origin.contains("://"))
     });
     roots.into_iter().next()
 }
@@ -698,10 +693,9 @@ fn use_graph_defs(
             }
         }
     }
-    // the body over the decl surface (`prefer_bodies`): a pkg indexing
-    // both its `.d.rut` and its `mod.rut` resolves the leaf from the
-    // body — the surface is the fallback when it is all there is
-    prefer_bodies(&out)
+    // the mounted-over-embed preference (`prefer_mounted`): a real
+    // store mount outranks an ambient embed answering the same name
+    prefer_mounted(&out)
         .into_iter()
         .map(|(_, def)| def)
         .collect()
@@ -712,20 +706,20 @@ fn use_graph_defs(
 /// THROUGH A VALUE (a member's declared type, a binding's inferred
 /// head, a module const's), not spelled at the cursor, so the
 /// file-scope law does not gate it — the use graph restricts the
-/// search ([`chain_for`]), the body over the decl surface
-/// ([`prefer_bodies`]), and `None` when the name has no indexed decl
-/// anywhere (a bare miss, kept distinct from an empty hit list).
-/// Spelled type tokens answer through the file scope (the name
-/// lanes).
+/// search ([`chain_for`]), the mounted-over-embed preference stages
+/// the hits ([`prefer_mounted`]), and `None` when the name has no
+/// indexed decl anywhere (a bare miss, kept distinct from an empty
+/// hit list). Spelled type tokens answer through the file scope (the
+/// name lanes).
 pub(crate) fn type_targets(w: &World, file: FileId, name: &str) -> Option<Vec<Def>> {
     let defs: Vec<Def> = chain_for(w, file, name)
         .into_iter()
         .filter_map(|f| f.ty(name).map(|t| node_def(w, f, t.h)))
         .collect();
-    // the body over the decl surface (`prefer_bodies`), so a
-    // both-files dep's type lands in the body here too
+    // the mounted over the embed (`prefer_mounted`), so an ambient
+    // twin never beats a real store mount here either
     let pairs: Vec<(&File, Def)> = defs.into_iter().map(|d| (w.file(d.file()), d)).collect();
-    let hits = prefer_bodies(&pairs);
+    let hits = prefer_mounted(&pairs);
     match hits.as_slice() {
         [] => None,
         _ => Some(hits.into_iter().map(|(_, d)| d).collect()),

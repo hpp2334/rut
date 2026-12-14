@@ -3,12 +3,11 @@
   // every public name (the codec interface, reader/writer structs,
   // entries, errors).
   //
-  // Publishes COMPILED (the linkable-structs phase): the entries are
-  // GENERIC FUNCTIONS, and instantiation is owner-anchored — a consumer
-  // requests `decode_json<i64>` from this pkg, whose unit compiles the
-  // monomorphized body (the surface exports names + signatures; the
-  // ledger carries the instantiations), so the walker rows travel
-  // inside json's binary.
+  // Publishes SOURCE (the source zip is the only package artifact —
+  // there is no compiled wire): the entries are GENERIC FUNCTIONS, and
+  // a consumer-spelled shape like `decode_json<i64>` monomorphizes at
+  // the consumer's own compile — the walker rows compile from the
+  // source inside the consumer's closure.
   //
   // THE BUILTIN DECLARATION (the capability is named at the import):
   // json is the reflection API's USER — the walker imports
@@ -21,9 +20,8 @@
   // sequence (the walker renders `[T]` directly); the map law makes the
   // keyed table the ambient `map<K, V>` primitive (the walker reads and
   // builds it through the reflect doors — a set is `map<K, nil>`).
-  // `strbuild` is the one plain dep; the packed bundle is CLOSED — its
-  // `deps/` carries the strbuild group under its identity dir (the v12
-  // wire).
+  // `strbuild` is the one plain dep; the source zip is CLOSED — its
+  // `deps/` carries the strbuild source group under its identity dir.
   "name": "json",
   "builtin": { "reflect": true },
   "deps": {

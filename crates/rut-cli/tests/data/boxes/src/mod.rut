@@ -1,4 +1,4 @@
-// boxes/boxes.d.rut — the host-owned store: an `opaque` box
+// boxes/src/mod.rut — the host-owned store: an `opaque` box
 // whose state lives Rust-side; rut holds only the handle. Field access
 // crosses by value through these fns.
 

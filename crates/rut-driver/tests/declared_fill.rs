@@ -6,8 +6,6 @@
 //! (row-level assertions; the runtime-behavior pins are the reflection
 //! doors' own).
 
-use rut_driver::Mode;
-
 /// A declared conformer with NO interface-typed boundary anywhere: the
 /// only call is the inherent static bind.
 const PLAIN: &str = "\
@@ -68,7 +66,7 @@ fn linked(modules: &[(&str, &str)]) -> rut_driver::Compiled {
             .filter(|s| *s != *spec)
             .collect();
         program = program.pkg(
-            rut_driver::Pkg::builder(spec, src, Mode::Impl)
+            rut_driver::Pkg::builder(spec, src)
                 .manifest(rut_driver::Manifest::lib(spec, &heads))
                 .build(),
         );

@@ -110,6 +110,7 @@ function rowsOf(n: AstNode, src: string): Row[] {
         { label: "fields", list: n.fields },
         { label: "methods", list: n.methods },
         ...(n.bounds ? [{ label: "bounds", items: n.bounds.map(textOfBound) }] : []),
+        ...(n.impls ? [{ label: "impls", list: n.impls }] : []),
       ];
     case "Interface":
       return [
@@ -121,23 +122,14 @@ function rowsOf(n: AstNode, src: string): Row[] {
     case "Fn":
       return [
         { label: "vis", text: VIS_LABEL[n.vis] },
+        ...(n.linkage ? [{ label: "linkage", text: n.linkage }] : []),
         ...(n.async ? [{ label: "async", text: "true" }] : []),
         { label: "name", text: n.name },
         ...(n.generics ? [{ label: "generics", items: n.generics }] : []),
         { label: "params", list: n.params },
         ...(n.ret ? [{ label: "ret", node: n.ret }] : []),
         ...(n.bounds ? [{ label: "bounds", items: n.bounds.map(textOfBound) }] : []),
-        { label: "body", node: n.body },
-      ];
-    case "SurfaceFn":
-      return [
-        { label: "vis", text: VIS_LABEL[n.vis] },
-        { label: "linkage", text: n.linkage },
-        ...(n.is_async ? [{ label: "is_async", text: "true" }] : []),
-        { label: "name", text: n.name },
-        ...(n.generics ? [{ label: "generics", items: n.generics }] : []),
-        { label: "params", list: n.params },
-        ...(n.ret ? [{ label: "ret", node: n.ret }] : []),
+        ...(n.body ? [{ label: "body", node: n.body }] : []),
       ];
     case "Primitive":
       return [

@@ -10,9 +10,9 @@
   // The pins live in `rut.lock` beside this file (machine-generated:
   // the scaffold wrote them; `rut install` re-pins after a dep edit —
   // the sha256 key is retired from manifest rows). Unused deps are
-  // legal: host pkgs merge inert unless the program mounts their pkg,
-  // and every source pkg compiles only as part of the closure — this
-  // hello (ink only) runs clean with the full set declared.
+  // legal: a source pkg compiles only as part of the closure — there
+  // is no separate binary to carry a dead dep — so this hello (ink
+  // only) runs clean with the full set declared.
   "name": "__NAME__",
   "deps": {
     "ink": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/ink.zip" },

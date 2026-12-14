@@ -76,5 +76,5 @@ fn churn(n: i32) -> i32 {
 }
 
 offer fn main() -> nil {
-    Logger("app").info(f"CHECKSUM {churn(100000)}");
+    Logger::new("app").info(f"CHECKSUM {churn(100000)}");
 }

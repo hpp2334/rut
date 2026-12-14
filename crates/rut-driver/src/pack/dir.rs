@@ -9,8 +9,7 @@
 use std::collections::BTreeMap;
 
 use crate::bundle::{
-    fp16_of_tree, identity, parse_manifest, rewrite_for_zip, write_srczip, Manifest, PkgType,
-    MANIFEST_NAME,
+    fp16_of_tree, identity, parse_manifest, rewrite_for_zip, write_srczip, Manifest, MANIFEST_NAME,
 };
 use crate::depot::Depot;
 use crate::fs::{join, normalize, Fs, FsError};
@@ -317,7 +316,7 @@ fn collect_tree(
     // the validation gates: no `.rut` outside `src/`; nothing under
     // `src/` the mount never reads
     let mounted = mounted_of(world, mount_key)?;
-    validate_tree(fs, dir_key, mounted, manifest)?;
+    validate_tree(fs, dir_key, mounted)?;
     // the rewrite: every collected row points inside, the wire rows
     // drop; a recorded miss keeps its url spelling (the partial
     // closure's honest manifest)
@@ -462,12 +461,7 @@ fn mounted_of<'w>(world: &'w World, key: &str) -> Result<&'w Mounted, PackError>
 /// not this pkg's code and skips), and nothing under `src/` the mount
 /// never reads — an undeclared `.rut` is either dead (delete it) or a
 /// mistake (declare it), never a silent ride-along.
-fn validate_tree(
-    fs: &dyn Fs,
-    dir: &str,
-    mounted: &Mounted,
-    manifest: &Manifest,
-) -> Result<(), PackError> {
+fn validate_tree(fs: &dyn Fs, dir: &str, mounted: &Mounted) -> Result<(), PackError> {
     // every file under the dir, dot entries skipped
     let mut all = Vec::new();
     collect_files_under(fs, dir, dir, &mut all)?;
@@ -497,49 +491,20 @@ fn validate_tree(
             )));
         }
     }
-    // gate B — every `src/**.rut` is mounted: the root file, the
-    // spelled surface, or a declared child's file. The child's answer
-    // is the RECORD the mount laid down beside its declaring file
+    // gate B — every `src/**.rut` is mounted: the root file, or a
+    // declared child's file. The child's answer is the RECORD the
+    // mount laid down beside its declaring file
     // (`rut_compiler::mods::child_dir`) — never a mod path re-derived
     // from the file's shape, which reads `m/b.rut` as `m/b` and refuses
-    // a single-file parent's child mounted at `m/a/b`
-    let surface_rel = manifest
-        .entry
-        .type_path
-        .as_deref()
-        .map(crate::bundle::src_rel);
-    // the record is ROOT-FILE-DIR-relative; `src_rel` is `src/`-relative,
-    // so the gate needs the tree's own root directory as a second prefix
-    // arm. ONLY a host (decl-surface) tree has a nested root file: its
-    // root is the spelled `entry.type` surface, and its children record
-    // relative to that file's directory. A lib pkg's tree root is always
-    // `src/mod.rut`, so its records are already `src/`-relative and no
-    // prefix applies — the kind row the walk reads decides, never the
-    // surface path's shape. The derivation itself is the one home
-    // (`rut_compiler::mods::child_dir`), the same rule every mounting lane
-    // reads.
-    let root_src_rel = match manifest.pkg_type {
-        PkgType::Host => surface_rel
-            .as_deref()
-            .and_then(|rel| rel.strip_prefix("src/")),
-        PkgType::Lib => None,
-    };
-    let root_dir = match root_src_rel.map(rut_compiler::mods::child_dir) {
-        Some(dir) if !dir.is_empty() => format!("{dir}/"),
-        _ => String::new(),
-    };
+    // a single-file parent's child mounted at `m/a/b`. The records are
+    // ROOT-FILE-DIR-relative (`src/`, the one root at `src/mod.rut`).
     for (rel, _) in &own {
         if !rel.starts_with("src/") || !rel.ends_with(".rut") {
             continue;
         }
         let src_rel = &rel["src/".len()..];
-        let declared = src_rel == "mod.rut"
-            || src_rel == "mod.d.rut"
-            || surface_rel.as_deref() == Some(format!("src/{src_rel}").as_str())
-            || mounted
-                .mods
-                .values()
-                .any(|m| m.file.as_str() == src_rel || format!("{root_dir}{}", m.file) == src_rel);
+        let declared =
+            src_rel == "mod.rut" || mounted.mods.values().any(|m| m.file.as_str() == src_rel);
         if !declared {
             return Err(PackError::law(format!(
                 "pack: {}: nothing declares this module — `mod …;` it from its parent or delete it",

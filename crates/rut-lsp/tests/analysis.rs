@@ -1,10 +1,9 @@
 //! The analysis envelope's gate — the sync lane's `{diags, tokens,
 //! symbols}` answer, driven through the public `Lsp` the way the
 //! extension calls it. Pins: the parse lane's diags (severity, source,
-//! range), the delta token stream's decode, the filename convention
-//! (a `.d.rut` uri parses Decl), the check lane's merge (the stamped
-//! doc compiles with its dep closure; an unstamped one stays
-//! parse-only; a parse error is never doubled), and the span-0
+//! range), the delta token stream's decode, the check lane's merge
+//! (the stamped doc compiles with its dep closure; an unstamped one
+//! stays parse-only; a parse error is never doubled), and the span-0
 //! refusal's silence.
 
 use serde_json::Value;
@@ -86,36 +85,28 @@ fn pub_on_a_use_classifies_as_the_keyword() {
 }
 
 #[test]
-fn decl_mode_for_dot_d_rut() {
-    // the filename convention, THE authority: a `.d.rut` uri parses in
-    // declaration mode (`host fn` rows live there), every other uri full
-    // Impl. A declaration file declares structs: fields and bodiless
-    // method signatures.
+fn one_grammar_every_uri() {
+    // ONE grammar for every document: `host fn` rows are ordinary
+    // declarations beside ordinary source — the same file parses the
+    // same at any uri, there is no declaration mode.
     let mut s = S::boot();
-    let surface = "pub host fn ping() -> nil;\n";
-    let a = s.analyze("file:///t/plugin.d.rut", surface);
+    let rows = "pub host fn ping() -> nil;\n";
+    let a = s.analyze("file:///t/plugin.rut", rows);
     assert!(
         a["diags"].as_array().unwrap().is_empty(),
-        "the surface form parses clean in Decl mode: {a}"
+        "host rows parse clean in any file: {a}"
     );
-    let b = s.analyze("file:///t/plugin.rut", surface);
-    assert!(
-        !b["diags"].as_array().unwrap().is_empty(),
-        "the same surface form is refused in Impl mode: {b}"
-    );
-    // a declaration struct: fields + bodiless signatures, clean in Decl
-    let decl_class = "pub struct Box {\n    pub value: i32;\n    fn make() -> i32;\n}\n";
-    let a = s.analyze("file:///t/mod.d.rut", decl_class);
-    assert!(
-        a["diags"].as_array().unwrap().is_empty(),
-        "a declaration file declares structs: {a}"
-    );
-    // a source struct (braced bodies) is clean at an Impl uri
-    let impl_class = "struct Box {\n    fn make() -> i32 { return 0; }\n}\n";
-    let b = s.analyze("file:///t/net/mod.rut", impl_class);
+    let b = s.analyze("file:///t/net/mod.rut", rows);
     assert!(
         b["diags"].as_array().unwrap().is_empty(),
-        "the struct is ordinary source: {b}"
+        "the uri spelling decides nothing: {b}"
+    );
+    // a struct with bodies is ordinary source everywhere
+    let impl_class = "struct Box {\n    fn make() -> i32 { return 0; }\n}\n";
+    let c = s.analyze("file:///t/mod.rut", impl_class);
+    assert!(
+        c["diags"].as_array().unwrap().is_empty(),
+        "the struct is ordinary source: {c}"
     );
 }
 

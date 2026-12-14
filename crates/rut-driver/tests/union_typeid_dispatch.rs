@@ -8,13 +8,12 @@
 //! arm). Literal-true conditions keep today's both-arms compile (the
 //! agreement diagnostic stays — see if_expr.rs).
 
-use rut_driver::Mode;
 use rut_vm::interp::Vm;
 
 /// one diagnostic, its message
 fn one_diag(src: &str) -> String {
     let d = match rut_driver::Session::builder()
-        .bundle(rut_driver::BundleBuilder::module("app", src, Mode::Impl).build())
+        .bundle(rut_driver::BundleBuilder::module("app", src).build())
         .build()
         .compile()
     {
@@ -39,7 +38,7 @@ fn one_diag(src: &str) -> String {
 /// compile + run `main` returning i32
 fn run_main(src: &str) -> i32 {
     let compiled = rut_driver::Session::builder()
-        .bundle(rut_driver::BundleBuilder::module("app", src, Mode::Impl).build())
+        .bundle(rut_driver::BundleBuilder::module("app", src).build())
         .build()
         .compile()
         .expect("compile");

@@ -6,7 +6,8 @@
 //!
 //! The two-homes shape WAS the bug: the suite's world (right, and the
 //! one the tests run) and the binary's world (wrong, and the one no
-//! gate ran) drifted — the binary never bound `strbuild_host` (json's
+//! gate ran) drifted — the binary never bound strbuild's host rows
+//! (json's
 //! writer) and never joined its host surface into its expected table, so
 //! the eager decl↔bodies join panicked at boot (exit 101) while every
 //! offline test stayed green. One home ends the drift struct: the
@@ -25,16 +26,16 @@ use rut_driver::Depot;
 use rut_vm::HostPkg;
 
 /// The host-body installs: strbuild (json's
-/// writer rides it — the `strbuild_host` rows are in every consumer's
-/// declared set, so the bodies install beside it), the async engine's
+/// writer rides it — the host rows are in every consumer's
+/// declared set, so the bodies install beside it), the async
 /// launcher set, and the http lane the CALLER names (the suite's
 /// fixture `pkg_with`, the binary's real `pkg()`).
 pub fn host_pkgs(http: HostPkg) -> Vec<HostPkg> {
-    vec![rut_std::strbuild::pkg(), rut_std::async_host::pkg(), http]
+    vec![rut_std::strbuild::pkg(), rut_std::futures::pkg(), http]
 }
 
-/// The declared world, as tree mounts: the std closure (json, the http
-/// pair) + rgh_host + the async pair — every one a walked pkg riding
+/// The declared world, as tree mounts: the std closure (json, http) +
+/// rgh_host + the futures pkg — every one a walked pkg riding
 /// its real rut.jsonc manifest, so the declared closure covers the
 /// deps' own host rows (json's strbuild pair included). The binary's
 /// CHAIN still rides the manifest walk (the brain's source is the
@@ -44,7 +45,7 @@ pub fn host_pkgs(http: HostPkg) -> Vec<HostPkg> {
 pub fn decl_world() -> rut_driver::Bundle {
     let tree = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut");
     let mut program = rut_driver::Bundle::builder();
-    for d in ["json", "http_host", "http"] {
+    for d in ["json", "http"] {
         for p in walk_pkgs(&tree.join(d)).expect("mount tree pkg").pkgs() {
             program = program.pkg(p.clone());
         }
@@ -56,7 +57,7 @@ pub fn decl_world() -> rut_driver::Bundle {
         program = program.pkg(p.clone());
     }
     for p in walk_pkgs(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"))
-        .expect("the async pair walks")
+        .expect("the futures pkg walks")
         .pkgs()
     {
         program = program.pkg(p.clone());

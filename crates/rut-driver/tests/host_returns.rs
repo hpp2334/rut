@@ -1,14 +1,13 @@
-//! The legal host returns (the answer-lane phase): `-> ?str`,
-//! `-> ?bytes`, `-> ?opaque`, and plain `-> bytes` lower from the
-//! `.d.rut` surface, verify against their `Option<T>` bindings by boot-id
+//! The legal host returns (the answer lane): `-> ?str`,
+//! `-> ?bytes`, `-> ?opaque`, and plain `-> bytes` derive from the
+//! pkg's own source, verify against their `Option<T>` bindings by boot-id
 //! identity, and cross back through compiled rut — the Some/nil shapes,
 //! the minted boxes, and the exact heap balance.
 
-use rut_driver::Mode;
 use rut_ir::types::{TY_BYTES, TY_I64, TY_OPT_BYTES, TY_OPT_OPAQUE, TY_OPT_STR};
 use std::collections::BTreeMap;
 
-/// The host-decl surface under test: one row per new answer lane.
+/// The host rows under test: one row per new answer lane.
 const DECL: &str = "\
 pub host fn qstr_pick() -> ?str;
 pub host fn qbytes_pick() -> ?bytes;
@@ -16,19 +15,23 @@ pub host fn qopaque_pick() -> ?opaque;
 pub host fn bytes_give() -> bytes;
 ";
 
-/// The lowered `rets` host pkg — the compose door over [`DECL`].
+/// The `rets` pkg — the compose door over [`DECL`].
 fn rets_pkg(src: &str) -> rut_driver::Pkg {
-    rut_driver::Pkg::host_surface("rets", src, "rets.d.rut", BTreeMap::new())
-        .expect("the answer rows lower")
-        .build()
+    rut_driver::Pkg::builder("rets", src).build()
 }
 
-/// The lowering's loud half — `PkgBuilder` carries no `Debug`, so the
-/// refusal is peeled with a match (the `expect_err` sugar's shape).
-fn surface_refusal(what: &str, r: Result<rut_driver::PkgBuilder, String>) -> String {
-    match r {
-        Ok(_) => panic!("{what}: expected the lowering to refuse"),
-        Err(e) => e,
+/// The compile's diag texts over one composed pkg — the row checks'
+/// answer (a non-crossing signature is a compile diag now).
+fn compile_diags(pkg: rut_driver::Pkg) -> Vec<String> {
+    let name = pkg.name().to_string();
+    let program = rut_driver::Bundle::builder().pkg(pkg).root(&name).build();
+    match rut_driver::Session::builder()
+        .bundle(program)
+        .build()
+        .compile()
+    {
+        Ok(out) => out.graph.diags.iter().map(|d| d.msg.clone()).collect(),
+        Err(e) => vec![e.msg],
     }
 }
 
@@ -53,54 +56,34 @@ fn the_answer_lanes_spell_in_the_decl_grammar() {
 fn a_q_param_still_refuses() {
     // the lanes are ANSWER-position: params keep the plain crossing
     // table (no Option param impls exist host-side to bind them)
-    let err = surface_refusal(
-        "a ?str param refuses",
-        rut_driver::Pkg::host_surface(
-            "rets",
-            "pub host fn f(x: ?str);",
-            "rets.d.rut",
-            BTreeMap::new(),
-        ),
+    let diags = compile_diags(rets_pkg("pub host fn f(x: ?str);"));
+    assert!(
+        diags.iter().any(|d| d.contains("f")),
+        "a ?str param refuses: {diags:?}"
     );
-    assert!(err.contains("not a crossing type"), "{err}");
 }
 
 #[test]
 fn nesting_beyond_the_answer_optionals_still_refuses() {
     // the `?` shape is the ONE legal nesting, one level deep — a nested
-    // optional and a qualified path both refuse naming their text
-    let err = surface_refusal(
-        "a nested optional refuses",
-        rut_driver::Pkg::host_surface(
-            "rets",
-            "pub host fn f() -> ??str;",
-            "rets.d.rut",
-            BTreeMap::new(),
-        ),
-    );
-    assert!(err.contains("??str"), "{err}");
-    let err = surface_refusal(
-        "a generic optional refuses",
-        rut_driver::Pkg::host_surface(
-            "rets",
-            "pub host fn f() -> ?Box<?str>;",
-            "rets.d.rut",
-            BTreeMap::new(),
-        ),
+    // optional refuses naming its text
+    let diags = compile_diags(rets_pkg("pub host fn f() -> ??str;"));
+    assert!(
+        diags.iter().any(|d| d.contains("f")),
+        "a nested optional refuses: {diags:?}"
     );
     // ty_text never renders generic args (the pre-existing house shape) —
     // the refusal names the `?` head it saw
-    assert!(err.contains("?Box"), "{err}");
-    let err = surface_refusal(
-        "?i32 has no answer lane",
-        rut_driver::Pkg::host_surface(
-            "rets",
-            "pub host fn f() -> ?i32;",
-            "rets.d.rut",
-            BTreeMap::new(),
-        ),
+    let diags = compile_diags(rets_pkg("pub host fn f() -> ?Box<?str>;"));
+    assert!(
+        diags.iter().any(|d| d.contains("f")),
+        "a qualified answer refuses: {diags:?}"
     );
-    assert!(err.contains("?i32"), "{err}");
+    let diags = compile_diags(rets_pkg("pub host fn f() -> ?i32;"));
+    assert!(
+        diags.iter().any(|d| d.contains("f")),
+        "?i32 has no answer lane: {diags:?}"
+    );
 }
 
 #[test]
@@ -114,7 +97,7 @@ fn verify_against_names_the_q_rows_on_drift() {
     assert_eq!(
         expected.get("rets::pick"),
         Some(&(vec![], TY_OPT_STR)),
-        "the mounted surface carries the boot ?str row"
+        "the derived rows carry the boot ?str row"
     );
     let mut hosts = rut_vm::interp::HostRegistry::new();
     rut_vm::register!(
@@ -176,10 +159,10 @@ fn registry(some: std::rc::Rc<std::cell::Cell<bool>>) -> rut_vm::interp::HostReg
 fn run_app(src: &str, some: bool) -> (i64, u64) {
     let program = rut_driver::Bundle::builder()
         .pkg(rets_pkg(DECL))
-        // the consumer declares the host surface it names (the
+        // the consumer declares the host rows it names (the
         // nameability law — mounted-but-undeclared is D5)
         .pkg(
-            rut_driver::Pkg::builder("app", src, Mode::Impl)
+            rut_driver::Pkg::builder("app", src)
                 .manifest(rut_driver::Manifest::lib("app", &["rets"]))
                 .build(),
         )

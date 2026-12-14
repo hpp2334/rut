@@ -6,7 +6,7 @@
 mod common;
 
 use common::parse;
-use rut_ast::parser::Mode;
+
 use rut_ast::{Ast, ItemRef, TyRef};
 
 /// the dotted name of a type path, for readable assertions
@@ -30,7 +30,7 @@ struct S impl Shape, Encodable { x: i32; }
 struct C impl Shape, io::Writable { y: i32; }
 struct Flow<E> impl IntoFlow<E> { e: E; }
 ";
-    let (doc, diags) = parse(src, Mode::Impl);
+    let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
@@ -74,7 +74,7 @@ fn impl_clause_follows_the_head() {
 struct JsonI64 impl JsonI64Encode, JsonDecode { inner: i64; }
 struct Wrapped impl Enc { inner: str; pub fn encode(self) -> nil { } }
 ";
-    let (doc, diags) = parse(src, Mode::Impl);
+    let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
@@ -107,7 +107,7 @@ fn f(impl: i32) -> i32 {
     return impl + 1;
 }
 ";
-    let (doc, diags) = parse(src, Mode::Impl);
+    let (doc, diags) = parse(src);
     assert!(
         diags.is_empty(),
         "off the head `impl` is an ordinary identifier: {diags:?}"
@@ -122,7 +122,7 @@ fn f(impl: i32) -> i32 {
     assert_eq!(ast.name(field.get(ast).name.ident), "impl");
 
     // the retired block form stays unparseable — the clause is head-only
-    let (_, diags) = parse("impl Shape for C { }\n", Mode::Impl);
+    let (_, diags) = parse("impl Shape for C { }\n");
     assert!(
         !diags.is_empty(),
         "a module-scope `impl` is still not an item: {diags:?}"
@@ -132,7 +132,7 @@ fn f(impl: i32) -> i32 {
 #[test]
 fn a_broken_impl_target_keeps_the_body() {
     // a missing target names the fix and still parses the body
-    let (doc, diags) = parse("struct C impl { x: i32; }\n", Mode::Impl);
+    let (doc, diags) = parse("struct C impl { x: i32; }\n");
     assert!(
         diags
             .iter()
@@ -149,7 +149,7 @@ fn a_broken_impl_target_keeps_the_body() {
 
     // a trailing comma is an ordinary parse error: the parsed list and
     // the body survive
-    let (doc, diags) = parse("struct D impl Shape, { y: i32; }\n", Mode::Impl);
+    let (doc, diags) = parse("struct D impl Shape, { y: i32; }\n");
     assert!(!diags.is_empty(), "the dangling comma diagnoses: {diags:?}");
     let ast = doc.ast();
     let ItemRef::Struct(ch) = ast.root().items(ast)[0] else {
@@ -166,10 +166,7 @@ fn a_broken_impl_target_keeps_the_body() {
 
     // a non-empty garbage target is dropped up to the terminator: the
     // body and the following item both survive
-    let (doc, diags) = parse(
-        "struct C impl A, 1 { x: i32; }\nstruct D { y: i32; }\n",
-        Mode::Impl,
-    );
+    let (doc, diags) = parse("struct C impl A, 1 { x: i32; }\nstruct D { y: i32; }\n");
     assert!(!diags.is_empty(), "the garbage target diagnoses: {diags:?}");
     let ast = doc.ast();
     let items = ast.root().items(ast);
@@ -187,10 +184,7 @@ fn a_broken_impl_target_keeps_the_body() {
 
     // an immediate non-identifier target is dropped up to the body, so
     // the head still takes its body and the following item survives
-    let (doc, diags) = parse(
-        "struct C impl 1 { x: i32; }\nstruct D { y: i32; }\n",
-        Mode::Impl,
-    );
+    let (doc, diags) = parse("struct C impl 1 { x: i32; }\nstruct D { y: i32; }\n");
     assert!(!diags.is_empty(), "the garbage target diagnoses: {diags:?}");
     let ast = doc.ast();
     let items = ast.root().items(ast);
@@ -212,7 +206,7 @@ fn a_broken_impl_target_keeps_the_body() {
 #[test]
 fn the_clause_does_not_move_the_decl_spans() {
     let src = "pub struct P impl A, B {\n    x: i32;\n}\n";
-    let (doc, diags) = parse(src, Mode::Impl);
+    let (doc, diags) = parse(src);
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let ast = doc.ast();
     let ItemRef::Struct(ch) = ast.root().items(ast)[0] else {

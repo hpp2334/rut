@@ -65,7 +65,7 @@ fn setup(src: &str) -> (Vm, std::rc::Rc<std::cell::RefCell<Vec<String>>>) {
     // world mounts (ink, flow; the bundles ride their own
     // committed manifests)
     program = program.pkg(
-        rut_driver::Pkg::builder("app", src, rut_driver::Mode::Impl)
+        rut_driver::Pkg::builder("app", src)
             .manifest(rut_driver::Manifest::lib("app", &["flow", "ink"]))
             .build(),
     );
@@ -94,7 +94,7 @@ fn setup(src: &str) -> (Vm, std::rc::Rc<std::cell::RefCell<Vec<String>>>) {
     let mut hosts = HostRegistry::new();
     hosts.install_host_pkg(
         &ctx,
-        rut_std::logger::pkg(move |m| sink.borrow_mut().push(m.to_string())),
+        rut_std::ink::pkg(move |m| sink.borrow_mut().push(m.to_string())),
     );
     hosts.verify_against(&ctx.flatten());
     let limits = Limits {
@@ -494,14 +494,10 @@ offer fn main() -> nil {
     let out: [i32] = ArrFlow<i32>::from_flow(src(nums).map(fn(x) { return x * 2; })).collected();
 }
 "#,
-            rut_driver::Mode::Impl,
         )
         // the root declares the heads it names (the nameability law —
         // mounted-but-undeclared is D5)
-        .manifest(rut_driver::Manifest::lib(
-            "app",
-            &["flow", "ink", "ink_host"],
-        ))
+        .manifest(rut_driver::Manifest::lib("app", &["flow", "ink"]))
         .build(),
     );
     program = program.root("app");
@@ -556,14 +552,10 @@ offer fn main() -> nil {
     }
 }
 "#,
-            rut_driver::Mode::Impl,
         )
         // the root declares the heads it names (the nameability law —
         // mounted-but-undeclared is D5)
-        .manifest(rut_driver::Manifest::lib(
-            "app",
-            &["flow", "ink", "ink_host"],
-        ))
+        .manifest(rut_driver::Manifest::lib("app", &["flow", "ink"]))
         .build(),
     );
     program = program.root("app");

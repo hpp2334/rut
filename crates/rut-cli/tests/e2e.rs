@@ -9,12 +9,12 @@ use rut_ir::ops::{Nat, Op};
 
 /// The toolchain libs a single-file case declares by use (`ink`) —
 /// mounted from the tree as real packages (the driver does not know
-/// their names): mounting `ink` pulls its `ink_host` dep along.
+/// their names): mounting `ink` brings its host rows along.
 /// The mount snapshot for a case session (core+libs) — what the
 /// installs answer to (`install_host_pkg`'s declared-side check) and
 /// what `verify_against` re-checks at boot.
-/// The case world: the toolchain libs a case declares by use (`ink`
-/// with `ink_host`) — walked from the tree as real packages.
+/// The case world: the toolchain libs a case declares by use (`ink`)
+/// — walked from the tree as real packages.
 fn case_world() -> Vec<rut_driver::Pkg> {
     let mut world = Vec::new();
     let walked = rut_native::dir_pkgs(
@@ -88,7 +88,7 @@ fn run_case_keep_vm(
     let mut hosts = rut_vm::interp::HostRegistry::new();
     hosts.install_host_pkg(
         &ctx,
-        rut_std::logger::pkg(move |msg| {
+        rut_std::ink::pkg(move |msg| {
             if std::env::var_os("RUT_E2E_DEBUG").is_some() {
                 let bs: Vec<u32> = msg.bytes().map(|b| b as u32).collect();
                 eprintln!("SINK: {bs:?}");
@@ -116,7 +116,7 @@ fn compile_out(src: &str, module: &str) -> rut_compiler::CompileOutput {
     let combined = with_logger_use(src);
     // the recovering ENTRY is the recover choice — always a tree; the
     // dumps slice the Doc's own normalized text
-    let p = rut_ast::parser::parse_with_recover(combined, rut_ast::parser::Mode::Impl);
+    let p = rut_ast::parser::parse_with_recover(combined);
     let diags = p.ast().errors().to_vec();
     let ast_dump = rut_ast::AstPrinter::text_of(p.ast(), p.text(p.span()));
     let ast_json = rut_ast::AstPrinter::json_of(p.ast());
@@ -140,13 +140,13 @@ fn compile_out(src: &str, module: &str) -> rut_compiler::CompileOutput {
 
 /// Compile a snippet with the logger use appended (the original spans of
 /// `src` are preserved). The root DECLARES its uses structurally: the
-/// case world's heads (`ink` with `ink_host` — the libs the world
-/// mounts, `Logger`'s use appended above included).
+/// case world's heads (`ink` — the libs the world mounts, `Logger`'s
+/// use appended above included).
 fn compile(src: &str, module: &str) -> rut_driver::Compiled {
     let combined = with_logger_use(src);
     let mut program = rut_driver::Bundle::builder().pkg(
-        rut_driver::Pkg::builder(module, &combined, rut_driver::Mode::Impl)
-            .manifest(rut_driver::Manifest::lib(module, &["ink", "ink_host"]))
+        rut_driver::Pkg::builder(module, &combined)
+            .manifest(rut_driver::Manifest::lib(module, &["ink"]))
             .build(),
     );
     let pkgs = rut_native::dir_pkgs(
@@ -161,7 +161,7 @@ fn compile(src: &str, module: &str) -> rut_driver::Compiled {
     program = program.root(module);
     rut_driver::Session::builder()
         .bundle(program.build())
-        .host(rut_std::logger::pkg(|_msg| {}))
+        .host(rut_std::ink::pkg(|_msg| {}))
         .build()
         .compile()
         .expect("compile the case")
@@ -174,7 +174,7 @@ fn compile(src: &str, module: &str) -> rut_driver::Compiled {
 /// closure check passes).
 fn compile_bare(src: &str, module: &str) -> rut_driver::Compiled {
     rut_driver::Session::builder()
-        .bundle(rut_driver::BundleBuilder::module(module, src, rut_ast::parser::Mode::Impl).build())
+        .bundle(rut_driver::BundleBuilder::module(module, src).build())
         .build()
         .compile()
         .expect("a bare single-module world composes")
@@ -898,11 +898,11 @@ fn offer_vm(src: &str) -> rut_vm::interp::Vm {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(4 * 1024 * 1024),
     };
-    // the compiled program carries ink_host's thunks (mount =
+    // the compiled program carries ink's thunks (mount =
     // declare) — install them, sink discarded
     let ctx = case_ctx();
     let mut hosts = rut_vm::interp::HostRegistry::new();
-    hosts.install_host_pkg(&ctx, rut_std::logger::pkg(|_msg| {}));
+    hosts.install_host_pkg(&ctx, rut_std::ink::pkg(|_msg| {}));
     rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(prog))
         .limits(limits)
@@ -1396,12 +1396,13 @@ offer fn main() -> nil {
 #[test]
 fn array_grow_via_module_loader_runs() {
     // a consumer over the mounted world grows a builtin `[T]` in place
-    // (push/pop) and runs — ink rides the same mount (with its ink_host).
+    // (push/pop) and runs — ink rides the same mount (with its host
+    // rows).
     // the full std shape (not just core): the load-time contract
     // requires mount ↔ bindings to agree
     let mut program = rut_driver::Bundle::builder();
     for p in case_world() {
-        program = program.pkg(p); // ink (+ink_host) — from the tree
+        program = program.pkg(p); // ink — from the tree
     }
     program = program.pkg(
         rut_driver::Pkg::builder(
@@ -1417,11 +1418,10 @@ offer fn main() -> nil {
     Logger::new("app").info(f"{v.len()} {top}");
 }
 "#,
-            rut_driver::Mode::Impl,
         )
         // the root declares the heads it names (the nameability law —
         // mounted-but-undeclared is D5)
-        .manifest(rut_driver::Manifest::lib("app_main", &["ink", "ink_host"]))
+        .manifest(rut_driver::Manifest::lib("app_main", &["ink"]))
         .build(),
     );
     let program = program.root("app_main").build();
@@ -1447,7 +1447,7 @@ offer fn main() -> nil {
     let mut hosts = rut_vm::interp::HostRegistry::new();
     hosts.install_host_pkg(
         &ctx,
-        rut_std::logger::pkg(move |msg| sink.borrow_mut().push(msg.to_string())),
+        rut_std::ink::pkg(move |msg| sink.borrow_mut().push(msg.to_string())),
     );
     hosts.verify_against(&ctx.flatten()); // the load-time contract
     let mut vm = rut_vm::interp::Vm::builder()
@@ -1468,7 +1468,7 @@ fn std_collection_via_module_loader_runs() {
     // module loader end to end
     let mut program = rut_driver::Bundle::builder();
     for p in case_world() {
-        program = program.pkg(p); // ink (+ink_host) — from the tree
+        program = program.pkg(p); // ink — from the tree
     }
     program = program.pkg(
         rut_driver::Pkg::builder(
@@ -1484,11 +1484,10 @@ offer fn main() -> nil {
     Logger::new("app").info(f"{s.len()} {s}");
 }
 "#,
-            rut_driver::Mode::Impl,
         )
         // the root declares the heads it names (the nameability law —
         // mounted-but-undeclared is D5; core rides free)
-        .manifest(rut_driver::Manifest::lib("app_main", &["ink", "ink_host"]))
+        .manifest(rut_driver::Manifest::lib("app_main", &["ink"]))
         .build(),
     );
     let program = program.root("app_main").build();
@@ -1514,7 +1513,7 @@ offer fn main() -> nil {
     let mut hosts = rut_vm::interp::HostRegistry::new();
     hosts.install_host_pkg(
         &ctx,
-        rut_std::logger::pkg(move |msg| sink.borrow_mut().push(msg.to_string())),
+        rut_std::ink::pkg(move |msg| sink.borrow_mut().push(msg.to_string())),
     );
     hosts.verify_against(&ctx.flatten()); // the load-time contract
     let mut vm = rut_vm::interp::Vm::builder()
@@ -2826,7 +2825,7 @@ fn dbg_digest() {
     // the root declares the heads it names (the nameability law —
     // mounted-but-undeclared is D5)
     program = program.pkg(
-        rut_driver::Pkg::builder("digests", &src, rut_driver::Mode::Impl)
+        rut_driver::Pkg::builder("digests", &src)
             .manifest(rut_driver::Manifest::lib("digests", &["json"]))
             .build(),
     );
@@ -2868,7 +2867,7 @@ offer fn put(c: opaque) -> u32 {
     };
     let ctx = case_ctx();
     let mut hosts0 = rut_vm::interp::HostRegistry::new();
-    hosts0.install_host_pkg(&ctx, rut_std::logger::pkg(|_msg| {}));
+    hosts0.install_host_pkg(&ctx, rut_std::ink::pkg(|_msg| {}));
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(prog.clone()))
         .limits(limits)
@@ -2986,9 +2985,7 @@ fn dbg_digest_diags() {
     // check — the old envelope folded that refusal into one span-0
     // diagnostic, and this debug lane prints whatever comes back
     let out = match rut_driver::Session::builder()
-        .bundle(
-            rut_driver::BundleBuilder::module("digests", &src, rut_ast::parser::Mode::Impl).build(),
-        )
+        .bundle(rut_driver::BundleBuilder::module("digests", &src).build())
         .build()
         .compile()
     {

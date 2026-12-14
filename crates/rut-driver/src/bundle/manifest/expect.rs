@@ -23,7 +23,7 @@ pub(super) fn expect_string(path: &str, value: &Value) -> Result<String, Manifes
 }
 
 /// A string field inside a table — the diagnostic names the TABLE's
-/// path and the key (`entry: expected a string for 'type'`).
+/// path and the key (`style: expected a string for 'indent'`).
 pub(super) fn expect_field_string(
     table: &str,
     key: &str,

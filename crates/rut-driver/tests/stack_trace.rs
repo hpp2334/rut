@@ -21,13 +21,12 @@
 //! 24-statement budget where REAL frames are wanted (`pad`), so the pins
 //! are against genuinely separate FuncCodes.
 
-use rut_ast::parser::Mode;
 use rut_ir::ops::Op;
 
 fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
     graph_of(
         rut_driver::Session::builder()
-            .bundle(rut_driver::BundleBuilder::module(spec, src, Mode::Impl).build())
+            .bundle(rut_driver::BundleBuilder::module(spec, src).build())
             .build()
             .compile(),
     )
@@ -42,11 +41,11 @@ fn compiled_std(spec: &str, src: &str) -> rut_compiler::GraphOutput {
             // the root DECLARES its host-surface use (the structural form; the
             // offer stays the walked tree pkg)
             .bundle(
-                rut_driver::BundleBuilder::module(spec, src, Mode::Impl)
-                    .manifest(rut_driver::Manifest::lib(spec, &["strbuild_host"]))
+                rut_driver::BundleBuilder::module(spec, src)
+                    .manifest(rut_driver::Manifest::lib(spec, &["strbuild"]))
                     .pkg(
-                        rut_native::tree_pkg("strbuild_host")
-                            .expect("the toolchain tree's rut/strbuild_host"),
+                        rut_native::tree_pkg("strbuild")
+                            .expect("the toolchain tree's rut/strbuild"),
                     )
                     .build(),
             )
@@ -140,7 +139,6 @@ fn capture_lowers_to_the_engine_row() {
             rut_driver::BundleBuilder::module(
                 "test",
                 "use builtin::{ StackTrace };\nfn go() -> i32 {\n    let t = StackTrace::capture();\n    return t.len();\n}\noffer fn main() -> i32 {\n    return go();\n}\n",
-                Mode::Impl,
             )
             .build(),
         )

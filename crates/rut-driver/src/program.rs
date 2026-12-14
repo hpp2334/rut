@@ -1,7 +1,7 @@
 //! THE PROGRAM VALUE — a program closure as a FROZEN value: the two
 //! origins are the WIRE ([`Bundle::parse`], a packed SOURCE ZIP) and
 //! HANDS ([`Bundle::builder`] — the compose lane, [`Pkg`] rows its open
-//! record). Reads only: `pkgs()`/`pkg_name()`/`manifest()`/`is_host()`/
+//! record). Reads only: `pkgs()`/`pkg_name()`/`manifest()`/
 //! [`Bundle::expected_host_fns`]. The run consumes it through
 //! `Session::builder()` (the run module's compose door).
 //!
@@ -10,10 +10,9 @@
 //! door folds.)
 
 use super::RunError;
-use crate::bundle::{Manifest, PkgType};
+use crate::bundle::Manifest;
 use crate::run::Walk;
-use crate::Mode;
-use rut_compiler::{Mounted, MountedBody};
+use rut_compiler::Mounted;
 use std::collections::BTreeMap;
 
 /// A program closure as a FROZEN value — the capsule law, taken to
@@ -23,8 +22,8 @@ use std::collections::BTreeMap;
 /// else. Reads only.
 #[derive(Debug, Clone)]
 pub struct Bundle {
-    /// the ROOT package's parsed `rut.jsonc` — the bundle's kind and
-    /// dep tables live here
+    /// the ROOT package's parsed `rut.jsonc` — its dep tables live
+    /// here
     manifest: Manifest,
     /// the ROOT pkg's mount name — the run's entrypoint (a parsed
     /// root's manifest name; a hand pkg's compose spelling)
@@ -164,27 +163,28 @@ impl Bundle {
         &self.pkg_name
     }
 
-    /// The ROOT package's parsed `rut.jsonc` — the bundle's kind and
-    /// dep tables. A bundle without a designated root carries the empty
+    /// The program's ROOT package's parsed `rut.jsonc` — its dep
+    /// tables. A bundle without a designated root carries the empty
     /// manifest and an empty `pkg_name`; a run refuses to compile it.
     pub fn manifest(&self) -> &Manifest {
         &self.manifest
     }
 
     /// The binding contract's DEMAND side — the host fns this
-    /// program DECLARES it needs (VM-shaped; computed from the
-    /// mounted rows). The embedder reads this, provides them via
+    /// program DECLARES it needs (VM-shaped; derived from each
+    /// mounted pkg's source, the rows the embedding Rust binds).
+    /// The embedder reads this, provides them via
     /// `SessionBuilder::host`, and `compile()` verifies the match.
     pub fn expected_host_fns(&self) -> rut_vm::interp::ExpectedHostFns {
         self.host_pkg_ctx().flatten()
     }
 
-    /// The demand side's UN-FLATTENED form — the mounted host pkgs'
-    /// declared rows, partitioned by registration scope (the snapshot
-    /// `HostRegistry::install_host_pkg` checks against). The read a
-    /// host that installs per scope (a blanket-install lane building a
-    /// fresh registry per run) answers to; [`Bundle::expected_host_fns`]
-    /// is its flat twin.
+    /// The demand side's UN-FLATTENED form — the mounted pkgs'
+    /// declared host rows (derived from each pkg's source), partitioned
+    /// by registration scope (the snapshot `HostRegistry::install_host_pkg`
+    /// checks against). The read a host that installs per scope (a
+    /// blanket-install lane building a fresh registry per run) answers
+    /// to; [`Bundle::expected_host_fns`] is its flat twin.
     pub fn host_pkg_ctx(&self) -> rut_vm::interp::HostPkgContext {
         let inners: Vec<Mounted> = self.pkgs.iter().map(|p| p.inner.clone()).collect();
         crate::run::host_pkg_ctx(&inners)
@@ -198,13 +198,6 @@ impl Bundle {
             pkg_name: self.pkg_name.clone(),
         }
     }
-
-    /// `true` for a host program — its root is a declaration surface
-    /// the embedding Rust binds, never a program (the run lane's door
-    /// refuses it; an embedder may still mount the rows).
-    pub fn is_host(&self) -> bool {
-        self.manifest.pkg_type == PkgType::Host
-    }
 }
 
 /// The compose lane — reached ONLY through [`Bundle::builder()`].
@@ -217,13 +210,12 @@ pub struct BundleBuilder {
 }
 
 impl BundleBuilder {
-    /// The ROOT module — `name` is the root. A source body in `mode`
-    /// (`Mode::Impl` for a lib body, `Mode::Decl` for a `.d.rut`
-    /// surface); its manifest starts empty
-    /// ([`BundleBuilder::manifest`] stamps the dep tables). The
-    /// builder's head: the chain starts here.
-    pub fn module(name: &str, src: &str, mode: Mode) -> BundleBuilder {
-        let pkg = PkgBuilder::new(name, src, mode).build();
+    /// The ROOT module — `name` is the root, `src` its module text
+    /// (any `host fn` rows it declares ride beside ordinary source);
+    /// its manifest starts empty ([`BundleBuilder::manifest`] stamps
+    /// the dep tables). The builder's head: the chain starts here.
+    pub fn module(name: &str, src: &str) -> BundleBuilder {
+        let pkg = PkgBuilder::new(name, src).build();
         BundleBuilder {
             pkg_name: Some(name.to_string()),
             pkgs: vec![pkg],
@@ -319,27 +311,9 @@ pub struct Pkg {
 
 impl Pkg {
     /// The compose lane's entry — the standard builder door: the pkg's
-    /// name, its root module's text, the module's kind.
-    pub fn builder(name: &str, src: &str, mode: Mode) -> PkgBuilder {
-        PkgBuilder::new(name, src, mode)
-    }
-
-    /// A host surface pkg — the `.d.rut` compose door: `src` lowers to
-    /// host rows (the embedding Rust binds the bodies at run time),
-    /// `children` rides the mounted mod tree, `origin` names the
-    /// declaring file in the refusals. `Err` is the lowering's loud
-    /// half (the surface does not parse, a non-crossing signature, a
-    /// declared child with no mounted module); `.manifest(..)` and
-    /// `.build()` compose the rest of the pkg from here.
-    pub fn host_surface(
-        name: &str,
-        src: &str,
-        origin: &str,
-        children: BTreeMap<String, rut_compiler::ModSource>,
-    ) -> Result<PkgBuilder, String> {
-        let mut inner = rut_compiler::decl::lower_decl_module(src, &children, origin)?;
-        inner.spec = name.to_string();
-        Ok(PkgBuilder { inner })
+    /// name and its root module's text.
+    pub fn builder(name: &str, src: &str) -> PkgBuilder {
+        PkgBuilder::new(name, src)
     }
 
     /// The walk-facing constructor — every loaded pkg (the mount
@@ -353,28 +327,10 @@ impl Pkg {
         &self.inner.spec
     }
 
-    /// the module's kind: `Mode::Decl` for a `.d.rut` surface (a host
-    /// body or the surface-only dev state), `Mode::Impl` otherwise
-    pub fn mode(&self) -> Mode {
-        match &self.inner.body {
-            MountedBody::Source { is_decl, .. } => {
-                if *is_decl {
-                    Mode::Decl
-                } else {
-                    Mode::Impl
-                }
-            }
-            MountedBody::Host { .. } => Mode::Decl,
-        }
-    }
-
-    /// the body's source text — a source body's `.rut`, a host body's
-    /// root surface
+    /// the root module's source text (its declared `host fn` rows ride
+    /// beside ordinary source)
     pub fn src(&self) -> &str {
-        match &self.inner.body {
-            MountedBody::Source { text, .. } => text,
-            MountedBody::Host { root_surface, .. } => root_surface.as_deref().unwrap_or(""),
-        }
+        &self.inner.body
     }
 
     /// the mounted mod tree's children, keyed by mod path
@@ -397,14 +353,11 @@ pub struct PkgBuilder {
 }
 
 impl PkgBuilder {
-    fn new(name: &str, src: &str, mode: Mode) -> PkgBuilder {
+    fn new(name: &str, src: &str) -> PkgBuilder {
         PkgBuilder {
             inner: Mounted {
                 spec: name.to_string(),
-                body: MountedBody::Source {
-                    text: src.to_string(),
-                    is_decl: mode == Mode::Decl,
-                },
+                body: src.to_string(),
                 manifest: crate::bundle::Manifest::lib(name, &[]),
                 ..Default::default()
             },
@@ -442,9 +395,8 @@ impl Pkg {
     }
     /// The same pkg under another name — the rename door for lanes
     /// that mount content-keyed groups under the bare name-half (the
-    /// name the host-row scopes spell). The BODY rides untouched (a
-    /// host surface stays a host surface — a rebuild would drop the
-    /// lowered rows).
+    /// name the host-row scopes spell). The SOURCE rides untouched (a
+    /// rebuild would re-derive nothing — the text is the truth).
     pub fn named(self, name: &str) -> Pkg {
         let mut inner = self.inner;
         inner.spec = name.to_string();

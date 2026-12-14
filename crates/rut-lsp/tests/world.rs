@@ -118,7 +118,7 @@ fn a_closed_file_keeps_its_last_buffer_text() {
 
 both_uri_shapes! {
 #[test]
-fn body_over_decl_applies_to_unstamped_surfaces_too() {
+fn a_stale_twin_answers_both_rows_in_both_mount_shapes() {
     let surface = "pub host fn make() -> i32;\n";
     let body = "pub fn make() -> i32 { return 1; }\n";
     let src = "use pkg::{ make };\noffer fn main() -> nil {\n    let x = make();\n}\n";
@@ -127,17 +127,17 @@ fn body_over_decl_applies_to_unstamped_surfaces_too() {
     s.index_file_as("file:///deps/pkg/pkg.d.rut", surface, Some("pkg"));
     s.index_file_as("file:///deps/pkg/mod.rut", body, Some("pkg"));
     let hits = s.def_in(uri, src, "{ make }", 1, 2);
-    // the `.d.rut` surface carries its Decl mode — the body answers, once
-    assert_eq!(hits.len(), 1, "{hits:?}");
-    assert_eq!(hits[0]["uri"], "file:///deps/pkg/mod.rut");
-    assert_eq!(pos_pair(&hits[0]["range"]["start"]), (0, 7));
+    // no preference between the twins — both rows answer
+    assert_eq!(hits.len(), 2, "{hits:?}");
+    assert_eq!(pos_pair(&hits[0]["range"]["start"]), (0, 12));
+    assert_eq!(pos_pair(&hits[1]["range"]["start"]), (0, 7));
     let mut s = S::boot();
     s.index_mod_at("file:///deps/pkg/pkg.d.rut", "pkg", "", surface);
     s.index_mod_at("file:///deps/pkg/mod.rut", "pkg", "", body);
     let hits = s.def_in(uri, src, "{ make }", 1, 2);
-    assert_eq!(hits.len(), 1, "{hits:?}"); // stays (both shapes): the stamped law
-    assert_eq!(hits[0]["uri"], "file:///deps/pkg/mod.rut");
-    assert_eq!(pos_pair(&hits[0]["range"]["start"]), (0, 7));
+    assert_eq!(hits.len(), 2, "{hits:?}"); // stays (both shapes)
+    assert_eq!(pos_pair(&hits[0]["range"]["start"]), (0, 12));
+    assert_eq!(pos_pair(&hits[1]["range"]["start"]), (0, 7));
 }
 }
 

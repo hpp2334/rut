@@ -3,19 +3,16 @@
 //! (text/bytes in, values out): the hosts move the bytes, this module
 //! reads them — one engine, no JS-side rut parsing.
 //!
-//! Two entries:
 //! - [`dep_table`] parses one manifest into a [`DepTable`]: the
-//!   module's own identity (`name`, entry sources with the mode each
-//!   indexes in) plus its dep rows (`deps`, `dev-deps`), each a `path`
-//!   directory or a `url` source zip mounted from the dep store's
-//!   `unpack/` tree. The pin is NOT the manifest's business —
-//!   [`lock_pins`] reads `rut.lock` (the walk root's ledger) and
-//!   [`dep_table_pinned`] stamps its rows onto the url rows.
-//! - [`mount_file`] mounts one dep source file under its stamp (the
-//!   module NAMED, the mod path spelled); the surface `pub const` rows
-//!   of a current tree ride the ordinary ModuleConst path; the
-//!   qualified forms ride the dep's own `mod` tree: `use calc::{
-//!   math }` + `math::PI`).
+//!   module's own identity (`name`) plus its dep rows (`deps`,
+//!   `dev-deps`), each a `path` directory or a `url` source zip
+//!   mounted from the dep store's `unpack/` tree. The pin is NOT the
+//!   manifest's business — [`lock_pins`] reads `rut.lock` (the walk
+//!   root's ledger) and [`dep_table_pinned`] stamps its rows onto the
+//!   url rows. There is no `entries` row and no `host` flag: the
+//!   package's root module is `src/mod.rut` (the convention every
+//!   lane reads), and host rows are ordinary declarations beside
+//!   ordinary source.
 //!
 //! (The archive unpack lane is GONE from this crate: production mounts
 //! the store trees pre-unpacked — `rut install` lays the `unpack/`
@@ -26,19 +23,6 @@
 
 use rut_driver::bundle::manifest::parse_manifest;
 use rut_driver::bundle::Manifest;
-
-use crate::doc::Mode;
-
-use crate::world::{File, Stamp};
-
-/// One entry source a dep indexes: the manifest-relative file path and
-/// the mode it parses in (`entry.type` → Decl, the `mod.rut` root →
-/// Impl).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct EntrySource {
-    pub path: String,
-    pub mode: Mode,
-}
 
 /// Where a dep row's bytes live: a directory beside the manifest, or a
 /// remote source zip pinned by its sha256 (the pin lock-sourced —
@@ -64,15 +48,6 @@ pub struct DepRow {
 pub struct DepTable {
     /// the manifest's `name` — what a `use` path spells
     pub name: Option<String>,
-    /// the entry sources, in indexing order: the decl surface first
-    /// (`entry.type`, Decl mode — or the default root `mod.d.rut` when
-    /// a host pkg spells none), then the body — the root module
-    /// `mod.rut` (Impl mode; the convention, not a key).
-    pub entries: Vec<EntrySource>,
-    /// `type = "host"` — the entry surface is a pure `.d.rut` and its
-    /// `mod` tree mounts the Decl flavor (`NAME/mod.d.rut` children,
-    /// Decl mode) instead of a lib body's `mod.rut` tree
-    pub host: bool,
     /// `deps` — transitively mounted
     pub deps: Vec<DepRow>,
     /// `dev-deps` — mounted only for the pkg's own build/tests
@@ -154,37 +129,6 @@ fn stamp_pins(
 }
 
 fn dep_table_of(m: Manifest) -> Result<DepTable, String> {
-    let mut entries = Vec::new();
-    // the decl surface indexes in Decl mode; the body in Impl mode —
-    // the same split the filename convention (`crate::doc::mode_of`)
-    // speaks for every document. On a host pkg with no spelled
-    // surface, `src/mod.d.rut` under the shell IS the root (the
-    // loader's default-root discovery mirrored) — an unreadable row
-    // simply indexes nothing.
-    match &m.entry.type_path {
-        Some(ty) => entries.push(EntrySource {
-            path: rut_driver::bundle::src_rel(ty),
-            mode: Mode::Decl,
-        }),
-        None if m.pkg_type == rut_driver::bundle::PkgType::Host => {
-            entries.push(EntrySource {
-                path: rut_driver::bundle::DECL_ROOT_MODULE.to_string(),
-                mode: Mode::Decl,
-            });
-        }
-        None => {}
-    }
-    // the body is the ROOT MODULE — `src/mod.rut`, the convention every
-    // lane reads. A surface-only dev state (or a host pkg) names no
-    // body: a Lib pkg with an entry.type spelled has its root probed by
-    // the callers, and an unreadable row simply indexes nothing (what
-    // exists is what mounts).
-    if m.pkg_type == rut_driver::bundle::PkgType::Lib {
-        entries.push(EntrySource {
-            path: rut_driver::bundle::ROOT_MODULE.to_string(),
-            mode: Mode::Impl,
-        });
-    }
     let rows =
         |table: &std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>| {
             table
@@ -194,26 +138,9 @@ fn dep_table_of(m: Manifest) -> Result<DepTable, String> {
         };
     Ok(DepTable {
         name: m.name,
-        entries,
-        host: m.pkg_type == rut_driver::bundle::PkgType::Host,
         deps: rows(&m.deps),
         dev_deps: rows(&m.dev_deps),
     })
-}
-
-/// Mount one dep source file — the flat shape (`mod_path` `None`,
-/// today's single-file packages) or one file module of a mod-carrying
-/// pkg (`Some(path)`, `""` = the pkg root's `mod.rut`): the ordinary
-/// parse over `src`, the mount — origin, module name, mod path, parse
-/// mode — riding ONE [`Stamp`] built up front. The surface `pub const`
-/// rows ride the ordinary ModuleConst path; the module-qualified forms
-/// ride the dep's own `mod` tree.
-pub fn mount_file(name: &str, uri: &str, mod_path: Option<&str>, src: String) -> File {
-    // `mode_of(uri)` spells the filename convention (every caller
-    // already derived it that way). `src` BY VALUE: it moves into the
-    // doc (a fresh walk read moves for free, a borrowed text clones to
-    // move)
-    File::from_src(Stamp::dep(name, uri, mod_path), src)
 }
 
 // (the minted manifest-const rows are gone — the retired `consts`

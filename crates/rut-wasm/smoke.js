@@ -57,7 +57,7 @@ fn describe(f: Flavor) -> str {
 }
 
 offer fn main() {
-    let log = Logger("case");
+    let log = Logger::new("case");
     let name = "rut";
     let n = 41 + 1;
     log.info(f"hi {name}! n={n} tab:\\t");
@@ -98,22 +98,23 @@ ${pad}    return b_big();
 }
 offer fn main() -> nil {
     let r = a_big();
-    let log = Logger("trace");
+    let log = Logger::new("trace");
     log.info(r);
 }
 `;
   const env = compileAndRun(src, 1000000n, 4n * 1024n * 1024n);
   if (env.trap !== null) throw new Error("wasm trace lane trapped: " + env.trap);
-  // Lines are relative to the SPLICED compilation unit: the host
-  // surface (ink_host) rides above the user source, and every call
-  // site's column is the callee ident, exactly like the host-lane
-  // pins. The frame walk and format are IDENTICAL to wasm32's host
-  // twin; the unit's file name and line offset are pinned byte-exact.
+  // Lines are the user source's own lines (the std closure compiles as
+  // its own units — nothing rides above the program text), and every
+  // call site's column is the callee ident, exactly like the driver's
+  // pins. The frame walk and format are IDENTICAL to the native twin;
+  // the unit's file name and line offset are pinned byte-exact. The
+  // file label is the linked program's name — the root unit, `main`.
   const expected = [
-    "at c_big (ink_host:29:13)",  // the capture site: col 13 (the two use lines ride above)
-    "at b_big (ink_host:59:12)",  // the call that pushed the c_big frame
-    "at a_big (ink_host:87:12)",
-    "at main (ink_host:90:13)",
+    "at c_big (main:29:13)",  // the capture site: col 13 (the two use lines ride above)
+    "at b_big (main:59:12)",  // the call that pushed the c_big frame
+    "at a_big (main:87:12)",
+    "at main (main:90:13)",
   ];
   const got = env.output.length === 1 ? env.output[0].split("\n") : env.output;
   if (JSON.stringify(got) !== JSON.stringify(expected)) {

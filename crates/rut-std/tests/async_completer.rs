@@ -11,7 +11,6 @@
 
 use std::rc::Rc;
 
-use rut_driver::Mode;
 use rut_vm::interp::{HostRegistry, Limits, Vm};
 
 /// Compile `src` against the walked `futures` package, install the
@@ -25,7 +24,7 @@ fn run_main(src: &str) -> Result<(), String> {
         .cloned()
         .fold(rut_driver::Bundle::builder().root("app"), |b, p| b.pkg(p))
         .pkg(
-            rut_driver::Pkg::builder("app", src, Mode::Impl)
+            rut_driver::Pkg::builder("app", src)
                 .manifest(rut_driver::Manifest::lib("app", &["futures"]))
                 .build(),
         )
@@ -43,7 +42,7 @@ fn run_main(src: &str) -> Result<(), String> {
     let prog = compiled.graph.program.expect("linked program");
     let flat = rut_compiler::link::flatten(prog);
     let mut hosts = HostRegistry::new();
-    hosts.install_host_pkg(&ctx, rut_std::async_host::pkg());
+    hosts.install_host_pkg(&ctx, rut_std::futures::pkg());
     hosts.verify_against(&expected);
     let limits = Limits {
         fuel: Some(2_000_000),

@@ -72,10 +72,9 @@ pub fn lex_canonical(
 }
 
 /// The test door: lex `src` into ad-hoc tokens (normalized
-/// internally). One door, no mode dial — a `.d.rut` surface parses
-/// the same token vocabulary as `.rut` source (every word an
-/// identifier token; the keyword tables are the parser's,
-/// mode-independent).
+/// internally). One door, one token vocabulary for every file —
+/// every word an identifier token; the keyword tables are the
+/// parser's.
 pub fn lex(src: &str) -> (Vec<Token>, Vec<Diag>) {
     let (toks, diags, _) = lex_collect(src, false);
     (toks, diags)

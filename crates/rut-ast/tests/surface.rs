@@ -1,17 +1,17 @@
-//! The surface grammar: `.d.rut` declares the host functions/structs
-//! the runtime binds (`host fn string_len(s: str) -> i32;`,
-//! `pub host struct Location { .. }`), and `intrinsic primitive <boot>
+//! The host-row grammar in the one mode: any module may declare the
+//! rows the runtime binds beside ordinary source (`pub host fn
+//! string_len(s: str) -> i32;`), and `intrinsic primitive <boot>
 //! { .. }` is the ambient boot vocabulary — a TOP-LEVEL item, ambient
 //! by kind, taking no visibility and no modifiers. A bodyless `pub fn`
-//! is builtin's compiler-lowered intrinsic surface: legal in an
-//! implementation file as well as a declaration file.
+//! is builtin's compiler-lowered intrinsic surface: legal spelling in
+//! every file (the checker gates the plain fn).
 //! `builtin`/`prelude` are gone.
 
 mod common;
 
 use common::parse;
-use rut_ast::parser::Mode;
-use rut_ast::{AstPrinter, FieldRef, ItemRef, Linkage, Vis};
+
+use rut_ast::{AstPrinter, ItemRef, Linkage, Vis};
 
 const FN_SURFACE: &str = "\
 // the string natives, declared where the host binds them
@@ -21,14 +21,14 @@ pub host fn string_slice(s: str, from: i32, to: i32) -> str;
 
 #[test]
 fn host_fn_parses() {
-    let (doc, diags) = parse(FN_SURFACE, Mode::Decl);
+    let (doc, diags) = parse(FN_SURFACE);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
     assert_eq!(items.len(), 2);
     // ONE NODE PER KIND: the crossing `host fn` row IS an FnNode —
     // linkage rides the modifier chain, the body stays `None` (the
-    // parse mode gated it)
+    // row's body the embedder binds)
     let ItemRef::Fn(h) = items[0] else {
         panic!("expected a Fn item, got {:?}", items[0]);
     };
@@ -51,7 +51,7 @@ fn surface_modifiers_are_spanned_nodes_and_the_span_starts_at_the_first() {
     // token and every modifier rides the node as a spanned child in
     // source order.
     let src = "pub host async fn fetch(u: str) -> bytes;\n";
-    let (doc, diags) = parse(src, Mode::Decl);
+    let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
@@ -80,17 +80,16 @@ fn surface_modifiers_are_spanned_nodes_and_the_span_starts_at_the_first() {
 }
 
 #[test]
-fn mod_decls_parse_in_decl_files() {
-    // the host surface tree's edges: `pub? mod NAME;` parses in a
-    // `.d.rut` (Mode::Decl) exactly as in a body file — the vis rides
-    // the declaring edge (`pub mod net;` is the cross-package shape
-    // the tree law reads), and the rows around it keep parsing
+fn mod_decls_parse_beside_host_rows() {
+    // the module tree's edges: `pub? mod NAME;` parses beside the
+    // host rows in any file — the vis rides the declaring edge
+    // (`pub mod net;` is the cross-package shape the tree law reads)
     let src = "\
 pub mod net;
 mod helper;
 pub host fn legacy_ping() -> bool;
 ";
-    let (doc, diags) = parse(src, Mode::Decl);
+    let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
@@ -117,145 +116,35 @@ pub host fn legacy_ping() -> bool;
     assert_eq!(ast.name(d.name.ident), "legacy_ping");
 }
 
-const HOST_CLASS: &str =
-    "pub host struct Location {\n    file: str,\n    line: i32,\n    col: i32,\n}\n";
-
-#[test]
-fn host_struct_parses() {
-    let (doc, diags) = parse(HOST_CLASS, Mode::Decl);
-    let ast = doc.ast();
-    assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
-    let items = ast.root().items(ast);
-    assert_eq!(items.len(), 1);
-    // ONE NODE PER KIND: the `host struct` row IS a StructNode — the
-    // linkage rides the modifier chain
-    let ItemRef::Struct(h) = items[0] else {
-        panic!("expected a Struct item, got {:?}", items[0]);
-    };
-    let d = h.get(ast);
-    assert_eq!(ast.name(d.name.ident), "Location");
-    assert_eq!(d.fields.len(), 3);
-    assert!(d.methods.is_empty(), "a host struct carries fields only");
-    assert_eq!(d.linkage(), Linkage::Host);
-}
-
-#[test]
-fn host_struct_members_are_fields_only() {
-    // methods and initializers are rejected: the shape is the whole
-    // surface, the host constructs the record
-    let (_, diags) = parse("host struct L { fn f(self) -> i32; }", Mode::Decl);
-    assert!(
-        diags.iter().any(|d| d.msg.contains("fields only")),
-        "a method must be diagnosed: {diags:?}"
-    );
-    let (_, diags) = parse("host struct L { x: i32 = 0, }", Mode::Decl);
-    assert!(
-        diags.iter().any(|d| d.msg.contains("no initializers")),
-        "an initializer must be diagnosed: {diags:?}"
-    );
-}
-
-#[test]
-fn host_struct_const_field_is_diagnosed() {
-    // the host constructs the record — a const field (a declared
-    // initializer as the one writer) is not declarable there; the word
-    // joins the existing no-modifiers refusal
-    let (_, diags) = parse("host struct L { const x: i32; }", Mode::Decl);
-    assert!(
-        diags
-            .iter()
-            .any(|d| d.msg.contains("host struct fields carry no modifiers")
-                && d.msg.contains("`const`")),
-        "a host-struct `const` field must diagnose: {diags:?}"
-    );
-}
-
-#[test]
-fn decl_mode_struct_const_field_rides() {
-    // Decl bodies parse through the same struct arm — `const` rides
-    // legal (no initializer there anyway: the mode diagnoses it apart)
-    let (doc, diags) = parse("pub struct Pair {\n    pub const step: i32;\n}", Mode::Decl);
-    let ast = doc.ast();
-    assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
-    let items = ast.root().items(ast);
-    let ItemRef::Struct(h) = items[0] else {
-        panic!("expected the struct, got {:?}", items[0]);
-    };
-    let FieldRef::Field(fh) = h.get(ast).fields[0] else {
-        panic!("a field, got {:?}", h.get(ast).fields[0]);
-    };
-    assert!(fh.get(ast).is_const());
-}
-
-#[test]
-fn decl_mode_struct_fields_carry_no_initializers() {
-    // the mode gates the body: a declaration file — which computes
-    // nothing — diagnoses the initializer; the parse stays in sync
-    // (the node carries the field, the panel carries the diag)
-    let (doc, diags) = parse(
-        "pub struct Pair {\n    pub fst: i32 = 0;\n    pub snd: i32;\n}",
-        Mode::Decl,
-    );
-    assert!(
-        diags
-            .iter()
-            .any(|d| d.msg.contains("no initializers") && d.msg.contains("computes nothing")),
-        "a Decl-mode initializer must diagnose: {diags:?}"
-    );
-    // the parse stays in sync: both fields ride the struct
-    let ast = doc.ast();
-    let items = ast.root().items(ast);
-    let ItemRef::Struct(h) = items[0] else {
-        panic!("expected the struct, got {:?}", items[0]);
-    };
-    assert_eq!(h.get(ast).fields.len(), 2);
-
-    // the same initializer is FINE in an implementation file
-    let (_, diags) = parse(
-        "pub struct Pair {\n    pub fst: i32 = 0;\n    pub snd: i32;\n}",
-        Mode::Impl,
-    );
-    assert!(
-        diags.is_empty(),
-        "an Impl-mode struct initializer is ordinary: {diags:?}"
-    );
-}
-
 #[test]
 fn the_modifier_chain_carries_the_linkage() {
     // the node accessors derive OFF the chain: `linkage()` answers the
-    // spelled crossing row; `vis()` stays the SPELLED view — the vis
-    // LAW (linkage Host ⇒ `Vis::Pub`) is the consumer views' one
-    // accessor branch, never a second node shape
-    let (doc, diags) = parse(
-        "host struct C { x: i32; }\npub struct D { pub x: i32; }\n",
-        Mode::Decl,
-    );
+    // spelled crossing row; `vis()` stays the SPELLED view — the row
+    // keeps exactly the vis it spells
+    let (doc, diags) = parse("host fn c() -> i32;\npub fn d() -> i32 { 0 }\n");
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
     let row = |i: usize| -> (Linkage, Vis) {
-        let ItemRef::Struct(h) = items[i] else {
-            panic!("expected a struct decl at {i}, got {:?}", items[i]);
+        let ItemRef::Fn(h) = items[i] else {
+            panic!("expected a fn decl at {i}, got {:?}", items[i]);
         };
-        let s = h.get(ast);
-        (s.linkage(), s.vis())
+        let f = h.get(ast);
+        (f.linkage(), f.vis())
     };
     assert_eq!(
         row(0),
         (Linkage::Host, Vis::Self_),
-        "`host struct`: the host row, spelled vis"
+        "the host row keeps its spelled vis"
     );
     assert_eq!(
         row(1),
         (Linkage::Plain, Vis::Pub),
-        "a plain struct: Plain linkage, spelled pub"
+        "a plain fn: Plain linkage, spelled pub"
     );
 
-    // a source struct has no linkage word — Plain in an implementation
-    // file (a struct in a declaration file is the declaration-file type
-    // row now)
-    let (doc, diags) = parse("struct E { }\npub struct F { }\n", Mode::Impl);
+    // a source struct has no linkage word — Plain
+    let (doc, diags) = parse("struct E { }\npub struct F { }\n");
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
@@ -290,7 +179,7 @@ intrinsic primitive f64 {
 
 #[test]
 fn primitive_parses_as_a_top_level_item() {
-    let (doc, diags) = parse(PRIMITIVES, Mode::Impl);
+    let (doc, diags) = parse(PRIMITIVES);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
@@ -339,7 +228,7 @@ fn primitive_parses_as_a_top_level_item() {
 fn a_zero_member_primitive_parses() {
     // an empty body stays legal grammar (bool/nil declare no members
     // in builtin)
-    let (doc, diags) = parse("intrinsic primitive f64 { }\n", Mode::Impl);
+    let (doc, diags) = parse("intrinsic primitive f64 { }\n");
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
@@ -351,10 +240,7 @@ fn a_zero_member_primitive_parses() {
 
 #[test]
 fn primitive_records_its_generics() {
-    let (doc, diags) = parse(
-        "intrinsic primitive map<K, V> { fn len(self) -> i32; }",
-        Mode::Impl,
-    );
+    let (doc, diags) = parse("intrinsic primitive map<K, V> { fn len(self) -> i32; }");
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let ast = doc.ast();
     let items = ast.root().items(ast);
@@ -367,10 +253,7 @@ fn primitive_records_its_generics() {
 
 #[test]
 fn primitive_generics_take_no_bounds() {
-    let (_, diags) = parse(
-        "intrinsic primitive map<K requires i32, V> { fn len(self) -> i32; }",
-        Mode::Impl,
-    );
+    let (_, diags) = parse("intrinsic primitive map<K requires i32, V> { fn len(self) -> i32; }");
     assert!(
         diags
             .iter()
@@ -382,7 +265,7 @@ fn primitive_generics_take_no_bounds() {
 #[test]
 fn primitive_takes_no_visibility_and_no_modifiers() {
     // `pub primitive` is the ordinary pub error, not a surface row
-    let (_, diags) = parse("pub primitive str { fn len(self) -> i32; }", Mode::Impl);
+    let (_, diags) = parse("pub primitive str { fn len(self) -> i32; }");
     assert!(
         diags.iter().any(|d| d
             .msg
@@ -390,7 +273,7 @@ fn primitive_takes_no_visibility_and_no_modifiers() {
         "`pub primitive` draws the ordinary pub error: {diags:?}"
     );
     // `async primitive` — `async` only combines with `fn`
-    let (_, diags) = parse("async primitive str { fn len(self) -> i32; }", Mode::Impl);
+    let (_, diags) = parse("async primitive str { fn len(self) -> i32; }");
     assert!(
         diags
             .iter()
@@ -421,7 +304,7 @@ fn prelude_and_builtin_are_the_ordinary_unknown_declaration_errors() {
             "`pub` must precede a declaration, found `builtin`",
         ),
     ] {
-        let (_, diags) = parse(src, Mode::Decl);
+        let (_, diags) = parse(src);
         assert!(
             diags.iter().any(|d| d.msg.contains(want)),
             "expected `{want}` for `{src}`: {diags:?}"
@@ -432,16 +315,13 @@ fn prelude_and_builtin_are_the_ordinary_unknown_declaration_errors() {
 #[test]
 fn prelude_is_contextual() {
     // `prelude` is a legal identifier in expression position
-    let (_, diags) = parse(
-        "fn f() -> i32 { let prelude = 3; return prelude; }",
-        Mode::Impl,
-    );
+    let (_, diags) = parse("fn f() -> i32 { let prelude = 3; return prelude; }");
     assert!(
         diags.is_empty(),
         "`prelude` must stay a legal identifier: {diags:?}"
     );
     // ...and `prelude fn` is NOT a declaration form
-    let (_, diags) = parse("prelude fn f() -> i32 { return 0; }", Mode::Impl);
+    let (_, diags) = parse("prelude fn f() -> i32 { return 0; }");
     assert!(
         diags
             .iter()
@@ -464,7 +344,7 @@ pub intrinsic struct StackTrace {
 
 #[test]
 fn intrinsic_surface_parses_and_derives_linkage() {
-    let (doc, diags) = parse(INTRINSIC_SURFACE, Mode::Impl);
+    let (doc, diags) = parse(INTRINSIC_SURFACE);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
@@ -515,9 +395,10 @@ fn intrinsic_surface_parses_and_derives_linkage() {
 }
 
 #[test]
-fn intrinsic_does_not_force_pub() {
-    // unlike `host`, the intrinsic linkage keeps the private dial
-    let (doc, diags) = parse("intrinsic fn helper() -> nil;\n", Mode::Impl);
+fn intrinsic_keeps_the_private_dial() {
+    // the intrinsic linkage is not a visibility: the unannotated row
+    // stays module-private
+    let (doc, diags) = parse("intrinsic fn helper() -> nil;\n");
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let ItemRef::Fn(h) = ast.root().items(ast)[0] else {
@@ -526,12 +407,11 @@ fn intrinsic_does_not_force_pub() {
     let f = h.get(ast);
     assert_eq!(f.linkage(), Linkage::Intrinsic);
     assert_eq!(f.vis(), Vis::Self_, "unannotated stays module-private");
-    assert!(!f.linkage().forces_pub());
 }
 
 #[test]
 fn bare_primitive_names_the_intrinsic_spelling() {
-    let (_, diags) = parse("primitive str { fn len(self) -> i32; }", Mode::Impl);
+    let (_, diags) = parse("primitive str { fn len(self) -> i32; }");
     assert!(
         diags
             .iter()
@@ -542,7 +422,7 @@ fn bare_primitive_names_the_intrinsic_spelling() {
 
 #[test]
 fn intrinsic_struct_refuses_fields_and_member_bodies() {
-    let (doc, diags) = parse("intrinsic struct Future<T> { hidden: opaque; }", Mode::Impl);
+    let (doc, diags) = parse("intrinsic struct Future<T> { hidden: opaque; }");
     let ast = doc.ast();
     assert!(
         diags
@@ -560,10 +440,7 @@ fn intrinsic_struct_refuses_fields_and_member_bodies() {
     assert!(s.fields[0].is_error(), "the refused field is a fence");
     assert!(s.fields[0].as_field().is_none());
 
-    let (doc, diags) = parse(
-        "intrinsic struct S { pub fn f(self) -> i32 { return 0; } }",
-        Mode::Impl,
-    );
+    let (doc, diags) = parse("intrinsic struct S { pub fn f(self) -> i32 { return 0; } }");
     assert!(
         diags
             .iter()
@@ -588,7 +465,7 @@ fn intrinsic_member_body_with_statements_does_not_strand_the_struct() {
     // the refused body is swallowed whole — a statement `;` must not
     // strand the member's `}` and hoist the next member to module scope
     let src = "intrinsic struct S {\n    fn a(self) -> i32 { let x = 1; return x; }\n    fn b(self) -> bool;\n}\n";
-    let (doc, diags) = parse(src, Mode::Impl);
+    let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert!(
         diags
@@ -621,7 +498,7 @@ fn intrinsic_member_body_with_statements_does_not_strand_the_struct() {
 fn intrinsic_struct_field_skip_is_one_diag_and_one_fence() {
     // a comma inside a generic type belongs to the type, not the member
     // list — one `declare no fields` diag and one recovery hole
-    let (doc, diags) = parse("intrinsic struct S { x: map<str, i32>; }", Mode::Impl);
+    let (doc, diags) = parse("intrinsic struct S { x: map<str, i32>; }");
     assert_eq!(
         diags
             .iter()
@@ -648,7 +525,7 @@ fn intrinsic_primitive_takes_no_visibility_or_modifiers() {
         "pub intrinsic primitive str { fn len(self) -> i32; }",
         "pub(super) intrinsic primitive str { }",
     ] {
-        let (_, diags) = parse(src, Mode::Impl);
+        let (_, diags) = parse(src);
         assert!(
             diags.iter().any(|d| d
                 .msg
@@ -657,10 +534,7 @@ fn intrinsic_primitive_takes_no_visibility_or_modifiers() {
         );
     }
     // the one legal spelling stays clean
-    let (_, diags) = parse(
-        "intrinsic primitive str { fn len(self) -> i32; }",
-        Mode::Impl,
-    );
+    let (_, diags) = parse("intrinsic primitive str { fn len(self) -> i32; }");
     assert!(
         diags.is_empty(),
         "the intrinsic spelling is clean: {diags:?}"
@@ -669,7 +543,7 @@ fn intrinsic_primitive_takes_no_visibility_or_modifiers() {
 
 #[test]
 fn intrinsic_fn_refuses_generics() {
-    let (_, diags) = parse("intrinsic fn own<T>(x: T) -> T;", Mode::Impl);
+    let (_, diags) = parse("intrinsic fn own<T>(x: T) -> T;");
     assert!(
         diags.iter().any(|d| d
             .msg
@@ -679,27 +553,8 @@ fn intrinsic_fn_refuses_generics() {
 }
 
 #[test]
-fn intrinsic_is_refused_in_a_declaration_file() {
-    // `intrinsic` is the engine package's linkage — a `.d.rut`
-    // declares the embedder's rows with `host`
-    for src in [
-        "pub intrinsic fn panic(msg: str) -> nil;",
-        "intrinsic primitive str { fn len(self) -> i32; }",
-        "pub intrinsic struct StackTrace { pub fn len(self) -> i32; }",
-    ] {
-        let (_, diags) = parse(src, Mode::Decl);
-        assert!(
-            diags.iter().any(|d| d.msg.contains(
-                "`intrinsic` is the engine package's linkage; a declaration file spells `host`"
-            )),
-            "`{src}` must be refused in a .d.rut: {diags:?}"
-        );
-    }
-}
-
-#[test]
 fn intrinsic_dump_carries_the_linkage() {
-    let (doc, diags) = parse(INTRINSIC_SURFACE, Mode::Impl);
+    let (doc, diags) = parse(INTRINSIC_SURFACE);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let text = AstPrinter::text_of(ast, INTRINSIC_SURFACE);
@@ -716,45 +571,13 @@ fn intrinsic_dump_carries_the_linkage() {
     );
 }
 
-// ---- declaration structs (.d.rut) ----
+// ---- the bodiless fn ----
 
 #[test]
-fn struct_in_a_declaration_file_parses() {
-    let (doc, diags) = parse(
-        "pub struct Option<T> {\n    pub value: T;\n    fn some(v: T) -> Self;\n}\n",
-        Mode::Decl,
-    );
-    assert!(diags.is_empty(), "a declaration struct parses: {diags:?}");
-    let ast = doc.ast();
-    let items = ast.root().items(ast);
-    let ItemRef::Struct(h) = items[0] else {
-        panic!("expected a struct, got {:?}", items[0]);
-    };
-    let d = h.get(ast);
-    assert_eq!(d.fields.len(), 1);
-    assert_eq!(d.methods.len(), 1);
-}
-
-#[test]
-fn declaration_struct_refuses_bracket_markers() {
-    let (_, diags) = parse(
-        "struct Point {\n    pub x: i32;\n    [disposal] fn new(x: i32) -> Self;\n}\n",
-        Mode::Decl,
-    );
-    assert!(
-        diags
-            .iter()
-            .any(|d| d.msg.contains("carries no bracket markers")),
-        "a declaration-struct marker must diagnose: {diags:?}"
-    );
-}
-
-// ---- the bodiless fn (Decl + builtin's Impl intrinsic) ----
-
-#[test]
-fn bodiless_signatures_parse_clean_in_both_modes() {
-    // Decl mode: the fn signature is the legal spelling.
-    let (doc, diags) = parse("pub fn freeze(v: bytes) -> bytes;\n", Mode::Decl);
+fn bodiless_signatures_parse_clean() {
+    // the plain `;` signature: the legal spelling in every file (the
+    // checker gates the bodyless *plain* fn).
+    let (doc, diags) = parse("pub fn freeze(v: bytes) -> bytes;\n");
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
@@ -766,14 +589,13 @@ fn bodiless_signatures_parse_clean_in_both_modes() {
     // the bodiless spelling carries NO body (`Option::None`)
     assert!(
         f.body.is_none(),
-        "the Decl-mode signature is bodiless: {:?}",
+        "the `;` signature is bodiless: {:?}",
         f.body
     );
     assert!(f.closed, "the `;` closed the signature");
 
-    // Impl mode: a bodyless `pub fn` is builtin's compiler-lowered
-    // intrinsic surface (the checker restricts it to `builtin`).
-    let (doc, diags) = parse("pub fn panic(msg: str) -> nil;\n", Mode::Impl);
+    // and the builtin intrinsic shape — the same grammar
+    let (doc, diags) = parse("pub fn panic(msg: str) -> nil;\n");
     let ast = doc.ast();
     assert!(
         diags.is_empty(),
@@ -788,19 +610,7 @@ fn bodiless_signatures_parse_clean_in_both_modes() {
     assert!(f.closed, "the `;` closed the signature");
 }
 
-#[test]
-fn an_implementation_file_still_refuses_a_decl_body() {
-    // a braced body in a declaration file is implementation
-    let (_, diags) = parse("pub fn f() -> i32 { return 0; }", Mode::Decl);
-    assert!(
-        diags
-            .iter()
-            .any(|d| d.msg.contains("implementation in a declaration file")),
-        "a Decl-mode body must be diagnosed: {diags:?}"
-    );
-}
-
-// ---- host syntax, both modes ----
+// ---- host syntax ----
 
 #[test]
 fn host_fn_type_params_parse_and_value_signatures_stay_concrete() {
@@ -808,11 +618,8 @@ fn host_fn_type_params_parse_and_value_signatures_stay_concrete() {
     // lane: each crosses as its linked id, prepended to the argv) —
     // the parse is clean. A type parameter spelled in the VALUE
     // signature is the crossing refusal, and that gate is the row
-    // lowering's (decl.rs), not the parser's.
-    let (doc, diags) = parse(
-        "pub host fn downcast<T>(o: opaque) -> Option<T>;",
-        Mode::Decl,
-    );
+    // lowering's, not the parser's.
+    let (doc, diags) = parse("pub host fn downcast<T>(o: opaque) -> Option<T>;");
     assert!(
         diags.is_empty(),
         "a declared type parameter parses clean: {diags:?}"
@@ -825,7 +632,7 @@ fn host_fn_type_params_parse_and_value_signatures_stay_concrete() {
     assert_eq!(d.generics.len(), 1, "the type parameter rides the decl");
 }
 
-// ---- the host future lane (phase 4): `pub host async fn` ----
+// ---- the host future lane: `pub host async fn` ----
 
 const ASYNC_HOST_FN: &str = "\
 pub host async fn fetch(u: str) -> bytes;
@@ -834,7 +641,7 @@ pub host fn tick() -> i32;
 
 #[test]
 fn host_async_fn_parses() {
-    let (doc, diags) = parse(ASYNC_HOST_FN, Mode::Decl);
+    let (doc, diags) = parse(ASYNC_HOST_FN);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
@@ -862,7 +669,7 @@ fn host_async_fn_type_params_parse_like_its_sync_twin() {
     // compiler's own lane); a type parameter in the VALUE signature is
     // the crossing refusal — the row lowering's gate, not the
     // parser's
-    let (_, diags) = parse("pub host async fn fetch<T>(u: str) -> ?opaque;", Mode::Decl);
+    let (_, diags) = parse("pub host async fn fetch<T>(u: str) -> ?opaque;");
     assert!(
         diags.is_empty(),
         "a declared type parameter parses clean: {diags:?}"
@@ -870,16 +677,24 @@ fn host_async_fn_type_params_parse_like_its_sync_twin() {
 }
 
 #[test]
-fn host_async_fn_is_decl_only() {
-    // Mode-Impl misuse lands in the same diagnostic family as every
-    // other decl keyword
-    let (_, diags) = parse("pub host async fn fetch(u: str) -> bytes;", Mode::Impl);
+fn host_rows_parse_in_an_ordinary_body_file() {
+    // `host` is a legal modifier in every `.rut` file: the sync and
+    // async rows parse clean beside ordinary source
+    let (_, diags) = parse("pub host async fn fetch(u: str) -> bytes;");
     assert!(
-        diags
-            .iter()
-            .any(|d| d.msg.contains("belongs in a `.d.rut`")),
-        "impl mode must reject `host async fn`: {diags:?}"
+        diags.is_empty(),
+        "`host async fn` parses in an ordinary body file: {diags:?}"
     );
+    let (doc, diags) = parse("host fn string_len(s: str) -> i32;");
+    let ast = doc.ast();
+    assert!(
+        diags.is_empty(),
+        "`host fn` parses in an ordinary body file: {diags:?}"
+    );
+    let ItemRef::Fn(h) = ast.root().items(ast)[0] else {
+        panic!("expected a Fn item");
+    };
+    assert_eq!(h.get(ast).linkage(), Linkage::Host);
 }
 
 #[test]
@@ -890,7 +705,7 @@ fn host_async_fn_terminates_on_malformed() {
         "pub host async fn",
         "pub host async fn f(",
     ] {
-        let (_, diags) = parse(src, Mode::Decl);
+        let (_, diags) = parse(src);
         let _ = diags.len(); // termination is the contract
     }
 }
@@ -898,47 +713,31 @@ fn host_async_fn_terminates_on_malformed() {
 #[test]
 fn removed_forms_are_rejected() {
     // `host primitive` — the removed member-surface grammar
-    let (_, diags) = parse(
-        "pub host primitive string { fn len(self) -> i32; }",
-        Mode::Decl,
-    );
+    let (_, diags) = parse("pub host primitive string { fn len(self) -> i32; }");
     assert!(
         diags
             .iter()
-            .any(|d| d.msg.contains("expected `fn` or `struct` after `host`")),
+            .any(|d| d.msg.contains("expected `fn` after `host`")),
         "`host primitive` must be diagnosed: {diags:?}"
     );
-    // `host struct` is the host-linked record spelling; methods stay
-    // separate `host fn` rows, so a method inside the body diagnoses
-    let (_, diags) = parse(
-        "pub host struct Canvas { fn flush(self) -> nil; }",
-        Mode::Decl,
-    );
+    // `host struct` is not grammar — the host surface frame accepts
+    // `fn` and `async fn` only, so the ordinary miss answers
+    let (_, diags) = parse("pub host struct Canvas { fn flush(self) -> nil; }");
     assert!(
-        diags.iter().any(|d| d.msg.contains("fields only")),
-        "a host struct body is fields only: {diags:?}"
+        diags
+            .iter()
+            .any(|d| d.msg.contains("expected `fn` after `host`, found `struct`")),
+        "`host struct` must be diagnosed: {diags:?}"
     );
     // `extern` left the reserved table with its refusal arm: the word
     // is an ordinary identifier, so `pub extern fn` draws the ordinary
     // `pub` error
-    let (_, diags) = parse("pub extern fn string_encode(s: str) -> bytes;", Mode::Decl);
+    let (_, diags) = parse("pub extern fn string_encode(s: str) -> bytes;");
     assert!(
         diags.iter().any(|d| d
             .msg
             .contains("`pub` must precede a declaration, found `extern`")),
         "`pub extern` draws the ordinary pub error: {diags:?}"
-    );
-}
-
-#[test]
-fn host_fn_is_decl_only() {
-    // `host` belongs to `.d.rut`
-    let (_, diags) = parse("host fn string_len(s: str) -> i32;", Mode::Impl);
-    assert!(
-        diags
-            .iter()
-            .any(|d| d.msg.contains("belongs in a `.d.rut`")),
-        "impl mode must reject the surface keyword: {diags:?}"
     );
 }
 
@@ -959,25 +758,18 @@ fn host_fn_terminates_on_malformed() {
         "intrinsic primitive str {",
         "intrinsic primitive str { fn len(",
     ] {
-        let (_, diags) = parse(src, Mode::Impl);
+        let (_, diags) = parse(src);
         let _ = diags.len(); // termination is the contract
     }
 }
 
 /// The toolchain's surface files are conformance material: `rut/builtin`
-/// is ordinary SOURCE (Impl mode; a declaration file is gone), the host
-/// packages' declaration files parse in Decl mode, and the corpus
-/// parses clean like the examples do.
+/// is ordinary SOURCE, the host packages' `.d.rut` files are ordinary
+/// files whose rows parse as legal host rows, and the corpus parses
+/// clean like the examples do.
 #[test]
 fn std_surface_parses_clean() {
     let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../rut");
-    // builtin is a lib whose source tree is the surface — no
-    // declaration file at its root
-    let decl = root.join("builtin/src/core.d.rut");
-    assert!(
-        !decl.exists(),
-        "rut/builtin is a source tree — no declaration file at its root"
-    );
     assert!(
         root.join("builtin/src/mod.rut").exists(),
         "the builtin source tree landed"
@@ -985,7 +777,7 @@ fn std_surface_parses_clean() {
     // the capture entry is the type method, spelled in the engine
     // surface (the free `capture_stacktrace` fn does not exist)
     let stacktrace = std::fs::read_to_string(root.join("builtin/src/stacktrace.rut")).unwrap();
-    let (doc, diags) = parse(&stacktrace, Mode::Impl);
+    let (doc, diags) = parse(&stacktrace);
     assert!(diags.is_empty(), "stacktrace.rut parses clean: {diags:?}");
     let printed = AstPrinter::text_of(doc.ast(), doc.text(doc.span()));
     assert!(printed.contains("MethodDecl capture"), "{printed}");
@@ -1014,12 +806,7 @@ fn std_surface_parses_clean() {
     let mut failures = Vec::new();
     for f in &files {
         let src = std::fs::read_to_string(f).unwrap();
-        let mode = if f.to_string_lossy().ends_with(".d.rut") {
-            Mode::Decl
-        } else {
-            Mode::Impl
-        };
-        let (_, diags) = parse(&src, mode);
+        let (_, diags) = parse(&src);
         if !diags.is_empty() {
             failures.push(format!("{}: first = {}", f.display(), diags[0].msg));
         }
@@ -1032,11 +819,10 @@ fn std_surface_parses_clean() {
 }
 
 #[test]
-fn inline_mod_blocks_refuse_in_both_modes() {
-    // wire 13 — ONE mod grammar, both modes: the inline
-    // `pub? mod NAME { .. }` block form is GONE from the grammar. A
-    // stray block is the ordinary ``expected `;` `` error — declaration
-    // file or implementation file alike, the same refusal parity.
+fn inline_mod_blocks_refuse() {
+    // ONE mod grammar: the inline `pub? mod NAME { .. }` block form is
+    // GONE from the grammar. A stray block is the ordinary
+    // ``expected `;` `` error.
     let src = "\
 pub mod net {
     pub host fn connect(url: str) -> opaque;
@@ -1046,18 +832,16 @@ mod solo {
 }
 pub host fn legacy() -> bool;
 ";
-    for mode in [Mode::Decl, Mode::Impl] {
-        let (_, diags) = parse(src, mode);
-        assert!(
-            diags
-                .iter()
-                .any(|d| d.msg.contains("expected `;`, found `{`")),
-            "{mode:?} files refuse the block form with the ordinary error: {diags:?}"
-        );
-    }
+    let (_, diags) = parse(src);
+    assert!(
+        diags
+            .iter()
+            .any(|d| d.msg.contains("expected `;`, found `{`")),
+        "files refuse the block form with the ordinary error: {diags:?}"
+    );
 
-    // the file-form edge is the one spelling, both modes
-    let (doc, diags) = parse("mod gone;\npub mod net;\n", Mode::Decl);
+    // the file-form edge is the one spelling
+    let (doc, diags) = parse("mod gone;\npub mod net;\n");
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);

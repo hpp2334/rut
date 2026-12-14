@@ -16,10 +16,10 @@
 //! pub host fn __completer_yield(f: opaque);                       // cancelled retire
 //! ```
 //!
-//! Declared by `rut/async_host/engine.d.rut` (scope `async_host`);
-//! the `rut/futures` inline package wraps them in
-//! the typed surface (`launch_future`, `LaunchedFutureHandle::abort`,
-//! `sleep`). Each embedder mounts the modules AND installs these bodies
+//! Declared in `rut/futures`' own module (scope `futures`) as
+//! `pub host fn` rows; the same package's typed surface
+//! (`launch_future`, `LaunchedFutureHandle::abort`,
+//! `sleep`) wraps them. Each embedder mounts the modules AND installs these bodies
 //! — a session that mounts neither simply has no launcher, and `await`
 //! stays cold-poll inline.
 //!
@@ -278,7 +278,7 @@ fn mint_select2(vm: &Vm, a: Slot, b: Slot) -> Result<OpaqueRef, Trap> {
 /// `arm_timer`) — the engine owns the queues, the host owns only the
 /// crossing.
 pub fn pkg() -> HostPkg {
-    let mut pkg = HostPkg::new("async_host");
+    let mut pkg = HostPkg::new("futures");
     // launch_future's engine half: unbox the sealed `Future<T>` struct
     // (the box the rut launcher minted with `opaque(f)`), read its
     // private `h` frame, and let the queue take its own reference

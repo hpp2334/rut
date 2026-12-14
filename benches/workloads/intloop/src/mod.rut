@@ -8,5 +8,5 @@ offer fn main() -> nil {
     for (let i = 0; i < 5000000; i += 1) {
         s = (s.wrapping_add(i.wrapping_mul(3))).wrapping_sub(1);
     }
-    Logger("app").info(f"CHECKSUM {s}");
+    Logger::new("app").info(f"CHECKSUM {s}");
 }

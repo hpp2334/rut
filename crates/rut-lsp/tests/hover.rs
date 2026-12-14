@@ -51,18 +51,6 @@ y: f64;
 }
 
 #[test]
-fn host_struct_hover_renders_its_crossing_head() {
-    // a `host struct` in a `.d.rut` is the host-linked surface record;
-    // its hover keeps the written crossing head (`host` included) and
-    // the fields verbatim
-    let mut s = S::boot();
-    let src = "pub host struct Location {\n    file: str,\n    line: i32,\n}\n";
-    let md = markdown(s.hover_at("file:///t/surf/surf.d.rut", src, "Location", 1));
-    assert!(md.contains("pub host struct Location {"), "{md}");
-    assert!(md.contains("file: str"), "{md}");
-}
-
-#[test]
 fn method_via_inference_and_self() {
     let mut s = S::boot();
     let src = "\

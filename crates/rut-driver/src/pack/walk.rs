@@ -35,16 +35,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::bundle::{
-    is_identity, parse_manifest, src_rel, valid_mount_key, Manifest, PkgType, MANIFEST_NAME,
-};
+use crate::bundle::{is_identity, parse_manifest, valid_mount_key, Manifest, MANIFEST_NAME};
 use crate::depot::Depot;
 use crate::fs::{join, normalize, Fs, FsError};
 use crate::program::{MissWhy, MissingDep};
 use crate::run::RunError;
-use crate::Mode;
 use rut_compiler::mods::{child_dir, mount_mod_children, ChildLookup, MidMiss, ModSource};
-use rut_compiler::{Mounted, MountedBody};
+use rut_compiler::Mounted;
 
 use super::LoadError;
 
@@ -283,7 +280,6 @@ struct Fetched<'a> {
 /// The lib body's root file — `src/mod.rut`, inside the package's
 /// `src/` shell beside the manifest. Children mount beside the root
 /// file, so the whole module tree lives under `src/`.
-use crate::bundle::DECL_ROOT_MODULE as DECL_ROOT_FILE;
 use crate::bundle::ROOT_MODULE as ROOT_FILE;
 
 /// The root-file probe: `rel` (a manifest-relative path) —
@@ -326,28 +322,20 @@ fn read_root_file(
     }
 }
 
-/// The `src/mod.rut` probe: the lib body's root module.
+/// The `src/mod.rut` probe: the package's root module.
 fn read_root_module(fs: &dyn Fs, dir: &str) -> Result<Option<(String, String)>, LoadError> {
     read_root_file(fs, dir, ROOT_FILE)
 }
 
-/// The `src/mod.d.rut` probe: the host arm's default root,
-/// [`read_root_module`] d-flavored.
-fn read_decl_root_module(fs: &dyn Fs, dir: &str) -> Result<Option<(String, String)>, LoadError> {
-    read_root_file(fs, dir, DECL_ROOT_FILE)
-}
-
 /// The dir lane's child lookup for the mod mount — the same case law
 /// the archive rows lane answers, over the seam: the directory form
-/// `NAME/<child file>` first, else the single-file form `NAME.rut`
+/// `NAME/mod.rut` first, else the single-file form `NAME.rut`
 /// beside the declaring file; BOTH present is the loud ambiguity
 /// (which mounts is undecidable). A `NAME/` directory without its
 /// module file, or nothing there at all, are the loud misses. The
 /// found answer carries the file's normalized-key identity (the cycle
 /// guard's key) and its root-relative display record (the diagnostics
-/// spell the real path). The child file's spelling is the caller's
-/// flavor: `mod.rut` for a lib body tree, `mod.d.rut` for a host
-/// surface tree.
+/// spell the real path).
 ///
 /// `files` remembers the PHYSICAL key of every found child, keyed by
 /// mod path: a file-form parent (`a.rut`) lives in its own directory —
@@ -370,7 +358,6 @@ pub(crate) fn dir_child_lookup(
     root_canon: &str,
     parent: &str,
     name: &str,
-    child_file: &str,
 ) -> Result<ChildLookup, String> {
     // the probe base IS the parent FILE's directory — the one home of
     // the rule (`crate::mods::child_dir`) read over the parent's
@@ -402,7 +389,7 @@ pub(crate) fn dir_child_lookup(
         None if parent.is_empty() => dir.to_string(),
         None => join(dir, parent),
     };
-    let mod_key = join(&join(&base, name), child_file);
+    let mod_key = join(&join(&base, name), "mod.rut");
     let file_key = join(&base, &format!("{name}.rut"));
     // the UNFOLLOWED gate: the child is a DIRECTORY only when the
     // listing says so — a symlink to a dir is a file entry, and the
@@ -415,7 +402,7 @@ pub(crate) fn dir_child_lookup(
         return Ok(ChildLookup::Ambiguous);
     }
     let probe = if has_dir {
-        (mod_key, child_file.to_string())
+        (mod_key, "mod.rut".to_string())
     } else if has_file {
         (file_key, format!("{name}.rut"))
     } else if name_is_dir {
@@ -497,7 +484,7 @@ fn dir_present(fs: &dyn Fs, key: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// Assemble a lib pkg from its assembled root text: the root's `mod`
+/// Assemble a pkg from its assembled root text: the root's `mod`
 /// declarations mount the child tree from the directory —
 /// `NAME/mod.rut` beside the declaring file, else the single-file
 /// `NAME.rut`, recursively, cycle-guarded by normalized-key identity.
@@ -514,150 +501,36 @@ fn lib_pkg(
     let root_canon = normalize(root_file);
     let mut files = BTreeMap::new();
     files.insert(String::new(), root_file.to_string());
-    let mut lookup = |parent: &str, name: &str| {
-        dir_child_lookup(fs, dir, &mut files, &root_canon, parent, name, "mod.rut")
-    };
-    let mods: BTreeMap<String, ModSource> = mount_mod_children(
-        &root_text,
-        &root_canon,
-        Mode::Impl,
-        "mod.rut",
-        &mut lookup,
-        miss,
-    )
-    .map_err(|e| LoadError::law(format!("{dir}: {e}")))?;
+    let mut lookup =
+        |parent: &str, name: &str| dir_child_lookup(fs, dir, &mut files, &root_canon, parent, name);
+    let mods: BTreeMap<String, ModSource> =
+        mount_mod_children(&root_text, &root_canon, "mod.rut", &mut lookup, miss)
+            .map_err(|e| LoadError::law(format!("{dir}: {e}")))?;
     Ok(Mounted {
-        body: MountedBody::Source {
-            text: root_text,
-            is_decl: false,
-        },
-        entry: manifest.entry.clone(),
+        body: root_text,
         mods,
         manifest: manifest.clone(),
         ..Default::default()
     })
 }
 
-/// Build a directory's entry [`Mounted`] from its manifest:
-///
-/// - a `type = "host"` pkg — a pure declaration surface. The `.d.rut`
-///   parses in declaration mode and lowers into the module's host fns;
-///   its `mod` declarations mount the child tree (`NAME/mod.d.rut`
-///   beside the declaring file, recursively, cycle-guarded) and every
-///   row carries the path it lives under. No body exists — the
-///   embedding Rust binds it at run time. The root surface is the
-///   spelled `entry.type` (resolved under `src/`) when the manifest
-///   carries one, else `src/mod.d.rut` — the default root, lib parity
-///   with a body's `src/mod.rut`; neither present is the loud no-entry
-///   error naming both spellings.
-/// - a `type = "lib"` pkg (the default) — a source module: `src/mod.rut`
-///   IS the body (the root module); the surface derives from its
-///   exports. No `src/mod.rut` with a spelled surface (also under
-///   `src/`) and the kind declared is the surface-only dev state (a
-///   decl unit); the ambiguity (surface spelled, kind missing, no body)
-///   refuses, naming both fixes. `host fn` text is refused in either
-///   file — the lib-surface law.
-///
-/// The root's `mod` declarations mount the child tree —
-/// `NAME/mod.rut` beside the declaring file (else the single-file
-/// `NAME.rut`), recursively, cycle-guarded — the tree living under the
-/// package's `src/` shell. The repealed `entry.lib`/`entry.libs` keys
-/// refuse at parse (the manifest walk) — no lane grandfathered.
-///
-/// The consts are the SURFACE's own `pub const` rows (folded inside the
-/// lowering, bound bare at the pkg's root); the manifest carries no
-/// consts of its own — the retired `consts` table refuses at parse.
+/// Build a directory's entry [`Mounted`] from its manifest: `src/mod.rut`
+/// IS the body (the root module); the root's `mod` declarations mount
+/// the child tree — `NAME/mod.rut` beside the declaring file (else the
+/// single-file `NAME.rut`), recursively, cycle-guarded — the tree
+/// living under the package's `src/` shell. No `src/mod.rut` is the
+/// loud no-root error naming that file.
 fn load_entry_module(
     fs: &dyn Fs,
     dir: &str,
     manifest: &Manifest,
     miss: &mut dyn FnMut(MidMiss),
 ) -> Result<Mounted, LoadError> {
-    match manifest.pkg_type {
-        PkgType::Host => {
-            // the root surface: a spelled `entry.type` WINS, resolved
-            // under `src/` (existing flat pkgs keep their
-            // `calc.d.rut`-style roots — moved under the shell);
-            // absent, `src/mod.d.rut` is the default root — neither
-            // present is the loud no-entry error naming both doors
-            // (the lib arm's ambiguity refusal, d-flavored)
-            let rel = match manifest.entry.type_path.as_ref() {
-                Some(rel) => src_rel(rel),
-                None => match read_decl_root_module(fs, dir)? {
-                    Some(_) => DECL_ROOT_FILE.to_string(),
-                    None => {
-                        return Err(LoadError::law(format!(
-                            "module in {dir} is a host pkg with no entry — spell \
-                             `\"entry\": {{ \"type\": \"<surface>.d.rut\" }}` or add a \
-                             `src/mod.d.rut` beside the manifest"
-                        )));
-                    }
-                },
-            };
-            let key = join(dir, &rel);
-            let src_text = read_source_text(fs, &key)?;
-            // the surface's mod tree mounts beside it — `NAME/mod.d.rut`
-            // next to the declaring file, recursively, cycle-guarded;
-            // the root key's identity opens the guard's chain and
-            // seeds the child base
-            let root_canon = normalize(&key);
-            let mut files = BTreeMap::new();
-            files.insert(String::new(), key.clone());
-            let mut lookup = |parent: &str, name: &str| {
-                dir_child_lookup(fs, dir, &mut files, &root_canon, parent, name, "mod.d.rut")
-            };
-            let mods: BTreeMap<String, ModSource> = mount_mod_children(
-                &src_text,
-                &root_canon,
-                Mode::Decl,
-                "mod.d.rut",
-                &mut lookup,
-                miss,
-            )
-            .map_err(|e| LoadError::law(format!("{dir}: {e}")))?;
-            let mut m = rut_compiler::decl::lower_decl_module(&src_text, &mods, &key)
-                .map_err(LoadError::law)?;
-            m.entry = manifest.entry.clone();
-            m.manifest = manifest.clone();
-            Ok(m)
-        }
-        PkgType::Lib => {
-            // the surface read + the lib-surface law (kept from today);
-            // a spelled surface resolves under the `src/` shell
-            let mut surface_only: Option<String> = None;
-            if let Some(rel) = &manifest.entry.type_path {
-                let key = join(dir, &src_rel(rel));
-                let src_text = read_source_text(fs, &key)?;
-                rut_compiler::decl::refuse_host_rows(&src_text, &key).map_err(LoadError::law)?;
-                surface_only = Some(src_text);
-            }
-            // the body: `src/mod.rut` — the root module, always.
-            // Without one, the surface-only dev state stands (a decl
-            // unit) — but the AMBIGUITY refuses: an `entry.type`
-            // spelled with no declared kind and no body names neither
-            // host nor lib.
-            match read_root_module(fs, dir)? {
-                Some((root, root_file)) => lib_pkg(fs, dir, root, &root_file, manifest, miss),
-                None => match surface_only {
-                    Some(surface) if manifest.type_declared => Ok(Mounted {
-                        body: MountedBody::Source {
-                            text: surface,
-                            is_decl: true,
-                        },
-                        entry: manifest.entry.clone(),
-                        manifest: manifest.clone(),
-                        ..Default::default()
-                    }),
-                    Some(_) => Err(LoadError::law(format!(
-                        "module in {dir} spells `entry.type` but no kind — `\"type\": \"host\"` \
-                         for a host pkg, or `\"type\": \"lib\"` for the surface-only dev state"
-                    ))),
-                    None => Err(LoadError::law(format!(
-                        "module in {dir} has no entry — the root module is `src/mod.rut`"
-                    ))),
-                },
-            }
-        }
+    match read_root_module(fs, dir)? {
+        Some((root, root_file)) => lib_pkg(fs, dir, root, &root_file, manifest, miss),
+        None => Err(LoadError::law(format!(
+            "module in {dir} has no entry — the root module is `src/mod.rut`"
+        ))),
     }
 }
 

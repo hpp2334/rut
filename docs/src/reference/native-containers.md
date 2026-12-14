@@ -4,7 +4,7 @@ A "native container" is host state rut can hold: a Rust value boxed as an
 `opaque` handle, with a set of **host fns** as its API and a **wrapper
 struct** on the rut side. No second struct system, no per-instantiation
 machinery: the declaration is host fns with concrete signatures over
-`opaque` ([host fns and declaration files](host-fns.md)), and the wrapper
+`opaque` ([host fns](host-fns.md)), and the wrapper
 is ordinary rut source the compiler can optimize around.
 
 ## The pattern
@@ -12,7 +12,7 @@ is ordinary rut source the compiler can optimize around.
 Declaration — rut source, ships with the plugin:
 
 ```rut
-// my_map.d.rut
+// my_map/src/mod.rut
 pub host fn my_map_new(cap: i32) -> opaque;
 pub host fn my_map_set(m: opaque, k: str, v: opaque) -> nil;
 pub host fn my_map_get(m: opaque, k: str) -> ?opaque;
@@ -130,7 +130,7 @@ Guards live on the store entry and clear on return; to keep data, copy
 
 ## In-tree consumers
 
-- **the logger** — `ink_host`'s two host fns behind `ink`'s `Logger` wrapper
+- **the logger** — `ink`'s two host rows behind the `Logger` wrapper
   struct ([builtin and the swappable packages](stdlib.md)).
 - **keyed collections are primitives, not host state** —
   `map<K, V>` lives in the VM (the table, its hash words, and the key

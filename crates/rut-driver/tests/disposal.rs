@@ -14,14 +14,12 @@
 //!   disposal row names the `dispose` func id directly, and the
 //!   linked program keeps it;
 
-use rut_driver::Mode;
-
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
 fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
     graph_of(
         rut_driver::Session::builder()
-            .bundle(rut_driver::BundleBuilder::module(spec, src, Mode::Impl).build())
+            .bundle(rut_driver::BundleBuilder::module(spec, src).build())
             .build()
             .compile(),
     )
@@ -48,7 +46,7 @@ fn run_logged(src: &str) -> (rut_vm::interp::Vm, Vec<String>) {
         .pkgs()
         .iter()
         .chain(std::iter::once(
-            &rut_native::tree_pkg("strbuild_host").expect("the toolchain tree's rut/strbuild_host"),
+            &rut_native::tree_pkg("strbuild").expect("the toolchain tree's rut/strbuild"),
         ))
         .cloned()
         .collect();
@@ -59,7 +57,7 @@ fn run_logged(src: &str) -> (rut_vm::interp::Vm, Vec<String>) {
         .pkg(
             // the root DECLARES its uses structurally (ink, the
             // world this helper mounts; the logger use is appended above)
-            rut_driver::Pkg::builder("app_main", &combined, Mode::Impl)
+            rut_driver::Pkg::builder("app_main", &combined)
                 .manifest(rut_driver::Manifest::lib("app_main", &["ink"]))
                 .build(),
         )
@@ -87,7 +85,7 @@ fn run_logged(src: &str) -> (rut_vm::interp::Vm, Vec<String>) {
     let mut hosts = rut_vm::interp::HostRegistry::new();
     hosts.install_host_pkg(
         &ctx,
-        rut_std::logger::pkg(move |msg| {
+        rut_std::ink::pkg(move |msg| {
             sink.borrow_mut().push(msg.to_string());
         }),
     );

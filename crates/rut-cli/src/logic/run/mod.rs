@@ -5,7 +5,7 @@
 //!
 //! The operation answers `Result<(), RunError>`; the program's own
 //! stdout is the caller's `log` callback (an owned `'static` closure —
-//! the logger host owns its sink for the VM's lifetime). Nothing here
+//! the ink pkg owns its sink for the VM's lifetime). Nothing here
 //! prints.
 
 mod drive;
@@ -35,9 +35,6 @@ pub(crate) enum RunError {
     /// the source zip did not parse
     #[error("run: {path}: {why}")]
     Parse { path: String, why: String },
-    /// a host package is a declaration surface, not a program
-    #[error("run: {path} is a host package — it carries a declaration surface, nothing to run; bind its rows from the embedder (`Session::builder().host(..)` — the binding lane)")]
-    Host { path: String },
     /// the compile refused
     #[error("{0}")]
     Compile(String),
@@ -74,10 +71,7 @@ impl From<RunError> for Failure {
     fn from(e: RunError) -> Failure {
         let usage = matches!(
             &e,
-            RunError::Gate(_)
-                | RunError::Read { .. }
-                | RunError::Parse { .. }
-                | RunError::Host { .. }
+            RunError::Gate(_) | RunError::Read { .. } | RunError::Parse { .. }
         );
         let text = e.to_string();
         if usage {
@@ -99,7 +93,7 @@ pub(crate) struct Request<'a> {
 /// `rut run <path>` — a directory packs a source zip in memory (the
 /// install-first gate first: run never networks), a `.zip` reads as-is,
 /// then THE ONE LANE over the decoded program. `log` is the program's
-/// stdout (the logger host), supplied by the face as an owned `'static`
+/// stdout (the ink pkg), supplied by the face as an owned `'static`
 /// closure.
 pub(crate) fn execute(
     req: &Request<'_>,
@@ -140,20 +134,7 @@ pub(crate) fn execute(
         path: path.to_string(),
         why: e.to_string(),
     })?;
-    refuse_host(&archive, path)?;
     run_program(archive, req.offer.clone(), req.fuel, log)
-}
-
-/// The host-shape spelling of the refusal, for the lane that holds the
-/// decoded program: a host package's root is its `mod.d.rut` surface —
-/// nothing to run.
-fn refuse_host(archive: &rut_driver::Bundle, path: &str) -> Result<(), RunError> {
-    if archive.is_host() {
-        return Err(RunError::Host {
-            path: path.to_string(),
-        });
-    }
-    Ok(())
 }
 
 /// The one program lane: a decoded source program compiles through the
@@ -171,13 +152,13 @@ fn run_program(
     let sources = program_sources(&archive);
     let mut chain = rut_driver::Session::builder().bundle(archive);
     for pkg in [
-        rut_std::async_host::pkg(),
+        rut_std::futures::pkg(),
         rut_std::strbuild::pkg(),
         rut_std::http::pkg(),
     ] {
         chain = chain.host(pkg);
     }
-    chain = chain.host(rut_std::logger::pkg(log));
+    chain = chain.host(rut_std::ink::pkg(log));
     let compiled = chain
         .build()
         .compile()

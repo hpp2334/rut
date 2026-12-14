@@ -21,5 +21,5 @@ offer fn main() -> nil {
         acc = acc + x.max(y);
         acc = acc + (x - y).signum() * 0.5;
     }
-    Logger("app").info(f"CHECKSUM {acc}");
+    Logger::new("app").info(f"CHECKSUM {acc}");
 }

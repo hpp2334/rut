@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "rut manifest (rut.jsonc)",
-  "description": "A rut module manifest: the module's identity, its entry sources, and its dependency rows. The file is JSONC — `//` and `/* */` comments and trailing commas are legal. One directory is one module; the manifest is the directory's identity card. The root module is `src/mod.rut` (the package's `src/` shell; file modules: `mod NAME;` in the root declares each `src/NAME/mod.rut` child); the repealed `entry.lib`/`entry.libs` keys are refused — rename the lib to `src/mod.rut` and drop the keys.",
+  "description": "A rut package manifest: the package's identity, its dependency rows, and its style knobs. The file is JSONC — `//` and `/* */` comments and trailing commas are legal. One directory is one package. There is ONE package kind: the root module is `src/mod.rut` (the package's `src/` shell; file modules: `mod NAME;` in the root declares each `src/NAME/mod.rut` — or `src/NAME.rut` — child), and ANY module of ANY package may declare `host fn` / `host async fn` rows beside ordinary source. The retired `type`/`entry` keys are refused loudly at parse — there is no package kind and no entry override; the retired `consts`/`namespace`/`host_scope` tables are refused the same way.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -10,27 +10,9 @@
       "pattern": "^[a-zA-Z0-9_]+$",
       "description": "The package name — what a `use` path spells (`use flow::{ Flow }`). A bare package name: [a-zA-Z0-9_]+."
     },
-    "type": {
-      "enum": [
-        "lib",
-        "host"
-      ],
-      "description": "The package kind. `lib` is the ordinary rut package (a source body, deps allowed, no host rows). `host` is a pure declaration surface the embedding Rust binds at run time — no body, no deps of any kind. Absent means `lib`; a host package spells itself."
-    },
-    "entry": {
-      "type": "object",
-      "description": "Where the module's `.d.rut` declaration surface lives — relative to this manifest's directory, resolving under the `src/` shell. The body is `src/mod.rut` (the root module; `mod NAME;` declares each `src/NAME/mod.rut` child). The repealed `entry.lib`/`entry.libs` keys are refused — rename the lib to `src/mod.rut` and drop the keys.",
-      "properties": {
-        "type": {
-          "type": "string",
-          "description": "The `.d.rut` declaration surface — the type half. Indexes in Decl mode."
-        }
-      },
-      "additionalProperties": false
-    },
     "deps": {
       "$ref": "#/definitions/depTable",
-      "description": "Transitively mounted dependencies: exact specifier → descriptor. Each descriptor names exactly ONE source — `path` (a module directory) or `url` (a remote http(s) source zip ending `.zip`); url rows are `{ \"url\": ... }` only, the `sha256` key is retired (pins live in the sibling `rut.lock` — the pin is law at the mount door).",
+      "description": "Transitively mounted dependencies: exact specifier → descriptor. Each descriptor names exactly ONE source — `path` (a package directory) or `url` (a remote http(s) source zip ending `.zip`); url rows are `{ \"url\": ... }` only, the `sha256` key is retired (pins live in the sibling `rut.lock` — the pin is law at the mount door).",
       "propertyNames": {
         "pattern": "^[a-zA-Z0-9_]+$",
         "description": "A bare package name — the specifier a `use` path spells."
@@ -46,6 +28,14 @@
         "type": "string"
       },
       "description": "The package's formatter knobs — flat `\"key\": \"value\"` rows (e.g. `\"indent\": \"2\"`). Keys and values are validated by the `rut fmt` tool, never the loader; unknown keys ride."
+    },
+    "builtin": {
+      "type": "object",
+      "description": "The engine-package capabilities — strict keys (a typo refuses loudly, naming the key), boolean values; an absent table spells the all-false default.",
+      "properties": {
+        "reflect": { "type": "boolean" }
+      },
+      "additionalProperties": false
     }
   },
   "definitions": {
@@ -69,7 +59,7 @@
           "properties": {
             "path": {
               "type": "string",
-              "description": "The dependency's module directory, relative to this manifest's directory (may reach outside the workspace folder)."
+              "description": "The dependency's package directory, relative to this manifest's directory (may reach outside the workspace folder)."
             }
           },
           "required": [
@@ -98,7 +88,7 @@
       "properties": {
         "path": {
           "type": "string",
-          "description": "The dependency's module directory, relative to this manifest's directory."
+          "description": "The dependency's package directory, relative to this manifest's directory."
         }
       },
       "required": [

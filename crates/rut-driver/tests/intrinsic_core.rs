@@ -14,7 +14,6 @@
 //! - a source literal of the intrinsic type is refused everywhere;
 //! - the export row carries the `Intrinsic` linkage (v36);
 
-use rut_ast::parser::Mode;
 use rut_ir::ops::Op;
 use rut_ir::types::{FieldVis, TyKind, TY_OPAQUE};
 
@@ -29,12 +28,7 @@ offer fn main() -> i32 { return 0; }\n";
 /// package: `builtin` is reserved against user manifests, so the fixture
 /// rides the compose lane, never the walk.
 fn builtin_pkg() -> rut_driver::Pkg {
-    rut_driver::Pkg::builder(
-        "builtin",
-        include_str!("data/intrinsic_core/src/mod.rut"),
-        Mode::Impl,
-    )
-    .build()
+    rut_driver::Pkg::builder("builtin", include_str!("data/intrinsic_core/src/mod.rut")).build()
 }
 
 fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compiler::GraphOutput {
@@ -52,7 +46,7 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compil
 
 /// Compile the consumer over the fixture builtin.
 fn compiled(src: &str) -> rut_compiler::GraphOutput {
-    let bundle = rut_driver::BundleBuilder::module("app", src, Mode::Impl)
+    let bundle = rut_driver::BundleBuilder::module("app", src)
         .pkg(builtin_pkg())
         .build();
     graph_of(

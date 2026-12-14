@@ -92,5 +92,5 @@ fn churn(p: str, n: i32) -> i32 {
 
 offer fn main() -> nil {
     let n = 50000;
-    Logger("app").info(f"CHECKSUM {churn(build_parent(n), n)}");
+    Logger::new("app").info(f"CHECKSUM {churn(build_parent(n), n)}");
 }

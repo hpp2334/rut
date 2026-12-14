@@ -37,7 +37,7 @@ fn classics_run_clean() {
         let name = pkg.file_name().unwrap().to_string_lossy().into_owned();
         let src = std::fs::read_to_string(path).unwrap();
 
-        // the classics use the toolchain libs (`ink`+`ink_host`) —
+        // the classics use the toolchain libs (`ink`) —
         // third-party pkgs mounted from the tree (the driver doesn't
         // know them)
         let tree = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -52,7 +52,7 @@ fn classics_run_clean() {
         )
         .unwrap_or_else(|e| panic!("{name}: {e}"));
         let mut program = rut_driver::Bundle::builder().pkg(
-            rut_driver::Pkg::builder("main", &src, rut_driver::Mode::Impl)
+            rut_driver::Pkg::builder("main", &src)
                 .manifest(manifest)
                 .build(),
         );
@@ -91,7 +91,7 @@ fn classics_run_clean() {
             heap_limit_bytes: Some(4 * 1024 * 1024),
         };
         // the bindings BEFORE the Vm: the compiled program
-        // carries ink_host's thunks (mount = declare =
+        // carries ink's thunks (mount = declare =
         // install). The log sink discards: the run's truth here is the
         // trap channel, not the bytes.
         // the installs against the offered world's rows snapshot
@@ -105,7 +105,7 @@ fn classics_run_clean() {
         }
         let ctx = program.build().host_pkg_ctx();
         let mut hosts = rut_vm::interp::HostRegistry::new();
-        hosts.install_host_pkg(&ctx, rut_std::logger::pkg(|_| {}));
+        hosts.install_host_pkg(&ctx, rut_std::ink::pkg(|_| {}));
         let mut vm = match rut_vm::interp::Vm::builder()
             .program(Rc::new(prog))
             .limits(limits)

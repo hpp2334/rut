@@ -1,11 +1,11 @@
 //! The run lane's door through the binary: `rut run` accepts a module
 //! directory (`rut.jsonc`) or a packed source zip (`.zip`) — an explicit
 //! allowlist, checked up front. A loose `.rut` file is not a runnable
-//! unit (exit 2, the allowlist message), a `.d.rut` is refused as the
-//! surface it is (its own pointed message), and a typo/non-rut path
-//! never gets past the door. The positive side: the same dir and its
-//! packed source zip both run end to end — and every run compiles; no
-//! cache is written anywhere.
+//! unit (exit 2, the allowlist message), a stale `.d.rut` surface is
+//! just another loose file the door never reads, and a typo/non-rut
+//! path never gets past the door. The positive side: the same dir and
+//! its packed source zip both run end to end — and every run compiles;
+//! no cache is written anywhere.
 
 use std::path::Path;
 use std::process::Command;
@@ -180,18 +180,19 @@ fn a_loose_file_is_not_a_runnable_unit() {
 }
 
 #[test]
-fn a_declaration_surface_is_refused_with_its_own_message() {
+fn a_stale_surface_file_is_just_a_loose_file() {
+    // the retired `.d.rut` spelling is an ordinary file — the loader
+    // never reads it, and the run door refuses it like any loose input
     let home = rut_testkit::Scratch::new("cli-runlane-home");
     let root = scratch("decl");
     write(&root, "src/surf.d.rut", "pub host fn log(line: str);\n");
     let out = rut_cmd(&home)
         .args(["run", root.join("src/surf.d.rut").to_str().unwrap()])
         .output()
-        .expect("run rut run <file.d.rut>");
+        .expect("run rut run <loose file>");
     assert_eq!(out.status.code(), Some(2));
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("declaration file"), "{stderr}");
-    assert!(stderr.contains("nothing to run"), "{stderr}");
+    assert!(stderr.contains("not a runnable unit"), "{stderr}");
 }
 
 #[test]

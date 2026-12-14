@@ -36,7 +36,7 @@ use crate::lexer::token::{Tok, Token};
 use once_cell::sync::OnceCell;
 
 use crate::bindings::{self, Binding};
-use crate::parser::{graft_table, parse_item_window, Mode};
+use crate::parser::{graft_table, parse_item_window};
 use crate::{children_of, remove_any, Ast, ErrorNode, ItemRef, ModuleNode};
 
 /// The parser's once-only nesting verdict — both budgets (NEST_MAX and
@@ -55,9 +55,6 @@ pub struct Doc {
     toks: Vec<Token>,
     /// the tree (the capsule store — nodes, interner, errors, index)
     ast: Ast,
-    /// the grammar mode the document parses in (the edit lane's
-    /// reparse rides the same mode the parse chose)
-    mode: Mode,
     /// how many of the module's leading items are the lex tier's
     /// pre-seeded fences (the edit lane rebuilds that prefix wholesale)
     n_lex_items: usize,
@@ -75,7 +72,7 @@ impl Doc {
     /// range. Lex rows with no grammar home pre-seed as root-level
     /// `ErrorNode`s (the recovery ladder's LEX tier); docs graft at
     /// allocation; the flat panel is `[lex rows…, parse rows…]`.
-    pub fn parse(mode: Mode, src: String) -> Doc {
+    pub fn parse(src: String) -> Doc {
         let (normalized, mut toks, lex_diags, comments, line_starts) = lex_canonical(src, true);
         let source = Source::new(normalized, line_starts);
         let mut ast = Ast::new();
@@ -91,7 +88,6 @@ impl Doc {
         }
         let grafts = graft_table(source.text(), comments);
         let (items, parse_diags) = parse_item_window(
-            mode,
             &mut toks,
             source.line_starts(),
             &mut ast,
@@ -115,7 +111,6 @@ impl Doc {
             src: source,
             toks,
             ast,
-            mode,
             n_lex_items,
             parse_from,
             bindings: OnceCell::new(),
@@ -211,7 +206,6 @@ impl Doc {
         let mut window: Vec<Token> = self.toks[window_from..].to_vec();
         let prev_end = window.first().map(|t| t.span.lo).unwrap_or(0);
         let (fresh, parse_diags) = parse_item_window(
-            self.mode,
             &mut window,
             self.src.line_starts(),
             &mut self.ast,
@@ -522,16 +516,15 @@ mod tests {
     use crate::lexer::source::Edit;
     use crate::lexer::span::Span;
     use crate::lexer::token::Tok;
-    use crate::parser::Mode;
 
     fn doc(src: &str) -> Doc {
-        Doc::parse(Mode::Impl, src.to_string())
+        Doc::parse(src.to_string())
     }
 
     /// edit ≡ cold, the compact form: tokens, printed tree, flat panel
     fn assert_edit_cold(doc: &mut Doc, old: &str, new: &str) {
         doc.edit(Edit::between(old, new));
-        let cold = Doc::parse(Mode::Impl, new.to_string());
+        let cold = Doc::parse(new.to_string());
         assert_eq!(
             doc.tokens_in(doc.span()),
             cold.tokens_in(cold.span()),
@@ -780,33 +773,23 @@ fn main() -> nil {
     }
 
     #[test]
-    fn decl_mode_edits_reparse_in_the_same_mode() {
-        // a `.d.rut` document: bodies are forbidden — the edit lane
-        // must ride the parse's own mode
-        let mut d = Doc::parse(Mode::Decl, "pub host fn f(x: i64) -> i64;\n".to_string());
+    fn host_row_edits_reparse_cold_equal() {
+        // a host-row document: the rows ride ordinary files — the edit
+        // lane reparses them ≡ cold like any other item
+        let mut d = Doc::parse("pub host fn f(x: i64) -> i64;\n".to_string());
         assert!(d.ast().is_clean(), "{:?}", d.ast().errors());
         let old = d.text(d.span()).to_string();
         let new = "pub host fn g(y: i64) -> i64;\n".to_string();
         d.edit(Edit::between(&old, &new));
-        let cold = Doc::parse(Mode::Decl, new.clone());
+        let cold = Doc::parse(new.clone());
         assert_eq!(
             d.ast().errors(),
             cold.ast().errors(),
-            "same mode, same verdicts"
+            "same grammar, same verdicts"
         );
         assert_eq!(
             crate::AstPrinter::json_of(d.ast()),
             crate::AstPrinter::json_of(cold.ast())
-        );
-        // and the mode's refusal fires identically through an edit
-        let old = new;
-        let new = "pub host fn h(z: i64) -> i64 { z }\n".to_string();
-        d.edit(Edit::between(&old, &new));
-        let cold = Doc::parse(Mode::Decl, new);
-        assert_eq!(
-            d.ast().errors(),
-            cold.ast().errors(),
-            "bodies stay forbidden"
         );
     }
 
@@ -828,7 +811,7 @@ fn main() -> nil {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../benches/workloads/binary-trees/src/mod.rut");
         let src = std::fs::read_to_string(&path).expect("the binary-trees corpus file");
-        let mut d = Doc::parse(Mode::Impl, src.clone());
+        let mut d = Doc::parse(src.clone());
         let new = format!("{}{{{}", &src[..870], &src[876..]);
         assert_edit_cold(&mut d, &src, &new);
     }

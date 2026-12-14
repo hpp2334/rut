@@ -1,5 +1,6 @@
 // http/src/mod.rut — the std HTTP lane's rut face (the redesign): an
-// ASYNC-ONLY, unsuffixed face over the `http_host` rows. Only the
+// ASYNC-ONLY, unsuffixed face over the pkg's own `net`/`stream` host
+// rows. Only the
 // operations that really wait are async points — `send`, `body`,
 // `next` — everything else (the client, the five verbs, the builder
 // chain, `build`, the response readbacks, the reader mint) is sync
@@ -47,9 +48,12 @@
 // best-effort (a worker thread finishes its blocking read; the late
 // result is discarded — disclosed).
 use builtin::{ encode_utf8, Future };
-use http_host::net::{ http_send, http_status, http_err, http_read_err, http_resp_stream };
-use http_host::stream::{ http_body, http_stream_next };
 use strbuild::{ StringBuilder };
+
+pub mod net;
+pub mod stream;
+use net::{ http_send, http_status, http_err, http_read_err, http_resp_stream };
+use stream::{ http_body, http_stream_next };
 
 // the method dial — a builder input, never a wire format (the wire
 // sees the canonical verb str below)

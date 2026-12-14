@@ -2,11 +2,10 @@
 
 The host is a Rust program. It walks the program's packages off disk (or
 composes them by hand), builds **one frozen program**, binds native
-function **bodies** to declared **surfaces**, and drives rut offer
+function **bodies** to declared **host rows**, and drives rut offer
 fns. One value flows end to end: **`Bundle` → `Session` →
 `Compiled` → `Vm`**. Compiling and type-checking rut code never requires any Rust:
-surfaces are declared in rut source ([host fns and declaration
-files](host-fns.md)), and the boot join proves every referenced native
+host rows are declared in rut source ([host fns](host-fns.md)), and the boot join proves every referenced native
 member has a bound, signature-equal implementation before the first
 instruction runs.
 
@@ -60,7 +59,7 @@ let program = rut_driver::Bundle::parse(
 //    compiles.
 let compiled = rut_driver::Session::builder()
     .bundle(program)                                   // first-mount wins
-    .host(rut_std::logger::pkg(|s| println!("{s}")))
+    .host(rut_std::ink::pkg(|s| println!("{s}")))
     .build()
     .compile()?;
 if !compiled.graph.diags.is_empty() { /* render and exit */ }
@@ -95,19 +94,19 @@ let compiled = rut_driver::Session::builder()
     .compile()?;
 ```
 
-**Rows under a surface's `mod` tree register scope-relatively.** A
-`type = "host"` pkg may organize its surface as a module tree (`pub
-mod net;` in the `.d.rut`, the rows in `net/mod.d.rut` — [project
+**Rows under a package's `mod` tree register scope-relatively.** A
+package may organize its host rows as a module tree (`pub mod net;` in
+`src/mod.rut`, the rows in `net/mod.rut` — [project
 structure](project-structure.md)); a row under `net/` declares as
 `pkg::net::name` and its body registers under the path spelling
 **without** the pkg scope — the scope prefixes once, at the install:
 
 ```rust
-let mut http = rut_vm::HostPkg::new("http_host");
+let mut http = rut_vm::HostPkg::new("http");
 rut_vm::pkg_fn!(http, "net::http_status", (OpaqueRef,) -> i32,
-    |vm, r| Ok(status_of(r)));                    // → http_host::net::http_status
+    |vm, r| Ok(status_of(r)));                    // → http::net::http_status
 rut_vm::pkg_async_fn!(http, "stream::http_body", (OpaqueRef,) -> Vec<u8>,
-    |r| drain(r));                                // → http_host::stream::http_body (+ family)
+    |r| drain(r));                                // → http::stream::http_body (+ family)
 // a bare spelling stays the ROOT row's shape ("map_new", not "net::map_new")
 ```
 
@@ -126,7 +125,7 @@ the graph, the registration strings must spell the same tree.
    every module links — nothing appends after the mount;
 3. **the host registry** — every `.host(..)` pkg installs against the
    mounted rows snapshot. A mounted scope whose declared rows the
-   installer does not bind is the loud panic (the `.d.rut` ↔ host-impl
+   installer does not bind is the loud panic (the rut-decl ↔ host-impl
    contract); an unmounted scope's rows merge inert — an embedder
    wiring bug is never a rut diagnostic;
 4. **the closure check** — every `use` name in every offered source
@@ -159,7 +158,7 @@ directory and answers the program value directly:
 | lane | what it does |
 |---|---|
 | `rut_native::dir_pkgs(dir)` | the closure: `[deps]` recursion (cycle guard, first-mount-wins, name-mismatch is an error), the lock pins vouched at the depot door, url rows served by the depot — a miss is the loud install-first refusal. Answers a `rut_driver::Bundle` (the frozen program; `.pkgs()` the members, `.pkg_name()` the root package's name). |
-| `rut_native::tree_pkg(name)` | one toolchain-tree package (`rut/flow`, `rut/async_host`, …) as a `rut_driver::Pkg`. A pkg whose `[deps]` pull a closure is refused — offer the whole closure (`dir_pkgs`) instead, never a silently-truncated world. |
+| `rut_native::tree_pkg(name)` | one toolchain-tree package (`rut/flow`, `rut/futures`, …) as a `rut_driver::Pkg`. A pkg whose `[deps]` pull a closure is refused — offer the whole closure (`dir_pkgs`) instead, never a silently-truncated world. |
 
 **The program value** — [`rut_driver::Bundle`] — has two origins:
 the PACKED ZIP and HANDS:
@@ -167,15 +166,16 @@ the PACKED ZIP and HANDS:
 | door | what it is |
 |---|---|
 | `Bundle::parse(&bytes)` | a packed **source zip** staged as source pkgs — the one load door: unpacks, validates, identity-checks every embedded dep, nothing compiled; the handle CLONES — parse once, offer many, every offer re-mounts per world |
-| `Bundle::builder()` — `BundleBuilder::module(name, src, mode)` / `.root(name)` / `.manifest(m)` / `.pkg(pkg)` / `.build()` | composed pkgs — assembly only, never compiles; the run compiles the member when it is offered |
-| `.pkg(Pkg::builder(name, src, mode).children(rows).manifest(m).build())` | one package — the open record: source body, mounted mod tree, declaration |
-| `.pkg(Pkg::host_surface(name, text, file, children)?.build())` | a `.d.rut` surface lowered to host rows — the compose door over the lowering; `Err` is the loud refusal |
+| `Bundle::builder()` — `BundleBuilder::module(name, src)` / `.root(name)` / `.manifest(m)` / `.pkg(pkg)` / `.build()` | composed pkgs — assembly only, never compiles; the run compiles the member when it is offered |
+| `.pkg(Pkg::builder(name, src).children(rows).manifest(m).build())` | one package — the open record: source body (host rows included), mounted mod tree, declaration |
 
 `Pkg` is a frozen capsule: reads only — `name()` (the mount spec),
-`src()`, `mode()`, `children()` (the mounted mod tree), `manifest()`
+`src()`, `children()` (the mounted mod tree), `manifest()`
 (the declaration rows the nameability law reads); `named(..)` renames
 (a walked identity key to its bare name-half), `with_manifest(m)`
-restamps the declaration. The composed program rides the run through
+restamps the declaration. A package that declares host rows composes
+through the same `Pkg::builder` door — the rows are source rows; the
+composed program rides the run through
 `Session::builder().bundle(program)` (first mount wins per pkg name;
 the LAST rooted bundle claims the entrypoint).
 
@@ -194,7 +194,7 @@ exactly the heads ITS manifest names — the manifest just travels
 structurally instead of as a file. Two builder doors:
 
 - **Real manifests** — parse the embedded jsonc and stamp it:
-  `Pkg::builder(name, src, mode).manifest(parse_manifest(include_str!(
+  `Pkg::builder(name, src).manifest(parse_manifest(include_str!(
       "../pkg/rut.jsonc"))).build()`.
   The tree's own `rut.jsonc` stays the single source of truth; the wasm
   host mounts every std pkg this way.
@@ -214,9 +214,7 @@ page's compile lane accepts an optional consumer manifest (jsonc)
 beside the source — `compile_manifest` on the wasm engine (a manifest
 that does not parse returns as a span-0 diagnostic) — while plain
 `compile` defaults the program's declaration to the offered lib
-names (`ink_host`, `ink`, `flow`,
-`async_host`, `futures`, `strbuild_host`, `strbuild`, `json`,
-`http_host`, `http` —
+names (`ink`, `flow`, `futures`, `strbuild`, `json`, `http` —
 `builtin` is auto-mounted and its intrinsic rows are engine-bound, so
 offering it is free by law), computed from the
 world the host actually mounts. A `use` outside the declared set is D5.
@@ -313,18 +311,14 @@ no compiled exports to bind and no template lane to miss.
 | `Session::builder()` | the compose lane: `.bundle(program)` (first mount wins per pkg name; the last rooted bundle claims the entrypoint), `.host(host_pkg)` (the binding lane — the ONE non-bundle door), `.build()`, `.compile()` ([the law](#the-compile-law)) |
 | `Compiled { graph, hosts }` | the linked graph (diags inside — check `graph.diags` before trusting `graph.program`), the host registry every `.host(..)` pkg installed, and `Compiled::ir_dump()` — the record's own IR read |
 | `Bundle::parse(&bytes)` | unpack + validate a packed source zip ONCE (placement grammar, dep identity) — the handle CLONES (parse once, offer many) |
-| `Bundle::builder()` / `BundleBuilder::module / root / manifest / pkg / build` | the compose lane over HANDS: `module(name, src, mode)` starts a source root, `.root(name)` designates an added package as the root; `.pkg(Pkg)` adds a package; `.build()` freezes (the root's manifest rides the bundle) |
-| `Pkg::builder(name, src, mode)` / `.children(rows)` / `.manifest(m)` / `.build()` | the open record — a source body, its mounted mod tree, its declaration |
-| `Pkg::host_surface(name, text, file, children)` | a `.d.rut` surface lowered to host rows (`children` = the mounted `mod` tree — a declared child with no mounted `NAME/mod.d.rut` is a loud error; registration is path-qualified, `pkg::net::connect`); `Err` is the loud refusal |
-| `Pkg` reads | `name()` (the mount spec) · `src()` · `mode()` · `children()` · `manifest()`; `named(name)` renames (a walked identity key to its bare half), `with_manifest(m)` restamps the declaration |
+| `Bundle::builder()` / `BundleBuilder::module / root / manifest / pkg / build` | the compose lane over HANDS: `module(name, src)` starts a source root, `.root(name)` designates an added package as the root; `.pkg(Pkg)` adds a package; `.build()` freezes (the root's manifest rides the bundle) |
+| `Pkg::builder(name, src)` / `.children(rows)` / `.manifest(m)` / `.build()` | the open record — a source body (host rows included), its mounted mod tree, its declaration |
+| `Pkg` reads | `name()` (the mount spec) · `src()` · `children()` · `manifest()`; `named(name)` renames (a walked identity key to its bare half), `with_manifest(m)` restamps the declaration |
 | `program.expected_host_fns()` / `program.host_pkg_ctx()` | the declared rows, flattened (the raw lane's `verify_against` input) / partitioned by scope (hosts building registries OUTSIDE the chain) |
 | `RunError` | why a run refused to compose or compile — shape (bad name, missing entrypoint) or closure (a `use` nothing offered resolves); the message IS the diagnostic |
 | `bundle::{parse_manifest, read_srczip, write_srczip, rewrite_for_zip, fp16_of_tree, ..}` | the source-zip codec, the `rut.jsonc` grammar, the identity law, the entry helpers — pure, in-memory |
 | `pack::{Packed, Packer, PackerBuilder, PackError}` | the directory's one door: `Packer::builder(&fs, &depot)` takes the two seams, `pack(dir)` walks the closure and answers `Packed` (the source-zip bytes) |
 | `EntryMeta::of(name, url, artifact)` / `EntryMeta::sha256_of(bytes)` | the depot entry's record — the ONE hashing door (the pin arithmetic lives behind it) / the bare-hex read for a pin that names no entry yet |
-
-`mode` is `Mode::Impl` for `.rut` and `Mode::Decl` for `.d.rut`
-([host fns and declaration files](host-fns.md)).
 
 The driver is provably pure: no fs, no net, no walk, no `std::path`
 anywhere in `rut-driver` — everything with a filesystem or a wire
@@ -435,22 +429,22 @@ their own registered modules.
 ## Host-side helpers (`rut-std`)
 
 One `pkg()` builder per module; each rides the chain —
-`.pkg(rut_std::logger::pkg(|s| println!("{s}")))` — and installs at `.compile()`
+`.host(rut_std::ink::pkg(|s| println!("{s}")))` — and installs at `.compile()`
 against the rows snapshot (see [host fns](host-fns.md) for the
 asymmetric contract — an unmounted scope merges inert, so hosts
 blanket-install their subset):
 
 | builder | binds |
 |---|---|
-| `logger::pkg(sink)` | `ink_host`'s two rows, routed to a `FnMut(&str)` sink |
+| `ink::pkg(sink)` | `ink`'s two host rows, routed to a `FnMut(&str)` sink |
 | `strbuild::pkg()` | the string builder's rows behind `strbuild` ([stdlib](stdlib.md)) — growth is charged against the embedder's heap budget |
-| `async_host::pkg()` | the launcher rows (`__launch`/`__abort`/`__sleep`/`__sleep_yield`) |
-| `http::pkg()` | the std HTTP lanes over reqwest (native builds; the `http` cargo feature, default-off); `http::pkg_with(f)` is the fixture twin, returning `(HostPkg, HttpFixture)`; `http::pkg_over(Arc<dyn HttpBackend>)` binds the same seven rows over YOUR transport, and on wasm32 `http_wasm::pkg_fetch()` binds them over the browser's `fetch` ([below](#the-std-http-lane--your-own-transport-pkg_over)). The `http_host` surface is a mod tree — the rows register scope-relatively (`net::http_send` + the readbacks, `stream::http_body`/`http_stream_next`) |
+| `futures::pkg()` | the launcher rows (`__launch`/`__abort`/`__sleep`/`__sleep_yield`) |
+| `http::pkg()` | the std HTTP lanes over reqwest (native builds; the `http` cargo feature, default-off); `http::pkg_with(f)` is the fixture twin, returning `(HostPkg, HttpFixture)`; `http::pkg_over(Arc<dyn HttpBackend>)` binds the same seven rows over YOUR transport, and on wasm32 `http_wasm::pkg_fetch()` binds them over the browser's `fetch` ([below](#the-std-http-lane--your-own-transport-pkg_over)). The rows live in `http`'s own mod tree — they register scope-relatively (`net::http_send` + the readbacks, `stream::http_body`/`http_stream_next`) |
 | `bench_cross::pkg()` | the crossing-tax benchmark rows |
 
 ## The std HTTP lane — your own transport (`pkg_over`)
 
-rut-std carries no HTTP client of its own. The seven `http_host` rows
+rut-std carries no HTTP client of its own. The seven `http` rows
 are the surface; the transport is a door the embedder picks:
 
 | door | transport | gate |
@@ -543,7 +537,7 @@ impl rut_std::http::HttpBackend for ThreadBackend {
     }
 }
 
-// the seven rows bind over it like any host pkg:
+// the seven rows bind over it like any pkg's host rows:
 hosts.install_host_pkg(
     &ctx,
     rut_std::http::pkg_over(std::sync::Arc::new(ThreadBackend)),

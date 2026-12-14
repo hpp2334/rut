@@ -10,7 +10,7 @@
 mod common;
 
 use common::span_free;
-use rut_ast::parser::{parse_with_recover, Mode};
+use rut_ast::parser::parse_with_recover;
 use rut_ast::AstPrinter;
 use rut_fmt::{format, Style};
 
@@ -72,7 +72,6 @@ fn first_diff(want: &str, got: &str) -> String {
 
 #[test]
 fn holes_print_on_one_line_at_every_level() {
-    let mode = Mode::Impl;
     let mut failures: Vec<String> = Vec::new();
     let mut cells = 0;
     for (name, hole) in constructs() {
@@ -80,7 +79,7 @@ fn holes_print_on_one_line_at_every_level() {
             cells += 1;
             let cell = format!("{name} x level-{level}");
             let src = spell(level, &hole);
-            let in_doc = parse_with_recover(src.clone(), mode);
+            let in_doc = parse_with_recover(src.clone());
             if !in_doc.ast().is_clean() {
                 failures.push(format!(
                     "{cell}: the INPUT does not parse clean: {}",
@@ -88,14 +87,14 @@ fn holes_print_on_one_line_at_every_level() {
                 ));
                 continue;
             }
-            let out = match format(&src, mode, &Style::default()) {
+            let out = match format(&src, &Style::default()) {
                 Ok(o) => o,
                 Err(ds) => {
                     failures.push(format!("{cell}: fmt refused: {}", ds[0].msg));
                     continue;
                 }
             };
-            let out_doc = parse_with_recover(out.clone(), mode);
+            let out_doc = parse_with_recover(out.clone());
             if !out_doc.ast().is_clean() {
                 failures.push(format!(
                     "{cell}: the OUTPUT does not parse clean (the hole was \
@@ -119,7 +118,7 @@ fn holes_print_on_one_line_at_every_level() {
                 ));
                 continue;
             }
-            let again = match format(&out, mode, &Style::default()) {
+            let again = match format(&out, &Style::default()) {
                 Ok(a) => a,
                 Err(ds) => {
                     failures.push(format!("{cell}: fmt(fmt) refused: {}", ds[0].msg));

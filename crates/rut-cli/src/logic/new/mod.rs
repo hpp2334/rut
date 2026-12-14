@@ -71,9 +71,10 @@ pub(crate) struct Report {
 }
 
 /// The `--version` string — the CLI's semver beside the std pin baked
-/// into the lock template: `rut 0.2.0 (std-v26)`. The pin is DERIVED
-/// from the already-baked template at runtime — no second pin table
-/// anywhere (the lock is the carrier). The answer is `&'static str`
+/// into the lock template: `rut 0.2.0 (std-vNN)`. The number is always
+/// derived from the template's own `@std-v` tokens, never hard-coded
+/// here — the cut re-pins the template and the prose follows; the lock
+/// is the carrier, no second pin table anywhere. The answer is `&'static str`
 /// because clap's `version` door wants a `Str`: the string is a pure
 /// function of compile-time-baked inputs (`CARGO_PKG_VERSION` + the
 /// `include_str!`d template), computed once into a static — that

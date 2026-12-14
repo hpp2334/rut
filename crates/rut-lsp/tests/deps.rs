@@ -32,13 +32,11 @@ fn manifest_rows_path_and_url() {
     let mut s = S::boot();
     let t = s.parse_manifest(PLUGIN_SHAPE);
     assert_eq!(t["name"], "plugin");
-    // the entry: one lib source, Impl mode — the body rides the
-    // src/mod.rut convention (the entry keys are repealed)
-    assert_eq!(
-        t["entries"],
-        serde_json::json!([{ "path": "src/mod.rut", "mode": "Impl" }]),
-        "{}",
-        t["entries"]
+    // the envelope is exactly `{ name, deps, dev_deps }` — no
+    // `entries`, no per-entry mode (the entry keys are retired)
+    assert!(
+        t.get("entries").is_none() && t.get("host").is_none(),
+        "no entry rows on the wire: {t}"
     );
     // deps: the path row …
     let rows = t["deps"].as_array().unwrap();
@@ -152,28 +150,42 @@ fn a_malformed_lock_hints_the_error_not_silent_pins() {
 }
 
 #[test]
-fn the_retired_keys_refuse_loudly_and_a_host_manifest_parses() {
-    // the consts RETIRED from the manifest: the ONE grammar refuses
-    // the key loudly — no lane grandfathered. A real host manifest —
-    // fns only, no const rows — parses clean.
+fn the_retired_keys_refuse_loudly() {
+    // the RETIRED keys refuse loudly — `type`/`entry` with the
+    // one-package-kind message, `consts`/`namespace` with theirs —
+    // no lane grandfathered. An ordinary manifest — the merged
+    // strbuild shape, its host rows beside ordinary source — parses
+    // clean.
     let mut s = S::boot();
-    let host = include_str!("../../../rut/strbuild_host/rut.jsonc");
-    let t = s.parse_manifest(host);
-    assert_eq!(t["name"], "strbuild_host");
-    assert_eq!(
-        t["entries"],
-        serde_json::json!([{ "path": "src/strbuild_host.d.rut", "mode": "Decl" }]),
-        "the host surface: decl mode, no body — {}",
-        t["entries"]
-    );
-    // the refusal names the law: a host surface carries fns only
-    let bad = s.parse_manifest(
-        r#"{"name": "sample_host", "type": "host", "consts": {"PI": 3.141592653589793}}"#,
-    );
+    let t = s.parse_manifest(r#"{ "name": "strbuild" }"#);
+    assert_eq!(t["name"], "strbuild");
+    assert!(t.get("entries").is_none(), "no entry rows: {t}");
+    // `type` — the package kind is gone; there is ONE kind
+    let bad = s.parse_manifest(r#"{ "name": "sample", "type": "host" }"#);
     let err = bad["error"].as_str().unwrap();
     assert!(
-        err.contains("consts: retired")
-            && err.contains("a host surface declares `pub host fn` rows only"),
+        err.contains("type: retired") && err.contains("one package kind"),
+        "the refusal names the law: {err}"
+    );
+    let bad = s.parse_manifest(r#"{ "name": "sample", "type": "lib" }"#);
+    let err = bad["error"].as_str().unwrap();
+    assert!(
+        err.contains("type: retired"),
+        "no kind grandfathered: {err}"
+    );
+    // `entry` — the root module is `src/mod.rut`, declared by the law
+    let bad = s.parse_manifest(r#"{ "name": "sample", "entry": { "type": "./surface.d.rut" } }"#);
+    let err = bad["error"].as_str().unwrap();
+    assert!(
+        err.contains("entry: retired") && err.contains("src/mod.rut"),
+        "the refusal names the law: {err}"
+    );
+    // the consts RETIRED from the manifest: the ONE grammar refuses
+    // the key loudly
+    let bad = s.parse_manifest(r#"{"name": "sample", "consts": {"PI": 3.141592653589793}}"#);
+    let err = bad["error"].as_str().unwrap();
+    assert!(
+        err.contains("consts: retired"),
         "the refusal names the law: {err}"
     );
     // the bundle wire pair RETIRED with the compiled artifact: the
@@ -198,10 +210,7 @@ fn the_retired_keys_refuse_loudly_and_a_host_manifest_parses() {
     assert_eq!(t["name"], "x", "{t}");
     // the retired `namespace` key refuses loudly, naming the spellings
     // that replaced it
-    let bad = s.parse_manifest(&host.replace(
-        "\"type\": \"host\",",
-        "\"type\": \"host\",\n  \"namespace\": \"Math\",",
-    ));
+    let bad = s.parse_manifest(r#"{ "name": "s", "namespace": "Math" }"#);
     let err = bad["error"].as_str().unwrap();
     assert!(
         err.contains("namespace: retired") && err.contains("delete the key"),
@@ -237,71 +246,62 @@ fn a_bad_manifest_is_the_error() {
 // ---- the named-dep mounts the walk lays down ----
 
 #[test]
-fn a_host_surface_mount_indexes_the_fns() {
-    // the walk mounts a host pkg's `.d.rut` surface named: the flat
-    // fns ride the ordinary paths (the `use strbuild_host::{ sb_new }`
-    // form indexes exactly as authored source — the strbuild_host
-    // shape: `pub host fn` rows only; a surface const refuses at the
-    // lowering, the host-const lane died with calc_host)
+fn a_host_rows_pkg_mount_indexes_the_fns() {
+    // the walk mounts a pkg whose `src/mod.rut` declares `pub host fn`
+    // rows beside ordinary source (the strbuild shape, merged): the
+    // flat fns ride the ordinary paths (the `use strbuild::{
+    // sb_new }` form indexes exactly as authored source)
     let mut io = MemIo::default();
+    io.put("/ws/strbuild/rut.jsonc", "{\n  \"name\": \"strbuild\"\n}\n");
     io.put(
-        "/ws/strbuild_host/rut.jsonc",
-        "{\n  \"name\": \"strbuild_host\",\n  \"type\": \"host\"\n}\n",
-    );
-    io.put(
-        "/ws/strbuild_host/src/mod.d.rut",
+        "/ws/strbuild/src/mod.rut",
         "pub host fn sb_new(cap: i32) -> opaque;\npub host fn sb_len(b: opaque) -> i32;\n",
     );
     io.put(
         "/ws/proj/rut.jsonc",
-        "{\n  \"name\": \"proj\",\n  \"deps\": {\"strbuild_host\": {\"path\": \"/ws/strbuild_host\"}}\n}\n",
+        "{\n  \"name\": \"proj\",\n  \"deps\": {\"strbuild\": {\"path\": \"/ws/strbuild\"}}\n}\n",
     );
-    io.put("/ws/proj/src/mod.rut", "fn main() -> nil {\n}\n");
+    io.put("/ws/proj/src/mod.rut", "offer fn main() {\n}\n");
     let io = Rc::new(io);
     let mut s = S::with_io(&io);
     let out = s.resolve(&["/ws/proj"]);
     assert_eq!(out["missing"].as_array().unwrap().len(), 0, "{out}");
+    assert_eq!(io.notes.borrow().len(), 0, "{:?}", io.notes.borrow());
 
     // the brace tier offers the fns
     let uri = "file:///t/main.rut";
-    let items = s.complete_pos(uri, "use strbuild_host::{", 0, 19);
+    let items = s.complete_pos(uri, "use strbuild::{", 0, 15);
     let ls = labels(&items);
-    assert!(ls.contains(&"sb_new"), "the surface fns complete: {ls:?}");
+    assert!(ls.contains(&"sb_new"), "the host rows complete: {ls:?}");
     assert!(ls.contains(&"sb_len"), "every flat row completes: {ls:?}");
     assert!(
         !ls.contains(&"PI"),
-        "no invented consts (the host-const lane is gone): {ls:?}"
+        "no invented consts (the host rows are fns only): {ls:?}"
     );
 
-    // the leaf resolves into the surface (F12 lands in the dep's file)
+    // the leaf resolves into the pkg's own root file (F12 lands in
+    // the dep's real file)
     let hits = s.def_in(
         uri,
-        "use strbuild_host::{ sb_new };\nfn main() -> nil {\n}\n",
+        "use strbuild::{ sb_new };\noffer fn main() {\n}\n",
         "{ sb_new }",
         1,
         2,
     );
     assert_eq!(hits.len(), 1, "{hits:?}");
-    assert_eq!(hits[0]["uri"], "file:///ws/strbuild_host/src/mod.d.rut");
+    assert_eq!(hits[0]["uri"], "file:///ws/strbuild/src/mod.rut");
 }
 
 #[test]
-fn a_host_trees_single_file_child_mounts() {
-    // ground truth 14: a host surface's `pub mod tool;` declares the
-    // SINGLE-FILE child `tool.rut` beside it. The compiler probes both
-    // child spellings for every flavor (`rut-native`'s `dir_child_lookup`),
-    // so the walk must too — before the first fix the Decl flavor probed
-    // only `tool/mod.d.rut`: the edge answered empty and the leaf's hover
-    // was null. The check lane is the second face: the mount used to
-    // stamp the child from its FILENAME (`tool.rut` → Impl) while the
-    // CLI mounts the whole host tree Decl, so the app's use squiggled
-    // `unknown function \`helper\`` — the mode is the tree's.
+fn a_trees_single_file_child_mounts() {
+    // a pkg's `pub mod tool;` declares the SINGLE-FILE child
+    // `tool.rut` beside the root — the compiler probes both child
+    // spellings (`rut-native`'s `dir_child_lookup`), so the walk must
+    // too: the edge mounts, the leaf's hover answers, and the check
+    // lane type-checks the consumer.
     let mut io = MemIo::default();
-    io.put(
-        "/ws/hh/rut.jsonc",
-        "{\n  \"name\": \"hh\",\n  \"type\": \"host\",\n  \"entry\": { \"type\": \"./mod.d.rut\" }\n}\n",
-    );
-    io.put("/ws/hh/src/mod.d.rut", "pub mod tool;\n");
+    io.put("/ws/hh/rut.jsonc", "{\n  \"name\": \"hh\"\n}\n");
+    io.put("/ws/hh/src/mod.rut", "pub mod tool;\n");
     io.put("/ws/hh/src/tool.rut", "pub host fn helper() -> i32;\n");
     io.put(
         "/ws/app/rut.jsonc",
@@ -318,13 +318,12 @@ fn a_host_trees_single_file_child_mounts() {
         "a clean mount: {out}"
     );
 
-    // the mod-edge ident (char 8 in `pub mod tool;`) on the surface doc
-    // lands on the child file's top — the single-file twin the Decl
-    // flavor used to skip
-    let surface_uri = "file:///ws/hh/src/mod.d.rut";
-    let surface = "pub mod tool;\n";
-    s.analyze(surface_uri, surface);
-    let hits = s.def_pos(surface_uri, 0, 8);
+    // the mod-edge ident (char 8 in `pub mod tool;`) on the root doc
+    // lands on the child file's top — the single-file twin
+    let root_uri = "file:///ws/hh/src/mod.rut";
+    let root = "pub mod tool;\n";
+    s.analyze(root_uri, root);
+    let hits = s.def_pos(root_uri, 0, 8);
     // the leaf's hover at its use site in the app
     let app_uri = "file:///ws/app/src/mod.rut";
     let hover = s.hover_in(app_uri, app, "{ helper }", 1, 2);
@@ -353,35 +352,29 @@ fn a_host_trees_single_file_child_mounts() {
         "the leaf's hover answers the child's row: {md}"
     );
 
-    // the app's CHECK lane — the compile over the mounted tree: the
-    // child's stamp is the tree's Decl mode, so the host surface's
-    // Decl filter keeps its row and `helper` binds
+    // the app's CHECK lane — the compile over the mounted tree:
+    // `helper` binds and type-checks
     let a = s.analyze(app_uri, app);
     let diags = a["diags"].as_array().unwrap();
     assert!(
         diags.is_empty(),
-        "the app's check lane mounts the host tree: {a}"
+        "the app's check lane mounts the tree: {a}"
     );
 }
 
 #[test]
-fn a_host_trees_child_keeps_its_own_edges() {
-    // the nested edge: a host tree's child is Decl syntax (`host fn`),
-    // so it mounts its own `pub mod inner;` only when the mount parsed
-    // it with the TREE's mode. At base the child parsed with its
-    // filename's Impl mode, came back unclean and mounted Childless —
-    // the inner edge never walked and the app's use of it found nothing.
+fn a_trees_child_keeps_its_own_edges() {
+    // the nested edge: a child with its own `pub mod inner;` mounts
+    // its edge and the inner child walks — the app's use of the
+    // nested leaf resolves.
     let mut io = MemIo::default();
-    io.put(
-        "/ws/hh/rut.jsonc",
-        "{\n  \"name\": \"hh\",\n  \"type\": \"host\"\n}\n",
-    );
-    io.put("/ws/hh/src/mod.d.rut", "pub mod tool;\n");
+    io.put("/ws/hh/rut.jsonc", "{\n  \"name\": \"hh\"\n}\n");
+    io.put("/ws/hh/src/mod.rut", "pub mod tool;\n");
     io.put(
         "/ws/hh/src/tool.rut",
         "pub host fn tag() -> i32;\npub mod inner;\n",
     );
-    io.put("/ws/hh/src/inner/mod.d.rut", "pub host fn deep() -> i32;\n");
+    io.put("/ws/hh/src/inner/mod.rut", "pub host fn deep() -> i32;\n");
     io.put(
         "/ws/app/rut.jsonc",
         "{\n  \"name\": \"app\",\n  \"deps\": {\"hh\": {\"path\": \"../hh\"}}\n}\n",
@@ -400,57 +393,20 @@ fn a_host_trees_child_keeps_its_own_edges() {
         hits[0]["uri"]
             .as_str()
             .unwrap()
-            .ends_with("/hh/src/inner/mod.d.rut"),
-        "the inner surface: {hits:?}"
-    );
-}
-
-#[test]
-fn an_open_custom_entry_surface_compiles_as_its_mounts_mode() {
-    // F79's observable face: a host pkg may spell its entry surface
-    // under a name the filename convention reads as Impl (`entry.type`
-    // — the manifest mints the entry's Decl mode, not the filename),
-    // so the check lane's upsert used to re-derive Impl from the
-    // filename and `build_world`'s Impl branch compiled the DECL
-    // surface as an implementation body: the false
-    // `declaration keyword in an implementation file` squiggle on a
-    // clean surface. The stamp's owner answers — the row's mounted
-    // mode rides the world assembly, and the surface lowers as the
-    // host pkg it is. (The standard `.d.rut` root spells no divergence
-    // — `mode_of` agrees with the mount there; this fixture is the
-    // branch the filename convention gets wrong.)
-    let mut io = MemIo::default();
-    io.put(
-        "/ws/hh/rut.jsonc",
-        "{\n  \"name\": \"hh\",\n  \"type\": \"host\",\n  \"entry\": { \"type\": \"./surface.rut\" }\n}\n",
-    );
-    let surface = "pub host fn helper() -> i32;\n";
-    io.put("/ws/hh/src/surface.rut", surface);
-    let io = Rc::new(io);
-    let mut s = S::with_io(&io);
-    let out = s.resolve(&["/ws/hh"]);
-    assert_eq!(out["missing"].as_array().unwrap().len(), 0, "{out}");
-
-    let a = s.analyze("file:///ws/hh/src/surface.rut", surface);
-    let diags = a["diags"].as_array().unwrap();
-    assert!(
-        diags.is_empty(),
-        "the mount's mode is the check lane's world row: {a}"
+            .ends_with("/hh/src/inner/mod.rut"),
+        "the inner module: {hits:?}"
     );
 }
 
 #[test]
 fn the_ambiguity_hint_names_the_trees_true_child_file() {
-    // F50: a host tree's both-spellings refusal names the file the
-    // flavor actually probed — `NAME/mod.d.rut` — never a hardcoded
-    // `NAME/mod.rut` that no host tree has.
+    // F50: a tree's both-spellings refusal names the file the
+    // loader actually probed — `NAME/mod.rut` beside `NAME.rut` —
+    // never some other spelling.
     let mut io = MemIo::default();
-    io.put(
-        "/ws/hh/rut.jsonc",
-        "{\n  \"name\": \"hh\",\n  \"type\": \"host\"\n}\n",
-    );
-    io.put("/ws/hh/src/mod.d.rut", "pub mod tool;\n");
-    io.put("/ws/hh/src/tool/mod.d.rut", "pub host fn a() -> i32;\n");
+    io.put("/ws/hh/rut.jsonc", "{\n  \"name\": \"hh\"\n}\n");
+    io.put("/ws/hh/src/mod.rut", "pub mod tool;\n");
+    io.put("/ws/hh/src/tool/mod.rut", "pub host fn a() -> i32;\n");
     io.put("/ws/hh/src/tool.rut", "pub host fn b() -> i32;\n");
     let io = Rc::new(io);
     let mut s = S::with_io(&io);
@@ -459,12 +415,8 @@ fn the_ambiguity_hint_names_the_trees_true_child_file() {
     assert!(
         notes
             .iter()
-            .any(|n| n.contains("tool/mod.d.rut") && n.contains("tool.rut")),
+            .any(|n| n.contains("tool/mod.rut") && n.contains("tool.rut")),
         "the hint names the tree's true child file: {notes:?}"
-    );
-    assert!(
-        !notes.iter().any(|n| n.contains("tool/mod.rut")),
-        "no file a host tree has: {notes:?}"
     );
 }
 
@@ -478,7 +430,8 @@ fn dep_body_methods_ride_the_dep_index() {
     // struct's bare call form is gone)
     let mut s = S::boot();
     const INK: &str = concat!(
-        "use ink_host::{ create_logger, logger_log };\n",
+        "pub host fn create_logger(msg: str) -> opaque;\n",
+        "pub host fn logger_log(logger: opaque, level: i32, msg: str);\n",
         "pub struct Logger {\n",
         "    internal: opaque;\n",
         "\n",
@@ -688,54 +641,24 @@ fn a_dep_without_consts_indexes_none() {
     assert!(!ls.contains(&"PI"), "no invented consts: {ls:?}");
 }
 
-// ---- the host manifest shapes ----
+// ---- the manifest envelope's shape ----
 
 #[test]
-fn a_host_manifest_without_entry_type_discovers_the_default_root() {
-    // the lib-parity amendment: `src/mod.d.rut` under the `src/` shell
-    // is the auto-discovered root — the dep table carries it as the
-    // Decl entry exactly like a spelled surface; a lib manifest with
-    // an entry spells no default root
+fn a_manifest_carries_no_entry_rows() {
+    // the one package kind: the dep table is `{ name, deps,
+    // dev_deps }` — no `entries` rows, no `host` flag, no per-entry
+    // mode. The root module is `src/mod.rut`, the convention every
+    // lane reads.
     let mut s = S::boot();
-    let t = s.parse_manifest(r#"{ "name": "h", "type": "host" }"#);
-    assert_eq!(
-        t["entries"],
-        serde_json::json!([{ "path": "src/mod.d.rut", "mode": "Decl" }]),
-        "the default root: {}",
-        t["entries"]
+    let t = s.parse_manifest(r#"{ "name": "h" }"#);
+    assert_eq!(t["name"], "h");
+    assert!(
+        t.get("entries").is_none() && t.get("host").is_none(),
+        "the envelope spells the law: {t}"
     );
-    // a spelled surface still wins — under the shell as well
-    let t =
-        s.parse_manifest(r#"{ "name": "h", "type": "host", "entry": { "type": "./h.d.rut" } }"#);
-    assert_eq!(
-        t["entries"],
-        serde_json::json!([{ "path": "src/h.d.rut", "mode": "Decl" }]),
-        "{}",
-        t["entries"]
-    );
-    // a host manifest marks the table through its entry: the surface
-    // indexes in Decl mode, no lib body row rides
-    let t = s.parse_manifest(
-        r#"{ "name": "myhost", "type": "host", "entry": { "type": "./myhost.d.rut" } }"#,
-    );
-    assert_eq!(
-        t["entries"],
-        serde_json::json!([{ "path": "src/myhost.d.rut", "mode": "Decl" }]),
-        "{}",
-        t["entries"]
-    );
-    // a lib manifest's spelled surface rides WITH the body row (the
-    // convention's root module follows)
-    let t = s.parse_manifest(r#"{ "name": "s", "type": "lib", "entry": { "type": "./s.d.rut" } }"#);
-    assert_eq!(
-        t["entries"],
-        serde_json::json!([
-            { "path": "src/s.d.rut", "mode": "Decl" },
-            { "path": "src/mod.rut", "mode": "Impl" },
-        ]),
-        "{}",
-        t["entries"]
-    );
+    let t = s.parse_manifest(r#"{ "name": "myhost" }"#);
+    assert_eq!(t["name"], "myhost", "{t}");
+    assert!(t["deps"].as_array().unwrap().is_empty(), "{t}");
 }
 
 /// the byte-span assert the file-local targets share

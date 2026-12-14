@@ -228,10 +228,10 @@ impl<'a> Ctx<'a> {
                     let is_pub = f.vis() == Vis::Pub;
                     // THE EXPLICIT LANE: a bodyless fn is legal iff it
                     // is the engine's `intrinsic` declaration. A `host
-                    // fn` keeps its own declaration-file lane (Decl mode
-                    // spells the bodyless signature). A plain bodyless
-                    // fn is neither — the old implicit "bodyless in core"
-                    // lane is gone.
+                    // fn` row is the other bodiless decl (any package's
+                    // source spells the row; its body the embedder
+                    // binds). A plain bodyless fn is neither — the old
+                    // implicit "bodyless in core" lane is gone.
                     match f.linkage() {
                         Linkage::Intrinsic => {
                             self.gate_intrinsic_pkg(fh.span(self.ast));
@@ -297,7 +297,12 @@ impl<'a> Ctx<'a> {
                         self.offers.push(f.name.ident);
                         self.offer_nodes.push((f.name.ident, fh));
                     }
-                    if is_pub {
+                    // a host row is an ordinary DECL but never this
+                    // lane's export: its own compile lays the row's
+                    // export row (the compile law's host loop — `host`
+                    // + `linkage: Host` + the row's registration name),
+                    // so `exports` carries none
+                    if is_pub && f.linkage() != Linkage::Host {
                         // name recorded; the func id binds at finalize
                         self.exports.push((f.name.ident, u32::MAX));
                     }
@@ -497,8 +502,8 @@ impl<'a> Ctx<'a> {
         ));
     }
 
-    /// The declaration's linkage, read off its AST slot — a host struct
-    /// stamps every field `Pub` (`Linkage::forces_pub`).
+    /// The declaration's linkage, read off its AST slot — an
+    /// `intrinsic` struct carries the engine's hidden-slot law.
     fn data_linkage(&self, node: ItemRef) -> Linkage {
         match node {
             ItemRef::Struct(h) => h.get(self.ast).linkage(),
@@ -549,14 +554,9 @@ impl<'a> Ctx<'a> {
     /// The AST member dial → the descriptor row's spelling
     /// ([`rut_ir::types::FieldVis`]; rut-ir has no AST dep, so the
     /// row carries this enum and the conversion lives at this
-    /// boundary). A host struct crosses by construction
-    /// ([`Linkage::forces_pub`]): its fields stamp `Pub` regardless of
-    /// the dial; a plain struct member keeps the dial and defaults
+    /// boundary). A struct member keeps the dial and defaults
     /// `Private`.
-    fn field_vis_of(linkage: Linkage, fvis: Option<Vis>) -> FieldVis {
-        if linkage.forces_pub() {
-            return FieldVis::Pub;
-        }
+    fn field_vis_of(fvis: Option<Vis>) -> FieldVis {
         match fvis {
             Some(Vis::Pub) => FieldVis::Pub,
             Some(Vis::Pkg) => FieldVis::Pkg,
@@ -593,7 +593,7 @@ impl<'a> Ctx<'a> {
             resolved.push(FieldInfo {
                 name: fd.name.ident,
                 ty: fty,
-                vis: Self::field_vis_of(linkage, fd.vis()),
+                vis: Self::field_vis_of(fd.vis()),
                 is_const: fd.is_const(),
             });
         }
@@ -627,7 +627,7 @@ impl<'a> Ctx<'a> {
             resolved.push(FieldInfo {
                 name: fd.name.ident,
                 ty: fty,
-                vis: Self::field_vis_of(linkage, fd.vis()),
+                vis: Self::field_vis_of(fd.vis()),
                 is_const: fd.is_const(),
             });
         }
@@ -1093,7 +1093,7 @@ impl<'a> Ctx<'a> {
             resolved.push(FieldInfo {
                 name: fd.name.ident,
                 ty: fty,
-                vis: Self::field_vis_of(self.data_linkage(decl.node), fd.vis()),
+                vis: Self::field_vis_of(fd.vis()),
                 is_const: fd.is_const(),
             });
         }

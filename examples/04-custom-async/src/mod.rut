@@ -69,7 +69,7 @@ struct AuditLog {
 // of its next checkpoint.
 
 use builtin::{ Future };
-use futures::{ sleep };
+use futures::{ __abort, __launch, sleep };
 
 /// A staged producer as an async block: `steps` checkpoints, each
 /// parking one tick, the audit counting the finished run.
@@ -107,8 +107,6 @@ fn cancellable(log: ?AuditLog) -> Future<nil> {
 // the shared audit cell it was launched with. The receipt is NOT a
 // Future (it cannot be awaited), not re-launchable (a type error, never
 // a runtime check), one member: the cancel edge.
-
-use async_host::{ __abort, __launch };
 
 struct CustomLaunched {
     pub task: ?Future<nil>; // the cell reference — the driven frame

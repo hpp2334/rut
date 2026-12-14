@@ -74,7 +74,3 @@ pub use program::{Bundle, BundleBuilder, MissWhy, MissingDep, Pkg, PkgBuilder};
 /// `rut_compiler`'s root — every program composes through the frozen
 /// [`Bundle`] door.
 pub use run::{Compiled, RunError, Session, SessionBuilder};
-/// The parse mode the mount flavors speak (`Mode::Impl` for a lib
-/// body tree, `Mode::Decl` for a host surface tree) — re-exported so
-/// the FS/archive lanes can name the mount core's parameter.
-pub use rut_ast::parser::Mode;

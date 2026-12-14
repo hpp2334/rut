@@ -32,14 +32,14 @@ fn compile(src: &str, module: &str) -> rut_driver::Compiled {
         program = program.pkg(p.clone());
     }
     program = program.pkg(
-        rut_driver::Pkg::builder(module, &combined, rut_driver::Mode::Impl)
+        rut_driver::Pkg::builder(module, &combined)
             .manifest(rut_driver::Manifest::lib(module, &["ink"]))
             .build(),
     );
     program = program.root(module);
     match rut_driver::Session::builder()
         .bundle(program.build())
-        .host(rut_std::logger::pkg(|_msg| {}))
+        .host(rut_std::ink::pkg(|_msg| {}))
         .build()
         .compile()
     {

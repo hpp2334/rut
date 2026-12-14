@@ -24,6 +24,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return Err(());
         };
         let fd = fnode.get(self.ctx.ast).clone();
+        // THE ONE CALL LANE (the compile law): a local `host fn` row
+        // lowers exactly like a used one — the row's wire signature,
+        // the bodyless thunk inst, one call shape. A local host row
+        // is ordinary source here: `local_host_extern` lowers it
+        // through the one row-lowering, `compile_extern_call` emits.
+        // The route rides BEFORE the async landing — an async host row
+        // mints the host future family, never the ordinary weave.
+        if fd.linkage() == rut_ast::Linkage::Host {
+            let ef = self.local_host_extern(name, fnode, sp)?;
+            return self.compile_extern_call(name, &ef, generics, args, expected, sp);
+        }
         // the async landing: an async fn's call site mints
         // the frame — the call's value IS the frame cell (widening to
         // `Future<T>` through the registered impl)

@@ -1,15 +1,15 @@
 //! The std HTTP lane's bodies (the rut/http redesign): the host rows of
-//! `rut/http_host`, wrapped by `rut/http`'s struct face (the ink
-//! pattern). The surface is a MOD TREE (the host-.d.rut-mod-tree
-//! plan's pilot): `net/` carries the send + the response readbacks,
+//! `rut/http` itself — they ride `http`'s own module tree, faced by the
+//! struct wrappers (the ink pattern). The rows live in a MOD TREE:
+//! `net/` carries the send + the response readbacks,
 //! `stream/` the body lanes. Three ASYNC rows ride the host future
 //! lane — `register_async!` at the embedder, `Completer` answers, the
 //! take marshal crosses through a phase-1 return lane — and five sync
 //! readbacks ride the plain `register!` boundary:
 //!
 //! ```rut
-//! pub mod net;      // http_host/net/mod.d.rut
-//! pub mod stream;   // http_host/stream/mod.d.rut
+//! pub mod net;      // net/mod.rut
+//! pub mod stream;   // stream/mod.rut
 //!
 //! // net:
 //! pub host async fn http_send(c, method, url, headers, body) -> opaque;
@@ -87,7 +87,7 @@
 //! a transport-dead one, and [`HttpBackend`] is the ONE method an
 //! embedder implements to bring their own transport (async-native on
 //! THEIR runtime — rut-std stays tokio-free; Gap 5 is answered by the
-//! seam, not shipped). [`pkg_over`] binds all seven `http_host` rows
+//! seam, not shipped). [`pkg_over`] binds all seven `http` rows
 //! over any backend.
 //!
 //! Three doors build these bodies, ALL over the one seam:
@@ -774,7 +774,7 @@ pub(crate) fn pkg_send_with_reg<S>(send: S, reg: CancelReg) -> HostPkg
 where
     S: Fn(&HttpRequest, rut_vm::Completer<HttpResponse>) + 'static,
 {
-    let mut pkg = HostPkg::new("http_host");
+    let mut pkg = HostPkg::new("http");
     let abort_send = {
         let reg = reg.clone();
         move |c: CompleterOf<HttpResponse>| abort_parked(&reg, c.id())
@@ -805,7 +805,7 @@ where
     pkg.build()
 }
 
-/// Bind ALL seven `http_host` rows over any backend: `http_send`
+/// Bind ALL seven `http` rows over any backend: `http_send`
 /// marshals the crossing parts into an [`HttpRequest`], hands the
 /// backend the send future's completer, and answers cold — the
 /// backend's own thread/task completes it at headers (via
@@ -822,7 +822,8 @@ pub fn pkg_over(backend: Arc<dyn HttpBackend>) -> HostPkg {
 // The fixture lane: the request answers on the virtual clock. The
 // `HttpFixture` handle is the test's side — the driving loop settles
 // the dues (`settle(now_ms)`) and advances to `next_due()`, exactly
-// like the engine fixture lanes (the async_host_fns shape). Chunk
+// like the async suite's fixture lanes (the same virtual-clock
+// shape). Chunk
 // arrival is deterministic: the send at tick 0, chunk i at tick i+1,
 // the terminal (EOF or the mid-read failure) one tick after the last.
 
@@ -922,8 +923,8 @@ impl HttpFixture {
         }))
     }
     /// fire every due at or before `now_ms`; true when anything fired
-    /// (the loop spins the poll without advancing, the async_host_fns
-    /// shape)
+    /// (the loop spins the poll without advancing, the async suite's
+    /// virtual-clock shape)
     pub fn settle(&self, now_ms: u64) -> bool {
         let mut fired = false;
         let mut dues = self.0.dues.borrow_mut();

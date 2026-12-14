@@ -19,7 +19,7 @@ pub mod srczip;
 /// ([`srczip`]) are this module's only consumers.
 mod zip;
 
-pub use files::{entry_key, src_rel, DECL_ROOT_MODULE, MANIFEST_NAME, ROOT_MODULE};
+pub use files::{entry_key, MANIFEST_NAME, ROOT_MODULE};
 /// the pin law's arithmetic — the crate's one hasher; its public face
 /// is [`EntryMeta`](crate::EntryMeta)'s door and reads
 pub(crate) use identity::sha256_hex;
@@ -27,7 +27,6 @@ pub use identity::{
     fp16_of_tree, identity, is_identity, mount_name, parse_identity, valid_mount_key, DEPS_DIR,
 };
 pub use manifest::{
-    parse_manifest, parse_manifest_engine, valid_spec, Builtin, Entry, Manifest, ManifestError,
-    PkgType,
+    parse_manifest, parse_manifest_engine, valid_spec, Builtin, Manifest, ManifestError,
 };
 pub use srczip::{read_srczip, rewrite_for_zip, write_srczip, SrcZipError};

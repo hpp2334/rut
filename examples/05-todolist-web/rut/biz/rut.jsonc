@@ -15,7 +15,7 @@
   // module-private; biz cannot name it even to import it.
   //
   // THE WEB HEAD: the app shell `use web::{ tim_after }` — `web` is
-  // the embedder-registered host decl surface (no artifact, no
+  // the embedder-registered crossing pkg (no artifact, no
   // pathable row), so it rides no deps row in this text; the
   // declaration is STRUCTURAL — the walk/mirror lanes stamp the
   // presence-only row onto the parsed manifest (src/mount.rs

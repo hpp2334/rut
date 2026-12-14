@@ -11,5 +11,5 @@ fn fib(n: i32) -> i32 {
 }
 
 offer fn main() -> nil {
-    Logger("app").info(f"CHECKSUM {fib(28)}");
+    Logger::new("app").info(f"CHECKSUM {fib(28)}");
 }

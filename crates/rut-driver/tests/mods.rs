@@ -16,10 +16,10 @@
 //! - the collection: every mounted file's declarations gathered with
 //!   the mod path attached (the plumbing phase 3 gates on) — and a
 //!   mounted module nothing declares is named at compile;
-//! - the entry repeal: the root module is `src/mod.rut` in the
-//!   package's `src/` shell — the body keys refuse in a directory, the
-//!   surface-only dev state stands when no `mod.rut` exists, and the
-//!   ambiguity (`entry.type`, no kind, no body) names both fixes;
+//! - the entry retirement: the root module is `src/mod.rut` in the
+//!   package's `src/` shell — the `entry` key refuses wholesale in a
+//!   directory, and a package whose root module carries only docs is
+//!   an ordinary source pkg;
 //! - source packs: a mod package packs its tree as the source zip's
 //!   `src/` files and loads mounting the same tree; retired keys refuse
 //!   at the manifest door — no lane crosses a wire era; and a flat
@@ -30,7 +30,7 @@ use std::path::Path;
 
 use rut_ast::Vis;
 use rut_compiler::ModSource;
-use rut_driver::{Mode, Pkg};
+use rut_driver::Pkg;
 
 mod common;
 use common::{dep_dir, empty, pack_zip, pkg_named};
@@ -113,7 +113,6 @@ fn mod_tree_mounts_two_levels_and_runs() {
         .find(|p| p.name() == "pkg")
         .expect("pkg mounted");
     // the root file IS the body — never spliced, never a child row
-    assert_eq!(pkg.mode(), Mode::Impl, "the body is an implementation body");
     assert!(pkg.src().starts_with("// pkg root"), "{:?}", pkg.src());
     // the children: declarations are the graph — both levels mounted
     let keys: Vec<&str> = pkg.children().keys().map(String::as_str).collect();
@@ -367,11 +366,9 @@ fn collection_gathers_every_file_with_its_mod_path() {
         .iter()
         .find(|p| p.name() == "pkg")
         .expect("pkg mounted");
-    assert_eq!(pkg.mode(), Mode::Impl, "the body is an implementation body");
     let pkg = Pkg::builder(
         "pkg",
         "mod layout;\noffer fn main() -> i32 { return layout::grid::cell(); }\n",
-        Mode::Impl,
     )
     .children(pkg.children().clone())
     .manifest(pkg.manifest().clone())
@@ -437,7 +434,7 @@ fn a_mounted_module_nothing_declares_is_named_at_compile() {
             file: "ghost/mod.rut".to_string(),
         },
     );
-    let pkg = Pkg::builder("pkg", pkg.src(), Mode::Impl)
+    let pkg = Pkg::builder("pkg", pkg.src())
         .children(children)
         .manifest(pkg.manifest().clone())
         .build();
@@ -480,9 +477,10 @@ fn a_mod_files_uses_join_the_closure_check() {
 // ----------------------------------------------------------------------
 
 #[test]
-fn entry_lib_manifests_refuse_loudly_naming_the_fix() {
-    // THE REPEAL: a directory manifest spelling the body keys refuses
-    // at parse — each message names the fix
+fn entry_manifests_refuse_loudly_naming_the_root_recipe() {
+    // THE RETIREMENT: the `entry` key is gone — the root module is
+    // `src/mod.rut` under the package, declared by `mod NAME;`. The
+    // refusal is shape-blind (the key's existence is the crime)
     let root = scratch("entry-lib");
     let pkg = root.join("pkg");
     write(
@@ -496,14 +494,14 @@ fn entry_lib_manifests_refuse_loudly_naming_the_fix() {
         "offer fn main() -> i32 { return 7; }\n",
     );
     let err = common::load(&pkg, &empty()).unwrap_err().to_string();
-    assert!(err.contains("entry.lib: repealed"), "{err}");
+    assert!(err.contains("entry: retired"), "{err}");
     assert!(
-        err.contains("the root module is `mod.rut` beside the manifest"),
+        err.contains("the root module is `src/mod.rut` under the package"),
         "{err}"
     );
-    assert!(err.contains("rename the file, drop the key"), "{err}");
+    assert!(err.contains("declared by `mod NAME;`"), "{err}");
 
-    // `entry.libs` — structure lives in `mod` directories
+    // `entry.libs` — the same wholesale refusal
     let pkg2 = root.join("pkg2");
     write(
         &pkg2,
@@ -512,29 +510,15 @@ fn entry_lib_manifests_refuse_loudly_naming_the_fix() {
     );
     write(&pkg2, "src/tail.rut", "// the splice tail\n");
     let err = common::load(&pkg2, &empty()).unwrap_err().to_string();
-    assert!(err.contains("entry.libs: repealed"), "{err}");
-    assert!(
-        err.contains("structure lives in `mod` directories"),
-        "{err}"
-    );
+    assert!(err.contains("entry: retired"), "{err}");
 }
 
 #[test]
-fn mod_rut_beside_an_entry_type_surface_is_the_root() {
-    // no `entry.lib`, an `entry.type` surface, AND a `mod.rut` — the
-    // root module is the `mod.rut` (the surface rides `entry.type`)
+fn the_root_module_is_the_root() {
+    // the root module is `src/mod.rut` — the one root, no second door
     let root = scratch("type-and-mod");
     let pkg = root.join("pkg");
-    write(
-        &pkg,
-        "rut.jsonc",
-        r#"{"name": "pkg", "type": "lib", "entry": {"type": "./pkg.d.rut"}}"#,
-    );
-    write(
-        &pkg,
-        "src/pkg.d.rut",
-        "/// documented surface, no body yet.\n",
-    );
+    write(&pkg, "rut.jsonc", r#"{"name": "pkg"}"#);
     write(
         &pkg,
         "src/mod.rut",
@@ -546,27 +530,22 @@ fn mod_rut_beside_an_entry_type_surface_is_the_root() {
         .iter()
         .find(|p| p.name() == "pkg")
         .expect("pkg mounted");
-    assert_eq!(
-        pkg.mode(),
-        Mode::Impl,
-        "the mod.rut is a body, not the dev state"
-    );
     assert_eq!(pkg.src(), "offer fn main() -> i32 { return 7; }\n");
     assert_eq!(run_main(loaded), 7);
 }
 
 #[test]
-fn entry_type_only_without_mod_rut_is_still_the_dev_state() {
+fn a_documented_root_packs_and_compiles() {
+    // the one-package law: a package whose root module carries only
+    // docs and no `offer fn` is an ordinary source pkg — it packs and
+    // compiles (the run refuses only on the missing offer fn, the
+    // ordinary no-entry diagnostic)
     let root = scratch("dev-state");
     let pkg = root.join("pkg");
+    write(&pkg, "rut.jsonc", r#"{"name": "pkg"}"#);
     write(
         &pkg,
-        "rut.jsonc",
-        r#"{"name": "pkg", "type": "lib", "entry": {"type": "./pkg.d.rut"}}"#,
-    );
-    write(
-        &pkg,
-        "src/pkg.d.rut",
+        "src/mod.rut",
         "/// documented surface, no body yet.\n",
     );
     let loaded = load(&pkg);
@@ -576,8 +555,8 @@ fn entry_type_only_without_mod_rut_is_still_the_dev_state() {
         .find(|p| p.name() == "pkg")
         .expect("pkg mounted");
     assert!(
-        pkg.mode() == Mode::Decl,
-        "no `mod.rut` — today's surface-only dev state stands"
+        pkg.src().starts_with("/// documented"),
+        "the root module rides as source"
     );
     assert!(pkg.children().is_empty());
 }
@@ -730,7 +709,7 @@ fn a_mod_dep_group_packs_its_src_tree_and_mounts_as_a_dep() {
 /// A mod pkg composed by hand (the program value's open record — no
 /// filesystem).
 fn modpkg(spec: &str, root: &str, mods: Vec<(&str, Vis, &str)>) -> rut_driver::Pkg {
-    Pkg::builder(spec, root, Mode::Impl)
+    Pkg::builder(spec, root)
         .children(
             mods.into_iter()
                 .map(|(p, v, t)| {

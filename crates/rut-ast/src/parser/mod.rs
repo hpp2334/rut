@@ -34,14 +34,6 @@ mod ty;
 
 use frame::{Done, Frame, Step};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Mode {
-    /// `.rut` — full grammar, no `host`
-    Impl,
-    /// `.d.rut` — same grammar + host surface declarations, bodies forbidden
-    Decl,
-}
-
 /// Expression nesting budget (C3). Recursive descent cost ~13 host frames
 /// per level, so 64 fit a 1 MiB stack with margin; the frame machine has
 /// no host-stack cost of its own, but the *downstream* recursive walks
@@ -54,8 +46,8 @@ pub(crate) const EXPR_MAX: u32 = 64;
 /// law: the document owns the normalized text every span indexes).
 /// A wrapper over [`crate::Doc::parse`] kept for the "a diag means
 /// stop" callers (its own tests).
-pub fn parse(src: String, mode: Mode) -> Result<crate::Doc, Diag> {
-    let doc = crate::Doc::parse(mode, src);
+pub fn parse(src: String) -> Result<crate::Doc, Diag> {
+    let doc = crate::Doc::parse(src);
     match doc.ast().errors().first().cloned() {
         Some(first) => Err(first),
         None => Ok(doc),
@@ -67,8 +59,8 @@ pub fn parse(src: String, mode: Mode) -> Result<crate::Doc, Diag> {
 /// `ast.errors()` (the flat view) and the in-stream slots (the
 /// positional view). Takes the source BY VALUE — a wrapper over
 /// [`crate::Doc::parse`] (the one grammar engine; see there).
-pub fn parse_with_recover(src: String, mode: Mode) -> crate::Doc {
-    crate::Doc::parse(mode, src)
+pub fn parse_with_recover(src: String) -> crate::Doc {
+    crate::Doc::parse(src)
 }
 
 /// THE GRAMMAR ENGINE'S ONE ENTRY — a token WINDOW in, root-level
@@ -100,7 +92,6 @@ pub fn parse_with_recover(src: String, mode: Mode) -> crate::Doc {
 /// payload — its slot is punched back) and the window's parse diags.
 #[allow(clippy::too_many_arguments)] // the one engine entry — its window and its facts, spelled flat
 pub(crate) fn parse_item_window(
-    mode: Mode,
     toks: &mut Vec<Token>,
     lines: &[u32],
     ast: &mut crate::Ast,
@@ -121,7 +112,6 @@ pub(crate) fn parse_item_window(
         pos: 0,
         max_pos: 0,
         diags: Vec::new(),
-        mode,
         frames: Vec::new(),
         inbox: None,
         nest: 0,
@@ -233,7 +223,6 @@ pub(crate) struct Parser<'a> {
     /// debug monotone-cursor witness (C4)
     max_pos: usize,
     pub(crate) diags: Vec<Diag>,
-    pub(crate) mode: Mode,
     frames: Vec<Frame>,
     inbox: Option<Done>,
     nest: u32,

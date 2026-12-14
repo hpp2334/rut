@@ -11,7 +11,6 @@
 
 use rut_ast::lexer::diag::Diag;
 use rut_ast::lexer::span::Span;
-use rut_ast::parser::Mode;
 use rut_vm::interp::{HostRegistry, Limits, Vm};
 
 const INK_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut/ink");
@@ -20,7 +19,7 @@ const INK_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut/ink");
 /// shape refusals come back as one span-0 diagnostic.
 fn compile(src: &str) -> rut_compiler::GraphOutput {
     match rut_driver::Session::builder()
-        .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
+        .bundle(rut_driver::BundleBuilder::module("test", src).build())
         .build()
         .compile()
     {
@@ -35,8 +34,8 @@ fn compile(src: &str) -> rut_compiler::GraphOutput {
     }
 }
 
-/// The app compiled over the tree's ink pkg (its `ink_host` path dep
-/// rides the walk): diags only — the arity refusal needs no host.
+/// The app compiled over the tree's ink pkg: diags only — the arity
+/// refusal needs no host.
 fn ink_diags(app_src: &str) -> Vec<Diag> {
     let program = rut_native::dir_pkgs(std::path::Path::new(INK_DIR))
         .expect("mount ink")
@@ -46,7 +45,7 @@ fn ink_diags(app_src: &str) -> Vec<Diag> {
         .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p));
     let program = program
         .pkg(
-            rut_driver::Pkg::builder("app", app_src, Mode::Impl)
+            rut_driver::Pkg::builder("app", app_src)
                 .manifest(rut_driver::Manifest::lib("app", &["ink"]))
                 .build(),
         )

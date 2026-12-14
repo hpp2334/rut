@@ -1,4 +1,5 @@
-//! The twin gate (survey §5.4): the REAL `web.d.rut` surface bound to
+//! The twin gate (survey §5.4): the REAL `web` surface
+//! (`web/src/mod.rut`) bound to
 //! the fake DOM, driven end to end through real rut calls — every
 //! crossing, the full trap matrix (unknown id, kind mismatch, DOM
 //! exception carried, the re-entrancy guard, listener drift), the

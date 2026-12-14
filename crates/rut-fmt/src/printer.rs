@@ -829,8 +829,8 @@ impl<'a> P<'a> {
                 let f = h.get(self.a);
                 self.fn_header(f, true);
                 match f.body {
-                    // the mode gated the body: a bodiless signature
-                    // (`host fn` / Decl mode) reprints its `;`
+                    // the linkage gates the body: a bodiless signature
+                    // (a `host fn` row, an intrinsic fn) reprints its `;`
                     None => self.text(";"),
                     Some(b) => {
                         self.sp();

@@ -1,8 +1,8 @@
 //! File modules — the `mod` mount. Declarations are the graph: a
 //! package's module set is the file tree its `mod` declarations name
-//! (`NAME/mod.rut` beside the declaring file — or `NAME/mod.d.rut`
-//! for a host surface tree), never a directory listing. This module is
-//! the PURE half of that law:
+//! (`NAME/mod.rut` — or the single-file `NAME.rut` — beside the
+//! declaring file), never a directory listing. This module is the
+//! PURE half of that law:
 //!
 //! - [`mount_edges`] — the mounting core: depth-first in declaration
 //!   order from a file's own `mod` declarations, every edge resolved
@@ -18,13 +18,11 @@
 //!   ledger carries it; the doors — the CLI's run/pack, the
 //!   editor — apply the policy; only a cycle stays the loud error).
 //!   The walk's FS lane and the source-zip mount staging (one crate
-//!   up, the driver's) mount through it. The flavor
-//!   rides the caller: a lib body tree speaks Impl and mounts
-//!   `NAME/mod.rut`; a Decl surface tree (a `type = "host"` pkg's
-//!   `.d.rut` set) speaks Decl and mounts `NAME/mod.d.rut`. Each
-//!   child has TWO spellings: the directory form (`NAME/<child
-//!   file>`) first, else the single-file form (`NAME.rut` beside the
-//!   declaring file); both present is the recorded ambiguity row.
+//!   up, the driver's) mount through it. One flavor: every package is
+//!   source. Each child has TWO spellings: the directory form
+//!   (`NAME/mod.rut`) first, else the single-file form (`NAME.rut`
+//!   beside the declaring file); both present is the recorded
+//!   ambiguity row.
 //! - `collect_module_set` — the compile lane's collection: every
 //!   mounted file parses to its own `ItemKind::Module` root (children
 //!   are NEVER spliced into the parent's AST) and its declarations are

@@ -129,7 +129,7 @@ vm.run_until_idle(rut_vm::interp::Wait::Block)?; // idle or trap — the only ex
 
 ## Host futures: `pub host async fn`
 
-Native code joins the same model. A declaration file spells the row:
+Native code joins the same model. Any package's source spells the row:
 
 ```rut
 pub host async fn http_send(c: opaque, method: str, url: str,
@@ -142,7 +142,7 @@ the sugar mints the future's state cell (wired to the machine's wake
 cell) and hands it to the closure as its FIRST parameter:
 
 ```rust
-rut_vm::register_async!(hosts, "http_host::stream::http_stream_next",
+rut_vm::register_async!(hosts, "http::stream::http_stream_next",
     (Opaque<HttpStream>,) -> Option<Vec<u8>>,
     move |c: Completer<Option<Vec<u8>>>, s: Opaque<HttpStream>| {
         let w = c.clone();

@@ -1,25 +1,20 @@
-//! The host `.d.rut` MOD TREE (the host-mod-tree plan, phase 1): a
-//! `type = "host"` pkg organizes its surface as a module tree —
-//! `pub mod net;` in the root `.d.rut` (under the package's `src/`
-//! shell), the children in `NAME/mod.d.rut` beside the declaring
-//! file, recursively, cycle-guarded. Every row carries the mod path it
-//! lives under — read through the composed program's demand side
+//! The host-row MOD TREE (the one-package law): any package organizes
+//! its module tree — `pub mod net;` in the root `src/mod.rut`, the
+//! children in `NAME/mod.rut` beside the declaring file, recursively,
+//! cycle-guarded — and any module may declare `pub host fn` rows
+//! beside ordinary source. Every row carries the mod path it lives
+//! under — read through the composed program's demand side
 //! ([`rut_vm::interp::HostPkgContext`], whose scope keys and flatten
 //! spell `pkg::path::name`; flat rows are the bare-name case). The
-//! phase-1 gates:
+//! gates:
 //!
-//! - the FS mount (the Decl flavor of the loader's mod mount);
-//! - the loud missing-child error (a `mod NAME;` whose child isn't
-//!   mounted refuses — the parse-only silent drop is fixed);
+//! - the FS mount (the loader's one mod mount);
+//! - the loud missing-child ledger row (a `mod NAME;` whose child
+//!   isn't mounted records; the compile's consult names it);
 //! - path-qualified rows + the async row family expansion;
-//! - the source-zip lane (the tree rides as FILES under `src/`;
-//!   a flat host pkg packs byte-identically);
+//! - the source-zip lane (the tree rides as FILES under `src/`);
 //! - flat compatibility: root rows still register (and bind through a
 //!   consumer's `use`) exactly as before.
-//!
-//! Phase 2 (NOT here): qualified-use BINDING (`use myhost::net::connect`
-//! resolving through the externs gate) — a consumer spells the root
-//! rows' flat use paths only.
 
 mod common;
 
@@ -44,21 +39,12 @@ fn make_pkg(base: &Path, files: &[(&str, &str)]) -> std::path::PathBuf {
     dir
 }
 
-fn host_manifest(name: &str, surface: &str) -> String {
-    format!(r#"{{"name": "{name}", "type": "host", "entry": {{"type": "./{surface}"}}}}"#)
+fn manifest(name: &str) -> String {
+    format!(r#"{{"name": "{name}"}}"#)
 }
 
 fn scratch(tag: &str) -> rut_testkit::Scratch {
     rut_testkit::Scratch::new(&format!("host-mod-tree-{tag}"))
-}
-
-/// The lowering's loud half — `PkgBuilder` carries no `Debug`, so the
-/// refusal is peeled with a match (the `unwrap_err` sugar's shape).
-fn surface_refusal(r: Result<rut_driver::PkgBuilder, String>) -> String {
-    match r {
-        Ok(_) => panic!("expected the hand-off to refuse"),
-        Err(e) => e,
-    }
 }
 
 /// The plan's target shape, in a temp dir: root + net + net/tls.
@@ -66,17 +52,17 @@ fn tree_world(base: &Path) -> std::path::PathBuf {
     make_pkg(
         base,
         &[
-            ("rut.jsonc", &host_manifest("myhost", "myhost.d.rut")),
+            ("rut.jsonc", &manifest("myhost")),
             (
-                "src/myhost.d.rut",
+                "src/mod.rut",
                 "pub mod net;\npub host fn legacy_ping() -> bool;\n",
             ),
             (
-                "src/net/mod.d.rut",
+                "src/net/mod.rut",
                 "pub mod tls;\npub host fn connect(url: str) -> opaque;\n",
             ),
             (
-                "src/net/tls/mod.d.rut",
+                "src/net/tls/mod.rut",
                 "pub host fn handshake(c: opaque) -> opaque;\n",
             ),
         ],
@@ -100,7 +86,7 @@ fn the_target_shape_loads_with_path_carrying_rows() {
     let loaded = load_path(Path::new(MYHOST_DIR), &empty()).expect("rut/myhost loads");
     assert_eq!(loaded.pkg_name(), "myhost");
     let m = pkg_named(&loaded, "myhost");
-    // the mounted tree rides the pkg (the phase-2 dep tables read it)
+    // the mounted tree rides the pkg (the dep tables read it)
     assert_eq!(
         m.children().keys().collect::<Vec<_>>(),
         vec!["net", "net/tls"]
@@ -135,83 +121,147 @@ fn the_target_shape_loads_with_path_carrying_rows() {
 }
 
 #[test]
-fn a_declared_child_without_its_file_is_the_loud_error() {
-    // the mount records the mid-edit row, but a host surface cannot
-    // lower without its declared child — the LOWERING is the loud half
-    // (the same law the hand-off door names below: declared rows must
-    // mount, never guess), naming the declaring file and the loader's
-    // spelling
+fn a_declared_child_without_its_file_is_a_ledger_row() {
+    // `layout/net/` gone entirely: the mount records the mid-edit row
+    // (the source lane carries it; the tree mounts childless — the
+    // compile's consult is the loud half, the same as any source pkg)
     let missing_base = scratch("missing");
     let dir = make_pkg(
         &missing_base,
         &[
-            ("rut.jsonc", &host_manifest("myhost", "myhost.d.rut")),
+            ("rut.jsonc", &manifest("myhost")),
             (
-                "src/myhost.d.rut",
-                "pub mod net;\npub host fn legacy_ping() -> bool;\n",
+                "src/mod.rut",
+                "pub mod layout;\npub host fn legacy_ping() -> bool;\noffer fn main() -> i32 { return 7; }\n",
+            ),
+            (
+                "src/layout/mod.rut",
+                "pub mod net;\npub fn one() -> i32 { return 1; }\n",
             ),
         ],
     );
-    let err = load_path(&dir, &empty()).unwrap_err().to_string();
-    assert!(err.contains("`mod net;`"), "{err}");
-    assert!(err.contains("myhost.d.rut"), "{err}");
-    assert!(err.contains("no `net` module is mounted"), "{err}");
+    let (program, missing) =
+        common::load_packed(&dir, &empty()).expect("the source lane carries the row");
+    assert_eq!(missing.len(), 1, "one recorded miss: {missing:?}");
+    let rut_driver::MissWhy::MidEdit {
+        name, declaring, ..
+    } = missing[0].why()
+    else {
+        panic!("the mid-edit arm: {:?}", missing[0].why());
+    };
+    assert_eq!(name, "net");
+    assert_eq!(declaring, "layout/mod.rut");
+    let root_pkg = pkg_named(&program, "myhost");
+    assert_eq!(
+        root_pkg.children().keys().collect::<Vec<_>>(),
+        vec!["layout"],
+        "the missed child mounts childless"
+    );
+    let out = rut_driver::Session::builder()
+        .bundle(program)
+        .build()
+        .compile()
+        .expect("the chain answers the diagnostic");
+    assert!(
+        out.graph.diags.iter().any(|d| d.msg.contains("net")),
+        "{:?}",
+        out.graph.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
+    );
+}
 
-    // the same law one level down: `net/mod.d.rut` declaring `mod
-    // tls;` with no `net/tls/` names the DECLARING child file
+#[test]
+fn the_same_law_one_level_down_names_the_declaring_child_file() {
+    // `net/mod.rut` declaring `mod tls;` with no `net/tls/`: the
+    // ledger row names the DECLARING child file
     let missing_nested_base = scratch("missing-nested");
     let dir = make_pkg(
         &missing_nested_base,
         &[
-            ("rut.jsonc", &host_manifest("myhost", "myhost.d.rut")),
+            ("rut.jsonc", &manifest("myhost")),
             (
-                "src/myhost.d.rut",
+                "src/mod.rut",
                 "pub mod net;\npub host fn legacy_ping() -> bool;\n",
             ),
             (
-                "src/net/mod.d.rut",
+                "src/net/mod.rut",
                 "pub mod tls;\npub host fn connect(url: str) -> opaque;\n",
             ),
         ],
     );
-    let err = load_path(&dir, &empty()).unwrap_err().to_string();
-    assert!(err.contains("`mod tls;` in net/mod.d.rut"), "{err}");
-    assert!(err.contains("no `net/tls` module is mounted"), "{err}");
+    let (_program, missing) =
+        common::load_packed(&dir, &empty()).expect("the source lane carries the row");
+    assert_eq!(missing.len(), 1, "one recorded miss: {missing:?}");
+    let rut_driver::MissWhy::MidEdit {
+        name, declaring, ..
+    } = missing[0].why()
+    else {
+        panic!("the mid-edit arm: {:?}", missing[0].why());
+    };
+    assert_eq!(name, "tls");
+    assert_eq!(declaring, "net/mod.rut");
+}
 
-    // and a `Pkg::host_surface` hand-off whose mounted map disagrees
-    // with the declarations errors the same way (the loader's mount is
-    // not the only loud door — a hand-off is named, never guessed)
-    let children = std::collections::BTreeMap::new();
-    let err = surface_refusal(rut_driver::Pkg::host_surface(
-        "myhost",
-        "pub mod net;\npub host fn f();\n",
-        "root.d.rut",
-        children,
-    ));
-    assert!(err.contains("`mod net;` in root.d.rut"), "{err}");
-    assert!(err.contains("no `net` module is mounted"), "{err}");
+#[test]
+fn a_hand_off_whose_map_disagrees_names_the_use_line() {
+    // a `Pkg::builder` hand-off whose mounted map lacks a declared
+    // segment is named at the use line — a consumer walking into the
+    // segment diagnoses there, never guesses around it (the loader's
+    // ledger row is the pack lane's half, pinned above)
+    let pkg = rut_driver::Pkg::builder("myhost", "pub mod net;\npub host fn f();\n").build();
+    let app = rut_driver::Pkg::builder(
+        "app",
+        "use myhost::net::gone::thing;\n\noffer fn main() -> i32 { return 7; }\n",
+    )
+    .manifest(rut_driver::Manifest::lib("app", &["myhost"]))
+    .build();
+    let program = rut_driver::Bundle::builder()
+        .pkg(pkg)
+        .pkg(app)
+        .root("app")
+        .build();
+    let out = rut_driver::Session::builder()
+        .bundle(program)
+        .build()
+        .compile()
+        .expect("the chain answers the diagnostic");
+    assert!(
+        out.graph
+            .diags
+            .iter()
+            .any(|d| d.msg.contains("`net` is not a module of `myhost`")),
+        "{:?}",
+        out.graph.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
+    );
 }
 
 #[test]
 fn a_child_that_does_not_parse_is_loud_too() {
-    // the mount stays silent (the same law the lib tree has), but the
-    // LOWERING parses every mounted child in Decl mode — a broken
-    // surface file refuses with its syntax, never silently drops rows
+    // the mount stays silent (the same law the source tree has), but
+    // the COMPILE parses every mounted child — a broken file answers
+    // its syntax as a compile diagnostic, never silently drops rows
     let broken_child_base = scratch("broken-child");
     let dir = make_pkg(
         &broken_child_base,
         &[
-            ("rut.jsonc", &host_manifest("myhost", "myhost.d.rut")),
+            ("rut.jsonc", &manifest("myhost")),
             (
-                "src/myhost.d.rut",
+                "src/mod.rut",
                 "pub mod net;\npub host fn legacy_ping() -> bool;\n",
             ),
-            ("src/net/mod.d.rut", "pub host fn broken( {{\n"),
+            ("src/net/mod.rut", "pub host fn broken( {{\n"),
         ],
     );
-    let err = load_path(&dir, &empty()).unwrap_err().to_string();
-    assert!(err.contains("net/mod.d.rut"), "{err}");
-    assert!(err.contains("does not parse"), "{err}");
+    let program = load_path(&dir, &empty()).expect("the mount carries the file");
+    let out = rut_driver::Session::builder()
+        .bundle(program)
+        .build()
+        .compile()
+        .expect("the chain answers the diagnostic");
+    assert!(
+        !out.graph.diags.is_empty(),
+        "the broken child reports at compile: {:?}",
+        out.graph.diags
+    );
 }
 
 #[test]
@@ -222,13 +272,13 @@ fn first_mount_wins_and_flat_rows_stay_in_declaration_order() {
     let dir = make_pkg(
         &repeated_base,
         &[
-            ("rut.jsonc", &host_manifest("myhost", "myhost.d.rut")),
+            ("rut.jsonc", &manifest("myhost")),
             (
-                "src/myhost.d.rut",
+                "src/mod.rut",
                 "pub mod net;\npub mod net;\npub host fn legacy_ping() -> bool;\npub host fn second(x: str);\n",
             ),
             (
-                "src/net/mod.d.rut",
+                "src/net/mod.rut",
                 "pub host fn connect(url: str) -> opaque;\n",
             ),
         ],
@@ -258,13 +308,13 @@ fn an_async_row_family_expands_path_qualified() {
     let dir = make_pkg(
         &async_base,
         &[
-            ("rut.jsonc", &host_manifest("fixture", "fixture.d.rut")),
+            ("rut.jsonc", &manifest("fixture")),
             (
-                "src/fixture.d.rut",
+                "src/mod.rut",
                 "pub mod net;\npub host fn sync_row(x: str) -> nil;\n",
             ),
             (
-                "src/net/mod.d.rut",
+                "src/net/mod.rut",
                 "pub host async fn probe(k: str) -> i64;\n",
             ),
         ],
@@ -304,17 +354,17 @@ fn the_registration_contract_speaks_the_path_spelling() {
     let dir = make_pkg(
         &register_base,
         &[
-            ("rut.jsonc", &host_manifest("myhost", "myhost.d.rut")),
+            ("rut.jsonc", &manifest("myhost")),
             (
-                "src/myhost.d.rut",
+                "src/mod.rut",
                 "pub mod net;\npub host fn legacy_ping() -> bool;\n",
             ),
             (
-                "src/net/mod.d.rut",
+                "src/net/mod.rut",
                 "pub mod tls;\npub host fn connect(url: str) -> i64;\n",
             ),
             (
-                "src/net/tls/mod.d.rut",
+                "src/net/tls/mod.rut",
                 "pub host fn handshake(c: i64) -> i64;\n",
             ),
         ],
@@ -329,11 +379,10 @@ fn the_registration_contract_speaks_the_path_spelling() {
         program = program.pkg(p);
     }
     program = program.pkg(
-        // the app DECLARES its use (the myhost host surface)
+        // the app DECLARES its use (the myhost host rows)
         rut_driver::Pkg::builder(
             "app",
             "use myhost::{legacy_ping};\n\noffer fn main() -> nil {\n    let _ = legacy_ping();\n}\n",
-            rut_driver::Mode::Impl,
         )
         .manifest(rut_driver::Manifest::lib("app", &["myhost"]))
         .build(),
@@ -354,15 +403,15 @@ fn the_registration_contract_speaks_the_path_spelling() {
 
 #[test]
 fn flat_host_pkgs_pack_byte_identically() {
-    // the writer's shape law: a flat host pkg (no mod children)
-    // carries just the manifest + its surface file under `src/`,
-    // byte-deterministic (same input ⇒ same bytes)
+    // the writer's shape law: a flat pkg with host rows (no mod
+    // children) carries just the manifest + its root module under
+    // `src/`, byte-deterministic (same input ⇒ same bytes)
     let flat_base = scratch("flat");
     let dir = make_pkg(
         &flat_base,
         &[
-            ("rut.jsonc", &host_manifest("flat_host", "flat_host.d.rut")),
-            ("src/flat_host.d.rut", "pub host fn ping() -> bool;\n"),
+            ("rut.jsonc", &manifest("flat_host")),
+            ("src/mod.rut", "pub host fn ping() -> bool;\n"),
         ],
     );
     let bytes = pack_zip(&dir, &empty()).expect("pack");
@@ -370,8 +419,8 @@ fn flat_host_pkgs_pack_byte_identically() {
     let names: Vec<&str> = entries.iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(
         names,
-        vec!["rut.jsonc", "src/flat_host.d.rut"],
-        "the surface file rides under src/; no rows entry exists"
+        vec!["rut.jsonc", "src/mod.rut"],
+        "the root module rides under src/; no rows entry exists"
     );
     let again = pack_zip(&dir, &empty()).expect("repack");
     assert_eq!(bytes, again, "deterministic");
@@ -388,7 +437,7 @@ fn flat_host_pkgs_pack_byte_identically() {
 
 #[test]
 fn a_host_tree_packs_as_source_files_and_loads_back() {
-    // the root surface and the nested children ride as FILES under
+    // the root module and the nested children ride as FILES under
     // `src/` (file-form edges, the directory's own bytes), and the zip
     // reader mounts that tree, the rows coming back path-qualified
     // exactly as the directory's
@@ -401,24 +450,24 @@ fn a_host_tree_packs_as_source_files_and_loads_back() {
         names,
         vec![
             "rut.jsonc",
-            "src/myhost.d.rut",
-            "src/net/mod.d.rut",
-            "src/net/tls/mod.d.rut"
+            "src/mod.rut",
+            "src/net/mod.rut",
+            "src/net/tls/mod.rut"
         ],
         "the tree rides as source files: {names:?}"
     );
-    let surface = entries
+    let root = entries
         .iter()
-        .find(|(n, _)| n == "src/myhost.d.rut")
+        .find(|(n, _)| n == "src/mod.rut")
         .map(|(_, b)| String::from_utf8_lossy(b).into_owned())
         .unwrap();
     assert!(
-        surface.contains("pub mod net;"),
-        "the root surface stays file-form: {surface}"
+        root.contains("pub mod net;"),
+        "the root module stays file-form: {root}"
     );
     let nested = entries
         .iter()
-        .find(|(n, _)| n == "src/net/mod.d.rut")
+        .find(|(n, _)| n == "src/net/mod.rut")
         .map(|(_, b)| String::from_utf8_lossy(b).into_owned())
         .unwrap();
     assert!(
@@ -448,18 +497,24 @@ fn a_host_tree_packs_as_source_files_and_loads_back() {
 }
 
 #[test]
-fn the_same_leaf_name_in_two_mods_is_legal() {
-    // the mod path is the namespace: two mods may each declare a leaf
-    // of the same NAME — the rows differ by their paths, both register
-    // (`pkg::a::probe` vs `pkg::b::probe`), neither collides
+fn the_same_leaf_name_in_two_mods_is_the_duplicate_law() {
+    // host rows are ORDINARY decls: the package's compile keys are
+    // name-keyed within the owner (the conservative cross-module
+    // gate), so two same-named host fns in different mods collide —
+    // the registration table may distinguish by path, but the compile
+    // never gets there. The demand side still sees both rows (the
+    // derivation is per-file); the compile is the loud half.
     let same_leaf_base = scratch("same-leaf");
     let dir = make_pkg(
         &same_leaf_base,
         &[
-            ("rut.jsonc", &host_manifest("duo", "duo.d.rut")),
-            ("src/duo.d.rut", "pub mod a;\npub mod b;\n"),
-            ("src/a/mod.d.rut", "pub host fn probe(x: str) -> i64;\n"),
-            ("src/b/mod.d.rut", "pub host fn probe(k: i64) -> i64;\n"),
+            ("rut.jsonc", &manifest("duo")),
+            (
+                "src/mod.rut",
+                "pub mod a;\npub mod b;\noffer fn main() -> i64 { return 0; }\n",
+            ),
+            ("src/a/mod.rut", "pub host fn probe(x: str) -> i64;\n"),
+            ("src/b/mod.rut", "pub host fn probe(k: i64) -> i64;\n"),
         ],
     );
     let loaded = load_path(Path::new(&dir), &empty()).expect("loads");
@@ -467,50 +522,38 @@ fn the_same_leaf_name_in_two_mods_is_legal() {
     let rows = ctx.rows_of("duo").expect("duo partitioned");
     assert!(
         rows.contains_key("a::probe") && rows.contains_key("b::probe"),
-        "the paths disambiguate the leaves: {rows:?}"
+        "the derivation is per-file — the paths disambiguate: {rows:?}"
     );
     assert_eq!(rows["a::probe"], (vec![TY_STR], rut_ir::types::TY_I64));
     assert_eq!(
         rows["b::probe"],
         (vec![rut_ir::types::TY_I64], rut_ir::types::TY_I64)
     );
-    // and the embedder registers BOTH through the pkg scope
-    use rut_vm::interp::Vm;
-    use rut_vm::HostPkg;
-    let mut pkg = HostPkg::new("duo");
-    pkg.register::<_, (&str,), i64, _>("a::probe", |_vm: &mut Vm, s: &str| s.len() as i64);
-    pkg.register::<_, (i64,), i64, _>("b::probe", |_vm: &mut Vm, k: i64| k + 1);
+    // the compile refuses the pair — the ordinary duplicate law
     let mut program = rut_driver::Bundle::builder();
     for p in loaded.pkgs().iter().cloned() {
         program = program.pkg(p);
     }
-    program = program.pkg(
-        // the app DECLARES its use (the duo host surface)
-        rut_driver::Pkg::builder(
-            "app",
-            "use duo::a::{ probe };\n\noffer fn main() -> i64 {\n    return probe(\"hey\");\n}\n",
-            rut_driver::Mode::Impl,
-        )
-        .manifest(rut_driver::Manifest::lib("app", &["duo"]))
-        .build(),
-    );
-    program = program.root("app");
+    program = program.root("duo");
     let compiled = rut_driver::Session::builder()
         .bundle(program.build())
-        .host(pkg.build())
         .build()
         .compile()
-        .expect("both leaves install");
+        .expect("the chain answers the diagnostic");
     assert!(
-        compiled.graph.diags.is_empty(),
-        "{:?}",
+        compiled
+            .graph
+            .diags
+            .iter()
+            .any(|d| d.msg.contains("duplicate fn `probe`") && d.msg.contains("module `a`")),
+        "the cross-module duplicate gate applies to host rows: {:?}",
         compiled.graph.diags
     );
 }
 
 #[test]
-fn ensure_host_synthesizes_the_path_qualified_surface() {
-    // the compiler's host arm: a mod row's `host fn` (an FnNode with
+fn the_host_rows_synthesize_the_path_qualified_surface() {
+    // the compiler's one arm: a mod row's `host fn` (an FnNode with
     // `Linkage::Host`) spells the
     // mod-path name (`net::connect`) with the REGISTRATION name riding
     // `host` (`myhost::net::connect`); a flat root row stays bare on
@@ -524,11 +567,10 @@ fn ensure_host_synthesizes_the_path_qualified_surface() {
         program = program.pkg(p);
     }
     program = program.pkg(
-        // the app DECLARES its use (the myhost host surface)
+        // the app DECLARES its use (the myhost host rows)
         rut_driver::Pkg::builder(
             "app",
             "use myhost::{ legacy_ping };\nuse myhost::net::tls::handshake;\n\noffer fn main() -> bool {\n    return legacy_ping();\n}\n",
-            rut_driver::Mode::Impl,
         )
         .manifest(rut_driver::Manifest::lib("app", &["myhost"]))
         .build(),
@@ -561,72 +603,48 @@ fn ensure_host_synthesizes_the_path_qualified_surface() {
     assert_eq!(
         host_rows,
         vec![
-            ("legacy_ping".to_string(), "myhost::legacy_ping".to_string()),
             (
-                "net::connect".to_string(),
+                "myhost::legacy_ping".to_string(),
+                "myhost::legacy_ping".to_string()
+            ),
+            (
+                "myhost::net::connect".to_string(),
                 "myhost::net::connect".to_string()
             ),
             (
-                "net::tls::handshake".to_string(),
+                "myhost::net::tls::handshake".to_string(),
                 "myhost::net::tls::handshake".to_string()
             ),
         ],
-        "func name = the mod-path spelling (`net::connect`; root rows bare), \
-         host id = the registration spelling (`myhost::net::connect`)"
+        "the thunk's func name and its host id are BOTH the full \
+         registration spelling (`myhost::net::connect`)"
     );
 }
 
 #[test]
-fn a_stray_body_beside_a_host_manifest_refuses_the_src_shell() {
-    // the stray-body refusal is REPEALED (the `src/` shell cutover): a
-    // `mod.rut` beside a host manifest is an inert unread file — the
-    // spelled surface wins and the tree mounts exactly as if the
-    // stray were not there
+fn a_stray_body_outside_the_src_shell_refuses() {
+    // the `src/` shell law rides unchanged: rut code outside `src/`
+    // refuses LOUDLY at the pack, naming the file and the fix
     let body_base = scratch("body");
     let dir = make_pkg(
         &body_base,
         &[
-            ("rut.jsonc", &host_manifest("myhost", "myhost.d.rut")),
+            ("rut.jsonc", &manifest("myhost")),
             (
-                "src/myhost.d.rut",
+                "src/mod.rut",
                 "pub mod net;\npub host fn legacy_ping() -> bool;\n",
             ),
             (
-                "src/net/mod.d.rut",
+                "src/net/mod.rut",
                 "pub host fn connect(url: str) -> opaque;\n",
             ),
             ("mod.rut", "offer fn main() {}\n"),
         ],
     );
-    // the standing law through the pack lane: rut code rides only
-    // under a `src/` shell — the stray refuses LOUDLY, naming the file
-    // and the fix (the inert-tolerance law is repealed: a file the
-    // loader will never read is clutter, and the pack says so)
     let err = load_path(&dir, &empty()).expect_err("the stray refuses the pack");
     assert!(
         err.to_string()
             .contains("rut code rides only under a `src/` shell"),
         "{err}"
     );
-}
-
-#[test]
-fn the_lib_surface_law_still_refuses_root_host_rows() {
-    // the lib-surface law rides unchanged: host fn text outside a
-    // `type = "host"` pkg refuses (root-level probe — the leaf half is
-    // phase 2)
-    let lib_law_base = scratch("lib-law");
-    let dir = make_pkg(
-        &lib_law_base,
-        &[
-            (
-                "rut.jsonc",
-                r#"{"name": "s", "type": "lib", "entry": {"type": "./s.d.rut"}}"#,
-            ),
-            ("src/s.d.rut", "pub host fn ping() -> bool;\n"),
-        ],
-    );
-    let err = load_path(&dir, &empty()).unwrap_err().to_string();
-    assert!(err.contains("`host fn ping`"), "{err}");
-    assert!(err.contains("`type = \"host\"`"), "{err}");
 }

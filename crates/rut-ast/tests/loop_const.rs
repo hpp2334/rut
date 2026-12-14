@@ -8,12 +8,12 @@
 mod common;
 
 use common::{last_fn_body, parse};
-use rut_ast::parser::Mode;
+
 use rut_ast::{AstPrinter, Doc, StmtRef};
 
 /// the first `for` statement of the last fn's body
 fn first_for(src: &str) -> (Doc, StmtRef) {
-    let (doc, diags) = parse(src, Mode::Impl);
+    let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let s = last_fn_body(ast).get(ast).stmts[0];
@@ -62,7 +62,7 @@ fn for_c_refuses_const() {
     // the induction variable is reassigned by the loop — the one
     // dedicated parse diag
     let src = "fn f(n: i32) -> nil { for (const i = 0; i < n; i += 1) { } }";
-    let (_, diags) = parse(src, Mode::Impl);
+    let (_, diags) = parse(src);
     assert!(
         diags
             .iter()
@@ -120,7 +120,7 @@ fn malformed_headers_still_diagnose() {
         "fn f(xs: Vec<i32>) -> nil { for (let) { } }",
         "fn f(n: i32) -> nil { for (const = 0; n < 3; n += 1) { } }",
     ] {
-        let (_, diags) = parse(src, Mode::Impl);
+        let (_, diags) = parse(src);
         assert!(!diags.is_empty(), "`{src}` must diagnose");
     }
 }

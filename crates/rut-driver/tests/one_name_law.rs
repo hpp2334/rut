@@ -27,7 +27,6 @@
 //!   is legal AND wins the call — ambient names sit below the file
 //!   scope (local → file scope → ambient, inner wins).
 
-use rut_ast::parser::Mode;
 use rut_ast::Vis;
 use rut_compiler::ModSource;
 use rut_driver::Pkg;
@@ -40,7 +39,7 @@ use rut_driver::Pkg;
 /// name present.
 fn compile(src: &str) -> rut_compiler::GraphOutput {
     match rut_driver::Session::builder()
-        .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
+        .bundle(rut_driver::BundleBuilder::module("test", src).build())
         .build()
         .compile()
     {
@@ -89,7 +88,7 @@ fn run_returns(src: &str) -> Result<i64, String> {
 // ---- multi-pkg harness (the sibling law) -------------------------------
 
 fn modpkg(spec: &str, root: &str, mods: Vec<(&str, Vis, &str)>) -> Pkg {
-    Pkg::builder(spec, root, Mode::Impl)
+    Pkg::builder(spec, root)
         .children(
             mods.into_iter()
                 .map(|(p, v, t)| {

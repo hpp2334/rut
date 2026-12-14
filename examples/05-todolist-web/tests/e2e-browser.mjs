@@ -22,14 +22,15 @@
 // paints the t1 framework's LOWERED DOM, so the adapters translate
 // it at the selectors only:
 //
-//   * a committed row is `div.t1-row` under `#list` (hook `row-<id>`),
+//   * a committed row is the `div` whose `struct` attribute carries
+//     the `t1-row` token (hook `row-<id>`) under `#list`,
 //     children 0=check 1=title 2=del as before;
 //   * a check's state is the struct TOKEN (`t1-check--on/--off` on the
 //     framework-owned `button[role=checkbox]`), not `[x]` text — the
 //     adapters map the token back to `[x]`/`[ ]` so the session's
 //     assertions keep reading as they always have;
 //   * a pending line (and a row's in-flight title — the same variant)
-//     is `span.t1-text--pending`, not `struct=pending`.
+//     is a `span` whose `struct` carries `t1-text--pending`.
 //
 // Missing artifact/CLI  -> exit 1 with the exact build command
 //                         (loud-fail: the gate guards the artifact).
@@ -449,14 +450,17 @@ async function tier2() {
     const keys = async (sel, t) => { await req("POST", `/session/${sid}/element/${await find(sel)}/value`, { text: t }); };
 
     const attrOfEl = (el, name) => req("GET", `/session/${sid}/element/${el}/attribute/${name}`);
-    // The lowered DOM, translated at the selectors only: rows are
-    // `div.t1-row` (hook `row-<id>`), the check is the framework's
+    // The lowered DOM, translated at the selectors only: the struct
+    // tokens ride the `struct` ATTRIBUTE (the diff spells
+    // `ui_attr(el, "struct", cls)` — there is no class attribute), so
+    // every token match is `[struct~="token"]`. Rows are the `div`s
+    // carrying `t1-row` (hook `row-<id>`), the check is the framework's
     // `button[role=checkbox]` whose STATE is the `t1-check--on/--off`
     // token (mapped back to `[x]`/`[ ]` for the session), the title is
-    // the row's one `span`, a pending line is `span.t1-text--pending`.
-    // Child order 0=mark 1=title 2=del is unchanged.
+    // the row's one `span`, a pending line is a span carrying
+    // `t1-text--pending`. Child order 0=mark 1=title 2=del is unchanged.
     const rowIds = async () => {
-      const rows = await findAll("#list .t1-row");
+      const rows = await findAll('#list [struct~="t1-row"]');
       const out = [];
       for (const row of rows) out.push(await attrOfEl(row, "id"));
       return out;
@@ -490,14 +494,14 @@ async function tier2() {
       },
       pending: async () => {
         const out = [];
-        for (const el of await findAll("#list span.t1-text--pending")) out.push((await soft(req("GET", `/session/${sid}/element/${el}/text`))) ?? "");
+        for (const el of await findAll('#list span[struct~="t1-text--pending"]')) out.push((await soft(req("GET", `/session/${sid}/element/${el}/text`))) ?? "");
         return out;
       },
       // ONE in-page evaluation: both facts from a single instant,
       // immune to the read-between-reads race
       snap: async () => {
         const s = await req("POST", `/session/${sid}/execute/sync`, {
-          script: "return JSON.stringify({ marks: [...document.querySelectorAll('#list .t1-row')].map((r) => r.children[0].classList.contains('t1-check--on') ? '[x]' : '[ ]'), pending: [...document.querySelectorAll('#list span.t1-text--pending')].map((l) => l.textContent) })",
+          script: "return JSON.stringify({ marks: [...document.querySelectorAll('#list [struct~=\"t1-row\"]')].map((r) => (r.children[0].getAttribute('struct') ?? '').includes('t1-check--on') ? '[x]' : '[ ]'), pending: [...document.querySelectorAll('#list span[struct~=\"t1-text--pending\"]')].map((l) => l.textContent) })",
           args: [],
         });
         return JSON.parse(s);
@@ -507,7 +511,7 @@ async function tier2() {
       type: (t) => keys("#new-todo", t),
       clickAdd: () => click("#add-btn"),
       clickMark: (id) => click(`#row-${id} [role="checkbox"]`),
-      clickDel: (id) => click(`#row-${id} button.t1-btn--quiet`),
+      clickDel: (id) => click(`#row-${id} button[struct~="t1-btn--quiet"]`),
     };
     try {
       await runSession(read, act);

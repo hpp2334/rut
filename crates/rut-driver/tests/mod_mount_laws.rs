@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 
 use rut_ast::Vis;
 use rut_compiler::ModSource;
-use rut_driver::{Mode, Pkg};
+use rut_driver::Pkg;
 
 /// The consumer compile: the dep world mounted beside an `app` that
 /// declares the LAST dep (its own head), the standard harness fold (a
@@ -29,7 +29,7 @@ fn compiled_with(deps: &[Pkg], consumer_src: &str) -> rut_compiler::GraphOutput 
     }
     let program = program
         .pkg(
-            Pkg::builder("app", consumer_src, Mode::Impl)
+            Pkg::builder("app", consumer_src)
                 .manifest(rut_driver::Manifest::lib("app", &[&head]))
                 .build(),
         )
@@ -51,8 +51,8 @@ fn compiled_with(deps: &[Pkg], consumer_src: &str) -> rut_compiler::GraphOutput 
     }
 }
 
-/// The mod map, directory-form records (`NAME/mod.d.rut`) — the
-/// Decl flavor the host lowering mounts.
+/// The mod map, directory-form records (`NAME/mod.rut`) — the one
+/// child spelling the mount core resolves.
 fn mod_map(children: &[(&str, Vis, &str)]) -> BTreeMap<String, ModSource> {
     let mut mods = BTreeMap::new();
     for (path, vis, text) in children {
@@ -62,7 +62,7 @@ fn mod_map(children: &[(&str, Vis, &str)]) -> BTreeMap<String, ModSource> {
                 path: path.to_string(),
                 vis: *vis,
                 text: text.to_string(),
-                file: format!("{path}/mod.d.rut"),
+                file: format!("{path}/mod.rut"),
             },
         );
     }
@@ -72,24 +72,22 @@ fn mod_map(children: &[(&str, Vis, &str)]) -> BTreeMap<String, ModSource> {
 /// The plan's host tree: root + net + net/tls, the private probe
 /// riding beside the pub handshake.
 fn myhost() -> Pkg {
-    rut_driver::Pkg::host_surface(
+    rut_driver::Pkg::builder(
         "myhost",
         "pub mod net;\npub host fn legacy_ping() -> bool;\n",
-        "myhost.d.rut",
-        mod_map(&[
-            (
-                "net",
-                Vis::Pub,
-                "pub mod tls;\npub host fn connect(url: str) -> i64;\n",
-            ),
-            (
-                "net/tls",
-                Vis::Pub,
-                "host fn private_probe();\npub host fn handshake(c: i64) -> i64;\n",
-            ),
-        ]),
     )
-    .expect("the host tree lowers")
+    .children(mod_map(&[
+        (
+            "net",
+            Vis::Pub,
+            "pub mod tls;\npub host fn connect(url: str) -> i64;\n",
+        ),
+        (
+            "net/tls",
+            Vis::Pub,
+            "host fn private_probe();\npub host fn handshake(c: i64) -> i64;\n",
+        ),
+    ]))
     .build()
 }
 
@@ -108,7 +106,7 @@ fn a_host_tree_collects_its_decl_rows() {
     );
     assert!(out.diags.is_empty(), "the pub rows bind: {:?}", out.diags);
     // an ABSENT name: not collected — the refusal names the walked
-    // module (and its `mod.d.rut` record)
+    // module (and its `mod.rut` record)
     let out = compiled_with(
         &[myhost()],
         "use myhost::net::tls::nope;\noffer fn main() {}\n",
@@ -116,7 +114,7 @@ fn a_host_tree_collects_its_decl_rows() {
     assert!(
         out.diags.iter().any(|d| d
             .msg
-            .contains("`nope` is not declared in `myhost`'s module `net/tls` (net/tls/mod.d.rut)")),
+            .contains("`nope` is not declared in `myhost`'s module `net/tls` (net/tls/mod.rut)")),
         "{:?}",
         out.diags
     );
@@ -136,37 +134,12 @@ fn a_host_tree_collects_its_decl_rows() {
 }
 
 #[test]
-fn the_host_tree_checks_speak_the_mod_d_rut_spelling() {
-    // the loud half names the Decl flavor's files — the records the
-    // errors point at are the ones that exist. TWO doors carry it:
-    // the lowering refuses a declared child with no mounted module AT
-    // THE COMPOSE DOOR (naming the declaring file and the mount the
-    // loader would make), and the consumer walking INTO a missing
-    // segment diagnoses at the use line, naming the walked module's
-    // `mod.d.rut` record
-    let err = rut_driver::Pkg::host_surface(
-        "myhost",
-        "pub mod net;\npub mod gone;\n",
-        "myhost.d.rut",
-        mod_map(&[
-            (
-                "net",
-                Vis::Pub,
-                "pub mod tls;\npub host fn connect(url: str) -> i64;\n",
-            ),
-            (
-                "net/tls",
-                Vis::Pub,
-                "pub host fn handshake(c: i64) -> i64;\n",
-            ),
-        ]),
-    )
-    .err()
-    .expect("a declared child with no mounted module refuses the lowering");
-    assert!(
-        err.contains("`mod gone;` in myhost.d.rut") && err.contains("`gone/mod.d.rut`"),
-        "{err}"
-    );
+fn the_host_tree_checks_speak_the_mod_rut_spelling() {
+    // the loud half names the files that exist. The consumer walking
+    // INTO a missing segment diagnoses at the use line, naming the
+    // walked module's `mod.rut` record; a mounted child no
+    // declaration names is the graph consult's diag (pinned in
+    // `host_dep_problems.rs`)
     let out = compiled_with(
         &[myhost()],
         "use myhost::net::gone::thing;\noffer fn main() {}\n",
@@ -174,14 +147,14 @@ fn the_host_tree_checks_speak_the_mod_d_rut_spelling() {
     assert!(
         out.diags.iter().any(|d| d
             .msg
-            .contains("`gone` is not a module of `myhost` — no `mod gone;` under net/mod.d.rut")),
+            .contains("`gone` is not a module of `myhost` — no `mod gone;` under net/mod.rut")),
         "{:?}",
         out.diags
     );
-    // the walked module's own record names `mod.d.rut` too: an absent
-    // leaf under a MOUNTED child points at `net/tls/mod.d.rut`
+    // the walked module's own record names `mod.rut` too: an absent
+    // leaf under a MOUNTED child points at `net/tls/mod.rut`
     // (pin above, `a_host_tree_collects_its_decl_rows`) — the files
-    // the errors name are the ones the flavor mounted
+    // the errors name are the ones the mount laid down
 }
 
 #[test]
@@ -192,7 +165,6 @@ fn a_source_tree_collects_exactly_as_before() {
     let app = Pkg::builder(
         "app",
         "mod layout;\noffer fn main() -> i32 { return layout::span(); }\n",
-        Mode::Impl,
     )
     .children(mod_map(&[(
         "layout",
@@ -224,7 +196,6 @@ fn a_pub_use_joins_the_module_exports_a_private_use_does_not() {
         "pub fn helper() -> i32 { return 1; }\n\
          pub fn Widget() -> i32 { return 2; }\n\
          pub fn scoped() -> i32 { return 3; }\n",
-        Mode::Impl,
     )
     .manifest(rut_driver::Manifest::lib("util", &[]))
     .build();
@@ -233,7 +204,6 @@ fn a_pub_use_joins_the_module_exports_a_private_use_does_not() {
         "pub use util::{ Widget };\n\
          use util::{ helper };\n\
          pub(pkg) use util::{ scoped };\n",
-        Mode::Impl,
     )
     .manifest(rut_driver::Manifest::lib("mid", &["util"]))
     .build();

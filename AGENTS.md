@@ -40,7 +40,7 @@ call.
 ## Frontend layering: one parse entry, lsp-wasm talks only to rut-lsp
 
 **Call the layer whose abstraction you consume.** Document meaning
-(classify, symbols, mode derivation, position math) → rut-lsp's
+(classify, symbols, position math) → rut-lsp's
 `doc` module. Syntax only (reprint, transform) → the grammar's
 entry pair `rut_ast::parser::parse` / `parse_with_recover` (fmt does
 exactly this), or `Doc::parse` directly. Nobody outside `rut-ast`'s
@@ -141,8 +141,7 @@ pipeline lives in the `Doc`.
   a declaration, not a node. Field visibility is the seal on the
   literal: `C { .. }` is legal at a site iff every field of `C` is
   visible there (the one home is `Ctx::field_vis_err`), and the
-  every-field-covered law still applies once it is legal. `host struct`
-  is the declaration-file record surface — fields only, all public.
+  every-field-covered law still applies once it is legal.
   No struct has a call form: construction is a struct method
   (`C::new(..)`) or a record literal where every field is visible —
   `[constructor]` and `[iterable]` are retired (v31), `[disposal]` is
@@ -155,9 +154,9 @@ pipeline lives in the `Doc`.
   but parens and layout.
 - **The parse entry law**: recovery is NOT a knob — the ENTRY is the
   choice, and both take the source BY VALUE (it moves into the
-  artifact). `parse(src, mode) -> Result<Doc, Diag>` is fail-fast
+  artifact). `parse(src) -> Result<Doc, Diag>` is fail-fast
   (`Err` = the first diag; `Ok` implies `is_clean()`);
-  `parse_with_recover(src, mode) -> Doc` is ALWAYS a tree — both are
+  `parse_with_recover(src) -> Doc` is ALWAYS a tree — both are
   thin wrappers over `Doc::parse`. There is no opts row: docs ALWAYS
   graft (the enriched `graft_table` rows ride every parse; the grammar
   never consults comments). Production lanes ride the recovering entry
@@ -170,8 +169,8 @@ pipeline lives in the `Doc`.
   is the flat ordered view of every diag (the panel); the
   positional view is the `ErrorNode`s in the streams.
 - **`rut-lsp`'s `doc` module is the only grammar lane**, and its
-  parse lane is `Document::parse` (mode from the filename convention
-  `mode_of`, editor opts baked — recovering always). The module is
+  parse lane is `Document::parse` (one mode, editor opts baked —
+  recovering always). The module is
   SEALED (`mod doc;` — a private decl hides even its own `pub`
   items), so the queries spell `crate::doc::…` and no consumer
   reaches past the ABI; `rut-ast` stays as shared tree vocabulary,
@@ -206,11 +205,12 @@ pipeline lives in the `Doc`.
   mounted-over-embed rule, `functions` the 0/1/many honesty rule
   (a `Vec`, not a row), `member`/`members` the member law,
   `use_exports` the mod-walk gates, `bare` the
-  locals+ambient+auto-import merge — and `prefer_bodies` the
-  body-over-decl preference. The feature doors (`definition`,
+  locals+ambient+auto-import merge — and `prefer_mounted` the
+  mounted-over-embed pick (a real store mount outranks the embedded
+  prelude). The feature doors (`definition`,
   `references` in `feature/`) consume the world; the plan's
   `get_declaration` is consciously ABSENT — the wire spells no
-  declaration request, and `prefer_bodies`' single decision point
+  declaration request, and `prefer_mounted`'s single decision point
   makes the inverted walk a local change when one arrives. The world
   mutates in place per mount/sync/close — rebuilt never.
 - **No mirrors**: the language laws rut-lsp lives by have ONE home,

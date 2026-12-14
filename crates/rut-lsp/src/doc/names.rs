@@ -62,8 +62,6 @@ fn classify_item(ast: &Ast, item: ItemRef, out: &mut Vec<(Span, TokenType)>) {
         }
         ItemRef::Struct(h) => {
             let d = h.get(ast);
-            // the `host struct` row IS a struct (fields only — the
-            // methods list is empty there)
             emit(ast.name(d.name.ident), d.name.span, TokenType::Struct, out);
             for t in &d.impls {
                 classify_ty(ast, *t, out);

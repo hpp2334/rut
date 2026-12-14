@@ -1,8 +1,8 @@
 //! The dump lane through the binary: `rut dump` reads one file and
-//! prints its AST + IR. A `.d.rut` surface dumps as the declaration
-//! unit it is (the graph mounts Decl, so `host` rows are not refused
-//! as impl-file keywords), an impl `.rut` still dumps, and a compile
-//! diag lands on its line/column — not the bare `--> main` label the
+//! prints its AST + IR. A pkg root carrying `host fn` rows dumps like
+//! any module (the one grammar — `host` is a legal modifier
+//! everywhere), an ordinary `.rut` still dumps, and a compile diag
+//! lands on its line/column — not the bare `--> main` label the
 //! renderer emitted when the text was keyed under `""`.
 
 use std::path::{Path, PathBuf};
@@ -35,23 +35,19 @@ fn text(out: &Output) -> String {
 }
 
 #[test]
-fn a_decl_surface_dumps_its_ast_and_ir() {
-    // a shipped host surface: the host rows that impl-mode mounting
-    // refuses outright
-    let host = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/ink_host/src/ink_host.d.rut");
+fn a_host_row_root_dumps_its_ast_and_ir() {
+    // a shipped pkg root: `ink`'s `mod.rut` carries ordinary source
+    // beside its two `pub host fn` rows
+    let host = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/ink/src/mod.rut");
     let out = dump(&host);
     let rendered = text(&out);
     assert!(
         out.status.success(),
-        "decl surface dump must succeed: {rendered}"
+        "host-row root dump must succeed: {rendered}"
     );
     assert!(rendered.contains("== AST =="), "{rendered}");
     assert!(rendered.contains("Fn create_logger"), "{rendered}");
     assert!(rendered.contains("== IR =="), "{rendered}");
-    assert!(
-        !rendered.contains("declaration keyword in an implementation file"),
-        "{rendered}"
-    );
 }
 
 #[test]

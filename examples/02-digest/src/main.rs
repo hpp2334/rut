@@ -121,7 +121,7 @@ fn main() {
         load(std::path::Path::new(env!("CARGO_MANIFEST_DIR"))).expect("load the module dir");
     let compiled = rut_driver::Session::builder()
         .bundle(program)
-        // json's writer rides the strbuild pkg — its `strbuild_host` rows
+        // json's writer rides the strbuild pkg — its host rows
         // are in this closure's declared set, so the bodies install here
         .host(rut_std::strbuild::pkg())
         .build()

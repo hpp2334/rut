@@ -1,12 +1,18 @@
-//! The package value: its body kinds.
+//! The package value: one shape. A `Mounted` is pure data — a named
+//! package. The driver's load lane (the pack flow's discovery engine
+//! and the source-zip staging) yields them; the run chain mounts them;
+//! the compile-time mount table ([`crate::session::Session`]) holds
+//! them. Walker-found metadata (the pkg's own manifest — dep tables
+//! included) is pub data on it; the walk's own bookkeeping (where the
+//! pkg's files live) never rides — it died with the walk's move to
+//! rut-native.
 //!
-//! A `Mounted` is pure data — a named package. The driver's load lane
-//! (the pack flow's discovery engine and the source-zip staging)
-//! yields them; the run chain mounts them; the compile-time mount
-//! table ([`crate::session::Session`]) holds them. Walker-found
-//! metadata (the pkg's own manifest — dep tables included) is pub data
-//! on it; the walk's own bookkeeping (where the pkg's files live) never
-//! rides — it died with the walk's move to rut-native.
+//! The body is ONE shape: the root module's source text (`src/mod.rut`
+//! — every package's root). A `host fn` row is an ordinary decl of
+//! that source: the pkg's own compile collects the rows
+//! ([`crate::host::collect`]) and lays the bodyless thunks; the demand
+//! side re-derives them through [`crate::host::rows_of_pkg`]. No kind,
+//! no second body shape.
 //!
 //! This module is the row vocabulary ONLY — the compiler's public
 //! input face. The Bundle-reading staging (the srczip halves that turn
@@ -15,43 +21,15 @@
 
 use std::collections::BTreeMap;
 
-use crate::manifest::{Entry, Manifest};
+use crate::manifest::Manifest;
 use crate::mods::ModSource;
-
-/// What a mounted pkg's body IS. The graph dispatches on this:
-/// a source body compiles (and may splice), a host body synthesizes
-/// its placeholder program.
-#[derive(Clone, Debug)]
-#[allow(clippy::large_enum_variant)]
-// the payloads ARE the enum: bundles move as values through the graph —
-// boxing would churn every construction/match for a size win the graph
-// never sees
-pub enum MountedBody {
-    /// a `.rut` body — compile it. `is_decl` marks a declaration-mode
-    /// pkg (a `.d.rut` surface parsed as its own unit):
-    /// nothing to compile or run, but `rut dump` shows the AST.
-    Source { text: String, is_decl: bool },
-    /// a native/host module: no rut body — bodyless
-    /// functions the embedder binds at run time. The graph synthesizes a
-    /// placeholder program from these rows.
-    Host {
-        /// the declared rows — [`HostRow`] carries the mod path each
-        /// row lives under (`""` = the pkg root's own surface),
-        /// `is_async` marks a `host async fn` (the row family expands
-        /// at the mount)
-        host_funcs: Vec<HostRow>,
-        /// the `.d.rut` root surface the rows lowered from — `Some`
-        /// for a loaded `type = "host"` pkg (the rows' only carrier;
-        /// the dep-side decl tables of phase 2 read the tree off it),
-        /// `None` for hand-built row sets (`builtin`, a `.host(..)` mount)
-        root_surface: Option<String>,
-    },
-}
 
 /// One declared host row: the mod path it lives under (`""` = the
 /// pkg root's own surface, `"net"`, `"net/tls"`), its own name, the
-/// signature, and the async flag (`is_async` marks a `host async fn`
-/// — the row family expands at the mount).
+/// signature, the async flag (`is_async` marks a `host async fn` —
+/// the row family expands at the call site), and the declared vis
+/// (`is_pub` — the export-row gate: `Vis::Pub` crosses, any narrower
+/// vis is intra-package only; the row is an ordinary decl).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HostRow {
     /// the module path relative to the pkg root — `""` for a row on
@@ -69,6 +47,11 @@ pub struct HostRow {
     /// the engine binding's Rust shape is unchanged; this count tells
     /// the surface builder how many of `params` those are.
     pub type_params: usize,
+    /// the row's spelled visibility: `pub host fn` lays an export row
+    /// (the qualified-use leaf gate reads the same spelling), a bare
+    /// `host fn` stays intra-package — the thunk still exists and the
+    /// embedder still binds it.
+    pub is_pub: bool,
 }
 
 impl HostRow {
@@ -94,8 +77,8 @@ impl HostRow {
     }
 
     /// The FULL registration name — `pkg::path::name` (`myhost::net::connect`).
-    /// The one source for the registration string: the synthesized
-    /// surface's host ids and the expected-fns table both spell it
+    /// The one source for the registration string: the export rows'
+    /// host ids and the expected-fns table both spell it
     /// through here; flat rows are the `path = ""` case — they spell
     /// `pkg::name` (`myhost::name`).
     pub fn full_name(&self, pkg: &str) -> String {
@@ -103,34 +86,26 @@ impl HostRow {
     }
 }
 
-impl Default for MountedBody {
-    /// An empty source body — the manifest-only pkg (a pkg whose
-    /// entries ride on other fields) parses to an empty unit.
-    fn default() -> MountedBody {
-        MountedBody::Source {
-            text: String::new(),
-            is_decl: false,
-        }
-    }
-}
-
-/// One package: the bare name it answers to, its entry files, its body
-/// ([`MountedBody`]), and the walker-found metadata. Pure data — the
-/// run chain mounts it (the driver's load lane stages it).
+/// One package: the bare name it answers to, its root module's source
+/// (the body), its mounted mod tree, and the walker-found metadata.
+/// Pure data — the run chain mounts it (the driver's load lane stages
+/// it).
 #[derive(Clone, Debug, Default)]
 pub struct Mounted {
     /// the exact package name — bare `[a-zA-Z0-9_]+`
     pub spec: String,
-    pub entry: Entry,
-    /// the body: `.rut` source, or the native rows
-    pub body: MountedBody,
+    /// the body: the root module's `.rut` source (`src/mod.rut`) —
+    /// one shape for every package. A `host fn` row rides beside the
+    /// ordinary source as an ordinary decl.
+    pub body: String,
     /// The pkg's mounted file modules (the `mod` tree's children),
     /// keyed by mod path (`"layout"`, `"layout/grid"`) — the loader
     /// mounts them by DECLARATION (`mod NAME;` resolves against
-    /// `NAME/mod.rut` beside the declaring file), never a directory
-    /// listing. The root file itself is the body's text, never a row
-    /// here. Empty for flat packages: every manifest-spelled source
-    /// set stays byte-stable, and a flat pkg's compile is untouched.
+    /// `NAME/mod.rut` — or the single-file `NAME.rut` — beside the
+    /// declaring file), never a directory listing. The root file
+    /// itself is the body's text, never a row here. Empty for flat
+    /// packages: every manifest-spelled source set stays byte-stable,
+    /// and a flat pkg's compile is untouched.
     pub mods: BTreeMap<String, ModSource>,
     /// The pkg's own parsed manifest — the STRUCTURAL form every
     /// producer stamps: the walk's `rut.jsonc` read, a bundle group's

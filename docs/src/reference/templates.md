@@ -65,7 +65,7 @@ rut_vm::register!(hosts, "app::label", (rut_vm::Template,) -> (),
 ## Example: locale-aware rendering
 
 ```rut
-// app.d.rut
+// app/src/mod.rut
 pub host fn label(t: Template) -> nil;
 
 pub fn checkout(item: str, price: f64, n: i32) -> nil {

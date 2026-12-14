@@ -18,17 +18,16 @@
 //!   ledger stands — the honest unpinned refusal); a MISSING lock
 //!   clears the previous root's ledger silently (multi-root
 //!   precedence: root order decides).
-//! - **entries + mod trees index through the ABI's own lanes** — the
-//!   [`Session::index_named_at`] / [`Session::index_dep_at`] bodies the
-//!   dep walk runs (the mod-file mount is the `index_mod_at` handler's
-//!   body under the DEP lane), so a walked dep
+//! - **root modules + mod trees index through the ABI's own lanes** —
+//!   the [`Session::index_dep_at`] body the dep walk runs (the
+//!   mod-file mount is the `index_mod_at` handler's body under the
+//!   DEP lane), so a walked dep
 //!   resolves in hover/completion/definition exactly like a
 //!   host-indexed one (one store, replace-by-origin, no drift) while
 //!   its declarations stay READ-ONLY (the rename lane's gate). The
 //!   mod-tree recursion follows the wasm-parsed decls (the
-//!   `index_dep_at` reply), `NAME/mod.rut` (or `NAME/mod.d.rut` in a
-//!   host surface) then `NAME.rut` spellings, beside the declaring
-//!   file.
+//!   `index_dep_at` reply), `NAME/mod.rut` then `NAME.rut` spellings,
+//!   beside the declaring file.
 //! - **url rows mount from the GLOBAL DEP STORE** — the address is
 //!   DERIVED through the host-anchored spelling (`<name>@<sha256[:16]>`
 //!   under `.rut/deps` — the same address `rut install`
@@ -36,7 +35,7 @@
 //!   so its store paths arrive RELATIVE and the host's env anchors
 //!   them onto the real home). Dir present AND its
 //!   `meta.json` sha256 == the lock pin ⇒ the `unpack/` tree mounts
-//!   through the SAME dir lanes (its manifest entries, mod tree,
+//!   through the SAME dir lanes (its root module, mod tree,
 //!   embedded dep groups — go-to-definition lands in real files under
 //!   the store, cargo-registry-style). Absent or meta-mismatch ⇒ ONE
 //!   hint per dep naming `rut install`; NEVER fetched, NEVER written
@@ -62,16 +61,19 @@ use std::collections::{BTreeMap, HashSet};
 use rut_ast::Vis;
 use rut_compiler::mods::{mount_edges, Child, ChildLookup, Edge, Refusal};
 
-use crate::doc::{mode_of, Document, Mode};
+use crate::doc::Document;
 use crate::env::Io;
 use crate::load::manifest::{DepRow, DepSource};
 use crate::session::Session;
 
-/// The Decl flavor's module file — the host surface tree's spelling
-/// (`NAME/mod.d.rut`), the twin of a lib body tree's `mod.rut`. The
-/// editor lanes' own statement of the convention (the driver's
-/// vocabulary sealed).
-const DECL_CHILD_FILE: &str = "mod.d.rut";
+/// the package's root module — the convention every lane reads (the
+/// one package kind: any module of any package may declare `host fn`
+/// rows beside ordinary source).
+const ROOT_MODULE: &str = "src/mod.rut";
+
+/// the child file a mod tree's directory form spells (`NAME/mod.rut`,
+/// the twin of the single-file `NAME.rut`).
+const CHILD_FILE: &str = "mod.rut";
 
 /// the manifest recursion cap — the extension's `MAX_DEP_DEPTH`
 /// mirrored (a guest, not an indexer daemon)
@@ -162,10 +164,10 @@ fn feed_lock(state: &mut Session, io: &dyn Io, root: &str) {
     }
 }
 
-/// one manifest: its own entry sources index under the module name
-/// (origin = the file's rooted path, so go-to-definition lands in it),
-/// its mod tree mounts behind the parsed decls, then its dep rows walk
-/// — `deps` at any depth, `dev-deps` only at the root (the loader's
+/// one manifest: its root module indexes under the module name (origin
+/// = the file's rooted path, so go-to-definition lands in it), its mod
+/// tree mounts behind the parsed decls, then its dep rows walk —
+/// `deps` at any depth, `dev-deps` only at the root (the loader's
 /// law: a dep's dev table never enters a consumer's world). ONE
 /// grammar everywhere: a store tree's manifest parses like any
 /// directory's.
@@ -217,34 +219,12 @@ fn walk_manifest(ctx: &mut WalkCtx, state: &mut Session, dir: &str, depth: usize
         return;
     }
     ctx.mounted.insert(module.clone());
-    for entry in &table.entries {
-        if ctx.files == 0 {
-            return; // the budget died — the set stays incomplete
-        }
-        let path = join(dir, &entry.path);
-        if let Some(bytes) = ctx.io.read(&path) {
-            ctx.files -= 1;
-            let src = String::from_utf8_lossy(&bytes).into_owned();
-            state.index_named_at(&path, &module, src);
-        } // a manifest naming a missing entry — index what exists
-    }
     // the mod tree (the pkg's own modules): the root module stamps at
-    // mod path `""` (the entries loop's flat stamp for the same file
-    // REPLACES with it — same origin), then each `mod NAME;` edge
-    // mounts beside the root file, recursively, depth- and
-    // file-budget-capped. The flavor names the child file: a lib's
-    // root is its first Impl entry (`src/mod.rut`, children probe
-    // `NAME/mod.rut` then `NAME.rut`), a host pkg's root is its DECL
-    // entry (the `.d.rut` surface, children probe `NAME/mod.d.rut`
-    // then `NAME.rut`) — both spellings for every flavor, the
-    // compiler's own probe. An entry-less dev state probes the lib
-    // convention.
-    let entry_rows: Vec<(&str, crate::doc::Mode)> = table
-        .entries
-        .iter()
-        .map(|e| (e.path.as_str(), e.mode))
-        .collect();
-    mount_mod_tree(ctx, state, dir, &module, &entry_rows, depth);
+    // mod path `""`, then each `mod NAME;` edge mounts beside the root
+    // file, recursively, depth- and file-budget-capped. The root is
+    // `src/mod.rut` — the convention every lane reads — and children
+    // probe `NAME/mod.rut` then `NAME.rut`, the compiler's own probe.
+    mount_mod_tree(ctx, state, dir, &module, depth);
     for row in &table.deps {
         mount_row(ctx, state, dir, row, depth);
     }
@@ -284,85 +264,43 @@ fn mount_row(ctx: &mut WalkCtx, state: &mut Session, dir: &str, row: &DepRow, de
 }
 
 /// one package's mod tree through rut-driver's ONE mount core
-/// ([`mount_edges`]): the root module stamps at mod path `""` (the
-/// entries loop's flat stamp for the same file REPLACES with it —
-/// same origin), then every `mod NAME;` edge resolves through `read`
-/// — EVERY flavor probes the directory form `NAME/<child file>`
-/// (`mod.rut` for a lib tree, `mod.d.rut` for a host surface) beside
-/// the declaring file first, then the single-file spelling
-/// `NAME.rut`; BOTH present is the loader's loud ambiguity (hinted
-/// once, neither mounts). `visit` charges the file budget, indexes the read file at
-/// the canon origin, and answers with the file's own `mod` edges —
-/// a file that fails to parse mounts CHILDLESS (the driver's law),
-/// and a file-form child's children mount beside it, not under
-/// `NAME/`. Depth- and file-budget-capped: a spent cap stops the
-/// package's walk (the set stays incomplete, never a failure).
-/// `entries` carries the manifest's own rows: a lib's first IMPL
-/// entry is its root (`src/mod.rut`), else a HOST pkg's DECL entry is
-/// (the `.d.rut` surface — its tree mounts with the Decl flavor, the
-/// loader's own flavor law), else the lib convention is probed (a
-/// surface-only dev state).
+/// ([`mount_edges`]): the root module (`src/mod.rut`) stamps at mod
+/// path `""`, then every `mod NAME;` edge resolves through `read` —
+/// the directory form `NAME/mod.rut` beside the declaring file first,
+/// then the single-file spelling `NAME.rut`; BOTH present is the
+/// loader's loud ambiguity (hinted once, neither mounts). `visit`
+/// charges the file budget, indexes the read file at the canon origin,
+/// and answers with the file's own `mod` edges — a file that fails to
+/// parse mounts CHILDLESS (the driver's law), and a file-form child's
+/// children mount beside it, not under `NAME/`. Depth- and
+/// file-budget-capped: a spent cap stops the package's walk (the set
+/// stays incomplete, never a failure).
 fn mount_mod_tree(
     ctx: &mut WalkCtx,
     state: &mut Session,
     pkg_dir: &str,
     module: &str,
-    entries: &[(&str, crate::doc::Mode)],
     depth: usize,
 ) {
     if depth > MAX_DEP_DEPTH || ctx.files == 0 {
         return; // the caps truncate — the set stays incomplete
     }
-    let (root_path, decl_flavor, charged) = if let Some((first, _)) =
-        entries.iter().find(|(_, m)| *m == crate::doc::Mode::Impl)
-    {
-        // the root-module lane: `src/mod.rut` is the root (the entries
-        // loop already indexed and charged it — this re-stamp at mod
-        // path "" is the same answer, replace-by-origin)
-        (join(pkg_dir, first), false, false)
-    } else if let Some((first, _)) = entries.iter().find(|(_, m)| *m == crate::doc::Mode::Decl) {
-        // the HOST lane: the DECL entry is the root module (indexed
-        // flat by the entries loop — this re-stamp carries its own
-        // `mod` edges), and the tree mounts Decl-flavored
-        (join(pkg_dir, first), true, false)
-    } else {
-        // a surface-only dev state: no entry rows — `src/mod.rut`
-        // under the shell is probed anyway (the ROOT is always the
-        // directory form — only child edges carry the `NAME.rut`
-        // spelling); this lane's read is its own charge
-        (format!("{pkg_dir}/src/mod.rut"), false, true)
-    };
+    let root_path = join(pkg_dir, ROOT_MODULE);
     let Some(bytes) = ctx.io.read(&root_path) else {
         return; // no root module — nothing mounts
     };
-    if charged {
-        ctx.files -= 1;
-    }
+    ctx.files -= 1;
     let text = String::from_utf8_lossy(&bytes).into_owned();
-    // THE MOUNT'S MODE — the tree's flavor, one decision for the root
-    // and every child below (the CLI's two mounts: `walk.rs`'s lib
-    // tree is Impl, its host surface tree Decl). Everything this tree
-    // mounts parses and stamps with it.
-    let tree_mode = if decl_flavor {
-        Mode::Decl
-    } else {
-        mode_of(&root_path)
-    };
-    // the root re-stamp REPLACES the entries loop's row (same origin) —
-    // the fresh read moves into the parse; the reply's `mod` edges
-    // open the mount
-    let root_edges = mod_edges(state.index_dep_at(&root_path, module, "", text, tree_mode));
+    // the root stamps at mod path "" — the fresh read moves into the
+    // parse; the reply's `mod` edges open the mount
+    let root_edges = mod_edges(state.index_dep_at(&root_path, module, "", text));
     // the children mount BESIDE THE ROOT FILE — inside the package's
     // `src/` shell. The map both closures share: mod path → the
     // directory its edges declare in (the found file's own directory
     // for a directory-form child, the declaring directory for a
     // single-file one — the `child_dir` rule).
     let root_dir = dirname(&root_path);
-    let child_file = if decl_flavor {
-        DECL_CHILD_FILE
-    } else {
-        "mod.rut"
-    };
+    let child_file = CHILD_FILE;
     let dirs = RefCell::new(BTreeMap::from([(String::new(), root_dir.clone())]));
     // the child's display record: its found file's path relative to
     // the PACKAGE ROOT FILE's directory (`imp.rut`, `m/a/b.rut`,
@@ -385,11 +323,11 @@ fn mount_mod_tree(
         let dir_form = format!("{dir}/{name}/{child_file}");
         let file_form = format!("{dir}/{name}.rut");
         let dir_bytes = io.read(&dir_form);
-        // BOTH child spellings, EVERY flavor — the compiler's own probe
-        // (`rut_native::walk::dir_child_lookup`): a host tree's
-        // `NAME.rut` beside the declaring surface is the child the book
-        // spells, exactly as a lib tree's is. Both present is the loud
-        // ambiguity below (the compiler's answer too).
+        // BOTH child spellings — the compiler's own probe
+        // (`rut_native::walk::dir_child_lookup`): the single-file
+        // `NAME.rut` beside the declaring file is the child the book
+        // spells, exactly as the directory form is. Both present is
+        // the loud ambiguity below (the compiler's answer too).
         let file_bytes = io.read(&file_form);
         Ok(match (dir_bytes, file_bytes) {
             (Some(_), Some(_)) => ChildLookup::Ambiguous,
@@ -425,21 +363,12 @@ fn mount_mod_tree(
                     return (Child::Childless, false);
                 }
                 ctx.files -= 1;
-                // ONE DECISION, BOTH READS: the mount's mode is the
-                // tree's flavor — a host tree's single-file child is
-                // Decl syntax whatever its filename says — and the
-                // clean-parse and the stamp below ride it together
-                let mode = if decl_flavor {
-                    Mode::Decl
-                } else {
-                    mode_of(&canon)
-                };
                 // the driver's law: a child that fails to parse mounts
                 // CHILDLESS — its `mod` edges never walk (the same
                 // parse the mount below runs)
                 let mod_path = path.to_string();
-                let clean = Document::parse(mode, text.clone()).ast().is_clean();
-                let decls = state.index_dep_at(&canon, module, &mod_path, text, mode);
+                let clean = Document::parse(text.clone()).ast().is_clean();
+                let decls = state.index_dep_at(&canon, module, &mod_path, text);
                 if !clean {
                     return (Child::Childless, true);
                 }
@@ -545,7 +474,7 @@ fn store_dir(name: &str, pin: &str) -> String {
 /// `meta.json` vouches the FULL sha256 == the lock pin (a reader never
 /// re-hashes the artifact — install-time verification is the only
 /// hash pass) ⇒ the `unpack/` tree mounts through the SAME dir lanes
-/// [`walk_manifest`] runs — its manifest entries, its mod tree, its
+/// [`walk_manifest`] runs — its root module, its mod tree, its
 /// embedded `deps/<identity>/` groups (path rows beside the manifest
 /// resolve into them). Anything else is ONE hint per dep naming
 /// `rut install`; never fetched, never written, never evicted — the

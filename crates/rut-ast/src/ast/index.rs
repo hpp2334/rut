@@ -332,7 +332,6 @@ mod tests {
     use super::TreeIndex;
     use crate::document::Doc;
     use crate::lexer::source::Edit;
-    use crate::parser::Mode;
     use std::collections::BTreeMap;
 
     /// one index row's canonical name — ((lo, hi), kind): slot indexes
@@ -361,12 +360,12 @@ mod tests {
     /// rebuilt index equals the cold parse's — cursor rows AND parent
     /// rows, exactly — and the cursor answers agree at every byte.
     fn assert_index_edit_cold(src0: &str, edits: &[&str]) {
-        let mut doc = Doc::parse(Mode::Impl, src0.to_string());
+        let mut doc = Doc::parse(src0.to_string());
         let mut old = src0.to_string();
         for (i, text) in edits.iter().enumerate() {
             doc.edit(Edit::between(&old, text));
             old = (*text).to_string();
-            let cold = Doc::parse(Mode::Impl, text.to_string());
+            let cold = Doc::parse(text.to_string());
             let (edited_rows, edited_parents) = shape(doc.ast().index(), doc.ast());
             let (cold_rows, cold_parents) = shape(cold.ast().index(), cold.ast());
             assert_eq!(edited_rows, cold_rows, "step {i}: cursor rows differ");

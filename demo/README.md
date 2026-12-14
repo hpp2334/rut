@@ -210,12 +210,13 @@ zoom regardless; Android forgoes it (honest trade, not a silent one).
   free-form edit — executes for real, and the Output pane shows exactly
   what it produced; there is nothing to match against.
 - **The wasm host mounts a slice, not the whole std**: ink, flow,
-  futures, async_host, strbuild, json, http, and the
-  `ink_host`/`strbuild_host` surfaces — the core prelude
+  futures, strbuild, json, http — the host rows live inside their own
+  pkgs (the logger, the launchers, the builder, the net/stream lanes) —
+  the core prelude
   rides free of rows, and keyed collections are the VM's primitive
   `map<K, V>` (no package). `await`
-  runs against the mounted async host (`async_host` + the `futures`
-  package); bare `select` is an ordinary identifier — the racers are
+  runs against the mounted `futures` rows; bare `select` is an
+  ordinary identifier — the racers are
   `futures`' `select2`/`select_all`.
 - **dist/ ships production React** (the build lane's mode split —
   `npm run dev` keeps react-refresh + dev React for iteration). The

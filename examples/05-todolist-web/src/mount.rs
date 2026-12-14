@@ -13,7 +13,7 @@
 //! THE MIRROR (the wasm lane): wasm has no filesystem, so
 //! [`mirror_pkgs`] offers the same closure by hand — one [`Pkg`] per
 //! package, the same mount properties the manifests state, everything
-//! `include_str!`/`include_bytes!` (the rut-wasm ink/ink_host
+//! `include_str!`/`include_bytes!` (the rut-wasm ink
 //! precedent). Nothing here knows the app's SOURCE: the root's TREE
 //! crosses the ABI (loader.js hands over the tree as a JSON
 //! path→source map) and [`compile_app`] compiles it as the root.
@@ -23,10 +23,10 @@
 //! program. The `limits()`/compile halves below are shared by both
 //! lanes.
 //!
-//! THE HOST DECL SURFACE: `web.d.rut` lives in `web/` as a proper host
-//! pkg (the shape law folded it in; it still rides NO deps row — the
-//! two-package law's count is unchanged, and the host crossing is not
-//! a mounted package). BOTH lanes offer it by hand: the embedder
+//! THE HOST CROSSING: the `web` pkg's rows live in `web/src/mod.rut`
+//! as an ordinary package (it still rides NO deps row — the
+//! consumer count is unchanged, and the host crossing is not
+//! a mounted dep). BOTH lanes offer it by hand: the embedder
 //! offers what the closure uses — [`web_pkg`], already part of every
 //! `*_run` chain here. The DECLARATION is structural: `web` has no
 //! artifact and no pathable row, so the consumers that name it (the
@@ -45,17 +45,15 @@
 //! module-private and each layer keeps its privates private for real
 //! in one file.
 
-use rut_ast::parser::Mode;
 use rut_driver::{Compiled, Pkg, SessionBuilder};
-use std::collections::BTreeMap;
 
 // ---- the packages, embedded verbatim --------------------------------
 // The mirror reads the SAME files the manifest names. wasm32 has no
 // filesystem, so everything rides `include_str!` — one code path for
-// both lanes, the ink/ink_host precedent.
+// both lanes, the ink precedent.
 
-/// The `web` pkg's surface, verbatim — the contract the bodies bind.
-pub const WEB_D_RUT: &str = include_str!("../web/src/web.d.rut");
+/// The `web` pkg's source, verbatim — the contract the bodies bind.
+pub const WEB_SRC: &str = include_str!("../web/src/mod.rut");
 
 // the url-dep mounts, from the COMMITTED CDN artifacts — the std-v26
 // SOURCE ZIPS the locks pin (the sha256 is law at the mount door).
@@ -100,7 +98,7 @@ fn child_mod(path: &str, vis: rut_ast::Vis, text: &str) -> (String, rut_compiler
 }
 
 /// The structural `web` row — the declaration law's answer for the
-/// embedder-registered host decl surface. `web` has no artifact and no
+/// embedder-registered host pkg. `web` has no artifact and no
 /// path/url (a WALKED run can't mount it; the embedder offers the
 /// surface itself), so a consumer that `use web::` declares it with a
 /// PRESENCE-ONLY deps row stamped onto the parsed manifest in Rust —
@@ -158,7 +156,7 @@ pub fn ui_pkg() -> Pkg {
         child_mod("components", rut_ast::Vis::Pub, UI_COMPONENTS),
     ]
     .into();
-    Pkg::builder("ui", UI_ROOT, Mode::Impl)
+    Pkg::builder("ui", UI_ROOT)
         .children(mods)
         .manifest(ui_manifest())
         .build()
@@ -178,7 +176,7 @@ pub fn biz_pkg() -> Pkg {
         child_mod("app", rut_ast::Vis::Self_, BIZ_APP),
     ]
     .into();
-    Pkg::builder("app", BIZ_ROOT, Mode::Impl)
+    Pkg::builder("app", BIZ_ROOT)
         .children(mods)
         .manifest(biz_manifest())
         .build()
@@ -203,19 +201,17 @@ pub fn probe_dir(probe: &str) -> std::path::PathBuf {
         .join(probe)
 }
 
-/// The `web` host surface as a pkg — the embedder half both lanes
+/// The `web` pkg — the embedder half both lanes
 /// offer (the registration scope IS the package name: `web::*`, the
 /// prefix every crossing's host id carries). The pkg rides the
 /// structural constructor's manifest: `web` is an embedder-registered
-/// surface with no artifact and no path/url, so [`rut_driver::Manifest::lib`]
+/// pkg with no artifact and no path/url, so [`rut_driver::Manifest::lib`]
 /// is its only declaration spelling (it `use`s nothing — the row set
 /// is empty).
 pub fn web_pkg() -> Result<Pkg, String> {
-    Ok(
-        rut_driver::Pkg::host_surface("web", WEB_D_RUT, "web.d.rut", BTreeMap::new())?
-            .manifest(rut_driver::Manifest::lib("web", &[]))
-            .build(),
-    )
+    Ok(Pkg::builder("web", WEB_SRC)
+        .manifest(rut_driver::Manifest::lib("web", &[]))
+        .build())
 }
 
 /// THE MIRROR — every package `rut/biz/rut.jsonc` names, offered by
@@ -325,8 +321,8 @@ pub fn walk_dir(dir: &std::path::Path) -> Result<rut_driver::Bundle, String> {
         // dep keys ride CONTENT IDENTITIES (`ui@fp16` — the archive
         // group lane's law); the mirror spells BARE names, and the two
         // lanes must compile one program — so every pkg renames to its
-        // bare name-half (the rename door keeps the body kind: a host
-        // surface stays a host surface)
+        // bare name-half (the rename door keeps the body: one package
+        // kind, one shape)
         let bare = rut_driver::bundle::identity::mount_name(p.name()).to_string();
         let stamped = WEB_CONSUMERS.contains(&bare.as_str());
         let manifest = stamped.then(|| declare_web(p.manifest().clone()));
@@ -388,9 +384,9 @@ fn clone_pkgs(program: &rut_driver::Bundle) -> rut_driver::Bundle {
     out.build()
 }
 
-/// The declared host rows of a walked world + the `web` surface — the
-/// `.d.rut` ↔ binding contract's expected table (`verify_against`).
-/// DEGRADE, never a panic: a refused `web` surface contributes no rows
+/// The declared host rows of a walked world + the `web` pkg — the
+/// declared rows ↔ binding contract's expected table (`verify_against`).
+/// DEGRADE, never a panic: a refused `web` pkg contributes no rows
 /// — the table answers the world's own rows, truthfully, never a
 /// fabricated one — while the refusal TEXT renders through the boot
 /// path that consumes the same surface ([`offer`]'s Err: a contract

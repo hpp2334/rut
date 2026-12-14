@@ -7,7 +7,6 @@
 use rut_ast::Vis;
 
 use rut_driver::bundle::write_srczip;
-use rut_driver::Mode;
 
 fn entries_of(list: &[(&str, &str)]) -> Vec<(String, Vec<u8>)> {
     list.iter()
@@ -28,30 +27,25 @@ fn source_zip_mounts_the_real_std_json() {
     specs.sort_unstable();
     assert_eq!(
         specs,
-        vec!["json", "strbuild", "strbuild_host"],
+        vec!["json", "strbuild"],
         "the embedded groups mount under their ROW keys — the per-row          binding law (the identity stays in the directory layout, the          fp verification keeps the anti-tamper law)"
     );
     let root = &program.pkgs()[0];
     assert_eq!(root.manifest().name.as_deref(), Some("json"));
-    assert_eq!(
-        root.mode(),
-        Mode::Impl,
-        "the lib root stages as a source body"
-    );
-    let host = program
+    let dep = program
         .pkgs()
         .iter()
-        .find(|p| p.name() == "strbuild_host")
-        .expect("strbuild's host group rides json's closure");
-    // the host pkg's `.d.rut` surface lowers to host rows — the
-    // demand-side read answers them
+        .find(|p| p.name() == "strbuild")
+        .expect("strbuild's group rides json's closure");
+    // strbuild's own source declares the host rows — the demand-side
+    // read derives them
     let rows = rut_driver::Bundle::builder()
-        .pkg(host.clone())
+        .pkg(dep.clone())
         .build()
         .expected_host_fns();
     assert!(
         !rows.is_empty(),
-        "the surface lowers to host rows: {rows:?}"
+        "the source derives to host rows: {rows:?}"
     );
 }
 

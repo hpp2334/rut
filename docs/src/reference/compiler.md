@@ -15,9 +15,12 @@ source ─► lex/parse (rut-ast)                            [The frontend](fron
       ─► link + flatten (rut-compiler/link)             [Loading](loading.md)
 ```
 
-The unit of compilation is the module. A `.d.rut` declaration surface runs
-through resolve/typecheck and stops there — it has no bodies, so it
-publishes a signature surface, never code.
+The unit of compilation is the module. Every module compiles what it
+owns — ordinary bodies and host rows alike: a `host fn` row lays a
+bodyless thunk (its signature the boundary contract, its
+`host_id` the path-qualified registration name) whose body the
+embedding Rust binds at boot, and a `pub` row joins the module's
+exports like any other decl.
 
 ## Stages
 

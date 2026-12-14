@@ -8,14 +8,13 @@
 
 use std::collections::BTreeMap;
 
-use rut_ast::parser::Mode;
 use rut_ast::Vis;
 use rut_compiler::ModSource;
 use rut_driver::Pkg;
 
 fn compile(src: &str) -> rut_compiler::GraphOutput {
     match rut_driver::Session::builder()
-        .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
+        .bundle(rut_driver::BundleBuilder::module("test", src).build())
         .build()
         .compile()
     {
@@ -32,7 +31,7 @@ fn compile(src: &str) -> rut_compiler::GraphOutput {
 
 fn compile_program(src: &str) -> rut_driver::Compiled {
     rut_driver::Session::builder()
-        .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
+        .bundle(rut_driver::BundleBuilder::module("test", src).build())
         .build()
         .compile()
         .expect("the module composes")
@@ -56,7 +55,7 @@ fn compile_child(src: &str, kinds: &str) -> rut_compiler::GraphOutput {
         text: kinds.to_string(),
         file: "kinds/mod.rut".to_string(),
     };
-    let pkg = Pkg::builder("test", src, Mode::Impl)
+    let pkg = Pkg::builder("test", src)
         .children(BTreeMap::from([("kinds".to_string(), child)]))
         .build();
     let program = rut_driver::Bundle::builder().pkg(pkg).root("test").build();

@@ -1425,12 +1425,12 @@ fn a_std_zip_store_dep_mounts_the_flow_surface() {
     );
 }
 
-/// the HOST flavor of the same transport: a `type = "host"` pkg whose
-/// surface is a MOD TREE (the myhost shape — `pub mod net;` in the
-/// root `.d.rut`, children in `NAME/mod.d.rut`, recursively). The
-/// walk mounts the tree Decl-flavored (the loader's own law): the rows
-/// complete, the surface really type-checks (a host tree that never
-/// mounts its children lowers inert — the check lane then squiggles
+/// the HOST-ROWS flavor of the same transport: a pkg whose rows
+/// organize as a MOD TREE (the myhost shape — `pub mod net;` in the
+/// root `src/mod.rut`, children in `NAME/mod.rut`, recursively, the
+/// host rows beside ordinary source). The walk mounts the tree: the
+/// rows complete, the pkg really type-checks (a tree that never
+/// mounts its children leaves the check lane squiggling
 /// `cannot resolve` on a dep the editor demonstrably serves; the
 /// playground's custom-dep lane found exactly that), and F12 lands in
 /// the real child files.
@@ -1502,11 +1502,11 @@ fn a_std_zip_store_dep_mounts_the_host_mod_tree() {
         "the check lane demonstrably ran: {a}"
     );
 
-    // F12 lands in the REAL child file of the mounted decl tree
+    // F12 lands in the REAL child file of the mounted tree
     let netdoc = "use myhost::net::{ connect };\nfn main() -> nil {\n}\n";
     let targets = def_uris_at(&lsp, &mut pool, &entry_uri, netdoc, "connect");
     let want = format!(
-        ".rut/deps/{}/{}/src/net/mod.d.rut",
+        ".rut/deps/{}/{}/src/net/mod.rut",
         store_dir("myhost", MYHOST_PIN),
         UNPACK_DIR
     );

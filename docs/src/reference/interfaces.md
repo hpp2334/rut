@@ -46,8 +46,8 @@ pub interface Decoder<E> {
 - **Intersection types (`A & B`) are never supported** — not deferred:
   heterogeneous needs compose an interface that declares both member
   sets.
-- Interfaces may be declared in `.d.rut` declaration files —
-  signatures-only fits the declaration surface; builtin carries none
+- Interfaces are ordinary declarations — any module of any package may
+  declare one; builtin carries none
   (the engine's contracts are the `[disposal]` marker and the closed
   intrinsic structs below).
 
@@ -428,8 +428,8 @@ without it — async frames and the fused `for..of` loops never consult
 user scope; source that SPELLS the name resolves it only through
 `use builtin::{ .. }` (a launcher's `f: Future<T>`,
 `downcast<Future<..>>` — see
-[Async and await](async.md), [host fns and declaration
-files](host-fns.md), and [the Rc heap](rc-heap.md)).
+[Async and await](async.md), [host
+fns](host-fns.md), and [the Rc heap](rc-heap.md)).
 
 ## Accepted debts
 

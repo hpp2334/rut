@@ -8,7 +8,7 @@ The split:
 
 | file | role |
 |---|---|
-| `mod.rut` | **the rut part** — `TodoList` struct with full CRUD (`add` / `len` / `title_of` / `render` / `set_done` / `remove`) + the `offer fn` surface the host calls. No `main` — it's a library |
+| `src/mod.rut` | **the rut part** — `TodoList` struct with full CRUD (`add` / `len` / `title_of` / `render` / `set_done` / `remove`) + the `offer fn` surface the host calls. No `main` — it's a library |
 | `src/main.rs` | **the Rust part** — the embedder: compile → verify → drive the run through `vm.call` |
 | `tests/session.rs` | asserts the whole CRUD run; runs under `cargo test --workspace` |
 

@@ -172,20 +172,17 @@ Within a file the parser resynchronizes at `;`, `}`, or the token after a
 balanced block and keeps parsing — a file yields many diagnostics, not one.
 Resync only ever skips forward.
 
-## Declaration mode
+## One grammar
 
-The mode is chosen by file extension: `Mode::Impl` for `.rut`,
-`Mode::Decl` for `.d.rut`. Both share one grammar; declaration mode adds
-the surface declarations — `host fn`, `host struct`, and the surface
-`pub const` — and **forbids bodies**: any braced fn body is rejected with
-*implementation in a declaration file*. A `struct` in a declaration file
-is legal: it declares fields and bodiless method signatures
-(`fn m(self);`), with no initializers, bodies, or bracket markers.
-`host struct` is the host-linked record surface (fields only; methods stay
-separate `host fn` rows). `intrinsic primitive` rows are builtin's boot
-vocabulary. Implementation mode rejects `host` with the mirror
-message. The full surface and how bodies bind at load time live in
-[Host fns and declaration files](host-fns.md).
+There is one parse mode — every file parses the same grammar, and
+`host` is a legal modifier in all of them. A `host fn` /
+`host async fn` row is a bodiless fn declaration the AST keeps as an
+ordinary fn node whose linkage is `Host` (`SurfaceFn` in the node
+kind list below — the linkage-spelled fn); the compiler lays each row
+a bodyless thunk and a `pub` row joins the exports. `intrinsic
+primitive` rows are builtin's boot vocabulary, legal only in
+`builtin`'s source. The full surface and how bodies bind at boot live
+in [Host fns](host-fns.md).
 
 Declarations-only module scope is enforced by the parser itself: a
 statement at module top level is a syntax error, not a semantic one. The
@@ -213,12 +210,11 @@ enum NodeKind {
     Let { modifiers, name: IdentId, ty: Option<NodeId>, init: NodeId },
     Enum { modifiers, name, members: Vec<IdentId> },
     Struct { modifiers, name, generics, requires, fields, methods },
-              // fields first, then methods; a host struct is the same
-              // node with a host linkage (fields only)
+              // fields first, then methods
     Interface { modifiers, name, generics, methods },           // signatures only
     Primitive { modifiers, name, members },                      // builtin's boot vocabulary
     Fn     { modifiers, name, generics, params, ret, body },
-    SurfaceFn,                                            // .d.rut only
+    SurfaceFn,                                            // a bodiless fn — the host row
     // statements
     LetStmt, If, While, ForOf, ForC, Return, When, ExprStmt,
     // expressions
@@ -296,8 +292,9 @@ from the AST:
 
 ## Testing
 
-The corpus is the conformance suite: every `examples/**/*.rut`,
-`examples/**/*.d.rut`, and playground classic must parse with zero
+The corpus is the conformance suite: every `.rut` file under
+`examples/`, `rut/`, `benches/workloads`, `demo/src/examples`, and the
+playground classic must parse with zero
 diagnostics. Parser invariant tests include 100k-deep `((((`, `[[[[`,
 `{{{{`, unary chains, and nested generic arguments — each yields exactly
 one *nesting too deep* diagnostic — and fuzz targets assert no host stack

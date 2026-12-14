@@ -6,12 +6,11 @@
 //! The loading model is documented at `docs/src/reference/loading.md`.
 //!
 //! **One directory is one module.** Its `rut.jsonc` names the exact
-//! package it answers to and how to reach its surface and body; the
-//! manifest grammar itself — the JSONC text and `parse_manifest` —
-//! lives one crate up in rut-driver's `bundle` module; the parsed
-//! [`crate::manifest::Manifest`] data (its dep tables and its error
-//! shapes) is this crate's. This module is the mount table
-//! that parsed manifest feeds:
+//! package it answers to; the manifest grammar itself — the JSONC
+//! text and `parse_manifest` — lives one crate up in rut-driver's
+//! `bundle` module; the parsed [`crate::manifest::Manifest`] data (its
+//! dep tables and its error shapes) is this crate's. This module is
+//! the mount table that parsed manifest feeds:
 //!
 //! ```toml
 //! [deps]
@@ -51,7 +50,7 @@ mod error;
 mod mount;
 
 pub use error::ResolveError;
-pub use mount::{HostRow, Mounted, MountedBody};
+pub use mount::{HostRow, Mounted};
 
 use std::collections::BTreeMap;
 

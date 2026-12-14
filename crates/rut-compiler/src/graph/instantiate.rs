@@ -12,7 +12,7 @@
 
 use rut_ast::lexer::diag::Diag;
 use rut_ast::lexer::span::Span;
-use rut_ast::parser::{parse_with_recover, Mode};
+use rut_ast::parser::parse_with_recover;
 
 use super::build_seed_groups;
 use super::compiler::{attribute_diags, GraphCompiler};
@@ -96,19 +96,10 @@ impl<'a> GraphCompiler<'a> {
                 let Some(seeds) = self.seed_pool.get(&owner).cloned() else {
                     continue;
                 };
-                match self.body_kind.get(&owner).copied() {
-                    Some(0) => self.reseed_source_owner(&owner, &seeds),
-                    _ => {
-                        let first = &seeds[0].1;
-                        let decl = first.decl.0.to_string();
-                        self.diags.push(Diag::new(
-                            Span::new(0, 0),
-                            format!(
-                                "instantiation request for `{owner}` (decl {decl}) — the pkg is mounted as a host module and declares no generics"
-                            ),
-                        ));
-                    }
-                }
+                // ONE body kind: every owner is a source unit — the
+                // recompile is the reseed (the compile law; the old
+                // host-module refusal died with the kind)
+                self.reseed_source_owner(&owner, &seeds);
                 // the pool ACCUMULATES: a later round's reseed must carry
                 // every seed this owner has seen, or the replacement
                 // program drops the bodies an earlier round already
@@ -139,7 +130,7 @@ impl<'a> GraphCompiler<'a> {
         let Some(src) = self.unit_src.get(owner) else {
             return;
         };
-        let (text, is_decl, bound) = (src.text.clone(), src.is_decl, src.bound.clone());
+        let (text, bound) = (src.text.clone(), src.bound.clone());
         let layout = src.layout.clone();
         let own_uses = src.own_uses.clone();
         let foreign_uses = src.foreign_uses.clone();
@@ -147,11 +138,10 @@ impl<'a> GraphCompiler<'a> {
         let declared_keys = src.declared_keys.clone();
         let engine_core = src.engine_core;
         let groups = build_seed_groups(&self.programs, &self.done, owner, seeds);
-        let mode = if is_decl { Mode::Decl } else { Mode::Impl };
         let out = crate::compile::compile_program_pre(
             // the owned clone moves into the parse — the old shape paid
             // the clone AND the normalize copy; this pays the clone only
-            parse_with_recover(text, mode),
+            parse_with_recover(text),
             owner,
             scope,
             &bound,

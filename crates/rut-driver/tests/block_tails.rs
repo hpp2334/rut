@@ -10,12 +10,11 @@
 //! the diagnostics (tail type mismatch, arm disagreement, missing
 //! return with a valueless tail).
 
-use rut_driver::Mode;
 use rut_vm::interp::Vm;
 
 fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
     match rut_driver::Session::builder()
-        .bundle(rut_driver::BundleBuilder::module(spec, src, Mode::Impl).build())
+        .bundle(rut_driver::BundleBuilder::module(spec, src).build())
         .build()
         .compile()
     {
@@ -45,7 +44,7 @@ fn one_diag(src: &str) -> String {
 /// compile + run `main` returning i32
 fn run_main(src: &str) -> i32 {
     let compiled = rut_driver::Session::builder()
-        .bundle(rut_driver::BundleBuilder::module("app", src, Mode::Impl).build())
+        .bundle(rut_driver::BundleBuilder::module("app", src).build())
         .build()
         .compile()
         .expect("compile");

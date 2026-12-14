@@ -39,18 +39,13 @@ pub fn matches_pkg(f: &File, pkg: &str) -> bool {
 /// surfaces; it binds only inside its own package") — the offer tiers'
 /// gate: only a file of the ASKING file's own package answers a let.
 /// The `Option<String>` stamp comparison: an unowned asking file keeps
-/// only unowned rows. THE SURVIVING CROSSINGS the compiler itself
+/// only unowned rows. THE SURVIVING CROSSING the compiler itself
 /// spells: the CORE package's declared `pub const` is its import-gated
-/// surface (`use builtin::math::{ PI }` — law 3), and the mount's word
-/// for a host file is the Decl mode (a mount stamps the mode it
-/// parsed with), so a Decl-mode file's rows answer every asker — the
-/// lib-over-host use lane (`ink`/`strbuild`/`http`/`futures`); a host
-/// surface itself carries no consts (the host-const lane died with
-/// calc_host). Probed live under the store guard: an ordinary lib
-/// pkg's module const import errors naming the law above.
+/// surface (`use builtin::math::{ PI }` — law 3). Probed live under
+/// the store guard: an ordinary pkg's module const import errors
+/// naming the law above.
 pub fn same_pkg(asking: Option<&str>, f: &File) -> bool {
-    f.stamp.mode == crate::doc::Mode::Decl
-        || f.stamp.module.as_deref() == Some(rut_driver::BUILTIN_PKG)
+    f.stamp.module.as_deref() == Some(rut_driver::BUILTIN_PKG)
         || f.stamp.module.as_deref() == asking
 }
 

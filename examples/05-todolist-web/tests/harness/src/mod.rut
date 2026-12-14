@@ -5,7 +5,7 @@
 // app (the app package `rut/biz` is); the probes below are the ordinary surface
 // the tests drive trap shapes through.
 //
-// Event kinds are the frozen numbers from web.d.rut: 1 = EV_DOM,
+// Event kinds are the frozen numbers from web/src/mod.rut: 1 = EV_DOM,
 // 2 = EV_TIMER. The offer shape is phase 2's: `main` RETURNS the app
 // container and `on_event` takes it back FIRST — rut has no mutable
 // module state, so the state crosses and the pump

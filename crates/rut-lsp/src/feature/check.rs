@@ -23,15 +23,13 @@
 //!   checker reports (the B3 emission law: multiple sites per body).
 //!
 //! The world assembly is conservative by law: a package composes from
-//! its (module, mod_path)-stamped file indexes; a lib body composes as
-//! a `Pkg::builder` + its mod tree, a host surface (a `.d.rut` group)
-//! lowers through `Pkg::host_surface` into real host rows (so `use
-//! ink_host::{ create_logger }` binds and type-checks); `builtin` never
-//! composes (the engine compiles and auto-offers the embedded tree, and
-//! first-pkg-wins would let a
-//! def-store group replace it); a group that refuses to assemble
-//! composes nothing, and its consumers' misses degrade to span-0 diags,
-//! which skip.
+//! its (module, mod_path)-stamped file indexes as `Pkg::builder` + its
+//! mod tree — host rows ride the package's own source like any other
+//! declaration (the one package kind); `builtin` never composes (the
+//! engine compiles and auto-offers the embedded tree, and
+//! first-pkg-wins would let a def-store group replace it); a group
+//! that refuses to assemble composes nothing, and its consumers'
+//! misses degrade to span-0 diags, which skip.
 
 use std::collections::BTreeMap;
 
@@ -40,7 +38,7 @@ use crate::world::World;
 use ls_types::Diagnostic;
 use rut_ast::{ItemRef, Vis};
 use rut_compiler::ModSource;
-use rut_driver::{Manifest, Mode, Pkg};
+use rut_driver::{Manifest, Pkg};
 
 /// One assembled package's file modules, keyed by mod path (`""` = the
 /// pkg root's module file).
@@ -57,7 +55,6 @@ pub struct FileSrc {
     /// the NORMALIZED text — the byte space every span of the lane
     /// speaks (the parse lane's ranges ride the same normalization)
     pub text: String,
-    pub mode: crate::doc::Mode,
     /// the `mod` edge the file was mounted under (its parent's spelling)
     pub vis: Vis,
 }
@@ -83,7 +80,6 @@ pub fn groups_from_files(w: &World) -> Vec<PkgFiles> {
             continue;
         }
         let path = f.stamp.mod_path.clone().unwrap_or_default();
-        let mode = f.stamp.mode;
         let name = module.clone();
         if !groups.contains_key(&name) {
             order.push(name.clone());
@@ -105,7 +101,6 @@ pub fn groups_from_files(w: &World) -> Vec<PkgFiles> {
             FileSrc {
                 uri: f.stamp.origin.clone(),
                 text: f.doc.src().to_string(),
-                mode,
                 vis,
             },
         );
@@ -188,18 +183,11 @@ pub fn check_doc(
     };
     let existing = slot.files.get(&path);
     let vis = existing.map(|f| f.vis).unwrap_or(Vis::Pub);
-    // the stamp's owner answers: a row the world already stamped keeps its
-    // mode — the filename convention is the fallback for a row that does
-    // not exist, never the override for one that does
-    let mode = existing
-        .map(|f| f.mode)
-        .unwrap_or_else(|| crate::doc::mode_of(doc_uri));
     slot.files.insert(
         path,
         FileSrc {
             uri: doc_uri.to_string(),
             text: doc_text,
-            mode,
             vis,
         },
     );
@@ -302,8 +290,7 @@ fn degraded_diags(group: &PkgFiles, doc_pkg: &str) -> Option<Vec<Diag>> {
                 p.clone(),
                 FileSrc {
                     uri: f.uri.clone(),
-                    text: blank_dangling_heads(&f.text, f.mode, group, p),
-                    mode: f.mode,
+                    text: blank_dangling_heads(&f.text, group, p),
                     vis: f.vis,
                 },
             )
@@ -324,13 +311,8 @@ fn degraded_diags(group: &PkgFiles, doc_pkg: &str) -> Option<Vec<Diag>> {
 /// by construction, so every span the degraded run reports indexes the
 /// same offsets the mapping table's ORIGINAL texts hold — never a
 /// misplaced squiggle.
-fn blank_dangling_heads(
-    text: &str,
-    mode: crate::doc::Mode,
-    group: &PkgFiles,
-    path: &str,
-) -> String {
-    let doc = crate::doc::Document::parse(mode, text.to_string());
+fn blank_dangling_heads(text: &str, group: &PkgFiles, path: &str) -> String {
+    let doc = crate::doc::Document::parse(text.to_string());
     let ast = doc.ast();
     let mut bytes = text.as_bytes().to_vec();
     for it in ast.root().items(ast) {
@@ -378,14 +360,13 @@ fn child_file(root_uri: &str, path: &str, uri: &str) -> String {
         .unwrap_or_else(|| rut_compiler::check::display(path, None))
 }
 
-/// The world's pkgs: a lib body mounts as `Mounted::source` + its mod tree;
-/// a host surface lowers into real host rows (`lower_decl_module` — the
-/// loader's own move, so `use ink_host::{ .. }` binds and type-checks).
-/// Every pkg's manifest declares every other mounted head: the editor
-/// knows no per-pkg dep tables, so the D5 nameability law stays the
-/// CLI's business — an unmounted head misses as a span-0 diag, which
-/// skips. Impl-only for source bodies: mixed-mode groups are not a
-/// coherent unit and mount nothing.
+/// The world's pkgs: every group mounts as `Pkg::builder` + its mod
+/// tree — host rows ride the package's own source like any other
+/// declaration (the one package kind, the compile law: rows collect
+/// from the owning unit's own parse). Every pkg's manifest declares
+/// every other mounted head: the editor knows no per-pkg dep tables,
+/// so the D5 nameability law stays the CLI's business — an unmounted
+/// head misses as a span-0 diag, which skips.
 fn build_world(groups: &[PkgFiles]) -> Vec<Pkg> {
     let names: Vec<String> = groups.iter().map(|g| g.module.clone()).collect();
     let mut out = Vec::new();
@@ -398,62 +379,25 @@ fn build_world(groups: &[PkgFiles]) -> Vec<Pkg> {
             .filter(|n| n.as_str() != g.module)
             .map(|n| n.as_str())
             .collect();
-        let pkg = if root.mode == crate::doc::Mode::Impl {
-            if g.files.values().any(|f| f.mode != crate::doc::Mode::Impl) {
+        let mut children: BTreeMap<String, ModSource> = BTreeMap::new();
+        for (path, f) in &g.files {
+            if path.is_empty() {
                 continue;
             }
-            let mut children: BTreeMap<String, ModSource> = BTreeMap::new();
-            for (path, f) in &g.files {
-                if path.is_empty() {
-                    continue;
-                }
-                children.insert(
-                    path.clone(),
-                    ModSource {
-                        path: path.clone(),
-                        vis: f.vis,
-                        text: f.text.clone(),
-                        file: child_file(&root.uri, path, &f.uri),
-                    },
-                );
-            }
-            Pkg::builder(&g.module, &root.text, Mode::Impl)
-                .children(children)
-                .manifest(Manifest::lib(&g.module, &deps))
-                .build()
-        } else {
-            // a host surface: the `.d.rut` tree lowers into bodyless
-            // rows; a surface that refuses (a non-crossing signature, a
-            // parse failure, a `pub const` — the host-const lane died
-            // with calc_host) is inert — consumers' misses skip. The
-            // registration scope rides the compose door's own `name` —
-            // the lowering's surface, named at the compose. The manifest
-            // carries no consts of its own (the retired table refuses
-            // at parse)
-            let mut children: BTreeMap<String, ModSource> = BTreeMap::new();
-            for (path, f) in &g.files {
-                if path.is_empty() || f.mode != crate::doc::Mode::Decl {
-                    continue;
-                }
-                children.insert(
-                    path.clone(),
-                    ModSource {
-                        path: path.clone(),
-                        vis: f.vis,
-                        text: f.text.clone(),
-                        file: child_file(&root.uri, path, &f.uri),
-                    },
-                );
-            }
-            match Pkg::host_surface(&g.module, &root.text, &g.module, children) {
-                // the rows are `pub host fn` only — the lowering
-                // refuses a surface const (the host-const lane died
-                // with calc_host), and the refusal is the inert skip
-                // above
-                Ok(p) => p.manifest(Manifest::lib(&g.module, &deps)).build(),
-                Err(_) => continue,
-            }
-        };
+            children.insert(
+                path.clone(),
+                ModSource {
+                    path: path.clone(),
+                    vis: f.vis,
+                    text: f.text.clone(),
+                    file: child_file(&root.uri, path, &f.uri),
+                },
+            );
+        }
+        let pkg = Pkg::builder(&g.module, &root.text)
+            .children(children)
+            .manifest(Manifest::lib(&g.module, &deps))
+            .build();
         out.push(pkg);
     }
     out

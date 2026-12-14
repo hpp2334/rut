@@ -1,13 +1,13 @@
-//! The section walkers: top-level keys, `entry`, the dep tables,
-//! `style` — plus the syntax boundary (serde_json's diagnostics become
-//! the module's single-line `line N:` shape; value laws are
-//! path-targeted instead) and the `_`-key retirement.
+//! The section walkers: top-level keys, the dep tables, `style` — plus
+//! the syntax boundary (serde_json's diagnostics become the module's
+//! single-line `line N:` shape; value laws are path-targeted instead)
+//! and the `_`-key retirement.
 
 use serde_json::{Map, Value};
 
 use super::descriptor::{check_dep_key, parse_deps_descriptor, parse_dev_descriptor};
 use super::expect::{expect_field_string, expect_string};
-use super::{valid_spec, Manifest, ManifestError, PkgType};
+use super::{valid_spec, Manifest, ManifestError};
 
 // ---- the syntax boundary: serde_json's diagnostics become the
 // module's single-line `line N:` shape. serde_json's Display appends
@@ -59,8 +59,8 @@ pub(super) fn expect_object<'a>(
 /// manifest speaks comments now (`// …`, `/* … */`), so an `_`-key
 /// (`"_comment"`, any `_`-prefixed name) refuses loudly naming the fix
 /// — an old manifest keeps failing LOUDLY instead of silently
-/// dropping its prose. `path` is the key's walk path (`entry`,
-/// `deps.gen`, …) — the value laws' targeting.
+/// dropping its prose. `path` is the key's walk path (`deps.gen`,
+/// `style.indent`, …) — the value laws' targeting.
 pub(crate) fn underscore_refused(path: &str, key: &str) -> ManifestError {
     ManifestError(format!(
         "{path}: `{key}` — the `_`-prefixed prose lane retired; JSONC comments are the prose now (write a `//` comment above the key)"
@@ -72,11 +72,11 @@ pub(crate) fn underscore_refused(path: &str, key: &str) -> ManifestError {
 /// Top-level keys. The grammar carries NO unknown keys — anything
 /// unnamed refuses loudly, naming the key (the no-forward-compat law:
 /// a typo or a retired key is a manifest error, never a silent
-/// ignore); `host_scope` keeps its dedicated retirement refusal.
+/// ignore); the retired keys (`type`, `entry`, `host_scope`) keep
+/// their dedicated retirement refusals.
 pub(super) fn walk_top_lane(
     key: &str,
     value: &Value,
-    declared_type: &mut bool,
     m: &mut Manifest,
 ) -> Result<(), ManifestError> {
     match key {
@@ -89,20 +89,26 @@ pub(super) fn walk_top_lane(
             }
             m.name = Some(name);
         }
-        // the declared kind: `lib` (the ordinary source package)
-        // or `host` (a pure declaration surface). Absent ⇒ lib —
-        // a host pkg SPELLS itself
+        // the declared package kind RETIRED: there is ONE package kind
+        // — a `host fn` row rides any package's module tree — so the
+        // key refuses loudly naming the law (shape-blind, the retired
+        // keys' treatment: the value never reaches a type law)
         "type" => {
-            *declared_type = true;
-            match expect_string(key, value)?.as_str() {
-                "lib" => m.pkg_type = PkgType::Lib,
-                "host" => m.pkg_type = PkgType::Host,
-                other => {
-                    return Err(ManifestError(format!(
-                        "type: expected 'lib' or 'host', found '{other}'"
-                    )));
-                }
-            }
+            return Err(ManifestError(
+                "type: retired — there is one package kind; a `host fn` row rides any \
+                 package's module tree"
+                    .into(),
+            ));
+        }
+        // the entry override RETIRED: the root module is `src/mod.rut`
+        // under the package, declared by `mod NAME;` — the key refuses
+        // loudly naming the fix (shape-blind, like `type`)
+        "entry" => {
+            return Err(ManifestError(
+                "entry: retired — the root module is `src/mod.rut` under the package, \
+                 declared by `mod NAME;`"
+                    .into(),
+            ));
         }
         // `host_scope` (the retired registration-prefix override)
         // refuses LOUDLY: the key was load-bearing for
@@ -139,7 +145,6 @@ pub(super) fn walk_top_lane(
                     .into(),
             ));
         }
-        "entry" => walk_entry(value, m)?,
         "deps" => walk_deps(value, m)?,
         "dev-deps" => walk_dev_table(value, m)?,
         "style" => walk_style(value, m)?,
@@ -150,47 +155,6 @@ pub(super) fn walk_top_lane(
             // naming the key (a silent ignore would strand retired
             // manifests' meaning)
             return Err(ManifestError(format!("manifest: unknown key '{other}'")));
-        }
-    }
-    Ok(())
-}
-
-/// The `entry` object. The post-repeal grammar keeps only `type` (the
-/// `.d.rut` surface): the root module is `mod.rut` beside the manifest
-/// and the body keys refuse LOUDLY, naming the fix. Unknown keys are
-/// refused (the entry strictness).
-pub(super) fn walk_entry(value: &Value, m: &mut Manifest) -> Result<(), ManifestError> {
-    let table = expect_object("entry", value)?;
-    for (key, v) in table {
-        if key.starts_with('_') {
-            return Err(underscore_refused("entry", key));
-        }
-        match key.as_str() {
-            "type" => m.entry.type_path = Some(expect_field_string("entry", "type", v)?),
-            "lib" => {
-                return Err(ManifestError(
-                    "entry.lib: repealed — the root module is `mod.rut` beside the manifest: \
-                     rename the file, drop the key"
-                        .into(),
-                ));
-            }
-            "libs" => {
-                return Err(ManifestError(
-                    "entry.libs: repealed — structure lives in `mod` directories: each file \
-                     becomes `NAME/mod.rut` and the root declares `mod NAME;`"
-                        .into(),
-                ));
-            }
-            "ir" => {
-                return Err(ManifestError(
-                    "entry.ir: repealed — the compiled view derives from the surface \
-                     `entry.type` at pack time: drop the key"
-                        .into(),
-                ));
-            }
-            other => {
-                return Err(ManifestError(format!("entry: unknown key '{other}'")));
-            }
         }
     }
     Ok(())
