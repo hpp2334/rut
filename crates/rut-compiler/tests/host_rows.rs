@@ -1,11 +1,3 @@
-//! The host-row lowering's laws: the demand side re-derives the
-//! mounted rows (`rows_of_pkg`), a non-crossing signature refuses at
-//! its own span (`host_collect`'s diag half), the acceptance row
-//! compiles beside ordinary source, a consumer's `use` call lowers to
-//! the same thunk, the async mint rides the row's own registration
-//! name, a generic row refuses at a value, and a narrower vis keeps
-//! the row intra-package.
-
 use rut_ast::parser::parse_with_recover;
 use rut_compiler::check::ModInputs;
 use rut_compiler::graph::compile_graph;
@@ -13,6 +5,7 @@ use rut_compiler::host::rows_of_pkg;
 use rut_compiler::manifest::Manifest;
 use rut_compiler::session::{Mounted, Session};
 use rut_compiler::testing;
+use rut_ir::Interner;
 
 /// The acceptance pkg: a `pub host fn` row beside an ordinary fn
 /// that calls it — the one-package law's whole story in one unit.
@@ -50,9 +43,9 @@ fn rows_of_pkg_lowers_the_mounted_rows() {
 #[test]
 fn a_non_crossing_signature_is_a_spanned_diag() {
     let src = "pub host fn bad(x: widget) -> i64;\n";
-    let doc = parse_with_recover(src.to_string());
+    let doc = parse_with_recover(src.to_string(), &mut Interner::new());
     assert!(doc.ast().is_clean());
-    let (rows, diags) = testing::host_collect(doc.ast(), &ModInputs::flat());
+    let (rows, diags) = testing::host_collect(&doc, &ModInputs::flat());
     assert!(rows.is_empty(), "no row lands: {rows:?}");
     assert_eq!(diags.len(), 1, "the refusal is the diag: {diags:?}");
     assert!(diags[0].msg.contains("`widget` is not a crossing type"));
@@ -66,7 +59,7 @@ fn a_non_crossing_signature_is_a_spanned_diag() {
 
 /// The acceptance compile: the scratch pkg compiles; the export
 /// row carries `host = "pkg::f"` + `linkage: Host`; the thunk's
-/// `host_id` equals it; the local call in `g` lowers to the same
+/// `host` equals it; the local call in `g` lowers to the same
 /// thunk.
 #[test]
 fn a_host_row_compiles_beside_ordinary_source() {
@@ -80,25 +73,25 @@ fn a_host_row_compiles_beside_ordinary_source() {
     );
     let prog = out.program.as_ref().expect("a program");
     // the export row
-    let names = |i: rut_ir::IdentId| prog.interner.name(i).to_string();
     let row = prog
         .exports
         .funcs
         .iter()
         .find(|f| f.host.is_some())
         .expect("the pub host row lays an export row");
-    assert_eq!(names(row.host.expect("checked")), "pkg::f");
-    assert_eq!(names(row.name), "f");
+    assert_eq!(row.host.as_deref(), Some("pkg::f"));
+    assert_eq!(row.name.text.as_ref(), "f");
     assert_eq!(row.linkage, rut_ir::program::Linkage::Host);
     assert_eq!(row.params, vec![rut_ir::types::TY_I64]);
     assert_eq!(row.ret, rut_ir::types::TY_I64);
     assert!(!row.is_async);
     assert_eq!(row.type_params, 0);
-    // the thunk: bodyless, `host_id` names the registration
+    let host_key: Box<str> = row.host.clone().expect("checked");
+    // the thunk: bodyless, `host` names the registration
     let thunk = prog
         .funcs
         .iter()
-        .find(|f| f.host_id == Some(row.host.expect("checked")))
+        .find(|f| f.host.as_deref() == Some(host_key.as_ref()))
         .expect("the bodyless thunk rides the program");
     assert!(thunk.code.is_empty(), "a host thunk is bodyless");
     assert_eq!(thunk.params, vec![rut_ir::types::TY_I64]);
@@ -107,12 +100,12 @@ fn a_host_row_compiles_beside_ordinary_source() {
     let g = prog
         .funcs
         .iter()
-        .find(|f| names(f.name) == "g")
+        .find(|f| f.name.as_ref() == "g")
         .expect("the ordinary fn compiles");
     let thunk_idx = prog
         .funcs
         .iter()
-        .position(|f| f.host_id == Some(row.host.expect("checked")))
+        .position(|f| f.host.as_deref() == Some(host_key.as_ref()))
         .expect("checked above");
     let calls: Vec<_> = g
         .code
@@ -131,7 +124,7 @@ fn a_host_row_compiles_beside_ordinary_source() {
 /// A consumer's `use pkg::{ f }` call lowers to the SAME thunk:
 /// the exports row binds it, the call lane aims at the packed
 /// `(row_scope, local)`, and the link lands it on the declaring
-/// unit's bodyless thunk (`host_id = "pkg::f"`).
+/// unit's bodyless thunk (`host = "pkg::f"`).
 #[test]
 fn a_consumers_use_call_lowers_to_the_thunk() {
     let mut session = Session::new();
@@ -149,16 +142,15 @@ fn a_consumers_use_call_lowers_to_the_thunk() {
         out.diags.iter().map(|d| d.msg.clone()).collect::<Vec<_>>()
     );
     let prog = out.program.as_ref().expect("a program");
-    let names = |i: rut_ir::IdentId| prog.interner.name(i).to_string();
     let thunk_idx = prog
         .funcs
         .iter()
-        .position(|f| f.host_id.is_some_and(|h| names(h) == "pkg::f"))
+        .position(|f| f.host.as_deref() == Some("pkg::f"))
         .expect("the declaring unit's thunk rides the linked program");
     let main = prog
         .funcs
         .iter()
-        .find(|f| names(f.name) == "main")
+        .find(|f| f.name.as_ref() == "main")
         .expect("the consumer's entry compiles");
     let calls: Vec<_> = main
         .code
@@ -176,13 +168,13 @@ fn a_consumers_use_call_lowers_to_the_thunk() {
 
 /// The async mint names no package: a host `__sleep` row declared
 /// in `<p>` mints `<p>::__sleep_yield` (the bodyless thunk,
-/// `host_id` set) + `<p>::__sleep_yield.wrap` (the sealing wrapper
+/// `host` set) + `<p>::__sleep_yield.wrap` (the sealing wrapper
 /// the vtable fill binds) — derived from the CALLED row's own
 /// registration name.
 #[test]
 fn an_async_host_call_mints_the_rows_own_yield_pair() {
     let src = "pub host fn __sleep(ms: u32) -> opaque;\n\npub fn s(ms: u32) -> opaque {\n    \
-               return __sleep(ms);\n}\n";
+                   return __sleep(ms);\n}\n";
     let mut session = Session::new();
     session.mount(mounted("p", src)).expect("a legal mount");
     let out = compile_graph(&session, "p");
@@ -192,19 +184,18 @@ fn an_async_host_call_mints_the_rows_own_yield_pair() {
         out.diags.iter().map(|d| d.msg.clone()).collect::<Vec<_>>()
     );
     let prog = out.program.as_ref().expect("a program");
-    let names = |i: rut_ir::IdentId| prog.interner.name(i).to_string();
     let thunk = prog
         .funcs
         .iter()
-        .find(|f| f.host_id.is_some_and(|h| names(h) == "p::__sleep_yield"))
+        .find(|f| f.host.as_deref() == Some("p::__sleep_yield"))
         .expect("the minted yield thunk");
     assert!(thunk.code.is_empty(), "the thunk is bodyless");
     let wrap = prog
         .funcs
         .iter()
-        .find(|f| names(f.name) == "p::__sleep_yield.wrap")
+        .find(|f| f.name.as_ref() == "p::__sleep_yield.wrap")
         .expect("the minted sealing wrapper");
-    assert!(wrap.host_id.is_none(), "the wrapper is compiler-owned");
+    assert!(wrap.host.is_none(), "the wrapper is compiler-owned");
     assert!(
         wrap.code
             .iter()
@@ -253,20 +244,19 @@ fn a_private_host_row_declares_without_exporting() {
         out.diags.iter().map(|d| d.msg.clone()).collect::<Vec<_>>()
     );
     let prog = out.program.as_ref().expect("a program");
-    let names = |i: rut_ir::IdentId| prog.interner.name(i).to_string();
     assert!(
         prog.exports.funcs.iter().all(|f| f.host.is_none()),
         "no host export row: {:?}",
         prog.exports
             .funcs
             .iter()
-            .map(|f| names(f.name))
+            .map(|f| f.name.text.to_string())
             .collect::<Vec<_>>()
     );
     assert!(
         prog.funcs
             .iter()
-            .any(|f| f.host_id.is_some_and(|h| names(h) == "pkg::f")),
+            .any(|f| f.host.as_deref() == Some("pkg::f")),
         "the thunk still exists (the embedder binds it)"
     );
 }

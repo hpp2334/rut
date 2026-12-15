@@ -22,8 +22,7 @@ use std::cell::OnceCell;
 use rut_ast::lexer::diag::Diag;
 use rut_ast::lexer::source::Edit;
 use rut_ast::lexer::span::Span;
-use rut_ast::lexer::token::Token;
-use rut_ast::{AnyHandle, Ast, Doc};
+use rut_ast::{AnyHandle, Ast, Doc, Interner};
 
 use super::line_index::LineIndex;
 use super::{classify, symbols, Symbol, TokenType};
@@ -70,9 +69,11 @@ impl Document {
     /// recovering one), docs always (they graft onto the decl nodes at
     /// allocation). Takes the source BY VALUE — it moves into the
     /// artifact; a caller holding an owned String clones to move, a
-    /// fresh read moves for free.
-    pub fn parse(src: String) -> Document {
-        let doc = Doc::parse(src);
+    /// fresh read moves for free. Takes the session's name table by
+    /// `&mut` — an editor session interns into ONE table (the world's),
+    /// parse and edit alike.
+    pub fn parse(src: String, names: &mut Interner) -> Document {
+        let doc = Doc::parse(src, names);
         let lines = LineIndex::of(&doc);
         Document {
             doc,
@@ -95,18 +96,13 @@ impl Document {
     /// lazy views drop (the first read after the change re-derives
     /// them — never yesterday's spans). The shell sequences NOTHING
     /// else: every query above reads the same coherent document.
-    pub fn sync(&mut self, text: &str) {
+    pub fn sync(&mut self, text: &str, names: &mut Interner) {
         let e = Edit::between(self.src(), text);
-        self.doc.edit(e);
+        self.doc.edit(e, names);
         self.lines = LineIndex::of(&self.doc);
         self.spans = OnceCell::new();
         self.symbols = OnceCell::new();
         self.version += 1;
-    }
-
-    /// the leaf layer, lexed once (the Doc's own token stream)
-    pub fn toks(&self) -> &[Token] {
-        self.doc.tokens_in(self.doc.span())
     }
 
     /// byte offset ⇄ (line, UTF-16 column) over the Doc's text
@@ -114,17 +110,19 @@ impl Document {
         &self.lines
     }
 
-    /// `classify` over (toks, ast) — LAZY: the first read computes it
-    /// (`OnceCell`), and a lane that never reads it never pays. Sorted
-    /// by start and non-overlapping — the classifier's contract.
+    /// `classify` over the whole document — LAZY: the first read
+    /// computes it (`OnceCell`), and a lane that never reads it never
+    /// pays. Sorted by start and non-overlapping — the classifier's
+    /// contract. The token structs and the name spans read the
+    /// pipeline `Doc` directly; the shell hands no token slice out.
     pub fn spans(&self) -> &[(Span, TokenType)] {
-        self.spans.get_or_init(|| classify(self.toks(), self.ast()))
+        self.spans.get_or_init(|| classify(&self.doc))
     }
 
     /// `symbols` over the tree — LAZY: the first read computes it
     /// (`OnceCell`), and a lane that never reads it never pays.
     pub fn symbols(&self) -> &[Symbol] {
-        self.symbols.get_or_init(|| symbols(self.ast()))
+        self.symbols.get_or_init(|| symbols(&self.doc))
     }
 
     /// the document's version — bumped by every sync; the inlay

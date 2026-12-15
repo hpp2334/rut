@@ -264,7 +264,7 @@ offer fn go2() -> i64 {
     let mut tys: Vec<u32> = p
         .inst_types
         .iter()
-        .filter(|r| p.interner.name(r.owner) == "cells" && p.interner.name(r.decl) == "Cell")
+        .filter(|r| r.owner.as_ref() == "cells" && r.decl.text.as_ref() == "Cell")
         .map(|r| r.ty.as_bits())
         .collect();
     tys.sort();
@@ -276,10 +276,7 @@ offer fn go2() -> i64 {
     let live = tys[0];
     let mut mirror = Vec::new();
     for r in &p.inst_types {
-        if p.interner.name(r.owner) == "cells"
-            && p.interner.name(r.decl) == "Cell"
-            && r.ty.as_bits() != live
-        {
+        if r.owner.as_ref() == "cells" && r.decl.text.as_ref() == "Cell" && r.ty.as_bits() != live {
             mirror.push(r.ty.as_bits());
         }
     }
@@ -319,7 +316,7 @@ offer fn go2() -> i64 {
         .iter()
         .map(|f| {
             (
-                flat.interner.name(f.name).to_string(),
+                f.name.as_ref().to_string(),
                 f.params.iter().map(|&p| p.as_bits()).collect(),
                 f.ret.as_bits(),
             )

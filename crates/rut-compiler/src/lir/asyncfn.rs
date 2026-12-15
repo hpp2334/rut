@@ -50,72 +50,63 @@ type Layout = crate::check::AsyncLayout;
 pub(crate) fn ensure_layout(
     ctx: &mut Ctx,
     fid: u32,
-    fname: IdentId,
+    fname: rut_ir::Name,
     ret_ty: TypeId,
-    param_fields: Vec<(IdentId, TypeId)>,
+    param_fields: Vec<(rut_ir::Name, TypeId)>,
 ) -> Layout {
     if let Some(l) = ctx.async_layout.get(&fid) {
         return *l;
     }
-    let ckpt_name = ctx.intern(&format!("{}{}", af::CKPT_PREFIX, ctx.name(fname)));
-    let s0 = ctx.intern("#s0");
-    let ckpt_ty = ctx.types.intern(RutType {
-        name: ckpt_name,
-        kind: TyKind::Enum {
-            members: vec![(s0, 0)],
-        },
-    });
-    let frame_name = ctx.intern(&format!("{}{}", af::FRAME_PREFIX, ctx.name(fname)));
+    // the labels render ONCE, at mint: the synthesized row's text is
+    // the string this site already builds (the interner keeps the id)
+    let ckpt_label: Box<str> = format!("{}{}", af::CKPT_PREFIX, fname.text).into();
+    let s0 = rut_ir::Name::new(rut_ir::sym::CKPT, "#s0");
+    let ckpt_ty = {
+        let name = rut_ir::Name::new(rut_ir::sym::CKPT, ckpt_label);
+        ctx.types.push(RutType {
+            name,
+            inst: None,
+            kind: TyKind::Enum {
+                members: vec![(s0, 0)],
+            },
+        })
+    };
+    let frame_label: Box<str> = format!("{}{}", af::FRAME_PREFIX, fname.text).into();
+    let field = |_ctx: &mut Ctx, name: &str, ty: TypeId| FieldInfo {
+        name: rut_ir::Name::new(rut_ir::sym::FRAME, name),
+        ty,
+        vis: FieldVis::Pub,
+        is_const: false,
+    };
     let mut fields = vec![
-        FieldInfo {
-            name: ctx.intern("state"),
-            ty: ckpt_ty,
-            vis: FieldVis::Pub,
-            is_const: false,
-        },
-        FieldInfo {
-            name: ctx.intern("cancelled"),
-            ty: TY_BOOL,
-            vis: FieldVis::Pub,
-            is_const: false,
-        },
-        FieldInfo {
-            name: ctx.intern("awaiter"),
-            ty: TY_OPAQUE,
-            vis: FieldVis::Pub,
-            is_const: false,
-        },
-        FieldInfo {
-            name: ctx.intern("pending"),
-            ty: TY_OPAQUE,
-            vis: FieldVis::Pub,
-            is_const: false,
-        },
+        field(ctx, "state", ckpt_ty),
+        field(ctx, "cancelled", TY_BOOL),
+        field(ctx, "awaiter", TY_OPAQUE),
+        field(ctx, "pending", TY_OPAQUE),
         // the ANSWER lane (rut-ir/async_frame::ANSWER_FIELD): a
         // completing frame stores its value here before retiring the
         // state field; the awaiting frame's resume arm reads it
-        FieldInfo {
-            name: ctx.intern("answer"),
-            ty: ret_ty,
-            vis: FieldVis::Pub,
-            is_const: false,
-        },
+        field(ctx, "answer", ret_ty),
     ];
     for (n, t) in &param_fields {
         fields.push(FieldInfo {
-            name: *n,
+            name: n.clone(),
             ty: *t,
             vis: FieldVis::Pub,
             is_const: false,
         });
     }
-    let frame_ty = ctx.types.intern(RutType {
-        name: frame_name,
-        kind: TyKind::AsyncFrame {
-            fields,
-            host: false,
-        },
-    });
+    let frame_ty = {
+        let name = rut_ir::Name::new(rut_ir::sym::FRAME, frame_label);
+        ctx.types.push(RutType {
+            name,
+            inst: None,
+            kind: TyKind::AsyncFrame {
+                fields,
+                host: false,
+            },
+        })
+    };
     // the closed struct's designated slot: one global yield slot per
     // `Future<ret>` instantiation, filled per frame type below (the
     // await's `CallI` and the driving loop's `drive` both aim at it)
@@ -142,14 +133,15 @@ pub(crate) fn ensure_layout(
 pub(crate) fn patch_members(ctx: &mut Ctx, ckpt_ty: TypeId, states: u32) {
     let mut members = Vec::new();
     for i in 0..states {
-        members.push((ctx.intern(&format!("#s{i}")), i as i64));
+        let label: Box<str> = format!("#s{i}").into();
+        members.push((rut_ir::Name::new(rut_ir::sym::CKPT, label), i as i64));
     }
     ctx.types.row_mut(ckpt_ty).kind = TyKind::Enum { members };
 }
 
 /// Append a binding's field to the frame type (the `mk_data_inst`
 /// in-place patch law) — the runtime allocation grows with the body.
-pub(crate) fn append_frame_field(ctx: &mut Ctx, frame_ty: TypeId, name: IdentId, ty: TypeId) {
+pub(crate) fn append_frame_field(ctx: &mut Ctx, frame_ty: TypeId, name: rut_ir::Name, ty: TypeId) {
     if let TyKind::AsyncFrame { fields, .. } = &mut ctx.types.row_mut(frame_ty).kind {
         fields.push(FieldInfo {
             name,
@@ -169,15 +161,10 @@ pub(crate) fn append_frame_field(ctx: &mut Ctx, frame_ty: TypeId, name: IdentId,
 /// context is injected — the frame record IS the context; an async
 /// fn's parameters are ordinary values.
 pub(crate) fn compile_async_fn(ctx: &mut Ctx, inst: &Inst, fid: u32) -> TcResult<()> {
-    let FnKey::Free(name) = inst.key else {
+    let FnKey::Free(ref name) = inst.key else {
         unreachable!("async dispatch only queues free fns")
     };
-    let Some(node) = ctx
-        .fn_nodes
-        .iter()
-        .find(|(n, _)| *n == name)
-        .map(|(_, n)| *n)
-    else {
+    let Some((fname, node)) = ctx.fn_nodes.iter().find(|(n, _)| n.id == name.id).cloned() else {
         return Ok(()); // unknown fn — already diagnosed
     };
     let f = node.get(ctx.ast).clone();
@@ -189,7 +176,7 @@ pub(crate) fn compile_async_fn(ctx: &mut Ctx, inst: &Inst, fid: u32) -> TcResult
     // the ordinary body compiler follows): the call site pinned the
     // concrete arguments, and the body's boxed passes re-bind through
     // them.
-    let mut param_fields: Vec<(IdentId, TypeId)> = Vec::new();
+    let mut param_fields: Vec<(rut_ir::Name, TypeId)> = Vec::new();
     let mut param_origins: Vec<Vec<TypeId>> = Vec::new();
     let mut origin_iter = inst.iface_origins.iter();
     for p in &f.params {
@@ -199,7 +186,7 @@ pub(crate) fn compile_async_fn(ctx: &mut Ctx, inst: &Inst, fid: u32) -> TcResult
         };
         let (name, t) = {
             let n = ph.get(ctx.ast);
-            (n.name.ident, n.ty)
+            (ctx.ir_name(n.name), n.ty)
         };
         match t {
             Some(t) => {
@@ -221,11 +208,11 @@ pub(crate) fn compile_async_fn(ctx: &mut Ctx, inst: &Inst, fid: u32) -> TcResult
     let Some(body) = f.body else {
         return Err(()); // a bodiless signature never weaves — nothing to compile
     };
-    let layout = ensure_layout(ctx, fid, name, ret_ty, param_fields.clone());
+    let layout = ensure_layout(ctx, fid, fname.clone(), ret_ty, param_fields.clone());
     weave_async_body_infer(
         ctx,
         fid,
-        name,
+        fname,
         layout,
         body,
         param_fields,
@@ -242,14 +229,14 @@ pub(crate) fn compile_async_fn(ctx: &mut Ctx, inst: &Inst, fid: u32) -> TcResult
 fn weave_async_body_infer(
     ctx: &mut Ctx,
     fid: u32,
-    name: IdentId,
+    name: rut_ir::Name,
     layout: Layout,
     body: Handle<BlockNode>,
-    param_fields: Vec<(IdentId, TypeId)>,
+    param_fields: Vec<(rut_ir::Name, TypeId)>,
     param_origins: Vec<Vec<TypeId>>,
     infer: bool,
 ) -> TcResult<()> {
-    let frame_local = ctx.intern("#frame");
+    let frame_local = rut_ir::Name::new(ctx.intern("#frame"), "#frame");
     let body_lo = body.span(ctx.ast).lo;
     let ret_ty = match ctx.types.kind(layout.frame_ty) {
         // the frame is a record cell — Struct | AsyncFrame share the
@@ -318,7 +305,7 @@ fn weave_async_body_infer(
         let field = af::LOCALS_BASE + i as u32;
         let origins = param_origins.get(i).cloned().unwrap_or_default();
         c.locals.push(Local {
-            name: *pname,
+            name: pname.clone(),
             reg,
             ty: *pty,
             // params are mutable by default — no const params
@@ -421,7 +408,7 @@ fn weave_async_body_infer(
     let Pools { argv, labels, .. } = pools;
     let regs = c.regs;
     let fc = rut_ir::program::FuncCode {
-        name,
+        name: name.text.to_string().into_boxed_str(),
         params: vec![layout.frame_ty],
         ret: TY_NIL,
         n_captures: 0,
@@ -431,7 +418,7 @@ fn weave_async_body_infer(
         code,
         spans,
         pos: vec![],
-        host_id: None,
+        host: None,
     };
     let f2 = &mut c.ctx.funcs[fid as usize];
     *f2 = fc;
@@ -650,12 +637,12 @@ pub(crate) fn compile_await(
         // silent
         None if c.ctx.ty_is_err(t) => return Err(()),
         None => {
-            let tn = c.ctx.type_name(t).to_string();
-            if tn.starts_with("LaunchedFutureHandle") {
+            if c.ctx.types.type_at(t).name.id == sym::LAUNCHED_FUTURE_HANDLE {
                 c.ctx.err(sp, "cannot `await` a LaunchedFutureHandle — the receipt is not a Future and cannot be re-launched");
             } else if matches!(c.ctx.types.kind(t), TyKind::AsyncFrame { .. }) {
                 c.ctx.err(sp, format!(
-                    "`await` needs a `Future<..>` — `{tn}` is a raw frame type and cannot surface anymore; the call's `Future<T>` is the awaitable"
+                    "`await` needs a `Future<..>` — `{}` is a raw frame type and cannot surface anymore; the call's `Future<T>` is the awaitable",
+                    c.ctx.type_name(t)
                 ));
             } else {
                 c.ctx.err(
@@ -889,7 +876,7 @@ struct AsyncFrameView {
 /// keeps the frame's own type for the field ops the await emits).
 pub(crate) fn compile_async_call(
     c: &mut FnCompiler,
-    name: IdentId,
+    name: rut_ast::Name,
     fd: &FnNode,
     args: &[ExprRef],
     _expected: Option<TypeId>,
@@ -958,7 +945,7 @@ pub(crate) fn compile_async_call(
         }
     }
     let inst = crate::check::Inst {
-        key: crate::check::FnKey::Free(name),
+        key: crate::check::FnKey::Free(c.ctx.ir_name(name)),
         subst: vec![],
         iface_origins: origins,
     };
@@ -1001,14 +988,14 @@ pub(crate) fn compile_async_block(
     // cell; the rest copy their current value (the capture law).
     let mut referenced = Vec::new();
     c.scan_names_expr(ExprRef::Block(body), &mut referenced);
-    let mut caps: Vec<(IdentId, TypeId)> = Vec::new();
+    let mut caps: Vec<(rut_ir::Name, TypeId)> = Vec::new();
     let mut cap_regs: Vec<u16> = Vec::new();
     for n in referenced {
-        if caps.iter().any(|(cn, _)| *cn == n) {
+        if caps.iter().any(|(cn, _)| cn.id == n) {
             continue;
         }
         if let Some(l) = c.lookup(n).cloned() {
-            caps.push((n, l.ty));
+            caps.push((l.name.clone(), l.ty));
             cap_regs.push(c.read_local(&l, sp.lo));
         }
     }
@@ -1106,8 +1093,10 @@ pub(crate) fn compile_async_block_fn(
     let Some(sig) = ctx.async_block_sigs.get(&fid).cloned() else {
         return Ok(()); // no plan — the block was never a call site
     };
-    let name = ctx.intern(&format!("#async@{}", node.index()));
-    let layout = ensure_layout(ctx, fid, name, sig.ret, sig.caps.clone());
+    let label = format!("#async@{}", node.index());
+    let id = ctx.intern(&label);
+    let name = rut_ir::Name::new(id, label);
+    let layout = ensure_layout(ctx, fid, name.clone(), sig.ret, sig.caps.clone());
     weave_async_body_infer(
         ctx,
         fid,
@@ -1183,68 +1172,47 @@ pub(crate) fn ensure_sleep_future(ctx: &mut Ctx, host: &str) -> TcResult<()> {
         return Ok(());
     }
     ctx.sleep_minted = true;
-    let ckpt_name = ctx.intern(af::SLEEP_CKPT);
-    let s0 = ctx.intern("#s0");
-    let s1 = ctx.intern("#s1");
-    let ckpt_ty = ctx.types.intern(RutType {
-        name: ckpt_name,
-        kind: TyKind::Enum {
-            members: vec![(s0, 0), (s1, 1)],
-        },
-    });
-    let frame_name = ctx.intern(af::SLEEP_FRAME);
-    let f_state = ctx.intern("state");
-    let f_cancelled = ctx.intern("cancelled");
-    let f_awaiter = ctx.intern("awaiter");
-    let f_pending = ctx.intern("pending");
-    let f_answer = ctx.intern("answer");
-    let f_ms = ctx.intern("ms");
-    let frame_ty = ctx.types.intern(RutType {
-        name: frame_name,
-        kind: TyKind::AsyncFrame {
-            host: false,
-            fields: vec![
-                FieldInfo {
-                    name: f_state,
-                    ty: ckpt_ty,
-                    vis: FieldVis::Pub,
-                    is_const: false,
-                },
-                FieldInfo {
-                    name: f_cancelled,
-                    ty: TY_BOOL,
-                    vis: FieldVis::Pub,
-                    is_const: false,
-                },
-                FieldInfo {
-                    name: f_awaiter,
-                    ty: TY_OPAQUE,
-                    vis: FieldVis::Pub,
-                    is_const: false,
-                },
-                FieldInfo {
-                    name: f_pending,
-                    ty: TY_OPAQUE,
-                    vis: FieldVis::Pub,
-                    is_const: false,
-                },
-                // the ANSWER lane — every engine frame carries one (nil
-                // here; the await's resume arm reads it uniformly)
-                FieldInfo {
-                    name: f_answer,
-                    ty: TY_NIL,
-                    vis: FieldVis::Pub,
-                    is_const: false,
-                },
-                FieldInfo {
-                    name: f_ms,
-                    ty: TY_U32,
-                    vis: FieldVis::Pub,
-                    is_const: false,
-                },
-            ],
-        },
-    });
+    // the labels render ONCE, at mint: each synthesized row's text is
+    // the string the mint site spells (the interner keeps the id)
+    let ckpt_ty = {
+        let ckpt_name = rut_ir::Name::new(rut_ir::sym::CKPT, af::SLEEP_CKPT);
+        let members = vec![
+            (rut_ir::Name::new(rut_ir::sym::CKPT, "#s0"), 0),
+            (rut_ir::Name::new(rut_ir::sym::CKPT, "#s1"), 1),
+        ];
+        ctx.types.push(RutType {
+            name: ckpt_name,
+            inst: None,
+            kind: TyKind::Enum { members },
+        })
+    };
+    let frame_field = |_ctx: &mut Ctx, name: &str, ty: TypeId| FieldInfo {
+        name: rut_ir::Name::new(rut_ir::sym::FRAME, name),
+        ty,
+        vis: FieldVis::Pub,
+        is_const: false,
+    };
+    let frame_ty = {
+        let name = rut_ir::Name::new(rut_ir::sym::FRAME, af::SLEEP_FRAME);
+        let fields = vec![
+            frame_field(ctx, "state", ckpt_ty),
+            frame_field(ctx, "cancelled", TY_BOOL),
+            frame_field(ctx, "awaiter", TY_OPAQUE),
+            frame_field(ctx, "pending", TY_OPAQUE),
+            // the ANSWER lane — every engine frame carries one (nil
+            // here; the await's resume arm reads it uniformly)
+            frame_field(ctx, "answer", TY_NIL),
+            frame_field(ctx, "ms", TY_U32),
+        ];
+        ctx.types.push(RutType {
+            name,
+            inst: None,
+            kind: TyKind::AsyncFrame {
+                fields,
+                host: false,
+            },
+        })
+    };
     // the Future<ret> designated slot (the closed struct's layout
     // binding): one global yield slot per `Future<nil>`, filled per
     // frame type below
@@ -1260,22 +1228,24 @@ pub(crate) fn ensure_sleep_future(ctx: &mut Ctx, host: &str) -> TcResult<()> {
     // the yield pair derives from the CALLED row's registration name:
     // `futures::__sleep` spells `futures::__sleep_yield` +
     // `futures::__sleep_yield.wrap` — the row family one home owns.
-    let thunk_name = ctx.intern(&format!("{host}_yield"));
-    let wrap_name = ctx.intern(&format!("{host}_yield.wrap"));
+    let thunk_label: Box<str> = format!("{host}_yield").into();
+    let thunk_name = ctx.intern(&thunk_label);
+    let wrap_label: Box<str> = format!("{host}_yield.wrap").into();
+    let wrap_name = ctx.intern(&wrap_label);
     // both FuncCodes write HERE, at the mint (the `ensure_host_async`
     // pattern): the thunk is the bodyless host row the join binds,
     // the wrapper the sealing fn the vtable fill points at. A
     // declared local row's fid REUSES the unit lay's inst (the key
     // dedups), so the owning package's own thunk id stays one.
     let thunk_fid = ctx.ensure_inst(crate::check::Inst {
-        key: crate::check::FnKey::HostThunk(thunk_name),
+        key: crate::check::FnKey::HostThunk(rut_ir::Name::new(thunk_name, thunk_label.clone())),
         subst: vec![],
         iface_origins: vec![],
     });
     ctx.funcs[thunk_fid as usize] = rut_ir::program::FuncCode {
-        name: thunk_name,
+        name: thunk_label.clone(),
         // the host thunk: params spell the ROW — the crossing is an
-        // `opaque` box (the wrapper sealed it); `host_id` routes the
+        // `opaque` box (the wrapper sealed it); `host` routes the
         // registry to the registered body
         regs: vec![],
         params: vec![TY_OPAQUE],
@@ -1286,10 +1256,10 @@ pub(crate) fn ensure_sleep_future(ctx: &mut Ctx, host: &str) -> TcResult<()> {
         code: vec![],
         spans: vec![],
         pos: vec![],
-        host_id: Some(thunk_name),
+        host: Some(thunk_label),
     };
     let wfid = ctx.ensure_inst(crate::check::Inst {
-        key: crate::check::FnKey::HostThunk(wrap_name),
+        key: crate::check::FnKey::HostThunk(rut_ir::Name::new(wrap_name, wrap_label.clone())),
         subst: vec![],
         iface_origins: vec![],
     });
@@ -1300,7 +1270,7 @@ pub(crate) fn ensure_sleep_future(ctx: &mut Ctx, host: &str) -> TcResult<()> {
     // into an erasure box and calls the host thunk; the row's wire is
     // then a box, the shared ABI is untouched.
     ctx.funcs[wfid as usize] = rut_ir::program::FuncCode {
-        name: wrap_name,
+        name: wrap_label,
         // the wrapper spells the mint's OWN frame row (the tracked
         // id, never a position-derived spelling)
         regs: vec![frame_ty, TY_OPAQUE],
@@ -1328,7 +1298,7 @@ pub(crate) fn ensure_sleep_future(ctx: &mut Ctx, host: &str) -> TcResult<()> {
         ],
         spans: vec![],
         pos: vec![],
-        host_id: None,
+        host: None,
     };
     ctx.extra_vtable_fills.push((frame_ty, slot, wfid));
     ctx.frame_yield_slot.insert(frame_ty, slot);
@@ -1339,7 +1309,7 @@ pub(crate) fn ensure_sleep_future(ctx: &mut Ctx, host: &str) -> TcResult<()> {
 }
 
 /// The engine-backed yield pair for one row (the sleep pair's cousins):
-/// ensure the bodyless host thunk (its `host_id` names the embedder's
+/// ensure the bodyless host thunk (its `host` names the embedder's
 /// registered body) and the sealing wrapper the vtable fill binds,
 /// both derived from the CALLED row's own registration name. The
 /// select/completer wrappers are SHARED — every instantiation's fill
@@ -1347,16 +1317,18 @@ pub(crate) fn ensure_sleep_future(ctx: &mut Ctx, host: &str) -> TcResult<()> {
 /// (the seal is the erasure; the bodies unbox through the crossing,
 /// never through a recorded type). Answers `(thunk fid, wrap fid)`.
 pub(crate) fn ensure_engine_yield_pair(ctx: &mut Ctx, host: &str) -> TcResult<(u32, u32)> {
-    let thunk_name = ctx.intern(&format!("{host}_yield"));
-    let wrap_name = ctx.intern(&format!("{host}_yield.wrap"));
+    let thunk_label: Box<str> = format!("{host}_yield").into();
+    let thunk_name = ctx.intern(&thunk_label);
+    let wrap_label: Box<str> = format!("{host}_yield.wrap").into();
+    let wrap_name = ctx.intern(&wrap_label);
     let thunk_fid = ctx.ensure_inst(crate::check::Inst {
-        key: crate::check::FnKey::HostThunk(thunk_name),
+        key: crate::check::FnKey::HostThunk(rut_ir::Name::new(thunk_name, thunk_label.clone())),
         subst: vec![],
         iface_origins: vec![],
     });
-    // the bodyless thunk: `host_id` names the registered row
+    // the bodyless thunk: `host` names the registered row
     ctx.funcs[thunk_fid as usize] = rut_ir::program::FuncCode {
-        name: thunk_name,
+        name: thunk_label.clone(),
         regs: vec![],
         params: vec![TY_OPAQUE],
         ret: TY_NIL,
@@ -1366,17 +1338,17 @@ pub(crate) fn ensure_engine_yield_pair(ctx: &mut Ctx, host: &str) -> TcResult<(u
         code: vec![],
         spans: vec![],
         pos: vec![],
-        host_id: Some(thunk_name),
+        host: Some(thunk_label),
     };
     let wfid = ctx.ensure_inst(crate::check::Inst {
-        key: crate::check::FnKey::HostThunk(wrap_name),
+        key: crate::check::FnKey::HostThunk(rut_ir::Name::new(wrap_name, wrap_label.clone())),
         subst: vec![],
         iface_origins: vec![],
     });
     // the sealing wrapper (shared across instantiations — the frame
     // register is `opaque`, the seal is the erasure, not a re-type)
     ctx.funcs[wfid as usize] = rut_ir::program::FuncCode {
-        name: wrap_name,
+        name: wrap_label,
         regs: vec![TY_OPAQUE, TY_OPAQUE],
         params: vec![TY_OPAQUE],
         ret: TY_NIL,
@@ -1402,7 +1374,7 @@ pub(crate) fn ensure_engine_yield_pair(ctx: &mut Ctx, host: &str) -> TcResult<(u
         ],
         spans: vec![],
         pos: vec![],
-        host_id: None,
+        host: None,
     };
     Ok((thunk_fid, wfid))
 }
@@ -1437,30 +1409,27 @@ pub(crate) fn ensure_select_future(
     }
     let composite = ctx.mk_data_inst(either2_name, vec![a_ans, b_ans], sp);
     let composite_name = ctx.type_name(composite).to_string();
-    let s0 = ctx.intern("#s0");
-    let s1 = ctx.intern("#s1");
-    let fa = ctx.intern("a");
-    let fb = ctx.intern("b");
+    let extras = vec![
+        FieldInfo {
+            name: rut_ir::Name::new(rut_ir::sym::FRAME, "a"),
+            ty: TY_OPAQUE,
+            vis: FieldVis::Pub,
+            is_const: false,
+        },
+        FieldInfo {
+            name: rut_ir::Name::new(rut_ir::sym::FRAME, "b"),
+            ty: TY_OPAQUE,
+            vis: FieldVis::Pub,
+            is_const: false,
+        },
+    ];
     let frame_ty = mint_engine_future(
         ctx,
         &format!("{}{}>", af::SELECT2_FRAME_PREFIX, composite_name),
         af::SELECT_CKPT,
-        &[(s0, 0), (s1, 1)],
+        &[("#s0", 0), ("#s1", 1)],
         composite,
-        vec![
-            FieldInfo {
-                name: fa,
-                ty: TY_OPAQUE,
-                vis: FieldVis::Pub,
-                is_const: false,
-            },
-            FieldInfo {
-                name: fb,
-                ty: TY_OPAQUE,
-                vis: FieldVis::Pub,
-                is_const: false,
-            },
-        ],
+        extras,
     )?;
     let (thunk_fid, wfid) = ensure_engine_yield_pair(ctx, host)?;
     finish_engine_future(ctx, frame_ty, composite, thunk_fid, wfid);
@@ -1486,21 +1455,19 @@ pub(crate) fn ensure_select_all_future(
     }
     let composite = ctx.mk_tuple(vec![TY_U32, t_ans]);
     let t_name = ctx.type_name(t_ans).to_string();
-    let s0 = ctx.intern("#s0");
-    let s1 = ctx.intern("#s1");
-    let fcohort = ctx.intern("cohort");
+    let extras = vec![FieldInfo {
+        name: rut_ir::Name::new(rut_ir::sym::FRAME, "cohort"),
+        ty: TY_OPAQUE,
+        vis: FieldVis::Pub,
+        is_const: false,
+    }];
     let frame_ty = mint_engine_future(
         ctx,
         &format!("{}{}>", af::SELECT_ALL_FRAME_PREFIX, t_name),
         af::SELECT_ALL_CKPT,
-        &[(s0, 0), (s1, 1)],
+        &[("#s0", 0), ("#s1", 1)],
         composite,
-        vec![FieldInfo {
-            name: fcohort,
-            ty: TY_OPAQUE,
-            vis: FieldVis::Pub,
-            is_const: false,
-        }],
+        extras,
     )?;
     let (thunk_fid, wfid) = ensure_engine_yield_pair(ctx, host)?;
     finish_engine_future(ctx, frame_ty, composite, thunk_fid, wfid);
@@ -1520,12 +1487,11 @@ pub(crate) fn ensure_completer_future(ctx: &mut Ctx, host: &str, t_ans: TypeId) 
         return Ok(());
     }
     let frame_name = format!("{}{}>", af::COMPLETER_FRAME_PREFIX, ctx.type_name(t_ans));
-    let s0 = ctx.intern("#s0");
     let frame_ty = mint_engine_future(
         ctx,
         &frame_name,
         af::COMPLETER_CKPT,
-        &[(s0, 0)],
+        &[("#s0", 0)],
         t_ans,
         vec![],
     )?;
@@ -1545,55 +1511,40 @@ fn mint_engine_future(
     ctx: &mut Ctx,
     frame_name: &str,
     ckpt_name: &str,
-    ckpt_members: &[(IdentId, i64)],
+    ckpt_members: &[(&str, i64)],
     answer_ty: TypeId,
     extra: Vec<FieldInfo>,
 ) -> TcResult<TypeId> {
-    let mut members: Vec<(IdentId, i64)> = Vec::new();
-    for (n, v) in ckpt_members {
-        members.push((*n, *v));
-    }
-    let ckpt_name_id = ctx.intern(ckpt_name);
-    let ckpt_ty = ctx.types.intern(RutType {
-        name: ckpt_name_id,
-        kind: TyKind::Enum { members },
-    });
+    let field = |_ctx: &mut Ctx, name: &str, ty: TypeId| FieldInfo {
+        name: rut_ir::Name::new(rut_ir::sym::FRAME, name),
+        ty,
+        vis: FieldVis::Pub,
+        is_const: false,
+    };
+    let members: Vec<(rut_ir::Name, i64)> = ckpt_members
+        .iter()
+        .map(|&(n, v)| (rut_ir::Name::new(rut_ir::sym::CKPT, n), v))
+        .collect();
+    let ckpt_ty = {
+        let name = rut_ir::Name::new(rut_ir::sym::CKPT, ckpt_name);
+        ctx.types.push(RutType {
+            name,
+            inst: None,
+            kind: TyKind::Enum { members },
+        })
+    };
     let mut fields = vec![
-        FieldInfo {
-            name: ctx.intern("state"),
-            ty: ckpt_ty,
-            vis: FieldVis::Pub,
-            is_const: false,
-        },
-        FieldInfo {
-            name: ctx.intern("cancelled"),
-            ty: TY_BOOL,
-            vis: FieldVis::Pub,
-            is_const: false,
-        },
-        FieldInfo {
-            name: ctx.intern("awaiter"),
-            ty: TY_OPAQUE,
-            vis: FieldVis::Pub,
-            is_const: false,
-        },
-        FieldInfo {
-            name: ctx.intern("pending"),
-            ty: TY_OPAQUE,
-            vis: FieldVis::Pub,
-            is_const: false,
-        },
-        FieldInfo {
-            name: ctx.intern("answer"),
-            ty: answer_ty,
-            vis: FieldVis::Pub,
-            is_const: false,
-        },
+        field(ctx, "state", ckpt_ty),
+        field(ctx, "cancelled", TY_BOOL),
+        field(ctx, "awaiter", TY_OPAQUE),
+        field(ctx, "pending", TY_OPAQUE),
+        field(ctx, "answer", answer_ty),
     ];
     fields.extend(extra);
-    let frame_name_id = ctx.intern(frame_name);
-    Ok(ctx.types.intern(RutType {
-        name: frame_name_id,
+    let name = rut_ir::Name::new(rut_ir::sym::FRAME, frame_name);
+    Ok(ctx.types.push(RutType {
+        name,
+        inst: None,
         kind: TyKind::AsyncFrame {
             fields,
             host: false,
@@ -1626,7 +1577,7 @@ fn finish_engine_future(
 
 /// A `HostThunk` inst's FuncCode — TWO table lookups, one shape. A
 /// DECLARED local row (the unit lay's `host_row_sigs`) is the
-/// bodyless `FuncCode` whose `host_id` names the registration string
+/// bodyless `FuncCode` whose `host` names the registration string
 /// the embedder binds; the intrinsic table's native rows (v36) mint
 /// the same shape over the engine's pre-bound names. The engine-backed
 /// yield pairs (`{host}_yield` + `.wrap`) write their FuncCodes at the
@@ -1634,12 +1585,18 @@ fn finish_engine_future(
 /// `ensure_host_async` pattern), so nothing re-derives them here, and
 /// a key in neither table (a minted WRAPPER, mostly) keeps the code
 /// its mint already wrote.
-pub(crate) fn compile_host_thunk(ctx: &mut Ctx, fid: u32, thunk_name: IdentId) -> TcResult<()> {
+pub(crate) fn compile_host_thunk(
+    ctx: &mut Ctx,
+    fid: u32,
+    thunk_name: rut_ir::Name,
+) -> TcResult<()> {
+    // the registration key is a STRING (the embedder's binding name)
+    let key: Box<str> = thunk_name.text;
     // the unit's own declared rows: the bodyless `FuncCode` whose
-    // `host_id` routes the registry to the embedder's registered body
-    if let Some((params, ret)) = ctx.host_row_sigs.get(&thunk_name).cloned() {
+    // `host` routes the registry to the embedder's registered body
+    if let Some((params, ret)) = ctx.host_row_sigs.get(&key).cloned() {
         ctx.funcs[fid as usize] = rut_ir::program::FuncCode {
-            name: thunk_name,
+            name: key.clone(),
             regs: vec![],
             params,
             ret,
@@ -1649,15 +1606,15 @@ pub(crate) fn compile_host_thunk(ctx: &mut Ctx, fid: u32, thunk_name: IdentId) -
             code: vec![],
             spans: vec![],
             pos: vec![],
-            host_id: Some(thunk_name),
+            host: Some(key),
         };
         return Ok(());
     }
     // the intrinsic table's native rows (v36): a bodyless
-    // `FuncCode` whose `host_id` names the engine's pre-bound row.
-    if let Some((params, ret)) = ctx.native_thunks.get(&thunk_name).cloned() {
+    // `FuncCode` whose `host` names the engine's pre-bound row.
+    if let Some((params, ret)) = ctx.native_thunks.get(&key).cloned() {
         ctx.funcs[fid as usize] = rut_ir::program::FuncCode {
-            name: thunk_name,
+            name: key.clone(),
             regs: vec![],
             params,
             ret,
@@ -1667,7 +1624,7 @@ pub(crate) fn compile_host_thunk(ctx: &mut Ctx, fid: u32, thunk_name: IdentId) -
             code: vec![],
             spans: vec![],
             pos: vec![],
-            host_id: Some(thunk_name),
+            host: Some(key),
         };
     }
     Ok(())
@@ -1724,7 +1681,7 @@ pub(crate) fn ensure_host_async(
             sp,
             format!(
                 "`{}` is an async host fn, but its export row carries no registration name — only declared host rows can cross async",
-                ctx.name(name)
+                ef.name.text
             ),
         );
         return Err(());
@@ -1732,50 +1689,28 @@ pub(crate) fn ensure_host_async(
     // the hidden frame type: the engine-reserved layout, the HOST cell
     // in the state field, the answer lane at LOCALS_BASE (host frames
     // carry no body locals)
-    let frame_name = ctx.intern(&format!("{}{}", af::HOST_FRAME_PREFIX, ctx.name(name)));
-    let f_state = ctx.intern("state");
-    let f_cancelled = ctx.intern("cancelled");
-    let f_awaiter = ctx.intern("awaiter");
-    let f_pending = ctx.intern("pending");
-    let f_answer = ctx.intern("answer");
-    let frame_ty = ctx.types.intern(RutType {
-        name: frame_name,
-        kind: TyKind::AsyncFrame {
-            host: true,
-            fields: vec![
-                FieldInfo {
-                    name: f_state,
-                    ty: TY_OPAQUE,
-                    vis: FieldVis::Pub,
-                    is_const: false,
-                },
-                FieldInfo {
-                    name: f_cancelled,
-                    ty: TY_BOOL,
-                    vis: FieldVis::Pub,
-                    is_const: false,
-                },
-                FieldInfo {
-                    name: f_awaiter,
-                    ty: TY_OPAQUE,
-                    vis: FieldVis::Pub,
-                    is_const: false,
-                },
-                FieldInfo {
-                    name: f_pending,
-                    ty: TY_OPAQUE,
-                    vis: FieldVis::Pub,
-                    is_const: false,
-                },
-                FieldInfo {
-                    name: f_answer,
-                    ty: ret_ty,
-                    vis: FieldVis::Pub,
-                    is_const: false,
-                },
-            ],
-        },
-    });
+    let field = |_ctx: &mut Ctx, name: &str, ty: TypeId| FieldInfo {
+        name: rut_ir::Name::new(rut_ir::sym::FRAME, name),
+        ty,
+        vis: FieldVis::Pub,
+        is_const: false,
+    };
+    let frame_name = format!("{}{}", af::HOST_FRAME_PREFIX, ef.name.text);
+    let frame_ty = {
+        let name = rut_ir::Name::new(rut_ir::sym::FRAME, frame_name);
+        let fields = vec![
+            field(ctx, "state", TY_OPAQUE),
+            field(ctx, "cancelled", TY_BOOL),
+            field(ctx, "awaiter", TY_OPAQUE),
+            field(ctx, "pending", TY_OPAQUE),
+            field(ctx, "answer", ret_ty),
+        ];
+        ctx.types.push(RutType {
+            name,
+            inst: None,
+            kind: TyKind::AsyncFrame { host: true, fields },
+        })
+    };
     // the Future<ret> designated slot (the closed struct's layout
     // binding) — the wrapper's vtable fill carries the yield
     let fut_inst = ctx.mk_future_inst(sym::FUTURE, ret_ty);
@@ -1783,17 +1718,17 @@ pub(crate) fn ensure_host_async(
         .iface_slot(fut_inst, 0)
         .expect("Future has exactly one member");
     // the four bodyless host thunks; the minted FuncCode's NAME is the
-    // registered row name (the join resolves host_id by it)
+    // registered row name (the join resolves `host` by it)
     let row = |ctx: &mut Ctx, suffix: &str, params: Vec<TypeId>, ret: TypeId| -> u32 {
-        let text = format!("{host}{suffix}");
+        let text: Box<str> = format!("{host}{suffix}").into();
         let id = ctx.intern(&text);
         let fid = ctx.ensure_inst(crate::check::Inst {
-            key: crate::check::FnKey::HostThunk(id),
+            key: crate::check::FnKey::HostThunk(rut_ir::Name::new(id, text.clone())),
             subst: vec![],
             iface_origins: vec![],
         });
         ctx.funcs[fid as usize] = rut_ir::program::FuncCode {
-            name: id,
+            name: text.clone(),
             regs: params.clone(),
             params,
             ret,
@@ -1803,7 +1738,7 @@ pub(crate) fn ensure_host_async(
             code: vec![],
             spans: vec![],
             pos: vec![],
-            host_id: Some(id),
+            host: Some(text),
         };
         fid
     };
@@ -1820,7 +1755,10 @@ pub(crate) fn ensure_host_async(
     // calls — every `argv_off` is 0.
     let wrap_id = ctx.intern(&format!("{host}__yield.wrap"));
     let wfid = ctx.ensure_inst(crate::check::Inst {
-        key: crate::check::FnKey::HostThunk(wrap_id),
+        key: crate::check::FnKey::HostThunk(rut_ir::Name::new(
+            wrap_id,
+            format!("{host}__yield.wrap"),
+        )),
         subst: vec![],
         iface_origins: vec![],
     });
@@ -1907,7 +1845,7 @@ pub(crate) fn ensure_host_async(
         Op::Ret { val: None },
     ];
     ctx.funcs[wfid as usize] = rut_ir::program::FuncCode {
-        name: wrap_id,
+        name: format!("{host}__yield.wrap").into(),
         regs: vec![frame_ty, TY_OPAQUE, TY_I32, TY_OPAQUE, ret_ty, TY_BOOL],
         params: vec![frame_ty],
         ret: TY_NIL,
@@ -1917,7 +1855,7 @@ pub(crate) fn ensure_host_async(
         code: wrap_code,
         spans: vec![],
         pos: vec![],
-        host_id: None,
+        host: None,
     };
     ctx.extra_vtable_fills.push((frame_ty, slot, wfid));
     ctx.frame_yield_slot.insert(frame_ty, slot);
@@ -2146,7 +2084,7 @@ impl<'a> Ctx<'a> {
             repr: Repr::Ref,
         });
         code.push(Op::Ret { val: Some(fut) });
-        let sname = self.intern(&format!("{}{}", af::START_PREFIX, self.name(name)));
+        let sname: Box<str> = format!("{}{}", af::START_PREFIX, self.fn_text(name)).into();
         let sfid = self.funcs.len() as u32;
         self.funcs.push(rut_ir::program::FuncCode {
             name: sname,
@@ -2159,7 +2097,7 @@ impl<'a> Ctx<'a> {
             code,
             spans: vec![],
             pos: vec![],
-            host_id: None,
+            host: None,
         });
         self.async_starts.insert(fid, sfid);
         sfid
@@ -2180,10 +2118,18 @@ fn ensure_crossed_async(ctx: &mut Ctx, name: IdentId, ef: &crate::check::ExternF
     if let Some(&l) = ctx.crossed_async.get(&key) {
         return l;
     }
-    let ckpt_name = ctx.intern(&format!("{}{}", af::CKPT_PREFIX, ctx.name(name)));
-    let s0 = ctx.intern("#s0");
-    let ckpt_ty = ctx.types.intern(RutType {
+    let field = |_ctx: &mut Ctx, name: String, ty: TypeId| FieldInfo {
+        name: rut_ir::Name::new(rut_ir::sym::FRAME, name),
+        ty,
+        vis: FieldVis::Pub,
+        is_const: false,
+    };
+    let ckpt_label: Box<str> = format!("{}{}", af::CKPT_PREFIX, ef.name.text).into();
+    let s0 = rut_ir::Name::new(rut_ir::sym::CKPT, "#s0");
+    let ckpt_name = rut_ir::Name::new(rut_ir::sym::CKPT, ckpt_label);
+    let ckpt_ty = ctx.types.push(RutType {
         name: ckpt_name,
+        inst: None,
         kind: TyKind::Enum {
             members: vec![(s0, 0)],
         },
@@ -2192,48 +2138,20 @@ fn ensure_crossed_async(ctx: &mut Ctx, name: IdentId, ef: &crate::check::ExternF
     // INDICES the await's ops spell; the names stay engine-reserved
     // (the consumer has no param names — the exports carry types)
     let mut fields = vec![
-        FieldInfo {
-            name: ctx.intern("state"),
-            ty: ckpt_ty,
-            vis: FieldVis::Pub,
-            is_const: false,
-        },
-        FieldInfo {
-            name: ctx.intern("cancelled"),
-            ty: TY_BOOL,
-            vis: FieldVis::Pub,
-            is_const: false,
-        },
-        FieldInfo {
-            name: ctx.intern("awaiter"),
-            ty: TY_OPAQUE,
-            vis: FieldVis::Pub,
-            is_const: false,
-        },
-        FieldInfo {
-            name: ctx.intern("pending"),
-            ty: TY_OPAQUE,
-            vis: FieldVis::Pub,
-            is_const: false,
-        },
-        FieldInfo {
-            name: ctx.intern("answer"),
-            ty: ef.ret,
-            vis: FieldVis::Pub,
-            is_const: false,
-        },
+        field(ctx, "state".into(), ckpt_ty),
+        field(ctx, "cancelled".into(), TY_BOOL),
+        field(ctx, "awaiter".into(), TY_OPAQUE),
+        field(ctx, "pending".into(), TY_OPAQUE),
+        field(ctx, "answer".into(), ef.ret),
     ];
     for (i, p) in ef.params.iter().enumerate() {
-        fields.push(FieldInfo {
-            name: ctx.intern(&format!("#arg{i}")),
-            ty: *p,
-            vis: FieldVis::Pub,
-            is_const: false,
-        });
+        fields.push(field(ctx, format!("#arg{i}"), *p));
     }
-    let frame_name = ctx.intern(&format!("{}{}", af::FRAME_PREFIX, ctx.name(name)));
-    let frame_ty = ctx.types.intern(RutType {
+    let frame_label: Box<str> = format!("{}{}", af::FRAME_PREFIX, ef.name.text).into();
+    let frame_name = rut_ir::Name::new(rut_ir::sym::FRAME, frame_label);
+    let frame_ty = ctx.types.push(RutType {
         name: frame_name,
+        inst: None,
         kind: TyKind::AsyncFrame {
             fields,
             host: false,

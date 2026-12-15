@@ -145,7 +145,7 @@ offer fn main() -> i32 {{\n\
     let main_fn = prog
         .funcs
         .iter()
-        .find(|f| prog.interner.name(f.name) == "main")
+        .find(|f| f.name.as_ref() == "main")
         .expect("main in the program");
     let mut getfs: Vec<u32> = Vec::new();
     for (pc, op) in main_fn.code.iter().enumerate() {

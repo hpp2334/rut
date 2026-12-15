@@ -235,9 +235,9 @@ host-binds-but-rut-never-declares rides inert.
 
 Compiling the owning package lays every host row a **bodyless thunk**
 whose registration name — the path-qualified `pkg::path::name` — is
-the thunk's `host_id`, and the `Program` carries the rows in its
+the thunk's `host` key, and the `Program` carries the rows in its
 exports. Calls compile to ordinary calls at the thunk; at boot the
-join resolves each `host_id` against the registry exactly once and
+join resolves each `host` key against the registry exactly once and
 installs the body in a fixed slot. Names are binding-time labels,
 resolved once at boot — never dispatch keys, never in IR. A typo'd
 binding is a startup error, never a runtime one. IR cannot inline into

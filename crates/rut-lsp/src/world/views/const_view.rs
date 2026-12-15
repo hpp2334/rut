@@ -19,14 +19,26 @@ impl<'a> ConstView<'a> {
     }
 
     pub(crate) fn name(&self) -> &'a str {
-        self.ast().name(
-            self.h
-                .downcast::<ModuleConstNode>()
-                .expect("a const view")
-                .get(self.ast())
-                .name
-                .ident,
-        )
+        let n = &self
+            .h
+            .downcast::<ModuleConstNode>()
+            .expect("a const view")
+            .get(self.ast())
+            .name;
+        self.file.doc.text(n.span)
+    }
+
+    /// the name's interner id — the door the id compares ride (the
+    /// one-way interner law: text is the span read above). The world's
+    /// one table gives every file's spelling the same id, so this
+    /// answers the cross-file compares.
+    pub(crate) fn ident(&self) -> rut_ast::IdentId {
+        self.h
+            .downcast::<ModuleConstNode>()
+            .expect("a const view")
+            .get(self.ast())
+            .name
+            .ident
     }
 
     pub(crate) fn name_span(&self) -> Option<rut_ast::lexer::span::Span> {
@@ -51,7 +63,7 @@ impl<'a> ConstView<'a> {
             .downcast::<ModuleConstNode>()
             .expect("a const view")
             .get(ast);
-        d.ty.map(|t| Ty::of(ast, t))
+        d.ty.map(|t| Ty::of(self.file, t))
     }
 
     /// the initializer expression, as written (the resolver prices the

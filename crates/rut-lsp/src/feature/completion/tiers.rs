@@ -44,15 +44,15 @@ pub(super) fn local_completions(w: &World, file: FileId, pos: u32) -> Vec<Comple
     let doc = w.file(file);
     let mut best: Vec<&rut_ast::Binding> = Vec::new();
     for b in doc.doc.bindings() {
-        if b.decl_ident_span.lo > pos || !(b.scope_span.lo <= pos && pos < b.scope_span.hi) {
+        if b.name.span.lo > pos || !(b.scope_span.lo <= pos && pos < b.scope_span.hi) {
             continue; // declared later, or its scope ended before the cursor
         }
-        if b.decl_ident_span.lo <= pos && pos <= b.decl_ident_span.hi {
+        if b.name.span.lo <= pos && pos <= b.name.span.hi {
             continue; // the cursor sits in the declaration's own ident
         }
-        match best.iter().position(|x| x.name == b.name) {
+        match best.iter().position(|x| x.name.ident == b.name.ident) {
             Some(i) => {
-                if best[i].decl_ident_span.lo < b.decl_ident_span.lo {
+                if best[i].name.span.lo < b.name.span.lo {
                     best[i] = b; // the inner shadow wins inside its scope
                 }
             }

@@ -103,6 +103,7 @@ fn srczip_mods(
         root_text,
         &format!("{prefix}{root_rel}"),
         child_file,
+        &mut rut_ir::Interner::new(),
         &mut read,
         &mut |_| {},
     )

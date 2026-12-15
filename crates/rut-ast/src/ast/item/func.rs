@@ -15,7 +15,6 @@ use crate::ast::ty::TyRef;
 use crate::lexer::span::Span;
 use crate::slot_alloc;
 use crate::Name;
-use rut_ir::IdentId;
 
 /// `pub(..)? async? offer? fn Name<..>(params) -> T { body }` — or
 /// the crossing signature (`host fn f(..);`): one node per kind; the
@@ -31,9 +30,9 @@ pub struct FnNode {
     /// `is_offer()`/`linkage()` derive from it
     pub modifiers: Vec<ModifierNode>,
     pub name: Name,
-    pub generics: Vec<IdentId>,
+    pub generics: Vec<Name>,
     /// inline admission-only bounds (`fn f<T requires A | B>(..)`)
-    pub bounds: Vec<(IdentId, TyRef)>,
+    pub bounds: Vec<(Name, TyRef)>,
     pub params: Vec<ParamRef>,
     pub ret: Option<TyRef>,
     /// `None` for the bodiless signatures (`fn f(..);` — the host

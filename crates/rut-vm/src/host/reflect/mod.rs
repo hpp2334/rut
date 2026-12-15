@@ -1,6 +1,6 @@
 //! The `core::reflect` rows — the linked program's own tables, read
 //! through engine host rows. No second table, no registration: every
-//! row reads `prog.types`/`prog.interner`/`prog.type_name`/
+//! row reads `prog.types`/`prog.type_name`/
 //! `prog.type_impls`/`prog.ifaces`/`prog.vtables` and the heap. The
 //! rows are read-only over rut values (construction mints whole values,
 //! the no-zero-value law) and never widen a match: the law is exact —
@@ -49,7 +49,7 @@ fn kind_code(vm: &Vm, t: TypeId) -> i32 {
         TyKind::Struct { .. } => 18,
         TyKind::IfaceObj { .. } => 19,
         TyKind::Fn { .. } => 20,
-        TyKind::Opaque | TyKind::Err => 21,
+        TyKind::Opaque | TyKind::Err | TyKind::Param { .. } => 21,
         // the engine frame: its own code keeps the vocabulary total —
         // a frame never surfaces to reflect (users cannot name one),
         // and reflect.rut's unknown-code fallback reads it as opaque

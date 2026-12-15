@@ -2,6 +2,7 @@
 //! impl A, B` prints between the head and the body/terminator,
 //! comments survive, and re-formatting is idempotent.
 
+use rut_ast::Interner;
 use rut_fmt::format;
 
 fn fmt(src: &str) -> String {
@@ -81,7 +82,7 @@ fn impl_clause_trailing_line_comments_reparse() {
         "struct P impl X // c\n{ x: i32; }\n",
     ] {
         let out = fmt(src);
-        rut_ast::parser::parse(out.clone()).unwrap_or_else(|d| {
+        rut_ast::parser::parse(out.clone(), &mut Interner::new()).unwrap_or_else(|d| {
             panic!("{src}: the formatted text does not parse clean: {d:?}\n{out}")
         });
         assert!(out.contains("// c"), "{src}: comment survives: {out:?}");
@@ -116,7 +117,7 @@ fn impl_clause_comments_keep_their_source_position() {
         ),
     ] {
         let out = fmt(src);
-        rut_ast::parser::parse(out.clone()).unwrap_or_else(|d| {
+        rut_ast::parser::parse(out.clone(), &mut Interner::new()).unwrap_or_else(|d| {
             panic!("{src}: the formatted text does not parse clean: {d:?}\n{out}")
         });
         assert!(

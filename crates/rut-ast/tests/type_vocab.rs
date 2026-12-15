@@ -24,7 +24,7 @@ fn builtin_typeof_takes_one_type_operand() {
     let TyRef::Path(tp) = d.ty else {
         panic!("expected the type operand");
     };
-    assert_eq!(ast.name(tp.get(ast).segs[0].name.ident), "i32");
+    assert_eq!(doc.text(tp.get(ast).segs[0].name.span), "i32");
 }
 
 #[test]

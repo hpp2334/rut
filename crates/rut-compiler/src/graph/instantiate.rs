@@ -19,45 +19,34 @@ use super::compiler::{attribute_diags, GraphCompiler};
 use crate::compile::Seeds;
 
 impl<'a> GraphCompiler<'a> {
-    /// A request's canonical key — owner, declaration text, and the
-    /// argument spellings through the requester's table. The sort order
-    /// of these keys is the resolution order: deterministic for the same
-    /// source, byte-stable for the same pack.
-    fn request_key(&self, requester: &str, r: &crate::check::InstRequest) -> String {
-        let Some((idx, _)) = self.done.get(requester).map(|u| (u.idx, ())) else {
-            return format!("{}#?", r.owner);
+    /// A request's structural canonical key — owner, declaration id,
+    /// argument canon through the requester's table, method ids and the
+    /// fn flag. The sort order of these keys is the resolution order:
+    /// deterministic for the same source, byte-stable for the same pack.
+    fn request_key(
+        &self,
+        requester: &str,
+        r: &crate::check::InstRequest,
+    ) -> rut_ir::program::InstKey {
+        let args = match self
+            .done
+            .get(requester)
+            .and_then(|u| self.programs.get(u.idx))
+        {
+            Some(prog) => r
+                .args
+                .iter()
+                .map(|&a| rut_ir::program::canon(&prog.types, a))
+                .collect(),
+            None => Vec::new(),
         };
-        let prog = &self.programs[idx];
-        let decl = prog.interner.name(r.decl).to_string();
-        let args = r
-            .args
-            .iter()
-            .map(|&a| {
-                // the semantic spelling: boot rows by id, everything else
-                // by the row's own name text. A reseeded owner's own-block
-                // locals shift between rounds (its table grows with every
-                // materialized body), and a scope-packed canon would read
-                // the same request as a new one forever. The text — not
-                // the interner id — crosses compiles.
-                if a.scope_id() == rut_ir::BOOT_SCOPE {
-                    format!("b{}", a.local_id())
-                } else {
-                    prog.interner.name(prog.types.type_at(a).name).to_string()
-                }
-            })
-            .collect::<Vec<_>>()
-            .join(",");
-        // the kind + methods ride the key: one (decl, args) pair can carry
-        // several method-body requests, and a fn body request is not a
-        // type instantiation
-        let kind = if r.is_fn { "f" } else { "t" };
-        let methods = r
-            .methods
-            .iter()
-            .map(|&m| prog.interner.name(m).to_string())
-            .collect::<Vec<_>>()
-            .join(",");
-        format!("{}#{}#{}<{}>#{}", r.owner, kind, decl, args, methods)
+        rut_ir::program::InstKey {
+            owner: r.owner.clone().into(),
+            decl: r.decl,
+            args,
+            methods: r.methods.clone(),
+            is_fn: r.is_fn,
+        }
     }
 
     /// Resolve the consumer requests: instantiation is owned by the
@@ -138,10 +127,13 @@ impl<'a> GraphCompiler<'a> {
         let declared_keys = src.declared_keys.clone();
         let engine_core = src.engine_core;
         let groups = build_seed_groups(&self.programs, &self.done, owner, seeds);
+        // BOTH the parse and the compile ride the session's table — the
+        // replay re-derives the same ids from the same text because the
+        // ids never moved (one session, one interner)
+        let doc = parse_with_recover(text, &mut self.names);
         let out = crate::compile::compile_program_pre(
-            // the owned clone moves into the parse — the old shape paid
-            // the clone AND the normalize copy; this pays the clone only
-            parse_with_recover(text),
+            doc,
+            &mut self.names,
             owner,
             scope,
             &bound,

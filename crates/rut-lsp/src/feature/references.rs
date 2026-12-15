@@ -142,15 +142,16 @@ pub(crate) fn scan(w: &World, file: FileId, pos: u32, include_decl: bool) -> Sca
     //    that file is the open document; the asking doc keeps its own
     //    for its idents) — and the matcher compares DEFS, the walk's
     //    typed answers on both sides.
-    let names: HashSet<&str> = targets.iter().map(|d| d.name(w)).collect();
+    let names: HashSet<rut_ast::IdentId> = targets.iter().filter_map(|d| d.ident(w)).collect();
     let mut sites: Vec<(FileId, DefLocation, Vec<Def>)> = Vec::new();
     for id in files {
         let f = w.file(id);
         let ast = f.doc.ast();
         for (sp, ident) in rut_ast::name_positions(ast) {
             // not one of the targets' names — no answer of this site
-            // can name a target
-            if !names.contains(ast.name(ident)) {
+            // can name a target (the ids compare: the world's one
+            // table gives the candidate's spelling the target's id)
+            if !names.contains(&ident) {
                 continue;
             }
             let loc = loc_at(f, sp);

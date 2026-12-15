@@ -80,8 +80,11 @@ pipeline lives in the `Doc`.
   tree vocabulary is reachable ONLY through the flat crate-root
   re-exports.
 - **The AST artifact law (v4)**: `Ast` stores PURE STRUCTURE — the
-  typed nodes, their spans/verdicts, the interner vocabulary, the
-  derived `TreeIndex`. NO src, no text, no tokens. The artifact is the
+  typed nodes, their spans/verdicts, the derived `TreeIndex`. NO src,
+  no text, no tokens, NO interner (the session's name table rides the
+  parse entry by `&mut` — the store keeps structure only; a tree name
+  is `Name { ident, span }` and its text is `Doc::text(name.span)`).
+  The artifact is the
   `Doc { src, toks, ast }` — `src` is the NORMALIZED text every span
   indexes (never the caller's raw input), and `Doc::text(span)` is the
   join (text queries are span×src joins over the doc's own text;
@@ -90,11 +93,11 @@ pipeline lives in the `Doc`.
   derives it cold, the splice maintains it edited.
 - **The capsule law (v4)**: nodes are POD; mutation is MODELED — parse
   constructs, `Doc::edit` repairs; no field pokes anywhere. `Ast`'s
-  mut doors (`new`/`alloc`/`intern`/`set_root`/`set_errors` + the edit
+  mut doors (`new`/`alloc`/`set_root`/`set_errors` + the edit
   lane's repair doors `reseal_root`/`remove_any`/`index_invalidate`)
   are `pub(crate)` — the parse/edit lane is INSIDE the crate, so the
   compiler enforces the capsule: outside crates can only read
-  (`root`/`name`/`errors`/`is_clean`/`interner` and the geometry
+  (`root`/`errors`/`is_clean` and the geometry
   doors), even holding an owned `Ast`. Handles are stable for the
   tree's lifetime (slot-map arenas; removal punches holes — a stale
   handle dies loudly on read, never reads yesterday's node). Behavior
@@ -102,7 +105,9 @@ pipeline lives in the `Doc`.
   `root().items(ast)`, `slot.span(ast)`) — no smart objects, no
   per-node back-pointers, no builder ceremony. The same law governs
   the computed artifacts — `Doc` and `Document` (read doors only;
-  consumers hold the doc and borrow) carry private fields. Plain
+  consumers hold the doc and borrow) carry private fields. The
+  interner is one-way: its only doors are the forward
+  `intern`/`lookup`; nothing reads a name's spelling back out of an id. Plain
   records (node structs, index rows, driver/lir rows, rut-lsp's
   wire-bound `Analysis`) stay open — many construction sites, no
   invariant.
@@ -175,9 +180,11 @@ pipeline lives in the `Doc`.
   but parens and layout.
 - **The parse entry law**: recovery is NOT a knob — the ENTRY is the
   choice, and both take the source BY VALUE (it moves into the
-  artifact). `parse(src) -> Result<Doc, Diag>` is fail-fast
+  artifact) and the session's name table BY `&mut` (the parse interns
+  into it; the store keeps no interner). `parse(src, names) ->
+  Result<Doc, Diag>` is fail-fast
   (`Err` = the first diag; `Ok` implies `is_clean()`);
-  `parse_with_recover(src) -> Doc` is ALWAYS a tree — both are
+  `parse_with_recover(src, names) -> Doc` is ALWAYS a tree — both are
   thin wrappers over `Doc::parse`. There is no opts row: docs ALWAYS
   graft (the enriched `graft_table` rows ride every parse; the grammar
   never consults comments). Production lanes ride the recovering entry
@@ -211,6 +218,15 @@ pipeline lives in the `Doc`.
   the JSON envelopes are `String`s, so `wire` carries no public type
   either. The face's deps (rut-lsp + the wasm trio) are the layer
   proof: it spells `rut_lsp::{Lsp, env::…}` and nothing else.
+- **The one-way interner law**: `Interner` is a lookup and nothing
+  else — text in (`intern`), id out (`intern`/`lookup`). No code, in any
+  crate, through any door, reads a name's spelling back from an id. An
+  id is for comparing; text enters through exactly two doors — a source
+  name's own span (`Doc::text(name.span)`) or a synthesized row's label,
+  rendered once at mint from its structure. One session owns one table.
+  The source gate `crates/rut-compiler/tests/one_way_gate.rs` refuses
+  the reverse doors (`interner.name(`, `.names()`, `sym::text(`) and the
+  spelled-structure shapes (`.split_once('<')`, `.starts_with('#')`, …).
 - **The one-world law**: every file in the session's world — the
   open doc, builtin's tree, the walked deps, the
   workspace pushes — is

@@ -75,7 +75,7 @@ pub fn verify(prog: &Program) -> Result<(), String> {
         }
     }
     for (fi, f) in prog.funcs.iter().enumerate() {
-        let ctx = |m: String| format!("function {} (#{fi}): {m}", prog.func_name(f));
+        let ctx = |m: String| format!("function {} (#{fi}): {m}", f.name);
         // the signature's type ids must be in the table — the op loop checks
         // only its own operands, and `Interp::new`'s ref-register scan indexes
         // the table with every one of these
@@ -87,7 +87,7 @@ pub fn verify(prog: &Program) -> Result<(), String> {
         // in its implicit Ret) that lost the ledger claim was
         // redirected at link, and one nothing claimed is refused at
         // its call site (the Call arm below — never executed)
-        if f.host_id.is_some() || (f.code.is_empty() && f.params.is_empty()) {
+        if f.host.is_some() || (f.code.is_empty() && f.params.is_empty()) {
             continue;
         }
         let nregs = f.regs.len();

@@ -126,7 +126,7 @@ fn iface_of<'p>(
     p.ifaces
         .iter()
         .enumerate()
-        .find(|(_, t)| p.name_of(t.name) == name)
+        .find(|(_, t)| t.name.text.as_ref() == name)
         .map(|(i, t)| (i as u32, t))
 }
 
@@ -139,7 +139,7 @@ fn type_of(p: &rut_ir::program::Program, name: &str) -> Option<rut_ir::types::Ty
             .rows
             .iter()
             .enumerate()
-            .find(|(_, row)| p.interner.name(row.name) == name)
+            .find(|(_, row)| row.name.text.as_ref() == name)
             .map(move |(l, _)| rut_ir::types::TypeId::pack(s as u16, l as u32))
     })
 }
@@ -203,7 +203,7 @@ offer fn main() -> i32 {
             "one global Shape interface: {:?}",
             p.ifaces
                 .iter()
-                .map(|t| p.name_of(t.name))
+                .map(|t| t.name.text.as_ref())
                 .collect::<Vec<_>>()
         );
     };
@@ -248,7 +248,7 @@ fn consumer_satisfies_a_foreign_interface_on_its_own_type() {
             "Shape in the global interface table: {:?}",
             p.ifaces
                 .iter()
-                .map(|t| p.name_of(t.name))
+                .map(|t| t.name.text.as_ref())
                 .collect::<Vec<_>>()
         )
     };
@@ -261,7 +261,7 @@ fn consumer_satisfies_a_foreign_interface_on_its_own_type() {
         "the boxing site fills Square's row: {:?}",
         p.vtables[s][l]
     );
-    let fname = p.name_of(p.funcs[f.unwrap() as usize].name);
+    let fname = p.funcs[f.unwrap() as usize].name.to_string();
     assert!(
         fname.contains("area"),
         "the fill names the area member: {fname}"
@@ -327,13 +327,9 @@ offer fn main() -> i32 {
     let p = compiled.graph.program.clone().expect("program");
     // `describe` linked as one fn; `main` calls it directly — never
     // through a spliced clone
-    let didx = p.funcs.iter().position(|f| p.name_of(f.name) == "describe");
+    let didx = p.funcs.iter().position(|f| f.name.as_ref() == "describe");
     let didx = didx.unwrap_or_else(|| panic!("describe linked:\n{}", compiled.ir_dump()));
-    let main = p
-        .funcs
-        .iter()
-        .find(|f| p.name_of(f.name) == "main")
-        .unwrap();
+    let main = p.funcs.iter().find(|f| f.name.as_ref() == "main").unwrap();
     assert!(
         main.code
             .iter()

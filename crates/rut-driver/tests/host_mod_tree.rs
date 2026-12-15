@@ -591,12 +591,11 @@ fn the_host_rows_synthesize_the_path_qualified_surface() {
         .funcs
         .iter()
         .filter_map(|f| {
-            let host = f.host_id?;
+            let host = f.host.clone()?;
             // the engine's `core` rows ride every world; this pin is the
             // embedder's surface
-            let host = prog.interner.name(host).to_string();
             host.starts_with("myhost::")
-                .then(|| (prog.interner.name(f.name).to_string(), host))
+                .then(|| (f.name.as_ref().to_string(), host.to_string()))
         })
         .collect();
     host_rows.sort();

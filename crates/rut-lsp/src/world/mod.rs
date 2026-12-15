@@ -12,7 +12,7 @@
 //! nodes' own recorded name spans; docs ride the decl nodes' `DocData`
 //! chains — see [`decls`]) and the **binding pass** (`rut_ast`'s
 //! `Doc::bindings()` — every fn-local binding as
-//! `{ name, decl_ident_span, scope_span, kind, ty }`, shadow-correct
+//! `{ name, name.span, scope_span, kind, ty }`, shadow-correct
 //! resolve). `resolve::ty_infer` is the display-side type heuristic
 //! both consume — one layer DOWN, in `resolve`. Heuristic, like the classifier: a miss is an empty
 //! answer, never wrong text.
@@ -34,6 +34,8 @@ pub(crate) mod views;
 pub(crate) use decls::{decls_of, DeclMap};
 
 use std::collections::HashMap;
+
+use rut_ir::Interner;
 
 use crate::doc::Document;
 
@@ -155,9 +157,11 @@ pub(crate) struct File {
 
 impl File {
     /// parse mounted source into a world file — closed (a loader's
-    /// lane laid it down; the buffer opens later)
-    pub(crate) fn from_src(stamp: Stamp, src: String) -> File {
-        let doc = Document::parse(src);
+    /// lane laid it down; the buffer opens later). Takes the session's
+    /// name table by `&mut`: the world owns ONE table, every file it
+    /// mounts interns into it (the one-way interner law, R3).
+    pub(crate) fn from_src(names: &mut Interner, stamp: Stamp, src: String) -> File {
+        let doc = Document::parse(src, names);
         let decls = decls_of(&doc);
         File {
             doc,
@@ -168,26 +172,31 @@ impl File {
     }
 
     /// an open document no loader ever mounted
-    pub(crate) fn open_scratch(uri: &str, src: String) -> File {
-        let mut f = File::from_src(Stamp::scratch(uri), src);
+    pub(crate) fn open_scratch(names: &mut Interner, uri: &str, src: String) -> File {
+        let mut f = File::from_src(names, Stamp::scratch(uri), src);
         f.open = true;
         f
     }
 }
 
 /// the session's world — every file the session knows, in store order
-/// (mount order; the prelude's root is `files[0]`), keyed by origin.
-/// Rebuilt never — the store mutates in place per mount/sync/close.
+/// (mount order; the prelude's root is `files[0]`), keyed by origin,
+/// and the session's ONE name table (every parse and every edit
+/// interns into it; ids compare across files because the table is
+/// shared). Rebuilt never — the store mutates in place per
+/// mount/sync/close.
 pub(crate) struct World {
     files: Vec<File>,
     by_origin: HashMap<String, FileId>,
+    pub(crate) names: Interner,
 }
 
 impl World {
     /// the world as it boots — the engine's embedded tree pre-mounted
     /// (`builtin`'s source files, root first; every other std pkg rides the
-    /// dep lane like any third-party lib)
-    pub(crate) fn new(prelude: Vec<File>) -> World {
+    /// dep lane like any third-party lib), the table the prelude was
+    /// parsed on moving in as the world's own
+    pub(crate) fn new(prelude: Vec<File>, names: Interner) -> World {
         let mut by_origin = HashMap::new();
         let mut files = Vec::with_capacity(prelude.len());
         for (id, file) in prelude.into_iter().enumerate() {
@@ -196,7 +205,11 @@ impl World {
             files.push(file);
         }
         debug_assert!(!files.is_empty(), "the prelude mounts at least its root");
-        World { files, by_origin }
+        World {
+            files,
+            by_origin,
+            names,
+        }
     }
 
     /// the stamped root file of package `module` (`mod_path == Some("")`),
@@ -234,9 +247,16 @@ impl World {
         &self.files[id as usize]
     }
 
-    /// the file at `id`, mutable (the sync lane's door)
-    pub(crate) fn file_mut(&mut self, id: FileId) -> &mut File {
-        &mut self.files[id as usize]
+    /// THE SYNC LANE's door: the open file's buffer edits in place and
+    /// interns into the world's own table — the SAME table its document
+    /// was parsed with (the one-way interner law). Field-level borrows:
+    /// `File` and `names` are disjoint.
+    pub(crate) fn sync_file(&mut self, id: FileId, src: &str) {
+        let World { files, names, .. } = self;
+        let f = &mut files[id as usize];
+        f.open = true;
+        f.doc.sync(src, names);
+        f.decls = crate::world::decls_of(&f.doc);
     }
 
     /// the id of a file in the store — the resolver family's views

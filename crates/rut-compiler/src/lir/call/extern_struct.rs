@@ -25,15 +25,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         ih: usize,
         midx: usize,
-        subst: &[(IdentId, TypeId)],
+        subst: &[(rut_ir::Name, TypeId)],
         self_ty: Option<TypeId>,
     ) -> (Vec<TypeId>, TypeId) {
-        let mut env: HashMap<String, TypeId> = subst
-            .iter()
-            .map(|(g, t)| (format!("#{}", self.ctx.name(*g)), *t))
-            .collect();
+        let mut env: HashMap<TypeId, TypeId> = self.ctx.subst_env(subst);
         if let Some(s) = self_ty {
-            env.insert("#Self".to_string(), s);
+            if let Some(ph) = self.ctx.find_param_row(rut_ir::sym::SELF_TY) {
+                env.insert(ph, s);
+            }
         }
         let m = self.ctx.extern_inherents[ih].methods[midx].clone();
         let (params, ret) = (m.params, m.ret);
@@ -54,7 +53,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         ih: usize,
         midx: usize,
-        subst: &[(IdentId, TypeId)],
+        subst: &[(rut_ir::Name, TypeId)],
         dname: Option<IdentId>,
         rt: TypeId,
         rreg: u16,
@@ -65,6 +64,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     ) -> TcResult<TypeId> {
         let m = self.ctx.extern_inherents[ih].methods[midx].clone();
         let (name, func, mgen) = (m.name, m.local, m.generics);
+        // the method's own binder ids (the subst vec's key half)
         // a receiver call resolves a SELF-BEARING method: the receiver
         // IS the signature's params[0] (the one-signature law) — spelled
         // as the struct's self row. A self-less method is a static —
@@ -78,16 +78,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         );
         if !takes_self {
             let owner = dname
-                .map(|d| self.ctx.name(d).to_string())
+                .map(|d| self.ctx.type_text(d))
                 .unwrap_or_else(|| self.ctx.type_name(rt).to_string());
             self.ctx.err(
                 sp,
                 format!(
                     "`{}` takes no `self` — call it as `{}::{}`, \
                      or spell `self` as its first parameter",
-                    self.ctx.name(name),
-                    owner,
-                    self.ctx.name(name),
+                    name.text, owner, name.text,
                 ),
             );
             return Err(());
@@ -107,7 +105,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     rut_ast::lexer::span::Span::new(lo, hi),
                     format!(
                         "`{}` takes {} type argument(s), {} given",
-                        self.ctx.name(name),
+                        name.text,
                         mgen.len(),
                         generics.len()
                     ),
@@ -115,14 +113,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 return Err(());
             }
             for (g, node) in mgen.iter().zip(generics.iter()) {
-                full_subst.push((*g, self.resolve_type_now(*node)));
+                full_subst.push((g.clone(), self.resolve_type_now(*node)));
             }
         } else if !generics.is_empty() {
             // the closing lane: a non-generic extern method (the
             // `log.warn<T>("..")` family) declares no binders — the
             // spelled list is the arity error, and each arg still
             // resolves as a type at its own span
-            self.check_method_generics(name, mgen.len(), &generics)?;
+            self.check_method_generics(&name.text, mgen.len(), &generics)?;
         }
         // arity is proven BEFORE any positional consumption: the lambda
         // and inference lanes below index the method's parameter list by
@@ -152,7 +150,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             for (i, a) in args.iter().enumerate() {
                 let mentions_leaf = mparams
                     .get(i + 1)
-                    .is_some_and(|&p| self.ctx.type_name(p).to_string().contains('#'));
+                    .is_some_and(|&p| self.ctx.type_has_placeholder(p));
                 if !mentions_leaf {
                     continue;
                 }
@@ -164,15 +162,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     if fully_unannotated {
                         let free_names = mgen
                             .iter()
-                            .map(|g| self.ctx.name(*g).to_string())
+                            .map(|g| g.text.to_string())
                             .collect::<Vec<_>>()
                             .join(", ");
                         let recv = dname
-                            .map(|d| self.ctx.name(d).to_string())
+                            .map(|d| self.ctx.type_text(d))
                             .unwrap_or_else(|| self.ctx.type_name(rt).to_string());
                         self.ctx.err(sp, format!(
                             "cannot infer `{}` of `{}::{}` from an unannotated lambda — annotate its parameters (`fn(x: T) ..`) or spell the type argument (`::{}<{}>(..)`)",
-                            free_names, recv, self.ctx.name(name), self.ctx.name(name), free_names,
+                            free_names, recv, name.text, name.text, free_names,
                         ));
                         return Err(());
                     }
@@ -182,10 +180,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // (the receiver's own position excluded — the site's args
             // start at params[1]), binding the method's generics from
             // the arguments
-            let env0: HashMap<String, TypeId> = full_subst
-                .iter()
-                .map(|(g, t)| (format!("#{}", self.ctx.name(*g)), *t))
-                .collect();
+            let env0: HashMap<TypeId, TypeId> = self.ctx.subst_env(&full_subst);
             let mparams = self.ctx.extern_inherents[ih].methods[midx].params.clone();
             let ptys0: Vec<TypeId> = mparams
                 .iter()
@@ -194,41 +189,35 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 .collect();
             let mut arg_tys = Vec::new();
             for (i, a) in args.iter().enumerate() {
-                let hint = if self.ctx.template_leaf(ptys0[i], &mgen) {
-                    None
-                } else {
-                    Some(ptys0[i])
+                let hint = match self.ctx.types.kind(ptys0[i]) {
+                    TyKind::Param { name } if mgen.iter().any(|g| g.id == name.id) => None,
+                    _ => Some(ptys0[i]),
                 };
                 let t = self.compile_expr(*a, hint)?;
                 arg_tys.push(t);
             }
             for (i, _a) in args.iter().enumerate() {
-                let mut env: HashMap<String, TypeId> = full_subst
-                    .iter()
-                    .map(|(g, t)| (format!("#{}", self.ctx.name(*g)), *t))
-                    .collect();
+                let mut env: HashMap<TypeId, TypeId> = self.ctx.subst_env(&full_subst);
                 self.infer_named_placeholders(ptys0[i], arg_tys[i], &mgen, &mut env, sp)?;
                 // the merge walks the METHOD's parameter list, not the
                 // env's hash order — the subst vec's argument ORDER is
                 // positional downstream (a mirror request's args read
                 // it index-for-index), so it must be deterministic
                 for g in &mgen {
-                    let key = format!("#{}", self.ctx.name(*g));
-                    if let Some(&t) = env.get(&key) {
-                        if !full_subst.iter().any(|(n, _)| n == g) {
-                            full_subst.push((*g, t));
+                    if let Some(t) = self.ctx.env_arg(&env, g.id) {
+                        if !full_subst.iter().any(|(n, _)| n.id == g.id) {
+                            full_subst.push((g.clone(), t));
                         }
                     }
                 }
             }
             for g in &mgen {
-                if !full_subst.iter().any(|(n, _)| n == g) {
+                if !full_subst.iter().any(|(n, _)| n.id == g.id) {
                     self.ctx.err(
                         sp,
                         format!(
                             "cannot infer generic parameter `{}` of `{}` — annotate the call",
-                            self.ctx.name(*g),
-                            self.ctx.name(name)
+                            g.text, name.text
                         ),
                     );
                     return Err(());
@@ -264,10 +253,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the v36 intrinsic table: an engine-implemented member lowers at
         // the call site from the export row's linkage (no body exists here)
         if self.ctx.extern_inherents[ih].is_intrinsic {
-            let owner = dname.unwrap_or_else(|| self.ctx.types.type_at(rt).name);
+            let owner = dname.unwrap_or_else(|| self.ctx.types.type_at(rt).name.id);
             match self.lower_intrinsic_method(
                 owner,
-                name,
+                name.id,
                 Some(rreg),
                 &aregs,
                 &ptys[1..],
@@ -280,8 +269,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         sp,
                         format!(
                             "`{}::{}` has no intrinsic lowering",
-                            self.ctx.name(owner),
-                            self.ctx.name(name)
+                            self.ctx.type_text(owner),
+                            name.text
                         ),
                     );
                     return Err(());
@@ -297,10 +286,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // method on a plain struct — the bodies live in the owner
         let needs_mirror = dname.is_some() || !mgen.is_empty();
         let fid = if needs_mirror {
-            let data = dname.unwrap_or_else(|| self.ctx.types.type_at(rt).name);
+            let data = dname.unwrap_or_else(|| self.ctx.types.type_at(rt).name.id);
             let inst = crate::check::Inst {
-                key: crate::check::FnKey::Method { data, name },
-                subst: full_subst.iter().map(|(g, t)| (*g, *t)).collect(),
+                key: crate::check::FnKey::Method {
+                    data: self.ctx.any_label(data),
+                    name: name.clone(),
+                },
+                subst: full_subst.iter().map(|(g, t)| (g.clone(), *t)).collect(),
                 iface_origins: vec![],
             };
             self.ctx.mirror_inst(inst)
@@ -341,16 +333,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 sp,
                 format!(
                     "`{}` takes {} type argument(s), {} given",
-                    self.ctx.name(name),
+                    gf.name.text,
                     gf.params.len(),
                     generics.len()
                 ),
             );
             return Err(());
         }
-        let mut env: HashMap<String, TypeId> = HashMap::new();
+        let mut env: HashMap<TypeId, TypeId> = HashMap::new();
         for (p, g) in gf.params.iter().zip(generics.iter()) {
-            env.insert(format!("#{}", self.ctx.name(*p)), self.resolve_type_now(*g));
+            let ph = self.ctx.param_placeholder(p.clone());
+            let t = self.resolve_type_now(*g);
+            env.insert(ph, t);
         }
         // argument types under the (partial) substitution: bare
         // placeholder leaves take any concrete argument (the owner's
@@ -404,15 +398,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             self.infer_placeholders(param, arg_tys[i], gf, &mut env, sp)?;
         }
         for p in &gf.params {
-            let key = format!("#{}", self.ctx.name(*p));
-            if !env.contains_key(&key) {
+            if self.ctx.env_arg(&env, p.id).is_none() {
                 self.ctx.err(
                     sp,
                     format!(
                     "cannot infer type parameter `{}` of `{}` — annotate the call: `{}<..>(..)`",
-                    self.ctx.name(*p),
-                    self.ctx.name(name),
-                    self.ctx.name(name)
+                    p.text,
+                    self.ctx.fn_text(name),
+                    self.ctx.fn_text(name)
                 ),
                 );
                 return Err(());
@@ -440,13 +433,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
         let ret = self.ctx.subst_template_ty(gf.ret, &env);
         let _ = expected;
-        let subst: Vec<(IdentId, TypeId)> = gf
+        let subst: Vec<(rut_ir::Name, TypeId)> = gf
             .params
             .iter()
-            .map(|p| (*p, env[&format!("#{}", self.ctx.name(*p))]))
+            .map(|p| {
+                (
+                    p.clone(),
+                    self.ctx.env_arg(&env, p.id).expect("bound above"),
+                )
+            })
             .collect();
         let inst = crate::check::Inst {
-            key: crate::check::FnKey::Free(name),
+            key: crate::check::FnKey::Free(gf.name.clone()),
             subst,
             iface_origins: vec![],
         };
@@ -479,59 +477,20 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         param: TypeId,
         arg: TypeId,
         gf: &crate::check::ExternGenericFn,
-        env: &mut HashMap<String, TypeId>,
+        env: &mut HashMap<TypeId, TypeId>,
         sp: rut_ast::lexer::span::Span,
     ) -> TcResult<()> {
-        let names: Vec<IdentId> = gf.params.clone();
+        let names: Vec<rut_ir::Name> = gf.params.clone();
         self.infer_named_placeholders(param, arg, &names, env, sp)
     }
 
-    /// Does this type mention one of the target's `#<param>` rows — at
+    /// Does this type mention one of the target's placeholder rows — at
     /// its top or nested inside any wrapper (`?T`, `[T]`, `Weak<T>`,
     /// `Future<T>`, a fn shape, a record's fields)? The hint lane's
-    /// gate (see the call site): a param type that still carries an
-    /// unbound placeholder anywhere must not reach the argument's
-    /// compile as a hint.
-    pub(crate) fn mentions_template_row(&mut self, t: TypeId, params: &[IdentId]) -> bool {
-        let ptext = self.ctx.types.type_at(t).name;
-        let ptext = self.ctx.interner.name(ptext).to_string();
-        if params
-            .iter()
-            .any(|g| format!("#{}", self.ctx.name(*g)) == ptext)
-        {
-            return true;
-        }
-        // a wrapped placeholder (`Future<#T>` — the erased element has
-        // no field to walk) mentions the parameter in its name text
-        if params
-            .iter()
-            .any(|g| ptext.contains(&format!("#{}", self.ctx.name(*g))))
-        {
-            return true;
-        }
-        // the async handle: its element rides the closed-vocabulary map
-        if let Some(elem) = self.ctx.future_elem(t) {
-            return self.mentions_template_row(elem, params);
-        }
-        match self.ctx.types.kind(t).clone() {
-            TyKind::Array { elem } | TyKind::Opt { elem } => {
-                self.mentions_template_row(elem, params)
-            }
-            TyKind::Map { key, val } => {
-                self.mentions_template_row(key, params) || self.mentions_template_row(val, params)
-            }
-            TyKind::Fn {
-                params: pp,
-                ret: pr,
-            } => {
-                pp.iter().any(|&p| self.mentions_template_row(p, params))
-                    || self.mentions_template_row(pr, params)
-            }
-            TyKind::Struct { fields } => fields
-                .iter()
-                .any(|f| self.mentions_template_row(f.ty, params)),
-            _ => false,
-        }
+    /// gate: a param type that still carries an unbound placeholder
+    /// anywhere must not reach the argument's compile as a hint.
+    pub(crate) fn mentions_template_row(&mut self, t: TypeId, params: &[rut_ir::Name]) -> bool {
+        self.ctx.type_mentions_param(t, params)
     }
 
     /// [`Self::infer_placeholders`] against a method's OWN generic
@@ -545,35 +504,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         param: TypeId,
         arg: TypeId,
-        names: &[IdentId],
-        env: &mut HashMap<String, TypeId>,
+        names: &[rut_ir::Name],
+        env: &mut HashMap<TypeId, TypeId>,
         _sp: rut_ast::lexer::span::Span,
     ) -> TcResult<()> {
-        let ptext = self.ctx.types.type_at(param).name;
-        let ptext = self.ctx.interner.name(ptext).to_string();
-        if names
-            .iter()
-            .any(|p| format!("#{}", self.ctx.name(*p)) == ptext)
-        {
-            env.entry(ptext).or_insert(arg);
-            return Ok(());
-        }
-        // the async handle: its element is erased from the struct row's
-        // fields, so a placeholder-spelled parameter (`Future<#T>`)
-        // binds from the name text against the argument's element
-        if let Some(ae) = self.ctx.future_elem(arg) {
-            let pname = self.ctx.type_name(param).to_string();
-            if let Some(inner) = pname
-                .strip_prefix("Future<")
-                .and_then(|s| s.strip_suffix('>'))
-            {
-                if names
-                    .iter()
-                    .any(|g| format!("#{}", self.ctx.name(*g)) == inner)
-                {
-                    env.entry(inner.to_string()).or_insert(ae);
-                    return Ok(());
-                }
+        if let TyKind::Param { name } = self.ctx.types.kind(param).clone() {
+            if names.iter().any(|n| n.id == name.id) {
+                env.entry(param).or_insert(arg);
+                return Ok(());
             }
         }
         if let (Some(pe), Some(ae)) = (self.ctx.future_elem(param), self.ctx.future_elem(arg)) {
@@ -589,7 +527,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             (TyKind::Array { elem: pe }, TyKind::Array { elem: ae }) => {
                 self.infer_named_placeholders(pe, ae, names, env, _sp)
             }
-
+            (TyKind::Map { key: pk, val: pv }, TyKind::Map { key: ak, val: av }) => {
+                self.infer_named_placeholders(pk, ak, names, env, _sp)?;
+                self.infer_named_placeholders(pv, av, names, env, _sp)
+            }
             (
                 TyKind::Fn {
                     params: pp,
@@ -608,17 +549,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 } else {
                     Ok(())
                 }
-            }
-            (TyKind::IfaceObj { .. }, TyKind::IfaceObj { .. }) => {
-                // the Future protocol's element rides the trait-inst
-                // name (its only carrier — the kind holds a unit-local
-                // trait-table index): decode both sides and recurse
-                if let (Some(pe), Some(ae)) =
-                    (self.ctx.future_elem(param), self.ctx.future_elem(arg))
-                {
-                    return self.infer_named_placeholders(pe, ae, names, env, _sp);
-                }
-                Ok(())
             }
             _ => Ok(()),
         }
@@ -642,35 +572,33 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     ) -> TcResult<MemberProj> {
         let m = self.ctx.extern_inherents[ih].methods[midx].clone();
         let (name, func, mgen) = (m.name, m.local, m.generics);
+        // the method's own binder ids (the subst vec's key half)
         // the method's own binders: spelled, or the law's fix
-        let site_args = self.check_method_generics(name, mgen.len(), member_generics)?;
+        let site_args = self.check_method_generics(&name.text, mgen.len(), member_generics)?;
         if site_args.len() != mgen.len() {
             let owner = dname
-                .map(|d| self.ctx.name(d).to_string())
-                .unwrap_or_else(|| self.ctx.name(name).to_string());
+                .map(|d| self.ctx.type_text(d))
+                .unwrap_or_else(|| name.text.to_string());
             let msg = if as_value {
                 // the value grammar cannot spell member generics, so the
                 // fix is the CALL form — the one spelling that parses.
                 let binders = mgen
                     .iter()
-                    .map(|g| self.ctx.name(*g).to_string())
+                    .map(|g| g.text.to_string())
                     .collect::<Vec<_>>()
                     .join(", ");
                 format!(
                     "`{}::{}` is generic — a generic member has no value; call it with its type arguments (`{}::{}<{}>(..)`)",
                     owner,
-                    self.ctx.name(name),
+                    name.text,
                     owner,
-                    self.ctx.name(name),
+                    name.text,
                     binders
                 )
             } else {
                 format!(
                     "`{}::{}` is generic — spell the type arguments (`{}::{}<..>`)",
-                    owner,
-                    self.ctx.name(name),
-                    owner,
-                    self.ctx.name(name)
+                    owner, name.text, owner, name.text
                 )
             };
             self.ctx.err(member_span, msg);
@@ -678,7 +606,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
         let subst = self.extern_struct_subst(dname, struct_args);
         let mut full = subst;
-        full.extend(mgen.iter().copied().zip(site_args));
+        full.extend(mgen.iter().cloned().zip(site_args));
         // the row's own signature resolution (`extern_sig`) — the full
         // signature, receiver included
         let (ptys, ret) = self.extern_sig(ih, midx, &full, Some(self_ty));
@@ -689,8 +617,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             dname.is_none_or(|d| !self.ctx.extern_generics.contains_key(&d)) && mgen.is_empty();
         let fixed = if plain { Some(func) } else { None };
         Ok(MemberProj {
-            dname: dname.unwrap_or(name),
-            mname: name,
+            dname: dname.unwrap_or(name.id),
+            mname: name.id,
             subst: full,
             ptys,
             ret,
@@ -705,7 +633,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &self,
         dname: Option<IdentId>,
         struct_args: &[TypeId],
-    ) -> Vec<(IdentId, TypeId)> {
+    ) -> Vec<(rut_ir::Name, TypeId)> {
         match dname.and_then(|d| self.ctx.extern_generics.get(&d)) {
             Some(g) => g
                 .params
@@ -838,9 +766,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // lowers from the export row's linkage; `Weak::new` and
         // `StackTrace::capture` are the members that arrive here.
         if self.ctx.extern_inherents[ih].is_intrinsic {
-            let mname = self.ctx.extern_inherents[ih].methods[midx].name;
+            let mname = self.ctx.extern_inherents[ih].methods[midx].name.id;
             let owner =
-                dname.unwrap_or_else(|| self.ctx.types.type_at(self_ty.unwrap_or(TY_NIL)).name);
+                dname.unwrap_or_else(|| self.ctx.types.type_at(self_ty.unwrap_or(TY_NIL)).name.id);
             let (recv, cargs, cptys) = if takes_self && aregs.len() == proj.ptys.len() {
                 (Some(aregs[0]), &aregs[1..], &proj.ptys[1..])
             } else {
@@ -853,8 +781,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         sp,
                         format!(
                             "`{}::{}` has no intrinsic lowering",
-                            self.ctx.name(owner),
-                            self.ctx.name(mname)
+                            self.ctx.type_text(owner),
+                            self.ctx.method_text(owner, mname)
                         ),
                     );
                     return Err(());

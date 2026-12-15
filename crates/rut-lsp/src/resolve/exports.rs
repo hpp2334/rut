@@ -92,23 +92,23 @@ pub(crate) fn members_for<'a>(
     recv: Recv,
 ) -> Option<Vec<MemberRow<'a>>> {
     let ty = super::recv_ty(w, file, pos, recv).or_else(|| match recv {
-        Recv::Expr(e) => super::expr_ty(w, file, e).map(|t| t.headed()),
+        Recv::Expr(e) => super::expr_ty(w, file, e).filter(|t| t.head_ident().is_some()),
         _ => None,
     });
     let Some(ty) = ty else {
         return Some(Vec::new());
     };
     let ty = super::member::canonical_ty(w, file, &ty);
-    let ty_name = super::qualified_ty_name(w, file, &ty).unwrap_or_else(|| ty.head());
+    let ty_id = super::qualified_ty_ident(w, file, &ty).or_else(|| ty.head_ident());
     // an interface receiver: the declared signatures are the whole
     // member list — satisfaction is structural, so no impl lookup
     // rides along. The use-both gate: a foreign interface's
     // members complete only when this document names the interface
     // in a `use`; an interface declared here is in scope natively
-    if let Some(iface) = super::iface_decl(w, file, &ty_name) {
+    if let Some(iface) = ty_id.and_then(|id| super::iface_decl(w, file, id)) {
         let mut rows: Vec<MemberRow<'a>> = Vec::new();
         if std::ptr::eq(iface.file, w.file(file))
-            || used_ifaces(w.file(file)).contains(iface.name())
+            || used_ifaces(w.file(file)).contains(&iface.ident())
         {
             for m in iface.methods() {
                 rows.push(MemberRow::Method(m));
@@ -116,11 +116,13 @@ pub(crate) fn members_for<'a>(
         }
         return Some(rows);
     }
-    // the receiver's type head is a COMPUTED string (the inferred
+    // the receiver's type head is a COMPUTED name (the inferred
     // `RequestBuilder` behind `let b = builder()`), not a spelling
     // the file binds — the file scope answers first, the doc's
     // import pkgs the fallback ([`type_via_imports`])
-    let ty = type_decl(w, file, &ty_name).or_else(|| type_via_imports(w, file, &ty_name))?;
+    let ty = ty_id
+        .and_then(|id| type_decl(w, file, id))
+        .or_else(|| ty_id.and_then(|id| type_via_imports(w, file, id)))?;
     // the member-vis gate (the compiler's law mirrored): a CLASS's
     // fields + methods declared in the type's own body gate; enum
     // variants are the enum lane's rows, and the builtin/primitive
@@ -192,13 +194,13 @@ pub(crate) fn use_exports<'a>(
     {
         Some(k) => d.path[..k]
             .iter()
-            .map(|n| ast.name(n.ident).to_string())
+            .map(|n| w.file(file).doc.text(n.span).to_string())
             .collect(),
         None => d
             .path
             .iter()
             .filter(|n| n.span.hi <= pos)
-            .map(|n| ast.name(n.ident).to_string())
+            .map(|n| w.file(file).doc.text(n.span).to_string())
             .collect(),
     };
     let Some(pkg) = before.first() else {
@@ -378,15 +380,17 @@ pub(crate) fn bare<'a>(w: &'a World, file: FileId) -> Bare<'a> {
     for id in w.chain(file) {
         let i = w.file(id);
         let own = id == file;
-        let offered = |name: &str, ambient: bool| own || ambient || bound_has(&bound, i, name);
+        let offered = |row_id: rut_ast::IdentId, ambient: bool| {
+            own || ambient || bound_has(&bound, i, row_id)
+        };
         for t in i.types() {
-            if offered(t.name(), t.ambient()) {
+            if offered(t.ident(), t.ambient()) {
                 out.types.push(t);
             }
         }
         for f in i.fns() {
             // no ambient fn exists: a foreign fn rides only its use edge
-            if f.owner().is_none() && offered(f.name(), false) {
+            if f.owner().is_none() && offered(f.ident(), false) {
                 out.fns.push(f);
             }
         }

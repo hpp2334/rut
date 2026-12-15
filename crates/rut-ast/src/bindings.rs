@@ -26,8 +26,8 @@ use crate::lexer::token::Tok;
 use rut_ir::IdentId;
 
 use crate::{
-    BlockNode, ElseBranch, ExprRef, FnNode, Handle, ItemRef, LetStmtNode, MethodRef, ParamRef,
-    StmtRef, TyRef, TyTupleNode,
+    BlockNode, ElseBranch, ExprRef, FnNode, Handle, ItemRef, LetStmtNode, MethodRef, Name,
+    ParamRef, StmtRef, TyRef, TyTupleNode,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,10 +52,9 @@ impl BindKind {
 /// one local binding — the row the pass records
 #[derive(Debug, Clone)]
 pub struct Binding {
-    pub name: IdentId,
-    /// byte span of the declaring identifier token — the definition
-    /// target
-    pub decl_ident_span: Span,
+    /// the declaring name — the id compares, the span (`name.span`) is
+    /// the declaring identifier token (the definition target)
+    pub name: Name,
     /// where the binding is visible: from the declaring ident to the
     /// end of its introducing block (fn/lambda body, loop, the whole
     /// loop statement for a for-c counter)
@@ -80,8 +79,8 @@ pub struct Binding {
 /// ident at-or-before `pos` among bindings whose scope contains `pos`
 pub fn resolve(bs: &[Binding], pos: u32, name: IdentId) -> Option<&Binding> {
     bs.iter()
-        .filter(|b| b.name == name && b.decl_ident_span.lo <= pos && contains(b.scope_span, pos))
-        .max_by_key(|b| b.decl_ident_span.lo)
+        .filter(|b| b.name.ident == name && b.name.span.lo <= pos && contains(b.scope_span, pos))
+        .max_by_key(|b| b.name.span.lo)
 }
 
 /// half-open span containment — the scopes' containment test
@@ -127,8 +126,7 @@ impl Cx<'_> {
     #[allow(clippy::too_many_arguments)] // a binding row IS this many fields
     fn push(
         &mut self,
-        name: IdentId,
-        decl: Span,
+        name: Name,
         scope: Span,
         kind: BindKind,
         is_const: bool,
@@ -138,7 +136,6 @@ impl Cx<'_> {
     ) {
         self.out.push(Binding {
             name,
-            decl_ident_span: decl,
             scope_span: scope,
             kind,
             is_const,
@@ -200,16 +197,7 @@ impl Cx<'_> {
             };
             let d = h.get(ast);
             let ty_span = d.ty.map(|t| t.span(ast));
-            self.push(
-                d.name.ident,
-                d.name.span,
-                scope,
-                BindKind::Param,
-                false,
-                ty_span,
-                None,
-                None,
-            );
+            self.push(d.name, scope, BindKind::Param, false, ty_span, None, None);
         }
     }
 
@@ -253,8 +241,7 @@ impl Cx<'_> {
                 };
                 for (i, decl) in names.iter().enumerate() {
                     self.push(
-                        decl.ident,
-                        decl.span,
+                        *decl,
                         Span::new(decl.span.lo, body_span.hi),
                         BindKind::IterVar,
                         d.is_const,
@@ -273,8 +260,7 @@ impl Cx<'_> {
                 // through an end-of-buffer truncation, `scope_of`)
                 let scope = self.scope_of(d.span);
                 self.push(
-                    d.var.ident,
-                    d.var.span,
+                    d.var,
                     Span::new(d.var.span.lo, scope.hi),
                     BindKind::IterVar,
                     false,
@@ -341,8 +327,7 @@ impl Cx<'_> {
         };
         for (i, decl) in names.iter().enumerate() {
             self.push(
-                decl.ident,
-                decl.span,
+                *decl,
                 Span::new(decl.span.lo, block.hi),
                 BindKind::Let,
                 d.is_const,

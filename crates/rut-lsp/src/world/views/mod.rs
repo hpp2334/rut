@@ -22,6 +22,8 @@ pub(crate) use use_view::UseView;
 
 use rut_ast::{Ast, DocData, Handle, ParamRef};
 
+use crate::doc::Document;
+
 /// the doc lines a decl node carries, as rendered lines — the parse's
 /// own graft (the Go-convention rules). Empty when nothing attaches.
 fn doc_lines(src: &str, d: &DocData) -> Vec<String> {
@@ -78,11 +80,12 @@ fn head_src(
 /// declared parameter names in order, `self` excluded — the AST's own
 /// data; the inlay hints' call-site parameter names price exact-arity
 /// matches against this
-fn param_names(ast: &Ast, params: &[ParamRef]) -> Vec<String> {
+fn param_names(doc: &Document, params: &[ParamRef]) -> Vec<String> {
+    let ast = doc.ast();
     params
         .iter()
         .filter_map(|p| match p {
-            ParamRef::Param(d) => Some(ast.name(d.get(ast).name.ident).to_string()),
+            ParamRef::Param(d) => Some(doc.text(d.get(ast).name.span).to_string()),
             _ => None, // `self` / `mut self`
         })
         .collect()

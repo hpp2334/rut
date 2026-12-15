@@ -89,7 +89,7 @@ fn linked(modules: &[(&str, &str)]) -> rut_driver::Compiled {
 fn iface_of(p: &rut_ir::program::Program, name: &str) -> Option<u32> {
     p.ifaces
         .iter()
-        .position(|t| p.name_of(t.name) == name)
+        .position(|t| t.name.text.as_ref() == name)
         .map(|i| i as u32)
 }
 
@@ -102,7 +102,7 @@ fn type_of(p: &rut_ir::program::Program, name: &str) -> Option<rut_ir::types::Ty
             .rows
             .iter()
             .enumerate()
-            .find(|(_, row)| p.interner.name(row.name) == name)
+            .find(|(_, row)| row.name.text.as_ref() == name)
             .map(move |(l, _)| rut_ir::types::TypeId::pack(s as u16, l as u32))
     })
 }
@@ -127,7 +127,7 @@ fn a_declared_pair_fills_without_a_crossing() {
             "one global Mark interface: {:?}",
             p.ifaces
                 .iter()
-                .map(|t| p.name_of(t.name))
+                .map(|t| t.name.text.as_ref())
                 .collect::<Vec<_>>()
         );
     };
@@ -155,7 +155,7 @@ fn a_generic_instantiations_declared_pair_fills() {
             "the applied interface: {:?}",
             p.ifaces
                 .iter()
-                .map(|t| p.name_of(t.name))
+                .map(|t| t.name.text.as_ref())
                 .collect::<Vec<_>>()
         );
     };
@@ -197,7 +197,7 @@ offer fn main() -> u32 {
             "the applied interface: {:?}",
             p.ifaces
                 .iter()
-                .map(|t| p.name_of(t.name))
+                .map(|t| t.name.text.as_ref())
                 .collect::<Vec<_>>()
         );
     };
@@ -226,7 +226,7 @@ fn a_cross_package_declared_pair_fills() {
             "the merged interface: {:?}",
             p.ifaces
                 .iter()
-                .map(|t| p.name_of(t.name))
+                .map(|t| t.name.text.as_ref())
                 .collect::<Vec<_>>()
         );
     };

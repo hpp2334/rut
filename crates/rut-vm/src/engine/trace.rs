@@ -4,7 +4,7 @@
 //!
 //! Capture is a RAW frame walk (no names, no source, no symbolication);
 //! the readers symbolicate LAZILY, per index, against the loaded program
-//! (the interner for names, the position table for line/col), degrading
+//! (the rows' own labels, the position table for line/col), degrading
 //! to `0`/pc-only text when stripped. The payload is a [`TraceBox`] — a
 //! host box behind `StackTrace`'s hidden slot; the engine's `core` rows
 //! are its only readers.
@@ -82,12 +82,11 @@ pub(crate) fn frame(t: &TraceBox, i: i32) -> Result<TraceFrame, Trap> {
 }
 
 /// The frame's function name — a host crossing resolves its registered
-/// row name (`host_id`); a rut frame its own.
+/// row name (`host`); a rut frame its own.
 pub(crate) fn name(vm: &Vm, t: &TraceBox, i: i32) -> Result<String, Trap> {
     let f = frame(t, i)?;
     let fc = &vm.prog.funcs[f.func as usize];
-    let id = fc.host_id.unwrap_or(fc.name);
-    Ok(vm.prog.interner.name(id).to_string())
+    Ok(fc.host.as_deref().unwrap_or(&fc.name).to_string())
 }
 
 /// The frame's call-site position: the position table is parallel to the
@@ -126,13 +125,12 @@ pub(crate) fn render(vm: &Vm, t: &TraceBox) -> String {
             out.push('\n');
         }
         let fc = &vm.prog.funcs[f.func as usize];
-        if let Some(hid) = fc.host_id {
+        if let Some(host) = &fc.host {
             // a host crossing: the registered row name, no rut position
-            let name = vm.prog.interner.name(hid);
-            out.push_str(&format!("at {name} (<host>)"));
+            out.push_str(&format!("at {host} (<host>)"));
             continue;
         }
-        let name = vm.prog.interner.name(fc.name);
+        let name = &fc.name;
         let (line, col) = frame_pos(vm, *f);
         if line == 0 && col == 0 {
             out.push_str(&format!(

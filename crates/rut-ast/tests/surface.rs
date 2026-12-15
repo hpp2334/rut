@@ -22,8 +22,8 @@ pub host fn string_slice(s: str, from: i32, to: i32) -> str;
 #[test]
 fn host_fn_parses() {
     let (doc, diags) = parse(FN_SURFACE);
-    let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
     let items = ast.root().items(ast);
     assert_eq!(items.len(), 2);
     // ONE NODE PER KIND: the crossing `host fn` row IS an FnNode —
@@ -34,7 +34,7 @@ fn host_fn_parses() {
     };
     let d = h.get(ast);
     assert_eq!(d.linkage(), Linkage::Host);
-    assert_eq!(ast.name(d.name.ident), "string_len");
+    assert_eq!(doc.text(d.name.span), "string_len");
     assert_eq!(d.params.len(), 1);
     assert!(
         d.body.is_none(),
@@ -52,8 +52,8 @@ fn surface_modifiers_are_spanned_nodes_and_the_span_starts_at_the_first() {
     // source order.
     let src = "pub host async fn fetch(u: str) -> bytes;\n";
     let (doc, diags) = parse(src);
-    let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
     let items = ast.root().items(ast);
 
     let ItemRef::Fn(ch) = items[0] else {
@@ -90,14 +90,14 @@ mod helper;
 pub host fn legacy_ping() -> bool;
 ";
     let (doc, diags) = parse(src);
-    let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
     let items = ast.root().items(ast);
     assert_eq!(items.len(), 3, "one item per line: {items:?}");
     let edge = |i: usize| match items[i] {
         ItemRef::ModDecl(h) => {
             let d = h.get(ast);
-            (d.vis(), ast.name(d.name.ident).to_string())
+            (d.vis(), doc.text(d.name.span).to_string())
         }
         k => panic!("expected a mod decl at {i}, got {k:?}"),
     };
@@ -113,7 +113,7 @@ pub host fn legacy_ping() -> bool;
         "`pub host fn` keeps its pub beside mod edges"
     );
     assert_eq!(d.linkage(), Linkage::Host);
-    assert_eq!(ast.name(d.name.ident), "legacy_ping");
+    assert_eq!(doc.text(d.name.span), "legacy_ping");
 }
 
 #[test]
@@ -122,8 +122,8 @@ fn the_modifier_chain_carries_the_linkage() {
     // spelled crossing row; `vis()` stays the SPELLED view — the row
     // keeps exactly the vis it spells
     let (doc, diags) = parse("host fn c() -> i32;\npub fn d() -> i32 { 0 }\n");
-    let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
     let items = ast.root().items(ast);
     let row = |i: usize| -> (Linkage, Vis) {
         let ItemRef::Fn(h) = items[i] else {
@@ -145,8 +145,8 @@ fn the_modifier_chain_carries_the_linkage() {
 
     // a source struct has no linkage word — Plain
     let (doc, diags) = parse("struct E { }\npub struct F { }\n");
-    let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
     let items = ast.root().items(ast);
     let ItemRef::Struct(h) = items[1] else {
         panic!("expected the struct, got {:?}", items[1]);
@@ -180,15 +180,15 @@ intrinsic primitive f64 {
 #[test]
 fn primitive_parses_as_a_top_level_item() {
     let (doc, diags) = parse(PRIMITIVES);
-    let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
     let items = ast.root().items(ast);
     assert_eq!(items.len(), 3);
     let ItemRef::Primitive(h) = items[0] else {
         panic!("expected a Primitive item, got {:?}", items[0]);
     };
     let d = h.get(ast);
-    assert_eq!(ast.name(d.name.ident), "str");
+    assert_eq!(doc.text(d.name.span), "str");
     assert_eq!(d.members.len(), 3, "the members ride the members list");
     assert_eq!(
         d.span.lo,
@@ -210,18 +210,18 @@ fn primitive_parses_as_a_top_level_item() {
     let ItemRef::Primitive(h2) = items[1] else {
         panic!("expected a Primitive item, got {:?}", items[1]);
     };
-    assert_eq!(ast.name(h2.get(ast).name.ident), "bytes");
+    assert_eq!(doc.text(h2.get(ast).name.span), "bytes");
     assert_eq!(h2.get(ast).members.len(), 2);
     let ItemRef::Primitive(h3) = items[2] else {
         panic!("expected a Primitive item, got {:?}", items[2]);
     };
     let f = h3.get(ast);
-    assert_eq!(ast.name(f.name.ident), "f64");
+    assert_eq!(doc.text(f.name.span), "f64");
     assert_eq!(f.members.len(), 3, "the float body parses like any other");
     let rut_ast::MethodRef::Method(mh) = f.members[0] else {
         panic!("expected a method, got {:?}", f.members[0]);
     };
-    assert_eq!(ast.name(mh.get(ast).name.ident), "sqrt");
+    assert_eq!(doc.text(mh.get(ast).name.span), "sqrt");
 }
 
 #[test]
@@ -229,8 +229,8 @@ fn a_zero_member_primitive_parses() {
     // an empty body stays legal grammar (bool/nil declare no members
     // in builtin)
     let (doc, diags) = parse("intrinsic primitive f64 { }\n");
-    let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
     let items = ast.root().items(ast);
     let ItemRef::Primitive(h) = items[0] else {
         panic!("expected a Primitive item, got {:?}", items[0]);
@@ -247,7 +247,12 @@ fn primitive_records_its_generics() {
     let ItemRef::Primitive(h) = items[0] else {
         panic!("expected a Primitive item, got {:?}", items[0]);
     };
-    let generics: Vec<&str> = h.get(ast).generics.iter().map(|&g| ast.name(g)).collect();
+    let generics: Vec<&str> = h
+        .get(ast)
+        .generics
+        .iter()
+        .map(|g| doc.text(g.span))
+        .collect();
     assert_eq!(generics, ["K", "V"], "the parameter list is recorded");
 }
 
@@ -345,8 +350,8 @@ pub intrinsic struct StackTrace {
 #[test]
 fn intrinsic_surface_parses_and_derives_linkage() {
     let (doc, diags) = parse(INTRINSIC_SURFACE);
-    let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
     let items = ast.root().items(ast);
     assert_eq!(items.len(), 3);
 
@@ -357,7 +362,7 @@ fn intrinsic_surface_parses_and_derives_linkage() {
     assert_eq!(f.linkage(), Linkage::Intrinsic);
     assert_eq!(f.vis(), Vis::Pub, "the spelled pub dial survives");
     assert!(f.body.is_none(), "an intrinsic fn carries no body");
-    assert_eq!(ast.name(f.name.ident), "panic");
+    assert_eq!(doc.text(f.name.span), "panic");
     assert!(
         f.modifiers
             .iter()
@@ -370,7 +375,7 @@ fn intrinsic_surface_parses_and_derives_linkage() {
         panic!("expected a Primitive item, got {:?}", items[1]);
     };
     let p = ph.get(ast);
-    assert_eq!(ast.name(p.name.ident), "str");
+    assert_eq!(doc.text(p.name.span), "str");
     assert_eq!(p.members.len(), 1);
     assert!(
         p.span
@@ -399,8 +404,8 @@ fn intrinsic_keeps_the_private_dial() {
     // the intrinsic linkage is not a visibility: the unannotated row
     // stays module-private
     let (doc, diags) = parse("intrinsic fn helper() -> nil;\n");
-    let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
     let ItemRef::Fn(h) = ast.root().items(ast)[0] else {
         panic!("expected a Fn item");
     };
@@ -555,16 +560,15 @@ fn intrinsic_fn_refuses_generics() {
 #[test]
 fn intrinsic_dump_carries_the_linkage() {
     let (doc, diags) = parse(INTRINSIC_SURFACE);
-    let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
-    let text = AstPrinter::text_of(ast, INTRINSIC_SURFACE);
+    let text = AstPrinter::text_of(&doc);
     assert!(text.contains("Fn panic"), "the fn node: {text}");
     assert!(
         text.contains("linkage: intrinsic"),
         "the fn/struct dump names the linkage: {text}"
     );
     assert!(text.contains("Primitive str"), "the primitive node: {text}");
-    let json = AstPrinter::json_of(ast);
+    let json = AstPrinter::json_of(&doc);
     assert!(
         json.contains("\"intrinsic\""),
         "the linkage on the wire: {json}"
@@ -578,14 +582,14 @@ fn bodiless_signatures_parse_clean() {
     // the plain `;` signature: the legal spelling in every file (the
     // checker gates the bodyless *plain* fn).
     let (doc, diags) = parse("pub fn freeze(v: bytes) -> bytes;\n");
-    let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
     let items = ast.root().items(ast);
     let ItemRef::Fn(fh) = items[0] else {
         panic!("expected the free fn, got {:?}", items[0]);
     };
     let f = fh.get(ast);
-    assert_eq!(ast.name(f.name.ident), "freeze");
+    assert_eq!(doc.text(f.name.span), "freeze");
     // the bodiless spelling carries NO body (`Option::None`)
     assert!(
         f.body.is_none(),
@@ -642,8 +646,8 @@ pub host fn tick() -> i32;
 #[test]
 fn host_async_fn_parses() {
     let (doc, diags) = parse(ASYNC_HOST_FN);
-    let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
     let items = ast.root().items(ast);
     assert_eq!(items.len(), 2);
     let ItemRef::Fn(h) = items[0] else {
@@ -652,7 +656,7 @@ fn host_async_fn_parses() {
     let d = h.get(ast);
     assert_eq!(d.linkage(), Linkage::Host);
     assert!(d.is_async(), "the async marker must land on the decl");
-    assert_eq!(ast.name(d.name.ident), "fetch");
+    assert_eq!(doc.text(d.name.span), "fetch");
     assert_eq!(d.params.len(), 1);
     assert!(d.ret.is_some());
     assert!(d.body.is_none(), "the crossing signature is bodiless");
@@ -779,7 +783,7 @@ fn std_surface_parses_clean() {
     let stacktrace = std::fs::read_to_string(root.join("builtin/src/stacktrace.rut")).unwrap();
     let (doc, diags) = parse(&stacktrace);
     assert!(diags.is_empty(), "stacktrace.rut parses clean: {diags:?}");
-    let printed = AstPrinter::text_of(doc.ast(), doc.text(doc.span()));
+    let printed = AstPrinter::text_of(&doc);
     assert!(printed.contains("MethodDecl capture"), "{printed}");
 
     let mut files = Vec::new();
@@ -842,19 +846,19 @@ pub host fn legacy() -> bool;
 
     // the file-form edge is the one spelling
     let (doc, diags) = parse("mod gone;\npub mod net;\n");
-    let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
     let items = ast.root().items(ast);
     assert_eq!(items.len(), 2);
     let ItemRef::ModDecl(nh) = items[0] else {
         panic!("expected a ModDecl, got {:?}", items[0]);
     };
     let gone = nh.get(ast);
-    assert_eq!(ast.name(gone.name.ident), "gone");
+    assert_eq!(doc.text(gone.name.span), "gone");
     assert_eq!(gone.vis(), Vis::Self_);
     let ItemRef::ModDecl(ph) = items[1] else {
         panic!("expected a ModDecl, got {:?}", items[1]);
     };
-    assert_eq!(ast.name(ph.get(ast).name.ident), "net");
+    assert_eq!(doc.text(ph.get(ast).name.span), "net");
     assert_eq!(ph.get(ast).vis(), Vis::Pub);
 }

@@ -77,10 +77,10 @@ impl Vm {
                 )
             })?;
         // an engine-backed thunk: a bodyless FuncCode whose
-        // `host_id` names the registered body — the sleep future's
+        // `host` names the registered body — the sleep future's
         // `Future::yield`. Run the host crossing; there is no frame to
         // enter (the same law `Op::Call` applies to host fns).
-        if self.prog.funcs[fid as usize].host_id.is_some() {
+        if self.prog.funcs[fid as usize].host.is_some() {
             self.call_host(fid, argv_off, argc, dst)?;
             self.top_rut_mut().pc = pc + 1;
             return Ok(false);

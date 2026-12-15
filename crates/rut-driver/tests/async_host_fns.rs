@@ -550,7 +550,6 @@ offer fn main() -> nil {
 }
 "#;
     let p = linked(src);
-    let name_of = |id: rut_ir::IdentId| p.interner.name(id).to_string();
     for full in [
         "fixture::probe__yield",
         "fixture::probe__take",
@@ -559,7 +558,7 @@ offer fn main() -> nil {
         let f = p
             .funcs
             .iter()
-            .find(|f| name_of(f.name) == full)
+            .find(|f| f.name.as_ref() == full)
             .unwrap_or_else(|| panic!("`{full}` exists in the linked program"));
         assert_eq!(
             f.params,
@@ -572,14 +571,14 @@ offer fn main() -> nil {
     let start = p
         .funcs
         .iter()
-        .find(|f| name_of(f.name) == "fixture::probe__start")
+        .find(|f| f.name.as_ref() == "fixture::probe__start")
         .expect("the start row exists");
     assert_eq!(start.params, vec![rut_ir::types::TY_STR]);
     assert_eq!(start.ret, rut_ir::types::TY_OPAQUE);
     let wrap = p
         .funcs
         .iter()
-        .find(|f| name_of(f.name) == "fixture::probe__yield.wrap")
+        .find(|f| f.name.as_ref() == "fixture::probe__yield.wrap")
         .expect("the sealing wrapper exists");
     assert_eq!(wrap.params.len(), 1, "the wrapper takes the frame alone");
 }

@@ -6,21 +6,24 @@ use crate::lir::*;
 impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn compile_free_fn_call(
         &mut self,
-        name: IdentId,
+        name: rut_ast::Name,
         generics: Vec<TyRef>,
         args: Vec<ExprRef>,
         expected: Option<TypeId>,
         sp: rut_ast::lexer::span::Span,
     ) -> TcResult<TypeId> {
+        let nid = name.ident;
         let Some(fnode) = self
             .ctx
             .fn_nodes
             .iter()
-            .find(|(n, _)| *n == name)
+            .find(|(n, _)| n.id == nid)
             .map(|(_, n)| *n)
         else {
-            self.ctx
-                .err(sp, format!("unknown function `{}`", self.ctx.name(name)));
+            self.ctx.err(
+                sp,
+                format!("unknown function `{}`", self.ctx.spelling(name)),
+            );
             return Err(());
         };
         let fd = fnode.get(self.ctx.ast).clone();
@@ -32,8 +35,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // The route rides BEFORE the async landing — an async host row
         // mints the host future family, never the ordinary weave.
         if fd.linkage() == rut_ast::Linkage::Host {
-            let ef = self.local_host_extern(name, fnode, sp)?;
-            return self.compile_extern_call(name, &ef, generics, args, expected, sp);
+            let ef = self.local_host_extern(nid, fnode, sp)?;
+            return self.compile_extern_call(nid, &ef, generics, args, expected, sp);
         }
         // the async landing: an async fn's call site mints
         // the frame — the call's value IS the frame cell (widening to
@@ -44,15 +47,26 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     .err(sp, "generic async fns are not woven in this build");
                 return Err(());
             }
-            return crate::lir::asyncfn::compile_async_call(self, name, &fd, &args, expected, sp);
+            return crate::lir::asyncfn::compile_async_call(
+                self, fd.name, &fd, &args, expected, sp,
+            );
         }
-        let (decl_generics, params, ret) = (fd.generics, fd.params, fd.ret);
+        // the checker's env keys by id; the tree's spans die at this
+        // boundary (Phase 7 carries the Name through)
+        let decl_generics: Vec<rut_ir::Name> =
+            fd.generics.iter().map(|g| self.ctx.ir_name(*g)).collect();
+        let bounds: Vec<(rut_ir::Name, TyRef)> = fd
+            .bounds
+            .iter()
+            .map(|(g, t)| (self.ctx.ir_name(*g), *t))
+            .collect();
+        let (params, ret) = (fd.params, fd.ret);
         if generics.len() > decl_generics.len() {
             self.ctx.err(
                 sp,
                 format!(
                     "`{}` takes {} type arguments, {} given",
-                    self.ctx.name(name),
+                    self.ctx.spelling(name),
                     decl_generics.len(),
                     generics.len()
                 ),
@@ -60,10 +74,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return Err(());
         }
         // substitution: explicit args first, then inference from arguments
-        let mut subst: Vec<(IdentId, TypeId)> = Vec::new();
+        let mut subst: Vec<(rut_ir::Name, TypeId)> = Vec::new();
         for (g, node) in decl_generics.iter().zip(generics.iter()) {
             let t = self.resolve_type_now(*node);
-            subst.push((*g, t));
+            subst.push((g.clone(), t));
         }
         // compile args under best-effort expected types; unify generics.
         // The callee's param ANNOTATIONS resolve in the CALLEE's module
@@ -139,8 +153,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     sp,
                     format!(
                         "cannot infer generic parameter `{}` — annotate the call: `{}<..>(..)`",
-                        self.ctx.name(*g),
-                        self.ctx.name(name)
+                        g.text,
+                        self.ctx.spelling(name)
                     ),
                 );
                 return Err(());
@@ -150,7 +164,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // The callee's bounds (and its final signature) resolve in the
         // CALLEE's module (phase 3) — the declaration's own scope.
         self.ctx.cur_mod = callee_mod.clone();
-        self.ctx.admit_bounds(&fd.bounds, &subst, sp);
+        self.ctx.admit_bounds(&bounds, &subst, sp);
         // final param types under the completed substitution
         let ptys: Vec<TypeId> = params
             .iter()
@@ -214,13 +228,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // no frame. Runs after all checks, so diagnostics stay put.
         // The inline compiles the CALLEE's body — under the callee's
         // module (phase 3); the restore lands after, either way out.
-        if self.try_inline_free_fn(name, fnode, &subst, &aregs, &ptys, ret_ty, sp) {
+        if self.try_inline_free_fn(nid, fnode, &subst, &aregs, &ptys, ret_ty, sp) {
             self.ctx.cur_mod = saved_mod;
             return Ok(ret_ty);
         }
         self.ctx.cur_mod = saved_mod;
         let inst = crate::check::Inst {
-            key: crate::check::FnKey::Free(name),
+            key: crate::check::FnKey::Free(self.ctx.ir_name(name)),
             subst,
             iface_origins,
         };
@@ -262,11 +276,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     ) -> TcResult<TypeId> {
         // the decl name may be a struct (generics substitute) or an
         // enum (concrete — the empty substitution)
-        let struct_subst: Vec<(IdentId, TypeId)> = match self.ctx.find_data(dname) {
+        let struct_subst: Vec<(rut_ir::Name, TypeId)> = match self.ctx.find_data(dname) {
             Some(d) => d
                 .generics
                 .iter()
-                .copied()
+                .cloned()
                 .zip(struct_args.iter().copied())
                 .collect(),
             None => vec![],

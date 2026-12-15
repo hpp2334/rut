@@ -11,6 +11,8 @@
 //! file against its store copy ([`mirror_ok`]): a missing or drifted
 //! copy drops the jump, never a wrong jump.
 
+use rut_ir::Interner;
+
 use crate::env;
 use crate::world::{File, Lane, Stamp};
 use rut_driver::{BUILTIN_FILES, BUILTIN_MIRROR, BUILTIN_PKG};
@@ -65,9 +67,17 @@ fn mod_path_of(rel: &str) -> Option<String> {
 /// one mounted tree file: its own store-path origin, the package name on
 /// the `module` stamp, the real `src_path` (the definition URI), and
 /// the file's module path.
-fn tree_file(lane: Lane, pkg: &str, rel: &str, src: &str, mod_path: Option<String>) -> File {
+fn tree_file(
+    names: &mut Interner,
+    lane: Lane,
+    pkg: &str,
+    rel: &str,
+    src: &str,
+    mod_path: Option<String>,
+) -> File {
     let path = store_path(BUILTIN_MIRROR, rel);
     File::from_src(
+        names,
         Stamp {
             lane,
             origin: path.clone(),
@@ -82,11 +92,20 @@ fn tree_file(lane: Lane, pkg: &str, rel: &str, src: &str, mod_path: Option<Strin
 /// the prelude's world files — the builtin tree's source files (root first,
 /// so `files[0]` stays the package root). The manifest rows are store
 /// files, not world files, and stay out of the index.
-pub fn index() -> Vec<File> {
+pub fn index(names: &mut Interner) -> Vec<File> {
     let mut core: Vec<File> = BUILTIN_FILES
         .iter()
         .filter(|(rel, _)| rel.ends_with(".rut"))
-        .map(|(rel, src)| tree_file(Lane::Prelude, BUILTIN_PKG, rel, src, mod_path_of(rel)))
+        .map(|(rel, src)| {
+            tree_file(
+                names,
+                Lane::Prelude,
+                BUILTIN_PKG,
+                rel,
+                src,
+                mod_path_of(rel),
+            )
+        })
         .collect();
     // the root module leads (`files[0]` is the package root by law)
     if let Some(root) = core

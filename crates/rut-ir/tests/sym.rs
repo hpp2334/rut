@@ -1,5 +1,4 @@
 use rut_ir::sym::*;
-
 /// Every `sym::` constant must address its documented text — the
 /// table and the constants may never drift apart.
 #[test]
@@ -58,24 +57,29 @@ fn well_known_consts_match_the_table() {
         ("__select2", SELECT2_RAW),
         ("__select_all", SELECT_ALL_RAW),
         ("__completer", COMPLETER_RAW),
+        // Phase 5 — structural family tags + the value-type row
+        ("Value", VALUE),
+        ("Tuple", TUPLE),
+        ("[interface]", IFACE_OBJ),
+        ("#frame", FRAME),
+        ("#ckpt", CKPT),
+        ("#cell", CELL),
+        ("fn", FN),
     ];
     for (text, id) in cases {
-        assert_eq!(rut_ir::sym::text(*id), Some(*text), "id {id:?}");
         let mut i = Interner::new();
-        assert_eq!(i.name(*id), *text);
         assert_eq!(i.lookup(text), Some(*id));
         assert_eq!(i.intern(text), *id, "intern must not re-assign");
     }
     // the table is the row source of truth: ids are wire vocabulary and
     // never move, while a row's Rust-side alias dies when no code reads
-    // it — so the table is at least as long as the case list (dead
-    // aliases go, rows stay), and every surviving const pinned its row
-    // above.
+    // it — so every case above answers through the FORWARD door: the
+    // well-known text looks up (and interns) to its pinned id on a
+    // fresh interner, the prefix boundary the whole session shares.
     let i = Interner::new();
-    assert!(
-        i.well_known_len() as usize >= cases.len(),
-        "table and cases disagree"
-    );
+    for (text, id) in cases {
+        assert_eq!(i.lookup(text), Some(*id), "table and cases disagree");
+    }
 }
 
 #[test]
@@ -86,11 +90,12 @@ fn interning_is_content_addressed_and_append_only() {
     let c = i.intern("other");
     assert_eq!(a, b);
     assert_ne!(a, c);
-    assert!(
-        a.0 >= i.well_known_len(),
-        "user names start after the table"
-    );
-    assert_eq!(i.name(a), "Point");
+    // user names start after the table: the first instance-local id
+    // sits above every well-known const's row (the forward door answers
+    // its own id, never a table entry)
+    assert_eq!(i.lookup("Point"), Some(a));
+    assert_eq!(i.intern("Point"), a);
+    assert!(a > COMPLETER_RAW, "user names start after the table");
 }
 
 #[test]

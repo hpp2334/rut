@@ -21,7 +21,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             FnKey::AsyncBlock(n) => ctx.cur_mod = ctx.mod_of(n.span(ctx.ast)).to_string(),
             FnKey::HostThunk(_) => {}
             FnKey::Free(name) => {
-                if let Some((_, node)) = ctx.fn_nodes.iter().find(|(n, _)| *n == *name) {
+                if let Some((_, node)) = ctx.fn_nodes.iter().find(|(n, _)| n.id == name.id) {
                     ctx.cur_mod = ctx.mod_of(node.span(ctx.ast)).to_string();
                 }
             }
@@ -31,12 +31,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let dn = ctx
                     .datas
                     .iter()
-                    .find(|(n, _)| *n == *data)
+                    .find(|(n, _)| *n == data.id)
                     .map(|(_, d)| d.node.span(ctx.ast))
                     .or_else(|| {
                         ctx.enums
                             .iter()
-                            .find(|(n, _)| *n == *data)
+                            .find(|(n, _)| *n == data.id)
                             .map(|(_, e)| e.node.span(ctx.ast))
                     });
                 if let Some(dn) = dn {
@@ -49,9 +49,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return Self::compile_lambda_fn(ctx, inst, fid, lambda_node);
         }
         // an engine-backed thunk: a bodyless FuncCode whose
-        // host_id names the embedder's registered body
-        if let FnKey::HostThunk(thunk_name) = inst.key {
-            return super::asyncfn::compile_host_thunk(ctx, fid, thunk_name);
+        // host names the embedder's registered body
+        if let FnKey::HostThunk(ref thunk_name) = inst.key {
+            return super::asyncfn::compile_host_thunk(ctx, fid, thunk_name.clone());
         }
         // an `async { }` block: the weave reads its mint plan (captures +
         // answer type) from ctx.async_block_sigs
@@ -65,7 +65,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let Some(fh) = ctx
                     .fn_nodes
                     .iter()
-                    .find(|(n, _)| n == name)
+                    .find(|(n, _)| n.id == name.id)
                     .map(|(_, n)| *n)
                 else {
                     return Ok(()); // unknown fn —already diagnosed
@@ -73,9 +73,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 (FoundDecl::Fn(fh), None, None, fh.span(ctx.ast))
             }
             FnKey::Method { data, name } => {
-                let found = if let Some((_, d)) = ctx.datas.iter().find(|(n, _)| n == data) {
+                let found = if let Some((_, d)) = ctx.datas.iter().find(|(n, _)| *n == data.id) {
                     let d = d.clone();
-                    let m = d.methods.iter().find(|(n, _)| n == name).map(|(_, n)| *n);
+                    let m = d
+                        .methods
+                        .iter()
+                        .find(|(n, _)| n.id == name.id)
+                        .map(|(_, n)| *n);
                     m.map(|m| {
                         // a generic struct's method is monomorphized per instantiation:
                         // `self_ty` is `Name<args>` from the Inst substitution, not the
@@ -89,14 +93,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 .map(|g| {
                                     inst.subst
                                         .iter()
-                                        .find(|(n, _)| n == g)
+                                        .find(|(n, _)| n.id == g.id)
                                         .map(|(_, t)| *t)
                                         .unwrap_or(TY_I32)
                                 })
                                 .collect();
-                            ctx.mk_data_inst(*data, args, m.span(ctx.ast))
+                            ctx.mk_data_inst(data.id, args, m.span(ctx.ast))
                         };
-                        (m, Some(self_ty), Some(*data))
+                        (m, Some(self_ty), Some(data.id))
                     })
                 } else {
                     None
@@ -154,14 +158,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     fc.code = vec![Op::Ret { val: None }];
                     return Ok(());
                 };
-                (f.params.clone(), f.ret, f.generics.clone(), b, f.name.ident)
+                (f.params.clone(), f.ret, f.generics.clone(), b, f.name)
             }
             FoundDecl::Method(mh) => {
                 let m = mh.get(ctx.ast);
                 let Some(b) = m.body else {
                     return Ok(()); // bodiless shouldn't be queued
                 };
-                (m.params.clone(), m.ret, m.generics.clone(), b, m.name.ident)
+                (m.params.clone(), m.ret, m.generics.clone(), b, m.name)
             }
         };
         // Type-union bounds in scope for THIS instantiation (native-fastpath
@@ -173,13 +177,23 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let mut union_bounds: std::collections::HashMap<IdentId, TyRef> =
             std::collections::HashMap::new();
         {
-            let bounds: Vec<(IdentId, TyRef)> = match found {
-                FoundDecl::Fn(fh) => fh.get(ctx.ast).bounds.clone(),
-                FoundDecl::Method(mh) => mh.get(ctx.ast).bounds.clone(),
+            let bounds: Vec<(rut_ir::Name, TyRef)> = match found {
+                FoundDecl::Fn(fh) => fh
+                    .get(ctx.ast)
+                    .bounds
+                    .iter()
+                    .map(|(g, t)| (ctx.ir_name(*g), *t))
+                    .collect(),
+                FoundDecl::Method(mh) => mh
+                    .get(ctx.ast)
+                    .bounds
+                    .iter()
+                    .map(|(g, t)| (ctx.ir_name(*g), *t))
+                    .collect(),
             };
             for (g, b) in bounds {
                 if ctx.bound_is_union(b) {
-                    union_bounds.insert(g, b);
+                    union_bounds.insert(g.id, b);
                 }
             }
         }
@@ -190,7 +204,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             if let Some(rs) = crequires {
                 for (g, b) in rs {
                     if ctx.bound_is_union(b) {
-                        union_bounds.insert(g, b);
+                        union_bounds.insert(g.id, b);
                     }
                 }
             }
@@ -202,15 +216,25 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let mut iface_bounds: std::collections::HashMap<IdentId, Vec<u32>> =
             std::collections::HashMap::new();
         {
-            let bounds: Vec<(IdentId, TyRef)> = match found {
-                FoundDecl::Fn(fh) => fh.get(ctx.ast).bounds.clone(),
-                FoundDecl::Method(mh) => mh.get(ctx.ast).bounds.clone(),
+            let bounds: Vec<(rut_ir::Name, TyRef)> = match found {
+                FoundDecl::Fn(fh) => fh
+                    .get(ctx.ast)
+                    .bounds
+                    .iter()
+                    .map(|(g, t)| (ctx.ir_name(*g), *t))
+                    .collect(),
+                FoundDecl::Method(mh) => mh
+                    .get(ctx.ast)
+                    .bounds
+                    .iter()
+                    .map(|(g, t)| (ctx.ir_name(*g), *t))
+                    .collect(),
             };
             for (g, b) in &bounds {
                 let members = ctx.resolve_bound_members(*b, &[]);
                 for m in &members {
                     if let crate::check::BoundMember::Trait(tid) = m {
-                        iface_bounds.entry(*g).or_default().push(*tid);
+                        iface_bounds.entry(g.id).or_default().push(*tid);
                     }
                 }
             }
@@ -223,7 +247,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     let members = ctx.resolve_bound_members(*b, &[]);
                     for m in &members {
                         if let crate::check::BoundMember::Trait(tid) = m {
-                            iface_bounds.entry(*g).or_default().push(*tid);
+                            iface_bounds.entry(g.id).or_default().push(*tid);
                         }
                     }
                 }
@@ -277,7 +301,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             p.span(c.ctx.ast),
                             format!(
                                 "parameter `{}` needs a type annotation here",
-                                c.ctx.name(ph.get(c.ctx.ast).name.ident)
+                                c.ctx.spelling(ph.get(c.ctx.ast).name)
                             ),
                         );
                         TY_I32
@@ -304,7 +328,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     // FOUND where the body spells `self`, so binding it
                     // unconditionally is safe
                     c.locals.push(Local {
-                        name: sym::SELF,
+                        name: rut_ir::Name::new(sym::SELF, "self"),
                         reg,
                         ty: param_tys[i],
                         is_const: false,
@@ -316,7 +340,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 ParamRef::Param(ph) => {
                     let (name, ty_node) = {
                         let n = ph.get(c.ctx.ast);
-                        (n.name.ident, n.ty)
+                        (c.ctx.ir_name(n.name), n.ty)
                     };
                     let reg = c.new_reg(param_tys[i]);
                     // trait-typed parameters: the Inst carries this call's
@@ -336,7 +360,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     // records that generic — method calls on it gate on
                     // every member of the bound
                     if let Some(tn) = ty_node {
-                        c.note_union_binding(name, Some(tn));
+                        c.note_union_binding(name.id, Some(tn));
                     }
                     c.locals.push(Local {
                         name,
@@ -392,7 +416,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 sp,
                 format!(
                     "missing return: `{}` is `-> {}` but a path reaches the end of the body",
-                    c.ctx.name(fn_name),
+                    c.ctx.spelling(fn_name),
                     c.ctx.type_name(ret_ty)
                 ),
             );
@@ -406,7 +430,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let Pools { argv, labels, .. } = pools;
         let regs = c.regs;
         let fc = rut_ir::program::FuncCode {
-            name: fn_name,
+            name: c.ctx.spelling(fn_name).into(),
             params: param_tys,
             ret: ret_ty,
             n_captures: 0,
@@ -419,7 +443,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // source is in hand — the compiler's span table stays
             // byte-offset-only
             pos: vec![],
-            host_id: None,
+            host: None,
         };
         let f = &mut c.ctx.funcs[fid as usize];
         *f = fc;
@@ -516,7 +540,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // bind params then captures
         for (i, p) in params.iter().enumerate() {
             if let ParamRef::Param(ph) = *p {
-                let name = ph.get(c.ctx.ast).name.ident;
+                let name = c.ctx.ir_name(ph.get(c.ctx.ast).name);
                 let reg = c.new_reg(param_tys[i]);
                 c.locals.push(Local {
                     name,
@@ -543,7 +567,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // route through one slot (stay-linked for the binding's scope)
             let reg = c.new_reg(by_cell.unwrap_or(*t));
             c.locals.push(Local {
-                name: *n,
+                name: n.clone(),
                 reg,
                 ty: *t,
                 is_const: *m,
@@ -606,7 +630,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let Pools { argv, labels, .. } = pools;
         let regs = c.regs;
         let fc = rut_ir::program::FuncCode {
-            name: c.ctx.intern(&format!("lambda@{}", lambda_node.index())),
+            name: format!("lambda@{}", lambda_node.index()).into(),
             params: param_tys,
             ret: ret_ty,
             n_captures: n_caps,
@@ -619,7 +643,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // source is in hand — the compiler's span table stays
             // byte-offset-only
             pos: vec![],
-            host_id: None,
+            host: None,
         };
         let f = &mut c.ctx.funcs[fid as usize];
         *f = fc;

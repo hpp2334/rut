@@ -267,7 +267,7 @@ fn an_ident_led_follower_after_a_trailing_dot_is_the_rung_named_at_the_dot() {
         panic!("the member call expected: {follow:?}")
     };
     let member = call.get(ast).member.expect("the follower kept its member");
-    assert_eq!(ast.name(member.ident), "info");
+    assert_eq!(doc.text(member.span), "info");
 }
 
 #[test]
@@ -296,7 +296,7 @@ fn a_same_line_member_parses_exactly_as_before_the_law() {
     let ExprRef::Field(field) = a.get(ast).init else {
         panic!("field access expected: {:?}", a.get(ast).init)
     };
-    assert_eq!(ast.name(field.get(ast).name.ident), "field");
+    assert_eq!(doc.text(field.get(ast).name.span), "field");
     let StmtRef::Let(b) = &stmts[1] else {
         panic!("let expected")
     };
@@ -305,7 +305,7 @@ fn a_same_line_member_parses_exactly_as_before_the_law() {
     };
     let d = call.get(ast);
     let member = d.member.expect("the chained member parses");
-    assert_eq!(ast.name(member.ident), "method");
+    assert_eq!(doc.text(member.span), "method");
     assert!(d.rparen.is_some(), "the call closed");
     assert!(!ast.is_incomplete(call.any()));
 }
@@ -333,7 +333,38 @@ fn the_tuple_index_rides_the_same_line_predicate() {
     let ExprRef::Field(field) = l.get(ast).init else {
         panic!("tuple index expected: {:?}", l.get(ast).init)
     };
-    assert_eq!(ast.name(field.get(ast).name.ident), "0");
+    assert_eq!(doc.text(field.get(ast).name.span), "0");
+
+    // the index NAME is the TOKEN's own slice (verbatim): the member
+    // records the int token's span, so the printer/formatter render
+    // the written digits — `007` stays `007` where the interner used
+    // to re-render the decoded integer as `7`
+    let (doc, diags) =
+        parse("fn f(t: (i32, i32)) -> i32 {\n    let a = t.007;\n    return a;\n}\n");
+    assert!(diags.is_empty(), "{diags:?}");
+    let ast = doc.ast();
+    let ExprRef::Field(field) = (match &ast
+        .root()
+        .items(ast)
+        .first()
+        .and_then(|i| match *i {
+            ItemRef::Fn(h) => h.get(ast).body,
+            _ => None,
+        })
+        .expect("the body parsed")
+        .get(ast)
+        .stmts[0]
+    {
+        StmtRef::Let(l) => l.get(ast).init,
+        other => panic!("tuple index expected: {other:?}"),
+    }) else {
+        panic!("tuple index expected")
+    };
+    assert_eq!(
+        doc.text(field.get(ast).name.span),
+        "007",
+        "the member renders its TOKEN slice, verbatim"
+    );
 
     // … and a later-line index is the same mid-typing shape: the rung,
     // the index never swallowed, the diag at the dot
@@ -416,7 +447,7 @@ fn a_member_call_keeps_its_member_when_only_the_args_fail() {
                 };
                 let d = m.get(ast);
                 let member = d.member.expect("the member parsed");
-                assert_eq!(ast.name(member.ident), "m");
+                assert_eq!(doc.text(member.span), "m");
                 assert_eq!(doc.text(member.span), "m");
                 assert!(d.rparen.is_none());
                 assert!(ast.is_incomplete(m.any()));
@@ -439,7 +470,7 @@ fn an_unclosed_use_group_is_a_partial_use_node() {
         panic!("partial use expected, items: {items:?}")
     };
     let d = u.get(ast);
-    assert_eq!(ast.name(d.path[0].ident), "p");
+    assert_eq!(doc.text(d.path[0].span), "p");
     assert!(d.names.is_empty());
     assert!(d.group.is_none());
     assert!(ast.is_incomplete(u.any()));

@@ -46,10 +46,11 @@ impl<'a> FileScope<'a> {
 
 // ---- the file scope — the one resolver the flat doors re-spell ----
 
-/// THE file-scope resolver — what the QUERIED file binds by `name`,
-/// walked in the compiler's layer order: the file's own decls, then
-/// the name its use edges bind, then the ambient primitive rows (the
-/// checker's wildcard-site split). A name
+/// THE file-scope resolver — what the QUERIED file binds by `id`
+/// (the name's interner id: the world's one table gives every file's
+/// spelling the same id), walked in the compiler's layer order: the
+/// file's own decls, then the name its use edges bind, then the
+/// ambient primitive rows (the checker's wildcard-site split). A name
 /// the file never binds answers an EMPTY scope — never a foreign
 /// decl: sibling modules may share a name legally (the one-name
 /// law's Act 1), and the old flat sweep answered for all of them.
@@ -62,19 +63,19 @@ impl<'a> FileScope<'a> {
 /// the compiler refuses — the single-answer scope is EMPTY here
 /// (never a pick between the bindings); the hover lists the
 /// candidates through [`ambiguous_scope`].
-pub(crate) fn file_scope<'a>(w: &'a World, file: FileId, name: &str) -> FileScope<'a> {
+pub(crate) fn file_scope<'a>(w: &'a World, file: FileId, id: rut_ast::IdentId) -> FileScope<'a> {
     let mut out = FileScope::default();
-    let bindings = name_bindings(w, file, name);
+    let bindings = name_bindings(w, file, id);
     if bindings.refused() {
         return out;
     }
-    out.extend(own_scope_of(w.file(file), name));
-    bindings.layer2(w, file, name, &mut out);
-    ambient_layers(w, file, name, &mut out);
+    out.extend(own_scope_of(w.file(file), id));
+    bindings.layer2(w, file, id, &mut out);
+    ambient_layers(w, file, id, &mut out);
     out
 }
 
-/// the type named `name` — the QUERIED file's view: the file's own
+/// the type named `id` — the QUERIED file's view: the file's own
 /// decl, the use-bound decl, or the ambient prelude row (the
 /// mounted-over-embed preference survives INSIDE the ambient
 /// layer — the mounted carrier over the embedded prelude, the
@@ -82,16 +83,20 @@ pub(crate) fn file_scope<'a>(w: &'a World, file: FileId, name: &str) -> FileScop
 /// file never binds answers `None` — never a foreign decl
 /// (sibling modules may share a name; the old flat sweep answered
 /// for all of them).
-pub(crate) fn type_decl<'a>(w: &'a World, file: FileId, name: &str) -> Option<TyView<'a>> {
-    file_scope(w, file, name).types.into_iter().next()
+pub(crate) fn type_decl<'a>(
+    w: &'a World,
+    file: FileId,
+    id: rut_ast::IdentId,
+) -> Option<TyView<'a>> {
+    file_scope(w, file, id).types.into_iter().next()
 }
 
-/// the fns named `name` in the queried file's view — 0/1/many, the
+/// the fns named `id` in the queried file's view — 0/1/many, the
 /// honesty rule typed (the file scope's own fns + its use-bound +
 /// ambient rows; a consumer that wants free fns only filters on
 /// `owner()`)
-pub(crate) fn functions<'a>(w: &'a World, file: FileId, name: &str) -> Vec<FnView<'a>> {
-    file_scope(w, file, name).fns
+pub(crate) fn functions<'a>(w: &'a World, file: FileId, id: rut_ast::IdentId) -> Vec<FnView<'a>> {
+    file_scope(w, file, id).fns
 }
 
 /// a module const's type — the WRITTEN annotation when the decl carries
@@ -120,9 +125,9 @@ pub(crate) fn module_const_ty(w: &World, file: FileId, l: &ConstView<'_>) -> Opt
 pub(crate) fn ambiguous_scope<'a>(
     w: &'a World,
     file: FileId,
-    name: &str,
+    id: rut_ast::IdentId,
 ) -> Option<Vec<Candidate<'a>>> {
-    let bindings = name_bindings(w, file, name);
+    let bindings = name_bindings(w, file, id);
     if !bindings.refused() {
         return None;
     }
@@ -141,7 +146,7 @@ pub(crate) fn ambiguous_scope<'a>(
     }
     for u in &bindings.leaves {
         let mut rows = FileScope::default();
-        leaf_scope(w, file, u, name, &mut rows);
+        leaf_scope(w, file, u, id, &mut rows);
         if rows.is_empty() {
             // the leaf binds nothing of its own (a miss, a
             // visibility gate) — the spelling itself is the
@@ -157,14 +162,14 @@ pub(crate) fn ambiguous_scope<'a>(
 /// ONE name's bindings in the queried file — the analysis every
 /// scope door reads ([`NameBindings`]): the own module-scope decls
 /// and the explicit use leaves
-fn name_bindings<'a>(w: &'a World, file: FileId, name: &str) -> NameBindings<'a> {
+fn name_bindings<'a>(w: &'a World, file: FileId, id: rut_ast::IdentId) -> NameBindings<'a> {
     NameBindings {
-        own: own_binders(w.file(file), name),
+        own: own_binders(w.file(file), id),
         leaves: w
             .file(file)
             .uses()
             .into_iter()
-            .filter(|u| u.name() == name)
+            .filter(|u| u.ident() == id)
             .collect(),
     }
 }
@@ -177,26 +182,26 @@ fn name_bindings<'a>(w: &'a World, file: FileId, name: &str) -> NameBindings<'a>
 /// nothing).
 pub(crate) fn use_bound_scope<'a>(w: &'a World, file: FileId) -> FileScope<'a> {
     let doc = w.file(file);
-    let mut names: Vec<&str> = doc.uses().iter().map(|u| u.name()).collect();
+    let mut names: Vec<rut_ast::IdentId> = doc.uses().iter().map(|u| u.ident()).collect();
     names.sort_unstable();
     names.dedup();
     let mut out = FileScope::default();
-    for name in names {
-        let bindings = name_bindings(w, file, name);
+    for id in names {
+        let bindings = name_bindings(w, file, id);
         if !bindings.refused() {
-            bindings.layer2(w, file, name, &mut out);
+            bindings.layer2(w, file, id, &mut out);
         }
     }
     out
 }
 
-/// the one-name law's refusal for `name` in the queried file — it
+/// the one-name law's refusal for `id` in the queried file — it
 /// binds the name twice by DISTINCT bindings
 /// ([`NameBindings::refused`]): the compiler refuses the file at
 /// the second spelling, so no lane PICKS an answer for it
 /// (definition jumps nowhere; the hover lists the candidates)
-pub(crate) fn one_name_refused(w: &World, file: FileId, name: &str) -> bool {
-    name_bindings(w, file, name).refused()
+pub(crate) fn one_name_refused(w: &World, file: FileId, id: rut_ast::IdentId) -> bool {
+    name_bindings(w, file, id).refused()
 }
 
 /// the head of a use path speaks for the doc's OWN package — the
@@ -232,45 +237,52 @@ fn own_module(w: &World, file: FileId, start: &str, interior: &[String]) -> Opti
 
 /// A `pub use` row's full path in `module` — the world's rows (the
 /// use's declared vis, its spelled path, and the imported name).
-/// `None` = the module has no re-export row for `name`.
+/// `None` = the module has no re-export row for `id`. The row is
+/// keyed by the leaf's interner id (the id compares across files);
+/// the path stays a spelled path (the mod-tree domain).
 fn reexport_row(
     w: &World,
     pkg: Option<&str>,
     prefer: FileId,
     module: &str,
-    name: &str,
+    id: rut_ast::IdentId,
 ) -> Option<Vec<String>> {
     let f = module_at(w, prefer, pkg, module)?;
     let u = w
         .file(f)
         .uses()
         .into_iter()
-        .find(|u| u.vis() != Vis::Self_ && u.name() == name)?;
+        .find(|u| u.vis() != Vis::Self_ && u.ident() == id)?;
     let mut path = u.path();
     path.push(u.name().to_string());
     Some(path)
 }
 
-/// The DECLARING module when `module` re-exports `name` — law 5's one
+/// The DECLARING module when `module` re-exports `id` — law 5's one
 /// walk (`rut_compiler::check::reexport_edge`), the world's rows carried
 /// in. `None` = no row (the name is the module's own business) or the
 /// edge cycles / leaves the package (cross-package edges are the
-/// surface's business, never a path chase).
+/// surface's business, never a path chase). The walk's law is
+/// string-keyed: the queried id SELECTS the seed spelling (the row's
+/// own leaf rendering — the same spelling the query matched by id)
+/// and every hop's row is looked up by the forward translation
+/// (text in, id out).
 pub(crate) fn reexport_declaring(
     w: &World,
     pkg: Option<&str>,
     prefer: FileId,
     module: &str,
-    name: &str,
+    id: rut_ast::IdentId,
 ) -> Option<String> {
-    reexport_row(w, pkg, prefer, module, name)?;
+    let row = reexport_row(w, pkg, prefer, module, id)?;
+    let seed = row.last().map(String::as_str).unwrap_or_default();
     let tree = crate::resolve::mods::mod_tree(w, pkg, prefer);
     match rut_compiler::check::reexport_edge(
         &tree,
         pkg.unwrap_or(""),
-        |m, n| reexport_row(w, pkg, prefer, m, n),
+        |m, n| reexport_row(w, pkg, prefer, m, w.names.lookup(n)?),
         module,
-        name,
+        seed,
     ) {
         rut_compiler::check::ReexportEdge::Declaring(d) if d != module => Some(d),
         _ => None,
@@ -298,7 +310,7 @@ fn row_crosses(w: &World, consumer: FileId, row_file: &File, vis: Vis) -> bool {
     }
 }
 
-/// The file a `pub use` row of one of `in_scope` targets for `name` —
+/// The file a `pub use` row of one of `in_scope` targets for `id` —
 /// the surface edge the compiler binds (law 3). The row's path resolves
 /// through the world: an own-package head walks the intra-package law,
 /// a foreign head is the dependency's `(package, module)` pair, and the
@@ -308,34 +320,34 @@ fn row_crosses(w: &World, consumer: FileId, row_file: &File, vis: Vis) -> bool {
 pub(crate) fn reexport_target_files(
     w: &World,
     prefer: FileId,
-    name: &str,
+    id: rut_ast::IdentId,
     in_scope: &[FileId],
 ) -> Vec<FileId> {
     fn resolve(
         w: &World,
         prefer: FileId,
         file: FileId,
-        name: &str,
-        seen: &mut Vec<(FileId, String)>,
+        id: rut_ast::IdentId,
+        seen: &mut Vec<(FileId, rut_ast::IdentId)>,
     ) -> Option<FileId> {
-        if seen.iter().any(|(f, n)| *f == file && n == name) {
+        if seen.iter().any(|(f, n)| *f == file && *n == id) {
             return None;
         }
-        seen.push((file, name.to_string()));
+        seen.push((file, id));
         let f = w.file(file);
         // the row's target is a declaration here — the walk's end
-        if f.ty(name).is_some()
-            || f.consts().into_iter().any(|l| l.name() == name)
+        if f.ty(id).is_some()
+            || f.consts().into_iter().any(|l| l.ident() == id)
             || f.fns()
                 .into_iter()
-                .any(|fv| fv.name() == name && fv.owner().is_none())
+                .any(|fv| fv.ident() == id && fv.owner().is_none())
         {
             return Some(file);
         }
         let u = f
             .uses()
             .into_iter()
-            .find(|u| u.name() == name && row_crosses(w, prefer, f, u.vis()))?;
+            .find(|u| u.ident() == id && row_crosses(w, prefer, f, u.vis()))?;
         let path = u.path();
         let (head, interior) = path.split_first()?;
         let pkg = f.stamp.module.as_deref();
@@ -350,12 +362,12 @@ pub(crate) fn reexport_target_files(
                 crate::resolve::mods::find_mod(w, Some(head), &module)
             }
         }?;
-        resolve(w, prefer, target, name, seen)
+        resolve(w, prefer, target, id, seen)
     }
     let mut out: Vec<FileId> = Vec::new();
     for &start in in_scope {
         let mut seen = Vec::new();
-        if let Some(t) = resolve(w, prefer, start, name, &mut seen) {
+        if let Some(t) = resolve(w, prefer, start, id, &mut seen) {
             if !out.contains(&t) {
                 out.push(t);
             }
@@ -367,9 +379,15 @@ pub(crate) fn reexport_target_files(
 /// The file a name's re-export edge lands on: `cur` when the name is a
 /// declaration there, the DECLARING module's file when it is one of
 /// `cur`'s re-export rows (the chain walked to its end).
-fn declaring_file(w: &World, pkg: Option<&str>, prefer: FileId, cur: FileId, name: &str) -> FileId {
+fn declaring_file(
+    w: &World,
+    pkg: Option<&str>,
+    prefer: FileId,
+    cur: FileId,
+    id: rut_ast::IdentId,
+) -> FileId {
     let module = crate::resolve::mods::mod_path_of(w.file(cur)).to_string();
-    reexport_declaring(w, pkg, prefer, &module, name)
+    reexport_declaring(w, pkg, prefer, &module, id)
         .and_then(|d| module_at(w, prefer, pkg, &d))
         .unwrap_or(cur)
 }
@@ -391,31 +409,31 @@ fn leaf_scope<'a>(
     w: &'a World,
     file: FileId,
     u: &UseView<'a>,
-    name: &str,
+    id: rut_ast::IdentId,
     out: &mut FileScope<'a>,
 ) {
     let path = u.path();
     let (head, interior) = (&path[0], &path[1..]);
     let Some(start) = own_use_head(w, file, head) else {
-        use_bound(w, file, u.pkg(), interior, name, out);
+        use_bound(w, file, u.pkg(), interior, id, out);
         return;
     };
     let Some(cur) = own_module(w, file, &start, interior) else {
         return;
     };
     let pkg = w.file(file).stamp.module.as_deref();
-    let cur = declaring_file(w, pkg, file, cur, name);
+    let cur = declaring_file(w, pkg, file, cur, id);
     let from = w.file(file).stamp.mod_path.as_deref().unwrap_or("");
     let def_mod = crate::resolve::mods::mod_path_of(w.file(cur));
-    let mut rows = decl_rows_visible(w.file(cur), name, |vis| {
+    let mut rows = decl_rows_visible(w.file(cur), id, |vis| {
         rut_compiler::check::vis_crosses(from, def_mod, vis)
     });
     // law 3's cross-package hand-off: the walked module's row names a
     // DEPENDENCY (the compiler hands the binding to that surface) — the
     // target's declaration is the answer, `pub` like any crossing leaf
     if rows.is_empty() {
-        for t in reexport_target_files(w, file, name, &[cur]) {
-            rows.extend(decl_rows_visible(w.file(t), name, |vis| vis == Vis::Pub));
+        for t in reexport_target_files(w, file, id, &[cur]) {
+            rows.extend(decl_rows_visible(w.file(t), id, |vis| vis == Vis::Pub));
         }
     }
     out.extend(rows);
@@ -438,7 +456,7 @@ fn use_bound<'a>(
     file: FileId,
     pkg: &str,
     interior: &[String],
-    name: &str,
+    id: rut_ast::IdentId,
     out: &mut FileScope<'a>,
 ) {
     let walked = if interior.is_empty() {
@@ -477,24 +495,24 @@ fn use_bound<'a>(
     // const` is the one import-gated crossing). Pub TYPES and
     // FNS still cross — their push is unchanged.
     let asking = w.file(file).stamp.module.as_deref();
-    for &id in &in_scope {
-        if id == file {
+    for &id0 in &in_scope {
+        if id0 == file {
             continue;
         }
-        let f = w.file(id);
+        let f = w.file(id0);
         // only `pub` names cross packages
-        if let Some(t) = f.ty(name).filter(|t| t.vis() == Vis::Pub) {
+        if let Some(t) = f.ty(id).filter(|t| t.vis() == Vis::Pub) {
             tys.push((f, t));
         }
         for l in f.consts() {
-            if l.name() == name && l.vis() == Vis::Pub && crate::resolve::pkg::same_pkg(asking, f) {
+            if l.ident() == id && l.vis() == Vis::Pub && crate::resolve::pkg::same_pkg(asking, f) {
                 consts.push((f, l));
             }
         }
         // the use leaves bind free fns — methods are reached
         // through a receiver, never named bare
         for fv in f.fns() {
-            if fv.name() == name && fv.owner().is_none() && fv.vis() == Vis::Pub {
+            if fv.ident() == id && fv.owner().is_none() && fv.vis() == Vis::Pub {
                 fns.push((f, fv));
             }
         }
@@ -506,13 +524,13 @@ fn use_bound<'a>(
     // (`use builtin::{ NAN }` — law 3/9); an ordinary package's module
     // const still stays silent (the module-const law).
     if tys.is_empty() && consts.is_empty() && fns.is_empty() {
-        for t in reexport_target_files(w, file, name, &in_scope) {
+        for t in reexport_target_files(w, file, id, &in_scope) {
             let f = w.file(t);
-            if let Some(ty) = f.ty(name).filter(|t| t.vis() == Vis::Pub) {
+            if let Some(ty) = f.ty(id).filter(|t| t.vis() == Vis::Pub) {
                 tys.push((f, ty));
             }
             for l in f.consts() {
-                if l.name() == name
+                if l.ident() == id
                     && l.vis() == Vis::Pub
                     && crate::resolve::pkg::same_pkg(asking, f)
                 {
@@ -520,7 +538,7 @@ fn use_bound<'a>(
                 }
             }
             for fv in f.fns() {
-                if fv.name() == name && fv.owner().is_none() && fv.vis() == Vis::Pub {
+                if fv.ident() == id && fv.owner().is_none() && fv.vis() == Vis::Pub {
                     fns.push((f, fv));
                 }
             }
@@ -541,15 +559,15 @@ fn use_bound<'a>(
 /// identity); the mounted carrier wins over the embedded tree — the
 /// mounted-over-embed preference, the fallback shape the old flat
 /// `type_decl` carried.
-fn ambient_layers<'a>(w: &'a World, file: FileId, name: &str, out: &mut FileScope<'a>) {
+fn ambient_layers<'a>(w: &'a World, file: FileId, id: rut_ast::IdentId, out: &mut FileScope<'a>) {
     let mut tys: Vec<(&File, TyView<'a>)> = Vec::new();
-    for id in w.chain(file) {
-        if id == file {
+    for id0 in w.chain(file) {
+        if id0 == file {
             continue;
         }
-        let f = w.file(id);
+        let f = w.file(id0);
         for t in f.types() {
-            if t.name() == name && t.ambient() {
+            if t.ident() == id && t.ambient() {
                 tys.push((f, t));
             }
         }
@@ -570,7 +588,11 @@ fn ambient_layers<'a>(w: &'a World, file: FileId, name: &str, out: &mut FileScop
 /// one-name law's refusal and the lane is silent (never a pick
 /// between the bindings). A spelled type token never rides this
 /// door — the spelling lanes answer through [`file_scope`].
-pub(crate) fn type_via_imports<'a>(w: &'a World, file: FileId, name: &str) -> Option<TyView<'a>> {
+pub(crate) fn type_via_imports<'a>(
+    w: &'a World,
+    file: FileId,
+    id: rut_ast::IdentId,
+) -> Option<TyView<'a>> {
     let doc = w.file(file);
     // the heads resolve to PACKAGES: a foreign head is its pkg, an
     // own-package head (a `mod` edge, the own-pkg name) is the
@@ -591,19 +613,19 @@ pub(crate) fn type_via_imports<'a>(w: &'a World, file: FileId, name: &str) -> Op
     // other: [`type_decl`]'s own lane answers a name the file binds
     // once, so it rides here exactly where the one-name law refused
     // the name there — and then it decides with the rest
-    if let Some(t) = doc.ty(name) {
+    if let Some(t) = doc.ty(id) {
         hits.push((doc, t));
     }
     for pkg in &pkgs {
-        for id in w
+        for id0 in w
             .chain(file)
-            .filter(|id| crate::resolve::pkg::matches_pkg(w.file(*id), pkg))
+            .filter(|id0| crate::resolve::pkg::matches_pkg(w.file(*id0), pkg))
         {
-            if id == file {
+            if id0 == file {
                 continue;
             }
-            let f = w.file(id);
-            if let Some(t) = f.ty(name) {
+            let f = w.file(id0);
+            if let Some(t) = f.ty(id) {
                 hits.push((f, t));
             }
         }
@@ -628,12 +650,12 @@ pub(crate) fn type_via_imports<'a>(w: &'a World, file: FileId, name: &str) -> Op
     // preference, never a pick: two same-named mounted types are two
     // declarations, and the lane answers NOTHING (the one-name law).
     let mut flat: Vec<(&File, TyView<'a>)> = Vec::new();
-    for id in w.chain(file) {
-        if id == file {
+    for id0 in w.chain(file) {
+        if id0 == file {
             continue;
         }
-        let f = w.file(id);
-        if let Some(t) = f.ty(name) {
+        let f = w.file(id0);
+        if let Some(t) = f.ty(id) {
             flat.push((f, t));
         }
     }
@@ -656,7 +678,7 @@ pub(crate) fn type_via_imports<'a>(w: &'a World, file: FileId, name: &str) -> Op
 ///   `mod` edge, an ancestor's edge, or the own-pkg name — any
 ///   declared edge walks (the intra-package rule);
 /// - the doc's own `mod NAME;` edge read off the DeclMap — the
-///   unstamped-doc shape ([`module_at`]'s unnamed-owner
+///   unstamped document's shape ([`module_at`]'s unnamed-owner
 ///   law);
 /// - a use-bound module leaf (`use calc::{ math }`) — the
 ///   cross-package `pub` walk ([`crate::resolve::mods::use_walk`]; a
@@ -671,6 +693,10 @@ pub(crate) fn type_via_imports<'a>(w: &'a World, file: FileId, name: &str) -> Op
 ///   nameable by position (`calc::ctop()` refuses — "unknown name
 ///   `calc::ctop`", tree dep and flat dep alike; the use is their
 ///   only door).
+///
+/// The segments are the tree's ids (the ids compare); every walk's
+/// text renders from the walk's own views and stamps (the mod-path
+/// domain).
 ///
 /// The TYPE ladder walks the own family ONLY
 /// ([`crate::resolve::mods::position_head`] — `resolve_qualified_ty`'s law: a
@@ -692,12 +718,12 @@ pub(crate) fn type_via_imports<'a>(w: &'a World, file: FileId, name: &str) -> Op
 pub(crate) fn qualified_scope<'a>(
     w: &'a World,
     file: FileId,
-    segs: &[String],
+    segs: &[rut_ast::IdentId],
     is_ty: bool,
 ) -> Option<FileScope<'a>> {
     let (head, rest) = segs.split_first()?;
     let (tail, middles) = rest.split_last()?;
-    let (mut cur, src) = module_head(w, file, head, is_ty)?;
+    let (mut cur, src) = module_head(w, file, *head, is_ty)?;
     // the dep-root source roots inside the dep's module tree — a
     // leaf directly behind the dep name is the dep root's own
     // member, which no position names
@@ -712,9 +738,9 @@ pub(crate) fn qualified_scope<'a>(
     // that edge, never a path chase
     if !cross {
         let pkg = w.file(file).stamp.module.as_deref();
-        cur = declaring_file(w, pkg, file, cur, tail);
+        cur = declaring_file(w, pkg, file, cur, *tail);
     }
-    let mut scope = decl_rows_visible(w.file(cur), tail, |_| true);
+    let mut scope = decl_rows_visible(w.file(cur), *tail, |_| true);
     // the leaf's fns are the module's own FREE fns — body methods
     // are type-scoped, never module rows (`fn_in`'s shape)
     scope.fns.retain(|f| f.owner().is_none());
@@ -754,11 +780,11 @@ pub(crate) fn qualified_scope<'a>(
 pub(crate) fn qualified_module(
     w: &World,
     file: FileId,
-    segs: &[String],
+    segs: &[rut_ast::IdentId],
     is_ty: bool,
 ) -> Option<FileId> {
     let (head, rest) = segs.split_first()?;
-    let (cur, src) = module_head(w, file, head, is_ty)?;
+    let (cur, src) = module_head(w, file, *head, is_ty)?;
     let (landed, _) = module_walk(w, file, cur, src, rest)?;
     Some(landed)
 }
@@ -766,12 +792,21 @@ pub(crate) fn qualified_module(
 /// the head's module file — the own family for both ladders, the
 /// cross-package heads for the value ladder only; the source
 /// marks the cross-package walks (everything beyond stays
-/// `pub`-gated) and the dep root (its own members are no leaf)
-fn module_head(w: &World, file: FileId, head: &str, is_ty: bool) -> Option<(FileId, HeadSrc)> {
+/// `pub`-gated) and the dep root (its own members are no leaf).
+/// `head` is the segment's interner id; every walk's text renders
+/// from its own views and stamps (the mod-path domain).
+fn module_head(
+    w: &World,
+    file: FileId,
+    head: rut_ast::IdentId,
+    is_ty: bool,
+) -> Option<(FileId, HeadSrc)> {
     let doc = w.file(file);
     // 1. the own lane — the machinery's own walk (own/ancestor
-    //    edges + the own-pkg head; the doc's stamp keys it)
-    if let Some(p) = crate::resolve::mods::position_head(w, file, head) {
+    //    edges + the own-pkg head; the doc's stamp keys it). The id
+    //    SELECTS the spelling: an own/ancestor edge's own rendering,
+    //    or the stamped pkg name looked up forward
+    if let Some(p) = crate::resolve::mods::position_head_id(w, file, head) {
         if let Some(f) = module_at(w, file, doc.stamp.module.as_deref(), &p) {
             return Some((f, HeadSrc::Own));
         }
@@ -779,8 +814,9 @@ fn module_head(w: &World, file: FileId, head: &str, is_ty: bool) -> Option<(File
     // 2. the doc's own mod edge off the DeclMap — the
     //    unstamped-doc shape (no doc context: the edge's own
     //    record walks, the unnamed-owner law finds the child)
-    if doc.mods().iter().any(|m| m.name() == head) {
-        let child = rut_compiler::check::child_path(crate::resolve::mods::mod_path_of(doc), head);
+    if let Some(m) = doc.mods().into_iter().find(|m| m.ident() == head) {
+        let child =
+            rut_compiler::check::child_path(crate::resolve::mods::mod_path_of(doc), m.name());
         if let Some(f) = module_at(w, file, doc.stamp.module.as_deref(), &child) {
             return Some((f, HeadSrc::Own));
         }
@@ -793,14 +829,14 @@ fn module_head(w: &World, file: FileId, head: &str, is_ty: bool) -> Option<(File
     }
     // 3. a use-bound module leaf — the cross-package pub walk
     for u in doc.uses() {
-        if u.name() != head {
+        if u.ident() != head {
             continue;
         }
         let pkg = u.pkg();
         // the walk starts at the pkg root — the edge's interior
         // (after the pkg head) rides ahead of the leaf
         let mut walk: Vec<String> = u.path().into_iter().skip(1).collect();
-        walk.push(head.to_string());
+        walk.push(u.name().to_string());
         if let Some(p) = crate::resolve::mods::use_walk(w, pkg, file, &walk) {
             if let Some(f) = module_at(w, file, Some(pkg), &p) {
                 return Some((f, HeadSrc::UseBound));
@@ -814,14 +850,25 @@ fn module_head(w: &World, file: FileId, head: &str, is_ty: bool) -> Option<(File
     //    URI derivation lands it). The mounted carrier wins over
     //    the embedded prelude (the mounted-over-embed law), and
     //    the dep must carry a module tree ("a flat dep — no
-    //    module path can root inside").
+    //    module path can root inside"). The stamp's pkg name is
+    //    looked up FORWARD (text in, id out) against the head id.
     let named = |f: &File| {
-        f.stamp.module.as_deref() == Some(head) && crate::resolve::mods::mod_path_of(f).is_empty()
+        f.stamp
+            .module
+            .as_deref()
+            .and_then(|m| w.names.lookup(m))
+            .is_some_and(|m| m == head)
+            && crate::resolve::mods::mod_path_of(f).is_empty()
     };
     let tree_carrying = |f: &File| {
         !f.mods().is_empty()
             || w.chain(file).any(|x| {
-                w.file(x).stamp.module.as_deref() == Some(head)
+                w.file(x)
+                    .stamp
+                    .module
+                    .as_deref()
+                    .and_then(|m| w.names.lookup(m))
+                    == Some(head)
                     && !crate::resolve::mods::mod_path_of(w.file(x)).is_empty()
             })
     };
@@ -842,7 +889,7 @@ fn module_walk(
     file: FileId,
     mut cur: FileId,
     src: HeadSrc,
-    segs: &[String],
+    segs: &[rut_ast::IdentId],
 ) -> Option<(FileId, HeadSrc)> {
     for seg in segs {
         if src != HeadSrc::Own {
@@ -851,26 +898,27 @@ fn module_walk(
                 .file(cur)
                 .mods()
                 .into_iter()
-                .find(|m| m.name() == seg)
+                .find(|m| m.ident() == *seg)
                 .is_some_and(|m| m.vis() == Vis::Pub);
             if !pub_edge {
                 return None;
             }
         }
-        cur = module_hop(w, file, cur, seg)?;
+        cur = module_hop(w, file, cur, *seg)?;
     }
     Some((cur, src))
 }
 
 /// one hop — the current module's declared edge `seg` (any vis —
 /// the intra rule; the cross gate runs at the call site) and the
-/// mounted file at the child's mod path
-fn module_hop(w: &World, file: FileId, cur: FileId, seg: &str) -> Option<FileId> {
-    if !w.file(cur).mods().iter().any(|m| m.name() == seg) {
-        return None;
-    }
-    let child =
-        rut_compiler::check::child_path(crate::resolve::mods::mod_path_of(w.file(cur)), seg);
+/// mounted file at the child's mod path. The hop's path text is
+/// the edge view's own rendering (its own span, its own document).
+fn module_hop(w: &World, file: FileId, cur: FileId, seg: rut_ast::IdentId) -> Option<FileId> {
+    let edge = w.file(cur).mods().into_iter().find(|m| m.ident() == seg)?;
+    let child = rut_compiler::check::child_path(
+        crate::resolve::mods::mod_path_of(w.file(cur)),
+        edge.name(),
+    );
     module_at(w, file, w.file(cur).stamp.module.as_deref(), &child)
 }
 
@@ -908,82 +956,82 @@ pub(crate) enum HeadSrc {
     DepRoot,
 }
 
-/// does the use-bound scope bind a row of `name` declared in `f`?
+/// does the use-bound scope bind a row of `id` declared in `f`?
 /// (The bare and type tiers' imported gate — one answer with
 /// [`file_scope`].)
-pub(crate) fn bound_has(bound: &FileScope<'_>, f: &File, name: &str) -> bool {
+pub(crate) fn bound_has(bound: &FileScope<'_>, f: &File, id: rut_ast::IdentId) -> bool {
     bound
         .types
         .iter()
-        .any(|t| std::ptr::eq(t.file, f) && t.name() == name)
+        .any(|t| std::ptr::eq(t.file, f) && t.ident() == id)
         || bound
             .fns
             .iter()
-            .any(|fv| std::ptr::eq(fv.file, f) && fv.name() == name)
+            .any(|fv| std::ptr::eq(fv.file, f) && fv.ident() == id)
         || bound
             .consts
             .iter()
-            .any(|l| std::ptr::eq(l.file, f) && l.name() == name)
+            .any(|l| std::ptr::eq(l.file, f) && l.ident() == id)
 }
 
 /// the OWN layer of one file's scope — the shared core both scope
-/// doors call: `f`'s DeclMap decls named `name`, source order.
+/// doors call: `f`'s DeclMap decls named `id`, source order.
 /// [`file_scope`] layers the use-bound + ambient rows on top
 /// (the BARE name's scope); the qualified leaf answers from this
 /// alone plus law 5's re-export walk (`decl_rows_visible` on the
 /// DECLARING module when the target re-exports the name).
-pub(crate) fn own_scope_of<'a>(f: &'a File, name: &str) -> FileScope<'a> {
+pub(crate) fn own_scope_of<'a>(f: &'a File, id: rut_ast::IdentId) -> FileScope<'a> {
     let mut out = FileScope::default();
-    if let Some(t) = f.ty(name) {
+    if let Some(t) = f.ty(id) {
         out.types.push(t);
     }
     out.consts
-        .extend(f.consts().into_iter().filter(|l| l.name() == name));
+        .extend(f.consts().into_iter().filter(|l| l.ident() == id));
     out.fns
-        .extend(f.fns().into_iter().filter(|fv| fv.name() == name));
+        .extend(f.fns().into_iter().filter(|fv| fv.ident() == id));
     out
 }
 
-/// one file's OWN module-scope binders of `name` — every one, the
+/// one file's OWN module-scope binders of `id` — every one, the
 /// one-name registry's kinds: each type decl, each module const, each
 /// FREE fn (body methods are type-scoped and never meet the law), each
 /// `mod` edge
-fn own_binders<'a>(f: &'a File, name: &str) -> OwnBinders<'a> {
+fn own_binders<'a>(f: &'a File, id: rut_ast::IdentId) -> OwnBinders<'a> {
     OwnBinders {
-        types: f.types().into_iter().filter(|t| t.name() == name).collect(),
-        consts: f
-            .consts()
-            .into_iter()
-            .filter(|l| l.name() == name)
-            .collect(),
+        types: f.types().into_iter().filter(|t| t.ident() == id).collect(),
+        consts: f.consts().into_iter().filter(|l| l.ident() == id).collect(),
         fns: f
             .fns()
             .into_iter()
-            .filter(|fv| fv.name() == name && fv.owner().is_none())
+            .filter(|fv| fv.ident() == id && fv.owner().is_none())
             .collect(),
-        mods: f.mods().into_iter().filter(|m| m.name() == name).collect(),
+        mods: f.mods().into_iter().filter(|m| m.ident() == id).collect(),
     }
 }
 
-/// one file's DECLARATION rows of `name` — its own type / module const
+/// one file's DECLARATION rows of `id` — its own type / module const
 /// / FREE fn (body methods are type-scoped, never module rows), each
 /// passing `gate`: the leaf shape the compiler's use binding and its
 /// qualified leaf both read (`fn_in`/`const_in`/the data tables of the
 /// TARGET module)
-fn decl_rows_visible<'a>(f: &'a File, name: &str, gate: impl Fn(Vis) -> bool) -> FileScope<'a> {
+fn decl_rows_visible<'a>(
+    f: &'a File,
+    id: rut_ast::IdentId,
+    gate: impl Fn(Vis) -> bool,
+) -> FileScope<'a> {
     let mut out = FileScope::default();
-    if let Some(t) = f.ty(name).filter(|t| gate(t.vis())) {
+    if let Some(t) = f.ty(id).filter(|t| gate(t.vis())) {
         out.types.push(t);
     }
     out.consts.extend(
         f.consts()
             .into_iter()
-            .filter(|l| l.name() == name && gate(l.vis())),
+            .filter(|l| l.ident() == id && gate(l.vis())),
     );
     out.fns.extend(
         f.fns()
             .into_iter()
-            .filter(|fv| fv.name() == name && fv.owner().is_none() && gate(fv.vis())),
+            .filter(|fv| fv.ident() == id && fv.owner().is_none() && gate(fv.vis())),
     );
     out
 }
@@ -1016,12 +1064,12 @@ impl<'a> NameBindings<'a> {
 
     /// layer 2 — the ONE use binding's rows: the explicit leaf's
     /// resolve (an own decl shadows it — layer 1 already spoke)
-    fn layer2(&self, w: &'a World, file: FileId, name: &str, out: &mut FileScope<'a>) {
+    fn layer2(&self, w: &'a World, file: FileId, id: rut_ast::IdentId, out: &mut FileScope<'a>) {
         if !self.own.is_empty() {
             return;
         }
         if let Some(u) = self.leaves.first() {
-            leaf_scope(w, file, u, name, out);
+            leaf_scope(w, file, u, id, out);
         }
     }
 }

@@ -7,24 +7,24 @@
 use rut_ast::lexer::source::Edit;
 use rut_ast::lexer::span::Span;
 use rut_ast::lexer::token::Tok;
-use rut_ast::{AstPrinter, Doc, ItemRef};
+use rut_ast::{AstPrinter, Doc, Interner, ItemRef};
 
 fn doc(src: &str) -> Doc {
-    Doc::parse(src.to_string())
+    Doc::parse(src.to_string(), &mut Interner::new())
 }
 
 /// edit ≡ cold, the compact form: tokens, printed tree, flat panel
 fn assert_edit_cold(doc: &mut Doc, old: &str, new: &str) {
-    doc.edit(Edit::between(old, new));
-    let cold = Doc::parse(new.to_string());
+    doc.edit(Edit::between(old, new), &mut Interner::new());
+    let cold = Doc::parse(new.to_string(), &mut Interner::new());
     assert_eq!(
         doc.tokens_in(doc.span()),
         cold.tokens_in(cold.span()),
         "tokens ≡ cold lex: {old:?} -> {new:?}"
     );
     assert_eq!(
-        AstPrinter::json_of(doc.ast()),
-        AstPrinter::json_of(cold.ast()),
+        AstPrinter::json_of(doc),
+        AstPrinter::json_of(&cold),
         "tree ≡ cold parse: {old:?} -> {new:?}"
     );
     assert_eq!(
@@ -148,18 +148,18 @@ fn the_eof_whitespace_corner_moves_only_the_module_span() {
     let mut d = doc("let a = 1;\n");
     let old = d.text(d.span()).to_string();
     let new = format!("{old}   ");
-    d.edit(Edit::between(&old, &new));
+    d.edit(Edit::between(&old, &new), &mut Interner::new());
     let cold = doc(&new);
     assert_eq!(d.tokens_in(d.span()), cold.tokens_in(cold.span()));
     assert_eq!(
-        AstPrinter::json_of(d.ast()),
-        AstPrinter::json_of(cold.ast()),
+        AstPrinter::json_of(&d),
+        AstPrinter::json_of(&cold),
         "only the module span moved"
     );
     // a pure no-op edit is a pure no-op
-    let before = AstPrinter::json_of(d.ast());
-    d.edit(Edit::between(&new, &new));
-    assert_eq!(AstPrinter::json_of(d.ast()), before);
+    let before = AstPrinter::json_of(&d);
+    d.edit(Edit::between(&new, &new), &mut Interner::new());
+    assert_eq!(AstPrinter::json_of(&d), before);
 }
 
 #[test]
@@ -256,7 +256,7 @@ fn stale_handles_die_loudly_not_lie() {
     };
     // the edit deletes item b — its slot becomes a hole
     let old = d.text(d.span()).to_string();
-    d.edit(Edit::between(&old, "const a = 1;\n"));
+    d.edit(Edit::between(&old, "const a = 1;\n"), &mut Interner::new());
     let err = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| h.get(d.ast())));
     assert!(
         err.is_err(),
@@ -268,21 +268,21 @@ fn stale_handles_die_loudly_not_lie() {
 fn host_row_edits_reparse_cold_equal() {
     // a host-row document: the rows ride ordinary files — the edit
     // lane reparses them ≡ cold like any other item
-    let mut d = Doc::parse("pub host fn f(x: i64) -> i64;\n".to_string());
+    let mut d = Doc::parse(
+        "pub host fn f(x: i64) -> i64;\n".to_string(),
+        &mut Interner::new(),
+    );
     assert!(d.ast().is_clean(), "{:?}", d.ast().errors());
     let old = d.text(d.span()).to_string();
     let new = "pub host fn g(y: i64) -> i64;\n".to_string();
-    d.edit(Edit::between(&old, &new));
-    let cold = Doc::parse(new.clone());
+    d.edit(Edit::between(&old, &new), &mut Interner::new());
+    let cold = Doc::parse(new.clone(), &mut Interner::new());
     assert_eq!(
         d.ast().errors(),
         cold.ast().errors(),
         "same grammar, same verdicts"
     );
-    assert_eq!(
-        AstPrinter::json_of(d.ast()),
-        AstPrinter::json_of(cold.ast())
-    );
+    assert_eq!(AstPrinter::json_of(&d), AstPrinter::json_of(&cold));
 }
 
 // ── law 2's pins: a survivor is a clean, closed item ──
@@ -303,7 +303,7 @@ fn a_surviving_fn_body_ends_at_its_own_brace() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../benches/workloads/binary-trees/src/mod.rut");
     let src = std::fs::read_to_string(&path).expect("the binary-trees corpus file");
-    let mut d = Doc::parse(src.clone());
+    let mut d = Doc::parse(src.clone(), &mut Interner::new());
     let new = format!("{}{{{}", &src[..870], &src[876..]);
     assert_edit_cold(&mut d, &src, &new);
 }

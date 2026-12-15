@@ -6,7 +6,7 @@
 
 use rut_ast::lexer::span::Span;
 use rut_ast::{
-    Ast, ElseBranch, EnumNode, ExprRef, FieldDeclNode, FieldRef, FnNode, Handle, ItemRef,
+    Doc, ElseBranch, EnumNode, ExprRef, FieldDeclNode, FieldRef, FnNode, Handle, ItemRef,
     MethodDeclNode, MethodRef, ModDeclNode, ParamRef, PatRef, StmtRef, TyRef, UseNode,
 };
 
@@ -25,63 +25,62 @@ fn emit(name: &str, span: Span, ty: TokenType, out: &mut Vec<(Span, TokenType)>)
 
 /// The AST walk — a recursion over the slot tree from the root (the
 /// parser's nesting budgets keep the depth shallow). Only
-/// name-bearing nodes act; Error slots are skipped everywhere.
-pub(crate) fn classify_ast(ast: &Ast, out: &mut Vec<(Span, TokenType)>) {
+/// name-bearing nodes act; Error slots are skipped everywhere. The
+/// name texts are span reads on the pipeline's own src — the interner
+/// is never read backwards (the one-way interner law).
+pub(crate) fn classify_ast(doc: &Doc, out: &mut Vec<(Span, TokenType)>) {
+    let ast = doc.ast();
     for item in ast.root().items(ast) {
-        classify_item(ast, *item, out);
+        classify_item(doc, *item, out);
     }
 }
 
-fn classify_item(ast: &Ast, item: ItemRef, out: &mut Vec<(Span, TokenType)>) {
+fn classify_item(doc: &Doc, item: ItemRef, out: &mut Vec<(Span, TokenType)>) {
+    let ast = doc.ast();
     match item {
         ItemRef::Fn(h) => {
             let d = h.get(ast);
-            classify_fn(ast, d, out);
+            classify_fn(doc, d, out);
         }
         ItemRef::Alias(h) => {
             let d = h.get(ast);
-            emit(ast.name(d.name.ident), d.name.span, TokenType::Type, out);
-            classify_ty(ast, d.target, out);
+            emit(doc.text(d.name.span), d.name.span, TokenType::Type, out);
+            classify_ty(doc, d.target, out);
         }
         ItemRef::ModuleConst(h) => {
             let d = h.get(ast);
-            emit(
-                ast.name(d.name.ident),
-                d.name.span,
-                TokenType::Variable,
-                out,
-            );
+            emit(doc.text(d.name.span), d.name.span, TokenType::Variable, out);
             if let Some(t) = d.ty {
-                classify_ty(ast, t, out);
+                classify_ty(doc, t, out);
             }
-            classify_expr(ast, d.init, out);
+            classify_expr(doc, d.init, out);
         }
         ItemRef::Enum(h) => {
             let d = h.get(ast);
-            classify_enum(ast, d, out);
+            classify_enum(doc, d, out);
         }
         ItemRef::Struct(h) => {
             let d = h.get(ast);
-            emit(ast.name(d.name.ident), d.name.span, TokenType::Struct, out);
+            emit(doc.text(d.name.span), d.name.span, TokenType::Struct, out);
             for t in &d.impls {
-                classify_ty(ast, *t, out);
+                classify_ty(doc, *t, out);
             }
-            classify_members(ast, &d.fields, &d.methods, out);
+            classify_members(doc, &d.fields, &d.methods, out);
         }
         ItemRef::Interface(h) => {
             let d = h.get(ast);
             emit(
-                ast.name(d.name.ident),
+                doc.text(d.name.span),
                 d.name.span,
                 TokenType::Interface,
                 out,
             );
-            classify_methods(ast, &d.methods, out);
+            classify_methods(doc, &d.methods, out);
         }
         ItemRef::Primitive(h) => {
             let d = h.get(ast);
-            emit(ast.name(d.name.ident), d.name.span, TokenType::Struct, out);
-            classify_methods(ast, &d.members, out);
+            emit(doc.text(d.name.span), d.name.span, TokenType::Struct, out);
+            classify_methods(doc, &d.members, out);
         }
         // mod decls ARE namespaces — their names classify here (the
         // declared head reads like the `layout` in `layout::mk`, which
@@ -89,7 +88,7 @@ fn classify_item(ast: &Ast, item: ItemRef, out: &mut Vec<(Span, TokenType)>) {
         ItemRef::ModDecl(h) => {
             let d: &ModDeclNode = h.get(ast);
             emit(
-                ast.name(d.name.ident),
+                doc.text(d.name.span),
                 d.name.span,
                 TokenType::Namespace,
                 out,
@@ -97,7 +96,7 @@ fn classify_item(ast: &Ast, item: ItemRef, out: &mut Vec<(Span, TokenType)>) {
         }
         ItemRef::Use(h) => {
             let d: &UseNode = h.get(ast);
-            classify_use(ast, d, out);
+            classify_use(doc, d, out);
         }
         // the root module is walked from `classify_ast`; an Error slot
         // carries no names
@@ -105,36 +104,32 @@ fn classify_item(ast: &Ast, item: ItemRef, out: &mut Vec<(Span, TokenType)>) {
     }
 }
 
-fn classify_fn(ast: &Ast, d: &FnNode, out: &mut Vec<(Span, TokenType)>) {
-    emit(
-        ast.name(d.name.ident),
-        d.name.span,
-        TokenType::Function,
-        out,
-    );
+fn classify_fn(doc: &Doc, d: &FnNode, out: &mut Vec<(Span, TokenType)>) {
+    emit(doc.text(d.name.span), d.name.span, TokenType::Function, out);
     for (_, b) in &d.bounds {
-        classify_ty(ast, *b, out);
+        classify_ty(doc, *b, out);
     }
-    classify_params(ast, &d.params, out);
+    classify_params(doc, &d.params, out);
     if let Some(r) = d.ret {
-        classify_ty(ast, r, out);
+        classify_ty(doc, r, out);
     }
     if let Some(b) = d.body {
-        classify_block(ast, b, out);
+        classify_block(doc, b, out);
     }
 }
 
 /// `pub? enum Name { A, B }` — the enum's own name plus its members,
 /// each at its recorded span
-fn classify_enum(ast: &Ast, d: &EnumNode, out: &mut Vec<(Span, TokenType)>) {
-    emit(ast.name(d.name.ident), d.name.span, TokenType::Enum, out);
+fn classify_enum(doc: &Doc, d: &EnumNode, out: &mut Vec<(Span, TokenType)>) {
+    let ast = doc.ast();
+    emit(doc.text(d.name.span), d.name.span, TokenType::Enum, out);
     for m in &d.members {
         let rut_ast::MemberRef::Member(h) = m else {
             continue; // the recovery slot carries no name
         };
         let md = h.get(ast);
         emit(
-            ast.name(md.name.ident),
+            doc.text(md.name.span),
             md.name.span,
             TokenType::EnumMember,
             out,
@@ -146,9 +141,9 @@ fn classify_enum(ast: &Ast, d: &EnumNode, out: &mut Vec<(Span, TokenType)>) {
 /// resolution (M2): the path segments read as their heads (lowercase =
 /// a module → namespace, capitalized = a type), the imported names as
 /// the leaf members (capitalized = a type, lowercase = a function)
-fn classify_use(ast: &Ast, d: &UseNode, out: &mut Vec<(Span, TokenType)>) {
+fn classify_use(doc: &Doc, d: &UseNode, out: &mut Vec<(Span, TokenType)>) {
     for n in &d.path {
-        let s = ast.name(n.ident);
+        let s = doc.text(n.span);
         let ty = if is_cap(s) {
             TokenType::Type
         } else {
@@ -157,7 +152,7 @@ fn classify_use(ast: &Ast, d: &UseNode, out: &mut Vec<(Span, TokenType)>) {
         emit(s, n.span, ty, out);
     }
     for n in &d.names {
-        let s = ast.name(n.ident);
+        let s = doc.text(n.span);
         let ty = if is_cap(s) {
             TokenType::Type
         } else {
@@ -168,156 +163,152 @@ fn classify_use(ast: &Ast, d: &UseNode, out: &mut Vec<(Span, TokenType)>) {
 }
 
 fn classify_members(
-    ast: &Ast,
+    doc: &Doc,
     fields: &[FieldRef],
     methods: &[MethodRef],
     out: &mut Vec<(Span, TokenType)>,
 ) {
-    classify_fields(ast, fields, out);
-    classify_methods(ast, methods, out);
+    classify_fields(doc, fields, out);
+    classify_methods(doc, methods, out);
 }
 
-fn classify_fields(ast: &Ast, fields: &[FieldRef], out: &mut Vec<(Span, TokenType)>) {
+fn classify_fields(doc: &Doc, fields: &[FieldRef], out: &mut Vec<(Span, TokenType)>) {
+    let ast = doc.ast();
     for f in fields {
         let FieldRef::Field(h) = f else {
             continue; // the recovery slot carries no name
         };
         let d: &FieldDeclNode = h.get(ast);
-        emit(
-            ast.name(d.name.ident),
-            d.name.span,
-            TokenType::Property,
-            out,
-        );
-        classify_ty(ast, d.ty, out);
+        emit(doc.text(d.name.span), d.name.span, TokenType::Property, out);
+        classify_ty(doc, d.ty, out);
         if let Some(init) = d.init {
-            classify_expr(ast, init, out);
+            classify_expr(doc, init, out);
         }
     }
 }
 
-fn classify_methods(ast: &Ast, methods: &[MethodRef], out: &mut Vec<(Span, TokenType)>) {
+fn classify_methods(doc: &Doc, methods: &[MethodRef], out: &mut Vec<(Span, TokenType)>) {
+    let ast = doc.ast();
     for m in methods {
         let MethodRef::Method(h) = m else {
             continue;
         };
         let d: &MethodDeclNode = h.get(ast);
-        emit(ast.name(d.name.ident), d.name.span, TokenType::Method, out);
+        emit(doc.text(d.name.span), d.name.span, TokenType::Method, out);
         for (_, b) in &d.bounds {
-            classify_ty(ast, *b, out);
+            classify_ty(doc, *b, out);
         }
-        classify_params(ast, &d.params, out);
+        classify_params(doc, &d.params, out);
         if let Some(r) = d.ret {
-            classify_ty(ast, r, out);
+            classify_ty(doc, r, out);
         }
         if let Some(body) = d.body {
-            classify_block(ast, body, out);
+            classify_block(doc, body, out);
         }
     }
 }
 
 /// params of a fn/method/lambda — `self` is token-classified as a
 /// keyword everywhere it appears
-fn classify_params(ast: &Ast, params: &[ParamRef], out: &mut Vec<(Span, TokenType)>) {
+fn classify_params(doc: &Doc, params: &[ParamRef], out: &mut Vec<(Span, TokenType)>) {
+    let ast = doc.ast();
     for p in params {
         let ParamRef::Param(h) = p else {
             continue;
         };
         let d = h.get(ast);
         emit(
-            ast.name(d.name.ident),
+            doc.text(d.name.span),
             d.name.span,
             TokenType::Parameter,
             out,
         );
         if let Some(t) = d.ty {
-            classify_ty(ast, t, out);
+            classify_ty(doc, t, out);
         }
     }
 }
 
-fn classify_stmt(ast: &Ast, s: StmtRef, out: &mut Vec<(Span, TokenType)>) {
+fn classify_stmt(doc: &Doc, s: StmtRef, out: &mut Vec<(Span, TokenType)>) {
+    let ast = doc.ast();
     match s {
         StmtRef::Let(h) => {
             let d = h.get(ast);
-            emit(
-                ast.name(d.name.ident),
-                d.name.span,
-                TokenType::Variable,
-                out,
-            );
+            emit(doc.text(d.name.span), d.name.span, TokenType::Variable, out);
             if let Some(t) = d.ty {
-                classify_ty(ast, t, out);
+                classify_ty(doc, t, out);
             }
-            classify_expr(ast, d.init, out);
+            classify_expr(doc, d.init, out);
         }
         StmtRef::ForOf(h) => {
             let d = h.get(ast);
-            emit(ast.name(d.var.ident), d.var.span, TokenType::Variable, out);
-            classify_expr(ast, d.iter, out);
-            classify_block(ast, d.body, out);
+            emit(doc.text(d.var.span), d.var.span, TokenType::Variable, out);
+            classify_expr(doc, d.iter, out);
+            classify_block(doc, d.body, out);
         }
         StmtRef::ForC(h) => {
             let d = h.get(ast);
-            emit(ast.name(d.var.ident), d.var.span, TokenType::Variable, out);
-            classify_expr(ast, d.init, out);
-            classify_expr(ast, d.cond, out);
-            classify_expr(ast, d.update, out);
-            classify_block(ast, d.body, out);
+            emit(doc.text(d.var.span), d.var.span, TokenType::Variable, out);
+            classify_expr(doc, d.init, out);
+            classify_expr(doc, d.cond, out);
+            classify_expr(doc, d.update, out);
+            classify_block(doc, d.body, out);
         }
         StmtRef::If(h) => {
             let d = h.get(ast);
-            classify_expr(ast, d.cond, out);
-            classify_block(ast, d.then, out);
+            classify_expr(doc, d.cond, out);
+            classify_block(doc, d.then, out);
             match d.els {
-                Some(ElseBranch::If(h)) => classify_stmt(ast, StmtRef::If(h), out),
-                Some(ElseBranch::Block(b)) => classify_block(ast, b, out),
+                Some(ElseBranch::If(h)) => classify_stmt(doc, StmtRef::If(h), out),
+                Some(ElseBranch::Block(b)) => classify_block(doc, b, out),
                 None => {}
             }
         }
         StmtRef::While(h) => {
             let d = h.get(ast);
-            classify_expr(ast, d.cond, out);
-            classify_block(ast, d.body, out);
+            classify_expr(doc, d.cond, out);
+            classify_block(doc, d.body, out);
         }
         StmtRef::When(h) => {
             let d = h.get(ast);
-            classify_expr(ast, d.scrut, out);
+            classify_expr(doc, d.scrut, out);
             for a in &d.arms {
                 let arm = a.get(ast);
                 for p in &arm.pats {
-                    classify_pat(ast, *p, out);
+                    classify_pat(doc, *p, out);
                 }
-                classify_expr(ast, arm.body, out);
+                classify_expr(doc, arm.body, out);
             }
         }
         StmtRef::Return(h) => {
             if let Some(v) = h.get(ast).value {
-                classify_expr(ast, v, out);
+                classify_expr(doc, v, out);
             }
         }
-        StmtRef::Expr(e) => classify_expr(ast, e, out),
+        StmtRef::Expr(e) => classify_expr(doc, e, out),
         StmtRef::Break(_) | StmtRef::Continue(_) | StmtRef::Error(_) => {}
     }
 }
 
-fn classify_block(ast: &Ast, b: Handle<rut_ast::BlockNode>, out: &mut Vec<(Span, TokenType)>) {
+fn classify_block(doc: &Doc, b: Handle<rut_ast::BlockNode>, out: &mut Vec<(Span, TokenType)>) {
+    let ast = doc.ast();
     let d = b.get(ast);
     for s in &d.stmts {
-        classify_stmt(ast, *s, out);
+        classify_stmt(doc, *s, out);
     }
     if let Some(t) = d.tail {
-        classify_expr(ast, t, out);
+        classify_expr(doc, t, out);
     }
 }
 
-fn classify_ty(ast: &Ast, t: TyRef, out: &mut Vec<(Span, TokenType)>) {
+fn classify_ty(doc: &Doc, t: TyRef, out: &mut Vec<(Span, TokenType)>) {
+    let ast = doc.ast();
     match t {
         // path segments appear in source order; generic args are their
         // own type slots and classify themselves
         TyRef::Path(h) => {
             let d = h.get(ast);
-            classify_path_segs(ast, &d.segs, out, TypeRule::Type);
+            classify_path_segs(doc, &d.segs, out, TypeRule::Type);
         }
         // `Self` — the tree's own kind: the position classifies from
         // the node (the type spelling reads as a type everywhere)
@@ -325,20 +316,24 @@ fn classify_ty(ast: &Ast, t: TyRef, out: &mut Vec<(Span, TokenType)>) {
         TyRef::Fn(h) => {
             let d = h.get(ast);
             for p in &d.params {
-                classify_ty(ast, *p, out);
+                classify_ty(doc, *p, out);
             }
-            classify_ty(ast, d.ret, out);
+            // an omitted return is STRUCTURE (`None`) — no synthesized
+            // nil segment exists to classify
+            if let Some(r) = d.ret {
+                classify_ty(doc, r, out);
+            }
         }
-        TyRef::Opt(h) => classify_ty(ast, h.get(ast).inner, out),
-        TyRef::Array(h) => classify_ty(ast, h.get(ast).elem, out),
+        TyRef::Opt(h) => classify_ty(doc, h.get(ast).inner, out),
+        TyRef::Array(h) => classify_ty(doc, h.get(ast).elem, out),
         TyRef::Tuple(h) => {
             for e in &h.get(ast).elems {
-                classify_ty(ast, *e, out);
+                classify_ty(doc, *e, out);
             }
         }
         TyRef::Union(h) => {
             for e in &h.get(ast).elems {
-                classify_ty(ast, *e, out);
+                classify_ty(doc, *e, out);
             }
         }
         // the `typeof` word rides the token layer; the operand
@@ -347,20 +342,22 @@ fn classify_ty(ast: &Ast, t: TyRef, out: &mut Vec<(Span, TokenType)>) {
     }
 }
 
-fn classify_pat(ast: &Ast, p: PatRef, out: &mut Vec<(Span, TokenType)>) {
+fn classify_pat(doc: &Doc, p: PatRef, out: &mut Vec<(Span, TokenType)>) {
+    let ast = doc.ast();
     match p {
         // path segments in order — the last names the member, the rest the
         // type it rides on (`Color.Red`, `Option<T>.Some`)
         PatRef::Path(h) => {
             let d = h.get(ast);
-            classify_path_segs(ast, &d.segs, out, TypeRule::EnumLast);
+            classify_path_segs(doc, &d.segs, out, TypeRule::EnumLast);
         }
-        PatRef::Lit(h) => classify_expr(ast, h.get(ast).expr, out),
+        PatRef::Lit(h) => classify_expr(doc, h.get(ast).expr, out),
         PatRef::Wild(_) | PatRef::Else(_) | PatRef::Error(_) => {}
     }
 }
 
-fn classify_expr(ast: &Ast, e: ExprRef, out: &mut Vec<(Span, TokenType)>) {
+fn classify_expr(doc: &Doc, e: ExprRef, out: &mut Vec<(Span, TokenType)>) {
+    let ast = doc.ast();
     match e {
         // `self` — the receiver — and the `Self` type spelling: the
         // tree's own kinds, classified from the node (the AST pass
@@ -378,25 +375,20 @@ fn classify_expr(ast: &Ast, e: ExprRef, out: &mut Vec<(Span, TokenType)>) {
         ExprRef::Method(h) => {
             let d = h.get(ast);
             if let Some(n) = d.member {
-                emit(ast.name(n.ident), n.span, TokenType::Method, out);
+                emit(doc.text(n.span), n.span, TokenType::Method, out);
             }
-            classify_expr(ast, d.recv, out);
+            classify_expr(doc, d.recv, out);
             for a in &d.args {
-                classify_expr(ast, *a, out);
+                classify_expr(doc, *a, out);
             }
             for g in &d.generics {
-                classify_ty(ast, *g, out);
+                classify_ty(doc, *g, out);
             }
         }
         ExprRef::Field(h) => {
             let d = h.get(ast);
-            emit(
-                ast.name(d.name.ident),
-                d.name.span,
-                TokenType::Property,
-                out,
-            );
-            classify_expr(ast, d.recv, out);
+            emit(doc.text(d.name.span), d.name.span, TokenType::Property, out);
+            classify_expr(doc, d.recv, out);
         }
         // record entries: a data field label (`Point { x: 1 }`), or the
         // written key expression when the key is not a bare name
@@ -404,12 +396,12 @@ fn classify_expr(ast: &Ast, e: ExprRef, out: &mut Vec<(Span, TokenType)>) {
             let d = h.get(ast);
             for fi in &d.fields {
                 match fi.field {
-                    Some(f) => emit(ast.name(f.ident), f.span, TokenType::Property, out),
-                    None => classify_expr(ast, fi.key, out),
+                    Some(f) => emit(doc.text(f.span), f.span, TokenType::Property, out),
+                    None => classify_expr(doc, fi.key, out),
                 }
-                classify_expr(ast, fi.value, out);
+                classify_expr(doc, fi.value, out);
             }
-            classify_ty(ast, d.ty, out);
+            classify_ty(doc, d.ty, out);
         }
         // `::` value paths (`Color::Red`, `layout::mk`, `i32::abs`) —
         // the name-resolution law: interior segments are module/type
@@ -417,10 +409,10 @@ fn classify_expr(ast: &Ast, e: ExprRef, out: &mut Vec<(Span, TokenType)>) {
         // Field/Method instead, so a `::` path never colors a property
         ExprRef::Path(h) => {
             let d = h.get(ast);
-            classify_path_segs(ast, &d.segs, out, TypeRule::Value);
+            classify_path_segs(doc, &d.segs, out, TypeRule::Value);
             for seg in &d.segs {
                 for g in &seg.generics {
-                    classify_ty(ast, *g, out);
+                    classify_ty(doc, *g, out);
                 }
             }
         }
@@ -432,28 +424,28 @@ fn classify_expr(ast: &Ast, e: ExprRef, out: &mut Vec<(Span, TokenType)>) {
         // the equal-start tie (the flat-arena order this replaces)
         ExprRef::Call(h) => {
             let d = h.get(ast);
-            classify_expr(ast, d.callee, out);
+            classify_expr(doc, d.callee, out);
             for a in &d.args {
-                classify_expr(ast, *a, out);
+                classify_expr(doc, *a, out);
             }
             if let ExprRef::Path(ph) = d.callee {
                 let pd = ph.get(ast);
                 if pd.segs.len() == 1 {
-                    let name = ast.name(pd.segs[0].name.ident);
+                    let name = doc.text(pd.segs[0].name.span);
                     if !is_primitive_ty(name) {
                         emit(name, pd.segs[0].name.span, TokenType::Function, out);
                     }
                 }
             }
         }
-        ExprRef::Block(h) => classify_block(ast, h, out),
+        ExprRef::Block(h) => classify_block(doc, h, out),
         ExprRef::Lambda(h) => {
             let d = h.get(ast);
-            classify_params(ast, &d.params, out);
+            classify_params(doc, &d.params, out);
             if let Some(r) = d.ret {
-                classify_ty(ast, r, out);
+                classify_ty(doc, r, out);
             }
-            classify_expr(ast, d.body, out);
+            classify_expr(doc, d.body, out);
         }
         // f-string holes are real expression slots — they classify in
         // place (the hole's own recorded spans tile inside the literal)
@@ -461,56 +453,56 @@ fn classify_expr(ast: &Ast, e: ExprRef, out: &mut Vec<(Span, TokenType)>) {
             let d = h.get(ast);
             for part in &d.parts {
                 if let rut_ast::FPartAst::Hole(e) = part {
-                    classify_expr(ast, *e, out);
+                    classify_expr(doc, *e, out);
                 }
             }
         }
         ExprRef::Index(h) => {
             let d = h.get(ast);
-            classify_expr(ast, d.recv, out);
-            classify_expr(ast, d.idx, out);
+            classify_expr(doc, d.recv, out);
+            classify_expr(doc, d.idx, out);
         }
-        ExprRef::Unary(h) => classify_expr(ast, h.get(ast).expr, out),
+        ExprRef::Unary(h) => classify_expr(doc, h.get(ast).expr, out),
         ExprRef::Binary(h) => {
             let d = h.get(ast);
-            classify_expr(ast, d.lhs, out);
-            classify_expr(ast, d.rhs, out);
+            classify_expr(doc, d.lhs, out);
+            classify_expr(doc, d.rhs, out);
         }
         ExprRef::Assign(h) => {
             let d = h.get(ast);
-            classify_expr(ast, d.target, out);
-            classify_expr(ast, d.value, out);
+            classify_expr(doc, d.target, out);
+            classify_expr(doc, d.value, out);
         }
         ExprRef::Tuple(h) => {
             for e in &h.get(ast).elems {
-                classify_expr(ast, *e, out);
+                classify_expr(doc, *e, out);
             }
         }
         ExprRef::ArrayLit(h) => {
             for e in &h.get(ast).elems {
-                classify_expr(ast, *e, out);
+                classify_expr(doc, *e, out);
             }
         }
         ExprRef::ArrayRepeat(h) => {
             let d = h.get(ast);
-            classify_expr(ast, d.value, out);
-            classify_expr(ast, d.count, out);
+            classify_expr(doc, d.value, out);
+            classify_expr(doc, d.count, out);
         }
         ExprRef::WhenExpr(h) => {
             let d = h.get(ast);
-            classify_expr(ast, d.scrut, out);
+            classify_expr(doc, d.scrut, out);
             for a in &d.arms {
                 let arm = a.get(ast);
                 for p in &arm.pats {
-                    classify_pat(ast, *p, out);
+                    classify_pat(doc, *p, out);
                 }
-                classify_expr(ast, arm.body, out);
+                classify_expr(doc, arm.body, out);
             }
         }
         ExprRef::If(h) => {
             let d = h.get(ast);
-            classify_expr(ast, d.cond, out);
-            classify_block(ast, d.then, out);
+            classify_expr(doc, d.cond, out);
+            classify_block(doc, d.then, out);
             match d.els {
                 Some(ElseBranch::If(ih)) => {
                     // `else if` links hold if STATEMENTS: flattened —
@@ -518,33 +510,33 @@ fn classify_expr(ast: &Ast, e: ExprRef, out: &mut Vec<(Span, TokenType)>) {
                     let mut link = Some(ih);
                     while let Some(i) = link {
                         let nd = i.get(ast);
-                        classify_expr(ast, nd.cond, out);
-                        classify_block(ast, nd.then, out);
+                        classify_expr(doc, nd.cond, out);
+                        classify_block(doc, nd.then, out);
                         match nd.els {
                             Some(ElseBranch::If(next)) => link = Some(next),
                             Some(ElseBranch::Block(b)) => {
-                                classify_block(ast, b, out);
+                                classify_block(doc, b, out);
                                 break;
                             }
                             None => break,
                         }
                     }
                 }
-                Some(ElseBranch::Block(b)) => classify_block(ast, b, out),
+                Some(ElseBranch::Block(b)) => classify_block(doc, b, out),
                 None => {}
             }
         }
-        ExprRef::Await(h) => classify_expr(ast, h.get(ast).expr, out),
-        ExprRef::Assert(h) => classify_expr(ast, h.get(ast).expr, out),
-        ExprRef::AsyncBlock(h) => classify_block(ast, h.get(ast).body, out),
+        ExprRef::Await(h) => classify_expr(doc, h.get(ast).expr, out),
+        ExprRef::Assert(h) => classify_expr(doc, h.get(ast).expr, out),
+        ExprRef::AsyncBlock(h) => classify_block(doc, h.get(ast).body, out),
         ExprRef::Cast(h) => {
             let d = h.get(ast);
-            classify_expr(ast, d.expr, out);
-            classify_ty(ast, d.ty, out);
+            classify_expr(doc, d.expr, out);
+            classify_ty(doc, d.ty, out);
         }
         // the `typeid` word rides the token layer (a reserved keyword
         // is token-owned); the type operand classifies
-        ExprRef::Typeid(h) => classify_ty(ast, h.get(ast).ty, out),
+        ExprRef::Typeid(h) => classify_ty(doc, h.get(ast).ty, out),
         // literals and paths' leaves carry no child slots to walk
         ExprRef::Lit(_) | ExprRef::Error(_) => {}
     }
@@ -572,14 +564,14 @@ enum TypeRule {
 /// emit — their token struct stands; the `Self` segments are the tree's
 /// own kinds and classify through the capitalization law like any head.
 fn classify_path_segs(
-    ast: &Ast,
+    doc: &Doc,
     segs: &[rut_ast::PathSeg],
     out: &mut Vec<(Span, TokenType)>,
     rule: TypeRule,
 ) {
     let n = segs.len();
     for (i, seg) in segs.iter().enumerate() {
-        let s = ast.name(seg.name.ident);
+        let s = doc.text(seg.name.span);
         if owned_by_tokens(s) {
             continue; // the token layer's struct stands
         }

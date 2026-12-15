@@ -34,6 +34,7 @@ use crate::lexer::span::Span;
 use crate::lexer::splice::{splice_tokens, TokenChange};
 use crate::lexer::token::{Tok, Token};
 use once_cell::sync::OnceCell;
+use rut_ir::Interner;
 
 use crate::bindings::{self, Binding};
 use crate::parser::{graft_table, parse_item_window};
@@ -53,7 +54,7 @@ pub struct Doc {
     /// the token stream over `src` — the cold lex, maintained by the
     /// splice (the edit lane's storage; `tokens_in` is the read face)
     toks: Vec<Token>,
-    /// the tree (the capsule store — nodes, interner, errors, index)
+    /// the tree (the capsule store — nodes, errors, index)
     ast: Ast,
     /// how many of the module's leading items are the lex tier's
     /// pre-seeded fences (the edit lane rebuilds that prefix wholesale)
@@ -71,8 +72,11 @@ impl Doc {
     /// same byte scan), then the window-reparse engine over the full
     /// range. Lex rows with no grammar home pre-seed as root-level
     /// `ErrorNode`s (the recovery ladder's LEX tier); docs graft at
-    /// allocation; the flat panel is `[lex rows…, parse rows…]`.
-    pub fn parse(src: String) -> Doc {
+    /// allocation; the flat panel is `[lex rows…, parse rows…]`. Takes
+    /// the session's name table by `&mut` (the one-way interner law:
+    /// the parse interns into the session's table — the store keeps
+    /// structure only).
+    pub fn parse(src: String, names: &mut Interner) -> Doc {
         let (normalized, mut toks, lex_diags, comments, line_starts) = lex_canonical(src, true);
         let source = Source::new(normalized, line_starts);
         let mut ast = Ast::new();
@@ -91,6 +95,7 @@ impl Doc {
             &mut toks,
             source.line_starts(),
             &mut ast,
+            names,
             grafts,
             pre_items,
             0,
@@ -151,8 +156,10 @@ impl Doc {
     /// not one, and the window reopens at it (the root-item
     /// granularity makes the span shift a no-op, and a full tree-index
     /// rebuild stands in for a patch — both are the later knobs the
-    /// plan defers).
-    pub fn edit(&mut self, e: Edit) {
+    /// plan defers). Takes the session's name table by `&mut` — an
+    /// edit must intern into the SAME table its document was parsed
+    /// with (the world's, for an editor session).
+    pub fn edit(&mut self, e: Edit, names: &mut Interner) {
         // 1. text + line geometry
         self.src.edit(&e);
         // 2. the token splice — the dirty range's start is the window's
@@ -209,6 +216,7 @@ impl Doc {
             &mut window,
             self.src.line_starts(),
             &mut self.ast,
+            names,
             grafts,
             Vec::new(),
             prev_end,
@@ -318,7 +326,7 @@ impl Doc {
 
     // ---- the structural read ----
 
-    /// the tree — the capsule store (structure, interner, errors, the
+    /// the tree — the capsule store (structure, errors, the
     /// derived tree index)
     pub fn ast(&self) -> &Ast {
         &self.ast

@@ -61,7 +61,7 @@ pub(crate) fn actions(
         Cursor::Path { node, at, .. } if *at == 0 => {
             // the head's family is position-independent — a use leaf
             // binds a path head only as a type
-            let sp = cursor::path_seg(ast, *node, 0).1;
+            let sp = cursor::path_seg(ast, *node, 0).span;
             (head.doc.text(sp), ImportSlot::Type)
         }
         // Decl, Use, Member, a path's tail or middle, Selfy, Nothing —

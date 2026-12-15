@@ -22,9 +22,18 @@ impl<'a> UseView<'a> {
     }
 
     pub(crate) fn name(&self) -> &'a str {
-        let ast = self.file.doc.ast();
+        let doc = &self.file.doc;
+        let ast = doc.ast();
         let d = self.d().get(ast);
-        ast.name(d.names[self.i].ident)
+        doc.text(d.names[self.i].span)
+    }
+
+    /// the name's interner id — the door the id compares ride (the
+    /// one-way interner law: text is the span read above). The world's
+    /// one table gives every file's spelling the same id, so this
+    /// answers the cross-file compares.
+    pub(crate) fn ident(&self) -> rut_ast::IdentId {
+        self.d().get(self.file.doc.ast()).names[self.i].ident
     }
 
     pub(crate) fn vis(&self) -> Vis {
@@ -32,18 +41,20 @@ impl<'a> UseView<'a> {
     }
 
     pub(crate) fn pkg(&self) -> &'a str {
-        let ast = self.file.doc.ast();
+        let doc = &self.file.doc;
+        let ast = doc.ast();
         let d = self.d().get(ast);
-        ast.name(d.path[0].ident)
+        doc.text(d.path[0].span)
     }
 
     pub(crate) fn path(&self) -> Vec<String> {
-        let ast = self.file.doc.ast();
+        let doc = &self.file.doc;
+        let ast = doc.ast();
         self.d()
             .get(ast)
             .path
             .iter()
-            .map(|n| ast.name(n.ident).to_string())
+            .map(|n| doc.text(n.span).to_string())
             .collect()
     }
 

@@ -303,7 +303,9 @@ pub(crate) fn children_of(ast: &Ast, h: AnyHandle) -> Vec<AnyHandle> {
     } else if let Some(n) = h.downcast::<TyFnNode>() {
         let d = n.get(ast);
         out.extend(d.params.iter().map(|t| t.any()));
-        out.push(d.ret.any());
+        if let Some(r) = d.ret {
+            out.push(r.any());
+        }
     } else if let Some(n) = h.downcast::<TyOptNode>() {
         out.push(n.get(ast).inner.any());
     } else if let Some(n) = h.downcast::<TyArrayNode>() {

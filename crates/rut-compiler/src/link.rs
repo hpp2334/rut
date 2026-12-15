@@ -7,12 +7,13 @@
 //! per walk**, so a module's ids ARE the linked program's ids — there
 //! is no type rebase and no relocation cursor (the one rewrite is the
 //! instantiation-mirror claim, pair → pair, below). Function ids
-//! and const-pool indices are offset; names re-intern into the merged
-//! interner ("`typeid T` constants ride the pairs").
+//! and const-pool indices are offset; NAMES pass through untouched —
+//! one session interner interned every unit, so the same spelling is
+//! the same id everywhere and nothing re-interns.
 //!
 //! **Interface ids are global, not offset**: an interface bound as an
 //! extern in one module and declared in another is ONE interface — the merged
-//! table dedups by (mapped) name, so every module's `IfaceObj` ids and
+//! table dedups by id, so every module's `IfaceObj` ids and
 //! interface-method slots land on the same global interface.
 //! Interface-method slots re-lay through the merged table's enumeration.
 //!
@@ -35,11 +36,11 @@
 
 use rut_ir::ops::Op;
 use rut_ir::program::{
-    ConstVal, ExportedConst, ExportedFn, ExportedGenericFn, ExportedIface, ExportedInherent,
-    ExportedMethod, ExportedType, FuncCode, IfaceDesc, IfaceMethod, InstFn, InstFnKind, InstTy,
-    Program,
+    canon, AsyncRow, Canon, ConstVal, ExportedConst, ExportedFn, ExportedGenericFn, ExportedIface,
+    ExportedInherent, ExportedMethod, ExportedType, FuncCode, IfaceDesc, IfaceMethod, InstFn,
+    InstFnKind, InstKey, InstTy, Program,
 };
-use rut_ir::sym::IdentId;
+use rut_ir::sym;
 use rut_ir::types::{Block, RutType, TyKind, TypeId, TypeTable, BOOT_LEN, HOST_BOX_TID};
 
 /// A link failure — a load error, never a runtime trap.
@@ -78,19 +79,77 @@ fn fid_local(f: u32) -> u32 {
     f & rut_ir::id::LOCAL_MASK
 }
 
+/// The structural instantiation-type ledger key: owner package spec,
+/// declared head ident, canonical argument list.
+pub(crate) fn inst_ty_key(types: &TypeTable, r: &InstTy) -> InstKey {
+    InstKey {
+        owner: r.owner.clone(),
+        decl: r.decl.id,
+        args: r.args.iter().map(|&a| canon(types, a)).collect(),
+        methods: Vec::new(),
+        is_fn: false,
+    }
+}
+
+/// The structural instantiation-fn ledger key: owner package spec,
+/// fn/method head, canonical subst + origins (wrapped in tagged family
+/// groups so the two lists never blur), method-owner data ident for a
+/// method row. Host thunk rows key on their registration string.
+pub(crate) fn inst_fn_key(types: &TypeTable, r: &InstFn) -> InstKey {
+    let canons = |vs: &[TypeId]| -> Vec<Canon> { vs.iter().map(|&t| canon(types, t)).collect() };
+    match &r.kind {
+        InstFnKind::Free {
+            name,
+            subst,
+            origins,
+        } => InstKey {
+            owner: r.owner.clone(),
+            decl: name.id,
+            args: vec![
+                Canon::Fam(sym::TUPLE, canons(subst)),
+                Canon::Fam(sym::VALUE, canons(origins)),
+            ],
+            methods: Vec::new(),
+            is_fn: true,
+        },
+        InstFnKind::Method {
+            data,
+            name,
+            subst,
+            origins,
+        } => InstKey {
+            owner: r.owner.clone(),
+            decl: name.id,
+            args: vec![
+                Canon::Fam(sym::TUPLE, canons(subst)),
+                Canon::Fam(sym::VALUE, canons(origins)),
+            ],
+            methods: vec![data.id],
+            is_fn: true,
+        },
+        InstFnKind::HostThunk { name } => InstKey {
+            owner: format!("{}#h#{}", r.owner, name).into(),
+            decl: sym::NIL,
+            args: Vec::new(),
+            methods: Vec::new(),
+            is_fn: true,
+        },
+    }
+}
+
 /// Merge `modules` (in use order) into one [`Program`] — the
 /// load/link pass every composed world rides (the run chain's link
-/// step, the tests' lane equality probes).
+/// step, the tests' lane equality probes). Every unit compiled on the
+/// one session interner, so ids pass through untouched.
 ///
 /// The merged record carries its EXPORTS: every unit's exported rows
 /// ride the merge (funcs, consts, type exports, the carried blocks —
 /// the whole
-/// [`ModuleExports`](rut_ir::program::ModuleExports)), rebased into the
-/// record's own vocabularies and concatenated in link order, no dedup
-/// (two units may export one name — `offers` keeps both, so do
-/// the exports). Names re-intern into the merged interner; fn locals
-/// rebase into the merged func table and interface rows re-key onto
-/// the merged iface table (a v27 re-export row's
+/// [`ModuleExports`](rut_ir::program::ModuleExports)), in link order,
+/// no dedup (two units may export one name — `offers` keeps both, so
+/// do the exports). Names pass through (one session, one interner);
+/// fn locals rebase into the merged func table and interface rows
+/// re-key onto the merged iface table (a v27 re-export row's
 /// declaring-unit pair is consumed by the rebase — the row spells the
 /// global id); the carried type blocks ride verbatim — the ids inside
 /// are the linked program's pairs already, and a scope re-shipped by
@@ -118,7 +177,7 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
         m.inst_fns.iter().any(|r| {
             m.funcs
                 .get(r.fid as usize)
-                .is_some_and(|f| f.code.is_empty() && f.host_id.is_none())
+                .is_some_and(|f| f.code.is_empty() && f.host.is_none())
         })
     };
     let mut modules: Vec<Program> = modules;
@@ -132,26 +191,6 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
         ..Default::default()
     };
     out.name = modules.first().map(|m| m.name.clone()).unwrap_or_default();
-
-    // the name rebase, spelled once per module and reused by every pass
-    // below (the planning canon, the interface merge, the block mounts,
-    // the emission): well-known ids pass through, every other name
-    // interns into the merged interner — interning is idempotent, so
-    // the passes agree by construction.
-    let mut name_maps: Vec<Vec<IdentId>> = Vec::with_capacity(modules.len());
-    for m in &modules {
-        let wk = m.interner.well_known_len() as usize;
-        let mut name_map: Vec<IdentId> = Vec::with_capacity(m.interner.names().len());
-        for (i, n) in m.interner.names().iter().enumerate() {
-            name_map.push(if i < wk {
-                IdentId(i as u32)
-            } else {
-                out.interner.intern(n)
-            });
-        }
-        name_maps.push(name_map);
-    }
-
     // ---- planning pass: the owner-anchored instantiation ledger ----
     //
     // Instantiation is owned by the declaring package; the rows each
@@ -163,8 +202,8 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
     // references remapped (the binary ships one copy). The pass
     // pre-computes the per-module plans, so the emission pass — which
     // skips dropped functions — offsets every later module correctly.
-    let mut claim_ty: std::collections::HashMap<String, TypeId> = std::collections::HashMap::new();
-    let mut claim_fn: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
+    let mut claim_ty: std::collections::HashMap<InstKey, TypeId> = std::collections::HashMap::new();
+    let mut claim_fn: std::collections::HashMap<InstKey, u32> = std::collections::HashMap::new();
     let mut func_off_plan: u32 = 0;
     #[derive(Default)]
     struct ModulePlan {
@@ -178,49 +217,20 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
         /// surviving local fn id -> its compacted position (the drop
         /// closes the gaps, so every reference renumbers through this)
         renumber: std::collections::HashMap<u32, u32>,
-        /// packed type id -> its canonical instantiation key (the impl
-        /// dedup reads it: registrations aimed at one instantiation are
-        /// ONE registration, wherever they were compiled)
-        inst_key_by_ty: std::collections::HashMap<TypeId, String>,
         appended: usize,
     }
 
     let mut plans: Vec<ModulePlan> = Vec::with_capacity(modules.len());
-    let mut deferred_all: Vec<Vec<(String, u32)>> = Vec::with_capacity(modules.len());
-    for (mi, m) in modules.iter().enumerate() {
-        let name_map = &name_maps[mi];
-        let nm = |id: IdentId| -> IdentId { name_map.get(id.0 as usize).copied().unwrap_or(id) };
-        // the instantiation-key canon: boot rows by local id (global by
-        // construction — a boot pair packs to itself), everything else by
-        // the row's NAME TEXT — the same canon `ir_ledger_hit` speaks.
-        // The pair spellings differ per copy of a row (the owner's staged
-        // copy of a consumer-spelled shape and the consumer's own row
-        // are two rows for one instantiation), but the TEXTS are
-        // identical by the re-intern law (the text crosses, never the
-        // id) — the name is what makes instantiation keys comparable
-        // across module (and binary) boundaries, and it is what
-        // collapses the copies onto the one-row law.
-        let canonv = |vs: &[TypeId]| -> String {
-            vs.iter()
-                .map(|&t| {
-                    if t == HOST_BOX_TID {
-                        "any".to_string() // TY_ANY sentinel — never a real type
-                    } else if t.scope_id() == rut_ir::id::BOOT_SCOPE {
-                        format!("b{}", t.local_id())
-                    } else {
-                        // the row's name text, spelled from this module's
-                        // own table (the merged table fills later)
-                        let name = m.types.type_at(t).name;
-                        out.interner.name(nm(name)).to_string()
-                    }
-                })
-                .collect::<Vec<_>>()
-                .join(",")
-        };
-        let text = |id: IdentId| out.interner.name(nm(id)).to_string();
+    let mut deferred_all: Vec<Vec<(InstKey, u32)>> = Vec::with_capacity(modules.len());
+    for m in modules.iter() {
+        // the instantiation-key canon is structural (`InstKey`/`Canon`):
+        // boot rows by local, declared rows by `(scope, decl)`, mirrors by
+        // `(base decl, args)`, family rows by `(tag, parts)` — the local
+        // index of a minted row never enters the key, so copies collapse
+        // onto the one-row law across modules and recompile rounds.
         let mut plan = ModulePlan::default();
-        let mut won_claims: Vec<(String, u32)> = Vec::new();
-        let mut deferred_claims: Vec<(String, u32)> = Vec::new();
+        let mut won_claims: Vec<(InstKey, u32)> = Vec::new();
+        let mut deferred_claims: Vec<(InstKey, u32)> = Vec::new();
         deferred_all.push(Vec::new());
         // the deferred claims: BODYLESS mirror stubs (the carried-member
         // law's request rows — an empty code word, where every compiled
@@ -228,8 +238,7 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
         // from a unit with the real body; a stub claims only what
         // NOTHING else claimed (checked after the walk)
         for r in &m.inst_types {
-            let key = format!("{}#{}<{}>", text(r.owner), text(r.decl), canonv(&r.args));
-            plan.inst_key_by_ty.insert(r.ty, key.clone());
+            let key = inst_ty_key(&m.types, r);
             match claim_ty.get(&key) {
                 Some(&g) => {
                     plan.ty_redirect.insert(r.ty, g);
@@ -242,35 +251,7 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
             }
         }
         for r in &m.inst_fns {
-            let key = match &r.kind {
-                InstFnKind::Free {
-                    name,
-                    subst,
-                    origins,
-                } => format!(
-                    "{}#f#{}#({})#({})",
-                    text(r.owner),
-                    text(*name),
-                    canonv(subst),
-                    canonv(origins)
-                ),
-                InstFnKind::Method {
-                    data,
-                    name,
-                    subst,
-                    origins,
-                } => format!(
-                    "{}#m#{}${}#({})#({})",
-                    text(r.owner),
-                    text(*data),
-                    text(*name),
-                    canonv(subst),
-                    canonv(origins)
-                ),
-                InstFnKind::HostThunk { name } => {
-                    format!("{}#h#{}", text(r.owner), text(*name))
-                }
-            };
+            let key = inst_fn_key(&m.types, r);
             let bodyless = m
                 .funcs
                 .get(r.fid as usize)
@@ -342,6 +323,32 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
         }
     }
 
+    // The GLOBAL claim redirect: a mirror row's pair maps onto the
+    // claiming row's pair wherever it is referenced — including from
+    // another module's block (a seed-carried requester row referenced
+    // by the owner's own mirrors). Per-module plans record the same
+    // pairs; the merged map keeps cross-module references honest.
+    let mut all_redirect: std::collections::HashMap<TypeId, TypeId> =
+        std::collections::HashMap::new();
+    for plan in &plans {
+        for (&from, &to) in &plan.ty_redirect {
+            all_redirect.insert(from, to);
+        }
+    }
+    let redirect = |id: TypeId| -> TypeId {
+        if id == HOST_BOX_TID {
+            return id;
+        }
+        let mut cur = id;
+        for _ in 0..8 {
+            match all_redirect.get(&cur).copied() {
+                Some(next) if next != cur => cur = next,
+                _ => break,
+            }
+        }
+        cur
+    };
+
     // Every scope's final linked FUNCTION base, from the settled plans
     // (the same forward-reference law as the type bases above: a
     // reseeded owner's seed-impl calls aim at the requesters' fns).
@@ -374,48 +381,47 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
     // ---- the global interface table (hoisted before the block mounts:
     // every carried row's `IfaceObj` leaves re-key through it) ----
     // Mapped trait name -> global trait id. A trait bound as an extern
-    // and declared in its owner are ONE trait — dedup by name keeps
+    // and declared in its owner are ONE trait — dedup by id keeps
     // every module's `IfaceObj` ids and slots pointing at the same
     // global trait.
-    let mut global_trait: std::collections::HashMap<IdentId, u32> =
+    let mut global_trait: std::collections::HashMap<(rut_ir::IdentId, Vec<Canon>), u32> =
         std::collections::HashMap::new();
     // global slot index: (global trait id, method) -> global slot
     let mut global_slot: std::collections::HashMap<(u32, u32), u32> =
         std::collections::HashMap::new();
     let mut tmaps: Vec<Vec<u32>> = Vec::with_capacity(modules.len());
-    for (mi, m) in modules.iter().enumerate() {
-        let name_map = &name_maps[mi];
-        let nm = |id: IdentId| -> IdentId { name_map.get(id.0 as usize).copied().unwrap_or(id) };
+    for m in modules.iter() {
         // method signatures carry type pairs: the claim redirect applies
-        // (a mirror row's spelling lands on the claim), everything else
-        // is already its global pair
-        let cmap = |id: TypeId| -> TypeId {
-            if id == HOST_BOX_TID {
-                return id;
-            }
-            plans[mi].ty_redirect.get(&id).copied().unwrap_or(id)
-        };
+        // (a mirror row's structural key lands on the claim), everything
+        // else is already its global pair
+        let cmap = |id: TypeId| -> TypeId { redirect(id) };
         let mut tmap: Vec<u32> = Vec::with_capacity(m.ifaces.len());
         for tr in m.ifaces.iter() {
-            let key = nm(tr.name);
+            let key = (
+                tr.base,
+                tr.args
+                    .iter()
+                    .map(|&a| canon(&m.types, a))
+                    .collect::<Vec<_>>(),
+            );
             let gid = match global_trait.get(&key) {
                 Some(&g) => {
                     // one trait everywhere: the copies must agree on the
                     // member set (the slot layout hangs off it). Method
                     // SIGNATURES may differ in packed-id spelling (a
                     // consumer's copy normalizes trait-object types), so
-                    // the check is count + names.
+                    // the check is count + names — raw id equality.
                     let prev = &out.ifaces[g as usize];
                     let same = prev.methods.len() == tr.methods.len()
                         && prev
                             .methods
                             .iter()
                             .zip(tr.methods.iter())
-                            .all(|(a, b)| a.name == nm(b.name) && a.is_async == b.is_async);
+                            .all(|(a, b)| a.name == b.name && a.is_async == b.is_async);
                     if !same {
                         return Err(LinkError(format!(
                             "link: interface `{}` has different members across modules",
-                            out.interner.name(key)
+                            tr.name.text
                         )));
                     }
                     g
@@ -426,7 +432,7 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                         .methods
                         .iter()
                         .map(|tm| IfaceMethod {
-                            name: nm(tm.name),
+                            name: tm.name.clone(),
                             params: tm.params.iter().map(|&p| cmap(p)).collect(),
                             ret: cmap(tm.ret),
                             is_async: tm.is_async,
@@ -436,7 +442,13 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                         global_slot.insert((g, meth), out.iface_slots.len() as u32);
                         out.iface_slots.push((g, meth));
                     }
-                    out.ifaces.push(IfaceDesc { name: key, methods });
+                    out.ifaces.push(IfaceDesc {
+                        name: tr.name.clone(),
+                        base: tr.base,
+                        args: tr.args.iter().map(|&a| cmap(a)).collect(),
+                        generics: tr.generics,
+                        methods,
+                    });
                     global_trait.insert(key, g);
                     g
                 }
@@ -464,23 +476,15 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
     // two shapes may differ (the link claim unifies the rows that
     // matter).
     //
-    // The rows re-intern (names), re-key (`IfaceObj` leaves through the
-    // global trait table), and follow the one claim redirect — a
-    // mirror's spelling maps to the claiming row's pair — and land
-    // verbatim otherwise: a module's ids ARE the linked program's ids.
+    // The rows mount with their ids (one session interner), re-key
+    // their `IfaceObj` leaves through the global trait table, and
+    // follow the one claim redirect — a mirror's spelling maps to the
+    // claiming row's pair — and land verbatim otherwise: a module's
+    // ids ARE the linked program's ids.
     for own_pass in [true, false] {
         for (mi, m) in modules.iter().enumerate() {
-            let name_map = &name_maps[mi];
-            let nm =
-                |id: IdentId| -> IdentId { name_map.get(id.0 as usize).copied().unwrap_or(id) };
             let tm = |id: u32| -> u32 { tmaps[mi].get(id as usize).copied().unwrap_or(id) };
-            let plan = &plans[mi];
-            let map = |id: TypeId| -> TypeId {
-                if id == HOST_BOX_TID {
-                    return id; // TY_ANY sentinel — never a real type
-                }
-                plan.ty_redirect.get(&id).copied().unwrap_or(id)
-            };
+            let map = |id: TypeId| -> TypeId { redirect(id) };
             for (s, block) in m.types.blocks.iter().enumerate() {
                 let Some(block) = block else { continue };
                 let is_own = s == m.types.scope as usize;
@@ -494,8 +498,12 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                     .rows
                     .iter()
                     .map(|t| RutType {
-                        name: nm(t.name),
-                        kind: remap_kind(&t.kind, &map, &nm, &tm),
+                        name: t.name.clone(),
+                        inst: t.inst.as_ref().map(|inst| rut_ir::types::Inst {
+                            base: map(inst.base),
+                            args: inst.args.iter().map(|&a| map(a)).collect(),
+                        }),
+                        kind: remap_kind(&t.kind, &map, &tm),
                     })
                     .collect();
                 let i = s;
@@ -547,10 +555,6 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
         let nfuncs = plan.appended as u32;
         let nconsts = m.consts.len() as u32;
 
-        // names: the pre-built rebase (the mounting passes used the same
-        // map — interning is idempotent, so the passes agree)
-        let name_map = &name_maps[mi];
-        let nm = |id: IdentId| -> IdentId { name_map.get(id.0 as usize).copied().unwrap_or(id) };
         // function ids: `0`-scoped are this module's own (dense); other
         // scopes name a used module's block. An instantiation fn that
         // lost the ledger claim redirects to the claiming copy.
@@ -579,12 +583,7 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
         // the module's ids ARE the linked program's ids: the only
         // rewrite is the mirror claim (pair -> pair), the sentinel
         // short-circuits
-        let map = |id: TypeId| -> TypeId {
-            if id == HOST_BOX_TID {
-                return id; // TY_ANY sentinel — never a real type
-            }
-            plan.ty_redirect.get(&id).copied().unwrap_or(id)
-        };
+        let map = |id: TypeId| -> TypeId { redirect(id) };
 
         // ifaces: the global table and this module's re-keying were laid
         // in the hoisted pass above; the slot re-lay reads them
@@ -621,7 +620,7 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
         for (s, per_ty) in m.vtables.into_iter().enumerate() {
             for (l, vt) in per_ty.into_iter().enumerate() {
                 let tid = TypeId::pack(s as rut_ir::ScopeId, l as u32);
-                let g = plan.ty_redirect.get(&tid).copied().unwrap_or(tid);
+                let g = redirect(tid);
                 let (gs, gl) = (g.scope_id() as usize, g.local_id() as usize);
                 let Some(row) = out.vtables.get_mut(gs).and_then(|rows| rows.get_mut(gl)) else {
                     // no mounted block under the row's pair: nothing to
@@ -651,7 +650,7 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
             for (l, fid) in per_ty.into_iter().enumerate() {
                 let Some(fid) = fid else { continue };
                 let tid = TypeId::pack(s as rut_ir::ScopeId, l as u32);
-                let g = plan.ty_redirect.get(&tid).copied().unwrap_or(tid);
+                let g = redirect(tid);
                 let (gs, gl) = (g.scope_id() as usize, g.local_id() as usize);
                 if let Some(row) = out
                     .disposal_impls
@@ -673,7 +672,7 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
             // the ROW's pair resolves through the claim redirect (a
             // claimed mirror lands on the claim) — one mapping for the
             // pair and the fill alike
-            let gi = plan.ty_redirect.get(&ty).copied().unwrap_or(ty);
+            let gi = redirect(ty);
             let pair = (gi, tm(iface));
             if !out.type_impls.contains(&pair) {
                 out.type_impls.push(pair);
@@ -687,12 +686,19 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
         // composite) keeps the first module's row; a frame's yield slot
         // keeps the first writer's slot.
         for r in &m.async_rows {
+            let mapped = AsyncRow {
+                kind: r.kind,
+                key: r.key.iter().map(|&t| map(t)).collect(),
+                frame_ty: map(r.frame_ty),
+                ckpt_ty: map(r.ckpt_ty),
+                fut_ty: map(r.fut_ty),
+            };
             if !out
                 .async_rows
                 .iter()
-                .any(|o| o.kind == r.kind && o.key == r.key)
+                .any(|o| o.kind == mapped.kind && o.key == mapped.key)
             {
-                out.async_rows.push(r.clone());
+                out.async_rows.push(mapped);
             }
         }
         for &(ty, slot) in &m.frame_yield_slots {
@@ -702,6 +708,7 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
             // at the global slot, or the merged table disagrees with
             // the merged vtable rows
             let slot = sm(slot);
+            let ty = map(ty);
             if !out.frame_yield_slots.iter().any(|&(t, _)| t == ty) {
                 out.frame_yield_slots.push((ty, slot));
             }
@@ -725,7 +732,7 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                 continue;
             }
             out.funcs.push(FuncCode {
-                name: nm(f.name),
+                name: f.name,
                 params: f.params.into_iter().map(&map).collect(),
                 ret: map(f.ret),
                 n_captures: f.n_captures,
@@ -740,7 +747,7 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                     .collect(),
                 spans: f.spans,
                 pos: f.pos,
-                host_id: f.host_id.map(nm),
+                host: f.host.clone(),
             });
         }
 
@@ -749,7 +756,7 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
             // copy — re-emitting it would duplicate the row (same key,
             // same id), and a later pass over this binary would treat
             // the pair as a fresh collision. One instantiation, one row.
-            if plan.ty_redirect.contains_key(&r.ty) {
+            if redirect(r.ty) != r.ty {
                 continue;
             }
             // the template window's rows (v22) die here too: their
@@ -762,8 +769,8 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                 continue;
             }
             out_types_ledger.push(InstTy {
-                owner: nm(r.owner),
-                decl: nm(r.decl),
+                owner: r.owner,
+                decl: r.decl,
                 args: r.args.iter().map(|&a| map(a)).collect(),
                 ty: map(r.ty),
             });
@@ -784,7 +791,7 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                     subst,
                     origins,
                 } => InstFnKind::Free {
-                    name: nm(name),
+                    name,
                     subst: subst.iter().map(|&t| map(t)).collect(),
                     origins: origins.iter().map(|&t| map(t)).collect(),
                 },
@@ -794,15 +801,15 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                     subst,
                     origins,
                 } => InstFnKind::Method {
-                    data: nm(data),
-                    name: nm(name),
+                    data,
+                    name,
                     subst: subst.iter().map(|&t| map(t)).collect(),
                     origins: origins.iter().map(|&t| map(t)).collect(),
                 },
-                InstFnKind::HostThunk { name } => InstFnKind::HostThunk { name: nm(name) },
+                InstFnKind::HostThunk { name } => InstFnKind::HostThunk { name },
             };
             out_fns_ledger.push(InstFn {
-                owner: nm(r.owner),
+                owner: r.owner,
                 kind,
                 fid: map_func(r.fid),
             });
@@ -811,8 +818,9 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
         // the merged exports (the honest record): every unit's exported
         // rows ride the merge, in link order, no dedup — the offer
         // table keeps two units' shared name, and so do the exports.
-        // Each family rebases into the record's own vocabulary: names
-        // re-intern into the merged interner; fn locals rebase into the
+        // Each family rebases its ids into the record's own vocabularies:
+        // names pass through (one session, one interner); fn locals
+        // rebase into the
         // merged func table (a v27 re-export row's declaring-unit pair
         // is consumed by the rebase — the row spells the global id, no
         // scope); the carried type blocks ride VERBATIM — the ids
@@ -838,13 +846,14 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                 *s,
                 rows.iter()
                     .map(|t| RutType {
-                        name: nm(t.name),
-                        // names re-intern; the pair ids inside ride
+                        name: t.name.clone(),
+                        inst: t.inst.clone(),
+                        // names ride verbatim; the pair ids inside ride
                         // verbatim. `IfaceObj` refs are the exception:
                         // they re-lay through the global iface table
                         // (`tm`), the table the merged iface rows are
                         // re-keyed to
-                        kind: remap_kind(&t.kind, &|t: TypeId| t, &nm, &tm),
+                        kind: remap_kind(&t.kind, &|t: TypeId| t, &tm),
                     })
                     .collect(),
             ));
@@ -855,13 +864,14 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                 None => map_func(f.local),
             };
             out.exports.funcs.push(ExportedFn {
-                name: nm(f.name),
+                name: f.name.clone(),
+                module: f.module.clone(),
                 params: f.params.clone(),
                 ret: f.ret,
                 local,
                 scope: None,
                 is_async: f.is_async,
-                host: f.host.map(nm),
+                host: f.host.clone(),
                 type_params: f.type_params,
                 gated_origin: f.gated_origin,
                 linkage: f.linkage,
@@ -869,7 +879,8 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
         }
         for c in &m.exports.consts {
             out.exports.consts.push(ExportedConst {
-                name: nm(c.name),
+                name: c.name.clone(),
+                module: c.module.clone(),
                 ty: c.ty,
                 bits: c.bits,
             });
@@ -881,12 +892,13 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
             // unit's own scope is spelled out, and the pair resolves
             // through the merged blocks exactly like a re-export row's
             out.exports.type_exports.push(ExportedType {
-                name: nm(t.name),
+                name: t.name.clone(),
+                module: t.module.clone(),
                 local: t.local,
                 is_generic: t.is_generic,
-                params: t.params.iter().map(|&p| nm(p)).collect(),
+                params: t.params.clone(),
                 scope: Some(t.scope.unwrap_or(m.scope)),
-                owner: t.owner.map(nm),
+                owner: t.owner.clone(),
                 impls: t.impls.clone(),
                 gated_origin: t.gated_origin,
                 linkage: t.linkage,
@@ -894,11 +906,12 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
         }
         for g in &m.exports.fn_generics {
             out.exports.fn_generics.push(ExportedGenericFn {
-                name: nm(g.name),
-                params: g.params.iter().map(|&p| nm(p)).collect(),
+                name: g.name.clone(),
+                module: g.module.clone(),
+                params: g.params.clone(),
                 args: g.args.clone(),
                 ret: g.ret,
-                owner: g.owner.map(nm),
+                owner: g.owner.clone(),
                 gated_origin: g.gated_origin,
             });
         }
@@ -910,13 +923,15 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                 // (a staged copy and its own copy are one row), so the
                 // unit-local index would dangle past it
                 local: tm(t.local),
-                name: nm(t.name),
+                name: t.name.clone(),
+                base: t.base,
+                args: t.args.clone(),
                 generics: t.generics,
                 methods: t
                     .methods
                     .iter()
                     .map(|meth| IfaceMethod {
-                        name: nm(meth.name),
+                        name: meth.name.clone(),
                         params: meth.params.clone(),
                         ret: meth.ret,
                         is_async: meth.is_async,
@@ -931,7 +946,7 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                     .methods
                     .iter()
                     .map(|meth| ExportedMethod {
-                        name: nm(meth.name),
+                        name: meth.name.clone(),
                         params: meth.params.clone(),
                         ret: meth.ret,
                         local: meth.local,
@@ -943,7 +958,7 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
         }
         // offers: function ids
         for (n, fid) in m.offers {
-            out.offers.push((nm(n), map_func(fid)));
+            out.offers.push((n, map_func(fid)));
         }
 
         func_off += nfuncs;
@@ -995,7 +1010,7 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                 let iname = out
                     .ifaces
                     .get(iface as usize)
-                    .map(|d| out.name_of(d.name).to_string())
+                    .map(|d| d.name.text.to_string())
                     .unwrap_or_else(|| format!("#{iface}"));
                 let mname = out
                     .iface_slots
@@ -1003,7 +1018,7 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                     .and_then(|&(_, m)| {
                         out.ifaces
                             .get(iface as usize)
-                            .and_then(|d| d.methods.get(m as usize).map(|mm| out.name_of(mm.name)))
+                            .and_then(|d| d.methods.get(m as usize).map(|mm| mm.name.text.as_ref()))
                     })
                     .unwrap_or("?");
                 return Err(LinkError(format!(
@@ -1013,25 +1028,17 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
         }
     }
 
-    // the merged exports' name context: the producer law (the
-    // compiler mounts a clone of the program interner; decode rebuilds
-    // the same) — every export id is an id into the one table
-    out.exports.names = out.interner.clone();
     out.inst_types = out_types_ledger;
     out.inst_fns = out_fns_ledger;
 
     Ok(out)
 }
 
-/// Remap the `TypeId`s and names inside a type descriptor. `tm` maps a
-/// module-local trait id to the global one (`TyKind::IfaceObj` carries a
-/// trait id, not a `TypeId`).
-fn remap_kind(
-    kind: &TyKind,
-    map: &impl Fn(TypeId) -> TypeId,
-    nm: &impl Fn(IdentId) -> IdentId,
-    tm: &impl Fn(u32) -> u32,
-) -> TyKind {
+/// Remap the ids inside a type descriptor. Names pass through (one
+/// session, one interner); `tm` maps a module-local trait id to the
+/// global one (`TyKind::IfaceObj` carries a trait id, not a
+/// `TypeId`).
+fn remap_kind(kind: &TyKind, map: &impl Fn(TypeId) -> TypeId, tm: &impl Fn(u32) -> u32) -> TyKind {
     match kind {
         TyKind::Nil | TyKind::Prim(_) | TyKind::Str | TyKind::Bytes | TyKind::Opaque => {
             kind.clone()
@@ -1042,13 +1049,13 @@ fn remap_kind(
             val: map(*val),
         },
         TyKind::Enum { members } => TyKind::Enum {
-            members: members.iter().map(|(n, v)| (nm(*n), *v)).collect(),
+            members: members.clone(),
         },
         TyKind::Struct { fields } => TyKind::Struct {
             fields: fields
                 .iter()
                 .map(|f| rut_ir::types::FieldInfo {
-                    name: nm(f.name),
+                    name: f.name.clone(),
                     ty: map(f.ty),
                     vis: f.vis,
                     is_const: f.is_const,
@@ -1063,21 +1070,28 @@ fn remap_kind(
             fields: fields
                 .iter()
                 .map(|f| rut_ir::types::FieldInfo {
-                    name: nm(f.name),
+                    name: f.name.clone(),
                     ty: map(f.ty),
                     vis: f.vis,
                     is_const: f.is_const,
                 })
                 .collect(),
         },
-        TyKind::IfaceObj { iface_id } => TyKind::IfaceObj {
+        TyKind::IfaceObj {
+            iface_id,
+            base,
+            args,
+        } => TyKind::IfaceObj {
             iface_id: tm(*iface_id),
+            base: *base,
+            args: args.iter().map(|&a| map(a)).collect(),
         },
         TyKind::Fn { params, ret } => TyKind::Fn {
             params: params.iter().map(|&p| map(p)).collect(),
             ret: map(*ret),
         },
         TyKind::Opt { elem } => TyKind::Opt { elem: map(*elem) },
+        TyKind::Param { name } => TyKind::Param { name: name.clone() },
         // the poison row (unreachable in clean runs — nothing mints
         // `Err` yet): carries no ids or names, it rides the rebase verbatim
         TyKind::Err => TyKind::Err,

@@ -12,6 +12,7 @@ mod common;
 use common::span_free;
 use rut_ast::parser::parse_with_recover;
 use rut_ast::AstPrinter;
+use rut_ast::Interner;
 use rut_fmt::{format, Style};
 
 /// one representative construct per shape the printer could break
@@ -79,7 +80,7 @@ fn holes_print_on_one_line_at_every_level() {
             cells += 1;
             let cell = format!("{name} x level-{level}");
             let src = spell(level, &hole);
-            let in_doc = parse_with_recover(src.clone());
+            let in_doc = parse_with_recover(src.clone(), &mut Interner::new());
             if !in_doc.ast().is_clean() {
                 failures.push(format!(
                     "{cell}: the INPUT does not parse clean: {}",
@@ -94,7 +95,7 @@ fn holes_print_on_one_line_at_every_level() {
                     continue;
                 }
             };
-            let out_doc = parse_with_recover(out.clone());
+            let out_doc = parse_with_recover(out.clone(), &mut Interner::new());
             if !out_doc.ast().is_clean() {
                 failures.push(format!(
                     "{cell}: the OUTPUT does not parse clean (the hole was \
@@ -103,14 +104,8 @@ fn holes_print_on_one_line_at_every_level() {
                 ));
                 continue;
             }
-            let want = span_free(&AstPrinter::text_of(
-                in_doc.ast(),
-                in_doc.text(in_doc.span()),
-            ));
-            let got = span_free(&AstPrinter::text_of(
-                out_doc.ast(),
-                out_doc.text(out_doc.span()),
-            ));
+            let want = span_free(&AstPrinter::text_of(&in_doc));
+            let got = span_free(&AstPrinter::text_of(&out_doc));
             if got != want {
                 failures.push(format!(
                     "{cell}: the tree changed under formatting ({})",

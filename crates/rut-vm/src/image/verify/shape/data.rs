@@ -136,7 +136,7 @@ pub(super) fn check(prog: &Program, f: &FuncCode, op: &Op) -> Result<(), String>
                         // walked recursively, names all the way down
                         let reg_ty = f.regs[v as usize];
                         let same = reg_ty == fields[i].ty
-                            || spelling_same(&prog.types, &prog.interner, reg_ty, fields[i].ty);
+                            || spelling_same(&prog.types, reg_ty, fields[i].ty);
                         if !same {
                             return Err(
                                 "MakeRecord value type does not match the field type".into()

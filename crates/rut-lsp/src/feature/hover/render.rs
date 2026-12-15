@@ -13,8 +13,8 @@ use crate::world::ty::{Ty, TyForm};
 use crate::world::views::{ConstView, FnView, MemberView, ModView, TyView};
 use crate::world::{File, FileId, World};
 use rut_ast::{
-    AnyHandle, BindKind, Binding, EnumMemberNode, FieldDeclNode, IdentId, ModDeclNode,
-    ModuleConstNode, UseNode,
+    AnyHandle, BindKind, Binding, EnumMemberNode, FieldDeclNode, ModDeclNode, ModuleConstNode,
+    UseNode,
 };
 
 use super::lookup::HoverOut;
@@ -358,13 +358,22 @@ pub(crate) fn hover(
         Cursor::Use { .. } => render_use(w, file, pos, c, defs),
         Cursor::Path { .. } => render_path(w, file, pos, c, defs),
         Cursor::Member { name, .. } => {
-            let Some(id) = name else {
+            let Some(n) = name else {
                 // the typing edge (`recv.`) — nothing to resolve yet
                 return None;
             };
-            render_member_or_name(w, file, pos, *id, defs)
+            render_member_or_name(w, file, pos, *n, defs)
         }
-        Cursor::Name { id, .. } => render_name(w, file, pos, *id, defs),
+        Cursor::Name { id, span, .. } => render_name(
+            w,
+            file,
+            pos,
+            rut_ast::Name {
+                ident: *id,
+                span: *span,
+            },
+            defs,
+        ),
         Cursor::Selfy { .. } | Cursor::Nothing => None,
     };
     markdown.map(|markdown| HoverOut { markdown, span })
@@ -376,13 +385,16 @@ pub(crate) fn hover(
 /// mounted child, a binding row's markdown
 fn render_decl(w: &World, file: FileId, d: &Def) -> Option<String> {
     let Def::Node { node, .. } = d else {
-        // a binding row's own name — the declared-or-inferred type
+        // a binding row's own name — the declared-or-inferred type.
+        // The name text is the ROW's own document's span read — never
+        // an id through another file's interner (the latent cross-file
+        // mix this replaces)
         let Def::Binding { file: bf, row } = d else {
             return None;
         };
         let b = &w.file(*bf).doc.bindings()[*row];
         let ty = binding_ty(w, file, b);
-        let name = w.file(file).doc.ast().name(b.name);
+        let name = w.file(*bf).doc.text(b.name.span);
         return Some(binding_markdown(b, name, ty));
     };
     let di = w.file(file);
@@ -424,7 +436,7 @@ fn render_decl(w: &World, file: FileId, d: &Def) -> Option<String> {
         let m = ModView { file: di, h: *node };
         let child = rut_compiler::check::child_path(
             crate::resolve::mods::mod_path_of(di),
-            ast.name(md_node.name.ident),
+            di.doc.text(md_node.name.span),
         );
         let mounted = mounted_child(w, file, &child);
         return Some(render_mod(
@@ -476,8 +488,7 @@ fn render_use(w: &World, file: FileId, pos: u32, c: &Cursor, defs: &[Def]) -> Op
                 .downcast::<UseNode>()
                 .expect("a use cursor rides a use node");
             let ud = uh.get(ast);
-            let n = &ud.names[*i];
-            let id = n.ident;
+            let n = ud.names[*i];
             if let [Def::Module { file: m }] = defs {
                 return Some(render_module_target(
                     w,
@@ -488,8 +499,8 @@ fn render_use(w: &World, file: FileId, pos: u32, c: &Cursor, defs: &[Def]) -> Op
             // the bare lanes' answer for the leaf's name (today's
             // fall-through: a use leaf resolves through the name
             // lanes; the walk's own use answer locates definition)
-            let bare = crate::resolve::walk::name_lane(w, file, id, n.span.lo);
-            render_name(w, file, pos, id, &bare)
+            let bare = crate::resolve::walk::name_lane(w, file, n);
+            render_name(w, file, pos, n, &bare)
         }
     }
 }
@@ -503,9 +514,10 @@ fn module_of_edge(
     parent: FileId,
     edge: AnyHandle,
 ) -> Option<(FileId, String)> {
-    let ast = w.file(parent).doc.ast();
+    let f = w.file(parent);
+    let ast = f.doc.ast();
     let mh = edge.downcast::<ModDeclNode>()?;
-    let name = ast.name(mh.get(ast).name.ident);
+    let name = f.doc.text(mh.get(ast).name.span);
     let child =
         rut_compiler::check::child_path(crate::resolve::mods::mod_path_of(w.file(parent)), name);
     let target = if w.file(asker).stamp.mod_path.as_deref() == Some(child.as_str()) {
@@ -567,8 +579,8 @@ fn render_path(w: &World, file: FileId, pos: u32, c: &Cursor, defs: &[Def]) -> O
         }
         // the walk failed: the bare lanes' answer renders like a name
         // position (today's fall-through)
-        let (id, _) = cursor::path_seg(ast, *node, *at);
-        return render_name(w, file, pos, id, defs);
+        let n = cursor::path_seg(ast, *node, *at);
+        return render_name(w, file, pos, n, defs);
     }
     // types-first (the lane's precedence), the ctor section riding a
     // value-position callee (`m::Logger(..)`)
@@ -622,19 +634,20 @@ fn render_path(w: &World, file: FileId, pos: u32, c: &Cursor, defs: &[Def]) -> O
 /// interface — the receiver's static type IS it; the body method
 /// as its signature — both are `MethodDeclNode`s, the owning type
 /// decides); the unknown-receiver fall-through's rows render like the
-/// name lanes (the more informative answer)
+/// name lanes (the more informative answer). `n` is the tree's own
+/// `Name` — the text is its span read, never an id read-back
 fn render_member_or_name(
     w: &World,
     file: FileId,
     pos: u32,
-    id: IdentId,
+    n: rut_ast::Name,
     defs: &[Def],
 ) -> Option<String> {
     if let [d] = defs {
         let Def::Node { file: df, node } = d else {
             // the fall-through's binding row renders like a name
             // position's
-            return render_name(w, file, pos, id, defs);
+            return render_name(w, file, pos, n, defs);
         };
         let di = w.file(*df);
         let ast = di.doc.ast();
@@ -673,17 +686,26 @@ fn render_member_or_name(
             return render_def(w, d);
         }
     }
-    render_name(w, file, pos, id, defs)
+    render_name(w, file, pos, n, defs)
 }
 
 /// the bare-name rendering — today's hover lanes over the walk's
 /// answer, in the same order: the file scope's types (first wins, the
 /// ctor section riding a struct callee), the primitive blurbs, the
 /// binding pass's row, the one-name candidates (provenance — rule A),
-/// the bare rows over a multi-answer, the module const, the fns
-fn render_name(w: &World, file: FileId, _pos: u32, id: IdentId, defs: &[Def]) -> Option<String> {
+/// the bare rows over a multi-answer, the module const, the fns.
+/// `n` is the tree's own `Name` — the text is its span read on the
+/// queried file's document; a binding ROW's name is the row's own
+/// document's span read (never an id through a foreign interner)
+fn render_name(
+    w: &World,
+    file: FileId,
+    _pos: u32,
+    n: rut_ast::Name,
+    defs: &[Def],
+) -> Option<String> {
     let d = w.file(file);
-    let name = d.doc.ast().name(id);
+    let name = d.doc.text(n.span);
     // the FILE SCOPE's answers (the one home — the flat doors
     // delegate to `file_scope`): a capitalized name resolves through
     // the queried file's own decls, its use edges, and the ambient
@@ -693,7 +715,7 @@ fn render_name(w: &World, file: FileId, _pos: u32, id: IdentId, defs: &[Def]) ->
         // the file scope's first type (the ONE home — a twice-bound
         // name's scope is empty: the candidates answer below, with
         // their provenance)
-        if let Some(ty) = crate::resolve::type_decl(w, file, name) {
+        if let Some(ty) = crate::resolve::type_decl(w, file, n.ident) {
             return Some(render_ty(&ty));
         }
         // M7 — the numeric/bool primitives have no surface decl to
@@ -708,7 +730,9 @@ fn render_name(w: &World, file: FileId, _pos: u32, id: IdentId, defs: &[Def]) ->
     if let [Def::Binding { file: bf, row }] = defs {
         let b = &w.file(*bf).doc.bindings()[*row];
         let ty = binding_ty(w, file, b);
-        let name_text = d.doc.ast().name(b.name);
+        // the row's OWN document's span read — never an id through a
+        // foreign interner (the latent cross-file mix this replaces)
+        let name_text = w.file(*bf).doc.text(b.name.span);
         return Some(binding_markdown(b, name_text, ty));
     }
     // THE mid-edit candidates: the file binds the name TWICE by
@@ -719,7 +743,7 @@ fn render_name(w: &World, file: FileId, _pos: u32, id: IdentId, defs: &[Def]) ->
     // source), never a pick. A bare `Def` carries none of
     // that provenance, so the peek reads the rows (rule A). (A local
     // binding answered above — inner layer wins, legal shadowing.)
-    if let Some(cands) = ambiguous_scope(w, file, name) {
+    if let Some(cands) = ambiguous_scope(w, file, n.ident) {
         return Some(render_candidates(&cands));
     }
     // several defs without a refusal — the file scope's own

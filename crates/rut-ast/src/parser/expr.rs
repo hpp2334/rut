@@ -127,11 +127,10 @@ impl ExprFrame {
                     let sp = p.span();
                     p.bump(); // ident
                     p.bump(); // =>
-                    let id = p.ast.intern(&name);
                     let param = ParamNode {
                         span: sp,
                         name: crate::Name {
-                            ident: id,
+                            ident: p.names.intern(&name),
                             span: sp,
                         },
                         ty: None,
@@ -628,15 +627,9 @@ impl AtomFrame {
                 }
                 // struct literal: `Ident {` (struct only)
                 if matches!(p.peek(1).tok, Tok::LBrace) && !is_reserved_kw(&name) {
-                    let ty_name = p.ast.intern(&name);
+                    let ident = p.names.intern(&name);
                     p.bump(); // the type ident
-                    return self.record_enter(
-                        p,
-                        crate::Name {
-                            ident: ty_name,
-                            span: sp,
-                        },
-                    );
+                    return self.record_enter(p, crate::Name { ident, span: sp });
                 }
                 // `async { .. }` — the async block primitive
                 if name == "async" && matches!(p.peek(1).tok, Tok::LBrace) {
@@ -666,7 +659,7 @@ impl AtomFrame {
                 p.bump();
                 let first = PathSeg {
                     name: crate::Name {
-                        ident: p.ast.intern(&name),
+                        ident: p.names.intern(&name),
                         span: sp,
                     },
                     generics: Vec::new(),
@@ -741,14 +734,11 @@ impl AtomFrame {
                             Tok::Int(v, None) => {
                                 let sp = p.bump().span;
                                 Some(crate::Name {
-                                    ident: p.ast.intern(&v.to_string()),
+                                    ident: p.names.intern(&v.to_string()),
                                     span: sp,
                                 })
                             }
-                            _ => p.expect_ident("a member name").map(|n| crate::Name {
-                                ident: n.id,
-                                span: n.span,
-                            }),
+                            _ => p.expect_ident("a member name"),
                         }
                     };
                     let Some(member) = member else {
@@ -1086,10 +1076,7 @@ impl AtomFrame {
             }
             if let AtomStage::PathColons { segs } = &mut self.stage {
                 segs.push(PathSeg {
-                    name: crate::Name {
-                        ident: name.id,
-                        span: name.span,
-                    },
+                    name,
                     generics: Vec::new(),
                 });
             }
@@ -1133,10 +1120,7 @@ impl AtomFrame {
                 let name = *name;
                 let mut segs = std::mem::take(segs);
                 segs.push(PathSeg {
-                    name: crate::Name {
-                        ident: name.id,
-                        span: name.span,
-                    },
+                    name,
                     generics: args,
                 });
                 self.stage = AtomStage::PathColons { segs };

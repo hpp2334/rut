@@ -7,6 +7,7 @@ mod common;
 use common::span_free;
 use rut_ast::parser::parse_with_recover;
 use rut_ast::AstPrinter;
+use rut_ast::Interner;
 use rut_fmt::{format, Style};
 
 fn fmt(src: &str) -> String {
@@ -722,13 +723,13 @@ fn an_async_block_keeps_its_tail_through_formatting() {
     // The formatted output's dump must hold the whole
     // `Block { stmts: [], tail: Binary }`.
     let out = fmt("fn f() {\n    let x = async { 1 + 2 };\n}");
-    let p = parse_with_recover(out);
+    let p = parse_with_recover(out, &mut Interner::new());
     assert!(
         p.ast().is_clean(),
         "the formatted text must reparse clean: {:?}",
         p.ast().errors()
     );
-    let dump = rut_ast::AstPrinter::text_of(p.ast(), p.text(p.span()));
+    let dump = rut_ast::AstPrinter::text_of(&p);
     let body = dump
         .split("AsyncBlock")
         .nth(1)
@@ -934,19 +935,13 @@ fn postfix_assert_reprints() {
 fn postfix_assert_reprint_preserves_the_tree() {
     let src = "fn f() -> nil { let v = (a + b)!.m(1)!; }";
     let out = fmt(src);
-    let in_doc = parse_with_recover(src.to_string());
-    let out_doc = parse_with_recover(out.clone());
+    let in_doc = parse_with_recover(src.to_string(), &mut Interner::new());
+    let out_doc = parse_with_recover(out.clone(), &mut Interner::new());
     assert!(
         in_doc.ast().is_clean() && out_doc.ast().is_clean(),
         "both sides parse clean"
     );
-    let want = span_free(&AstPrinter::text_of(
-        in_doc.ast(),
-        in_doc.text(in_doc.span()),
-    ));
-    let got = span_free(&AstPrinter::text_of(
-        out_doc.ast(),
-        out_doc.text(out_doc.span()),
-    ));
+    let want = span_free(&AstPrinter::text_of(&in_doc));
+    let got = span_free(&AstPrinter::text_of(&out_doc));
     assert_eq!(got, want, "the tree changed under formatting");
 }

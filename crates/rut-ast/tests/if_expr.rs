@@ -201,7 +201,6 @@ fn when_guard_shape_untouched() {
 fn if_expression_dump_arm() {
     // the print mapping covers the new kind end to end (no panic)
     let (doc, _) = fn_body("fn f(c: bool) -> i32 { let x = if (c) { 1 } else { 2 }; x }");
-    let ast = doc.ast();
-    let text = AstPrinter::text_of(ast, "");
+    let text = AstPrinter::text_of(&doc);
     assert!(text.contains("If"), "the if node is in the dump: {text}");
 }

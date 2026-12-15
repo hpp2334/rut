@@ -1,15 +1,15 @@
-//! The capsule store (D4): per-kind private arenas, the interner, the
-//! root — and NOTHING else. NO `src` (the text is the [`Doc`](crate::Doc)'s
-//! — text queries are `Doc::text(span)` joins), no flat kind enum, no
-//! public fields.
+//! The capsule store (D4): per-kind private arenas, the root — and
+//! NOTHING else. NO `src` (the text is the [`Doc`](crate::Doc)'s — text
+//! queries are `Doc::text(span)` joins), no flat kind enum, no public
+//! fields, NO interner (the session's table rides the parse entry by
+//! `&mut` — the one-way interner law: the store is structure only).
 //!
 //! THE ARTIFACT LAW (v4): `Ast` stores PURE STRUCTURE — the typed
-//! nodes, their spans/verdicts, the interner vocabulary, the derived
-//! [`TreeIndex`]. Every door is a method; reads live on
-//! nodes/handles with the store as ctx.
+//! nodes, their spans/verdicts, the derived [`TreeIndex`]. Every door
+//! is a method; reads live on nodes/handles with the store as ctx.
 //!
 //! THE MUTATION LAW: `&ctx` methods ask the store, `&mut ctx` methods
-//! tell it — and only the in-crate pipeline tells (`intern`, `set_root`,
+//! tell it — and only the in-crate pipeline tells (`set_root`,
 //! `allocate`, `set_errors`, and the edit lane's repair doors:
 //! `reseal_root`/`touch_root_span`/`remove_any`/`index_invalidate`).
 //! Node fields are never mutated outside those doors. The doors'
@@ -21,7 +21,6 @@
 use crate::lexer::diag::Diag;
 use crate::lexer::span::Span;
 use once_cell::sync::OnceCell;
-use rut_ir::{IdentId, Interner};
 
 use crate::ast::handle::{AnyHandle, Arena, Handle, HasSpan, NodeKind, NodeStore};
 use crate::ast::index::TreeIndex;
@@ -78,7 +77,6 @@ macro_rules! arenas_munch {
 
         pub struct Ast {
             $( $field: Arena<$ty>, )*
-            interner: Interner,
             root: Option<Handle<crate::ast::item::ModuleNode>>,
             /// the ordered diag rows (the FLAT view — the panel). The
             /// POSITIONAL view is the `ErrorNode`s in the streams; the
@@ -98,7 +96,6 @@ macro_rules! arenas_munch {
             pub(crate) fn new() -> Ast {
                 Ast {
                     $( $field: Arena::empty(), )*
-                    interner: Interner::default(),
                     root: None,
                     errors: Vec::new(),
                     index: OnceCell::new(),
@@ -109,10 +106,6 @@ macro_rules! arenas_munch {
             /// `XNode { .. }.allocate(ctx)`
             pub(crate) fn alloc<T: NodeStore>(&mut self, node: T) -> Handle<T> {
                 Handle::new(T::arena_mut(self).insert(node))
-            }
-            /// construction (parse lane): intern a name
-            pub(crate) fn intern(&mut self, name: &str) -> IdentId {
-                self.interner.intern(name)
             }
             /// construction (parse lane): seal the root
             pub(crate) fn set_root(&mut self, root: Handle<crate::ast::item::ModuleNode>) {
@@ -127,18 +120,6 @@ macro_rules! arenas_munch {
             /// the root's Copy handle — the walk door
             pub fn root(&self) -> Handle<crate::ast::item::ModuleNode> {
                 self.root.expect("the parse lane always sets the root")
-            }
-            /// a name's spelling — the interner read
-            pub fn name(&self, id: IdentId) -> &str {
-                self.interner.name(id)
-            }
-            /// the whole vocabulary, by reference — the middle-end's
-            /// door: its `Ctx` CLONES the interner (extending it with
-            /// synthesized names and moving the result into the emitted
-            /// `Program`), so it needs the store itself, not per-name
-            /// reads. Read-only — interning stays the parse lane's.
-            pub fn interner(&self) -> &Interner {
-                &self.interner
             }
             /// the FLAT error view, source order (the panel). The
             /// positional view is the ErrorNodes in the streams.

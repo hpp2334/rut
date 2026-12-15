@@ -318,7 +318,7 @@ fn alias_exports_transparently_across_modules() {
             .iter()
             .flatten()
             .flat_map(|b| b.rows.iter())
-            .any(|t| linked.name_of(t.name) == "Meters"),
+            .any(|t| t.name.text.as_ref() == "Meters"),
         "the alias is transparent — no `Meters` row of its own"
     );
 

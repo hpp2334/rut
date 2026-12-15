@@ -55,6 +55,7 @@ pub use crate::program::Bundle;
 use rut_compiler::compile::ir_dump_of;
 use rut_compiler::graph::{compile_graph, GraphOutput};
 use rut_compiler::Mounted;
+use rut_ir::Interner;
 
 // the mount act's staging half — source-zip bytes in, the engine's
 // staged rows out ([`stage_srczip`; the row vocabulary is
@@ -159,7 +160,7 @@ impl Compiled {
         self.graph
             .program
             .as_ref()
-            .map(|p| ir_dump_of(&p.funcs, &p.interner))
+            .map(|p| ir_dump_of(&p.funcs))
             .unwrap_or_default()
     }
 }
@@ -388,11 +389,11 @@ impl RutRun {
                 // whole file's `use` heads even beside syntax diags
                 // the body stays mounted (the match borrows) — clone to
                 // move into the closure check's parse
-                let p = rut_ast::parser::parse_with_recover(pkg.body.clone());
+                let p = rut_ast::parser::parse_with_recover(pkg.body.clone(), &mut Interner::new());
                 if p.ast().is_clean() {
                     let layout = layout_for("");
                     for name in
-                        rut_compiler::graph::dep_use_heads(&session, spec, &root, &layout, p.ast())
+                        rut_compiler::graph::dep_use_heads(&session, spec, &root, &layout, &p)
                     {
                         if let Err(e) = session.resolve_use(spec, &name, &root) {
                             return Err(RunError::law(e.to_string()));
@@ -405,14 +406,12 @@ impl RutRun {
             for m in pkg.mods.values() {
                 // recovering: a file beside its syntax diags still
                 // joins the closure check
-                let p = rut_ast::parser::parse_with_recover(m.text.clone());
+                let p = rut_ast::parser::parse_with_recover(m.text.clone(), &mut Interner::new());
                 if !p.ast().is_clean() {
                     continue; // the compile reports the syntax
                 }
                 let layout = layout_for(&m.path);
-                for name in
-                    rut_compiler::graph::dep_use_heads(&session, spec, &root, &layout, p.ast())
-                {
+                for name in rut_compiler::graph::dep_use_heads(&session, spec, &root, &layout, &p) {
                     if let Err(e) = session.resolve_use(spec, &name, &root) {
                         return Err(RunError::law(format!("`{}` ({}): {e}", pkg.spec, m.path)));
                     }

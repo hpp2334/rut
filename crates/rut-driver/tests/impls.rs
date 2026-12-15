@@ -374,7 +374,7 @@ fn struct_vtable_fill_survives_the_link() {
     let gid = linked
         .ifaces
         .iter()
-        .position(|t| linked.name_of(t.name) == "Num")
+        .position(|t| t.name.text.as_ref() == "Num")
         .expect("one global Num") as u32;
     let slot = linked.slot_of(gid, 0).expect("global slot");
     // the `(scope, block) → (local, row)` walk; a row's id IS its
@@ -390,7 +390,7 @@ fn struct_vtable_fill_survives_the_link() {
                 .rows
                 .iter()
                 .enumerate()
-                .find(|(_, row)| linked.interner.name(row.name) == "WI")
+                .find(|(_, row)| row.name.text.as_ref() == "WI")
                 .map(move |(l, _)| rut_ir::types::TypeId::pack(s as u16, l as u32))
         })
         .expect("WI in the global table");
@@ -401,7 +401,7 @@ fn struct_vtable_fill_survives_the_link() {
         "WI's vtable row must carry the dep's member: {:?}",
         linked.vtables[s][l]
     );
-    let fname = linked.name_of(linked.funcs[fill.unwrap() as usize].name);
+    let fname = linked.funcs[fill.unwrap() as usize].name.to_string();
     assert!(fname.contains("m"), "the fill names the member: {fname}");
 
     // and the cross-module call runs end-to-end

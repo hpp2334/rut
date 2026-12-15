@@ -7,8 +7,9 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use rut_ast::lexer::diag::Diag;
 use rut_ir::program::Program;
 use rut_ir::sym;
+use rut_ir::Interner;
 
-/// `finish`'s decomposed walk: diags and pushed programs.
+/// `finish`'s decomposed walk: diags and the pushed programs.
 type GraphOut = (Vec<Diag>, Vec<Program>);
 /// `validate_qualified_uses`'s ok-result: the dep heads to ensure, the
 /// validated own-uses triples, and the cross-package re-export bindings
@@ -22,7 +23,7 @@ type IfaceRespell = (
 use rut_ast::lexer::span::Span;
 use rut_ast::parser::parse_with_recover;
 
-use rut_ast::{Ast, ItemRef, Vis};
+use rut_ast::{Doc, ItemRef, Vis};
 
 use crate::compile::Seeds;
 use crate::session::{Mounted, Session};
@@ -40,6 +41,12 @@ pub(super) struct Unit {
 pub(super) struct GraphCompiler<'a> {
     pub(super) session: &'a Session,
     pub(super) next_scope: rut_ir::ScopeId,
+    /// the SESSION's interner — one table for the whole compilation
+    /// (R3): every unit's parse interns here, every dep's exports
+    /// carry ids from it, so ids compare across units and nothing
+    /// bridges two tables by text. The link stamps it into the merged
+    /// record.
+    pub(super) names: Interner,
     /// post-order: dependencies precede their users
     pub(super) programs: Vec<Program>,
     pub(super) done: HashMap<String, Unit>,
@@ -58,7 +65,7 @@ pub(super) struct GraphCompiler<'a> {
     /// request keys already routed to a seed pool: a re-seeded owner's
     /// own mirrors re-emit the same rows every recompile, and feeding
     /// them back would loop the resolution forever
-    pub(super) seeded_keys: HashSet<String>,
+    pub(super) seeded_keys: HashSet<rut_ir::program::InstKey>,
     /// owners that received at least one NEW seed this round — the only
     /// units a resolution round re-resolves
     pub(super) fresh_owners: HashSet<String>,
@@ -112,7 +119,7 @@ pub(super) struct UnitSrc {
 }
 
 impl<'a> GraphCompiler<'a> {
-    /// Decompose the finished walk: diags and pushed programs.
+    /// Decompose the finished walk: diags and the pushed programs.
     pub(super) fn finish(self) -> GraphOut {
         let GraphCompiler {
             diags, programs, ..
@@ -222,7 +229,10 @@ impl<'a> GraphCompiler<'a> {
         // attribute the same way (the file ranges are byte
         // arithmetic, text aside)
         let layout = mod_inputs_of(module, files);
-        let parsed = parse_with_recover(combined.clone());
+        // the SESSION's table (the one-way interner law, R3): the
+        // parse interns here and the compile rides the same table —
+        // every source id resolves, and ids compare across units
+        let parsed = parse_with_recover(combined.clone(), &mut self.names);
         if !parsed.ast().is_clean() {
             self.diags.extend(attribute_diags(
                 parsed.ast().errors().to_vec(),
@@ -255,7 +265,7 @@ impl<'a> GraphCompiler<'a> {
         // gates its leaves under the crossing predicate. The validated
         // dep heads ensure; the own bindings ride the compile.
         let (uses, own_uses, foreign_reexports) =
-            self.validate_qualified_uses(spec, parsed.ast(), &layout)?;
+            self.validate_qualified_uses(spec, &parsed, &layout)?;
         // the pkg-rooted module path (`calc::math::sqrt(x)`) spells NO
         // use — the fully-qualified form is self-sufficient — so a
         // DECLARED dep that mounts a mod tree ensures beside the used
@@ -357,6 +367,7 @@ impl<'a> GraphCompiler<'a> {
         let declared_keys = module.manifest.builtin.declared_keys();
         let out = crate::compile::compile_program_pre(
             parsed,
+            &mut self.names,
             spec,
             scope,
             &bound,
@@ -494,8 +505,9 @@ pub fn dep_use_heads(
     spec: &str,
     root: &str,
     layout: &crate::check::ModInputs,
-    ast: &Ast,
+    doc: &Doc,
 ) -> Vec<String> {
+    let ast = doc.ast();
     // the module names this file DECLARES (`mod NAME;`): a declared edge
     // whose module did not mount is the intra-package lane's miss — the
     // compile names it, never the package-closure check (the source zip's
@@ -505,7 +517,7 @@ pub fn dep_use_heads(
         .items(ast)
         .iter()
         .filter_map(|it| match it {
-            ItemRef::ModDecl(h) => Some(ast.name(h.get(ast).name.ident).to_string()),
+            ItemRef::ModDecl(h) => Some(doc.text(h.get(ast).name.span).to_string()),
             _ => None,
         })
         .collect();
@@ -515,7 +527,7 @@ pub fn dep_use_heads(
             continue;
         };
         let u = uh.get(ast);
-        let head = ast.name(u.path[0].ident).to_string();
+        let head = doc.text(u.path[0].span).to_string();
         let from = layout.file_of(it.span(ast).lo).to_string();
         if session.resolve_use(spec, &head, root).is_err()
             && (session.own_use_head(spec, &head, &from).is_some() || mod_decls.contains(&head))
@@ -651,10 +663,11 @@ impl GraphCompiler<'_> {
     fn validate_qualified_uses(
         &mut self,
         spec: &str,
-        ast: &Ast,
+        doc: &Doc,
         layout: &crate::check::ModInputs,
     ) -> Option<IfaceRespell> {
-        let dep_heads = dep_use_heads(self.session, spec, &self.root, layout, ast);
+        let ast = doc.ast();
+        let dep_heads = dep_use_heads(self.session, spec, &self.root, layout, doc);
         let mut dep_heads = dep_heads;
         let mut ok = true;
         let mut own_uses: Vec<(String, String, String)> = Vec::new();
@@ -676,7 +689,7 @@ impl GraphCompiler<'_> {
             };
             let un = uh.get(ast);
             let (path, names) = (&un.path, &un.names);
-            let head_text = ast.name(path[0].ident).to_string();
+            let head_text = doc.text(path[0].span).to_string();
             let span = it.span(ast);
             // the importing file's mod path — the own walk starts here
             let from = layout.file_of(span.lo).to_string();
@@ -730,7 +743,7 @@ impl GraphCompiler<'_> {
                 // the compiler's own qualified walk; edges are
                 // intra-package namespaces, the LEAF visibility-gates)
                 let start = own_head.expect("own lane checked above");
-                let segs_txt: Vec<&str> = path[1..].iter().map(|seg| ast.name(seg.ident)).collect();
+                let segs_txt: Vec<&str> = path[1..].iter().map(|seg| doc.text(seg.span)).collect();
                 let at = match crate::check::mod_walk(layout, &start, &segs_txt) {
                     Ok(at) => at,
                     Err((i, cur)) => {
@@ -778,7 +791,7 @@ impl GraphCompiler<'_> {
                     };
                     let Some(rows) = table.get(&at) else { continue };
                     for n in names {
-                        let text = ast.name(n.ident);
+                        let text = doc.text(n.span);
                         match rows.iter().find(|d| d.name == text) {
                             None => {
                                 // the name may still live in a sibling
@@ -804,7 +817,7 @@ impl GraphCompiler<'_> {
                             Some(d) if d.kind == crate::mods::DeclKind::Mod => {
                                 let mut fix = String::new();
                                 for seg in path {
-                                    fix.push_str(ast.name(seg.ident));
+                                    fix.push_str(doc.text(seg.span));
                                     fix.push_str("::");
                                 }
                                 bad.push(Diag::new(
@@ -918,7 +931,7 @@ impl GraphCompiler<'_> {
                     };
                     let Some(rows) = table.get("") else { continue };
                     for n in names {
-                        let text = ast.name(n.ident);
+                        let text = doc.text(n.span);
                         match rows.iter().find(|d| d.name == text) {
                             None if dep_name == sym::ENGINE_PKG => {
                                 bad.push(Diag::new(
@@ -955,7 +968,7 @@ impl GraphCompiler<'_> {
             // failing index and WHY, the walked path rebuilding from
             // the segments before it)
             let dep_tree = crate::graph::mod_inputs_of(pkg, Vec::new());
-            let segs_txt: Vec<&str> = path[1..].iter().map(|seg| ast.name(seg.ident)).collect();
+            let segs_txt: Vec<&str> = path[1..].iter().map(|seg| doc.text(seg.span)).collect();
             let at = match crate::check::mod_walk_pub(&dep_tree, "", &segs_txt) {
                 Ok(at) => at,
                 Err((i, miss)) => {
@@ -1006,7 +1019,7 @@ impl GraphCompiler<'_> {
                 };
                 let Some(rows) = table.get(&at) else { continue };
                 for n in names {
-                    let text = ast.name(n.ident);
+                    let text = doc.text(n.span);
                     match rows.iter().find(|d| d.name == text) {
                         None => verdicts.push(Some(format!(
                             "`{text}` is not declared in `{dep_name}`'s module `{at}` ({})",
@@ -1045,7 +1058,7 @@ impl GraphCompiler<'_> {
     ) -> Option<&std::collections::BTreeMap<String, Vec<crate::mods::DeclRow>>> {
         if !self.dep_decls.contains_key(spec) {
             let pkg = self.session.resolve(spec).ok()?;
-            let (set, problems) = crate::mods::collect_module_set(spec, pkg);
+            let (set, problems) = crate::mods::collect_module_set(spec, pkg, &mut self.names);
             let table: std::collections::BTreeMap<String, Vec<crate::mods::DeclRow>> =
                 set.units.into_iter().map(|u| (u.path, u.decls)).collect();
             self.dep_problems.insert(spec.to_string(), problems);
@@ -1059,18 +1072,18 @@ impl GraphCompiler<'_> {
     /// so an ensured unit and its consumers never parse the pkg twice
     /// for the same rows.
     fn dep_mount_problems(&mut self, spec: &str) -> Option<Vec<String>> {
-        if !self.dep_decls.contains_key(spec) {
-            // fill both halves in one collection (the quiet-table path
-            // re-derives nothing)
-            let pkg = self.session.resolve(spec).ok()?;
-            let (set, problems) = crate::mods::collect_module_set(spec, pkg);
-            let table: std::collections::BTreeMap<String, Vec<crate::mods::DeclRow>> =
-                set.units.into_iter().map(|u| (u.path, u.decls)).collect();
-            self.dep_problems.insert(spec.to_string(), problems.clone());
-            self.dep_decls.insert(spec.to_string(), table);
-            return Some(problems);
+        if self.dep_decls.contains_key(spec) {
+            return self.dep_problems.get(spec).cloned();
         }
-        self.dep_problems.get(spec).cloned()
+        // fill both halves in one collection (the quiet-table path
+        // re-derives nothing)
+        let pkg = self.session.resolve(spec).ok()?;
+        let (set, problems) = crate::mods::collect_module_set(spec, pkg, &mut self.names);
+        let table: std::collections::BTreeMap<String, Vec<crate::mods::DeclRow>> =
+            set.units.into_iter().map(|u| (u.path, u.decls)).collect();
+        self.dep_problems.insert(spec.to_string(), problems.clone());
+        self.dep_decls.insert(spec.to_string(), table);
+        Some(problems)
     }
 }
 
@@ -1090,6 +1103,7 @@ pub fn alloc_scope_probe(
     let mut c = GraphCompiler {
         session,
         next_scope,
+        names: Interner::new(),
         programs: Vec::new(),
         done: HashMap::new(),
         visiting: HashSet::new(),

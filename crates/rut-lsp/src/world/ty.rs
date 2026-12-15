@@ -13,9 +13,11 @@
 //! inference's own law), so as-written types render exactly as today.
 
 use rut_ast::{
-    AnyHandle, Ast, SelfTyNode, TyArrayNode, TyFnNode, TyOptNode, TyPathNode, TyRef, TyTupleNode,
-    TyUnionNode,
+    AnyHandle, IdentId, SelfTyNode, TyArrayNode, TyFnNode, TyOptNode, TyPathNode, TyRef,
+    TyTupleNode, TyUnionNode,
 };
+
+use rut_ir::sym;
 
 use crate::world::File;
 
@@ -50,9 +52,14 @@ pub(crate) struct Ty {
 
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) enum Shape {
-    /// `i32`, `str`, `m::Bag<T>` — the segments and the last segment's arguments
+    /// `i32`, `str`, `m::Bag<T>` — the segments' interner ids (the ids
+    /// compare; the world's one table makes a spelling's id global)
+    /// beside the spellings rendered at mint (the `rut_ir::Name` law:
+    /// the id compares, the text speaks — the substitution's
+    /// re-render reads them), and the last segment's arguments
     Named {
-        segs: Vec<String>,
+        segs: Vec<IdentId>,
+        texts: Vec<String>,
         args: Vec<Ty>,
     },
     Opt(Box<Ty>),
@@ -74,11 +81,13 @@ impl Ty {
     /// segments join `::`, the last segment's generics join `, `, the
     /// opt prefix spells `?`, arrays `[t]`, tuples `(a, b)`, unions
     /// `a | b`, `Self` its own word, a fn type `fn(A, B) -> R`; a
-    /// damaged slot renders empty (an `Opaque` shape)
-    pub(crate) fn of(ast: &Ast, t: TyRef) -> Ty {
+    /// damaged slot renders empty (an `Opaque` shape). `file` is the
+    /// tree's OWN file — every span joins its document's text (the
+    /// interner is never read backwards)
+    pub(crate) fn of(file: &File, t: TyRef) -> Ty {
         Ty {
-            text: render(ast, t),
-            shape: shape_of(ast, t),
+            text: render(file, t),
+            shape: shape_of(file, t),
         }
     }
 
@@ -91,7 +100,7 @@ impl Ty {
         let shape = ast
             .node_at(sp.lo)
             .and_then(ty_ref_of_any)
-            .map(|t| shape_of(ast, t))
+            .map(|t| shape_of(file, t))
             .unwrap_or(Shape::Opaque);
         Ty {
             text: file.doc.text(sp).to_string(),
@@ -99,17 +108,28 @@ impl Ty {
         }
     }
 
-    /// a computed name spelled as a type — the literals' primitives,
-    /// `self`'s enclosing type, a declaring view's bare name. One
-    /// segment, no arguments.
-    pub(crate) fn named(name: &str) -> Ty {
+    /// a computed name spelled as a type — the id beside the spelling
+    /// in hand (a view's own name, an owner's, a written head — the
+    /// text is never read back from the id). One segment, no
+    /// arguments.
+    pub(crate) fn named(id: IdentId, text: impl Into<String>) -> Ty {
+        let text = text.into();
         Ty {
-            text: name.to_string(),
+            text: text.clone(),
             shape: Shape::Named {
-                segs: vec![name.to_string()],
+                segs: vec![id],
+                texts: vec![text],
                 args: Vec::new(),
             },
         }
+    }
+
+    /// a fixed-vocabulary name — a well-known row's universal id
+    /// beside its constant spelling. The table is pre-interned in
+    /// every interner instance, so the forward lookup answers it in
+    /// any session (text in, id out — the one-way door).
+    pub(crate) fn named_wk(text: &'static str) -> Ty {
+        Ty::named(well_known(text), text)
     }
 
     /// a fn type built from parts — the member value's inferred type
@@ -123,29 +143,29 @@ impl Ty {
         }
     }
 
-    /// the lookup head — what member lookup keys on: `?Bag<i32>` →
-    /// `Bag`, `m::Counter` → `m::Counter` (today's `head_of_ty`: the
-    /// `?` peeled, the path joined, the generic arguments cut).
-    /// Display keeps the full text; only lookups cut it down. A
-    /// `String`, not a `&str`: the multi-segment join has no borrowed
-    /// home in the shape.
-    pub(crate) fn head(&self) -> String {
+    /// the lookup head — what member/type lookup keys on: the bare
+    /// head's interner id (`?Bag<i32>` → `Bag`). A multi-segment path
+    /// is no bare name (no decl answers its joined spelling), and a
+    /// fn type, a wrapper, or a damaged slot keys nothing — `None`
+    /// answers a miss, never a wrong key.
+    pub(crate) fn head_ident(&self) -> Option<IdentId> {
         match &self.shape {
-            Shape::Opt(inner) => inner.head(),
-            Shape::Named { segs, .. } => segs.join("::"),
-            // no type decl answers the head `fn` — member lookup on a
-            // fn value stays a miss
-            Shape::Fn { .. } => "fn".to_string(),
-            _ => self.text.clone(),
+            Shape::Opt(inner) => inner.head_ident(),
+            Shape::Named { segs, .. } if segs.len() == 1 => segs.first().copied(),
+            _ => None,
         }
     }
 
-    /// the head as its own value — the lookup key carried as a `Ty`
-    /// (single segment, so the qualified lane cannot fire on it): the
-    /// module-const and inferred-expr receiver lanes key the HEAD only,
-    /// never the qualified walk.
-    pub(crate) fn headed(&self) -> Ty {
-        Ty::named(&self.head())
+    /// the bare leaf's (id, spelling) — a single-segment `Named` with
+    /// no arguments; `None` for anything else (a leaf is the only
+    /// shape that can stand in a path segment or bind as a variable)
+    pub(crate) fn leaf(&self) -> Option<(IdentId, &str)> {
+        match &self.shape {
+            Shape::Named { segs, texts, args } if segs.len() == 1 && args.is_empty() => {
+                Some((segs[0], &texts[0]))
+            }
+            _ => None,
+        }
     }
 
     /// `?T` → `T`; the await lane's strict head refuses to peel (the
@@ -158,13 +178,14 @@ impl Ty {
     }
 
     /// the map spelling's key/value (`map<K, V>` → `(K, V)`) — the
-    /// builtin generic head's decomposition. Callers canonicalize
-    /// aliases first (`type Ages = map<str, i32>` is a map too).
+    /// builtin generic head's decomposition, keyed on the well-known
+    /// `map` id. Callers canonicalize aliases first (`type Ages =
+    /// map<str, i32>` is a map too).
     pub(crate) fn map_pair(&self) -> Option<(&Ty, &Ty)> {
-        let Shape::Named { segs, args } = &self.shape else {
+        let Shape::Named { segs, args, .. } = &self.shape else {
             return None;
         };
-        (segs.len() == 1 && segs[0] == "map" && args.len() == 2).then(|| (&args[0], &args[1]))
+        (segs.len() == 1 && segs[0] == sym::MAP && args.len() == 2).then(|| (&args[0], &args[1]))
     }
 
     /// the head's generic arguments — the receiver-side substitution
@@ -177,21 +198,21 @@ impl Ty {
     }
 
     /// expand transparent aliases: `type Ages = map<str, i32>;` reads
-    /// as its target. `lookup` answers a bare name's alias target in
-    /// the caller's scope (the world's `file_scope` for the member
-    /// lanes, the inference window for display pricing) — `None` for
-    /// anything that is no alias. Chains are followed, bounded so a
-    /// self-referential alias stays the name it spells.
-    pub(crate) fn canonical(&self, lookup: impl Fn(&str) -> Option<Ty>) -> Ty {
+    /// as its target. `lookup` answers a bare name's alias target by
+    /// id in the caller's scope (the world's `file_scope` for the
+    /// member lanes, the inference window for display pricing) —
+    /// `None` for anything that is no alias. Chains are followed,
+    /// bounded so a self-referential alias stays the name it spells.
+    pub(crate) fn canonical(&self, lookup: impl Fn(IdentId) -> Option<Ty>) -> Ty {
         let mut cur = self.clone();
         for _ in 0..16 {
-            let Shape::Named { segs, args } = &cur.shape else {
+            let Shape::Named { segs, args, .. } = &cur.shape else {
                 return cur;
             };
             if segs.len() != 1 || !args.is_empty() {
                 return cur;
             }
-            let Some(next) = lookup(&segs[0]) else {
+            let Some(next) = lookup(segs[0]) else {
                 return cur;
             };
             cur = next;
@@ -216,30 +237,39 @@ impl Ty {
     /// single-segment name) or a bare segment — with its bound value;
     /// re-renders generics joined `, ` and paths joined `::`. One
     /// pass: a substituted value is embedded verbatim, never
-    /// re-substituted (today's `apply_subst` law)
-    pub(crate) fn subst(&self, map: &[(String, Ty)]) -> Ty {
+    /// re-substituted (today's `apply_subst` law). The variables are
+    /// the declared generics' ids (the ids compare — a written `T`
+    /// and the decl's parameter are one id).
+    pub(crate) fn subst(&self, map: &[(IdentId, Ty)]) -> Ty {
         if map.is_empty() {
             return self.clone();
         }
         let out = match &self.shape {
-            Shape::Named { segs, args } => {
+            Shape::Named { segs, texts, args } => {
                 // the whole leaf is a bare bound variable — swap it
                 if segs.len() == 1 && args.is_empty() {
-                    if let Some((_, v)) = map.iter().find(|(v, _)| v == &segs[0]) {
+                    if let Some((_, v)) = map.iter().find(|(v, _)| *v == segs[0]) {
                         return v.clone();
                     }
                 }
-                let segs: Vec<String> = segs
+                let (segs, texts): (Vec<IdentId>, Vec<String>) = segs
                     .iter()
-                    .map(|s| match map.iter().find(|(v, _)| v == s) {
-                        Some((_, v)) => v.text.clone(),
-                        None => s.clone(),
+                    .zip(texts.iter())
+                    .map(|(s, t)| match map.iter().find(|(v, _)| *v == *s) {
+                        // a bound segment speaks the value's own
+                        // spelling; the id rides a bare leaf only (a
+                        // qualified segment is no binding position)
+                        Some((_, v)) => match v.leaf() {
+                            Some((id, text)) => (id, text.to_string()),
+                            None => (*s, t.clone()),
+                        },
+                        None => (*s, t.clone()),
                     })
-                    .collect();
+                    .unzip();
                 let args: Vec<Ty> = args.iter().map(|a| a.subst(map)).collect();
                 Ty {
-                    text: render_named(&segs, &args),
-                    shape: Shape::Named { segs, args },
+                    text: render_named(&texts, &args),
+                    shape: Shape::Named { segs, texts, args },
                 }
             }
             Shape::Opt(inner) => {
@@ -295,18 +325,19 @@ impl Ty {
     /// member's `Self` names its owning type (the compiler's law).
     /// Wrappers and nested generics are walked, so `?Self`, `[Self]`,
     /// and `Box<Self>` all render the owner
-    pub(crate) fn subst_self(&self, owner: &str) -> Ty {
+    pub(crate) fn subst_self(&self, owner: &Ty) -> Ty {
         if !self.mentions_self() {
             return self.clone();
         }
         match &self.shape {
-            Shape::Selfy => Ty::named(owner),
-            Shape::Named { segs, args } => {
+            Shape::Selfy => owner.clone(),
+            Shape::Named { segs, texts, args } => {
                 let args: Vec<Ty> = args.iter().map(|a| a.subst_self(owner)).collect();
                 Ty {
-                    text: render_named(segs, &args),
+                    text: render_named(texts, &args),
                     shape: Shape::Named {
                         segs: segs.clone(),
+                        texts: texts.clone(),
                         args,
                     },
                 }
@@ -373,12 +404,12 @@ impl Ty {
     /// equal, non-var text equal (today's `unify`). A bare variable
     /// binds whatever the arg inferred; later occurrences of a bound
     /// variable don't re-check — the honesty rides the residual rule
-    pub(crate) fn unify(&self, inferred: &Ty, vars: &[String], map: &mut Vec<(String, Ty)>) {
+    pub(crate) fn unify(&self, inferred: &Ty, vars: &[IdentId], map: &mut Vec<(IdentId, Ty)>) {
         let d = peel_opt(self);
         let i = peel_opt(inferred);
-        if let Shape::Named { segs, args } = &d.shape {
-            if segs.len() == 1 && args.is_empty() && vars.iter().any(|v| v == &segs[0]) {
-                bind_var(map, segs[0].clone(), i.clone());
+        if let Shape::Named { segs, args, .. } = &d.shape {
+            if segs.len() == 1 && args.is_empty() && vars.iter().any(|v| *v == segs[0]) {
+                bind_var(map, segs[0], i.clone());
                 return;
             }
         }
@@ -401,7 +432,7 @@ impl Ty {
         else {
             return;
         };
-        if ds.is_empty() || ds.join("::") != isegs.join("::") {
+        if ds.is_empty() || ds != isegs {
             return;
         }
         if !dargs.is_empty() && !iargs.is_empty() && dargs.len() == iargs.len() {
@@ -413,11 +444,10 @@ impl Ty {
 
     /// does any of `vars` occur as a whole name in the shape? The
     /// residual check's walk (today's `mentions_var` on text)
-    pub(crate) fn mentions_any(&self, vars: &[String]) -> bool {
+    pub(crate) fn mentions_any(&self, vars: &[IdentId]) -> bool {
         match &self.shape {
-            Shape::Named { segs, args } => {
-                segs.iter().any(|s| vars.iter().any(|v| v == s))
-                    || args.iter().any(|a| a.mentions_any(vars))
+            Shape::Named { segs, args, .. } => {
+                segs.iter().any(|s| vars.contains(s)) || args.iter().any(|a| a.mentions_any(vars))
             }
             Shape::Opt(inner) | Shape::Array(inner) => inner.mentions_any(vars),
             Shape::Tuple(elems) | Shape::Union(elems) => elems.iter().any(|e| e.mentions_any(vars)),
@@ -438,7 +468,7 @@ impl std::fmt::Display for Ty {
 }
 
 /// first binding wins — a variable already bound keeps its first type
-pub(crate) fn bind_var(map: &mut Vec<(String, Ty)>, var: String, ty: Ty) {
+pub(crate) fn bind_var(map: &mut Vec<(IdentId, Ty)>, var: IdentId, ty: Ty) {
     if !map.iter().any(|(v, _)| *v == var) {
         map.push((var, ty));
     }
@@ -455,8 +485,8 @@ fn peel_opt(t: &Ty) -> &Ty {
 }
 
 /// a path's rendering — segments join `::`, the arguments join `, `
-fn render_named(segs: &[String], args: &[Ty]) -> String {
-    let mut s = segs.join("::");
+fn render_named(texts: &[String], args: &[Ty]) -> String {
+    let mut s = texts.join("::");
     if !args.is_empty() {
         s.push_str(&format!(
             "<{}>",
@@ -485,27 +515,28 @@ fn render_joined(elems: &[Ty], open: &str, close: &str, sep: &str) -> String {
 /// display text of a type node — the alias hover's `type X = <target>`;
 /// path segments join with `::` (the name-resolution law's spelling —
 /// a `.` would read value access)
-fn render(ast: &Ast, t: TyRef) -> String {
+fn render(file: &File, t: TyRef) -> String {
+    let ast = file.doc.ast();
     match t {
         TyRef::Path(h) => {
             let d = h.get(ast);
-            let segs: Vec<String> = d
+            let texts: Vec<String> = d
                 .segs
                 .iter()
-                .map(|sg| ast.name(sg.name.ident).to_string())
+                .map(|sg| file.doc.text(sg.name.span).to_string())
                 .collect();
             let args: Vec<Ty> = d
                 .segs
                 .last()
-                .map(|last| last.generics.iter().map(|&g| Ty::of(ast, g)).collect())
+                .map(|last| last.generics.iter().map(|&g| Ty::of(file, g)).collect())
                 .unwrap_or_default();
-            render_named(&segs, &args)
+            render_named(&texts, &args)
         }
         // the prefix spelling renders with its payload: `?i32`, `??str`
         // (matches symbols.rs's `ty_text` — the memo all three renderers
         // must carry)
-        TyRef::Opt(h) => format!("?{}", render(ast, h.get(ast).inner)),
-        TyRef::Array(h) => format!("[{}]", render(ast, h.get(ast).elem)),
+        TyRef::Opt(h) => format!("?{}", render(file, h.get(ast).inner)),
+        TyRef::Array(h) => format!("[{}]", render(file, h.get(ast).elem)),
         // a written tuple annotation renders as written — `-> (opaque,
         // str)` used to render empty, which leaked `: `-style hints and
         // hovers (the inlay phase's find)
@@ -513,7 +544,7 @@ fn render(ast: &Ast, t: TyRef) -> String {
             &h.get(ast)
                 .elems
                 .iter()
-                .map(|&e| Ty::of(ast, e))
+                .map(|&e| Ty::of(file, e))
                 .collect::<Vec<_>>(),
             "(",
             ")",
@@ -523,7 +554,7 @@ fn render(ast: &Ast, t: TyRef) -> String {
             &h.get(ast)
                 .elems
                 .iter()
-                .map(|&e| Ty::of(ast, e))
+                .map(|&e| Ty::of(file, e))
                 .collect::<Vec<_>>(),
             "",
             "",
@@ -538,55 +569,67 @@ fn render(ast: &Ast, t: TyRef) -> String {
         // value's inferred spelling)
         TyRef::Fn(h) => {
             let d = h.get(ast);
-            let params: Vec<Ty> = d.params.iter().map(|&p| Ty::of(ast, p)).collect();
-            render_fn(&params, &Ty::of(ast, d.ret))
+            let params: Vec<Ty> = d.params.iter().map(|&p| Ty::of(file, p)).collect();
+            // an omitted return is STRUCTURE (`None`) — the nil row,
+            // exactly what the parse's synthesized path spelled
+            let ret = d
+                .ret
+                .map(|r| Ty::of(file, r))
+                .unwrap_or_else(|| Ty::named_wk("nil"));
+            render_fn(&params, &ret)
         }
         // a damaged slot spells nothing
         _ => String::new(),
     }
 }
 
-/// the shape read off the tree — the segments, the wrappers, the
-/// `Self` word, a fn type's parts; a damaged slot stays `Opaque`
-/// (kept for display, never decomposed)
-fn shape_of(ast: &Ast, t: TyRef) -> Shape {
+/// the shape read off the tree — the segments (ids beside their
+/// mint-time spellings), the wrappers, the `Self` word, a fn type's
+/// parts; a damaged slot stays `Opaque` (kept for display, never
+/// decomposed)
+fn shape_of(file: &File, t: TyRef) -> Shape {
+    let ast = file.doc.ast();
     match t {
         TyRef::Path(h) => {
             let d = h.get(ast);
-            let segs = d
+            let (segs, texts): (Vec<IdentId>, Vec<String>) = d
                 .segs
                 .iter()
-                .map(|sg| ast.name(sg.name.ident).to_string())
-                .collect();
+                .map(|sg| (sg.name.ident, file.doc.text(sg.name.span).to_string()))
+                .unzip();
             let args = d
                 .segs
                 .last()
-                .map(|last| last.generics.iter().map(|&g| Ty::of(ast, g)).collect())
+                .map(|last| last.generics.iter().map(|&g| Ty::of(file, g)).collect())
                 .unwrap_or_default();
-            Shape::Named { segs, args }
+            Shape::Named { segs, texts, args }
         }
-        TyRef::Opt(h) => Shape::Opt(Box::new(Ty::of(ast, h.get(ast).inner))),
-        TyRef::Array(h) => Shape::Array(Box::new(Ty::of(ast, h.get(ast).elem))),
+        TyRef::Opt(h) => Shape::Opt(Box::new(Ty::of(file, h.get(ast).inner))),
+        TyRef::Array(h) => Shape::Array(Box::new(Ty::of(file, h.get(ast).elem))),
         TyRef::Tuple(h) => Shape::Tuple(
             h.get(ast)
                 .elems
                 .iter()
-                .map(|&e| Ty::of(ast, e))
+                .map(|&e| Ty::of(file, e))
                 .collect::<Vec<_>>(),
         ),
         TyRef::Union(h) => Shape::Union(
             h.get(ast)
                 .elems
                 .iter()
-                .map(|&e| Ty::of(ast, e))
+                .map(|&e| Ty::of(file, e))
                 .collect::<Vec<_>>(),
         ),
         TyRef::Self_(_) => Shape::Selfy,
         TyRef::Fn(h) => {
             let d = h.get(ast);
             Shape::Fn {
-                params: d.params.iter().map(|&p| Ty::of(ast, p)).collect(),
-                ret: Box::new(Ty::of(ast, d.ret)),
+                params: d.params.iter().map(|&p| Ty::of(file, p)).collect(),
+                ret: Box::new(
+                    d.ret
+                        .map(|r| Ty::of(file, r))
+                        .unwrap_or_else(|| Ty::named_wk("nil")),
+                ),
             }
         }
         // a typeof annotation is display-only — the operand's shape is
@@ -634,4 +677,16 @@ fn ty_ref_of_any(h: AnyHandle) -> Option<TyRef> {
         return Some(TyRef::Union(h));
     }
     None
+}
+
+/// the fixed vocabulary's universal id — the well-known table is
+/// pre-interned in every interner instance (the same spelling carries
+/// the same id in any session), so a fresh table's forward lookup
+/// answers the constant spelling (text in, id out — the one-way door;
+/// nothing reads a name back)
+pub(crate) fn well_known(text: &str) -> IdentId {
+    static WK: std::sync::OnceLock<rut_ir::Interner> = std::sync::OnceLock::new();
+    WK.get_or_init(rut_ir::Interner::new)
+        .lookup(text)
+        .expect("a fixed-vocabulary spelling is a well-known row")
 }

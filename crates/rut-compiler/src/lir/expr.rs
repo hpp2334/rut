@@ -15,7 +15,7 @@ pub(crate) struct MemberProj {
     pub dname: IdentId,
     pub mname: IdentId,
     /// struct substitution ++ the member's own (already spelled) args
-    pub subst: Vec<(IdentId, TypeId)>,
+    pub subst: Vec<(rut_ir::Name, TypeId)>,
     /// [self_ty?, ...declared] — the callee body's own `params` rows
     pub ptys: Vec<TypeId>,
     pub ret: TypeId,
@@ -35,8 +35,10 @@ impl MemberProj {
         }
         let inst = crate::check::Inst {
             key: crate::check::FnKey::Method {
-                data: self.dname,
-                name: self.mname,
+                data: ctx.any_label(self.dname),
+                name: ctx
+                    .method_label(self.dname, self.mname)
+                    .unwrap_or_else(|| rut_ir::Name::new(self.mname, "")),
             },
             subst: self.subst.clone(),
             iface_origins,
@@ -158,16 +160,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     let n = mh.get(self.ctx.ast);
                     let name = n
                         .member
-                        .expect("a broken tree never lowers — is_clean gates first")
-                        .ident;
+                        .expect("a broken tree never lowers — is_clean gates first");
                     (n.recv, name, n.generics.clone(), n.args.clone())
                 };
-                self.compile_method(recv, name, generics, args, expected, sp)
+                self.compile_method(recv, name.ident, name, generics, args, expected, sp)
             }
             ExprRef::Field(fh) => {
                 let (recv, name) = {
                     let n = fh.get(self.ctx.ast);
-                    (n.recv, n.name.ident)
+                    (n.recv, n.name)
                 };
                 self.compile_field(recv, name, sp)
             }
@@ -427,7 +428,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             ExprRef::Typeid(th) => {
                 // the `__builtin_*` namespace law: the raw type-id word
                 // is compiler-internal — only core/core_host spell it
-                if let Some(msg) = self.ctx.builtin_spelling_err(sym::BUILTIN_TYPEOF) {
+                if let Some(msg) = self.ctx.builtin_spelling_err_id(sym::BUILTIN_TYPEOF) {
                     self.ctx.err(sp, msg);
                     return Err(());
                 }
@@ -717,7 +718,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     ) -> TcResult<TypeId> {
         // single name: local / module const / enum member of... / builtin value
         if segs.len() == 1 && segs[0].generics.is_empty() {
-            let name = segs[0].name.ident;
+            let src_name = segs[0].name;
+            let name = src_name.ident;
             if let Some(l) = self.lookup(name).cloned() {
                 // inlined `Slice` accessor: `self` is the receiver register
                 // itself — no copy (sequence access)
@@ -740,8 +742,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     sp,
                     format!(
                         "`{}` is a function — call it: `{}(..)`",
-                        self.ctx.name(name),
-                        self.ctx.name(name)
+                        self.ctx.spelling(src_name),
+                        self.ctx.spelling(src_name)
                     ),
                 );
                 return Err(());
@@ -759,8 +761,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             format!(
                                 "`{}::{}` — {}",
                                 target,
-                                self.ctx.name(name),
-                                self.ctx.vis_hint(name, &from, &target, lvis)
+                                self.ctx.spelling(src_name),
+                                self.ctx.vis_hint(
+                                    self.ctx.spelling(src_name),
+                                    &from,
+                                    &target,
+                                    lvis
+                                )
                             ),
                         );
                         return Err(());
@@ -783,9 +790,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         sp,
                         format!(
                             "`{}` is declared in module `{home}` — bind it with `use {q}::{{ {} }}` (or qualify: `{q}::{}`)",
-                            self.ctx.name(name),
-                            self.ctx.name(name),
-                            self.ctx.name(name)
+                            self.ctx.spelling(src_name),
+                            self.ctx.spelling(src_name),
+                            self.ctx.spelling(src_name)
                         ),
                     );
                     return Err(());
@@ -815,11 +822,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // did (no `use` statement names it)
             let msg = self
                 .ctx
-                .builtin_spelling_err(name)
-                .or_else(|| self.ctx.not_in_core_scope(name))
-                .or_else(|| self.ctx.use_elsewhere_hint(name))
-                .or_else(|| self.ctx.unbound_hint(name))
-                .unwrap_or_else(|| format!("unknown name `{}`", self.ctx.name(name)));
+                .builtin_spelling_err(src_name)
+                .or_else(|| self.ctx.not_in_core_scope(src_name))
+                .or_else(|| self.ctx.use_elsewhere_hint(src_name))
+                .or_else(|| self.ctx.unbound_hint(src_name))
+                .unwrap_or_else(|| format!("unknown name `{}`", self.ctx.spelling(src_name)));
             self.ctx.err(sp, msg);
             return Err(());
         }
@@ -853,26 +860,29 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             format!(
                                 "`{}` has no field `{}` — `{}` is not a record",
                                 self.ctx.type_name(cur_ty),
-                                self.ctx.name(seg.name.ident),
+                                self.ctx.spelling(seg.name),
                                 self.ctx.type_name(cur_ty)
                             ),
                         );
                         return Err(());
                     };
-                    let Some(fidx) = fields.iter().position(|f| f.name == seg.name.ident) else {
+                    let Some(fidx) = fields.iter().position(|f| f.name.id == seg.name.ident) else {
                         self.ctx.err(
                             sp,
                             format!(
                                 "`{}` has no field `{}`",
                                 self.ctx.type_name(cur_ty),
-                                self.ctx.name(seg.name.ident)
+                                self.ctx.spelling(seg.name)
                             ),
                         );
                         return Err(());
                     };
                     // the member-visibility law rides each hop: a plain
                     // field is module-private
-                    if let Some(msg) = self.ctx.field_vis_err(cur_ty, seg.name.ident) {
+                    if let Some(msg) =
+                        self.ctx
+                            .field_vis_err(cur_ty, seg.name.ident, self.ctx.spelling(seg.name))
+                    {
                         self.ctx.err(sp, msg);
                         return Err(());
                     }
@@ -903,7 +913,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // through its target module, the crossing predicate gating
             let enum_hit: Option<(TypeId, Vec<(IdentId, i64)>)> =
                 if let Some(e) = self.ctx.enum_here(base) {
-                    Some((e.ty, e.members.iter().map(|m| (*m, 0)).collect()))
+                    Some((e.ty, e.members.iter().map(|m| (m.id, 0)).collect()))
                 } else if let Some(target) = self.ctx.own_use_target(base) {
                     match self.ctx.enum_in(&target, base) {
                         Some(e) => {
@@ -914,13 +924,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                     format!(
                                         "`{}::{}` — {}",
                                         target,
-                                        self.ctx.name(base),
-                                        self.ctx.vis_hint(base, &from, &target, e.vis)
+                                        self.ctx.spelling(segs[0].name),
+                                        self.ctx.vis_hint(
+                                            self.ctx.spelling(segs[0].name),
+                                            &from,
+                                            &target,
+                                            e.vis
+                                        )
                                     ),
                                 );
                                 return Err(());
                             }
-                            Some((e.ty, e.members.iter().map(|m| (*m, 0)).collect()))
+                            Some((e.ty, e.members.iter().map(|m| (m.id, 0)).collect()))
                         }
                         None => None,
                     }
@@ -969,12 +984,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         sp,
                         format!(
                             "`{}` is declared in module `{home}` ({}) — bind it with `use {q}::{{ {} }}` (or qualify: `{}{}::{}`)",
-                            self.ctx.name(head.name.ident),
+                            self.ctx.spelling(head.name),
                             self.ctx.mods.display(&home),
-                            self.ctx.name(head.name.ident),
+                            self.ctx.spelling(head.name),
                             prefix,
-                            self.ctx.name(head.name.ident),
-                            self.ctx.name(member.name.ident),
+                            self.ctx.spelling(head.name),
+                            self.ctx.spelling(member.name),
                         ),
                     );
                     return Err(());
@@ -985,8 +1000,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     sp,
                     format!(
                         "`{}` is an interface — its members are signatures; call one on a value (`x.{}(..)`)",
-                        self.ctx.name(head.name.ident),
-                        self.ctx.name(member.name.ident)
+                        self.ctx.spelling(head.name),
+                        self.ctx.spelling(member.name)
                     ),
                 );
                 return Err(());
@@ -1015,12 +1030,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return r;
         }
         // a used package's head: uses are the only cross-package door
-        if self
-            .ctx
-            .used_pkgs
-            .contains(self.ctx.name(segs[0].name.ident))
-        {
-            self.package_head_error(&segs, segs[segs.len() - 1].name.ident, sp);
+        if self.ctx.used_pkgs.contains(self.ctx.spelling(segs[0].name)) {
+            self.package_head_error(&segs, segs[segs.len() - 1].name, sp);
             return Err(());
         }
         if self.ctx.poisoned(segs[0].name.ident) {
@@ -1031,7 +1042,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             format!(
                 "unknown name `{}`",
                 segs.iter()
-                    .map(|s| self.ctx.name(s.name.ident).to_string())
+                    .map(|s| self.ctx.spelling(s.name).to_string())
                     .collect::<Vec<_>>()
                     .join("::")
             ),
@@ -1057,7 +1068,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return None;
         }
         let from = self.ctx.cur_mod.clone();
-        let Some(mut m) = self.ctx.resolve_mod_head(&from, segs[0].name.ident) else {
+        let Some(mut m) = self.ctx.resolve_mod_head(&from, segs[0].name) else {
             // the dep-module lane (`math::PI` after `use calc::{ math }`,
             // or `calc::math::PI` off the pkg-name root)
             return self.compile_dep_mod_value(segs, sp);
@@ -1069,7 +1080,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 .mods
                 .scopes
                 .get(&m)
-                .and_then(|s| s.children.get(self.ctx.name(seg.name.ident)))
+                .and_then(|s| s.children.get(self.ctx.spelling(seg.name)))
             {
                 m = path.clone();
                 continue;
@@ -1088,13 +1099,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 sp,
                                 format!(
                                     "`{m}::{}` — {}",
-                                    self.ctx.name(seg.name.ident),
-                                    self.ctx.vis_hint(seg.name.ident, &from, &m, e.vis)
+                                    self.ctx.spelling(seg.name),
+                                    self.ctx.vis_hint(
+                                        self.ctx.spelling(seg.name),
+                                        &from,
+                                        &m,
+                                        e.vis
+                                    )
                                 ),
                             );
                             return Some(Err(()));
                         }
-                        let members: Vec<IdentId> = e.members.clone();
+                        let members: Vec<IdentId> = e.members.iter().map(|m| m.id).collect();
                         if let Some(idx) = members.iter().position(|&mm| mm == member) {
                             let _ = idx;
                             let reg = self.new_reg(e.ty);
@@ -1119,8 +1135,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 sp,
                                 format!(
                                     "`{m}::{}` — {}",
-                                    self.ctx.name(seg.name.ident),
-                                    self.ctx.vis_hint(seg.name.ident, &from, &m, d.vis)
+                                    self.ctx.spelling(seg.name),
+                                    self.ctx.vis_hint(
+                                        self.ctx.spelling(seg.name),
+                                        &from,
+                                        &m,
+                                        d.vis
+                                    )
                                 ),
                             );
                             return Some(Err(()));
@@ -1143,7 +1164,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     sp,
                     format!(
                         "`{}` is not a module under `{}` — only `mod` children extend a qualified path",
-                        self.ctx.name(seg.name.ident),
+                        self.ctx.spelling(seg.name),
                         m
                     ),
                 );
@@ -1163,8 +1184,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         sp,
                         format!(
                             "`{m}::{}` — {}",
-                            self.ctx.name(name),
-                            self.ctx.vis_hint(name, &from, &m, vis)
+                            self.ctx.spelling(seg.name),
+                            self.ctx
+                                .vis_hint(self.ctx.spelling(seg.name), &from, &m, vis)
                         ),
                     );
                     return Some(Err(()));
@@ -1177,8 +1199,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         sp,
                         format!(
                             "`{m}::{}` — {}",
-                            self.ctx.name(name),
-                            self.ctx.vis_hint(name, &from, &m, lvis)
+                            self.ctx.spelling(seg.name),
+                            self.ctx
+                                .vis_hint(self.ctx.spelling(seg.name), &from, &m, lvis)
                         ),
                     );
                     return Some(Err(()));
@@ -1195,8 +1218,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         sp,
                         format!(
                             "`{m}::{}` — {}",
-                            self.ctx.name(name),
-                            self.ctx.vis_hint(name, &from, &m, e.vis)
+                            self.ctx.spelling(seg.name),
+                            self.ctx
+                                .vis_hint(self.ctx.spelling(seg.name), &from, &m, e.vis)
                         ),
                     );
                     return Some(Err(()));
@@ -1205,8 +1229,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     sp,
                     format!(
                         "`{}` is an enum — construct a member: `{}.Member`",
-                        self.ctx.name(name),
-                        self.ctx.name(name)
+                        self.ctx.spelling(seg.name),
+                        self.ctx.spelling(seg.name)
                     ),
                 );
                 return Some(Err(()));
@@ -1214,7 +1238,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             if self.ctx.data_in(&m, name).is_some() {
                 self.ctx.err(sp, format!(
                     "`{}` is a type — construct it (a record literal or a struct method call), never name it bare",
-                    self.ctx.name(name)
+                    self.ctx.spelling(seg.name)
                 ));
                 return Some(Err(()));
             }
@@ -1222,7 +1246,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 sp,
                 format!(
                     "`{}` is not declared in module `{m}` ({})",
-                    self.ctx.name(name),
+                    self.ctx.spelling(seg.name),
                     self.ctx.mods.display(&m),
                 ),
             );
@@ -1233,7 +1257,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             sp,
             format!(
                 "`{}` is a module — modules are not values",
-                self.ctx.name(segs[segs.len() - 1].name.ident)
+                self.ctx.spelling(segs[segs.len() - 1].name)
             ),
         );
         Some(Err(()))
@@ -1254,7 +1278,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let walked = |up_to: usize| -> String {
             segs[..up_to]
                 .iter()
-                .map(|s| self.ctx.name(s.name.ident).to_string())
+                .map(|s| self.ctx.spelling(s.name).to_string())
                 .collect::<Vec<_>>()
                 .join("::")
         };
@@ -1276,7 +1300,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         sp,
                         format!(
                             "`{}` is not a module of `{}` — only `pub mod` children extend a dep module path",
-                            self.ctx.name(seg.name.ident),
+                            self.ctx.spelling(seg.name),
                             walked(i)
                         ),
                     );
@@ -1296,8 +1320,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 sp,
                 format!(
                     "`{path}::{}` is a fn — call it (`{path}::{}(..)`), never name it bare",
-                    self.ctx.name(name),
-                    self.ctx.name(name)
+                    self.ctx.spelling(segs[segs.len() - 1].name),
+                    self.ctx.spelling(segs[segs.len() - 1].name)
                 ),
             );
             return Some(Err(()));
@@ -1306,7 +1330,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             sp,
             format!(
                 "`{}` is not exported by the dep module `{path}` — a module's exports are its `pub` names only",
-                self.ctx.name(name)
+                self.ctx.spelling(segs[segs.len() - 1].name)
             ),
         );
         Some(Err(()))
@@ -1332,7 +1356,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 .ctx
                 .fn_nodes
                 .iter()
-                .find(|(n, _)| *n == name)
+                .find(|(n, _)| n.id == name)
                 .map(|(_, n)| *n)
                 .unwrap();
             return Some(self.fn_value_of_node(name, fnode, sp));
@@ -1350,8 +1374,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         format!(
                             "`{}::{}` — {}",
                             target,
-                            self.ctx.name(name),
-                            self.ctx.vis_hint(name, &from, &target, vis)
+                            self.ctx.fn_text(name),
+                            self.ctx
+                                .vis_hint(&self.ctx.fn_text(name), &from, &target, vis)
                         ),
                     );
                     return Some(Err(()));
@@ -1368,7 +1393,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     sp,
                     format!(
                         "`{}` is async — call it; async fns have no value in this build",
-                        self.ctx.name(name)
+                        self.ctx.fn_text(name)
                     ),
                 );
                 return Some(Err(()));
@@ -1382,7 +1407,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             if ef.type_params != 0 {
                 self.ctx.err(sp, format!(
                     "`{}` is generic — call it (spelling the type arguments there); a bare fn path has none to give",
-                    self.ctx.name(name)
+                    self.ctx.fn_text(name)
                 ));
                 return Some(Err(()));
             }
@@ -1395,7 +1420,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 sp,
                 format!(
                     "`{}` is generic — call it; generic fns have no value without type arguments",
-                    self.ctx.name(name)
+                    self.ctx.fn_text(name)
                 ),
             );
             return Some(Err(()));
@@ -1427,7 +1452,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             if !fd.generics.is_empty() {
                 self.ctx.err(sp, format!(
                     "`{}` is generic — call it (spelling the type arguments there); a bare fn path has none to give",
-                    self.ctx.name(name)
+                    self.ctx.fn_text(name)
                 ));
                 return Err(());
             }
@@ -1436,7 +1461,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     sp,
                     format!(
                         "`{}` is async — call it; async fns have no value in this build",
-                        self.ctx.name(name)
+                        self.ctx.fn_text(name)
                     ),
                 );
                 return Err(());
@@ -1449,7 +1474,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 sp,
                 format!(
                     "`{}` is async — call it; async fns have no value in this build",
-                    self.ctx.name(name)
+                    self.ctx.fn_text(name)
                 ),
             );
             return Err(());
@@ -1457,7 +1482,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if !fd.generics.is_empty() {
             self.ctx.err(sp, format!(
                 "`{}` is generic — call it (spelling the type arguments there); a bare fn path has none to give",
-                self.ctx.name(name)
+                self.ctx.fn_text(name)
             ));
             return Err(());
         }
@@ -1474,7 +1499,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             .collect();
         let ret_ty = fd.ret.map(|r| self.resolve_type_now(r)).unwrap_or(TY_NIL);
         let inst = crate::check::Inst {
-            key: crate::check::FnKey::Free(name),
+            key: crate::check::FnKey::Free(
+                self.ctx
+                    .fn_label(name)
+                    .unwrap_or_else(|| rut_ir::Name::new(name, "")),
+            ),
             subst: vec![],
             iface_origins: vec![],
         };
@@ -1515,7 +1544,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn project_member(
         &mut self,
         dname: IdentId,
-        struct_subst: &[(IdentId, TypeId)],
+        struct_subst: &[(rut_ir::Name, TypeId)],
         self_ty: TypeId,
         mnode: Handle<MethodDeclNode>,
         method_generics: &[TyRef],
@@ -1526,10 +1555,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     ) -> TcResult<MemberProj> {
         let md = mnode.get(self.ctx.ast).clone();
         let mname = md.name.ident;
+        let dtext = self.ctx.type_text(dname);
+        let mtext = self.ctx.spelling(md.name).to_string();
         // the member dial, exactly as on a call
-        if let Some(msg) = self
-            .ctx
-            .member_vis_err(dname, mnode.span(self.ctx.ast), mname, md.vis())
+        if let Some(msg) =
+            self.ctx
+                .member_vis_err(&dtext, mnode.span(self.ctx.ast), &mtext, md.vis())
         {
             self.ctx.err(sp, msg);
             return Err(());
@@ -1538,16 +1569,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if md.is_async() {
             self.ctx.err(
                 sp,
-                format!(
-                    "`{}::{}` is async — async methods have no value in this build",
-                    self.ctx.name(dname),
-                    self.ctx.name(mname)
-                ),
+                format!("`{dtext}::{mtext}` is async — async methods have no value in this build"),
             );
             return Err(());
         }
         // the member's own binders are spelled at the site
-        let site_args = self.check_method_generics(mname, md.generics.len(), method_generics)?;
+        let site_args = self.check_method_generics(&mtext, md.generics.len(), method_generics)?;
         if site_args.len() != md.generics.len() {
             let msg = if as_value {
                 // the value grammar cannot spell member generics, so the
@@ -1555,38 +1582,39 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let binders = md
                     .generics
                     .iter()
-                    .map(|g| self.ctx.name(*g).to_string())
+                    .map(|g| self.ctx.spelling(*g).to_string())
                     .collect::<Vec<_>>()
                     .join(", ");
                 format!(
-                    "`{}::{}` is generic — a generic member has no value; call it with its type arguments (`{}::{}<{}>(..)`)",
-                    self.ctx.name(dname),
-                    self.ctx.name(mname),
-                    self.ctx.name(dname),
-                    self.ctx.name(mname),
-                    binders,
+                    "`{dtext}::{mtext}` is generic — a generic member has no value; call it with its type arguments (`{dtext}::{mtext}<{binders}>(..)`)",
                 )
             } else {
                 format!(
-                    "`{}::{}` is generic — spell the type arguments (`{}::{}<..>`)",
-                    self.ctx.name(dname),
-                    self.ctx.name(mname),
-                    self.ctx.name(dname),
-                    self.ctx.name(mname)
+                    "`{dtext}::{mtext}` is generic — spell the type arguments (`{dtext}::{mtext}<..>`)"
                 )
             };
             self.ctx.err(member_span, msg);
             return Err(());
         }
         let mut subst = struct_subst.to_vec();
-        subst.extend(md.generics.iter().copied().zip(site_args));
+        subst.extend(
+            md.generics
+                .iter()
+                .map(|g| self.ctx.ir_name(*g))
+                .zip(site_args),
+        );
         // the callee's module and instantiation own the signature
         let saved_mod = self.ctx.cur_mod.clone();
         let saved_self = self.self_ty;
         let saved_subst = std::mem::replace(&mut self.subst, subst.clone());
         self.ctx.cur_mod = head_mod.to_string();
         self.self_ty = Some(self_ty);
-        self.ctx.admit_bounds(&md.bounds, &subst, sp);
+        let mbounds: Vec<(rut_ir::Name, TyRef)> = md
+            .bounds
+            .iter()
+            .map(|(g, t)| (self.ctx.ir_name(*g), *t))
+            .collect();
+        self.ctx.admit_bounds(&mbounds, &subst, sp);
         let mut ptys = Vec::with_capacity(md.params.len());
         for p in &md.params {
             ptys.push(if self.ctx.is_self_param(*p) {
@@ -1630,13 +1658,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let mname = member.name.ident;
         match self.resolve_member_head(dname, head_mod) {
             ResolvedHead::Data(n, d) => {
-                let Some((_, mnode)) = d.methods.iter().find(|(m, _)| *m == mname).cloned() else {
+                let Some((_, mnode)) = d.methods.iter().find(|(m, _)| m.id == mname).cloned()
+                else {
                     self.ctx.err(
                         member.name.span,
                         format!(
                             "no member `{}` on struct `{}`",
-                            self.ctx.name(mname),
-                            self.ctx.name(n)
+                            self.ctx.spelling(member.name),
+                            self.ctx.type_text(n)
                         ),
                     );
                     return Err(());
@@ -1652,7 +1681,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 } else {
                     self.ctx.mk_data_inst(n, args.clone(), sp)
                 };
-                let subst: Vec<(IdentId, TypeId)> = d.generics.iter().copied().zip(args).collect();
+                let subst: Vec<(rut_ir::Name, TypeId)> =
+                    d.generics.iter().cloned().zip(args).collect();
                 // the callee's module owns the signature (the placement
                 // law puts the impl in the type's module).
                 let decl_mod = self.ctx.mod_of(mnode.span(self.ctx.ast)).to_string();
@@ -1677,8 +1707,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         sp,
                         format!(
                             "generic type paths (`{}<..>::{}`) are not supported in this build",
-                            self.ctx.name(dname),
-                            self.ctx.name(mname)
+                            self.ctx.spelling(head.name),
+                            self.ctx.spelling(member.name)
                         ),
                     );
                     return Err(());
@@ -1687,8 +1717,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     member.name.span,
                     format!(
                         "no member `{}` on enum `{}`",
-                        self.ctx.name(mname),
-                        self.ctx.name(dname)
+                        self.ctx.spelling(member.name),
+                        self.ctx.spelling(head.name)
                     ),
                 );
                 Err(())
@@ -1708,7 +1738,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         self.ctx.extern_inherents[ih]
                             .methods
                             .iter()
-                            .position(|m| m.name == mname)
+                            .position(|m| m.name.id == mname)
                             .map(|midx| (ih, midx))
                     });
                 let Some((ih, midx)) = hit else {
@@ -1716,9 +1746,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         member.name.span,
                         format!(
                             "no member `{}` on {} `{}`",
-                            self.ctx.name(mname),
+                            self.ctx.spelling(member.name),
                             kind,
-                            self.ctx.name(dname)
+                            self.ctx.spelling(head.name)
                         ),
                     );
                     return Err(());
@@ -1751,7 +1781,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         self.ctx.extern_inherents[ih]
                             .methods
                             .iter()
-                            .position(|m| m.name == mname)
+                            .position(|m| m.name.id == mname)
                             .map(|midx| (ih, midx))
                     });
                 let Some((ih, midx)) = hit else {
@@ -1759,9 +1789,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         member.name.span,
                         format!(
                             "no member `{}` on {} `{}`",
-                            self.ctx.name(mname),
+                            self.ctx.spelling(member.name),
                             "struct",
-                            self.ctx.name(dname)
+                            self.ctx.spelling(head.name)
                         ),
                     );
                     return Err(());
@@ -1791,8 +1821,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     member.name.span,
                     format!(
                         "no member `{}` on the builtin type `{}`",
-                        self.ctx.name(mname),
-                        self.ctx.name(dname)
+                        self.ctx.spelling(member.name),
+                        self.ctx.spelling(head.name)
                     ),
                 );
                 Err(())
@@ -1827,12 +1857,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     fn struct_args(
         &mut self,
         head: &PathSeg,
-        generics: &[IdentId],
+        generics: &[rut_ir::Name],
         dname: IdentId,
         mname: IdentId,
         takes_self: bool,
         expected: Option<TypeId>,
     ) -> TcResult<Vec<TypeId>> {
+        let dtext = self.ctx.type_text(dname);
         if !head.generics.is_empty() {
             // the spelled head args are the struct's binders, by arity —
             // the call lane's own text.
@@ -1840,8 +1871,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 self.ctx.err(
                     head.name.span,
                     format!(
-                        "`{}`<..> takes {} type argument(s), {} given",
-                        self.ctx.name(dname),
+                        "`{dtext}`<..> takes {} type argument(s), {} given",
                         generics.len(),
                         head.generics.len()
                     ),
@@ -1874,10 +1904,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self.ctx.err(
             head.name.span,
             format!(
-                "cannot infer the type arguments for `{}` — spell them (`{}<..>::{}`)",
-                self.ctx.name(dname),
-                self.ctx.name(dname),
-                self.ctx.name(mname)
+                "cannot infer the type arguments for `{dtext}` — spell them (`{dtext}<..>::{}`)",
+                self.ctx.method_text(dname, mname)
             ),
         );
         Err(())

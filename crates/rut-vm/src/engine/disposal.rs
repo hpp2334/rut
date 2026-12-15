@@ -9,14 +9,10 @@
 //! so the context can grow without touching the `[disposal]` member
 //! signature.
 
-use rut_ir::types::{TyKind, TypeId};
+use rut_ir::types::TyKind;
 
 use crate::engine::{RootRet, Vm};
 use crate::heap::{Slot, Trap, TrapKind};
-
-/// The disposal struct's surface spelling — core's `DisposalContext`
-/// (the engine mints it per `[disposal]` call).
-const DISPOSAL_CONTEXT_TYPE: &str = "DisposalContext";
 
 /// The disposal drain's opaque token: one per `[disposal]` call.
 pub(crate) struct DisposeBox;
@@ -50,7 +46,17 @@ impl Vm {
     /// with its hidden slot 0 holding a fresh [`DisposeBox`] token (the
     /// `builtin::disposal_context()` payload).
     fn mint_disposal_context(&self) -> Result<Slot, Trap> {
-        let ty = self.find_class(DISPOSAL_CONTEXT_TYPE)?;
+        let ty = self
+            .prog
+            .types
+            .id_of_name(rut_ir::sym::DISPOSAL_CONTEXT)
+            .filter(|&t| matches!(self.prog.types.kind(t), TyKind::Struct { .. }))
+            .ok_or_else(|| {
+                Trap::new(
+                    TrapKind::Invalid,
+                    "the program has no `DisposalContext` struct — core must be mounted",
+                )
+            })?;
         let token = self.heap.alloc_host_box(DisposeBox, None)?;
         let n = match self.prog.types.kind(ty) {
             TyKind::Struct { fields } if !fields.is_empty() => fields.len(),
@@ -65,23 +71,6 @@ impl Vm {
                 Err(e)
             }
         }
-    }
-
-    /// Find a compiled core struct by its surface name
-    /// (`DisposalContext`, `Value`) — the name may carry its module path.
-    pub(crate) fn find_class(&self, name: &str) -> Result<TypeId, Trap> {
-        crate::image::find_row(&self.prog.types, |t| {
-            matches!(t.kind, TyKind::Struct { .. }) && {
-                let n = self.prog.interner.name(t.name);
-                n == name || n.rsplit("::").next() == Some(name)
-            }
-        })
-        .ok_or_else(|| {
-            Trap::new(
-                TrapKind::Invalid,
-                format!("the program has no `{name}` struct — core must be mounted"),
-            )
-        })
     }
 
     /// Call one `dispose` with the dying cell as `self` and the minted cx as

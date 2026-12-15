@@ -81,11 +81,11 @@ fn assignment_is_right_associative() {
     let ExprRef::Path(pt) = o.target else {
         panic!("x, got {:?}", o.target);
     };
-    assert_eq!(ast.name(pt.get(ast).segs[0].name.ident), "x");
+    assert_eq!(doc.text(pt.get(ast).segs[0].name.span), "x");
     let ExprRef::Path(it) = ih.get(ast).target else {
         panic!("y, got {:?}", ih.get(ast).target);
     };
-    assert_eq!(ast.name(it.get(ast).segs[0].name.ident), "y");
+    assert_eq!(doc.text(it.get(ast).segs[0].name.span), "y");
 }
 
 #[test]

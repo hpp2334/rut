@@ -181,8 +181,8 @@ fn span_of_agrees_with_the_typed_span() {
 fn subtree_of_the_root_is_the_tree() {
     let (doc, _) = parse(SRC);
     let ast = doc.ast();
-    let whole = AstPrinter::json_of(ast);
-    let window = AstPrinter::json(&AstPrinter::subtree(ast, ast.root().any()));
+    let whole = AstPrinter::json_of(&doc);
+    let window = AstPrinter::json(&AstPrinter::subtree(&doc, ast.root().any()));
     assert_eq!(window, whole, "the root window IS the whole tree");
 }
 
@@ -196,7 +196,7 @@ fn subtree_prints_the_closed_positions_and_the_fence() {
         .ancestors(ast.node_at(pos).unwrap())
         .find(|&a| a.is::<BlockNode>())
         .expect("the method body is in the chain");
-    let json = AstPrinter::json(&AstPrinter::subtree(ast, body));
+    let json = AstPrinter::json(&AstPrinter::subtree(&doc, body));
     let head = json.split(',').nth(1);
     assert_eq!(
         head,
@@ -209,7 +209,7 @@ fn subtree_prints_the_closed_positions_and_the_fence() {
         .ancestors(ast.node_at(pos).unwrap())
         .find(|&a| a.is::<WhenArmNode>())
         .expect("the arm is in the chain");
-    let json = AstPrinter::json(&AstPrinter::subtree(ast, arm));
+    let json = AstPrinter::json(&AstPrinter::subtree(&doc, arm));
     let head = json.split(',').nth(1);
     assert_eq!(
         head,
@@ -224,14 +224,14 @@ fn subtree_prints_the_closed_positions_and_the_fence() {
         "the param type is a TyPath, got {}",
         ty.kind_name()
     );
-    let json = AstPrinter::json(&AstPrinter::subtree(ast, ty));
+    let json = AstPrinter::json(&AstPrinter::subtree(&doc, ty));
     assert!(
         json.contains("\"kind\":\"TyPath\""),
         "the ty window prints the TyPath row: {json}"
     );
     // a pattern window (the arm's `1 ->`)
     let pat = arm.downcast::<WhenArmNode>().unwrap().get(ast).pats[0].any();
-    let json = AstPrinter::json(&AstPrinter::subtree(ast, pat));
+    let json = AstPrinter::json(&AstPrinter::subtree(&doc, pat));
     assert!(
         json.contains("\"kind\":\"PatLit\""),
         "the pat window prints the PatLit row: {json}"
@@ -242,7 +242,7 @@ fn subtree_prints_the_closed_positions_and_the_fence() {
     let fence = broken_ast
         .node_at(BROKEN.find("oops").unwrap() as u32)
         .unwrap();
-    let json = AstPrinter::json(&AstPrinter::subtree(broken_ast, fence));
+    let json = AstPrinter::json(&AstPrinter::subtree(&broken, fence));
     assert!(
         json.contains("\"kind\":\"Error\"") && json.contains("\"diag\":\""),
         "the fence window carries its diags: {json}"
@@ -258,7 +258,7 @@ fn a_dead_slot_prints_the_dead_row() {
         kind: BlockNode::KIND,
         idx: u32::MAX,
     };
-    let json = AstPrinter::json(&AstPrinter::subtree(ast, dead));
+    let json = AstPrinter::json(&AstPrinter::subtree(&doc, dead));
     assert_eq!(json, "{\"id\":0,\"kind\":\"dead\",\"span\":[0,0]}");
     // (a bogus KIND cannot be spelled anymore — the closed enum
     // refuses it at compile time; only the dead slot remains, and
@@ -288,8 +288,8 @@ fn same_tree_same_bytes() {
     let (db_doc, db) = parse(SRC);
     let (a, b) = (da_doc.ast(), db_doc.ast());
     assert_eq!(da.len(), db.len(), "clean parse, twice");
-    assert_eq!(AstPrinter::json_of(a), AstPrinter::json_of(b));
-    assert_eq!(AstPrinter::text_of(a, SRC), AstPrinter::text_of(b, SRC));
+    assert_eq!(AstPrinter::json_of(&da_doc), AstPrinter::json_of(&db_doc));
+    assert_eq!(AstPrinter::text_of(&da_doc), AstPrinter::text_of(&db_doc));
 
     let pos = SRC.find("let y = g;").unwrap() as u32;
     let ha = a.node_at(pos).unwrap();
@@ -297,8 +297,8 @@ fn same_tree_same_bytes() {
     assert_eq!(ha.kind, hb.kind);
     assert_eq!(ha.idx, hb.idx);
     assert_eq!(
-        AstPrinter::json(&AstPrinter::subtree(a, ha)),
-        AstPrinter::json(&AstPrinter::subtree(b, hb)),
+        AstPrinter::json(&AstPrinter::subtree(&da_doc, ha)),
+        AstPrinter::json(&AstPrinter::subtree(&db_doc, hb)),
     );
     let chain_a: Vec<AnyHandle> = a.ancestors(ha).collect();
     let chain_b: Vec<AnyHandle> = b.ancestors(hb).collect();
@@ -353,7 +353,7 @@ fn impl_clause_names_are_in_the_inventory() {
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let names = rut_ast::name_positions(ast);
-    let has = |want: &str| names.iter().any(|&(_, id)| ast.name(id) == want);
+    let has = |want: &str| names.iter().any(|&(sp, _)| doc.text(sp) == want);
     assert!(has("Shape"), "the interface leaf is a name position");
     assert!(has("Inner"), "the generic argument is a name position");
     assert!(has("Marker"), "the struct's marker is a name position");

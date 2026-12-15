@@ -704,7 +704,7 @@ impl<'a> P<'a> {
                     self.sp();
                 }
                 self.text("mod ");
-                self.text(self.a.name(d.name.ident));
+                self.text(self.doc.text(d.name.span));
                 self.text(";");
             }
             ItemRef::Use(h) => {
@@ -721,7 +721,7 @@ impl<'a> P<'a> {
                     if i > 0 {
                         self.text("::");
                     }
-                    self.text(self.a.name(seg.ident));
+                    self.text(self.doc.text(seg.span));
                 }
                 if d.names.is_empty() && d.group.is_none() {
                     self.text(";");
@@ -731,10 +731,10 @@ impl<'a> P<'a> {
                     let nm: Vec<String> = d
                         .names
                         .iter()
-                        .map(|n| self.a.name(n.ident).to_string())
+                        .map(|n| self.doc.text(n.span).to_string())
                         .collect();
-                    let dummies: Vec<Span> = std::iter::repeat_n(span, nm.len()).collect();
-                    self.ident_list(&nm, &dummies, span);
+                    let spans: Vec<Span> = d.names.iter().map(|n| n.span).collect();
+                    self.ident_list(&nm, &spans, span);
                     self.sp();
                     self.text("};");
                 }
@@ -746,7 +746,7 @@ impl<'a> P<'a> {
                     self.sp();
                 }
                 self.text("type ");
-                self.text(self.a.name(d.name.ident));
+                self.text(self.doc.text(d.name.span));
                 self.text(" = ");
                 self.ty(d.target);
                 self.text(";");
@@ -758,7 +758,7 @@ impl<'a> P<'a> {
                     self.sp();
                 }
                 self.text("const ");
-                self.text(self.a.name(d.name.ident));
+                self.text(self.doc.text(d.name.span));
                 if let Some(t) = d.ty {
                     self.text(": ");
                     self.ty(t);
@@ -773,18 +773,23 @@ impl<'a> P<'a> {
                     self.sp();
                 }
                 self.text("enum ");
-                self.text(self.a.name(d.name.ident));
+                self.text(self.doc.text(d.name.span));
                 self.text(" {");
                 let names: Vec<String> = d
                     .members
                     .iter()
                     .filter_map(|m| m.as_member())
-                    .map(|mh| self.a.name(mh.get(self.a).name.ident).to_string())
+                    .map(|mh| self.doc.text(mh.get(self.a).name.span).to_string())
                     .collect();
                 if !names.is_empty() {
                     self.sp();
-                    let dummies: Vec<Span> = std::iter::repeat_n(span, names.len()).collect();
-                    self.ident_list(&names, &dummies, span);
+                    let spans: Vec<Span> = d
+                        .members
+                        .iter()
+                        .filter_map(|m| m.as_member())
+                        .map(|mh| mh.get(self.a).name.span)
+                        .collect();
+                    self.ident_list(&names, &spans, span);
                 }
                 self.sp();
                 self.text("}");
@@ -800,7 +805,7 @@ impl<'a> P<'a> {
                     self.sp();
                 }
                 self.text("struct ");
-                self.ty_decl(d.name.ident, &d.generics, &d.requires);
+                self.ty_decl(d.name, &d.generics, &d.requires);
                 self.impl_clause(&d.impls, d.body_span.lo);
                 self.body_of_fields_methods(&d.fields, &d.methods, Some(span), d.body_span.lo);
             }
@@ -811,13 +816,13 @@ impl<'a> P<'a> {
                     self.sp();
                 }
                 self.text("interface ");
-                self.text(self.a.name(d.name.ident));
+                self.text(self.doc.text(d.name.span));
                 if !d.generics.is_empty() {
                     self.text("<");
                     let gnames = d
                         .generics
                         .iter()
-                        .map(|&g| self.a.name(g).to_string())
+                        .map(|g| self.doc.text(g.span).to_string())
                         .collect::<Vec<_>>()
                         .join(", ");
                     self.text(&gnames);
@@ -841,14 +846,14 @@ impl<'a> P<'a> {
             ItemRef::Primitive(h) => {
                 let d = h.get(self.a);
                 self.text("intrinsic primitive ");
-                self.text(self.a.name(d.name.ident));
+                self.text(self.doc.text(d.name.span));
                 if !d.generics.is_empty() {
                     self.text("<");
                     for (i, g) in d.generics.iter().enumerate() {
                         if i > 0 {
                             self.text(", ");
                         }
-                        self.text(self.a.name(*g));
+                        self.text(self.doc.text(g.span));
                     }
                     self.text(">");
                 }
@@ -919,8 +924,8 @@ impl<'a> P<'a> {
             .any(|r| self.src[r.lo as usize..r.hi as usize].starts_with("//"))
     }
 
-    fn ty_decl(&mut self, name: IdentId, gens: &[IdentId], requires: &[(IdentId, TyRef)]) {
-        self.text(self.a.name(name));
+    fn ty_decl(&mut self, name: Name, gens: &[Name], requires: &[(Name, TyRef)]) {
+        self.text(self.doc.text(name.span));
         if gens.is_empty() {
             return;
         }
@@ -929,8 +934,8 @@ impl<'a> P<'a> {
             if i > 0 {
                 self.text(", ");
             }
-            self.text(self.a.name(*g));
-            if let Some((_, t)) = requires.iter().find(|(b, _)| *b == *g) {
+            self.text(self.doc.text(g.span));
+            if let Some((_, t)) = requires.iter().find(|(b, _)| b.ident == g.ident) {
                 self.sp();
                 self.text("requires");
                 self.sp();
@@ -1009,7 +1014,7 @@ impl<'a> P<'a> {
             if d.is_const() {
                 self.text("const ");
             }
-            self.text(self.a.name(d.name.ident));
+            self.text(self.doc.text(d.name.span));
             self.text(": ");
             self.ty(d.ty);
             if let Some(i) = d.init {
@@ -1052,7 +1057,7 @@ impl<'a> P<'a> {
                     if i > 0 {
                         self.text("::");
                     }
-                    self.text(self.a.name(seg.name.ident));
+                    self.text(self.doc.text(seg.name.span));
                     if !seg.generics.is_empty() {
                         self.text("<");
                         for (j, g) in seg.generics.iter().enumerate() {
@@ -1078,7 +1083,12 @@ impl<'a> P<'a> {
                     self.ty(*p);
                 }
                 self.text(") -> ");
-                self.ty(d.ret);
+                match d.ret {
+                    Some(r) => self.ty(r),
+                    // the omitted return is STRUCTURE (`None`); the bytes
+                    // are the synthesized nil path's spelling
+                    None => self.text("nil"),
+                }
             }
             TyRef::Opt(h) => {
                 self.text("?");
@@ -1124,7 +1134,7 @@ impl<'a> P<'a> {
             }
             ParamRef::Param(h) => {
                 let d = h.get(self.a);
-                self.text(self.a.name(d.name.ident));
+                self.text(self.doc.text(d.name.span));
                 if let Some(t) = d.ty {
                     self.text(": ");
                     self.ty(t);
@@ -1135,7 +1145,7 @@ impl<'a> P<'a> {
     }
 
     /// the generic list with per-name bounds: `<K requires H, V>`
-    fn gen_bounds(&mut self, gens: &[IdentId], bounds: &[(IdentId, TyRef)]) {
+    fn gen_bounds(&mut self, gens: &[Name], bounds: &[(Name, TyRef)]) {
         if gens.is_empty() {
             return;
         }
@@ -1144,8 +1154,8 @@ impl<'a> P<'a> {
             if i > 0 {
                 self.text(", ");
             }
-            self.text(self.a.name(*g));
-            if let Some((_, t)) = bounds.iter().find(|(b, _)| *b == *g) {
+            self.text(self.doc.text(g.span));
+            if let Some((_, t)) = bounds.iter().find(|(b, _)| b.ident == g.ident) {
                 self.sp();
                 self.text("requires");
                 self.sp();
@@ -1175,7 +1185,7 @@ impl<'a> P<'a> {
             self.text("offer ");
         }
         self.text("fn ");
-        self.text(self.a.name(f.name.ident));
+        self.text(self.doc.text(f.name.span));
         self.gen_bounds(&f.generics, &f.bounds);
         self.text("(");
         let spans: Vec<Span> = f.params.iter().map(|&p| p.span(self.a)).collect();
@@ -1192,7 +1202,7 @@ impl<'a> P<'a> {
         // the bracket marker comes FIRST (marker-before-visibility)
         if let Some(mk) = d.marker() {
             self.text("[");
-            self.text(self.a.name(mk));
+            self.text(self.doc.text(mk.span));
             self.text("]");
             self.sp();
         }
@@ -1204,7 +1214,7 @@ impl<'a> P<'a> {
             self.text("async ");
         }
         self.text("fn ");
-        self.text(self.a.name(d.name.ident));
+        self.text(self.doc.text(d.name.span));
         self.gen_bounds(&d.generics, &d.bounds);
         self.text("(");
         let spans: Vec<Span> = d.params.iter().map(|&p| p.span(self.a)).collect();
@@ -1329,13 +1339,13 @@ impl<'a> P<'a> {
                             if i > 0 {
                                 self.text(", ");
                             }
-                            self.text(self.a.name(n.ident));
+                            self.text(self.doc.text(n.span));
                         }
                         self.text(")");
                     }
                     None => {
                         self.sp();
-                        self.text(self.a.name(d.name.ident));
+                        self.text(self.doc.text(d.name.span));
                     }
                 }
                 if let Some(t) = d.ty {
@@ -1371,11 +1381,11 @@ impl<'a> P<'a> {
                             if i > 0 {
                                 self.text(", ");
                             }
-                            self.text(self.a.name(n.ident));
+                            self.text(self.doc.text(n.span));
                         }
                         self.text(")");
                     }
-                    None => self.text(self.a.name(d.var.ident)),
+                    None => self.text(self.doc.text(d.var.span)),
                 }
                 self.text(" of ");
                 self.expr(d.iter);
@@ -1386,7 +1396,7 @@ impl<'a> P<'a> {
             StmtRef::ForC(h) => {
                 let d = h.get(self.a);
                 self.text("for (let ");
-                self.text(self.a.name(d.var.ident));
+                self.text(self.doc.text(d.var.span));
                 self.text(" = ");
                 self.expr(d.init);
                 self.text("; ");
@@ -1632,7 +1642,7 @@ impl<'a> P<'a> {
             if i > 0 {
                 self.text("::");
             }
-            self.text(self.a.name(seg.name.ident));
+            self.text(self.doc.text(seg.name.span));
             if !seg.generics.is_empty() {
                 self.text("<");
                 for (j, g) in seg.generics.iter().enumerate() {
@@ -1983,7 +1993,7 @@ impl<'a> P<'a> {
                 self.operand(d.recv, Role::Receiver);
                 self.text(".");
                 if let Some(m) = d.member {
-                    self.text(self.a.name(m.ident));
+                    self.text(self.doc.text(m.span));
                 }
                 if !d.generics.is_empty() {
                     self.text("<");
@@ -2005,7 +2015,7 @@ impl<'a> P<'a> {
                 let d = h.get(self.a);
                 self.operand(d.recv, Role::Receiver);
                 self.text(".");
-                self.text(self.a.name(d.name.ident));
+                self.text(self.doc.text(d.name.span));
             }
             ExprRef::Index(h) => {
                 let d = h.get(self.a);
@@ -2277,7 +2287,7 @@ impl<'a> P<'a> {
             if let ParamRef::Param(ph) = params[0] {
                 let d = ph.get(self.a);
                 if d.ty.is_none() {
-                    self.text(self.a.name(d.name.ident));
+                    self.text(self.doc.text(d.name.span));
                     self.sp();
                     self.text("=>");
                     self.sp();

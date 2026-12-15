@@ -4,22 +4,25 @@ use crate::check::{MemberSrc, TcResult};
 
 /// `find_extern_inherent`'s hit row: `(export row, method index,
 /// struct substitution args, decl name when the struct is generic)`.
-type ExternInherentHit = (usize, usize, Vec<(IdentId, TypeId)>, Option<IdentId>);
+type ExternInherentHit = (usize, usize, Vec<(rut_ir::Name, TypeId)>, Option<IdentId>);
 
 use crate::lir::slice::SliceSource;
 use crate::lir::*;
 use rut_ir::sym;
 
 impl<'a, 'b> FnCompiler<'a, 'b> {
+    #[allow(clippy::too_many_arguments)] // call site + source spelling — plumbing, not an API to nest
     pub(crate) fn compile_method(
         &mut self,
         recv: ExprRef,
         name: IdentId,
+        name_sp: rut_ast::Name,
         generics: Vec<TyRef>,
         args: Vec<ExprRef>,
         expected: Option<TypeId>,
         sp: rut_ast::lexer::span::Span,
     ) -> TcResult<TypeId> {
+        let name_text = self.ctx.spelling(name_sp).to_string();
         // `Method` is VALUE access now: `::` builds name-resolution paths
         // (`bytes::from(..)`, `Color::to_int(c)`, `Circle::new(..)`, namespace
         // heads), and those arrive as `Call { callee: Path[..] }` — the
@@ -98,7 +101,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the bound to provide the method — the union admits all of its
         // members at once, so each instantiation must typecheck. Dispatch
         // below stays per-instantiation (the concrete member's impl).
-        self.check_union_capability(recv, name, sp);
+        self.check_union_capability(recv, name_sp, sp);
         // the generic-args gate for the CLOSED contracts: the builtin
         // intrinsics and the str/bytes/trace/weak members declare no
         // binders — a spelled list is surplus (the arity gate) and
@@ -111,7 +114,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 TyKind::Prim(_) | TyKind::Str | TyKind::Bytes
             )
         {
-            self.check_method_generics(name, 0, &generics)?;
+            self.check_method_generics(&name_text, 0, &generics)?;
         }
         // core's builtin-impl numeric methods:
         // `x.wrapping_add(y)` on an integer receiver — ambient on the
@@ -125,8 +128,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     format!(
                         "`{}.{}` takes one argument — `x.{}(y)`",
                         self.ctx.type_name(rt),
-                        self.ctx.name(name),
-                        self.ctx.name(name)
+                        name_text,
+                        name_text
                     ),
                 );
                 return Err(());
@@ -252,10 +255,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     }
                     sym::HAS | sym::REMOVE => {
                         if args.len() != 1 {
-                            self.ctx.err(
-                                sp,
-                                format!("map.{} takes one argument", self.ctx.name(name)),
-                            );
+                            self.ctx
+                                .err(sp, format!("map.{} takes one argument", name_text));
                             return Err(());
                         }
                         let kreg = compile_key(self, args[0])?;
@@ -306,7 +307,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             sp,
                             format!(
                                 "`map<K, V>` has no method `{}` — its members are `put`/`get`/`has`/`remove`/`len` (and the `map<K, V>::new`/`with_capacity` statics)",
-                                self.ctx.name(name)
+                                name_text
                             ),
                         );
                         return Err(());
@@ -410,7 +411,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let who = recv_name(self.ctx, recv);
                 self.ctx.err(sp, format!(
                     "`str` has no method `{}` — its members are `len`/`code_at`/`slice`/`starts_with` (the type-methods `str::join`/`str::from_code`; the codec `encode_utf8`/`decode_utf8` are gated free fns; receiver `{who}`)",
-                    self.ctx.name(name)
+                    name_text
                 ));
                 return Err(());
             }
@@ -478,7 +479,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let who = recv_name(self.ctx, recv);
                 self.ctx.err(sp, format!(
                     "`bytes` has no method `{}` — its members are `len`/`slice` (`decode_utf8`/`decode_utf8_lossy` are the gated free fns; `bytes::concat` is the one materializer; receiver `{who}`)",
-                    self.ctx.name(name)
+                    name_text
                 ));
                 return Err(());
             }
@@ -500,7 +501,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     self.ctx.err(sp, format!(
                         "`{}` has no method `{}` — its members are the float math surface: sqrt/floor/ceil/round/trunc/exp/ln/log2/log10/sin/cos/tan/asin/acos/atan/sinh/cosh/tanh/abs/signum/pow/atan2/hypot/copysign/fma/min/max (compiler-lowered; receiver `{who}`)",
                         self.ctx.type_name(rt),
-                        self.ctx.name(name)
+                        name_text
                     ));
                     return Err(());
                 };
@@ -509,7 +510,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // lane — `float_member_args`)
                 let want = rut_ir::primitives::float_member_args(nat) as usize;
                 if args.len() != want {
-                    let call = member_call_shape(self.ctx, name, want);
+                    let call = member_call_shape(self.ctx, &name_text, want);
                     let count = match want {
                         0 => "no arguments",
                         1 => "one argument",
@@ -525,7 +526,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         && !self.ctx.ty_is_err(t)
                         && !self.ctx.ty_is_err(rt)
                     {
-                        let call = member_call_shape(self.ctx, name, want);
+                        let call = member_call_shape(self.ctx, &name_text, want);
                         let s = if want == 1 { "" } else { "s" };
                         let count = if want == 1 { "one " } else { "two " };
                         self.ctx.err(
@@ -569,7 +570,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if name == sym::LEN && args.is_empty() {
             if let Some(info) = self.slice_info(rt) {
                 // the fused member declares no binders — the arity gate
-                self.check_method_generics(name, 0, &generics)?;
+                self.check_method_generics(&name_text, 0, &generics)?;
                 self.emit_slice_len(rreg, &info, sp.lo)?;
                 return Ok(TY_I32);
             }
@@ -582,7 +583,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if name == sym::SLICE && args.len() == 2 {
             if let Some(info) = self.slice_info(rt) {
                 // the fused member declares no binders — the arity gate
-                self.check_method_generics(name, 0, &generics)?;
+                self.check_method_generics(&name_text, 0, &generics)?;
                 match &info.source {
                     SliceSource::Array => {
                         let ft = self.compile_expr(args[0], Some(TY_I32))?;
@@ -661,7 +662,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         );
                         return Err(());
                     }
-                    self.check_method_generics(name, 0, &generics)?;
+                    self.check_method_generics(&name_text, 0, &generics)?;
                     let at = self.compile_expr(args[0], Some(info.elem))?;
                     let arg = self.last_reg;
                     if !self.widens_val(args[0], at, info.elem) {
@@ -696,7 +697,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             .err(sp, format!("`pop` takes no arguments (got {})", args.len()));
                         return Err(());
                     }
-                    self.check_method_generics(name, 0, &generics)?;
+                    self.check_method_generics(&name_text, 0, &generics)?;
                     let dst = self.new_reg(info.elem);
                     {
                         let (argv_off, argc) = self.pool_args(&[]);
@@ -750,7 +751,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     .and_then(|d| {
                         d.methods
                             .iter()
-                            .find(|(mn, _)| *mn == name)
+                            .find(|(mn, _)| mn.id == name)
                             .map(|(_, mnode)| (*mnode, cargs.clone()))
                     })
                     .map(|(mnode, cargs)| (dname, cargs, mnode))
@@ -760,10 +761,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // module-private — the call site's module must see the
                 // declaring module through the dial
                 let mvis = mnode.get(self.ctx.ast).vis();
-                if let Some(msg) =
-                    self.ctx
-                        .member_vis_err(dname, mnode.span(self.ctx.ast), name, mvis)
-                {
+                if let Some(msg) = self.ctx.member_vis_err(
+                    &self.ctx.type_text(dname),
+                    mnode.span(self.ctx.ast),
+                    &name_text,
+                    mvis,
+                ) {
                     self.ctx.err(sp, msg);
                     return Err(());
                 }
@@ -796,15 +799,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             if self.ctx.type_is_carried(rt) && !self.ctx.is_template_param(rt) {
                 if let Some(ifaces) = self.subst.iter().find_map(|(n, t)| {
                     if *t == rt {
-                        self.iface_bounds.get(n).cloned()
+                        self.iface_bounds.get(&n.id).cloned()
                     } else {
                         None
                     }
                 }) {
                     let (ptys, ret_ty, decl_iface) =
-                        self.iface_member_shape(rt, &ifaces, name, sp)?;
+                        self.iface_member_shape(rt, &ifaces, name, name_sp, sp)?;
                     // the bound's member declares no binders — the gate
-                    self.check_method_generics(name, 0, &generics)?;
+                    self.check_method_generics(&name_text, 0, &generics)?;
                     // the receiver IS params[0] (the one-signature law):
                     // the site's args exclude it, the pool span does not
                     if args.len() + 1 != ptys.len() {
@@ -865,7 +868,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             if self.ctx.is_template_param(rt) {
                 let ifaces = self.subst.iter().find_map(|(n, t)| {
                     if *t == rt {
-                        self.iface_bounds.get(n).cloned()
+                        self.iface_bounds.get(&n.id).cloned()
                     } else {
                         None
                     }
@@ -877,9 +880,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     ));
                     return Err(());
                 };
-                let (ptys, ret_ty, _) = self.iface_member_shape(rt, &ifaces, name, sp)?;
+                let (ptys, ret_ty, _) = self.iface_member_shape(rt, &ifaces, name, name_sp, sp)?;
                 // the bound's member declares no binders — the gate
-                self.check_method_generics(name, 0, &generics)?;
+                self.check_method_generics(&name_text, 0, &generics)?;
                 // the receiver IS params[0]: the site's args exclude it,
                 // the pool span does not
                 if args.len() + 1 != ptys.len() {
@@ -910,7 +913,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     }
                     aregs.push(self.last_reg);
                 }
-                let fid = self.ctx.mint_member_stub(rt, name, ptys, ret_ty);
+                let fid = self.ctx.mint_member_stub(
+                    rt,
+                    rut_ir::Name::new(name, name_text.clone()),
+                    ptys,
+                    ret_ty,
+                );
                 let dst = if ret_ty == TY_NIL {
                     None
                 } else {
@@ -931,17 +939,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
                 return Ok(ret_ty);
             }
-            self.no_method_error(rt, name, sp);
+            self.no_method_error(rt, &name_text, sp);
             return Err(());
         }
         // primitives take no member surface beyond core's `builtin
         // impl` (checked above): capability on a primitive is
         // manufactured by spelling a wrapper struct
         if matches!(self.ctx.types.kind(rt), TyKind::Prim(_)) {
-            self.no_method_error(rt, name, sp);
+            self.no_method_error(rt, &name_text, sp);
             return Err(());
         }
-        if let TyKind::IfaceObj { iface_id } = self.ctx.types.kind(rt).clone() {
+        if let TyKind::IfaceObj { iface_id, .. } = self.ctx.types.kind(rt).clone() {
             // interface-typed receiver: ONLY that interface's methods.
             // Single concrete origin ⇒ static bind to the origin's OWN
             // inherent member (the slot holds that origin's cell, the
@@ -949,7 +957,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // consults the itable — the vtable row keyed by the value's
             // concrete type (the fill was proved at the boxing site)
             let tdesc = self.ctx.iface_by_id(iface_id).clone();
-            if let Some(midx) = tdesc.methods.iter().position(|m| m.name == name) {
+            if let Some(midx) = tdesc.methods.iter().position(|m| m.name.id == name) {
                 if let ExprRef::Path(ph) = recv {
                     let segs = &ph.get(self.ctx.ast).segs;
                     if segs.len() == 1 {
@@ -970,8 +978,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 .params
                                 .first()
                                 .is_some_and(|&p| {
-                                    matches!(self.ctx.types.kind(p), TyKind::IfaceObj { iface_id: t }
-                                        if self.ctx.iface_base_name(*t) == self.ctx.iface_base_name(iface_id))
+                                    matches!(self.ctx.types.kind(p), TyKind::IfaceObj { iface_id: t, .. }
+                                        if self.ctx.iface_base(*t) == self.ctx.iface_base(iface_id))
                                 });
                             let self_param = tdesc.methods[midx]
                                 .params
@@ -980,7 +988,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 .any(|&p| {
                                     matches!(
                                         self.ctx.types.kind(p),
-                                        TyKind::IfaceObj { iface_id: t } if *t == iface_id
+                                        TyKind::IfaceObj { iface_id: t, .. } if *t == iface_id
                                     )
                                 });
                             if !self_param {
@@ -992,9 +1000,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                             // law rides it
                                             let mvis = node.get(self.ctx.ast).vis();
                                             if let Some(msg) = self.ctx.member_vis_err(
-                                                data,
+                                                &self.ctx.type_text(data.id),
                                                 node.span(self.ctx.ast),
-                                                name,
+                                                &name_text,
                                                 mvis,
                                             ) {
                                                 self.ctx.err(sp, msg);
@@ -1008,7 +1016,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                                 .map(|(_, a)| a)
                                                 .unwrap_or_default();
                                             return self.compile_inherent_call(
-                                                data, cargs, origin, node, rreg, generics, args,
+                                                data.id, cargs, origin, node, rreg, generics, args,
                                                 expected, sp,
                                             );
                                         }
@@ -1043,9 +1051,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 sp,
                 format!(
                     "`{}` values reach only `{}`'s methods — `{}` is not one of them",
-                    self.ctx.name(tdesc.name),
-                    self.ctx.name(tdesc.name),
-                    self.ctx.name(name)
+                    tdesc.name.text, tdesc.name.text, name_text
                 ),
             );
             return Err(());
@@ -1055,7 +1061,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             format!(
                 "`{}` has no method `{}` in this build",
                 self.ctx.type_name(rt),
-                self.ctx.name(name)
+                name_text
             ),
         );
         Err(())
@@ -1074,7 +1080,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// diagnosis).
     pub(crate) fn check_method_generics(
         &mut self,
-        name: IdentId,
+        name: &str,
         declared: usize,
         generics: &[TyRef],
     ) -> TcResult<Vec<TypeId>> {
@@ -1084,8 +1090,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             self.ctx.err(
                 rut_ast::lexer::span::Span::new(lo, hi),
                 format!(
-                    "`{}` takes {} type argument(s), {} given",
-                    self.ctx.name(name),
+                    "`{name}` takes {} type argument(s), {} given",
                     declared,
                     generics.len()
                 ),
@@ -1102,7 +1107,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn no_method_error(
         &mut self,
         rt: TypeId,
-        name: IdentId,
+        name: &str,
         sp: rut_ast::lexer::span::Span,
     ) {
         // the quiet-audit law (receiver silence): the poison row never
@@ -1113,11 +1118,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
         self.ctx.err(
             sp,
-            format!(
-                "`{}` has no method `{}`",
-                self.ctx.type_name(rt),
-                self.ctx.name(name)
-            ),
+            format!("`{}` has no method `{name}`", self.ctx.type_name(rt)),
         );
     }
 
@@ -1141,7 +1142,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             if !hit {
                 continue;
             }
-            let Some(midx) = ih.methods.iter().position(|m| m.name == name) else {
+            let Some(midx) = ih.methods.iter().position(|m| m.name.id == name) else {
                 continue;
             };
             let subst = generic
@@ -1172,7 +1173,7 @@ fn recv_name(ctx: &crate::check::Ctx, recv: ExprRef) -> String {
             .get(ctx.ast)
             .segs
             .iter()
-            .map(|s| ctx.name(s.name.ident).to_string())
+            .map(|s| ctx.spelling(s.name).to_string())
             .collect::<Vec<_>>()
             .join("::"),
         _ => "expr".to_string(),
@@ -1182,8 +1183,8 @@ fn recv_name(ctx: &crate::check::Ctx, recv: ExprRef) -> String {
 /// The call shape a float-member diagnostic spells — `x.sqrt()`,
 /// `x.pow(y)`, `x.fma(y, z)` — the arity carried by the shape (the
 /// receiver is always spelled `x`; `recv_name` names the real one).
-fn member_call_shape(ctx: &crate::check::Ctx, name: IdentId, want: usize) -> String {
-    let n = ctx.name(name);
+fn member_call_shape(_ctx: &crate::check::Ctx, name: &str, want: usize) -> String {
+    let n = name;
     match want {
         0 => format!("x.{n}()"),
         1 => format!("x.{n}(y)"),

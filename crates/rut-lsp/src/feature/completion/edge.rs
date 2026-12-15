@@ -137,9 +137,12 @@ pub(super) fn typing_edge(w: &World, file: FileId, pos: u32, src: &str) -> Edge 
     } = &c
     {
         if at + 1 == segs.len() {
-            let sp = cursor::path_seg(ast, *node, *at).1;
+            let sp = cursor::path_seg(ast, *node, *at).span;
+            // the walk's segs off the NODE's own Names (the id
+            // compares, the span renders the mod-path walks)
+            let names = cursor::path_segs_all(ast, *node).unwrap_or_default();
             return Edge::Qualified {
-                segs: segs[..*at].to_vec(),
+                segs: names[..*at].to_vec(),
                 prefix: partial_text(head, sp, pos),
             };
         }
@@ -153,10 +156,7 @@ pub(super) fn typing_edge(w: &World, file: FileId, pos: u32, src: &str) -> Edge 
         if let Some(last) = segs.last() {
             if last.name.span.hi < pos {
                 return Edge::Qualified {
-                    segs: segs
-                        .iter()
-                        .map(|s| ast.name(s.name.ident).to_string())
-                        .collect(),
+                    segs: segs.iter().map(|s| s.name).collect(),
                     prefix: String::new(),
                 };
             }
@@ -288,17 +288,14 @@ fn use_edge(
             .downcast::<UseNode>()
             .expect("a use ancestor rides a use node")
             .get(ast);
-        let before: Vec<String> = match at {
+        let before: Vec<rut_ast::Name> = match at {
             UseAt::Leaf(_) => ud
                 .path
                 .iter()
                 .filter(|n| n.span.hi <= pos)
-                .map(|n| ast.name(n.ident).to_string())
+                .copied()
                 .collect(),
-            _ => ud.path[..k]
-                .iter()
-                .map(|n| ast.name(n.ident).to_string())
-                .collect(),
+            _ => ud.path[..k].to_vec(),
         };
         return Edge::Use {
             node: *cnode,
@@ -311,11 +308,11 @@ fn use_edge(
         .downcast::<UseNode>()
         .expect("a use ancestor rides a use node")
         .get(ast);
-    let before: Vec<String> = u
+    let before: Vec<rut_ast::Name> = u
         .path
         .iter()
         .filter(|n| n.span.hi <= pos)
-        .map(|n| ast.name(n.ident).to_string())
+        .copied()
         .collect();
     Edge::Use {
         node,

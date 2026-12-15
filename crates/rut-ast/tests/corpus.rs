@@ -523,7 +523,7 @@ pub(super) mod internal;
     let decl = |i: usize| match items[i] {
         ItemRef::ModDecl(h) => {
             let d = h.get(ast);
-            (d.vis(), ast.name(d.name.ident).to_string())
+            (d.vis(), doc.text(d.name.span).to_string())
         }
         k => panic!("expected a mod decl at {i}, got {k:?}"),
     };
@@ -544,8 +544,8 @@ fn use_paths_split_path_and_names() {
     match items[0] {
         ItemRef::Use(h) => {
             let u = h.get(ast);
-            let segs: Vec<&str> = u.path.iter().map(|s| ast.name(s.ident)).collect();
-            let nms: Vec<&str> = u.names.iter().map(|n| ast.name(n.ident)).collect();
+            let segs: Vec<&str> = u.path.iter().map(|s| doc.text(s.span)).collect();
+            let nms: Vec<&str> = u.names.iter().map(|n| doc.text(n.span)).collect();
             assert_eq!(segs, vec!["pkg", "A", "B"], "the mod path");
             assert_eq!(nms, vec!["C", "D"], "the leaf names");
         }
@@ -559,10 +559,10 @@ fn use_paths_split_path_and_names() {
     match items[0] {
         ItemRef::Use(h) => {
             let u = h.get(ast);
-            let segs: Vec<&str> = u.path.iter().map(|s| ast.name(s.ident)).collect();
+            let segs: Vec<&str> = u.path.iter().map(|s| doc.text(s.span)).collect();
             assert_eq!(segs, vec!["pkg", "A", "B"]);
             assert_eq!(u.names.len(), 1);
-            assert_eq!(ast.name(u.names[0].ident), "C");
+            assert_eq!(doc.text(u.names[0].span), "C");
         }
         k => panic!("expected a use item, got {k:?}"),
     }
@@ -584,8 +584,8 @@ fn flat_uses_degenerate_to_the_package_path() {
             ItemRef::Use(h) => {
                 let u = h.get(ast);
                 assert_eq!(u.path.len(), 1, "{src}: the degenerate path");
-                assert_eq!(ast.name(u.path[0].ident), "pkg");
-                let nms: Vec<&str> = u.names.iter().map(|n| ast.name(n.ident)).collect();
+                assert_eq!(doc.text(u.path[0].span), "pkg");
+                let nms: Vec<&str> = u.names.iter().map(|n| doc.text(n.span)).collect();
                 assert_eq!(nms, want_names, "{src}");
             }
             k => panic!("{src}: expected a use item, got {k:?}"),
@@ -609,7 +609,7 @@ fn use_with_an_empty_leaf_diagnoses() {
     match items[0] {
         ItemRef::Use(h) => {
             let u = h.get(ast);
-            let segs: Vec<&str> = u.path.iter().map(|s| ast.name(s.ident)).collect();
+            let segs: Vec<&str> = u.path.iter().map(|s| doc.text(s.span)).collect();
             assert_eq!(segs, vec!["pkg", "A", "B"], "the spelled path survives");
             assert!(u.names.is_empty(), "nothing was imported");
         }
@@ -647,7 +647,7 @@ fn a_star_at_the_use_leaf_is_refused_at_the_star() {
         match items[0] {
             ItemRef::Use(h) => {
                 let u = h.get(ast);
-                let segs: Vec<&str> = u.path.iter().map(|s| ast.name(s.ident)).collect();
+                let segs: Vec<&str> = u.path.iter().map(|s| doc.text(s.span)).collect();
                 assert_eq!(segs, want_path, "{src}: the walked path survives");
                 assert!(u.names.is_empty(), "{src}: the star is no leaf");
                 assert!(u.group.is_none(), "{src}: no brace group was spelled");
@@ -740,9 +740,9 @@ fn a_star_in_a_brace_list_is_refused_and_skipped() {
         match items[0] {
             ItemRef::Use(h) => {
                 let u = h.get(ast);
-                let segs: Vec<&str> = u.path.iter().map(|s| ast.name(s.ident)).collect();
+                let segs: Vec<&str> = u.path.iter().map(|s| doc.text(s.span)).collect();
                 assert_eq!(segs, want_path, "{src}: the walked path survives");
-                let nms: Vec<&str> = u.names.iter().map(|n| ast.name(n.ident)).collect();
+                let nms: Vec<&str> = u.names.iter().map(|n| doc.text(n.span)).collect();
                 assert_eq!(nms, want_names, "{src}: the idents around the star");
                 let g = u.group.expect("the brace group is stamped");
                 assert_eq!(doc.text(g), want_group, "{src}: the list as spelled");
@@ -777,7 +777,7 @@ fn an_empty_brace_list_on_a_walked_path_is_a_leaf_less_use() {
         match items[0] {
             ItemRef::Use(h) => {
                 let u = h.get(ast);
-                let segs: Vec<&str> = u.path.iter().map(|s| ast.name(s.ident)).collect();
+                let segs: Vec<&str> = u.path.iter().map(|s| doc.text(s.span)).collect();
                 assert_eq!(segs, want_path, "{src}: the walked path survives whole");
                 assert!(u.names.is_empty(), "{src}: no leaf was invented");
                 let g = u.group.expect("the group is stamped");
@@ -974,7 +974,7 @@ fn inf_is_the_infinity_float_literal() {
     assert!(diags.is_empty(), "{diags:?}");
     let body = common::first_fn_body(ast);
     match body.get(ast).stmts[0] {
-        StmtRef::Let(h) => assert_eq!(ast.name(h.get(ast).name.ident), "inf"),
+        StmtRef::Let(h) => assert_eq!(doc.text(h.get(ast).name.span), "inf"),
         s => panic!("expected a let named `inf`, got {s:?}"),
     }
 }
@@ -1023,7 +1023,7 @@ fn nan_is_the_nan_float_literal() {
     assert!(diags.is_empty(), "{diags:?}");
     let body = common::first_fn_body(ast);
     match body.get(ast).stmts[0] {
-        StmtRef::Let(h) => assert_eq!(ast.name(h.get(ast).name.ident), "nan"),
+        StmtRef::Let(h) => assert_eq!(doc.text(h.get(ast).name.span), "nan"),
         s => panic!("expected a let named `nan`, got {s:?}"),
     }
 }

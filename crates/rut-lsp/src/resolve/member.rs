@@ -50,7 +50,7 @@ pub(crate) fn member_gated<'a>(
     w: &'a World,
     file: FileId,
     pos: u32,
-    derived: Option<(Option<IdentId>, Recv)>,
+    derived: Option<(Option<rut_ast::Name>, Recv)>,
 ) -> MemberHit<'a> {
     match member_derived(w, file, pos, derived) {
         // the member-vis gate: a resolved target the site cannot
@@ -66,9 +66,8 @@ fn member_derived<'a>(
     w: &'a World,
     file: FileId,
     pos: u32,
-    derived: Option<(Option<IdentId>, Recv)>,
+    derived: Option<(Option<rut_ast::Name>, Recv)>,
 ) -> MemberHit<'a> {
-    let ast = w.file(file).doc.ast();
     let Some((member, recv)) = derived else {
         return MemberHit::UnknownReceiver;
     };
@@ -77,20 +76,21 @@ fn member_derived<'a>(
         // member is being typed — nothing to resolve yet
         return MemberHit::UnknownReceiver;
     };
-    let member_text = ast.name(member);
     // the receiver's type: the bindings' resolve, else the
     // expression door (a chained receiver — `m::mk(41).bump()` —
     // types through its call's written ret, the same door the
     // completion tier rides). The lookup keys on the QUALIFIED
-    // lane's answer first, else the type's head
+    // lane's answer first, else the type's head — a receiver whose
+    // head is no bare name (a multi-segment path, a fn type) keys
+    // nothing, exactly the fold `headed` made
     let ty = recv_ty(w, file, pos, recv).or_else(|| match recv {
-        Recv::Expr(e) => expr_ty(w, file, e).map(|t| t.headed()),
+        Recv::Expr(e) => expr_ty(w, file, e).filter(|t| t.head_ident().is_some()),
         _ => None,
     });
     let Some(ty) = ty else {
         return MemberHit::UnknownReceiver;
     };
-    resolve_on_ty(w, file, pos, ty, member_text)
+    resolve_on_ty(w, file, pos, ty, member.ident)
 }
 
 /// the member law's post-receiver half — given the receiver's type,
@@ -102,59 +102,56 @@ fn resolve_on_ty<'a>(
     file: FileId,
     _pos: u32,
     ty: Ty,
-    member_text: &str,
+    member: IdentId,
 ) -> MemberHit<'a> {
     let ty = canonical_ty(w, file, &ty);
-    let ty_name = qualified_ty_name(w, file, &ty).unwrap_or_else(|| ty.head());
+    let ty_id = qualified_ty_ident(w, file, &ty).or_else(|| ty.head_ident());
     // an interface receiver: the declared signatures ARE the members —
     // satisfaction is structural (a type qualifies by having the
     // members), so no impl lookup rides this path. The use-both gate:
     // a foreign interface's members resolve only when this document
     // names the interface in a `use`; an interface declared here is
     // in scope natively
-    if let Some(iface) = iface_decl(w, file, &ty_name) {
+    if let Some(iface) = ty_id.and_then(|id| iface_decl(w, file, id)) {
         if !std::ptr::eq(iface.file, w.file(file))
-            && !used_ifaces(w.file(file)).contains(iface.name())
+            && !used_ifaces(w.file(file)).contains(&iface.ident())
         {
             return MemberHit::None;
         }
-        if let Some(m) = iface
-            .methods()
-            .into_iter()
-            .find(|m| m.name() == member_text)
-        {
+        if let Some(m) = iface.methods().into_iter().find(|m| m.ident() == member) {
             return MemberHit::Found(MemberTarget::IfaceMember(m));
         }
         return MemberHit::None;
     }
-    // the receiver's type head is a COMPUTED string (the inferred
+    // the receiver's type head is a COMPUTED name (the inferred
     // `RequestBuilder` behind `let b = builder()`), not a spelling
     // the file binds — the file scope answers first, the doc's
     // import pkgs the fallback ([`type_via_imports`])
-    let ty = match super::type_decl(w, file, &ty_name)
-        .or_else(|| super::type_via_imports(w, file, &ty_name))
+    let ty = match ty_id
+        .and_then(|id| super::type_decl(w, file, id))
+        .or_else(|| ty_id.and_then(|id| super::type_via_imports(w, file, id)))
     {
         Some(t) => t,
         None => return MemberHit::UnknownReceiver,
     };
     // a member declared in the type's own body first — the form-keyed
     // answer is FINAL over the member sweep
-    if let Some(hit) = body_member(ty, member_text) {
+    if let Some(hit) = body_member(ty, member) {
         return MemberHit::Found(hit);
     }
     if ty.form() == TyForm::Enum {
         // `Color::Red` — the member IS an enum member; hover shows the enum
-        if let Some(m) = ty.fields().into_iter().find(|f| f.name() == member_text) {
+        if let Some(m) = ty.fields().into_iter().find(|f| f.ident() == member) {
             return MemberHit::Found(MemberTarget::EnumMember(m));
         }
         return MemberHit::None;
     }
     // fields — only struct bodies carry them
-    if let Some(m) = ty.fields().into_iter().find(|f| f.name() == member_text) {
+    if let Some(m) = ty.fields().into_iter().find(|f| f.ident() == member) {
         return MemberHit::Found(MemberTarget::StructMember(m));
     }
     // owner-matched body methods in the same package — the
-    // duplicate-type sweep: the owner string IS the target type's
+    // duplicate-type sweep: the owner id IS the target type's
     // name, never a spelling the file binds. The mounted-over-embed
     // law rides ([`type_decl`]'s): the world may carry the same owner
     // twice — the dep walk's real origins and the ambient surface
@@ -164,13 +161,13 @@ fn resolve_on_ty<'a>(
     // these)
     let ty_pkg = ty.file.stamp.module.as_deref();
     let mut hits: Vec<(&File, FnView<'a>)> = Vec::new();
-    for id in w.chain(file) {
-        let f = w.file(id);
+    for id0 in w.chain(file) {
+        let f = w.file(id0);
         if f.stamp.module.as_deref() != ty_pkg {
             continue;
         }
         for fv in f.fns() {
-            if fv.name() == member_text && fv.owner().as_deref() == Some(ty_name.as_str()) {
+            if fv.ident() == member && ty_id.is_some_and(|id| fv.owner_ident() == Some(id)) {
                 hits.push((f, fv));
             }
         }
@@ -206,16 +203,15 @@ pub(crate) fn field_init<'a>(
     file: FileId,
     pos: u32,
     lit: AnyHandle,
-    name: IdentId,
+    name: rut_ast::Name,
 ) -> MemberHit<'a> {
-    let ast = w.file(file).doc.ast();
     let Some(h) = lit.downcast::<RecordLitNode>() else {
         return MemberHit::UnknownReceiver;
     };
     let Some(ty) = expr_ty(w, file, ExprRef::Record(h)) else {
         return MemberHit::UnknownReceiver;
     };
-    resolve_on_ty(w, file, pos, ty, ast.name(name))
+    resolve_on_ty(w, file, pos, ty, name.ident)
 }
 
 /// the resolved target's half of the member-vis gate — the same
@@ -272,24 +268,25 @@ pub(crate) fn recv_ty(w: &World, file: FileId, pos: u32, recv: Recv) -> Option<T
                 // offsets (a foreign world file's byte spans are
                 // its own text's coordinates and would steal the
                 // answer whenever they overlap)
-                enclosing_type(std::iter::once(w.file(file)), pos).map(|t| Ty::named(t.name()))
+                enclosing_type(std::iter::once(w.file(file)), pos)
+                    .map(|t| Ty::named(t.ident(), t.name().to_string()))
             }
             ExprRef::Path(ph) => {
                 let segs = &ph.get(ast).segs;
                 if segs.len() != 1 {
                     return None;
                 }
-                named_recv_ty(w, file, pos, segs[0].name.ident)
+                named_recv_ty(w, file, pos, segs[0].name)
             }
             ExprRef::Lit(h) => match h.get(ast).lit {
                 // every string-literal form is a `str` receiver
-                Lit::Str(_) | Lit::RawStr(_) => Some(Ty::named("str")),
+                Lit::Str(_) | Lit::RawStr(_) => Some(Ty::named_wk("str")),
                 _ => None,
             },
-            ExprRef::FStr(_) => Some(Ty::named("str")),
+            ExprRef::FStr(_) => Some(Ty::named_wk("str")),
             _ => None,
         },
-        Recv::Seg(id) => named_recv_ty(w, file, pos, id),
+        Recv::Seg(n) => named_recv_ty(w, file, pos, n),
     }
 }
 
@@ -297,17 +294,22 @@ pub(crate) fn recv_ty(w: &World, file: FileId, pos: u32, recv: Recv) -> Option<T
 /// name themselves; anything else is the bindings' resolve (the
 /// declared-or-inferred type — the FULL type, so the qualified lane
 /// can walk it), then the module consts (the HEAD only — a computed
-/// head keys a name, never the qualified walk)
-fn named_recv_ty(w: &World, file: FileId, pos: u32, id: IdentId) -> Option<Ty> {
+/// head keys a name, never the qualified walk). The name text is the
+/// tree `Name`'s own span read (the interner is never read backwards)
+fn named_recv_ty(w: &World, file: FileId, pos: u32, n: rut_ast::Name) -> Option<Ty> {
     let doc = w.file(file);
-    let text = doc.doc.ast().name(id);
+    let text = doc.doc.text(n.span);
     if crate::doc::is_cap(text) || crate::doc::is_primitive_ty(text) {
-        return Some(Ty::named(text));
+        return Some(Ty::named(n.ident, text.to_string()));
     }
-    let b = rut_ast::resolve_binding(doc.doc.bindings(), pos, id)?;
+    let b = rut_ast::resolve_binding(doc.doc.bindings(), pos, n.ident)?;
     binding_ty(w, file, b).or_else(|| {
         let files: Vec<&File> = w.chain(file).map(|id| w.file(id)).collect();
-        crate::resolve::ty_infer::module_const_ty(files, text).map(|t| t.headed())
+        // the module-const receiver keys the HEAD only — the type kept
+        // when its head is a bare name (a computed head keys a name,
+        // never the qualified walk)
+        crate::resolve::ty_infer::module_const_ty(files, n.ident)
+            .and_then(|t| t.head_ident().map(|_| t))
     })
 }
 
@@ -317,32 +319,34 @@ fn named_recv_ty(w: &World, file: FileId, pos: u32, id: IdentId) -> Option<Ty> {
 /// annotation (`c: m::Counter`) resolves through the TYPE
 /// ladder's qualified lane to its declaring view; the view's bare
 /// name then reaches the type through the computed-head lane
-/// ([`type_via_imports`](super::type_via_imports))
-pub(crate) fn named_recv(w: &World, file: FileId, pos: u32, id: IdentId) -> Option<String> {
+/// ([`type_via_imports`](super::type_via_imports)). The answer is
+/// the head's interner id (the ids compare — the callee door keys
+/// on it).
+pub(crate) fn named_recv(w: &World, file: FileId, pos: u32, n: rut_ast::Name) -> Option<IdentId> {
     let doc = w.file(file);
-    let text = doc.doc.ast().name(id);
+    let text = doc.doc.text(n.span);
     if crate::doc::is_cap(text) || crate::doc::is_primitive_ty(text) {
-        return Some(text.to_string());
+        return Some(n.ident);
     }
-    let b = rut_ast::resolve_binding(doc.doc.bindings(), pos, id)?;
+    let b = rut_ast::resolve_binding(doc.doc.bindings(), pos, n.ident)?;
     binding_ty(w, file, b)
-        .map(|t| {
+        .and_then(|t| {
             let t = canonical_ty(w, file, &t);
-            qualified_ty_name(w, file, &t).unwrap_or_else(|| t.head())
+            qualified_ty_ident(w, file, &t).or_else(|| t.head_ident())
         })
         .or_else(|| {
             let files: Vec<&File> = w.chain(file).map(|id| w.file(id)).collect();
-            crate::resolve::ty_infer::module_const_ty(files, text).map(|t| t.head())
+            crate::resolve::ty_infer::module_const_ty(files, n.ident).and_then(|t| t.head_ident())
         })
 }
 
 /// a qualified TYPE annotation's resolution — `m::Counter` as
 /// written resolves through the TYPE ladder's qualified lane (the
 /// own family — `resolve_qualified_ty`'s law) to its declaring
-/// view; the view's bare name is the type head the member lane
-/// then resolves. `None` when the spelling is unqualified or the
-/// lane misses — [`Ty::head`] keeps the old shape then.
-pub(crate) fn qualified_ty_name(w: &World, file: FileId, t: &Ty) -> Option<String> {
+/// view; the view's interner id is the type head the member lane
+/// then keys. `None` when the spelling is unqualified or the
+/// lane misses — [`Ty::head_ident`] keeps the old shape then.
+pub(crate) fn qualified_ty_ident(w: &World, file: FileId, t: &Ty) -> Option<IdentId> {
     let Shape::Named { segs, .. } = &t.shape else {
         return None;
     };
@@ -352,7 +356,7 @@ pub(crate) fn qualified_ty_name(w: &World, file: FileId, t: &Ty) -> Option<Strin
     super::qualified_scope(w, file, segs, true)?
         .types
         .first()
-        .map(|t| t.name().to_string())
+        .map(|t| t.ident())
 }
 
 /// a binding row's type — the world-shaped door over the ONE row
@@ -371,15 +375,15 @@ pub(crate) fn binding_ty(w: &World, file: FileId, b: &Binding) -> Option<Ty> {
 /// members/index reads/loops as the table). Only a table target is
 /// substituted; a non-map alias keeps its spelled name.
 pub(crate) fn canonical_ty(w: &World, file: FileId, t: &Ty) -> Ty {
-    let out = t.canonical(|name| {
+    let out = t.canonical(|id| {
         let view =
-            super::type_decl(w, file, name).or_else(|| super::type_via_imports(w, file, name))?;
+            super::type_decl(w, file, id).or_else(|| super::type_via_imports(w, file, id))?;
         if view.form() != TyForm::Alias {
             return None;
         }
         let ast = view.file.doc.ast();
         let d = view.h.downcast::<rut_ast::AliasNode>()?;
-        Some(Ty::of(ast, d.get(ast).target))
+        Some(Ty::of(view.file, d.get(ast).target))
     });
     if out.map_pair().is_some() {
         out
@@ -395,7 +399,9 @@ pub(crate) fn record_lit_is_map(w: &World, file: FileId, lit: AnyHandle) -> bool
     let Some(h) = lit.downcast::<RecordLitNode>() else {
         return false;
     };
-    let ty = Ty::of(w.file(file).doc.ast(), h.get(w.file(file).doc.ast()).ty);
+    let f = w.file(file);
+    let ast = f.doc.ast();
+    let ty = Ty::of(f, h.get(ast).ty);
     canonical_ty(w, file, &ty).map_pair().is_some()
 }
 
@@ -427,19 +433,20 @@ fn window<'a>(
     file: FileId,
 ) -> (
     Vec<&'a File>,
-    impl Fn(&[String], bool) -> Option<QualHit<'a>> + 'a,
+    impl Fn(&[IdentId], bool) -> Option<QualHit<'a>> + 'a,
 ) {
     let files: Vec<&'a File> = w.chain(file).map(|id| w.file(id)).collect();
-    let qual = move |segs: &[String], is_ty: bool| -> Option<QualHit<'a>> {
+    let qual = move |segs: &[IdentId], is_ty: bool| -> Option<QualHit<'a>> {
         if !is_ty && segs.len() == 1 {
-            return super::functions(w, file, &segs[0])
+            return super::functions(w, file, segs[0])
                 .into_iter()
                 .find(|f| f.owner().is_none())
                 .map(QualHit::Fn);
         }
         let scope = super::qualified_scope(w, file, segs, is_ty)?;
         Some(if is_ty {
-            QualHit::Ty(Ty::named(scope.types.first()?.name()))
+            let t = scope.types.first()?;
+            QualHit::Ty(Ty::named(t.ident(), t.name().to_string()))
         } else {
             QualHit::Fn(scope.fns.into_iter().next()?)
         })
@@ -452,8 +459,8 @@ fn window<'a>(
 /// ([`TyView::methods`]) read once, the declaring form naming the
 /// verdict arm. Methods only — a field is not a callee (the fields
 /// pass keys the form inline).
-fn body_member<'a>(ty: TyView<'a>, member: &str) -> Option<MemberTarget<'a>> {
-    let m = ty.methods().into_iter().find(|m| m.name() == member)?;
+fn body_member<'a>(ty: TyView<'a>, member: IdentId) -> Option<MemberTarget<'a>> {
+    let m = ty.methods().into_iter().find(|m| m.ident() == member)?;
     Some(match ty.form() {
         TyForm::Struct => MemberTarget::StructMember(m),
         TyForm::Primitive => MemberTarget::PrimitiveMember(m),
@@ -465,30 +472,30 @@ fn body_member<'a>(ty: TyView<'a>, member: &str) -> Option<MemberTarget<'a>> {
     })
 }
 
-/// THE CALLEE DOOR — where the member named `member` on `ty_name`
+/// THE CALLEE DOOR — where the member named `member` on `ty_id`
 /// declares, over ANY file window (the chain door below and the
 /// inference pass's slice share the body — the [`enclosing_type`]
 /// precedent: one law, two shapes). Per file in window order: a
 /// member declared in the type's own body answers FINAL (never a
 /// same-named method from another file leaks past it — the
 /// known-receiver-is-final law), else the method whose owner is the
-/// target type's name. UNGATED by design — the panel owns refusals;
+/// target type's id. UNGATED by design — the panel owns refusals;
 /// the display family (type inlay, param hints, signature help)
 /// prices what the door answers.
 pub(crate) fn member_callee_in<'a, I>(
     files: I,
-    ty_name: &str,
-    member: &str,
+    ty_id: IdentId,
+    member: IdentId,
 ) -> Option<MemberTarget<'a>>
 where
     I: IntoIterator<Item = &'a File>,
 {
     for i in files.into_iter() {
-        if let Some(hit) = i.ty(ty_name).and_then(|t| body_member(t, member)) {
+        if let Some(hit) = i.ty(ty_id).and_then(|t| body_member(t, member)) {
             return Some(hit);
         }
         for f in i.fns() {
-            if f.name() == member && f.owner().as_deref() == Some(ty_name) {
+            if f.ident() == member && f.owner_ident() == Some(ty_id) {
                 return Some(MemberTarget::Method(f));
             }
         }
@@ -502,10 +509,10 @@ where
 pub(crate) fn member_callee<'a>(
     w: &'a World,
     file: FileId,
-    ty_name: &str,
-    member: &str,
+    ty_id: IdentId,
+    member: IdentId,
 ) -> Option<MemberTarget<'a>> {
-    member_callee_in(w.chain(file).map(|id| w.file(id)), ty_name, member)
+    member_callee_in(w.chain(file).map(|id| w.file(id)), ty_id, member)
 }
 
 /// the callee verdict's fn view — a body member wraps into the
@@ -526,19 +533,19 @@ pub(crate) fn callee_fn_view(t: MemberTarget<'_>) -> Option<FnView<'_>> {
     }
 }
 
-/// the unique free fn by name over ANY file window — the `call_ty`
+/// the unique free fn by id over ANY file window — the `call_ty`
 /// law's body, shared with the chain door below and the inference
 /// pass (one law, two shapes, the [`enclosing_type`] precedent): fns
-/// named `name` with no owner; exactly one, else `None` (ambiguity is
+/// named `id` with no owner; exactly one, else `None` (ambiguity is
 /// a miss, never a wrong answer).
-pub(crate) fn unique_free_fn_in<'a, I>(files: I, name: &str) -> Option<FnView<'a>>
+pub(crate) fn unique_free_fn_in<'a, I>(files: I, id: IdentId) -> Option<FnView<'a>>
 where
     I: IntoIterator<Item = &'a File>,
 {
     let hits: Vec<FnView<'a>> = files
         .into_iter()
         .flat_map(|f| f.fns())
-        .filter(|f| f.name() == name && f.owner().is_none())
+        .filter(|f| f.ident() == id && f.owner().is_none())
         .collect();
     match hits.as_slice() {
         [one] => Some(*one),
@@ -549,22 +556,22 @@ where
 /// THE unique-free-fn door — [`unique_free_fn_in`] over
 /// `w.chain(file)`, the typed answer ([`Def`]): the free callee
 /// resolves exactly once across the world, else it does not resolve.
-pub(crate) fn unique_free_fn(w: &World, file: FileId, name: &str) -> Option<Def> {
-    unique_free_fn_in(w.chain(file).map(|id| w.file(id)), name).map(|f| Def::Node {
+pub(crate) fn unique_free_fn(w: &World, file: FileId, id: IdentId) -> Option<Def> {
+    unique_free_fn_in(w.chain(file).map(|fid| w.file(fid)), id).map(|f| Def::Node {
         file: w.id_of(f.file),
         node: f.h,
     })
 }
 
-/// the interface named `name` — the file scope's answer
+/// the interface named `id` — the file scope's answer
 /// ([`type_decl`](super::type_decl)) with the computed-head fallback (a
 /// value-reached receiver's interface), cut to the interface form
 /// (the declaration and the observing receiver may live in
 /// different files). The use-both gate reads this answer — a
 /// foreign interface resolves only once the document names it.
-pub(crate) fn iface_decl<'a>(w: &'a World, file: FileId, name: &str) -> Option<TyView<'a>> {
-    super::type_decl(w, file, name)
-        .or_else(|| super::type_via_imports(w, file, name))
+pub(crate) fn iface_decl<'a>(w: &'a World, file: FileId, id: IdentId) -> Option<TyView<'a>> {
+    super::type_decl(w, file, id)
+        .or_else(|| super::type_via_imports(w, file, id))
         .filter(|t| t.form() == TyForm::Interface)
 }
 
@@ -592,12 +599,12 @@ where
             }
         }
         for fv in f.fns() {
-            // the body method's owner — the owner string IS the type's
+            // the body method's owner — the owner id IS the type's
             // name
-            let Some(target) = fv.owner() else {
+            let Some(owner_id) = fv.owner_ident() else {
                 continue;
             };
-            if let Some(t) = f.ty(&target) {
+            if let Some(t) = f.ty(owner_id) {
                 if contains(fv.span(), pos)
                     && best
                         .map(|(l, _)| fv.span().hi - fv.span().lo < l)
@@ -650,8 +657,9 @@ pub(crate) enum MemberTarget<'a> {
 /// interface names the open document `use`s — the use-both gate's
 /// document side: a foreign interface's members resolve only when its
 /// name appears here; an interface declared in this document is in
-/// scope natively. Derived from the head doc's own use edges.
-pub(crate) fn used_ifaces(doc_head: &File) -> HashSet<String> {
+/// scope natively. Derived from the head doc's own use edges — the
+/// leaves' interner ids (the ids compare).
+pub(crate) fn used_ifaces(doc_head: &File) -> HashSet<IdentId> {
     let ast = doc_head.doc.ast();
     let mut out = HashSet::new();
     for &h in doc_head.use_handles() {
@@ -659,7 +667,7 @@ pub(crate) fn used_ifaces(doc_head: &File) -> HashSet<String> {
             continue;
         };
         let d = u.get(ast);
-        out.extend(d.names.iter().map(|n| ast.name(n.ident).to_string()));
+        out.extend(d.names.iter().map(|n| n.ident));
     }
     out
 }

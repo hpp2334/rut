@@ -24,43 +24,73 @@ pub(super) fn elem_repr_ok(
     }
 }
 
-/// The layout law's spelling comparison (the MakeRecord crossing): two
-/// type rows name the same layout when their NAMES agree and their KINDS
-/// agree — recursively, so nested synthesized rows (a `Fn`'s params, an
-/// `Array`'s element, a record's fields) compare by their own spellings
-/// and never by two units' dense ids. (A Debug render of a kind embeds
-/// the nested rows' ids — `Fn { params: [141] }` vs `[152]` for one
-/// spelling — which is why the walk is structural.)
+/// The layout law's structural comparison: two type rows name the same
+/// layout when their `(name.id, inst, kind)` agree — recursively through
+/// every nested type leaf (`Fn` params, `Array`/`Opt` elements, record
+/// fields, interface base/args), bounded on recursive records.
 pub(crate) fn spelling_same(
     types: &rut_ir::types::TypeTable,
-    interner: &rut_ir::Interner,
     a: rut_ir::types::TypeId,
     b: rut_ir::types::TypeId,
 ) -> bool {
-    if interner.name(types.type_at(a).name) != interner.name(types.type_at(b).name) {
-        return false;
-    }
-    kind_same(types, interner, a, b, 32)
+    row_same(types, a, b, 32)
 }
 
-fn kind_same(
+fn row_same(
     types: &rut_ir::types::TypeTable,
-    interner: &rut_ir::Interner,
     a: rut_ir::types::TypeId,
     b: rut_ir::types::TypeId,
     depth: u32,
 ) -> bool {
-    if a == b || depth == 0 {
+    if a == b {
         return true;
     }
-    // the single-element carriers first (one shape helper, never
-    // cross-variant or-patterns: an `Array` row must not match an `Opt`)
-    match (elem_ty(types.kind(a)), elem_ty(types.kind(b))) {
-        (Some(x), Some(y)) => return kind_same(types, interner, x, y, depth - 1),
-        (Some(_), None) | (None, Some(_)) => return false,
-        (None, None) => {}
+    if depth == 0 {
+        return false;
     }
-    match (types.kind(a), types.kind(b)) {
+    let (Some(ra), Some(rb)) = (types.try_type_at(a), types.try_type_at(b)) else {
+        return false;
+    };
+    if ra.name.id != rb.name.id {
+        return false;
+    }
+    match (&ra.inst, &rb.inst) {
+        (None, None) => {}
+        (Some(x), Some(y)) => {
+            if x.args.len() != y.args.len()
+                || (ra.name.id != rut_ir::sym::FUTURE
+                    && !row_same(types, x.base, y.base, depth - 1))
+                || !x
+                    .args
+                    .iter()
+                    .zip(y.args.iter())
+                    .all(|(&p, &q)| row_same(types, p, q, depth - 1))
+            {
+                return false;
+            }
+        }
+        _ => return false,
+    }
+    kind_same(types, &ra.kind, &rb.kind, depth)
+}
+
+fn kind_same(types: &rut_ir::types::TypeTable, x: &TyKind, y: &TyKind, depth: u32) -> bool {
+    if depth == 0 {
+        return true;
+    }
+    let d = depth - 1;
+    match (x, y) {
+        (TyKind::Nil, TyKind::Nil)
+        | (TyKind::Str, TyKind::Str)
+        | (TyKind::Bytes, TyKind::Bytes)
+        | (TyKind::Opaque, TyKind::Opaque)
+        | (TyKind::Err, TyKind::Err) => true,
+        (TyKind::Prim(p), TyKind::Prim(q)) => p == q,
+        (TyKind::Array { elem: p }, TyKind::Array { elem: q })
+        | (TyKind::Opt { elem: p }, TyKind::Opt { elem: q }) => row_same(types, *p, *q, d),
+        (TyKind::Map { key: kx, val: vx }, TyKind::Map { key: ky, val: vy }) => {
+            row_same(types, *kx, *ky, d) && row_same(types, *vx, *vy, d)
+        }
         (
             TyKind::Fn {
                 params: px,
@@ -71,51 +101,61 @@ fn kind_same(
                 ret: ry,
             },
         ) => {
-            kind_same(types, interner, *rx, *ry, depth - 1)
-                && px.len() == py.len()
+            px.len() == py.len()
                 && px
                     .iter()
                     .zip(py.iter())
-                    .all(|(x, y)| kind_same(types, interner, *x, *y, depth - 1))
+                    .all(|(&p, &q)| row_same(types, p, q, d))
+                && row_same(types, *rx, *ry, d)
         }
-        // record cells: same-kind pairs only (a Struct row must not
-        // match an AsyncFrame row — the no-cross-variant law above);
-        // the select frames unify cross-unit through this arm
-        (TyKind::Struct { fields: fx }, TyKind::Struct { fields: fy })
-        | (
+        (TyKind::Struct { fields: fx }, TyKind::Struct { fields: fy }) => {
+            fx.len() == fy.len()
+                && fx
+                    .iter()
+                    .zip(fy.iter())
+                    .all(|(p, q)| p.name.id == q.name.id && row_same(types, p.ty, q.ty, d))
+        }
+        (
             TyKind::AsyncFrame {
                 fields: fx,
-                host: _,
+                host: hx,
             },
             TyKind::AsyncFrame {
                 fields: fy,
-                host: _,
+                host: hy,
             },
         ) => {
-            fx.len() == fy.len()
-                && fx.iter().zip(fy.iter()).all(|(x, y)| {
-                    x.ty == y.ty
-                        || (interner.name(x.name) == interner.name(y.name)
-                            && kind_same(types, interner, x.ty, y.ty, depth - 1))
-                })
+            hx == hy
+                && fx.len() == fy.len()
+                && fx
+                    .iter()
+                    .zip(fy.iter())
+                    .all(|(p, q)| p.name.id == q.name.id && row_same(types, p.ty, q.ty, d))
         }
-        (TyKind::Map { key: kx, val: vx }, TyKind::Map { key: ky, val: vy }) => {
-            kind_same(types, interner, *kx, *ky, depth - 1)
-                && kind_same(types, interner, *vx, *vy, depth - 1)
+        (TyKind::Enum { members: mx }, TyKind::Enum { members: my }) => {
+            mx.len() == my.len()
+                && mx
+                    .iter()
+                    .zip(my.iter())
+                    .all(|((n, v), (m, w))| n.id == m.id && v == w)
         }
-        (TyKind::Prim(x), TyKind::Prim(y)) => x == y,
-        (TyKind::Enum { members: mx }, TyKind::Enum { members: my }) => mx == my,
-        (TyKind::IfaceObj { iface_id: x }, TyKind::IfaceObj { iface_id: y }) => x == y,
-        (x, y) => std::mem::discriminant(x) == std::mem::discriminant(y),
-    }
-}
-
-/// The one-element type carriers (`Array`/`Opt`) — the kinds whose whole
-/// shape is one nested row.
-fn elem_ty(k: &TyKind) -> Option<rut_ir::types::TypeId> {
-    match k {
-        TyKind::Array { elem } | TyKind::Opt { elem } => Some(*elem),
-        _ => None,
+        (
+            TyKind::IfaceObj {
+                base: bx, args: ax, ..
+            },
+            TyKind::IfaceObj {
+                base: by, args: ay, ..
+            },
+        ) => {
+            bx == by
+                && ax.len() == ay.len()
+                && ax
+                    .iter()
+                    .zip(ay.iter())
+                    .all(|(&p, &q)| row_same(types, p, q, d))
+        }
+        (TyKind::Param { name: nx }, TyKind::Param { name: ny }) => nx.id == ny.id,
+        _ => false,
     }
 }
 

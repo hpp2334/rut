@@ -258,7 +258,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let (field_list, struct_subst, cross_package) = if let Some((dname, cargs)) = inst.clone() {
             match self.ctx.find_data(dname).cloned() {
                 Some(d) => {
-                    let struct_subst: Vec<(IdentId, TypeId)> = d
+                    let struct_subst: Vec<(rut_ir::Name, TypeId)> = d
                         .generics
                         .iter()
                         .cloned()
@@ -281,7 +281,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         };
                         let fd = fh.get(self.ctx.ast);
                         let fty = self.resolve_type_now(fd.ty);
-                        list.push((fd.name.ident, fty, fd.init));
+                        list.push((self.ctx.ir_name(fd.name), fty, fd.init));
                     }
                     self.ctx.cur_mod = saved_mod;
                     self.subst = saved_subst;
@@ -309,14 +309,20 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     };
                     let desc = desc.clone();
                     (
-                        desc.into_iter().map(|f| (f.name, f.ty, None)).collect(),
+                        desc.into_iter()
+                            .map(|f| (f.name.clone(), f.ty, None))
+                            .collect(),
                         Vec::new(),
                         false,
                     )
                 }
             }
         } else if let Some((_, d)) = local {
-            let list = d.fields.iter().map(|(n, t, i, _)| (*n, *t, *i)).collect();
+            let list = d
+                .fields
+                .iter()
+                .map(|(n, t, i, _)| (n.clone(), *t, *i))
+                .collect();
             (list, Vec::new(), false)
         } else {
             // a used (non-generic) record: the layout is the copied type
@@ -333,7 +339,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 return Err(());
             };
             (
-                desc.into_iter().map(|f| (f.name, f.ty, None)).collect(),
+                desc.into_iter()
+                    .map(|f| (f.name.clone(), f.ty, None))
+                    .collect(),
                 Vec::new(),
                 true,
             )
@@ -353,12 +361,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // invisible field in declaration order seals the literal here.
         let ty_name = self.ctx.type_name(sty).to_string();
         for (fname, _, _) in &field_list {
-            if self.ctx.field_vis_err(sty, *fname).is_some() {
+            if self.ctx.field_vis_err(sty, fname.id, &fname.text).is_some() {
                 self.ctx.err(
                     sp,
                     format!(
                         "struct `{ty_name}` is sealed here — field `{}` is not visible; a record literal needs every field visible (construct through `{ty_name}`'s struct methods)",
-                        self.ctx.name(*fname)
+                        fname.text.as_ref()
                     ),
                 );
                 return Err(());
@@ -377,11 +385,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 );
                 return Err(());
             };
-            let (fname, v) = (&field.ident, &fi.value);
-            let Some(fidx) = field_list.iter().position(|(n, _, _)| n == fname) else {
+            let (fname, v) = (field, &fi.value);
+            let Some(fidx) = field_list.iter().position(|(n, _, _)| n.id == fname.ident) else {
                 self.ctx.err(
                     v.span(self.ctx.ast),
-                    format!("`{}` has no field `{}`", ty_name, self.ctx.name(*fname)),
+                    format!("`{}` has no field `{}`", ty_name, self.ctx.spelling(fname)),
                 );
                 return Err(());
             };
@@ -390,7 +398,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     v.span(self.ctx.ast),
                     format!(
                         "duplicate field `{}` in the `{}` literal",
-                        self.ctx.name(*fname),
+                        self.ctx.spelling(fname),
                         ty_name
                     ),
                 );
@@ -405,7 +413,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     v.span(self.ctx.ast),
                     format!(
                         "field `{}` is `{}`, found `{}`",
-                        self.ctx.name(*fname),
+                        self.ctx.spelling(fname),
                         self.ctx.type_name(fty),
                         self.ctx.type_name(t)
                     ),
@@ -421,7 +429,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         if cross_package {
                             self.ctx.err(sp, format!(
                                 "record `{}` from another package must initialize every field — `{}` is missing (cross-package field defaults are not carried)",
-                                ty_name, self.ctx.name(*fname)
+                                ty_name, fname.text.as_ref()
                             ));
                         } else {
                             // the every-field-covered law: an omitted
@@ -431,7 +439,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 sp,
                                 format!(
                                 "missing field `{}` in the `{}` literal (the every-field-covered law)",
-                                self.ctx.name(*fname), ty_name
+                                fname.text.as_ref(), ty_name
                             ),
                             );
                         }
@@ -818,7 +826,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     // writes route through it, both frames stay linked
                     // for the binding's whole scope
                     caps.push(Capture {
-                        name: n,
+                        name: l.name.clone(),
                         ty: l.ty,
                         is_const: l.is_const,
                         cell: l.cell,
@@ -832,7 +840,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     // writes through a captured `let mut` stay legal)
                     let cap_reg = self.read_local(&l, sp.lo);
                     caps.push(Capture {
-                        name: n,
+                        name: l.name.clone(),
                         ty: l.ty,
                         is_const: l.is_const,
                         cell: None,

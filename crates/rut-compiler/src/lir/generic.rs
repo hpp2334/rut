@@ -11,9 +11,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn free_generics(
         &self,
         node: TyRef,
-        decl_generics: &[IdentId],
-        subst: &[(IdentId, TypeId)],
-    ) -> Vec<IdentId> {
+        decl_generics: &[rut_ir::Name],
+        subst: &[(rut_ir::Name, TypeId)],
+    ) -> Vec<rut_ir::Name> {
         let mut out = Vec::new();
         self.collect_free(node, decl_generics, subst, &mut out);
         out
@@ -22,19 +22,20 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn collect_free(
         &self,
         node: TyRef,
-        decl_generics: &[IdentId],
-        subst: &[(IdentId, TypeId)],
-        out: &mut Vec<IdentId>,
+        decl_generics: &[rut_ir::Name],
+        subst: &[(rut_ir::Name, TypeId)],
+        out: &mut Vec<rut_ir::Name>,
     ) {
         match node {
             TyRef::Path(h) => {
                 let segs = h.get(self.ctx.ast).segs.clone();
                 for seg in &segs {
-                    if decl_generics.contains(&seg.name.ident)
-                        && !subst.iter().any(|(n, _)| *n == seg.name.ident)
-                        && !out.contains(&seg.name.ident)
+                    let n = self.ctx.ir_name(seg.name);
+                    if decl_generics.iter().any(|g| g.id == n.id)
+                        && !subst.iter().any(|(x, _)| x.id == n.id)
+                        && !out.iter().any(|x| x.id == n.id)
                     {
-                        out.push(seg.name.ident);
+                        out.push(n);
                     }
                     for g in &seg.generics {
                         self.collect_free(*g, decl_generics, subst, out);
@@ -47,7 +48,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 for p in params {
                     self.collect_free(p, decl_generics, subst, out);
                 }
-                self.collect_free(ret, decl_generics, subst, out);
+                if let Some(r) = ret {
+                    self.collect_free(r, decl_generics, subst, out);
+                }
             }
             TyRef::Array(h) => {
                 self.collect_free(h.get(self.ctx.ast).elem, decl_generics, subst, out);
@@ -66,8 +69,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn hint_with_placeholders(
         &mut self,
         node: TyRef,
-        decl_generics: &[IdentId],
-        subst: &[(IdentId, TypeId)],
+        decl_generics: &[rut_ir::Name],
+        subst: &[(rut_ir::Name, TypeId)],
     ) -> TypeId {
         let free = self.free_generics(node, decl_generics, subst);
         if free.is_empty() {
@@ -75,9 +78,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
         let mut hinted = subst.to_vec();
         for g in &free {
-            let ph = self.ctx.param_placeholder(*g);
-            hinted.retain(|(n, _)| n != g);
-            hinted.push((*g, ph));
+            let ph = self.ctx.param_placeholder(g.clone());
+            hinted.retain(|(n, _)| n.id != g.id);
+            hinted.push((g.clone(), ph));
         }
         let saved = std::mem::replace(&mut self.subst, hinted);
         let t = self.resolve_type_now(node);
@@ -90,8 +93,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         param_node: TyRef,
         arg_ty: TypeId,
-        decl_generics: &[IdentId],
-        subst: &mut Vec<(IdentId, TypeId)>,
+        decl_generics: &[rut_ir::Name],
+        subst: &mut Vec<(rut_ir::Name, TypeId)>,
         sp: rut_ast::lexer::span::Span,
     ) -> TcResult<()> {
         self.unify_generic_val(param_node, None, arg_ty, decl_generics, subst, sp)
@@ -105,12 +108,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         param_node: TyRef,
         arg_node: Option<ExprRef>,
         arg_ty: TypeId,
-        decl_generics: &[IdentId],
-        subst: &mut Vec<(IdentId, TypeId)>,
+        decl_generics: &[rut_ir::Name],
+        subst: &mut Vec<(rut_ir::Name, TypeId)>,
         sp: rut_ast::lexer::span::Span,
     ) -> TcResult<()> {
-        let bind = |name: IdentId, ty: TypeId, subst: &mut Vec<(IdentId, TypeId)>| {
-            if let Some(e) = subst.iter_mut().find(|(n, _)| *n == name) {
+        let bind = |name: rut_ir::Name, ty: TypeId, subst: &mut Vec<(rut_ir::Name, TypeId)>| {
+            if let Some(e) = subst.iter_mut().find(|(n, _)| n.id == name.id) {
                 e.1 = ty;
             } else {
                 subst.push((name, ty));
@@ -130,8 +133,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             {
                 let segs = path_segs.expect("guard checked");
                 let name = segs[0].name.ident;
-                if decl_generics.contains(&name) {
-                    if let Some(&(_, prev)) = subst.iter().find(|(n, _)| *n == name) {
+                let gname = self.ctx.ir_name(segs[0].name);
+                if decl_generics.iter().any(|g| g.id == name) {
+                    if let Some(&(_, prev)) = subst.iter().find(|(n, _)| n.id == name) {
                         // the quiet-audit law: a poison argument carries
                         // no identity — binding it never conflicts
                         // (`prev != arg_ty` against `<err>` would read
@@ -146,7 +150,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 sp,
                                 format!(
                                     "generic parameter `{}` binds to both `{}` and `{}`",
-                                    self.ctx.name(name),
+                                    self.ctx.spelling(segs[0].name),
                                     self.ctx.type_name(prev),
                                     self.ctx.type_name(arg_ty)
                                 ),
@@ -154,7 +158,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             return Err(());
                         }
                     }
-                    bind(name, arg_ty, subst);
+                    bind(gname, arg_ty, subst);
                     return Ok(());
                 }
                 // non-generic: resolve and compare — a registered impl
@@ -238,7 +242,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         sp,
                         format!(
                             "`{}` takes {} type argument(s), {} given",
-                            self.ctx.name(segs[0].name.ident),
+                            self.ctx.spelling(segs[0].name),
                             concrete.len(),
                             arg_nodes.len()
                         ),
@@ -281,7 +285,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     return Err(());
                 }
                 let concrete: Vec<TypeId> = match self.ctx.types.kind(arg_ty).clone() {
-                    TyKind::IfaceObj { iface_id } => {
+                    TyKind::IfaceObj { iface_id, .. } => {
                         let hit = self
                             .ctx
                             .iface_inst
@@ -296,7 +300,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                     format!(
                                         "argument is `{}`, `{}` expected",
                                         self.ctx.type_name(arg_ty),
-                                        self.ctx.name(tname)
+                                        self.ctx.spelling(segs[0].name)
                                     ),
                                 );
                                 return Err(());
@@ -311,7 +315,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         // declaration's applied rows).
                         self.ctx.err(sp, format!(
                             "cannot infer `{}`'s type arguments from `{}` — annotate the binding or pass an interface-typed value",
-                            self.ctx.name(tname),
+                            self.ctx.spelling(segs[0].name),
                             self.ctx.type_name(arg_ty)
                         ));
                         return Err(());
@@ -322,7 +326,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         sp,
                         format!(
                             "`{}` takes {} type argument(s), {} given",
-                            self.ctx.name(tname),
+                            self.ctx.spelling(segs[0].name),
                             concrete.len(),
                             arg_nodes.len()
                         ),
@@ -390,7 +394,20 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     for (p, a) in params.iter().zip(aps.iter()) {
                         self.unify_generic(*p, *a, decl_generics, subst, sp)?;
                     }
-                    self.unify_generic(ret, ar, decl_generics, subst, sp)
+                    match ret {
+                        Some(r) => self.unify_generic(r, ar, decl_generics, subst, sp),
+                        // an omitted return is STRUCTURE (`None`): the
+                        // nil row against the arg's — the same verdict
+                        // the parse's synthesized path produced
+                        None if self.widens(ar, TY_NIL) => Ok(()),
+                        None => {
+                            self.ctx.err(
+                                sp,
+                                format!("argument is `{}`, `nil` expected", self.ctx.type_name(ar)),
+                            );
+                            Err(())
+                        }
+                    }
                 } else {
                     self.ctx.err(
                         sp,

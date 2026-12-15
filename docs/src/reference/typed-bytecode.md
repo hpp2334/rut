@@ -17,7 +17,7 @@ One function:
 
 ```rust
 pub struct FuncCode {
-    pub name: IdentId,
+    pub name: Box<str>,        // the fn's display label
     pub params: Vec<TypeId>,   // methods: params[0] is the receiver
     pub ret: TypeId,
     pub n_captures: u32,       // closure environment size
@@ -27,13 +27,16 @@ pub struct FuncCode {
     pub code: Vec<Op>,         // the stream
     pub spans: Vec<(u32, u32)>,// pc -> source byte offset
     pub pos: Vec<(u32, u32)>,  // pc -> (line, col), parallel to spans
-    pub host_id: Option<IdentId>, // Some = bodyless host fn (thunk)
+    pub host: Option<Box<str>>, // Some = bodyless host fn (thunk)
 }
 ```
 
-`host_id` is the one name kind carried as an interner id: a host function
-is a bodyless `FuncCode` whose `call` dispatches to the embedder's
-registered body instead of interpreting ([Embedding](embedding.md)).
+`host` is the one name kind carried as a plain string — the embedder's
+registration key: a host function is a bodyless `FuncCode` whose `call`
+dispatches to the embedder's registered body instead of interpreting
+([Embedding](embedding.md)). Everything else that names a value — a
+type's, field's, or export row's `Name` — is an id-plus-label pair: the
+id compares across units, the label speaks in dumps and traces.
 
 ## Operand pools
 

@@ -1,15 +1,13 @@
-//! The link pass's mechanical laws: the no-rebase mount (a module's
-//! ids ARE the linked ids), the duplicate-module refusal, the
-//! one-block-per-scope law's loud arm, the global interface merge, and
-//! the async weave's first-writer-wins dedup with the yield-slot
-//! re-lay.
-
 use rut_compiler::link::link;
 use rut_ir::ops::Op;
 use rut_ir::program::{ConstVal, FuncCode, IfaceDesc, IfaceMethod, Program};
 use rut_ir::types::{FieldInfo, FieldVis, RutType, TyKind, TypeId, TypeTable, TY_I32};
+use rut_ir::Interner;
 
-fn module(name: &str, scope: rut_ir::ScopeId, with_point: bool) -> Program {
+/// One module on the SHARED session table (`names`) — the R3
+/// fixture shape: every unit's ids come from one interner, the
+/// link stamps it into the merged record.
+fn module(name: &str, scope: rut_ir::ScopeId, with_point: bool, names: &mut Interner) -> Program {
     let mut p = Program {
         name: name.to_string(),
         scope,
@@ -17,13 +15,12 @@ fn module(name: &str, scope: rut_ir::ScopeId, with_point: bool) -> Program {
         ..Program::default()
     };
     if with_point {
-        let point = p.interner.intern("Point");
-        let x = p.interner.intern("x");
         let pid = p.types.intern_own(RutType {
-            name: point,
+            name: rut_ir::Name::new(names.intern("Point"), "Point"),
+            inst: None,
             kind: TyKind::Struct {
                 fields: vec![FieldInfo {
-                    name: x,
+                    name: rut_ir::Name::new(names.intern("x"), "x"),
                     ty: TY_I32,
                     vis: FieldVis::Pub,
                     is_const: false,
@@ -32,9 +29,8 @@ fn module(name: &str, scope: rut_ir::ScopeId, with_point: bool) -> Program {
         });
         p.consts.push(ConstVal::TypeId(pid));
     }
-    let main = p.interner.intern("main");
     p.funcs.push(FuncCode {
-        name: main,
+        name: "main".into(),
         params: vec![],
         ret: TY_I32,
         n_captures: 0,
@@ -44,9 +40,9 @@ fn module(name: &str, scope: rut_ir::ScopeId, with_point: bool) -> Program {
         code: vec![Op::Const { dst: 0, k: 0 }, Op::Ret { val: Some(0) }],
         spans: vec![],
         pos: vec![],
-        host_id: None,
+        host: None,
     });
-    p.offers.push((main, 0));
+    p.offers.push(("main".into(), 0));
     // the dispatch tables ride the blocks (one row per mounted type)
     p.vtables = p
         .types
@@ -65,8 +61,9 @@ fn module(name: &str, scope: rut_ir::ScopeId, with_point: bool) -> Program {
 
 #[test]
 fn links_and_mounts_types_and_funcs() {
-    let a = module("a", 1, true);
-    let b = module("b", 2, true);
+    let mut names = Interner::new();
+    let a = module("a", 1, true, &mut names);
+    let b = module("b", 2, true, &mut names);
     let out = link(vec![a, b]).expect("link");
 
     // each unit's own block mounted under its scope — the pairs ARE
@@ -81,23 +78,27 @@ fn links_and_mounts_types_and_funcs() {
     assert_eq!(out.consts[1], ConstVal::TypeId(pb));
     // func/const ids offset per module
     assert_eq!(out.funcs.len(), 2);
-    let main = out.interner.lookup("main").unwrap();
-    assert_eq!(out.offers, vec![(main, 0), (main, 1)]);
+    assert_eq!(out.offers, vec![("main".into(), 0), ("main".into(), 1)]);
     assert_eq!(out.funcs[1].code[0], Op::Const { dst: 0, k: 1 });
     // boot block is not duplicated
     assert_eq!(out.type_name(TY_I32), "i32");
-    // the name rebase merged both interners: both Points resolve,
-    // and each module's "x" field name is one shared symbol
+    // one session, one interner: both Points resolve, and each
+    // module's "x" field name is one shared symbol (the same id)
     let fields = match &out.types.type_at(pa).kind {
         TyKind::Struct { fields } => fields.clone(),
         _ => panic!("expected a record"),
     };
-    assert_eq!(out.name_of(fields[0].name), "x");
+    assert_eq!(fields[0].name.text.as_ref(), "x");
 }
 
 #[test]
 fn duplicate_module_is_an_error() {
-    let err = link(vec![module("a", 1, false), module("a", 1, false)]).unwrap_err();
+    let mut names = Interner::new();
+    let err = link(vec![
+        module("a", 1, false, &mut names),
+        module("a", 1, false, &mut names),
+    ])
+    .unwrap_err();
     assert!(err.to_string().contains("duplicate module `a`"), "{err}");
 }
 
@@ -107,12 +108,13 @@ fn duplicate_module_is_an_error() {
 /// once, silently).
 #[test]
 fn a_scope_re_emitted_with_different_rows_is_an_error() {
-    let a = module("a", 3, true);
-    let mut b = module("b", 3, false);
+    let mut names = Interner::new();
+    let a = module("a", 3, true, &mut names);
+    let mut b = module("b", 3, false, &mut names);
     // b claims the same scope with a different own row
-    let other = b.interner.intern("Other");
     b.types.intern_own(RutType {
-        name: other,
+        name: rut_ir::Name::new(names.intern("Other"), "Other"),
+        inst: None,
         kind: TyKind::Nil,
     });
     let err = link(vec![a, b]).unwrap_err();
@@ -126,27 +128,28 @@ fn a_scope_re_emitted_with_different_rows_is_an_error() {
 /// A module carrying one trait `Shape` (1 method) and naming it from
 /// an op. `slot` is a module-local id; both copies declare the
 /// "same" trait, so link must dedup them into ONE global trait.
-fn trait_module(name: &str) -> Program {
+fn trait_module(name: &str, names: &mut Interner) -> Program {
     let mut p = Program {
         name: name.to_string(),
         types: TypeTable::boot(),
         ..Program::default()
     };
-    let shape = p.interner.intern("Shape");
-    let area = p.interner.intern("area");
+    let shape = names.intern("Shape");
     p.ifaces.push(IfaceDesc {
-        name: shape,
+        name: rut_ir::Name::new(shape, "Shape"),
+        base: shape,
+        args: vec![],
+        generics: 0,
         methods: vec![IfaceMethod {
-            name: area,
+            name: rut_ir::Name::new(names.intern("area"), "area"),
             params: vec![],
             ret: TY_I32,
             is_async: false,
         }],
     });
     p.iface_slots.push((0, 0));
-    let main = p.interner.intern("main");
     p.funcs.push(FuncCode {
-        name: main,
+        name: "main".into(),
         params: vec![],
         ret: TY_I32,
         n_captures: 0,
@@ -164,9 +167,9 @@ fn trait_module(name: &str) -> Program {
         ],
         spans: vec![],
         pos: vec![],
-        host_id: None,
+        host: None,
     });
-    p.offers.push((main, 0));
+    p.offers.push(("main".into(), 0));
     p
 }
 
@@ -174,8 +177,9 @@ fn trait_module(name: &str) -> Program {
 fn same_iface_across_modules_merges_into_one_global_iface() {
     // a: declares the interface; b: binds it as an extern (its own
     // copy of the descriptor) and calls through a slot
-    let a = trait_module("a");
-    let b = trait_module("b");
+    let mut names = Interner::new();
+    let a = trait_module("a", &mut names);
+    let b = trait_module("b", &mut names);
     let out = link(vec![a, b]).expect("link");
     assert_eq!(out.ifaces.len(), 1, "one global Shape");
     assert_eq!(out.iface_slots, vec![(0, 0)], "one global slot");
@@ -199,16 +203,20 @@ fn same_iface_across_modules_merges_into_one_global_iface() {
 /// remaps through.
 #[test]
 fn async_rows_merge_first_writer_wins() {
-    let mut a = module("a", 1, false);
-    let mut b = module("b", 2, false);
+    let mut names = Interner::new();
+    let mut a = module("a", 1, false, &mut names);
+    let mut b = module("b", 2, false, &mut names);
     // one iface per unit (distinct names): b's local slot 0 is its
     // own iface, which lands on GLOBAL slot 1
     for (p, name) in [(&mut a, "A1"), (&mut b, "B1")] {
-        let i = p.interner.intern(name);
+        let base = names.intern(name);
         p.ifaces.push(IfaceDesc {
-            name: i,
+            name: rut_ir::Name::new(base, name),
+            base,
+            args: vec![],
+            generics: 0,
             methods: vec![IfaceMethod {
-                name: p.interner.intern("m"),
+                name: rut_ir::Name::new(names.intern("m"), "m"),
                 params: vec![],
                 ret: TY_I32,
                 is_async: false,
@@ -247,6 +255,6 @@ fn async_rows_merge_first_writer_wins() {
         out.frame_yield_slots,
         vec![(TypeId::pack(1, 3), 2), (TypeId::pack(2, 9), 1)],
         "the slots dedup by frame type (first writer wins) and re-lay \
-         through the global iface enumeration"
+             through the global iface enumeration"
     );
 }

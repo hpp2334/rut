@@ -9,12 +9,14 @@ use rut_ir::id::TypeId;
 use rut_ir::ops::Op;
 use rut_ir::program::{ExportedConst, ExportedFn, ExportedType, FuncCode, Program};
 use rut_ir::types::{FieldInfo, FieldVis, RutType, TyKind, TypeTable, TY_F64, TY_I32};
+use rut_ir::Interner;
 
 /// A one-type unit: `main` plus one exported fn over the type, with a
 /// hand-built export record. The rows spell the unit's packed
 /// `(scope, local)` vocabulary — the law every compiled unit's exports
 /// speak (the type's own row packs under the unit's scope; fn locals
-/// are the unit's own fn ids).
+/// are the unit's own fn ids). Every name interns into `names` — the
+/// ONE session table the units share (R3); the link stamps it.
 fn unit(
     name: &str,
     scope: u16,
@@ -22,6 +24,7 @@ fn unit(
     export: &str,
     const_name: &str,
     const_bits: u64,
+    names: &mut Interner,
 ) -> Program {
     let mut p = Program {
         name: name.to_string(),
@@ -29,23 +32,25 @@ fn unit(
         types: TypeTable::new_module(scope),
         ..Program::default()
     };
-    let tname = p.interner.intern(ty_name);
+    let mut label = |s: &str| rut_ir::Name::new(names.intern(s), s);
+    let tname = label(ty_name);
     let ty_id = p.types.intern_own(RutType {
-        name: tname,
+        name: tname.clone(),
+        inst: None,
         kind: TyKind::Struct {
             fields: vec![FieldInfo {
-                name: p.interner.intern("v"),
+                name: label("v"),
                 ty: TY_I32,
                 vis: FieldVis::Pub,
                 is_const: false,
             }],
         },
     });
-    let main = p.interner.intern("main");
-    let fname = p.interner.intern(export);
-    for name in [main, fname] {
+    let _main = label("main");
+    let fname = label(export);
+    for text in ["main", export] {
         p.funcs.push(FuncCode {
-            name,
+            name: text.into(),
             params: vec![],
             ret: TY_I32,
             n_captures: 0,
@@ -55,13 +60,14 @@ fn unit(
             code: vec![Op::Const { dst: 0, k: 0 }, Op::Ret { val: Some(0) }],
             spans: vec![],
             pos: vec![],
-            host_id: None,
+            host: None,
         });
     }
-    p.offers.push((main, 0));
+    p.offers.push(("main".into(), 0));
     // the exported fn answers in the unit's own type (its packed row)
     p.exports.funcs.push(ExportedFn {
         name: fname,
+        module: Box::default(),
         params: vec![],
         ret: ty_id,
         local: 1,
@@ -73,7 +79,8 @@ fn unit(
         linkage: rut_ir::program::Linkage::Plain,
     });
     p.exports.consts.push(ExportedConst {
-        name: p.interner.intern(const_name),
+        name: label(const_name),
+        module: Box::default(),
         ty: TY_F64,
         bits: const_bits,
     });
@@ -82,6 +89,7 @@ fn unit(
     p.exports.type_blocks.push((scope, own.rows.clone()));
     p.exports.type_exports.push(ExportedType {
         name: tname,
+        module: Box::default(),
         local: ty_id.local_id(),
         is_generic: false,
         params: Vec::new(),
@@ -99,10 +107,20 @@ fn the_merged_exports_are_the_union_of_the_units_rebased_rows() {
     // geo: main(0) + origin(1), exporting origin, Point, PI.
     // app: main(0) + mk(1), exporting mk, Todo, E — plus one `pub use`
     // re-export row aliasing geo's origin (the v27 pair spelling).
-    let geo = unit("geo", 7, "Point", "origin", "PI", 3.5f64.to_bits());
-    let mut app = unit("app", 9, "Todo", "mk", "E", 1.25f64.to_bits());
+    let mut names = Interner::new();
+    let geo = unit(
+        "geo",
+        7,
+        "Point",
+        "origin",
+        "PI",
+        3.5f64.to_bits(),
+        &mut names,
+    );
+    let mut app = unit("app", 9, "Todo", "mk", "E", 1.25f64.to_bits(), &mut names);
     app.exports.funcs.push(ExportedFn {
-        name: app.interner.intern("reorigin"),
+        name: rut_ir::Name::new(names.intern("reorigin"), "reorigin"),
+        module: Box::default(),
         params: vec![],
         ret: TY_I32,
         local: 1,               // geo's origin, in geo's fn table
@@ -116,32 +134,27 @@ fn the_merged_exports_are_the_union_of_the_units_rebased_rows() {
 
     let out = link(vec![geo, app]).expect("link");
 
-    // the producer law: the merged exports' names ARE the program's
-    assert_eq!(out.exports.names, out.interner);
-
-    // ---- funcs: names re-interned, signatures verbatim packed, fn
+    // ---- funcs: names pass through, signatures verbatim packed, fn
     // locals rebased into the merged table, scope pairs consumed
     assert_eq!(out.funcs.len(), 4, "geo main+origin, app main+mk");
-    let origin = out.interner.lookup("origin").expect("origin survived");
-    let mk = out.interner.lookup("mk").expect("mk survived");
-    let reorigin = out.interner.lookup("reorigin").expect("reorigin survived");
     let geo_point = TypeId::pack(7, 0); // geo's Point, in the merged blocks
     assert_eq!(out.exports.funcs.len(), 3, "one row per unit export");
-    assert_eq!(out.exports.funcs[0].name, origin);
+    assert_eq!(out.exports.funcs[0].name.text.as_ref(), "origin");
     assert_eq!(
         out.exports.funcs[0].ret, geo_point,
         "signatures ride packed"
     );
     assert_eq!(out.exports.funcs[0].local, 1, "geo's origin -> global 1");
     assert_eq!(out.exports.funcs[0].scope, None, "the pair is consumed");
-    assert_eq!(out.exports.funcs[1].name, mk);
+    assert_eq!(out.exports.funcs[1].name.text.as_ref(), "mk");
     assert_eq!(
         out.exports.funcs[1].local, 3,
         "app's mk lands after geo's two fns"
     );
     assert_eq!(out.exports.funcs[1].scope, None);
     assert_eq!(
-        out.exports.funcs[2].name, reorigin,
+        out.exports.funcs[2].name.text.as_ref(),
+        "reorigin",
         "the re-export row rides"
     );
     assert_eq!(
@@ -150,26 +163,22 @@ fn the_merged_exports_are_the_union_of_the_units_rebased_rows() {
     );
     assert_eq!(out.exports.funcs[2].scope, None);
 
-    // ---- consts: the union, names re-interned, payloads verbatim
+    // ---- consts: the union, names verbatim, payloads verbatim
     assert_eq!(out.exports.consts.len(), 2);
-    let pi = out.interner.lookup("PI").expect("PI survived");
-    let e = out.interner.lookup("E").expect("E survived");
-    assert_eq!(out.exports.consts[0].name, pi);
+    assert_eq!(out.exports.consts[0].name.text.as_ref(), "PI");
     assert_eq!(out.exports.consts[0].ty, TY_F64);
     assert_eq!(out.exports.consts[0].bits, 3.5f64.to_bits());
-    assert_eq!(out.exports.consts[1].name, e);
+    assert_eq!(out.exports.consts[1].name.text.as_ref(), "E");
     assert_eq!(out.exports.consts[1].bits, 1.25f64.to_bits());
 
     // ---- type_exports: the ordinary rows' exporter scope spelled out
     // (a union of units leaves `None`'s "the exporter's own scope"
     // ambiguous), block-relative locals verbatim
     assert_eq!(out.exports.type_exports.len(), 2);
-    let point = out.interner.lookup("Point").expect("Point survived");
-    let todo = out.interner.lookup("Todo").expect("Todo survived");
-    assert_eq!(out.exports.type_exports[0].name, point);
+    assert_eq!(out.exports.type_exports[0].name.text.as_ref(), "Point");
     assert_eq!(out.exports.type_exports[0].scope, Some(7));
     assert_eq!(out.exports.type_exports[0].local, 0);
-    assert_eq!(out.exports.type_exports[1].name, todo);
+    assert_eq!(out.exports.type_exports[1].name.text.as_ref(), "Todo");
     assert_eq!(out.exports.type_exports[1].scope, Some(9));
     assert_eq!(out.exports.type_exports[1].local, 0);
 
@@ -177,9 +186,9 @@ fn the_merged_exports_are_the_union_of_the_units_rebased_rows() {
     // their own scopes — every unit's packed ids stay resolvable
     assert_eq!(out.exports.type_blocks.len(), 2, "one block per unit");
     assert_eq!(out.exports.type_blocks[0].0, 7);
-    assert_eq!(out.name_of(out.exports.type_blocks[0].1[0].name), "Point");
+    assert_eq!(out.exports.type_blocks[0].1[0].name.text.as_ref(), "Point");
     assert_eq!(out.exports.type_blocks[1].0, 9);
-    assert_eq!(out.name_of(out.exports.type_blocks[1].1[0].name), "Todo");
+    assert_eq!(out.exports.type_blocks[1].1[0].name.text.as_ref(), "Todo");
 
     // ---- the populated record rides the program: the linked record
     // carries the merged vocabulary itself
@@ -192,7 +201,16 @@ fn one_unit_links_to_its_own_rebased_exports() {
     // flatten = link of one: the record's rows are the unit's rows with
     // the fn locals rebased (identity here) and the export scope
     // spelled out — never an empty record
-    let p = unit("solo", 4, "Point", "origin", "PI", 3.5f64.to_bits());
+    let mut names = Interner::new();
+    let p = unit(
+        "solo",
+        4,
+        "Point",
+        "origin",
+        "PI",
+        3.5f64.to_bits(),
+        &mut names,
+    );
     let out = link(vec![p]).expect("link");
     assert_eq!(out.exports.funcs.len(), 1);
     assert_eq!(out.exports.funcs[0].scope, None);
@@ -215,18 +233,27 @@ fn declared_conformance_pairs_merge_and_relay_through_the_global_iface() {
     use rut_ir::program::{IfaceDesc, IfaceMethod};
     use rut_ir::types::TY_NIL;
 
-    fn with_impl(mut p: Program, scope: u16) -> Program {
-        let shape = p.interner.intern("Shape");
-        let obj = p.interner.intern("[interface] Shape");
+    fn with_impl(mut p: Program, scope: u16, names: &mut Interner) -> Program {
+        let shape = names.intern("Shape");
+        let mut label = |s: &str| rut_ir::Name::new(names.intern(s), s);
+        let obj = label("[interface] Shape");
         let obj_id = p.types.intern_own(RutType {
             name: obj,
-            kind: TyKind::IfaceObj { iface_id: 0 },
+            inst: None,
+            kind: TyKind::IfaceObj {
+                iface_id: 0,
+                base: shape,
+                args: vec![],
+            },
         });
         let data_id = TypeId::pack(scope, 0);
         p.ifaces.push(IfaceDesc {
-            name: shape,
+            name: label("Shape"),
+            base: shape,
+            args: vec![],
+            generics: 0,
             methods: vec![IfaceMethod {
-                name: p.interner.intern("area"),
+                name: label("area"),
                 params: vec![],
                 ret: TY_NIL,
                 is_async: false,
@@ -260,8 +287,17 @@ fn declared_conformance_pairs_merge_and_relay_through_the_global_iface() {
         p
     }
 
-    let a = with_impl(unit("a", 7, "Point", "origin", "PI", 1), 7);
-    let b = with_impl(unit("b", 9, "Todo", "mk", "E", 2), 9);
+    let mut names = Interner::new();
+    let a = with_impl(
+        unit("a", 7, "Point", "origin", "PI", 1, &mut names),
+        7,
+        &mut names,
+    );
+    let b = with_impl(
+        unit("b", 9, "Todo", "mk", "E", 2, &mut names),
+        9,
+        &mut names,
+    );
     let out = link(vec![a, b]).expect("link");
     assert_eq!(out.ifaces.len(), 1, "one global Shape");
     assert_eq!(out.type_impls.len(), 2, "both declarations ride");

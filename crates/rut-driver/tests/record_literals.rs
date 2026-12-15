@@ -215,6 +215,7 @@ fn host_struct_is_not_grammar() {
     use rut_ast::parser::parse_with_recover;
     let doc = parse_with_recover(
         "pub host struct Location {\n    file: str,\n    line: i32,\n}\n".to_string(),
+        &mut rut_ir::Interner::new(),
     );
     assert!(
         !doc.ast().is_clean(),

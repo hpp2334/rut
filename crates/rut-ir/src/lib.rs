@@ -14,5 +14,5 @@ pub mod sym;
 pub mod types;
 
 pub use id::{ScopeId, BOOT_SCOPE};
-pub use sym::{IdentId, Interner};
+pub use sym::{IdentId, Interner, Name};
 pub use types::TypeId;

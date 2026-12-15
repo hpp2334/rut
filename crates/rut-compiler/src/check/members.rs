@@ -10,9 +10,9 @@ impl<'a> Ctx<'a> {
     /// signature), the duplicate-method check, and the eager
     /// `[disposal]` queue.
     pub(crate) fn validate_data_members(&mut self, name: IdentId, d: &DataDecl) {
-        let mut mths: Vec<(IdentId, Handle<MethodDeclNode>)> = Vec::new();
-        for &(n, mh) in &d.methods {
-            mths.push((n, mh));
+        let mut mths: Vec<(rut_ir::Name, Handle<MethodDeclNode>)> = Vec::new();
+        for (n, mh) in &d.methods {
+            mths.push((n.clone(), *mh));
         }
         // THE MEMBER LAW — an intrinsic struct's layout and implementation
         // belong to the engine: its head carries no user contract (no
@@ -34,26 +34,23 @@ impl<'a> Ctx<'a> {
                 }
             }
         }
-        let param_env: Vec<(IdentId, TypeId)> = d
+        let param_env: Vec<(rut_ir::Name, TypeId)> = d
             .generics
             .iter()
-            .map(|&p| (p, self.param_placeholder(p)))
+            .cloned()
+            .map(|p| (p.clone(), self.param_placeholder(p)))
             .collect();
         let sp = mths
             .first()
             .map(|(_, m)| m.span(self.ast))
             .unwrap_or(self.ast.root().span(self.ast));
-        self.validate_markers(name, d, &mths, &param_env, sp);
+        self.validate_markers(d, &mths, &param_env, sp);
         // duplicate method names within the one body
         for (i, (n, mnode)) in mths.iter().enumerate() {
             if mths[..i].iter().any(|(pn, _)| pn == n) {
                 self.err(
                     mnode.span(self.ast),
-                    format!(
-                        "duplicate method `{}` on `{}`",
-                        self.name(*n),
-                        self.name(name)
-                    ),
+                    format!("duplicate method `{}` on `{}`", n.text, d.name.text),
                 );
             }
         }
@@ -65,16 +62,16 @@ impl<'a> Ctx<'a> {
         // body queues eagerly, so the per-type disposal row finds a
         // compiled fn
         let disposal = sym::DISPOSAL_MARKER;
-        let marked: Vec<IdentId> = mths
+        let marked: Vec<rut_ir::Name> = mths
             .iter()
-            .filter(|(_, m)| m.get(self.ast).marker() == Some(disposal))
-            .map(|(n, _)| *n)
+            .filter(|(_, m)| m.get(self.ast).marker().map(|w| w.ident) == Some(disposal))
+            .map(|(n, _)| n.clone())
             .collect();
         for n in marked {
             self.ensure_inst(Inst {
                 key: FnKey::Method {
-                    data: name,
-                    name: n,
+                    data: d.name.clone(),
+                    name: n.clone(),
                 },
                 subst: vec![],
                 iface_origins: vec![],
@@ -85,7 +82,12 @@ impl<'a> Ctx<'a> {
     /// Resolve the head's `impl` list and prove each contract against the
     /// type's own body. The list is a naming position: each entry resolves
     /// at the type's module under the ordinary use/visibility gate.
-    fn validate_impls(&mut self, name: IdentId, d: &DataDecl, param_env: &[(IdentId, TypeId)]) {
+    fn validate_impls(
+        &mut self,
+        name: IdentId,
+        d: &DataDecl,
+        param_env: &[(rut_ir::Name, TypeId)],
+    ) {
         if d.impl_nodes.is_empty() {
             return;
         }
@@ -99,7 +101,7 @@ impl<'a> Ctx<'a> {
                 .map(|g| {
                     param_env
                         .iter()
-                        .find(|(p, _)| p == g)
+                        .find(|(p, _)| p.id == g.id)
                         .map(|(_, t)| *t)
                         .unwrap_or(TY_ERR)
                 })
@@ -120,12 +122,12 @@ impl<'a> Ctx<'a> {
             if self.ty_is_err(t) {
                 continue;
             }
-            let TyKind::IfaceObj { iface_id } = *self.types.kind(t) else {
+            let TyKind::IfaceObj { iface_id, .. } = *self.types.kind(t) else {
                 self.err(
                     nsp,
                     format!(
                         "`{}`'s `impl` list names `{}`, which is not an interface",
-                        self.name(name),
+                        d.name.text,
                         self.type_name(t),
                     ),
                 );
@@ -136,13 +138,13 @@ impl<'a> Ctx<'a> {
                     nsp,
                     format!(
                         "`{}` names `{}` twice in its `impl` list",
-                        self.name(name),
-                        self.iface_base_name(iface_id),
+                        d.name.text,
+                        self.iface_display(iface_id),
                     ),
                 );
                 continue;
             }
-            if let Err(msg) = self.check_impl_members(name, d, iface_id, param_env, self_ty) {
+            if let Err(msg) = self.check_impl_members(d, iface_id, param_env, self_ty) {
                 self.err(nsp, msg);
             }
             resolved.push(t);
@@ -158,7 +160,7 @@ impl<'a> Ctx<'a> {
         }
         if d.generics.is_empty() {
             for t in resolved {
-                if let TyKind::IfaceObj { iface_id } = *self.types.kind(t) {
+                if let TyKind::IfaceObj { iface_id, .. } = *self.types.kind(t) {
                     self.record_type_impl(d.ty, iface_id);
                 }
             }
@@ -208,7 +210,7 @@ impl<'a> Ctx<'a> {
     /// Is this resolved impl row exportable — the interface fully `pub`
     /// and every member it requires fully `pub`?
     fn impl_row_crosses(&self, row: TypeId, d: &DataDecl) -> bool {
-        let TyKind::IfaceObj { iface_id } = *self.types.kind(row) else {
+        let TyKind::IfaceObj { iface_id, .. } = *self.types.kind(row) else {
             return false;
         };
         if !self.iface_is_pub(iface_id) {
@@ -218,7 +220,7 @@ impl<'a> Ctx<'a> {
         desc.methods.iter().all(|m| {
             d.methods
                 .iter()
-                .find(|(n, _)| *n == m.name)
+                .find(|(n, _)| n.id == m.name.id)
                 .is_some_and(|(_, mh)| mh.get(self.ast).vis() == Some(Vis::Pub))
         })
     }
@@ -227,13 +229,9 @@ impl<'a> Ctx<'a> {
     /// assumed public — their export row only exports the crossable
     /// ones).
     fn iface_is_pub(&self, iface_id: u32) -> bool {
-        let desc = self.iface_by_id(iface_id);
-        let text = self.interner.name(desc.name);
-        let base = text.split('<').next().unwrap_or(text);
-        if let Some(hid) = self.interner.lookup(base) {
-            if let Some((_, info)) = self.iface_decls.iter().find(|(n, _)| *n == hid) {
-                return info.vis == Vis::Pub;
-            }
+        let hid = self.iface_base(iface_id);
+        if let Some((_, info)) = self.iface_decls.iter().find(|(n, _)| *n == hid) {
+            return info.vis == Vis::Pub;
         }
         true
     }
@@ -243,18 +241,17 @@ impl<'a> Ctx<'a> {
     /// matching under the head's parameters with `Self` the applied head.
     fn check_impl_members(
         &mut self,
-        tname: IdentId,
         d: &DataDecl,
         iface_id: u32,
-        param_env: &[(IdentId, TypeId)],
+        param_env: &[(rut_ir::Name, TypeId)],
         self_ty: TypeId,
     ) -> Result<(), String> {
-        let type_text = self.name(tname).to_string();
-        let iface_text = self.iface_base_name(iface_id);
+        let type_text = d.name.text.to_string();
+        let iface_text = self.iface_display(iface_id);
         let desc = self.iface_by_id(iface_id).clone();
         for tm in &desc.methods {
-            let mtext = self.name(tm.name).to_string();
-            let Some((_, mh)) = d.methods.iter().find(|(n, _)| *n == tm.name) else {
+            let mtext = tm.name.text.to_string();
+            let Some((_, mh)) = d.methods.iter().find(|(n, _)| n.id == tm.name.id) else {
                 return Err(format!(
                     "`{type_text}` implements `{iface_text}` but has no member `{mtext}`"
                 ));
@@ -347,22 +344,22 @@ impl<'a> Ctx<'a> {
     ///   type).
     fn validate_markers(
         &mut self,
-        tname: IdentId,
         d: &DataDecl,
-        mths: &[(IdentId, Handle<MethodDeclNode>)],
-        param_env: &[(IdentId, TypeId)],
+        mths: &[(rut_ir::Name, Handle<MethodDeclNode>)],
+        param_env: &[(rut_ir::Name, TypeId)],
         sp: rut_ast::lexer::span::Span,
     ) {
         let disposal = sym::DISPOSAL_MARKER;
         for (i, (n, mnode)) in mths.iter().enumerate() {
             let md = mnode.get(self.ast);
             let Some(word) = md.marker() else { continue };
-            if word != disposal {
+            let word_id = word.ident;
+            let word_text = self.spelling(word).to_string();
+            if word_id != disposal {
                 self.err(
                     mnode.span(self.ast),
                     format!(
-                        "`[{}]` is not a designated surface — the only marker is `[disposal]`",
-                        self.name(word)
+                        "`[{word_text}]` is not a designated surface — the only marker is `[disposal]`"
                     ),
                 );
                 continue;
@@ -371,8 +368,7 @@ impl<'a> Ctx<'a> {
                 self.err(
                     mnode.span(self.ast),
                     format!(
-                        "`[{}]` marks a synchronous contract — `async` is not allowed here",
-                        self.name(word)
+                        "`[{word_text}]` marks a synchronous contract — `async` is not allowed here"
                     ),
                 );
             }
@@ -381,26 +377,26 @@ impl<'a> Ctx<'a> {
             // diagnostic names)
             let already = mths[..i].iter().any(|(pn, mh)| {
                 let other = mh.get(self.ast);
-                *pn != *n && other.marker() == Some(word)
+                pn.id != n.id && other.marker().map(|w| w.ident) == Some(word_id)
             });
             if already {
                 self.err(
                     mnode.span(self.ast),
                     format!(
                         "`{}` already carries a `[{}]` member — at most one per contract per struct (the engine's slot is singular)",
-                        self.name(tname),
-                        self.name(word)
+                        d.name.text,
+                        word_text
                     ),
                 );
             }
-            match word {
+            match word_id {
                 w if w == disposal => {
                     if !d.generics.is_empty() {
                         self.err(
                             sp,
                             format!(
                                 "`{}` cannot carry `[disposal]` — a generic type has no single concrete cell type; declare it on a concrete struct's own body (the engine's row keys the cell's type id)",
-                                self.name(tname)
+                                d.name.text
                             ),
                         );
                         continue;
@@ -410,7 +406,7 @@ impl<'a> Ctx<'a> {
                             sp,
                             format!(
                                 "`{}` cannot carry `[disposal]` — only a struct can (the engine calls the member on the record's cell at refcount zero)",
-                                self.name(tname)
+                                d.name.text
                             ),
                         );
                         continue;
@@ -427,7 +423,7 @@ impl<'a> Ctx<'a> {
                     let cx_ok = match params.next().and_then(|p| self.param_ty(*p)) {
                         Some(t) => {
                             let ty = self.resolve_sig_ty(t, param_env, None);
-                            self.types.type_at(ty).name == sym::DISPOSAL_CONTEXT
+                            self.types.type_at(ty).name.id == sym::DISPOSAL_CONTEXT
                         }
                         None => false,
                     };

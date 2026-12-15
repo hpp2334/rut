@@ -162,7 +162,10 @@ fn legal_target(w: &World, query: FileId, target: Def, name: &str) -> Result<(),
         if !in_type_body {
             return Err(format!("rut: '{name}' is an interface signature"));
         }
-        if contract_named(w, query, name) {
+        let id = target
+            .ident(w)
+            .expect("a node target declares an interner id");
+        if contract_named(w, query, id) {
             return Err(format!(
                 "rut: '{name}' participates in an interface contract"
             ));
@@ -179,10 +182,10 @@ fn legal_target(w: &World, query: FileId, target: Def, name: &str) -> Result<(),
 /// interface signature; the editor refuses the impl side
 /// conservatively (the contract-name gate) rather than leave the
 /// other side stale.
-fn contract_named(w: &World, query: FileId, name: &str) -> bool {
-    w.chain(query).any(|id| {
-        w.file(id).types().into_iter().any(|t| {
-            t.form() == TyForm::Interface && t.methods().into_iter().any(|m| m.name() == name)
+fn contract_named(w: &World, query: FileId, id: rut_ast::IdentId) -> bool {
+    w.chain(query).any(|fid| {
+        w.file(fid).types().into_iter().any(|t| {
+            t.form() == TyForm::Interface && t.methods().into_iter().any(|m| m.ident() == id)
         })
     })
 }

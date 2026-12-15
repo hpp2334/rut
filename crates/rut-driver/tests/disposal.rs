@@ -208,7 +208,7 @@ offer fn main() -> i32 { let a = A { n: 9 }; return 0; }
     assert_eq!(rows.len(), 1, "one row: {:?}", rows);
     let (ty, fid) = rows[0];
     // the marked member: the inst name ends in the (free) member name
-    let fname = prog.interner.name(prog.funcs[fid as usize].name);
+    let fname = prog.funcs[fid as usize].name.as_ref();
     assert!(
         fname.ends_with("release"),
         "the marked member's inst: {fname}"

@@ -503,9 +503,15 @@ fn lib_pkg(
     files.insert(String::new(), root_file.to_string());
     let mut lookup =
         |parent: &str, name: &str| dir_child_lookup(fs, dir, &mut files, &root_canon, parent, name);
-    let mods: BTreeMap<String, ModSource> =
-        mount_mod_children(&root_text, &root_canon, "mod.rut", &mut lookup, miss)
-            .map_err(|e| LoadError::law(format!("{dir}: {e}")))?;
+    let mods: BTreeMap<String, ModSource> = mount_mod_children(
+        &root_text,
+        &root_canon,
+        "mod.rut",
+        &mut rut_ir::Interner::new(),
+        &mut lookup,
+        miss,
+    )
+    .map_err(|e| LoadError::law(format!("{dir}: {e}")))?;
     Ok(Mounted {
         body: root_text,
         mods,

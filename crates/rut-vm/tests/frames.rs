@@ -22,10 +22,8 @@ fn vm_with_hop(registry: HostRegistry) -> Vm {
         types: TypeTable::boot(),
         ..Program::default()
     };
-    let t = prog.interner.intern("t");
-    let hop = prog.interner.intern("t::hop");
     prog.funcs.push(FuncCode {
-        name: t,
+        name: "t".into(),
         params: vec![],
         ret: TY_NIL,
         n_captures: 0,
@@ -35,10 +33,10 @@ fn vm_with_hop(registry: HostRegistry) -> Vm {
         code: vec![],
         spans: vec![],
         pos: vec![],
-        host_id: None,
+        host: None,
     });
     prog.funcs.push(FuncCode {
-        name: hop,
+        name: "t::hop".into(),
         params: vec![],
         ret: TY_I64,
         n_captures: 0,
@@ -48,9 +46,9 @@ fn vm_with_hop(registry: HostRegistry) -> Vm {
         code: vec![],
         spans: vec![],
         pos: vec![],
-        host_id: Some(hop),
+        host: Some("t::hop".into()),
     });
-    prog.offers.push((t, 0));
+    prog.offers.push(("t".into(), 0));
     boot(prog, registry)
 }
 

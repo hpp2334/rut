@@ -60,6 +60,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use rut_ast::Vis;
 use rut_compiler::mods::{mount_edges, Child, ChildLookup, Edge, Refusal};
+use rut_ir::Interner;
 
 use crate::doc::Document;
 use crate::env::Io;
@@ -367,7 +368,11 @@ fn mount_mod_tree(
                 // CHILDLESS — its `mod` edges never walk (the same
                 // parse the mount below runs)
                 let mod_path = path.to_string();
-                let clean = Document::parse(text.clone()).ast().is_clean();
+                // the cleanliness probe's own table — the ids never
+                // leave this question
+                let clean = Document::parse(text.clone(), &mut Interner::new())
+                    .ast()
+                    .is_clean();
                 let decls = state.index_dep_at(&canon, module, &mod_path, text);
                 if !clean {
                     return (Child::Childless, true);

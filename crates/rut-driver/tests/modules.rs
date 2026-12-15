@@ -68,7 +68,7 @@ fn uses_and_links_a_function() {
     let add = linked
         .funcs
         .iter()
-        .position(|f| linked.interner.name(f.name) == "add")
+        .position(|f| f.name.as_ref() == "add")
         .expect("math::add");
     let calls_add = linked.funcs.iter().any(|f| {
         f.code
@@ -140,7 +140,7 @@ fn uses_and_links_a_type() {
                     .rows
                     .iter()
                     .enumerate()
-                    .filter(|(_, row)| linked.interner.name(row.name) == "Point")
+                    .filter(|(_, row)| row.name.text.as_ref() == "Point")
                     .map(move |(l, _)| rut_ir::types::TypeId::pack(s as u16, l as u32)),
             )
         })
@@ -182,13 +182,13 @@ fn the_linked_program_carries_the_whole_exports() {
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let p = out.program.expect("linked program");
     assert!(
-        p.funcs.iter().any(|f| p.name_of(f.name) == "area")
+        p.funcs.iter().any(|f| f.name.as_ref() == "area")
             && p.types
                 .blocks
                 .iter()
                 .flatten()
                 .flat_map(|b| b.rows.iter())
-                .any(|row| p.interner.name(row.name) == "Point"),
+                .any(|row| row.name.text.as_ref() == "Point"),
         "the linked world carries geo's members"
     );
 }
@@ -230,7 +230,7 @@ fn graph_compiles_and_links_uses_in_order() {
     let seven = p
         .funcs
         .iter()
-        .position(|f| p.interner.name(f.name) == "seven")
+        .position(|f| f.name.as_ref() == "seven")
         .expect("math::seven");
     let calls_seven = p.funcs.iter().any(|f| {
         f.code
@@ -292,7 +292,7 @@ fn graph_threads_a_type_through_a_chain() {
         .iter()
         .flatten()
         .flat_map(|b| b.rows.iter())
-        .filter(|row| p.interner.name(row.name) == "Point")
+        .filter(|row| row.name.text.as_ref() == "Point")
         .count();
     assert_eq!(
         points, 1,
@@ -327,7 +327,7 @@ fn gen_module_source_compiles() {
             .iter()
             .flatten()
             .flat_map(|b| b.rows.iter())
-            .filter(|t| p.name_of(t.name) == "Box<i32>")
+            .filter(|t| t.name.text.as_ref() == "Box<i32>")
             .count(),
         1
     );
@@ -437,10 +437,7 @@ fn consumer_uses_gen_box() {
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let p = out.program.expect("program");
     assert_eq!(
-        p.funcs
-            .iter()
-            .filter(|f| p.name_of(f.name) == "main")
-            .count(),
+        p.funcs.iter().filter(|f| f.name.as_ref() == "main").count(),
         1
     );
     // the consumer's `Box<i32>` and gen's own row unify through the
@@ -450,8 +447,8 @@ fn consumer_uses_gen_box() {
         .inst_types
         .iter()
         .filter(|r| {
-            p.interner.name(r.owner) == "gen"
-                && p.interner.name(r.decl) == "Box"
+            r.owner.as_ref() == "gen"
+                && r.decl.text.as_ref() == "Box"
                 && r.args.iter().all(|&a| p.type_name(a) == "i32")
         })
         .map(|r| r.ty.as_bits())

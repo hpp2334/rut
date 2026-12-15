@@ -71,7 +71,7 @@ fn assert_chains_into_the_postfix_loop() {
         m.recv
     );
     let name = m.member.expect("a closed method");
-    assert_eq!(ast.name(name.ident), "m");
+    assert_eq!(doc.text(name.span), "m");
 
     // `t![0]` — assert, then index
     let (doc, e) = init_of("fn f() -> nil { let v = t![0]; }");

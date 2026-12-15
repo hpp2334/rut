@@ -1,5 +1,5 @@
 use super::prim::{PrimTy, TypeId};
-use crate::sym::IdentId;
+use crate::sym::{IdentId, Name};
 
 /// The per-field visibility dial a type descriptor's rows carry
 /// (`TyKind::Struct`'s fields): the declaring source's member dial,
@@ -28,7 +28,7 @@ pub enum FieldVis {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct FieldInfo {
-    pub name: IdentId,
+    pub name: Name,
     pub ty: TypeId,
     /// the field's own dial (see [`FieldVis`]) — stamped from the
     /// declaring AST at collection, `Pub` on synthesized rows
@@ -59,7 +59,7 @@ pub enum TyKind {
     },
     /// named-int set; members are immortal singleton cells
     Enum {
-        members: Vec<(IdentId, i64)>,
+        members: Vec<(Name, i64)>,
     },
     /// struct record cell — fields stored as one slot each. THE
     /// one-record law's row: `struct` is the only user-defined record,
@@ -91,6 +91,10 @@ pub enum TyKind {
     /// cell's own type reaches the vtable
     IfaceObj {
         iface_id: u32,
+        /// the interface's base trait id and applied type arguments —
+        /// structural identity for the ledger canon and cross-unit compares
+        base: IdentId,
+        args: Vec<TypeId>,
     },
     /// erasure box
     Opaque,
@@ -105,6 +109,10 @@ pub enum TyKind {
         params: Vec<TypeId>,
         ret: TypeId,
     },
+    /// a generic parameter's template placeholder row
+    Param {
+        name: Name,
+    },
     /// the poison type (rustc's `Ty::new_error` model): the row the
     /// checker mints when a type annotation fails to resolve, so the
     /// failure is a REAL type downstream checks answer honestly instead
@@ -116,8 +124,17 @@ pub enum TyKind {
     Err,
 }
 
+/// A mirror of a generic declaration: the base (template/decl) row + its
+/// concrete type arguments.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Inst {
+    pub base: TypeId,
+    pub args: Vec<TypeId>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct RutType {
-    pub name: IdentId,
+    pub name: Name,
+    pub inst: Option<Inst>,
     pub kind: TyKind,
 }

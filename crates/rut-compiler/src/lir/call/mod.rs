@@ -278,6 +278,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             if let Some(r) = self.compile_qualified_call(
                 &segs[..1],
                 segs[1].name.ident,
+                segs[1].name,
                 &segs[1].generics,
                 &args,
                 expected,
@@ -290,8 +291,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let member = segs[1].name.ident;
             // a used package's name as the head: uses are the only
             // cross-package door — the diagnostic names the use fix
-            if self.ctx.used_pkgs.contains(self.ctx.name(base)) {
-                self.package_head_error(&segs[..1], segs[1].name.ident, sp);
+            if self.ctx.used_pkgs.contains(self.ctx.spelling(segs[0].name)) {
+                self.package_head_error(&segs[..1], segs[1].name, sp);
                 return Err(());
             }
             // the static head is a bare type name: it resolves in the
@@ -309,12 +310,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         sp,
                         format!(
                             "`{}` is declared in module `{home}` ({}) — bind it with `use {q}::{{ {} }}` (or qualify: `{}{}::{}`(..))",
-                            self.ctx.name(base),
+                            self.ctx.spelling(segs[0].name),
                             self.ctx.mods.display(&home),
-                            self.ctx.name(base),
+                            self.ctx.spelling(segs[0].name),
                             prefix,
-                            self.ctx.name(base),
-                            self.ctx.name(member),
+                            self.ctx.spelling(segs[0].name),
+                            self.ctx.spelling(segs[1].name),
                         ),
                     );
                     return Err(());
@@ -327,11 +328,21 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // instantiation, so the parameter names its substituted
             // concrete type here; the trait impl on THAT type answers.
             if segs[0].generics.is_empty() {
-                if let Some(&concrete) = self.subst.iter().find(|(n, _)| *n == base).map(|(_, t)| t)
+                if let Some(&concrete) = self
+                    .subst
+                    .iter()
+                    .find(|(n, _)| n.id == base)
+                    .map(|(_, t)| t)
                 {
                     let ifaces = self.iface_bounds.get(&base).cloned();
                     return self.compile_bound_param_static_call(
-                        concrete, ifaces, member, args, expected, sp,
+                        concrete,
+                        ifaces,
+                        member,
+                        segs[1].name,
+                        args,
+                        expected,
+                        sp,
                     );
                 }
             }
@@ -339,8 +350,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let member_generics = segs[1].generics.clone();
             return self.compile_static_call(
                 base,
+                segs[0].name,
                 base_generics,
                 member,
+                segs[1].name,
                 member_generics,
                 args,
                 expected,
@@ -356,6 +369,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             if let Some(r) = self.compile_qualified_call(
                 &segs[..segs.len() - 1],
                 segs[segs.len() - 1].name.ident,
+                segs[segs.len() - 1].name,
                 &segs[segs.len() - 1].generics,
                 &args,
                 expected,
@@ -364,28 +378,21 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             ) {
                 return r;
             }
-            if self
-                .ctx
-                .used_pkgs
-                .contains(self.ctx.name(segs[0].name.ident))
-            {
-                self.package_head_error(
-                    &segs[..segs.len() - 1],
-                    segs[segs.len() - 1].name.ident,
-                    sp,
-                );
+            if self.ctx.used_pkgs.contains(self.ctx.spelling(segs[0].name)) {
+                self.package_head_error(&segs[..segs.len() - 1], segs[segs.len() - 1].name, sp);
                 return Err(());
             }
             self.ctx.err(
                 sp,
                 format!(
                     "unknown call path `{}` — calls go through a module (`mod::fn(..)`) or a type (`Type::member(..)`)",
-                    segs.iter().map(|s| self.ctx.name(s.name.ident).to_string()).collect::<Vec<_>>().join("::")
+                    segs.iter().map(|s| self.ctx.spelling(s.name).to_string()).collect::<Vec<_>>().join("::")
                 ),
             );
             return Err(());
         }
-        let name = segs[0].name.ident;
+        let src_name = segs[0].name;
+        let name = src_name.ident;
         let generics = segs[0].generics.clone();
         // THE LOCAL RUNG comes first (the layer law: local → file
         // scope → ambient, inner wins). The engine's prelude/native
@@ -402,14 +409,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // source calling its engine rows, e.g. `builtin::reflect`)
             // lowers from the table/host lane — never the bodyless stub.
             let local_intrinsic = self.ctx.fn_nodes.iter().any(|(n, h)| {
-                *n == name && h.get(self.ctx.ast).linkage() == rut_ast::Linkage::Intrinsic
+                n.id == name && h.get(self.ctx.ast).linkage() == rut_ast::Linkage::Intrinsic
             });
             if local_intrinsic {
                 if let Some(r) = self.lower_intrinsic_free(name, &args, sp) {
                     return r;
                 }
             }
-            return self.compile_free_fn_call(name, generics, args, expected, sp);
+            return self.compile_free_fn_call(src_name, generics, args, expected, sp);
         }
         // the static type question's fold rides FIRST: the bare
         // spelling answers at the site when both arguments are
@@ -532,13 +539,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         format!(
                             "`{}::{}` — {}",
                             target,
-                            self.ctx.name(name),
-                            self.ctx.vis_hint(name, &from, &target, vis)
+                            self.ctx.spelling(src_name),
+                            self.ctx
+                                .vis_hint(self.ctx.spelling(src_name), &from, &target, vis)
                         ),
                     );
                     return Err(());
                 }
-                return self.compile_free_fn_call(name, generics, args, expected, sp);
+                return self.compile_free_fn_call(src_name, generics, args, expected, sp);
             }
         }
         // used function: the ONE call lane (the compile law) — the
@@ -547,7 +555,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // signature, one linked type id per declared type parameter
         // prepended, `Op::Call` at the thunk. A consumer call passes
         // the packed `(row_scope, local)`; the boot join binds it
-        // through the thunk's `host_id`.
+        // through the thunk's `host`.
         if let Some(ef) = self.ctx.extern_fn(name).cloned() {
             return self.compile_extern_call(name, &ef, generics, args, expected, sp);
         }
@@ -581,7 +589,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if self.ctx.data_here(name).is_some() {
             self.ctx.err(sp, format!(
                 "`{0}` is not callable — construct through a struct method (`{0}::new(..)`) or a record literal (`{0} {{ .. }}`) where every field is visible",
-                self.ctx.name(name)
+                self.ctx.spelling(src_name)
             ));
             return Err(());
         }
@@ -593,18 +601,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if self.ctx.extern_type(name).is_some() {
             self.ctx.err(sp, format!(
                 "`{0}` is not callable — construct through a struct method (`{0}::new(..)`) or a record literal (`{0} {{ .. }}`) where every field is visible",
-                self.ctx.name(name)
+                self.ctx.spelling(src_name)
             ));
             return Err(());
         }
         let msg = self
             .ctx
-            .builtin_spelling_err(name)
-            .or_else(|| self.ctx.not_in_core_scope(name))
-            .or_else(|| self.ctx.use_elsewhere_hint(name))
-            .or_else(|| self.ctx.unbound_hint(name))
-            .or_else(|| self.ctx.elsewhere_hint(name))
-            .unwrap_or_else(|| format!("unknown function `{}`", self.ctx.name(name)));
+            .builtin_spelling_err(src_name)
+            .or_else(|| self.ctx.not_in_core_scope(src_name))
+            .or_else(|| self.ctx.use_elsewhere_hint(src_name))
+            .or_else(|| self.ctx.unbound_hint(src_name))
+            .or_else(|| self.ctx.elsewhere_hint(src_name))
+            .unwrap_or_else(|| format!("unknown function `{}`", self.ctx.spelling(src_name)));
         self.ctx.err(sp, msg);
         Err(())
     }
@@ -617,7 +625,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// parameter prepended to the argv, and `Op::Call` at the thunk.
     /// A local call passes the unit-local fid; a consumer call the
     /// packed `(row_scope, local)` — the boot join binds both through
-    /// the thunk's `host_id`.
+    /// the thunk's `host`.
     pub(crate) fn compile_extern_call(
         &mut self,
         name: IdentId,
@@ -633,10 +641,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             if let Some(r) = self.lower_intrinsic_free(name, &args, sp) {
                 return r;
             }
-            self.ctx.err(
-                sp,
-                format!("`{}` has no intrinsic lowering", self.ctx.name(name)),
-            );
+            self.ctx
+                .err(sp, format!("`{}` has no intrinsic lowering", ef.name.text));
             return Err(());
         }
         // the host future lane (phase 4): an async host fn's call
@@ -736,7 +742,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     sp,
                     format!(
                         "`{}` takes {} type argument{}, {} given",
-                        self.ctx.name(name),
+                        ef.name.text,
                         ef.type_params,
                         if ef.type_params == 1 { "" } else { "s" },
                         generics.len()
@@ -759,7 +765,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 sp,
                 format!(
                     "`{}` is a used fn and takes no type arguments",
-                    self.ctx.name(name)
+                    ef.name.text
                 ),
             );
             return Err(());
@@ -848,7 +854,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // for the item span, `""` at the root (the unit lay's same
         // attribution)
         let path = self.ctx.mod_of(node.span(self.ctx.ast)).to_string();
-        let row = match crate::host::row_of(self.ctx.ast, &path, node) {
+        let row = match crate::host::row_of(self.ctx.text, self.ctx.ast, &path, node) {
             Ok(r) => r,
             Err((rsp, msg)) => {
                 self.ctx.err(rsp, msg);
@@ -857,24 +863,23 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         };
         // the routed node IS the called name (the caller found it by
         // name) — the row's own name answers it
-        debug_assert_eq!(
-            row.name,
-            self.ctx.name(name),
-            "the routed node names the call"
-        );
+        let node_name = node.get(self.ctx.ast).name;
+        debug_assert_eq!(node_name.ident, name, "the routed node names the call");
+        debug_assert_eq!(row.name, self.ctx.spelling(node_name));
         // the registration spelling: the bare half of this unit's
         // mount key prefixes the row's own path-qualified name
         let full = row.full_name(crate::identity::mount_name(&self.ctx.own_spec));
         let id = self.ctx.intern(&full);
         self.ctx
             .host_row_sigs
-            .insert(id, (row.params.clone(), row.ret));
+            .insert(full.clone().into_boxed_str(), (row.params.clone(), row.ret));
         let fid = self.ctx.ensure_inst(crate::check::Inst {
-            key: crate::check::FnKey::HostThunk(id),
+            key: crate::check::FnKey::HostThunk(rut_ir::Name::new(id, full.clone())),
             subst: vec![],
             iface_origins: vec![],
         });
         Ok(crate::check::ExternFn {
+            name: self.ctx.ir_name(node_name),
             func: fid,
             // the checker-facing signature is the VALUE parameters:
             // the leading `u32` per declared type parameter is the
@@ -902,21 +907,21 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn package_head_error(
         &mut self,
         segs: &[PathSeg],
-        leaf: IdentId,
+        leaf: rut_ast::Name,
         sp: rut_ast::lexer::span::Span,
     ) {
         let mut fix = String::new();
         for s in segs {
-            fix.push_str(self.ctx.name(s.name.ident));
+            fix.push_str(self.ctx.spelling(s.name));
             fix.push_str("::");
         }
         self.ctx.err(
             sp,
             format!(
                 "`{}` is a package, not a module — uses are the only cross-package door: `use {}{{ {} }}` first",
-                self.ctx.name(segs[0].name.ident),
+                self.ctx.spelling(segs[0].name),
                 fix,
-                self.ctx.name(leaf)
+                self.ctx.spelling(leaf)
             ),
         );
     }
@@ -938,6 +943,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         segs: &[PathSeg],
         name: IdentId,
+        member_name: rut_ast::Name,
         generics: &[TyRef],
         args: &[ExprRef],
         expected: Option<TypeId>,
@@ -948,7 +954,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return None; // generics on a non-module segment: not a mod path
         }
         let from = self.ctx.cur_mod.clone();
-        let Some(mut m) = self.ctx.resolve_mod_head(&from, segs[0].name.ident) else {
+        let Some(mut m) = self.ctx.resolve_mod_head(&from, segs[0].name) else {
             // the dep-module lane: a module a `use` bound (`use
             // calc::{ math }`) or a declared dep's pkg-name root —
             // `math::sqrt(x)` / `calc::math::sqrt(x)`
@@ -961,7 +967,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 .mods
                 .scopes
                 .get(&m)
-                .and_then(|s| s.children.get(self.ctx.name(seg.name.ident)))
+                .and_then(|s| s.children.get(self.ctx.spelling(seg.name)))
             {
                 m = path.clone();
                 continue;
@@ -974,7 +980,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     sp,
                     format!(
                         "`{}` is not a module under `{}` — only `mod` children extend a qualified path",
-                        self.ctx.name(seg.name.ident),
+                        self.ctx.spelling(seg.name),
                         m
                     ),
                 );
@@ -989,7 +995,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     sp,
                     format!(
                         "`{}` is not declared in module `{m}` ({})",
-                        self.ctx.name(seg.name.ident),
+                        self.ctx.spelling(seg.name),
                         self.ctx.mods.display(&m),
                     ),
                 );
@@ -1000,16 +1006,19 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     sp,
                     format!(
                         "`{m}.{}(..)` — {}",
-                        self.ctx.name(seg.name.ident),
-                        self.ctx.vis_hint(seg.name.ident, &from, &m, vis)
+                        self.ctx.spelling(seg.name),
+                        self.ctx
+                            .vis_hint(self.ctx.spelling(seg.name), &from, &m, vis)
                     ),
                 );
                 return Some(Err(()));
             }
             return Some(self.compile_static_call(
                 seg.name.ident,
+                seg.name,
                 seg.generics.clone(),
                 name,
+                member_name,
                 generics.to_vec(),
                 args.to_vec(),
                 expected,
@@ -1028,52 +1037,52 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let msg = match self.ctx.decl_home(name) {
                 Some(home) => format!(
                     "`{}` is not declared in module `{m}` ({}) — it lives in module `{home}`",
-                    self.ctx.name(name),
+                    self.ctx.spelling(member_name),
                     self.ctx.mods.display(&m),
                 ),
                 None => format!(
                     "`{}` is not declared in module `{m}` ({})",
-                    self.ctx.name(name),
+                    self.ctx.spelling(member_name),
                     self.ctx.mods.display(&m),
                 ),
             };
             self.ctx.err(sp, msg);
             return Some(Err(()));
         }
-        let vis_gate = |ctx: &Ctx, name: IdentId, vis: Vis| -> Option<String> {
+        let mtext = self.ctx.spelling(member_name).to_string();
+        let vis_gate = |ctx: &Ctx, label: &str, vis: Vis| -> Option<String> {
             if ctx.vis_crosses(&from, &m, vis) {
                 None
             } else {
                 Some(format!(
-                    "`{m}::{}` — {}",
-                    ctx.name(name),
-                    ctx.vis_hint(name, &from, &m, vis)
+                    "`{m}::{label}` — {}",
+                    ctx.vis_hint(label, &from, &m, vis)
                 ))
             }
         };
         if let Some(fnode) = self.ctx.fn_in(&m, name) {
-            if let Some(msg) = vis_gate(self.ctx, name, fnode.get(self.ctx.ast).vis()) {
+            if let Some(msg) = vis_gate(self.ctx, &mtext, fnode.get(self.ctx.ast).vis()) {
                 self.ctx.err(sp, msg);
                 return Some(Err(()));
             }
             // names are package-unique: the ordinary free-fn call
             let g = generics.to_vec();
-            return Some(self.compile_free_fn_call(name, g, args.to_vec(), expected, sp));
+            return Some(self.compile_free_fn_call(member_name, g, args.to_vec(), expected, sp));
         }
         if let Some(d) = self.ctx.data_in(&m, name) {
-            if let Some(msg) = vis_gate(self.ctx, name, d.vis) {
+            if let Some(msg) = vis_gate(self.ctx, &mtext, d.vis) {
                 self.ctx.err(sp, msg);
                 return Some(Err(()));
             }
             // the type-call miss — a struct has no call form
             self.ctx.err(sp, format!(
                 "`{0}` is not callable — construct through a struct method (`{0}::new(..)`) or a record literal (`{0} {{ .. }}`) where every field is visible",
-                self.ctx.name(name)
+                self.ctx.spelling(member_name)
             ));
             return Some(Err(()));
         }
         if let Some(e) = self.ctx.enum_in(&m, name) {
-            if let Some(msg) = vis_gate(self.ctx, name, e.vis) {
+            if let Some(msg) = vis_gate(self.ctx, &mtext, e.vis) {
                 self.ctx.err(sp, msg);
                 return Some(Err(()));
             }
@@ -1081,8 +1090,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 sp,
                 format!(
                     "`{}` is an enum — construct a member: `{}.Member`",
-                    self.ctx.name(name),
-                    self.ctx.name(name)
+                    self.ctx.spelling(member_name),
+                    self.ctx.spelling(member_name)
                 ),
             );
             return Some(Err(()));
@@ -1090,7 +1099,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // a module const is a constant, not a callable
         if self.ctx.const_in(&m, name).is_some() {
             if let Some((_, _, _, lvis)) = self.ctx.const_in(&m, name) {
-                if let Some(msg) = vis_gate(self.ctx, name, lvis) {
+                if let Some(msg) = vis_gate(self.ctx, &mtext, lvis) {
                     self.ctx.err(sp, msg);
                     return Some(Err(()));
                 }
@@ -1099,7 +1108,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 sp,
                 format!(
                     "`{}` is a constant — it takes no arguments",
-                    self.ctx.name(name)
+                    self.ctx.spelling(member_name)
                 ),
             );
             return Some(Err(()));
@@ -1133,7 +1142,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let walked = |up_to: usize| -> String {
             segs[..up_to]
                 .iter()
-                .map(|s| self.ctx.name(s.name.ident).to_string())
+                .map(|s| self.ctx.spelling(s.name).to_string())
                 .collect::<Vec<_>>()
                 .join("::")
         };
@@ -1154,7 +1163,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         sp,
                         format!(
                             "`{}` is not a module of `{}` — only `pub mod` children extend a dep module path",
-                            self.ctx.name(seg.name.ident),
+                            self.ctx.spelling(seg.name),
                             walked(i)
                         ),
                     );
@@ -1179,7 +1188,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             if !generics.is_empty() {
                 self.ctx.err(
                     sp,
-                    format!("`{path}::{}` takes no type arguments", self.ctx.name(name)),
+                    format!(
+                        "`{path}::{}` takes no type arguments",
+                        self.ctx.spelling(segs[segs.len() - 1].name)
+                    ),
                 );
                 return Some(Err(()));
             }
@@ -1239,7 +1251,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let site = self.ctx.cur_mod.clone();
             self.ctx.add_extern_generic_fn(
                 &site,
-                name,
+                gf.name.clone(),
                 gf.owner.clone(),
                 gf.params.clone(),
                 gf.args.clone(),
@@ -1259,7 +1271,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 sp,
                 format!(
                     "`{path}::{}` is a constant — it takes no arguments",
-                    self.ctx.name(name)
+                    self.ctx.spelling(segs[segs.len() - 1].name)
                 ),
             );
             return Some(Err(()));
@@ -1268,7 +1280,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             sp,
             format!(
                 "`{}` is not exported by the dep module `{path}` — a module's exports are its `pub` names only",
-                self.ctx.name(name)
+                self.ctx.spelling(segs[segs.len() - 1].name)
             ),
         );
         Some(Err(()))
@@ -1280,12 +1292,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// the admitted pair records the itable fill demand. Same-type
     /// always widens.
     /// Are `a` and `b` both `#<param>` placeholder rows of the same
-    /// spelling? (The template law's identity — see `widens`.)
+    /// parameter? (The template law's identity — see `widens`.)
     pub(crate) fn same_template_row(&self, a: TypeId, b: TypeId) -> bool {
         a != b
-            && self.ctx.ty_is_placeholder(a)
-            && self.ctx.ty_is_placeholder(b)
-            && self.ctx.type_name(a) == self.ctx.type_name(b)
+            && matches!(
+                (self.ctx.types.kind(a), self.ctx.types.kind(b)),
+                (TyKind::Param { name: na }, TyKind::Param { name: nb }) if na.id == nb.id
+            )
     }
 
     pub(crate) fn widens(&mut self, from: TypeId, to: TypeId) -> bool {
@@ -1312,7 +1325,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
         // mirrors of one owner-anchored instantiation unify at link —
         // the checker treats the keys as the identity they compile to
-        if self.ctx.same_instantiation(from, to) {
+        if self.ctx.same_instantiation(from, to) || self.ctx.spells_same(from, to) {
             return true;
         }
         // equal TUPLE shapes are one shape: a dep export row and
@@ -1321,10 +1334,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // list did not cross). The tuple's spelling — its element types
         // in order — is the identity, exactly as the link's layout law
         // speaks it.
-        if self.ctx.type_name(from).starts_with('(') && self.tuple_widenable(from, to) {
+        if self.ctx.is_tuple_ty(from) && self.tuple_widenable(from, to) {
             return true;
         }
-        if let TyKind::IfaceObj { iface_id } = self.ctx.types.kind(to).clone() {
+        if let TyKind::IfaceObj { iface_id, .. } = self.ctx.types.kind(to).clone() {
             if self.ctx.declares_impl(from, iface_id) {
                 return true;
             }
@@ -1348,9 +1361,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if from == to || self.ctx.spells_same(from, to) {
             return true;
         }
-        let name_only = |t: TypeId| matches!(self.ctx.types.kind(t), TyKind::Struct { fields } if fields.is_empty());
-        if self.ctx.type_name(from) == self.ctx.type_name(to) && (name_only(from) || name_only(to))
-        {
+        if self.ctx.name_only_same(from, to) {
             return true;
         }
         match (
@@ -1365,9 +1376,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // widens only with identical element spellings (equal-shape
             // unification and the name-only carry still apply).
             (TyKind::Struct { fields: a }, TyKind::Struct { fields: b })
-                if self.ctx.type_name(from).starts_with('(')
-                    && self.ctx.type_name(to).starts_with('(')
-                    && a.len() == b.len() =>
+                if self.ctx.is_tuple_ty(from) && self.ctx.is_tuple_ty(to) && a.len() == b.len() =>
             {
                 a.iter()
                     .zip(b.iter())
@@ -1410,13 +1419,19 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if self.same_template_row(from, to) {
             return true;
         }
-        if self.ctx.same_instantiation(from, to) {
+        if self.ctx.same_instantiation(from, to) || self.ctx.spells_same(from, to) {
             return true;
         }
         if matches!(self.ctx.types.kind(from), TyKind::IfaceObj { .. }) {
             if matches!(self.ctx.types.kind(to), TyKind::IfaceObj { .. }) {
-                if let TyKind::IfaceObj { iface_id: from_if } = self.ctx.types.kind(from).clone() {
-                    if let TyKind::IfaceObj { iface_id: to_if } = self.ctx.types.kind(to).clone() {
+                if let TyKind::IfaceObj {
+                    iface_id: from_if, ..
+                } = self.ctx.types.kind(from).clone()
+                {
+                    if let TyKind::IfaceObj {
+                        iface_id: to_if, ..
+                    } = self.ctx.types.kind(to).clone()
+                    {
                         if from_if != to_if {
                             return self.widen_boxed(node, from, to_if);
                         }
@@ -1448,7 +1463,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             self.ctx.err(sp, format!(
                 "`{}` does not implement `{}` — the value's concrete origin is untracked (the origin law)",
                 self.ctx.type_name(from),
-                self.ctx.iface_base_name(to_if),
+                self.ctx.iface_display(to_if),
             ));
             return false;
         }

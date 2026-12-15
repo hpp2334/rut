@@ -25,6 +25,7 @@ use crate::lexer::diag::Diag;
 use crate::lexer::span::{Span, NEST_MAX};
 use crate::lexer::token::{Comment, Tok, Token};
 use crate::{CommentData, DocData, ErrorNode, Handle, ItemRef, ModuleNode};
+use rut_ir::Interner;
 
 mod expr;
 mod frame;
@@ -43,11 +44,13 @@ pub(crate) const EXPR_MAX: u32 = 64;
 /// The fail-fast entry: `Err` carries the FIRST diag and no tree was
 /// built; `Ok` implies a clean tree (`ast.is_clean()`). Takes the
 /// source BY VALUE — it moves into the artifact (the [`Doc`](crate::Doc)
-/// law: the document owns the normalized text every span indexes).
-/// A wrapper over [`crate::Doc::parse`] kept for the "a diag means
-/// stop" callers (its own tests).
-pub fn parse(src: String) -> Result<crate::Doc, Diag> {
-    let doc = crate::Doc::parse(src);
+/// law: the document owns the normalized text every span indexes) —
+/// and the session's name table by `&mut` (the one-way interner law:
+/// one session, one table; the parse interns into it, nothing reads a
+/// name back out of an id). A wrapper over [`crate::Doc::parse`] kept
+/// for the "a diag means stop" callers (its own tests).
+pub fn parse(src: String, names: &mut Interner) -> Result<crate::Doc, Diag> {
+    let doc = crate::Doc::parse(src, names);
     match doc.ast().errors().first().cloned() {
         Some(first) => Err(first),
         None => Ok(doc),
@@ -58,9 +61,10 @@ pub fn parse(src: String) -> Result<crate::Doc, Diag> {
 /// `ErrorNode`s in the lists they belong to; every diag rides
 /// `ast.errors()` (the flat view) and the in-stream slots (the
 /// positional view). Takes the source BY VALUE — a wrapper over
-/// [`crate::Doc::parse`] (the one grammar engine; see there).
-pub fn parse_with_recover(src: String) -> crate::Doc {
-    crate::Doc::parse(src)
+/// [`crate::Doc::parse`] (the one grammar engine; see there) — and the
+/// session's name table by `&mut`.
+pub fn parse_with_recover(src: String, names: &mut Interner) -> crate::Doc {
+    crate::Doc::parse(src, names)
 }
 
 /// THE GRAMMAR ENGINE'S ONE ENTRY — a token WINDOW in, root-level
@@ -95,6 +99,7 @@ pub(crate) fn parse_item_window(
     toks: &mut Vec<Token>,
     lines: &[u32],
     ast: &mut crate::Ast,
+    names: &mut Interner,
     grafts: Vec<Graft>,
     pre_items: Vec<ItemRef>,
     prev_end: u32,
@@ -119,6 +124,7 @@ pub(crate) fn parse_item_window(
         expr_depth: 0,
         expr_reported: deep_already,
         ast: store,
+        names,
         comments: grafts,
         prev_end,
     };
@@ -202,13 +208,11 @@ pub(crate) fn graft_table(src: &str, comments: Vec<Comment>) -> Vec<Graft> {
     out
 }
 
-/// a name capture — the ident's interning id AND its span (the parse
-/// verdict hover used to recover by token-walking; v2 records it).
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Name {
-    pub id: crate::IdentId,
-    pub span: Span,
-}
+/// a name capture — the tree's own [`Name`](crate::Name): the ident's
+/// interning id AND its span (the parse verdict hover used to recover
+/// by token-walking; v2 records it). One type, no id/span sibling
+/// pairs anywhere on the parse lane.
+pub(crate) use crate::Name;
 
 pub(crate) struct Parser<'a> {
     pub(crate) toks: Vec<Token>,
@@ -231,6 +235,9 @@ pub(crate) struct Parser<'a> {
     expr_reported: bool,
     // the capsule store — nodes land here, complete, once
     pub(crate) ast: crate::Ast,
+    /// the session's name table — the parse interns into it by `&mut`
+    /// (the one-way interner law: the store keeps structure only)
+    names: &'a mut Interner,
     /// the enriched comment table ([`graft_table`]) — docs graft from
     /// these rows at allocation; the grammar itself never consults
     /// them (D7)
@@ -337,7 +344,7 @@ impl Parser<'_> {
         if let Tok::Ident(name) = self.tok().clone() {
             let sp = self.bump().span;
             return Some(Name {
-                id: self.ast.intern(&name),
+                ident: self.names.intern(&name),
                 span: sp,
             });
         }
@@ -677,8 +684,9 @@ macro_rules! with_doc {
 }
 pub(crate) use with_doc;
 
-/// Reserved words of the grammar — keywords are `Ident`s
-/// matched by interner text. Public: the LSP classifier
+/// Reserved words of the grammar — keywords are `Ident`s matched by
+/// TOKEN text (the lexer hands the spelling; the interner never
+/// answers a keyword question). Public: the LSP classifier
 /// and any tooling that needs the keyword set share this one table.
 pub const RESERVED_KW: &[&str] = &[
     "let",

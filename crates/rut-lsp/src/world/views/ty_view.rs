@@ -30,11 +30,12 @@ impl<'a> TyView<'a> {
     }
 
     pub(crate) fn name(&self) -> &'a str {
-        let ast = self.ast();
+        let doc = &self.file.doc;
+        let ast = doc.ast();
         macro_rules! nm {
             ($t:ty) => {
                 if let Some(d) = self.h.downcast::<$t>() {
-                    return ast.name(d.get(ast).name.ident);
+                    return doc.text(d.get(ast).name.span);
                 }
             };
         }
@@ -43,6 +44,27 @@ impl<'a> TyView<'a> {
         nm!(EnumNode);
         nm!(PrimitiveNode);
         nm!(AliasNode);
+        unreachable!("a type view addresses a type decl node")
+    }
+
+    /// the name's interner id — the door the id compares ride (the
+    /// one-way interner law: text is the span read above). The world's
+    /// one table gives every file's spelling the same id, so this
+    /// answers the cross-file compares.
+    pub(crate) fn ident(&self) -> rut_ast::IdentId {
+        let ast = self.ast();
+        macro_rules! id {
+            ($t:ty) => {
+                if let Some(d) = self.h.downcast::<$t>() {
+                    return d.get(ast).name.ident;
+                }
+            };
+        }
+        id!(StructNode);
+        id!(InterfaceNode);
+        id!(EnumNode);
+        id!(PrimitiveNode);
+        id!(AliasNode);
         unreachable!("a type view addresses a type decl node")
     }
 
@@ -208,19 +230,16 @@ impl<'a> TyView<'a> {
 
     /// the declared generic parameters in order (`K`, `V` for the
     /// `map` primitive, `T` for a generic struct) — the receiver-side
-    /// substitution env's variable list. A kind that declares none
-    /// answers empty.
-    pub(crate) fn generics(&self) -> Vec<String> {
+    /// substitution env's variable list, as the tree's own ids (the
+    /// ids compare; a parameter is spelled once per decl, and the
+    /// world's one table makes its id global). A kind that declares
+    /// none answers empty.
+    pub(crate) fn generics(&self) -> Vec<rut_ast::IdentId> {
         let ast = self.ast();
         macro_rules! gs {
             ($t:ty) => {
                 if let Some(d) = self.h.downcast::<$t>() {
-                    return d
-                        .get(ast)
-                        .generics
-                        .iter()
-                        .map(|&g| ast.name(g).to_string())
-                        .collect();
+                    return d.get(ast).generics.iter().map(|n| n.ident).collect();
                 }
             };
         }

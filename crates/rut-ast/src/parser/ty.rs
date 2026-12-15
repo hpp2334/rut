@@ -139,7 +139,7 @@ impl TypeFrame {
             };
             // `Self` — the enclosing type's own name: a SINGLE-seg
             // spelling is the tree's own kind (`Self::A` stays a path)
-            if name.id == sym::SELF_TY
+            if name.ident == sym::SELF_TY
                 && matches!(&self.stage, TyStage::Path { segs } if segs.is_empty())
                 && !matches!(p.tok(), Tok::Colon2 | Tok::Lt)
             {
@@ -165,10 +165,7 @@ impl TypeFrame {
             }
             if let TyStage::Path { segs, .. } = &mut self.stage {
                 segs.push(PathSeg {
-                    name: crate::Name {
-                        ident: name.id,
-                        span: name.span,
-                    },
+                    name,
                     generics: Vec::new(),
                 });
             }
@@ -247,10 +244,7 @@ impl TypeFrame {
         self.stage = TyStage::Path { segs };
         if let TyStage::Path { segs, .. } = &mut self.stage {
             segs.push(PathSeg {
-                name: crate::Name {
-                    ident: seg_name.id,
-                    span: seg_name.span,
-                },
+                name: seg_name,
                 generics: args,
             });
         }
@@ -270,36 +264,20 @@ impl TypeFrame {
         Step::Push(Frame::Type(TypeFrame::new(p)))
     }
 
-    fn nil_ty(&mut self, p: &mut Parser) -> TyRef {
-        let nil = sym::NIL;
-        // SYNTHESIZED — no nil token exists (the empty value is spelled
-        // `nil`, the omitted fn ret is implicit); the seg's recorded
-        // span degenerates to the node's own extent
-        let span = Span::new(self.lo.lo, p.prev_end.max(self.lo.lo));
-        TyPathNode {
-            span,
-            segs: vec![PathSeg {
-                name: crate::Name { ident: nil, span },
-                generics: Vec::new(),
-            }],
-        }
-        .allocate(&mut p.ast)
-    }
-
     /// the parameter list closed (or failed): optional `->` then the
-    /// return type — an omitted return is `nil`
+    /// return type — an omitted return is STRUCTURE (`ret: None`; the
+    /// implicit nil is not a name, and no synthesized path is minted)
     fn step_fn_ret(&mut self, p: &mut Parser) -> Step {
         let params = match &mut self.stage {
             TyStage::FnParams { params } => std::mem::take(params),
             _ => unreachable!(),
         };
         if !p.eat_punct(Tok::Arrow) {
-            let ret = self.nil_ty(p);
             self.stage = TyStage::Init;
             let t = TyFnNode {
                 span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
                 params,
-                ret,
+                ret: None,
             }
             .allocate(&mut p.ast);
             return self.pop_or_union(p, t);
@@ -362,7 +340,7 @@ impl TypeFrame {
                     let node = TyFnNode {
                         span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
                         params,
-                        ret: t,
+                        ret: Some(t),
                     }
                     .allocate(&mut p.ast);
                     self.pop_or_union(p, node)

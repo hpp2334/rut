@@ -35,12 +35,9 @@ fn generic_struct_monomorphizes_per_instantiation() {
     assert!(
         p.funcs.len() >= 2,
         "funcs: {:?}",
-        p.funcs
-            .iter()
-            .map(|f| p.name_of(f.name))
-            .collect::<Vec<_>>()
+        p.funcs.iter().map(|f| f.name.as_ref()).collect::<Vec<_>>()
     );
-    assert!(p.funcs.iter().any(|f| p.name_of(f.name) == "main"));
+    assert!(p.funcs.iter().any(|f| f.name.as_ref() == "main"));
 }
 
 #[test]
@@ -99,7 +96,7 @@ fn rows_named(p: &rut_ir::program::Program, name: &str) -> usize {
         .map(|b| {
             b.rows
                 .iter()
-                .filter(|row| p.name_of(row.name) == name)
+                .filter(|row| row.name.text.as_ref() == name)
                 .count()
         })
         .sum()

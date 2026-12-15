@@ -195,6 +195,18 @@ pub(crate) const WELL_KNOWN: &[&str] = &[
     "__select2",    // SELECT2_RAW
     "__select_all", // SELECT_ALL_RAW
     "__completer",  // COMPLETER_RAW
+    // Phase 5 — the structural family tags + the value-type row: rows
+    // named by family id, never by a synthesized spelling (append-only:
+    // ids are wire vocabulary, never renumbered).
+    "Value",       // VALUE
+    "Tuple",       // TUPLE
+    "[interface]", // IFACE_OBJ
+    "#frame",      // FRAME
+    "#ckpt",       // CKPT
+    "#cell",       // CELL
+    "fn",          // FN
+    "capture",     // CAPTURE
+    "to_int",      // TO_INT
 ];
 
 /// The well-known symbols — ids into `WELL_KNOWN`, meaningful in every
@@ -276,7 +288,7 @@ pub const CX: IdentId = IdentId(78);
 pub const UNOPAQUE: IdentId = IdentId(79);
 // the poison type's row name (the boot row's label — never a surface
 // spelling; see the WELL_KNOWN tail)
-pub(crate) const ERR: IdentId = IdentId(80);
+pub const ERR: IdentId = IdentId(80);
 // the bytes pair's fresh owned join — `bytes.concat(a, b)` (appended:
 // ids are wire vocabulary)
 pub const CONCAT: IdentId = IdentId(81);
@@ -346,12 +358,32 @@ pub const WITH_CAPACITY: IdentId = IdentId(94);
 pub const SELECT2_RAW: IdentId = IdentId(124);
 pub const SELECT_ALL_RAW: IdentId = IdentId(125);
 pub const COMPLETER_RAW: IdentId = IdentId(126);
-
-/// The text of a well-known id, if it is one — the bridge back to text at
-/// host-facing boundaries (e.g. mounting `builtin` into a `Session`).
-pub fn text(id: IdentId) -> Option<&'static str> {
-    WELL_KNOWN.get(id.0 as usize).copied()
-}
+// Phase 5 — the structural family tags + the value-type row.
+pub const VALUE: IdentId = IdentId(127);
+pub const TUPLE: IdentId = IdentId(128);
+pub const IFACE_OBJ: IdentId = IdentId(129);
+pub const FRAME: IdentId = IdentId(130);
+pub const CKPT: IdentId = IdentId(131);
+pub const CELL: IdentId = IdentId(132);
+pub const FN: IdentId = IdentId(133);
+// appended: the intrinsic table spellings + the legacy enum helper name
+pub const CAPTURE: IdentId = IdentId(134);
+pub const TO_INT: IdentId = IdentId(135);
+// existing rows surfaced as symbolic ids for the intrinsic table / VM
+pub const STACK_TRACE: IdentId = IdentId(47);
+pub const NAME: IdentId = IdentId(48);
+pub const LINE: IdentId = IdentId(49);
+pub const COL: IdentId = IdentId(50);
+pub const RENDER: IdentId = IdentId(51);
+pub const UPGRADE: IdentId = IdentId(60);
+pub const LAUNCHED_FUTURE_HANDLE: IdentId = IdentId(70);
+pub const ENCODE_UTF8: IdentId = IdentId(82);
+pub const DECODE_UTF8: IdentId = IdentId(83);
+pub const DECODE_UTF8_LOSSY: IdentId = IdentId(84);
+// the structural family tags already in the table (Phase 5 uses their
+// well-known ids as the family identity for array/opt rows).
+pub const ARRAY: IdentId = IdentId(24);
+pub const OPT: IdentId = IdentId(52);
 
 /// The type a primitive name denotes (`sym::I32` -> `TY_I32`), or
 /// `None` for non-type names. Mirrors the resolver's primitive table.

@@ -18,7 +18,7 @@ source ─► lex/parse (rut-ast)                            [The frontend](fron
 The unit of compilation is the module. Every module compiles what it
 owns — ordinary bodies and host rows alike: a `host fn` row lays a
 bodyless thunk (its signature the boundary contract, its
-`host_id` the path-qualified registration name) whose body the
+`host` the path-qualified registration key) whose body the
 embedding Rust binds at boot, and a `pub` row joins the module's
 exports like any other decl.
 
@@ -112,10 +112,11 @@ bound reads that declaration, never a program-wide search.
 Generic functions never reach the `Program` as generic code. The
 checker's instantiation queue
 compiles one concrete copy per substitution; the queue closes because
-instantiating a body can enqueue more. Instantiation names (`[i32]`,
-`JsonArr<f32>`) are synthesized into the shared interner, and
-`is_same_type<T, U>()` folds to a constant from the type table at
-this point — it never executes at runtime.
+instantiating a body can enqueue more. Instantiation labels (`[i32]`,
+`JsonArr<f32>`) are rendered once at mint from the type table and ride
+their rows; the id compares, the label speaks. `is_same_type<T, U>()`
+folds to a constant from the type table at this point — it never
+executes at runtime.
 
 The same law fixes WHERE an instantiation compiles: where the body
 lives. `[i64]` is one type program-wide, and a generic declaration's

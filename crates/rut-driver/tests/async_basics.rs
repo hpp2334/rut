@@ -446,7 +446,6 @@ offer fn main() -> nil {
 }
 "#;
     let p = linked(src);
-    let name_of = |id: rut_ir::IdentId| p.interner.name(id).to_string();
     // the eight engine-thunk FuncCodes: the four rows and their .wrap
     // twins
     for full in [
@@ -462,7 +461,7 @@ offer fn main() -> nil {
         let f = p
             .funcs
             .iter()
-            .find(|f| name_of(f.name) == full)
+            .find(|f| f.name.as_ref() == full)
             .unwrap_or_else(|| panic!("`{full}` exists in the linked program"));
         assert_eq!(f.params.len(), 1, "`{full}` takes the frame alone");
     }
@@ -470,13 +469,13 @@ offer fn main() -> nil {
     let job = p
         .funcs
         .iter()
-        .find(|f| name_of(f.name) == "job")
+        .find(|f| f.name.as_ref() == "job")
         .expect("the woven job exists");
     assert_eq!(job.params.len(), 1, "the woven body takes the frame alone");
     // every `Future<..>` slot: one member, no explicit params (the
     // frame rides the vtable ABI as argv[0])
     for iface in &p.ifaces {
-        if name_of(iface.name).starts_with("Future<") {
+        if iface.name.text.starts_with("Future<") {
             assert_eq!(iface.methods.len(), 1, "a Future slot has one member");
             assert!(
                 iface.methods[0].params.is_empty(),
@@ -488,7 +487,7 @@ offer fn main() -> nil {
     // the cx record is gone: no type row names `RunContext` bare or as
     // a `::`-tail
     for t in p.types.blocks.iter().flatten().flat_map(|b| b.rows.iter()) {
-        let n = name_of(t.name);
+        let n = t.name.text.as_ref();
         assert!(
             n != "RunContext" && !n.ends_with("::RunContext"),
             "no `RunContext` row survives: {n}"
@@ -684,15 +683,13 @@ offer fn main() -> nil {
     // await weaves a `#frame@fetch` row of its own, so a name walk
     // cannot tell the two apart (scope order is not compile order).
     assert!(
-        flat.funcs
-            .iter()
-            .any(|f| flat.interner.name(f.name) == "#start@fetch"),
+        flat.funcs.iter().any(|f| f.name.as_ref() == "#start@fetch"),
         "the start wrapper rode the kit's fn table"
     );
     let start = flat
         .funcs
         .iter()
-        .find(|f| flat.interner.name(f.name) == "#start@fetch")
+        .find(|f| f.name.as_ref() == "#start@fetch")
         .expect("the start wrapper");
     let frame_row = start
         .code

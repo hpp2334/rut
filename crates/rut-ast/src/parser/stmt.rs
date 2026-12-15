@@ -44,10 +44,7 @@ fn destructure_list(p: &mut Parser) -> Option<Option<Vec<crate::Name>>> {
     let mut names: Vec<crate::Name> = Vec::new();
     loop {
         let n = binding_name(p)?;
-        names.push(crate::Name {
-            ident: n.id,
-            span: n.span,
-        });
+        names.push(n);
         if !p.eat_punct(Tok::Comma) {
             break;
         }
@@ -272,10 +269,7 @@ impl StmtFrame {
                         return Step::Pop(Done::Failed);
                     };
                     let name = match destructure.as_ref().and_then(|ns| ns.first().copied()) {
-                        Some(n) => Name {
-                            id: n.ident,
-                            span: n.span,
-                        },
+                        Some(n) => n,
                         None => {
                             let Some(name) = binding_name(p) else {
                                 return Step::Pop(Done::Failed);
@@ -383,10 +377,7 @@ impl StmtFrame {
         let node = crate::LetStmtNode {
             span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
             is_const,
-            name: crate::Name {
-                ident: name.id,
-                span: name.span,
-            },
+            name,
             destructure,
             ty,
             init,
@@ -432,10 +423,7 @@ impl StmtFrame {
             return Step::Pop(Done::Failed);
         };
         let var = match destructure.as_ref().and_then(|ns| ns.first().copied()) {
-            Some(n) => Name {
-                id: n.ident,
-                span: n.span,
-            },
+            Some(n) => n,
             None => {
                 let Some(var) = binding_name(p) else {
                     return Step::Pop(Done::Failed);
@@ -571,10 +559,7 @@ impl StmtFrame {
             ) => Step::Pop(Done::Stmt(
                 ForOfNode {
                     span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
-                    var: crate::Name {
-                        ident: var.id,
-                        span: var.span,
-                    },
+                    var,
                     destructure,
                     is_const,
                     iter,
@@ -593,10 +578,7 @@ impl StmtFrame {
             ) => Step::Pop(Done::Stmt(
                 ForCNode {
                     span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
-                    var: crate::Name {
-                        ident: var.id,
-                        span: var.span,
-                    },
+                    var,
                     init,
                     cond,
                     update,
@@ -956,10 +938,7 @@ impl PatternFrame {
                 return self.genargs_top(p);
             }
             self.segs.push(PathSeg {
-                name: crate::Name {
-                    ident: name.id,
-                    span: name.span,
-                },
+                name,
                 generics: Vec::new(),
             });
             if !p.eat_punct(Tok::Colon2) {
@@ -1002,10 +981,7 @@ impl PatternFrame {
         let generics = std::mem::take(&mut self.genargs);
         self.stage = PatStage::Path;
         self.segs.push(PathSeg {
-            name: crate::Name {
-                ident: seg_name.id,
-                span: seg_name.span,
-            },
+            name: seg_name,
             generics,
         });
         self.path_resume(p)

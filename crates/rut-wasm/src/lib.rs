@@ -65,6 +65,7 @@ use std::rc::Rc;
 
 // the positional driver decode (`Ret for Value`) — the run envelope's
 // offer-err reader; aliased so the host's own JSON never collides
+use rut_ast::Interner;
 use rut_compiler::CompileOutput;
 use rut_vm::Value as RutValue;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -535,9 +536,9 @@ fn compile_playground(
     // the string lane's own render: the tree UI's structured AST rides
     // every envelope, diags or not — the recovering ENTRY is the
     // recover choice; always a tree
-    let p = rut_ast::parser::parse_with_recover(src.to_string());
+    let p = rut_ast::parser::parse_with_recover(src.to_string(), &mut Interner::new());
     let parse_diags = p.ast().errors().to_vec();
-    let ast_json = rut_ast::AstPrinter::json_of(p.ast());
+    let ast_json = rut_ast::AstPrinter::json_of(&p);
     if !parse_diags.is_empty() {
         return (
             CompileOutput {

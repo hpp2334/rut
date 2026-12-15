@@ -2,7 +2,7 @@ use super::kind::{RutType, TyKind};
 use super::prim::{PrimTy, TypeId};
 use super::table::{Block, TypeTable, BOOT_LEN};
 use crate::id::{ScopeId, BOOT_SCOPE};
-use crate::sym::{self, IdentId};
+use crate::sym::{self, IdentId, Name};
 
 pub const TY_NIL: TypeId = TypeId(0);
 pub const TY_U8: TypeId = TypeId(1);
@@ -80,23 +80,30 @@ impl TypeTable {
 /// where it is).
 fn boot_rows() -> Vec<RutType> {
     let mut rows = Vec::with_capacity(BOOT_LEN as usize);
-    let mut push = |name: IdentId, kind: TyKind| rows.push(RutType { name, kind });
-    // boot names are well-known symbols — fixed ids, no interner needed
-    push(sym::NIL, TyKind::Nil);
-    push(sym::U8, TyKind::Prim(PrimTy::U8));
-    push(sym::U16, TyKind::Prim(PrimTy::U16));
-    push(sym::U32, TyKind::Prim(PrimTy::U32));
-    push(sym::U64, TyKind::Prim(PrimTy::U64));
-    push(sym::I8, TyKind::Prim(PrimTy::I8));
-    push(sym::I16, TyKind::Prim(PrimTy::I16));
-    push(sym::I32, TyKind::Prim(PrimTy::I32));
-    push(sym::I64, TyKind::Prim(PrimTy::I64));
-    push(sym::F32, TyKind::Prim(PrimTy::F32));
-    push(sym::F64, TyKind::Prim(PrimTy::F64));
-    push(sym::BOOL, TyKind::Prim(PrimTy::Bool));
-    push(sym::STR, TyKind::Str);
-    push(sym::OPAQUE, TyKind::Opaque);
-    push(sym::BYTES, TyKind::Bytes);
+    // boot names are well-known symbols — fixed ids, the row's label is
+    // the well-known table entry it is minted from
+    let mut push = |id: IdentId, text: &str, kind: TyKind| {
+        rows.push(RutType {
+            name: Name::new(id, text),
+            inst: None,
+            kind,
+        })
+    };
+    push(sym::NIL, "nil", TyKind::Nil);
+    push(sym::U8, "u8", TyKind::Prim(PrimTy::U8));
+    push(sym::U16, "u16", TyKind::Prim(PrimTy::U16));
+    push(sym::U32, "u32", TyKind::Prim(PrimTy::U32));
+    push(sym::U64, "u64", TyKind::Prim(PrimTy::U64));
+    push(sym::I8, "i8", TyKind::Prim(PrimTy::I8));
+    push(sym::I16, "i16", TyKind::Prim(PrimTy::I16));
+    push(sym::I32, "i32", TyKind::Prim(PrimTy::I32));
+    push(sym::I64, "i64", TyKind::Prim(PrimTy::I64));
+    push(sym::F32, "f32", TyKind::Prim(PrimTy::F32));
+    push(sym::F64, "f64", TyKind::Prim(PrimTy::F64));
+    push(sym::BOOL, "bool", TyKind::Prim(PrimTy::Bool));
+    push(sym::STR, "str", TyKind::Str);
+    push(sym::OPAQUE, "opaque", TyKind::Opaque);
+    push(sym::BYTES, "bytes", TyKind::Bytes);
     // the host-answer optionals (the legal-host-returns phase): REAL
     // crossing rows — `?str`/`?bytes`/`?opaque` cross back
     // nil-flattened (the optionals law, the read direction
@@ -105,11 +112,11 @@ fn boot_rows() -> Vec<RutType> {
     // `Option<T>` SIG shares them, so the boot join verifies the
     // pair by identity. The row names are the elem's own symbol; a
     // diagnostic that needs the `?` shape names it from the CONST.
-    push(sym::OPT_STR, TyKind::Opt { elem: TY_STR });
-    push(sym::OPT_BYTES, TyKind::Opt { elem: TY_BYTES });
-    push(sym::OPT_OPAQUE, TyKind::Opt { elem: TY_OPAQUE });
+    push(sym::OPT_STR, "?str", TyKind::Opt { elem: TY_STR });
+    push(sym::OPT_BYTES, "?bytes", TyKind::Opt { elem: TY_BYTES });
+    push(sym::OPT_OPAQUE, "?opaque", TyKind::Opt { elem: TY_OPAQUE });
     // the poison type (the tykind-err lane): APPENDED LAST — boot ids
     // are positional, every earlier id must stay where it is
-    push(sym::ERR, TyKind::Err);
+    push(sym::ERR, "<err>", TyKind::Err);
     rows
 }

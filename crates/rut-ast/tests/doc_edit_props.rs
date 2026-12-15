@@ -18,6 +18,7 @@ use rut_ast::lexer::lexer::canonical;
 use rut_ast::lexer::source::Edit;
 
 use rut_ast::{AstPrinter, Doc};
+use rut_ir::Interner;
 
 // ── the deterministic PRNG (no rand dep — xorshift64) ──
 
@@ -164,7 +165,7 @@ fn chain_at(doc: &Doc, pos: u32) -> Vec<(&'static str, (u32, u32))> {
 }
 
 fn assert_edit_cold(file: &str, seq: usize, step: usize, doc: &Doc, new: &str) {
-    let cold = Doc::parse(new.to_string());
+    let cold = Doc::parse(new.to_string(), &mut Interner::new());
     // tokens ≡ cold lex (the Eof rides the whole-span window)
     let dt = doc.tokens_in(doc.span());
     let ct = cold.tokens_in(cold.span());
@@ -183,8 +184,8 @@ fn assert_edit_cold(file: &str, seq: usize, step: usize, doc: &Doc, new: &str) {
     }
     // the printed tree ≡ cold parse — kinds, spans, structure, and the
     // diag rows riding the error fences, in one canonical comparable
-    let edited_json = AstPrinter::json_of(doc.ast());
-    let cold_json = AstPrinter::json_of(cold.ast());
+    let edited_json = AstPrinter::json_of(doc);
+    let cold_json = AstPrinter::json_of(&cold);
     assert_eq!(
         edited_json, cold_json,
         "{file} seq {seq} step {step}: edited tree != cold parse"
@@ -225,13 +226,16 @@ fn assert_edit_cold(file: &str, seq: usize, step: usize, doc: &Doc, new: &str) {
 
 fn assert_sequence(file: &str, seq: usize, text0: &str, seed: u64, steps: usize) {
     let norm = canonical(text0).into_owned();
-    let mut doc = Doc::parse(norm.clone());
+    let mut names = Interner::new();
+    let mut doc = Doc::parse(norm.clone(), &mut names);
     let mut old = norm;
     let mut rng = Rng::new(seed ^ (seq as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15));
     for step in 0..steps {
         let new = mutate(&mut rng, &old);
         let e = Edit::between(&old, &new);
-        doc.edit(e);
+        // the edit interns into the SAME table its document was parsed
+        // with (the world-owned-table shape, in miniature)
+        doc.edit(e, &mut names);
         assert_eq!(
             doc.text(doc.span()),
             new,
@@ -326,14 +330,15 @@ let tail = 1;
     }
     // the fence residue answers through the edit: an unterminated
     // string keeps its residue reachable
-    let mut doc = Doc::parse(STRESS.to_string());
+    let mut names = Interner::new();
+    let mut doc = Doc::parse(STRESS.to_string(), &mut names);
     let old = doc.text(doc.span()).to_string();
     let new = old.replace("let nums = [0xFF,", "let nums2 = [0xFF,");
-    doc.edit(Edit::between(&old, &new));
-    let cold = Doc::parse(new);
+    doc.edit(Edit::between(&old, &new), &mut names);
+    let cold = Doc::parse(new, &mut Interner::new());
     assert_eq!(
-        AstPrinter::json_of(doc.ast()),
-        AstPrinter::json_of(cold.ast()),
+        AstPrinter::json_of(&doc),
+        AstPrinter::json_of(&cold),
         "literal-heavy text edits ≡ cold"
     );
 }

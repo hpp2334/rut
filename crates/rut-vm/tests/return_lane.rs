@@ -32,24 +32,21 @@ fn vm_with_ret(registry: HostRegistry, caller_regs: Vec<TypeId>, ret: TypeId) ->
         types: rut_ir::types::TypeTable::boot(),
         ..rut_ir::program::Program::default()
     };
-    let host_key = prog.interner.intern("t::probe");
-    let mut mk = |name: &str, regs: Vec<TypeId>, host: Option<rut_ir::sym::IdentId>| {
-        rut_ir::program::FuncCode {
-            name: prog.interner.intern(name),
-            params: vec![],
-            ret: TY_NIL,
-            n_captures: 0,
-            regs,
-            argv: vec![0],
-            labels: vec![],
-            code: vec![],
-            spans: vec![],
-            pos: vec![],
-            host_id: host,
-        }
+    let mk = |name: &str, regs: Vec<TypeId>, host: Option<Box<str>>| rut_ir::program::FuncCode {
+        name: name.into(),
+        params: vec![],
+        ret: TY_NIL,
+        n_captures: 0,
+        regs,
+        argv: vec![0],
+        labels: vec![],
+        code: vec![],
+        spans: vec![],
+        pos: vec![],
+        host,
     };
     prog.funcs.push(mk("main", caller_regs, None));
-    let mut thunk = mk("probe", vec![], Some(host_key));
+    let mut thunk = mk("probe", vec![], Some("t::probe".into()));
     thunk.ret = ret;
     thunk.argv = vec![];
     prog.funcs.push(thunk);

@@ -154,7 +154,7 @@ fn capture_lowers_to_the_engine_row() {
     let go = p
         .funcs
         .iter()
-        .find(|f| p.interner.name(f.name) == "go")
+        .find(|f| f.name.as_ref() == "go")
         .expect("go compiled");
     let mut hosts: Vec<String> = go
         .code
@@ -165,8 +165,8 @@ fn capture_lowers_to_the_engine_row() {
             };
             p.funcs
                 .get(*func as usize)
-                .and_then(|f| f.host_id)
-                .map(|id| p.interner.name(id).to_string())
+                .and_then(|f| f.host.as_ref())
+                .map(|id| id.to_string())
         })
         .collect();
     hosts.sort();

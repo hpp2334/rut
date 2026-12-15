@@ -124,17 +124,20 @@ impl Def {
 
     /// the declared name — a node's ident, a binding row's name, a
     /// file module's display name (references' scan keys its name
-    /// pre-filter on it)
+    /// pre-filter on it). The source names are span reads on the
+    /// OWNING file's document — the interner is never read backwards
+    /// (the one-way interner law)
     pub(crate) fn name<'w>(&self, w: &'w World) -> &'w str {
         match self {
             Def::Node { file, node } => {
-                let ast = w.file(*file).doc.ast();
-                let (id, _) = decl_ident(ast, *node).expect("a def node declares a name");
-                ast.name(id)
+                let f = w.file(*file);
+                let ast = f.doc.ast();
+                let (_, sp) = decl_ident(ast, *node).expect("a def node declares a name");
+                f.doc.text(sp)
             }
             Def::Binding { file, row } => {
                 let d = w.file(*file);
-                d.doc.ast().name(d.doc.bindings()[*row].name)
+                d.doc.text(d.doc.bindings()[*row].name.span)
             }
             // the mounted file's own name — the package's own name for
             // a root, the mod path's last segment for a child
@@ -146,6 +149,27 @@ impl Def {
                     _ => path.rsplit('/').next().unwrap_or(path),
                 }
             }
+        }
+    }
+
+    /// the declared name's interner id — the id compares ride it
+    /// (references' scan keys its candidate pre-filter on it). A
+    /// node's ident, a binding row's name id; a file module names a
+    /// path spelling (the package's own name, a path segment) — the
+    /// module's stamped name looked FORWARD (`None` when no tree name
+    /// spells it — the scan then keeps nothing for the target).
+    pub(crate) fn ident(&self, w: &World) -> Option<rut_ast::IdentId> {
+        match self {
+            Def::Node { file, node } => {
+                let ast = w.file(*file).doc.ast();
+                Some(
+                    decl_ident(ast, *node)
+                        .expect("a def node declares a name")
+                        .0,
+                )
+            }
+            Def::Binding { file, row } => Some(w.file(*file).doc.bindings()[*row].name.ident),
+            Def::Module { .. } => w.names.lookup(self.name(w)),
         }
     }
 
@@ -164,7 +188,7 @@ impl Def {
                     .filter(|sp| sp.hi > sp.lo)
                     .unwrap_or_else(|| ast.span_of(*node))
             }
-            Def::Binding { file, row } => w.file(*file).doc.bindings()[*row].decl_ident_span,
+            Def::Binding { file, row } => w.file(*file).doc.bindings()[*row].name.span,
             Def::Module { .. } => Span::new(0, 0),
         }
     }

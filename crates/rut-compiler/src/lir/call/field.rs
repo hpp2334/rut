@@ -7,9 +7,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn compile_field(
         &mut self,
         recv: ExprRef,
-        name: IdentId,
+        name: rut_ast::Name,
         sp: rut_ast::lexer::span::Span,
     ) -> TcResult<TypeId> {
+        let nid = name.ident;
         // `<namespace>.CONST` died with the namespace mechanism — a
         // dep module's consts read `math::PI` (the qualified VALUE
         // path, `compile_qualified_value`)
@@ -26,11 +27,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return Err(());
         }
         if let TyKind::Struct { fields } = self.ctx.types.kind(rt).clone() {
-            if let Some(fidx) = fields.iter().position(|f| f.name == name) {
+            if let Some(fidx) = fields.iter().position(|f| f.name.id == nid) {
                 // the member-visibility law: a plain field is
                 // module-private — the read site's module must see the
                 // declaring module through the dial
-                if let Some(msg) = self.ctx.field_vis_err(rt, name) {
+                if let Some(msg) = self.ctx.field_vis_err(rt, nid, self.ctx.spelling(name)) {
                     self.ctx.err(sp, msg);
                     return Err(());
                 }
@@ -60,22 +61,22 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             });
             let is_a_member = dname
                 .and_then(|n| self.ctx.find_data(n))
-                .is_some_and(|d| d.methods.iter().any(|(m, _)| *m == name))
-                || self.ctx.find_extern_method(rt, name).is_some();
+                .is_some_and(|d| d.methods.iter().any(|(m, _)| m.id == nid))
+                || self.ctx.find_extern_method(rt, nid).is_some();
             let msg = if is_a_member {
                 format!(
                     "`{}` has no field `{}` — a method is a value at `{}::{}`, or call it (`x.{}(..)`)",
                     self.ctx.type_name(rt),
-                    self.ctx.name(name),
+                    self.ctx.spelling(name),
                     self.ctx.type_name(rt),
-                    self.ctx.name(name),
-                    self.ctx.name(name)
+                    self.ctx.spelling(name),
+                    self.ctx.spelling(name)
                 )
             } else {
                 format!(
                     "`{}` has no field `{}`",
                     self.ctx.type_name(rt),
-                    self.ctx.name(name)
+                    self.ctx.spelling(name)
                 )
             };
             self.ctx.err(sp, msg);
@@ -90,7 +91,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             format!(
                 "`{}` has no field `{}`",
                 self.ctx.type_name(rt),
-                self.ctx.name(name)
+                self.ctx.spelling(name)
             ),
         );
         Err(())
@@ -199,12 +200,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// union law.
     pub(crate) fn arm_union_bounds(
         &mut self,
-        bounds: &[(IdentId, TyRef)],
+        bounds: &[(rut_ir::Name, TyRef)],
         struct_name: Option<IdentId>,
     ) {
         for (g, b) in bounds {
             if self.ctx.bound_is_union(*b) {
-                self.union_bounds.insert(*g, *b);
+                self.union_bounds.insert(g.id, *b);
             }
         }
         if let Some(cn) = struct_name {
@@ -212,7 +213,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let rs = d.requires.clone();
                 for (g, b) in rs {
                     if self.ctx.bound_is_union(b) {
-                        self.union_bounds.insert(g, b);
+                        self.union_bounds.insert(g.id, b);
                     }
                 }
             }
@@ -231,9 +232,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn check_union_capability(
         &mut self,
         recv: ExprRef,
-        name: IdentId,
+        name: rut_ast::Name,
         sp: rut_ast::lexer::span::Span,
     ) {
+        let nid = name.ident;
         let Some((g, bnode)) = self.union_provenance(recv) else {
             return;
         };
@@ -242,12 +244,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let crate::check::BoundMember::Concrete(c) = m else {
                 continue;
             };
-            if !self.ctx.member_has_method(c, name) {
+            if !self.ctx.member_has_method(c, nid) {
                 let ty = self.ctx.type_name(c).to_string();
                 let union = crate::check::bound_ty_str(self.ctx, bnode);
+                let gtext = self
+                    .subst
+                    .iter()
+                    .find(|(n, _)| n.id == g)
+                    .map(|(n, _)| n.text.to_string())
+                    .unwrap_or_default();
                 self.ctx.err(sp, format!(
                     "`{ty}` does not provide `{}` — `{}` requires `{union}` and a call on `{}` needs every member of the union to provide it",
-                    self.ctx.name(name), self.ctx.name(g), self.ctx.name(g)
+                    self.ctx.spelling(name), gtext, gtext
                 ));
                 return;
             }

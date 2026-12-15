@@ -5,20 +5,6 @@
 
 use super::*;
 
-/// What this unit can see of a type's member surface (the
-/// member-visibility law's three answers).
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum SurfaceKind {
-    /// the declaring decl or a used struct's carried rows
-    Visible,
-    /// a bare carried row (a requester's seed-block type in an
-    /// owner-anchored mirror body) — no surface; the requester's own
-    /// boundary proved conformance
-    Carried,
-    /// this unit's own (or a boot) type with no surface — a real miss
-    Own,
-}
-
 /// Where a concrete type's inherent member was found: a local decl
 /// (its AST node resolves under the struct substitution) or a used
 /// struct's export row (its types arrive carried, substituted per
@@ -26,14 +12,14 @@ pub(crate) enum SurfaceKind {
 pub(crate) enum MemberSrc {
     Local {
         node: Handle<MethodDeclNode>,
-        env: Vec<(IdentId, TypeId)>,
+        env: Vec<(rut_ir::Name, TypeId)>,
         /// the decl name the member's Inst keys under (`Box` for a
         /// `Box<i64>` member)
-        data: IdentId,
+        data: rut_ir::Name,
     },
     Extern {
-        subst: Vec<(IdentId, TypeId)>,
-        data: IdentId,
+        subst: Vec<(rut_ir::Name, TypeId)>,
+        data: rut_ir::Name,
     },
 }
 
@@ -73,39 +59,32 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    /// The requester-carried rows' proof, keyed by the type's name text
-    /// (the seed block crosses names, not local ids). `None` = the
+    /// The requester-carried rows' proof, keyed by the row's canonical
+    /// structure (the seed block crosses rows verbatim). `None` = the
     /// requester declared nothing for this carried row.
     fn carried_impl_ids(&self, concrete: TypeId) -> Option<Vec<u32>> {
-        let name = self.types.type_at(concrete).name;
-        self.carried_impls.get(self.interner.name(name)).cloned()
+        self.carried_impls
+            .get(&canon(&self.types, concrete))
+            .cloned()
     }
 
     /// A carried/used generic instantiation whose base template arrived
     /// with the used module's exports: substitute the template's impl
-    /// rows by the name text
-    /// (`Holder<i32>` → `Holder` + `i32`). This is the path a factory
-    /// return type takes when the consumer never spells the generic name.
-    fn template_impls_by_text(&mut self, concrete: TypeId) -> Option<Vec<u32>> {
-        let text = self.type_name(concrete).to_string();
-        let (base_text, rest) = text.split_once('<')?;
-        let rest = rest.strip_suffix('>')?;
-        let base = self.interner.lookup(base_text)?;
+    /// rows by the instantiation's structural args.
+    fn template_impls(&mut self, concrete: TypeId) -> Option<Vec<u32>> {
+        let row = self.types.try_type_at(concrete)?;
+        let inst = row.inst.clone()?;
+        let base = self
+            .types
+            .try_type_at(inst.base)
+            .map(|b| b.name.id)
+            .unwrap_or(row.name.id);
         let params = self.extern_generic_impl_params.get(&base)?.clone();
         let rows = self.extern_generic_impls.get(&base)?.clone();
-        let arg_texts = crate::check::collect::split_top_commas(rest);
-        if arg_texts.len() != params.len() {
+        if inst.args.len() != params.len() {
             return None;
         }
-        let args: Vec<TypeId> = arg_texts
-            .iter()
-            .map(|t| self.type_from_text(t))
-            .collect::<Option<Vec<_>>>()?;
-        let env: std::collections::HashMap<String, TypeId> = params
-            .iter()
-            .zip(args.iter())
-            .map(|(p, a)| (format!("#{}", self.name(*p)), *a))
-            .collect();
+        let env = self.placeholder_env(&params, &inst.args);
         Some(self.subst_impl_rows(&rows, &env))
     }
 
@@ -128,6 +107,7 @@ impl<'a> Ctx<'a> {
             | TyKind::Map { .. }
             | TyKind::Opt { .. }
             | TyKind::Fn { .. }
+            | TyKind::Param { .. }
             | TyKind::Err => return Some(Vec::new()),
         }
         // a requester-carried seed row has no declaration here — the
@@ -148,46 +128,7 @@ impl<'a> Ctx<'a> {
                     .get(&dname)
                     .cloned()
                     .unwrap_or_default();
-                let env: std::collections::HashMap<String, TypeId> = g
-                    .params
-                    .iter()
-                    .zip(args.iter())
-                    .map(|(p, a)| (format!("#{}", self.name(*p)), *a))
-                    .collect();
-                return Some(self.subst_impl_rows(&rows, &env));
-            }
-            // a mirrored instantiation row may name the declaration by a
-            // DIFFERENT interner id (a seed/request row): match by text
-            let dtext = self.name(dname).to_string();
-            if let Some(d) = self
-                .datas
-                .iter()
-                .find(|(n, _)| self.name(*n) == dtext)
-                .map(|(_, d)| d.clone())
-            {
-                let env = self.impl_env(&d.generics, &args);
-                return Some(self.subst_impl_rows(&d.impls, &env));
-            }
-            let ext = self
-                .extern_generics
-                .iter()
-                .find(|(n, _)| self.name(**n) == dtext)
-                .map(|(n, g)| {
-                    (
-                        g.clone(),
-                        self.extern_generic_impls
-                            .get(n)
-                            .cloned()
-                            .unwrap_or_default(),
-                    )
-                });
-            if let Some((g, rows)) = ext {
-                let env: std::collections::HashMap<String, TypeId> = g
-                    .params
-                    .iter()
-                    .zip(args.iter())
-                    .map(|(p, a)| (format!("#{}", self.name(*p)), *a))
-                    .collect();
+                let env = self.impl_env(&g.params, &args);
                 return Some(self.subst_impl_rows(&rows, &env));
             }
         }
@@ -214,33 +155,29 @@ impl<'a> Ctx<'a> {
         // a carried/used generic instantiation: its base template's rows
         // arrived with the used module's exports even when the consumer never spelled the
         // generic name (a factory return type)
-        if let Some(ids) = self.template_impls_by_text(concrete) {
+        if let Some(ids) = self.template_impls(concrete) {
             return Some(ids);
         }
         // a requester-carried row carries the requester's declared rows
         // with the seed block; no row = no proof visible here
-        if self.member_surface(concrete) == SurfaceKind::Carried {
+        if self.type_is_carried(concrete) {
             return self.carried_impl_ids(concrete);
         }
         Some(Vec::new())
     }
 
     pub(crate) fn impl_env(
-        &self,
-        generics: &[IdentId],
+        &mut self,
+        generics: &[rut_ir::Name],
         args: &[TypeId],
-    ) -> std::collections::HashMap<String, TypeId> {
-        generics
-            .iter()
-            .zip(args.iter())
-            .map(|(p, a)| (format!("#{}", self.name(*p)), *a))
-            .collect()
+    ) -> std::collections::HashMap<TypeId, TypeId> {
+        self.placeholder_env(generics, args)
     }
 
     fn iface_ids_of(&self, rows: &[TypeId]) -> Vec<u32> {
         let mut out = Vec::new();
         for &r in rows {
-            if let TyKind::IfaceObj { iface_id } = *self.types.kind(r) {
+            if let TyKind::IfaceObj { iface_id, .. } = *self.types.kind(r) {
                 if !out.contains(&iface_id) {
                     out.push(iface_id);
                 }
@@ -252,20 +189,16 @@ impl<'a> Ctx<'a> {
     pub(crate) fn subst_impl_rows(
         &mut self,
         rows: &[TypeId],
-        env: &std::collections::HashMap<String, TypeId>,
+        env: &std::collections::HashMap<TypeId, TypeId>,
     ) -> Vec<u32> {
         let mut out = Vec::new();
         for &r in rows {
-            let TyKind::IfaceObj { iface_id } = *self.types.kind(r) else {
+            let TyKind::IfaceObj { iface_id, .. } = *self.types.kind(r) else {
                 continue;
             };
-            let text = self
-                .interner
-                .name(self.ifaces[iface_id as usize].name)
-                .to_string();
-            let id = match self.subst_iface_obj_row(iface_id, &text, env) {
+            let id = match self.subst_iface_obj_row(iface_id, env) {
                 Some(t) => match *self.types.kind(t) {
-                    TyKind::IfaceObj { iface_id } => iface_id,
+                    TyKind::IfaceObj { iface_id, .. } => iface_id,
                     _ => iface_id,
                 },
                 None => iface_id,
@@ -296,8 +229,14 @@ impl<'a> Ctx<'a> {
 
     /// The same rows with the template's parameter names — registered for
     /// EVERY exported generic (even one this file never names), so a
-    /// carried instantiation can substitute them by its name text.
-    pub fn add_extern_impl_template(&mut self, name: IdentId, params: &[IdentId], rows: &[TypeId]) {
+    /// carried instantiation can substitute them structurally by its
+    /// instantiation arguments.
+    pub fn add_extern_impl_template(
+        &mut self,
+        name: IdentId,
+        params: &[rut_ir::Name],
+        rows: &[TypeId],
+    ) {
         self.extern_generic_impls.insert(name, rows.to_vec());
         self.extern_generic_impl_params
             .insert(name, params.to_vec());
@@ -307,32 +246,29 @@ impl<'a> Ctx<'a> {
     /// declaration does not name the interface.
     pub(crate) fn impl_refusal(&self, concrete: TypeId, iface_id: u32) -> String {
         let tname = self.type_name(concrete).to_string();
-        let iname = self.iface_base_name(iface_id);
+        let iname = self.iface_display(iface_id);
         if matches!(self.types.kind(concrete), TyKind::IfaceObj { .. }) {
             return format!(
                 "an interface-typed value does not implement `{iname}` — pass a concrete value"
             );
         }
-        let name = self.types.type_at(concrete).name;
-        let text = self.interner.name(name).to_string();
-        let head = text.split('<').next().unwrap_or(&text);
-        if let Some(hid) = self.interner.lookup(head) {
-            if self.find_data(hid).is_some() {
-                return format!(
-                    "`{tname}` does not implement `{iname}` — add `impl {iname}` to `{tname}`'s head"
-                );
-            }
-            if self.extern_generics.contains_key(&hid) || self.extern_origins.contains_key(&hid) {
-                let owner = self
-                    .decl_owner
-                    .get(&hid)
-                    .cloned()
-                    .or_else(|| self.extern_origins.get(&hid).cloned())
-                    .unwrap_or_else(|| "unknown".to_string());
-                return format!(
-                    "`{tname}` does not implement `{iname}` — its declaring package (`{owner}`) does not name `{iname}` on the type's head"
-                );
-            }
+        let head_id = self.types.type_at(concrete).name.id;
+        if self.find_data(head_id).is_some() {
+            return format!(
+                "`{tname}` does not implement `{iname}` — add `impl {iname}` to `{tname}`'s head"
+            );
+        }
+        if self.extern_generics.contains_key(&head_id) || self.extern_origins.contains_key(&head_id)
+        {
+            let owner = self
+                .decl_owner
+                .get(&head_id)
+                .cloned()
+                .or_else(|| self.extern_origins.get(&head_id).cloned())
+                .unwrap_or_else(|| "unknown".to_string());
+            return format!(
+                "`{tname}` does not implement `{iname}` — its declaring package (`{owner}`) does not name `{iname}` on the type's head"
+            );
         }
         if let Some((dname, _)) = self.inst_data.get(&concrete).cloned() {
             if self.find_data(dname).is_none() {
@@ -349,13 +285,10 @@ impl<'a> Ctx<'a> {
         if self.extern_type_impls.contains_key(&concrete)
             || self.extern_types.values().any(|&t| t == concrete)
         {
-            let name = self.types.type_at(concrete).name;
-            let text = self.interner.name(name).to_string();
-            let head = text.split('<').next().unwrap_or(&text);
             let owner = self
-                .interner
-                .lookup(head)
-                .and_then(|hid| self.extern_origins.get(&hid).cloned())
+                .extern_origins
+                .get(&head_id)
+                .cloned()
                 .unwrap_or_else(|| "unknown".to_string());
             return format!(
                 "`{tname}` does not implement `{iname}` — its declaring package (`{owner}`) does not name `{iname}` on the type's head"
@@ -394,83 +327,6 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    /// What this unit can SEE of `concrete`'s member surface: the
-    /// declaring decl or a used struct's rows (`Visible`), a type this
-    /// unit carries as a bare row with no surface at all (`Carried` —
-    /// a requester's seed-block row in an owner-anchored mirror body).
-    pub(crate) fn member_surface(&self, concrete: TypeId) -> SurfaceKind {
-        if let Some((dname, _)) = self.inst_data.get(&concrete).cloned() {
-            if self.find_data(dname).is_some() || self.extern_generics.contains_key(&dname) {
-                return SurfaceKind::Visible;
-            }
-        }
-        if self.datas.iter().any(|(_, d)| d.ty == concrete)
-            || self.enums.iter().any(|(_, e)| e.ty == concrete)
-        {
-            return SurfaceKind::Visible;
-        }
-        if self.extern_inherents.iter().any(|ih| ih.target == concrete) {
-            return SurfaceKind::Visible;
-        }
-        if self
-            .extern_generics
-            .iter()
-            .any(|(_, g)| g.template == concrete)
-        {
-            return SurfaceKind::Visible;
-        }
-        // a used type is a visible declaration even when its inherent
-        // surface is empty (a methodless struct with `impl Mark` must not
-        // read as a requester-carried row)
-        if self.extern_types.values().any(|&t| t == concrete) {
-            return SurfaceKind::Visible;
-        }
-        // a head-local instantiation whose LOCAL mint carries the members:
-        // the local decl's own methods answer (the inst_data entry may sit
-        // on the locally minted twin of this carried row)
-        {
-            let name = self.types.type_at(concrete).name;
-            let text = self.interner.name(name);
-            if let Some((head, args_text)) = text.split_once('<') {
-                if let Some(hid) = self.interner.lookup(head) {
-                    if let Some(d) = self.find_data(hid) {
-                        if !d.generics.is_empty() && args_text.ends_with('>') {
-                            return SurfaceKind::Visible;
-                        }
-                    }
-                }
-            }
-        }
-        // an interface OBJECT row is never Carried: the box is not a
-        // requester's seed row, it is this unit's own spelling of an
-        // interface-typed value, and an interface object declares no
-        // impls of its own. The origin-aware widening re-binds through
-        // the value's carried origin where a declaration exists.
-        if matches!(self.types.kind(concrete), TyKind::IfaceObj { .. }) {
-            return SurfaceKind::Own;
-        }
-        // no surface here. The HEAD law decides: a row whose head names
-        // a type this unit declares is the unit's OWN instantiation —
-        // the real body compiles here (owner-anchored;
-        // `ensure_local_inst_row` registers the row on the call path).
-        // A foreign-headed row (a requester's type in an owner-anchored
-        // mirror body) is CARRIED — its member set was proved at the
-        // requester's own boundary.
-        let name = self.types.type_at(concrete).name;
-        let text = self.interner.name(name);
-        let head = text.split('<').next().unwrap_or(text);
-        if let Some(hid) = self.interner.lookup(head) {
-            if self.find_data(hid).is_some()
-                || self.find_enum(hid).is_some()
-                || sym::primitive_ty(hid).is_some()
-                || hid == sym::MAP
-            {
-                return SurfaceKind::Own;
-            }
-        }
-        SurfaceKind::Carried
-    }
-
     /// The concrete type's own inherent member named `name` — the
     /// declaring decl's methods (a generic instantiation reads its
     /// struct's decl under the instantiation substitution) or a used
@@ -484,7 +340,7 @@ impl<'a> Ctx<'a> {
         let inst = self.inst_data.get(&concrete).cloned();
         if let Some((dname, cargs)) = &inst {
             if let Some(d) = self.find_data(*dname) {
-                if let Some((_, node)) = d.methods.iter().find(|(n, _)| *n == name) {
+                if let Some((_, node)) = d.methods.iter().find(|(n, _)| n.id == name) {
                     let env = d
                         .generics
                         .iter()
@@ -494,7 +350,7 @@ impl<'a> Ctx<'a> {
                     return Some(MemberSrc::Local {
                         node: *node,
                         env,
-                        data: *dname,
+                        data: d.name.clone(),
                     });
                 }
                 return None;
@@ -502,22 +358,20 @@ impl<'a> Ctx<'a> {
             // a used generic struct: the surface rows carry the
             // placeholder-spelled signatures
             if let Some(g) = self.extern_generics.get(dname) {
+                let data = self.types.type_at(g.template).name.clone();
                 if let Some(ih) = self
                     .extern_inherents
                     .iter()
                     .find(|ih| ih.target == g.template)
                 {
-                    if ih.methods.iter().any(|m| m.name == name) {
+                    if ih.methods.iter().any(|m| m.name.id == name) {
                         let subst = g
                             .params
                             .iter()
                             .cloned()
                             .zip(cargs.iter().cloned())
                             .collect();
-                        return Some(MemberSrc::Extern {
-                            subst,
-                            data: *dname,
-                        });
+                        return Some(MemberSrc::Extern { subst, data });
                     }
                 }
                 return None;
@@ -526,28 +380,30 @@ impl<'a> Ctx<'a> {
             // base name still names the exported template
             if let Some(&tmpl) = self.extern_generic_templates.get(dname) {
                 if let Some(ih) = self.extern_inherents.iter().find(|ih| ih.target == tmpl) {
-                    if ih.methods.iter().any(|m| m.name == name) {
+                    let data = self
+                        .types
+                        .try_type_at(tmpl)
+                        .map(|r| r.name.clone())
+                        .unwrap_or_else(|| rut_ir::Name::new(*dname, ""));
+                    if ih.methods.iter().any(|m| m.name.id == name) {
                         let params = self
                             .extern_generic_impl_params
                             .get(dname)
                             .cloned()
                             .unwrap_or_default();
                         let subst = params.iter().cloned().zip(cargs.iter().cloned()).collect();
-                        return Some(MemberSrc::Extern {
-                            subst,
-                            data: *dname,
-                        });
+                        return Some(MemberSrc::Extern { subst, data });
                     }
                 }
                 return None;
             }
         }
-        if let Some((dname, d)) = self.datas.iter().find(|(_, d)| d.ty == concrete).cloned() {
-            if let Some((_, node)) = d.methods.iter().find(|(n, _)| *n == name) {
+        if let Some((_, d)) = self.datas.iter().find(|(_, d)| d.ty == concrete).cloned() {
+            if let Some((_, node)) = d.methods.iter().find(|(n, _)| n.id == name) {
                 return Some(MemberSrc::Local {
                     node: *node,
                     env: vec![],
-                    data: dname,
+                    data: d.name.clone(),
                 });
             }
             return None;
@@ -560,8 +416,8 @@ impl<'a> Ctx<'a> {
             .iter()
             .find(|ih| ih.target == concrete)
         {
-            if ih.methods.iter().any(|m| m.name == name) {
-                let data = self.types.type_at(ih.target).name;
+            if ih.methods.iter().any(|m| m.name.id == name) {
+                let data = self.types.type_at(ih.target).name.clone();
                 return Some(MemberSrc::Extern {
                     subst: vec![],
                     data,
@@ -595,8 +451,8 @@ impl<'a> Ctx<'a> {
         // exporter's own base), whose id differs from this unit's
         // registered descriptor for the same interface
         let self_obj = |t: TypeId| -> bool {
-            matches!(self.types.kind(t), TyKind::IfaceObj { iface_id: tid }
-                if *tid == iface_id || self.iface_base_name(*tid) == self.iface_base_name(iface_id))
+            matches!(self.types.kind(t), TyKind::IfaceObj { iface_id: tid, .. }
+                if *tid == iface_id || self.iface_base(*tid) == self.iface_base(iface_id))
         };
         if self_obj(a) {
             return b == self_ty || self_obj(b);
@@ -641,23 +497,45 @@ impl<'a> Ctx<'a> {
 
     /// Is `concrete` a REQUESTER-CARRIED row (no member surface here)?
     pub(crate) fn type_is_carried(&self, concrete: TypeId) -> bool {
-        self.member_surface(concrete) == SurfaceKind::Carried
+        if let Some((dname, _)) = self.inst_data.get(&concrete) {
+            if self.find_data(*dname).is_some() || self.extern_generics.contains_key(dname) {
+                return false;
+            }
+        }
+        if self.datas.iter().any(|(_, d)| d.ty == concrete)
+            || self.enums.iter().any(|(_, e)| e.ty == concrete)
+        {
+            return false;
+        }
+        if self.extern_inherents.iter().any(|ih| ih.target == concrete) {
+            return false;
+        }
+        if self
+            .extern_generics
+            .iter()
+            .any(|(_, g)| g.template == concrete)
+        {
+            return false;
+        }
+        if self.extern_types.values().any(|&t| t == concrete) {
+            return false;
+        }
+        if matches!(self.types.kind(concrete), TyKind::IfaceObj { .. }) {
+            return false;
+        }
+        let head_id = self.types.type_at(concrete).name.id;
+        !(self.find_data(head_id).is_some()
+            || self.find_enum(head_id).is_some()
+            || sym::primitive_ty(head_id).is_some()
+            || head_id == sym::MAP)
     }
 
     /// The carried type's HOME unit spec (the mirror ledger's owner
-    /// anchor): recorded per carried row name at the seed attach.
+    /// anchor): recorded per carried row canonical key at the seed attach.
     pub(crate) fn carried_home(&self, concrete: TypeId) -> Option<String> {
-        let name = self.types.type_at(concrete).name;
-        self.carried_names.get(self.interner.name(name)).cloned()
-    }
-
-    /// The interface row's BASE name text: the row itself for a
-    /// declaration, the spelled instantiation's head (`Readable<#T>` →
-    /// `Readable`) for a per-argument-list descriptor row.
-    pub fn iface_base_name(&self, iface_id: u32) -> String {
-        let row = self.iface_by_id(iface_id);
-        let text = self.interner.name(row.name);
-        text.split('<').next().unwrap_or(text).to_string()
+        self.carried_names
+            .get(&canon(&self.types, concrete))
+            .cloned()
     }
 
     // ---- inline generic bounds (admission-only) ----
@@ -667,7 +545,7 @@ impl<'a> Ctx<'a> {
     pub(crate) fn resolve_bound_members(
         &mut self,
         node: TyRef,
-        subst: &[(IdentId, TypeId)],
+        subst: &[(rut_ir::Name, TypeId)],
     ) -> Vec<BoundMember> {
         self.resolve_bound_members_in(node, subst, false)
     }
@@ -704,7 +582,7 @@ impl<'a> Ctx<'a> {
     fn resolve_bound_members_in(
         &mut self,
         node: TyRef,
-        subst: &[(IdentId, TypeId)],
+        subst: &[(rut_ir::Name, TypeId)],
         in_union: bool,
     ) -> Vec<BoundMember> {
         let alias_head = match node {
@@ -729,7 +607,7 @@ impl<'a> Ctx<'a> {
             TyRef::Path(_) if alias_head.is_some_and(|n| self.find_alias(n).is_some()) => {
                 let name = alias_head.expect("checked");
                 self.validate_alias(name);
-                let idx = self.aliases.iter().position(|a| a.name == name).unwrap();
+                let idx = self.aliases.iter().position(|a| a.name.id == name).unwrap();
                 match self.aliases[idx].resolved {
                     Some(AliasTarget::Union) => {
                         let target = self.aliases[idx].target;
@@ -750,7 +628,7 @@ impl<'a> Ctx<'a> {
     fn one_bound_member(
         &mut self,
         node: TyRef,
-        subst: &[(IdentId, TypeId)],
+        subst: &[(rut_ir::Name, TypeId)],
         _in_union: bool,
     ) -> Vec<BoundMember> {
         let t = self.resolve_type(node, subst);
@@ -759,7 +637,7 @@ impl<'a> Ctx<'a> {
 
     fn bound_member_of(&self, t: TypeId) -> BoundMember {
         match self.types.kind(t) {
-            TyKind::IfaceObj { iface_id } => BoundMember::Trait(*iface_id),
+            TyKind::IfaceObj { iface_id, .. } => BoundMember::Trait(*iface_id),
             _ => BoundMember::Concrete(t),
         }
     }
@@ -805,14 +683,14 @@ impl<'a> Ctx<'a> {
                 let inherent = match self.inst_data.get(&ty).cloned() {
                     Some((dname, _)) => self
                         .find_data(dname)
-                        .is_some_and(|d| d.methods.iter().any(|(n, _)| *n == name)),
+                        .is_some_and(|d| d.methods.iter().any(|(n, _)| n.id == name)),
                     None => self
                         .datas
                         .iter()
                         .find(|(_, d)| {
                             matches!(self.types.kind(d.ty), TyKind::Struct { .. }) && d.ty == ty
                         })
-                        .is_some_and(|(_, d)| d.methods.iter().any(|(n, _)| *n == name)),
+                        .is_some_and(|(_, d)| d.methods.iter().any(|(n, _)| n.id == name)),
                 };
                 inherent || self.has_extern_method(ty, name)
             }
@@ -828,15 +706,15 @@ impl<'a> Ctx<'a> {
     /// Admission-only: no IR, no dispatch change.
     pub(crate) fn admit_bounds(
         &mut self,
-        bounds: &[(IdentId, TyRef)],
-        subst: &[(IdentId, TypeId)],
+        bounds: &[(rut_ir::Name, TyRef)],
+        subst: &[(rut_ir::Name, TypeId)],
         sp: Span,
     ) {
         if bounds.is_empty() {
             return;
         }
         for (g, bnode) in bounds {
-            let Some(&concrete) = subst.iter().find(|(n, _)| n == g).map(|(_, t)| t) else {
+            let Some(&concrete) = subst.iter().find(|(n, _)| n.id == g.id).map(|(_, t)| t) else {
                 continue; // the generic was never substituted — earlier errors
             };
             // the TEMPLATE law: a `#<param>` placeholder instantiation
@@ -872,14 +750,14 @@ impl<'a> Ctx<'a> {
                 // unions keep the bound-matching wording
                 let msg = match members.as_slice() {
                     [BoundMember::Trait(tid)] => {
-                        let tname = self.iface_base_name(*tid);
+                        let tname = self.iface_display(*tid);
                         let ty = self.type_name(concrete).to_string();
                         format!("`{ty}` does not implement `{tname}`")
                     }
                     _ => format!(
                         "`{}` does not satisfy `{}` requires `{}` — no matching type in the bound",
                         self.type_name(concrete),
-                        self.name(*g),
+                        g.text,
                         bound_ty_str(self, *bnode),
                     ),
                 };

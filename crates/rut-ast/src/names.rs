@@ -270,7 +270,9 @@ fn ty_names(ast: &crate::Ast, t: TyRef, out: &mut Vec<(Span, IdentId)>) {
             for p in &d.params {
                 ty_names(ast, *p, out);
             }
-            ty_names(ast, d.ret, out);
+            if let Some(r) = d.ret {
+                ty_names(ast, r, out);
+            }
         }
         TyRef::Opt(h) => ty_names(ast, h.get(ast).inner, out),
         TyRef::Array(h) => ty_names(ast, h.get(ast).elem, out),

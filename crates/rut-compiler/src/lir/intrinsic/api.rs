@@ -3,15 +3,16 @@
 //! declaration is the surface; this table never re-declares a signature
 //! — it lowers a call site from the item's linkage flag.
 //!
-//! Entries are keyed by the type's well-known name (`StackTrace`,
-//! `Weak`, `Future`, `DisposalContext`) plus the member
-//! name, or by the free fn's name. `Future` and `DisposalContext` have
+//! Entries are keyed by the type's well-known id (`StackTrace`,
+//! `Weak`, `Future`, `DisposalContext`) plus the member id, or by the
+//! free fn's id — ids compare, labels only speak. `Future` and `DisposalContext` have
 //! no members (the weave and the VM mint them), so they carry no rows.
 //!
 //! The host-row names here are the VM's internal row names, spelled
 //! under [`sym::ENGINE_PKG`] (the engine is their only registrant).
 
 use crate::lir::*;
+use rut_ir::sym::{self, IdentId};
 
 /// How one intrinsic item lowers at the call site.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,8 +36,8 @@ enum Shape {
 /// crate-internal module (the test facade re-exports it — the only
 /// public path); `host`/`shape` stay the lowering's own vocabulary.
 pub struct Entry {
-    pub owner: Option<&'static str>,
-    pub name: &'static str,
+    pub owner: Option<IdentId>,
+    pub name: IdentId,
     /// the host registration row's bare suffix (`trace_len`); empty
     /// for a free fn.
     host: &'static str,
@@ -46,76 +47,76 @@ pub struct Entry {
 pub const ENTRIES: &[Entry] = &[
     // ---- StackTrace ----
     Entry {
-        owner: Some("StackTrace"),
-        name: "capture",
+        owner: Some(sym::STACK_TRACE),
+        name: sym::CAPTURE,
         host: "capture_stacktrace",
         shape: Shape::Mint,
     },
     Entry {
-        owner: Some("StackTrace"),
-        name: "len",
+        owner: Some(sym::STACK_TRACE),
+        name: sym::LEN,
         host: "trace_len",
         shape: Shape::SlotHost,
     },
     Entry {
-        owner: Some("StackTrace"),
-        name: "name",
+        owner: Some(sym::STACK_TRACE),
+        name: sym::NAME,
         host: "trace_name",
         shape: Shape::SlotHost,
     },
     Entry {
-        owner: Some("StackTrace"),
-        name: "line",
+        owner: Some(sym::STACK_TRACE),
+        name: sym::LINE,
         host: "trace_line",
         shape: Shape::SlotHost,
     },
     Entry {
-        owner: Some("StackTrace"),
-        name: "col",
+        owner: Some(sym::STACK_TRACE),
+        name: sym::COL,
         host: "trace_col",
         shape: Shape::SlotHost,
     },
     Entry {
-        owner: Some("StackTrace"),
-        name: "render",
+        owner: Some(sym::STACK_TRACE),
+        name: sym::RENDER,
         host: "trace_render",
         shape: Shape::SlotHost,
     },
     // ---- Weak ----
     Entry {
-        owner: Some("Weak"),
-        name: "new",
+        owner: Some(sym::WEAK),
+        name: sym::NEW,
         host: "weak_new",
         shape: Shape::MintFromArg,
     },
     Entry {
-        owner: Some("Weak"),
-        name: "upgrade",
+        owner: Some(sym::WEAK),
+        name: sym::UPGRADE,
         host: "weak_upgrade",
         shape: Shape::SlotDowncast,
     },
     // ---- the free codec family ----
     Entry {
         owner: None,
-        name: "panic",
+        name: sym::PANIC,
         host: "",
         shape: Shape::Free,
     },
     Entry {
         owner: None,
-        name: "encode_utf8",
+        name: sym::ENCODE_UTF8,
         host: "",
         shape: Shape::Free,
     },
     Entry {
         owner: None,
-        name: "decode_utf8",
+        name: sym::DECODE_UTF8,
         host: "",
         shape: Shape::Free,
     },
     Entry {
         owner: None,
-        name: "decode_utf8_lossy",
+        name: sym::DECODE_UTF8_LOSSY,
         host: "",
         shape: Shape::Free,
     },
@@ -123,7 +124,7 @@ pub const ENTRIES: &[Entry] = &[
 
 /// The table's row for `(owner, name)` — `owner` is the well-known type
 /// name (`None` for a free fn).
-pub fn entry(owner: Option<&str>, name: &str) -> Option<&'static Entry> {
+pub fn entry(owner: Option<IdentId>, name: IdentId) -> Option<&'static Entry> {
     ENTRIES.iter().find(|e| e.owner == owner && e.name == name)
 }
 
@@ -132,10 +133,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// scope and answer its fn id. The `(params, ret)` ride
     /// `Ctx::native_thunks`, which `compile_host_thunk` reads.
     fn intrinsic_host_row(&mut self, host: &str, params: Vec<TypeId>, ret: TypeId) -> u32 {
-        let name = self.ctx.intern(&format!("{}::{host}", sym::ENGINE_PKG));
-        self.ctx.native_thunks.insert(name, (params, ret));
+        let full: Box<str> = format!("{}::{host}", sym::ENGINE_PKG).into();
+        let name = self.ctx.intern(&full);
+        self.ctx.native_thunks.insert(full.clone(), (params, ret));
         self.ctx.ensure_inst(Inst {
-            key: FnKey::HostThunk(name),
+            key: FnKey::HostThunk(rut_ir::Name::new(name, full.clone())),
             subst: vec![],
             iface_origins: vec![],
         })
@@ -212,9 +214,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         ret_ty: TypeId,
         sp: Span,
     ) -> Option<TcResult<TypeId>> {
-        let owner_text = self.ctx.name(owner).to_string();
-        let name_text = self.ctx.name(name).to_string();
-        let e = entry(Some(&owner_text), &name_text)?;
+        let e = entry(Some(owner), name)?;
         Some(self.run_intrinsic_entry(e, recv, aregs, ptys, ret_ty, sp))
     }
 
@@ -353,8 +353,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         args: &[ExprRef],
         sp: Span,
     ) -> Option<TcResult<TypeId>> {
-        let name_text = self.ctx.name(name).to_string();
-        if let Some(e) = entry(None, &name_text) {
+        let name_text = self.ctx.fn_text(name);
+        if let Some(e) = entry(None, name) {
             return Some(self.run_intrinsic_free(e, args, sp));
         }
         let sig = self.local_intrinsic_sig(name)?;
@@ -365,12 +365,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// engine's own source calls its rows directly (e.g. `builtin`'s
     /// `reflect.rut` doors); the declaration's linkage is the lane key.
     fn local_intrinsic_sig(&mut self, name: IdentId) -> Option<(Vec<TypeId>, TypeId)> {
-        let (_, fnode) = self
+        let fnode = self
             .ctx
             .fn_nodes
             .iter()
-            .find(|(n, _)| *n == name)
-            .copied()?;
+            .find(|(n, _)| n.id == name)
+            .map(|(_, n)| *n)?;
         let fd = fnode.get(self.ctx.ast).clone();
         if fd.linkage() != rut_ast::Linkage::Intrinsic || !fd.generics.is_empty() {
             return None;
@@ -437,7 +437,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         sp: Span,
     ) -> TcResult<TypeId> {
         match e.name {
-            "panic" => {
+            id if id == sym::PANIC => {
                 if args.len() != 1 {
                     self.ctx.err(sp, "panic(msg) takes a message");
                     return Err(());
@@ -449,7 +449,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 self.emit(Op::Panic { msg: self.last_reg }, sp.lo);
                 Ok(TY_NIL)
             }
-            "encode_utf8" => {
+            id if id == sym::ENCODE_UTF8 => {
                 // `encode_utf8(s) -> bytes`: the UTF-8 octets. The
                 // lowering is the EXISTING inline two-pass walker.
                 if args.len() != 1 {
@@ -472,7 +472,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 self.last_reg = dst;
                 Ok(TY_BYTES)
             }
-            "decode_utf8" => {
+            id if id == sym::DECODE_UTF8 => {
                 // `decode_utf8(b) -> (?str, ?str)`: the STRICT decode —
                 // `(str, nil)` on success, `(nil, "invalid UTF-8 at
                 // octet {i}")` on failure, exactly one leg non-nil.
@@ -499,7 +499,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 self.last_reg = dst;
                 Ok(tty)
             }
-            "decode_utf8_lossy" => {
+            id if id == sym::DECODE_UTF8_LOSSY => {
                 // `decode_utf8_lossy(b) -> str`: the lossy decode —
                 // invalid octets yield U+FFFD.
                 if args.len() != 1 {
@@ -535,8 +535,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 Ok(TY_STR)
             }
             _ => {
-                self.ctx
-                    .err(sp, format!("`{}` has no intrinsic lowering", e.name));
+                self.ctx.err(
+                    sp,
+                    format!("`{}` has no intrinsic lowering", self.ctx.fn_text(e.name)),
+                );
                 Err(())
             }
         }

@@ -513,7 +513,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 },
                 sp_lo,
             );
-            self.bind_local(n.ident, reg, fty, is_const, Vec::new(), sp_lo);
+            self.bind_local(self.ctx.ir_name(*n), reg, fty, is_const, Vec::new(), sp_lo);
             // a fresh binding from a tuple field carries no union
             // provenance
             self.union_syms.remove(&n.ident);
@@ -600,6 +600,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     init,
                     ..
                 } = h.get(self.ctx.ast).clone();
+                let name_sp = name;
                 let name = name.ident;
                 let ty_node = ty; // the annotation node (shadowed below)
                 let expected = ty.map(|t| self.resolve_type_now(t));
@@ -610,7 +611,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             sp,
                             format!(
                                 "let `{}` is `{}` but the initializer is `{}`",
-                                self.ctx.name(name),
+                                self.ctx.spelling(name_sp),
                                 self.ctx.type_name(e),
                                 self.ctx.type_name(t)
                             ),
@@ -648,7 +649,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         // the sharing law: the binding takes the
                         // initializer's cell handle — a share, never a copy
                         let reg = self.last_reg;
-                        self.bind_local(name, reg, ty, is_const, origins, sp.lo);
+                        self.bind_local(
+                            self.ctx.ir_name(name_sp),
+                            reg,
+                            ty,
+                            is_const,
+                            origins,
+                            sp.lo,
+                        );
                         // union provenance (native-fastpath
                         // phase 1): an annotation spelling a union-bounded
                         // generic carries it; a copy takes its
@@ -812,11 +820,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     body,
                     ..
                 } = h.get(self.ctx.ast).clone();
-                let var = var.ident;
+                let var_sp = var;
                 // loops never terminate (see `While`)
                 let saved = self.terminated;
                 self.terminated = false;
-                let r = self.compile_for_of(var, is_const, destructure, iter, body, sp);
+                let r = self.compile_for_of(var_sp, is_const, destructure, iter, body, sp);
                 self.terminated = saved;
                 r
             }
@@ -829,7 +837,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     body,
                     ..
                 } = h.get(self.ctx.ast).clone();
-                let var = var.ident;
+                let var_sp = var;
                 // loops never terminate (see `While`)
                 let saved = self.terminated;
                 self.terminated = false;
@@ -839,7 +847,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // update/body assignment to the var is an error
                 let t = self.compile_expr(init, None)?;
                 let reg = self.last_reg;
-                self.bind_local(var, reg, t, false, Vec::new(), sp.lo);
+                self.bind_local(self.ctx.ir_name(var_sp), reg, t, false, Vec::new(), sp.lo);
                 let l_head = self.new_label();
                 let l_body = self.new_label();
                 let l_end = self.new_label();
@@ -1186,13 +1194,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
     pub(crate) fn compile_for_of(
         &mut self,
-        var: IdentId,
+        var: rut_ast::Name,
         is_const: bool,
         destructure: Option<Vec<rut_ast::Name>>,
         iter: ExprRef,
         body: Handle<BlockNode>,
         sp: rut_ast::lexer::span::Span,
     ) -> TcResult<()> {
+        let var_sp = var;
+        let var = var.ident;
         let mut it = self.compile_expr(iter, None)?;
         let mut iter_reg = self.last_reg;
         // the law: the sequence never peels — `for (x of opt)` on a
@@ -1274,17 +1284,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let mut var_cell: Option<TypeId> = None;
         let mut cell_reg = NOREG;
         if destructure.is_none() && self.captured.contains(&var) {
-            let cname = self.ctx.intern(&format!(
-                "#cell@{}@{}",
-                self.ctx.name(var),
-                self.cell_counter
-            ));
+            let cname = rut_ir::Name::new(
+                rut_ir::sym::CELL,
+                format!("#cell@{}@{}", self.ctx.spelling(var_sp), self.cell_counter),
+            );
             self.cell_counter += 1;
-            let cty = self.ctx.types.intern(RutType {
+            let cty = self.ctx.types.push(RutType {
                 name: cname,
+                inst: None,
                 kind: TyKind::Struct {
                     fields: vec![FieldInfo {
-                        name: var,
+                        name: self.ctx.ir_name(var_sp),
                         ty: elem_ty,
                         vis: FieldVis::Pub,
                         is_const: false,
@@ -1364,7 +1374,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             sp.lo,
                         );
                         self.locals.push(Local {
-                            name: var,
+                            name: self.ctx.ir_name(var_sp),
                             reg: cell_reg,
                             ty: elem_ty,
                             is_const,
@@ -1375,7 +1385,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     }
                     None => {
                         self.locals.push(Local {
-                            name: var,
+                            name: self.ctx.ir_name(var_sp),
                             reg: var_reg,
                             ty: elem_ty,
                             is_const,
@@ -1584,29 +1594,44 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         arms: &[Handle<WhenArmNode>],
         sp: rut_ast::lexer::span::Span,
     ) -> TcResult<()> {
+        #[derive(PartialEq)]
+        enum PatKey {
+            Else,
+            Lit(String),
+            Path(Vec<rut_ast::Name>),
+            Wild,
+        }
         let mut has_else = false;
-        let mut seen: Vec<String> = Vec::new();
+        let mut seen: Vec<PatKey> = Vec::new();
         for a in arms {
             for p in a.get(self.ctx.ast).pats.clone() {
                 let key = match p {
                     PatRef::Else(_) => {
                         has_else = true;
-                        "else".to_string()
+                        PatKey::Else
                     }
-                    PatRef::Lit(lh) => format!("{:?}", lh.get(self.ctx.ast).expr),
-                    PatRef::Path(ph) => ph
-                        .get(self.ctx.ast)
-                        .segs
-                        .iter()
-                        .map(|s| self.ctx.name(s.name.ident).to_string())
-                        .collect::<Vec<_>>()
-                        .join("::"),
-                    PatRef::Wild(_) => "_".to_string(),
+                    PatRef::Lit(lh) => PatKey::Lit(format!("{:?}", lh.get(self.ctx.ast).expr)),
+                    PatRef::Path(ph) => {
+                        PatKey::Path(ph.get(self.ctx.ast).segs.iter().map(|s| s.name).collect())
+                    }
+                    PatRef::Wild(_) => PatKey::Wild,
                     PatRef::Error(_) => continue,
                 };
-                if seen.contains(&key) && key != "else" {
-                    self.ctx
-                        .err(p.span(self.ctx.ast), format!("duplicate pattern `{key}`"));
+                if seen.contains(&key) && !matches!(key, PatKey::Else) {
+                    let key_text = match &key {
+                        PatKey::Else => "else".to_string(),
+                        PatKey::Lit(s) => s.clone(),
+                        PatKey::Path(ids) => ids
+                            .iter()
+                            .map(|id| self.ctx.spelling(*id))
+                            .collect::<Vec<_>>()
+                            .join("::"),
+                        PatKey::Wild => "_".to_string(),
+                    };
+                    self.ctx.err(
+                        p.span(self.ctx.ast),
+                        format!("duplicate pattern `{key_text}`"),
+                    );
                 }
                 seen.push(key);
             }
@@ -1620,11 +1645,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             if let TyKind::Enum { members } = self.ctx.types.kind(scrut_ty).clone() {
                 for (m, _v) in &members {
-                    let mtext = self.ctx.name(*m);
                     if !seen
                         .iter()
-                        .any(|s| s.ends_with(&format!("::{mtext}")) || s == mtext)
+                        .any(|k| matches!(k, PatKey::Path(ids) if ids.last().is_some_and(|n| n.ident == m.id)))
                     {
+                        let mtext = m.text.as_ref();
                         self.ctx.err(
                             sp,
                             format!(
@@ -1645,8 +1670,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 return Err(());
             } else {
                 // bool: covered iff true and false appear
-                if !(seen.contains(&"Bool(true)".to_string())
-                    && seen.contains(&"Bool(false)".to_string()))
+                if !seen
+                    .iter()
+                    .any(|k| matches!(k, PatKey::Lit(s) if s == "Bool(true)"))
+                    || !seen
+                        .iter()
+                        .any(|k| matches!(k, PatKey::Lit(s) if s == "Bool(false)"))
                 {
                     self.ctx
                         .err(sp, "`when` over `bool` must cover `true` and `false`");
@@ -1715,8 +1744,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let segs = &ph.get(self.ctx.ast).segs;
                 // enum member
                 if segs.len() == 2 {
-                    let ename = segs[0].name.ident;
-                    let mname = segs[1].name.ident;
+                    let ename_sp = segs[0].name;
+                    let mname_sp = segs[1].name;
+                    let ename = ename_sp.ident;
+                    let mname = mname_sp.ident;
                     // a LOCAL enum's decl or a USED enum's binding — the
                     // same members the member-path expression reads; the
                     // local half resolves in the CURRENT module (phase 3),
@@ -1726,7 +1757,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         self.ctx.enum_here(ename)
                     {
                         let members: Vec<(IdentId, i64)> = match self.ctx.types.kind(e.ty) {
-                            TyKind::Enum { members } => members.clone(),
+                            TyKind::Enum { members } => {
+                                members.iter().map(|(m, v)| (m.id, *v)).collect()
+                            }
                             _ => vec![],
                         };
                         Some((e.ty, members))
@@ -1740,14 +1773,21 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                         format!(
                                             "`{}::{}` — {}",
                                             target,
-                                            self.ctx.name(ename),
-                                            self.ctx.vis_hint(ename, &from, &target, e.vis)
+                                            self.ctx.spelling(ename_sp),
+                                            self.ctx.vis_hint(
+                                                self.ctx.spelling(ename_sp),
+                                                &from,
+                                                &target,
+                                                e.vis
+                                            )
                                         ),
                                     );
                                     return Err(());
                                 }
                                 let members: Vec<(IdentId, i64)> = match self.ctx.types.kind(e.ty) {
-                                    TyKind::Enum { members } => members.clone(),
+                                    TyKind::Enum { members } => {
+                                        members.iter().map(|(m, v)| (m.id, *v)).collect()
+                                    }
                                     _ => vec![],
                                 };
                                 Some((e.ty, members))
@@ -1789,8 +1829,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                         sp,
                                         format!(
                                             "`{}` is not a member of {}",
-                                            self.ctx.name(mname),
-                                            self.ctx.name(ename)
+                                            self.ctx.spelling(mname_sp),
+                                            self.ctx.spelling(ename_sp)
                                         ),
                                     );
                                 }
@@ -1800,7 +1840,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 sp,
                                 format!(
                                     "`when` pattern `{}` does not match the scrutinee type `{}`",
-                                    self.ctx.name(ename),
+                                    self.ctx.spelling(ename_sp),
                                     self.ctx.type_name(scrut_ty)
                                 ),
                             );
@@ -1811,7 +1851,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     // bare member of the scrutinee's own enum
                     if let TyKind::Enum { members } = self.ctx.types.kind(scrut_ty).clone() {
                         let mname = segs[0].name.ident;
-                        if let Some(i) = members.iter().position(|(m, _)| *m == mname) {
+                        if let Some(i) = members.iter().position(|(m, _)| m.id == mname) {
                             let mreg = self.new_reg(scrut_ty);
                             self.emit(
                                 Op::EnumNew {

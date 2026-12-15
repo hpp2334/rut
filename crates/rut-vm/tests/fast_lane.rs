@@ -18,10 +18,8 @@ fn vm_with_pair(param: TypeId, hosts: HostRegistry) -> Vm {
         types: TypeTable::boot(),
         ..Program::default()
     };
-    let host_f = prog.interner.intern("t::f");
-    let host_g = prog.interner.intern("t::g");
     let main = FuncCode {
-        name: prog.interner.intern("main"),
+        name: "main".into(),
         params: Vec::new(),
         ret: TY_NIL,
         n_captures: 0,
@@ -31,12 +29,12 @@ fn vm_with_pair(param: TypeId, hosts: HostRegistry) -> Vm {
         code: vec![rut_ir::ops::Op::Ret { val: None }],
         spans: Vec::new(),
         pos: Vec::new(),
-        host_id: None,
+        host: None,
     };
     prog.funcs.push(main);
-    for (name, host) in [("f", host_f), ("g", host_g)] {
+    for name in ["t::f", "t::g"] {
         prog.funcs.push(FuncCode {
-            name: prog.interner.intern(name),
+            name: name.into(),
             params: vec![param],
             ret: TY_I64,
             n_captures: 0,
@@ -46,7 +44,7 @@ fn vm_with_pair(param: TypeId, hosts: HostRegistry) -> Vm {
             code: Vec::new(),
             spans: Vec::new(),
             pos: Vec::new(),
-            host_id: Some(host),
+            host: Some(name.into()),
         });
     }
     boot(prog, hosts)

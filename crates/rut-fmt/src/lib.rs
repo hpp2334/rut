@@ -32,6 +32,7 @@ pub use comments::CommentRun;
 pub use style::Style;
 
 use rut_ast::lexer::diag::Diag;
+use rut_ast::Interner;
 
 /// Format one rut source.
 ///
@@ -45,7 +46,7 @@ use rut_ast::lexer::diag::Diag;
 /// recovering parse collects every diag, not just the first). The
 /// caller renders them (`rut fmt` labels the group with the real path).
 pub fn format(src: &str, style: &Style) -> Result<String, Vec<Diag>> {
-    let doc = rut_ast::parser::parse_with_recover(src.to_string());
+    let doc = rut_ast::parser::parse_with_recover(src.to_string(), &mut Interner::new());
     let ast = doc.ast();
     if !ast.is_clean() {
         return Err(ast.errors().to_vec());

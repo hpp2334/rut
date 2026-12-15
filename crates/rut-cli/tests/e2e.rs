@@ -116,10 +116,10 @@ fn compile_out(src: &str, module: &str) -> rut_compiler::CompileOutput {
     let combined = with_logger_use(src);
     // the recovering ENTRY is the recover choice — always a tree; the
     // dumps slice the Doc's own normalized text
-    let p = rut_ast::parser::parse_with_recover(combined);
+    let p = rut_ast::parser::parse_with_recover(combined, &mut rut_ast::Interner::new());
     let diags = p.ast().errors().to_vec();
-    let ast_dump = rut_ast::AstPrinter::text_of(p.ast(), p.text(p.span()));
-    let ast_json = rut_ast::AstPrinter::json_of(p.ast());
+    let ast_dump = rut_ast::AstPrinter::text_of(&p);
+    let ast_json = rut_ast::AstPrinter::json_of(&p);
     if !diags.is_empty() {
         return rut_compiler::CompileOutput {
             diags,
@@ -1629,7 +1629,7 @@ offer fn main() -> nil {
     let (_, main_fid) = prog
         .offers
         .iter()
-        .find(|(id, _)| prog.interner.name(*id) == "main")
+        .find(|(id, _)| id.as_ref() == "main")
         .expect("main offer fn");
     let f = &prog.funcs[*main_fid as usize];
     let in_place = f.code.iter().any(|op| match op {
@@ -2877,7 +2877,7 @@ offer fn put(c: opaque) -> u32 {
     let c: rut_vm::OpaqueRef = vm.call("make", ()).unwrap();
     for _ in 0..2 {
         for f in prog.funcs.iter() {
-            if prog.name_of(f.name) == "put" {
+            if f.name.as_ref() == "put" {
                 for (jj, op) in f.code.iter().enumerate() {
                     if (40..=45).contains(&jj) {
                         println!("put op {jj}: {op:?}");
@@ -3424,7 +3424,7 @@ pub fn main() -> Point {
         "no offer fns declared — the offer table is empty: {:?}",
         prog.offers
             .iter()
-            .map(|(n, _)| prog.name_of(*n))
+            .map(|(n, _)| n.to_string())
             .collect::<Vec<_>>()
     );
 

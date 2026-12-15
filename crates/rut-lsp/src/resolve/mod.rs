@@ -28,7 +28,7 @@ pub(crate) use exports::{
 };
 pub(crate) use member::{
     binding_ty, callee_fn_view, enclosing_type, expr_ty, iface_decl, member, member_callee,
-    member_callee_in, member_dial_allows, member_gated, named_recv, qualified_ty_name, recv_ty,
+    member_callee_in, member_dial_allows, member_gated, named_recv, qualified_ty_ident, recv_ty,
     unique_free_fn, unique_free_fn_in, MemberHit, MemberTarget,
 };
 pub(crate) use scope::{

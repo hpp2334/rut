@@ -5,7 +5,6 @@ use std::rc::Rc;
 
 use rut_ir::program::{FuncCode, Program};
 use rut_ir::types::{TypeId, TypeTable, TY_NIL};
-use rut_ir::IdentId;
 
 use rut_vm::interp::{Vm, VmErrorKind};
 
@@ -17,7 +16,7 @@ use rut_vm::interp::{Vm, VmErrorKind};
 fn a_corrupt_program_is_refused_at_build() {
     let out_of_range = TypeId::pack(9, 0);
     let f = FuncCode {
-        name: IdentId(0),
+        name: "main".into(),
         params: Vec::new(),
         ret: TY_NIL,
         n_captures: 0,
@@ -27,7 +26,7 @@ fn a_corrupt_program_is_refused_at_build() {
         code: Vec::new(),
         spans: Vec::new(),
         pos: Vec::new(),
-        host_id: None,
+        host: None,
     };
     let prog = Program {
         types: TypeTable::boot(),

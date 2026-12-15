@@ -95,7 +95,7 @@ impl Pools {
 
 #[derive(Clone)]
 pub(crate) struct Local {
-    name: IdentId,
+    name: rut_ir::Name,
     reg: u16,
     ty: TypeId,
     /// the shallow const law's opt-out: `true` only when the head
@@ -157,7 +157,7 @@ pub struct FnCompiler<'a, 'b> {
     locals: Vec<Local>,
     ret_ty: TypeId,
     self_ty: Option<TypeId>,
-    subst: Vec<(IdentId, TypeId)>,
+    subst: Vec<(rut_ir::Name, TypeId)>,
     current_struct: Option<IdentId>,
     depth: u32,
     loops: Vec<(u32, u32)>, // (continue label, break label)
@@ -431,7 +431,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     #[allow(clippy::too_many_arguments)] // the arity IS the pass's shape — plumbing, not an API to nest
     pub(crate) fn bind_local(
         &mut self,
-        name: IdentId,
+        name: rut_ir::Name,
         reg: u16,
         ty: TypeId,
         is_const: bool,
@@ -446,23 +446,24 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // capture-law promotion: `self` never promotes (the Slice
         // accessor inlining reads the receiver register raw, and a
         // reassigned `self` has no cross-frame observer worth the risk)
-        let promote = name != sym::SELF
-            && self.captured.contains(&name)
-            && self.assigned.contains(&name)
+        let promote = name.id != sym::SELF
+            && self.captured.contains(&name.id)
+            && self.assigned.contains(&name.id)
             && self.ctx.types.is_ref(ty);
         let mut cell = None;
         if promote {
-            let cname = self.ctx.intern(&format!(
-                "#cell@{}@{}",
-                self.ctx.name(name),
-                self.cell_counter
-            ));
+            let cname = rut_ir::Name::new(
+                rut_ir::sym::CELL,
+                format!("#cell@{}@{}", name.text, self.cell_counter),
+            );
             self.cell_counter += 1;
-            let cty = self.ctx.types.intern(RutType {
+            let field_name = name.clone();
+            let cty = self.ctx.types.push(RutType {
                 name: cname,
+                inst: None,
                 kind: TyKind::Struct {
                     fields: vec![FieldInfo {
-                        name,
+                        name: field_name,
                         ty,
                         vis: FieldVis::Pub,
                         is_const: false,
@@ -491,7 +492,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     // the frame type's field list grows with the body (the
                     // mk_data_inst in-place patch law): NewCell reads the
                     // final list at runtime
-                    crate::lir::asyncfn::append_frame_field(self.ctx, frame_ty, name, cty);
+                    crate::lir::asyncfn::append_frame_field(self.ctx, frame_ty, name.clone(), cty);
                 }
                 let repr = self.ctx.types.repr_of(cty);
                 self.emit(
@@ -522,7 +523,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // the frame type's field list grows with the body (the
                 // mk_data_inst in-place patch law): NewCell reads the
                 // final list at runtime
-                crate::lir::asyncfn::append_frame_field(self.ctx, frame_ty, name, ty);
+                crate::lir::asyncfn::append_frame_field(self.ctx, frame_ty, name.clone(), ty);
             }
             let repr = self.ctx.types.repr_of(ty);
             self.emit(
@@ -555,28 +556,29 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn promote_param(&mut self, idx: usize, sp_lo: u32) {
         let (name, ty) = {
             let l = &self.locals[idx];
-            (l.name, l.ty)
+            (l.name.clone(), l.ty)
         };
-        if name == sym::SELF {
+        if name.id == sym::SELF {
             return;
         }
-        if !(self.captured.contains(&name)
-            && self.assigned.contains(&name)
+        if !(self.captured.contains(&name.id)
+            && self.assigned.contains(&name.id)
             && self.ctx.types.is_ref(ty))
         {
             return;
         }
-        let cname = self.ctx.intern(&format!(
-            "#cell@{}@{}",
-            self.ctx.name(name),
-            self.cell_counter
-        ));
+        let cname = rut_ir::Name::new(
+            rut_ir::sym::CELL,
+            format!("#cell@{}@{}", name.text, self.cell_counter),
+        );
         self.cell_counter += 1;
-        let cty = self.ctx.types.intern(RutType {
+        let field_name = name.clone();
+        let cty = self.ctx.types.push(RutType {
             name: cname,
+            inst: None,
             kind: TyKind::Struct {
                 fields: vec![FieldInfo {
-                    name,
+                    name: field_name,
                     ty,
                     vis: FieldVis::Pub,
                     is_const: false,
@@ -633,7 +635,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// Callers still run `mirror_local` after (a promoted binding's
     /// cell handle never changes, so the mirror is a harmless re-write).
     pub(crate) fn write_local(&mut self, name: IdentId, val: u16, sp_lo: u32) {
-        let Some(l) = self.locals.iter().rev().find(|l| l.name == name) else {
+        let Some(l) = self.locals.iter().rev().find(|l| l.name.id == name) else {
             return;
         };
         if l.cell.is_some() {
@@ -656,7 +658,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// write to an async local lands in its register, mirror it into
     /// the frame field (assignments; bindings go through `bind_local`).
     pub(crate) fn mirror_local(&mut self, name: IdentId, sp_lo: u32) {
-        let (reg, field, ty) = match self.locals.iter().rev().find(|l| l.name == name) {
+        let (reg, field, ty) = match self.locals.iter().rev().find(|l| l.name.id == name) {
             Some(l) if l.field != NO_FIELD => (l.reg, l.field, l.ty),
             _ => return,
         };
@@ -743,7 +745,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     }
 
     pub(crate) fn lookup(&self, name: IdentId) -> Option<&Local> {
-        self.locals.iter().rev().find(|l| l.name == name)
+        self.locals.iter().rev().find(|l| l.name.id == name)
     }
 
     /// The origin set of a binding (origin counting): the
@@ -753,7 +755,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self.locals
             .iter()
             .rev()
-            .find(|l| l.name == name)
+            .find(|l| l.name.id == name)
             .map(|l| l.origins.clone())
             .unwrap_or_default()
     }
@@ -762,7 +764,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// the origin; a trait-typed value from an untracked source erases
     /// it (branch merges, cross-function values — conservative).
     pub(crate) fn set_origins(&mut self, name: IdentId, origins: Vec<TypeId>) {
-        if let Some(l) = self.locals.iter_mut().rev().find(|l| l.name == name) {
+        if let Some(l) = self.locals.iter_mut().rev().find(|l| l.name.id == name) {
             l.origins = origins;
         }
     }

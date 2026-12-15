@@ -21,7 +21,7 @@ fn frame_fields(interner: &mut rut_ir::Interner) -> Vec<FieldInfo> {
     ["state", "cancelled", "awaiter", "pending", "answer"]
         .iter()
         .map(|n| FieldInfo {
-            name: interner.intern(n),
+            name: rut_ir::Name::new(interner.intern(n), *n),
             ty: if *n == "cancelled" {
                 TY_BOOL
             } else if *n == "answer" {
@@ -41,14 +41,14 @@ fn frame_fields(interner: &mut rut_ir::Interner) -> Vec<FieldInfo> {
 /// slot. Returns the booted VM, the parked frame, and the row's
 /// id.
 fn parked_machine(
-    name: &str,
+    frame_name: &str,
     kind: impl FnOnce(&mut rut_ir::Interner) -> TyKind,
 ) -> (Vm, Slot, TypeId) {
     let mut interner = rut_ir::Interner::default();
-    let s_future = interner.intern("Future<i64>");
-    let s_yield = interner.intern("yield");
-    let s_frame = interner.intern(name);
-    let s_wrap = interner.intern("kind_pin__yield.wrap");
+    let mut name = |s: &str| rut_ir::Name::new(interner.intern(s), s);
+    let s_future = name("Future<i64>");
+    let s_yield = name("yield");
+    let s_frame = name(frame_name);
     let kind = kind(&mut interner);
 
     // the own block is scope 1 (the id law: a hand-built unit interns
@@ -56,12 +56,13 @@ fn parked_machine(
     let mut types = rut_ir::types::TypeTable::new_module(1);
     let frame_ty = types.intern(RutType {
         name: s_frame,
+        inst: None,
         kind,
     });
     let n_types = types.blocks.len();
 
     let wrap = FuncCode {
-        name: s_wrap,
+        name: "kind_pin__yield.wrap".into(),
         regs: vec![frame_ty],
         params: vec![frame_ty],
         ret: rut_ir::types::TY_NIL,
@@ -71,16 +72,18 @@ fn parked_machine(
         code: vec![Op::Ret { val: None }],
         spans: vec![],
         pos: vec![],
-        host_id: None,
+        host: None,
     };
     let prog = Program {
         name: "kind_pin".into(),
         scope: 0,
-        interner,
         exports: Default::default(),
         types,
         ifaces: vec![IfaceDesc {
             name: s_future,
+            base: rut_ir::sym::FUTURE,
+            args: vec![TY_I64],
+            generics: 0,
             methods: vec![IfaceMethod {
                 name: s_yield,
                 params: vec![frame_ty],

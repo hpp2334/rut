@@ -7,19 +7,18 @@
 //! in `tests/`.
 
 use rut_ast::lexer::diag::Diag;
-use rut_ast::Ast;
 
 use crate::check::ModInputs;
 use crate::session::HostRow;
 
 // ---- the host-row lowering — host.rs's `pub(crate)` door ----
 
-/// One unit's host rows — `host::collect` verbatim (its exact
-/// signature): every `Linkage::Host` `FnNode` of the root lowered
-/// beside its spanned diagnostics. The suite drives this instead of
-/// the internal name.
-pub fn host_collect(ast: &Ast, mods: &ModInputs) -> (Vec<HostRow>, Vec<Diag>) {
-    crate::host::collect(ast, mods)
+/// One unit's host rows — `host::collect` on the document's text:
+/// every `Linkage::Host` `FnNode` of the root lowered beside its
+/// spanned diagnostics. The suite drives this instead of the internal
+/// name.
+pub fn host_collect(doc: &rut_ast::Doc, mods: &ModInputs) -> (Vec<HostRow>, Vec<Diag>) {
+    crate::host::collect(doc.ast(), doc.text(doc.span()), mods)
 }
 
 // ---- the intrinsic table — api.rs's door-(a) flip ----

@@ -18,73 +18,87 @@ use rut_ast::lexer::diag::Diag;
 use rut_ast::lexer::span::Span;
 use rut_ast::parser::parse_with_recover;
 use rut_ast::{Ast, Handle, ItemRef, Linkage, ParamRef, TyRef, Vis};
-use rut_ir::types::{
-    TypeId, TY_BOOL, TY_BYTES, TY_F32, TY_F64, TY_I16, TY_I32, TY_I64, TY_I8, TY_NIL, TY_OPAQUE,
-    TY_OPT_BYTES, TY_OPT_OPAQUE, TY_OPT_STR, TY_STR, TY_U16, TY_U32, TY_U64, TY_U8,
-};
+use rut_ir::types::{TypeId, TY_NIL, TY_OPAQUE, TY_OPT_BYTES, TY_OPT_OPAQUE, TY_OPT_STR, TY_U32};
+use rut_ir::Interner;
 
 use crate::check::ModInputs;
 use crate::session::{HostRow, Mounted};
 
-/// A crossing-set type name → its boot `TypeId`: the
-/// primitives, `str`/`bytes`, and `opaque`. Everything else a host
+/// A crossing-set type annotation's resolved id → its boot `TypeId`:
+/// the primitives, `str`/`bytes`, and `opaque`. Everything else a host
 /// signature may spell is a row error.
-fn crossing_ty(name: &str) -> Option<TypeId> {
-    Some(match name {
-        "nil" => TY_NIL,
-        "bool" => TY_BOOL,
-        "str" => TY_STR,
-        "bytes" => TY_BYTES,
-        "f32" => TY_F32,
-        "f64" => TY_F64,
-        "i8" => TY_I8,
-        "i16" => TY_I16,
-        "i32" => TY_I32,
-        "i64" => TY_I64,
-        "u8" => TY_U8,
-        "u16" => TY_U16,
-        "u32" => TY_U32,
-        "u64" => TY_U64,
-        "opaque" => TY_OPAQUE,
-        _ => return None,
-    })
+fn crossing_ty_id(id: rut_ir::sym::IdentId) -> Option<TypeId> {
+    if id == rut_ir::sym::OPAQUE {
+        Some(TY_OPAQUE)
+    } else {
+        rut_ir::sym::primitive_ty(id)
+    }
 }
 
-/// The ANSWER-position crossing table (the legal-host-returns phase):
-/// the plain crossing set plus the three answer optionals — `?str`,
-/// `?bytes`, `?opaque` cross back nil-flattened (the
-/// optionals law), each mapped to its fixed boot `Opt` row so the
-/// registry's `Option<T>` SIG verifies against the same CONST (the
-/// RFC 0025 join compares ids by identity). Params stay on the plain table:
-/// the host side has no `Option` param impls yet, and admitting the
-/// spelling there would strand the row at registration.
-fn crossing_ret_ty(name: &str) -> Option<TypeId> {
-    Some(match name {
-        "?str" => TY_OPT_STR,
-        "?bytes" => TY_OPT_BYTES,
-        "?opaque" => TY_OPT_OPAQUE,
-        _ => return crossing_ty(name),
-    })
+fn annotation_crossing(ast: &Ast, t: TyRef) -> Option<TypeId> {
+    match t {
+        TyRef::Path(h) => {
+            let segs = &h.get(ast).segs;
+            if segs.len() == 1 && segs[0].generics.is_empty() {
+                crossing_ty_id(segs[0].name.ident)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+fn annotation_crossing_ret(ast: &Ast, t: TyRef) -> Option<TypeId> {
+    match t {
+        TyRef::Opt(h) => match h.get(ast).inner {
+            TyRef::Path(ph) => {
+                let segs = &ph.get(ast).segs;
+                if segs.len() == 1 && segs[0].generics.is_empty() {
+                    let id = segs[0].name.ident;
+                    if id == rut_ir::sym::STR {
+                        Some(TY_OPT_STR)
+                    } else if id == rut_ir::sym::BYTES {
+                        Some(TY_OPT_BYTES)
+                    } else if id == rut_ir::sym::OPAQUE {
+                        Some(TY_OPT_OPAQUE)
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        },
+        _ => annotation_crossing(ast, t),
+    }
+}
+
+/// the span×src join over the unit's text — a host row's name is its
+/// span's slice (the source door), never an interner read-back
+fn span_text(text: &str, sp: Span) -> &str {
+    &text[sp.lo as usize..sp.hi as usize]
 }
 
 /// Render a host signature's type node as text for diagnostics — a
 /// host signature is bare names over the crossing set; a nested shape
 /// reports as such. `?T` renders as `?` + its inner's text (the answer
 /// optionals are the one legal nesting).
-fn ty_text(ast: &Ast, t: TyRef) -> String {
+fn ty_text(text: &str, ast: &Ast, t: TyRef) -> String {
     match t {
         TyRef::Path(h) => {
             let segs = &h.get(ast).segs;
             if segs.len() == 1 && segs[0].generics.is_empty() {
-                ast.name(segs[0].name.ident).to_string()
+                span_text(text, segs[0].name.span).to_string()
             } else {
                 segs.iter()
-                    .map(|s| ast.name(s.name.ident))
+                    .map(|s| span_text(text, s.name.span))
                     .collect::<Vec<_>>()
                     .join("::")
             }
         }
-        TyRef::Opt(h) => format!("?{}", ty_text(ast, h.get(ast).inner)),
+        TyRef::Opt(h) => format!("?{}", ty_text(text, ast, h.get(ast).inner)),
         _ => "<a nested type>".to_string(),
     }
 }
@@ -96,13 +110,14 @@ fn ty_text(ast: &Ast, t: TyRef) -> String {
 /// `(span, message)` refusal; the row is the compile's diagnostic,
 /// never a silent guess.
 pub(crate) fn row_of(
+    text: &str,
     ast: &Ast,
     path: &str,
     fh: Handle<rut_ast::FnNode>,
 ) -> Result<HostRow, (Span, String)> {
     let sf = fh.get(ast);
     let sp = fh.span(ast);
-    let fname = ast.name(sf.name.ident).to_string();
+    let fname = span_text(text, sf.name.span).to_string();
     let mut ptys_value = Vec::new();
     for &p in &sf.params {
         let ParamRef::Param(pd) = p else {
@@ -119,8 +134,8 @@ pub(crate) fn row_of(
                 ),
             ));
         };
-        let tyname = ty_text(ast, th);
-        let Some(t) = crossing_ty(&tyname) else {
+        let tyname = ty_text(text, ast, th);
+        let Some(t) = annotation_crossing(ast, th) else {
             return Err((
                 sp,
                 format!(
@@ -133,8 +148,8 @@ pub(crate) fn row_of(
     }
     let rty = match sf.ret {
         Some(r) => {
-            let tyname = ty_text(ast, r);
-            crossing_ret_ty(&tyname).ok_or_else(|| {
+            let tyname = ty_text(text, ast, r);
+            annotation_crossing_ret(ast, r).ok_or_else(|| {
                 (
                     sp,
                     format!(
@@ -173,7 +188,7 @@ pub(crate) fn row_of(
 /// root), the same attribution the whole compile's diagnostics carry.
 /// Answers the rows beside their spanned diagnostics (a non-crossing
 /// signature is the row's own refusal, never a guess-around).
-pub(crate) fn collect(ast: &Ast, mods: &ModInputs) -> (Vec<HostRow>, Vec<Diag>) {
+pub(crate) fn collect(ast: &Ast, text: &str, mods: &ModInputs) -> (Vec<HostRow>, Vec<Diag>) {
     let mut rows = Vec::new();
     let mut diags = Vec::new();
     for it in ast.root().items(ast) {
@@ -186,7 +201,7 @@ pub(crate) fn collect(ast: &Ast, mods: &ModInputs) -> (Vec<HostRow>, Vec<Diag>) 
             continue;
         }
         let path = mods.file_of(it.span(ast).lo).to_string();
-        match row_of(ast, &path, *fh) {
+        match row_of(text, ast, &path, *fh) {
             Ok(row) => rows.push(row),
             Err((sp, msg)) => diags.push(Diag::new(sp, msg)),
         }
@@ -202,22 +217,28 @@ pub(crate) fn collect(ast: &Ast, mods: &ModInputs) -> (Vec<HostRow>, Vec<Diag>) 
 /// compile's diagnostics are the loud half), and a non-crossing row is
 /// skipped for the same reason.
 pub fn rows_of_pkg(pkg: &Mounted) -> Vec<HostRow> {
+    // the demand side's ids never compare with a unit's (the rows
+    // carry text names; the signatures resolve to the well-known
+    // primitive rows), so one local table rides the whole pkg walk
+    let mut names = Interner::new();
     let mut rows = Vec::new();
-    rows_of_file(&pkg.body, "", &mut rows);
+    rows_of_file(&pkg.body, "", &mut rows, &mut names);
     for (path, m) in &pkg.mods {
-        rows_of_file(&m.text, path, &mut rows);
+        rows_of_file(&m.text, path, &mut rows, &mut names);
     }
     rows
 }
 
 /// One file's rows, appended to `rows` — the `row_of` walk over one
-/// parsed module root.
-fn rows_of_file(src: &str, path: &str, rows: &mut Vec<HostRow>) {
-    let p = parse_with_recover(src.to_string());
+/// parsed module root. The parse interns into `names` (the caller's
+/// table — the session's when the compile lane calls).
+fn rows_of_file(src: &str, path: &str, rows: &mut Vec<HostRow>, names: &mut Interner) {
+    let p = parse_with_recover(src.to_string(), names);
     if !p.ast().is_clean() {
         return; // a broken file's rows are the compile's diagnostics
     }
     let ast = p.ast();
+    let text = p.text(p.span());
     for it in ast.root().items(ast) {
         let ItemRef::Fn(fh) = it else {
             continue;
@@ -225,7 +246,7 @@ fn rows_of_file(src: &str, path: &str, rows: &mut Vec<HostRow>) {
         if !matches!(fh.get(ast).linkage(), Linkage::Host) {
             continue;
         }
-        if let Ok(row) = row_of(ast, path, *fh) {
+        if let Ok(row) = row_of(text, ast, path, *fh) {
             rows.push(row);
         }
     }

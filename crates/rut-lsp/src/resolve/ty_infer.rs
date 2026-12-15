@@ -32,8 +32,10 @@ use rut_ast::{
     StmtRef, TyRef,
 };
 
+use rut_ir::sym;
+
 use crate::resolve::MemberTarget;
-use crate::world::ty::{bind_var, Shape, Ty, TyForm};
+use crate::world::ty::{bind_var, well_known, Shape, Ty, TyForm};
 use crate::world::views::FnView;
 use crate::world::File;
 
@@ -54,19 +56,19 @@ pub(crate) fn expr_ty<'a>(
     home: &File,
     idxs: &[&'a File],
     e: ExprRef,
-    qual: &impl Fn(&[String], bool) -> Option<QualHit<'a>>,
+    qual: &impl Fn(&[rut_ast::IdentId], bool) -> Option<QualHit<'a>>,
 ) -> Option<Ty> {
     let ast = home.doc.ast();
     match e {
         // the literal defaults are the engine's own law
         ExprRef::Lit(h) => match &h.get(ast).lit {
-            Lit::Str(_) | Lit::RawStr(_) => Some(Ty::named("str")),
-            Lit::Bool(_) => Some(Ty::named("bool")),
-            Lit::Int(_, sfx) => Some(Ty::named(sfx.map(int_suffix).unwrap_or("i32"))),
-            Lit::Float(_, sfx) => Some(Ty::named(sfx.map(float_suffix).unwrap_or("f32"))),
+            Lit::Str(_) | Lit::RawStr(_) => Some(Ty::named_wk("str")),
+            Lit::Bool(_) => Some(Ty::named_wk("bool")),
+            Lit::Int(_, sfx) => Some(Ty::named_wk(sfx.map(int_suffix).unwrap_or("i32"))),
+            Lit::Float(_, sfx) => Some(Ty::named_wk(sfx.map(float_suffix).unwrap_or("f32"))),
             Lit::Nil => None,
         },
-        ExprRef::FStr(_) => Some(Ty::named("str")),
+        ExprRef::FStr(_) => Some(Ty::named_wk("str")),
         // `self` — the receiver: the enclosing type (the walk's own
         // law), HOME-scoped — the only file whose spans index the
         // token's offsets; the `Self` type spelling has no value type
@@ -75,7 +77,8 @@ pub(crate) fn expr_ty<'a>(
             if d.is_ty {
                 return None;
             }
-            super::enclosing_type(std::iter::once(home), d.span.lo).map(|t| Ty::named(t.name()))
+            super::enclosing_type(std::iter::once(home), d.span.lo)
+                .map(|t| Ty::named(t.ident(), t.name().to_string()))
         }
         ExprRef::Path(h) => {
             let segs = &h.get(ast).segs;
@@ -87,15 +90,15 @@ pub(crate) fn expr_ty<'a>(
         }
         ExprRef::Method(h) => {
             let d = h.get(ast);
-            let name = d.member?.ident;
-            if ast.name(name) == "new" {
+            let member = d.member?;
+            if home.doc.text(member.span) == "new" {
                 // `Type.new(..)` — the original init_ty shape
                 if let ExprRef::Path(ph) = d.recv {
                     return ph
                         .get(ast)
                         .segs
                         .first()
-                        .map(|s| Ty::named(ast.name(s.name.ident)));
+                        .map(|s| Ty::named(s.name.ident, home.doc.text(s.name.span)));
                 }
                 return None;
             }
@@ -105,7 +108,7 @@ pub(crate) fn expr_ty<'a>(
                 idxs,
                 ast,
                 &ty,
-                ast.name(name),
+                member.ident,
                 &d.generics,
                 &d.args,
                 qual,
@@ -114,7 +117,7 @@ pub(crate) fn expr_ty<'a>(
         ExprRef::Field(h) => {
             let d = h.get(ast);
             let ty = expr_ty(home, idxs, d.recv, qual)?;
-            let out = field_ty(idxs, &ty.head(), ast.name(d.name.ident))?;
+            let out = field_ty(idxs, ty.head_ident()?, d.name.ident)?;
             // a QUALIFIED field type (`c: m::Counter`): the type
             // ladder's qualified lane names the declaring view — the
             // bare name the member chain then resolves
@@ -142,7 +145,7 @@ pub(crate) fn expr_ty<'a>(
             }
             recv.first_arg().cloned()
         }
-        ExprRef::Record(h) => Some(Ty::of(ast, h.get(ast).ty)),
+        ExprRef::Record(h) => Some(Ty::of(home, h.get(ast).ty)),
         ExprRef::Tuple(h) => {
             let elems = &h.get(ast).elems;
             let parts: Option<Vec<Ty>> = elems
@@ -176,7 +179,7 @@ pub(crate) fn expr_ty<'a>(
                 shape: Shape::Array(Box::new(t)),
             })
         }
-        ExprRef::Cast(h) => Some(Ty::of(ast, h.get(ast).ty)),
+        ExprRef::Cast(h) => Some(Ty::of(home, h.get(ast).ty)),
         ExprRef::Binary(h) => {
             let d = h.get(ast);
             match d.op {
@@ -187,7 +190,7 @@ pub(crate) fn expr_ty<'a>(
                 | BinOp::Le
                 | BinOp::Ge
                 | BinOp::And
-                | BinOp::Or => Some(Ty::named("bool")),
+                | BinOp::Or => Some(Ty::named_wk("bool")),
                 // same-type arithmetic; the left operand decides
                 _ => expr_ty(home, idxs, d.lhs, qual).or_else(|| expr_ty(home, idxs, d.rhs, qual)),
             }
@@ -203,7 +206,7 @@ pub(crate) fn expr_ty<'a>(
             if t.opt_inner().is_some() {
                 return None;
             }
-            if t.head() != "Future" {
+            if t.head_ident() != Some(sym::FUTURE) {
                 return None;
             }
             t.first_arg().cloned()
@@ -224,7 +227,7 @@ pub(crate) fn expr_ty<'a>(
         // `Future<nil>` exactly like the engine
         ExprRef::AsyncBlock(h) => {
             let t = first_return(ast, h.get(ast).body).and_then(|e| expr_ty(home, idxs, e, qual));
-            Some(future_ty(t.unwrap_or_else(|| Ty::named("nil"))))
+            Some(future_ty(t.unwrap_or_else(|| Ty::named_wk("nil"))))
         }
         _ => None,
     }
@@ -251,7 +254,7 @@ pub(crate) fn binding_ty<'a>(
     home: &File,
     idxs: &[&'a File],
     b: &Binding,
-    qual: &impl Fn(&[String], bool) -> Option<QualHit<'a>>,
+    qual: &impl Fn(&[rut_ast::IdentId], bool) -> Option<QualHit<'a>>,
 ) -> Option<Ty> {
     if let Some(sp) = b.ty_span {
         return Some(Ty::of_annotation(home, sp));
@@ -318,30 +321,29 @@ fn path_ty<'a>(
     idxs: &[&'a File],
     pos: u32,
     segs: &[PathSeg],
-    qual: &impl Fn(&[String], bool) -> Option<QualHit<'a>>,
+    qual: &impl Fn(&[rut_ast::IdentId], bool) -> Option<QualHit<'a>>,
 ) -> Option<Ty> {
-    let ast = home.doc.ast();
-    let head = segs.first()?.name.ident;
-    let text = ast.name(head);
+    let head = segs.first()?.name;
+    let text = home.doc.text(head.span);
     if segs.len() >= 2 {
         // a RESOLVED head leads the walk — a binding head before `::`
         // is not a name-resolution shape (locals are not namespaces),
         // so this answers only when the head really binds a type text
-        let head_ty = rut_ast::resolve_binding(home.doc.bindings(), pos, head)
+        let head_ty = rut_ast::resolve_binding(home.doc.bindings(), pos, head.ident)
             .and_then(|b| binding_ty(home, idxs, b, qual))
             .or_else(|| {
                 // a capitalized head is the type itself (`Color::Red`)
-                is_cap(text).then(|| Ty::named(text))
+                is_cap(text).then(|| Ty::named(head.ident, text.to_string()))
             });
         if let Some(start) = head_ty {
             let mut cur = start;
             for (i, seg) in segs[1..].iter().enumerate() {
-                match field_ty(idxs, &cur.head(), ast.name(seg.name.ident)) {
+                match field_ty(idxs, cur.head_ident()?, seg.name.ident) {
                     Some(t) => cur = t,
                     // the member-value law: `T::m` is the member's
                     // function pointer, not a field
                     None if i + 1 == segs.len() - 1 => {
-                        return member_value_ty(idxs, &cur.head(), ast.name(seg.name.ident));
+                        return member_value_ty(idxs, cur.head_ident()?, seg.name.ident);
                     }
                     None => return None,
                 }
@@ -350,9 +352,15 @@ fn path_ty<'a>(
         }
         return None;
     }
-    let own = rut_ast::resolve_binding(home.doc.bindings(), pos, head)
+    let own = rut_ast::resolve_binding(home.doc.bindings(), pos, head.ident)
         .and_then(|b| binding_ty(home, idxs, b, qual));
-    own.or_else(|| module_const_ty(idxs.iter().copied(), text).map(|t| t.headed()))
+    own.or_else(|| {
+        module_const_ty(idxs.iter().copied(), head.ident).and_then(|t| {
+            // the module-const receiver keys the HEAD only (a computed
+            // head keys a name, never the qualified walk)
+            t.head_ident().map(|_| t)
+        })
+    })
 }
 
 /// `f(..)` — a free fn's declared ret: a bare callee resolves through
@@ -367,13 +375,12 @@ fn call_ty<'a>(
     ast: &Ast,
     callee: ExprRef,
     args: &[ExprRef],
-    qual: &impl Fn(&[String], bool) -> Option<QualHit<'a>>,
+    qual: &impl Fn(&[rut_ast::IdentId], bool) -> Option<QualHit<'a>>,
 ) -> Option<Ty> {
     if let ExprRef::Path(h) = callee {
         let pos = h.span(ast).lo;
         let segs = &h.get(ast).segs;
         if segs.len() == 1 {
-            let name = ast.name(segs[0].name.ident);
             // a local of fn type shadows the file scope (the layer law)
             if let Some(b) = rut_ast::resolve_binding(home.doc.bindings(), pos, segs[0].name.ident)
             {
@@ -387,7 +394,7 @@ fn call_ty<'a>(
             // name (its own decl, a use leaf, the ambient rows)
             // — the flat unique-match below is the hook-less callers'
             // window only
-            if let Some(QualHit::Fn(fv)) = qual(&[name.to_string()], false) {
+            if let Some(QualHit::Fn(fv)) = qual(&[segs[0].name.ident], false) {
                 return call_ret(
                     home,
                     idxs,
@@ -403,7 +410,7 @@ fn call_ty<'a>(
             // the unique free fn by name over the inference window (the
             // one law beside the member law, the window-shaped adapter):
             // ambiguity is a miss, never a wrong type
-            if let Some(fv) = super::unique_free_fn_in(idxs.iter().copied(), name) {
+            if let Some(fv) = super::unique_free_fn_in(idxs.iter().copied(), segs[0].name.ident) {
                 return call_ret(
                     home,
                     idxs,
@@ -423,18 +430,22 @@ fn call_ty<'a>(
             // the args ride whichever seg the tree recorded them on
             // (the head, in the `HashMap<i32, str>::new(..)` spelling
             // the parser's PathGen staging builds)
-            if ast.name(segs[1].name.ident) == "new" {
-                let name = ast.name(segs[0].name.ident);
+            if home.doc.text(segs[1].name.span) == "new" {
                 return Some(
                     segs.iter()
                         .find(|s| !s.generics.is_empty())
-                        .map(|s| written_arg_ty(home, ast, name, &s.generics))
-                        .unwrap_or_else(|| Ty::named(name)),
+                        .map(|s| written_arg_ty(home, ast, s.name, &s.generics))
+                        .unwrap_or_else(|| {
+                            Ty::named(
+                                segs[0].name.ident,
+                                home.doc.text(segs[0].name.span).to_string(),
+                            )
+                        }),
                 );
             }
             // `Bar::g(..)` — the unbound member applied to the receiver
-            let ty_head = ast.name(segs[0].name.ident);
-            let member = ast.name(segs[1].name.ident);
+            let ty_head = segs[0].name.ident;
+            let member = segs[1].name.ident;
             if let Some(f) = super::member_callee_in(idxs.iter().copied(), ty_head, member)
                 .and_then(super::callee_fn_view)
             {
@@ -459,7 +470,10 @@ fn call_ty<'a>(
                     home,
                     idxs,
                     ast,
-                    &Ty::named(ty_head),
+                    &Ty::named(
+                        segs[0].name.ident,
+                        home.doc.text(segs[0].name.span).to_string(),
+                    ),
                     member,
                     &segs[1].generics,
                     call_args,
@@ -474,10 +488,7 @@ fn call_ty<'a>(
         // `qualified_scope`), the
         // written ret prices the call (the async/Self handling rides
         // [`call_ret`])
-        let seg_names: Vec<String> = segs
-            .iter()
-            .map(|s| ast.name(s.name.ident).to_string())
-            .collect();
+        let seg_names: Vec<rut_ast::IdentId> = segs.iter().map(|s| s.name.ident).collect();
         if let Some(QualHit::Fn(fv)) = qual(&seg_names, false) {
             return call_ret(
                 home,
@@ -501,17 +512,18 @@ fn call_ty<'a>(
 /// the arg's span, trimmed) joined `, `; the shape is the tree's, so
 /// the substitution can still see through it. Nested args (`Box<str>`)
 /// ride their own spans by construction
-fn written_arg_ty(home: &File, ast: &Ast, name: &str, args: &[TyRef]) -> Ty {
+fn written_arg_ty(home: &File, ast: &Ast, name: rut_ast::Name, args: &[TyRef]) -> Ty {
     let rendered: Vec<String> = args
         .iter()
         .map(|&a| home.doc.text(a.span(ast)).trim().to_string())
         .collect();
-    let shape_args: Vec<Ty> = args.iter().map(|&a| Ty::of(ast, a)).collect();
-    let text = format!("{name}<{}>", rendered.join(", "));
+    let shape_args: Vec<Ty> = args.iter().map(|&a| Ty::of(home, a)).collect();
+    let text = format!("{}<{}>", home.doc.text(name.span), rendered.join(", "));
     Ty {
         text,
         shape: Shape::Named {
-            segs: vec![name.to_string()],
+            segs: vec![name.ident],
+            texts: vec![home.doc.text(name.span).to_string()],
             args: shape_args,
         },
     }
@@ -535,15 +547,15 @@ fn member_ret<'a>(
     idxs: &[&'a File],
     ast: &Ast,
     recv: &Ty,
-    member: &str,
+    member: rut_ast::IdentId,
     written: &[TyRef],
     args: &[ExprRef],
-    qual: &impl Fn(&[String], bool) -> Option<QualHit<'a>>,
+    qual: &impl Fn(&[rut_ast::IdentId], bool) -> Option<QualHit<'a>>,
 ) -> Option<Ty> {
     let recv = canonical_in(idxs, recv.clone());
-    let ty_name = recv.head();
-    let env = receiver_env(idxs, &recv, &ty_name);
-    match super::member_callee_in(idxs.iter().copied(), &ty_name, member)? {
+    let ty_id = recv.head_ident();
+    let env = receiver_env(idxs, &recv, ty_id);
+    match ty_id.and_then(|id| super::member_callee_in(idxs.iter().copied(), id, member))? {
         MemberTarget::StructMember(m)
         | MemberTarget::PrimitiveMember(m)
         | MemberTarget::IfaceMember(m) => {
@@ -565,13 +577,17 @@ fn member_ret<'a>(
 /// parameters zipped with the receiver's spelled arguments
 /// (`map<str, i32>` + `K, V` → `K := str`, `V := i32`). A receiver
 /// with no arguments or a kind declaring no parameters binds nothing.
-fn receiver_env(idxs: &[&File], recv: &Ty, ty_name: &str) -> Vec<(String, Ty)> {
+/// The variables are the declared generics' ids (the ids compare).
+fn receiver_env(
+    idxs: &[&File],
+    recv: &Ty,
+    ty_id: Option<rut_ast::IdentId>,
+) -> Vec<(rut_ast::IdentId, Ty)> {
     let args = recv.args();
     if args.is_empty() {
         return Vec::new();
     }
-    let bare = ty_name.rsplit("::").next().unwrap_or(ty_name);
-    let Some(view) = idxs.iter().copied().find_map(|f| f.ty(bare)) else {
+    let Some(view) = ty_id.and_then(|id| idxs.iter().copied().find_map(|f| f.ty(id))) else {
         return Vec::new();
     };
     view.generics()
@@ -584,8 +600,12 @@ fn receiver_env(idxs: &[&File], recv: &Ty, ty_name: &str) -> Vec<(String, Ty)> {
 /// declared parameters. An undeclared parameter type is a miss (never
 /// wrong text); a `self` slot types as the head's own name. A generic
 /// member (or a generic owner) is no monomorphic value — a miss too.
-fn member_value_ty(idxs: &[&File], ty_head: &str, member: &str) -> Option<Ty> {
-    let fv = match super::member_callee_in(idxs.iter().copied(), ty_head, member)? {
+fn member_value_ty(
+    idxs: &[&File],
+    ty_id: rut_ast::IdentId,
+    member: rut_ast::IdentId,
+) -> Option<Ty> {
+    let fv = match super::member_callee_in(idxs.iter().copied(), ty_id, member)? {
         // a body method (the member home) rides its own node
         MemberTarget::StructMember(m) => FnView {
             file: m.file,
@@ -595,15 +615,16 @@ fn member_value_ty(idxs: &[&File], ty_head: &str, member: &str) -> Option<Ty> {
         _ => return None, // a field / interface signature / enum variant is not a value
     };
     // an async member has no value (the free-fn rule)
-    if fv.is_async() || !fv.generics().is_empty() || head_is_generic(idxs, ty_head) {
+    if fv.is_async() || !fv.generics().is_empty() || head_is_generic(idxs, ty_id) {
         return None;
     }
-    let owner = fv.owner()?;
+    let owner_id = fv.owner_ident()?;
+    let owner = Ty::named(owner_id, fv.owner()?);
     let ret = fv.ret()?.subst_self(&owner);
     let takes_self = fv.takes_self();
     let mut params = Vec::new();
     if takes_self {
-        params.push(Ty::named(&owner));
+        params.push(owner.clone());
     }
     for (i, p) in fv.param_tys().into_iter().enumerate() {
         if takes_self && i == 0 {
@@ -618,10 +639,10 @@ fn member_value_ty(idxs: &[&File], ty_head: &str, member: &str) -> Option<Ty> {
 /// would be the head's (`Box<i32>::get`); without a substitution here
 /// the unresolved binder would be wrong text. The generic `map`
 /// primitive counts too.
-fn head_is_generic(idxs: &[&File], ty_name: &str) -> bool {
+fn head_is_generic(idxs: &[&File], ty_id: rut_ast::IdentId) -> bool {
     idxs.iter()
         .copied()
-        .find_map(|i| i.ty(ty_name))
+        .find_map(|i| i.ty(ty_id))
         .is_some_and(|ty| !ty.generics().is_empty())
 }
 
@@ -654,19 +675,19 @@ fn call_ret<'a>(
     ast: &Ast,
     f: &FnView,
     ret: Option<Ty>,
-    env: &[(String, Ty)],
+    env: &[(rut_ast::IdentId, Ty)],
     written: &[TyRef],
     args: &[ExprRef],
-    qual: &impl Fn(&[String], bool) -> Option<QualHit<'a>>,
+    qual: &impl Fn(&[rut_ast::IdentId], bool) -> Option<QualHit<'a>>,
 ) -> Option<Ty> {
     let vars = f.generics();
-    let mut map: Vec<(String, Ty)> = env.to_vec();
+    let mut map: Vec<(rut_ast::IdentId, Ty)> = env.to_vec();
     for (v, w) in vars.iter().zip(written.iter()) {
         // the call site's own spelling — the HOME doc's verbatim slice
         let text = home.doc.text(w.span(ast)).trim().to_string();
         if !text.is_empty() {
-            let shape = Ty::of(ast, *w).shape;
-            bind_var(&mut map, v.clone(), Ty { text, shape });
+            let shape = Ty::of(home, *w).shape;
+            bind_var(&mut map, *v, Ty { text, shape });
         }
     }
     // argument-driven matching: the receiver slot rides out (the args
@@ -688,12 +709,12 @@ fn call_ret<'a>(
     let Some(ret) = ret else {
         // unwritten = `nil` (the engine's law) — only an async callee
         // answers it
-        return f.is_async().then(|| future_ty(Ty::named("nil")));
+        return f.is_async().then(|| future_ty(Ty::named_wk("nil")));
     };
     // an impl member's `Self` — nested under a wrapper too — names its
     // owner (the compiler's law)
-    let ret = match f.owner() {
-        Some(owner) => ret.subst_self(&owner),
+    let ret = match f.owner_ident() {
+        Some(owner_id) => ret.subst_self(&Ty::named(owner_id, f.owner().unwrap_or_default())),
         None => ret,
     };
     let priced = ret.subst(&map);
@@ -714,7 +735,8 @@ fn future_ty(inner: Ty) -> Ty {
     Ty {
         text,
         shape: Shape::Named {
-            segs: vec!["Future".to_string()],
+            segs: vec![well_known("Future")],
+            texts: vec!["Future".to_string()],
             args: vec![inner],
         },
     }
@@ -770,13 +792,14 @@ fn expr_return(ast: &Ast, e: ExprRef) -> Option<ExprRef> {
     }
 }
 
-/// a field's written type — the first file that declares it
-fn field_ty(idxs: &[&File], ty_name: &str, field: &str) -> Option<Ty> {
+/// a field's written type — the first file that declares it (the
+/// receiver type's id keys the decl, the member's id keys the row)
+fn field_ty(idxs: &[&File], ty_id: rut_ast::IdentId, field: rut_ast::IdentId) -> Option<Ty> {
     idxs.iter().copied().find_map(|i| {
-        i.ty(ty_name)?
+        i.ty(ty_id)?
             .fields()
             .into_iter()
-            .find(|f| f.name() == field)
+            .find(|f| f.ident() == field)
             .and_then(|f| f.ty())
     })
 }
@@ -784,8 +807,8 @@ fn field_ty(idxs: &[&File], ty_name: &str, field: &str) -> Option<Ty> {
 /// a module const's type — the decl layer's contribution to receiver
 /// inference (`let TOTAL = ..;` at module scope, read below). The FULL
 /// declared-or-inferred type; the lanes that key a receiver head it
-/// with [`Ty::headed`] (today's head-only answer)
-pub(crate) fn module_const_ty<'a, I>(idxs: I, name: &str) -> Option<Ty>
+/// with the head's id
+pub(crate) fn module_const_ty<'a, I>(idxs: I, id: rut_ast::IdentId) -> Option<Ty>
 where
     I: IntoIterator<Item = &'a File>,
 {
@@ -794,7 +817,7 @@ where
         .flat_map(|f| {
             f.consts()
                 .into_iter()
-                .filter(|l| l.name() == name)
+                .filter(|l| l.ident() == id)
                 .map(|l| match l.annotated() {
                     Some(t) => Some(t),
                     None => expr_ty(f, &[f], l.init(), &|_, _| None),
@@ -814,7 +837,7 @@ where
 /// (`let t = Ages{..}` infers the map), every other alias keeps its
 /// spelled name.
 fn canonical_in(idxs: &[&File], ty: Ty) -> Ty {
-    let out = ty.canonical(|name| alias_target_in(idxs, name));
+    let out = ty.canonical(|id| alias_target_in(idxs, id));
     if out.map_pair().is_some() {
         out
     } else {
@@ -824,15 +847,15 @@ fn canonical_in(idxs: &[&File], ty: Ty) -> Ty {
 
 /// a bare name's alias target in the window (the first declaring
 /// view; a non-alias head answers `None`, so canonicalization stops)
-fn alias_target_in(idxs: &[&File], name: &str) -> Option<Ty> {
+fn alias_target_in(idxs: &[&File], id: rut_ast::IdentId) -> Option<Ty> {
     idxs.iter().copied().find_map(|f| {
-        let t = f.ty(name)?;
+        let t = f.ty(id)?;
         if t.form() != TyForm::Alias {
             return None;
         }
         let ast = t.file.doc.ast();
         let d = t.h.downcast::<rut_ast::AliasNode>()?;
-        Some(Ty::of(ast, d.get(ast).target))
+        Some(Ty::of(t.file, d.get(ast).target))
     })
 }
 

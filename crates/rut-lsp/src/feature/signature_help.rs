@@ -107,23 +107,23 @@ pub fn signature_help(w: &World, file: FileId, pos: u32) -> Option<SignatureHelp
     // the callee + the args, from the node
     let (fndef, params, fndef_doc, args, bound) = if let Some(m) = call.downcast::<MethodNode>() {
         let md = m.get(ast);
-        let name = md.member?.ident;
+        let member = md.member?;
         // the receiver must be ONE plain identifier (`c`, `Circle`) —
         // a chained receiver (`c.grown(2).grown(`) or a complex one is
         // an honest miss (the known-receiver law the tests pin); `self`
         // and the other keywords are not receivers here either
-        let recv_id = match md.recv {
+        let recv_name = match md.recv {
             ExprRef::Path(ph) => {
                 let segs = &ph.get(ast).segs;
-                (segs.len() == 1).then(|| segs[0].name.ident)
+                (segs.len() == 1).then_some(segs[0].name)
             }
             _ => None,
         }?;
-        let recv_text = ast.name(recv_id);
+        let recv_text = d.doc.text(recv_name.span);
         if crate::doc::is_keyword(recv_text) {
             return None;
         }
-        let ty_name = crate::resolve::named_recv(w, file, pos, recv_id)?;
+        let ty_id = crate::resolve::named_recv(w, file, pos, recv_name)?;
         // the callee door answers the verdict — a member declared in
         // the type's own body prices with ITS signature (FINAL over
         // the member sweep — never a same-named method's signature),
@@ -131,8 +131,8 @@ pub fn signature_help(w: &World, file: FileId, pos: u32) -> Option<SignatureHelp
         let fndef = crate::resolve::callee_fn_view(crate::resolve::member_callee(
             w,
             file,
-            &ty_name,
-            ast.name(name),
+            ty_id,
+            member.ident,
         )?)?;
         (
             fndef.src(),
@@ -153,8 +153,8 @@ pub fn signature_help(w: &World, file: FileId, pos: u32) -> Option<SignatureHelp
             let fv = crate::resolve::callee_fn_view(crate::resolve::member_callee(
                 w,
                 file,
-                ast.name(segs[0].name.ident),
-                ast.name(segs[1].name.ident),
+                segs[0].name.ident,
+                segs[1].name.ident,
             )?)?;
             return render_help(
                 ast,
@@ -168,14 +168,14 @@ pub fn signature_help(w: &World, file: FileId, pos: u32) -> Option<SignatureHelp
         }
         // free fn by unique match (the call_ty law: ambiguity is a
         // miss); the callee must be a plain single-seg name
-        let callee_id = (segs.len() == 1).then(|| segs[0].name.ident)?;
-        let name = ast.name(callee_id);
+        let callee = (segs.len() == 1).then_some(segs[0].name)?;
         // the ctor fallback lane is DEAD: a capitalized callee names a
         // struct with no call form (the newtype mint died with the
         // positional grammar; the v31 marker cut retired the
         // `[constructor]` designation) — the unique free-fn match or a
         // miss, never wrong help.
-        let one = crate::resolve::unique_free_fn(w, file, name).and_then(|d| fn_view(w, d))?;
+        let one =
+            crate::resolve::unique_free_fn(w, file, callee.ident).and_then(|d| fn_view(w, d))?;
         (
             one.src(),
             one.params(),
@@ -271,23 +271,22 @@ fn signature_help_at_decl(
         // the fn/method the cursor rides — its name position or param
         // region decides; the view (recorded params, verbatim slice)
         // comes from the chain
-        let (name, nsp, param_spans, bound) = if let Some(f) = a.downcast::<rut_ast::FnNode>() {
+        let (name, param_spans, bound) = if let Some(f) = a.downcast::<rut_ast::FnNode>() {
             let fd = f.get(ast);
-            (fd.name.ident, fd.name.span, fd.params.clone(), false)
+            (fd.name, fd.params.clone(), false)
         } else if let Some(m) = a.downcast::<rut_ast::MethodDeclNode>() {
             let md = m.get(ast);
-            (md.name.ident, md.name.span, md.params.clone(), true)
+            (md.name, md.params.clone(), true)
         } else {
             continue;
         };
-        let on_slot = crate::doc::on_name(nsp, pos)
+        let on_slot = crate::doc::on_name(name.span, pos)
             || param_spans
                 .iter()
                 .any(|pm| pm.span(ast).lo <= pos && pos <= pm.span(ast).hi);
         if !on_slot {
             continue;
         }
-        let name_text = ast.name(name);
         let (view, bound) = if bound {
             // the owner derives from the parent type decl; an
             // interface decl rides the interface itself — the callee
@@ -297,18 +296,18 @@ fn signature_help_at_decl(
             // contract)
             let owner = ast.parent(a).and_then(|p| {
                 if let Some(t) = p.downcast::<rut_ast::StructNode>() {
-                    return Some(ast.name(t.get(ast).name.ident).to_string());
+                    return Some(t.get(ast).name.ident);
                 }
                 p.downcast::<rut_ast::InterfaceNode>()
-                    .map(|t| ast.name(t.get(ast).name.ident).to_string())
+                    .map(|t| t.get(ast).name.ident)
             })?;
             let view = crate::resolve::callee_fn_view(crate::resolve::member_callee(
-                w, file, &owner, name_text,
+                w, file, owner, name.ident,
             )?)?;
             (view, true)
         } else {
-            let one =
-                crate::resolve::unique_free_fn(w, file, name_text).and_then(|dd| fn_view(w, dd))?;
+            let one = crate::resolve::unique_free_fn(w, file, name.ident)
+                .and_then(|dd| fn_view(w, dd))?;
             (one, false)
         };
         let params = view.params();

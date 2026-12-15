@@ -42,28 +42,27 @@ impl HostMachine {
         // compiler emits (the cancel probe, the resumption
         // probe, the take marshal). ----
         let mut interner = rut_ir::Interner::default();
-        let s_future = interner.intern("Future<i64>");
-        let s_yield = interner.intern("yield");
-        let s_state = interner.intern("state");
-        let s_cancelled = interner.intern("cancelled");
-        let s_awaiter = interner.intern("awaiter");
-        let s_pending = interner.intern("pending");
-        let s_answer = interner.intern("answer");
-        let s_ms = interner.intern("ms");
-        let s_frame = interner.intern(&format!("{}probe", af::HOST_FRAME_PREFIX));
-        let s_sleep = interner.intern("#frame@mini");
-        let s_ckpt = interner.intern("#ckpt@mini");
-        let row = |interner: &mut rut_ir::Interner, suffix: &str| {
-            interner.intern(&format!("probe{suffix}"))
-        };
-        let s_start = row(&mut interner, "__start");
-        let s_yield_row = row(&mut interner, "__yield");
-        let s_take = row(&mut interner, "__take");
-        let s_cancel = row(&mut interner, "__cancel");
-        let s_wrap = interner.intern("probe__yield.wrap");
-        let s_mini_yield = interner.intern("mini__yield");
-        let s_mini_wrap = interner.intern("mini__yield.wrap");
-        let s_probe = interner.intern("probe");
+        let mut name = |s: &str| rut_ir::Name::new(interner.intern(s), s);
+        let s_future = name("Future<i64>");
+        let s_yield = name("yield");
+        let s_state = name("state");
+        let s_cancelled = name("cancelled");
+        let s_awaiter = name("awaiter");
+        let s_pending = name("pending");
+        let s_answer = name("answer");
+        let s_ms = name("ms");
+        let s_frame = name(&format!("{}probe", af::HOST_FRAME_PREFIX));
+        let s_sleep = name("#frame@mini");
+        let s_ckpt = name("#ckpt@mini");
+        let mut row = |suffix: &str| name(&format!("probe{suffix}"));
+        let _s_start = row("__start");
+        let _s_yield_row = row("__yield");
+        let _s_take = row("__take");
+        let _s_cancel = row("__cancel");
+        let s_wrap = name("probe__yield.wrap");
+        let _s_mini_yield = name("mini__yield");
+        let s_mini_wrap = name("mini__yield.wrap");
+        let _s_probe = name("probe");
 
         // the own block is scope 1 (the id law: a hand-built unit
         // interns into ITS block, never into the boot block)
@@ -72,6 +71,7 @@ impl HostMachine {
         // not the name
         let frame_ty = types.intern(RutType {
             name: s_frame,
+            inst: None,
             kind: TyKind::AsyncFrame {
                 host: true,
                 fields: vec![
@@ -110,41 +110,43 @@ impl HostMachine {
         });
         let ckpt_ty = types.intern(RutType {
             name: s_ckpt,
+            inst: None,
             kind: TyKind::Enum {
-                members: vec![(s_state, 0), (s_pending, 1)],
+                members: vec![(name("state"), 0), (name("pending"), 1)],
             },
         });
         let sleep_ty = types.intern(RutType {
             name: s_sleep,
+            inst: None,
             kind: TyKind::AsyncFrame {
                 host: false,
                 fields: vec![
                     FieldInfo {
-                        name: s_state,
+                        name: name("state"),
                         ty: ckpt_ty,
                         vis: FieldVis::Pub,
                         is_const: false,
                     },
                     FieldInfo {
-                        name: s_cancelled,
+                        name: name("cancelled"),
                         ty: TY_BOOL,
                         vis: FieldVis::Pub,
                         is_const: false,
                     },
                     FieldInfo {
-                        name: s_awaiter,
+                        name: name("awaiter"),
                         ty: TY_OPAQUE,
                         vis: FieldVis::Pub,
                         is_const: false,
                     },
                     FieldInfo {
-                        name: s_pending,
+                        name: name("pending"),
                         ty: TY_OPAQUE,
                         vis: FieldVis::Pub,
                         is_const: false,
                     },
                     FieldInfo {
-                        name: s_answer,
+                        name: name("answer"),
                         ty: TY_NIL,
                         vis: FieldVis::Pub,
                         is_const: false,
@@ -161,7 +163,7 @@ impl HostMachine {
         let n_types = types.blocks.len();
 
         // the funcs: the four sugar rows (bodyless host thunks
-        // — the boot join resolves `host_id` against the
+        // — the boot join resolves `host` against the
         // registry), the sealing wrapper (compiled ops), and
         // the mini sleep's engine-backed pair (the
         // `__sleep_yield` precedent: a compiled wrapper seals
@@ -175,8 +177,9 @@ impl HostMachine {
         const WRAP_FID: u32 = 4;
         const MINI_YIELD_FID: u32 = 5;
         const MINI_WRAP_FID: u32 = 6;
-        let thunk = |name, params: Vec<TypeId>, ret: TypeId| -> FuncCode {
+        let thunk = |name: Box<str>, params: Vec<TypeId>, ret: TypeId| -> FuncCode {
             FuncCode {
+                host: Some(name.clone()),
                 name,
                 regs: params.clone(),
                 params,
@@ -187,18 +190,17 @@ impl HostMachine {
                 code: vec![],
                 spans: vec![],
                 pos: vec![],
-                host_id: Some(name),
             }
         };
         let funcs = vec![
-            thunk(s_start, vec![], TY_OPAQUE),
-            thunk(s_yield_row, vec![TY_OPAQUE], TY_I32),
-            thunk(s_take, vec![TY_OPAQUE], TY_I64),
-            thunk(s_cancel, vec![TY_OPAQUE], TY_NIL),
+            thunk("probe__start".into(), vec![], TY_OPAQUE),
+            thunk("probe__yield".into(), vec![TY_OPAQUE], TY_I32),
+            thunk("probe__take".into(), vec![TY_OPAQUE], TY_I64),
+            thunk("probe__cancel".into(), vec![TY_OPAQUE], TY_NIL),
             // the sealing wrapper: r0 frame, r1 state, r2 probe,
             // r3 null, r4 answer, r5 cancelled flag
             FuncCode {
-                name: s_wrap,
+                name: s_wrap.text,
                 regs: vec![frame_ty, TY_OPAQUE, TY_I32, TY_OPAQUE, TY_I64, TY_BOOL],
                 params: vec![frame_ty],
                 ret: TY_NIL,
@@ -288,10 +290,10 @@ impl HostMachine {
                 ],
                 spans: vec![],
                 pos: vec![],
-                host_id: None,
+                host: None,
             },
             thunk(
-                s_mini_yield,
+                "mini__yield".into(),
                 vec![TY_OPAQUE], // the row: one sealed box
                 TY_NIL,
             ),
@@ -300,7 +302,7 @@ impl HostMachine {
             // raw frame seals into a box and the host thunk
             // crosses it
             FuncCode {
-                name: s_mini_wrap,
+                name: s_mini_wrap.text,
                 regs: vec![sleep_ty, TY_OPAQUE],
                 params: vec![sleep_ty],
                 ret: TY_NIL,
@@ -324,22 +326,24 @@ impl HostMachine {
                 ],
                 spans: vec![],
                 pos: vec![],
-                host_id: None,
+                host: None,
             },
             // the compiler's decl-row thunk (fid 7): the weave
             // never dispatches it — the call site mints the frame
             // — so the registered body is the teaching trap
-            thunk(s_probe, vec![], TY_I64),
+            thunk("probe".into(), vec![], TY_I64),
         ];
 
         let prog = Program {
             name: "idle_fixture".into(),
             scope: 0,
-            interner,
             exports: Default::default(),
             types,
             ifaces: vec![IfaceDesc {
                 name: s_future,
+                base: rut_ir::sym::FUTURE,
+                args: vec![TY_I64],
+                generics: 0,
                 methods: vec![IfaceMethod {
                     name: s_yield,
                     params: vec![frame_ty],

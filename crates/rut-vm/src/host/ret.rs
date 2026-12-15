@@ -86,9 +86,11 @@ pub(crate) fn expect_kind(vm: &Vm, slot: Slot, declared: TypeId, rust: &str) -> 
         TyKind::Bytes if rust == "Vec<u8>" || rust == "&[u8]" => Ok(()),
         TyKind::Opaque if rust.starts_with("Opaque") => Ok(()),
         TyKind::Nil if rust == "()" => Ok(()),
-        TyKind::Struct { fields } if rust.starts_with('(') => {
+        TyKind::Struct { fields }
+            if vm.prog.types.type_at(declared).name.id == rut_ir::sym::TUPLE =>
+        {
             // arity is checked by the caller's field loop; here only the
-            // "is it the record shape the Rust tuple expects" question
+            // "is it the anonymous tuple family" question
             let _ = fields;
             Ok(())
         }

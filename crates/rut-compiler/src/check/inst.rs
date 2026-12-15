@@ -17,7 +17,8 @@ impl<'a> Ctx<'a> {
         // reserve the slot with a placeholder so recursion terminates
         let fid = self.funcs.len() as u32;
         self.inst_map.insert(inst.clone(), fid);
-        let fname = self.intern(&self.inst_name(&inst));
+        // the machine label IS the inst name this site already renders
+        let fname: Box<str> = self.inst_name(&inst).into();
         self.funcs.push(FuncCode {
             name: fname,
             params: vec![],
@@ -29,7 +30,7 @@ impl<'a> Ctx<'a> {
             code: vec![],
             spans: vec![],
             pos: vec![],
-            host_id: None,
+            host: None,
         });
         // the owner-anchored fn ledger: link unifies instantiations
         // sharing a canonical `(owner, decl, args)` key into ONE
@@ -38,22 +39,22 @@ impl<'a> Ctx<'a> {
         // nodes) and never referenced across packages — no row.
         let subst: Vec<TypeId> = inst.subst.iter().map(|(_, t)| *t).collect();
         let origins = inst.iface_origins.clone();
-        match inst.key {
+        match &inst.key {
             FnKey::Lambda(_) | FnKey::AsyncBlock(_) => {}
             FnKey::Free(n) => {
                 // a mirrored FOREIGN generic fn names its owner (the
                 // linkable-structs phase): the stub's row must spell the
                 // same owner text the real body's row does, or the keys
                 // never unify at link. Own fns keep this unit's spec.
-                let origin = match self.extern_generic_fn(n) {
+                let origin = match self.extern_generic_fn(n.id) {
                     Some(gf) => gf.owner.clone(),
                     None => self.own_spec.clone(),
                 };
-                let owner = self.intern(&origin);
+                let owner: Box<str> = origin.into();
                 self.ledger_fns.push(rut_ir::program::InstFn {
                     owner,
                     kind: rut_ir::program::InstFnKind::Free {
-                        name: n,
+                        name: n.clone(),
                         subst,
                         origins,
                     },
@@ -66,14 +67,14 @@ impl<'a> Ctx<'a> {
                 // so link unifies the stub with the real body there
                 let owner = match self.pending_mirror_owner.take() {
                     Some(o) => o,
-                    None => self.owner_of_data(data),
+                    None => self.owner_of_data(data.id),
                 };
-                let owner = self.intern(&owner);
+                let owner: Box<str> = owner.into();
                 self.ledger_fns.push(rut_ir::program::InstFn {
                     owner,
                     kind: rut_ir::program::InstFnKind::Method {
-                        data,
-                        name,
+                        data: data.clone(),
+                        name: name.clone(),
                         subst,
                         origins,
                     },
@@ -81,10 +82,12 @@ impl<'a> Ctx<'a> {
                 });
             }
             FnKey::HostThunk(n) => {
-                let owner = self.intern(&self.own_spec.clone());
+                let owner: Box<str> = self.own_spec.clone().into();
                 self.ledger_fns.push(rut_ir::program::InstFn {
                     owner,
-                    kind: rut_ir::program::InstFnKind::HostThunk { name: n },
+                    kind: rut_ir::program::InstFnKind::HostThunk {
+                        name: n.text.clone(),
+                    },
                     fid,
                 });
             }
@@ -110,29 +113,29 @@ impl<'a> Ctx<'a> {
         // owner-side body request: the stub's ledger row claims nothing
         // until the owner's unit compiles the body at this
         // instantiation
-        match inst.key {
+        match &inst.key {
             FnKey::Method { data, name } => {
                 let args: Vec<TypeId> = inst.subst.iter().map(|(_, t)| *t).collect();
-                if let Some(g) = self.extern_generics.get(&data).cloned() {
+                if let Some(g) = self.extern_generics.get(&data.id).cloned() {
                     let owner = g.owner.clone();
-                    self.request_inst_method(owner, data, args, name);
+                    self.request_inst_method(owner, data.id, args, name.id);
                 } else if self
                     .extern_inherents
                     .iter()
-                    .any(|ih| self.types.type_at(ih.target).name == data)
-                    || self.extern_origins.contains_key(&data)
+                    .any(|ih| self.types.type_at(ih.target).name.id == data.id)
+                    || self.extern_origins.contains_key(&data.id)
                 {
                     // a plain struct's GENERIC method: the row's bound
                     // name names the declaring package, and the body
                     // rides the same owner-side machinery
-                    let owner = self.owner_of_data(data);
-                    self.request_inst_method(owner, data, args, name);
+                    let owner = self.owner_of_data(data.id);
+                    self.request_inst_method(owner, data.id, args, name.id);
                 }
             }
             FnKey::Free(name) => {
-                if let Some(gf) = self.extern_generic_fn(name).cloned() {
+                if let Some(gf) = self.extern_generic_fn(name.id).cloned() {
                     let args: Vec<TypeId> = inst.subst.iter().map(|(_, t)| *t).collect();
-                    self.request_generic_fn_body(gf.owner, name, args);
+                    self.request_generic_fn_body(gf.owner, name.id, args);
                 }
             }
             _ => {}
@@ -144,12 +147,12 @@ impl<'a> Ctx<'a> {
     }
 
     pub(crate) fn inst_name(&self, inst: &Inst) -> String {
-        match inst.key {
-            FnKey::Free(n) => self.name(n).to_string(),
-            FnKey::Method { data, name } => format!("{}${}", self.name(data), self.name(name)),
+        match &inst.key {
+            FnKey::Free(n) => n.text.to_string(),
+            FnKey::Method { data, name } => format!("{}${}", data.text, name.text),
             FnKey::Lambda(node) => format!("lambda@{}", node.index()),
             FnKey::AsyncBlock(node) => format!("async@{}", node.index()),
-            FnKey::HostThunk(name) => format!("host@{}", self.name(name)),
+            FnKey::HostThunk(name) => format!("host@{}", name.text),
         }
     }
 
@@ -238,7 +241,7 @@ impl<'a> Ctx<'a> {
                 let Some(slot) = self.iface_slot(iface_id, midx as u32) else {
                     continue;
                 };
-                let Some(member) = self.find_inherent_member(concrete, tm.name) else {
+                let Some(member) = self.find_inherent_member(concrete, tm.name.id) else {
                     // no member surface for this pair in THIS unit (a
                     // carried/mirror row): the declaring unit's fill
                     // merges onto the same global row at link
@@ -248,7 +251,7 @@ impl<'a> Ctx<'a> {
                     crate::check::impls::MemberSrc::Local { env, data, .. } => Inst {
                         key: FnKey::Method {
                             data,
-                            name: tm.name,
+                            name: tm.name.clone(),
                         },
                         subst: env,
                         iface_origins: vec![],
@@ -265,7 +268,7 @@ impl<'a> Ctx<'a> {
                         let inst = Inst {
                             key: FnKey::Method {
                                 data,
-                                name: tm.name,
+                                name: tm.name.clone(),
                             },
                             subst,
                             iface_origins: vec![],
@@ -331,15 +334,15 @@ impl<'a> Ctx<'a> {
             .collect();
         let disposal = sym::DISPOSAL_MARKER;
         let datas = self.datas.clone();
-        for (dname, d) in datas {
+        for (_dname, d) in datas {
             for (n, mnode) in &d.methods {
-                if mnode.get(self.ast).marker() != Some(disposal) {
+                if mnode.get(self.ast).marker().map(|w| w.ident) != Some(disposal) {
                     continue;
                 }
                 let key = Inst {
                     key: FnKey::Method {
-                        data: dname,
-                        name: *n,
+                        data: d.name.clone(),
+                        name: n.clone(),
                     },
                     subst: vec![],
                     iface_origins: vec![],
@@ -364,7 +367,7 @@ impl<'a> Ctx<'a> {
         for (_, d) in &self.datas {
             if d.methods
                 .iter()
-                .any(|(_, m)| m.get(self.ast).marker() == Some(disposal))
+                .any(|(_, m)| m.get(self.ast).marker().map(|w| w.ident) == Some(disposal))
             {
                 set.insert(d.ty);
             }

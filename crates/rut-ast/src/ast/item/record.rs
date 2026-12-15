@@ -14,7 +14,6 @@ use crate::ast::ty::TyRef;
 use crate::lexer::span::Span;
 use crate::slot_alloc;
 use crate::Name;
-use rut_ir::IdentId;
 
 /// Who implements a declaration — the modifier chain's derived view.
 /// One node per kind; the linkage never splits the node.
@@ -52,10 +51,10 @@ pub struct StructNode {
     /// the modifier chain in source order — `vis()` derives from it
     pub modifiers: Vec<ModifierNode>,
     pub name: Name,
-    pub generics: Vec<IdentId>,
+    pub generics: Vec<Name>,
     /// admission-only bounds on the struct's own generics
     /// (`struct HashMap<K requires Hashable, V>`)
-    pub requires: Vec<(IdentId, TyRef)>,
+    pub requires: Vec<(Name, TyRef)>,
     /// the head's declared interfaces, in source order — signatures
     /// only, the members stay in the body
     pub impls: Vec<TyRef>,
@@ -94,7 +93,7 @@ pub struct InterfaceNode {
     /// the modifier chain in source order — `vis()` derives from it
     pub modifiers: Vec<ModifierNode>,
     pub name: Name,
-    pub generics: Vec<IdentId>,
+    pub generics: Vec<Name>,
     pub methods: Vec<MethodRef>,
     pub doc: DocData,
 }
@@ -153,8 +152,10 @@ pub enum ModKind {
     Static,
     /// `const` — the member's const dial, the const law's member half
     Const,
-    /// `[disposal]` etc. — the span covers the brackets
-    Marker(IdentId),
+    /// `[disposal]` etc. — the span covers the brackets; the inner
+    /// `Name` carries the WORD's own token span (the source door:
+    /// `Doc::text(word.span)` reads the marker's spelling)
+    Marker(Name),
     /// `offer fn` — the host-callable declaration surface
     Offer,
     /// `host` — the native linkage (the embedding host package)
@@ -208,9 +209,9 @@ pub struct MethodDeclNode {
     /// `marker()` derive from it
     pub modifiers: Vec<ModifierNode>,
     pub name: Name,
-    pub generics: Vec<IdentId>,
+    pub generics: Vec<Name>,
     /// inline admission-only bounds on the method's own generics
-    pub bounds: Vec<(IdentId, TyRef)>,
+    pub bounds: Vec<(Name, TyRef)>,
     pub params: Vec<crate::ast::item::ParamRef>,
     pub ret: Option<TyRef>,
     /// `None` in interfaces / intrinsic members / bodiless signatures
@@ -234,7 +235,7 @@ impl MethodDeclNode {
     }
     /// the designated surface the member fills (`[disposal]`) —
     /// validated by the checker
-    pub fn marker(&self) -> Option<IdentId> {
+    pub fn marker(&self) -> Option<Name> {
         self.modifiers.iter().find_map(|m| match m.kind {
             ModKind::Marker(w) => Some(w),
             _ => None,
@@ -322,7 +323,7 @@ pub struct PrimitiveNode {
     pub closed: bool,
     pub name: Name,
     /// the primitive's type parameters (`primitive map<K, V>`) — bounds
-    pub generics: Vec<IdentId>,
+    pub generics: Vec<Name>,
     pub members: Vec<MethodRef>,
     pub doc: DocData,
 }

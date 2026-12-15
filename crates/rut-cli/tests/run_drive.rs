@@ -1,7 +1,6 @@
 use rut_cli::logic::run::{run_offer, RunError};
 use rut_ir::program::{FuncCode, Program};
 use rut_ir::types::{TypeTable, TY_NIL};
-use rut_ir::IdentId;
 
 /// The builder's gate refusal keeps the CLI's own class — the
 /// verifier's message surfaces under `verify:`.
@@ -15,7 +14,7 @@ fn a_gate_refusal_is_the_verify_class() {
     let prog = Program {
         types,
         funcs: vec![FuncCode {
-            name: IdentId(0),
+            name: "main".into(),
             params: Vec::new(),
             ret: TY_NIL,
             n_captures: 0,
@@ -25,7 +24,7 @@ fn a_gate_refusal_is_the_verify_class() {
             code: Vec::new(),
             spans: Vec::new(),
             pos: Vec::new(),
-            host_id: None,
+            host: None,
         }],
         ..Program::default()
     };

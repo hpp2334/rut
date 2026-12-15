@@ -6,9 +6,10 @@
 use rut_ast::lexer::diag::Diag;
 use rut_ast::parser::parse_with_recover;
 use rut_ast::{Ast, BlockNode, Doc, ExprRef, Handle, ItemRef, StmtRef};
+use rut_ir::Interner;
 
 pub fn parse(src: &str) -> (Doc, Vec<Diag>) {
-    let doc = parse_with_recover(src.to_string());
+    let doc = parse_with_recover(src.to_string(), &mut Interner::new());
     let diags = doc.ast().errors().to_vec();
     (doc, diags)
 }

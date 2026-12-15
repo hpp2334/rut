@@ -5,7 +5,8 @@
 use std::collections::BTreeMap;
 
 use rut_ast::parser::parse_with_recover;
-use rut_ast::{Ast, ItemRef, Vis};
+use rut_ast::{Doc, ItemRef, Vis};
+use rut_ir::Interner;
 
 use super::ModSource;
 
@@ -218,14 +219,15 @@ fn walk_edges(
 }
 
 /// the `mod` declarations of a parsed file, in source order
-pub(crate) fn mod_edges_of(ast: &Ast) -> Vec<(String, Vis)> {
+pub(crate) fn mod_edges_of(doc: &Doc) -> Vec<(String, Vis)> {
+    let ast = doc.ast();
     let mut out = Vec::new();
     for it in ast.root().items(ast) {
         let ItemRef::ModDecl(h) = it else {
             continue;
         };
         let d = h.get(ast);
-        out.push((ast.name(d.name.ident).to_string(), d.vis()));
+        out.push((doc.text(d.name.span).to_string(), d.vis()));
     }
     out
 }
@@ -258,14 +260,15 @@ pub fn mount_mod_children(
     root_text: &str,
     root_canon: &str,
     child_file: &str,
+    names: &mut Interner,
     read: &mut dyn FnMut(&str, &str) -> Result<ChildLookup, String>,
     miss: &mut dyn FnMut(MidMiss),
 ) -> Result<BTreeMap<String, ModSource>, String> {
-    let p = parse_with_recover(root_text.to_string());
+    let p = parse_with_recover(root_text.to_string(), names);
     if !p.ast().is_clean() {
         return Ok(BTreeMap::new()); // the compile reports the syntax, loudly
     }
-    let root_edges = mod_edges_of(p.ast());
+    let root_edges = mod_edges_of(&p);
     let mut out = BTreeMap::new();
     // the declaring file's RECORD, by mod path — the refusal messages
     // name it ([`crate::check::display`]): the root speaks the
@@ -299,11 +302,12 @@ pub fn mount_mod_children(
                 // the child parses to its OWN module root — its
                 // declarations are the next edges; a broken parse
                 // mounts childless (the compile reports the syntax,
-                // loudly)
-                let cp = parse_with_recover(text.clone());
+                // loudly). The parse interns into the caller's table
+                // (the session's — the ids stay comparable).
+                let cp = parse_with_recover(text.clone(), names);
                 let child = if cp.ast().is_clean() {
                     files.insert(path.to_string(), file.clone());
-                    Child::Declares(mod_edges_of(cp.ast()))
+                    Child::Declares(mod_edges_of(&cp))
                 } else {
                     Child::Childless
                 };

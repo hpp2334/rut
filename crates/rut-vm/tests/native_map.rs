@@ -5,7 +5,7 @@ use rut_ir::program::{FuncCode, Program};
 use rut_ir::types::{
     FieldInfo, FieldVis, RutType, TyKind, TypeId, TypeTable, TY_BOOL, TY_I32, TY_NIL, TY_STR,
 };
-use rut_ir::{sym, IdentId};
+use rut_ir::{sym, IdentId, Name};
 use rut_vm::heap::map::{hash_bytes, hash_payload, KeyKind, KeyRef, KeyVal};
 use rut_vm::heap::CellData;
 use rut_vm::interp::{HostRegistry, Vm};
@@ -17,7 +17,7 @@ use rut_vm::{Slot, TrapKind};
 /// types feed `store_result`'s ref test, and `reg_ty`-typed slots.
 fn vm_with(types: TypeTable, reg_ty: &[TypeId]) -> Vm {
     let f = FuncCode {
-        name: IdentId(0),
+        name: "dummy".into(),
         params: Vec::new(),
         ret: TY_NIL,
         n_captures: 0,
@@ -27,7 +27,7 @@ fn vm_with(types: TypeTable, reg_ty: &[TypeId]) -> Vm {
         code: Vec::new(),
         spans: Vec::new(),
         pos: Vec::new(),
-        host_id: None,
+        host: None,
     };
     let prog = Program {
         types,
@@ -41,31 +41,34 @@ fn vm_with(types: TypeTable, reg_ty: &[TypeId]) -> Vm {
 
 fn map_ty(types: &mut TypeTable, k: TypeId, v: TypeId) -> TypeId {
     types.intern_own(RutType {
-        name: sym::MAP,
+        name: Name::new(sym::MAP, "map"),
+        inst: None,
         kind: TyKind::Map { key: k, val: v },
     })
 }
 
 fn opt_ty(types: &mut TypeTable, v: TypeId) -> TypeId {
     types.intern_own(RutType {
-        name: sym::OPT_STR,
+        name: Name::new(sym::OPT_STR, "?str"),
+        inst: None,
         kind: TyKind::Opt { elem: v },
     })
 }
 
 fn tuple_ty(types: &mut TypeTable, k: TypeId, v: TypeId) -> TypeId {
     types.intern_own(RutType {
-        name: sym::MAP,
+        name: Name::new(sym::MAP, "map"),
+        inst: None,
         kind: TyKind::Struct {
             fields: vec![
                 FieldInfo {
-                    name: IdentId(0),
+                    name: Name::new(IdentId(0), "0"),
                     ty: k,
                     vis: FieldVis::Pub,
                     is_const: false,
                 },
                 FieldInfo {
-                    name: IdentId(1),
+                    name: Name::new(IdentId(1), "1"),
                     ty: v,
                     vis: FieldVis::Pub,
                     is_const: false,

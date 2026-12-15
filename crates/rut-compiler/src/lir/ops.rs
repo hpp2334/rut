@@ -536,20 +536,25 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 }
                                 return Err(());
                             };
-                            let Some(fidx) = fields.iter().position(|f| f.name == seg.name.ident)
+                            let Some(fidx) =
+                                fields.iter().position(|f| f.name.id == seg.name.ident)
                             else {
                                 self.ctx.err(
                                     sp,
                                     format!(
                                         "`{}` has no field `{}`",
                                         self.ctx.type_name(cur_ty),
-                                        self.ctx.name(seg.name.ident)
+                                        self.ctx.spelling(seg.name)
                                     ),
                                 );
                                 return Err(());
                             };
                             // the visibility law rides each GetF hop too
-                            if let Some(msg) = self.ctx.field_vis_err(cur_ty, seg.name.ident) {
+                            if let Some(msg) = self.ctx.field_vis_err(
+                                cur_ty,
+                                seg.name.ident,
+                                self.ctx.spelling(seg.name),
+                            ) {
                                 self.ctx.err(sp, msg);
                                 return Err(());
                             }
@@ -575,14 +580,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             }
                             return Err(());
                         };
-                        let Some(fidx) = fields.iter().position(|f| f.name == last.name.ident)
+                        let Some(fidx) = fields.iter().position(|f| f.name.id == last.name.ident)
                         else {
                             self.ctx.err(
                                 sp,
                                 format!(
                                     "`{}` has no field `{}`",
                                     self.ctx.type_name(cur_ty),
-                                    self.ctx.name(last.name.ident)
+                                    self.ctx.spelling(last.name)
                                 ),
                             );
                             return Err(());
@@ -591,7 +596,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         // is the visibility's test; then THE CONST FIELD
                         // LAW's gate — placed before `match op`, so plain
                         // `=` and compound `op=` refuse identically
-                        if let Some(msg) = self.ctx.field_vis_err(cur_ty, last.name.ident) {
+                        if let Some(msg) = self.ctx.field_vis_err(
+                            cur_ty,
+                            last.name.ident,
+                            self.ctx.spelling(last.name),
+                        ) {
                             self.ctx.err(sp, msg);
                             return Err(());
                         }
@@ -667,13 +676,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 self.ctx.err(sp, "invalid assignment target");
                 Err(())
             } else if segs.len() == 1 {
-                let name = segs[0].name.ident;
+                let name_sp = segs[0].name;
+                let name = name_sp.ident;
                 let Some(l) = self.lookup(name).cloned() else {
                     if self.ctx.poisoned(name) {
                         return Err(()); // the failed `let` is already diagnosed
                     }
                     self.ctx
-                        .err(sp, format!("unknown name `{}`", self.ctx.name(name)));
+                        .err(sp, format!("unknown name `{}`", self.ctx.spelling(name_sp)));
                     return Err(());
                 };
                 if l.is_const {
@@ -683,7 +693,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         sp,
                         format!(
                             "cannot reassign `{}` — a `const` binding is not reassignable",
-                            self.ctx.name(name)
+                            self.ctx.spelling(name_sp)
                         ),
                     );
                     return Err(());
@@ -774,10 +784,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 Err(())
             }
         } else if let ExprRef::Field(fh) = target {
-            let (recv, name) = {
+            let (recv, name_sp) = {
                 let f = fh.get(self.ctx.ast);
-                (f.recv, f.name.ident)
+                (f.recv, f.name)
             };
+            let name = name_sp.ident;
             let rt = self.compile_expr(recv, None)?;
             let rreg = self.last_reg;
             // the law: the write never peels — `p.f = ..` through a
@@ -793,13 +804,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 self.ctx.err(sp, "field assignment needs a struct receiver");
                 return Err(());
             };
-            let Some(fidx) = fields.iter().position(|f| f.name == name) else {
+            let Some(fidx) = fields.iter().position(|f| f.name.id == name) else {
                 self.ctx.err(
                     sp,
                     format!(
                         "`{}` has no field `{}`",
                         self.ctx.type_name(rt),
-                        self.ctx.name(name)
+                        self.ctx.spelling(name_sp)
                     ),
                 );
                 return Err(());
@@ -808,7 +819,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // dial like the path form (structs exempt by law); then THE
             // CONST FIELD LAW's gate — before `match op`, so `=` and
             // `op=` refuse identically
-            if let Some(msg) = self.ctx.field_vis_err(rt, name) {
+            if let Some(msg) = self.ctx.field_vis_err(rt, name, self.ctx.spelling(name_sp)) {
                 self.ctx.err(sp, msg);
                 return Err(());
             }

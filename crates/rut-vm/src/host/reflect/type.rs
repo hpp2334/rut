@@ -40,7 +40,7 @@ pub(super) fn reflect_type_field_name_row(vm: &mut Vm, t: u32, i: i32) -> Result
         return Ok(String::new());
     };
     match fields.get(i as usize) {
-        Some(f) => Ok(vm.prog.interner.name(f.name).to_string()),
+        Some(f) => Ok(f.name.text.to_string()),
         None => Ok(String::new()),
     }
 }
@@ -82,7 +82,7 @@ pub(super) fn reflect_type_field_visible_row(vm: &mut Vm, t: u32, i: i32) -> Res
         .unwrap_or(false))
 }
 
-fn enum_members(vm: &mut Vm, t: TypeId) -> Option<Vec<(rut_ir::IdentId, i64)>> {
+fn enum_members(vm: &mut Vm, t: TypeId) -> Option<Vec<(rut_ir::Name, i64)>> {
     match vm.prog.types.kind(t) {
         rut_ir::types::TyKind::Enum { members } => Some(members.clone()),
         _ => None,
@@ -104,7 +104,7 @@ pub(super) fn reflect_type_member_name_row(vm: &mut Vm, t: u32, i: i32) -> Resul
         return Ok(String::new());
     };
     match members.get(i as usize) {
-        Some((name, _)) => Ok(vm.prog.interner.name(*name).to_string()),
+        Some((name, _)) => Ok(name.text.to_string()),
         None => Ok(String::new()),
     }
 }

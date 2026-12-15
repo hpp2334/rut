@@ -13,9 +13,10 @@ pub use exports::{
     ExportedConst, ExportedFn, ExportedGenericFn, ExportedIface, ExportedInherent, ExportedMethod,
     ExportedType, Linkage, ModuleExports, MARKER_DISPOSAL, MARKER_NONE,
 };
-pub use inst::{InstFn, InstFnKind, InstTy, TemplateKind, TemplateRow, TemplateStub};
+pub use inst::{
+    canon, Canon, InstFn, InstFnKind, InstKey, InstTy, TemplateKind, TemplateRow, TemplateStub,
+};
 
-use crate::sym::{IdentId, Interner};
 use crate::types::{TypeId, TypeTable};
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -23,15 +24,10 @@ pub struct Program {
     pub name: String,
     /// the module's stable scope; `0` if unset
     pub scope: crate::id::ScopeId,
-    /// the name context for every [`IdentId`] in this program — type
-    /// names, field names, trait/method names, function names, offers,
-    /// and the in-memory [`ModuleExports`]. Self-contained:
-    /// every name the program uses is interned here.
-    pub interner: Interner,
-    /// the module's exports, for using modules — names are ids into
-    /// this program's interner. A `Program` is one compiled unit and
-    /// these are that unit's exports; the linked program carries the
-    /// merged exports of every unit (`link.rs`).
+    /// the module's exports, for using modules — each row carries its
+    /// `Name` label and id. A `Program` is one compiled unit and these
+    /// are that unit's exports; the linked program carries the merged
+    /// exports of every unit (`link.rs`).
     pub exports: ModuleExports,
     pub types: TypeTable,
     pub ifaces: Vec<IfaceDesc>,
@@ -64,7 +60,7 @@ pub struct Program {
     /// the offers: the `offer fn`s, as `(name, fn id)` — the
     /// names the host calls by string. Offers face the host;
     /// `exports` face using modules.
-    pub offers: Vec<(IdentId, u32)>,
+    pub offers: Vec<(Box<str>, u32)>,
     /// the owner-anchored instantiation ledger (see [`InstTy`])
     pub inst_types: Vec<InstTy>,
     /// the owner-anchored instantiation fn ledger (see [`InstFn`])
@@ -92,28 +88,19 @@ pub struct Program {
 }
 
 impl Program {
-    /// The text of an interned name in this program.
-    pub fn name_of(&self, id: IdentId) -> &str {
-        self.interner.name(id)
-    }
-
-    /// A type's name — the display form of [`RutType::name`](crate::types::RutType).
+    /// A type's name — the display form of [`RutType::name`](crate::types::RutType):
+    /// the row's own label, no lookup context.
     pub fn type_name(&self, id: TypeId) -> &str {
-        self.interner.name(self.types.type_at(id).name)
-    }
-
-    /// A function's name.
-    pub fn func_name(&self, f: &FuncCode) -> &str {
-        self.interner.name(f.name)
+        &self.types.type_at(id).name.text
     }
 
     /// The function an offered name binds, if any. Linear over the
-    /// (few) offers — the host calls by string, the table stores
-    /// ids.
+    /// (few) offers — the host calls by string, the table stores the
+    /// text keys it was minted with.
     pub fn offer(&self, name: &str) -> Option<u32> {
         self.offers
             .iter()
-            .find(|(n, _)| self.interner.name(*n) == name)
+            .find(|(n, _)| n.as_ref() == name)
             .map(|(_, f)| *f)
     }
 

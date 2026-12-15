@@ -37,6 +37,7 @@ use std::collections::{HashMap, HashSet};
 use rut_ast::lexer::diag::Diag;
 use rut_ast::lexer::span::Span;
 use rut_ir::program::Program;
+use rut_ir::Interner;
 
 use crate::session::Session;
 
@@ -94,6 +95,7 @@ pub(crate) fn compile_units(session: &Session, root_spec: &str) -> Units {
     let mut c = GraphCompiler {
         session,
         next_scope: 1,
+        names: Interner::new(),
         programs: Vec::new(),
         done: HashMap::new(),
         visiting: HashSet::new(),

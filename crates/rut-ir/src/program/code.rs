@@ -1,12 +1,12 @@
 use crate::ops::{Label, Op, Reg};
-use crate::sym::IdentId;
+use crate::sym::{IdentId, Name};
 use crate::types::TypeId;
 
 // ---- the loaded program ----
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct IfaceMethod {
-    pub name: IdentId,
+    pub name: Name,
     /// the full signature — a receiver member's `params[0]` IS the
     /// receiver (the interface's own object type); a static member
     /// spells plain parameters only
@@ -19,13 +19,22 @@ pub struct IfaceMethod {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct IfaceDesc {
-    pub name: IdentId,
+    pub name: Name,
+    /// the base trait's IdentId (session-global)
+    pub base: IdentId,
+    /// the applied type arguments (placeholder rows for a generic trait's
+    /// declaration descriptor; empty for a non-generic declaration)
+    pub args: Vec<TypeId>,
+    /// the trait's declared generic parameter count (0 for inst descriptors)
+    pub generics: usize,
     pub methods: Vec<IfaceMethod>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct FuncCode {
-    pub name: IdentId,
+    /// the fn's display label — a source fn's own spelling, a
+    /// machine-minted row's rendered name (rendered ONCE, at mint)
+    pub name: Box<str>,
     /// the full parameter list — a method's `params[0]` IS the receiver
     pub params: Vec<TypeId>,
     pub ret: TypeId,
@@ -45,12 +54,12 @@ pub struct FuncCode {
     /// driver, while the module source is in hand). Resolved 1-based;
     /// `0`/empty = stripped — symbolication degrades to pc-only text.
     pub pos: Vec<(u32, u32)>,
-    /// host-function binding: `Some(id)` when the
+    /// host-function binding: `Some(key)` when the
     /// function has no rut body — `Op::Call` dispatches to the embedder's
-    /// impl registered under `interner.name(id)` (the ONE name kind that
-    /// is an id, like every other name in the program; the `Option` is
-    /// the body-vs-thunk discriminant, not optional data).
-    pub host_id: Option<IdentId>,
+    /// impl registered under that key (the registration string, the ONE
+    /// name kind that is plain text; the `Option` is the body-vs-thunk
+    /// discriminant, not optional data).
+    pub host: Option<Box<str>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

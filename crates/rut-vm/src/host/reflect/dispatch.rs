@@ -303,7 +303,7 @@ pub(super) fn reflect_dispatch_row(
     let t = TypeId::from_bits(t);
     let iface = TypeId::from_bits(iface);
     let iface_id = match vm.prog.types.kind(iface).clone() {
-        rut_ir::types::TyKind::IfaceObj { iface_id } => iface_id,
+        rut_ir::types::TyKind::IfaceObj { iface_id, .. } => iface_id,
         _ => {
             return Ok(None);
         }
@@ -334,7 +334,6 @@ pub(super) fn reflect_dispatch_row(
         // declaration's layout, and the redirected fill's body is the
         // home's own member.
         None => {
-            let wanted_name = vm.prog.types.type_at(t).name;
             let mut found = None;
             'scopes: for (s, rows) in vm.prog.vtables.iter().enumerate() {
                 for (l, row) in rows.iter().enumerate() {
@@ -342,12 +341,7 @@ pub(super) fn reflect_dispatch_row(
                     if id == t {
                         continue;
                     }
-                    let spelled = vm
-                        .prog
-                        .types
-                        .try_type_at(id)
-                        .is_some_and(|other| other.name == wanted_name);
-                    if !spelled {
+                    if !crate::image::spelling_same(&vm.prog.types, id, t) {
                         continue;
                     }
                     if let Some(f) = row.get(slot as usize).and_then(|f| *f) {
@@ -362,7 +356,7 @@ pub(super) fn reflect_dispatch_row(
             }
         }
     };
-    if vm.prog.funcs[fid as usize].host_id.is_some() {
+    if vm.prog.funcs[fid as usize].host.is_some() {
         return Err(Trap::new(
             TrapKind::Invalid,
             "reflect: dispatch on an engine-backed member is not a rut body",
@@ -393,12 +387,7 @@ pub(super) fn reflect_dispatch_row(
         // agree, and the raw-id equality alone would refuse the
         // toolchain's own carried copies
         if payload_ty != params[i]
-            && !crate::image::spelling_same(
-                &vm.prog.types,
-                &vm.prog.interner,
-                payload_ty,
-                params[i],
-            )
+            && !crate::image::spelling_same(&vm.prog.types, payload_ty, params[i])
         {
             return Err(Trap::new(
                 TrapKind::Invalid,

@@ -130,8 +130,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn compile_static_call(
         &mut self,
         base: IdentId,
+        base_name: rut_ast::Name,
         base_generics: Vec<TyRef>,
         member: IdentId,
+        member_name: rut_ast::Name,
         member_generics: Vec<TyRef>,
         args: Vec<ExprRef>,
         expected: Option<TypeId>,
@@ -139,6 +141,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         head_span: rut_ast::lexer::span::Span,
         member_span: rut_ast::lexer::span::Span,
     ) -> TcResult<TypeId> {
+        let btext = self.ctx.spelling(base_name).to_string();
+        let mtext = self.ctx.spelling(member_name).to_string();
         // Explicit type args on a static head are meaningful only where the
         // member can use them (`Vec<u32>.from(..)` — the element type);
         // everywhere else they stay unsupported rather than silently ignored.
@@ -155,8 +159,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 sp,
                 format!(
                     "generic type paths (`{}<..>::{}`) are not supported in this build",
-                    self.ctx.name(base),
-                    self.ctx.name(member)
+                    btext, mtext
                 ),
             );
             return Err(());
@@ -227,7 +230,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 member_span,
                                 format!(
                                     "`map` has no member `{}` — its members are `new`/`with_capacity`/`put`/`get`/`has`/`remove`/`len`",
-                                    self.ctx.name(member)
+                                    mtext
                                 ),
                             );
                             return Err(());
@@ -482,7 +485,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         _ => {
                             self.ctx.err(sp, format!(
                         "`opaque` has no member `{}` — the primitive's member is `downcast<T>`; construct with `opaque(v)`",
-                        self.ctx.name(member)
+                        mtext
                     ));
                             return Err(());
                         }
@@ -492,11 +495,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // container — at the member segment
                 self.ctx.err(
                     member_span,
-                    format!(
-                        "no member `{}` on the builtin type `{}`",
-                        self.ctx.name(member),
-                        self.ctx.name(base)
-                    ),
+                    format!("no member `{}` on the builtin type `{}`", mtext, btext),
                 );
                 Err(())
             }
@@ -506,15 +505,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // (two `new`s in one module made the second uncallable)
             // (stage 1 resolved the decl; the clone rides the arm)
             ResolvedHead::Data(dname, d) => {
-                if let Some((_, fmnode)) = d.methods.iter().find(|(m, _)| *m == member).cloned() {
+                if let Some((_, fmnode)) = d.methods.iter().find(|(m, _)| m.id == member).cloned() {
                     // the member-visibility law: a static takes the `pub`
                     // dial like any member — the construction seal rides
                     // the member's `pub` too
                     let mvis = fmnode.get(self.ctx.ast).vis();
-                    if let Some(msg) =
-                        self.ctx
-                            .member_vis_err(dname, fmnode.span(self.ctx.ast), member, mvis)
-                    {
+                    if let Some(msg) = self.ctx.member_vis_err(
+                        &self.ctx.type_text(dname),
+                        fmnode.span(self.ctx.ast),
+                        &mtext,
+                        mvis,
+                    ) {
                         self.ctx.err(sp, msg);
                         return Err(());
                     }
@@ -563,7 +564,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 _ => {
                                     self.ctx.err(sp, format!(
                                 "cannot infer the type arguments for `{b}` — annotate the binding (`let c: {b}<T> = {b}::{m}(..)`)",
-                                b = self.ctx.name(base), m = self.ctx.name(member)
+                                b = btext, m = mtext
                             ));
                                     return Err(());
                                 }
@@ -577,7 +578,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             sp,
                             format!(
                                 "`{}`<..> takes {} type argument(s), {} given",
-                                self.ctx.name(dname),
+                                self.ctx.type_text(dname),
                                 d.generics.len(),
                                 struct_args.len()
                             ),
@@ -602,7 +603,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // no inherent member: a trait impl's NO-SELF static —
                 // `ArrFlow::from_flow(it)` (the FromFlow surface). The struct
                 // instantiation rides the same explicit-or-expected mint.
-                if !d.methods.iter().any(|(m, _)| *m == member) {
+                if !d.methods.iter().any(|(m, _)| m.id == member) {
                     let _concrete = if !d.generics.is_empty() {
                         let cargs = if !base_generics.is_empty() {
                             base_generics
@@ -615,7 +616,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 _ => {
                                     self.ctx.err(sp, format!(
                                     "cannot infer the type arguments for `{b}` — annotate the binding (`let c: {b}<T> = {b}::{m}(..)`)",
-                                    b = self.ctx.name(base), m = self.ctx.name(member)
+                                    b = btext, m = mtext
                                 ));
                                     return Err(());
                                 }
@@ -631,11 +632,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // segment
                 self.ctx.err(
                     member_span,
-                    format!(
-                        "no member `{}` on struct `{}`",
-                        self.ctx.name(member),
-                        self.ctx.name(base)
-                    ),
+                    format!("no member `{}` on struct `{}`", mtext, btext),
                 );
                 Err(())
             }
@@ -656,7 +653,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     if let Some(midx) = self.ctx.extern_inherents[ih]
                         .methods
                         .iter()
-                        .position(|m| m.name == member)
+                        .position(|m| m.name.id == member)
                     {
                         let mut precompiled: Option<(Vec<u16>, Vec<TypeId>)> = None;
                         let struct_args: Vec<TypeId> = if !base_generics.is_empty() {
@@ -672,7 +669,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             } else {
                                 self.ctx.err(sp, format!(
                                     "cannot infer the type arguments for `{b}` — annotate the binding (`let c: {b}<T> = {b}::{m}(..)`)",
-                                    b = self.ctx.name(base), m = self.ctx.name(member)
+                                    b = btext, m = mtext
                                 ));
                                 return Err(());
                             }
@@ -714,13 +711,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             }
                             let mut cargs = Vec::with_capacity(g.params.len());
                             for p in &g.params {
-                                let key = format!("#{}", self.ctx.name(*p));
-                                match env.get(&key).copied() {
+                                match self.ctx.env_arg(&env, p.id) {
                                     Some(t) => cargs.push(t),
                                     None => {
                                         self.ctx.err(sp, format!(
                                             "cannot infer the type arguments for `{b}` — annotate the binding (`let c: {b}<T> = {b}::{m}(..)`)",
-                                            b = self.ctx.name(base), m = self.ctx.name(member)
+                                            b = btext, m = mtext
                                         ));
                                         return Err(());
                                     }
@@ -758,11 +754,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // the arm's miss: a used generic struct is a struct
                 self.ctx.err(
                     member_span,
-                    format!(
-                        "no member `{}` on struct `{}`",
-                        self.ctx.name(member),
-                        self.ctx.name(base)
-                    ),
+                    format!("no member `{}` on struct `{}`", mtext, btext),
                 );
                 Err(())
             }
@@ -771,7 +763,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     if let Some(midx) = self.ctx.extern_inherents[ih]
                         .methods
                         .iter()
-                        .position(|m| m.name == member)
+                        .position(|m| m.name.id == member)
                     {
                         return self.compile_extern_struct_method_call(
                             ih,
@@ -794,18 +786,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 };
                 self.ctx.err(
                     member_span,
-                    format!(
-                        "no member `{}` on {} `{}`",
-                        self.ctx.name(member),
-                        kind,
-                        self.ctx.name(base)
-                    ),
+                    format!("no member `{}` on {} `{}`", mtext, kind, btext),
                 );
                 Err(())
             }
             ResolvedHead::Enum(e) => {
                 // enum helpers: Color.to_int(c)
-                if self.ctx.name(member) == "to_int" {
+                if member == sym::TO_INT {
                     let _ = &e;
                     self.ctx
                         .err(sp, "enum to_int/from_int are not supported in this build");
@@ -815,11 +802,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // segment — an enum is variants only, never a member home
                 self.ctx.err(
                     member_span,
-                    format!(
-                        "no member `{}` on enum `{}`",
-                        self.ctx.name(member),
-                        self.ctx.name(base)
-                    ),
+                    format!("no member `{}` on enum `{}`", mtext, btext),
                 );
                 Err(())
             }
@@ -833,10 +816,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             ResolvedHead::Nothing => {
                 let msg = self
                     .ctx
-                    .not_in_core_scope(base)
-                    .or_else(|| self.ctx.use_elsewhere_hint(base))
-                    .or_else(|| self.ctx.elsewhere_hint(base))
-                    .unwrap_or_else(|| format!("unknown type `{}`", self.ctx.name(base)));
+                    .not_in_core_scope(base_name)
+                    .or_else(|| self.ctx.use_elsewhere_hint(base_name))
+                    .or_else(|| self.ctx.elsewhere_hint(base_name))
+                    .unwrap_or_else(|| format!("unknown type `{}`", btext));
                 self.ctx.err(head_span, msg);
                 Err(())
             }

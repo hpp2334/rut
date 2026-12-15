@@ -74,10 +74,11 @@ pub(crate) fn auto_import_completions(
     let asking = w.file(file).stamp.module.as_deref();
     // the (name, pkg) set the import map spells — an imported name
     // is never re-offered with an insert edit
-    let imported: HashSet<(&str, &str)> = crate::resolve::pkg::import_map(w.file(file))
-        .into_iter()
-        .collect();
-    let gated: HashSet<String> = w
+    let imported: HashSet<(rut_ast::IdentId, String)> =
+        crate::resolve::pkg::import_map(w.file(file))
+            .into_iter()
+            .collect();
+    let gated: HashSet<rut_ast::IdentId> = w
         .chain(file)
         .flat_map(|id| w.file(id).pub_gated())
         .collect();
@@ -90,38 +91,40 @@ pub(crate) fn auto_import_completions(
             continue; // a transitive-only dep — `use` of it is the D5 error
         }
         let m = m.as_str();
-        let mut foreign = |name: &str, doc: &[String], kind: CompletionKind| {
-            if imported.contains(&(name, m)) {
-                return; // already imported — never re-offered
-            }
-            if gated.contains(name) {
-                return; // the ambient split keeps holding
-            }
-            if !prefix.is_empty() && !name.starts_with(prefix) {
-                return;
-            }
-            // a fresh line either way: after a use the newline leads,
-            // at the body top it trails — `rut fmt` owns any tidying
-            let text = if insert.1 {
-                format!("\nuse {m}::{name};")
-            } else {
-                format!("use {m}::{name};\n")
+        let mut foreign =
+            |name: rut_ast::IdentId, spelling: &str, doc: &[String], kind: CompletionKind| {
+                if imported.contains(&(name, m.to_string())) {
+                    return; // already imported — never re-offered
+                }
+                if gated.contains(&name) {
+                    return; // the ambient split keeps holding
+                }
+                if !prefix.is_empty() && !spelling.starts_with(prefix) {
+                    return;
+                }
+                // a fresh line either way: after a use the newline leads,
+                // at the body top it trails — `rut fmt` owns any tidying
+                let text = if insert.1 {
+                    format!("\nuse {m}::{spelling};")
+                } else {
+                    format!("use {m}::{spelling};\n")
+                };
+                out.push(CompletionOut {
+                    label: spelling.to_string(),
+                    detail: format!("{m}::{spelling} — import"),
+                    doc: doc.to_vec(),
+                    kind,
+                    sort_text: Some(format!("~{spelling}")),
+                    additional_text_edits: vec![(insert.0, text)],
+                });
             };
-            out.push(CompletionOut {
-                label: name.to_string(),
-                detail: format!("{m}::{name} — import"),
-                doc: doc.to_vec(),
-                kind,
-                sort_text: Some(format!("~{name}")),
-                additional_text_edits: vec![(insert.0, text)],
-            });
-        };
         for t in f.types() {
             if !t.is_pub() {
                 continue;
             }
             let doc = t.doc_lines();
             foreign(
+                t.ident(),
                 t.name(),
                 &doc,
                 match t.form() {
@@ -138,7 +141,7 @@ pub(crate) fn auto_import_completions(
                 continue;
             }
             let doc = fv.doc_lines();
-            foreign(fv.name(), &doc, CompletionKind::Fn);
+            foreign(fv.ident(), fv.name(), &doc, CompletionKind::Fn);
         }
         for l in f.consts() {
             if slot == ImportSlot::Type {
@@ -153,7 +156,7 @@ pub(crate) fn auto_import_completions(
                 continue;
             }
             let doc = l.doc_lines();
-            foreign(l.name(), &doc, CompletionKind::Const);
+            foreign(l.ident(), l.name(), &doc, CompletionKind::Const);
         }
     }
     // label dedup across modules: the first module (chain order) wins,

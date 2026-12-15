@@ -19,7 +19,7 @@ fn struct_parses() {
         panic!("expected a struct");
     };
     let d = h.get(ast);
-    assert_eq!(ast.name(d.name.ident), "Point");
+    assert_eq!(doc.text(d.name.span), "Point");
     assert_eq!(d.fields.len(), 2);
     assert_eq!(d.linkage(), Linkage::Plain);
 }

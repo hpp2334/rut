@@ -92,7 +92,7 @@ fn run_main(src: &str) -> i32 {
 fn main_of(p: &rut_ir::program::Program) -> &rut_ir::program::FuncCode {
     p.funcs
         .iter()
-        .find(|f| p.name_of(f.name) == "main")
+        .find(|f| f.name.as_ref() == "main")
         .expect("main compiled")
 }
 
@@ -195,7 +195,7 @@ fn cross_module_member_call_binds_the_exporters_fn() {
             _ => None,
         })
         .expect("app main dispatches with the direct call");
-    let fname = linked.name_of(linked.funcs[callee].name);
+    let fname = linked.funcs[callee].name.to_string();
     assert!(
         fname.contains("m"),
         "the linked callee is the dep's member: {fname}"

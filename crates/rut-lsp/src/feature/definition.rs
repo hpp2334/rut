@@ -80,7 +80,8 @@ pub(crate) fn definition_silent(w: &World, file: FileId, pos: u32, c: &Cursor) -
                 .downcast::<UseNode>()
                 .expect("a use cursor rides a use node");
             let ud = uh.get(ast);
-            one_name_refused(w, file, ast.name(ud.names[*i].ident))
+            let leaf = ud.names[*i];
+            one_name_refused(w, file, leaf.ident)
         }
         // a record-literal label names a field, never a binding; the
         // one-name gate must not silence it
@@ -89,7 +90,7 @@ pub(crate) fn definition_silent(w: &World, file: FileId, pos: u32, c: &Cursor) -
         } => false,
         Cursor::Name { id, .. } => {
             rut_ast::resolve_binding(d.doc.bindings(), pos, *id).is_none()
-                && one_name_refused(w, file, ast.name(*id))
+                && one_name_refused(w, file, *id)
         }
         _ => false,
     }
@@ -130,14 +131,14 @@ pub fn get_type_definition(w: &World, file: FileId, pos: u32) -> Vec<DefLocation
     if let Some(h) = member_node {
         match crate::resolve::member(w, file, pos, h) {
             MemberHit::Found(target) => {
-                let ty_text = match &target {
+                let ty = match &target {
                     MemberTarget::StructMember(m)
                     | MemberTarget::PrimitiveMember(m)
                     | MemberTarget::EnumMember(m)
                     | MemberTarget::IfaceMember(m) => m.ty(),
                     MemberTarget::Method(f) => f.ret(),
                 };
-                return locate_ty_head(w, file, ty_text.map(|t| t.head()));
+                return locate_ty_head(w, file, ty.and_then(|t| t.head_ident()));
             }
             MemberHit::None => return Vec::new(),
             MemberHit::UnknownReceiver => {} // fall through
@@ -146,17 +147,17 @@ pub fn get_type_definition(w: &World, file: FileId, pos: u32) -> Vec<DefLocation
     // the name lanes key on the cursor's own recorded name (a member
     // position names no bare name — the member token is not a
     // name-lane key)
-    let Some(name_id) = cursor_name(w, file, &c) else {
+    let Some(n) = cursor_name(w, file, &c) else {
         return Vec::new();
     };
-    let name = doc.doc.ast().name(name_id).to_string();
+    let name = doc.doc.text(n.span).to_string();
     // a type token: its own declaration (definition's answer). A type
     // the one-name law refuses — beside a same-named decl or leaf —
     // answers definition's way: its own decl site is ITSELF, every
     // other spelling of the name jumps nowhere (never a pick between
     // the bindings)
     if crate::doc::is_cap(&name) || crate::doc::is_primitive_ty(&name) {
-        if one_name_refused(w, file, &name) {
+        if one_name_refused(w, file, n.ident) {
             return match &c {
                 // the decl under the cursor is itself (a name position
                 // carries no decl site — an honest [])
@@ -164,7 +165,7 @@ pub fn get_type_definition(w: &World, file: FileId, pos: u32) -> Vec<DefLocation
                 _ => Vec::new(),
             };
         }
-        if let Some(defs) = crate::resolve::walk::type_targets(w, file, &name) {
+        if let Some(defs) = crate::resolve::walk::type_targets(w, file, n.ident) {
             return defs.iter().map(|d| d.location(w)).collect();
         }
         if crate::doc::is_primitive_ty(&name) {
@@ -172,12 +173,13 @@ pub fn get_type_definition(w: &World, file: FileId, pos: u32) -> Vec<DefLocation
         }
     }
     // locals / module consts — their type head's declaration
-    if let Some(b) = rut_ast::resolve_binding(doc.doc.bindings(), pos, name_id) {
+    if let Some(b) = rut_ast::resolve_binding(doc.doc.bindings(), pos, n.ident) {
         let files: Vec<&File> = w.chain(file).map(|id| w.file(id)).collect();
-        let qual = |segs: &[String], is_ty: bool| -> Option<QualHit> {
+        let qual = |segs: &[rut_ast::IdentId], is_ty: bool| -> Option<QualHit> {
             let scope = crate::resolve::qualified_scope(w, file, segs, is_ty)?;
+            let t = scope.types.first()?;
             Some(if is_ty {
-                QualHit::Ty(crate::world::ty::Ty::named(scope.types.first()?.name()))
+                QualHit::Ty(crate::world::ty::Ty::named(t.ident(), t.name().to_string()))
             } else {
                 QualHit::Fn(scope.fns.into_iter().next()?)
             })
@@ -185,41 +187,55 @@ pub fn get_type_definition(w: &World, file: FileId, pos: u32) -> Vec<DefLocation
         return locate_ty_head(
             w,
             file,
-            crate::resolve::ty_infer::binding_ty(doc, &files, b, &qual).map(|t| t.head()),
+            crate::resolve::ty_infer::binding_ty(doc, &files, b, &qual)
+                .and_then(|t| t.head_ident()),
         );
     }
     locate_ty_head(
         w,
         file,
-        crate::resolve::ty_infer::module_const_ty(files_of(w, file), &name).map(|t| t.head()),
+        crate::resolve::ty_infer::module_const_ty(files_of(w, file), n.ident)
+            .and_then(|t| t.head_ident()),
     )
 }
 
 /// the computed head's locations — `type_targets`' defs located (an
 /// absent head is an empty answer, never a wrong jump)
-fn locate_ty_head(w: &World, file: FileId, head: Option<String>) -> Vec<DefLocation> {
-    head.and_then(|h| crate::resolve::walk::type_targets(w, file, &h))
+fn locate_ty_head(w: &World, file: FileId, head: Option<rut_ast::IdentId>) -> Vec<DefLocation> {
+    head.and_then(|h| crate::resolve::walk::type_targets(w, file, h))
         .map(|defs| defs.iter().map(|d| d.location(w)).collect())
         .unwrap_or_default()
 }
 
 /// the name the cursor's classification rode — the name lanes' key
-/// for typeDefinition. A member position names no bare name (the
-/// member token is not a name-lane key); a use edge neither.
-fn cursor_name(w: &World, file: FileId, c: &Cursor) -> Option<rut_ir::IdentId> {
+/// for typeDefinition, as the tree's own `Name` (the id keys the
+/// binding resolve, the span renders the text). A member position
+/// names no bare name (the member token is not a name-lane key); a
+/// use edge neither. Every arm's data comes from the cursor's own
+/// file (the classification derives it there — the Binding row's
+/// decl ident is the row's own document's span, the queried file in
+/// every reachable cursor), so the caller reads the span on the
+/// queried file's document — never an id through a foreign interner.
+fn cursor_name(w: &World, file: FileId, c: &Cursor) -> Option<rut_ast::Name> {
     let ast = w.file(file).doc.ast();
     match c {
         Cursor::Decl(d) => match d {
-            crate::resolve::Def::Node { node, .. } => {
-                crate::resolve::def::decl_ident(ast, *node).map(|(id, _)| id)
-            }
+            crate::resolve::Def::Node { node, .. } => crate::resolve::def::decl_ident(ast, *node)
+                .map(|(id, sp)| rut_ast::Name {
+                    ident: id,
+                    span: sp,
+                }),
             crate::resolve::Def::Binding { file: bf, row } => {
-                Some(w.file(*bf).doc.bindings()[*row].name)
+                let b = &w.file(*bf).doc.bindings()[*row];
+                Some(b.name)
             }
             crate::resolve::Def::Module { .. } => None,
         },
-        Cursor::Name { id, .. } => Some(*id),
-        Cursor::Path { node, at, .. } => Some(crate::resolve::cursor::path_seg(ast, *node, *at).0),
+        Cursor::Name { id, span, .. } => Some(rut_ast::Name {
+            ident: *id,
+            span: *span,
+        }),
+        Cursor::Path { node, at, .. } => Some(crate::resolve::cursor::path_seg(ast, *node, *at)),
         Cursor::Member { .. } | Cursor::Use { .. } | Cursor::Selfy { .. } | Cursor::Nothing => None,
     }
 }

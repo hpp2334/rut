@@ -5,7 +5,8 @@
 use std::collections::BTreeMap;
 
 use rut_ast::parser::parse_with_recover;
-use rut_ast::{Ast, ItemRef, Linkage, Vis};
+use rut_ast::{Doc, ItemRef, Linkage, Vis};
+use rut_ir::Interner;
 
 use crate::session::Mounted;
 
@@ -79,8 +80,14 @@ pub(crate) struct ModuleSet {
 /// ONE flavor: every pkg is source. The root unit is the pkg's body
 /// text (`src/mod.rut`), each child its own parse — a `host fn` row
 /// rides as [`DeclKind::HostFn`], so a qualified use validates against
-/// the path-carrying tree.
-pub(crate) fn collect_module_set(spec: &str, pkg: &Mounted) -> (ModuleSet, Vec<String>) {
+/// the path-carrying tree. The parses intern into `names` — the
+/// SESSION's table (the rows carry text; the ids stay comparable
+/// across units).
+pub(crate) fn collect_module_set(
+    spec: &str,
+    pkg: &Mounted,
+    names: &mut Interner,
+) -> (ModuleSet, Vec<String>) {
     let mut problems: Vec<String> = Vec::new();
     let mut set = ModuleSet::default();
     let child_file = "mod.rut";
@@ -88,7 +95,7 @@ pub(crate) fn collect_module_set(spec: &str, pkg: &Mounted) -> (ModuleSet, Vec<S
     let root_declares: BTreeMap<String, Vis> = {
         // the body stays owned by the pkg (the field read borrows) —
         // clone to move into the parse
-        let p = parse_with_recover(pkg.body.clone());
+        let p = parse_with_recover(pkg.body.clone(), names);
         if !p.ast().is_clean() {
             problems.extend(
                 p.ast()
@@ -98,7 +105,7 @@ pub(crate) fn collect_module_set(spec: &str, pkg: &Mounted) -> (ModuleSet, Vec<S
             );
             BTreeMap::new()
         } else {
-            let decls = decl_rows(p.ast());
+            let decls = decl_rows(&p);
             let declared: BTreeMap<String, Vis> = decls
                 .iter()
                 .filter(|d| d.kind == DeclKind::Mod)
@@ -116,7 +123,7 @@ pub(crate) fn collect_module_set(spec: &str, pkg: &Mounted) -> (ModuleSet, Vec<S
     for (path, m) in &pkg.mods {
         // the child file's text stays mounted (the map borrows) — clone
         // to move into the child parse
-        let p = parse_with_recover(m.text.clone());
+        let p = parse_with_recover(m.text.clone(), names);
         if !p.ast().is_clean() {
             problems.extend(
                 p.ast()
@@ -131,7 +138,7 @@ pub(crate) fn collect_module_set(spec: &str, pkg: &Mounted) -> (ModuleSet, Vec<S
             });
             continue;
         }
-        let decls = decl_rows(p.ast());
+        let decls = decl_rows(&p);
         let declared: BTreeMap<String, Vis> = decls
             .iter()
             .filter(|d| d.kind == DeclKind::Mod)
@@ -214,7 +221,8 @@ pub(crate) fn collect_module_set(spec: &str, pkg: &Mounted) -> (ModuleSet, Vec<S
 /// the full re-exported path on each, so the row is an EDGE and law
 /// 5's walk can land it on the declaring module; a private `use`
 /// contributes nothing.
-pub(crate) fn decl_rows(ast: &Ast) -> Vec<DeclRow> {
+pub(crate) fn decl_rows(doc: &Doc) -> Vec<DeclRow> {
+    let ast = doc.ast();
     let mut out = Vec::new();
     for it in ast.root().items(ast) {
         // a `pub use` re-export EDGE, not a private import: the
@@ -229,10 +237,10 @@ pub(crate) fn decl_rows(ast: &Ast) -> Vec<DeclRow> {
                 let path: Vec<String> = d
                     .path
                     .iter()
-                    .map(|n| ast.name(n.ident).to_string())
+                    .map(|n| doc.text(n.span).to_string())
                     .collect();
                 for n in &d.names {
-                    let name = ast.name(n.ident).to_string();
+                    let name = doc.text(n.span).to_string();
                     let mut row_path = path.clone();
                     row_path.push(name.clone());
                     out.push(DeclRow {
@@ -254,40 +262,40 @@ pub(crate) fn decl_rows(ast: &Ast) -> Vec<DeclRow> {
             // node split; the guard rides FIRST
             ItemRef::Fn(h) if matches!(h.get(ast).linkage(), Linkage::Host) => {
                 let d = h.get(ast);
-                (d.name.ident, d.vis(), DeclKind::HostFn, d.is_async())
+                (d.name, d.vis(), DeclKind::HostFn, d.is_async())
             }
             ItemRef::Fn(h) => {
                 let d = h.get(ast);
-                (d.name.ident, d.vis(), DeclKind::Fn, d.is_async())
+                (d.name, d.vis(), DeclKind::Fn, d.is_async())
             }
             ItemRef::Alias(h) => {
                 let d = h.get(ast);
-                (d.name.ident, d.vis(), DeclKind::Alias, false)
+                (d.name, d.vis(), DeclKind::Alias, false)
             }
             ItemRef::ModuleConst(h) => {
                 let d = h.get(ast);
-                (d.name.ident, d.vis(), DeclKind::ModuleConst, false)
+                (d.name, d.vis(), DeclKind::ModuleConst, false)
             }
             ItemRef::Enum(h) => {
                 let d = h.get(ast);
-                (d.name.ident, d.vis(), DeclKind::Enum, false)
+                (d.name, d.vis(), DeclKind::Enum, false)
             }
             ItemRef::Struct(h) => {
                 let d = h.get(ast);
-                (d.name.ident, d.vis(), DeclKind::Struct, false)
+                (d.name, d.vis(), DeclKind::Struct, false)
             }
             ItemRef::Interface(h) => {
                 let d = h.get(ast);
-                (d.name.ident, d.vis(), DeclKind::Interface, false)
+                (d.name, d.vis(), DeclKind::Interface, false)
             }
             ItemRef::ModDecl(h) => {
                 let d = h.get(ast);
-                (d.name.ident, d.vis(), DeclKind::Mod, false)
+                (d.name, d.vis(), DeclKind::Mod, false)
             }
             _ => continue,
         };
         out.push(DeclRow {
-            name: ast.name(name).to_string(),
+            name: doc.text(name.span).to_string(),
             vis,
             kind,
             is_async,

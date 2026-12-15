@@ -7,6 +7,7 @@ use rut_ir::types::{
     FieldInfo, FieldVis, RutType, TyKind, TypeId, TypeTable, TY_BOOL, TY_NIL, TY_OPAQUE, TY_STR,
     TY_U32,
 };
+use rut_ir::Name;
 
 use rut_vm::interp::{ExpectedHostFns, HostRegistry, Vm};
 use rut_vm::testing::{boot, opaque_live_of, vm_heap, weak_new_row, weak_upgrade_row};
@@ -20,44 +21,39 @@ fn future_vm() -> (Vm, TypeId, TypeId) {
     // the own block is scope 1 (the id law: a hand-built unit interns
     // into ITS block, never into the boot block)
     let mut types = TypeTable::new_module(1);
-    let state = interner.intern("state");
-    let cancelled = interner.intern("cancelled");
-    let awaiter = interner.intern("awaiter");
-    let pending = interner.intern("pending");
-    let answer = interner.intern("answer");
-    let h = interner.intern("h");
-    let frame_name = interner.intern(rut_ir::async_frame::FRAME_PREFIX);
+    let mut name = |s: &str| Name::new(interner.intern(s), s);
     let frame_ty = types.intern(RutType {
-        name: frame_name,
+        name: name(rut_ir::async_frame::FRAME_PREFIX),
+        inst: None,
         kind: TyKind::AsyncFrame {
             host: false,
             fields: vec![
                 FieldInfo {
-                    name: state,
+                    name: name("state"),
                     ty: TY_U32,
                     vis: FieldVis::Pub,
                     is_const: false,
                 },
                 FieldInfo {
-                    name: cancelled,
+                    name: name("cancelled"),
                     ty: TY_BOOL,
                     vis: FieldVis::Pub,
                     is_const: false,
                 },
                 FieldInfo {
-                    name: awaiter,
+                    name: name("awaiter"),
                     ty: TY_OPAQUE,
                     vis: FieldVis::Pub,
                     is_const: false,
                 },
                 FieldInfo {
-                    name: pending,
+                    name: name("pending"),
                     ty: TY_OPAQUE,
                     vis: FieldVis::Pub,
                     is_const: false,
                 },
                 FieldInfo {
-                    name: answer,
+                    name: name("answer"),
                     ty: TY_NIL,
                     vis: FieldVis::Pub,
                     is_const: false,
@@ -65,12 +61,12 @@ fn future_vm() -> (Vm, TypeId, TypeId) {
             ],
         },
     });
-    let future_name = interner.intern("Future<i32>");
     let future_ty = types.intern(RutType {
-        name: future_name,
+        name: name("Future<i32>"),
+        inst: None,
         kind: TyKind::Struct {
             fields: vec![FieldInfo {
-                name: h,
+                name: name("h"),
                 ty: TY_OPAQUE,
                 vis: FieldVis::Pub,
                 is_const: false,
@@ -78,7 +74,6 @@ fn future_vm() -> (Vm, TypeId, TypeId) {
         },
     });
     let prog = Program {
-        interner,
         types,
         ..Program::default()
     };

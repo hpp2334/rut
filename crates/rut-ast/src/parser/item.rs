@@ -213,16 +213,10 @@ impl UseFrame {
     }
 
     fn push_seg(&mut self, n: Name) {
-        self.path.push(crate::Name {
-            ident: n.id,
-            span: n.span,
-        });
+        self.path.push(n);
     }
     fn push_name(&mut self, n: Name) {
-        self.names.push(crate::Name {
-            ident: n.id,
-            span: n.span,
-        });
+        self.names.push(n);
     }
 
     pub(crate) fn step(&mut self, p: &mut Parser) -> Step {
@@ -402,7 +396,7 @@ impl ModDeclFrame {
             modifiers,
             lo: 0,
             name: Name {
-                id: IdentId(0),
+                ident: IdentId(0),
                 span: Span::new(0, 0),
             },
         }
@@ -422,7 +416,7 @@ impl ModDeclFrame {
                 span: p.span_from(self.lo),
                 modifiers: std::mem::take(&mut self.modifiers),
                 name: crate::Name {
-                    ident: self.name.id,
+                    ident: self.name.ident,
                     span: self.name.span,
                 },
                 doc: DocData::default(),
@@ -453,7 +447,7 @@ impl TypeAliasFrame {
             modifiers,
             lo: 0,
             name: Name {
-                id: IdentId(0),
+                ident: IdentId(0),
                 span: Span::new(0, 0),
             },
         }
@@ -480,7 +474,7 @@ impl TypeAliasFrame {
                         span: p.span_from(self.lo),
                         modifiers: std::mem::take(&mut self.modifiers),
                         name: crate::Name {
-                            ident: self.name.id,
+                            ident: self.name.ident,
                             span: self.name.span,
                         },
                         target: ty,
@@ -518,7 +512,7 @@ impl ModuleConstFrame {
             lo: 0,
             stage: ConstStage::Ty,
             name: Name {
-                id: IdentId(0),
+                ident: IdentId(0),
                 span: Span::new(0, 0),
             },
             ty: None,
@@ -558,7 +552,7 @@ impl ModuleConstFrame {
                         span: p.span_from(self.lo),
                         modifiers: std::mem::take(&mut self.modifiers),
                         name: crate::Name {
-                            ident: self.name.id,
+                            ident: self.name.ident,
                             span: self.name.span,
                         },
                         ty: self.ty.take(),
@@ -594,7 +588,7 @@ impl EnumFrame {
             modifiers,
             lo: 0,
             name: Name {
-                id: IdentId(0),
+                ident: IdentId(0),
                 span: Span::new(0, 0),
             },
             body_lo: 0,
@@ -631,10 +625,7 @@ impl EnumFrame {
                         p,
                         crate::EnumMemberNode {
                             span: m.span,
-                            name: crate::Name {
-                                ident: m.id,
-                                span: m.span,
-                            },
+                            name: m,
                             doc: DocData::default(),
                         }
                     );
@@ -682,7 +673,7 @@ impl EnumFrame {
                 closed: self.closed,
                 modifiers: std::mem::take(&mut self.modifiers),
                 name: crate::Name {
-                    ident: self.name.id,
+                    ident: self.name.ident,
                     span: self.name.span,
                 },
                 members: std::mem::take(&mut self.members),
@@ -705,7 +696,7 @@ impl EnumFrame {
 // enclosing frame at a GenBound stage — the bound itself is a child
 // Type frame.
 
-fn generic_params(p: &mut Parser, allow_bounds: bool, owner: &str) -> (Vec<IdentId>, Option<Name>) {
+fn generic_params(p: &mut Parser, allow_bounds: bool, owner: &str) -> (Vec<Name>, Option<Name>) {
     p.bump(); // < (the caller checked)
     let mut out = Vec::new();
     let pending = generic_params_more(p, allow_bounds, owner, &mut out);
@@ -718,7 +709,7 @@ fn generic_params_more(
     p: &mut Parser,
     allow_bounds: bool,
     owner: &str,
-    out: &mut Vec<IdentId>,
+    out: &mut Vec<Name>,
 ) -> Option<Name> {
     p.eat_punct(Tok::Comma); // after an absorbed bound the separator is still ahead
     loop {
@@ -726,7 +717,7 @@ fn generic_params_more(
             return None;
         }
         let n = p.expect_ident("a generic parameter")?;
-        out.push(n.id);
+        out.push(n);
         if p.at_kw("requires") {
             p.bump();
             if allow_bounds {
@@ -757,11 +748,11 @@ pub(crate) struct TyDeclFrame {
     lo: u32,
     stage: TdStage,
     name: Name,
-    generics: Vec<IdentId>,
+    generics: Vec<Name>,
     /// the struct's admission bounds, in `requires` order
-    requires: Vec<(IdentId, TyRef)>,
+    requires: Vec<(Name, TyRef)>,
     /// the generic whose `requires` bound is being parsed (GenBound stage)
-    pending: Option<IdentId>,
+    pending: Option<Name>,
     /// the head's declared interfaces, in `impl` clause order
     impls: Vec<TyRef>,
 }
@@ -781,7 +772,7 @@ impl TyDeclFrame {
             lo: 0,
             stage: TdStage::Body,
             name: Name {
-                id: IdentId(0),
+                ident: IdentId(0),
                 span: Span::new(0, 0),
             },
             generics: Vec::new(),
@@ -802,7 +793,7 @@ impl TyDeclFrame {
             let (gens, pending) = generic_params(p, true, "struct");
             self.generics = gens;
             if let Some(n) = pending {
-                self.pending = Some(n.id);
+                self.pending = Some(n);
                 self.stage = TdStage::GenBound;
                 return Step::Push(Frame::Type(TypeFrame::new_bound(p)));
             }
@@ -861,7 +852,7 @@ impl TyDeclFrame {
                 self.requires.push((g, t));
                 let pending = generic_params_more(p, true, "struct", &mut self.generics);
                 if let Some(n) = pending {
-                    self.pending = Some(n.id);
+                    self.pending = Some(n);
                     return Step::Push(Frame::Type(TypeFrame::new_bound(p)));
                 }
                 self.after_head(p)
@@ -887,7 +878,7 @@ impl TyDeclFrame {
                 if matches!(p.tok(), Tok::Comma | Tok::Gt | Tok::Shr) {
                     let pending = generic_params_more(p, true, owner, &mut self.generics);
                     if let Some(n) = pending {
-                        self.pending = Some(n.id);
+                        self.pending = Some(n);
                         self.stage = TdStage::GenBound;
                         return Step::Push(Frame::Type(TypeFrame::new_bound(p)));
                     }
@@ -927,7 +918,7 @@ impl TyDeclFrame {
                         closed,
                         modifiers: std::mem::take(&mut self.modifiers),
                         name: crate::Name {
-                            ident: self.name.id,
+                            ident: self.name.ident,
                             span: self.name.span,
                         },
                         generics: std::mem::take(&mut self.generics),
@@ -953,7 +944,7 @@ pub(crate) struct InterfaceFrame {
     modifiers: Vec<ModifierNode>,
     lo: u32,
     name: Name,
-    generics: Vec<IdentId>,
+    generics: Vec<Name>,
 }
 
 impl InterfaceFrame {
@@ -962,7 +953,7 @@ impl InterfaceFrame {
             modifiers,
             lo: 0,
             name: Name {
-                id: IdentId(0),
+                ident: IdentId(0),
                 span: Span::new(0, 0),
             },
             generics: Vec::new(),
@@ -995,7 +986,7 @@ impl InterfaceFrame {
                         closed,
                         modifiers: std::mem::take(&mut self.modifiers),
                         name: crate::Name {
-                            ident: self.name.id,
+                            ident: self.name.ident,
                             span: self.name.span,
                         },
                         generics: std::mem::take(&mut self.generics),
@@ -1063,7 +1054,7 @@ impl TypeBodyFrame {
             f_lo: Span::new(0, 0),
             f_mods: Vec::new(),
             f_name: Name {
-                id: IdentId(0),
+                ident: IdentId(0),
                 span: Span::new(0, 0),
             },
             f_ty: None,
@@ -1095,26 +1086,32 @@ impl TypeBodyFrame {
 
     /// The bracket marker's PARSE half: `[word]` before a member's
     /// modifiers — any contextual ident; the CHECKER validates the
-    /// closed marker set. The modifier's SPAN (brackets included)
-    /// rides along — it is a ModifierNode's own span.
-    fn parse_member_marker(p: &mut Parser) -> Option<crate::Name> {
+    /// closed marker set. Returns the modifier's SPAN (brackets
+    /// included — it is a ModifierNode's own span), the WORD as a
+    /// [`Name`] (its own token span — the source door), and the word's
+    /// TOKEN text (a diag's verbatim slice; the parse lane has no src
+    /// to join, the lexeme rides the token).
+    fn parse_member_marker(p: &mut Parser) -> Option<(Span, crate::Name, String)> {
         if !matches!(p.tok(), Tok::LBracket) {
             return None;
         }
         let br = p.span(); // the `[` token — the diag anchor
         let lo = br.lo;
         p.bump(); // [
+        let text = match p.tok() {
+            Tok::Ident(s) => s.clone(),
+            _ => String::new(),
+        };
         let word = p
             .expect_ident("a marker name after `[`")
-            .map(|n| n.id)
-            .unwrap_or(IdentId(0));
+            .unwrap_or(crate::Name {
+                ident: IdentId(0),
+                span: Span::new(lo, lo),
+            });
         if p.expect(Tok::RBracket).is_none() {
             p.err(br, "unterminated marker — `[disposal]`");
         }
-        Some(crate::Name {
-            ident: word,
-            span: Span::new(lo, p.prev_end.max(lo)),
-        })
+        Some((Span::new(lo, p.prev_end.max(lo)), word, text))
     }
 
     /// skip a refused intrinsic-struct field to its terminator: a `;`
@@ -1172,10 +1169,10 @@ impl TypeBodyFrame {
                 BodyMode::IntrinsicStruct => {
                     let lo = p.span();
                     let mut mods: Vec<ModifierNode> = Vec::new();
-                    if let Some(word) = Self::parse_member_marker(p) {
+                    if let Some((span, word, _)) = Self::parse_member_marker(p) {
                         mods.push(ModifierNode {
-                            span: word.span,
-                            kind: ModKind::Marker(word.ident),
+                            span,
+                            kind: ModKind::Marker(word),
                         });
                     }
                     while let Tok::Ident(m) = p.tok().clone() {
@@ -1249,10 +1246,10 @@ impl TypeBodyFrame {
                 BodyMode::Struct => {
                     let lo = p.span();
                     let mut mods: Vec<ModifierNode> = Vec::new();
-                    if let Some(word) = Self::parse_member_marker(p) {
+                    if let Some((span, word, _)) = Self::parse_member_marker(p) {
                         mods.push(ModifierNode {
-                            span: word.span,
-                            kind: ModKind::Marker(word.ident),
+                            span,
+                            kind: ModKind::Marker(word),
                         });
                     }
                     while let Tok::Ident(m) = p.tok().clone() {
@@ -1333,7 +1330,7 @@ impl TypeBodyFrame {
                     match p.tok().clone() {
                         Tok::Ident(_) => {
                             let name = p.expect_ident("a field name").unwrap_or(Name {
-                                id: IdentId(0),
+                                ident: IdentId(0),
                                 span: lo,
                             });
                             p.expect(Tok::Colon);
@@ -1374,10 +1371,9 @@ impl TypeBodyFrame {
                             _ => break,
                         }
                     }
-                    if let Some(word) = marker {
+                    if let Some((_, _word, text)) = marker {
                         p.err(lo, format!(
-                            "`[{}]` marks an inherent member — engine contracts are declared on the type's own body, never an interface",
-                            p.ast.name(word.ident)
+                            "`[{text}]` marks an inherent member — engine contracts are declared on the type's own body, never an interface"
                         ));
                     }
                     if p.at_kw("fn") {
@@ -1450,7 +1446,7 @@ impl TypeBodyFrame {
                 span: Span::new(self.f_lo.lo, p.prev_end.max(self.f_lo.lo)),
                 modifiers: std::mem::take(&mut self.f_mods),
                 name: crate::Name {
-                    ident: self.f_name.id,
+                    ident: self.f_name.ident,
                     span: self.f_name.span,
                 },
                 ty: self.f_ty.take().expect("field without a type"),
@@ -1483,9 +1479,9 @@ pub(crate) struct MethodFrame {
     allow_bounds: bool,
     stage: MeStage,
     name: Name,
-    generics: Vec<IdentId>,
-    pending: Option<IdentId>,
-    bounds: Vec<(IdentId, TyRef)>,
+    generics: Vec<Name>,
+    pending: Option<Name>,
+    bounds: Vec<(Name, TyRef)>,
     params: Option<Vec<ParamRef>>,
     ret: Option<TyRef>,
     /// `Some(msg)` when a braced body is refused with this message —
@@ -1516,7 +1512,7 @@ impl MethodFrame {
             allow_bounds,
             stage: MeStage::Params,
             name: Name {
-                id: IdentId(0),
+                ident: IdentId(0),
                 span: Span::new(0, 0),
             },
             generics: Vec::new(),
@@ -1546,7 +1542,7 @@ impl MethodFrame {
             let (gens, pending) = generic_params(p, self.allow_bounds, "method");
             self.generics = gens;
             if let Some(n) = pending {
-                self.pending = Some(n.id);
+                self.pending = Some(n);
                 self.stage = MeStage::GenBound;
                 return Step::Push(Frame::Type(TypeFrame::new_bound(p)));
             }
@@ -1609,7 +1605,7 @@ impl MethodFrame {
                 span: p.span_from(self.lo),
                 modifiers: std::mem::take(&mut self.modifiers),
                 name: crate::Name {
-                    ident: self.name.id,
+                    ident: self.name.ident,
                     span: self.name.span,
                 },
                 generics: std::mem::take(&mut self.generics),
@@ -1631,7 +1627,7 @@ impl MethodFrame {
                 let pending =
                     generic_params_more(p, self.allow_bounds, "method", &mut self.generics);
                 if let Some(n) = pending {
-                    self.pending = Some(n.id);
+                    self.pending = Some(n);
                     return Step::Push(Frame::Type(TypeFrame::new_bound(p)));
                 }
                 self.stage = MeStage::Params;
@@ -1673,9 +1669,9 @@ pub(crate) struct FnFrame {
     modifiers: Vec<ModifierNode>,
     stage: FnSStage,
     name: Name,
-    generics: Vec<IdentId>,
-    pending: Option<IdentId>,
-    bounds: Vec<(IdentId, TyRef)>,
+    generics: Vec<Name>,
+    pending: Option<Name>,
+    bounds: Vec<(Name, TyRef)>,
     params: Option<Vec<ParamRef>>,
     ret: Option<TyRef>,
 }
@@ -1695,7 +1691,7 @@ impl FnFrame {
             modifiers,
             stage: FnSStage::Params,
             name: Name {
-                id: IdentId(0),
+                ident: IdentId(0),
                 span: Span::new(0, 0),
             },
             generics: Vec::new(),
@@ -1717,7 +1713,7 @@ impl FnFrame {
             let (gens, pending) = generic_params(p, true, "fn");
             self.generics = gens;
             if let Some(n) = pending {
-                self.pending = Some(n.id);
+                self.pending = Some(n);
                 self.stage = FnSStage::GenBound;
                 return Step::Push(Frame::Type(TypeFrame::new_bound(p)));
             }
@@ -1755,7 +1751,7 @@ impl FnFrame {
                 span: p.span_from(self.lo),
                 modifiers: std::mem::take(&mut self.modifiers),
                 name: crate::Name {
-                    ident: self.name.id,
+                    ident: self.name.ident,
                     span: self.name.span,
                 },
                 generics: std::mem::take(&mut self.generics),
@@ -1777,7 +1773,7 @@ impl FnFrame {
                 self.bounds.push((g, t));
                 let pending = generic_params_more(p, true, "fn", &mut self.generics);
                 if let Some(n) = pending {
-                    self.pending = Some(n.id);
+                    self.pending = Some(n);
                     return Step::Push(Frame::Type(TypeFrame::new_bound(p)));
                 }
                 self.stage = FnSStage::Params;
@@ -1805,7 +1801,7 @@ impl FnFrame {
                         span: p.span_from(self.lo),
                         modifiers: std::mem::take(&mut self.modifiers),
                         name: crate::Name {
-                            ident: self.name.id,
+                            ident: self.name.ident,
                             span: self.name.span,
                         },
                         generics: std::mem::take(&mut self.generics),
@@ -1843,7 +1839,7 @@ pub(crate) struct SurfaceFrame {
     lo: u32,
     stage: SuStage,
     name: Name,
-    generics: Vec<IdentId>,
+    generics: Vec<Name>,
     params: Option<Vec<ParamRef>>,
     ret: Option<TyRef>,
 }
@@ -1865,7 +1861,7 @@ impl SurfaceFrame {
             lo: 0,
             stage: SuStage::Params,
             name: Name {
-                id: IdentId(0),
+                ident: IdentId(0),
                 span: Span::new(0, 0),
             },
             generics: Vec::new(),
@@ -2051,7 +2047,7 @@ impl SurfaceFrame {
                         closed,
                         modifiers: std::mem::take(&mut self.modifiers),
                         name: crate::Name {
-                            ident: self.name.id,
+                            ident: self.name.ident,
                             span: self.name.span,
                         },
                         generics: std::mem::take(&mut self.generics),
@@ -2087,7 +2083,7 @@ impl SurfaceFrame {
                 span: p.span_from(self.lo),
                 modifiers: std::mem::take(&mut self.modifiers),
                 name: crate::Name {
-                    ident: self.name.id,
+                    ident: self.name.ident,
                     span: self.name.span,
                 },
                 generics: std::mem::take(&mut self.generics),
@@ -2114,7 +2110,7 @@ pub(crate) struct PrimitiveFrame {
     name: Name,
     /// `intrinsic primitive map<K, V>` — the type parameters (bounds
     /// rejected, exactly the interface lane)
-    generics: Vec<IdentId>,
+    generics: Vec<Name>,
     members: Vec<MethodRef>,
     /// the brace body's left boundary — the `{` (hi recorded at the
     /// pop); the node's `body_span`
@@ -2126,7 +2122,7 @@ impl PrimitiveFrame {
         PrimitiveFrame {
             lo,
             name: Name {
-                id: IdentId(0),
+                ident: IdentId(0),
                 span: Span::new(0, 0),
             },
             generics: Vec::new(),
@@ -2160,7 +2156,7 @@ impl PrimitiveFrame {
                         body_span: p.span_from(self.body_lo),
                         closed,
                         name: crate::Name {
-                            ident: self.name.id,
+                            ident: self.name.ident,
                             span: self.name.span,
                         },
                         generics: std::mem::take(&mut self.generics),
@@ -2232,7 +2228,7 @@ impl ParamsFrame {
             stage: PsStage::List,
             p_lo: Span::new(0, 0),
             p_name: Name {
-                id: IdentId(0),
+                ident: IdentId(0),
                 span: Span::new(0, 0),
             },
             before: 0,
@@ -2295,10 +2291,7 @@ impl ParamsFrame {
             }
             let node = ParamNode {
                 span: Span::new(lo.lo, p.prev_end.max(lo.lo)),
-                name: crate::Name {
-                    ident: name.id,
-                    span: name.span,
-                },
+                name,
                 ty: None,
             }
             .allocate(&mut p.ast);
@@ -2318,10 +2311,7 @@ impl ParamsFrame {
                 let (lo, name) = (self.p_lo, self.p_name);
                 let node = ParamNode {
                     span: Span::new(lo.lo, p.prev_end.max(lo.lo)),
-                    name: crate::Name {
-                        ident: name.id,
-                        span: name.span,
-                    },
+                    name,
                     ty: Some(t),
                 }
                 .allocate(&mut p.ast);

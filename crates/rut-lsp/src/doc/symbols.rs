@@ -2,7 +2,7 @@
 //! without a protocol dependency.
 
 use rut_ast::lexer::span::Span;
-use rut_ast::{Ast, EnumMemberNode, FieldDeclNode, FieldRef, ItemRef, MethodDeclNode, MethodRef};
+use rut_ast::{Doc, EnumMemberNode, FieldDeclNode, FieldRef, ItemRef, MethodDeclNode, MethodRef};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SymKind {
@@ -60,15 +60,17 @@ impl Symbol {
     }
 }
 
-pub(crate) fn symbols(ast: &Ast) -> Vec<Symbol> {
+pub(crate) fn symbols(doc: &Doc) -> Vec<Symbol> {
+    let ast = doc.ast();
     ast.root()
         .items(ast)
         .iter()
-        .filter_map(|h| item_symbol(ast, *h))
+        .filter_map(|h| item_symbol(doc, *h))
         .collect()
 }
 
-fn item_symbol(ast: &Ast, item: ItemRef) -> Option<Symbol> {
+fn item_symbol(doc: &Doc, item: ItemRef) -> Option<Symbol> {
+    let ast = doc.ast();
     // the walk surface's own span read (modifiers excluded where the
     // node's own span excludes them — fn/method spans start at `fn`)
     let span = item.span(ast);
@@ -87,7 +89,7 @@ fn item_symbol(ast: &Ast, item: ItemRef) -> Option<Symbol> {
             // the crossing `host fn` row rides this arm too — one node
             // per kind
             Some(sym(
-                ast.name(d.name.ident),
+                doc.text(d.name.span),
                 SymKind::Function,
                 Some(d.name.span),
                 vec![],
@@ -102,7 +104,7 @@ fn item_symbol(ast: &Ast, item: ItemRef) -> Option<Symbol> {
         ItemRef::Use(h) => {
             let d = h.get(ast);
             Some(sym(
-                ast.name(d.path[0].ident),
+                doc.text(d.path[0].span),
                 SymKind::Module,
                 Some(d.name_span),
                 vec![],
@@ -114,7 +116,7 @@ fn item_symbol(ast: &Ast, item: ItemRef) -> Option<Symbol> {
         ItemRef::ModDecl(h) => {
             let d = h.get(ast);
             Some(sym(
-                ast.name(d.name.ident),
+                doc.text(d.name.span),
                 SymKind::Module,
                 Some(d.name.span),
                 vec![],
@@ -123,7 +125,7 @@ fn item_symbol(ast: &Ast, item: ItemRef) -> Option<Symbol> {
         ItemRef::Alias(h) => {
             let d = h.get(ast);
             Some(sym(
-                ast.name(d.name.ident),
+                doc.text(d.name.span),
                 SymKind::Struct,
                 Some(d.name.span),
                 vec![],
@@ -132,7 +134,7 @@ fn item_symbol(ast: &Ast, item: ItemRef) -> Option<Symbol> {
         ItemRef::ModuleConst(h) => {
             let d = h.get(ast);
             Some(sym(
-                ast.name(d.name.ident),
+                doc.text(d.name.span),
                 SymKind::Variable,
                 Some(d.name.span),
                 vec![],
@@ -143,10 +145,10 @@ fn item_symbol(ast: &Ast, item: ItemRef) -> Option<Symbol> {
             let children = d
                 .members
                 .iter()
-                .filter_map(|m| member_symbol(ast, span, m))
+                .filter_map(|m| member_symbol(doc, span, m))
                 .collect();
             Some(sym(
-                ast.name(d.name.ident),
+                doc.text(d.name.span),
                 SymKind::Enum,
                 Some(d.name.span),
                 children,
@@ -154,9 +156,9 @@ fn item_symbol(ast: &Ast, item: ItemRef) -> Option<Symbol> {
         }
         ItemRef::Struct(h) => {
             let d = h.get(ast);
-            let children = member_symbols(ast, &d.fields, &d.methods);
+            let children = member_symbols(doc, &d.fields, &d.methods);
             Some(sym(
-                ast.name(d.name.ident),
+                doc.text(d.name.span),
                 SymKind::Struct,
                 Some(d.name.span),
                 children,
@@ -164,9 +166,9 @@ fn item_symbol(ast: &Ast, item: ItemRef) -> Option<Symbol> {
         }
         ItemRef::Interface(h) => {
             let d = h.get(ast);
-            let children = method_symbols(ast, &d.methods);
+            let children = method_symbols(doc, &d.methods);
             Some(sym(
-                ast.name(d.name.ident),
+                doc.text(d.name.span),
                 SymKind::Interface,
                 Some(d.name.span),
                 children,
@@ -174,9 +176,9 @@ fn item_symbol(ast: &Ast, item: ItemRef) -> Option<Symbol> {
         }
         ItemRef::Primitive(h) => {
             let d = h.get(ast);
-            let children = method_symbols(ast, &d.members);
+            let children = method_symbols(doc, &d.members);
             Some(sym(
-                ast.name(d.name.ident),
+                doc.text(d.name.span),
                 SymKind::Struct,
                 Some(d.name.span),
                 children,
@@ -193,13 +195,14 @@ fn item_symbol(ast: &Ast, item: ItemRef) -> Option<Symbol> {
 /// (the member is a line inside it), selection the member's name ident.
 /// A member Error slot renders no entry (errors are the panel's
 /// business, not the outline's)
-fn member_symbol(ast: &Ast, enum_span: Span, m: &rut_ast::MemberRef) -> Option<Symbol> {
+fn member_symbol(doc: &Doc, enum_span: Span, m: &rut_ast::MemberRef) -> Option<Symbol> {
+    let ast = doc.ast();
     let d: &EnumMemberNode = match m {
         rut_ast::MemberRef::Member(h) => h.get(ast),
         rut_ast::MemberRef::Error(_) => return None,
     };
     Some(Symbol::new(
-        ast.name(d.name.ident).to_string(),
+        doc.text(d.name.span).to_string(),
         SymKind::EnumMember,
         enum_span,
         d.name.span,
@@ -207,13 +210,14 @@ fn member_symbol(ast: &Ast, enum_span: Span, m: &rut_ast::MemberRef) -> Option<S
     ))
 }
 
-fn member_symbols(ast: &Ast, fields: &[FieldRef], methods: &[MethodRef]) -> Vec<Symbol> {
-    let mut out = field_symbols(ast, fields);
-    out.extend(method_symbols(ast, methods));
+fn member_symbols(doc: &Doc, fields: &[FieldRef], methods: &[MethodRef]) -> Vec<Symbol> {
+    let mut out = field_symbols(doc, fields);
+    out.extend(method_symbols(doc, methods));
     out
 }
 
-fn field_symbols(ast: &Ast, fields: &[FieldRef]) -> Vec<Symbol> {
+fn field_symbols(doc: &Doc, fields: &[FieldRef]) -> Vec<Symbol> {
+    let ast = doc.ast();
     let mut out = Vec::new();
     for f in fields {
         let FieldRef::Field(h) = f else {
@@ -221,7 +225,7 @@ fn field_symbols(ast: &Ast, fields: &[FieldRef]) -> Vec<Symbol> {
         };
         let d: &FieldDeclNode = h.get(ast);
         out.push(Symbol::new(
-            ast.name(d.name.ident).to_string(),
+            doc.text(d.name.span).to_string(),
             SymKind::Field,
             d.span,
             d.name.span,
@@ -231,7 +235,8 @@ fn field_symbols(ast: &Ast, fields: &[FieldRef]) -> Vec<Symbol> {
     out
 }
 
-fn method_symbols(ast: &Ast, methods: &[MethodRef]) -> Vec<Symbol> {
+fn method_symbols(doc: &Doc, methods: &[MethodRef]) -> Vec<Symbol> {
+    let ast = doc.ast();
     let mut out = Vec::new();
     for m in methods {
         let MethodRef::Method(h) = m else {
@@ -239,7 +244,7 @@ fn method_symbols(ast: &Ast, methods: &[MethodRef]) -> Vec<Symbol> {
         };
         let d: &MethodDeclNode = h.get(ast);
         out.push(Symbol::new(
-            ast.name(d.name.ident).to_string(),
+            doc.text(d.name.span).to_string(),
             SymKind::Method,
             d.span,
             d.name.span,

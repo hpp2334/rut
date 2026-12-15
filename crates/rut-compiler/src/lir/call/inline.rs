@@ -31,7 +31,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     ) -> TcResult<TypeId> {
         // the decl name may be a struct (generics substitute) or an
         // enum (concrete — the empty substitution)
-        let struct_subst: Vec<(IdentId, TypeId)> = match self.ctx.find_data(dname) {
+        let struct_subst: Vec<(rut_ir::Name, TypeId)> = match self.ctx.find_data(dname) {
             Some(d) => d
                 .generics
                 .iter()
@@ -41,7 +41,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             None => vec![],
         };
         let md = mnode.get(self.ctx.ast).clone();
-        let (params, ret, mname) = (md.params, md.ret, md.name.ident);
+        let (params, ret) = (md.params, md.ret);
+        let mname = md.name.ident;
+        let dtext = self.ctx.type_text(dname);
+        let mtext = self.ctx.spelling(md.name).to_string();
         // a receiver call resolves a SELF-BEARING method: a self-less
         // method is a static — addressed by its owner, never through a
         // receiver. `params.len() - 1` below is safe only under this
@@ -50,11 +53,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             self.ctx.err(
                 sp,
                 format!(
-                    "`{}` takes no `self` — call it as `{}::{}`, \
-                     or spell `self` as its first parameter",
-                    self.ctx.name(mname),
-                    self.ctx.name(dname),
-                    self.ctx.name(mname),
+                    "`{mtext}` takes no `self` — call it as `{dtext}::{mtext}`, \
+                     or spell `self` as its first parameter"
                 ),
             );
             return Err(());
@@ -62,11 +62,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the method's own generics: the site's explicit list gates
         // first (the arity + resolution law — the helper), then the
         // resolved args join the struct's substitution
-        let decl_generics: Vec<IdentId> = md.generics.clone();
-        let site_args = self.check_method_generics(mname, decl_generics.len(), &generics)?;
+        // the checker's env keys by id; the tree's spans die here
+        let decl_generics: Vec<rut_ir::Name> =
+            md.generics.iter().map(|g| self.ctx.ir_name(*g)).collect();
+        let mbounds: Vec<(rut_ir::Name, TyRef)> = md
+            .bounds
+            .iter()
+            .map(|(g, t)| (self.ctx.ir_name(*g), *t))
+            .collect();
+        let site_args = self.check_method_generics(&mtext, decl_generics.len(), &generics)?;
         let mut subst = struct_subst.clone();
-        for (g, t) in decl_generics.iter().zip(site_args) {
-            subst.push((*g, t));
+        for (g, t) in decl_generics.iter().cloned().zip(site_args) {
+            subst.push((g, t));
         }
         // SAFE BY CONSTRUCTION: the gate above proved a self-bearing
         // method, so its first parameter is the receiver (params.len() ≥ 1).
@@ -115,15 +122,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 if fully_unannotated {
                     let free_names = free
                         .iter()
-                        .map(|g| self.ctx.name(*g).to_string())
+                        .map(|g| g.text.to_string())
                         .collect::<Vec<_>>()
                         .join(", ");
                     self.ctx.err(sp, format!(
                         "cannot infer `{}` of `{}::{}` from an unannotated lambda — annotate its parameters (`fn(x: T) ..`) or spell the type argument (`::{}<{}>(..)`)",
                         free_names,
-                        self.ctx.name(dname),
-                        self.ctx.name(mname),
-                        self.ctx.name(mname),
+                        dtext,
+                        mtext,
+                        mtext,
                         free_names,
                     ));
                     return Err(());
@@ -192,7 +199,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             if !subst.iter().any(|(n, _)| n == g) {
                 self.ctx.err(sp, format!(
                     "cannot infer generic parameter `{}` of `{}::{}` — annotate the call: `::{}<..>(..)`",
-                    self.ctx.name(*g), self.ctx.name(dname), self.ctx.name(mname), self.ctx.name(mname)
+                    g.text, dtext, mtext, mtext
                 ));
                 return Err(());
             }
@@ -202,7 +209,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // (the member-home law puts it there).
         let saved_mod = self.ctx.cur_mod.clone();
         self.ctx.cur_mod = self.ctx.mod_of(mnode.span(self.ctx.ast)).to_string();
-        self.ctx.admit_bounds(&md.bounds, &subst, sp);
+        self.ctx.admit_bounds(&mbounds, &subst, sp);
         // final param/ret types under the completed substitution —
         // through the FnCompiler resolver, so `Self` in the method's
         // own signature binds to the receiver (the `new`/`bump` law)
@@ -262,8 +269,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
         let inst = crate::check::Inst {
             key: crate::check::FnKey::Method {
-                data: dname,
-                name: mname,
+                data: self.ctx.any_label(dname),
+                name: self
+                    .ctx
+                    .method_label(dname, mname)
+                    .unwrap_or_else(|| rut_ir::Name::new(mname, "")),
             },
             subst,
             iface_origins,
@@ -306,7 +316,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn try_inline_method(
         &mut self,
         dname: IdentId,
-        struct_subst: &[(IdentId, TypeId)],
+        struct_subst: &[(rut_ir::Name, TypeId)],
         self_ty: TypeId,
         mnode: Handle<MethodDeclNode>,
         mname: IdentId,
@@ -343,7 +353,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         name: IdentId,
         fnode: Handle<FnNode>,
-        subst: &[(IdentId, TypeId)],
+        subst: &[(rut_ir::Name, TypeId)],
         aregs: &[u16],
         ptys: &[TypeId],
         ret_ty: TypeId,
@@ -389,7 +399,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let saved_us = std::mem::take(&mut self.union_syms);
         // the callee's union-spelled bounds gate the spliced body (RFC
         // 0043 §3) — a free fn has no struct
-        self.arm_union_bounds(&fd.bounds, None);
+        let fbounds: Vec<(rut_ir::Name, TyRef)> = fd
+            .bounds
+            .iter()
+            .map(|(g, t)| (self.ctx.ir_name(*g), *t))
+            .collect();
+        self.arm_union_bounds(&fbounds, None);
         self.self_ty = None;
         self.current_struct = None;
         self.ret_ty = ret_ty;
@@ -402,10 +417,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             };
             let (pname, ty) = {
                 let n = ph.get(self.ctx.ast);
-                (n.name.ident, n.ty)
+                (self.ctx.ir_name(n.name), n.ty)
             };
             self.locals.push(Local {
-                name: pname,
+                name: pname.clone(),
                 reg: aregs[ai],
                 ty: ptys[ai],
                 // params are mutable by default — no const params
@@ -414,7 +429,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 field: NO_FIELD,
                 cell: None,
             });
-            self.note_union_binding(pname, ty);
+            self.note_union_binding(pname.id, ty);
             ai += 1;
         }
         let res = self.new_reg(ret_ty);

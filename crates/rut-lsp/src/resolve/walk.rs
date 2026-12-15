@@ -5,7 +5,7 @@
 //! `definition` gates the one-name refusal's rows to `[]`, the
 //! silence law).
 
-use rut_ast::{IdentId, ModDeclNode, UseNode, Vis};
+use rut_ast::{ModDeclNode, UseNode, Vis};
 
 use super::cursor::{member_span, path_seg, Cursor, UseAt};
 use super::def::Def;
@@ -44,9 +44,10 @@ fn decl_targets(w: &World, file: FileId, d: &Def) -> Vec<Def> {
         return vec![*d];
     };
     if let Some(m) = node.downcast::<ModDeclNode>() {
-        let ast = w.file(file).doc.ast();
+        let doc = w.file(file);
+        let ast = doc.doc.ast();
         let md = m.get(ast);
-        let name = ast.name(md.name.ident);
+        let name = doc.doc.text(md.name.span);
         // the child's mod path is `child_path(doc's mod path, NAME)`;
         // the `(pkg, mod_path)` pair keys the match — another
         // package's same-path child never leaks in. An unstamped doc
@@ -61,7 +62,7 @@ fn decl_targets(w: &World, file: FileId, d: &Def) -> Vec<Def> {
         }
         // unmounted: the name lanes on the edge's name (today's
         // fall-through)
-        return name_lane(w, file, md.name.ident, md.name.span.lo);
+        return name_lane(w, file, md.name);
     }
     vec![*d]
 }
@@ -70,9 +71,11 @@ fn decl_targets(w: &World, file: FileId, d: &Def) -> Vec<Def> {
 /// visible rows, else the use graph's `pub` rows, else a module leaf's
 /// file top), the head (the own lane's module file, else the pkg root
 /// index), a middle segment (the own lane's mounting edge, else the
-/// pub-walk's edge in the parent module)
+/// pub-walk's edge in the parent module). The cursor's segs are the
+/// tree's ids; the PATH lanes' texts render from the use node's own
+/// spans (the mod-tree domain)
 fn use_targets(w: &World, file: FileId, c: &Cursor) -> Vec<Def> {
-    let Cursor::Use { node, segs, at } = c else {
+    let Cursor::Use { node, at, .. } = c else {
         return Vec::new();
     };
     let ast = w.file(file).doc.ast();
@@ -80,36 +83,39 @@ fn use_targets(w: &World, file: FileId, c: &Cursor) -> Vec<Def> {
         .downcast::<UseNode>()
         .expect("a use cursor rides a use node");
     let ud = uh.get(ast);
+    let seg_text = |i: usize| w.file(file).doc.text(ud.path[i].span).to_string();
     match at {
         UseAt::Leaf(i) => {
-            let name = ast.name(ud.names[*i].ident);
+            let leaf = ud.names[*i];
             // the one-name refusal: the walk answers the candidate
             // rows (definition's gate silences them — rule B)
-            if let Some(rows) = refusal_defs(w, file, name) {
+            if let Some(rows) = refusal_defs(w, file, leaf.ident) {
                 return rows;
             }
-            let pkg = segs[0].clone();
+            let pkg = seg_text(0);
             // the OWN lane — the walk is the intra-package one (any
             // declared edge; the doc's own rows read for its own
             // scope), the leaf visibility-gates at the door
             if let Some(start) = crate::resolve::mods::position_head(w, file, &pkg) {
+                let interior: Vec<String> = (1..ud.path.len()).map(seg_text).collect();
                 return match crate::resolve::mods::position_walk(
                     w,
                     w.file(file).stamp.module.as_deref(),
                     file,
                     &start,
-                    &segs[1..],
+                    &interior,
                 ) {
-                    Some(p) => own_leaf_defs(w, file, &p, name),
+                    Some(p) => own_leaf_defs(w, file, &p, leaf),
                     None => Vec::new(),
                 };
             }
             let walked = if ud.path.len() == 1 {
                 Some(String::new())
             } else {
-                crate::resolve::mods::use_walk(w, &pkg, file, &segs[1..])
+                let interior: Vec<String> = (1..ud.path.len()).map(seg_text).collect();
+                crate::resolve::mods::use_walk(w, &pkg, file, &interior)
             };
-            let defs = use_graph_defs(w, file, &pkg, walked.as_deref(), name);
+            let defs = use_graph_defs(w, file, &pkg, walked.as_deref(), leaf.ident);
             if !defs.is_empty() {
                 return defs;
             }
@@ -117,18 +123,20 @@ fn use_targets(w: &World, file: FileId, c: &Cursor) -> Vec<Def> {
             // `pub` child opens at its file top — the pkg-head
             // convention
             if let Some(p) = walked {
-                if let Some((child, _)) = crate::resolve::mods::use_module_leaf(w, &pkg, &p, name) {
+                if let Some((child, _)) =
+                    crate::resolve::mods::use_module_leaf(w, &pkg, &p, leaf.ident)
+                {
                     return vec![Def::Module { file: child }];
                 }
             }
             Vec::new()
         }
         UseAt::Head => {
-            let pkg = &segs[0];
+            let pkg = seg_text(0);
             // the OWN lane — the package's own name starts at the root
             // module, an own mod edge at the edge's child (the
             // compiler's bare-head law)
-            if let Some(start) = crate::resolve::mods::position_head(w, file, pkg) {
+            if let Some(start) = crate::resolve::mods::position_head(w, file, &pkg) {
                 return match own_scope(w, file, &start) {
                     Some(f) => vec![Def::Module { file: f }],
                     None => Vec::new(),
@@ -138,47 +146,50 @@ fn use_targets(w: &World, file: FileId, c: &Cursor) -> Vec<Def> {
             // package in a flat package is refused outright (the
             // compiler refuses the whole use line) — the walk answers
             // nothing, never the generic root lane
-            if head_refused(w, file, pkg) {
+            if head_refused(w, file, &pkg) {
                 return Vec::new();
             }
             // the pkg's ROOT file, picked once for every consumer
-            pkg_root_index(w, file, pkg)
+            pkg_root_index(w, file, &pkg)
                 .map(|f| vec![Def::Module { file: f }])
                 .unwrap_or_default()
         }
         UseAt::Segment(k) => {
-            let pkg = &segs[0];
+            let pkg = seg_text(0);
             // the OWN lane — deeper segments walk intra-package, the
             // mounting edge in the parent module answers
-            if let Some(start) = crate::resolve::mods::position_head(w, file, pkg) {
+            if let Some(start) = crate::resolve::mods::position_head(w, file, &pkg) {
+                let interior: Vec<String> = (1..=*k).map(seg_text).collect();
                 return match crate::resolve::mods::position_walk(
                     w,
                     w.file(file).stamp.module.as_deref(),
                     file,
                     &start,
-                    &segs[1..=*k],
+                    &interior,
                 ) {
                     Some(p) => own_edge_defs(w, file, &p),
                     None => Vec::new(),
                 };
             }
             // the pub-walk's edge in the parent module
-            let Some(walked) = crate::resolve::mods::use_walk(w, pkg, file, &segs[1..=*k]) else {
+            let interior: Vec<String> = (1..=*k).map(seg_text).collect();
+            let Some(walked) = crate::resolve::mods::use_walk(w, &pkg, file, &interior) else {
                 return Vec::new();
             };
             let Some(parent) = crate::resolve::mods::find_mod(
                 w,
-                Some(pkg),
+                Some(&pkg),
                 rut_compiler::check::parent_of(&walked),
             ) else {
                 return Vec::new();
             };
-            let edge_name = ast.name(ud.path[*k].ident);
+            // the mounting edge — the id compares (the same spelling
+            // in any file is one id)
             let Some(edge) = w
                 .file(parent)
                 .mods()
                 .into_iter()
-                .find(|m| m.name() == edge_name)
+                .find(|m| m.ident() == ud.path[*k].ident)
             else {
                 return Vec::new();
             };
@@ -198,7 +209,12 @@ fn use_targets(w: &World, file: FileId, c: &Cursor) -> Vec<Def> {
 /// carry) — the module itself at its file top ([`Def::Module`], the
 /// plan's delta 6: the walked module stands). `None` = no module —
 /// the caller keeps the bare-name fall-through on the ridden segment.
-fn module_segment_defs(w: &World, file: FileId, segs: &[String], is_ty: bool) -> Option<Vec<Def>> {
+fn module_segment_defs(
+    w: &World,
+    file: FileId,
+    segs: &[rut_ast::IdentId],
+    is_ty: bool,
+) -> Option<Vec<Def>> {
     let target = qualified_module(w, file, segs, is_ty)?;
     let path = crate::resolve::mods::mod_path_of(w.file(target));
     if path.is_empty() {
@@ -259,13 +275,13 @@ fn path_targets(w: &World, file: FileId, c: &Cursor) -> Vec<Def> {
         let seg = path_seg(w.file(file).doc.ast(), *node, *at);
         return match module_segment_defs(w, file, &segs[..=*at], *is_ty) {
             Some(defs) => defs,
-            None => name_lane(w, file, seg.0, seg.1.lo),
+            None => name_lane(w, file, seg),
         };
     }
     // the tail's member law — the receiver is the segment before the
     // tail (the door derives it from the node)
     let ast = w.file(file).doc.ast();
-    let sp = path_seg(ast, *node, *at).1;
+    let sp = path_seg(ast, *node, *at).span;
     match member(w, file, sp.lo, *node) {
         MemberHit::Found(target) => return target_defs(w, &target),
         MemberHit::None => return Vec::new(),
@@ -298,17 +314,17 @@ fn member_targets(w: &World, file: FileId, c: &Cursor) -> Vec<Def> {
     let Cursor::Member {
         node,
         recv,
-        name: Some(id),
+        name: Some(n),
     } = c
     else {
         return Vec::new();
     };
     let sp = member_span(w.file(file).doc.ast(), *node);
-    match crate::resolve::member_gated(w, file, sp.lo, Some((Some(*id), *recv))) {
+    match crate::resolve::member_gated(w, file, sp.lo, Some((Some(*n), *recv))) {
         MemberHit::Found(target) => target_defs(w, &target),
         MemberHit::None => Vec::new(),
         // the bare-name fallback on the member's own name
-        MemberHit::UnknownReceiver => name_lane(w, file, *id, sp.lo),
+        MemberHit::UnknownReceiver => name_lane(w, file, *n),
     }
 }
 
@@ -322,28 +338,33 @@ fn name_targets(w: &World, file: FileId, c: &Cursor) -> Vec<Def> {
     else {
         return Vec::new();
     };
+    let n = rut_ast::Name {
+        ident: *id,
+        span: *span,
+    };
     if let Some(lit) = field_of {
-        return match member::field_init(w, file, span.lo, *lit, *id) {
+        return match member::field_init(w, file, span.lo, *lit, n) {
             MemberHit::Found(target) => target_defs(w, &target),
             MemberHit::None | MemberHit::UnknownReceiver => Vec::new(),
         };
     }
-    name_lane(w, file, *id, span.lo)
+    name_lane(w, file, n)
 }
 
 /// THE NAME LANES — the definition feature's layers 4-7, keyed on a
 /// name: a capitalized or primitive name through the file scope's
 /// types (a primitive with none is a miss), then the binding pass
 /// (the declaring row), then the one-name refusal's candidate rows,
-/// then the file scope's lets, then its free fns. `at` is the
-/// binding pass's probe (a byte inside the name — a token never
-/// straddles scopes, so its start is faithful).
-pub(crate) fn name_lane(w: &World, file: FileId, id: IdentId, at: u32) -> Vec<Def> {
+/// then the file scope's lets, then its free fns. `n` is the tree's
+/// own `Name` — the text is its span read on the queried file's
+/// document, the binding resolve keys on its id (a bare id names no
+/// text — the one-way interner law).
+pub(crate) fn name_lane(w: &World, file: FileId, n: rut_ast::Name) -> Vec<Def> {
     let d = w.file(file);
-    let name = d.doc.ast().name(id);
+    let name = d.doc.text(n.span);
     // 4. type position — the file scope's spelled type (the ONE home)
     if is_cap(name) || crate::doc::is_primitive_ty(name) {
-        let tys: Vec<Def> = file_scope(w, file, name)
+        let tys: Vec<Def> = file_scope(w, file, n.ident)
             .types
             .iter()
             .map(|t| node_def(w, t.file, t.h))
@@ -359,7 +380,7 @@ pub(crate) fn name_lane(w: &World, file: FileId, id: IdentId, at: u32) -> Vec<De
     }
     // 5. the binding layer — locals/params/iter-vars, shadow-correct;
     // the declaring ident is the span-first contract
-    if let Some(b) = rut_ast::resolve_binding(d.doc.bindings(), at, id) {
+    if let Some(b) = rut_ast::resolve_binding(d.doc.bindings(), n.span.lo, n.ident) {
         let row = d
             .doc
             .bindings()
@@ -370,11 +391,11 @@ pub(crate) fn name_lane(w: &World, file: FileId, id: IdentId, at: u32) -> Vec<De
     }
     // the one-name refusal — the walk answers the candidate list (the
     // peek is hover's; definition's gate silences it)
-    if let Some(rows) = refusal_defs(w, file, name) {
+    if let Some(rows) = refusal_defs(w, file, n.ident) {
         return rows;
     }
     // 6. module-const use sites — the file scope's lets, every hit
-    let scope = file_scope(w, file, name);
+    let scope = file_scope(w, file, n.ident);
     if !scope.consts.is_empty() {
         return scope
             .consts
@@ -402,8 +423,8 @@ fn node_def(w: &World, f: &File, h: rut_ast::AnyHandle) -> Def {
 /// the answer only through the hover's rendering, which reads
 /// [`ambiguous_scope`]'s rows again for the provenance (which `use`
 /// bound each — a bare `Def` carries none).
-fn refusal_defs(w: &World, file: FileId, name: &str) -> Option<Vec<Def>> {
-    let cands = ambiguous_scope(w, file, name)?;
+fn refusal_defs(w: &World, file: FileId, id: rut_ast::IdentId) -> Option<Vec<Def>> {
+    let cands = ambiguous_scope(w, file, id)?;
     let defs: Vec<Def> = cands
         .iter()
         .filter_map(|c| match &c.row {
@@ -437,8 +458,10 @@ fn target_defs(w: &World, target: &MemberTarget) -> Vec<Def> {
 /// the importing file (`rut_compiler::check::vis_crosses`: "import is no
 /// visibility bypass" — a leaf the use line refuses jumps nowhere),
 /// a `pub use` row followed to its DECLARING module (law 5's one
-/// walk — the compiler's own-use binding follows the same row)
-fn own_leaf_defs(w: &World, file: FileId, walked: &str, name: &str) -> Vec<Def> {
+/// walk — the scope doors' `reexport_declaring`). `leaf` is the
+/// tree's own `Name` — the id keys every row compare, the span
+/// renders the spelling the module-leaf lane needs.
+fn own_leaf_defs(w: &World, file: FileId, walked: &str, leaf: rut_ast::Name) -> Vec<Def> {
     // a re-export row NAMES its target: an own-package leaf resolves
     // through law 5's one walk (the scope doors' `reexport_declaring`)
     // to the DECLARING module; a direct leaf stays where it is
@@ -447,7 +470,7 @@ fn own_leaf_defs(w: &World, file: FileId, walked: &str, name: &str) -> Vec<Def> 
         w.file(file).stamp.module.as_deref(),
         file,
         walked,
-        name,
+        leaf.ident,
     )
     .unwrap_or_else(|| walked.to_string());
     let Some(f) = own_scope(w, file, &walked) else {
@@ -457,20 +480,20 @@ fn own_leaf_defs(w: &World, file: FileId, walked: &str, name: &str) -> Vec<Def> 
     let allows = |vis: Vis| rut_compiler::check::vis_crosses(from, &walked, vis);
     let scope = w.file(f);
     let mut defs: Vec<Def> = Vec::new();
-    if let Some(t) = scope.ty(name).filter(|t| allows(t.vis())) {
+    if let Some(t) = scope.ty(leaf.ident).filter(|t| allows(t.vis())) {
         defs.push(Def::Node { file: f, node: t.h });
     }
     if let Some(l) = scope
         .consts()
         .into_iter()
-        .find(|l| l.name() == name && allows(l.vis()))
+        .find(|l| l.ident() == leaf.ident && allows(l.vis()))
     {
         defs.push(Def::Node { file: f, node: l.h });
     }
     for fv in scope
         .fns()
         .into_iter()
-        .filter(|f| f.name() == name && f.owner().is_none() && allows(f.vis()))
+        .filter(|f| f.ident() == leaf.ident && f.owner().is_none() && allows(f.vis()))
     {
         defs.push(Def::Node {
             file: f,
@@ -482,9 +505,9 @@ fn own_leaf_defs(w: &World, file: FileId, walked: &str, name: &str) -> Vec<Def> 
     // target's declaration is the answer, `pub` like any crossing leaf.
     // Only the kinds the surface carries: a module `const` has no row.
     if defs.is_empty() {
-        for t in super::scope::reexport_target_files(w, file, name, &[f]) {
+        for t in super::scope::reexport_target_files(w, file, leaf.ident, &[f]) {
             let target = w.file(t);
-            if let Some(ty) = target.ty(name).filter(|t| t.vis() == Vis::Pub) {
+            if let Some(ty) = target.ty(leaf.ident).filter(|t| t.vis() == Vis::Pub) {
                 defs.push(Def::Node {
                     file: t,
                     node: ty.h,
@@ -493,7 +516,7 @@ fn own_leaf_defs(w: &World, file: FileId, walked: &str, name: &str) -> Vec<Def> 
             for fv in target
                 .fns()
                 .into_iter()
-                .filter(|f| f.name() == name && f.owner().is_none() && f.vis() == Vis::Pub)
+                .filter(|f| f.ident() == leaf.ident && f.owner().is_none() && f.vis() == Vis::Pub)
             {
                 defs.push(Def::Node {
                     file: t,
@@ -589,7 +612,7 @@ fn use_graph_defs(
     file: FileId,
     pkg: &str,
     mod_path: Option<&str>,
-    name: &str,
+    id: rut_ast::IdentId,
 ) -> Vec<Def> {
     let in_scope: Vec<FileId> = match mod_path {
         Some(p) => {
@@ -614,16 +637,16 @@ fn use_graph_defs(
             .collect(),
     };
     let mut out: Vec<(&File, Def)> = Vec::new();
-    for &id in &in_scope {
-        if id == file {
+    for &fid in &in_scope {
+        if fid == file {
             continue;
         }
-        let f = w.file(id);
-        if let Some(t) = f.ty(name).filter(|t| t.vis() == Vis::Pub) {
+        let f = w.file(fid);
+        if let Some(t) = f.ty(id).filter(|t| t.vis() == Vis::Pub) {
             out.push((
                 f,
                 Def::Node {
-                    file: id,
+                    file: fid,
                     node: t.h,
                 },
             ));
@@ -631,12 +654,12 @@ fn use_graph_defs(
         if let Some(l) = f
             .consts()
             .into_iter()
-            .find(|l| l.name() == name && l.vis() == Vis::Pub)
+            .find(|l| l.ident() == id && l.vis() == Vis::Pub)
         {
             out.push((
                 f,
                 Def::Node {
-                    file: id,
+                    file: fid,
                     node: l.h,
                 },
             ));
@@ -644,12 +667,12 @@ fn use_graph_defs(
         for fv in f
             .fns()
             .into_iter()
-            .filter(|f| f.name() == name && f.owner().is_none() && f.vis() == Vis::Pub)
+            .filter(|f| f.ident() == id && f.owner().is_none() && f.vis() == Vis::Pub)
         {
             out.push((
                 f,
                 Def::Node {
-                    file: id,
+                    file: fid,
                     node: fv.h,
                 },
             ));
@@ -662,9 +685,9 @@ fn use_graph_defs(
     // const still carries no crossing row.
     if out.is_empty() {
         let asking = w.file(file).stamp.module.as_deref();
-        for t in super::scope::reexport_target_files(w, file, name, &in_scope) {
+        for t in super::scope::reexport_target_files(w, file, id, &in_scope) {
             let f = w.file(t);
-            if let Some(ty) = f.ty(name).filter(|t| t.vis() == Vis::Pub) {
+            if let Some(ty) = f.ty(id).filter(|t| t.vis() == Vis::Pub) {
                 out.push((
                     f,
                     Def::Node {
@@ -673,15 +696,17 @@ fn use_graph_defs(
                     },
                 ));
             }
-            if let Some(l) = f.consts().into_iter().find(|l| {
-                l.name() == name && l.vis() == Vis::Pub && super::pkg::same_pkg(asking, f)
-            }) {
+            if let Some(l) = f
+                .consts()
+                .into_iter()
+                .find(|l| l.ident() == id && l.vis() == Vis::Pub && super::pkg::same_pkg(asking, f))
+            {
                 out.push((f, Def::Node { file: t, node: l.h }));
             }
             for fv in f
                 .fns()
                 .into_iter()
-                .filter(|f| f.name() == name && f.owner().is_none() && f.vis() == Vis::Pub)
+                .filter(|f| f.ident() == id && f.owner().is_none() && f.vis() == Vis::Pub)
             {
                 out.push((
                     f,
@@ -711,10 +736,10 @@ fn use_graph_defs(
 /// indexed decl anywhere (a bare miss, kept distinct from an empty
 /// hit list). Spelled type tokens answer through the file scope (the
 /// name lanes).
-pub(crate) fn type_targets(w: &World, file: FileId, name: &str) -> Option<Vec<Def>> {
-    let defs: Vec<Def> = chain_for(w, file, name)
+pub(crate) fn type_targets(w: &World, file: FileId, id: rut_ast::IdentId) -> Option<Vec<Def>> {
+    let defs: Vec<Def> = chain_for(w, file, id)
         .into_iter()
-        .filter_map(|f| f.ty(name).map(|t| node_def(w, f, t.h)))
+        .filter_map(|f| f.ty(id).map(|t| node_def(w, f, t.h)))
         .collect();
     // the mounted over the embed (`prefer_mounted`), so an ambient
     // twin never beats a real store mount here either
@@ -731,9 +756,9 @@ pub(crate) fn type_targets(w: &World, file: FileId, name: &str) -> Option<Vec<De
 /// heads; the spelling lanes answer through the file scope instead).
 /// An import the world cannot satisfy falls back to the flat world
 /// (navigation for a computed head: better a broad answer than none)
-fn chain_for<'a>(w: &'a World, file: FileId, name: &str) -> Vec<&'a File> {
+fn chain_for(w: &World, file: FileId, id: rut_ast::IdentId) -> Vec<&File> {
     let imported = import_map(w.file(file));
-    match imported.get(name) {
+    match imported.get(&id) {
         Some(pkg) => {
             let filtered: Vec<&File> = w
                 .chain(file)

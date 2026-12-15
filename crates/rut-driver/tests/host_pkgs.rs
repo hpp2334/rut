@@ -294,10 +294,8 @@ fn the_vm_new_join_refuses_an_unbound_thunk() {
         types: rut_ir::types::TypeTable::boot(),
         ..rut_ir::program::Program::default()
     };
-    let fname = prog.interner.intern("probe");
-    let host_key = prog.interner.intern("server::probe");
     prog.funcs.push(rut_ir::program::FuncCode {
-        name: fname,
+        name: "probe".into(),
         params: vec![TY_STR],
         ret: TY_NIL,
         n_captures: 0,
@@ -307,7 +305,7 @@ fn the_vm_new_join_refuses_an_unbound_thunk() {
         code: vec![],
         spans: vec![],
         pos: vec![],
-        host_id: Some(host_key),
+        host: Some("server::probe".into()),
     });
     let limits = rut_vm::interp::Limits::default();
     let err = match rut_vm::interp::Vm::builder()

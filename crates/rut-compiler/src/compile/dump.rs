@@ -3,10 +3,10 @@
 use rut_ir::ops::{Op, NOREG};
 
 /// irDump — the demo page's IR pane: per-function typed
-/// register tables and op listings. Names resolve through the program's
-/// interner. The read door is one crate up: the driver's
+/// register tables and op listings. Names are the rows' own labels
+/// (`FuncCode.name`). The read door is one crate up: the driver's
 /// `Compiled::ir_dump` spells this over the linked program.
-pub fn ir_dump_of(funcs: &[rut_ir::program::FuncCode], interner: &rut_ir::Interner) -> String {
+pub fn ir_dump_of(funcs: &[rut_ir::program::FuncCode]) -> String {
     let mut out = String::new();
     for (i, f) in funcs.iter().enumerate() {
         if f.code.is_empty() {
@@ -15,7 +15,7 @@ pub fn ir_dump_of(funcs: &[rut_ir::program::FuncCode], interner: &rut_ir::Intern
         out.push_str(&format!(
             "fn #{} {}({}) -> {}\n",
             i,
-            interner.name(f.name),
+            f.name,
             f.params
                 .iter()
                 .map(|&p| f_type_name(funcs, p))

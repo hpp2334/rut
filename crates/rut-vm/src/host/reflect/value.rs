@@ -6,14 +6,24 @@ use rut_ir::types::{FieldVis, TypeId, TY_NIL, TY_OPAQUE};
 
 use super::{effective_of, kind_code, map_parts_of, seal_view};
 
-/// The pair tuple `(Value, Value)`'s row — the element type the
+/// The pair tuple `(Value, Value)`'s row — the `sym::TUPLE` row whose
+/// two fields are the `sym::VALUE` row; the element type the
 /// `entries`/`of_map` doors spell in `reflect.rut` (`[(Value, Value)]`).
-/// The linked program carries the row; a name-miss means core's reflect
-/// module was never compiled into this program.
 fn value_pair_ty(vm: &Vm) -> Result<TypeId, Trap> {
-    crate::image::find_row(&vm.prog.types, |t| {
-        matches!(t.kind, rut_ir::types::TyKind::Struct { .. })
-            && vm.prog.interner.name(t.name) == "(Value, Value)"
+    let types = &vm.prog.types;
+    let value_ty = types
+        .id_of_name(rut_ir::sym::VALUE)
+        .filter(|&t| matches!(types.kind(t), rut_ir::types::TyKind::Struct { .. }));
+    crate::image::find_row(types, |t| {
+        matches!(&t.kind, rut_ir::types::TyKind::Struct { fields }
+            if t.name.id == rut_ir::sym::TUPLE
+                && fields.len() == 2
+                && fields.iter().all(|f| {
+                    Some(f.ty) == value_ty
+                        || types
+                            .try_type_at(f.ty)
+                            .is_some_and(|r| r.name.id == rut_ir::sym::VALUE)
+                }))
     })
     .ok_or_else(|| {
         let names: Vec<&str> = vm
@@ -23,7 +33,7 @@ fn value_pair_ty(vm: &Vm) -> Result<TypeId, Trap> {
             .iter()
             .flatten()
             .flat_map(|b| b.rows.iter())
-            .map(|t| vm.prog.interner.name(t.name))
+            .map(|t| t.name.text.as_ref())
             .filter(|n| n.contains("Value"))
             .collect();
         Trap::new(
@@ -39,7 +49,16 @@ fn value_pair_ty(vm: &Vm) -> Result<TypeId, Trap> {
 /// pair halves carry. The record owns its own reference to the box
 /// (the handle's ref releases with the handle at the row's end).
 fn value_record(vm: &Vm, h: &OpaqueRef) -> Result<Slot, Trap> {
-    let value_ty = vm.find_class("Value")?;
+    let types = &vm.prog.types;
+    let value_ty = types
+        .id_of_name(rut_ir::sym::VALUE)
+        .filter(|&t| matches!(types.kind(t), rut_ir::types::TyKind::Struct { .. }))
+        .ok_or_else(|| {
+            Trap::new(
+                TrapKind::Invalid,
+                "the program has no `Value` struct — core must be mounted",
+            )
+        })?;
     let s = host_ref(h);
     vm.retain(s);
     vm.heap.alloc_record(value_ty, vec![s])
@@ -177,7 +196,7 @@ pub(super) fn reflect_value_enum_member_row(
     let Some((name, _)) = members.get(member as usize) else {
         return Ok(None);
     };
-    Ok(Some(vm.prog.interner.name(*name).to_string()))
+    Ok(Some(name.text.to_string()))
 }
 
 /// `len` — an Array/Map's live count; every other shape answers nil.
@@ -360,7 +379,7 @@ pub(super) fn reflect_value_get_row(
     let want = TypeId::from_bits(want);
     let (slot, eff) = effective_of(vm, Slot { r: v.ptr() })?;
     let hit = match vm.prog.types.kind(want).clone() {
-        rut_ir::types::TyKind::IfaceObj { iface_id } => {
+        rut_ir::types::TyKind::IfaceObj { iface_id, .. } => {
             // THE IDENTITY LAW'S LAST MILE: the registry's pairs and the
             // values' tags may spell two units' rows for ONE
             // instantiation — different dense ids, identical spellings
@@ -375,8 +394,7 @@ pub(super) fn reflect_value_get_row(
                 true
             } else {
                 vm.prog.type_impls.iter().any(|&(r, i)| {
-                    i == iface_id
-                        && crate::image::spelling_same(&vm.prog.types, &vm.prog.interner, eff, r)
+                    i == iface_id && crate::image::spelling_same(&vm.prog.types, eff, r)
                 })
             };
             hit
@@ -385,9 +403,7 @@ pub(super) fn reflect_value_get_row(
         // payload may spell the home's carried copy while `T` spells the
         // requester's own declaration row — the same two-spelling shape.
         // The layout law decides.
-        _ => {
-            eff == want || crate::image::spelling_same(&vm.prog.types, &vm.prog.interner, eff, want)
-        }
+        _ => eff == want || crate::image::spelling_same(&vm.prog.types, eff, want),
     };
     if !hit {
         return Ok(None);

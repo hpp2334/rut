@@ -29,8 +29,8 @@ struct Widget {
 }
 ";
     let (doc, diags) = parse(src);
-    let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
     let items = ast.root().items(ast);
     let ItemRef::Struct(ch) = items[0] else {
         panic!("expected a struct, got {:?}", items[0]);
@@ -87,8 +87,8 @@ struct Sink {
 }
 ";
     let (doc, diags) = parse(src);
-    let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
     let items = ast.root().items(ast);
     let ItemRef::Struct(ch) = items[0] else {
         panic!("expected a struct, got {:?}", items[0]);
@@ -117,8 +117,8 @@ fn member_modifiers_are_spanned_nodes_and_the_span_starts_at_the_first() {
     let src =
         "struct C { pub static ready: bool;\n    [disposal] pub async fn drop_it(self) { }\n}\n";
     let (doc, diags) = parse(src);
-    let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
     let items = ast.root().items(ast);
     let ItemRef::Struct(ch) = items[0] else {
         panic!("expected a struct, got {:?}", items[0]);
@@ -160,7 +160,7 @@ fn member_modifiers_are_spanned_nodes_and_the_span_starts_at_the_first() {
     let rut_ast::ModKind::Marker(word) = md.modifiers[0].kind else {
         panic!("a marker modifier, got {:?}", md.modifiers[0].kind);
     };
-    assert_eq!(ast.name(word), "disposal");
+    assert_eq!(doc.text(word.span), "disposal");
     assert_eq!(
         md.modifiers[0].span.text(src),
         "[disposal]",
@@ -183,8 +183,8 @@ fn member_const_field_parses_beside_pub() {
     // and the accessor derives from the nodes, never stored
     let src = "struct P { pub const x: i32; }";
     let (doc, diags) = parse(src);
-    let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
     let items = ast.root().items(ast);
     let ItemRef::Struct(ch) = items[0] else {
         panic!("expected a struct, got {:?}", items[0]);
@@ -215,8 +215,8 @@ fn member_const_field_carries_its_initializer() {
     // rides the node unchanged, exactly as on an ordinary field
     let src = "struct P { const x: i32 = 1; }";
     let (doc, diags) = parse(src);
-    let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
     let items = ast.root().items(ast);
     let ItemRef::Struct(ch) = items[0] else {
         panic!("expected a struct, got {:?}", items[0]);
@@ -268,9 +268,8 @@ fn const_field_without_a_name_recovers_as_a_field_error() {
 fn const_field_dump_carries_the_const_flag() {
     // the dump exposes the const dial beside the static flag
     let (doc, diags) = parse("struct P { static cap: i32 = 2; pub const x: i32 = 1; }");
-    let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
-    let json = AstPrinter::json_of(ast);
+    let json = AstPrinter::json_of(&doc);
     assert!(json.contains("\"const\":true"), "{json}");
     assert!(json.contains("\"static\":true"), "{json}");
 }
@@ -335,8 +334,8 @@ fn interface_bodies_accept_async_and_no_self_sigs() {
         fn yield_now(cx: u32);\n\
     }";
     let (doc, diags) = parse(src);
-    let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
     let items = ast.root().items(ast);
     let ItemRef::Interface(ih) = items[0] else {
         panic!("expected an interface, got {:?}", items[0]);
@@ -356,8 +355,8 @@ fn interface_bodies_accept_async_and_no_self_sigs() {
 fn struct_body_methods_attach() {
     let src = "struct P { pub x: i32; fn new(x: i32) -> Self { return Self { x: x }; } }         interface Show { fn show(self) -> str; }         struct Q { pub y: i32; fn show(self) -> str { return \"\"; } }";
     let (doc, diags) = parse(src);
-    let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
     let items = ast.root().items(ast);
     let ItemRef::Struct(ch) = items[0] else {
         panic!("expected a struct, got {:?}", items[0]);
@@ -373,15 +372,15 @@ fn interface_vis_parses_into_the_item() {
         fn show(self) -> str;\n\
     }";
     let (doc, diags) = parse(src);
-    let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
     let items = ast.root().items(ast);
     let ItemRef::Interface(ih) = items[0] else {
         panic!("expected an interface, got {:?}", items[0]);
     };
     let d = ih.get(ast);
     assert_eq!(d.vis(), Vis::Pub);
-    assert_eq!(ast.name(d.name.ident), "Show");
+    assert_eq!(doc.text(d.name.span), "Show");
     assert_eq!(d.methods.len(), 1);
 }
 
@@ -398,8 +397,8 @@ fn item_modifiers_are_spanned_nodes_and_the_span_starts_at_the_first() {
                pub mod net;\n\
                mod solo;\n";
     let (doc, diags) = parse(src);
-    let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
     let items = ast.root().items(ast);
 
     let ItemRef::Fn(fh) = items[0] else {
@@ -499,8 +498,8 @@ fn intrinsic_keeps_the_spelled_vis_dial() {
     let src = "pub intrinsic fn open() -> nil;\nintrinsic fn closed() -> nil;\n\
                pub intrinsic struct A { }\nintrinsic struct B { }\n";
     let (doc, diags) = parse(src);
-    let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
     let items = ast.root().items(ast);
     let fn_row = |i: usize| match items[i] {
         ItemRef::Fn(h) => (h.get(ast).linkage(), h.get(ast).vis()),

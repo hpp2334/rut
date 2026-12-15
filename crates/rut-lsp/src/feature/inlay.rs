@@ -119,10 +119,10 @@ fn type_hints(w: &World, file: FileId, out: &mut Vec<InlayRow>) {
         else {
             continue;
         };
-        let name = ast.name(b.name);
+        let name = doc.doc.text(b.name.span);
         let tooltip = crate::feature::hover::binding_markdown(b, name, Some(ty.clone()));
         out.push(InlayRow {
-            byte: b.decl_ident_span.hi,
+            byte: b.name.span.hi,
             label: format!(": {ty}"),
             kind: InlayHintKind::TYPE,
             tooltip: Some(tooltip),
@@ -275,7 +275,7 @@ impl<'a> CallCx<'a> {
                     (d.member, d.recv, d.args.clone())
                 };
                 if let Some(n) = member {
-                    self.method_call(e, recv, n.ident, &args);
+                    self.method_call(e, recv, n, &args);
                 }
                 self.walk_expr(recv);
                 for a in args {
@@ -301,13 +301,13 @@ impl<'a> CallCx<'a> {
         let ExprRef::Path(h) = callee else {
             return;
         };
-        let ast = self.w.file(self.file).doc.ast();
+        let d = self.w.file(self.file);
+        let ast = d.doc.ast();
         let segs = &h.get(ast).segs;
         // `T::m(recv, args…)` — the receiver slot is argument 1 and
         // takes no hint; the declared names label the rest
         if segs.len() == 2 {
-            if let Some(names) = self
-                .member_params_unbound(ast.name(segs[0].name.ident), ast.name(segs[1].name.ident))
+            if let Some(names) = self.member_params_unbound(segs[0].name.ident, segs[1].name.ident)
             {
                 // only a self-bearing member's value has a receiver slot
                 let skip = usize::from(names.first().is_some_and(|n| n == "self"));
@@ -318,30 +318,32 @@ impl<'a> CallCx<'a> {
         if segs.len() != 1 {
             return;
         }
-        let name = ast.name(segs[0].name.ident);
         // the ONE home first — the type lane's own `qual`
         // (`member::expr_ty`'s construction), so a file-scope answer
         // prices both hints alike
-        let qual = |segs: &[String], is_ty: bool| -> Option<QualHit<'a>> {
+        let qual = |segs: &[rut_ast::IdentId], is_ty: bool| -> Option<QualHit<'a>> {
             if !is_ty && segs.len() == 1 {
-                return crate::resolve::functions(self.w, self.file, &segs[0])
+                return crate::resolve::functions(self.w, self.file, segs[0])
                     .into_iter()
                     .find(|f| f.owner().is_none())
                     .map(QualHit::Fn);
             }
             let scope = crate::resolve::qualified_scope(self.w, self.file, segs, is_ty)?;
+            let t = scope.types.first()?;
             Some(if is_ty {
-                QualHit::Ty(crate::world::ty::Ty::named(scope.types.first()?.name()))
+                QualHit::Ty(crate::world::ty::Ty::named(t.ident(), t.name().to_string()))
             } else {
                 QualHit::Fn(scope.fns.into_iter().next()?)
             })
         };
-        let one = match qual(&[name.to_string()], false) {
+        let one = match qual(&[segs[0].name.ident], false) {
             Some(QualHit::Fn(f)) => f,
             _ => {
                 // the chain-wide sweep — the hook-less callers'
                 // fallback only
-                let Some(one) = crate::resolve::unique_free_fn(self.w, self.file, name) else {
+                let Some(one) =
+                    crate::resolve::unique_free_fn(self.w, self.file, segs[0].name.ident)
+                else {
                     return;
                 };
                 let Some(crate::resolve::View::Fn(f)) = one.view(self.w) else {
@@ -363,20 +365,21 @@ impl<'a> CallCx<'a> {
         &mut self,
         call: ExprRef,
         recv: ExprRef,
-        name: rut_ast::IdentId,
+        member: rut_ast::Name,
         args: &[ExprRef],
     ) {
-        let ast = self.w.file(self.file).doc.ast();
+        let d = self.w.file(self.file);
+        let ast = d.doc.ast();
         let pos = call.span(ast).lo;
         let head = match recv {
             ExprRef::Path(ph) if ph.get(ast).segs.len() == 1 => {
-                let id = ph.get(ast).segs[0].name.ident;
-                crate::resolve::named_recv(self.w, self.file, pos, id)
+                let n = ph.get(ast).segs[0].name;
+                crate::resolve::named_recv(self.w, self.file, pos, n)
             }
-            _ => crate::resolve::expr_ty(self.w, self.file, recv).map(|t| t.head()),
+            _ => crate::resolve::expr_ty(self.w, self.file, recv).and_then(|t| t.head_ident()),
         };
         let Some(ty_name) = head else { return };
-        let Some(params) = self.method_params(&ty_name, ast.name(name)) else {
+        let Some(params) = self.method_params(ty_name, member.ident) else {
             return;
         };
         self.arg_hints(&params, args);
@@ -387,8 +390,12 @@ impl<'a> CallCx<'a> {
     /// from its own view (a member declared in the type's own body
     /// answers with ITS params — final over the member sweep, never a
     /// same-named method's names)
-    fn method_params(&self, ty_name: &str, member: &str) -> Option<Vec<String>> {
-        let t = crate::resolve::member_callee(self.w, self.file, ty_name, member)?;
+    fn method_params(
+        &self,
+        ty_id: rut_ast::IdentId,
+        member: rut_ast::IdentId,
+    ) -> Option<Vec<String>> {
+        let t = crate::resolve::member_callee(self.w, self.file, ty_id, member)?;
         Some(crate::resolve::callee_fn_view(t)?.params())
     }
 
@@ -396,8 +403,12 @@ impl<'a> CallCx<'a> {
     /// receiver is argument 1 of `T::m(recv, ..)`. An async member has
     /// no unbound call (the compiler refuses it), so it prices no
     /// names at all
-    fn member_params_unbound(&self, ty_name: &str, member: &str) -> Option<Vec<String>> {
-        let t = crate::resolve::member_callee(self.w, self.file, ty_name, member)?;
+    fn member_params_unbound(
+        &self,
+        ty_id: rut_ast::IdentId,
+        member: rut_ast::IdentId,
+    ) -> Option<Vec<String>> {
+        let t = crate::resolve::member_callee(self.w, self.file, ty_id, member)?;
         let fv = crate::resolve::callee_fn_view(t)?;
         if fv.is_async() {
             return None;

@@ -27,17 +27,37 @@ impl<'a> MemberView<'a> {
     }
 
     pub(crate) fn name(&self) -> &'a str {
-        let ast = self.ast();
+        let doc = &self.file.doc;
+        let ast = doc.ast();
         macro_rules! nm {
             ($t:ty) => {
                 if let Some(d) = self.h.downcast::<$t>() {
-                    return ast.name(d.get(ast).name.ident);
+                    return doc.text(d.get(ast).name.span);
                 }
             };
         }
         nm!(FieldDeclNode);
         nm!(MethodDeclNode);
         nm!(EnumMemberNode);
+        unreachable!("a member view addresses a member node")
+    }
+
+    /// the name's interner id — the door the id compares ride (the
+    /// one-way interner law: text is the span read above). The world's
+    /// one table gives every file's spelling the same id, so this
+    /// answers the cross-file compares.
+    pub(crate) fn ident(&self) -> rut_ast::IdentId {
+        let ast = self.ast();
+        macro_rules! id {
+            ($t:ty) => {
+                if let Some(d) = self.h.downcast::<$t>() {
+                    return d.get(ast).name.ident;
+                }
+            };
+        }
+        id!(FieldDeclNode);
+        id!(MethodDeclNode);
+        id!(EnumMemberNode);
         unreachable!("a member view addresses a member node")
     }
 
@@ -73,16 +93,16 @@ impl<'a> MemberView<'a> {
         if let Some(d) = self.h.downcast::<FieldDeclNode>() {
             let d = d.get(ast);
             if d.ty.is_self() {
-                return Some(Ty::named(self.ty.name()));
+                return Some(Ty::named(self.ty.ident(), self.ty.name().to_string()));
             }
-            return Some(Ty::of(ast, d.ty));
+            return Some(Ty::of(self.file, d.ty));
         }
         if let Some(d) = self.h.downcast::<MethodDeclNode>() {
             let d = d.get(ast);
             if matches!(&d.ret, Some(r) if r.is_self()) {
-                return Some(Ty::named(self.ty.name()));
+                return Some(Ty::named(self.ty.ident(), self.ty.name().to_string()));
             }
-            return d.ret.map(|r| Ty::of(ast, r));
+            return d.ret.map(|r| Ty::of(self.file, r));
         }
         None
     }

@@ -8,7 +8,7 @@ use rut_ast::lexer::diag::Diag;
 use rut_ast::lexer::span::Span;
 use rut_ast::lexer::token::{FloatSuffix, IntSuffix};
 use rut_ast::*;
-use rut_ir::program::{ConstVal, FuncCode, IfaceDesc};
+use rut_ir::program::{canon, Canon, ConstVal, FuncCode, IfaceDesc, InstKey};
 use rut_ir::types::*;
 use rut_ir::{sym, Interner};
 
@@ -24,17 +24,17 @@ pub(crate) use impls::MemberSrc;
 // ---- row aliases: the recurring ledger shapes, named once ----
 
 /// A let-decl ledger row: `(name, declared ty, init, visibility)`.
-pub type ModuleConstRow = (IdentId, Option<TyRef>, ExprRef, Vis);
+pub type ModuleConstRow = (rut_ir::Name, Option<TyRef>, ExprRef, Vis);
 /// A data-decl field row: `(name, ty, default expr, visibility)`.
-pub type FieldRow = (IdentId, TypeId, Option<ExprRef>, Option<Vis>);
+pub type FieldRow = (rut_ir::Name, TypeId, Option<ExprRef>, Option<Vis>);
 /// A lambda's resolved signature: `(generic params, ret, named params)`.
-pub type LambdaSig = (Vec<TypeId>, TypeId, Vec<(IdentId, TypeId)>);
+pub type LambdaSig = (Vec<TypeId>, TypeId, Vec<(rut_ir::Name, TypeId)>);
 /// An extern enum row: the minted ty plus `(variant name, discriminant)`.
-pub type ExternEnumRow = (TypeId, Vec<(IdentId, i64)>);
+pub type ExternEnumRow = (TypeId, Vec<(rut_ir::Name, i64)>);
 /// A seed impl row: `(trait text, target ty, method names, assoc-fn names)`.
 pub type SeedImplRow = (String, TypeId, Vec<(String, u32)>, Vec<(String, u32)>);
 /// An inherent-method lookup hit: `(fn row, param list offset, params)`.
-pub type InherentRow = (usize, usize, Vec<(IdentId, TypeId)>);
+pub type InherentRow = (usize, usize, Vec<(rut_ir::Name, TypeId)>);
 /// A signature-resolution memo key: the annotation node, its
 /// substitution env, the `Self` binding, and the module it resolves
 /// in. An annotation that names none of the env's idents is
@@ -43,7 +43,7 @@ pub type InherentRow = (usize, usize, Vec<(IdentId, TypeId)>);
 /// question. See [`Ctx::resolve_sig_ty`].
 pub type SigKey = (
     rut_ast::AnyHandle,
-    Vec<(IdentId, TypeId)>,
+    Vec<(rut_ir::Name, TypeId)>,
     Option<TypeId>,
     String,
 );
@@ -63,9 +63,10 @@ pub const AMBIENT_SITE: &str = "\0ambient";
 
 #[derive(Clone, Debug)]
 pub struct EnumDecl {
+    pub name: rut_ir::Name,
     pub ty: TypeId,
     /// member name → index
-    pub members: Vec<IdentId>,
+    pub members: Vec<rut_ir::Name>,
     /// the `enum` item's slot — the declaration's module is read off
     /// its span (file modules, phase 3)
     pub node: ItemRef,
@@ -75,6 +76,7 @@ pub struct EnumDecl {
 
 #[derive(Clone, Debug)]
 pub struct DataDecl {
+    pub name: rut_ir::Name,
     pub ty: TypeId,
     /// the declaration's AST slot — re-read to instantiate generics
     pub node: ItemRef,
@@ -82,12 +84,12 @@ pub struct DataDecl {
     /// default; checked when modules load, M2) in decl order
     pub fields: Vec<FieldRow>,
     /// body methods (name → MethodDecl node)
-    pub methods: Vec<(IdentId, Handle<MethodDeclNode>)>,
-    pub generics: Vec<IdentId>,
+    pub methods: Vec<(rut_ir::Name, Handle<MethodDeclNode>)>,
+    pub generics: Vec<rut_ir::Name>,
     /// The type head's admission bounds
     /// (`struct Pair<K requires i8 | … | bytes, V>`); checked at every
     /// `mk_data_inst`. Empty without bounds.
-    pub requires: Vec<(IdentId, TyRef)>,
+    pub requires: Vec<(rut_ir::Name, TyRef)>,
     /// the head's declared interface-object rows, resolved (template rows
     /// carry `#<param>` leaves for a generic type)
     pub impls: Vec<TypeId>,
@@ -106,10 +108,11 @@ pub struct DataDecl {
 
 #[derive(Clone, Debug)]
 pub struct IfaceDeclInfo {
+    pub name: rut_ir::Name,
     pub id: u32,
     pub node: ItemRef,
     /// generic parameters (`trait Foo<T>`) — empty for non-generic ones
-    pub generics: Vec<IdentId>,
+    pub generics: Vec<rut_ir::Name>,
     /// the declared visibility — the crossing predicate's input
     pub vis: Vis,
 }
@@ -131,7 +134,7 @@ pub enum AliasTarget {
 /// decl (the row form is repealed).
 #[derive(Clone, Debug)]
 pub struct AliasDecl {
-    pub name: IdentId,
+    pub name: rut_ir::Name,
     pub node: ItemRef,
     /// the target as written
     pub target: TyRef,
@@ -150,7 +153,7 @@ pub struct ExternGeneric {
     /// the declaring pkg's spec
     pub owner: String,
     /// the generic parameters, in declaration order
-    pub params: Vec<IdentId>,
+    pub params: Vec<rut_ir::Name>,
     /// the template row's id in THIS module's table (registered from the
     /// exporter's carried block; its field descriptors carry the
     /// `#<param>` placeholder leaves)
@@ -196,19 +199,19 @@ pub struct InstRequest {
 /// had (the write slot is at most a pair — empty = untracked).
 #[derive(Clone, Debug)]
 pub struct Capture {
-    pub name: IdentId,
+    pub name: rut_ir::Name,
     pub ty: TypeId,
     pub is_const: bool,
     pub cell: Option<TypeId>,
     pub origins: Vec<TypeId>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub enum FnKey {
-    Free(IdentId),
+    Free(rut_ir::Name),
     Method {
-        data: IdentId,
-        name: IdentId,
+        data: rut_ir::Name,
+        name: rut_ir::Name,
     },
     /// one lambda AST node (its enclosing fn is non-generic in this build,
     /// so one instantiation per node)
@@ -218,9 +221,9 @@ pub enum FnKey {
     /// lambda — no ledger row
     AsyncBlock(Handle<AsyncBlockNode>),
     /// An engine-backed thunk: a bodyless FuncCode whose
-    /// `host_id` names the embedder's registered body — the sleep
+    /// `host` names the embedder's registered body — the sleep
     /// future's `Future::yield`. The VM joins it like any host fn.
-    HostThunk(IdentId),
+    HostThunk(rut_ir::Name),
 }
 
 /// The engine-minted async machinery of one compiled async fn.
@@ -244,7 +247,7 @@ pub struct AsyncLayout {
 #[derive(Clone, Debug)]
 pub struct AsyncBlockSig {
     pub body: Handle<BlockNode>,
-    pub caps: Vec<(IdentId, TypeId)>,
+    pub caps: Vec<(rut_ir::Name, TypeId)>,
     pub ret: TypeId,
     pub infer: bool,
 }
@@ -258,7 +261,7 @@ pub struct AsyncBlockSig {
 pub struct Inst {
     pub key: FnKey,
     /// generic param → concrete type
-    pub subst: Vec<(IdentId, TypeId)>,
+    pub subst: Vec<(rut_ir::Name, TypeId)>,
     /// concrete origins for the fn's trait-obj parameters, in order
     pub iface_origins: Vec<TypeId>,
 }
@@ -585,11 +588,15 @@ impl NameKind {
 
 pub struct Ctx<'a> {
     pub ast: &'a Ast,
-    /// the module's interner: a clone of the AST's at construction (so all
-    /// source ids resolve), extended here with synthesized names — type
-    /// instantiations (`Array<i32>`), trait instantiations. Moves into the
-    /// emitted `Program`.
-    pub interner: Interner,
+    /// the unit's NORMALIZED text — every span in `ast` indexes it (the
+    /// span×src join's right operand; a host row's name is its span's
+    /// slice, never an interner read-back)
+    pub text: &'a str,
+    /// the session's interner — ONE table per compilation, borrowed
+    /// `&mut`: the parse interned here, every dep's ids already resolve,
+    /// and synthesized names intern alongside. An id compares across
+    /// units; nothing reads a spelling back out of a synthesized id.
+    pub names: &'a mut Interner,
     /// every name the module's `use` statements wrote — the binding
     /// gate for used exports (the prelude is used,
     /// never ambient)
@@ -610,7 +617,7 @@ pub struct Ctx<'a> {
     pub aliases: Vec<AliasDecl>,
     pub funcs: Vec<FuncCode>,
     pub consts: Vec<ConstVal>,
-    pub exports: Vec<(IdentId, u32)>,
+    pub exports: Vec<(rut_ir::Name, u32)>,
     // decl tables
     pub enums: Vec<(IdentId, EnumDecl)>,
     pub datas: Vec<(IdentId, DataDecl)>,
@@ -626,7 +633,7 @@ pub struct Ctx<'a> {
     /// the generic impl templates' parameter names, in declaration order
     /// (the same rows as `extern_generic_impls`; used when a carried
     /// instantiation's base name was never bound in this file)
-    pub extern_generic_impl_params: std::collections::HashMap<IdentId, Vec<IdentId>>,
+    pub extern_generic_impl_params: std::collections::HashMap<IdentId, Vec<rut_ir::Name>>,
     /// the generic type's TEMPLATE row, keyed by its base name — registered
     /// for every exported generic so a factory-carried instantiation can
     /// find the inherent surface without a source spelling of the name
@@ -639,26 +646,28 @@ pub struct Ctx<'a> {
     /// these — a member call on a carried instantiation binds through
     /// the bound's descriptor.
     pub iface_bounds: std::collections::HashMap<IdentId, u32>,
-    /// the carried rows' home spec (the mirror ledger's owner anchor);
-    /// the REQUESTER-CARRIED rows themselves are the table's seed
-    /// blocks — [`Ctx::row_is_seed`] reads the block's own marker, the
-    /// block index IS the attribution.
-    pub carried_names: std::collections::HashMap<String, String>,
-    /// the requester-carried declared-conformance rows: type name text →
-    /// interface ids (mapped into THIS unit's table at the seed attach).
+    /// the carried rows' home spec (the mirror ledger's owner anchor),
+    /// keyed by the row's canonical structural identity; the
+    /// REQUESTER-CARRIED rows themselves are the table's seed blocks —
+    /// [`Ctx::row_is_seed`] reads the block's own marker, the block
+    /// index IS the attribution.
+    pub carried_names: std::collections::HashMap<Canon, String>,
+    /// the requester-carried declared-conformance rows: canonical type
+    /// key → interface ids (mapped into THIS unit's table at the seed
+    /// attach).
     /// A carried row with a visible proof may cross an interface
     /// boundary; a carried row with none is refused, never admitted into
     /// an empty fill.
-    pub carried_impls: std::collections::HashMap<String, Vec<u32>>,
+    pub carried_impls: std::collections::HashMap<Canon, Vec<u32>>,
     /// the owner override for the next mirrored method inst (the
     /// carried-type law: the mirror's ledger row names the type's HOME
     /// unit, so link unifies it with the real body)
     pub pending_mirror_owner: Option<String>,
     pub module_consts: Vec<ModuleConstRow>,
     // name → index maps
-    pub fn_index: Vec<IdentId>,
+    pub fn_index: Vec<rut_ir::Name>,
     /// free fn decl nodes: (name, Fn node)
-    pub fn_nodes: Vec<(IdentId, Handle<FnNode>)>,
+    pub fn_nodes: Vec<(rut_ir::Name, Handle<FnNode>)>,
     /// lambda capture lists, filled when the lambda is created:
     /// the instantiation's fid → one `Capture` per capture. `cell:
     /// Some` marks a promoted binding — the closure shares the
@@ -676,12 +685,12 @@ pub struct Ctx<'a> {
     /// key carries as the instantiation's identity.
     pub lambda_sigs: std::collections::HashMap<u32, LambdaSig>,
     /// `offer fn` names: the host-callable surface
-    pub offers: Vec<IdentId>,
+    pub offers: Vec<rut_ir::Name>,
     /// the `offer fn` decl nodes (name, Fn node), index-aligned with
     /// [`Ctx::offers`] — the uniqueness gate cites the first offer's
     /// module from these (the name alone cannot: sibling same-name
     /// offers share one IdentId)
-    pub offer_nodes: Vec<(IdentId, Handle<FnNode>)>,
+    pub offer_nodes: Vec<(rut_ir::Name, Handle<FnNode>)>,
     /// used functions, bound before body compilation:
     /// `(binding file mod path, name)` -> signature + the exporter's
     /// scope-qualified function id. Per-file (the per-file binding
@@ -730,17 +739,17 @@ pub struct Ctx<'a> {
     /// names. The call mints the mirror instantiation and requests the
     /// body from the owner. Per-file (the binding law).
     pub extern_generic_fns: std::collections::HashMap<(String, IdentId), ExternGenericFn>,
-    /// The intrinsic table's native host rows (v36): registration name →
+    /// The intrinsic table's native host rows (v36): registration KEY →
     /// `(params, ret)` — `compile_host_thunk` mints the bodyless
-    /// `FuncCode` with `host_id` naming the engine's pre-bound row.
-    pub native_thunks: std::collections::HashMap<IdentId, (Vec<TypeId>, TypeId)>,
-    /// The unit's OWN host rows, keyed by the interned registration
-    /// name (`pkg::path::name`) → the wire `(params, ret)`: recorded
+    /// `FuncCode` with `host` naming the engine's pre-bound row.
+    pub native_thunks: std::collections::HashMap<Box<str>, (Vec<TypeId>, TypeId)>,
+    /// The unit's OWN host rows, keyed by the registration string
+    /// (`pkg::path::name`) → the wire `(params, ret)`: recorded
     /// by the unit lay's `host::collect` walk (and idempotently by the
     /// local call lane), read by `compile_host_thunk` — a declared
-    /// row's thunk is the bodyless `FuncCode` whose `host_id` names
+    /// row's thunk is the bodyless `FuncCode` whose `host` names
     /// the registration string the embedder binds.
-    pub host_row_sigs: std::collections::HashMap<IdentId, (Vec<TypeId>, TypeId)>,
+    pub host_row_sigs: std::collections::HashMap<Box<str>, (Vec<TypeId>, TypeId)>,
     /// Dep modules bound by a use (`use calc::{ math }`) — the
     /// module-qualified access forms (`math::sqrt(x)`, `math::PI`, and
     /// the pkg-rooted `calc::math::sqrt(x)`) resolve through these
@@ -923,14 +932,14 @@ pub struct Ctx<'a> {
     /// requests this unit routed to declaring packages (see
     /// [`InstRequest`]) — deduplicated, emission order
     pub inst_requests: Vec<InstRequest>,
-    requests_seen: std::collections::HashSet<(String, String, Vec<TypeId>, String)>,
+    requests_seen: std::collections::HashSet<InstKey>,
     /// instantiations the graph seeded into this unit (the owner side of
-    /// a request): `(decl, args)` — materialized after collect, before
-    /// the compile roots
-    pub seeded_insts: Vec<(String, Vec<TypeId>, Vec<String>)>,
-    /// the graph-seeded GENERIC FN bodies: `(fn name, type arguments)`
+    /// a request): `(decl id, args, the method ids whose bodies ride the
+    /// request)` — materialized after collect, before the compile roots
+    pub seeded_insts: Vec<(IdentId, Vec<TypeId>, Vec<IdentId>)>,
+    /// the graph-seeded GENERIC FN bodies: `(fn id, type arguments)`
     /// — the owner side of a consumer's mirrored fn call
-    pub seeded_fns: Vec<(String, Vec<TypeId>)>,
+    pub seeded_fns: Vec<(IdentId, Vec<TypeId>)>,
     /// the requesters' own impl registrations (trait text, target in
     /// the requester's scope, method rows scope-qualified likewise) —
     /// registered after `collect`, when the trait table exists
@@ -950,10 +959,10 @@ pub struct Ctx<'a> {
     /// bodyless STUB instead — the wire's `TemplateRow` records it and
     /// the link-side materialization resolves each against the concrete
     /// argument's own surface. Empty outside the pass.
-    pub template_params: Vec<(IdentId, TypeId)>,
+    pub template_params: Vec<(rut_ir::Name, TypeId)>,
     /// The bound-member stubs minted during the template window:
     /// `(stub fid, parameter placeholder row, member name)`.
-    pub member_stubs: Vec<(u32, TypeId, IdentId)>,
+    pub member_stubs: Vec<(u32, TypeId, rut_ir::Name)>,
     /// The template window's first fid (v22): every func at or above it
     /// compiles as a TEMPLATE (its substitution is the placeholder
     /// rows). `u32::MAX` outside the pass — no body is a template.
@@ -973,6 +982,7 @@ pub struct Ctx<'a> {
 /// frame whose rows register under `host`.
 #[derive(Clone, Debug)]
 pub struct ExternFn {
+    pub name: rut_ir::Name,
     pub func: u32,
     pub params: Vec<TypeId>,
     pub ret: TypeId,
@@ -1061,8 +1071,9 @@ pub struct ExternInherent {
 /// typechecks (and infers) against.
 #[derive(Clone, Debug)]
 pub struct ExternGenericFn {
+    pub name: rut_ir::Name,
     pub owner: String,
-    pub params: Vec<IdentId>,
+    pub params: Vec<rut_ir::Name>,
     pub args: Vec<TypeId>,
     pub ret: TypeId,
 }
@@ -1083,7 +1094,7 @@ pub(crate) fn bound_ty_str(ctx: &Ctx, node: TyRef) -> String {
             let segs = &h.get(ctx.ast).segs;
             let mut s = segs
                 .iter()
-                .map(|sg| ctx.name(sg.name.ident).to_string())
+                .map(|sg| ctx.spelling(sg.name).to_string())
                 .collect::<Vec<_>>()
                 .join("::");
             let last = segs.last().expect("path has a segment");
@@ -1121,18 +1132,26 @@ pub(crate) fn bound_ty_str(ctx: &Ctx, node: TyRef) -> String {
 pub type TcResult<T> = Result<T, ()>;
 
 impl<'a> Ctx<'a> {
-    pub fn new(ast: &'a Ast) -> Ctx<'a> {
-        Ctx::new_scoped(ast, 1)
+    pub fn new(ast: &'a Ast, text: &'a str, names: &'a mut Interner) -> Ctx<'a> {
+        Ctx::new_scoped(ast, text, names, 1)
     }
 
-    /// A module compiled under its own scope.
-    pub fn new_scoped(ast: &'a Ast, scope: rut_ir::ScopeId) -> Ctx<'a> {
-        // the interner clones the AST's — every source id resolves
-        // identically; synthesized names intern here only.
-        let interner = ast.interner().clone();
+    /// A module compiled under its own scope. Borrows the SESSION's
+    /// interner — the one table the whole compilation shares (Phase 3:
+    /// the parse interned here, every dep's exports already carry ids
+    /// from it, so nothing bridges two tables by text). Synthesized
+    /// names intern here; the emitted `Program` carries a clone (the
+    /// transitional stamp the VM reads until the label law lands).
+    pub fn new_scoped(
+        ast: &'a Ast,
+        text: &'a str,
+        names: &'a mut Interner,
+        scope: rut_ir::ScopeId,
+    ) -> Ctx<'a> {
         Ctx {
             ast,
-            interner,
+            text,
+            names,
             used: std::collections::HashSet::new(),
             diags: Vec::new(),
             poisoned: std::collections::HashSet::new(),
@@ -1237,9 +1256,9 @@ impl<'a> Ctx<'a> {
     /// that can MISS is gated under the ambient-vocabulary law — the
     /// one ambient core name (`opaque`) resolves as a type head, so no
     /// ambient lane reaches this door.
-    pub fn not_in_core_scope(&self, n: IdentId) -> Option<String> {
-        self.pub_core.contains(&n).then(|| {
-            let name = self.name(n).to_string();
+    pub fn not_in_core_scope(&self, n: rut_ast::Name) -> Option<String> {
+        self.pub_core.contains(&n.ident).then(|| {
+            let name = self.spelling(n);
             format!("`{name}` is not in scope — `use builtin::{{ {name} }}`")
         })
     }
@@ -1249,14 +1268,25 @@ impl<'a> Ctx<'a> {
     /// name is a `__builtin_*` spelling outside it — the caller puts it
     /// in place of its ordinary miss diagnostic (the keyword's own
     /// lowering and every name terminal check it the same way).
-    pub fn builtin_spelling_err(&self, n: IdentId) -> Option<String> {
+    pub fn builtin_spelling_err(&self, name: rut_ast::Name) -> Option<String> {
         // the exemption follows the engine-mounted core tree's
         // identity (see core_host_reflect_spelling_err) — never the
         // spec string
         if self.engine_core {
             return None;
         }
-        self.name(n).starts_with("__builtin_").then(|| {
+        self.spelling(name).starts_with("__builtin_").then(|| {
+            "`__builtin_*` is a compiler builtin — only `builtin` may spell it".to_string()
+        })
+    }
+
+    /// The keyword form (`__builtin_typeof`) has no source `Name`
+    /// token in the tree; its fixed well-known id answers the same law.
+    pub fn builtin_spelling_err_id(&self, n: IdentId) -> Option<String> {
+        if self.engine_core {
+            return None;
+        }
+        (n == sym::BUILTIN_TYPEOF).then(|| {
             "`__builtin_*` is a compiler builtin — only `builtin` may spell it".to_string()
         })
     }
@@ -1295,8 +1325,8 @@ impl<'a> Ctx<'a> {
     /// root's decls from a child — `pkg::helper` from `pkg/grid`).
     /// The shared law [`mod_head`] is the one home; this reads the
     /// ctx's tree and spec into it.
-    pub(crate) fn resolve_mod_head(&self, from: &str, name: IdentId) -> Option<String> {
-        mod_head(&self.mods, &self.own_spec, from, self.name(name))
+    pub(crate) fn resolve_mod_head(&self, from: &str, name: rut_ast::Name) -> Option<String> {
+        mod_head(&self.mods, &self.own_spec, from, self.spelling(name))
     }
 
     /// Walk a qualified path's INTERIOR segments as child mods: each
@@ -1310,9 +1340,9 @@ impl<'a> Ctx<'a> {
         &self,
         start: &str,
         segs: &[PathSeg],
-    ) -> Result<String, (IdentId, String)> {
-        let segs_txt: Vec<&str> = segs.iter().map(|s| self.name(s.name.ident)).collect();
-        mod_walk(&self.mods, start, &segs_txt).map_err(|(i, cur)| (segs[i].name.ident, cur))
+    ) -> Result<String, (rut_ast::Name, String)> {
+        let segs_txt: Vec<&str> = segs.iter().map(|s| self.spelling(s.name)).collect();
+        mod_walk(&self.mods, start, &segs_txt).map_err(|(i, cur)| (segs[i].name, cur))
     }
 
     /// Is the name use-bound by the CURRENT file? The STRICT per-file
@@ -1345,7 +1375,7 @@ impl<'a> Ctx<'a> {
     /// fn-value resolution). The flat path is unchanged: no layout,
     /// every fn answers.
     pub(crate) fn fn_is_here(&self, name: IdentId) -> bool {
-        match self.fn_nodes.iter().find(|(n, _)| *n == name) {
+        match self.fn_nodes.iter().find(|(n, _)| n.id == name) {
             Some((_, node)) => self.mod_of(node.span(self.ast)) == self.cur_mod,
             None => false,
         }
@@ -1388,12 +1418,12 @@ impl<'a> Ctx<'a> {
     /// current module: name the module, and point at the `use` fix
     /// first (the law's spelling for a legal sibling name) with the
     /// qualified spelling as the alternative.
-    pub(crate) fn elsewhere_hint(&self, name: IdentId) -> Option<String> {
-        let home = self.decl_home(name)?;
+    pub(crate) fn elsewhere_hint(&self, name: rut_ast::Name) -> Option<String> {
+        let home = self.decl_home(name.ident)?;
         if home == self.cur_mod {
             return None;
         }
-        let n = self.name(name);
+        let n = self.spelling(name);
         if home.is_empty() {
             // the ROOT module: the use head is the package's own name
             // (the only spelling that reaches the root — a scoped
@@ -1418,21 +1448,21 @@ impl<'a> Ctx<'a> {
     /// The "bound elsewhere" hint: the name rides another file's
     /// `use` — write the `use` in this file. An own-package binding
     /// says where the name comes from (imported there from module X).
-    pub(crate) fn use_elsewhere_hint(&self, name: IdentId) -> Option<String> {
-        let sites = self.use_sites.get(&name)?;
+    pub(crate) fn use_elsewhere_hint(&self, name: rut_ast::Name) -> Option<String> {
+        let sites = self.use_sites.get(&name.ident)?;
         let other = sites.iter().find(|m| **m != self.cur_mod)?;
         let where_ = if other.is_empty() {
             "the root module".to_string()
         } else {
             format!("module `{other}`")
         };
-        let note = match self.own_uses.get(&(other.clone(), name)) {
+        let note = match self.own_uses.get(&(other.clone(), name.ident)) {
             Some(target) => format!(" (imported there from module `{target}`)"),
             None => String::new(),
         };
         Some(format!(
             "`{}` is bound by a `use` in {}{} — write the `use` in this file",
-            self.name(name),
+            self.spelling(name),
             where_,
             note
         ))
@@ -1442,11 +1472,11 @@ impl<'a> Ctx<'a> {
     /// no `use` statement of this compilation names it — the exact
     /// fix is writing one. `None` when the name is nobody's export
     /// (the caller keeps its plain unknown-name diagnostic).
-    pub(crate) fn unbound_hint(&self, name: IdentId) -> Option<String> {
-        self.dep_exports.contains(&name).then(|| {
+    pub(crate) fn unbound_hint(&self, name: rut_ast::Name) -> Option<String> {
+        self.dep_exports.contains(&name.ident).then(|| {
             format!(
                 "`{}` is not bound — no `use` statement names it",
-                self.name(name)
+                self.spelling(name)
             )
         })
     }
@@ -1455,22 +1485,22 @@ impl<'a> Ctx<'a> {
     /// compiler's row source (the driver's `DeclRow` table is the
     /// graph's copy of the same rows). `None` = `m` has no re-export
     /// row for `name`.
-    fn reexport_row(&self, m: &str, name: &str) -> Option<Vec<String>> {
+    fn reexport_row(&self, m: &str, name: IdentId) -> Option<Vec<String>> {
         for it in self.ast.root().items(self.ast) {
             let ItemRef::Use(h) = it else { continue };
             let d = h.get(self.ast);
             if d.vis() == Vis::Self_ || self.mod_of(it.span(self.ast)) != m {
                 continue;
             }
-            if !d.names.iter().any(|n| self.name(n.ident) == name) {
+            let Some(leaf) = d.names.iter().find(|n| n.ident == name) else {
                 continue;
-            }
+            };
             let mut path: Vec<String> = d
                 .path
                 .iter()
-                .map(|n| self.name(n.ident).to_string())
+                .map(|n| self.spelling(*n).to_string())
                 .collect();
-            path.push(name.to_string());
+            path.push(self.spelling(*leaf).to_string());
             return Some(path);
         }
         None
@@ -1481,14 +1511,14 @@ impl<'a> Ctx<'a> {
     /// name (it is the module's own business) or the edge cycles /
     /// leaves the package.
     fn reexport_declaring(&self, m: &str, name: IdentId) -> Option<String> {
-        let n = self.name(name);
-        self.reexport_row(m, n)?;
+        let path = self.reexport_row(m, name)?;
+        let n = path.last()?.clone();
         match reexport_edge(
             &self.mods,
             &self.own_spec,
-            |m, n| self.reexport_row(m, n),
+            |mm, _n| self.reexport_row(mm, name),
             m,
-            n,
+            &n,
         ) {
             ReexportEdge::Declaring(d) if d != m => Some(d),
             _ => None,
@@ -1522,7 +1552,7 @@ impl<'a> Ctx<'a> {
         let find = |m: &str| {
             self.aliases
                 .iter()
-                .find(|a| a.name == name && self.mod_of(a.node.span(self.ast)) == m)
+                .find(|a| a.name.id == name && self.mod_of(a.node.span(self.ast)) == m)
                 .cloned()
         };
         find(m).or_else(|| find(&self.reexport_declaring(m, name)?))
@@ -1533,7 +1563,7 @@ impl<'a> Ctx<'a> {
         let find = |m: &str| {
             self.fn_nodes
                 .iter()
-                .find(|(n, node)| *n == name && self.mod_of(node.span(self.ast)) == m)
+                .find(|(n, node)| n.id == name && self.mod_of(node.span(self.ast)) == m)
                 .map(|(_, node)| *node)
         };
         find(m).or_else(|| find(&self.reexport_declaring(m, name)?))
@@ -1544,7 +1574,7 @@ impl<'a> Ctx<'a> {
         let find = |m: &str| {
             self.module_consts
                 .iter()
-                .find(|(n, _, init, _)| *n == name && self.mod_of(init.span(self.ast)) == m)
+                .find(|(n, _, init, _)| n.id == name && self.mod_of(init.span(self.ast)) == m)
                 .cloned()
         };
         find(m).or_else(|| find(&self.reexport_declaring(m, name)?))
@@ -1564,13 +1594,13 @@ impl<'a> Ctx<'a> {
         if let Some((_, d)) = self.iface_decls.iter().find(|(n, _)| *n == name) {
             return Some(self.mod_of(d.node.span(self.ast)).to_string());
         }
-        if let Some(a) = self.aliases.iter().find(|a| a.name == name) {
+        if let Some(a) = self.aliases.iter().find(|a| a.name.id == name) {
             return Some(self.mod_of(a.node.span(self.ast)).to_string());
         }
-        if let Some((_, node)) = self.fn_nodes.iter().find(|(n, _)| *n == name) {
+        if let Some((_, node)) = self.fn_nodes.iter().find(|(n, _)| n.id == name) {
             return Some(self.mod_of(node.span(self.ast)).to_string());
         }
-        if let Some((_, _, init, _)) = self.module_consts.iter().find(|(n, ..)| *n == name) {
+        if let Some((_, _, init, _)) = self.module_consts.iter().find(|(n, ..)| n.id == name) {
             return Some(self.mod_of(init.span(self.ast)).to_string());
         }
         None
@@ -1588,7 +1618,7 @@ impl<'a> Ctx<'a> {
         if let Some((_, d)) = self.iface_decls.iter().find(|(n, _)| *n == name) {
             return Some(self.mod_of(d.node.span(self.ast)).to_string());
         }
-        if let Some(a) = self.aliases.iter().find(|a| a.name == name) {
+        if let Some(a) = self.aliases.iter().find(|a| a.name.id == name) {
             return Some(self.mod_of(a.node.span(self.ast)).to_string());
         }
         None
@@ -1619,7 +1649,7 @@ impl<'a> Ctx<'a> {
             || self
                 .aliases
                 .iter()
-                .any(|a| a.name == name && self.mod_of(a.node.span(self.ast)) != here)
+                .any(|a| a.name.id == name && self.mod_of(a.node.span(self.ast)) != here)
     }
 
     /// The conservative cross-module type-duplicate message (the
@@ -1627,22 +1657,43 @@ impl<'a> Ctx<'a> {
     /// [`Ctx::type_declared_elsewhere`]); the caller fires it only for
     /// a decl in another module, so the home is always present.
     pub(crate) fn dup_type_msg(&self, name: IdentId) -> String {
+        let label = self
+            .datas
+            .iter()
+            .find(|(n, _)| *n == name)
+            .map(|(_, d)| d.name.text.clone())
+            .or_else(|| {
+                self.enums
+                    .iter()
+                    .find(|(n, _)| *n == name)
+                    .map(|(_, d)| d.name.text.clone())
+            })
+            .or_else(|| {
+                self.iface_decls
+                    .iter()
+                    .find(|(n, _)| *n == name)
+                    .map(|(_, d)| d.name.text.clone())
+            })
+            .or_else(|| {
+                self.aliases
+                    .iter()
+                    .find(|a| a.name.id == name)
+                    .map(|a| a.name.text.clone())
+            })
+            .unwrap_or_default();
         match self.type_home(name) {
             Some(home) => format!(
-                "duplicate type name `{}` — already declared in module `{}` ({})",
-                self.name(name),
-                home,
+                "duplicate type name `{label}` — already declared in module `{home}` ({})",
                 self.mods.display(&home)
             ),
-            None => format!("duplicate type name `{}`", self.name(name)),
+            None => format!("duplicate type name `{label}`"),
         }
     }
 
     /// The visibility-fix hint for a decl in `def_mod` with `vis`,
     /// seen from `from`. The loud half of the crossing gate: each tier
     /// names what would widen it.
-    pub(crate) fn vis_hint(&self, name: IdentId, from: &str, def_mod: &str, vis: Vis) -> String {
-        let n = self.name(name);
+    pub(crate) fn vis_hint(&self, n: &str, from: &str, def_mod: &str, vis: Vis) -> String {
         match vis {
             Vis::Super => format!(
                 "`{n}` is `pub(super)` — visible only in `{}`'s subtree, and `{from}` is outside it",
@@ -1666,9 +1717,9 @@ impl<'a> Ctx<'a> {
     /// called for method nodes.
     pub(crate) fn member_vis_err(
         &self,
-        owner: IdentId,
+        owner: &str,
         decl_sp: Span,
-        name: IdentId,
+        name: &str,
         mvis: Option<Vis>,
     ) -> Option<String> {
         let def_mod = self.mod_of(decl_sp);
@@ -1678,9 +1729,7 @@ impl<'a> Ctx<'a> {
             return None;
         }
         Some(format!(
-            "`{}.{}` — {}",
-            self.name(owner),
-            self.name(name),
+            "`{owner}.{name}` — {}",
             self.vis_hint(name, &from, def_mod, vis)
         ))
     }
@@ -1705,14 +1754,14 @@ impl<'a> Ctx<'a> {
     ///
     /// `None` = visible; `Some` spells the crossing fix — the phase-1
     /// wording family, the owner (the struct) prefixed.
-    pub(crate) fn field_vis_err(&self, ty: TypeId, name: IdentId) -> Option<String> {
+    pub(crate) fn field_vis_err(&self, ty: TypeId, name: IdentId, label: &str) -> Option<String> {
         let dname = self
             .inst_data
             .get(&ty)
             .map(|(d, _)| *d)
             .or_else(|| self.datas.iter().find(|(_, d)| d.ty == ty).map(|(n, _)| *n));
         if let Some(dname) = dname {
-            if let Some(d) = self.find_data(dname) {
+            if let Some(d) = self.find_data(dname).cloned() {
                 let members: Vec<FieldRef> = match d.node {
                     ItemRef::Struct(h) => h.get(self.ast).fields.clone(),
                     _ => Vec::new(),
@@ -1727,12 +1776,13 @@ impl<'a> Ctx<'a> {
                         (fd.name.ident == name).then_some(fd.vis())
                     })
                     .flatten();
-                return self.member_vis_err(dname, d.node.span(self.ast), name, fvis);
+                let owner = d.name.text.as_ref();
+                return self.member_vis_err(owner, d.node.span(self.ast), label, fvis);
             }
             // `inst_data` names a FOREIGN decl (a mirror instantiation):
             // no body in this unit — the carried dial answers below
         }
-        self.carried_field_vis_err(ty, name)
+        self.carried_field_vis_err(ty, name, label)
     }
 
     /// THE CONST FIELD LAW's write gate — `None` = writable. One source:
@@ -1743,12 +1793,12 @@ impl<'a> Ctx<'a> {
         let TyKind::Struct { fields } = self.types.kind(ty) else {
             return None;
         };
-        let f = fields.iter().find(|f| f.name == name)?;
+        let f = fields.iter().find(|f| f.name.id == name)?;
         f.is_const.then(|| {
             format!(
                 "cannot reassign `{}.{}` — a `const` field is not reassignable",
                 self.type_name(ty),
-                self.name(name)
+                f.name.text
             )
         })
     }
@@ -1758,11 +1808,11 @@ impl<'a> Ctx<'a> {
     /// this unit never declared takes the declaring package from the
     /// binding ledger (`extern_origins`, the mirror's `owner_of_data`
     /// fallback). `None` = visible.
-    fn carried_field_vis_err(&self, ty: TypeId, name: IdentId) -> Option<String> {
+    fn carried_field_vis_err(&self, ty: TypeId, name: IdentId, label: &str) -> Option<String> {
         let TyKind::Struct { fields } = self.types.kind(ty) else {
             return None;
         };
-        let fvis = fields.iter().find(|f| f.name == name)?.vis;
+        let fvis = fields.iter().find(|f| f.name.id == name)?.vis;
         if fvis == FieldVis::Pub {
             return None;
         }
@@ -1770,7 +1820,7 @@ impl<'a> Ctx<'a> {
             .inst_data
             .get(&ty)
             .map(|(d, _)| *d)
-            .unwrap_or_else(|| self.types.type_at(ty).name);
+            .unwrap_or_else(|| self.types.type_at(ty).name.id);
         // the origin ledger spells the mount key (`name@hash` in the
         // linked flows); the diagnostic names the package
         let origin = self
@@ -1782,11 +1832,14 @@ impl<'a> Ctx<'a> {
             .rsplit_once('@')
             .map(|(name, _)| name)
             .unwrap_or(&origin);
+        let owner = self
+            .find_data(dname)
+            .map(|d| d.name.text.to_string())
+            .or_else(|| self.types.try_type_at(ty).map(|r| r.name.text.to_string()))
+            .unwrap_or_default();
         Some(format!(
-            "`{}.{}` — {}",
-            self.name(dname),
-            self.name(name),
-            self.carried_vis_hint(name, origin, fvis)
+            "`{owner}.{label}` — {}",
+            self.carried_vis_hint(label, origin, fvis)
         ))
     }
 
@@ -1794,8 +1847,7 @@ impl<'a> Ctx<'a> {
     /// names the dial, the package that holds it, and the one widening
     /// that crosses — `pub` (the [`Ctx::vis_hint`] conventions, the
     /// package speaking where a module would).
-    fn carried_vis_hint(&self, name: IdentId, origin: &str, vis: FieldVis) -> String {
-        let n = self.name(name);
+    fn carried_vis_hint(&self, n: &str, origin: &str, vis: FieldVis) -> String {
         match vis {
             FieldVis::Private => format!(
                 "`{n}` is private to package `{origin}` — declare it `pub` to cross"
@@ -1812,51 +1864,27 @@ impl<'a> Ctx<'a> {
     }
 
     /// Use another module's type blocks so `(scope, local)` ids
-    /// resolve for typechecking and layout. Each block's rows
-    /// re-intern from the exporter's interner into this
-    /// module's — name ids are only comparable within one interner
-    /// (well-known ids pass through: they mean the same name everywhere).
+    /// resolve for typechecking and layout. The rows mount with their
+    /// ids — one session interner interned every unit, so the same
+    /// spelling IS the same id on both sides and nothing re-interns.
     /// `tmap` maps the exporter's interface-table indices to THIS module's
     /// interface ids: interface-typed descriptors (`[interface] Shape`) carried
     /// across must name the interface here.
     pub fn use_types(
         &mut self,
         type_blocks: Vec<(rut_ir::ScopeId, Vec<RutType>)>,
-        names: &Interner,
         tmap: &std::collections::HashMap<u32, u32>,
     ) {
-        let mut map: std::collections::HashMap<IdentId, IdentId> = std::collections::HashMap::new();
-        let mut re = |interner: &mut Interner, id: IdentId| -> IdentId {
-            if id.0 < names.well_known_len() {
-                return id;
-            }
-            *map.entry(id)
-                .or_insert_with(|| interner.intern(names.name(id)))
-        };
         let blocks = type_blocks
             .into_iter()
             .map(|(scope, rows)| {
                 let rows = rows
                     .into_iter()
                     .map(|mut d| {
-                        d.name = re(&mut self.interner, d.name);
-                        match &mut d.kind {
-                            TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => {
-                                for f in fields {
-                                    f.name = re(&mut self.interner, f.name);
-                                }
+                        if let TyKind::IfaceObj { iface_id, .. } = &mut d.kind {
+                            if let Some(&g) = tmap.get(iface_id) {
+                                *iface_id = g;
                             }
-                            TyKind::Enum { members } => {
-                                for (n, _) in members.iter_mut() {
-                                    *n = re(&mut self.interner, *n);
-                                }
-                            }
-                            TyKind::IfaceObj { iface_id } => {
-                                if let Some(&g) = tmap.get(iface_id) {
-                                    *iface_id = g;
-                                }
-                            }
-                            _ => {}
                         }
                         d
                     })
@@ -1867,49 +1895,9 @@ impl<'a> Ctx<'a> {
         self.types.use_block(blocks);
     }
 
-    /// The request seeds' requester rows, re-interned through
-    /// `source` into THIS unit's interner — without appending. The
-    /// attach side merges every seed group's rows into ONE run per
-    /// scope (two requesters' rows share a scope — the structs of a
-    /// common dependency — and a second base registration would strand
-    /// the first group's ids), then appends once.
-    pub fn stage_seed_rows(
-        &mut self,
-        rows: Vec<((rut_ir::ScopeId, u32), RutType)>,
-        source: &Interner,
-    ) -> Vec<((rut_ir::ScopeId, u32), RutType)> {
-        let mut map: std::collections::HashMap<IdentId, IdentId> = std::collections::HashMap::new();
-        let mut re = |interner: &mut Interner, id: IdentId| -> IdentId {
-            if id.0 < source.well_known_len() {
-                return id;
-            }
-            *map.entry(id)
-                .or_insert_with(|| interner.intern(source.name(id)))
-        };
-        rows.into_iter()
-            .map(|(key, mut d)| {
-                d.name = re(&mut self.interner, d.name);
-                match &mut d.kind {
-                    TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => {
-                        for f in fields {
-                            f.name = re(&mut self.interner, f.name);
-                        }
-                    }
-                    TyKind::Enum { members } => {
-                        for (n, _) in members.iter_mut() {
-                            *n = re(&mut self.interner, *n);
-                        }
-                    }
-                    _ => {}
-                }
-                (key, d)
-            })
-            .collect()
-    }
-
-    /// [`Self::use_staged_seed_rows`] for rows already re-interned into
-    /// this unit's interner ([`Self::stage_seed_rows`]): mount +
-    /// register, no re-mapping pass.
+    /// [`Self::use_staged_seed_rows`] for rows already in this unit's
+    /// id space (the session's one table mounts them verbatim):
+    /// mount + register, no re-mapping pass.
     pub fn use_staged_seed_rows(&mut self, blocks: Vec<(rut_ir::ScopeId, Vec<RutType>)>) {
         self.types.use_seed_rows(blocks);
     }
@@ -1948,7 +1936,7 @@ impl<'a> Ctx<'a> {
     /// keep and pass back. Every other cell (`TodoList`, `Vec<Todo>`,
     /// a trait object, `Vec<u8>` itself, …) stays inside the VM.
     pub fn crosses_boundary(&self, ty: TypeId) -> bool {
-        self.types.crosses_boundary(&self.interner, ty)
+        self.types.crosses_boundary(ty)
     }
 
     /// Compile-time enforcement of the crossing rule on every `offer fn`
@@ -1970,34 +1958,35 @@ impl<'a> Ctx<'a> {
         // opens (the fn keys carry their module).
         let mut seen: std::collections::HashMap<IdentId, (String, Span)> =
             std::collections::HashMap::new();
-        let offers: Vec<(IdentId, Handle<FnNode>)> = self.offer_nodes.clone();
+        let offers: Vec<(rut_ir::Name, Handle<FnNode>)> = self.offer_nodes.clone();
         for (name, node) in offers {
             let sp = node.span(self.ast);
             let home = self.mod_of(sp).to_string();
-            match seen.get(&name).cloned() {
+            match seen.get(&name.id).cloned() {
                 Some((first_mod, _)) => self.err(
                     sp,
                     format!(
                         "duplicate `offer fn` `{}` — the offer fn in module `{}` ({}) already spells it; the host calls offer fns by name",
-                        self.name(name),
+                        name.text,
                         first_mod,
                         self.mods.display(&first_mod),
                     ),
                 ),
                 None => {
-                    seen.insert(name, (home, sp));
+                    seen.insert(name.id, (home, sp));
                 }
             }
         }
         let offers = self.offers.clone();
         for name in offers {
-            let Some((_, node)) = self.fn_nodes.iter().find(|(n, _)| *n == name).cloned() else {
+            let Some((_, node)) = self.fn_nodes.iter().find(|(n, _)| n.id == name.id).cloned()
+            else {
                 continue;
             };
             // the offer's signature resolves in its own module
             self.cur_mod = self.mod_of(node.span(self.ast)).to_string();
             let fd = node.get(self.ast).clone();
-            let fname = self.name(name).to_string();
+            let fname = name.text.to_string();
             if !fd.generics.is_empty() {
                 self.err(
                     node.span(self.ast),
@@ -2013,7 +2002,7 @@ impl<'a> Ctx<'a> {
                 // poison: a bad param/ret type leaves the body
                 // compilable and its true diags landing (phase 3's law,
                 // pinned in diag_once.rs).
-                self.offers.retain(|&n| n != name);
+                self.offers.retain(|n| n.id != name.id);
                 continue;
             }
             for p in &fd.params {
@@ -2035,7 +2024,7 @@ impl<'a> Ctx<'a> {
                         p.span(self.ast),
                         format!(
                             "`offer fn {fname}`: parameter `{}` is `{}` — only primitives, `str`, `nil`, `bytes`, `?T` over those, anonymous tuples of crossable types, and `opaque` cross the host boundary",
-                            self.name(pd.get(self.ast).name.ident),
+                            self.spelling(pd.get(self.ast).name),
                             self.type_name(ty)
                         ),
                     );
@@ -2061,8 +2050,30 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    pub fn name(&self, id: IdentId) -> &str {
-        self.interner.name(id)
+    /// The source door: an AST name's own spelling, sliced from the
+    /// unit's NORMALIZED text (`name.span` indexes `text` — the span×src
+    /// join). This is where a row's label comes from when the source
+    /// `rut_ast::Name` is in hand.
+    pub fn spelling(&self, n: rut_ast::Name) -> &str {
+        self.text(n.span)
+    }
+
+    /// A span's text — the unit's NORMALIZED text sliced at the span.
+    pub fn text(&self, span: rut_ast::lexer::span::Span) -> &str {
+        span.text(self.text)
+    }
+
+    /// A source name paired with its spelling as an IR row label.
+    pub fn ir_name(&self, n: rut_ast::Name) -> rut_ir::Name {
+        rut_ir::Name::new(n.ident, self.spelling(n))
+    }
+
+    /// Mint a synthesized name: intern the spelling AND spell the
+    /// row label from the text the mint site already built — never read
+    /// back out of the id.
+    pub fn mint(&mut self, s: &str) -> rut_ir::Name {
+        let id = self.intern(s);
+        rut_ir::Name::new(id, s)
     }
 
     // ---- the param lane's v1-parity accessors ----
@@ -2084,22 +2095,277 @@ impl<'a> Ctx<'a> {
         matches!(p, ParamRef::SelfParam(_))
     }
 
-    /// A type's display name — synthesized instantiation names resolve
-    /// through the Ctx's interner (the AST's copy predates them).
+    /// A type's display name — the row's own label (the span×src join
+    /// is the unit's; synthesized rows carry their rendered text).
     pub fn type_name(&self, id: TypeId) -> &str {
-        self.interner.name(self.types.type_at(id).name)
+        &self.types.type_at(id).name.text
+    }
+
+    /// The first non-seed `Param` row for parameter `p` — the
+    /// placeholder row the template env keys on.
+    pub(crate) fn find_param_row(&self, p: IdentId) -> Option<TypeId> {
+        for (s, block) in self.types.blocks.iter().enumerate() {
+            let Some(b) = block else { continue };
+            if b.seed {
+                continue;
+            }
+            for (l, row) in b.rows.iter().enumerate() {
+                if matches!(&row.kind, TyKind::Param { name } if name.id == p) {
+                    return Some(TypeId::pack(s as rut_ir::ScopeId, l as u32));
+                }
+            }
+        }
+        None
+    }
+
+    /// Build the placeholder environment keyed by the `Param` row's
+    /// `TypeId`: parameter ident → its placeholder row → the concrete
+    /// argument. Missing placeholder rows mint through
+    /// [`Ctx::param_placeholder`].
+    pub(crate) fn placeholder_env(
+        &mut self,
+        params: &[rut_ir::Name],
+        args: &[TypeId],
+    ) -> std::collections::HashMap<TypeId, TypeId> {
+        params
+            .iter()
+            .cloned()
+            .zip(args.iter().copied())
+            .map(|(p, a)| (self.param_placeholder(p), a))
+            .collect()
+    }
+
+    /// [`Self::placeholder_env`] from a substitution row (the LIR's
+    /// `Inst::subst` shape).
+    pub(crate) fn subst_env(
+        &mut self,
+        subst: &[(rut_ir::Name, TypeId)],
+    ) -> std::collections::HashMap<TypeId, TypeId> {
+        subst
+            .iter()
+            .cloned()
+            .map(|(p, a)| (self.param_placeholder(p), a))
+            .collect()
+    }
+
+    /// Look up a parameter ident in a `Param`-row-keyed environment
+    /// (matches the key by the row's `TyKind::Param` name id).
+    pub(crate) fn env_arg(
+        &self,
+        env: &std::collections::HashMap<TypeId, TypeId>,
+        p: IdentId,
+    ) -> Option<TypeId> {
+        env.iter().find_map(
+            |(&k, &v)| match self.types.try_type_at(k).map(|r| &r.kind) {
+                Some(TyKind::Param { name }) if name.id == p => Some(v),
+                _ => None,
+            },
+        )
+    }
+
+    /// Substitute a type id that may be a `Param` row against `env`
+    /// (exact row id first, then a same-parameter fallback across
+    /// duplicate placeholder rows).
+    pub(crate) fn subst_env_get(
+        &self,
+        env: &std::collections::HashMap<TypeId, TypeId>,
+        t: TypeId,
+    ) -> Option<TypeId> {
+        if let Some(&v) = env.get(&t) {
+            return Some(v);
+        }
+        let row = self.types.try_type_at(t)?;
+        let TyKind::Param { name } = &row.kind else {
+            return None;
+        };
+        env.iter().find_map(
+            |(&k, &v)| match self.types.try_type_at(k).map(|r| &r.kind) {
+                Some(TyKind::Param { name: kn }) if kn.id == name.id => Some(v),
+                _ => None,
+            },
+        )
+    }
+
+    /// The interface descriptor's base trait id.
+    pub fn iface_base(&self, iface_id: u32) -> IdentId {
+        self.iface_by_id(iface_id).base
+    }
+
+    /// The interface's base display spelling (diagnostics).
+    pub fn iface_display(&self, iface_id: u32) -> String {
+        let base = self.iface_base(iface_id);
+        self.iface_base_label(base).unwrap_or_else(|| {
+            self.ifaces
+                .get(iface_id as usize)
+                .map(|f| f.name.text.to_string())
+                .unwrap_or_default()
+        })
+    }
+
+    /// The base spelling of a trait row, from its declared or carried
+    /// label (never a reverse interner read).
+    pub(crate) fn iface_base_label(&self, base: IdentId) -> Option<String> {
+        if let Some((_, info)) = self.iface_decls.iter().find(|(n, _)| *n == base) {
+            return Some(info.name.text.to_string());
+        }
+        self.ifaces
+            .iter()
+            .find(|f| f.base == base && f.args.is_empty())
+            .map(|f| f.name.text.to_string())
+    }
+
+    /// Is `t` an anonymous tuple row (the `sym::TUPLE` family)?
+    pub fn is_tuple_ty(&self, t: TypeId) -> bool {
+        matches!(self.types.try_type_at(t), Some(r)
+            if r.name.id == sym::TUPLE && matches!(r.kind, TyKind::Struct { .. }))
     }
 
     /// Intern a synthesized name (type instantiations, trait shapes).
     /// Source identifiers are interned by the parser — never call this
     /// for them.
     pub fn intern(&mut self, s: &str) -> IdentId {
-        self.interner.intern(s)
+        self.names.intern(s)
     }
 
     /// look a name up in the interner
     pub fn lookup_name(&self, s: &str) -> Option<IdentId> {
-        self.interner.lookup(s)
+        self.names.lookup(s)
+    }
+
+    /// A free fn's label: the declared row, or the imported row that
+    /// bound the name (the compiler's own labels, never a reverse read).
+    pub(crate) fn fn_label(&self, id: IdentId) -> Option<rut_ir::Name> {
+        self.fn_nodes
+            .iter()
+            .find(|(n, _)| n.id == id)
+            .map(|(n, _)| n.clone())
+            .or_else(|| {
+                self.extern_generic_fns
+                    .values()
+                    .find(|g| g.name.id == id)
+                    .map(|g| g.name.clone())
+            })
+            .or_else(|| {
+                self.extern_fns
+                    .values()
+                    .find(|f| f.name.id == id)
+                    .map(|f| f.name.clone())
+            })
+    }
+
+    /// A declared type's label (the base spelling): the struct/enum
+    /// table, the generic template row, or any mounted row naming it.
+    pub(crate) fn type_label(&self, id: IdentId) -> Option<rut_ir::Name> {
+        self.datas
+            .iter()
+            .find(|(n, _)| *n == id)
+            .map(|(_, d)| d.name.clone())
+            .or_else(|| {
+                self.enums
+                    .iter()
+                    .find(|(n, _)| *n == id)
+                    .map(|(_, d)| d.name.clone())
+            })
+            .or_else(|| {
+                self.extern_generics
+                    .get(&id)
+                    .map(|g| self.types.type_at(g.template).name.clone())
+            })
+            .or_else(|| {
+                self.types.blocks.iter().flatten().find_map(|b| {
+                    b.rows
+                        .iter()
+                        .find(|r| r.name.id == id)
+                        .map(|r| r.name.clone())
+                })
+            })
+    }
+
+    /// A method's label on its data type: the declared body member, or
+    /// a carried inherent/interface row.
+    pub(crate) fn method_label(&self, data: IdentId, name: IdentId) -> Option<rut_ir::Name> {
+        self.find_data(data)
+            .and_then(|d| {
+                d.methods
+                    .iter()
+                    .find(|(n, _)| n.id == name)
+                    .map(|(n, _)| n.clone())
+            })
+            .or_else(|| {
+                self.extern_inherents.iter().find_map(|ih| {
+                    ih.methods
+                        .iter()
+                        .find(|m| m.name.id == name)
+                        .map(|m| m.name.clone())
+                })
+            })
+            .or_else(|| {
+                self.ifaces.iter().find_map(|f| {
+                    f.methods
+                        .iter()
+                        .find(|m| m.name.id == name)
+                        .map(|m| m.name.clone())
+                })
+            })
+    }
+
+    /// A free fn's display text (its row label).
+    pub(crate) fn fn_text(&self, id: IdentId) -> String {
+        self.fn_label(id)
+            .map(|n| n.text.to_string())
+            .unwrap_or_default()
+    }
+
+    /// A declared type's display text (its row label).
+    pub(crate) fn type_text(&self, id: IdentId) -> String {
+        self.type_label(id)
+            .map(|n| n.text.to_string())
+            .unwrap_or_default()
+    }
+
+    /// A method's display text (its member row label).
+    pub(crate) fn method_text(&self, data: IdentId, name: IdentId) -> String {
+        self.method_label(data, name)
+            .map(|n| n.text.to_string())
+            .unwrap_or_default()
+    }
+
+    /// Any declared row's label by id, in table order: fn, type, host
+    /// thunk, interface, alias, module const, or a method anywhere.
+    pub(crate) fn any_label(&self, id: IdentId) -> rut_ir::Name {
+        if let Some(n) = self.fn_label(id) {
+            return n;
+        }
+        if let Some(n) = self.type_label(id) {
+            return n;
+        }
+        if let Some((_, info)) = self.iface_decls.iter().find(|(n, _)| *n == id) {
+            return info.name.clone();
+        }
+        if let Some(a) = self.aliases.iter().find(|a| a.name.id == id) {
+            return a.name.clone();
+        }
+        if let Some((n, _, _, _)) = self.module_consts.iter().find(|(n, _, _, _)| n.id == id) {
+            return n.clone();
+        }
+        if let Some(f) = self.ifaces.iter().find(|f| f.base == id || f.name.id == id) {
+            return f.name.clone();
+        }
+        if let Some((_, d)) = self
+            .datas
+            .iter()
+            .find(|(_, d)| d.methods.iter().any(|(m, _)| m.id == id))
+        {
+            if let Some((m, _)) = d.methods.iter().find(|(m, _)| m.id == id) {
+                return m.clone();
+            }
+        }
+        rut_ir::Name::new(id, "")
+    }
+
+    /// [`Self::any_label`]'s text.
+    pub(crate) fn any_text(&self, id: IdentId) -> String {
+        self.any_label(id).text.to_string()
     }
 
     pub fn find_enum(&self, name: IdentId) -> Option<&EnumDecl> {
@@ -2115,70 +2381,252 @@ impl<'a> Ctx<'a> {
         matches!(self.types.kind(t), TyKind::Err)
     }
 
-    /// Is this type a generic parameter's placeholder row (the
-    /// `#<param>` template law)? A placeholder is EXACTLY an empty
-    /// `Struct` row with the `#` name — the kind-law predicate: the
-    /// frame rows (`#frame@`/`#hframe@`/`#future_frame<..>`/`#async@`)
-    /// carry fields under the same `#` namespace and answer false (the
-    /// ckpt enums are `Enum`, so the name alone no longer needs its old
-    /// exclusions — `#future_frame<T>` and `#async@<n>` answered true
-    /// before, the accidental lenience this door drops: they are
-    /// frames, never deferred instantiations).
+    /// Is this type a generic parameter's placeholder row?
     pub fn ty_is_placeholder(&self, t: TypeId) -> bool {
         let Some(row) = self.types.try_type_at(t) else {
             return false;
         };
-        let name = self.interner.name(row.name);
-        matches!(&row.kind, TyKind::Struct { fields } if fields.is_empty()) && name.starts_with('#')
+        matches!(&row.kind, TyKind::Param { .. })
     }
 
-    /// Do `a` and `b` spell the SAME type? Identity by id, else by the
-    /// row's own spelling — the name plus the kind's STRUCTURE, each
-    /// leaf spelled recursively (the layout law the verifier speaks for
-    /// cross-unit rows). Two minted rows of one spelling are ONE type;
-    /// the template window's several envs mint exactly this pair (the
-    /// placeholder leaves dedup by name unless an env minted its own
-    /// row of the same text).
+    /// Do `a` and `b` spell the SAME type structurally? Identity by id,
+    /// else by the row's `(name.id, inst, kind)` — recursive through
+    /// every nested type leaf, bounded on recursive records.
     pub fn spells_same(&self, a: TypeId, b: TypeId) -> bool {
+        self.spells_same_depth(a, b, 32)
+    }
+
+    fn spells_same_depth(&self, a: TypeId, b: TypeId, depth: u32) -> bool {
         if a == b {
             return true;
         }
-        if a == HOST_BOX_TID || b == HOST_BOX_TID {
+        if depth == 0 || a == HOST_BOX_TID || b == HOST_BOX_TID {
             return false;
         }
-        self.type_name(a) == self.type_name(b) && self.kind_spell(a) == self.kind_spell(b)
+        let (Some(ra), Some(rb)) = (self.types.try_type_at(a), self.types.try_type_at(b)) else {
+            return false;
+        };
+        if ra.name.id != rb.name.id {
+            return false;
+        }
+        match (&ra.inst, &rb.inst) {
+            (None, None) => {}
+            (Some(x), Some(y)) => {
+                if x.args.len() != y.args.len()
+                    || (ra.name.id != sym::FUTURE
+                        && !self.spells_same_depth(x.base, y.base, depth - 1))
+                    || !x
+                        .args
+                        .iter()
+                        .zip(y.args.iter())
+                        .all(|(&p, &q)| self.spells_same_depth(p, q, depth - 1))
+                {
+                    return false;
+                }
+            }
+            _ => return false,
+        }
+        match (&ra.kind, &rb.kind) {
+            (TyKind::Nil, TyKind::Nil)
+            | (TyKind::Str, TyKind::Str)
+            | (TyKind::Bytes, TyKind::Bytes)
+            | (TyKind::Opaque, TyKind::Opaque)
+            | (TyKind::Err, TyKind::Err) => true,
+            (TyKind::Prim(x), TyKind::Prim(y)) => x == y,
+            (TyKind::Array { elem: x }, TyKind::Array { elem: y })
+            | (TyKind::Opt { elem: x }, TyKind::Opt { elem: y }) => {
+                self.spells_same_depth(*x, *y, depth - 1)
+            }
+            (TyKind::Map { key: kx, val: vx }, TyKind::Map { key: ky, val: vy }) => {
+                self.spells_same_depth(*kx, *ky, depth - 1)
+                    && self.spells_same_depth(*vx, *vy, depth - 1)
+            }
+            (
+                TyKind::Fn {
+                    params: px,
+                    ret: rx,
+                },
+                TyKind::Fn {
+                    params: py,
+                    ret: ry,
+                },
+            ) => {
+                px.len() == py.len()
+                    && px
+                        .iter()
+                        .zip(py.iter())
+                        .all(|(&p, &q)| self.spells_same_depth(p, q, depth - 1))
+                    && self.spells_same_depth(*rx, *ry, depth - 1)
+            }
+            (TyKind::Enum { members: mx }, TyKind::Enum { members: my }) => {
+                mx.len() == my.len()
+                    && mx
+                        .iter()
+                        .zip(my.iter())
+                        .all(|((n, v), (m, w))| n.id == m.id && v == w)
+            }
+            (TyKind::Struct { fields: fx }, TyKind::Struct { fields: fy }) => {
+                fx.len() == fy.len()
+                    && fx.iter().zip(fy.iter()).all(|(x, y)| {
+                        x.name.id == y.name.id && self.spells_same_depth(x.ty, y.ty, depth - 1)
+                    })
+            }
+            (
+                TyKind::AsyncFrame {
+                    fields: fx,
+                    host: hx,
+                },
+                TyKind::AsyncFrame {
+                    fields: fy,
+                    host: hy,
+                },
+            ) => {
+                hx == hy
+                    && fx.len() == fy.len()
+                    && fx.iter().zip(fy.iter()).all(|(x, y)| {
+                        x.name.id == y.name.id && self.spells_same_depth(x.ty, y.ty, depth - 1)
+                    })
+            }
+            (
+                TyKind::IfaceObj {
+                    base: bx, args: ax, ..
+                },
+                TyKind::IfaceObj {
+                    base: by, args: ay, ..
+                },
+            ) => {
+                bx == by
+                    && ax.len() == ay.len()
+                    && ax
+                        .iter()
+                        .zip(ay.iter())
+                        .all(|(&p, &q)| self.spells_same_depth(p, q, depth - 1))
+            }
+            (TyKind::Param { name: nx }, TyKind::Param { name: ny }) => nx.id == ny.id,
+            _ => false,
+        }
     }
 
-    /// A type's kind as a recursively-spelled key (leaf type ids spell
-    /// through their own names — see [`Ctx::spells_same`]).
-    fn kind_spell(&self, t: TypeId) -> String {
-        match self.types.kind(t) {
-            // record cells spell alike — cross-unit unification joins
-            // frames and structs by the same field text (the select
-            // frames unify by name + spelling)
-            TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => format!(
-                "({})",
-                fields
-                    .iter()
-                    .map(|f| format!("{}:{}", self.name(f.name), self.kind_spell(f.ty)))
-                    .collect::<Vec<_>>()
-                    .join(",")
-            ),
-            TyKind::Opt { elem } => format!("?{}", self.kind_spell(*elem)),
-            TyKind::Array { elem } => format!("[]{}", self.kind_spell(*elem)),
-            TyKind::Map { key, val } => {
-                format!("map<{},{}>", self.kind_spell(*key), self.kind_spell(*val))
+    /// A name-only carried row's match against another row: the row's
+    /// structural head `(name.id, inst)` agrees and one side carries no
+    /// field list.
+    pub(crate) fn name_only_same(&self, a: TypeId, b: TypeId) -> bool {
+        let (Some(ra), Some(rb)) = (self.types.try_type_at(a), self.types.try_type_at(b)) else {
+            return false;
+        };
+        let name_only = |r: &RutType| {
+            matches!(&r.kind, TyKind::Struct { fields } if fields.is_empty())
+                || matches!(&r.kind, TyKind::Param { .. })
+        };
+        if !(name_only(ra) || name_only(rb)) || ra.name.id != rb.name.id {
+            return false;
+        }
+        if ra.name.id == sym::TUPLE {
+            return false;
+        }
+        match (&ra.inst, &rb.inst) {
+            (None, None) => true,
+            (Some(x), Some(y)) => {
+                (ra.name.id == sym::FUTURE || self.spells_same(x.base, y.base))
+                    && x.args.len() == y.args.len()
+                    && x.args
+                        .iter()
+                        .zip(y.args.iter())
+                        .all(|(&p, &q)| self.spells_same(p, q) || self.same_instantiation(p, q))
             }
-            TyKind::Fn { params, ret } => format!(
-                "fn({}) -> {}",
-                params
-                    .iter()
-                    .map(|&p| self.kind_spell(p))
-                    .collect::<Vec<_>>()
-                    .join(","),
-                self.kind_spell(*ret)
-            ),
-            _ => self.type_name(t).to_string(),
+            _ => false,
+        }
+    }
+
+    /// Does `t` mention one of `params` as a `Param` row anywhere in its
+    /// structure (the hint lane's gate)?
+    pub(crate) fn type_mentions_param(&self, t: TypeId, params: &[rut_ir::Name]) -> bool {
+        self.type_mentions_param_depth(t, params, 32)
+    }
+
+    fn type_mentions_param_depth(&self, t: TypeId, params: &[rut_ir::Name], depth: u32) -> bool {
+        if depth == 0 {
+            return false;
+        }
+        let Some(row) = self.types.try_type_at(t) else {
+            return false;
+        };
+        if let Some(inst) = &row.inst {
+            if inst
+                .args
+                .iter()
+                .any(|&a| self.type_mentions_param_depth(a, params, depth - 1))
+            {
+                return true;
+            }
+        }
+        match &row.kind {
+            TyKind::Param { name } => params.iter().any(|p| p.id == name.id),
+            TyKind::Array { elem } | TyKind::Opt { elem } => {
+                self.type_mentions_param_depth(*elem, params, depth - 1)
+            }
+            TyKind::Map { key, val } => {
+                self.type_mentions_param_depth(*key, params, depth - 1)
+                    || self.type_mentions_param_depth(*val, params, depth - 1)
+            }
+            TyKind::Fn { params: pp, ret } => {
+                pp.iter()
+                    .any(|&p| self.type_mentions_param_depth(p, params, depth - 1))
+                    || self.type_mentions_param_depth(*ret, params, depth - 1)
+            }
+            TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => fields
+                .iter()
+                .any(|f| self.type_mentions_param_depth(f.ty, params, depth - 1)),
+            TyKind::IfaceObj { args, .. } => args
+                .iter()
+                .any(|&a| self.type_mentions_param_depth(a, params, depth - 1)),
+            _ => false,
+        }
+    }
+
+    /// Does `t` mention any `Param` row (any placeholder) in its
+    /// structure?
+    pub(crate) fn type_has_placeholder(&self, t: TypeId) -> bool {
+        self.type_has_placeholder_depth(t, 32)
+    }
+
+    fn type_has_placeholder_depth(&self, t: TypeId, depth: u32) -> bool {
+        if depth == 0 {
+            return false;
+        }
+        let Some(row) = self.types.try_type_at(t) else {
+            return false;
+        };
+        if let Some(inst) = &row.inst {
+            if inst
+                .args
+                .iter()
+                .any(|&a| self.type_has_placeholder_depth(a, depth - 1))
+            {
+                return true;
+            }
+        }
+        match &row.kind {
+            TyKind::Param { .. } => true,
+            TyKind::Array { elem } | TyKind::Opt { elem } => {
+                self.type_has_placeholder_depth(*elem, depth - 1)
+            }
+            TyKind::Map { key, val } => {
+                self.type_has_placeholder_depth(*key, depth - 1)
+                    || self.type_has_placeholder_depth(*val, depth - 1)
+            }
+            TyKind::Fn { params: pp, ret } => {
+                pp.iter()
+                    .any(|&p| self.type_has_placeholder_depth(p, depth - 1))
+                    || self.type_has_placeholder_depth(*ret, depth - 1)
+            }
+            TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => fields
+                .iter()
+                .any(|f| self.type_has_placeholder_depth(f.ty, depth - 1)),
+            TyKind::IfaceObj { args, .. } => args
+                .iter()
+                .any(|&a| self.type_has_placeholder_depth(a, depth - 1)),
+            _ => false,
         }
     }
 
@@ -2199,7 +2647,7 @@ impl<'a> Ctx<'a> {
     pub fn mint_member_stub(
         &mut self,
         param: TypeId,
-        member: IdentId,
+        member: rut_ir::Name,
         params: Vec<TypeId>,
         ret: TypeId,
     ) -> u32 {
@@ -2207,9 +2655,10 @@ impl<'a> Ctx<'a> {
             .template_params
             .iter()
             .find(|(_, row)| *row == param)
-            .map(|(n, _)| self.name(*n).to_string())
+            .map(|(n, _)| n.text.to_string())
             .unwrap_or_default();
-        let fname = self.intern(&format!("#{pname}.${}", self.name(member)));
+        // the machine label is the string this site already builds
+        let fname: Box<str> = format!("#{pname}.${}", member.text).into();
         let fid = self.funcs.len() as u32;
         self.funcs.push(FuncCode {
             name: fname,
@@ -2222,121 +2671,40 @@ impl<'a> Ctx<'a> {
             code: vec![],
             spans: vec![],
             pos: vec![],
-            host_id: None,
+            host: None,
         });
         self.member_stubs.push((fid, param, member));
         fid
     }
 
-    /// Register `concrete` in `inst_data` when it spells a LOCAL
-    /// generic struct's instantiation (`JsonArr<Row>`) whose row arrived
-    /// carried (the seed block's dedup) and no value use has minted the
-    /// inst row yet. A no-op for every other shape.
+    /// Register `concrete` in `inst_data` when its row carries a LOCAL
+    /// generic struct's instantiation (`JsonArr<Row>`) that arrived
+    /// carried and no value use has minted the inst row yet. A no-op for
+    /// every other shape.
     pub fn ensure_local_inst_row(&mut self, concrete: TypeId) {
         if self.inst_data.contains_key(&concrete) {
             return;
         }
-
-        let name = self.types.type_at(concrete).name;
-        let text = self.interner.name(name).to_string();
-        let Some((head, args_text)) = text.split_once('<') else {
+        let Some(row) = self.types.try_type_at(concrete) else {
             return;
         };
-        let Some(args_text) = args_text.strip_suffix('>') else {
+        let Some(inst) = row.inst.clone() else {
             return;
         };
-        let head_id = self.intern(head);
-        let Some(d) = self.find_data(head_id) else {
+        let base_id = self
+            .types
+            .try_type_at(inst.base)
+            .map(|b| b.name.id)
+            .unwrap_or(row.name.id);
+        let Some(d) = self.find_data(base_id) else {
             return;
         };
-        if d.generics.is_empty() {
+        if d.generics.is_empty() || inst.args.len() != d.generics.len() {
             return;
         }
-        // the argument list splits at TOP-LEVEL commas only — a tuple
-        // argument's comma is not a separator (`Mutation<str, (str, str)>`
-        // is two arguments; the seed-scan arm's own law). A bare
-        // depth-`<`/`>` split reads three and strands the row unbound —
-        // the admit then misses the member set that the local mint
-        // carries.
-        let cargs = collect::split_top_commas(args_text);
-        if cargs.len() != d.generics.len() {
-            return;
-        }
-        let mut ok = true;
-        let mut args = Vec::new();
-        for at in &cargs {
-            let resolved = self
-                .interner
-                .lookup(at)
-                .and_then(|iid| self.types.id_of_name(iid))
-                .or_else(|| self.synth_text_type(at));
-            match resolved {
-                Some(a) => args.push(a),
-                None => {
-                    ok = false;
-                    break;
-                }
-            }
-        }
-        if !ok {
-            return;
-        }
-        // the carried row IS the instantiation — register it directly
-        // (mk_data_inst would mint a second row; the seed-scan's own
-        // law, the used-generic arm's shape)
-        self.inst_data.entry(concrete).or_insert((head_id, args));
-    }
-
-    /// Synthesize a type from its row-name spelling when no row named
-    /// `text` is interned (`?X`, `(A, B)` — the structural shapes the
-    /// seed rows' NAMES spell). `None` when the shape's leaves don't
-    /// resolve here.
-    pub fn synth_text_type(&mut self, text: &str) -> Option<TypeId> {
-        if let Some(bare) = text.strip_prefix('?') {
-            let e = self
-                .interner
-                .lookup(bare)
-                .and_then(|iid| self.types.id_of_name(iid))
-                .or_else(|| self.synth_text_type(bare))?;
-            return Some(self.mk_opt(e));
-        }
-        if text.starts_with('(') && text.ends_with(')') {
-            let inner = &text[1..text.len() - 1];
-            let mut parts = Vec::new();
-            let mut depth = 0usize;
-            let mut cur = String::new();
-            for ch in inner.chars() {
-                match ch {
-                    '<' | '(' => {
-                        depth += 1;
-                        cur.push(ch);
-                    }
-                    '>' | ')' => {
-                        depth = depth.saturating_sub(1);
-                        cur.push(ch);
-                    }
-                    ',' if depth == 0 => {
-                        parts.push(cur.trim().to_string());
-                        cur = String::new();
-                    }
-                    _ => cur.push(ch),
-                }
-            }
-            if !cur.trim().is_empty() {
-                parts.push(cur.trim().to_string());
-            }
-            let mut etys = Vec::new();
-            for p in &parts {
-                let r = self
-                    .interner
-                    .lookup(p)
-                    .and_then(|iid| self.types.id_of_name(iid))
-                    .or_else(|| self.synth_text_type(p))?;
-                etys.push(r);
-            }
-            return Some(self.mk_tuple(etys));
-        }
-        None
+        self.inst_data
+            .entry(concrete)
+            .or_insert((base_id, inst.args));
     }
 
     pub fn find_data(&self, name: IdentId) -> Option<&DataDecl> {
@@ -2349,7 +2717,7 @@ impl<'a> Ctx<'a> {
             .map(|(_, d)| d)
     }
     pub fn find_alias(&self, name: IdentId) -> Option<&AliasDecl> {
-        self.aliases.iter().find(|a| a.name == name)
+        self.aliases.iter().find(|a| a.name.id == name)
     }
 
     /// Does an exported inherent row's `params[0]` spell the receiver?
@@ -2369,13 +2737,11 @@ impl<'a> Ctx<'a> {
         if p0 == target {
             return true;
         }
-        // the generic struct's `#Self` placeholder row (the same mint
-        // `param_placeholder` spells — an empty record named `#Self`)
-        matches!(self.types.kind(p0), TyKind::Struct { fields } if fields.is_empty())
-            && self
-                .interner
-                .lookup("#Self")
-                .is_some_and(|id| self.types.type_at(p0).name == id)
+        // the generic struct's `#Self` placeholder row
+        matches!(
+            self.types.kind(p0),
+            TyKind::Param { name } if name.id == sym::SELF_TY
+        )
     }
 
     /// this unit's own pkg spec. Every definition in the unit is the
@@ -2392,15 +2758,27 @@ impl<'a> Ctx<'a> {
             .unwrap_or_else(|| self.own_spec.clone())
     }
 
+    fn request_key(
+        &self,
+        owner: &str,
+        decl: IdentId,
+        args: &[TypeId],
+        methods: Vec<IdentId>,
+        is_fn: bool,
+    ) -> InstKey {
+        InstKey {
+            owner: owner.into(),
+            decl,
+            args: args.iter().map(|&a| canon(&self.types, a)).collect(),
+            methods,
+            is_fn,
+        }
+    }
+
     /// Route an instantiation request to its declaring package
     /// (deduplicated — one request per `owner + decl + args`).
     pub fn request_inst(&mut self, owner: String, decl: IdentId, args: Vec<TypeId>) {
-        let key = (
-            owner.clone(),
-            self.name(decl).to_string(),
-            args.clone(),
-            String::new(),
-        );
+        let key = self.request_key(&owner, decl, &args, vec![], false);
         if self.requests_seen.insert(key) {
             self.inst_requests.push(InstRequest {
                 owner,
@@ -2424,12 +2802,7 @@ impl<'a> Ctx<'a> {
         args: Vec<TypeId>,
         method: IdentId,
     ) {
-        let key = (
-            owner.clone(),
-            self.name(decl).to_string(),
-            args.clone(),
-            self.name(method).to_string(),
-        );
+        let key = self.request_key(&owner, decl, &args, vec![method], false);
         if self.requests_seen.insert(key) {
             self.inst_requests.push(InstRequest {
                 owner,
@@ -2446,12 +2819,7 @@ impl<'a> Ctx<'a> {
     /// consumer's space (the seed block carries their rows to the
     /// owner, so the ids spell identically there).
     pub fn request_generic_fn_body(&mut self, owner: String, name: IdentId, args: Vec<TypeId>) {
-        let key = (
-            owner.clone(),
-            format!("fn:{}", self.name(name)),
-            args.clone(),
-            String::new(),
-        );
+        let key = self.request_key(&owner, name, &args, vec![], true);
         if self.requests_seen.insert(key) {
             self.inst_requests.push(InstRequest {
                 owner,
@@ -2463,36 +2831,27 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    /// Do two type ids spell the SAME owner-anchored instantiation?
+    /// Do two type ids name the SAME owner-anchored instantiation?
     /// Every unit lays its own mirror row for a foreign instantiation —
     /// distinct ids pre-link, one row at link. The checker's
     /// identity-sensitive comparisons read the ledger: same
     /// `(owner, decl, args)` key, same type. A row this unit only
     /// REGISTERED (a linked dep's returned instantiation) carries no
-    /// ledger row — its display name is its identity here, the same
-    /// spelling the ledger's rows were built with.
+    /// ledger row — its structural `inst` is its identity here.
     pub fn same_instantiation(&self, a: TypeId, b: TypeId) -> bool {
         if a == b {
             return true;
         }
-        // the ledger row is the identity: compare the canonical
-        // `(owner, decl, args)` key, and compare the ARGS STRUCTURALLY —
-        // a name-text key collapses `?T` into `T` (a boot optional's row
-        // is named after its element), which would make
-        // `Future<(u32, ?str)>` and `Future<(u32, str)>` one row.
         let row_of = |ty: TypeId| self.ledger_types.iter().find(|r| r.ty == ty);
-        let name_only = |t: TypeId| matches!(self.types.kind(t), TyKind::Struct { fields } if fields.is_empty());
         let arg_eq = |x: TypeId, y: TypeId| {
             x == y
                 || self.spells_same(x, y)
-                // a carried row may be NAME-ONLY (its field list did not
-                // cross) — the structural spelling is all there is
-                || (self.type_name(x) == self.type_name(y)
-                    && (name_only(x) || name_only(y)))
+                || self.name_only_same(x, y)
+                || self.same_instantiation(x, y)
         };
         if let (Some(ra), Some(rb)) = (row_of(a), row_of(b)) {
-            return self.name(ra.owner) == self.name(rb.owner)
-                && self.name(ra.decl) == self.name(rb.decl)
+            return ra.owner == rb.owner
+                && ra.decl.id == rb.decl.id
                 && ra.args.len() == rb.args.len()
                 && ra
                     .args
@@ -2501,15 +2860,29 @@ impl<'a> Ctx<'a> {
                     .all(|(x, y)| arg_eq(*x, *y));
         }
         // a row this unit only REGISTERED (a linked dep's returned
-        // instantiation) carries no ledger row — its display name is its
-        // identity here, the same spelling the ledger's rows were built
-        // with.
-        let key_of = |ty: TypeId| -> Option<String> {
-            let name = self.type_name(ty).to_string();
-            name.contains('<').then_some(name)
+        // instantiation) carries no ledger row — compare its structural
+        // `(base head, args)` off the row's inst mirror (the `TY_ERR`
+        // sentinel base of a bare fallback `Future<T>` row names the
+        // row's own base ident).
+        let inst_of = |ty: TypeId| -> Option<(IdentId, Vec<TypeId>)> {
+            let row = self.types.try_type_at(ty)?;
+            let inst = row.inst.as_ref()?;
+            let base = if inst.base == TY_ERR {
+                row.name.id
+            } else {
+                self.types
+                    .try_type_at(inst.base)
+                    .map(|b| b.name.id)
+                    .unwrap_or(row.name.id)
+            };
+            Some((base, inst.args.clone()))
         };
-        match (key_of(a), key_of(b)) {
-            (Some(ka), Some(kb)) => ka == kb,
+        match (inst_of(a), inst_of(b)) {
+            (Some((ba, aa)), Some((bb, ab))) => {
+                ba == bb
+                    && aa.len() == ab.len()
+                    && aa.iter().zip(ab.iter()).all(|(x, y)| arg_eq(*x, *y))
+            }
             _ => false,
         }
     }
@@ -2521,19 +2894,16 @@ impl<'a> Ctx<'a> {
     /// used or not (`type Foo = NotAType;` diagnoses even in a dead
     /// program); there is no deferring alias path.
     pub(crate) fn validate_alias(&mut self, name: IdentId) {
-        let Some(idx) = self.aliases.iter().position(|a| a.name == name) else {
+        let Some(idx) = self.aliases.iter().position(|a| a.name.id == name) else {
             return;
         };
         match self.aliases[idx].resolved {
             Some(AliasTarget::Pending) => {
                 let sp = self.aliases[idx].node.span(self.ast);
-                let n = self.aliases[idx].name;
+                let n = self.aliases[idx].name.text.clone();
                 self.err(
                     sp,
-                    format!(
-                        "recursive type alias `{}` — an alias chain must end at a real type",
-                        self.name(n)
-                    ),
+                    format!("recursive type alias `{n}` — an alias chain must end at a real type"),
                 );
                 self.aliases[idx].resolved = Some(AliasTarget::Error);
                 return;
@@ -2571,17 +2941,17 @@ impl<'a> Ctx<'a> {
         self.aliases
             .iter()
             .filter_map(|a| match a.resolved {
-                Some(AliasTarget::Ty(t)) => Some((a.name, t)),
+                Some(AliasTarget::Ty(t)) => Some((a.name.id, t)),
                 _ => None,
             })
             .collect()
     }
 
     pub fn find_module_const(&self, name: IdentId) -> Option<&ModuleConstRow> {
-        self.module_consts.iter().find(|(n, ..)| *n == name)
+        self.module_consts.iter().find(|(n, ..)| n.id == name)
     }
     pub fn find_free_fn(&self, name: IdentId) -> bool {
-        self.fn_index.contains(&name)
+        self.fn_index.iter().any(|n| n.id == name)
     }
     pub fn iface_id_of(&self, name: IdentId) -> Option<u32> {
         // a generic trait has no uninstantiated id (`u32::MAX` sentinel)
@@ -2615,13 +2985,13 @@ impl<'a> Ctx<'a> {
     pub fn resolve_sig_ty(
         &mut self,
         node: TyRef,
-        env: &[(IdentId, TypeId)],
+        env: &[(rut_ir::Name, TypeId)],
         self_ty: Option<TypeId>,
     ) -> TypeId {
         // an annotation that names no env ident is ENV-INDEPENDENT: keyed
         // once, answered once — the partial-env read and the completed-env
         // read are one question
-        let key_env: Vec<(IdentId, TypeId)> = if self.mentions_any(node, env) {
+        let key_env: Vec<(rut_ir::Name, TypeId)> = if self.mentions_any(node, env) {
             env.to_vec()
         } else {
             Vec::new()
@@ -2641,16 +3011,17 @@ impl<'a> Ctx<'a> {
     /// under any env. The walk covers the annotation's own names only
     /// (annotation nodes are tiny): path segments, their generic
     /// arguments, and the structural containers.
-    fn mentions_any(&self, node: TyRef, env: &[(IdentId, TypeId)]) -> bool {
+    fn mentions_any(&self, node: TyRef, env: &[(rut_ir::Name, TypeId)]) -> bool {
         match node {
             TyRef::Path(h) => h.get(self.ast).segs.iter().any(|seg| {
-                env.iter().any(|(g, _)| *g == seg.name.ident)
+                env.iter().any(|(g, _)| g.id == seg.name.ident)
                     || seg.generics.iter().any(|g| self.mentions_any(*g, env))
             }),
             TyRef::Self_(_) | TyRef::Error(_) => false,
             TyRef::Fn(h) => {
                 let n = h.get(self.ast);
-                n.params.iter().any(|p| self.mentions_any(*p, env)) || self.mentions_any(n.ret, env)
+                n.params.iter().any(|p| self.mentions_any(*p, env))
+                    || n.ret.is_some_and(|r| self.mentions_any(r, env))
             }
             TyRef::Opt(h) => self.mentions_any(h.get(self.ast).inner, env),
             TyRef::Array(h) => self.mentions_any(h.get(self.ast).elem, env),
@@ -2675,7 +3046,7 @@ impl<'a> Ctx<'a> {
     pub(crate) fn resolve_sig_ty_deep(
         &mut self,
         node: TyRef,
-        env: &[(IdentId, TypeId)],
+        env: &[(rut_ir::Name, TypeId)],
         self_ty: Option<TypeId>,
     ) -> TypeId {
         let is_self = |segs: &[rut_ast::PathSeg]| {
@@ -2744,23 +3115,23 @@ impl<'a> Ctx<'a> {
     // name text, so the id compare in `TypeTable::intern` stays sound
 
     pub fn mk_array(&mut self, elem: TypeId) -> TypeId {
-        let name = self.intern(&format!("Array<{}>", self.type_name(elem)));
-
+        let name = rut_ir::Name::new(sym::ARRAY, format!("Array<{}>", self.type_name(elem)));
         self.types.intern(RutType {
             name,
+            inst: None,
             kind: TyKind::Array { elem },
         })
     }
     /// `map<K, V>` — the keyed table. The map type lane owns key
     /// admission; this is the plain row mint.
     pub fn mk_map(&mut self, key: TypeId, val: TypeId) -> TypeId {
-        let name = self.intern(&format!(
-            "map<{}, {}>",
-            self.type_name(key),
-            self.type_name(val)
-        ));
+        let name = rut_ir::Name::new(
+            sym::MAP,
+            format!("map<{}, {}>", self.type_name(key), self.type_name(val)),
+        );
         self.types.intern(RutType {
             name,
+            inst: None,
             kind: TyKind::Map { key, val },
         })
     }
@@ -2803,14 +3174,17 @@ impl<'a> Ctx<'a> {
     /// A trait-typed value (`i: I`) — the trait object type: a cell handle whose cell's own
     /// type reaches the vtable
     pub fn mk_iface_obj(&mut self, iface_id: u32) -> TypeId {
-        let tname = self
-            .interner
-            .name(self.ifaces[iface_id as usize].name)
-            .to_string();
-        let name = self.intern(&format!("[interface] {tname}"));
+        let desc = self.ifaces[iface_id as usize].clone();
+        let tname = desc.name.text.to_string();
+        let name = rut_ir::Name::new(sym::IFACE_OBJ, format!("[interface] {tname}"));
         self.types.intern(RutType {
             name,
-            kind: TyKind::IfaceObj { iface_id },
+            inst: None,
+            kind: TyKind::IfaceObj {
+                iface_id,
+                base: desc.base,
+                args: desc.args,
+            },
         })
     }
     /// `?T` — a nil-able cell (the `mk_array`
@@ -2828,34 +3202,37 @@ impl<'a> Ctx<'a> {
             TY_OPAQUE => return TY_OPT_OPAQUE,
             _ => {}
         }
-        let name = self.intern(&format!("?{}", self.type_name(elem)));
+        let name = rut_ir::Name::new(sym::OPT, format!("?{}", self.type_name(elem)));
         self.types.intern(RutType {
             name,
+            inst: None,
             kind: TyKind::Opt { elem },
         })
     }
     /// `(A, B, ..)` — a record with numeric field names
     pub fn mk_tuple(&mut self, elems: Vec<TypeId>) -> TypeId {
-        let name = self.intern(&format!(
+        let name = format!(
             "({})",
             elems
                 .iter()
                 .map(|&t| self.type_name(t))
                 .collect::<Vec<_>>()
                 .join(", ")
-        ));
+        );
         let fields = elems
             .into_iter()
             .enumerate()
             .map(|(i, ty)| FieldInfo {
-                name: self.intern(&i.to_string()),
+                name: self.mint(&i.to_string()),
                 ty,
                 vis: FieldVis::Pub,
                 is_const: false,
             })
             .collect();
+        let row_name = rut_ir::Name::new(sym::TUPLE, name);
         self.types.intern(RutType {
-            name,
+            name: row_name,
+            inst: None,
             kind: TyKind::Struct { fields },
         })
     }
@@ -2864,9 +3241,13 @@ impl<'a> Ctx<'a> {
             .iter()
             .map(|&p| self.type_name(p).to_string())
             .collect();
-        let name = self.intern(&format!("fn({}) -> {}", ps.join(", "), self.type_name(ret)));
+        let name = rut_ir::Name::new(
+            sym::FN,
+            format!("fn({}) -> {}", ps.join(", "), self.type_name(ret)),
+        );
         self.types.intern(RutType {
             name,
+            inst: None,
             kind: TyKind::Fn { params, ret },
         })
     }
@@ -2876,7 +3257,7 @@ pub type NodeId2 = IdentId;
 
 pub(crate) fn seg_str(ctx: &Ctx, segs: &[PathSeg]) -> String {
     segs.iter()
-        .map(|s| ctx.name(s.name.ident).to_string())
+        .map(|s| ctx.spelling(s.name).to_string())
         .collect::<Vec<_>>()
         .join("::")
 }

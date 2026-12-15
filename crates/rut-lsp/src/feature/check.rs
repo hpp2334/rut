@@ -33,6 +33,8 @@
 
 use std::collections::BTreeMap;
 
+use rut_ir::Interner;
+
 use crate::doc::Diag;
 use crate::world::World;
 use ls_types::Diagnostic;
@@ -312,7 +314,9 @@ fn degraded_diags(group: &PkgFiles, doc_pkg: &str) -> Option<Vec<Diag>> {
 /// same offsets the mapping table's ORIGINAL texts hold — never a
 /// misplaced squiggle.
 fn blank_dangling_heads(text: &str, group: &PkgFiles, path: &str) -> String {
-    let doc = crate::doc::Document::parse(text.to_string());
+    // the degraded copy parses on its own table — the walk only
+    // slices spans, no id leaves this function
+    let doc = crate::doc::Document::parse(text.to_string(), &mut Interner::new());
     let ast = doc.ast();
     let mut bytes = text.as_bytes().to_vec();
     for it in ast.root().items(ast) {
@@ -323,7 +327,7 @@ fn blank_dangling_heads(text: &str, group: &PkgFiles, path: &str) -> String {
         let Some(head) = u.path.first() else {
             continue; // the incomplete shape — no head to dangle
         };
-        let head = ast.name(head.ident);
+        let head = doc.text(head.span);
         if head == rut_ir::sym::ENGINE_PKG
             || rut_compiler::check::mod_head(
                 &rut_compiler::check::mod_tree_from(

@@ -78,7 +78,7 @@ The grammar is transcribed from the compiler's own tables, and where
 prose and code disagree the code wins:
 
 - **keywords** — `RESERVED_KW` in `crates/rut-ast/src/parser/mod.rs` (26
-  words) plus the contextual words the parser matches by interner text
+  words) plus the contextual words the parser matches by token text
   (`offer`, `host`, `primitive`, `mod`, `break`, `continue`, `self`,
   `Self`, `super`, `as`, `type`). The keyword table
   in `docs/src/reference/lexical-structure.md` matches `RESERVED_KW`

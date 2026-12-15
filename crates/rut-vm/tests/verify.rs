@@ -4,13 +4,13 @@
 
 use rut_ir::ops::Op;
 use rut_ir::program::{FuncCode, Program};
-use rut_ir::sym::{IdentId, Interner};
+use rut_ir::sym::Interner;
 use rut_ir::types::{ElemRepr, PrimTy, Repr, RutType, TyKind, TypeId, TypeTable, TY_I64};
 use rut_vm::testing::{verify, Image, ImageError};
 
-fn empty_func(name: IdentId, host_id: Option<IdentId>) -> FuncCode {
+fn empty_func(name: &str, host: Option<&str>) -> FuncCode {
     FuncCode {
-        name,
+        name: name.into(),
         params: Vec::new(),
         ret: TypeId::from_bits(0),
         n_captures: 0,
@@ -20,19 +20,15 @@ fn empty_func(name: IdentId, host_id: Option<IdentId>) -> FuncCode {
         code: Vec::new(),
         spans: Vec::new(),
         pos: Vec::new(),
-        host_id,
+        host: host.map(Into::into),
     }
 }
 
 /// `main` aiming one zero-arg `Op::Call` at func #1 (the callee),
 /// then `Ret` — the shape law: every body ends in its implicit Ret.
 fn prog_with_call(callee_name: &str, callee_host: Option<&str>) -> Program {
-    let mut interner = Interner::new();
-    let main_id = interner.intern("main");
-    let callee_id = interner.intern(callee_name);
-    let host_id = callee_host.map(|h| interner.intern(h));
     let main = FuncCode {
-        name: main_id,
+        name: "main".into(),
         params: Vec::new(),
         ret: TypeId::from_bits(0),
         n_captures: 0,
@@ -50,11 +46,10 @@ fn prog_with_call(callee_name: &str, callee_host: Option<&str>) -> Program {
         ],
         spans: Vec::new(),
         pos: Vec::new(),
-        host_id: None,
+        host: None,
     };
-    let callee = empty_func(callee_id, host_id);
+    let callee = empty_func(callee_name, callee_host);
     Program {
-        interner,
         funcs: vec![main, callee],
         types: rut_ir::types::TypeTable::boot(),
         ..Default::default()
@@ -139,9 +134,8 @@ fn a_host_thunk_signature_type_id_outside_the_table_refuses() {
 /// exists over the program.
 #[test]
 fn an_op_operand_into_an_unmounted_scope_refuses() {
-    let mut interner = Interner::new();
     let main = FuncCode {
-        name: interner.intern("main"),
+        name: "main".into(),
         params: Vec::new(),
         ret: TypeId::from_bits(0),
         n_captures: 0,
@@ -159,10 +153,9 @@ fn an_op_operand_into_an_unmounted_scope_refuses() {
         ],
         spans: Vec::new(),
         pos: Vec::new(),
-        host_id: None,
+        host: None,
     };
     let prog = Program {
-        interner,
         funcs: vec![main],
         types: rut_ir::types::TypeTable::boot(),
         ..Default::default()
@@ -186,19 +179,22 @@ fn elem_world(ops: Vec<Op>) -> Program {
     let mut interner = Interner::new();
     let mut types = TypeTable::new_module(1);
     let opt = types.intern(RutType {
-        name: interner.intern("?i64"),
+        name: rut_ir::Name::new(interner.intern("?i64"), "?i64"),
+        inst: None,
         kind: TyKind::Opt { elem: TY_I64 },
     });
     let arr_opt = types.intern(RutType {
-        name: interner.intern("[?i64]"),
+        name: rut_ir::Name::new(interner.intern("[?i64]"), "[?i64]"),
+        inst: None,
         kind: TyKind::Array { elem: opt },
     });
     let arr_plain = types.intern(RutType {
-        name: interner.intern("[i64]"),
+        name: rut_ir::Name::new(interner.intern("[i64]"), "[i64]"),
+        inst: None,
         kind: TyKind::Array { elem: TY_I64 },
     });
     let main = FuncCode {
-        name: interner.intern("main"),
+        name: "main".into(),
         params: Vec::new(),
         ret: TypeId::from_bits(0),
         n_captures: 0,
@@ -208,10 +204,9 @@ fn elem_world(ops: Vec<Op>) -> Program {
         code: ops,
         spans: Vec::new(),
         pos: Vec::new(),
-        host_id: None,
+        host: None,
     };
     Program {
-        interner,
         funcs: vec![main],
         types,
         ..Default::default()

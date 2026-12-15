@@ -131,14 +131,16 @@ impl TypeTable {
     }
 
     /// Structural interning for anonymous instantiations (`Box<T>`,
-    /// `fn(..)`, tuples) — names are IdentIds, so the dedup key compare
-    /// is an integer compare. Dedup scans the mounted NON-seed blocks
-    /// (name + kind equal, scope order then local order) and a hit
-    /// returns the row's own spelling `TypeId::pack(scope, local)`;
-    /// seed blocks are skipped — their rows are the requester's (a
-    /// recompile request's staged rows), and the link claim unifies
-    /// equal rows the way it already unifies every mirror. A miss
-    /// appends to the OWN block: rows always land in a block.
+    /// `fn(..)`, tuples): identity is `(name.id, inst, kind)` — names
+    /// compare by id (`Name`'s eq IS the id compare) plus the mirror's
+    /// base/args and the kind. Dedup scans the mounted NON-seed blocks
+    /// (scope order then local order) and a hit returns the row's own
+    /// spelling
+    /// `TypeId::pack(scope, local)`; seed blocks are skipped — their
+    /// rows are the requester's (a recompile request's staged rows),
+    /// and the link claim unifies equal rows the way it already unifies
+    /// every mirror. A miss appends to the OWN block: rows always land
+    /// in a block.
     pub fn intern(&mut self, ty: RutType) -> TypeId {
         for (s, block) in self.blocks.iter().enumerate() {
             let Some(b) = block else { continue };
@@ -146,11 +148,19 @@ impl TypeTable {
                 continue;
             }
             for (l, row) in b.rows.iter().enumerate() {
-                if row.name == ty.name && row.kind == ty.kind {
+                if row.name.id == ty.name.id && row.inst == ty.inst && row.kind == ty.kind {
                     return TypeId::pack(s as ScopeId, l as u32);
                 }
             }
         }
+        self.append_own(ty)
+    }
+
+    /// Append a fresh row to the own block — never deduplicated. The
+    /// per-site engine rows (frames, checkpoint enums, capture cells) are
+    /// minted through this door: they are identity-bearing singletons, not
+    /// structural recipes.
+    pub fn push(&mut self, ty: RutType) -> TypeId {
         self.append_own(ty)
     }
 
@@ -165,7 +175,7 @@ impl TypeTable {
     pub fn intern_own(&mut self, ty: RutType) -> TypeId {
         let block = self.own_block_mut();
         for (l, row) in block.rows.iter().enumerate() {
-            if row.name == ty.name && row.kind == ty.kind {
+            if row.name.id == ty.name.id && row.inst == ty.inst && row.kind == ty.kind {
                 return TypeId::pack(self.scope, l as u32);
             }
         }
@@ -248,7 +258,7 @@ impl TypeTable {
         self.blocks.iter().enumerate().find_map(|(s, b)| {
             let rows = &b.as_ref()?.rows;
             rows.iter()
-                .position(|t| t.name == name)
+                .position(|t| t.name.id == name)
                 .map(|l| TypeId::pack(s as ScopeId, l as u32))
         })
     }
@@ -258,10 +268,10 @@ impl TypeTable {
     /// so **host functions obey the same rule** — primitives, `str`, `nil`,
     /// `bytes`, `?T` over crossable, anonymous tuples of crossable types,
     /// and `opaque`. Named records (user structs/structs) never cross. The
-    /// row carries named-ness, so the caller's interner rides along: a
+    /// row carries named-ness, so no lookup context rides along: a
     /// minted tuple row's name is its `(T, ..)` spelling (the `mk_tuple`
     /// convention), a declared struct/struct row has a real ident.
-    pub fn crosses_boundary(&self, names: &sym::Interner, id: TypeId) -> bool {
+    pub fn crosses_boundary(&self, id: TypeId) -> bool {
         match self.kind(id) {
             TyKind::Nil | TyKind::Prim(_) | TyKind::Str | TyKind::Bytes | TyKind::Opaque => true,
             // the poison type (unreachable in clean runs — nothing mints
@@ -273,14 +283,14 @@ impl TypeTable {
             // spelled as — the implementation only predates the text).
             // No err carve-out here: the nullable's element answers the
             // rule, the tuple it rides is just a tuple.
-            TyKind::Opt { elem } => self.crosses_boundary(names, *elem),
+            TyKind::Opt { elem } => self.crosses_boundary(*elem),
             // ANONYMOUS tuples cross field-by-field — the row name is
             // the minted `(T, ..)` spelling. A named record of perfectly
             // crossable fields still does not cross: the arm never
             // recurses into it.
             TyKind::Struct { fields } => {
-                names.name(self.type_at(id).name).starts_with('(')
-                    && fields.iter().all(|f| self.crosses_boundary(names, f.ty))
+                self.type_at(id).name.id == sym::TUPLE
+                    && fields.iter().all(|f| self.crosses_boundary(f.ty))
             }
             // an async frame is engine machinery, never host surface —
             // the refuse side of the record-cell law (even a frame of

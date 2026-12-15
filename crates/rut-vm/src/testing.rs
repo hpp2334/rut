@@ -229,14 +229,13 @@ pub fn call_row(vm: &mut Vm, row: &str, args: &[Value]) -> Result<Value, Trap> {
         .funcs
         .iter()
         .position(|f| {
-            if f.host_id.is_none() {
+            if f.host.is_none() {
                 return false;
             }
             // minted thunks carry the registration name as their
-            // FuncCode name; decl rows carry it as the host_id (the
+            // FuncCode name; decl rows carry it as the host key (the
             // FuncCode name stays the bare decl name)
-            vm.prog.interner.name(f.name) == row
-                || f.host_id.is_some_and(|h| vm.prog.interner.name(h) == row)
+            f.name.as_ref() == row || f.host.as_ref().is_some_and(|h| h.as_ref() == row)
         })
         .ok_or_else(|| Trap::new(TrapKind::Invalid, format!("no host row `{row}`")))?
         as u32;

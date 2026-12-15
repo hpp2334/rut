@@ -21,6 +21,15 @@ use std::path::Path;
 
 use rut_driver::{Depot, PackError};
 
+/// The fn whose machine label spells `name` — the tests' func scan
+/// (the label rides `FuncCode.name`; no lookup context).
+pub fn fn_named(prog: &rut_ir::program::Program, name: &str) -> Option<u32> {
+    prog.funcs
+        .iter()
+        .position(|f| f.name.as_ref() == name)
+        .map(|i| i as u32)
+}
+
 /// Write `<dir>/rut.lock` pinning every url in the table to the
 /// sha256 of its fixture bytes — the realistic fixture: the walk
 /// vouches through the depot against the lock now, and a project that

@@ -7,16 +7,17 @@ mod common;
 
 use common::parse;
 
-use rut_ast::{Ast, ItemRef, TyRef};
+use rut_ast::{ItemRef, TyRef};
 
 /// the dotted name of a type path, for readable assertions
-fn ty_name(ast: &Ast, t: TyRef) -> String {
+fn ty_name(doc: &rut_ast::Doc, t: TyRef) -> String {
+    let ast = doc.ast();
     match t {
         TyRef::Path(h) => h
             .get(ast)
             .segs
             .iter()
-            .map(|s| ast.name(s.name.ident))
+            .map(|s| doc.text(s.name.span))
             .collect::<Vec<_>>()
             .join("::"),
         _ => "<non-path>".to_string(),
@@ -39,7 +40,7 @@ struct Flow<E> impl IntoFlow<E> { e: E; }
         panic!("expected a struct, got {:?}", items[0]);
     };
     let s = sh.get(ast);
-    let names: Vec<String> = s.impls.iter().map(|&t| ty_name(ast, t)).collect();
+    let names: Vec<String> = s.impls.iter().map(|&t| ty_name(&doc, t)).collect();
     assert_eq!(names, ["Shape", "Encodable"], "struct clause in order");
     assert_eq!(s.fields.len(), 1, "the members stay in the body");
 
@@ -47,7 +48,7 @@ struct Flow<E> impl IntoFlow<E> { e: E; }
         panic!("expected a class, got {:?}", items[1]);
     };
     let c = ch.get(ast);
-    let names: Vec<String> = c.impls.iter().map(|&t| ty_name(ast, t)).collect();
+    let names: Vec<String> = c.impls.iter().map(|&t| ty_name(&doc, t)).collect();
     assert_eq!(names, ["Shape", "io::Writable"], "module-qualified entries");
     assert_eq!(c.fields.len(), 1);
 
@@ -60,12 +61,12 @@ struct Flow<E> impl IntoFlow<E> { e: E; }
         panic!("expected a path target");
     };
     let segs = &ih.get(ast).segs;
-    assert_eq!(ast.name(segs[0].name.ident), "IntoFlow");
+    assert_eq!(doc.text(segs[0].name.span), "IntoFlow");
     assert_eq!(segs[0].generics.len(), 1, "generic interface argument");
     let TyRef::Path(arg) = segs[0].generics[0] else {
         panic!("expected a path argument");
     };
-    assert_eq!(ast.name(arg.get(ast).segs[0].name.ident), "E");
+    assert_eq!(doc.text(arg.get(ast).segs[0].name.span), "E");
 }
 
 #[test]
@@ -84,7 +85,7 @@ struct Wrapped impl Enc { inner: str; pub fn encode(self) -> nil { } }
     };
     let c = ch.get(ast);
     assert_eq!(c.impls.len(), 2, "the clause follows the head");
-    let names: Vec<String> = c.impls.iter().map(|&t| ty_name(ast, t)).collect();
+    let names: Vec<String> = c.impls.iter().map(|&t| ty_name(&doc, t)).collect();
     assert_eq!(names, ["JsonI64Encode", "JsonDecode"]);
     assert_eq!(c.fields.len(), 1, "the one field only");
 
@@ -119,7 +120,7 @@ fn f(impl: i32) -> i32 {
     let field = ch.get(ast).fields[0]
         .as_field()
         .expect("the field named `impl`");
-    assert_eq!(ast.name(field.get(ast).name.ident), "impl");
+    assert_eq!(doc.text(field.get(ast).name.span), "impl");
 
     // the retired block form stays unparseable — the clause is head-only
     let (_, diags) = parse("impl Shape for C { }\n");
@@ -158,7 +159,7 @@ fn a_broken_impl_target_keeps_the_body() {
     let c = ch.get(ast);
     assert_eq!(c.impls.len(), 1, "the parsed target is kept");
     assert_eq!(
-        ty_name(ast, c.impls[0]),
+        ty_name(&doc, c.impls[0]),
         "Shape",
         "the parsed list survives"
     );
@@ -199,7 +200,7 @@ fn a_broken_impl_target_keeps_the_body() {
         panic!("expected struct D");
     };
     let d = ch.get(ast);
-    assert_eq!(ast.name(d.name.ident), "D");
+    assert_eq!(doc.text(d.name.span), "D");
     assert_eq!(d.fields.len(), 1, "D's body survives");
 }
 

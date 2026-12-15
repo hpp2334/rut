@@ -10,7 +10,11 @@ impl Heap {
         match table.kind(ty).clone() {
             // handles: the slot IS the value (the async future's frame
             // record is shared, never copied — one future, one state)
-            TyKind::Prim(_) | TyKind::Nil | TyKind::Fn { .. } | TyKind::Opt { .. } => Ok(s),
+            TyKind::Prim(_)
+            | TyKind::Nil
+            | TyKind::Fn { .. }
+            | TyKind::Opt { .. }
+            | TyKind::Param { .. } => Ok(s),
             // the poison type (unreachable at runtime — nothing mints
             // `Err` yet, no value of it can exist): no cell semantics to
             // clone, the bare slot passes through

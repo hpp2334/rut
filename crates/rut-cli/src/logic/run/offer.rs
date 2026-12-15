@@ -10,11 +10,7 @@ pub(crate) fn designate(
     offer: Option<String>,
     prog: &rut_ir::program::Program,
 ) -> Result<String, RunError> {
-    let offers: Vec<String> = prog
-        .offers
-        .iter()
-        .map(|(n, _)| prog.name_of(*n).to_string())
-        .collect();
+    let offers: Vec<String> = prog.offers.iter().map(|(n, _)| n.to_string()).collect();
     match offer {
         Some(name) => {
             if !offers.contains(&name) {

@@ -164,7 +164,7 @@ fn a_re_shipped_block_registers_once_per_scope() {
     let main = prog
         .funcs
         .iter()
-        .find(|f| prog.interner.name(f.name) == "main")
+        .find(|f| f.name.as_ref() == "main")
         .expect("main");
     // the pair law, read directly: a register's type id IS the
     // `(scope, local)` pair, answered at `blocks[scope][local]` —
@@ -183,7 +183,7 @@ fn a_re_shipped_block_registers_once_per_scope() {
     let apply = prog
         .funcs
         .iter()
-        .find(|f| prog.interner.name(f.name) == "apply")
+        .find(|f| f.name.as_ref() == "apply")
         .expect("`apply` links: `wrapped` calls it");
     for &r in &main.regs {
         if fn_reg(r) {

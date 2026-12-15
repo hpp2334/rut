@@ -3,6 +3,7 @@
 //! diagnostics ride [`DumpError`], so the face owns the streams and the
 //! exit code.
 
+use rut_ast::Interner;
 use std::path::Path;
 
 use crate::logic::Failure;
@@ -56,8 +57,8 @@ pub fn execute(req: &Request<'_>) -> Result<Report, DumpError> {
     let src = load(path)?;
     // the recovering entry: always a tree; the AST render slices the
     // Doc's own normalized text (the artifact law)
-    let p = rut_ast::parser::parse_with_recover(src.clone());
-    let ast_dump = rut_ast::AstPrinter::text_of(p.ast(), p.text(p.span()));
+    let p = rut_ast::parser::parse_with_recover(src.clone(), &mut Interner::new());
+    let ast_dump = rut_ast::AstPrinter::text_of(&p);
     if !p.ast().is_clean() {
         return Err(DumpError::Ast(render(&src, p.ast().errors())));
     }

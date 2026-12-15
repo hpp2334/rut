@@ -8,9 +8,9 @@ use rut_ast::lexer::diag::Diag;
 use rut_ast::lexer::span::Span;
 use rut_ir::async_frame as af;
 use rut_ir::ops::Op;
-use rut_ir::program::{AsyncKind, AsyncRow, Program};
+use rut_ir::program::{canon, AsyncKind, AsyncRow, Program};
 use rut_ir::types::{TyKind, TypeId, TY_F64, TY_I32, TY_NIL};
-use rut_ir::{sym, IdentId};
+use rut_ir::{sym, IdentId, Interner};
 
 /// One use-binding's trait map: `(owning scope, its exports, member
 /// remap, dep spec, trait head)` — the cross-module trait plumbing.
@@ -134,6 +134,7 @@ pub(crate) struct ProgramOutput {
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn compile_program_pre(
     parsed: rut_ast::Doc,
+    names: &mut Interner,
     module_name: &str,
     scope: rut_ir::ScopeId,
     uses: &[(
@@ -157,6 +158,7 @@ pub(crate) fn compile_program_pre(
 ) -> ProgramOutput {
     compile_program_inner(
         parsed,
+        names,
         module_name,
         scope,
         uses,
@@ -185,22 +187,29 @@ pub(crate) fn compile_program_pre(
 /// export id (doctored exports refuse loudly downstream).
 fn resolve_local_fn<'a>(
     ctx: &Ctx<'a>,
-    row: IdentId,
-) -> Option<(IdentId, rut_ast::Handle<rut_ast::FnNode>)> {
-    let row_text = ctx.name(row).to_string();
-    let (mod_path, leaf) = match row_text.rsplit_once("::") {
-        Some((m, l)) => (m.replace("::", "/"), l.to_string()),
-        None => (String::new(), row_text.clone()),
-    };
+    leaf: IdentId,
+    module: &str,
+) -> Option<(rut_ir::Name, rut_ast::Handle<rut_ast::FnNode>)> {
     ctx.fn_nodes
         .iter()
-        .find(|(n, node)| ctx.name(*n) == leaf && ctx.mod_of(node.span(ctx.ast)) == mod_path)
-        .map(|(n, node)| (*n, *node))
+        .find(|(n, node)| n.id == leaf && ctx.mod_of(node.span(ctx.ast)) == module)
+        .map(|(n, node)| (n.clone(), *node))
+}
+
+/// An export row's composed spelling for the flat binding lane
+/// (`module::leaf`; a root row stays the bare leaf).
+fn export_text(module: &str, leaf: &str) -> String {
+    if module.is_empty() {
+        leaf.to_string()
+    } else {
+        format!("{}::{}", module.replace('/', "::"), leaf)
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
 fn compile_program_inner(
     pre: rut_ast::Doc,
+    names: &mut Interner,
     module_name: &str,
     scope: rut_ir::ScopeId,
     uses: &[(
@@ -237,51 +246,27 @@ fn compile_program_inner(
         diags.extend(ast.errors().iter().cloned());
         return fail(diags);
     }
-    // Intern every name the used exports carry, so a member reached qualified
-    // (`math::sqrt(x)` after a use, or the pkg-rooted
-    // `calc::math::sqrt(x)` with none) resolves by name even though
-    // the module's member names are never spelled in `use { .. }`.
-    // The exports' names are
-    // ids in the exporter's interner (`exports.names`) — re-interned by
-    // text into this module's. The texts also feed `dep_exports` (the
-    // terminal-miss hint's "a use statement could name it" table).
-    // v1 interned these into the AST's own interner before the Ctx
-    // cloned it; v2's store is frozen post-parse, so they intern into
-    // the CLONE the ctx already holds — the clone's tail order (parse
-    // names, dep names, then the ctx's mints) is byte-identical to
-    // v1's, and every later lookup rides `ctx.interner` (the same table
-    // v1's `ast.interner` reads served).
-    let mut ctx = Ctx::new_scoped(ast, scope);
-    let mut dep_export_leaf_texts: Vec<String> = Vec::new();
+    // The dep exports' names ride ids now (R3: one session interner —
+    // the ids they carry ARE this table's), so nothing re-interns. The
+    // texts still feed `dep_export_leaf_texts`: the terminal-miss hint's
+    // "a use statement could name it" table keys the LEAF spellings
+    // (a mod-qualified row's leaf, not its composed id).
+    let mut ctx = Ctx::new_scoped(ast, text, names, scope);
+    let mut dep_export_leaf_ids: Vec<IdentId> = Vec::new();
     for (_, exports, ..) in uses {
         for f in &exports.funcs {
-            let text = exports.names.name(f.name);
-            ctx.intern(text);
-            dep_export_leaf_texts.push(text.rsplit("::").next().unwrap_or(text).to_string());
+            dep_export_leaf_ids.push(f.name.id);
         }
         for g in &exports.fn_generics {
-            let text = exports.names.name(g.name);
-            dep_export_leaf_texts.push(text.rsplit("::").next().unwrap_or(text).to_string());
+            dep_export_leaf_ids.push(g.name.id);
         }
         for c in &exports.consts {
-            let text = exports.names.name(c.name);
-            ctx.intern(text);
-            dep_export_leaf_texts.push(text.rsplit("::").next().unwrap_or(text).to_string());
-        }
-        for t in &exports.ifaces {
-            ctx.intern(exports.names.name(t.name));
+            dep_export_leaf_ids.push(c.name.id);
         }
         for t in &exports.type_exports {
-            let text = exports.names.name(t.name);
-            dep_export_leaf_texts.push(text.rsplit("::").next().unwrap_or(text).to_string());
+            dep_export_leaf_ids.push(t.name.id);
         }
     }
-    // v1's frozen view: the AST's own interner carried [parse names,
-    // dep interns] and NOTHING else ever wrote to it — the lookups
-    // below (the binding lanes, the iface pass's use-gate) read that
-    // exact table. The ctx's live interner grows past it (the iface
-    // pass re-interns trait and method names), so the snapshot keeps
-    // every read answering v1's question against v1's word.
     ctx.allow_uses = allow_uses;
     // the participation contract's taker half: the import right THIS
     // unit's own manifest grants (`builtin.reflect`). The bind gates
@@ -303,10 +288,10 @@ fn compile_program_inner(
     // the own-package use bindings (the intra-package import): the
     // graph validation's rows — a bare name bound by `use imp::{ X }`
     // resolves through the TARGET module's decls, in the file whose
-    // `use` wrote it. (Read off the pre-snapshot table — nothing has
-    // interned between the dep loop and here.)
+    // `use` wrote it. (Read off the session table — the parse interned
+    // it; the id is stable across every recompile of the same text.)
     for (site, name, target) in own_uses {
-        if let Some(id) = ctx.interner.lookup(name) {
+        if let Some(id) = ctx.lookup_name(name) {
             ctx.own_uses.insert((site.clone(), id), target.clone());
         }
     }
@@ -323,21 +308,19 @@ fn compile_program_inner(
         file: String,
         head: String,
         leaf: rut_ir::IdentId,
+        leaf_text: String,
         qualified: bool,
         composed: String,
         pub_use: bool,
         span: rut_ast::lexer::span::Span,
     }
-    // the snapshot rides after the dep names, keeping the tail order
-    // deterministic: parse names, dep names, then the ctx's mints.
-    let frozen = ctx.interner.clone();
     // the pkg names this unit's use statements name — a qualified head
     // spelling one of these is the cross-package door the position
     // grammar refuses; the diagnostic names the use fix
     for it in ast.root().items(ast) {
         if let rut_ast::ItemRef::Use(uh) = it {
             if let Some(head) = uh.get(ast).path.first() {
-                ctx.used_pkgs.insert(ast.name(head.ident).to_string());
+                ctx.used_pkgs.insert(ctx.spelling(*head).to_string());
             }
         }
     }
@@ -351,19 +334,19 @@ fn compile_program_inner(
     // these claim is the intra-package import, no dep head behind it
     let own_claims: std::collections::HashSet<(String, rut_ir::IdentId)> = own_uses
         .iter()
-        .filter_map(|(site, name, _)| frozen.lookup(name).map(|id| (site.clone(), id)))
+        .filter_map(|(site, name, _)| ctx.lookup_name(name).map(|id| (site.clone(), id)))
         .collect();
     let mut use_bindings: Vec<UseBinding> = Vec::new();
     for it in ast.root().items(ast) {
         if let rut_ast::ItemRef::Use(uh) = it {
             let u = uh.get(ast);
             let (path, names) = (&u.path, &u.names);
-            let head = ast.name(path[0].ident).to_string();
+            let head = ctx.spelling(path[0]).to_string();
             let file = ctx.mods.file_of(it.span(ast).lo).to_string();
             let span = it.span(ast);
             let prefix = path[1..]
                 .iter()
-                .map(|s| ast.name(s.ident).to_string())
+                .map(|s| ctx.spelling(*s).to_string())
                 .collect::<Vec<_>>()
                 .join("::");
             for n in names {
@@ -374,7 +357,7 @@ fn compile_program_inner(
                     continue;
                 }
                 let (qualified, composed) = if path.len() >= 2 {
-                    (true, format!("{prefix}::{}", ast.name(n.ident)))
+                    (true, format!("{prefix}::{}", ctx.spelling(*n)))
                 } else {
                     (false, String::new())
                 };
@@ -382,6 +365,7 @@ fn compile_program_inner(
                     file: file.clone(),
                     head: head.clone(),
                     leaf: n.ident,
+                    leaf_text: ctx.spelling(*n).to_string(),
                     qualified,
                     composed,
                     pub_use: u.vis() == rut_ast::Vis::Pub,
@@ -405,7 +389,7 @@ fn compile_program_inner(
         }
         let head = &path[0];
         let interior = &path[1..path.len() - 1];
-        let Some(id) = frozen.lookup(leaf) else {
+        let Some(id) = ctx.lookup_name(leaf) else {
             continue;
         };
         let Some(orig) = use_bindings
@@ -429,31 +413,35 @@ fn compile_program_inner(
             file: file.clone(),
             head: head.clone(),
             leaf: id,
+            leaf_text: leaf.clone(),
             qualified,
             composed,
             pub_use: orig.pub_use,
             span: orig.span,
         });
     }
-    // the binding sites for one dep export row: `text` is the row's
-    // export spelling — bare, or `net::ping` for a host mod row.
-    // Answers the `(binding file, bound leaf)` pairs: a host mod row
-    // binds under the LEAF of the qualified use that composed its
-    // spelling; a bare row binds in every file whose use leaf (flat
-    // or qualified) matches, skipping sites an own-package binding
-    // claims (today's `use_bound_here` guard, hoisted into the
-    // binding). `head` is the SPELLED head text — the use row's key.
-    let binding_sites = |head: &str, text: &str| -> Vec<(String, rut_ir::IdentId)> {
-        if text.contains("::") {
+    // the binding sites for one dep export row: `id` is the row's name
+    // id, `text` its export spelling — bare, or `net::ping` for a host
+    // mod row. Answers the `(binding file, bound leaf)` pairs: a host
+    // mod row binds under the LEAF of the qualified use that composed
+    // its spelling; a bare row binds in every file whose use leaf
+    // (flat or qualified) matches — one session interner interned the
+    // use and the export, so the leaf's id IS the row's id — skipping
+    // sites an own-package binding claims (today's `use_bound_here`
+    // guard, hoisted into the binding). `head` is the SPELLED head
+    // text — the use row's key.
+    let binding_sites = |head: &str,
+                         id: rut_ir::IdentId,
+                         module: &str,
+                         text: &str|
+     -> Vec<(String, rut_ir::IdentId)> {
+        if !module.is_empty() {
             use_bindings
                 .iter()
                 .filter(|b| b.qualified && b.head == head && b.composed == text)
                 .map(|b| (b.file.clone(), b.leaf))
                 .collect()
         } else {
-            let Some(id) = frozen.lookup(text) else {
-                return Vec::new();
-            };
             use_bindings
                 .iter()
                 .filter(|b| {
@@ -478,12 +466,10 @@ fn compile_program_inner(
     // the value-lane names the mounted dep exports carry — the
     // terminal-miss hint's table: a miss on one of these names the
     // exact fix ("no `use` statement names it") instead of a plain
-    // unknown-name. Only ids the interner already carries record (no
-    // new interns — the name table's byte-stability is load-bearing).
-    for text in &dep_export_leaf_texts {
-        if let Some(id) = ctx.interner.lookup(text) {
-            ctx.dep_exports.insert(id);
-        }
+    // unknown-name. Only ids already in the table record (the leaf the
+    // source spelled — no new interns).
+    for &id in &dep_export_leaf_ids {
+        ctx.dep_exports.insert(id);
     }
     // the orphan rule's locality input: this unit's own
     // pkg spec. Every decl's origin IS its module — no source crosses
@@ -498,7 +484,7 @@ fn compile_program_inner(
     // `full_name`, the scope the bare half of the mount key spells. A
     // non-crossing signature refuses at the row's own span; the pub
     // rows' export rows lay beside the ordinary export loop below.
-    let (host_rows, host_diags) = crate::host::collect(ast, mods);
+    let (host_rows, host_diags) = crate::host::collect(pre.ast(), text, mods);
     if !host_diags.is_empty() {
         diags.extend(host_diags);
         return fail(diags);
@@ -506,10 +492,12 @@ fn compile_program_inner(
     let host_scope = crate::identity::mount_name(module_name);
     let mut laid_host_rows: Vec<(crate::session::HostRow, rut_ir::IdentId, u32)> = Vec::new();
     for row in host_rows {
-        let id = ctx.intern(&row.full_name(host_scope));
-        ctx.host_row_sigs.insert(id, (row.params.clone(), row.ret));
+        let reg_name: Box<str> = row.full_name(host_scope).into();
+        ctx.host_row_sigs
+            .insert(reg_name.clone(), (row.params.clone(), row.ret));
+        let id = ctx.intern(&reg_name);
         let fid = ctx.ensure_inst(crate::check::Inst {
-            key: crate::check::FnKey::HostThunk(id),
+            key: crate::check::FnKey::HostThunk(rut_ir::Name::new(id, reg_name.clone())),
             subst: vec![],
             iface_origins: vec![],
         });
@@ -523,9 +511,7 @@ fn compile_program_inner(
         }
     }
     // trait names resolve across ALL uses (an impl may live in a
-    // different module than the trait it implements):
-    // trait text -> this module's registered trait id
-    let mut ext_trait: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
+    // different module than the trait it implements)
     let mut trait_maps: Vec<TraitMapRow<'_>> = Vec::new();
     for (dep_scope, exports, origin, head) in uses {
         // ---- pass 1: interface declarations from every dep's exports. A
@@ -545,25 +531,19 @@ fn compile_program_inner(
             .iter()
             .flat_map(|(_, rows)| rows.iter())
             .filter_map(|d| match &d.kind {
-                TyKind::IfaceObj { iface_id } => Some(*iface_id),
+                TyKind::IfaceObj { iface_id, .. } => Some(*iface_id),
                 _ => None,
             })
             .collect();
-        let impl_trait_texts: std::collections::HashSet<&str> = std::collections::HashSet::new();
         let mut tmap: std::collections::HashMap<u32, u32> = std::collections::HashMap::new();
         for t in &exports.ifaces {
-            let text = exports.names.name(t.name);
-            // an inst descriptor's spelling (`Readable<#T>`) is not a
-            // declaration name: it rides for the trait map's remap and
-            // registers nameless (no use-gate, no dispatch registry)
-            let is_inst_desc = text.contains('<');
-            let used_name = frozen.lookup(text).filter(|id| ctx.used.contains(id));
+            // an inst descriptor is not a declaration name: it rides for
+            // the trait map's remap and registers nameless (no use-gate,
+            // no dispatch registry)
+            let is_inst_desc = t.generics == 0 && !t.args.is_empty();
+            let used_name = ctx.used.contains(&t.name.id).then_some(t.name.id);
             let carried_ref = iface_refs.contains(&t.local);
-            if !carried_ref
-                && !is_inst_desc
-                && used_name.is_none()
-                && !impl_trait_texts.contains(text)
-            {
+            if !carried_ref && !is_inst_desc && used_name.is_none() {
                 continue;
             }
             let reg_name = if is_inst_desc || (carried_ref && used_name.is_none()) {
@@ -579,26 +559,20 @@ fn compile_program_inner(
                 Some(n) if ctx.extern_iface_decls.contains_key(&n) => None,
                 r => r,
             };
-            let cid = ctx.add_extern_iface_decl(reg_name, t, &exports.names);
+            let cid = ctx.add_extern_iface_decl(reg_name, t);
             // the trait's origin pkg rides the binding
             if let Some(n) = reg_name {
                 ctx.extern_origins.insert(n, origin.clone());
             }
             tmap.insert(t.local, cid);
-            // ext_trait stays name-resolution surface: a carried-ref
-            // re-registration (the name never used here) does not make
-            // the trait text resolvable
-            if reg_name.is_some() || is_inst_desc {
-                ext_trait.insert(text.to_string(), cid);
-            }
         }
         trait_maps.push((*dep_scope, exports, tmap, origin.clone(), head.clone()));
     }
     // ---- pass 2: type descriptors (types first: descriptors must be in
     // the table before any own type is interned — TypeTable::use_block;
-    // names re-intern from the exporter's interner)
+    // the rows mount with their ids)
     for (_, exports, tmap, _, _) in &trait_maps {
-        ctx.use_types(exports.type_blocks.clone(), &exports.names, tmap);
+        ctx.use_types(exports.type_blocks.clone(), tmap);
     }
     // the seeds' requester rows join AFTER the roots (see the seed
     // half below the drain): the owner's own block must intern at the
@@ -632,7 +606,7 @@ fn compile_program_inner(
     // bound name id, ty, bits) — laid onto the unit's own exports
     // after the binding passes (spelled mod-qualified, like every
     // module row)
-    let mut reexport_consts: Vec<(String, rut_ir::IdentId, TypeId, u64)> = Vec::new();
+    let mut reexport_consts: Vec<(String, rut_ir::Name, TypeId, u64)> = Vec::new();
     // v27: the `pub use` re-export rows of the non-value kinds — one per
     // (importing file's mod path, bound leaf). A row carries the
     // DECLARING unit's identity (the fn's `(scope, local)`, the type's
@@ -666,11 +640,11 @@ fn compile_program_inner(
     // compiler-owned (`rut_ir::primitives::prim_methods`), ambient on the
     // primitive — `x.wrapping_add(y)` needs no `use`. The builtin source's
     // `primitive` bodies declare the same member set; the checker
-    // validates the two against each other.
+    // validates the two against each other. The names are well-known
+    // ids — the same id in every table, nothing re-interns.
     for (prim, n, i) in rut_ir::primitives::prim_methods() {
-        let name = ctx.intern(rut_ir::sym::text(n).unwrap_or_default());
-        ambient_names.insert(name);
-        ctx.add_builtin_impl(name, prim, i);
+        ambient_names.insert(n);
+        ctx.add_builtin_impl(n, prim, i);
     }
     for (dep_scope, exports, _tmap, origin, head) in trait_maps.iter() {
         let dep_scope = *dep_scope;
@@ -678,36 +652,44 @@ fn compile_program_inner(
         // exports' gated `pub` names
         if *head == sym::ENGINE_PKG {
             for f in &exports.funcs {
-                let id = ctx.intern(exports.names.name(f.name));
-                ctx.pub_core.insert(id);
+                if f.module.is_empty() {
+                    ctx.pub_core.insert(f.name.id);
+                }
             }
             for g in &exports.fn_generics {
-                let id = ctx.intern(exports.names.name(g.name));
-                ctx.pub_core.insert(id);
+                if g.module.is_empty() {
+                    ctx.pub_core.insert(g.name.id);
+                }
             }
             for c in &exports.consts {
-                let id = ctx.intern(exports.names.name(c.name));
-                ctx.pub_core.insert(id);
+                if c.module.is_empty() {
+                    ctx.pub_core.insert(c.name.id);
+                }
             }
             for t in &exports.type_exports {
-                let id = ctx.intern(exports.names.name(t.name));
-                ctx.pub_core.insert(id);
+                if t.module.is_empty() {
+                    ctx.pub_core.insert(t.name.id);
+                }
             }
             for t in &exports.ifaces {
-                let id = ctx.intern(exports.names.name(t.name));
-                ctx.pub_core.insert(id);
+                ctx.pub_core.insert(t.name.id);
             }
         }
         for f in &exports.funcs {
-            let text = exports.names.name(f.name);
-            let sites = binding_sites(head, text);
+            let text = export_text(&f.module, &f.name.text);
+            let sites = binding_sites(head, f.name.id, &f.module, text.as_str());
             if sites.is_empty() {
                 continue;
             }
             let exported_types: Vec<(rut_ir::IdentId, TypeId)> = exports
                 .type_exports
                 .iter()
-                .map(|t| (t.name, TypeId::pack(t.scope.unwrap_or(dep_scope), t.local)))
+                .map(|t| {
+                    (
+                        t.name.id,
+                        TypeId::pack(t.scope.unwrap_or(dep_scope), t.local),
+                    )
+                })
                 .collect();
             let ret2 = ctx.respell_future_ret(f.ret, &exported_types);
             // the row's declaring unit: an ordinary row is the exporter's
@@ -727,12 +709,12 @@ fn compile_program_inner(
                 }
                 ctx.add_extern_fn(
                     &site,
-                    id,
+                    f.name.clone(),
                     crate::link::pack_fid(row_scope, f.local),
                     f.params.clone(),
                     ret2,
                     f.is_async,
-                    f.host.map(|h| exports.names.name(h).to_string()),
+                    f.host.as_deref().map(str::to_string),
                     f.type_params,
                     f.linkage == rut_ir::program::Linkage::Intrinsic,
                 );
@@ -746,7 +728,8 @@ fn compile_program_inner(
                         file,
                         id,
                         rut_ir::program::ExportedFn {
-                            name: id,
+                            name: rut_ir::Name::new(id, ctx.any_text(id)),
+                            module: f.module.clone(),
                             params: f.params.clone(),
                             ret: f.ret,
                             local: f.local,
@@ -757,10 +740,9 @@ fn compile_program_inner(
                             is_async: f.is_async,
                             type_params: f.type_params,
                             gated_origin,
-                            // the host registration name re-interns into
-                            // THIS unit's exports' names (only a host row
-                            // carries one)
-                            host: f.host.map(|h| ctx.intern(exports.names.name(h))),
+                            // the host registration key rides verbatim
+                            // (only a host row carries one)
+                            host: f.host.clone(),
                             // a re-export row copies the DECLARING row's
                             // linkage flag
                             linkage: f.linkage,
@@ -781,8 +763,8 @@ fn compile_program_inner(
         // placeholder signature + the declaring pkg — the call site
         // infers against it and requests the body. Per (file, leaf).
         for g in &exports.fn_generics {
-            let text = exports.names.name(g.name);
-            for (site, id) in binding_sites(head, text) {
+            let text = export_text(&g.module, &g.name.text);
+            for (site, id) in binding_sites(head, g.name.id, &g.module, text.as_str()) {
                 bound_sites.insert((site.clone(), id));
                 // the manifest gate's origin law (the fns loop's twin):
                 // a reflect-origin row binds only for a declaring unit
@@ -791,24 +773,27 @@ fn compile_program_inner(
                     gated_refused = true;
                     continue;
                 }
-                let params: Vec<rut_ir::IdentId> = g
-                    .params
-                    .iter()
-                    .map(|&p| ctx.intern(exports.names.name(p)))
-                    .collect();
                 // the owner anchor: the DECLARING package (a re-export
                 // row's carried owner wins; an ordinary row is this
                 // mount key)
                 let owner = g
                     .owner
-                    .map(|o| exports.names.name(o).to_string())
+                    .as_deref()
+                    .map(str::to_string)
                     .unwrap_or_else(|| origin.clone());
-                ctx.add_extern_generic_fn(&site, id, owner, params.clone(), g.args.clone(), g.ret);
+                ctx.add_extern_generic_fn(
+                    &site,
+                    g.name.clone(),
+                    owner,
+                    g.params.clone(),
+                    g.args.clone(),
+                    g.ret,
+                );
                 if let Some(file) = reexport_site(head, id) {
-                    let owner = g
-                        .owner
-                        .map(|o| ctx.intern(exports.names.name(o)))
-                        .unwrap_or_else(|| ctx.intern(origin));
+                    // the owner anchor rides its id (a re-export row's
+                    // carried owner wins; a bare row anchors at this
+                    // unit's mount key — a synthesized name, interned)
+                    let owner = g.owner.clone().unwrap_or_else(|| origin.clone().into());
                     // the gated-origin row law (the fns lay's twin): the
                     // flag chains from the declaring row
                     let gated_origin = g.gated_origin;
@@ -816,8 +801,9 @@ fn compile_program_inner(
                         file,
                         id,
                         rut_ir::program::ExportedGenericFn {
-                            name: id,
-                            params,
+                            name: rut_ir::Name::new(id, ctx.any_text(id)),
+                            module: g.module.clone(),
+                            params: g.params.clone(),
                             args: g.args.clone(),
                             ret: g.ret,
                             owner: Some(owner),
@@ -840,11 +826,9 @@ fn compile_program_inner(
         // f64-manifest rows, so the type is the universal `f64`, never
         // a scope-packed id).
         for c in &exports.consts {
-            let text = exports.names.name(c.name);
-            let Some(id) = frozen.lookup(text) else {
-                continue;
-            };
-            for (site, id) in binding_sites(head, text) {
+            let id = c.name.id;
+            let text = export_text(&c.module, &c.name.text);
+            for (site, id) in binding_sites(head, id, &c.module, text.as_str()) {
                 bound_sites.insert((site.clone(), id));
                 ctx.add_extern_const(&site, id, c.ty, c.bits);
             }
@@ -852,11 +836,12 @@ fn compile_program_inner(
                 .iter()
                 .filter(|b| b.head == *head.as_str() && b.leaf == id && b.pub_use)
             {
-                reexport_consts.push((b.file.clone(), id, c.ty, c.bits));
+                reexport_consts.push((b.file.clone(), c.name.clone(), c.ty, c.bits));
             }
         }
         for t in &exports.type_exports {
-            let text = exports.names.name(t.name);
+            let id = t.name.id;
+            let text = export_text(&t.module, &t.name.text);
             let scope = t.scope.unwrap_or(dep_scope);
             let ty_id = TypeId::pack(scope, t.local);
             // declared-conformance rows cross for EVERY exported type, not
@@ -864,17 +849,13 @@ fn compile_program_inner(
             // a generic instantiation the consumer never spells.
             if !t.impls.is_empty() {
                 if t.is_generic {
-                    let base = ctx.intern(exports.names.name(t.name));
-                    let params: Vec<rut_ir::IdentId> = t
-                        .params
-                        .iter()
-                        .map(|&p| ctx.intern(exports.names.name(p)))
-                        .collect();
-                    ctx.add_extern_impl_template(base, &params, &t.impls);
+                    let base = t.name.id;
+                    ctx.add_extern_impl_template(base, &t.params, &t.impls);
                     ctx.extern_generic_templates.insert(base, ty_id);
                     let owner = t
                         .owner
-                        .map(|o| exports.names.name(o).to_string())
+                        .as_deref()
+                        .map(str::to_string)
                         .unwrap_or_else(|| origin.clone());
                     ctx.decl_owner.entry(base).or_insert(owner);
                 } else {
@@ -891,18 +872,12 @@ fn compile_program_inner(
             // builtin's `Future<T>` template: the weave mints struct
             // instances without a source `use`, so the template is
             // recorded whether or not this file spelled the name
-            if *head == sym::ENGINE_PKG
-                && text == rut_ir::sym::text(rut_ir::sym::FUTURE).unwrap_or_default()
-                && t.is_generic
-            {
-                let params: Vec<rut_ir::IdentId> = t
-                    .params
-                    .iter()
-                    .map(|&p| ctx.intern(exports.names.name(p)))
-                    .collect();
+            if *head == sym::ENGINE_PKG && id == sym::FUTURE && t.is_generic {
+                let params = t.params.clone();
                 let owner = t
                     .owner
-                    .map(|o| exports.names.name(o).to_string())
+                    .as_deref()
+                    .map(str::to_string)
                     .unwrap_or_else(|| origin.clone());
                 ctx.future_generic = Some(crate::check::ExternGeneric {
                     owner,
@@ -910,7 +885,7 @@ fn compile_program_inner(
                     template: ty_id,
                 });
             }
-            for (site, id) in binding_sites(head, text) {
+            for (site, id) in binding_sites(head, id, &t.module, &text) {
                 bound_sites.insert((site.clone(), id));
                 // the manifest gate's origin law (the fns loop's twin):
                 // a reflect-origin row binds only for a declaring unit
@@ -923,7 +898,8 @@ fn compile_program_inner(
                 // wins; an ordinary row is this exporter's)
                 let owner = t
                     .owner
-                    .map(|o| exports.names.name(o).to_string())
+                    .as_deref()
+                    .map(str::to_string)
                     .unwrap_or_else(|| origin.clone());
                 // a used enum: the member paths resolve through the
                 // registry; the descriptor row rode use_types above
@@ -949,20 +925,10 @@ fn compile_program_inner(
                 // names in order, and the declaring pkg — the owner every
                 // instantiation is requested from
                 if t.is_generic {
-                    let params: Vec<rut_ir::IdentId> = t
-                        .params
-                        .iter()
-                        .map(|&p| ctx.intern(exports.names.name(p)))
-                        .collect();
                     let template_row = TypeId::pack(scope, t.local);
-                    ctx.add_extern_generic(id, owner.clone(), params, template_row);
+                    ctx.add_extern_generic(id, owner.clone(), t.params.clone(), template_row);
                 }
                 if let Some(file) = reexport_site(head, id) {
-                    let params: Vec<rut_ir::IdentId> = t
-                        .params
-                        .iter()
-                        .map(|&p| ctx.intern(exports.names.name(p)))
-                        .collect();
                     // the gated-origin row law for TYPE rows (the fns
                     // lay's twin): the flag chains from the declaring
                     // row — core's type rows lay the origin themselves
@@ -971,19 +937,17 @@ fn compile_program_inner(
                         file.clone(),
                         id,
                         rut_ir::program::ExportedType {
-                            name: id,
+                            name: rut_ir::Name::new(id, ctx.any_text(id)),
+                            module: t.module.clone(),
                             local: t.local,
                             is_generic: t.is_generic,
-                            params,
+                            params: t.params.clone(),
                             scope: Some(scope),
                             // the DECLARING package: the owner anchor a
                             // generic instantiation routes to, and the
                             // origin a carried field's visibility hint
                             // names (a chain's carried owner wins)
-                            owner: t
-                                .owner
-                                .map(|o| ctx.intern(exports.names.name(o)))
-                                .or_else(|| Some(ctx.intern(origin))),
+                            owner: Some(t.owner.clone().unwrap_or_else(|| origin.clone().into())),
                             impls: t.impls.clone(),
                             gated_origin,
                             linkage: t.linkage,
@@ -998,16 +962,12 @@ fn compile_program_inner(
                             .methods
                             .iter()
                             .map(|m| rut_ir::program::ExportedMethod {
-                                name: ctx.intern(exports.names.name(m.name)),
+                                name: m.name.clone(),
                                 params: m.params.clone(),
                                 ret: m.ret,
                                 local: m.local,
                                 marker: m.marker,
-                                generics: m
-                                    .generics
-                                    .iter()
-                                    .map(|&g| ctx.intern(exports.names.name(g)))
-                                    .collect(),
+                                generics: m.generics.clone(),
                             })
                             .collect();
                         reexport_inherents.push((
@@ -1054,7 +1014,7 @@ fn compile_program_inner(
                     .methods
                     .iter()
                     .map(|m| rut_ir::program::ExportedMethod {
-                        name: ctx.intern(exports.names.name(m.name)),
+                        name: m.name.clone(),
                         params: m
                             .params
                             .iter()
@@ -1063,11 +1023,7 @@ fn compile_program_inner(
                         ret: respell_exported_ty(m.ret, own_scope, dep_scope),
                         local: crate::link::pack_fid(row_scope, m.local),
                         marker: m.marker,
-                        generics: m
-                            .generics
-                            .iter()
-                            .map(|&g| ctx.intern(exports.names.name(g)))
-                            .collect(),
+                        generics: m.generics.clone(),
                     })
                     .collect();
                 // the v36 linkage flag rides the type row: a type's
@@ -1087,11 +1043,10 @@ fn compile_program_inner(
                     .type_exports
                     .iter()
                     .find(|t| TypeId::pack(t.scope.unwrap_or(dep_scope), t.local) == target2)
-                    .and_then(|t| t.owner)
-                    .map(|o| exports.names.name(o).to_string())
+                    .and_then(|t| t.owner.as_deref().map(str::to_string))
                     .unwrap_or_else(|| origin.clone());
                 ctx.decl_owner
-                    .insert(ctx.types.type_at(target2).name, owner);
+                    .insert(ctx.types.type_at(target2).name.id, owner);
             }
         }
     }
@@ -1107,17 +1062,18 @@ fn compile_program_inner(
         // exports' own spellings (`math::sqrt` → the child `math`,
         // the member `sqrt`). `insert` walks/creates the path's child
         // chain first (segments keyed by the CONSUMER's ids — only a
-        // segment the source spells can be walked), then lays the
+        // segment the source spells can be walked; text → id on the
+        // session's table, then this unit's own tree), then lays the
         // member row.
         fn insert(
-            frozen: &rut_ir::Interner,
+            ctx: &Ctx,
             tree: &mut crate::check::DepMod,
             path: &[&str],
             lay: impl FnOnce(&mut crate::check::DepMod),
         ) {
             let mut m = tree;
             for seg in path {
-                let Some(id) = frozen.lookup(seg) else {
+                let Some(id) = ctx.lookup_name(seg) else {
                     return; // a segment this unit never spelled —
                 }; // unwalkable here, the row stays unreachable
                 m = m.children.entry(id).or_default();
@@ -1129,10 +1085,10 @@ fn compile_program_inner(
             let mut tree = crate::check::DepMod::default();
             let mut has_rows = false;
             for f in &exports.funcs {
-                let text = exports.names.name(f.name);
-                let Some((path, member)) = split_qualified(text) else {
+                if f.module.is_empty() {
                     continue; // a root row — the flat lane's own
-                };
+                }
+                let path: Vec<&str> = f.module.split('/').collect();
                 // the gated-origin row law (the ambient half): a gated
                 // row never composes for an undeclared unit — its
                 // module path child tombstones instead, and the
@@ -1142,73 +1098,69 @@ fn compile_program_inner(
                 // the member name.
                 if f.gated_origin && !builtin_reflect {
                     has_rows = true;
-                    insert(&frozen, &mut tree, &path, |m| m.gated = true);
+                    insert(&ctx, &mut tree, &path, |m| m.gated = true);
                     continue;
                 }
-                let Some(id) = frozen.lookup(member) else {
-                    continue;
-                };
+                let id = f.name.id;
                 has_rows = true;
                 let exported_types: Vec<(rut_ir::IdentId, TypeId)> = exports
                     .type_exports
                     .iter()
-                    .map(|t| (t.name, TypeId::pack(t.scope.unwrap_or(dep_scope), t.local)))
+                    .map(|t| {
+                        (
+                            t.name.id,
+                            TypeId::pack(t.scope.unwrap_or(dep_scope), t.local),
+                        )
+                    })
                     .collect();
                 let ret2 = ctx.respell_future_ret(f.ret, &exported_types);
                 let row = crate::check::ExternFn {
+                    name: f.name.clone(),
                     func: crate::link::pack_fid(f.scope.unwrap_or(dep_scope), f.local),
                     params: f.params.clone(),
                     ret: ret2,
                     is_async: f.is_async,
-                    host: f.host.map(|h| exports.names.name(h).to_string()),
+                    host: f.host.as_deref().map(str::to_string),
                     type_params: f.type_params,
                     is_intrinsic: f.linkage == rut_ir::program::Linkage::Intrinsic,
                 };
-                insert(&frozen, &mut tree, &path, |m| {
+                insert(&ctx, &mut tree, &path, |m| {
                     m.fns.insert(id, row);
                 });
             }
             for g in &exports.fn_generics {
-                let text = exports.names.name(g.name);
-                let Some((path, member)) = split_qualified(text) else {
+                if g.module.is_empty() {
                     continue;
-                };
+                }
+                let path: Vec<&str> = g.module.split('/').collect();
                 // the gated-origin row law (the fns loop's twin)
                 if g.gated_origin && !builtin_reflect {
                     has_rows = true;
-                    insert(&frozen, &mut tree, &path, |m| m.gated = true);
+                    insert(&ctx, &mut tree, &path, |m| m.gated = true);
                     continue;
                 }
-                let Some(id) = frozen.lookup(member) else {
-                    continue;
-                };
+                let id = g.name.id;
                 has_rows = true;
-                let params: Vec<rut_ir::IdentId> = g
-                    .params
-                    .iter()
-                    .map(|&p| ctx.intern(exports.names.name(p)))
-                    .collect();
                 let row = crate::check::ExternGenericFn {
+                    name: g.name.clone(),
                     owner: origin.clone(),
-                    params,
+                    params: g.params.clone(),
                     args: g.args.clone(),
                     ret: g.ret,
                 };
-                insert(&frozen, &mut tree, &path, |m| {
+                insert(&ctx, &mut tree, &path, |m| {
                     m.generic_fns.insert(id, row);
                 });
             }
             for c in &exports.consts {
-                let text = exports.names.name(c.name);
-                let Some((path, member)) = split_qualified(text) else {
+                if c.module.is_empty() {
                     continue;
-                };
-                let Some(id) = frozen.lookup(member) else {
-                    continue;
-                };
+                }
+                let path: Vec<&str> = c.module.split('/').collect();
+                let id = c.name.id;
                 has_rows = true;
                 let (ty, bits) = (c.ty, c.bits);
-                insert(&frozen, &mut tree, &path, |m| {
+                insert(&ctx, &mut tree, &path, |m| {
                     m.consts.insert(id, (ty, bits));
                 });
             }
@@ -1218,7 +1170,7 @@ fn compile_program_inner(
             // the pkg-name root binds AMBIENT: the fully-qualified
             // path (`calc::math::sqrt(x)`) is the manifest's own
             // naming, never a use's
-            if let Some(head_id) = frozen.lookup(head.as_str()) {
+            if let Some(head_id) = ctx.lookup_name(head.as_str()) {
                 ctx.add_extern_mod(AMBIENT_SITE, head_id, tree.clone());
             }
             // a flat use leaf naming a `pub mod` row of the dep's root
@@ -1244,10 +1196,10 @@ fn compile_program_inner(
                     }
                 }
                 if let Some(rows) = root_rows {
-                    let leaf_text = ast.name(b.leaf);
+                    let leaf_text = &b.leaf_text;
                     if rows
                         .iter()
-                        .any(|d| d.name == leaf_text && d.kind == crate::mods::DeclKind::Mod)
+                        .any(|d| d.name == *leaf_text && d.kind == crate::mods::DeclKind::Mod)
                     {
                         if let Some(child) = tree.children.get(&b.leaf) {
                             bound_sites.insert((b.file.clone(), b.leaf));
@@ -1292,7 +1244,7 @@ fn compile_program_inner(
             if !reported.insert((b.file.clone(), b.leaf)) {
                 continue;
             }
-            let leaf_text = ast.name(b.leaf).to_string();
+            let leaf_text = b.leaf_text.clone();
             // the dep module the leaf validates against: a flat leaf
             // reads the dep's root, a qualified leaf its walked module
             // (the composed spelling minus the leaf, `::` → `/` — the
@@ -1345,9 +1297,9 @@ fn compile_program_inner(
     // `main` is an ordinary name, never a root by convention.
     let mut roots: Vec<Inst> = Vec::new();
     for name in ctx.offers.clone() {
-        if ctx.find_free_fn(name) {
+        if ctx.find_free_fn(name.id) {
             roots.push(Inst {
-                key: FnKey::Free(name),
+                key: FnKey::Free(name.clone()),
                 subst: vec![],
                 iface_origins: vec![],
             });
@@ -1374,7 +1326,7 @@ fn compile_program_inner(
         // GENERIC async fns skipped above stay uncrossed (the weave
         // refuses generics; the use line speaks the gap).
         roots.push(Inst {
-            key: FnKey::Free(name),
+            key: FnKey::Free(name.clone()),
             subst: vec![],
             iface_origins: vec![],
         });
@@ -1389,7 +1341,7 @@ fn compile_program_inner(
     // called, and the export rows still carry none; generic METHODS
     // stay call-site shapes and cross in no export row. Private methods join
     // at the tail (the dead-code-checking block).
-    for (dname, d) in ctx.datas.clone() {
+    for (_dname, d) in ctx.datas.clone() {
         if !d.generics.is_empty() {
             continue;
         }
@@ -1401,8 +1353,8 @@ fn compile_program_inner(
             }
             roots.push(Inst {
                 key: FnKey::Method {
-                    data: dname,
-                    name: *mname,
+                    data: d.name.clone(),
+                    name: mname.clone(),
                 },
                 subst: vec![],
                 iface_origins: vec![],
@@ -1444,14 +1396,14 @@ fn compile_program_inner(
     // host-callable surface (`main` is an ordinary name: a
     // `pub fn main` crosses no offer row, only the crossing-checked
     // `offer fn`s do).
-    let mut offers: Vec<(IdentId, u32)> = Vec::new();
+    let mut offers: Vec<(Box<str>, u32)> = Vec::new();
     for n in ctx.offers.clone() {
         if let Some(&f) = ctx.inst_map.get(&Inst {
-            key: FnKey::Free(n),
+            key: FnKey::Free(n.clone()),
             subst: vec![],
             iface_origins: vec![],
         }) {
-            offers.push((n, f));
+            offers.push((n.text.to_string().into(), f));
         }
     }
     // exports: every `pub` fn + its signature, for using modules
@@ -1459,7 +1411,7 @@ fn compile_program_inner(
     let pub_exports = ctx.exports.clone();
     for (name, _) in &pub_exports {
         if let Some(&fid) = ctx.inst_map.get(&Inst {
-            key: FnKey::Free(*name),
+            key: FnKey::Free(name.clone()),
             subst: vec![],
             iface_origins: vec![],
         }) {
@@ -1485,15 +1437,7 @@ fn compile_program_inner(
                 let mod_path = node
                     .map(|n| ctx.mod_of(n.span(ctx.ast)).to_string())
                     .unwrap_or_default();
-                let row_name = if mod_path.is_empty() {
-                    *name
-                } else {
-                    ctx.intern(&format!(
-                        "{}::{}",
-                        mod_path.replace('/', "::"),
-                        ctx.name(*name)
-                    ))
-                };
+                let row_name = name.clone();
                 let (params, ret, local) = if is_async {
                     let n = node.expect("an async export has its decl node");
                     let fd = n.get(ctx.ast);
@@ -1512,7 +1456,7 @@ fn compile_program_inner(
                     }
                     let r = fd.ret.map(|r| ctx.resolve_type(r, &[])).unwrap_or(TY_NIL);
                     ctx.cur_mod = saved_mod;
-                    let start = ctx.ensure_async_start(*name, fid, ps.clone(), r);
+                    let start = ctx.ensure_async_start(name.id, fid, ps.clone(), r);
                     (ps, r, start)
                 } else {
                     (f.params.clone(), f.ret, fid)
@@ -1520,8 +1464,10 @@ fn compile_program_inner(
                 let linkage = node
                     .map(|n| ir_linkage(n.get(ctx.ast).linkage()))
                     .unwrap_or(rut_ir::program::Linkage::Plain);
+                let gated_origin = ctx.gated_origin(&mod_path);
                 exports.funcs.push(rut_ir::program::ExportedFn {
                     name: row_name,
+                    module: mod_path.into_boxed_str(),
                     params,
                     ret,
                     local,
@@ -1532,7 +1478,7 @@ fn compile_program_inner(
                     // the gated origin, laid by the declaring side: the
                     // engine core's own rows of a module its manifest
                     // declares a key for (the gated surface)
-                    gated_origin: ctx.gated_origin(&mod_path),
+                    gated_origin,
                     linkage,
                 });
             }
@@ -1545,21 +1491,31 @@ fn compile_program_inner(
     // `type_params`; the call site prepends one linked type id per
     // parameter — the host-row convention). A narrower vis stays
     // intra-package: the thunk exists, the export row does not.
-    for (row, id, fid) in &laid_host_rows {
+    for (row, _id, fid) in &laid_host_rows {
         if !row.is_pub {
             continue;
         }
         let value_params = row.params[row.type_params..].to_vec();
+        // the usable NAME is the leaf; `module` is the row's path and
+        // `host` is the FULL registration key (`pkg::path::name`) —
+        // the embedder's binding name
+        let leaf_id = ctx
+            .lookup_name(&row.name)
+            .unwrap_or_else(|| ctx.intern(&row.name));
+        let leaf_name = ctx.any_label(leaf_id);
+        let reg_name = row.full_name(crate::identity::mount_name(module_name));
+        let gated_origin = ctx.gated_origin(&row.path);
         exports.funcs.push(rut_ir::program::ExportedFn {
-            name: ctx.intern(&row.rel_name()),
+            name: leaf_name,
+            module: row.path.clone().into_boxed_str(),
             params: value_params,
             ret: row.ret,
             local: *fid,
             scope: None,
             is_async: row.is_async,
             type_params: row.type_params as u32,
-            gated_origin: ctx.gated_origin(&row.path),
-            host: Some(*id),
+            gated_origin,
+            host: Some(reg_name.into_boxed_str()),
             linkage: rut_ir::program::Linkage::Host,
         });
     }
@@ -1567,14 +1523,10 @@ fn compile_program_inner(
     // the importing file's mod path — the re-exported const's own
     // spelling on this pkg's exports (the consumer's `math::PI` and
     // the dep-module tree both read it)
-    for (file, name, ty, bits) in reexport_consts {
-        let row_name = if file.is_empty() {
-            name
-        } else {
-            ctx.intern(&format!("{}::{}", file.replace('/', "::"), ctx.name(name)))
-        };
+    for (file, row_name, ty, bits) in reexport_consts {
         exports.consts.push(rut_ir::program::ExportedConst {
             name: row_name,
+            module: file.into_boxed_str(),
             ty,
             bits,
         });
@@ -1583,33 +1535,29 @@ fn compile_program_inner(
     // one row per (importing file's mod path, bound leaf), sorted so the
     // pack's bytes never depend on the dep iteration order. `scope` /
     // `owner` ride the row verbatim: the DECLARING unit's identity.
-    let row_name_of = |ctx: &mut Ctx, file: &str, name: rut_ir::IdentId| -> rut_ir::IdentId {
-        if file.is_empty() {
-            name
-        } else {
-            ctx.intern(&format!("{}::{}", file.replace('/', "::"), ctx.name(name)))
-        }
-    };
-    reexport_fns.sort_by_cached_key(|(f, n, _)| (f.clone(), ctx.name(*n).to_string()));
+    reexport_fns.sort_by_cached_key(|(f, n, _)| (f.clone(), ctx.any_text(*n).to_string()));
     reexport_fns.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1);
     for (file, leaf, mut row) in reexport_fns {
-        row.name = row_name_of(&mut ctx, &file, leaf);
+        row.name = ctx.any_label(leaf);
+        row.module = file.into_boxed_str();
         exports.funcs.push(row);
     }
-    reexport_generic_fns.sort_by_cached_key(|(f, n, _)| (f.clone(), ctx.name(*n).to_string()));
+    reexport_generic_fns.sort_by_cached_key(|(f, n, _)| (f.clone(), ctx.any_text(*n).to_string()));
     reexport_generic_fns.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1);
     for (file, leaf, mut row) in reexport_generic_fns {
-        row.name = row_name_of(&mut ctx, &file, leaf);
+        row.name = ctx.any_label(leaf);
+        row.module = file.into_boxed_str();
         exports.fn_generics.push(row);
     }
-    reexport_types.sort_by_cached_key(|(f, n, _)| (f.clone(), ctx.name(*n).to_string()));
+    reexport_types.sort_by_cached_key(|(f, n, _)| (f.clone(), ctx.any_text(*n).to_string()));
     reexport_types.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1);
     for (file, leaf, mut row) in reexport_types {
-        row.name = row_name_of(&mut ctx, &file, leaf);
+        row.name = ctx.any_label(leaf);
+        row.module = file.into_boxed_str();
         exports.type_exports.push(row);
     }
     reexport_inherents
-        .sort_by_cached_key(|(f, n, ih)| (f.clone(), ctx.name(*n).to_string(), ih.target));
+        .sort_by_cached_key(|(f, n, ih)| (f.clone(), ctx.any_text(*n).to_string(), ih.target));
     reexport_inherents.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1 && a.2.target == b.2.target);
     for (_, _, row) in reexport_inherents {
         exports.inherents.push(row);
@@ -1638,14 +1586,15 @@ fn compile_program_inner(
         // binds `Self` at any structural depth.
         let generic = !d.generics.is_empty();
         let self_ph = if generic {
-            Some(ctx.param_placeholder(sym::SELF_TY))
+            Some(ctx.param_placeholder(rut_ir::Name::new(sym::SELF_TY, "Self")))
         } else {
             None
         };
-        let env: Vec<(IdentId, TypeId)> = d
+        let env: Vec<(rut_ir::Name, TypeId)> = d
             .generics
             .iter()
-            .map(|&p| (p, ctx.param_placeholder(p)))
+            .cloned()
+            .map(|p| (p.clone(), ctx.param_placeholder(p)))
             .collect();
         let mut methods = Vec::new();
         for (mname, mnode) in &d.methods {
@@ -1662,7 +1611,11 @@ fn compile_program_inner(
             // placeholder env layered on the struct's (the struct env for
             // the receiver's `Self`, the method env for its parameters)
             let mut menv = env.clone();
-            menv.extend(md.generics.iter().map(|&p| (p, ctx.param_placeholder(p))));
+            menv.extend(
+                md.generics
+                    .iter()
+                    .map(|p| (ctx.ir_name(*p), ctx.param_placeholder(ctx.ir_name(*p)))),
+            );
             let self_ty = self_ph.unwrap_or(d.ty);
             // the FULL signature — the receiver IS params[0] (the
             // one-signature law): spelled as the struct's self row (the
@@ -1694,8 +1647,8 @@ fn compile_program_inner(
                 ctx.inst_map
                     .get(&Inst {
                         key: FnKey::Method {
-                            data: dname,
-                            name: *mname,
+                            data: ctx.any_label(dname),
+                            name: mname.clone(),
                         },
                         subst: vec![],
                         iface_origins: vec![],
@@ -1704,16 +1657,19 @@ fn compile_program_inner(
                     .unwrap_or(0)
             };
             methods.push(rut_ir::program::ExportedMethod {
-                name: *mname,
+                name: mname.clone(),
                 params,
                 ret,
                 local,
                 // the designated-slot marker crosses with the exports (the
                 // consumer's disposal path reads it): the checker
                 // validated the closed set at collect
-                marker: marker_code(md.marker()),
+                marker: marker_code(md.marker().map(|w| w.ident)),
                 generics: if method_generic {
-                    md.generics.clone()
+                    md.generics
+                        .iter()
+                        .map(|g| rut_ir::Name::new(g.ident, ctx.spelling(*g)))
+                        .collect()
                 } else {
                     vec![]
                 },
@@ -1754,10 +1710,10 @@ fn compile_program_inner(
         // the placeholder substitution: each generic parameter spells
         // its `#<param>` row (interned BEFORE the type snapshot below
         // carries it)
-        let env: Vec<(IdentId, TypeId)> = fd
+        let env: Vec<(rut_ir::Name, TypeId)> = fd
             .generics
             .iter()
-            .map(|&p| (p, ctx.param_placeholder(p)))
+            .map(|p| (ctx.ir_name(*p), ctx.param_placeholder(ctx.ir_name(*p))))
             .collect();
         let args: Vec<TypeId> = fd
             .params
@@ -1774,26 +1730,24 @@ fn compile_program_inner(
             .ret
             .map(|r| ctx.resolve_sig_ty(r, &env, None))
             .unwrap_or(TY_NIL);
-        let row_name = if mod_path.is_empty() {
-            name
-        } else {
-            ctx.intern(&format!(
-                "{}::{}",
-                mod_path.replace('/', "::"),
-                ctx.name(name)
-            ))
-        };
+        let row_name = name.clone();
+        let gated_origin = ctx.gated_origin(&mod_path);
         exports
             .fn_generics
             .push(rut_ir::program::ExportedGenericFn {
                 name: row_name,
-                params: fd.generics.clone(),
+                module: mod_path.into_boxed_str(),
+                params: fd
+                    .generics
+                    .iter()
+                    .map(|g| rut_ir::Name::new(g.ident, ctx.spelling(*g)))
+                    .collect(),
                 args,
                 ret,
                 owner: None,
                 // the fns lay's twin: the gated origin, laid by the
                 // declaring side
-                gated_origin: ctx.gated_origin(&mod_path),
+                gated_origin,
             });
         ctx.cur_mod = saved_mod;
     }
@@ -1805,7 +1759,7 @@ fn compile_program_inner(
     // rows read these ids.
     let mut generic_trait_rows: Vec<(IdentId, u32, usize)> = Vec::new();
     {
-        let decls: Vec<(IdentId, u32, Vec<IdentId>, rut_ast::ItemRef)> = ctx
+        let decls: Vec<(IdentId, u32, Vec<rut_ir::Name>, rut_ast::ItemRef)> = ctx
             .iface_decls
             .iter()
             .map(|(n, i)| (*n, i.id, i.generics.clone(), i.node))
@@ -1817,7 +1771,11 @@ fn compile_program_inner(
             // the trait's signatures resolve in ITS module (phase 3)
             let saved_mod = ctx.cur_mod.clone();
             ctx.cur_mod = ctx.mod_of(inode.span(ctx.ast)).to_string();
-            let ph_args: Vec<TypeId> = generics.iter().map(|&g| ctx.param_placeholder(g)).collect();
+            let ph_args: Vec<TypeId> = generics
+                .iter()
+                .cloned()
+                .map(|g| ctx.param_placeholder(g))
+                .collect();
             let ph_id = ctx.mk_iface_inst(name, ph_args);
             ctx.cur_mod = saved_mod;
             generic_trait_rows.push((name, ph_id, generics.len()));
@@ -1868,7 +1826,7 @@ fn compile_program_inner(
         // table dedups by name and only checks member agreement.)
         let mut inst_traits: Vec<u32> = Vec::new();
         for d in exports.type_blocks.iter().flat_map(|(_, rows)| rows) {
-            if let rut_ir::types::TyKind::IfaceObj { iface_id } = d.kind {
+            if let rut_ir::types::TyKind::IfaceObj { iface_id, .. } = d.kind {
                 if iface_id == u32::MAX || inst_traits.contains(&iface_id) {
                     continue;
                 }
@@ -1900,22 +1858,19 @@ fn compile_program_inner(
             // yet seen, or never — the transitive shape) type-checks
             // `Base<args>` spellings against it. Inst descriptors keep
             // the historical 0 (they never bind a name).
-            let bare = !ctx.interner.name(row.name).contains('<');
-            let generics = if bare {
-                ctx.carried_trait_leaves(row).len()
-            } else {
-                0
-            };
             exports.ifaces.push(rut_ir::program::ExportedIface {
                 local: tid,
-                name: row.name,
-                generics,
+                name: row.name.clone(),
+                base: row.base,
+                args: row.args.clone(),
+                generics: row.generics,
                 methods: row.methods.clone(),
             });
         }
         for (name, d) in &ctx.datas {
             exports.type_exports.push(rut_ir::program::ExportedType {
-                name: *name,
+                name: ctx.any_label(*name),
+                module: Box::default(),
                 local: d.ty.local_id(),
                 is_generic: !d.generics.is_empty(),
                 params: if d.generics.is_empty() {
@@ -1934,7 +1889,8 @@ fn compile_program_inner(
         }
         for (name, e) in &ctx.enums {
             exports.type_exports.push(rut_ir::program::ExportedType {
-                name: *name,
+                name: ctx.any_label(*name),
+                module: Box::default(),
                 local: e.ty.local_id(),
                 is_generic: false,
                 params: Vec::new(),
@@ -1957,11 +1913,12 @@ fn compile_program_inner(
             let mod_path = ctx
                 .aliases
                 .iter()
-                .find(|a| a.name == name)
+                .find(|a| a.name.id == name)
                 .map(|a| ctx.mod_of(a.node.span(ctx.ast)).to_string())
                 .unwrap_or_default();
             exports.type_exports.push(rut_ir::program::ExportedType {
-                name,
+                name: ctx.any_label(name),
+                module: Box::default(),
                 local: ty.local_id(),
                 is_generic: false,
                 params: Vec::new(),
@@ -1981,7 +1938,7 @@ fn compile_program_inner(
         // row carries none) but the DECLARATION itself crosses: a
         // consumer binds the trait's parameterized impls (`impl
         // Readable<T> for Source<T>`) through it.
-        let trait_decls_snapshot: Vec<(IdentId, u32, Vec<IdentId>)> = ctx
+        let trait_decls_snapshot: Vec<(IdentId, u32, Vec<rut_ir::Name>)> = ctx
             .iface_decls
             .iter()
             .map(|(n, i)| (*n, i.id, i.generics.clone()))
@@ -2005,7 +1962,9 @@ fn compile_program_inner(
                 };
                 exports.ifaces.push(rut_ir::program::ExportedIface {
                     local: ph_id,
-                    name: *name,
+                    name: ctx.any_label(*name),
+                    base: *name,
+                    args: ctx.ifaces[ph_id as usize].args.clone(),
                     generics: generics_len,
                     methods: ctx.ifaces[ph_id as usize].methods.clone(),
                 });
@@ -2016,7 +1975,9 @@ fn compile_program_inner(
             }
             exports.ifaces.push(rut_ir::program::ExportedIface {
                 local: *id,
-                name: *name,
+                name: ctx.any_label(*name),
+                base: *name,
+                args: ctx.ifaces[*id as usize].args.clone(),
                 generics: generics.len(),
                 methods: ctx.ifaces[*id as usize].methods.clone(),
             });
@@ -2029,19 +1990,20 @@ fn compile_program_inner(
     // bodies' fresh structural rows would otherwise land between).
     // ONE run per scope across ALL groups: two requesters' rows share
     // a scope (the structs of a common dependency), and a second mount
-    // would strand the first group's ids. Each group's
-    // rows re-intern through ITS OWN interner first; identical texts
-    // converge onto one ident here, so equal keys dedup safely.
+    // would strand the first group's ids. The rows mount with their
+    // ids — one session interner interned the requester and the owner,
+    // so equal keys dedup safely.
     {
         let mut merged: std::collections::BTreeMap<(rut_ir::ScopeId, u32), rut_ir::types::RutType> =
             std::collections::BTreeMap::new();
         for group in seeds.groups {
-            for ((s, l), row) in ctx.stage_seed_rows(group.rows.clone(), group.names) {
-                merged.entry((s, l)).or_insert(row);
+            for (key, row) in group.rows.clone() {
+                merged.entry(key).or_insert(row);
             }
         }
         let pad = rut_ir::types::RutType {
-            name: rut_ir::sym::NIL,
+            name: rut_ir::Name::new(sym::NIL, "nil"),
+            inst: None,
             kind: rut_ir::types::TyKind::Nil,
         };
         // one PADDED row vector per scope: the row for local L lands at
@@ -2078,25 +2040,30 @@ fn compile_program_inner(
         }
         ctx.use_staged_seed_rows(blocks);
         for group in seeds.groups {
-            for ((_, _), row) in &group.rows {
-                let text = group.names.name(row.name).to_string();
+            for ((s, l), _row) in &group.rows {
+                let id = TypeId::pack(*s, *l);
+                let key = canon(&ctx.types, id);
                 ctx.carried_names
-                    .entry(text)
+                    .entry(key)
                     .or_insert_with(|| group.requester.clone());
             }
-            for (ty_text, iface_text) in &group.impls {
-                let iface_id = ctx
+            // the impls pair rides structural keys: canonical type row +
+            // interface base/args, matched against this unit's descriptors
+            for (ty_key, iface_base, iface_args) in &group.impls {
+                let iface_pos = ctx
                     .ifaces
                     .iter()
-                    .position(|d| ctx.name(d.name) == *iface_text)
-                    .map(|i| i as u32)
-                    .or_else(|| {
-                        ctx.interner
-                            .lookup(iface_text)
-                            .and_then(|id| ctx.extern_iface_decls.get(&id).map(|e| e.id))
-                    });
-                if let Some(id) = iface_id {
-                    let row = ctx.carried_impls.entry(ty_text.clone()).or_default();
+                    .position(|d| {
+                        d.base == *iface_base
+                            && d.args
+                                .iter()
+                                .map(|&a| canon(&ctx.types, a))
+                                .collect::<Vec<_>>()
+                                == *iface_args
+                    })
+                    .map(|i| i as u32);
+                if let Some(id) = iface_pos {
+                    let row = ctx.carried_impls.entry(ty_key.clone()).or_default();
                     if !row.contains(&id) {
                         row.push(id);
                     }
@@ -2115,13 +2082,13 @@ fn compile_program_inner(
     // requested method bodies queue after the drain
 
     for (decl, args, methods) in std::mem::take(&mut ctx.seeded_insts) {
-        let Some(dname) = ctx.lookup_name(&decl) else {
-            ctx.err(
-                rut_ast::lexer::span::Span::new(0, 0),
-                format!("seeded instantiation `{decl}<..>` — no such type here"),
-            );
-            continue;
-        };
+        // the decl rides its id (one session, one table — the text
+        // lookup hop is gone). A seed whose id names no generic struct
+        // here falls through silently — the requester's word interned
+        // into the shared table, but this unit never declared it; the
+        // seed row it arrived with mounts inert, exactly as the text
+        // seed did.
+        let dname = decl;
         let d = ctx.find_data(dname).cloned();
         // a generic struct's instantiation carries ONLY the struct's own
         // arguments — a generic method's ride the request tail (below)
@@ -2140,45 +2107,56 @@ fn compile_program_inner(
             // a PLAIN struct's seeded method (`MutCtx::set<A, R>`) reads
             // the args as the METHOD's own parameters, in declaration
             // order
-            let plain_method_env = |ctx: &Ctx,
-                                    mname: rut_ir::IdentId|
-             -> Vec<(rut_ir::IdentId, rut_ir::types::TypeId)> {
-                d.methods
-                    .iter()
-                    .find(|(n, _)| *n == mname)
-                    .map(|(_, node)| node.get(ctx.ast).generics.clone())
-                    .unwrap_or_default()
-                    .into_iter()
-                    .zip(args.iter().cloned())
-                    .collect()
-            };
+            let plain_method_env =
+                |ctx: &Ctx, mname: rut_ir::IdentId| -> Vec<(rut_ir::Name, rut_ir::types::TypeId)> {
+                    d.methods
+                        .iter()
+                        .find(|(n, _)| n.id == mname)
+                        .map(|(_, node)| {
+                            node.get(ctx.ast)
+                                .generics
+                                .iter()
+                                .map(|g| ctx.ir_name(*g))
+                                .collect::<Vec<_>>()
+                        })
+                        .unwrap_or_default()
+                        .into_iter()
+                        .zip(args.iter().cloned())
+                        .collect()
+                };
             if !d.generics.is_empty() {
-                let env: Vec<(rut_ir::IdentId, rut_ir::types::TypeId)> = d
+                let env: Vec<(rut_ir::Name, rut_ir::types::TypeId)> = d
                     .generics
                     .iter()
                     .cloned()
                     .zip(args.iter().cloned())
                     .collect();
                 for m in &methods {
-                    let Some(mname) = ctx.lookup_name(m) else {
-                        continue;
-                    };
-                    let mgen = d
+                    // the method id is the request's own word (one
+                    // session, one table) — no text hop
+                    let mname = *m;
+                    let mgen: Vec<rut_ir::Name> = d
                         .methods
                         .iter()
-                        .find(|(n, _)| *n == mname)
-                        .map(|(_, node)| node.get(ctx.ast).generics.clone())
+                        .find(|(n, _)| n.id == mname)
+                        .map(|(_, node)| {
+                            node.get(ctx.ast)
+                                .generics
+                                .iter()
+                                .map(|g| ctx.ir_name(*g))
+                                .collect::<Vec<_>>()
+                        })
                         .unwrap_or_default();
                     let mut full = env.clone();
                     for (g, t) in mgen.iter().zip(args[struct_arity.min(args.len())..].iter()) {
-                        if !full.iter().any(|(n, _)| n == g) {
-                            full.push((*g, *t));
+                        if !full.iter().any(|(n, _)| n.id == g.id) {
+                            full.push((g.clone(), *t));
                         }
                     }
                     seeded_bodies.push(Inst {
                         key: FnKey::Method {
-                            data: dname,
-                            name: mname,
+                            data: ctx.any_label(dname),
+                            name: ctx.any_label(mname),
                         },
                         subst: full,
                         iface_origins: vec![],
@@ -2186,13 +2164,11 @@ fn compile_program_inner(
                 }
             } else {
                 for m in &methods {
-                    let Some(mname) = ctx.lookup_name(m) else {
-                        continue;
-                    };
+                    let mname = *m;
                     seeded_bodies.push(Inst {
                         key: FnKey::Method {
-                            data: dname,
-                            name: mname,
+                            data: ctx.any_label(dname),
+                            name: ctx.any_label(mname),
                         },
                         subst: plain_method_env(&ctx, mname),
                         iface_origins: vec![],
@@ -2202,69 +2178,10 @@ fn compile_program_inner(
         }
     }
     // the seed half's NESTED struct instantiations: the consumer's rows
-    // (`Vec<Vec<i64>>` and its element `Vec<i64>`) ride the seed block,
-    // and the group impl bodies recurse into the element's own impls —
-    // the dispatch reads `inst_data`, which only `mk_data_inst` fills.
-    // Register every seed row that parses as `Base<..>` with a bound
-    // used generic; the args resolve to the closure's own rows (or the
-    // boot rows for primitives).
+    // ride the seed block as `RutType` rows carrying `inst` — register
+    // each carried mirror's `inst_data`/`type_inst` entry structurally.
     {
-        // the scan registers BOTH used-generic and LOCAL-generic bases: an
-        // owner's own struct arrives as a carried row (the requester's
-        // spelling), and the reseed drain's mk_data_inst must dedup onto
-        // it (the type_inst cache) — or the admit re-derives a second row
-        // and checks the members against the wrong id
-        fn split_top_commas(s: &str) -> Vec<String> {
-            let mut out = Vec::new();
-            let mut depth = 0usize;
-            let mut cur = String::new();
-            for ch in s.chars() {
-                match ch {
-                    '<' => {
-                        depth += 1;
-                        cur.push(ch);
-                    }
-                    '>' => {
-                        depth = depth.saturating_sub(1);
-                        cur.push(ch);
-                    }
-                    ',' if depth == 0 => {
-                        out.push(cur.trim().to_string());
-                        cur = String::new();
-                    }
-                    _ => cur.push(ch),
-                }
-            }
-            if !cur.trim().is_empty() {
-                out.push(cur.trim().to_string());
-            }
-            out
-        }
-        // pass 1: the name -> id map over the whole table (the closure
-        // copies and the boot rows answer)
-        // FIRST row wins: the boot optionals' shell rows reuse their
-        // element's name (`?bytes` is a row named "bytes"), and a seed
-        // row's argument text must resolve to the primitive, never the
-        // shell answer lane spelled over it. Only the two ranges whose
-        // ids are well-defined here — boot and the seed blocks — feed
-        // the map; the scan's candidates and their arguments live there.
-        let mut by_name: std::collections::HashMap<String, TypeId> =
-            std::collections::HashMap::new();
-        for (s, block) in ctx.types.blocks.iter().enumerate() {
-            let Some(b) = block else { continue };
-            let seeded = b.seed;
-            if s != rut_ir::BOOT_SCOPE as usize && !seeded {
-                continue;
-            }
-            for (l, t) in b.rows.iter().enumerate() {
-                by_name
-                    .entry(ctx.interner.name(t.name).to_string())
-                    .or_insert(TypeId::pack(s as rut_ir::ScopeId, l as u32));
-            }
-        }
-        // pass 2: register the seed rows' instantiations (their NAME
-        // texts are the keys; the rows themselves ride the blocks)
-        let rows2: Vec<((rut_ir::ScopeId, u32), String)> = ctx
+        let rows: Vec<(TypeId, rut_ir::types::RutType)> = ctx
             .types
             .blocks
             .iter()
@@ -2272,94 +2189,74 @@ fn compile_program_inner(
             .filter_map(|(s, b)| {
                 let b = b.as_ref()?;
                 b.seed.then(|| {
-                    (
-                        s as rut_ir::ScopeId,
-                        b.rows
-                            .iter()
-                            .map(|t| ctx.interner.name(t.name).to_string())
-                            .enumerate()
-                            .collect::<Vec<_>>(),
-                    )
+                    b.rows
+                        .iter()
+                        .enumerate()
+                        .map(|(l, row)| (TypeId::pack(s as rut_ir::ScopeId, l as u32), row.clone()))
+                        .collect::<Vec<_>>()
                 })
             })
-            .flat_map(|(s, rows)| rows.into_iter().map(move |(l, text)| ((s, l as u32), text)))
+            .flatten()
             .collect();
-        for ((seed_scope, seed_local), text) in rows2.iter() {
-            let Some((base_text, rest)) = text.split_once('<') else {
+        for (row_id, row) in rows {
+            if ctx.inst_data.contains_key(&row_id) {
+                continue;
+            }
+            let Some(inst) = row.inst.clone() else {
                 continue;
             };
-            let Some(args_text) = rest.strip_suffix('>') else {
-                continue;
-            };
-            let base_id = ctx.intern(base_text);
+            let base_id = row.name.id;
             let param_len = match ctx.extern_generics.get(&base_id) {
                 Some(g) => g.params.len(),
-                // a local generic struct: the arity reads off its decl
                 None => match ctx.find_data(base_id) {
                     Some(d) if !d.generics.is_empty() => d.generics.len(),
                     _ => continue,
                 },
             };
-            let arg_texts = split_top_commas(args_text);
-            if arg_texts.len() != param_len {
+            if inst.args.len() != param_len {
                 continue;
             }
-            let mut args: Vec<TypeId> = Vec::new();
-            let mut ok = true;
-            for a in &arg_texts {
-                match by_name.get(a) {
-                    Some(t) => args.push(*t),
-                    None => {
-                        let aid = ctx.intern(a);
-                        match ctx.types.id_of_name(aid) {
-                            Some(t) => args.push(t),
-                            None => {
-                                ok = false;
-                                break;
-                            }
-                        }
-                    }
-                }
-            }
-            if !ok {
+            if inst
+                .args
+                .iter()
+                .any(|&a| ctx.types.try_type_at(a).is_none())
+            {
                 continue;
             }
-            let row_id = TypeId::pack(*seed_scope, *seed_local);
             ctx.inst_data
                 .entry(row_id)
-                .or_insert((base_id, args.clone()));
-            // the drain's mk_data_inst must dedup onto THIS row: seed the
-            // type_inst cache with the carried id (a local base's carried
-            // instantiation otherwise mints a second row and the admit
-            // checks the members against the wrong id)
-            ctx.type_inst.entry((base_id, args)).or_insert(row_id);
+                .or_insert((base_id, inst.args.clone()));
+            ctx.type_inst.entry((base_id, inst.args)).or_insert(row_id);
         }
     }
 
     for (name, args) in std::mem::take(&mut ctx.seeded_fns) {
-        let Some(fname) = ctx.lookup_name(&name) else {
-            ctx.err(
-                rut_ast::lexer::span::Span::new(0, 0),
-                format!("seeded instantiation of fn `{name}` — no such fn here"),
-            );
-            continue;
-        };
+        // the fn rides its id; a seed naming no local fn node falls
+        // through silently (the requester's word interned into the
+        // shared table, this unit never declared it — the text seed's
+        // own shape)
+        let fname = ctx.any_label(name);
         let Some(node) = ctx
             .fn_nodes
             .iter()
-            .find(|(n, _)| *n == fname)
+            .find(|(n, _)| n.id == fname.id)
             .map(|(_, n)| *n)
         else {
             continue;
         };
-        let generics = node.get(ctx.ast).generics.clone();
+        let generics: Vec<rut_ir::Name> = node
+            .get(ctx.ast)
+            .generics
+            .iter()
+            .map(|g| ctx.ir_name(*g))
+            .collect();
         if generics.len() != args.len() {
             continue;
         }
-        let subst: Vec<(rut_ir::IdentId, rut_ir::types::TypeId)> =
+        let subst: Vec<(rut_ir::Name, rut_ir::types::TypeId)> =
             generics.iter().cloned().zip(args.iter().cloned()).collect();
         seeded_bodies.push(Inst {
-            key: FnKey::Free(fname),
+            key: FnKey::Free(fname.clone()),
             subst,
             iface_origins: vec![],
         });
@@ -2426,7 +2323,7 @@ fn compile_program_inner(
                 continue;
             }
             late_roots.push(Inst {
-                key: FnKey::Free(name),
+                key: FnKey::Free(name.clone()),
                 subst: vec![],
                 iface_origins: vec![],
             });
@@ -2443,8 +2340,8 @@ fn compile_program_inner(
                 }
                 late_roots.push(Inst {
                     key: FnKey::Method {
-                        data: dname,
-                        name: *mname,
+                        data: ctx.any_label(dname),
+                        name: mname.clone(),
                     },
                     subst: vec![],
                     iface_origins: vec![],
@@ -2507,17 +2404,22 @@ fn compile_program_inner(
     if !exports.fn_generics.is_empty() {
         let mut seeds: Vec<crate::check::Inst> = Vec::new();
         for g in &exports.fn_generics {
-            let Some((local_name, node)) = resolve_local_fn(&ctx, g.name) else {
+            let Some((local_name, node)) = resolve_local_fn(&ctx, g.name.id, &g.module) else {
                 continue;
             };
-            let bounds = node.get(ctx.ast).bounds.clone();
+            let bounds: Vec<(rut_ir::IdentId, rut_ast::TyRef)> = node
+                .get(ctx.ast)
+                .bounds
+                .iter()
+                .map(|(g, t)| (g.ident, *t))
+                .collect();
             // every parameter must carry a bound whose members are ALL
             // concrete (a trait member admits infinitely many
             // satisfiers — that decl stays on the template lane)
             let mut per_param: Vec<Vec<TypeId>> = Vec::new();
             let mut closed = true;
             for p in &g.params {
-                let Some((_, bnode)) = bounds.iter().find(|(b, _)| b == p) else {
+                let Some((_, bnode)) = bounds.iter().find(|(b, _)| *b == p.id) else {
                     closed = false;
                     break;
                 };
@@ -2549,18 +2451,19 @@ fn compile_program_inner(
                 combos = next;
             }
             for combo in combos {
-                let subst: Vec<(IdentId, TypeId)> = g.params.iter().copied().zip(combo).collect();
+                let subst: Vec<(rut_ir::Name, TypeId)> =
+                    g.params.iter().cloned().zip(combo).collect();
                 // the seed keys the LOCAL name id — the checker's
                 // FnKey::Free resolution walks `fn_nodes` by that id,
                 // and a mod-qualified key misses it (the silent
                 // empty-body lane: "unknown fn — already diagnosed")
                 seeds.push(crate::check::Inst {
-                    key: crate::check::FnKey::Free(local_name),
+                    key: crate::check::FnKey::Free(local_name.clone()),
                     subst,
                     iface_origins: vec![],
                 });
             }
-            enumerated.insert(g.name);
+            enumerated.insert(g.name.id);
         }
         if !seeds.is_empty() {
             for inst in seeds {
@@ -2606,14 +2509,14 @@ fn compile_program_inner(
         // plain struct — the inherents order)
         enum Decl {
             Free {
-                name: IdentId,
-                generics: Vec<IdentId>,
+                name: rut_ir::Name,
+                generics: Vec<rut_ir::Name>,
                 bounds: Vec<IdentId>,
             },
             Method {
-                data: IdentId,
-                name: IdentId,
-                generics: Vec<IdentId>,
+                data: rut_ir::Name,
+                name: rut_ir::Name,
+                generics: Vec<rut_ir::Name>,
                 bounds: Vec<IdentId>,
             },
         }
@@ -2621,7 +2524,7 @@ fn compile_program_inner(
         for g in &exports.fn_generics {
             // a closed-union fn rides the ledger (the enumeration
             // above) — no template row, no placeholder compile
-            if enumerated.contains(&g.name) {
+            if enumerated.contains(&g.name.id) {
                 continue;
             }
             // The export row spells a module-resident fn MOD-QUALIFIED
@@ -2633,13 +2536,16 @@ fn compile_program_inner(
             // compile. An unresolved row (doctored exports) keeps the
             // export id: the row emits, but the materialization match
             // refuses it loudly.
-            let (local_name, node) = resolve_local_fn(&ctx, g.name)
+            let (local_name, node) = resolve_local_fn(&ctx, g.name.id, &g.module)
                 .map(|(n, node)| (n, Some(node)))
-                .unwrap_or((g.name, None));
-            let bounds = node
+                .unwrap_or((g.name.clone(), None));
+            let bounds: Vec<IdentId> = node
                 .map(|node| {
-                    let fd = node.get(ctx.ast);
-                    fd.bounds.iter().map(|(g, _)| *g).collect()
+                    node.get(ctx.ast)
+                        .bounds
+                        .iter()
+                        .map(|(g, _)| g.ident)
+                        .collect()
                 })
                 .unwrap_or_default();
             decls.push(Decl::Free {
@@ -2648,7 +2554,7 @@ fn compile_program_inner(
                 bounds,
             });
         }
-        for (dname, d) in ctx.datas.clone() {
+        for (_dname, d) in ctx.datas.clone() {
             for (mname, mnode) in &d.methods {
                 let md = mnode.get(ctx.ast);
                 if md.vis() != Some(rut_ast::Vis::Pub) || md.is_async() {
@@ -2658,12 +2564,12 @@ fn compile_program_inner(
                     continue;
                 }
                 let mut generics = d.generics.clone();
-                generics.extend(md.generics.iter().copied());
-                let mut bounds: Vec<IdentId> = d.requires.iter().map(|(g, _)| *g).collect();
-                bounds.extend(md.bounds.iter().map(|(g, _)| *g));
+                generics.extend(md.generics.iter().map(|g| ctx.ir_name(*g)));
+                let mut bounds: Vec<IdentId> = d.requires.iter().map(|(g, _)| g.id).collect();
+                bounds.extend(md.bounds.iter().map(|(g, _)| g.ident));
                 decls.push(Decl::Method {
-                    data: dname,
-                    name: *mname,
+                    data: d.name.clone(),
+                    name: mname.clone(),
                     generics,
                     bounds,
                 });
@@ -2675,21 +2581,25 @@ fn compile_program_inner(
         let mut roots = Vec::new();
         for decl in &decls {
             let (name, data, generics) = match decl {
-                Decl::Free { name, generics, .. } => (*name, None, generics),
+                Decl::Free { name, generics, .. } => (name, None, generics),
                 Decl::Method {
                     data,
                     name,
                     generics,
                     ..
-                } => (*name, Some(*data), generics),
+                } => (name, Some(data), generics),
             };
-            let subst: Vec<(IdentId, TypeId)> = generics
+            let subst: Vec<(rut_ir::Name, TypeId)> = generics
                 .iter()
-                .map(|&p| (p, ctx.param_placeholder(p)))
+                .cloned()
+                .map(|p| (p.clone(), ctx.param_placeholder(p)))
                 .collect();
             let key = match data {
-                Some(d) => FnKey::Method { data: d, name },
-                None => FnKey::Free(name),
+                Some(d) => FnKey::Method {
+                    data: d.clone(),
+                    name: name.clone(),
+                },
+                None => FnKey::Free(name.clone()),
             };
             let inst = Inst {
                 key,
@@ -2712,14 +2622,17 @@ fn compile_program_inner(
             // the rows: the roots' fids, in decl order; the window's
             // stubs ride the section table
             for (inst, fid) in roots {
-                let (name, data) = match inst.key {
-                    FnKey::Free(n) => (n, None),
-                    FnKey::Method { data, name } => (name, Some(data)),
+                let (name, data) = match &inst.key {
+                    FnKey::Free(n) => (n.clone(), None),
+                    FnKey::Method { data, name } => (name.clone(), Some(data.clone())),
                     _ => continue,
                 };
                 let kind = match data {
-                    Some(d) => rut_ir::program::TemplateKind::Method { data: d, name },
-                    None => rut_ir::program::TemplateKind::Free { name },
+                    Some(d) => rut_ir::program::TemplateKind::Method {
+                        data: d.id,
+                        name: name.id,
+                    },
+                    None => rut_ir::program::TemplateKind::Free { name: name.id },
                 };
                 let param_rows: Vec<TypeId> = inst.subst.iter().map(|(_, t)| *t).collect();
                 let bounds = match &inst.key {
@@ -2728,7 +2641,7 @@ fn compile_program_inner(
                         .find_map(|d| match d {
                             Decl::Free {
                                 name: dn, bounds, ..
-                            } if *dn == *n => Some(bounds.clone()),
+                            } if dn == n => Some(bounds.clone()),
                             _ => None,
                         })
                         .unwrap_or_default(),
@@ -2740,7 +2653,7 @@ fn compile_program_inner(
                                 name: dn,
                                 bounds,
                                 ..
-                            } if *dd == *d && *dn == *n => Some(bounds.clone()),
+                            } if dd == d && dn == n => Some(bounds.clone()),
                             _ => None,
                         })
                         .unwrap_or_default(),
@@ -2768,7 +2681,7 @@ fn compile_program_inner(
                 .map(|(fid, param, member)| rut_ir::program::TemplateStub {
                     fid: *fid,
                     param: *param,
-                    member: *member,
+                    member: member.id,
                 })
                 .collect();
         } else {
@@ -2842,12 +2755,17 @@ fn compile_program_inner(
         let Some(bits) = crate::host::const_lit_bits(ctx.ast, init) else {
             continue;
         };
-        let row_name = row_name_of(&mut ctx, &mod_path, name);
-        if exports.consts.iter().any(|c| c.name == row_name) {
+        let row_name = name.clone();
+        if exports
+            .consts
+            .iter()
+            .any(|c| c.name == row_name && c.module.as_ref() == mod_path)
+        {
             continue;
         }
         exports.consts.push(rut_ir::program::ExportedConst {
             name: row_name,
+            module: mod_path.into_boxed_str(),
             ty: TY_F64,
             bits,
         });
@@ -2882,18 +2800,21 @@ fn compile_program_inner(
         .flatten()
         .collect();
     for (file, leaf, target) in own_reexports {
-        let leaf_text = ctx.name(leaf).to_string();
-        let want = if target.is_empty() {
-            leaf_text.clone()
-        } else {
-            format!("{}::{leaf_text}", target.replace('/', "::"))
-        };
-        let new_name = row_name_of(&mut ctx, &file, leaf);
+        let leaf_name = ctx.any_label(leaf);
         // fns
-        if let Some(row) = exports.funcs.iter().find(|f| ctx.name(f.name) == want) {
-            if !exports.funcs.iter().any(|f| f.name == new_name) {
+        if let Some(row) = exports
+            .funcs
+            .iter()
+            .find(|f| f.name.id == leaf && f.module.as_ref() == target)
+        {
+            if !exports
+                .funcs
+                .iter()
+                .any(|f| f.name == leaf_name && f.module.as_ref() == file)
+            {
                 let mut row = row.clone();
-                row.name = new_name;
+                row.name = leaf_name.clone();
+                row.module = file.clone().into_boxed_str();
                 exports.funcs.push(row);
             }
         }
@@ -2901,19 +2822,33 @@ fn compile_program_inner(
         if let Some(row) = exports
             .fn_generics
             .iter()
-            .find(|f| ctx.name(f.name) == want)
+            .find(|f| f.name.id == leaf && f.module.as_ref() == target)
         {
-            if !exports.fn_generics.iter().any(|f| f.name == new_name) {
+            if !exports
+                .fn_generics
+                .iter()
+                .any(|f| f.name == leaf_name && f.module.as_ref() == file)
+            {
                 let mut row = row.clone();
-                row.name = new_name;
+                row.name = leaf_name.clone();
+                row.module = file.clone().into_boxed_str();
                 exports.fn_generics.push(row);
             }
         }
         // consts
-        if let Some(row) = exports.consts.iter().find(|c| ctx.name(c.name) == want) {
-            if !exports.consts.iter().any(|c| c.name == new_name) {
+        if let Some(row) = exports
+            .consts
+            .iter()
+            .find(|c| c.name.id == leaf && c.module.as_ref() == target)
+        {
+            if !exports
+                .consts
+                .iter()
+                .any(|c| c.name == leaf_name && c.module.as_ref() == file)
+            {
                 let mut row = row.clone();
-                row.name = new_name;
+                row.name = leaf_name.clone();
+                row.module = file.clone().into_boxed_str();
                 exports.consts.push(row);
             }
         }
@@ -2921,13 +2856,18 @@ fn compile_program_inner(
         if let Some(row) = exports
             .type_exports
             .iter()
-            .find(|t| ctx.name(t.name) == want)
+            .find(|t| t.name.id == leaf && t.module.as_ref() == target)
             .cloned()
         {
-            if !exports.type_exports.iter().any(|t| t.name == new_name) {
+            if !exports
+                .type_exports
+                .iter()
+                .any(|t| t.name == leaf_name && t.module.as_ref() == file)
+            {
                 let ty_id = TypeId::pack(row.scope.unwrap_or(scope), row.local);
                 let mut row = row;
-                row.name = new_name;
+                row.name = leaf_name;
+                row.module = file.into_boxed_str();
                 exports.type_exports.push(row);
                 for ih in exports
                     .inherents
@@ -2942,35 +2882,15 @@ fn compile_program_inner(
         }
     }
 
-    // the program's interner moves out of the Ctx; the exports carry a
-    // clone so they stay self-contained when they cross to a using module
-    // (the ids they carry stay valid: interning is append-only, so the
-    // program's later tail never renumbers an export id)
-    let interner = std::mem::take(&mut ctx.interner);
-    exports.names = interner.clone();
     // the instantiation ledger, canonical (sorted) order — the wire and
     // the pack must be byte-deterministic for the same source. The sort
     // keys are built ONCE per row (decorate-sort): the old comparator
     // allocated three Strings per comparison, and a real module's
     // ledger runs thousands of them.
-    let name_of = |i: rut_ir::IdentId| interner.name(i).to_string();
     let mut ledger_types = std::mem::take(&mut ctx.ledger_types);
-    ledger_types.sort_by_cached_key(|a| (name_of(a.owner), name_of(a.decl), a.args.clone()));
+    ledger_types.sort_by_cached_key(|a| crate::link::inst_ty_key(&ctx.types, a));
     let mut ledger_fns = std::mem::take(&mut ctx.ledger_fns);
-    let kind_key = |f: &rut_ir::program::InstFn| -> (String, String, String, bool) {
-        match &f.kind {
-            rut_ir::program::InstFnKind::Free { name, .. } => {
-                ("f".into(), String::new(), name_of(*name), false)
-            }
-            rut_ir::program::InstFnKind::Method { data, name, .. } => {
-                ("m".into(), name_of(*data), name_of(*name), false)
-            }
-            rut_ir::program::InstFnKind::HostThunk { name } => {
-                ("h".into(), String::new(), name_of(*name), false)
-            }
-        }
-    };
-    ledger_fns.sort_by_cached_key(|a| (name_of(a.owner), kind_key(a), a.fid));
+    ledger_fns.sort_by_cached_key(|a| (crate::link::inst_fn_key(&ctx.types, a), a.fid));
     let requests = std::mem::take(&mut ctx.inst_requests);
     let mut type_impls = std::mem::take(&mut ctx.type_impls);
     type_impls.sort_unstable_by_key(|&(t, i)| (t, i));
@@ -2981,7 +2901,6 @@ fn compile_program_inner(
     let program = Program {
         name: module_name.to_string(),
         scope,
-        interner,
         exports,
         types: ctx.types,
         ifaces: ctx.ifaces,
@@ -3078,26 +2997,6 @@ fn drain_async_rows(ctx: &Ctx) -> (Vec<AsyncRow>, Vec<(TypeId, u32)>) {
     (rows, slots)
 }
 
-/// An export row's module-qualified spelling (`math::sqrt`, the host
-/// rows' `net::tls::handshake`): `Some((path segments, member))` when
-/// the name carries a `::` separator, `None` for a root row (bare).
-/// The one convention the dep-module lane reads — a source pkg's
-/// module rows and a host pkg's mod rows spell their path the same
-/// way, so the consumer's tree builds off either spelling unchanged.
-fn split_qualified(text: &str) -> Option<(Vec<&str>, &str)> {
-    let idx = text.rfind("::")?;
-    let (path, member) = text.split_at(idx);
-    let member = &member["::".len()..];
-    if path.is_empty() || member.is_empty() {
-        return None;
-    }
-    let segs = path.split("::").collect::<Vec<&str>>();
-    if segs.iter().any(|s| s.is_empty()) {
-        return None;
-    }
-    Some((segs, member))
-}
-
 /// The template stability law (v22): a template body's emission must
 /// have followed the MECHANICAL rule — every repr-carrying op bakes the
 /// repr its (template-side) type operands resolve to. A different byte
@@ -3129,7 +3028,7 @@ fn check_template_stability(ctx: &Ctx, first_fid: u32) -> Option<(String, String
             }
         };
         let refuse = |fc: &rut_ir::program::FuncCode, what: &str| -> Option<(String, String)> {
-            Some((ctx.name(fc.name).to_string(), what.to_string()))
+            Some((fc.name.to_string(), what.to_string()))
         };
         for op in &fc.code {
             match op {

@@ -119,7 +119,7 @@ pay-per-capture.
 
 Members symbolicate **on access**, against the loaded program:
 
-- `name(i)` — one interner lookup for frame *i*'s function name; a host
+- `name(i)` — one label read of frame *i*'s `FuncCode.name`; a host
   crossing answers its registered row name (e.g. `re::boost`).
 - `line(i)` / `col(i)` — one direct read of the function's position table
   (pc → `(line, col)`, parallel to the pc → byte-offset span table;
@@ -146,8 +146,8 @@ value was built without names or positions, the same source recompiles
 deterministically to the same pcs, and the trace renders against the
 rebuilt program.
 
-1. **In-VM (the default).** The loaded program carries its interner and
-   position tables; every member call symbolicates from them.
+1. **In-VM (the default).** The loaded program carries its function
+   labels and position tables; every member call symbolicates from them.
 2. **Recompile by determinism.** Serialization is deterministic — same
    source + same compiler version ⇒ byte-identical program ⇒ identical
    pcs — so tooling can symbolicate a captured trace against a locally

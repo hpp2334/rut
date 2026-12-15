@@ -14,11 +14,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// receiver member is spelled through a value, `t.encode(w)`).
     /// Satisfaction was proved at the instantiation's bound admission;
     /// a miss here is a diagnosed residue.
+    #[allow(clippy::too_many_arguments)] // concrete head + source spelling — plumbing, not an API to nest
     pub(crate) fn compile_bound_param_static_call(
         &mut self,
         concrete: TypeId,
         iface_id: Option<Vec<u32>>,
         name: IdentId,
+        name_sp: rut_ast::Name,
         args: Vec<ExprRef>,
         expected: Option<TypeId>,
         sp: rut_ast::lexer::span::Span,
@@ -50,7 +52,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 );
                 return Err(());
             };
-            let (ptys, ret_ty, iface_id) = self.iface_member_shape(concrete, &ifaces, name, sp)?;
+            let (ptys, ret_ty, iface_id) =
+                self.iface_member_shape(concrete, &ifaces, name, name_sp, sp)?;
             // the receiver IS params[0] (the one-signature law) — and
             // the static spelling passes it as the FIRST argument
             if args.len() != ptys.len() {
@@ -77,7 +80,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 aregs.push(self.last_reg);
             }
             let fid = if is_template_row {
-                self.ctx.mint_member_stub(concrete, name, ptys, ret_ty)
+                self.ctx.mint_member_stub(
+                    concrete,
+                    rut_ir::Name::new(name, self.ctx.spelling(name_sp)),
+                    ptys,
+                    ret_ty,
+                )
             } else {
                 self.mirror_carried(concrete, iface_id, name)
             };
@@ -107,7 +115,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 format!(
                     "`{}` has no static member `{}`",
                     self.ctx.type_name(concrete),
-                    self.ctx.name(name)
+                    self.ctx.spelling(name_sp)
                 ),
             );
             return Err(());
@@ -152,7 +160,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     aregs.push(self.last_reg);
                 }
                 let inst = crate::check::Inst {
-                    key: crate::check::FnKey::Method { data, name },
+                    key: crate::check::FnKey::Method {
+                        data: data.clone(),
+                        name: self.ctx.any_label(name),
+                    },
                     subst: env,
                     iface_origins: vec![],
                 };
@@ -181,7 +192,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // the exporter's compiled fn, mirrored: the stub's ledger
                 // row names the declaring package, link redirects it
                 let inst = crate::check::Inst {
-                    key: crate::check::FnKey::Method { data, name },
+                    key: crate::check::FnKey::Method {
+                        data: data.clone(),
+                        name: self.ctx.any_label(name),
+                    },
                     subst,
                     iface_origins: vec![],
                 };
@@ -190,7 +204,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     .ctx
                     .extern_inherents
                     .iter()
-                    .find_map(|ih| ih.methods.iter().find(|m| m.name == name))
+                    .find_map(|ih| ih.methods.iter().find(|m| m.name.id == name))
                     .cloned();
                 let (ptys, ret_ty) = match md_sig {
                     Some(m) => (m.params, m.ret),
@@ -248,6 +262,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         concrete: TypeId,
         ifaces: &[u32],
         name: IdentId,
+        name_sp: rut_ast::Name,
         sp: rut_ast::lexer::span::Span,
     ) -> TcResult<(Vec<TypeId>, TypeId, u32)> {
         // the bound spells the capabilities; the member picks its own
@@ -255,21 +270,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let mut found: Option<(rut_ir::program::IfaceMethod, u32)> = None;
         for tid in ifaces {
             let desc = self.ctx.iface_by_id(*tid).clone();
-            if let Some(tm) = desc.methods.iter().find(|m| m.name == name).cloned() {
+            if let Some(tm) = desc.methods.iter().find(|m| m.name.id == name).cloned() {
                 found = Some((tm, *tid));
                 break;
             }
         }
         let Some((tm, iface_id)) = found else {
-            let names: Vec<String> = ifaces
-                .iter()
-                .map(|t| self.ctx.iface_base_name(*t))
-                .collect();
+            let names: Vec<String> = ifaces.iter().map(|t| self.ctx.iface_display(*t)).collect();
             self.ctx.err(
                 sp,
                 format!(
                     "`{}` is not a member of the bound's interfaces ({})",
-                    self.ctx.name(name),
+                    self.ctx.spelling(name_sp),
                     names.join(", ")
                 ),
             );
@@ -291,10 +303,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// the same bridge the dispatch law uses for carried descriptors.
     fn respell_self(&mut self, t: TypeId, iface_id: u32, concrete: TypeId) -> TypeId {
         match self.ctx.types.kind(t).clone() {
-            TyKind::IfaceObj { iface_id: tid } => {
-                if tid == iface_id
-                    || self.ctx.iface_base_name(tid) == self.ctx.iface_base_name(iface_id)
-                {
+            TyKind::IfaceObj { iface_id: tid, .. } => {
+                if tid == iface_id || self.ctx.iface_base(tid) == self.ctx.iface_base(iface_id) {
                     return concrete;
                 }
                 t
@@ -345,14 +355,19 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     .iter()
                     .zip(out.iter())
                     .map(|(f, o)| rut_ir::types::FieldInfo {
-                        name: f.name,
+                        name: f.name.clone(),
                         ty: o.unwrap_or(f.ty),
                         vis: f.vis,
                         is_const: f.is_const,
                     })
                     .collect();
+                let (row_name, inst) = {
+                    let row = self.ctx.types.type_at(t);
+                    (row.name.clone(), row.inst.clone())
+                };
                 self.ctx.types.intern(rut_ir::types::RutType {
-                    name: self.ctx.types.type_at(t).name,
+                    name: row_name,
+                    inst,
                     kind: TyKind::Struct { fields },
                 })
             }
@@ -367,17 +382,33 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if let Some((d, args)) = self.ctx.inst_data.get(&concrete).cloned() {
             // a carried instantiation mirrors at its substitution
             let inst = crate::check::Inst {
-                key: crate::check::FnKey::Method { data: d, name },
+                key: crate::check::FnKey::Method {
+                    data: self.ctx.any_label(d),
+                    name: self.ctx.any_label(name),
+                },
                 // the mirror never compiles a body — the substitution's
                 // ident half is filler; the ledger key spells the TYPES
-                subst: args.iter().map(|&a| (d, a)).collect(),
+                subst: args
+                    .iter()
+                    .map(|&a| {
+                        (
+                            self.ctx
+                                .type_label(d)
+                                .unwrap_or_else(|| rut_ir::Name::new(d, "")),
+                            a,
+                        )
+                    })
+                    .collect(),
                 iface_origins: vec![],
             };
             return self.ctx.mirror_inst(inst);
         }
-        let data = self.ctx.types.type_at(concrete).name;
+        let data = self.ctx.types.type_at(concrete).name.id;
         let inst = crate::check::Inst {
-            key: crate::check::FnKey::Method { data, name },
+            key: crate::check::FnKey::Method {
+                data: self.ctx.any_label(data),
+                name: self.ctx.any_label(name),
+            },
             subst: vec![],
             iface_origins: vec![],
         };

@@ -42,15 +42,13 @@ pub(super) fn check(prog: &Program, f: &FuncCode, op: &Op) -> Result<(), String>
                 .ok_or_else(|| format!("call target #{func} out of range"))?;
             // the mirror-stub law's trap, made actual: a bodyless,
             // host-unbound callee is an instantiation the load never
-            // materialized — executing it would jump into an empty
-            // function and dereference its (dangling) code and tag
-            // pointers. Host thunks carry `host_id` and are the one
+            // pointers. Host thunks carry `host` and are the one
             // legal bodyless shape.
-            if callee.code.is_empty() && callee.host_id.is_none() {
+            if callee.code.is_empty() && callee.host.is_none() {
                 return Err(format!(
                     "call to bodyless stub `{}` (#{func}) — the instantiation was \
                      never materialized",
-                    prog.func_name(callee)
+                    callee.name
                 ));
             }
             // the pool span is the callee's whole parameter list

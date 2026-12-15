@@ -77,10 +77,6 @@ fn builtin_program() -> rut_ir::program::Program {
     out.program.expect("linked program")
 }
 
-fn name_of(p: &rut_ir::program::Program, id: rut_ir::IdentId) -> String {
-    p.interner.name(id).to_string()
-}
-
 #[test]
 fn the_compiled_intrinsic_type_carries_one_private_opaque_slot() {
     let p = builtin_program();
@@ -90,13 +86,13 @@ fn the_compiled_intrinsic_type_carries_one_private_opaque_slot() {
         .iter()
         .flatten()
         .flat_map(|b| b.rows.iter())
-        .find(|row| name_of(&p, row.name) == "StackTrace")
+        .find(|row| row.name.text.as_ref() == "StackTrace")
         .expect("the compiled StackTrace row");
     let TyKind::Struct { fields } = &row.kind else {
         panic!("StackTrace is a data row: {:?}", row.kind);
     };
     assert_eq!(fields.len(), 1, "exactly one synthesized slot");
-    assert_eq!(name_of(&p, fields[0].name), "h");
+    assert_eq!(fields[0].name.text.as_ref(), "h");
     assert_eq!(fields[0].ty, TY_OPAQUE);
     assert_eq!(fields[0].vis, FieldVis::Private);
     assert!(!fields[0].is_const);
@@ -114,7 +110,7 @@ fn a_consumer_call_lowers_to_slot_zero_plus_the_host_row() {
     let probe = p
         .funcs
         .iter()
-        .find(|f| name_of(&p, f.name) == "probe")
+        .find(|f| f.name.as_ref() == "probe")
         .expect("the consumer's probe compiled");
     assert!(
         probe
@@ -130,8 +126,8 @@ fn a_consumer_call_lowers_to_slot_zero_plus_the_host_row() {
         };
         p.funcs
             .get(*func as usize)
-            .and_then(|f| f.host_id)
-            .is_some_and(|id| name_of(&p, id) == "builtin::trace_len")
+            .and_then(|f| f.host.as_ref())
+            .is_some_and(|id| id.as_ref() == "builtin::trace_len")
     });
     assert!(
         host_called,
@@ -168,7 +164,7 @@ fn the_exports_linkage_flag_rides_the_program() {
         .exports
         .type_exports
         .iter()
-        .find(|t| p.exports.names.name(t.name) == "StackTrace")
+        .find(|t| t.name.text.as_ref() == "StackTrace")
         .expect("the StackTrace export row");
     assert_eq!(row.linkage, rut_ir::program::Linkage::Intrinsic);
 }

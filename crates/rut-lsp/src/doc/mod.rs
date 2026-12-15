@@ -19,7 +19,7 @@ mod recover;
 mod symbols;
 mod tokens;
 
-use rut_ast::Ast;
+use rut_ast::Doc;
 
 use self::names::classify_ast;
 use self::recover::finalize;
@@ -41,19 +41,21 @@ pub use self::line_index::LineIndex;
 pub use rut_ast::lexer::diag::Diag;
 pub use rut_ast::lexer::lexer::canonical;
 pub use rut_ast::lexer::span::Span;
-pub use rut_ast::lexer::token::{FloatSuffix, IntSuffix, Token};
+pub use rut_ast::lexer::token::{FloatSuffix, IntSuffix};
 pub use rut_ast::parser::{PRIMITIVE_TYS, RESERVED_KW};
 
 /// Classify a whole document: token-level structs, then AST-level name
 /// structs at their recorded spans (which win at equal positions).
 /// Output is sorted by start and guaranteed non-overlapping — LSP's
 /// semantic-token contract. The classifier's lane: `Document::spans`
-/// rides it lazily; no consumer calls it by hand.
-pub(crate) fn classify(toks: &[Token], ast: &Ast) -> Vec<(Span, TokenType)> {
+/// rides it lazily; no consumer calls it by hand. The name texts are
+/// span reads on the pipeline's own src — the interner is never read
+/// backwards (the one-way interner law).
+pub(crate) fn classify(doc: &Doc) -> Vec<(Span, TokenType)> {
     let mut out: Vec<(Span, TokenType)> = Vec::new();
-    for t in toks {
+    for t in doc.tokens_in(doc.span()) {
         classify_token(t, &mut out);
     }
-    classify_ast(ast, &mut out);
+    classify_ast(doc, &mut out);
     finalize(out)
 }

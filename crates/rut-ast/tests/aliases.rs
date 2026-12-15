@@ -12,27 +12,27 @@ use rut_ast::{AstPrinter, ItemRef, MethodRef, TyRef, Vis};
 fn alias_parses_transparent_shape() {
     let src = "type Meters = i64;\n";
     let (doc, diags) = parse(src);
-    let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
     let items = ast.root().items(ast);
     let ItemRef::Alias(h) = items[0] else {
         panic!("expected an alias");
     };
     let d = h.get(ast);
     assert_eq!(d.vis(), Vis::Self_);
-    assert_eq!(ast.name(d.name.ident), "Meters");
+    assert_eq!(doc.text(d.name.span), "Meters");
     let TyRef::Path(t) = d.target else {
         panic!("expected a path target");
     };
-    assert_eq!(ast.name(t.get(ast).segs[0].name.ident), "i64");
+    assert_eq!(doc.text(t.get(ast).segs[0].name.span), "i64");
 }
 
 #[test]
 fn union_alias_parses_ty_union() {
     let src = "type Num = i32 | str;\n";
     let (doc, diags) = parse(src);
-    let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
     let items = ast.root().items(ast);
     let ItemRef::Alias(h) = items[0] else {
         panic!("expected an alias");
@@ -45,7 +45,7 @@ fn union_alias_parses_ty_union() {
     let names: Vec<&str> = elems
         .iter()
         .map(|&e| match e {
-            TyRef::Path(ph) => ast.name(ph.get(ast).segs[0].name.ident),
+            TyRef::Path(ph) => doc.text(ph.get(ast).segs[0].name.span),
             _ => panic!("expected path members"),
         })
         .collect();
@@ -60,8 +60,8 @@ type Box = Vec;
 type Row = [?i32];
 ";
     let (doc, diags) = parse(src);
-    let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
     let items = ast.root().items(ast);
     assert_eq!(items.len(), 2);
     for it in items {
@@ -74,19 +74,19 @@ fn inline_requires_on_fn_parses() {
     // one bound, single member
     let src = "interface Show { fn show(self) -> str; }\nfn tagged<T requires Show>(x: T) -> str { return \"\"; }\n";
     let (doc, diags) = parse(src);
-    let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
     let items = ast.root().items(ast);
     let ItemRef::Fn(fh) = items[1] else {
         panic!("expected a fn");
     };
     let f = fh.get(ast);
     assert_eq!(f.bounds.len(), 1);
-    assert_eq!(ast.name(f.bounds[0].0), "T");
+    assert_eq!(doc.text(f.bounds[0].0.span), "T");
     let TyRef::Path(t) = f.bounds[0].1 else {
         panic!("expected a path bound");
     };
-    assert_eq!(ast.name(t.get(ast).segs[0].name.ident), "Show");
+    assert_eq!(doc.text(t.get(ast).segs[0].name.span), "Show");
 }
 
 #[test]
@@ -94,8 +94,8 @@ fn inline_union_bound_and_multiple_params_parse() {
     // a union bound spanning two members, plus an unbounded generic
     let src = "fn f<A, T requires i32 | str, B>(x: T) -> i32 { return 0; }\n";
     let (doc, diags) = parse(src);
-    let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
     let items = ast.root().items(ast);
     let ItemRef::Fn(fh) = items[0] else {
         panic!("expected a fn");
@@ -123,8 +123,8 @@ struct Widget {
 }
 ";
     let (doc, diags) = parse(src);
-    let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
     let items = ast.root().items(ast);
     let ItemRef::Struct(ch) = items[1] else {
         panic!("expected a struct");
@@ -134,7 +134,7 @@ struct Widget {
     };
     let md = mh.get(ast);
     assert_eq!(md.bounds.len(), 1);
-    assert_eq!(ast.name(md.bounds[0].0), "T");
+    assert_eq!(doc.text(md.bounds[0].0.span), "T");
 }
 
 #[test]
@@ -197,8 +197,8 @@ struct Box<K requires D, V> {
 }
 ";
     let (doc, diags) = parse(src);
-    let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
     let items = ast.root().items(ast);
     let ItemRef::Struct(ch) = items[1] else {
         panic!("expected a struct");
@@ -206,11 +206,11 @@ struct Box<K requires D, V> {
     let c = ch.get(ast);
     assert_eq!(c.generics.len(), 2, "K, V both collected: {:?}", c.generics);
     assert_eq!(c.requires.len(), 1);
-    assert_eq!(ast.name(c.requires[0].0), "K");
+    assert_eq!(doc.text(c.requires[0].0.span), "K");
     let TyRef::Path(t) = c.requires[0].1 else {
         panic!("expected a path bound");
     };
-    assert_eq!(ast.name(t.get(ast).segs[0].name.ident), "D");
+    assert_eq!(doc.text(t.get(ast).segs[0].name.span), "D");
 }
 
 #[test]
@@ -219,8 +219,8 @@ fn struct_union_bound_and_unbounded_params_parse() {
     // list continues through the absorbed bounds like the fn grammar
     let src = "struct C<A, T requires i32 | str, B> { v: T; }\n";
     let (doc, diags) = parse(src);
-    let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
     let items = ast.root().items(ast);
     let ItemRef::Struct(ch) = items[0] else {
         panic!("expected a struct");
@@ -243,9 +243,8 @@ fn struct_union_bound_and_unbounded_params_parse() {
 fn dumper_renders_struct_requires() {
     let src = "interface D { fn d(self) -> u64; }\nstruct Box<K requires D, V> { k: K; v: V; }\n";
     let (doc, diags) = parse(src);
-    let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
-    let text = AstPrinter::text_of(ast, src);
+    let text = AstPrinter::text_of(&doc);
     assert!(text.contains("Struct"), "struct node in the dump: {text}");
     assert!(
         text.contains("bounds:"),
@@ -257,16 +256,15 @@ fn dumper_renders_struct_requires() {
 fn dumper_renders_alias_bounds_and_union() {
     let src = "pub type Meters = i64;\ntype Num = i32 | str;\nfn f<T requires i32 | str>(x: T) -> i32 { return 0; }\n";
     let (doc, diags) = parse(src);
-    let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
-    let text = AstPrinter::text_of(ast, src);
+    let text = AstPrinter::text_of(&doc);
     assert!(
         text.contains("Alias Meters"),
         "alias node in the dump: {text}"
     );
     assert!(text.contains("TyUnion"), "union node in the dump: {text}");
     assert!(text.contains("bounds:"), "bounds field in the dump: {text}");
-    let json = AstPrinter::json_of(ast);
+    let json = AstPrinter::json_of(&doc);
     assert!(json.contains("\"Alias\""), "alias kind on the wire: {json}");
 }
 
@@ -278,8 +276,8 @@ pub(super) type C = i64;
 pub(pkg) type P = i64;
 ";
     let (doc, diags) = parse(src);
-    let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
     let items = ast.root().items(ast);
     let expect = |i: usize| match items[i] {
         ItemRef::Alias(h) => h.get(ast).vis(),

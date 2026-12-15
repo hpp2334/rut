@@ -169,14 +169,13 @@ pub(crate) fn resolve_hosts(
     let mut host_slots: Vec<HostSlot> = Vec::with_capacity(prog.funcs.len());
     let mut host_keep: Vec<Box<dyn Any>> = Vec::new();
     for fc in prog.funcs.iter() {
-        match fc.host_id {
-            Some(hid) => {
-                let name = prog.interner.name(hid);
-                let b = registry.take_binding(name).ok_or_else(|| {
+        match &fc.host {
+            Some(key) => {
+                let b = registry.take_binding(key).ok_or_else(|| {
                     Trap::new(
                         TrapKind::Invalid,
                         format!(
-                            "host fn `{name}` is declared by the program but never bound — \
+                            "host fn `{key}` is declared by the program but never bound — \
                              register the body in the HostRegistry before Vm::new"
                         ),
                     )

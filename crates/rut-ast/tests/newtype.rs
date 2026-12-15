@@ -116,7 +116,7 @@ fn next_item_survives_the_fence() {
         panic!("the following fn survives, got {:?}", items[1]);
     };
     let f = fh.get(ast);
-    assert_eq!(ast.name(f.name.ident), "after");
+    assert_eq!(doc.text(f.name.span), "after");
     assert!(f.body.is_some(), "the survivor keeps its body");
 }
 

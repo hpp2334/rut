@@ -1,14 +1,9 @@
-//! The spelling law's structural half: two map rows spelling the same
-//! `map<K, V>` are one type (`spells_same`), a different value leaf is
-//! not; the carried spelling lane re-mints a map through the ONE
-//! constructor (`type_from_text`), and `map_key_ok` names the admitted
-//! key set.
-
 use rut_compiler::check::Ctx;
 use rut_ir::types::{
     RutType, TyKind, TypeId, TY_BOOL, TY_BYTES, TY_ERR, TY_F64, TY_I32, TY_I64, TY_NIL, TY_STR,
     TY_U64,
 };
+use rut_ir::Interner;
 
 /// Append a row to the test ctx's OWN block and spell its id — the
 /// block law's push (the unit's rows always land in a block).
@@ -22,13 +17,16 @@ fn push_own(ctx: &mut Ctx, row: RutType) -> TypeId {
 /// different value leaf is not.
 #[test]
 fn spells_same_compares_map_key_and_val() {
-    let doc = rut_ast::parser::parse_with_recover(String::new());
-    let mut ctx = Ctx::new(doc.ast());
-    let name = ctx.interner.intern("map<i32, i32>");
+    let doc = rut_ast::parser::parse_with_recover(String::new(), &mut Interner::new());
+    let text = doc.text(doc.span());
+    let mut names = Interner::new();
+    let mut ctx = Ctx::new(doc.ast(), text, &mut names);
+    let name = ctx.mint("map<i32, i32>");
     let a = push_own(
         &mut ctx,
         RutType {
-            name,
+            name: name.clone(),
+            inst: None,
             kind: TyKind::Map {
                 key: TY_I32,
                 val: TY_I32,
@@ -38,18 +36,21 @@ fn spells_same_compares_map_key_and_val() {
     let b = push_own(
         &mut ctx,
         RutType {
-            name,
+            name: name.clone(),
+            inst: None,
             kind: TyKind::Map {
                 key: TY_I32,
                 val: TY_I32,
             },
         },
     );
-    let other = ctx.interner.intern("map<i32, i64>");
+    let other = ctx.intern("map<i32, i64>");
+    let other_label = rut_ir::Name::new(other, "map<i32, i64>");
     let c = push_own(
         &mut ctx,
         RutType {
-            name: other,
+            name: other_label,
+            inst: None,
             kind: TyKind::Map {
                 key: TY_I32,
                 val: TY_I64,
@@ -62,6 +63,7 @@ fn spells_same_compares_map_key_and_val() {
         &mut ctx,
         RutType {
             name,
+            inst: None,
             kind: TyKind::Map {
                 key: TY_I32,
                 val: TY_I64,
@@ -83,31 +85,25 @@ fn spells_same_compares_map_key_and_val() {
     );
 }
 
-/// The carried spelling lane re-mints a map through the one
-/// constructor: `type_from_text("map<str, i32>")` is the same row a
-/// source annotation would mint, and `map_key_ok` names the admitted
-/// key set.
+/// The map constructor is structural: equal shapes intern to one row.
 #[test]
-fn type_from_text_round_trips_a_map() {
-    let doc = rut_ast::parser::parse_with_recover(String::new());
-    let mut ctx = Ctx::new(doc.ast());
-    let spelled = ctx
-        .type_from_text("map<str, i32>")
-        .expect("the carried spelling re-mints");
-    match ctx.types.kind(spelled) {
+fn map_constructor_interns_one_structural_row() {
+    let doc = rut_ast::parser::parse_with_recover(String::new(), &mut Interner::new());
+    let text = doc.text(doc.span());
+    let mut names = Interner::new();
+    let mut ctx = Ctx::new(doc.ast(), text, &mut names);
+    let built = ctx.mk_map(TY_STR, TY_I32);
+    let annotated = ctx.mk_map(TY_STR, TY_I32);
+    assert_eq!(built, annotated, "one shape, one structural row");
+    match ctx.types.kind(built) {
         TyKind::Map { key, val } => {
             assert_eq!(*key, TY_STR);
             assert_eq!(*val, TY_I32);
         }
         other => panic!("expected a map row, got {other:?}"),
     }
-    let annotated = ctx.mk_map(TY_STR, TY_I32);
-    assert_eq!(spelled, annotated, "one spelling, one structural row");
-
-    // a nested optional value round-trips too
-    let nested = ctx
-        .type_from_text("map<bytes, ?i32>")
-        .expect("nested value spelling resolves");
+    let opt = ctx.mk_opt(TY_I32);
+    let nested = ctx.mk_map(TY_BYTES, opt);
     match ctx.types.kind(nested) {
         TyKind::Map { key, val } => {
             assert_eq!(*key, TY_BYTES);

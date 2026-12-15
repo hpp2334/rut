@@ -31,7 +31,7 @@ so they are fuzzable and reusable in an LSP or formatter with no VM present.
 ## The lexer
 
 - One flat `Tok` enum for literals, punctuation, and operators. Keywords are
-  ordinary `Ident`s; the parser matches them by interner name — one table
+  ordinary `Ident`s; the parser matches them by TOKEN text — one table
   (`rut_ast::parser::RESERVED_KW`) is the whole keyword set, shared with the
   LSP classifier. There is NO reserved-word ban: a word the grammar does not
   claim stays an identifier (`private`, `void`, `switch` —
@@ -192,13 +192,20 @@ and [Modules and visibility](modules-and-visibility.md).
 ## The AST
 
 Nodes are plain records in one arena; children are `NodeId`s into it.
-Spans sit on every node; there are no `String` keys — names are `IdentId`s
-into an interner that lives in `rut-ir`, shared by the AST, the type
-table, and the `Program`. The interner pre-interns a fixed
+Spans sit on every node; a tree name is `Name { ident, span }` — the
+id compares, the span's own slice in the owning `Doc` renders
+(`Doc::text(name.span)`). The AST keeps no interner: a parse interns
+its names into the SESSION's table (the compile unit's, the formatter
+run's, the LSP world's — passed by `&mut`), and one session shares one
+table so ids compare across its units. The table is one-way: text enters
+by `intern`, ids answer `lookup`, and no code reads a name's spelling
+back out of an id. A row that speaks carries `rut_ir::Name { id, text }`
+— the id compares, the text was rendered once, at mint, from a source
+span or from the row's own structure. The table pre-interns a fixed
 well-known table (`rut_ir::sym`: `self`, `Self`, `nil`, `main`,
-`iterate`, the primitive members, the primitives, …), so ids below
-`well_known_len` mean the same name in every interner instance and special
-names compare as `IdentId` equality, never by text.
+`iterate`, the primitive members, the primitives, …), so the well-known
+ids are stable in every session and special names compare as `IdentId`
+equality, never by text.
 
 ```rust
 struct Ast { nodes: Vec<Node>, root: NodeId }

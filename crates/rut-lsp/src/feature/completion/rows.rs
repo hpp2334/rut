@@ -95,7 +95,7 @@ impl CompletionRow for Row<'_> {
             Row::Fn(f) => f.name(),
             Row::Member(m) => m.name(),
             Row::Const(l) => l.name(),
-            Row::Bind(r) => r.doc.doc.ast().name(r.b.name),
+            Row::Bind(r) => r.doc.doc.text(r.b.name.span),
             Row::Kw(k) => k,
         }
     }

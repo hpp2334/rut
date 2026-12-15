@@ -26,16 +26,35 @@ impl<'a> FnView<'a> {
     }
 
     pub(crate) fn name(&self) -> &'a str {
-        let ast = self.ast();
+        let doc = &self.file.doc;
+        let ast = doc.ast();
         macro_rules! nm {
             ($t:ty) => {
                 if let Some(d) = self.h.downcast::<$t>() {
-                    return ast.name(d.get(ast).name.ident);
+                    return doc.text(d.get(ast).name.span);
                 }
             };
         }
         nm!(FnNode);
         nm!(MethodDeclNode);
+        unreachable!("a fn view addresses a fn node")
+    }
+
+    /// the name's interner id — the door the id compares ride (the
+    /// one-way interner law: text is the span read above). The world's
+    /// one table gives every file's spelling the same id, so this
+    /// answers the cross-file compares.
+    pub(crate) fn ident(&self) -> rut_ast::IdentId {
+        let ast = self.ast();
+        macro_rules! id {
+            ($t:ty) => {
+                if let Some(d) = self.h.downcast::<$t>() {
+                    return d.get(ast).name.ident;
+                }
+            };
+        }
+        id!(FnNode);
+        id!(MethodDeclNode);
         unreachable!("a fn view addresses a fn node")
     }
 
@@ -66,18 +85,20 @@ impl<'a> FnView<'a> {
     /// rendered it verbatim in hovers, and the Future family types
     /// through it).
     pub(crate) fn ret(&self) -> Option<Ty> {
-        let ast = self.ast();
+        let doc = &self.file.doc;
+        let ast = doc.ast();
         if let Some(d) = self.h.downcast::<MethodDeclNode>() {
             let d = d.get(ast);
             if matches!(&d.ret, Some(r) if r.is_self()) {
-                return self.owner().map(|o| Ty::named(&o));
+                let o = self.owner_ident()?;
+                return Some(Ty::named(o, self.owner()?));
             }
-            return d.ret.map(|r| Ty::of(ast, r));
+            return d.ret.map(|r| Ty::of(self.file, r));
         }
         macro_rules! wr {
             ($t:ty) => {
                 if let Some(d) = self.h.downcast::<$t>() {
-                    return d.get(ast).ret.map(|r| Ty::of(ast, r));
+                    return d.get(ast).ret.map(|r| Ty::of(self.file, r));
                 }
             };
         }
@@ -113,18 +134,16 @@ impl<'a> FnView<'a> {
     }
 
     /// the declared generic parameters, in order (`T`, `U` in
-    /// `fn f<T, U>(..)`) — the call-site substitution's variable list
-    pub(crate) fn generics(&self) -> Vec<String> {
+    /// `fn f<T, U>(..)`) — the call-site substitution's variable list,
+    /// as the tree's own ids (the ids compare; the world's one table
+    /// makes a parameter's id global, so a written `T` at a call site
+    /// binds the declared one).
+    pub(crate) fn generics(&self) -> Vec<rut_ast::IdentId> {
         let ast = self.ast();
         macro_rules! gs {
             ($t:ty) => {
                 if let Some(d) = self.h.downcast::<$t>() {
-                    return d
-                        .get(ast)
-                        .generics
-                        .iter()
-                        .map(|&g| ast.name(g).to_string())
-                        .collect();
+                    return d.get(ast).generics.iter().map(|n| n.ident).collect();
                 }
             };
         }
@@ -164,7 +183,7 @@ impl<'a> FnView<'a> {
                         .params
                         .iter()
                         .map(|p| match p {
-                            ParamRef::Param(ph) => ph.get(ast).ty.map(|t| Ty::of(ast, t)),
+                            ParamRef::Param(ph) => ph.get(ast).ty.map(|t| Ty::of(self.file, t)),
                             _ => None, // `self` / `mut self` / a damaged slot
                         })
                         .collect();
@@ -178,11 +197,12 @@ impl<'a> FnView<'a> {
 
     /// declared parameter names in order, `self` excluded
     pub(crate) fn params(&self) -> Vec<String> {
-        let ast = self.ast();
+        let doc = &self.file.doc;
+        let ast = doc.ast();
         macro_rules! ps {
             ($t:ty) => {
                 if let Some(d) = self.h.downcast::<$t>() {
-                    return param_names(ast, &d.get(ast).params);
+                    return param_names(doc, &d.get(ast).params);
                 }
             };
         }
@@ -195,7 +215,8 @@ impl<'a> FnView<'a> {
     /// unbound member call (`T::m(recv, ..)`) prices its arguments
     /// positionally, so `self` is argument 1
     pub(crate) fn params_unbound(&self) -> Vec<String> {
-        let ast = self.ast();
+        let doc = &self.file.doc;
+        let ast = doc.ast();
         macro_rules! pu {
             ($t:ty) => {
                 if let Some(d) = self.h.downcast::<$t>() {
@@ -204,7 +225,7 @@ impl<'a> FnView<'a> {
                         .params
                         .iter()
                         .map(|p| match p {
-                            ParamRef::Param(ph) => ast.name(ph.get(ast).name.ident).to_string(),
+                            ParamRef::Param(ph) => doc.text(ph.get(ast).name.span).to_string(),
                             ParamRef::SelfParam(_) => "self".to_string(),
                             ParamRef::Error(_) => String::new(),
                         })
@@ -249,13 +270,26 @@ impl<'a> FnView<'a> {
     /// like the type's own surface), `None` for a free fn. DERIVED
     /// from the tree: the parent of a body method IS its type decl.
     pub(crate) fn owner(&self) -> Option<String> {
-        let ast = self.ast();
+        let doc = &self.file.doc;
+        let ast = doc.ast();
         self.h.downcast::<MethodDeclNode>()?;
         let parent = ast.parent(self.h)?;
         if let Some(d) = parent.downcast::<StructNode>() {
-            return Some(ast.name(d.get(ast).name.ident).to_string());
+            return Some(doc.text(d.get(ast).name.span).to_string());
         }
         None
+    }
+
+    /// the owner's interner id — the id compare rides this (the
+    /// owner-matched method sweep keys the owner against the type's
+    /// own name across files). `None` for a free fn, like
+    /// [`FnView::owner`].
+    pub(crate) fn owner_ident(&self) -> Option<rut_ast::IdentId> {
+        let ast = self.ast();
+        self.h.downcast::<MethodDeclNode>()?;
+        let parent = ast.parent(self.h)?;
+        let d = parent.downcast::<StructNode>()?;
+        Some(d.get(ast).name.ident)
     }
 
     pub(crate) fn span(&self) -> rut_ast::lexer::span::Span {

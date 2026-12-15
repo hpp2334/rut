@@ -10,6 +10,7 @@ mod common;
 
 use common::span_free;
 use rut_ast::parser::parse_with_recover;
+use rut_ast::Interner;
 use rut_ast::ItemRef;
 
 fn corpus() -> Vec<std::path::PathBuf> {
@@ -50,7 +51,7 @@ fn corpus_formats_reparse_clean_and_are_idempotent() {
     for f in &files {
         let src = std::fs::read_to_string(f).unwrap();
         // the parser's own gate first — the formatter's input law
-        let base = parse_with_recover(src.clone());
+        let base = parse_with_recover(src.clone(), &mut Interner::new());
         if !base.ast().is_clean() {
             failures.push(format!(
                 "{}: does not parse at base ({} diags)",
@@ -70,7 +71,7 @@ fn corpus_formats_reparse_clean_and_are_idempotent() {
                 continue;
             }
         };
-        let reparsed = parse_with_recover(out.clone());
+        let reparsed = parse_with_recover(out.clone(), &mut Interner::new());
         if !reparsed.ast().is_clean() {
             failures.push(format!(
                 "{}: FORMATTED text does not reparse: {}",
@@ -116,13 +117,13 @@ fn corpus_dump_trees_match_through_format() {
     let mut failures = Vec::new();
     for f in &files {
         let src = std::fs::read_to_string(f).unwrap();
-        let p1 = parse_with_recover(src.clone());
-        let want = span_free(&rut_ast::AstPrinter::text_of(p1.ast(), p1.text(p1.span())));
+        let p1 = parse_with_recover(src.clone(), &mut Interner::new());
+        let want = span_free(&rut_ast::AstPrinter::text_of(&p1));
         let Ok(out) = rut_fmt::format(&src, &rut_fmt::Style::default()) else {
             continue; // covered by the other test's message
         };
-        let p2 = parse_with_recover(out.clone());
-        let got = span_free(&rut_ast::AstPrinter::text_of(p2.ast(), p2.text(p2.span())));
+        let p2 = parse_with_recover(out.clone(), &mut Interner::new());
+        let got = span_free(&rut_ast::AstPrinter::text_of(&p2));
         if got != want {
             // find the first differing line for a readable failure
             let w: Vec<&str> = want.lines().collect();
@@ -168,7 +169,7 @@ struct Circle {
     pub fn area(self) -> f64 { return self.r * 3.0; }
 }
 ";
-    let p = parse_with_recover(src.to_string());
+    let p = parse_with_recover(src.to_string(), &mut Interner::new());
     assert!(
         p.ast().is_clean(),
         "the fixture must parse clean: {:?}",
@@ -185,7 +186,7 @@ struct Circle {
         "the body method prints in the type body: {out}"
     );
     assert!(!out.contains("impl "), "no impl spelling anywhere: {out}");
-    let q = parse_with_recover(out.clone());
+    let q = parse_with_recover(out.clone(), &mut Interner::new());
     assert!(
         q.ast().is_clean(),
         "the formatted text must reparse clean: {:?}",
@@ -264,14 +265,14 @@ fn use_leaves_round_trip_and_a_star_is_refused() {
         "there is no `*` in a `use` — a `use` names its leaves (`use pkg::{ A, B }`)"
     );
     let p = |src: &str| {
-        let parsed = parse_with_recover(src.to_string());
+        let parsed = parse_with_recover(src.to_string(), &mut Interner::new());
         assert!(
             parsed.ast().is_clean(),
             "the fixture must parse clean: {:?}",
             parsed.ast().errors()
         );
         let out = rut_fmt::format(src, &rut_fmt::Style::default()).expect("fmt accepts it");
-        let q = parse_with_recover(out.clone());
+        let q = parse_with_recover(out.clone(), &mut Interner::new());
         assert!(
             q.ast().is_clean(),
             "the formatted text must reparse clean: {:?}",
@@ -296,14 +297,14 @@ fn use_leaves_round_trip_and_a_star_is_refused() {
     // that reparses to the same leaf-less tree (the round-trip is the
     // assertion — not the spacing)
     let out = p("use pkg::a::{ };\n");
-    let q = parse_with_recover(out.clone());
+    let q = parse_with_recover(out.clone(), &mut Interner::new());
     let ast = q.ast();
     let items = ast.root().items(ast);
     let Some(ItemRef::Use(h)) = items.iter().find(|i| matches!(i, ItemRef::Use(_))) else {
         panic!("the printed text reparses to a use: {out:?} / {items:?}")
     };
     let u = h.get(ast);
-    let segs: Vec<&str> = u.path.iter().map(|s| ast.name(s.ident)).collect();
+    let segs: Vec<&str> = u.path.iter().map(|s| q.text(s.span)).collect();
     assert_eq!(segs, vec!["pkg", "a"], "the path survives the round trip");
     assert!(u.names.is_empty(), "no leaf reappears: {out:?}");
 }
@@ -318,7 +319,7 @@ pub use util::{ helper, Widget };
 pub(pkg) use util::{ scoped };
 use util::{ hidden };
 ";
-    let p = parse_with_recover(src.to_string());
+    let p = parse_with_recover(src.to_string(), &mut Interner::new());
     assert!(
         p.ast().is_clean(),
         "the fixture must parse clean: {:?}",
@@ -338,7 +339,7 @@ use util::{ hidden };
         .find(|l| l.starts_with("use "))
         .unwrap_or_else(|| panic!("the private use prints bare: {out}"));
     assert_eq!(bare, "use util::{ hidden };", "{out}");
-    let q = parse_with_recover(out.clone());
+    let q = parse_with_recover(out.clone(), &mut Interner::new());
     assert!(
         q.ast().is_clean(),
         "the formatted text must reparse clean: {:?}",

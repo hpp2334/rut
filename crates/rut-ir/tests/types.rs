@@ -1,5 +1,4 @@
-use rut_ir::sym::{self, Interner};
-use rut_ir::types::*;
+use rut_ir::{sym::Interner, types::*, Name};
 
 /// The poison row's boot facts: the id, the kind, the name, and the
 /// boot-block position (APPENDED LAST — every earlier boot id
@@ -14,9 +13,9 @@ fn boot_table_carries_the_err_row_last() {
         "the Err row is the boot block's last"
     );
     assert_eq!(t.kind(TY_ERR), &TyKind::Err);
-    // the row's name resolves through the pub text door to the
-    // well-known "<err>" row (the alias const is crate-internal now)
-    assert_eq!(sym::text(t.type_at(TY_ERR).name), Some("<err>"));
+    // the row's id IS the well-known ERR row, and its label speaks
+    assert_eq!(t.type_at(TY_ERR).name.id, rut_ir::sym::ERR);
+    assert_eq!(t.type_at(TY_ERR).name.text.as_ref(), "<err>");
     // the row appended last: the id right below is `?opaque`
     assert_eq!(t.kind(TY_OPT_OPAQUE), &TyKind::Opt { elem: TY_OPAQUE });
     // boot is block 0, mounted under the boot scope
@@ -30,7 +29,6 @@ fn boot_table_carries_the_err_row_last() {
 #[test]
 fn type_name_renders_the_err_row() {
     let p = rut_ir::program::Program {
-        interner: Interner::new(),
         types: TypeTable::boot(),
         ..rut_ir::program::Program::default()
     };
@@ -42,10 +40,9 @@ fn type_name_renders_the_err_row() {
 #[test]
 fn doors_answer_the_err_row() {
     let t = TypeTable::boot();
-    let i = Interner::new();
     assert!(!t.is_ref(TY_ERR), "the poison type is not a cell");
     assert_eq!(t.repr_of(TY_ERR), Repr::Any);
-    assert!(!t.crosses_boundary(&i, TY_ERR));
+    assert!(!t.crosses_boundary(TY_ERR));
     assert_eq!(t.elem_of(TY_ERR), ElemRepr::Plain(Repr::Any));
 }
 
@@ -67,11 +64,13 @@ fn elem_of_is_the_array_side_twin_of_repr_of() {
     let mut names = Interner::new();
     let mut types = TypeTable::new_module(1);
     let opt_i64 = types.intern(RutType {
-        name: names.intern("?i64"),
+        name: Name::new(names.intern("?i64"), "?i64"),
+        inst: None,
         kind: TyKind::Opt { elem: TY_I64 },
     });
     let opt_opt_i64 = types.intern(RutType {
-        name: names.intern("??i64"),
+        name: Name::new(names.intern("??i64"), "??i64"),
+        inst: None,
         kind: TyKind::Opt { elem: opt_i64 },
     });
     assert_eq!(types.elem_of(opt_i64), ElemRepr::OptValue(PrimTy::I64));
@@ -103,7 +102,8 @@ fn the_reprs_spell_names() {
 fn use_block_registers_one_block_per_scope() {
     fn row(names: &mut Interner, n: &str) -> RutType {
         RutType {
-            name: names.intern(n),
+            name: Name::new(names.intern(n), n),
+            inst: None,
             kind: TyKind::Opt { elem: TY_U64 },
         }
     }
@@ -157,7 +157,8 @@ fn use_block_registers_one_block_per_scope() {
 fn intern_skips_seed_blocks() {
     fn row(names: &mut Interner, n: &str) -> RutType {
         RutType {
-            name: names.intern(n),
+            name: Name::new(names.intern(n), n),
+            inst: None,
             kind: TyKind::Opt { elem: TY_U64 },
         }
     }
@@ -172,11 +173,11 @@ fn intern_skips_seed_blocks() {
     assert!(seed.seed, "staged rows mount as seeds");
     // the seed rows resolve through this table
     assert_eq!(
-        t.type_at(TypeId::pack(5, 0)).name,
+        t.type_at(TypeId::pack(5, 0)).name.id,
         names.lookup("req_a").unwrap()
     );
     assert_eq!(
-        t.type_at(TypeId::pack(5, 1)).name,
+        t.type_at(TypeId::pack(5, 1)).name.id,
         names.lookup("req_b").unwrap()
     );
     // an equal row does NOT dedup onto the seed — it mints into the own block

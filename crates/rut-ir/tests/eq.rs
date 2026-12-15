@@ -1,9 +1,11 @@
 use rut_ir::sym::Interner;
 use rut_ir::types::*;
+use rut_ir::Name;
 
 fn row(names: &mut Interner, text: &str, kind: TyKind) -> RutType {
     RutType {
-        name: names.intern(text),
+        name: Name::new(names.intern(text), text),
+        inst: None,
         kind,
     }
 }
@@ -35,7 +37,7 @@ fn every_cell_kind_is_by_reference() {
             val: TY_I64,
         },
     ));
-    let green = names.intern("Green");
+    let green = Name::new(names.intern("Green"), "Green");
     let en = t.intern(row(
         &mut names,
         "Light",

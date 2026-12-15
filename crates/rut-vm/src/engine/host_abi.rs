@@ -39,7 +39,7 @@ impl HostSlot {
         }
     }
 
-    /// filler for non-host funcs — never dispatched (the `host_id`
+    /// filler for non-host funcs — never dispatched (the `host`
     /// discriminant in the `FuncCode` routes, as in `hotpath(2)`)
     fn never(_vm: &mut Vm, _slots: &[Slot], _ctx: Ctx) -> Slot {
         debug_assert!(false, "non-host funcs never dispatch through the host lane");

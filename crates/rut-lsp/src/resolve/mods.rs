@@ -86,14 +86,14 @@ pub(crate) fn use_module_leaf(
     w: &World,
     pkg: &str,
     walked: &str,
-    name: &str,
+    id: rut_ast::IdentId,
 ) -> Option<(FileId, String)> {
     let parent = find_mod(w, Some(pkg), walked)?;
     let edge = w
         .file(parent)
         .mods()
         .into_iter()
-        .find(|m| m.name() == name && m.vis() == Vis::Pub)?;
+        .find(|m| m.ident() == id && m.vis() == Vis::Pub)?;
     let path = child_path(walked, edge.name());
     find_mod(w, Some(pkg), &path).map(|f| (f, path))
 }
@@ -233,6 +233,35 @@ pub(crate) fn position_head(w: &World, file: FileId, head: &str) -> Option<Strin
     let from = doc.stamp.mod_path.clone()?;
     let pkg = doc.stamp.module.as_deref();
     rut_compiler::check::mod_head(&mod_tree(w, pkg, file), pkg.unwrap_or(""), &from, head)
+}
+
+/// The own-package head resolution for a head held as the tree's id —
+/// the id SELECTS the spelling (the doc's own `mod` edge rendering it,
+/// an ancestor file's edge, or the stamped package name looked up
+/// forward — text in, id out) and [`position_head`]'s one walk takes
+/// the text. `None` = no own-family edge or stamp carries the id.
+pub(crate) fn position_head_id(w: &World, file: FileId, head: rut_ast::IdentId) -> Option<String> {
+    let doc = w.file(file);
+    let mut cur_mod = doc.stamp.mod_path.clone()?;
+    // the doc's own edges first (its buffer is the truth), then each
+    // ancestor level's file
+    let mut mods = doc.mods();
+    loop {
+        if let Some(m) = mods.iter().find(|m| m.ident() == head) {
+            return position_head(w, file, m.name());
+        }
+        let parent = rut_compiler::check::parent_of(&cur_mod).to_string();
+        if parent == cur_mod {
+            break;
+        }
+        cur_mod = parent;
+        mods = w
+            .file(find_mod(w, doc.stamp.module.as_deref(), &cur_mod)?)
+            .mods();
+    }
+    let pkg = doc.stamp.module.as_deref()?;
+    let spelled = (w.names.lookup(pkg) == Some(head)).then(|| pkg.to_string())?;
+    position_head(w, file, &spelled)
 }
 
 /// The intra-package interior walk — each further segment must be a

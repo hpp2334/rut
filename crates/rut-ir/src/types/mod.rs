@@ -14,6 +14,6 @@ pub use boot::{
     TY_OPAQUE, TY_OPT_BYTES, TY_OPT_OPAQUE, TY_OPT_STR, TY_STR, TY_U16, TY_U32, TY_U64, TY_U8,
 };
 pub use eq::{EqLaw, OptLaw};
-pub use kind::{FieldInfo, FieldVis, RutType, TyKind};
+pub use kind::{FieldInfo, FieldVis, Inst, RutType, TyKind};
 pub use prim::{ElemRepr, PrimTy, Repr, TypeId};
 pub use table::{Block, TypeTable, BOOT_LEN};

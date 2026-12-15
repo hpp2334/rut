@@ -1,11 +1,10 @@
 # Reflection — builtin::reflect
 
 `builtin::reflect` is a read-only view of the linked program's own
-tables: the type table (shape, fields, visibility dials), the
-interner's names, the heap's cells, the declaration-filled interface
-rows. There is no second metadata table and nothing registers at
-runtime — every door reads what the compiler and linker already
-produced. It is the machinery json's walker is built from: encode
+tables: the type table (shape, fields, visibility dials, labels), the
+heap's cells, the declaration-filled interface rows. There is no second
+metadata table and nothing registers at runtime — every door reads what
+the compiler and linker already produced. It is the machinery json's walker is built from: encode
 walks a value's `pub` fields, decode builds one back (see
 [core and the swappable packages](stdlib.md)).
 

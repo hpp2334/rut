@@ -80,12 +80,14 @@ pub struct SelfTyNode {
 }
 
 /// fn type: `fn(Store, P) -> R` — params are bare types; an omitted
-/// return was already `nil`-synthesized at the parse
+/// return is STRUCTURE (`ret: None` — the implicit nil is not a name;
+/// the printer and the formatter render the same `nil` bytes it always
+/// did)
 #[derive(Clone, Debug)]
 pub struct TyFnNode {
     pub span: Span,
     pub params: Vec<TyRef>,
-    pub ret: TyRef,
+    pub ret: Option<TyRef>,
 }
 
 /// `?T` — the nullable, prefix-only

@@ -14,6 +14,7 @@ use crate::actor::wire;
 use crate::env;
 use crate::feature::inlay::InlayRow;
 use crate::world::{File, FileId, Lane, World};
+use rut_ir::Interner;
 
 pub(crate) struct Session {
     /// ONE world — every file the session knows (the prelude boots
@@ -74,8 +75,12 @@ impl Session {
     /// `spawn_native` the native harness) hand a fresh one to
     /// [`event_loop::run`].
     pub(crate) fn boot() -> Session {
+        // the prelude parses on the table the world then owns — one
+        // session, one interner (the one-way interner law, R3)
+        let mut names = Interner::new();
+        let prelude = crate::load::prelude::index(&mut names);
         Session {
-            world: World::new(crate::load::prelude::index()),
+            world: World::new(prelude, names),
             lock_pins: BTreeMap::new(),
             direct_deps: HashSet::new(),
             hints_shown: HashSet::new(),
@@ -107,12 +112,16 @@ impl Session {
     pub(crate) fn sync(&mut self, uri: &str, src: &str) -> FileId {
         let id = match self.world.open(uri).or_else(|| self.world.get(uri)) {
             Some(id) => id,
-            None => return self.world.mount(File::open_scratch(uri, src.to_string())),
+            // the scratch's parse interns into the world's own table —
+            // sequential borrows (the file never holds the table)
+            None => {
+                let f = File::open_scratch(&mut self.world.names, uri, src.to_string());
+                return self.world.mount(f);
+            }
         };
-        let f = self.world.file_mut(id);
-        f.open = true;
-        f.doc.sync(src);
-        f.decls = crate::world::decls_of(&f.doc);
+        // the edit interns into the SAME table its document was parsed
+        // with — the world's (the sync door's own field-level borrows)
+        self.world.sync_file(id, src);
         id
     }
 
@@ -211,7 +220,7 @@ impl Session {
     /// out — the walk's next hop).
     fn mount_mod_file(&mut self, stamp: crate::world::Stamp, src: String) -> Vec<wire::ModDecl> {
         self.drop_shifted_inlays(&stamp.origin.clone());
-        let file = File::from_src(stamp, src);
+        let file = File::from_src(&mut self.world.names, stamp, src);
         let decls: Vec<wire::ModDecl> = file
             .mods()
             .iter()
@@ -237,6 +246,7 @@ impl Session {
     pub(crate) fn index_file(&mut self, uri: &str, src: String, pkg: Option<String>) {
         self.drop_shifted_inlays(uri);
         let file = File::from_src(
+            &mut self.world.names,
             crate::world::Stamp::workspace(uri, pkg.as_deref(), None),
             src,
         );

@@ -19,7 +19,7 @@ fn module_const_parses_to_its_own_item() {
         panic!("`const` is a module declaration");
     };
     let d = h.get(ast);
-    assert_eq!(ast.name(d.name.ident), "ANSWER");
+    assert_eq!(doc.text(d.name.span), "ANSWER");
     assert!(d.ty.is_some(), "the annotation rides the const");
     assert_eq!(d.vis(), Vis::Self_);
     assert_eq!(doc.text(d.span), "const ANSWER: i32 = 42;");

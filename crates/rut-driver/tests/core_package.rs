@@ -250,7 +250,7 @@ fn named(p: &rut_ir::program::Program, base: &str) -> Vec<String> {
         .iter()
         .flatten()
         .flat_map(|b| b.rows.iter())
-        .map(|t| p.interner.name(t.name).to_string())
+        .map(|t| t.name.text.to_string())
         .filter(|n| n == base || n.starts_with(&format!("{base}<")))
         .collect()
 }
@@ -279,21 +279,14 @@ fn the_four_engine_structs_carry_one_hidden_private_opaque_slot() {
         // table; exact name first, then the generic spelling `{base}<…>`
         let rows = || p.types.blocks.iter().flatten().flat_map(|b| b.rows.iter());
         let row = rows()
-            .find(|t| p.interner.name(t.name) == base)
-            .or_else(|| {
-                rows().find(|t| {
-                    p.interner
-                        .name(t.name)
-                        .to_string()
-                        .starts_with(&format!("{base}<"))
-                })
-            })
+            .find(|t| t.name.text.as_ref() == base)
+            .or_else(|| rows().find(|t| t.name.text.starts_with(&format!("{base}<"))))
             .unwrap_or_else(|| panic!("`{base}` compiled"));
         let TyKind::Struct { fields } = &row.kind else {
             panic!("`{base}` is a data row: {:?}", row.kind);
         };
         assert_eq!(fields.len(), 1, "`{base}` has exactly one synthesized slot");
-        assert_eq!(p.interner.name(fields[0].name).to_string(), "h");
+        assert_eq!(fields[0].name.text.as_ref(), "h");
         assert_eq!(fields[0].ty, TY_OPAQUE);
         assert_eq!(fields[0].vis, FieldVis::Private);
         assert!(!fields[0].is_const);
@@ -363,7 +356,7 @@ fn stacktrace_capture_is_the_one_capture_entry_and_lowers_to_the_engine_row() {
     let go = p
         .funcs
         .iter()
-        .find(|f| p.interner.name(f.name) == "go")
+        .find(|f| f.name.as_ref() == "go")
         .expect("go compiled");
     let called = go.code.iter().any(|op| {
         let Op::Call { func, .. } = op else {
@@ -371,8 +364,8 @@ fn stacktrace_capture_is_the_one_capture_entry_and_lowers_to_the_engine_row() {
         };
         p.funcs
             .get(*func as usize)
-            .and_then(|f| f.host_id)
-            .is_some_and(|id| p.interner.name(id) == "builtin::capture_stacktrace")
+            .and_then(|f| f.host.as_ref())
+            .is_some_and(|id| id.as_ref() == "builtin::capture_stacktrace")
     });
     assert!(called, "capture lowers to the engine row: {:?}", go.code);
     assert!(

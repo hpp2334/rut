@@ -17,7 +17,7 @@ impl<'a> Ctx<'a> {
     pub fn add_extern_fn(
         &mut self,
         site: &str,
-        name: IdentId,
+        name: rut_ir::Name,
         func: u32,
         params: Vec<TypeId>,
         ret: TypeId,
@@ -27,8 +27,9 @@ impl<'a> Ctx<'a> {
         is_intrinsic: bool,
     ) {
         self.extern_fns.insert(
-            (site.to_string(), name),
+            (site.to_string(), name.id),
             ExternFn {
+                name: name.clone(),
                 func,
                 params,
                 ret,
@@ -121,7 +122,7 @@ impl<'a> Ctx<'a> {
         &mut self,
         name: IdentId,
         owner: String,
-        params: Vec<IdentId>,
+        params: Vec<rut_ir::Name>,
         template: TypeId,
     ) {
         self.decl_owner.insert(name, owner.clone());
@@ -144,10 +145,10 @@ impl<'a> Ctx<'a> {
     /// descriptor joins THIS module's trait table (so slot numbering,
     /// widening and vtables treat it like a declared trait). The name
     /// resolves only when the module used it — the use-both gate's
-    /// enforcement point. Method names re-intern from the
-    /// exports' interner; parameter/ret ids pass through verbatim —
-    /// they are packed with the scopes the exports' type blocks were
-    /// registered under (`use_types`).
+    /// enforcement point. The rows mount with their ids — one session
+    /// interner interned every unit, nothing re-interns. Parameter/ret
+    /// ids pass through verbatim — they are packed with the scopes the
+    /// exports' type blocks were registered under (`use_types`).
     ///
     /// `name` is the consumer-side name (already looked up); `None`
     /// registers the descriptor without a name binding (an impl's trait
@@ -157,13 +158,12 @@ impl<'a> Ctx<'a> {
         &mut self,
         name: Option<IdentId>,
         desc: &rut_ir::program::ExportedIface,
-        exports_names: &Interner,
     ) -> u32 {
-        let tname = self.intern(exports_names.name(desc.name));
+        let tname = desc.name.clone();
         let mut methods = Vec::with_capacity(desc.methods.len());
         for m in &desc.methods {
             methods.push(rut_ir::program::IfaceMethod {
-                name: self.intern(exports_names.name(m.name)),
+                name: m.name.clone(),
                 params: m.params.clone(),
                 ret: m.ret,
                 is_async: m.is_async,
@@ -172,8 +172,12 @@ impl<'a> Ctx<'a> {
         let id = self.ifaces.len() as u32;
         self.ifaces.push(IfaceDesc {
             name: tname,
+            base: desc.base,
+            args: desc.args.clone(),
+            generics: desc.generics,
             methods,
         });
+        self.iface_inst.insert((desc.base, desc.args.clone()), id);
         if let Some(n) = name {
             self.extern_iface_decls.insert(
                 n,
@@ -199,10 +203,7 @@ impl<'a> Ctx<'a> {
     /// itself are already registered; a row whose base is not a used
     /// generic struct passes through.
     pub fn register_carried_insts(&mut self) {
-        // the carried table's rows, scope order then local order — the
-        // same enumeration the flat walk gave, spelled through the
-        // blocks (a row's id IS its `(scope, local)` pair now)
-        let names: Vec<(TypeId, String)> = self
+        let rows: Vec<(TypeId, RutType)> = self
             .types
             .blocks
             .iter()
@@ -211,65 +212,35 @@ impl<'a> Ctx<'a> {
                 let rows = b.as_ref().map(|b| b.rows.as_slice()).unwrap_or(&[]);
                 rows.iter()
                     .enumerate()
-                    .map(move |(l, row)| (TypeId::pack(s as rut_ir::ScopeId, l as u32), row.name))
+                    .map(move |(l, row)| {
+                        (TypeId::pack(s as rut_ir::ScopeId, l as u32), row.clone())
+                    })
                     .collect::<Vec<_>>()
             })
-            .map(|(ty, name)| (ty, self.interner.name(name).to_string()))
             .collect();
-        for (ty, text) in names {
+        for (ty, row) in rows {
             if self.inst_data.contains_key(&ty) {
                 continue;
             }
-            let Some((base_text, args_text)) = text.split_once('<') else {
+            let Some(inst) = row.inst.clone() else {
                 continue;
             };
-            let Some(args_text) = args_text.strip_suffix('>') else {
-                continue;
-            };
-            let (base, params, owner) = if let Some((n, g)) = self
-                .extern_generics
-                .iter()
-                .find(|(n, _)| self.name(**n) == base_text)
-            {
-                (*n, g.params.clone(), g.owner.clone())
-            } else if let Some((n, params)) = self
-                .extern_generic_impl_params
-                .iter()
-                .find(|(n, _)| self.name(**n) == base_text)
-            {
-                let owner = self.decl_owner.get(n).cloned().unwrap_or_default();
-                (*n, params.clone(), owner)
+            let base = self
+                .types
+                .try_type_at(inst.base)
+                .map(|b| b.name.id)
+                .unwrap_or(row.name.id);
+            let (param_len, owner) = if let Some(g) = self.extern_generics.get(&base) {
+                (g.params.len(), g.owner.clone())
+            } else if let Some(params) = self.extern_generic_impl_params.get(&base) {
+                (
+                    params.len(),
+                    self.decl_owner.get(&base).cloned().unwrap_or_default(),
+                )
             } else {
                 continue;
             };
-            let arg_texts = crate::check::collect::split_top_commas(args_text);
-            if arg_texts.len() != params.len() {
-                continue;
-            }
-            let mut args = Vec::with_capacity(arg_texts.len());
-            let mut ok = true;
-            for at in &arg_texts {
-                // a no-intern lookup: a miss must not grow the name
-                // table (the two compile lanes byte-compare programs)
-                let resolved = if let Some(bare) = at.strip_prefix('?') {
-                    self.interner
-                        .lookup(bare)
-                        .and_then(|bid| self.types.id_of_name(bid))
-                        .map(|e| self.mk_opt(e))
-                } else {
-                    self.interner
-                        .lookup(at)
-                        .and_then(|iid| self.types.id_of_name(iid))
-                };
-                match resolved {
-                    Some(a) => args.push(a),
-                    None => {
-                        ok = false;
-                        break;
-                    }
-                }
-            }
-            if !ok {
+            if inst.args.len() != param_len {
                 continue;
             }
             // NO type_inst entry: a later spelling of the same
@@ -281,16 +252,19 @@ impl<'a> Ctx<'a> {
             // `inst_data` stays: the method/dispatch route reads the
             // carried row where it sits, and the link unifies mirrors of
             // one owner-anchored instantiation at the canonical key.
-            self.inst_data.insert(ty, (base, args.clone()));
-            let owner_text = owner;
-            let owner = self.intern(&owner_text);
+            self.inst_data.insert(ty, (base, inst.args.clone()));
+            let owner: Box<str> = owner.into();
+            let owner_text = owner.to_string();
+            let decl_name = self
+                .type_label(base)
+                .unwrap_or_else(|| rut_ir::Name::new(base, ""));
             self.ledger_types.push(rut_ir::program::InstTy {
                 owner,
-                decl: base,
-                args: args.clone(),
+                decl: decl_name,
+                args: inst.args.clone(),
                 ty,
             });
-            self.request_inst(owner_text, base, args);
+            self.request_inst(owner_text, base, inst.args);
         }
     }
 
@@ -302,7 +276,7 @@ impl<'a> Ctx<'a> {
         site: &str,
         name: IdentId,
         ty: TypeId,
-        members: Vec<(IdentId, i64)>,
+        members: Vec<(rut_ir::Name, i64)>,
     ) {
         self.extern_enums
             .insert((site.to_string(), name), (ty, members));
@@ -312,20 +286,13 @@ impl<'a> Ctx<'a> {
     pub fn extern_enum(&self, name: IdentId) -> Option<(TypeId, Vec<(IdentId, i64)>)> {
         self.extern_enums
             .get(&(self.cur_mod.clone(), name))
-            .cloned()
-    }
-
-    /// Is this type row a bare placeholder leaf for one of `params`
-    /// (the `#<param>` row the exports build spelled)?
-    pub fn template_leaf(&self, t: TypeId, params: &[IdentId]) -> bool {
-        let text = self.interner.name(self.types.type_at(t).name).to_string();
-        params.iter().any(|p| format!("#{}", self.name(*p)) == text)
+            .map(|(ty, members)| (*ty, members.iter().map(|(n, v)| (n.id, *v)).collect()))
     }
 
     /// The element of a `Future<E>` handle: the core struct
     /// instantiation's closed-vocabulary map, with the generic
     /// instantiation ledger as the structural fallback (a foreign row).
-    pub fn future_elem(&mut self, ty: TypeId) -> Option<TypeId> {
+    pub fn future_elem(&self, ty: TypeId) -> Option<TypeId> {
         if let Some(e) = self.future_elems.get(&ty) {
             return Some(*e);
         }
@@ -334,12 +301,12 @@ impl<'a> Ctx<'a> {
                 return Some(args[0]);
             }
         }
-        // a linked export record's `Future<E>` row (the struct row's name is
-        // the only carrier across a scope block): decode the element
-        // text through the same spellings the optional family uses
-        let name = self.type_name(ty).to_string();
-        let inner = name.strip_prefix("Future<")?.strip_suffix('>')?.to_string();
-        self.type_from_text(&inner)
+        let row = self.types.try_type_at(ty)?;
+        if row.name.id != sym::FUTURE {
+            return None;
+        }
+        let inst = row.inst.as_ref()?;
+        (inst.args.len() == 1).then(|| inst.args[0])
     }
 
     /// Re-spell a foreign body method's signature type for THIS call's
@@ -354,7 +321,7 @@ impl<'a> Ctx<'a> {
     ) -> TypeId {
         let kind = self.types.kind(t).clone();
         let rebuilt = match kind {
-            TyKind::IfaceObj { iface_id: t } if t == iface_id => Some(concrete),
+            TyKind::IfaceObj { iface_id: t, .. } if t == iface_id => Some(concrete),
             TyKind::Opt { elem } => {
                 let e = self.respell_trait_self_deep(elem, iface_id, concrete);
                 (e != elem).then(|| self.mk_opt(e))
@@ -380,7 +347,7 @@ impl<'a> Ctx<'a> {
                 let fs: Vec<FieldInfo> = fields
                     .iter()
                     .map(|f| FieldInfo {
-                        name: f.name,
+                        name: f.name.clone(),
                         ty: self.respell_trait_self_deep(f.ty, iface_id, concrete),
                         vis: f.vis,
                         is_const: f.is_const,
@@ -388,15 +355,17 @@ impl<'a> Ctx<'a> {
                     .collect();
                 let changed = fs.iter().zip(fields.iter()).any(|(n, o)| n.ty != o.ty);
                 changed.then(|| {
-                    let name = self.intern(&format!(
+                    let name = format!(
                         "({})",
                         fs.iter()
                             .map(|f| self.type_name(f.ty).to_string())
                             .collect::<Vec<_>>()
                             .join(", ")
-                    ));
+                    );
+                    let row_name = rut_ir::Name::new(sym::TUPLE, name);
                     self.types.intern(RutType {
-                        name,
+                        name: row_name,
+                        inst: None,
                         kind: TyKind::Struct { fields: fs },
                     })
                 })
@@ -406,27 +375,11 @@ impl<'a> Ctx<'a> {
         rebuilt.unwrap_or(t)
     }
 
-    /// Resolve an element TEXT (a trait-inst name's carrier) to a row:
-    /// the carried/boot rows by name; a leading `?` peels to the
-    /// element and rebuilds the nullable (the boot answer lanes are
-    /// named by their element, so the plain lookup cannot see them).
-    pub fn resolve_elem_text(&mut self, inner: &str) -> Option<TypeId> {
-        if let Some(bare) = inner.strip_prefix('?') {
-            let bid = self.intern(bare);
-            let elem = self.types.id_of_name(bid)?;
-            return Some(self.mk_opt(elem));
-        }
-        let id = self.intern(inner);
-        self.types.id_of_name(id)
-    }
-
     /// The async futures re-spell at the binding: a linked
     /// pkg's `Future<Response>` ret is ITS unit's instantiation row
     /// (exporter-packed ids); the importing unit re-mints the row over
-    /// THIS unit's element. The element rides the kind structurally
-    /// (v20's closed struct — no name decoding): it resolves through the
-    /// binding's own type exports first (the pkg carries the row), then
-    /// the carried/boot rows (`?T` peels — see `resolve_elem_text`).
+    /// THIS unit's element. The element resolves structurally through
+    /// the binding's own type exports first, then the carried/boot rows.
     pub fn respell_future_ret(
         &mut self,
         ret: TypeId,
@@ -435,18 +388,62 @@ impl<'a> Ctx<'a> {
         let Some(elem) = self.future_elem(ret) else {
             return ret;
         };
-        // the element spelling must keep the `?` (the boot Opt rows are
-        // named after their element, so `type_name` alone loses it)
-        let text = self.elem_spelling(elem);
-        let inner_id = self.intern(&text);
-        let elem2 = exported_types
-            .iter()
-            .find(|(n, _)| *n == inner_id)
-            .map(|(_, ty)| *ty)
-            .or_else(|| self.type_from_text(&text));
-        match elem2 {
-            Some(e) => self.mk_future(e),
-            None => ret,
+        let Some(elem2) = self.respell_elem_ty(elem, exported_types) else {
+            return ret;
+        };
+        self.mk_future(elem2)
+    }
+
+    fn respell_elem_ty(
+        &mut self,
+        elem: TypeId,
+        exported_types: &[(IdentId, TypeId)],
+    ) -> Option<TypeId> {
+        let row = self.types.try_type_at(elem)?.clone();
+        if let Some(inst) = row.inst.clone() {
+            let base = self
+                .types
+                .try_type_at(inst.base)
+                .map(|b| b.name.id)
+                .unwrap_or(row.name.id);
+            let args: Vec<TypeId> = inst
+                .args
+                .iter()
+                .map(|&a| self.respell_elem_ty(a, exported_types))
+                .collect::<Option<Vec<_>>>()?;
+            if base == sym::FUTURE && args.len() == 1 {
+                return Some(self.mk_future(args[0]));
+            }
+            if let Some(g) = self.extern_generics.get(&base).cloned() {
+                if g.params.len() == args.len() {
+                    return Some(self.mk_extern_data_inst(base, &g, args));
+                }
+            }
+            if let Some(d) = self.find_data(base).cloned() {
+                if !d.generics.is_empty() && d.generics.len() == args.len() {
+                    let sp = self.ast.root().span(self.ast);
+                    return Some(self.mk_data_inst(base, args, sp));
+                }
+            }
+            return None;
+        }
+        if let Some((_, ty)) = exported_types.iter().find(|(n, _)| *n == row.name.id) {
+            return Some(*ty);
+        }
+        match &row.kind {
+            TyKind::Opt { elem: inner } => {
+                let e = self.respell_elem_ty(*inner, exported_types)?;
+                Some(self.mk_opt(e))
+            }
+            TyKind::Struct { fields } if row.name.id == sym::TUPLE && !fields.is_empty() => {
+                let fties: Vec<TypeId> = fields.iter().map(|f| f.ty).collect();
+                let mut tys = Vec::with_capacity(fties.len());
+                for t in fties {
+                    tys.push(self.respell_elem_ty(t, exported_types)?);
+                }
+                Some(self.mk_tuple(tys))
+            }
+            _ => Some(elem),
         }
     }
 
@@ -477,15 +474,16 @@ impl<'a> Ctx<'a> {
     pub fn add_extern_generic_fn(
         &mut self,
         site: &str,
-        name: IdentId,
+        name: rut_ir::Name,
         owner: String,
-        params: Vec<IdentId>,
+        params: Vec<rut_ir::Name>,
         args: Vec<TypeId>,
         ret: TypeId,
     ) {
         self.extern_generic_fns.insert(
-            (site.to_string(), name),
+            (site.to_string(), name.id),
             ExternGenericFn {
+                name: name.clone(),
                 owner,
                 params,
                 args,
@@ -531,7 +529,7 @@ impl<'a> Ctx<'a> {
             if !hit {
                 continue;
             }
-            if let Some(midx) = ih.methods.iter().position(|m| m.name == name) {
+            if let Some(midx) = ih.methods.iter().position(|m| m.name.id == name) {
                 let params = dname.and_then(|d| {
                     self.extern_generics
                         .get(&d)
@@ -560,32 +558,6 @@ impl<'a> Ctx<'a> {
     /// name (the use-both gate).
     pub fn extern_trait(&self, name: IdentId) -> Option<&ExternIface> {
         self.extern_iface_decls.get(&name)
-    }
-
-    /// The carried placeholder descriptor's generic-parameter leaves, in
-    /// signature walk order: methods in order, each method's parameters
-    /// then return, the DISTINCT `#`-prefixed leaf texts in
-    /// first-appearance order. The k-th leaf binds the k-th trait
-    /// argument — the crossing template law the dispatch sites read by
-    /// (`descriptor_leaf_env`'s per-method walk, lifted to the whole
-    /// descriptor so a mint substitutes every signature at once).
-    pub fn carried_trait_leaves(&self, base: &IfaceDesc) -> Vec<String> {
-        let mut leaves: Vec<String> = Vec::new();
-        let scan = |text: &str, leaves: &mut Vec<String>| {
-            for piece in text.split(|c: char| !c.is_alphanumeric() && c != '#') {
-                let piece = piece.trim();
-                if piece.len() > 1 && piece.starts_with('#') && !leaves.iter().any(|l| l == piece) {
-                    leaves.push(piece.to_string());
-                }
-            }
-        };
-        for tm in &base.methods {
-            for &p in &tm.params {
-                scan(self.type_name(p), &mut leaves);
-            }
-            scan(self.type_name(tm.ret), &mut leaves);
-        }
-        leaves
     }
 
     /// Bind a dep module (`use calc::{ math }`) in `site`: the

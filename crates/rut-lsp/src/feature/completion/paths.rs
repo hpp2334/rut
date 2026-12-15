@@ -42,7 +42,7 @@ pub(super) fn type_tier_completions(w: &World, file: FileId) -> Vec<CompletionOu
         for t in f.types() {
             // the same bare gate the decl tiers read: own types always,
             // foreign types when ambient or bound by a use edge
-            if !own && !t.ambient() && !resolve::bound_has(&bound, f, t.name()) {
+            if !own && !t.ambient() && !resolve::bound_has(&bound, f, t.ident()) {
                 continue;
             }
             push_item(
@@ -79,10 +79,10 @@ pub(super) fn type_tier_completions(w: &World, file: FileId) -> Vec<CompletionOu
 pub(super) fn type_head_completions(
     w: &World,
     file: FileId,
-    segs: &[String],
+    segs: &[rut_ast::Name],
 ) -> Option<Vec<CompletionOut>> {
     let (head, rest) = segs.split_first()?;
-    let ty = resolve::type_decl(w, file, head)?;
+    let ty = resolve::type_decl(w, file, head.ident)?;
     let mut out: Vec<CompletionOut> = Vec::new();
     // a deeper walk under a type head descends nothing — types are not
     // namespaces (`Color::Red::` answers empty, final)
@@ -149,7 +149,7 @@ pub(super) fn type_head_completions(
                 }
                 for id in w.chain(file) {
                     for fv in w.file(id).fns() {
-                        if fv.owner().as_deref() != Some(head.as_str())
+                        if fv.owner_ident() != Some(head.ident)
                             || !resolve::member_dial_allows(w, file, fv.file, fv.vis())
                         {
                             continue;
@@ -189,10 +189,10 @@ fn scope_index(w: &World, file: FileId, pkg: Option<&str>, path: &str) -> Option
 /// index (a module-leaf binding the engine resolves through the
 /// dep-module lane); a use that bound a plain name answers nothing
 /// here — its module resolution never lands.
-fn use_bound_dep_module(w: &World, file: FileId, head: &str) -> Option<(String, String)> {
+fn use_bound_dep_module(w: &World, file: FileId, head: &rut_ast::Name) -> Option<(String, String)> {
     let doc_file = w.file(file);
     for u in doc_file.uses() {
-        if u.name() != head || u.path().is_empty() {
+        if u.ident() != head.ident || u.path().is_empty() {
             continue;
         }
         // the dep must be mounted and named (a named file answers for it)
@@ -236,16 +236,23 @@ fn use_bound_dep_module(w: &World, file: FileId, head: &str) -> Option<(String, 
 pub(super) fn position_path_completions(
     w: &World,
     file: FileId,
-    segs: &[String],
+    segs: &[rut_ast::Name],
 ) -> Option<Vec<CompletionOut>> {
     let (head, rest) = segs.split_first()?;
     let doc_file = w.file(file);
-    let (pkg, start) = match mods::position_head(w, file, head) {
+    let head_text = doc_file.doc.text(head.span);
+    let (pkg, start) = match mods::position_head(w, file, head_text) {
         Some(start) => (doc_file.stamp.module.clone().unwrap_or_default(), start),
         None => use_bound_dep_module(w, file, head)?,
     };
     let pkg = pkg.as_str();
-    let path = mods::position_walk(w, Some(pkg), file, &start, rest)?;
+    // the interior walk's texts — the segments' own spans on the
+    // queried document (the mod-tree domain)
+    let rest_texts: Vec<String> = rest
+        .iter()
+        .map(|s| doc_file.doc.text(s.span).to_string())
+        .collect();
+    let path = mods::position_walk(w, Some(pkg), file, &start, &rest_texts)?;
     let from = doc_file.stamp.mod_path.as_deref().unwrap_or("");
     let Some(scope) = scope_index(w, file, Some(pkg), &path) else {
         return Some(Vec::new());

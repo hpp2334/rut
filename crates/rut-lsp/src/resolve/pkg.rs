@@ -49,16 +49,17 @@ pub fn same_pkg(asking: Option<&str>, f: &File) -> bool {
         || f.stamp.module.as_deref() == asking
 }
 
-/// the document's import map: imported name -> its `use` pkg — the
+/// the document's import map: imported name id -> its `use` pkg — the
 /// (name, pkg) set shape the auto-import tier dedups against (and
 /// typeDefinition's computed-head gate restricts by; the bare/type
 /// tiers offer through the file scope's own resolve,
 /// `use_bound_scope`). A `use` names its leaves: every entry is an
 /// explicit leaf beside the head it rode, and an already-imported
-/// name is imported.
-pub(crate) fn import_map(doc: &File) -> HashMap<&str, &str> {
+/// name is imported. The keys are the leaves' interner ids (the ids
+/// compare — the same spelling in any file is one id).
+pub(crate) fn import_map(doc: &File) -> HashMap<rut_ast::IdentId, String> {
     doc.uses()
         .into_iter()
-        .map(|u| (u.name(), u.pkg()))
+        .map(|u| (u.ident(), u.pkg().to_string()))
         .collect()
 }

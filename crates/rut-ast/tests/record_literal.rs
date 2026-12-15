@@ -23,7 +23,8 @@ fn struct_fields(ast: &Ast, e: ExprRef) -> &[rut_ast::FieldInit] {
     &h.get(ast).fields
 }
 
-fn head_generics(ast: &Ast, e: ExprRef) -> Vec<String> {
+fn head_generics(doc: &rut_ast::Doc, e: ExprRef) -> Vec<String> {
+    let ast = doc.ast();
     let ExprRef::Record(h) = e else {
         panic!("expected a record literal, found {e:?}");
     };
@@ -37,7 +38,7 @@ fn head_generics(ast: &Ast, e: ExprRef) -> Vec<String> {
             let TyRef::Path(p) = g else {
                 panic!("expected a path type argument");
             };
-            ast.name(p.get(ast).segs[0].name.ident).to_string()
+            doc.text(p.get(ast).segs[0].name.span).to_string()
         })
         .collect()
 }
@@ -46,7 +47,7 @@ fn head_generics(ast: &Ast, e: ExprRef) -> Vec<String> {
 fn empty_map_literal_parses_as_the_record_literal() {
     let (doc, e) = init("fn f() { let t = map<K, V>{}; }");
     let ast = doc.ast();
-    assert_eq!(head_generics(ast, e), ["K", "V"]);
+    assert_eq!(head_generics(&doc, e), ["K", "V"]);
     assert!(struct_fields(ast, e).is_empty());
 }
 
@@ -80,7 +81,7 @@ fn alias_head_enters_the_same_literal() {
     let TyRef::Path(t) = h.get(ast).ty else {
         panic!("expected a path head");
     };
-    assert_eq!(ast.name(t.get(ast).segs[0].name.ident), "Ages");
+    assert_eq!(doc.text(t.get(ast).segs[0].name.span), "Ages");
     assert_eq!(struct_fields(ast, e).len(), 1);
 }
 
@@ -102,7 +103,7 @@ fn data_shorthand_spells_no_colon_and_keeps_the_field() {
     let fs = struct_fields(ast, e);
     assert_eq!(fs.len(), 1);
     assert!(!fs[0].colon, "the shorthand spells no colon");
-    assert_eq!(ast.name(fs[0].field.expect("a bare field name").ident), "x");
+    assert_eq!(doc.text(fs[0].field.expect("a bare field name").span), "x");
     assert!(matches!(fs[0].key, ExprRef::Path(_)));
     assert!(matches!(fs[0].value, ExprRef::Path(_)));
 }
@@ -113,8 +114,7 @@ fn printer_exposes_key_field_colon_and_value() {
         "struct P { x: i32; }\n\
          fn f(x: i32) -> P { let p = P { x, y: 1 }; p }",
     );
-    let ast = doc.ast();
-    let json = AstPrinter::json_of(ast);
+    let json = AstPrinter::json_of(&doc);
     let _: serde_json::Value =
         serde_json::from_str(&json).expect("the printed AST is a JSON document");
     assert!(json.contains("\"kind\":\"Struct\""), "{json}");
@@ -122,7 +122,7 @@ fn printer_exposes_key_field_colon_and_value() {
     assert!(json.contains("\"colon\":false"), "{json}");
     assert!(json.contains("\"colon\":true"), "{json}");
     assert!(json.contains("\"key\":"), "{json}");
-    let text = AstPrinter::text_of(ast, doc.text(doc.ast().root().span(ast)));
+    let text = AstPrinter::text_of(&doc);
     assert!(text.contains("- x:"), "{text}");
 }
 
@@ -136,13 +136,13 @@ fn for_of_destructures_like_a_let() {
         panic!("expected a for-of, got {:?}", body.get(ast).stmts[0]);
     };
     let d = h.get(ast);
-    assert_eq!(ast.name(d.var.ident), "k", "the first name is `var`");
+    assert_eq!(doc.text(d.var.span), "k", "the first name is `var`");
     let names: Vec<&str> = d
         .destructure
         .as_ref()
         .expect("the pattern is recorded")
         .iter()
-        .map(|n| ast.name(n.ident))
+        .map(|n| doc.text(n.span))
         .collect();
     assert_eq!(names, ["k", "v"], "the full list, first name included");
     assert!(d.is_const);
@@ -158,7 +158,7 @@ fn plain_for_of_keeps_an_absent_pattern() {
         panic!("expected a for-of");
     };
     let d = h.get(ast);
-    assert_eq!(ast.name(d.var.ident), "p");
+    assert_eq!(doc.text(d.var.span), "p");
     assert!(d.destructure.is_none());
 }
 
@@ -170,7 +170,7 @@ fn binding_pass_registers_every_destructured_loop_name() {
         .bindings()
         .iter()
         .filter(|b| matches!(b.kind, rut_ast::BindKind::IterVar))
-        .map(|b| doc.ast().name(b.name))
+        .map(|b| doc.text(b.name.span))
         .collect();
     assert_eq!(names, ["k", "v"], "both destructured names are bound");
 }

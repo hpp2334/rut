@@ -17,7 +17,7 @@ pub(super) fn build_seed_groups<'a>(
     done: &HashMap<String, Unit>,
     owner: &str,
     seeds: &'a [(String, crate::check::InstRequest)],
-) -> Vec<crate::compile::SeedGroup<'a>> {
+) -> Vec<crate::compile::SeedGroup> {
     // one seed group per requester: the descriptor closure of every
     // request's arguments, sparse at the requester's locals
     let mut per_requester: std::collections::BTreeMap<
@@ -44,43 +44,39 @@ pub(super) fn build_seed_groups<'a>(
         let rows: Vec<((rut_ir::ScopeId, u32), rut_ir::types::RutType)> =
             rows.iter().map(|(k, v)| (*k, v.clone())).collect();
         let mine: Vec<_> = seeds.iter().filter(|(rq, _)| rq == requester).collect();
+        // the ids pass through — one session interner interned the
+        // requester and the owner, so the ids resolve on the owner's
+        // side unchanged; ledger request keys canon them structurally
         let insts = mine
             .iter()
             .filter(|(_, r)| !r.is_fn)
-            .map(|(_, r)| {
-                (
-                    prog.interner.name(r.decl).to_string(),
-                    r.args.clone(),
-                    r.methods
-                        .iter()
-                        .map(|&m| prog.interner.name(m).to_string())
-                        .collect::<Vec<_>>(),
-                )
-            })
+            .map(|(_, r)| (r.decl, r.args.clone(), r.methods.clone()))
             .collect();
         let fns = mine
             .iter()
             .filter(|(_, r)| r.is_fn)
-            .map(|(_, r)| (prog.interner.name(r.decl).to_string(), r.args.clone()))
+            .map(|(_, r)| (r.decl, r.args.clone()))
             .collect();
         // the requester's declared-conformance rows: the carried-row
-        // proof crosses with the seed block (the owner mirror body reads
-        // it by type/interface NAME, independent of local ids)
+        // proof crosses with the seed block — structural canonical keys
         let impls = prog
             .type_impls
             .iter()
             .filter_map(|&(ty, iface)| {
                 let desc = prog.ifaces.get(iface as usize)?;
                 Some((
-                    prog.type_name(ty).to_string(),
-                    prog.name_of(desc.name).to_string(),
+                    rut_ir::program::canon(&prog.types, ty),
+                    desc.base,
+                    desc.args
+                        .iter()
+                        .map(|&a| rut_ir::program::canon(&prog.types, a))
+                        .collect(),
                 ))
             })
             .collect();
         groups.push(crate::compile::SeedGroup {
             rows,
             requester: requester.clone(),
-            names: &prog.interner,
             insts,
             fns,
             impls,

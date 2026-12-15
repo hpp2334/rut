@@ -339,7 +339,7 @@ impl Vm {
                     ),
                 )
             })?;
-        if self.prog.funcs[fid as usize].host_id.is_some() {
+        if self.prog.funcs[fid as usize].host.is_some() {
             // the engine-backed thunk: a bodyless FuncCode
             // whose host body implements `Future::yield` — the sleep
             // future's timer dance. Run the crossing through the host

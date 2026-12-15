@@ -118,35 +118,37 @@ impl File {
             .collect()
     }
 
-    /// the type decl named `name` — first match in source order
-    pub(crate) fn ty(&self, name: &str) -> Option<TyView<'_>> {
-        self.types().into_iter().find(|t| t.name() == name)
+    /// the type decl named `id` — first match in source order (the
+    /// id compares: the world's one table gives every file's spelling
+    /// of the name the same id)
+    pub(crate) fn ty(&self, id: rut_ast::IdentId) -> Option<TyView<'_>> {
+        self.types().into_iter().find(|t| t.ident() == id)
     }
 
-    /// the builtin package's import-gated `pub` surface names — its `pub`
+    /// the builtin package's import-gated `pub` surface ids — its `pub`
     /// types (primitives excepted: they are ambient by kind), free fns,
     /// and module consts. Completion offers them only when the
     /// document's `use` names them, the same gate the compiler binds by.
     /// A non-builtin file contributes nothing. DERIVED at read — never
-    /// stored.
-    pub(crate) fn pub_gated(&self) -> Vec<String> {
+    /// stored; the ids join the auto-import tier's gate set.
+    pub(crate) fn pub_gated(&self) -> Vec<rut_ast::IdentId> {
         if self.stamp.module.as_deref() != Some(rut_driver::BUILTIN_PKG) {
             return Vec::new();
         }
         let mut out = Vec::new();
         for t in self.types() {
             if t.is_pub() && !t.ambient() {
-                out.push(t.name().to_string());
+                out.push(t.ident());
             }
         }
         for f in self.fns() {
             if f.owner().is_none() && f.vis() == rut_ast::Vis::Pub {
-                out.push(f.name().to_string());
+                out.push(f.ident());
             }
         }
         for l in self.consts() {
             if l.vis() == rut_ast::Vis::Pub {
-                out.push(l.name().to_string());
+                out.push(l.ident());
             }
         }
         out

@@ -63,7 +63,7 @@ pub enum CompletionKind {
 
 use std::collections::HashSet;
 
-use rut_ast::{AnyHandle, ExprRef, IdentId, Span, TyRef};
+use rut_ast::{AnyHandle, ExprRef, Span, TyRef};
 
 use crate::env::Io;
 use crate::resolve::cursor::{self, Cursor};
@@ -192,9 +192,8 @@ pub fn complete(
             if let ExprRef::Path(ph) = recv {
                 let segs = &ph.get(ast).segs;
                 if segs.len() == 1 {
-                    let name = ast.name(segs[0].name.ident).to_string();
                     if let Some(out) =
-                        position_path_completions(w, file, std::slice::from_ref(&name))
+                        position_path_completions(w, file, std::slice::from_ref(&segs[0].name))
                     {
                         return filtered(out, &prefix);
                     }
@@ -262,11 +261,16 @@ enum Edge {
     /// the spelled path + the typed prefix
     Use {
         node: AnyHandle,
-        segs: Vec<String>,
+        /// the path's segments as the tree's own `Name`s (the id
+        /// compares, the span renders the mod-path walks)
+        segs: Vec<rut_ast::Name>,
         prefix: String,
     },
     /// a `::` run's tail: the head segments + the typed prefix
-    Qualified { segs: Vec<String>, prefix: String },
+    Qualified {
+        segs: Vec<rut_ast::Name>,
+        prefix: String,
+    },
     /// `recv.` / `recv.na`: the member NODE (the tier door's key) +
     /// the receiver expression (the mod-head attempt's key) + the
     /// typed prefix (the incomplete method shape's absent member is
@@ -286,10 +290,11 @@ enum Edge {
     ModName { node: AnyHandle, prefix: String },
     /// the type slot's `.`/`::` member request (`let c: layout.Co⏐`):
     /// the head segments for the mod tier, the tail ident for the
-    /// member tier — no bare fallthrough (a miss is an empty list)
+    /// member tier (the tree's own `Name` — the receiver the member
+    /// door prices), no bare fallthrough (a miss is an empty list)
     TypeDot {
-        head: Vec<String>,
-        tail: IdentId,
+        head: Vec<rut_ast::Name>,
+        tail: rut_ast::Name,
         prefix: String,
     },
 }
@@ -353,11 +358,8 @@ fn ty_slot_dot(head: &File, t: TyRef, pos: u32) -> Option<Edge> {
         after
     };
     Some(Edge::TypeDot {
-        head: segs
-            .iter()
-            .map(|s| ast.name(s.name.ident).to_string())
-            .collect(),
-        tail: last.name.ident,
+        head: segs.iter().map(|s| s.name).collect(),
+        tail: last.name,
         prefix: after.to_string(),
     })
 }
@@ -400,7 +402,7 @@ fn bare_prefix(
     match c {
         Cursor::Name { span, .. } => on(*span),
         Cursor::Decl(d) => on(d.name_span(w)),
-        Cursor::Path { node, at, .. } => on(cursor::path_seg(ast, *node, *at).1),
+        Cursor::Path { node, at, .. } => on(cursor::path_seg(ast, *node, *at).span),
         // the fence residue: the word under the byte before the cursor
         _ if p0.is::<rut_ast::ErrorNode>() => {
             if let Some((sp, _)) = head.doc.name_at(pos.saturating_sub(1)) {
