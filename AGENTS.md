@@ -6,13 +6,15 @@ The workspace denies every warn-level rustc/clippy/rustdoc lint
 (`[workspace.lints] warnings = "deny"` in the root `Cargo.toml`,
 reaching all members through `[lints] workspace = true`) — the local
 gates are `cargo fmt --all --check`, `cargo clippy --workspace
---all-targets`, clippy on the wasm32 target, `cargo nextest run`, and
+--all-targets`, clippy on the wasm32 target, and
 `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps` (rustdoc
 warnings are denied through the same `[lints]` table, and the command
 carries `-D warnings` itself, so a toolchain change cannot turn the
 lane green with warnings). There is no CI; the deny-by-default
-workspace lints make any of these fail loudly on drift. Practical
-consequences:
+workspace lints make any of these fail loudly on drift. Tests are not
+a blanket gate: run only tests directly related to the change when
+needed (`cargo nextest run -p <crate> [--test <suite>]`), never the
+full workspace test suite. Practical consequences:
 
 - A new warning anywhere in a member crate fails the build — fix the
   cause; if a lint is genuinely wrong for a site, a scoped
@@ -584,9 +586,11 @@ order:
   into the rendered book (mdbook 0.5 dropped
   `output.html.additional-resources`, so the lane does the copy).
 - Tests run through `cargo nextest run` (cargo-nextest is installed),
-  not `cargo test` — keep this for every test invocation. A test's
-  scratch directory is a `rut_testkit::Scratch`; it dies with the test,
-  and no test builds a temp path itself.
+  not `cargo test` — keep this for every test invocation. Run only
+  tests directly related to the change when needed; never run the full
+  workspace test suite. A test's scratch directory is a
+  `rut_testkit::Scratch`; it dies with the test, and no test builds a
+  temp path itself.
 - Anti-rot gate for book code: `cargo nextest run -p rut-cli --test
   book_blocks` compiles + runs every runnable ```rut block in
   docs/src natively and must pass whenever book code blocks change.

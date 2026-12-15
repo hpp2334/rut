@@ -135,12 +135,13 @@ can be lifted out and worked from alone:
    - natural splits: measure vs implement vs document; disjoint modules; a
      gate-building phase (fixtures, falsifiers) before an engine phase.
 8. `## Gates` — the exact commands, per AGENTS.md, and which lanes the
-   change triggers: the baseline trio (`cargo fmt --all --check`,
-   `cargo clippy --workspace --all-targets`, `cargo nextest run`); the wasm
-   release lane when lexer/parser/`rut-lsp-wasm`/TextMate move; `mdbook
-   build` (en + zh) + pot re-extract + PO folds when prose moves;
-   `book_blocks` when book code moves; `pack-std.cjs --check` when std
-   surface moves.
+   change triggers: the baseline checks (`cargo fmt --all --check`,
+   `cargo clippy --workspace --all-targets`) and only the targeted tests
+   directly related to the change (`cargo nextest run -p <crate>
+   [--test <suite>]`) — NEVER the full test suite; the wasm release lane
+   when lexer/parser/`rut-lsp-wasm`/TextMate move; `mdbook build` (en +
+   zh) + pot re-extract + PO folds when prose moves; `book_blocks` when
+   book code moves; `pack-std.cjs --check` when std surface moves.
 9. `## Out of scope` — explicit non-goals, INCLUDING the human acts (std
    publish, version bumps, deploys) so no implementer drifts into them.
 

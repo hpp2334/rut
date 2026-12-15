@@ -57,7 +57,7 @@ across phases.
 | --- | --- | --- |
 | You (orchestrator) | plan parsing, session create, prompt dispatch (phase + fix-round + main-sync rebase round), subagent spawn, batch control, authoring relay notes (4p) | implement a phase itself, delete a session |
 | Subagent (one per phase, small prompt) | poll 60s across ALL the phase's sessions, detect stall/timeout, relay orchestrator-authored context notes between task sessions when their trigger fires, verify commits + push + clean tree, extract summaries, report | create sessions, author task instructions or relay notes, edit files, commit, delete sessions |
-| Review subagent (one per review round, `general` agent) | read-only plan-alignment review (4d): diff vs the phase's plan text, verdict + prioritized issue list; may read files and run builds/tests | edit files, commit, push, create sessions, message phase sessions |
+| Review subagent (one per review round, `general` agent) | read-only plan-alignment review (4d): diff vs the phase's plan text, verdict + prioritized issue list; may read files and run only related builds/tests when needed | edit files, commit, push, create sessions, message phase sessions |
 
 ## Rules
 
@@ -77,6 +77,10 @@ across phases.
 - **Pushes serialize naturally**: each task commits only its own scope
   and pushes; on rejection it rebases ONLY its own commit and retries
   once. Sibling commits are expected cargo, never failures.
+- **Related tests only**: never run the full test suite (e.g. unfiltered
+  `cargo nextest run` / `cargo test --workspace`). When verification is
+  needed, run only tests directly related to the phase's changed files or
+  scope.
 - The subagent prompt stays SMALL: session ids + a few context values.
   The long task text goes only into the dispatched session prompts,
   never into the subagent.
@@ -290,6 +294,8 @@ raw text into `--data`), then dispatch and record the admission timestamp:
 #   Rules:
 #   - Implement ONLY this phase. Do not start or anticipate other phases.
 #   - Work within this repo. Keep changes minimal and consistent with existing code.
+#   - Run only tests directly related to this phase's changes when needed;
+#     NEVER run the full test suite.
 #   - When done, commit ALL changes with subject: "phase(<n>): <title>"
 #     (plus a short body listing what was done).
 #   - Then PUSH to the remote: git push (add -u <remote> <branch> if the
@@ -392,7 +398,8 @@ REVIEW (read-only):
 1. Read the diff and every file it touches; check the implementation against
    the plan text ABOVE — every acceptance criterion, path, name, and spec
    point must be honored or consciously superseded by the plan's own text.
-2. Run the project's build/tests if the diff can affect them.
+2. Run only build/tests directly related to the diff if needed; NEVER run
+   the full test suite.
 3. Classify every problem:
    - HIGH: plan misalignment (missing, contradicted, or silently reinterpreted
      phase text) or any correctness, data-loss, security, or
@@ -502,7 +509,7 @@ parallel phase: the task session that landed the branch's current tip). A
 rebase round is a worker round — it gets a watcher and the mechanical
 gates, but NO review round: the phase's review (4d) already closed, and
 the round's contract is "reviewed intent preserved on top of the new
-main", enforced by the prompt and a test re-run.
+main", enforced by the prompt and a related-test re-run.
 
 ```sh
 # $SCRATCH/rebase<n>.txt content:
@@ -517,8 +524,8 @@ main", enforced by the prompt and a test re-run.
 #      reviewed intent on top of the new main. If a conflict cannot be
 #      resolved faithfully, git rebase --abort and REPORT it — never guess,
 #      never merge main in, never drop a batch commit.
-#   5. If any conflict was resolved, re-run the tests you ran for the phase
-#      to verify the integration.
+#   5. If any conflict was resolved, re-run only the related tests you ran
+#      for the phase to verify the integration; NEVER run the full test suite.
 #   6. Push the rewritten history: git push --force-with-lease (a plain
 #      push is rejected after a rebase; add -u <remote> <branch> only if
 #      the branch has no upstream yet).
@@ -555,7 +562,8 @@ When the plan splits a phase into tasks T1..Tn:
 1. **Fan out**: create one session per task (4a, same pinning), each prompt
    carrying: the task's full text, its DECLARED FILE SCOPE, the list of
    sibling scopes (so a task recognizes expected foreign commits), and the
-   phase's shared gates. Dispatch all prompts.
+   phase's shared verification notes (related tests only — never the full
+   suite). Dispatch all prompts.
 2. **One watcher for all**: spawn a single subagent that polls every task
    session each cycle (sleep 60 → check each newest message) and completes
    when ALL are idle after their SINCE timestamps. Its report is
