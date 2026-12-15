@@ -1,0 +1,9 @@
+{
+  // tree/ — recursive structs (?Node nullable fields), composite fields as handle slots.
+  "name": "tree",
+    "deps": {
+    "ink": {
+      "path": "../../../../rut/ink"
+    }
+  }
+}

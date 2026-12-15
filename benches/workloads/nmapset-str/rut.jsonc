@@ -1,0 +1,13 @@
+{
+  // nmapset-str/ — the `map<K, V>` primitive's str-keyed churn row
+  // (formerly the HOST-backed twin of the removed `hashmap-str` mapset
+  // row). A module dir like every workload; the only dep is the logger.
+  // The checksum must equal the pinned 1264308351 (same FNV-1a values;
+  // the table is the VM's own primitive map now).
+  "name": "nmapset_str",
+    "deps": {
+    "ink": {
+      "path": "../../../rut/ink"
+    }
+  }
+}

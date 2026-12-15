@@ -1,0 +1,380 @@
+//! Free-function calls and direct method emission.
+
+use crate::check::TcResult;
+use crate::lir::*;
+
+impl<'a, 'b> FnCompiler<'a, 'b> {
+    pub(crate) fn compile_free_fn_call(
+        &mut self,
+        name: rut_ast::Name,
+        generics: Vec<TyRef>,
+        args: Vec<ExprRef>,
+        expected: Option<TypeId>,
+        sp: rut_ast::lexer::span::Span,
+    ) -> TcResult<TypeId> {
+        let nid = name.ident;
+        let Some(fnode) = self
+            .ctx
+            .fn_nodes
+            .iter()
+            .find(|(n, _)| n.id == nid)
+            .map(|(_, n)| *n)
+        else {
+            self.ctx.err(
+                sp,
+                format!("unknown function `{}`", self.ctx.spelling(name)),
+            );
+            return Err(());
+        };
+        let fd = fnode.get(self.ctx.ast).clone();
+        // THE ONE CALL LANE (the compile law): a local `host fn` row
+        // lowers exactly like a used one — the row's wire signature,
+        // the bodyless thunk inst, one call shape. A local host row
+        // is ordinary source here: `local_host_extern` lowers it
+        // through the one row-lowering, `compile_extern_call` emits.
+        // The route rides BEFORE the async landing — an async host row
+        // mints the host future family, never the ordinary weave.
+        if fd.linkage() == rut_ast::Linkage::Host {
+            let ef = self.local_host_extern(nid, fnode, sp)?;
+            return self.compile_extern_call(nid, &ef, generics, args, expected, sp);
+        }
+        // the async landing: an async fn's call site mints
+        // the frame — the call's value IS the frame cell (widening to
+        // `Future<T>` through the registered impl)
+        if fd.is_async() {
+            if !generics.is_empty() {
+                self.ctx
+                    .err(sp, "generic async fns are not woven in this build");
+                return Err(());
+            }
+            return crate::lir::asyncfn::compile_async_call(
+                self, fd.name, &fd, &args, expected, sp,
+            );
+        }
+        // the checker's env keys by id; the tree's spans die at this
+        // boundary (Phase 7 carries the Name through)
+        let decl_generics: Vec<rut_ir::Name> =
+            fd.generics.iter().map(|g| self.ctx.ir_name(*g)).collect();
+        let bounds: Vec<(rut_ir::Name, TyRef)> = fd
+            .bounds
+            .iter()
+            .map(|(g, t)| (self.ctx.ir_name(*g), *t))
+            .collect();
+        let (params, ret) = (fd.params, fd.ret);
+        if generics.len() > decl_generics.len() {
+            self.ctx.err(
+                sp,
+                format!(
+                    "`{}` takes {} type arguments, {} given",
+                    self.ctx.spelling(name),
+                    decl_generics.len(),
+                    generics.len()
+                ),
+            );
+            return Err(());
+        }
+        // substitution: explicit args first, then inference from arguments
+        let mut subst: Vec<(rut_ir::Name, TypeId)> = Vec::new();
+        for (g, node) in decl_generics.iter().zip(generics.iter()) {
+            let t = self.resolve_type_now(*node);
+            subst.push((g.clone(), t));
+        }
+        // compile args under best-effort expected types; unify generics.
+        // The callee's param ANNOTATIONS resolve in the CALLEE's module
+        // (phase 3); the argument expressions are the caller's code and
+        // stay under the caller's module.
+        let saved_mod = self.ctx.cur_mod.clone();
+        let callee_mod = self.ctx.mod_of(fnode.span(self.ctx.ast)).to_string();
+        let param_nodes: Vec<Option<TyRef>> =
+            params.iter().map(|p| self.ctx.param_ty(*p)).collect();
+        if args.len() != params.len() {
+            self.ctx.err(
+                sp,
+                format!(
+                    "call arity: {} args for {} params",
+                    args.len(),
+                    params.len()
+                ),
+            );
+            return Err(());
+        }
+        let mut arg_tys: Vec<TypeId> = Vec::new();
+        let mut aregs: Vec<u16> = Vec::new();
+        for (i, a) in args.iter().enumerate() {
+            let expected = match param_nodes[i] {
+                Some(tn) if self.free_generics(tn, &decl_generics, &subst).is_empty() => {
+                    let saved = self.ctx.cur_mod.clone();
+                    self.ctx.cur_mod = callee_mod.clone();
+                    let t = self.ctx.resolve_sig_ty(tn, &subst, None);
+                    self.ctx.cur_mod = saved;
+                    Some(t)
+                }
+                // the shape hint (the phase-2 placeholder env): a
+                // best-effort expected type whose unbound generics ride
+                // fresh placeholder types — a spelled lambda argument
+                // (`fn (ctx) -> str { .. }`) takes its parameter
+                // annotations from the BOUND part (`ctx: DeriveCtx`);
+                // unification below binds the real values
+                Some(tn) => {
+                    let saved = self.ctx.cur_mod.clone();
+                    self.ctx.cur_mod = callee_mod.clone();
+                    let t = self.hint_with_placeholders(tn, &decl_generics, &subst);
+                    self.ctx.cur_mod = saved;
+                    Some(t)
+                }
+                _ => None,
+            };
+            let t = self.compile_expr(*a, expected)?;
+            if let Some(e) = expected {
+                self.widen_to_slot(t, e, sp.lo);
+            }
+            arg_tys.push(t);
+            aregs.push(self.last_reg);
+        }
+        // the unification re-reads the callee's annotations — under the
+        // callee's module (phase 3)
+        self.ctx.cur_mod = callee_mod.clone();
+        for (i, _) in args.iter().enumerate() {
+            if let Some(tn) = param_nodes[i] {
+                self.unify_generic_val(
+                    tn,
+                    Some(args[i]),
+                    arg_tys[i],
+                    &decl_generics,
+                    &mut subst,
+                    sp,
+                )?;
+            }
+        }
+        self.ctx.cur_mod = saved_mod.clone();
+        for g in &decl_generics {
+            if !subst.iter().any(|(n, _)| n == g) {
+                self.ctx.err(
+                    sp,
+                    format!(
+                        "cannot infer generic parameter `{}` — annotate the call: `{}<..>(..)`",
+                        g.text,
+                        self.ctx.spelling(name)
+                    ),
+                );
+                return Err(());
+            }
+        }
+        // inline bounds gate the completed substitution (admission-only).
+        // The callee's bounds (and its final signature) resolve in the
+        // CALLEE's module (phase 3) — the declaration's own scope.
+        self.ctx.cur_mod = callee_mod.clone();
+        self.ctx.admit_bounds(&bounds, &subst, sp);
+        // final param types under the completed substitution
+        let ptys: Vec<TypeId> = params
+            .iter()
+            .map(|p| match self.ctx.param_ty(*p) {
+                Some(t) => self.ctx.resolve_sig_ty(t, &subst, None),
+                None => TY_I32,
+            })
+            .collect();
+        for (i, a) in args.iter().enumerate() {
+            if !self.widens_val(*a, arg_tys[i], ptys[i]) {
+                self.ctx.err(
+                    a.span(self.ctx.ast),
+                    format!(
+                        "argument {} is `{}`, `{}` expected",
+                        i + 1,
+                        self.ctx.type_name(arg_tys[i]),
+                        self.ctx.type_name(ptys[i])
+                    ),
+                );
+            }
+            // a trait-typed parameter whose expected type was unknown
+            // during the argument's compile (it spells a free generic —
+            // `a: Readable<T>`) widens HERE, after unification resolved
+            // `ptys[i]` (the concrete-ABI scalar boxes, ref values
+            // cross as their handles)
+            let before = self.last_reg;
+            self.widen_to_slot(arg_tys[i], ptys[i], sp.lo);
+            if self.last_reg != before {
+                aregs[i] = self.last_reg;
+            }
+        }
+        // trait-typed parameters specialize per concrete argument (RFC
+        // 0012 §5): the Inst carries one origin per trait-obj param. An
+        // argument that arrives ALREADY BOXED passes its binding's
+        // single tracked origin through — the callee's param binds the
+        // same concrete row statically (a merged/multi-origin box stays
+        // untracked: the vtable answers there).
+        let mut iface_origins = Vec::new();
+        for (i, _) in args.iter().enumerate() {
+            if matches!(self.ctx.types.kind(ptys[i]), TyKind::IfaceObj { .. }) {
+                if !matches!(self.ctx.types.kind(arg_tys[i]), TyKind::IfaceObj { .. }) {
+                    iface_origins.push(arg_tys[i]);
+                } else {
+                    let origins = match args[i] {
+                        ExprRef::Path(ph) if ph.get(self.ctx.ast).segs.len() == 1 => {
+                            self.origins_of(ph.get(self.ctx.ast).segs[0].name.ident)
+                        }
+                        _ => Vec::new(),
+                    };
+                    if origins.len() == 1 {
+                        iface_origins.push(origins[0]);
+                    }
+                }
+            }
+        }
+        let ret_ty = ret
+            .map(|r| self.ctx.resolve_sig_ty(r, &subst, None))
+            .unwrap_or(TY_NIL);
+        // a small, non-recursive body inlines at the call site (P1.3):
+        // `mix64`-shaped helpers flatten into the caller, every hash pays
+        // no frame. Runs after all checks, so diagnostics stay put.
+        // The inline compiles the CALLEE's body — under the callee's
+        // module (phase 3); the restore lands after, either way out.
+        if self.try_inline_free_fn(nid, fnode, &subst, &aregs, &ptys, ret_ty, sp) {
+            self.ctx.cur_mod = saved_mod;
+            return Ok(ret_ty);
+        }
+        self.ctx.cur_mod = saved_mod;
+        let inst = crate::check::Inst {
+            key: crate::check::FnKey::Free(self.ctx.ir_name(name)),
+            subst,
+            iface_origins,
+        };
+        let fid = self.ctx.ensure_inst(inst);
+        let dst = if ret_ty == TY_NIL {
+            None
+        } else {
+            Some(self.new_reg(ret_ty))
+        };
+        {
+            let (argv_off, argc) = self.pool_args(&(aregs));
+            self.emit(
+                Op::Call {
+                    func: fid,
+                    argv_off,
+                    argc,
+                    dst: opt_reg(dst),
+                },
+                sp.lo,
+            );
+        }
+        Ok(ret_ty)
+    }
+
+    /// A member call through the type name (`Circle.new(..)`,
+    /// `Tally::plus(t, 2)`): project the member once, then emit the
+    /// direct call — the pool span is the callee's whole parameter list
+    /// (a receiver-bearing member's first argument is the receiver).
+    #[allow(clippy::too_many_arguments)] // the arity IS the pass's shape — plumbing, not an API to nest
+    pub(crate) fn compile_direct_method(
+        &mut self,
+        dname: IdentId,
+        struct_args: Vec<TypeId>,
+        self_ty: TypeId,
+        mnode: Handle<MethodDeclNode>,
+        member_generics: &[TyRef],
+        args: Vec<ExprRef>,
+        sp: rut_ast::lexer::span::Span,
+    ) -> TcResult<TypeId> {
+        // the decl name may be a struct (generics substitute) or an
+        // enum (concrete — the empty substitution)
+        let struct_subst: Vec<(rut_ir::Name, TypeId)> = match self.ctx.find_data(dname) {
+            Some(d) => d
+                .generics
+                .iter()
+                .cloned()
+                .zip(struct_args.iter().copied())
+                .collect(),
+            None => vec![],
+        };
+        let head_mod = self.ctx.mod_of(mnode.span(self.ctx.ast)).to_string();
+        let proj = self.project_member(
+            dname,
+            &struct_subst,
+            self_ty,
+            mnode,
+            member_generics,
+            &head_mod,
+            sp,
+            mnode.span(self.ctx.ast),
+            false,
+        )?;
+        if args.len() != proj.ptys.len() {
+            self.ctx.err(
+                sp,
+                format!(
+                    "call arity: {} args for {} params",
+                    args.len(),
+                    proj.ptys.len()
+                ),
+            );
+            return Err(());
+        }
+        let takes_self = mnode
+            .get(self.ctx.ast)
+            .params
+            .first()
+            .is_some_and(|p| self.ctx.is_self_param(*p));
+        let mut aregs = Vec::new();
+        let mut arg_tys = Vec::new();
+        for (i, a) in args.iter().enumerate() {
+            let t = self.compile_expr(*a, Some(proj.ptys[i]))?;
+            if !self.widens_val(*a, t, proj.ptys[i]) {
+                self.ctx.err(
+                    a.span(self.ctx.ast),
+                    format!(
+                        "argument {} is `{}`, `{}` expected",
+                        i + 1,
+                        self.ctx.type_name(t),
+                        self.ctx.type_name(proj.ptys[i])
+                    ),
+                );
+            }
+            aregs.push(self.last_reg);
+            arg_tys.push(t);
+        }
+        // trait-typed parameters specialize per concrete argument (RFC
+        // 0012 §5): the Inst carries one origin per trait-obj param. An
+        // already-boxed argument passes its binding's single tracked
+        // origin through (see compile_free_call's note).
+        let mut iface_origins = Vec::new();
+        for (i, _) in args.iter().enumerate() {
+            if matches!(self.ctx.types.kind(proj.ptys[i]), TyKind::IfaceObj { .. }) {
+                if !matches!(self.ctx.types.kind(arg_tys[i]), TyKind::IfaceObj { .. }) {
+                    iface_origins.push(arg_tys[i]);
+                } else {
+                    let origins = match args[i] {
+                        ExprRef::Path(ph) if ph.get(self.ctx.ast).segs.len() == 1 => {
+                            self.origins_of(ph.get(self.ctx.ast).segs[0].name.ident)
+                        }
+                        _ => Vec::new(),
+                    };
+                    if origins.len() == 1 {
+                        iface_origins.push(origins[0]);
+                    }
+                }
+            }
+        }
+        let fid = proj.mint(self.ctx, iface_origins);
+        let dst = if proj.ret == TY_NIL {
+            None
+        } else {
+            Some(self.new_reg(proj.ret))
+        };
+        // the pool span is the callee's whole parameter list: a
+        // receiver-bearing member's first argument IS the receiver
+        let (argv_off, argc) = if takes_self {
+            self.pool_recv_args(aregs[0], &aregs[1..])
+        } else {
+            self.pool_args(&(aregs))
+        };
+        self.emit(
+            Op::Call {
+                func: fid,
+                argv_off,
+                argc,
+                dst: opt_reg(dst),
+            },
+            sp.lo,
+        );
+        Ok(proj.ret)
+    }
+}

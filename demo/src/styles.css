@@ -1,0 +1,1030 @@
+/* rut playground — minimal dark theme */
+
+:root {
+  --bg: #14161a;
+  --bg-panel: #1b1e24;
+  --bg-input: #101216;
+  --border: #2a2e36;
+  --fg: #d6dae2;
+  --fg-dim: #8b93a1;
+  --accent: #6fb3ff;
+  --accent-dim: #3d6ea5;
+  --warn: #ffb86c;
+  --trap: #ff6b6b;
+  --mono: ui-monospace, "Cascadia Code", "JetBrains Mono", Consolas,
+    monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+html {
+  /* mobile: stop the landscape auto-inflation of text sizes */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 14px;
+}
+
+/* every interactive element here is a button; manipulation drops the
+   double-tap-zoom delay on touch and is a no-op under a mouse */
+button {
+  touch-action: manipulation;
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  /* 100% rides the LAYOUT viewport, so mobile browser chrome can cover
+     the status bar; dvh tracks the VISIBLE one (the declaration above
+     keeps every dvh-less browser on the old chain) */
+  height: 100dvh;
+}
+
+/* header */
+
+.app-header {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+
+.app-header h1 {
+  font-size: 16px;
+  margin: 0;
+  letter-spacing: 0.5px;
+}
+
+.app-sub {
+  color: var(--fg-dim);
+  font-size: 12px;
+}
+
+.banner {
+  padding: 6px 14px;
+  background: #3a2f18;
+  color: var(--warn);
+  border-bottom: 1px solid #5a4a20;
+  font-size: 12px;
+  font-family: var(--mono);
+}
+
+/* main grid: cases+deps | editor | panes */
+
+.app-main {
+  display: grid;
+  grid-template-columns: 240px 1fr 1fr;
+  flex: 1;
+  min-height: 0;
+}
+
+/* the left column: the case list over the deps panel (the dep lane's
+   face — phase 5) */
+
+.app-side {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+
+.app-side .case-list {
+  flex: 1;
+  min-height: 0;
+  border-right: none;
+  background: transparent;
+}
+
+/* case list */
+
+.case-list {
+  border-right: 1px solid var(--border);
+  background: var(--bg-panel);
+  overflow-y: auto;
+  padding: 8px;
+}
+
+.case-list-title {
+  color: var(--fg-dim);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  padding: 2px 6px 6px;
+}
+
+.case-list section + section {
+  margin-top: 14px;
+}
+
+.case-list ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.case-list button {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  text-align: left;
+  padding: 6px 8px;
+  background: transparent;
+  color: var(--fg);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
+  font: inherit;
+}
+
+/* hover-only styling hides from touch devices (a tap would otherwise
+   leave the highlight stuck on the last-touched case) */
+@media (hover: hover) {
+  .case-list button:hover {
+    background: #232730;
+  }
+}
+
+.case-list button.selected {
+  border-color: var(--accent-dim);
+  background: #1d2a3a;
+}
+
+.case-name {
+  font-size: 13px;
+}
+
+/* deps panel (phase 5) — the dep lane's face: std rows with live
+   status, the custom-dep add, and the walk's notify hints */
+
+.deps-panel {
+  border-top: 1px solid var(--border);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.deps-title {
+  color: var(--fg-dim);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  padding: 2px 6px 0;
+}
+
+.deps-status {
+  color: var(--fg-dim);
+  padding: 0 6px;
+}
+
+.deps-count {
+  color: var(--accent);
+}
+
+.deps-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.dep-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 2px 4px;
+  border-radius: 4px;
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.dep-row .dep-name {
+  color: var(--fg);
+}
+
+.dep-row .dep-pin {
+  color: var(--fg-dim);
+}
+
+.dep-row .dep-status {
+  margin-left: auto;
+}
+
+.dep-row .dep-note {
+  display: none;
+}
+
+.dep-mounted .dep-status {
+  color: #98c379;
+}
+
+.dep-installed .dep-status,
+.dep-fetching .dep-status {
+  color: var(--fg-dim);
+}
+
+.dep-refused .dep-status,
+.dep-failed .dep-status {
+  color: var(--trap);
+}
+
+.dep-failed .dep-note,
+.dep-refused .dep-note {
+  display: inline;
+  color: var(--trap);
+  font-size: 10px;
+}
+
+.deps-add {
+  display: flex;
+  gap: 4px;
+  padding: 0 2px;
+}
+
+.deps-add input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 6px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--fg);
+  font: 11px var(--mono);
+}
+
+.deps-add input:disabled {
+  opacity: 0.45;
+}
+
+.deps-add button {
+  font: inherit;
+  font-size: 11px;
+  padding: 4px 10px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: #232730;
+  color: var(--fg);
+  cursor: pointer;
+}
+
+.deps-add button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.deps-add-state {
+  color: var(--fg-dim);
+  padding: 0 6px;
+  font-size: 11px;
+}
+
+.deps-notices {
+  list-style: none;
+  margin: 0;
+  padding: 0 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.deps-notices li {
+  color: var(--warn);
+  font-size: 10px;
+  font-family: var(--mono);
+  white-space: normal;
+  word-break: break-word;
+}
+
+/* the completion popup (phase 5): the editor's dep-lane face —
+   anchored under the caret, keyboard + mouse driven */
+
+.editor-complete {
+  position: absolute;
+  z-index: 6;
+  min-width: 220px;
+  max-width: 380px;
+  max-height: 206px;
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-panel);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 40%);
+  overflow: hidden;
+}
+
+.editor-complete button {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 3px 8px;
+  background: transparent;
+  color: var(--fg);
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  font: 12px var(--mono);
+  text-align: left;
+}
+
+.editor-complete button.selected {
+  background: #1d2a3a;
+}
+
+.editor-complete .complete-label {
+  flex: 0 0 auto;
+}
+
+.editor-complete .complete-detail {
+  color: var(--fg-dim);
+  font-size: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* the signature bubble (the signature-help lane): ONE verbatim
+   signature anchored at the caret (the completion popup's own
+   anchor/flip math) — the active parameter's piece bolded, the doc
+   lines beneath as plain text */
+
+.editor-sig {
+  position: absolute;
+  z-index: 6;
+  max-width: 420px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-panel);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 40%);
+  font: 12px/1.5 var(--mono);
+  white-space: pre-wrap;
+  word-break: break-word;
+  pointer-events: none;
+}
+
+.editor-sig .sig-active {
+  font-weight: 700;
+}
+
+.editor-sig .sig-doc {
+  color: var(--fg-dim);
+  font-size: 11px;
+}
+
+/* editor */
+
+.editor {
+  display: flex;
+  min-width: 0;
+  /* the height-chain fix (journey audit H-2): as a grid item our
+     min-height:auto let the gutter's full-length line-number pre grow
+     the column to the source's pixel height — the page scrolled, the
+     editor never did, and the textarea/overlay scroll sync stayed
+     disarmed. 0 clamps the column to its row; the textarea becomes the
+     real scroller and the existing JS sync engages as written. */
+  min-height: 0;
+  border-right: 1px solid var(--border);
+  background: var(--bg-input);
+}
+
+.editor-gutter {
+  flex: 0 0 44px;
+  overflow: hidden;
+  /* defensive (audit H-2): the flex item clamps too, so the in-flow
+     line-number pre overflows the clipped gutter instead of feeding
+     its content height back into the column */
+  min-height: 0;
+  padding: 10px 8px 10px 0;
+  text-align: right;
+  color: var(--fg-dim);
+  border-right: 1px solid var(--border);
+  user-select: none;
+}
+
+.editor-gutter pre {
+  margin: 0;
+  font: 12px/1.5 var(--mono);
+}
+
+/* the double-layer editor body (survey D4): the overlay below paints
+   the analyzer's truth; the textarea above is transparent-text and owns
+   caret, selection, and the scroll both layers follow */
+
+.editor-body {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.editor-overlay {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 10px 12px;
+  font: 12px/1.5 var(--mono);
+  white-space: pre;
+  overflow: hidden;
+  color: var(--fg);
+  pointer-events: none;
+}
+
+/* hidden metrics probe for the diagnostics hover tip (same font) */
+.editor-probe {
+  position: absolute;
+  visibility: hidden;
+  white-space: pre;
+}
+
+.editor-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  resize: none;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: transparent; /* the overlay is the visible text */
+  caret-color: var(--fg); /* the caret stays visible */
+  padding: 10px 12px;
+  font: 12px/1.5 var(--mono);
+  white-space: pre;
+  overflow: auto;
+}
+
+.editor-input::selection {
+  /* the selection-legibility fix (journey audit H-1): the old opaque
+     #2b3d57 band covered the overlay's colored glyphs entirely — the
+     selected text vanished. The accent at 25% keeps the band a tint:
+     the glyphs (and any squiggle underline) show through it, the
+     textarea's own text stays transparent, the caret is unaffected. */
+  background: rgb(111 179 255 / 0.25);
+  color: transparent;
+}
+
+/* diagnostics squiggles (survey D3): wavy underline; the message rides
+   the span title + the editor's hover tip */
+.squiggle {
+  text-decoration-line: underline;
+  text-decoration-style: wavy;
+  text-decoration-color: var(--trap);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  text-decoration-skip-ink: none;
+}
+
+.editor-tip {
+  position: absolute;
+  z-index: 5;
+  max-width: 380px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-panel);
+  color: var(--fg);
+  font: 11px/1.5 var(--mono);
+  white-space: pre-wrap;
+  pointer-events: none;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 40%);
+}
+
+/* the token-class -> CSS map (survey D3): keyed by the legend()
+   NAMES through the `tok-<name>` class the overlay emits — never by a
+   hardcoded legend order */
+
+.tok-keyword {
+  color: #c678dd;
+}
+
+.tok-number {
+  color: #d19a66;
+}
+
+.tok-string {
+  color: #98c379;
+}
+
+.tok-type {
+  color: #e5c07b;
+}
+
+.tok-function {
+  color: #61afef;
+}
+
+.tok-method {
+  color: #56b6c2;
+}
+
+.tok-variable {
+  color: var(--fg);
+}
+
+.tok-parameter {
+  color: #e06c75;
+}
+
+.tok-property {
+  color: #e06c75;
+}
+
+.tok-enum {
+  color: #e5c07b;
+}
+
+.tok-enumMember {
+  color: #56b6c2;
+}
+
+.tok-struct {
+  color: #e5c07b;
+}
+
+.tok-interface {
+  color: #56b6c2;
+}
+
+.tok-namespace {
+  color: #56b6c2;
+}
+
+.tok-operator {
+  color: #7f8b9b;
+}
+
+
+/* panes */
+
+.panes {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.pane-bar {
+  display: flex;
+  gap: 2px;
+  padding: 6px 8px 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+
+.pane-bar button {
+  font: inherit;
+  font-size: 12px;
+  padding: 4px 12px;
+  background: transparent;
+  color: var(--fg-dim);
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 6px 6px 0 0;
+  cursor: pointer;
+}
+
+.pane-bar button.active {
+  color: var(--accent);
+  background: var(--bg-input);
+  border-color: var(--border);
+}
+
+.pane-bodies {
+  flex: 1;
+  position: relative;
+  background: var(--bg-input);
+}
+
+.pane-body {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  font: 12px/1.5 var(--mono);
+  color: var(--fg);
+  display: none;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.pane-body.visible {
+  display: block;
+}
+
+/* AST tree (structured tree, spans on every node) */
+
+.ast-pane {
+  white-space: normal;
+  word-break: normal;
+}
+
+.ast-tree {
+  font: 12px/1.6 var(--mono);
+}
+
+.ast-controls {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.ast-controls button {
+  font: 11px var(--mono);
+  padding: 2px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--fg);
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .ast-controls button:hover {
+    border-color: var(--accent, #7aa2f7);
+  }
+}
+
+.ast-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 1px 0;
+}
+
+.ast-toggle {
+  width: 14px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--fg-dim, #888);
+  cursor: pointer;
+  font: 11px var(--mono);
+  text-align: left;
+}
+
+.ast-leaf {
+  width: 14px;
+  color: var(--fg-dim, #888);
+  text-align: center;
+}
+
+.ast-kind {
+  color: var(--fg);
+}
+
+.ast-kind .ast-name {
+  color: var(--accent, #7aa2f7);
+}
+
+.ast-span {
+  color: var(--fg-dim, #6b7089);
+  margin-left: auto;
+  padding-left: 12px;
+}
+
+.ast-body {
+  border-left: 1px solid var(--border);
+  margin-left: 6px;
+  padding-left: 6px;
+}
+
+.ast-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.ast-label {
+  color: var(--fg-dim, #9aa5ce);
+}
+
+.ast-text {
+  color: var(--fg);
+}
+
+.ast-item {
+  width: 100%;
+  color: var(--fg);
+  padding-left: 12px;
+}
+
+/* status bar */
+
+.status-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+
+.status-bar button {
+  font: inherit;
+  padding: 5px 14px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: #232730;
+  color: var(--fg);
+  cursor: pointer;
+}
+
+.status-bar button.primary {
+  border-color: var(--accent-dim);
+  color: var(--accent);
+}
+
+.status-bar button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.budget {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--fg-dim);
+  font-size: 12px;
+}
+
+.budget input {
+  width: 110px;
+  padding: 4px 6px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--fg);
+  font: 12px var(--mono);
+}
+
+/* the fuel opt-in checkbox is not a number field */
+.budget input[type="checkbox"] {
+  width: auto;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--accent);
+}
+
+.budget input:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.stat {
+  margin-left: auto;
+  color: var(--fg-dim);
+  font-size: 12px;
+  font-family: var(--mono);
+}
+
+.stat + .stat {
+  margin-left: 0;
+  padding-left: 14px;
+}
+
+.stat.trap {
+  color: var(--trap);
+}
+
+/* compile diagnostics — loud, never dropped */
+
+.diags {
+  color: var(--warn);
+  border: 1px solid #5a4a20;
+  background: #3a2f18;
+  border-radius: 6px;
+  padding: 8px 10px;
+  margin: 0 0 10px;
+  white-space: pre-wrap;
+}
+
+/* boot error — the full-page panel (survey D1: the runner law) */
+
+.boot-error {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+  padding: 24px;
+}
+
+.boot-error-box {
+  max-width: 640px;
+  border: 1px solid #6b2f2f;
+  background: var(--bg-panel);
+  border-radius: 10px;
+  padding: 22px 26px;
+}
+
+.boot-error-box h1 {
+  margin: 0 0 12px;
+  font-size: 18px;
+  color: var(--trap);
+}
+
+.boot-error-box p {
+  margin: 10px 0;
+  color: var(--fg);
+}
+
+.boot-error-detail {
+  color: var(--fg-dim);
+  font: 12px/1.5 var(--mono);
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 10px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.boot-error-command {
+  font: 14px/1.6 var(--mono);
+  background: var(--bg-input);
+  border: 1px solid var(--accent-dim);
+  border-radius: 6px;
+  padding: 10px 12px;
+  margin: 12px 0;
+}
+
+.boot-error-command code {
+  color: var(--accent);
+}
+
+.boot-error-note {
+  color: var(--fg-dim);
+  font-size: 12px;
+}
+
+.boot-error-note code {
+  font-family: var(--mono);
+}
+
+/* ---- narrow screens / mobile -------------------------------------
+   Pure CSS: the same markup restyled, no component changes. The H-2
+   law survives — every grid row stays height-bounded, so the textarea
+   remains the editor's scroller and the JS scroll-sync engages as
+   written. */
+
+@media (max-width: 880px) {
+  /* the 3-column grid stacks: chip strip | editor | panes. The mins
+     keep every region usable; overflow-y lets a too-short viewport
+     (a landscape phone) scroll the stack instead of clipping it. */
+  .app-main {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(180px, 42vh) minmax(160px, 1fr);
+    grid-template-rows: auto minmax(180px, 42dvh) minmax(160px, 1fr);
+    overflow-y: auto;
+  }
+
+  /* the case list becomes a horizontal chip strip: groups side by
+     side, one scrollable row of chips, no sidebar; the deps panel
+     flows under it in the same first grid row */
+  .app-side {
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .app-side .case-list {
+    flex: 0 0 auto;
+    max-height: 96px;
+  }
+
+  .case-list {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+    gap: 16px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+    padding: 6px 10px;
+  }
+
+  .case-list section {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* the sidebar's stacked-section margin has no meaning in a row */
+  .case-list section + section {
+    margin-top: 0;
+  }
+
+  .case-list ul {
+    flex-direction: row;
+    flex-wrap: nowrap;
+  }
+
+  .case-list button {
+    width: auto;
+    flex-direction: row;
+    align-items: baseline;
+    gap: 6px;
+    white-space: nowrap;
+    padding: 7px 10px;
+  }
+
+  /* editor + panes: the column separators become row separators */
+  .editor {
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .editor-gutter {
+    flex-basis: 32px; /* 3-digit line numbers still fit */
+  }
+
+  .panes {
+    min-height: 0; /* the grid-row twin of the H-2 clamp */
+  }
+
+  /* the status bar wraps onto a second line instead of overflowing */
+  .status-bar {
+    flex-wrap: wrap;
+    row-gap: 6px;
+    padding: 8px 10px;
+  }
+
+  .stat {
+    margin-left: 0; /* no auto-push on a wrapping bar */
+  }
+
+  /* 16px: iOS Safari focuses any smaller input with an auto-zoom
+     (belt to the maximum-scale=1 suspenders in index.html) */
+  .budget input {
+    font-size: 16px;
+  }
+}
+
+/* the header caption is the first thing a narrow screen can lose */
+@media (max-width: 600px) {
+  .app-sub {
+    display: none;
+  }
+}
+
+/* touch: reachable targets; pointer-coarse covers phones and tablets
+   without touching desktop's compact chrome */
+@media (pointer: coarse) {
+  .status-bar button {
+    min-height: 44px;
+    padding: 8px 16px;
+  }
+
+  .pane-bar button {
+    min-height: 40px;
+    padding: 8px 14px;
+  }
+
+  .case-list button {
+    min-height: 40px;
+  }
+
+  .ast-controls button {
+    min-height: 36px;
+    padding: 6px 14px;
+  }
+
+  .ast-toggle {
+    min-width: 24px;
+    min-height: 24px;
+  }
+
+  .budget input {
+    padding: 8px;
+  }
+}

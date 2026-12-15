@@ -1,0 +1,587 @@
+# Embedding and native modules
+
+The host is a Rust program. It walks the program's packages off disk (or
+composes them by hand), builds **one frozen program**, binds native
+function **bodies** to declared **host rows**, and drives rut offer
+fns. One value flows end to end: **`Bundle` → `Session` →
+`Compiled` → `Vm`**. Compiling and type-checking rut code never requires any Rust:
+host rows are declared in rut source ([host fns](host-fns.md)), and the boot join proves every referenced native
+member has a bound, signature-equal implementation before the first
+instruction runs.
+
+There is no load-time execution: composing and compiling verify and
+link; the host runs offer fns explicitly.
+
+## Getting the crates
+
+The engine ships as **git dependencies** — the crates are not on
+crates.io. Name the repository once per crate, every crate on the
+**same** `rev` (cargo then resolves them to one checkout):
+
+```toml
+[dependencies]
+rut-driver = { git = "https://github.com/hpp2334/rut.git", rev = "<commit-hash>" }
+rut-native = { git = "https://github.com/hpp2334/rut.git", rev = "<commit-hash>" }
+rut-ir     = { git = "https://github.com/hpp2334/rut.git", rev = "<commit-hash>" }
+rut-ast    = { git = "https://github.com/hpp2334/rut.git", rev = "<commit-hash>" }
+rut-vm     = { git = "https://github.com/hpp2334/rut.git", rev = "<commit-hash>" }
+```
+
+`rut-native` is the walk and the world — everything with a filesystem
+or a wire ([the walk vs the offer](#the-walk-vs-the-offer)). A host
+that mounts the walk's yield by hand (a wasm page, an in-memory test)
+depends on the driver alone and skips it. The build needs the nightly this repo pins
+(`rut-vm-threaded` uses incomplete features) — your project's
+`rust-toolchain.toml` carries the pin. Add `rut-std` the same way when
+the program uses std packages; the full walk-through (hash lookup,
+nightly pin, a runnable smoke test) is
+[installation](../quick-start/installation.md).
+
+## The embed loop
+
+```rust
+// 1. The program (rut-driver): the directory's whole closure —
+//    `[deps]` recursion, the rut.lock pins, the root-only dev pass —
+//    packed by the packer over the two seams, then parsed back. Url
+//    deps mount from the depot: a miss names `rut install`.
+let fs = rut_native::Disk::new();
+// the depot holds its fs EXCLUSIVELY (`&mut`), so a reader + a depot
+// pass TWO instances (the stateless-media law: a second `Disk` IS
+// the same medium)
+let mut depot_fs = rut_native::Disk::new();
+let depot = rut_driver::FileDepot::at(&mut depot_fs, &rut_native::rut_home()); // the global dep store — the home explicit
+let program = rut_driver::Bundle::parse(
+    rut_driver::Packer::builder(&fs, &depot)
+    .build().pack("plugins/server")?.bytes())?;
+
+// 2. The chain (rut-driver): the frozen program mounts as ONE value,
+//    the host bodies ride the binding lane — and ONE terminal step
+//    compiles.
+let compiled = rut_driver::Session::builder()
+    .bundle(program)                                   // first-mount wins
+    .host(rut_std::ink::pkg(|s| println!("{s}")))
+    .build()
+    .compile()?;
+if !compiled.graph.diags.is_empty() { /* render and exit */ }
+
+// 3. Boot and drive — `Vm::builder()` is the only construction door.
+let limits = rut_vm::interp::Limits {
+    fuel: Some(1_000_000),
+    heap_limit_bytes: Some(64 * 1024 * 1024),
+};
+let mut vm = rut_vm::interp::Vm::new_from_compiled(compiled)?
+    .limits(limits)              // the budget is the caller's, not the run's
+    .build()?;
+let answer: i64 = vm.call("compute", (41,))?;
+```
+
+A hand-rolled pkg for your own host rows rides the same chain step
+(the raw `register!` escape hatch on the bare registry — same
+machinery, flat names — stays for hosts that bind outside the chain):
+
+```rust
+let mut server = rut_vm::HostPkg::new("server");
+rut_vm::pkg_fn!(server, "emit", (OpaqueRef, &str, &str) -> (),
+    |vm: &mut rut_vm::interp::Vm, bus, topic, payload| -> Result<(), rut_vm::Trap> {
+        // re-entrant rut calls are legal here (see "Native fn rules")
+        Ok(())
+    });
+
+let compiled = rut_driver::Session::builder()
+    /* ..bundles + hosts.. */
+    .host(server.build())
+    .build()
+    .compile()?;
+```
+
+**Rows under a package's `mod` tree register scope-relatively.** A
+package may organize its host rows as a module tree (`pub mod net;` in
+`src/mod.rut`, the rows in `net/mod.rut` — [project
+structure](project-structure.md)); a row under `net/` declares as
+`pkg::net::name` and its body registers under the path spelling
+**without** the pkg scope — the scope prefixes once, at the install:
+
+```rust
+let mut http = rut_vm::HostPkg::new("http");
+rut_vm::pkg_fn!(http, "net::http_status", (OpaqueRef,) -> i32,
+    |vm, r| Ok(status_of(r)));                    // → http::net::http_status
+rut_vm::pkg_async_fn!(http, "stream::http_body", (OpaqueRef,) -> Vec<u8>,
+    |r| drain(r));                                // → http::stream::http_body (+ family)
+// a bare spelling stays the ROOT row's shape ("map_new", not "net::map_new")
+```
+
+A path spelling for a row the surface declares flat (or vice versa)
+fails the install's contract check by name — the declared rows are
+the graph, the registration strings must spell the same tree.
+
+### The `.compile()` law
+
+`Session::compile()` is the single terminal step. In order:
+
+1. **mount the builtin surface** — the embedded `builtin` package;
+   every unit is offered the engine's compiled exports;
+2. **close the world** — every offered pkg mounts into the run's
+   internal table; the program value already carried its packages, and
+   every module links — nothing appends after the mount;
+3. **the host registry** — every `.host(..)` pkg installs against the
+   mounted rows snapshot. A mounted scope whose declared rows the
+   installer does not bind is the loud panic (the rut-decl ↔ host-impl
+   contract); an unmounted scope's rows merge inert — an embedder
+   wiring bug is never a rut diagnostic;
+4. **the closure check** — every `use` name in every offered source
+   resolves against the offered world AND its consumer's own manifest
+   (nameability is declaration-scoped: `deps` ∪ root
+   `dev-deps` ∪ `builtin`; a mounted-but-undeclared head is the dedicated
+   D5 diagnostic, its host clause naming the builder doors for a hand
+   offer); a miss is `Err(RunError)`, carrying the resolver's own
+   diagnostic;
+5. **parse → check → LIR → link.**
+
+Shape/closure failures (a bad package name, a missing entrypoint, an
+unresolved use) are `Err(RunError)`. Compile diagnostics are NOT
+errors: they ride inside `Compiled::graph` exactly as they always did —
+check `compiled.graph.diags` before trusting `compiled.graph.program`.
+
+The registry is consumed by `.build()`: every host thunk the program
+declares is resolved against it once, at boot. A declared-but-unbound
+fn is a **construction error**, never a mid-run trap.
+
+## The program value vs the offer
+
+Two doors fill a run: the program value composes (or parses) whole —
+`Session::builder().bundle(..)` — and host bodies ride the ONE
+non-bundle door, `.host(..)` (functions are not program data).
+
+**The walk** ([`rut-native`](#getting-the-crates)) reads a module
+directory and answers the program value directly:
+
+| lane | what it does |
+|---|---|
+| `rut_native::dir_pkgs(dir)` | the closure: `[deps]` recursion (cycle guard, first-mount-wins, name-mismatch is an error), the lock pins vouched at the depot door, url rows served by the depot — a miss is the loud install-first refusal. Answers a `rut_driver::Bundle` (the frozen program; `.pkgs()` the members, `.pkg_name()` the root package's name). |
+| `rut_native::tree_pkg(name)` | one toolchain-tree package (`rut/flow`, `rut/futures`, …) as a `rut_driver::Pkg`. A pkg whose `[deps]` pull a closure is refused — offer the whole closure (`dir_pkgs`) instead, never a silently-truncated world. |
+
+**The program value** — [`rut_driver::Bundle`] — has two origins:
+the PACKED ZIP and HANDS:
+
+| door | what it is |
+|---|---|
+| `Bundle::parse(&bytes)` | a packed **source zip** staged as source pkgs — the one load door: unpacks, validates, identity-checks every embedded dep, nothing compiled; the handle CLONES — parse once, offer many, every offer re-mounts per world |
+| `Bundle::builder()` — `BundleBuilder::module(name, src)` / `.root(name)` / `.manifest(m)` / `.pkg(pkg)` / `.build()` | composed pkgs — assembly only, never compiles; the run compiles the member when it is offered |
+| `.pkg(Pkg::builder(name, src).children(rows).manifest(m).build())` | one package — the open record: source body (host rows included), mounted mod tree, declaration |
+
+`Pkg` is a frozen capsule: reads only — `name()` (the mount spec),
+`src()`, `children()` (the mounted mod tree), `manifest()`
+(the declaration rows the nameability law reads); `named(..)` renames
+(a walked identity key to its bare name-half), `with_manifest(m)`
+restamps the declaration. A package that declares host rows composes
+through the same `Pkg::builder` door — the rows are source rows; the
+composed program rides the run through
+`Session::builder().bundle(program)` (first mount wins per pkg name;
+the LAST rooted bundle claims the entrypoint).
+
+`builtin` is never offered by the embedder — every compile mounts the
+embedded tree. The async pair and the other tree packages are ordinary
+tree packages: the host offers `rut_native::tree_pkg(..)` (a
+dep-free pkg) or the `dir_pkgs` closure when the program's surface
+needs them, and binds the matching `rut_std` builders on the chain
+([builtin and the swappable packages](stdlib.md)).
+
+### Hand mounts carry a manifest
+
+A hand-offered world is lawed by the same declaration table as a walked
+one — nameability is declaration-scoped, so a consumer may `use`
+exactly the heads ITS manifest names — the manifest just travels
+structurally instead of as a file. Two builder doors:
+
+- **Real manifests** — parse the embedded jsonc and stamp it:
+  `Pkg::builder(name, src).manifest(parse_manifest(include_str!(
+      "../pkg/rut.jsonc"))).build()`.
+  The tree's own `rut.jsonc` stays the single source of truth; the wasm
+  host mounts every std pkg this way.
+- **Ad-hoc surfaces** — `Manifest::lib(name, &[heads])` stamps the
+  structural form directly, no json text anywhere. 05's `web` package
+  is the worked example: embedder-registered, no artifact, no path/url
+  — a structural-only declaration of the heads its sources name.
+
+A hand offer has no walk edge, so D5's mount edge renders the
+structural clause — *"offered by the host"* — and the fix names the two
+builder doors, never a file
+([dependency kinds](dependency-kinds.md)). Declared-unused rows stay
+legal: the law bounds uses by declarations, never declarations by uses.
+
+The wasm playground rides the same law with a host-side default: the
+page's compile lane accepts an optional consumer manifest (jsonc)
+beside the source — `compile_manifest` on the wasm engine (a manifest
+that does not parse returns as a span-0 diagnostic) — while plain
+`compile` defaults the program's declaration to the offered lib
+names (`ink`, `flow`, `futures`, `strbuild`, `json`, `http` —
+`builtin` is auto-mounted and its intrinsic rows are engine-bound, so
+offering it is free by law), computed from the
+world the host actually mounts. A `use` outside the declared set is D5.
+
+## Url deps — the depot (`Depot` + `HttpRemote`)
+
+The embedder supplies exactly three things: the fs policy
+([`Disk`](#the-two-seams--the-tree-lane-rut-native)), the dep depot
+([`Depot`]), and its own runtime for the wire. Url-free projects and
+packed source zips are closed — they load with no depot primed at all.
+
+The store is the DEPOT: `rut_driver::FileDepot::at(&mut fs, &rut_home())`
+— the global dep store the CLI lanes ride, shared across projects, warm
+without per-project state. A primed row vouches its pin: `put(name,
+url, artifact, tree)` derives the sha256 inside and rides the meta
+back (the lock render's input); `entry(name, sha, url)` reads the
+metadata + the body — the vouching read, the pin gate at the mount
+door. A row whose sha does not match the lock's is a miss (the loud
+`rut install` recipe), never a fallback.
+
+The WIRE is `rut_native::HttpRemote` — install's own machinery,
+invisible to the driver: `get_bytes` GETs (redirects on, loud status
+errors, a size cap, hard timeouts — 10 s to connect, 60 s for the
+whole request) and caches nothing; the store's publish is install's
+verify-then-rename, never a side effect of a fetch. `HttpRemote::online()`
+is the wire-armed constructor.
+
+**Guaranteed-offline loads** (tests, CI, wasm-adjacent hosts, and — by
+default — every load): prime a closed-world depot, then pack over it.
+The committed std artifacts play the wire — the primed `put` is the
+stand-in for the GET:
+
+```rust
+let mut depot = rut_native::MemDepot::new();
+for (spec, url, bytes, tree) in vendored_rows {      // parsed from rut.jsonc
+    use rut_driver::Depot as _;
+    depot.put(spec, &url, &bytes, &tree)?;           // prime the depot (sha derives inside)
+}
+let packed = rut_driver::Packer::builder(&fs, &depot)
+    .build()
+    .pack(project_dir)?;
+let program = rut_driver::Bundle::parse(packed.bytes())?;
+```
+
+**Memory hosts** (wasm, in-process tests) prime the same closed world
+— `MemDepot` IS the in-memory depot; the bytes arrive however the host
+gets them (a browser `fetch` bridge, vendored maps, test fixtures).
+
+The walk still owns WHAT the bytes are: the pin is **lock law** — the
+root's `rut.lock` (url → sha256), verified at the depot door on every
+load — fresh fetch, store hit, primed fixture.
+
+## Packed source zips
+
+A source zip is the same contract zipped — loading it never fetches
+(packed artifacts are closed; their closure rode inside at pack time):
+
+```rust
+// from bytes (embedders, tests, wasm): unpack + validate ONCE —
+// the handle CLONES across runs (Session::builder().bundle(program.clone()))
+let program = rut_driver::Bundle::parse(&bytes)?;
+```
+
+The zip stages as source pkgs — every package (root and embedded deps)
+is source, first-mount-wins, and the root's package name claims the
+default entrypoint. Wasm hosts `include_bytes!` the committed artifact
+and parse through `Bundle::parse`. The layout, the placement grammar,
+and the identity law are [source packages and the source zip](source-zip.md).
+
+**What to take from a url.** A url dep's bytes are a source zip: the
+store's extracted tree mounts as an ordinary directory package, so the
+consumer's own toolchain compiles it in the same whole-closure run. That
+is the engine's instantiation law read from the embedding side — a
+request the owner never saw in its own build still compiles, because the
+body's source is right there in the zip and instantiation is
+source-owned ([the compilation model](compilation-model.md)). There are
+no compiled exports to bind and no template lane to miss.
+
+## The two seams + the tree lane (`rut-native`)
+
+| API | Meaning |
+|---|---|
+| `Disk` (implements `rut_driver::Fs`) | the real filesystem — the walk's read/list/write half over std, STRING keys (`/`-joined), the UNFOLLOWED entry type on `list` (a symlink to a dir is not a dir — the walk never descends links) |
+| `MemDepot` | the closed-world depot — a primed `BTreeMap` keyed `(name, sha, url)`; data only, no law inside (the closed-world flavor of install's validate-before-publish and the embedder tests) |
+| `HttpRemote` | the wire: `get_bytes` (install's fetcher — a miss GETs under hard timeouts and caches nothing; the store's publish is install's verify-then-rename) and `online()`. The conventional embedder depot is `FileDepot::at(&mut fs, &rut_home())` — the home explicit, the wire invisible to the driver |
+| `dir_pkgs(dir)` | one package directory — and, recursively, its `[deps]` — as the program value (`rut_driver::Bundle`): the packer stages the whole source closure without compiling, and `Bundle::parse` answers it. Url rows resolve through the handed-in depot — a miss is the loud install-first refusal |
+| `tree_pkg(name)` | one toolchain-tree package (`rut/<name>`) as a `rut_driver::Pkg`; a `[deps]` closure is refused — offer the whole closure (`dir_pkgs`) instead |
+| `rut_home()` | `$RUT_HOME` → `$HOME/.rut` → the degenerate `.rut`, read per call — the env law's one home |
+
+## The run chain API (`rut-driver`)
+
+| API | Meaning |
+|---|---|
+| `Session::builder()` | the compose lane: `.bundle(program)` (first mount wins per pkg name; the last rooted bundle claims the entrypoint), `.host(host_pkg)` (the binding lane — the ONE non-bundle door), `.build()`, `.compile()` ([the law](#the-compile-law)) |
+| `Compiled { graph, hosts }` | the linked graph (diags inside — check `graph.diags` before trusting `graph.program`), the host registry every `.host(..)` pkg installed, and `Compiled::ir_dump()` — the record's own IR read |
+| `Bundle::parse(&bytes)` | unpack + validate a packed source zip ONCE (placement grammar, dep identity) — the handle CLONES (parse once, offer many) |
+| `Bundle::builder()` / `BundleBuilder::module / root / manifest / pkg / build` | the compose lane over HANDS: `module(name, src)` starts a source root, `.root(name)` designates an added package as the root; `.pkg(Pkg)` adds a package; `.build()` freezes (the root's manifest rides the bundle) |
+| `Pkg::builder(name, src)` / `.children(rows)` / `.manifest(m)` / `.build()` | the open record — a source body (host rows included), its mounted mod tree, its declaration |
+| `Pkg` reads | `name()` (the mount spec) · `src()` · `children()` · `manifest()`; `named(name)` renames (a walked identity key to its bare half), `with_manifest(m)` restamps the declaration |
+| `program.expected_host_fns()` / `program.host_pkg_ctx()` | the declared rows, flattened (the raw lane's `verify_against` input) / partitioned by scope (hosts building registries OUTSIDE the chain) |
+| `RunError` | why a run refused to compose or compile — shape (bad name, missing entrypoint) or closure (a `use` nothing offered resolves); the message IS the diagnostic |
+| `bundle::{parse_manifest, read_srczip, write_srczip, rewrite_for_zip, fp16_of_tree, ..}` | the source-zip codec, the `rut.jsonc` grammar, the identity law, the entry helpers — pure, in-memory |
+| `pack::{Packed, Packer, PackerBuilder, PackError}` | the directory's one door: `Packer::builder(&fs, &depot)` takes the two seams, `pack(dir)` walks the closure and answers `Packed` (the source-zip bytes) |
+| `EntryMeta::of(name, url, artifact)` / `EntryMeta::sha256_of(bytes)` | the depot entry's record — the ONE hashing door (the pin arithmetic lives behind it) / the bare-hex read for a pin that names no entry yet |
+
+The driver is provably pure: no fs, no net, no walk, no `std::path`
+anywhere in `rut-driver` — everything with a filesystem or a wire
+lives in `rut-native`.
+
+## VM API (`rut_vm::interp`)
+
+| API | Meaning |
+|---|---|
+| `Vm::builder()` | the construction door: `.program(rc)` for embedders holding a compiled `Program` value, or `Vm::new_from_compiled(x)` (anything `IntoVmParts` — the driver's `Compiled`) seeding a builder, each plus `.limits(l)` / `.hosts(registry)`, ending at `.build() -> Result<Vm, VmError>`. Unset limits ⇒ `Limits::default()` — uncapped, the mechanism law; explicit setters win over the seeded parts |
+| `HostRegistry::new()` | an empty binding table (the raw lane) |
+| `HostPkg::new(scope)` | a pkg builder; rows register under bare names or scope-relative paths (`"net::connect"` — a row under the pkg's `mod net` tree; the scope itself is never part of the row name) and the scope prefixes once, at the install |
+| `pkg_fn!` / `pkg_async_fn!` | the builder's sugar: one spelling → one row / the five-row async family (the spelling may carry the mod path: `"net::send"` → `net::send__start` et al) |
+| `hosts.register::<_, (P…), R, _>(name, f)` | the raw lane: bind one body under a full `scope::name` string |
+| `hosts.verify_against(&expected)` | the raw lane's net: panic on declared-unbound / bound-undeclared / signature drift |
+| `vm.call::<A, R>(export, args)` | call an export with Rust values, get a Rust value back ([value boundary](value-boundary.md)) |
+| `vm.resume::<R>()` | resume a budget-parked call after refueling |
+| `vm.run_until_idle(wait) -> Result<Idle, Trap>` | the driving protocol — the one loop a host needs ([the contract](#the-embedders-driving-contract)) |
+| `Wait::Block` / `Wait::NonBlock` | the parking policy: `Block` parks on host completions (the native lane); `NonBlock` never parks — it answers `Idle::WouldBlock` (the wasm lane) |
+| `vm.run_ready()` | drain the async ready queue once; returns frames run |
+| `vm.next_deadline() -> Option<u64>` | the earliest timer deadline, if any |
+| `vm.set_now(t_ms)` | advance the virtual clock |
+| `vm.pending_tasks() -> usize` | unfinished async work |
+| `vm.fuel_used()` / `vm.heap_usage()` | budget meters |
+| `vm.alloc_opaque_str(s)` | mint an `opaque` box over host-built text (the logger's named logger) |
+
+### The embedder's driving contract
+
+Build, call the offer fn, drive to idle, handle the trap — the engine
+owns the loop; the host names only its parking policy:
+
+```rust
+match vm.run_until_idle(rut_vm::interp::Wait::Block) {
+    Ok(rut_vm::interp::Idle::Drained) => {}, // every frame retired
+    Ok(rut_vm::interp::Idle::WouldBlock) => unreachable!(), // NonBlock only
+    Err(trap) => { /* print and exit; other frames may stay pending */ }
+}
+```
+
+- **`Wait::Block`** — the native embedder's policy. When nothing but
+  settling host futures remains, the driving thread parks on the
+  machine's wake cell — every completer's `complete`/`fail` bumps it —
+  and wakes only to work worth doing. A host worker that never
+  completes hangs the run **by law**: no wall-clock budget, no hang
+  guard — best-effort cancellation is the disclosed contract.
+- **`Wait::NonBlock`** — never parks (the wasm lane: a JS host can
+  only settle outside this call, so a parked thread could never wake).
+  The door answers `Idle::WouldBlock` the moment only host-parked work
+  remains, and the embedder yields and re-enters.
+- The first trap propagates as `Err(Trap)` — other frames may stay
+  pending; the embedder exits.
+
+The raw doors under the protocol stay public for tooling and tests
+that drive by hand — `vm.run_ready()`, `vm.next_deadline()`,
+`vm.set_now(t_ms)`, `vm.pending_tasks()` — and the virtual clock keeps
+its law: drive with finite fuel and `vm.set_now` for deterministic
+tests ([resource limits](resource-limits.md)).
+
+## Limits
+
+```rust
+pub struct Limits {
+    pub fuel: Option<u64>,          // ops per turn; None = unlimited
+    pub heap_limit_bytes: Option<u64>,
+}
+```
+
+Exhaustion surfaces as a resumable trap ([resource limits](resource-limits.md)):
+fuel is ticked per op, the heap budget is charged at every allocation,
+and there is no separate interrupt lane. A trap inside re-entrant work
+propagates to the embedder parked at the host op; `vm.resume::<R>()`
+re-runs the turn.
+
+## Native fn rules
+
+- A body is `FnMut(&mut Vm, P…) -> R` or `-> Result<R, Trap>`; the Rust
+  parameter types **are** the declared row (compile error at the register
+  site for a type that does not cross — [value boundary](value-boundary.md)).
+- Native fns run **outside** the op budget. The host is trusted to be fast —
+  or to hand the work to a future ([async host fns](host-fns.md)).
+- Re-entrancy: a body may call `vm.call` on rut offer fns. Nested calls draw
+  the same fuel pool; borrows held by the outer body are guarded
+  ([value boundary](value-boundary.md)).
+- Failures are values: return `Err(Trap)` — `Trap { kind, msg }`. The fn
+  traps cleanly and the error propagates as an `Err` to the embedder with
+  the rut backtrace intact. Traps never unwind Rust.
+
+| `TrapKind` | raised by |
+|---|---|
+| `OutOfFuel` | budget exhaustion |
+| `OutOfMemory` | heap limit |
+| `Interrupted` | reserved — no producer in this build (the interrupt lane does not exist) |
+| `Overflow` / `DivByZero` | arithmetic |
+| `IndexOutOfBounds` | sequence access |
+| `Panic` | `panic` |
+| `BadUnbox` | a failed unbox |
+| `NilDeref` | nil where a reference is required |
+| `Invalid` | everything else, including boundary mismatches |
+
+## The engine's own natives
+
+The VM boots with internal native calls in the same dispatch family — the
+`str`/`bytes` members, the `f"..."` concatenation lowering, array
+length/slice, and stack-trace capture. They are call slots
+fixed at boot, never IR-level special forms; hosts see them exactly like
+their own registered modules.
+
+## Host-side helpers (`rut-std`)
+
+One `pkg()` builder per module; each rides the chain —
+`.host(rut_std::ink::pkg(|s| println!("{s}")))` — and installs at `.compile()`
+against the rows snapshot (see [host fns](host-fns.md) for the
+asymmetric contract — an unmounted scope merges inert, so hosts
+blanket-install their subset):
+
+| builder | binds |
+|---|---|
+| `ink::pkg(sink)` | `ink`'s two host rows, routed to a `FnMut(&str)` sink |
+| `strbuild::pkg()` | the string builder's rows behind `strbuild` ([stdlib](stdlib.md)) — growth is charged against the embedder's heap budget |
+| `futures::pkg()` | the launcher rows (`__launch`/`__abort`/`__sleep`/`__sleep_yield`) |
+| `http::pkg()` | the std HTTP lanes over reqwest (native builds; the `http` cargo feature, default-off); `http::pkg_with(f)` is the fixture twin, returning `(HostPkg, HttpFixture)`; `http::pkg_over(Arc<dyn HttpBackend>)` binds the same seven rows over YOUR transport, and on wasm32 `http_wasm::pkg_fetch()` binds them over the browser's `fetch` ([below](#the-std-http-lane--your-own-transport-pkg_over)). The rows live in `http`'s own mod tree — they register scope-relatively (`net::http_send` + the readbacks, `stream::http_body`/`http_stream_next`) |
+| `bench_cross::pkg()` | the crossing-tax benchmark rows |
+
+## The std HTTP lane — your own transport (`pkg_over`)
+
+rut-std carries no HTTP client of its own. The seven `http` rows
+are the surface; the transport is a door the embedder picks:
+
+| door | transport | gate |
+|---|---|---|
+| `http::pkg()` | reqwest (one shared blocking client, one worker thread per request) | the `http` cargo feature; native targets only |
+| `http::pkg_with(f)` | an injectable fixture keyed on method+URL, walking its chunk schedule on the virtual clock | feature-free; returns the `HttpFixture` settle handle |
+| `http::pkg_over(backend)` | YOUR backend — any `Arc<dyn HttpBackend>` | feature-free |
+| `http_wasm::pkg_fetch()` | the browser window's `fetch` | the `http-wasm` cargo feature, wasm32 only |
+
+All four bind the same rows over the same seam — only `send` differs.
+
+### The `HttpBackend` contract
+
+One trait, one method — the whole transport:
+
+```rust
+pub trait HttpBackend: Send + Sync + 'static {
+    fn send(&self, req: &HttpRequest, out: Completer<HttpResponse>);
+}
+```
+
+`HttpRequest { method, url, headers, body }` carries the crossing
+parts verbatim: the canonical verb, the `"\n"`-joined `Name: value`
+header block (empty = none), and the raw body bytes (empty = none —
+the disclosed empty-vs-none merge).
+
+The contract, in order:
+
+1. **Answer `out` exactly ONCE, at HEADERS.** Success mints through
+   `HttpResponse::streaming(status)` — it returns the response half
+   (complete `out` with it; `send` resolves here) and an
+   `HttpBodyWriter` you keep. Transport trouble completes with
+   `HttpResponse::failed(msg)` — status 0 plus the message; its body
+   is born dead, so the read lanes degrade to empty / immediate EOF.
+   A double complete is NOT loud: the `Completer` contract is
+   last-write-wins (the second answer overwrites the slot, the first
+   is silently lost; a late answer after the take is never taken).
+   "Exactly once" is the discipline, not an enforced invariant.
+2. **Then drive the writer — from any thread**: `push_chunk(bytes)`
+   feeds one chunk (a parked stream read takes the queue's front,
+   FIFO), `end()` is the clean EOF, `fail(msg)` the sticky mid-read
+   death (the queued chunks stay readable — they did arrive). The
+   terminal flags are sticky.
+3. **Never block the VM thread.** Do the wire work on your own
+   threads/tasks; the completer and the writer (atomics + a Mutex
+   slot, waiters completed outside it) are the only shared state.
+   This is also why `push_chunk` is safe to park on: it is YOUR
+   worker thread that stalls, never the VM.
+
+Backpressure is inherited, not implemented: `push_chunk` is the
+budget gate's home — once `HttpBodyWriter::DEFAULT_STREAM_BUDGET_BYTES`
+(64 × 16 KiB ≈ 1 MiB) sits queued and unread, the next push PARKS the
+calling thread until readers drain below the bound (the one-shot body
+drain stands the gate down — its answer IS the whole body). A slow
+guest backs the pressure out to your socket; you get TCP flow control
+for free. Cancel is a probe: a guest-cancelled read marks the source
+through the pkg's cancel registry, `writer.cancelled()` goes true, and
+a backend that checks it between chunks drops its response there — the
+connection closes with the cancelled frame. A backend that never
+checks keeps the disclosed best-effort lane (the mark is sticky; no
+reader ever sees more than `nil` + `read_error() == "cancelled"`).
+
+The minimal backend — a thread per request, the reqwest lane's own
+shape:
+
+```rust
+struct ThreadBackend;
+
+impl rut_std::http::HttpBackend for ThreadBackend {
+    fn send(
+        &self,
+        req: &rut_std::http::HttpRequest,
+        out: rut_vm::Completer<rut_std::http::HttpResponse>,
+    ) {
+        let req = req.clone();
+        std::thread::spawn(move || match transport::send(req) {
+            Ok((status, body)) => {
+                let (resp, w) = rut_std::http::HttpResponse::streaming(status);
+                out.complete(resp);                 // HEADERS — send resolves here
+                for c in body.chunks(16 * 1024) {
+                    if w.cancelled() { return; }    // the wire-abort: drop the wire
+                    w.push_chunk(c.to_vec());       // bounded — may park this thread
+                }
+                w.end();                            // clean EOF
+            }
+            Err(msg) => {
+                out.complete(rut_std::http::HttpResponse::failed(msg)); // status 0
+            }
+        });
+    }
+}
+
+// the seven rows bind over it like any pkg's host rows:
+hosts.install_host_pkg(
+    &ctx,
+    rut_std::http::pkg_over(std::sync::Arc::new(ThreadBackend)),
+);
+```
+
+### The wasm lane — `pkg_fetch`
+
+On wasm32 the `http-wasm` cargo feature (target-gated
+`wasm-bindgen`/`web-sys`/`js-sys`, default-off like the reqwest lane)
+exposes `rut_std::http_wasm::pkg_fetch()` — the same seven rows over
+the browser's `fetch`, the playground's transport:
+
+- `send` resolves at HEADERS: one `spawn_local` task awaits the
+  `fetch`, mints `streaming(status)`, and keeps pumping the body on
+  the same task through the `ReadableStream` default reader — ONE
+  read per step, so the JS microtask queue drains between steps and
+  the VM thread never blocks.
+- The budget gate's wasm flavor is park/resume: a JS thread has no
+  condvar (a park there would block the whole world), so the pump
+  checks `parked_at_budget()` between reads and re-arms itself one
+  macrotask at a time; the guest's one-pop-per-await pacing drains
+  below the bound and the next tick resumes the pump. The stream's
+  internal buffer fills, the browser slows the socket — real
+  backpressure all the same.
+- Cancel is the same between-chunk wire-abort (the `cancelled()`
+  probe drops the reader, the connection closes).
+
+The RUN shape follows the thread: chunks land from JS microtasks, so
+they can never settle inside the synchronous `run` export. When a
+session's main has retired, no timer is armed, and only host
+completers remain pending, the wasm engine PARKS — the run envelope
+carries `"parked": true` beside a null trap — and `resume` re-drives
+the parked machine one macrotask leg at a time; a page pumps until
+idle. A window-less host (node, the smoke lane) answers the immediate
+status-0 transport failure — no JS call, no panic — so an offline run
+completes synchronously inside the first run envelope, body and
+stream lanes degrading exactly as `HttpResponse::failed` discloses.
+
+## In-tree examples
+
+- [03 — Plugin](../examples/03-plugin.md): a Rust chat server driving a rut
+  moderator plugin, loaded from a module directory and from a packed
+  source zip; re-entrant `emit` crossings.
+- [06 — GitHub viewer CLI](../examples/06-github-viewer-cli.md): walks the
+  std packages, binds example-local I/O rows, launches an async offer fn,
+  and pumps the driving loop to idle.

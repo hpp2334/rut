@@ -1,0 +1,542 @@
+//! The run lane's door through the binary: `rut run` accepts a module
+//! directory (`rut.jsonc`) or a packed source zip (`.zip`) — an explicit
+//! allowlist, checked up front. A loose `.rut` file is not a runnable
+//! unit (exit 2, the allowlist message), a stale `.d.rut` surface is
+//! just another loose file the door never reads, and a typo/non-rut
+//! path never gets past the door. The positive side: the same dir and
+//! its packed source zip both run end to end — and every run compiles;
+//! no cache is written anywhere.
+
+use std::path::Path;
+use std::process::Command;
+
+fn scratch(tag: &str) -> rut_testkit::Scratch {
+    rut_testkit::Scratch::new(&format!("cli-runlane-{tag}"))
+}
+
+fn write(dir: &Path, rel: &str, text: &str) {
+    let p = dir.join(rel);
+    if let Some(parent) = p.parent() {
+        std::fs::create_dir_all(parent).unwrap();
+    }
+    std::fs::write(p, text).unwrap();
+}
+
+/// `rut` as a pre-configured Command: $RUT_HOME pinned to the test's
+/// scratch home, so every spawn — the dep store included — stays off
+/// the real `~/.rut`.
+fn rut_cmd(home: &Path) -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_rut"));
+    cmd.env("RUT_HOME", home);
+    cmd
+}
+
+/// The smallest runnable world: one manifest, one source, no deps.
+fn hello_world(tag: &str) -> rut_testkit::Scratch {
+    let root = scratch(tag);
+    let dir = root.join("hello");
+    write(&dir, "rut.jsonc", r#"{"name": "hello"}"#);
+    write(&dir, "src/mod.rut", "offer fn main() -> nil { return; }\n");
+    root
+}
+
+#[test]
+fn run_accepts_a_module_dir_and_its_packed_zip() {
+    let home = rut_testkit::Scratch::new("cli-runlane-home");
+    let root = hello_world("positive");
+    let dir = root.join("hello");
+
+    let out = rut_cmd(&home)
+        .args(["run", dir.to_str().unwrap()])
+        .output()
+        .expect("run rut run <dir>");
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let out = rut_cmd(&home)
+        .args(["pack", dir.to_str().unwrap()])
+        .output()
+        .expect("run rut pack");
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let zip = root.join("hello.zip");
+    assert!(zip.is_file(), "the source zip lands beside the dir");
+
+    let out = rut_cmd(&home)
+        .args(["run", zip.to_str().unwrap()])
+        .output()
+        .expect("run rut run <zip>");
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn run_defaults_to_the_working_directory() {
+    let home = rut_testkit::Scratch::new("cli-runlane-home");
+    let root = hello_world("default-dir");
+    let dir = root.join("hello");
+
+    let out = rut_cmd(&home)
+        .current_dir(&dir)
+        .args(["run"])
+        .output()
+        .expect("run rut run (no dir)");
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+/// Every run compiles the source it was given and writes no cache:
+/// after a successful run nothing lands under `$RUT_HOME/run`, and a
+/// second run reads the CURRENT source (an edited closure's diagnostic
+/// surfaces — a cached artifact would have run clean).
+#[test]
+fn a_run_creates_no_cache_and_a_second_run_compiles_again() {
+    let home = rut_testkit::Scratch::new("cli-runlane-home");
+    let root = hello_world("no-cache");
+    let dir = root.join("hello");
+
+    let out = rut_cmd(&home)
+        .args(["run", dir.to_str().unwrap()])
+        .output()
+        .expect("run rut run <dir>");
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        !home.join("run").exists(),
+        "a run creates no $RUT_HOME/run directory — there is no run cache"
+    );
+
+    // the second run compiles again: break the source, and the fresh
+    // compile's diagnostic refuses the run
+    write(
+        &dir,
+        "src/mod.rut",
+        "offer fn main() {\n    let n: Bogus = 10;\n}\n",
+    );
+    let out = rut_cmd(&home)
+        .args(["run", dir.to_str().unwrap()])
+        .output()
+        .expect("run rut run <edited dir>");
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "the second run compiles the edited source: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("unknown type `Bogus`"),
+        "the fresh compile's diagnostic: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(!home.join("run").exists(), "still no run cache");
+}
+
+#[test]
+fn run_in_a_dir_without_a_manifest_refuses_naming_the_cwd_lock() {
+    let home = rut_testkit::Scratch::new("cli-runlane-home");
+    let root = scratch("default-bare");
+    let out = rut_cmd(&home)
+        .current_dir(&*root)
+        .args(["run"])
+        .output()
+        .expect("run rut run (bare cwd)");
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    // the door's input-shape refusal (the walk-stage exit 2 carries:
+    // the manifest read is the packer's first gate, so a manifest-less
+    // dir is not a runnable unit at all)
+    assert!(stderr.contains("rut.jsonc"), "{stderr}");
+}
+
+#[test]
+fn a_loose_file_is_not_a_runnable_unit() {
+    let home = rut_testkit::Scratch::new("cli-runlane-home");
+    let root = scratch("loose");
+    write(&root, "main.rut", "offer fn main() -> nil { return; }\n");
+    let out = rut_cmd(&home)
+        .args(["run", root.join("main.rut").to_str().unwrap()])
+        .output()
+        .expect("run rut run <loose file>");
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("not a runnable unit"), "{stderr}");
+    assert!(stderr.contains("rut.jsonc"), "{stderr}");
+    assert!(stderr.contains(".zip"), "{stderr}");
+}
+
+#[test]
+fn a_stale_surface_file_is_just_a_loose_file() {
+    // the retired `.d.rut` spelling is an ordinary file — the loader
+    // never reads it, and the run door refuses it like any loose input
+    let home = rut_testkit::Scratch::new("cli-runlane-home");
+    let root = scratch("decl");
+    write(&root, "src/surf.d.rut", "pub host fn log(line: str);\n");
+    let out = rut_cmd(&home)
+        .args(["run", root.join("src/surf.d.rut").to_str().unwrap()])
+        .output()
+        .expect("run rut run <loose file>");
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("not a runnable unit"), "{stderr}");
+}
+
+#[test]
+fn a_typo_path_never_gets_past_the_door() {
+    let home = rut_testkit::Scratch::new("cli-runlane-home");
+    let root = scratch("typo");
+    for probe in ["nope", "missing.rut", "notes.txt"] {
+        let out = rut_cmd(&home)
+            .args(["run", root.join(probe).to_str().unwrap()])
+            .output()
+            .expect("run rut run <typo path>");
+        assert_eq!(out.status.code(), Some(2), "probe {probe}");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            stderr.contains("not a runnable unit"),
+            "probe {probe}: {stderr}"
+        );
+    }
+}
+
+/// A world with several `offer fn`s in the root module (the 02-digest
+/// shape) — `rut run` refuses to guess; `--offer <name>` designates.
+fn two_entries(tag: &str) -> rut_testkit::Scratch {
+    let root = scratch(tag);
+    let dir = root.join("hello");
+    write(&dir, "rut.jsonc", r#"{"name": "hello"}"#);
+    write(
+        &dir,
+        "src/mod.rut",
+        "offer fn main() -> nil { return; }\noffer fn other() -> nil { return; }\n",
+    );
+    root
+}
+
+#[test]
+fn several_offer_fns_refuse_to_guess_and_offer_designates() {
+    let home = rut_testkit::Scratch::new("cli-runlane-home");
+    let root = two_entries("designation");
+    let dir = root.join("hello");
+
+    // no --offer: ambiguous, loud, nothing runs
+    let out = rut_cmd(&home)
+        .args(["run", dir.to_str().unwrap()])
+        .output()
+        .expect("run rut run <dir>");
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("offer fns"), "{stderr}");
+    assert!(
+        stderr.contains("main") && stderr.contains("other"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("--offer"), "{stderr}");
+
+    // --offer <name>: the designated offer runs
+    let out = rut_cmd(&home)
+        .args(["run", dir.to_str().unwrap(), "--offer", "other"])
+        .output()
+        .expect("run rut run --offer other");
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn offer_naming_a_non_offer_fn_is_loud() {
+    let home = rut_testkit::Scratch::new("cli-runlane-home");
+    let root = two_entries("misdesignated");
+    let dir = root.join("hello");
+    write(
+        &dir,
+        "src/mod.rut",
+        "fn plain() -> nil { return; }\noffer fn main() -> nil { return; }\n",
+    );
+    let out = rut_cmd(&home)
+        .args(["run", dir.to_str().unwrap(), "--offer", "plain"])
+        .output()
+        .expect("run rut run --offer plain");
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("no `offer fn plain`"), "{stderr}");
+    assert!(stderr.contains("main"), "{stderr}");
+}
+
+#[test]
+fn no_offer_fn_is_nothing_to_run_not_a_source_error() {
+    let home = rut_testkit::Scratch::new("cli-runlane-home");
+    let root = scratch("offerless");
+    let dir = root.join("hello");
+    write(&dir, "rut.jsonc", r#"{"name": "hello"}"#);
+    // a pure library shape compiles clean — the designation is where
+    // the run stops, never a source diagnostic
+    write(
+        &dir,
+        "src/mod.rut",
+        "pub fn helper() -> i32 { return 7; }\n",
+    );
+    let out = rut_cmd(&home)
+        .args(["run", dir.to_str().unwrap()])
+        .output()
+        .expect("run rut run <dir>");
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("no `offer fn`"), "{stderr}");
+    assert!(stderr.contains("nothing to run"), "{stderr}");
+}
+
+#[test]
+fn a_dangling_offer_value_is_a_usage_error() {
+    let home = rut_testkit::Scratch::new("cli-runlane-home");
+    let root = hello_world("dangling-offer");
+    let dir = root.join("hello");
+    let out = rut_cmd(&home)
+        .args(["run", dir.to_str().unwrap(), "--offer"])
+        .output()
+        .expect("run rut run --offer");
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("--offer"), "{stderr}");
+}
+
+// ---- diagnostics name file, line, and column ----
+
+/// A parse error in the ROOT file refuses the run with the parse
+/// diagnostic.
+#[test]
+fn a_root_parse_error_refuses_the_run_with_the_diagnostics() {
+    let home = rut_testkit::Scratch::new("cli-runlane-home");
+    let root = scratch("diag-root");
+    let dir = root.join("hello");
+    write(&dir, "rut.jsonc", r#"{"name": "hello"}"#);
+    write(
+        &dir,
+        "src/mod.rut",
+        "offer fn main() -> nil {\n    let x = @@;\n    return;\n}\n",
+    );
+    let out = rut_cmd(&home)
+        .args(["run", dir.to_str().unwrap()])
+        .output()
+        .expect("run rut run <broken root>");
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("unexpected character `@`"),
+        "the parse diagnostics refuse the run: {stderr}"
+    );
+}
+
+/// A parse error inside a mounted `mod` child refuses the run.
+#[test]
+fn an_error_in_a_mod_child_refuses_the_run() {
+    let home = rut_testkit::Scratch::new("cli-runlane-home");
+    let root = scratch("diag-child");
+    let dir = root.join("hello");
+    write(&dir, "rut.jsonc", r#"{"name": "hello"}"#);
+    write(
+        &dir,
+        "src/mod.rut",
+        "mod layout;\noffer fn main() -> nil { return; }\n",
+    );
+    write(
+        &dir,
+        "src/layout/mod.rut",
+        "pub fn cell() -> i32 {\n    let = 7;\n}\n",
+    );
+    let out = rut_cmd(&home)
+        .args(["run", dir.to_str().unwrap()])
+        .output()
+        .expect("run rut run <broken mod child>");
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("expected a binding name, found `=`"),
+        "the child's parse diagnostic refuses the run: {stderr}"
+    );
+}
+
+/// A parse error in a DEP refuses the run.
+#[test]
+fn an_error_in_a_dep_refuses_the_run() {
+    let home = rut_testkit::Scratch::new("cli-runlane-home");
+    let root = scratch("diag-dep");
+    let hello = root.join("hello");
+    write(
+        &hello,
+        "rut.jsonc",
+        r#"{"name": "hello", "deps": {"widget": {"path": "../widget"}}}"#,
+    );
+    write(
+        &hello,
+        "src/mod.rut",
+        "use widget::{pi};\noffer fn main() -> nil { return; }\n",
+    );
+    let widget = root.join("widget");
+    write(&widget, "rut.jsonc", r#"{"name": "widget"}"#);
+    write(
+        &widget,
+        "src/mod.rut",
+        "pub fn pi() -> f64 {\n    let = 7;\n}\n",
+    );
+    let out = rut_cmd(&home)
+        .args(["run", hello.to_str().unwrap()])
+        .output()
+        .expect("run rut run <broken dep>");
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("expected a binding name, found `=`"),
+        "the dep's parse diagnostic refuses the run: {stderr}"
+    );
+}
+
+/// A non-nil fn that falls off the end of its body: the compile
+/// diagnoses (`missing return`) and `rut run` exits 1 — the diagnostic
+/// aborts the run BEFORE the offer executes, so the caller never reads
+/// the never-written answer register (the old null-reference crash).
+#[test]
+fn a_missing_return_diagnoses_and_aborts_before_the_offer_runs() {
+    let home = rut_testkit::Scratch::new("cli-runlane-home");
+    let root = scratch("missing-return");
+    let dir = root.join("hello");
+    write(&dir, "rut.jsonc", r#"{"name": "hello"}"#);
+    write(
+        &dir,
+        "src/mod.rut",
+        "fn f() -> str {\n    let x = 1;\n}\noffer fn main() -> str {\n    return f();\n}\n",
+    );
+    let out = rut_cmd(&home)
+        .args(["run", dir.to_str().unwrap()])
+        .output()
+        .expect("run rut run <missing return>");
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("missing return"), "{stderr}");
+    assert!(
+        stderr.contains("`f` is `-> str` but a path reaches the end of the body"),
+        "the full diagnostic message: {stderr}"
+    );
+}
+
+/// THE POLICY LAW's observable through the CLI's own door: a declared
+/// child mod with no file behind it no longer refuses at the pack-time
+/// mount (the walk records the mid-edit row and continues) — the run
+/// does not add a second refusal for the ledger; the program compiles
+/// and the unbound `use` is the normal `NoModule` diagnostic.
+#[test]
+fn a_missing_child_mod_is_the_normal_unbound_use_diagnostic() {
+    let home = rut_testkit::Scratch::new("cli-runlane-home-missing-child");
+    let root = scratch("missing-child");
+    let dir = root.join("app");
+    write(&dir, "rut.jsonc", r#"{"name": "app"}"#);
+    write(
+        &dir,
+        "src/mod.rut",
+        "use util::{seven};\nmod util;\noffer fn main() -> nil { return; }\n",
+    );
+    let out = rut_cmd(&home)
+        .args(["run", dir.to_str().unwrap()])
+        .output()
+        .expect("run rut run <missing child>");
+    assert_eq!(out.status.code(), Some(1), "the unbound use refuses");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("cannot resolve `util`"),
+        "the resolver's NoModule diagnostic, never a ledger refusal: {stderr}"
+    );
+}
+
+/// A generic instantiation crossing a path-dep package line runs — the
+/// closure is packed from source and compiled in the run lane.
+#[test]
+fn a_generic_path_dep_closure_runs() {
+    let root = scratch("generic-path");
+    let gen = root.join("gen");
+    write(&gen, "rut.jsonc", r#"{"name": "gen"}"#);
+    write(
+        &gen,
+        "src/mod.rut",
+        r#"pub struct Box<T> {
+    v: T,
+
+
+    pub fn new(v: T) -> Self {
+        return Self { v };
+    }
+
+    pub fn get(self) -> T {
+        return self.v;
+    }
+}
+
+"#,
+    );
+    let app = root.join("app");
+    write(
+        &app,
+        "rut.jsonc",
+        r#"{"name": "app", "deps": {"gen": {"path": "../gen"}}}"#,
+    );
+    write(
+        &app,
+        "src/mod.rut",
+        r#"use gen::Box;
+
+offer fn main() -> nil {
+    let b: Box<i64> = Box::new(42);
+    let n = b.get();
+    return;
+}
+"#,
+    );
+    let home = root.join("home");
+    let out = rut_cmd(&home)
+        .args(["run", app.to_str().unwrap()])
+        .output()
+        .expect("run rut run <generic path dep>");
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+/// The run door's help names exactly the two accepted shapes, and the
+/// top-level help names the same: a package directory or a packed
+/// source zip — no compiled archive, no bin mode.
+#[test]
+fn the_help_names_only_directories_and_zips() {
+    let out = Command::new(env!("CARGO_BIN_EXE_rut"))
+        .args(["run", "--help"])
+        .output()
+        .expect("rut run --help");
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(text.contains("directory"), "{text}");
+    assert!(text.contains(".zip"), "{text}");
+    assert!(!text.contains("--symbols"), "{text}");
+    assert!(!text.contains("--no-cache"), "{text}");
+
+    let out = Command::new(env!("CARGO_BIN_EXE_rut"))
+        .args(["--help"])
+        .output()
+        .expect("rut --help");
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(text.contains("source zip"), "{text}");
+}

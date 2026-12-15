@@ -1,0 +1,32 @@
+{
+  // json — the 9th std pkg (the reflection rewrite). The base owns
+  // every public name (the codec interface, reader/writer structs,
+  // entries, errors).
+  //
+  // Publishes SOURCE (the source zip is the only package artifact —
+  // there is no compiled wire): the entries are GENERIC FUNCTIONS, and
+  // a consumer-spelled shape like `decode_json<i64>` monomorphizes at
+  // the consumer's own compile — the walker rows compile from the
+  // source inside the consumer's closure.
+  //
+  // THE BUILTIN DECLARATION (the capability is named at the import):
+  // json is the reflection API's USER — the walker imports
+  // `core::reflect`, so this manifest declares
+  // `builtin: { reflect: true }`. A consumer of json does NOT inherit
+  // the declaration: being reflected BY json is not USING reflect, and
+  // the capability does not infect consumers.
+  //
+  // BOTH LAWS HOLD HERE: the one-sequence law makes `[T]` the only
+  // sequence (the walker renders `[T]` directly); the map law makes the
+  // keyed table the ambient `map<K, V>` primitive (the walker reads and
+  // builds it through the reflect doors — a set is `map<K, nil>`).
+  // `strbuild` is the one plain dep; the source zip is CLOSED — its
+  // `deps/` carries the strbuild source group under its identity dir.
+  "name": "json",
+  "builtin": { "reflect": true },
+  "deps": {
+    "strbuild": {
+      "path": "../strbuild"
+    }
+  }
+}

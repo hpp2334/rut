@@ -1,0 +1,6 @@
+{
+  // boxes/ — the host-box test rows: they live beside ordinary source;
+  // the test binds the bodies (host_boxes.rs) and verifies the
+  // contract.
+  "name": "boxes"
+}

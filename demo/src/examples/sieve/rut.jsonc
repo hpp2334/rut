@@ -1,0 +1,9 @@
+{
+  // sieve/ — Sieve of Eratosthenes over flat [u8]/[i32] primitive buffers.
+  "name": "sieve",
+    "deps": {
+    "ink": {
+      "path": "../../../../rut/ink"
+    }
+  }
+}

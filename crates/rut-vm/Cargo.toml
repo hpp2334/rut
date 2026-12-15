@@ -1,0 +1,35 @@
+[package]
+name = "rut-vm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "the rut VM — self-managed RC heap, load-time verifier, interpreter with fuel+heap budgets"
+
+[lib]
+name = "rut_vm"
+path = "src/lib.rs"
+
+[dependencies]
+rut-ir = { path = "../rut-ir" }
+rut-vm-threaded = { path = "../rut-vm-threaded" }
+# the keyed table's SwissTable core (`map<K, V>`): the heap's `MapTable`
+# is a `hashbrown::HashTable` probed with a hand-computed hash, no hasher
+# trait. NO default features (ahash is for the default hasher this table
+# never uses), inline-more is the pure inlining hint.
+hashbrown = { version = "0.14.5", default-features = false, features = ["inline-more"] }
+
+[features]
+# the test facade's gate (`src/testing.rs`) — the self dev-dependency
+# below enables it for this crate's own test targets only; a normal
+# build never compiles the facade
+test-internal = []
+
+# opt into the workspace lint gate (warnings = deny)
+[lints]
+workspace = true
+
+[dev-dependencies]
+# the facade rides the self dev-dependency: this crate's own
+# test/example/bench targets see `src/testing.rs`; every normal
+# dependency edge compiles without it
+rut-vm = { path = ".", features = ["test-internal"] }

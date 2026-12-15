@@ -1,0 +1,16 @@
+{
+  // http/ — the std HTTP lane's rut face: the async-only client, builder
+  // and response structs over the pkg's own `net`/`stream` host rows
+  // (registered under the pkg name with their module paths —
+  // `http::net::http_send` et al; the embedding Rust binds them via
+  // `rut_std::http::pkg()`). Publishes SOURCE (the source zip is the
+  // only package artifact — there is no compiled wire): every consumer
+  // compiles this pkg's rut as part of its own closure, so the call
+  // sites bind from the source at the consumer's compile.
+  "name": "http",
+  "deps": {
+    "strbuild": {
+      "path": "../strbuild"
+    }
+  }
+}

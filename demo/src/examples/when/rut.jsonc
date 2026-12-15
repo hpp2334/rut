@@ -1,0 +1,9 @@
+{
+  // when/ — when pattern expressions over enums, exhaustiveness.
+  "name": "when",
+    "deps": {
+    "ink": {
+      "path": "../../../../rut/ink"
+    }
+  }
+}

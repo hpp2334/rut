@@ -1,0 +1,19 @@
+[package]
+name = "rut-fmt"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "the rut source formatter: `rut fmt`"
+
+[dependencies]
+rut-ast = { path = "../rut-ast" }
+
+[dev-dependencies]
+rut-native = { path = "../rut-native" }
+rut-driver = { path = "../rut-driver" }
+rut-vm = { path = "../rut-vm" }
+rut-std = { path = "../rut-std" }
+
+# opt into the workspace lint gate (warnings = deny)
+[lints]
+workspace = true

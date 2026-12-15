@@ -1,0 +1,40 @@
+// rgh_host/src/mod.rut — 06-github-viewer-cli's own host rows (the
+// CLI I/O the brain cannot reach): two writers, the file rows, and the
+// exit. The HTTP rows are NOT here — rgh rides the std lane
+// (`rut/http`, bodies in rut-std); a host surface is example-local
+// only when the crossing is example-local.
+//
+// One naming disclosure: the stdout row is `out`, not `print` — a bare
+// `print(..)` call is the ordinary unknown-name miss (there is no
+// package-declared `print`; the name simply resolves to nothing), so
+// `out` is the same crossing under an honest name.
+//
+// The `?str` answers cross the typed answer lane (the
+// legal-host-returns phase): nil is success, the text is the io error
+// (the `http_err` precedent at rut/http). `exit` answers nil and
+// NEVER RETURNS in the embedder (the process exits with the code); the
+// test lane records the code and lets the brain retire.
+//
+// The file rows split truncate from append: `write_file` covers a
+// path (the download's truncate-first), `append_file` grows it — the
+// streaming download writes one chunk per row call (disk writes are
+// SYNC embedder rows; blocking the loop briefly is the CLI norm,
+// disclosed).
+
+/// one line to stdout (the host appends the newline and flushes)
+pub host fn out(s: str);
+
+/// one line to stderr (the host appends the newline and flushes)
+pub host fn eprint(s: str);
+
+/// write `data` over `path` (truncate-or-create) — nil = written, the
+/// text = the io error
+pub host fn write_file(path: str, data: bytes) -> ?str;
+
+/// append `data` to `path` (append-or-create) — nil = written, the
+/// text = the io error
+pub host fn append_file(path: str, data: bytes) -> ?str;
+
+/// exit the process with `code` (the embedder never returns from it;
+/// the test lane records instead)
+pub host fn exit(code: i32);

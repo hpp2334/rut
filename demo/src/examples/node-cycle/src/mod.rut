@@ -1,0 +1,46 @@
+// strong cycles keep cells alive: every holder retains, so
+// `a -> b -> a` never reaches refcount 0. Today's pointer shape is the
+// nullable `?T` (prefix-only) — the back-pointer field is
+// `next: ?Node`, and the cycle below is the program's responsibility:
+// there is no collector. The language DOES ship a weak edge — `Weak<T>`
+// (import-gated: `use builtin::{ Weak }`) — but a weak edge closes no
+// cycle: the strong edges kept here still leak. Break cycles by dropping
+// a holder, or clear the back-pointer (`b.next = nil`) before the
+// holders leave scope.
+
+use ink::{ Logger };
+
+struct Node {
+    next: ?Node =
+    // initializer covers `next`
+    nil; // a nullable slot — recursive types
+    // are legal (one word, nullable)
+
+    fn new() -> Self {
+        return Self { }; // explicit construction — no
+    }
+    // implicit default
+    fn link(self, other: ?Node) {
+        self.next = other;
+    }
+}
+
+fn make_cycle() -> ?Node {
+    let a: ?Node =
+        // a -> b -> a : strong cycle
+        Node::new();
+    let b: ?Node = Node::new();
+    a!.link(b);
+    b!.link(a);
+    return a;
+}
+
+offer fn main() {
+    let log = Logger::new("cycle");
+    let head = make_cycle();
+    log.info(f"head.next alive: {head!.next != nil}");
+    // the cycle stays live to the end of scope: both cells free only
+    // when the retained handles do. `Weak<T>` is the weak-edge answer,
+    // not a collector — this example keeps the strong shape and shows
+    // the leak honestly.
+}

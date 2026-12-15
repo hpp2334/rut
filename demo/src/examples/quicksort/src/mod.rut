@@ -1,0 +1,42 @@
+// Quicksort — in-place [i32] mutation (arrays are handles: the
+// mutation is shared with the caller), recursion, explicit conversions.
+
+use ink::{ Logger };
+
+fn swap(xs: [i32], a: i32, b: i32) {
+    let t = xs[a];
+    xs[a] = xs[b];
+    xs[b] = t;
+}
+
+fn partition(xs: [i32], lo: i32, hi: i32) -> i32 {
+    let pivot = xs[hi];
+    let i = lo - 1;
+    for (let j = lo; j < hi; j += 1) {
+        if (xs[j] <= pivot) {
+            i += 1;
+            swap(xs, i, j);
+        }
+    }
+    swap(xs, i + 1, hi);
+    return i + 1;
+}
+
+fn quicksort(xs: [i32], lo: i32, hi: i32) {
+    if (lo >= hi) { return; }
+    let p = partition(xs, lo, hi);
+    quicksort(xs, lo, p - 1);
+    quicksort(xs, p + 1, hi);
+}
+
+offer fn main() {
+    let log = Logger::new("sort");
+    let xs = [5, 2, 9, 1, 7, 3, 8, 2];   // heap array
+    quicksort(xs, 0, xs.len() - 1);
+
+    let out = "";
+    for (let i = 0; i < xs.len(); i += 1) {
+        out = f"{out}{xs[i]} ";      // rebinding; the f-string form builds in place
+    }
+    log.info(f"sorted: {out}");
+}

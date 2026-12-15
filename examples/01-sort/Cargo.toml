@@ -1,0 +1,24 @@
+[package]
+name = "sort"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "01-sort — a Rust app embedding rut: the rut side is a five-algorithm sorting library, the Rust side compiles, verifies, and drives it through one dispatcher offer fn"
+
+[dependencies]
+rut-driver = { path = "../../crates/rut-driver" }
+rut-native = { path = "../../crates/rut-native" }
+rut-vm = { path = "../../crates/rut-vm" }
+rut-std = { path = "../../crates/rut-std" }
+
+[[bin]]
+name = "sort"
+path = "src/main.rs"
+
+[dev-dependencies]
+# a test's scratch directory — it dies with the test
+rut-testkit = { workspace = true }
+
+# opt into the workspace lint gate (warnings = deny)
+[lints]
+workspace = true

@@ -1,0 +1,9 @@
+{
+  // node-cycle/ — strong cycles keep cells alive: no collector (a `Weak<T>` edge closes no cycle).
+  "name": "node_cycle",
+    "deps": {
+    "ink": {
+      "path": "../../../../rut/ink"
+    }
+  }
+}

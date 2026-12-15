@@ -1,0 +1,20 @@
+{
+  // 04-custom-async — a PARSE-ONLY example: no runnable harness yet (the
+  // disclosed follow-up). The manifest exists for the shape law — every
+  // rut program the repo carries is a module dir with a `rut.jsonc` — and
+  // the parser conformance suite is the gate that keeps the entry
+  // parseable; the program itself is not runnable today.
+  // The deps row is honesty: the entry imports `futures` (the
+  // launcher rows `__launch`/`__abort` and `sleep` — all declared in
+  // the futures pkg), so the manifest names it — `core` stays off the
+  // list (engine-ambient). A run resolves the row and mounts the pkg;
+  // binding the launcher rows (and running) rides in with the harness.
+  // The entry is still parsed by the corpus; only a runnable harness is
+  // not there yet.
+  "name": "custom_async",
+    "deps": {
+    "futures": {
+      "path": "../../rut/futures"
+    }
+  }
+}

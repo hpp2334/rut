@@ -1,0 +1,9 @@
+{
+  // structs/ — struct-method construction (new/from), Self {}, member pub + sealing.
+  "name": "structs",
+    "deps": {
+    "ink": {
+      "path": "../../../../rut/ink"
+    }
+  }
+}

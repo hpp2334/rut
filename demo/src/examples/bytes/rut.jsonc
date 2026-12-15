@@ -1,0 +1,9 @@
+{
+  // bytes/ — the binary primitive: encode/decode, clone as the ONE copy.
+  "name": "bytes",
+    "deps": {
+    "ink": {
+      "path": "../../../../rut/ink"
+    }
+  }
+}

@@ -1,0 +1,10 @@
+// builtin/codec.rut — the compiler-lowered intrinsic surface. A bodyless
+// `intrinsic fn` is legal only in the engine package: the compiler
+// lowers it by name (the host declaration lane cannot spell
+// `decode_utf8`'s tuple answer). `NAN` is an ordinary declared const
+// over the `nan` float literal.
+pub intrinsic fn panic(msg: str) -> nil;
+pub intrinsic fn encode_utf8(s: str) -> bytes;
+pub intrinsic fn decode_utf8(b: bytes) -> (?str, ?str);
+pub intrinsic fn decode_utf8_lossy(b: bytes) -> str;
+pub const NAN: f64 = nan;

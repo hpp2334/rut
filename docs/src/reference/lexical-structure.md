@@ -1,0 +1,154 @@
+# Lexical structure
+
+The character-level rules of rut source: files, comments, identifiers, the
+keyword set, and the enforced naming conventions.
+
+## Source model
+
+- Files are UTF-8, extension `.rut`. Both LF and CRLF line endings are
+  accepted (CRLF is normalized); a leading BOM is skipped.
+- Comments:
+  - `// line comment`
+  - `/* block comment */` — block comments do **not** nest
+  - `/// doc comment` (also `/** ... */`) — attaches to the following
+    declaration and is kept for tooling; it is not semantic
+- There is no off-side rule: statements end with `;` (required), blocks
+  are braced.
+
+## Identifiers and `$`
+
+```text
+ident := (letter | "_" | "$") (letter | digit | "_" | "$")*
+```
+
+`$` is an ordinary identifier character, valid anywhere in a name:
+`on_mount$`, `viewport_size$`, `$temp`, `$x1`, even `$` alone. There is no
+`$` punctuation token and no `$`-interpolation (f-string holes use
+`{ }` — see [Literals and inference](literals-and-inference.md)).
+
+The **trailing** `$` is a naming convention, not a lexical category: it
+marks *dispatch-inverted* members — anything a runtime fires or owns
+rather than you calling it. Event props (`on_click$`), lifecycle hooks
+(`on_mount$`, `before_destroy$`), subscription updates (`on_update$`),
+watch controls (`start$`, `stop$`), engine atoms (`viewport_size$`), and
+mutation handles generally. Never on functions *you* call, widget
+builders, or types.
+
+## Keywords
+
+The keyword set is exactly:
+
+| | | | |
+|---|---|---|---|
+| `fn` | `let` | `const` | `if` |
+| `else` | `while` | `for` | `of` |
+| `return` | `when` | `enum` | `struct` |
+| `interface` | `requires` | `use` | `pub` |
+| `static` | `async` | `await` | `host` |
+| `__builtin_typeof` | `true` | `false` | `nil` |
+| | | | |
+
+`const` is the binding head in both scopes: inside a body it is the
+shallow reassignment opt-out, and at module scope it declares the
+load-time constant (see
+[Modules and visibility](modules-and-visibility.md)). It took `mut`'s
+old seat in the table; the word `mut` itself is an ordinary identifier
+now. Because `const` is a binding head, a binding may not be NAMED
+`const` (`let const = 1;` eats the ordinary "expected a binding name"
+error), while retired words like `null`, `var`, and `is` stay nameable.
+
+Contextual words — ordinary identifiers elsewhere:
+
+| Word | Special meaning |
+|---|---|
+| `type` | the alias introducer (`type Km = Meters;` — see [Type aliases and union bounds](type-aliases.md)) |
+| `mod` | the module introducer (`mod state;` — a `.rut` sibling in the package, see [Modules and visibility](modules-and-visibility.md)) |
+| `offer` | `offer fn` at module scope publishes the function to the embedder — the old `entry` word is an ordinary identifier again |
+| `self` | the explicit receiver, first parameter of an instance method |
+| `Self` | names the enclosing type inside its body; the literal `Self { .. }` constructs it |
+| `new` | not special — the conventional construction-method name (`Rect::new(..)`) |
+| `as` | the numeric cast (`x as u32`) |
+| `super` | only inside `pub(super)` |
+| `break` / `continue` | loop control — exit the loop / next iteration (see [Control flow and when](control-flow.md)) |
+| `host` | the embedder's linkage — `host fn` / `host async fn`, a bodiless signature row legal in any module of any package (see [Host fns](host-fns.md)) |
+| `intrinsic` | the engine's linkage — `intrinsic fn` / `intrinsic struct` / `intrinsic primitive`, legal only in `builtin` (see [Host fns](host-fns.md)) |
+| `impl` | the head's interface clause — `struct C impl I, J { .. }` / `struct S impl I { .. }`, after the generics/`requires`; outside a type head the word is unclaimed (see [Interfaces and dispatch](interfaces.md)) |
+| `primitive` | the boot vocabulary — `intrinsic primitive <boot> { .. }`, a top-level item legal only in `builtin` ([host fns](host-fns.md)) |
+| `disposal` | the one bracket marker — `[disposal] fn` designates a body method as the cell-death hook (before visibility: `[disposal] pub fn ..`); the set is closed and engine-owned, every other bracket word refused ([interfaces](interfaces.md)) |
+
+`panic(msg)` is an import-gated builtin fn — `use builtin::{ panic };`
+resolves it — not a keyword.
+
+There is NO reserved-word hard-ban left: every word the lexer scans is
+an identifier token, and the parser's own keyword table decides what a
+word means. Words that are keywords in JavaScript or Rust — `switch`,
+`match`, `null`, `var`, `delete`, `new`, `void`, `in`,
+`private`, `extern`, `where`, … — are ordinary identifiers here:
+`let null = 5;`, `fn match()` are legal rut. `impl` is
+head-contextual: the parser claims it only in a struct head's
+clause position (`struct C impl I`); off the head it stays an ordinary
+identifier — `let impl = 1;`, `fn impl()`, `impl: i32` are all legal,
+and a module-scope `impl` is not an item. `trait` is an ordinary
+identifier too (name your pet snake `trait` if you like). The
+parser-table words above (`const` included —
+it heads a binding) keep their meaning only in the positions that
+expect one; `const` in expression position degrades to an
+unresolved-name error at resolution, not a parse diag.
+
+## Punctuation: `::` and `.`
+
+Two separators, one law:
+
+| token | role | spells |
+|---|---|---|
+| `::` | the path separator — segments of any **name-resolution** path | use paths, module positions, enum members, associated fns, dep module paths: `use pkg::a::b::{ C }`, `Light::Green`, `Rect::new(..)`, `builtin::math::PI` |
+| `.` | **value access** on an expression | fields, instance methods, tuple indices: `p.x`, `v.push(..)`, `t.0` |
+
+A path never spells `.`; a value access never spells `::`. Qualified
+positions resolve names inside one package, `use` paths cross packages
+(see [Modules and visibility](modules-and-visibility.md)); `Self`
+spells the enclosing type inside its own body (the literal, its
+members through the ordinary value-access postfix).
+
+A member name rides its `.`'s own line: the name after a dot — a
+tuple index (`t.0`) included — must be a non-reserved identifier on
+that same line. A dot left trailing at end-of-line is the editor's
+mid-typing shape (`p.` just before `p.x`): the parser recovers it as
+an incomplete member — one diagnostic, the node stays at the cursor —
+and never parses across the newline, so the next line's first word
+stays the head of its own statement. A reserved word never names a
+member: `p.const` is refused the same way a binding named `const` is.
+
+## The async block
+
+`async { .. }` — keyword before a block — is the async primitive: one
+expression form whose evaluation mints the frame (pure; legal in sync
+code) and whose type is `Future<T>`
+([async and await](async.md)). `async` before `fn` is the declaration
+sugar over it.
+
+## Naming conventions (enforced)
+
+- **Types are PascalCase** — user types and parameterized types:
+  `JsonArr<T>`, `[T]`, `Weak<T>`, `opaque`, `LaunchedFutureHandle<T>`,
+  `Point`, `Drawable`.
+  Scalars and simple buffers stay lowercase: `i32`, `u8`, `f32`, `bool`,
+  `str`, `bytes`.
+- **Functions and methods are lower_snake_case** — `unwrap_or(d)`,
+  `push(v)`, `checked_add(y)`, `string_len(s)`.
+- **Construction is the record literal or a struct-method call; no
+  call form exists.** A struct whose fields are all visible at the
+  site is open — `Point { x: 1, y: 2 }` builds it directly. Sealed
+  structs construct through their own struct methods: `Rect::new(3, 4)`,
+  `Rect::from(other)`, `Version::parse(s)` — see
+  [Structs and records](structs.md). A struct has NO call form:
+  construction is a struct method (`Point::new(..)`) or a record
+  literal (`Point { .. }`) where every field is visible; `Type(..)`
+  refuses (v31 retired the `[constructor]` designation, and the
+  newtype mint died with its positional grammar). Only the
+  primitives' own type-method surfaces keep the other call forms:
+  `bytes::zeroed(n)`, `bytes::from(a)`, `opaque(v)`, and the repeat
+  `[v; n]` (see
+  [Built-in generic types](builtin-generic-types.md)).
+- The trailing-`$` marker is kept meaningful by this style rule alone;
+  the compiler attaches no semantics to it.

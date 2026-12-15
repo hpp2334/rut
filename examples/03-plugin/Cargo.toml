@@ -1,0 +1,27 @@
+[package]
+name = "plugin"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "03-plugin — a Rust chat-room server with a rut moderator plugin: the host fires events into subscribed rut exports and rut emits data back through a host opaque box; every emit re-enters rut to format its line"
+
+[dependencies]
+rut-driver = { path = "../../crates/rut-driver" }
+rut-native = { path = "../../crates/rut-native" }
+rut-vm = { path = "../../crates/rut-vm" }
+
+[lib]
+name = "plugin"
+path = "src/lib.rs"
+
+[[bin]]
+name = "plugin"
+path = "src/main.rs"
+
+[dev-dependencies]
+# a test's scratch directory — it dies with the test
+rut-testkit = { workspace = true }
+
+# opt into the workspace lint gate (warnings = deny)
+[lints]
+workspace = true

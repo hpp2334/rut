@@ -1,0 +1,32 @@
+{
+  // biz/ — THE BIZ PACKAGE (the two-package law) and THE PROJECT ROOT:
+  // the todolist's domain and app — the domain types, the machine as
+  // mutations, the views, the app shell. ONE directory, ONE module, a
+  // FILE-MODULE TREE: the root module is `mod.rut` (the law header),
+  // and `mod` declarations mount the children — `domain/`, `world/`,
+  // `app/` (each its own `mod.rut`). The root spec stays `app`
+  // (the ABI shape: the host boots `main`, re-passes the container to
+  // the event doors; the mirror lane compiles the handed-over tree under
+  // this spec).
+  //
+  // THE SURFACE LAW (see mod.rut's header): biz reads with ctx.get,
+  // writes with ctx.set (plain or mutation), and spells ONE crossing
+  // name — tim_after. The ui package's store machinery is
+  // module-private; biz cannot name it even to import it.
+  //
+  // THE WEB HEAD: the app shell `use web::{ tim_after }` — `web` is
+  // the embedder-registered crossing pkg (no artifact, no
+  // pathable row), so it rides no deps row in this text; the
+  // declaration is STRUCTURAL — the walk/mirror lanes stamp the
+  // presence-only row onto the parsed manifest (src/mount.rs
+  // `declare_web`) while the pathless-descriptor grammar stays
+  // deferred.
+  "name": "app",
+  "deps": {
+    // the sibling package — the consumer's OWN local package is what
+    // `path` is for (the two-package law's ui side)
+    "ui": {
+      "path": "../ui"
+    }
+  }
+}

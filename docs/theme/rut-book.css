@@ -1,0 +1,279 @@
+/* rut code-token colors for the built book.
+ *
+ * Pairs with integrations/rut-highlightjs (grammar + register.js): one
+ * small palette over single-segment hljs scopes — keyword, literal,
+ * type, string, comment, number, subst (f-string `{hole}`), title
+ * (member calls), property (member fields).
+ *
+ * mdbook puts the active theme class on <html> and swaps its built-in
+ * highlight stylesheets by toggling `disabled`, so this palette is
+ * scoped per theme family and only re-tints token classes: dark = ayu
+ * (the book's default) / coal / navy, light = light / rust.
+ */
+
+/* ---- dark themes (ayu-flavored) ----------------------------------- */
+html.ayu .hljs-keyword, html.coal .hljs-keyword, html.navy .hljs-keyword {
+  color: #ff8f40;
+}
+html.ayu .hljs-literal, html.coal .hljs-literal, html.navy .hljs-literal,
+html.ayu .hljs-number, html.coal .hljs-number, html.navy .hljs-number {
+  color: #d2a6ff;
+}
+html.ayu .hljs-type, html.coal .hljs-type, html.navy .hljs-type {
+  color: #59c2ff;
+}
+html.ayu .hljs-string, html.coal .hljs-string, html.navy .hljs-string {
+  color: #aad94c;
+}
+html.ayu .hljs-comment, html.coal .hljs-comment, html.navy .hljs-comment {
+  color: #626a73;
+  font-style: italic;
+}
+/* the f-string `{hole}` expression pops against its green string */
+html.ayu .hljs-subst, html.coal .hljs-subst, html.navy .hljs-subst {
+  color: #f29668;
+  font-weight: 600;
+}
+html.ayu .hljs-title, html.coal .hljs-title, html.navy .hljs-title {
+  color: #ffd173;
+}
+html.ayu .hljs-property, html.coal .hljs-property, html.navy .hljs-property {
+  color: #95e6cb;
+}
+html.ayu .hljs-meta, html.coal .hljs-meta, html.navy .hljs-meta {
+  color: #899ba6;
+}
+
+/* ---- light themes (github-flavored) -------------------------------- */
+html.light .hljs-keyword, html.rust .hljs-keyword {
+  color: #cf222e;
+}
+html.light .hljs-literal, html.rust .hljs-literal,
+html.light .hljs-number, html.rust .hljs-number {
+  color: #0550ae;
+}
+html.light .hljs-type, html.rust .hljs-type {
+  color: #6639ba;
+}
+html.light .hljs-string, html.rust .hljs-string {
+  color: #0a3069;
+}
+html.light .hljs-comment, html.rust .hljs-comment {
+  color: #6e7781;
+  font-style: italic;
+}
+html.light .hljs-subst, html.rust .hljs-subst {
+  color: #953800;
+  font-weight: 600;
+}
+html.light .hljs-title, html.rust .hljs-title {
+  color: #8250df;
+}
+html.light .hljs-property, html.rust .hljs-property {
+  color: #116329;
+}
+html.light .hljs-meta, html.rust .hljs-meta {
+  color: #59636e;
+}
+
+/* .rut-run — the in-book run controls (theme/rut-book.js). Qualifying
+   blocks (```rut with `offer fn main`) carry this class on their <pre>
+   with a ▶ Run button and a collapsed output panel below. Colors
+   follow the same theme families as the token palette above. */
+pre.rut-run {
+  position: relative;
+}
+
+.rut-run-btn {
+  position: absolute;
+  top: 0.45em;
+  right: 2.7em; /* left of mdbook's copy button — the two overlap at right: 0.45em, and copy swallows the clicks */
+  padding: 0.15em 0.7em;
+  font-size: 0.8em;
+  font-family: var(--mono, "Source Code Pro", Menlo, monospace);
+  line-height: 1.4;
+  cursor: pointer;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  opacity: 0.75;
+  transition: opacity 0.15s ease;
+}
+.rut-run-btn:hover,
+.rut-run-btn:focus-visible {
+  opacity: 1;
+}
+.rut-run-btn:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+/* runnable blocks are click-to-edit (contenteditable on the <code>):
+ * text cursor on the code, a faint dashed frame while hovered/focused,
+ * ↺ at the top-left to restore the book's original code, and an
+ * "edited" badge once the text no longer matches the book. */
+pre.rut-run code {
+  cursor: text;
+}
+pre.rut-run:hover,
+pre.rut-run:focus-within {
+  outline: 1px dashed rgba(127, 127, 127, 0.45);
+  outline-offset: 3px;
+}
+.rut-run-reset {
+  position: absolute;
+  top: 0.45em;
+  left: 0.45em;
+  padding: 0.15em 0.55em;
+  font-size: 0.8em;
+  font-family: var(--mono, "Source Code Pro", Menlo, monospace);
+  line-height: 1.4;
+  cursor: pointer;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+pre.rut-run:hover .rut-run-reset,
+.rut-run-reset:focus-visible {
+  opacity: 0.75;
+}
+pre.rut-run.rut-run-edited .rut-run-reset {
+  opacity: 1;
+}
+pre.rut-run.rut-run-edited::after {
+  content: "edited";
+  position: absolute;
+  top: 0.62em;
+  left: 3em;
+  font-size: 0.7em;
+  font-style: italic;
+  opacity: 0.7;
+}
+
+/* the output panel: monospace, the code block's own box language */
+.rut-run-out {
+  margin: -0.6em 0 1.5em;
+  padding: 0.8em 1em;
+  font-family: var(--mono, "Source Code Pro", Menlo, monospace);
+  font-size: 0.85em;
+  line-height: 1.5;
+  border-radius: 5px;
+  overflow-x: auto;
+}
+.rut-run-out[hidden] {
+  display: none;
+}
+/* the `▶ running…` busy state */
+.rut-run-out.rut-run-busy .rut-run-muted {
+  animation: rut-run-pulse 1s ease-in-out infinite;
+}
+@keyframes rut-run-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.rut-run-err {
+  color: #ff7373;
+}
+.rut-run-fuel,
+.rut-run-muted {
+  font-style: italic;
+  opacity: 0.75;
+}
+
+/* the LOUD missing/invalid-artifact panel (no silent fallback) */
+.rut-run-loud {
+  border: 1px solid #ff7373;
+  border-radius: 5px;
+  padding: 0.6em 0.9em;
+}
+.rut-run-loud-head {
+  font-weight: 700;
+}
+.rut-run-loud-why {
+  opacity: 0.75;
+  margin-top: 0.2em;
+}
+.rut-run-loud-fix {
+  margin-top: 0.5em;
+}
+.rut-run-loud code {
+  display: block;
+  margin-top: 0.3em;
+  padding: 0.4em 0.6em;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+/* ---- dark themes (ayu-flavored) ------------------------------------ */
+html.ayu .rut-run-btn,
+html.coal .rut-run-btn,
+html.navy .rut-run-btn,
+html.ayu .rut-run-reset,
+html.coal .rut-run-reset,
+html.navy .rut-run-reset {
+  color: #899ba6;
+  background: rgba(0, 0, 0, 0.25);
+  border-color: #2a3542;
+}
+html.ayu .rut-run-btn:hover,
+html.coal .rut-run-btn:hover,
+html.navy .rut-run-btn:hover,
+html.ayu .rut-run-btn:focus-visible,
+html.coal .rut-run-btn:focus-visible,
+html.navy .rut-run-btn:focus-visible,
+html.ayu .rut-run-reset:hover,
+html.coal .rut-run-reset:hover,
+html.navy .rut-run-reset:hover,
+html.ayu .rut-run-reset:focus-visible,
+html.coal .rut-run-reset:focus-visible,
+html.navy .rut-run-reset:focus-visible {
+  color: #ffd173;
+  border-color: #ffd173;
+}
+html.ayu .rut-run-out,
+html.coal .rut-run-out,
+html.navy .rut-run-out {
+  background: rgba(0, 0, 0, 0.2);
+  border: 1px solid #2a3542;
+}
+html.ayu .rut-run-loud code,
+html.coal .rut-run-loud code,
+html.navy .rut-run-loud code {
+  background: rgba(0, 0, 0, 0.3);
+}
+
+/* ---- light themes (github-flavored) -------------------------------- */
+html.light .rut-run-btn,
+html.rust .rut-run-btn,
+html.light .rut-run-reset,
+html.rust .rut-run-reset {
+  color: #59636e;
+  background: rgba(255, 255, 255, 0.7);
+  border-color: #d0d7de;
+}
+html.light .rut-run-btn:hover,
+html.rust .rut-run-btn:hover,
+html.light .rut-run-btn:focus-visible,
+html.rust .rut-run-btn:focus-visible,
+html.light .rut-run-reset:hover,
+html.rust .rut-run-reset:hover,
+html.light .rut-run-reset:focus-visible,
+html.rust .rut-run-reset:focus-visible {
+  color: #8250df;
+  border-color: #8250df;
+}
+html.light .rut-run-out,
+html.rust .rut-run-out {
+  background: #f6f8fa;
+  border: 1px solid #d0d7de;
+}
+html.light .rut-run-err,
+html.rust .rut-run-err {
+  color: #cf222e;
+}
+html.light .rut-run-loud code,
+html.rust .rut-run-loud code {
+  background: #ffffff;
+}

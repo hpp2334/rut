@@ -1,0 +1,255 @@
+//! Document symbols — the outline tree, lsp-free so it stays testable
+//! without a protocol dependency.
+
+use rut_ast::lexer::span::Span;
+use rut_ast::{Doc, EnumMemberNode, FieldDeclNode, FieldRef, ItemRef, MethodDeclNode, MethodRef};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SymKind {
+    Function,
+    Variable,
+    Enum,
+    EnumMember,
+    Struct,
+    Field,
+    Method,
+    Interface,
+    Module,
+}
+
+/// An outline entry — lsp-free so the classifier stays testable without a
+/// protocol dependency.
+#[derive(Clone, Debug)]
+pub struct Symbol {
+    pub name: String,
+    pub kind: SymKind,
+    pub range: Span,
+    /// the name's own span (the node's recorded `name_span`)
+    pub selection: Span,
+    pub children: Vec<Symbol>,
+}
+
+impl Symbol {
+    /// the construction door — enforces the one invariant the wire
+    /// contract rides on: selection ⊆ range (LSP's selectionRange must
+    /// be contained in range). Always on: drift traps loudly (a
+    /// malformed outline entry is a contract violation) instead of
+    /// shipping silently.
+    fn new(
+        name: String,
+        kind: SymKind,
+        range: Span,
+        selection: Span,
+        children: Vec<Symbol>,
+    ) -> Symbol {
+        assert!(
+            selection.lo >= range.lo && selection.hi <= range.hi,
+            "`{name}` selection [{}, {}) outside range [{}, {})",
+            selection.lo,
+            selection.hi,
+            range.lo,
+            range.hi
+        );
+        Symbol {
+            name,
+            kind,
+            range,
+            selection,
+            children,
+        }
+    }
+}
+
+pub(crate) fn symbols(doc: &Doc) -> Vec<Symbol> {
+    let ast = doc.ast();
+    ast.root()
+        .items(ast)
+        .iter()
+        .filter_map(|h| item_symbol(doc, *h))
+        .collect()
+}
+
+fn item_symbol(doc: &Doc, item: ItemRef) -> Option<Symbol> {
+    let ast = doc.ast();
+    // the walk surface's own span read (modifiers excluded where the
+    // node's own span excludes them — fn/method spans start at `fn`)
+    let span = item.span(ast);
+    let sym = |name: &str, kind, selection: Option<Span>, children| {
+        Symbol::new(
+            name.to_string(),
+            kind,
+            span,
+            selection.unwrap_or(span),
+            children,
+        )
+    };
+    match item {
+        ItemRef::Fn(h) => {
+            let d = h.get(ast);
+            // the crossing `host fn` row rides this arm too — one node
+            // per kind
+            Some(sym(
+                doc.text(d.name.span),
+                SymKind::Function,
+                Some(d.name.span),
+                vec![],
+            ))
+        }
+        // `use pkg::A::B::{C, D};` — an import is a document symbol: a
+        // module-shaped outline entry named for the package (path[0]).
+        // Matters for multi-lib bases: a base file can be the
+        // law header + the use set alone, and an outline that ignored
+        // imports would show it empty. The FULL path rides the item
+        // for classification.
+        ItemRef::Use(h) => {
+            let d = h.get(ast);
+            Some(sym(
+                doc.text(d.path[0].span),
+                SymKind::Module,
+                Some(d.name_span),
+                vec![],
+            ))
+        }
+        // `pub? mod NAME;` — a file-module declaration: a namespace
+        // outline entry (the closest existing kind; the body lives in
+        // the mounted file)
+        ItemRef::ModDecl(h) => {
+            let d = h.get(ast);
+            Some(sym(
+                doc.text(d.name.span),
+                SymKind::Module,
+                Some(d.name.span),
+                vec![],
+            ))
+        }
+        ItemRef::Alias(h) => {
+            let d = h.get(ast);
+            Some(sym(
+                doc.text(d.name.span),
+                SymKind::Struct,
+                Some(d.name.span),
+                vec![],
+            ))
+        }
+        ItemRef::ModuleConst(h) => {
+            let d = h.get(ast);
+            Some(sym(
+                doc.text(d.name.span),
+                SymKind::Variable,
+                Some(d.name.span),
+                vec![],
+            ))
+        }
+        ItemRef::Enum(h) => {
+            let d = h.get(ast);
+            let children = d
+                .members
+                .iter()
+                .filter_map(|m| member_symbol(doc, span, m))
+                .collect();
+            Some(sym(
+                doc.text(d.name.span),
+                SymKind::Enum,
+                Some(d.name.span),
+                children,
+            ))
+        }
+        ItemRef::Struct(h) => {
+            let d = h.get(ast);
+            let children = member_symbols(doc, &d.fields, &d.methods);
+            Some(sym(
+                doc.text(d.name.span),
+                SymKind::Struct,
+                Some(d.name.span),
+                children,
+            ))
+        }
+        ItemRef::Interface(h) => {
+            let d = h.get(ast);
+            let children = method_symbols(doc, &d.methods);
+            Some(sym(
+                doc.text(d.name.span),
+                SymKind::Interface,
+                Some(d.name.span),
+                children,
+            ))
+        }
+        ItemRef::Primitive(h) => {
+            let d = h.get(ast);
+            let children = method_symbols(doc, &d.members);
+            Some(sym(
+                doc.text(d.name.span),
+                SymKind::Struct,
+                Some(d.name.span),
+                children,
+            ))
+        }
+        // an Error slot renders no outline entry (errors are the panel's
+        // business, not the outline's); the root module is walked from
+        // `symbols` and never rides an items list
+        ItemRef::Error(_) | ItemRef::Module(_) => None,
+    }
+}
+
+/// one enum member's outline entry — range stays the enum's own span
+/// (the member is a line inside it), selection the member's name ident.
+/// A member Error slot renders no entry (errors are the panel's
+/// business, not the outline's)
+fn member_symbol(doc: &Doc, enum_span: Span, m: &rut_ast::MemberRef) -> Option<Symbol> {
+    let ast = doc.ast();
+    let d: &EnumMemberNode = match m {
+        rut_ast::MemberRef::Member(h) => h.get(ast),
+        rut_ast::MemberRef::Error(_) => return None,
+    };
+    Some(Symbol::new(
+        doc.text(d.name.span).to_string(),
+        SymKind::EnumMember,
+        enum_span,
+        d.name.span,
+        vec![],
+    ))
+}
+
+fn member_symbols(doc: &Doc, fields: &[FieldRef], methods: &[MethodRef]) -> Vec<Symbol> {
+    let mut out = field_symbols(doc, fields);
+    out.extend(method_symbols(doc, methods));
+    out
+}
+
+fn field_symbols(doc: &Doc, fields: &[FieldRef]) -> Vec<Symbol> {
+    let ast = doc.ast();
+    let mut out = Vec::new();
+    for f in fields {
+        let FieldRef::Field(h) = f else {
+            continue; // the recovery slot renders no entry
+        };
+        let d: &FieldDeclNode = h.get(ast);
+        out.push(Symbol::new(
+            doc.text(d.name.span).to_string(),
+            SymKind::Field,
+            d.span,
+            d.name.span,
+            vec![],
+        ));
+    }
+    out
+}
+
+fn method_symbols(doc: &Doc, methods: &[MethodRef]) -> Vec<Symbol> {
+    let ast = doc.ast();
+    let mut out = Vec::new();
+    for m in methods {
+        let MethodRef::Method(h) = m else {
+            continue;
+        };
+        let d: &MethodDeclNode = h.get(ast);
+        out.push(Symbol::new(
+            doc.text(d.name.span).to_string(),
+            SymKind::Method,
+            d.span,
+            d.name.span,
+            vec![],
+        ));
+    }
+    out
+}

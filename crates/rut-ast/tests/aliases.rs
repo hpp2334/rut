@@ -1,0 +1,332 @@
+//! Type aliases, union bounds, and inline `requires`: parse
+//! shapes, the stray-`where` ordinary ladder, misplaced bounds
+//! rejected, dumper output, and `pub(..)` on `type`.
+
+mod common;
+
+use common::parse;
+
+use rut_ast::{AstPrinter, ItemRef, MethodRef, TyRef, Vis};
+
+#[test]
+fn alias_parses_transparent_shape() {
+    let src = "type Meters = i64;\n";
+    let (doc, diags) = parse(src);
+    assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
+    let items = ast.root().items(ast);
+    let ItemRef::Alias(h) = items[0] else {
+        panic!("expected an alias");
+    };
+    let d = h.get(ast);
+    assert_eq!(d.vis(), Vis::Self_);
+    assert_eq!(doc.text(d.name.span), "Meters");
+    let TyRef::Path(t) = d.target else {
+        panic!("expected a path target");
+    };
+    assert_eq!(doc.text(t.get(ast).segs[0].name.span), "i64");
+}
+
+#[test]
+fn union_alias_parses_ty_union() {
+    let src = "type Num = i32 | str;\n";
+    let (doc, diags) = parse(src);
+    assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
+    let items = ast.root().items(ast);
+    let ItemRef::Alias(h) = items[0] else {
+        panic!("expected an alias");
+    };
+    let TyRef::Union(u) = h.get(ast).target else {
+        panic!("expected a union target");
+    };
+    let elems = &u.get(ast).elems;
+    assert_eq!(elems.len(), 2);
+    let names: Vec<&str> = elems
+        .iter()
+        .map(|&e| match e {
+            TyRef::Path(ph) => doc.text(ph.get(ast).segs[0].name.span),
+            _ => panic!("expected path members"),
+        })
+        .collect();
+    assert_eq!(names, vec!["i32", "str"]);
+}
+
+#[test]
+fn alias_target_kinds_parse() {
+    // a nullable target, a generic target, a chain — all single targets
+    let src = "\
+type Box = Vec;
+type Row = [?i32];
+";
+    let (doc, diags) = parse(src);
+    assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
+    let items = ast.root().items(ast);
+    assert_eq!(items.len(), 2);
+    for it in items {
+        assert!(matches!(it, ItemRef::Alias(_)));
+    }
+}
+
+#[test]
+fn inline_requires_on_fn_parses() {
+    // one bound, single member
+    let src = "interface Show { fn show(self) -> str; }\nfn tagged<T requires Show>(x: T) -> str { return \"\"; }\n";
+    let (doc, diags) = parse(src);
+    assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
+    let items = ast.root().items(ast);
+    let ItemRef::Fn(fh) = items[1] else {
+        panic!("expected a fn");
+    };
+    let f = fh.get(ast);
+    assert_eq!(f.bounds.len(), 1);
+    assert_eq!(doc.text(f.bounds[0].0.span), "T");
+    let TyRef::Path(t) = f.bounds[0].1 else {
+        panic!("expected a path bound");
+    };
+    assert_eq!(doc.text(t.get(ast).segs[0].name.span), "Show");
+}
+
+#[test]
+fn inline_union_bound_and_multiple_params_parse() {
+    // a union bound spanning two members, plus an unbounded generic
+    let src = "fn f<A, T requires i32 | str, B>(x: T) -> i32 { return 0; }\n";
+    let (doc, diags) = parse(src);
+    assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
+    let items = ast.root().items(ast);
+    let ItemRef::Fn(fh) = items[0] else {
+        panic!("expected a fn");
+    };
+    let f = fh.get(ast);
+    assert_eq!(
+        f.generics.len(),
+        3,
+        "A, T, B all collected: {:?}",
+        f.generics
+    );
+    assert_eq!(f.bounds.len(), 1);
+    let TyRef::Union(u) = f.bounds[0].1 else {
+        panic!("expected a union bound");
+    };
+    assert_eq!(u.get(ast).elems.len(), 2);
+}
+
+#[test]
+fn inline_requires_on_method_parses() {
+    let src = "\
+interface Enc { fn enc(self) -> bytes; }
+struct Widget {
+    fn wrap<T requires Enc>(self, x: T) -> bytes { return x.enc(); }
+}
+";
+    let (doc, diags) = parse(src);
+    assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
+    let items = ast.root().items(ast);
+    let ItemRef::Struct(ch) = items[1] else {
+        panic!("expected a struct");
+    };
+    let MethodRef::Method(mh) = ch.get(ast).methods[0] else {
+        panic!("expected a method");
+    };
+    let md = mh.get(ast);
+    assert_eq!(md.bounds.len(), 1);
+    assert_eq!(doc.text(md.bounds[0].0.span), "T");
+}
+
+#[test]
+fn stray_where_is_the_ordinary_error_ladder() {
+    // `where` is an ordinary identifier — no tailored skip arm; a
+    // stray clause in signature position hits the ordinary expected-X
+    // errors and the parse resyncs (termination is the contract)
+    let src = "interface D { fn d(self) -> u64; }\nfn load<T>(v: str) -> T where T requires D { panic(\"x\"); }\n";
+    let (_, diags) = parse(src);
+    assert!(
+        !diags.is_empty() && !diags.iter().any(|d| d.msg.contains("where clause")),
+        "stray where fails through the ordinary ladder: {diags:?}"
+    );
+    // bodiless position too
+    let src2 = "interface D { fn d(self) -> u64; }\ninterface Tr { fn m<T>(self) -> i32 where T requires D; }\n";
+    let (_, diags2) = parse(src2);
+    assert!(
+        !diags2.is_empty(),
+        "stray where on a method fails: {diags2:?}"
+    );
+}
+
+#[test]
+fn misplaced_bounds_are_rejected() {
+    // struct generics take `requires` (the admission
+    // bounds); interface / builtin-struct generics reject them
+    let src = "interface Tr<T requires D> { }";
+    let full = format!("interface D {{ fn d(self) -> u64; }}\n{src}\n");
+    let (_, diags) = parse(&full);
+    assert!(
+        diags.iter().any(|d| d
+            .msg
+            .contains("`interface` generic parameters take no `requires` bounds")),
+        "interface bounds stay rejected: {diags:?}"
+    );
+    // a bounded struct is legal — `requires` rides the struct head
+    let (_, diags) = parse("interface D { fn d(self) -> u64; }\nstruct Bt<T requires D> { }\n");
+    assert!(diags.is_empty(), "a bounded struct is legal: {diags:?}");
+
+    // the old `prelude builtin struct` spelling is now the ordinary
+    // unknown-declaration error
+    let (_, diags) = parse("prelude builtin struct Bt<T requires D> { }");
+    assert!(
+        diags
+            .iter()
+            .any(|d| d.msg.contains("expected a declaration, found `prelude`")),
+        "the prelude spelling draws the ordinary error: {diags:?}"
+    );
+}
+
+#[test]
+fn struct_requires_parses_into_the_struct_frame() {
+    // the bounded-gparam grammar extends to structs —
+    // bounds land on the struct frame, the body still parses
+    let src = "\
+interface D { fn d(self) -> u64; }
+struct Box<K requires D, V> {
+    k: K;
+    v: V;
+}
+";
+    let (doc, diags) = parse(src);
+    assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
+    let items = ast.root().items(ast);
+    let ItemRef::Struct(ch) = items[1] else {
+        panic!("expected a struct");
+    };
+    let c = ch.get(ast);
+    assert_eq!(c.generics.len(), 2, "K, V both collected: {:?}", c.generics);
+    assert_eq!(c.requires.len(), 1);
+    assert_eq!(doc.text(c.requires[0].0.span), "K");
+    let TyRef::Path(t) = c.requires[0].1 else {
+        panic!("expected a path bound");
+    };
+    assert_eq!(doc.text(t.get(ast).segs[0].name.span), "D");
+}
+
+#[test]
+fn struct_union_bound_and_unbounded_params_parse() {
+    // a union bound on one param, an unbounded param after it — the
+    // list continues through the absorbed bounds like the fn grammar
+    let src = "struct C<A, T requires i32 | str, B> { v: T; }\n";
+    let (doc, diags) = parse(src);
+    assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
+    let items = ast.root().items(ast);
+    let ItemRef::Struct(ch) = items[0] else {
+        panic!("expected a struct");
+    };
+    let c = ch.get(ast);
+    assert_eq!(
+        c.generics.len(),
+        3,
+        "A, T, B all collected: {:?}",
+        c.generics
+    );
+    assert_eq!(c.requires.len(), 1);
+    let TyRef::Union(u) = c.requires[0].1 else {
+        panic!("expected a union bound");
+    };
+    assert_eq!(u.get(ast).elems.len(), 2);
+}
+
+#[test]
+fn dumper_renders_struct_requires() {
+    let src = "interface D { fn d(self) -> u64; }\nstruct Box<K requires D, V> { k: K; v: V; }\n";
+    let (doc, diags) = parse(src);
+    assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let text = AstPrinter::text_of(&doc);
+    assert!(text.contains("Struct"), "struct node in the dump: {text}");
+    assert!(
+        text.contains("bounds:"),
+        "requires field in the dump: {text}"
+    );
+}
+
+#[test]
+fn dumper_renders_alias_bounds_and_union() {
+    let src = "pub type Meters = i64;\ntype Num = i32 | str;\nfn f<T requires i32 | str>(x: T) -> i32 { return 0; }\n";
+    let (doc, diags) = parse(src);
+    assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let text = AstPrinter::text_of(&doc);
+    assert!(
+        text.contains("Alias Meters"),
+        "alias node in the dump: {text}"
+    );
+    assert!(text.contains("TyUnion"), "union node in the dump: {text}");
+    assert!(text.contains("bounds:"), "bounds field in the dump: {text}");
+    let json = AstPrinter::json_of(&doc);
+    assert!(json.contains("\"Alias\""), "alias kind on the wire: {json}");
+}
+
+#[test]
+fn pub_scopes_parse_on_type_alias() {
+    let src = "\
+pub type A = i64;
+pub(super) type C = i64;
+pub(pkg) type P = i64;
+";
+    let (doc, diags) = parse(src);
+    assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
+    let items = ast.root().items(ast);
+    let expect = |i: usize| match items[i] {
+        ItemRef::Alias(h) => h.get(ast).vis(),
+        k => panic!("expected an alias, got {k:?}"),
+    };
+    assert_eq!(expect(0), Vis::Pub);
+    assert_eq!(expect(1), Vis::Super);
+    assert_eq!(expect(2), Vis::Pkg);
+}
+
+#[test]
+fn pub_mod_self_scopes_are_the_ordinary_scope_error() {
+    // the repealed paren spellings draw the ordinary pub(..) scope
+    // error (one per spelling) and the aliases still parse at the
+    // default
+    let (doc, diags) = parse("pub(mod) type B = i64;\npub(self) type D = i64;\n");
+    assert_eq!(diags.len(), 2, "one diag per repealed spelling: {diags:?}");
+    assert!(
+        diags
+            .iter()
+            .all(|d| d.msg.contains("expected `super` or `pkg` in pub(..)")),
+        "each diag is the ordinary scope error: {diags:?}"
+    );
+    let ast = doc.ast();
+    let items = ast.root().items(ast);
+    for item in items.iter().take(2) {
+        match item {
+            ItemRef::Alias(h) => {
+                assert_eq!(
+                    h.get(ast).vis(),
+                    Vis::Self_,
+                    "the default survives recovery"
+                )
+            }
+            k => panic!("expected an alias, got {k:?}"),
+        }
+    }
+}
+
+#[test]
+fn type_alias_parses_clean() {
+    // `type` has no body — the alias is legal in every file
+    let (_, diags) = parse("type Handle = i64;\n");
+    assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+}
+
+#[test]
+fn where_is_no_longer_reserved() {
+    // `where` left the reserved table — it is an ordinary
+    // identifier again
+    assert!(!rut_ast::parser::is_reserved_kw("where"));
+}

@@ -1,0 +1,15 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  // Default model for sessions.
+  "model": "zai-coding-plan/glm-5.3-flash",
+  "agents": {
+    // Plan agent uses the full GLM 5.4 model.
+    "plan": {
+      "model": "zai-coding-plan/glm-5.4",
+    },
+  },
+  // Allow everything — batch runs must never pause on permission asks.
+  "permissions": [
+    { "action": "*", "resource": "*", "effect": "allow" },
+  ],
+}

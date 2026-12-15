@@ -1,0 +1,14 @@
+{
+  // the sse pkg's test-fixture consumer (the bytes-pair batch,
+  // phase 2): the PARSER surface end to end — terminators, BOM,
+  // fields, the sticky facts — through entries that answer canonical
+  // strings. The fixture calls no host rows, so the suite installs no
+  // bodies (the jsonpkg precedent: installs exactly the rows the code
+  // calls — here, none).
+  "name": "ssepkg",
+  "deps": {
+    "sse": {
+      "path": "../../../../../rut/sse"
+    }
+  }
+}

@@ -1,0 +1,79 @@
+use ink::{ Logger };
+
+// nmapset-int — the `map<K, V>` primitive's i32 churn row (formerly the
+// HOST-backed twin of the removed `hashmap-int` mapset row; the pin
+// lives on in expected.json). The identical i32 churn over the VM's own
+// ambient `map<i32, i32>` — no package, no host crossing. The JS twin
+// (../nmapset-int.js) runs the identical algorithm on `new Map()`; the
+// checksum must equal the pinned 734932704 (same mix64 hash values,
+// same value-derived sum). Scale: n = 100000 entries.
+
+fn churn(n: i32) -> i32 {
+    let m: map<i32, i32> = map<i32, i32>::new();
+    // build — every key is new
+    let added = 0;
+    for (let i = 0; i < n; i += 1) {
+        if (m.put(i.wrapping_mul(-1640531535), i)) {
+            added += 1;
+        }
+    }
+    // replace — every key is present
+    let replaced = 0;
+    for (let i = 0; i < n; i += 1) {
+        if (m.put(i.wrapping_mul(-1640531535), i + 7) == false) {
+            replaced += 1;
+        }
+    }
+    // hit lookups — sum the stored values (indexing answers `?V`)
+    let sum = 0;
+    let hits = 0;
+    for (let i = 0; i < n; i += 1) {
+        let p = m[i.wrapping_mul(-1640531535)];
+        if (p != nil) {
+            hits += 1;
+            sum = sum.wrapping_add(p!);
+        }
+    }
+    // miss lookups — the second half of the key space is absent
+    let misses = 0;
+    for (let i = 0; i < n; i += 1) {
+        if (m[(i + n).wrapping_mul(-1640531535)] == nil) {
+            misses += 1;
+        }
+    }
+    // remove the even keys
+    let removed = 0;
+    for (let i = 0; i < n; i += 2) {
+        if (m.remove(i.wrapping_mul(-1640531535))) {
+            removed += 1;
+        }
+    }
+    // full re-scan: the odds survive, the evens do not
+    let present = 0;
+    for (let i = 0; i < n; i += 1) {
+        if (m.has(i.wrapping_mul(-1640531535))) {
+            present += 1;
+        }
+    }
+    // re-add the evens under negated values
+    let added2 = 0;
+    for (let i = 0; i < n; i += 2) {
+        if (m.put(i.wrapping_mul(-1640531535), -i)) {
+            added2 += 1;
+        }
+    }
+    let c = sum;
+    c = c.wrapping_add(added.wrapping_mul(31));
+    c = c.wrapping_add(replaced.wrapping_mul(37));
+    c = c.wrapping_add(hits.wrapping_mul(41));
+    c = c.wrapping_add(misses.wrapping_mul(43));
+    c = c.wrapping_add(removed.wrapping_mul(47));
+    c = c.wrapping_add(present.wrapping_mul(53));
+    c = c.wrapping_add(added2.wrapping_mul(59));
+    c = c.wrapping_add(m.len().wrapping_mul(61));
+    return c;
+}
+
+offer fn main() -> nil {
+    Logger::new("app").info(f"CHECKSUM {churn(100000)}");
+}

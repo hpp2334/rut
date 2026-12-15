@@ -1,0 +1,454 @@
+// =====================================================================
+// §1 THE ATOM STORE — the machinery (the old store/atom + store/derived,
+// replaced by the one-kernel jotai shape; survey §4's declared DAG and
+// the flush are retired — the addendum records the reversal)
+// =====================================================================
+//
+// A CHILD module of the ui root (`pub mod store;`): the store's
+// VOCABULARY crosses to biz (`pub` — the structs, the capability
+// interfaces, the handle verbs, the ctx forms); the PLUMBING (the
+// shared members the interfaces observe, the write lane's internals)
+// is `pub(pkg)`: visible to the rest of ui so this module's own
+// conversions can box the handles, but not across the package surface
+// (a package-local conformance does not cross).
+
+use builtin::{ panic };
+
+// ---- the store's eyes: the handles' CAPABILITY INTERFACES + the
+// shared members they observe. Conformance is DECLARED on each
+// handle's head (`impl Readable` / `impl Writable`); the shared members
+// are `pub(pkg)`, so the conformance is package-local. ui boxes a
+// handle at its public `as_readable`/`as_writable` conversion and hands
+// the interface object to biz — the consumer never runs a bound over a
+// handle type. ----------
+
+pub interface Readable {
+    fn atom_id(self) -> u32;
+    fn materialize(
+        self, // first touch: the seed lands
+        st: Store,
+    ) -> nil;
+}
+
+pub interface Writable {
+    fn atom_id(self) -> u32;
+}
+
+// ---- the handles: keys that KNOW their store -----------------------
+//
+// tur's lesson (github.com/hpp2334/tur, the todolist case): the app
+// never touches a store object — atoms and mutations are FREE-FLOATING
+// values the framework and the app pass around (a component's
+// `onClick` IS a mutation prop). The port: every handle carries its
+// minting store as a private field, and the two verbs live ON the
+// handles. The store's own get/set are module-private below — biz
+// CANNOT spell them; the compiler enforces the surface, the grep gate
+// (tests/app_law.rs) only pins it.
+
+/// The writable cell: its id, its seed (materialize-on-touch),
+/// and the store that minted it. The general lane never equality-skips
+/// (a generic == is cell identity — a same-cell re-set would
+/// strand the deriveds; the recorded asymmetry).
+pub struct Source<T> impl Readable, Writable {
+    id: u32 = 0;
+    seed: opaque;
+    str_lane: bool = false;
+    st: Store;
+
+    // ---- the handles' shared members. `pub(pkg)`: the interfaces
+    // observe them inside this package, and the public `as_readable`/
+    // `as_writable` conversions box the handle HERE (where the declared
+    // conformance is visible). They are key plumbing, not verbs: the
+    // app_law gate greps them out of biz's vocabulary. ----------
+
+    /// THE READ, handle-side: pull-on-read freshness through the store.
+    pub fn get(self) -> T {
+        return self.st.get<T>(self.as_readable());
+    }
+    /// THE PLAIN WRITE, handle-side: one lane, str content-skip, bump.
+    pub fn set(self, v: T) -> nil {
+        self.st.set<T, T>(self.as_writable(), v);
+    }
+    pub(pkg) fn atom_id(self) -> u32 {
+        return self.id;
+    }
+    /// first touch: the seed lands
+    pub(pkg) fn materialize(self, st: Store) -> nil {
+        st.kv[self.id] = self.seed;
+    }
+    /// the public interface-typed route: the box is minted inside ui,
+    /// where the package-local conformance is visible
+    pub fn as_readable(self) -> Readable {
+        let r: Readable = self;
+        return r;
+    }
+    pub fn as_writable(self) -> Writable {
+        let w: Writable = self;
+        return w;
+    }
+}
+
+/// The derived cell: its id and its store. Its program (an erased
+/// fn(DeriveCtx) -> T) lives in the store's table; the handle is a
+/// READ key, and it carries no write verb — a derived is not
+/// writable at the type level (the handle has no `set`; the store's
+/// write lane refuses it again, loud).
+pub struct Derived<T> impl Readable {
+    id: u32 = 0;
+    st: Store;
+
+    /// THE READ, handle-side. No set exists here — a derived is not
+    /// writable (the type says so; the store says so again, loud).
+    pub fn get(self) -> T {
+        return self.st.get<T>(self.as_readable());
+    }
+    pub fn as_readable(self) -> Readable {
+        let r: Readable = self;
+        return r;
+    }
+    // the shared read members. atom_id is the key the store reads
+    // uniformly over sources and deriveds; materialize is a no-op — a
+    // derived's value only ever lands through its own recompute.
+    pub(pkg) fn atom_id(self) -> u32 {
+        return self.id;
+    }
+    pub(pkg) fn materialize(self, st: Store) -> nil {
+    }
+}
+
+/// The write program: fn (MutCtx, A) -> R, plus the store that minted
+/// it. `run` invokes it through the ONE write lane.
+pub struct Mutation<A, R> impl Writable {
+    id: u32 = 0;
+    st: Store;
+
+    /// THE INVOCATION, handle-side: the program runs through the ONE
+    /// write lane (the cycle guard, the in-flight set, all of it).
+    pub fn run(self, arg: A) -> R {
+        return self.st.set<A, R>(self.as_writable(), arg);
+    }
+    pub fn as_writable(self) -> Writable {
+        let w: Writable = self;
+        return w;
+    }
+    // the shared write member.
+    pub(pkg) fn atom_id(self) -> u32 {
+        return self.id;
+    }
+}
+
+// ---- the ctx types: the whole world a program fn sees ---------------
+
+/// The derive fn's world: get ONLY — set does not exist here, so a
+/// derive is pure BY CONSTRUCTION (the survey's auto-tracking
+/// rejection is overturned: the closure's ctx.get calls ARE the dep
+/// declaration, discovered fresh on every recompute).
+pub struct DeriveCtx {
+    store: Store;
+    reader: u32 = 0;
+
+    /// THE tracking read: records the edge, then pulls the dep fresh.
+    /// The value type is the call site's (`ctx.get<T>(a)`); `a` is the
+    /// public `Readable` interface object the handle's conversion minted.
+    pub fn get<T>(self, a: Readable) -> T {
+        self.store.record_edge(self.reader, a.atom_id());
+        return self.store.get<T>(a);
+    }
+}
+
+/// The mutation fn's world: get + set. set delegates to the ONE write
+/// lane (the str content-skip and the gen bump live in Store::set), so
+/// every write in the app lands in exactly one place.
+pub struct MutCtx {
+    store: Store;
+
+    pub fn get<T>(self, a: Readable) -> T {
+        return self.store.get<T>(a);
+    }
+    /// The argument type spells first (`ctx.set<A, R>(..)`); the
+    /// answer type rides second.
+    pub fn set<A, R>(self, w: Writable, arg: A) -> R {
+        return self.store.set<A, R>(w, arg);
+    }
+}
+
+// ---- the store -------------------------------------------------------
+
+/// The kernel: one generation rail (gens), one opaque-cell KV (the
+/// motivating pattern), the discovered-edge and seen-generation
+/// tables, and the in-flight cycle guard. NOTHING here names a
+/// domain — the store is decoupled from biz by construction; the
+/// old TodoStore/ProbeStore containers are gone (their machinery was
+/// this struct all along; their handles are biz data now).
+pub struct Store {
+    ids: u32 = 0; // the fresh-id counter
+    gens: map<u32, i64>; // THE RAIL: writes bump the written atom,
+    // a derived RECOMPUTE bumps the derived's own gen — that bump is
+    // what downstream staleness keys on (an upstream-only move must
+    // refresh downstream on its next get)
+    kv: map<u32, opaque>; // values + derived caches (opaque boxes)
+    kinds: map<u32, u32>; // 0 source | 1 derived | 2 mutation
+    lanes: map<u32, bool>; // the str content-skip lane
+    programs: map<u32, opaque>; // derived/mutation erased fns
+    edges: map<u32, [u32]>; // DISCOVERED deps: reader -> dep ids
+    seen: map<u32, map<u32, i64>>; // reader -> dep -> gen at last compute
+    in_flight: [u32]; // the cycle guard (tur's, returned: discovered
+    // edges admit cycles — a re-entrant read is a loud trap)
+    n_recomputes: i32 = 0; // the twins' oracle
+
+    pub fn new() -> Self {
+        return
+            Self {
+                ids: 0,
+                gens: map<u32, i64>::new(),
+                kv: map<u32, opaque>::new(),
+                kinds: map<u32, u32>::new(),
+                lanes: map<u32, bool>::new(),
+                programs: map<u32, opaque>::new(),
+                edges: map<u32, [u32]>::new(),
+                seen: map<u32, map<u32, i64>>::new(),
+                in_flight: [],
+                n_recomputes: 0,
+            };
+    }
+
+    // ---- minting: the four constructors ----
+
+    /// The general cell: never equality-skips — every set bumps.
+    pub fn source<T>(self, v: T) -> Source<T> {
+        let id = self.ids;
+        self.ids += 1;
+        self.kinds[id] = 0;
+        return Source<T> { id: id, seed: opaque(v), str_lane: false, st: self };
+    }
+
+    /// The str lane: a write of the CURRENT content marks nothing (the
+    /// recorded asymmetry — == compiles StrCmp at this concrete lane).
+    pub fn source_str(self, v: str) -> Source<str> {
+        let id = self.ids;
+        self.ids += 1;
+        self.kinds[id] = 0;
+        self.lanes[id] = true;
+        return Source<str> { id: id, seed: opaque(v), str_lane: true, st: self };
+    }
+
+    /// The derived: register the program, get the read key. Deps are
+    /// DISCOVERED on first read (and re-discovered on every recompute),
+    /// never declared — a stale declaration is impossible by
+    /// construction.
+    pub fn derive<T>(self, f: fn(DeriveCtx) -> T) -> Derived<T> {
+        let id = self.ids;
+        self.ids += 1;
+        self.kinds[id] = 1;
+        self.programs[id] = opaque(f);
+        return Derived<T> { id: id, st: self };
+    }
+
+    /// The write program: the machine's verbs live in mutation fns so
+    /// every multi-step write is a VALUE biz composes with store.set.
+    pub fn mutation<A, R>(self, f: fn(MutCtx, A) -> R) -> Mutation<A, R> {
+        let id = self.ids;
+        self.ids += 1;
+        self.kinds[id] = 2;
+        self.programs[id] = opaque(f);
+        return Mutation<A, R> { id: id, st: self };
+    }
+
+    // ---- THE TWO VERBS (module-private: the handles carry them) ----
+
+    /// The one READ — over sources and deriveds alike. Pull-on-read:
+    /// a derived recomputes here iff any recorded dep gen moved since
+    /// its last compute (at most once per write-set; there is no
+    /// flush — the survey §4.3 turn-boundary refresh is retired).
+    /// MODULE-PRIVATE: biz reads through the handles' `get` — the
+    /// store itself is mint-and-observe surface only.
+    fn get<T>(self, a: Readable) -> T {
+        let id = a.atom_id();
+        let k = self.kind_of(id);
+        if (k == 0) {
+            if (self.kv[id] == nil) {
+                a.materialize(
+                    self, // first touch: the seed lands
+                );
+            }
+        } else {
+            self.ensure_fresh<T>(id);
+        }
+        let raw = opaque::downcast<T>(self.kv[id]!);
+        return raw!;
+    }
+
+    /// The one WRITE — over sources (plain) and mutations (programs).
+    /// The str content-skip lives here, in the ONE write lane. A
+    /// source set returns the value it stored (the echo); a mutation
+    /// set returns the program's answer. A derived is not writable —
+    /// its handle carries no `set`, and this lane
+    /// refuses it again, loud, for any Writable-typed caller that
+    /// lands here anyway.
+    /// MODULE-PRIVATE: biz writes through the handles (`set`, `run`)
+    /// — the compiler enforces what the grep gate pins.
+    fn set<A, R>(self, w: Writable, arg: A) -> R {
+        let id = w.atom_id();
+        let k = self.kind_of(id);
+        if (k == 2) {
+            let p = self.programs[id]!;
+            let f = opaque::downcast<fn(MutCtx, A) -> R>(p)!;
+            return f(MutCtx { store: self }, arg);
+        }
+        if (k == 0) {
+            if (self.lane_of(id)) {
+                let p = self.kv[id];
+                if (p != nil) {
+                    // never-written has no content to skip: any first
+                    // write is a change
+                    let prev = opaque::downcast<str>(p!);
+                    // the lane's argument read back at the lane's own type:
+                    // the box erases A, the downcast answers nil for a
+                    // non-str write on this lane (a compile-valid body for
+                    // every A — a Source's R IS its A, but the
+                    // body must compile for the general Writable<A, R>)
+                    let cur = opaque::downcast<str>(opaque(arg));
+                    // the compare rides a NAMED bool: the ?str compare
+                    // directly in an `if` condition beside the generic
+                    // downcast<R> return trips a checker edge (the spike's
+                    // `return arg` shape never instantiates A != R, so it
+                    // never meets this) — same law, same bytes of meaning
+                    let same: bool = prev == cur;
+                    if (same) {
+                        return opaque::downcast<R>(opaque(arg))!; // content-equal: no bump, nothing stales
+                    }
+                }
+            }
+            self.kv[id] = opaque(arg);
+            self.bump(id);
+            return opaque::downcast<R>(opaque(arg))!;
+        }
+        panic("store: a derived is not writable — read it with get");
+        return opaque::downcast<R>(opaque(arg))!; // unreachable: the panic above is the loud answer
+    }
+
+    // ---- the pull ----
+
+    /// Recompute iff stale, ONCE. The cycle guard: a derived still on
+    /// the in-flight stack that gets read again is a discovered cycle
+    /// — a declaration bug in a closure, named loud, drift-style.
+    fn ensure_fresh<T>(self, id: u32) -> nil {
+        for (let f of self.in_flight) {
+            if (f == id) {
+                panic(f"store: derived #{id} reads itself — a discovered cycle");
+            }
+        }
+        if (self.stale(id) == false) {
+            return;
+        }
+        self.in_flight.push(id);
+        self.edges[id] = [];
+        let p = self.programs[id]!;
+        let f = opaque::downcast<fn(DeriveCtx) -> T>(p)!;
+        let v = f(DeriveCtx { store: self, reader: id });
+        self.kv[id] = opaque(v);
+        self.bump(
+            id, // the VALUE moved — downstream keys on this gen
+        );
+        self.note_seen(id);
+        self.in_flight.pop();
+        self.n_recomputes += 1;
+    }
+
+    /// Stale iff never computed, or any recorded dep gen moved — or a
+    /// dep that is itself a derived is stale (the ONE-PULL law: a write
+    /// an upstream has not re-read yet still refreshes the whole chain,
+    /// upstream first, on the next pull; a naive seen-vs-rail compare
+    /// would serve the downstream cache while the upstream's recompute
+    /// is still PENDING). A dep the derive never read cannot make this
+    /// true — per-dep staleness, now over DISCOVERED edges (the old
+    /// per-declared-dep twin's law, kept, with the declaration made
+    /// impossible to stale).
+    fn stale(self, id: u32) -> bool {
+        let deps = self.edges[id];
+        if (deps == nil) {
+            return true; // never computed
+        }
+        let s = self.seen[id];
+        if (s == nil) {
+            return true;
+        }
+        for (let d of deps!) {
+            let g = s![d];
+            if (g == nil) {
+                return true;
+            }
+            if (g! != self.gen_of(d)) {
+                return true;
+            }
+            if (self.kind_of(d) == 1 && self.stale(d)) {
+                return true; // the upstream moved through its own deps
+            }
+        }
+        return false;
+    }
+
+    fn note_seen(self, id: u32) -> nil {
+        let deps = self.edges[id]!;
+        let s: map<u32, i64> = map<u32, i64>::new();
+        for (let d of deps) {
+            s[d] = self.gen_of(d);
+        }
+        self.seen[id] = s;
+    }
+
+    fn record_edge(self, reader: u32, dep: u32) -> nil {
+        let es = self.edges[reader]!;
+        es.push(dep);
+    }
+
+    fn gen_of(self, id: u32) -> i64 {
+        let g = self.gens[id];
+        if (g == nil) {
+            return 0;
+        }
+        return g!;
+    }
+
+    fn bump(self, id: u32) -> nil {
+        self.gens[id] = self.gen_of(id) + 1;
+    }
+
+    fn kind_of(self, id: u32) -> u32 {
+        let k = self.kinds[id];
+        if (k == nil) {
+            panic(f"store: atom #{id} is unknown");
+        }
+        return k!;
+    }
+
+    fn lane_of(self, id: u32) -> bool {
+        let b = self.lanes[id];
+        if (b == nil) {
+            return false;
+        }
+        return b!;
+    }
+
+    // ---- observability (the twins' oracle — observability ONLY; no
+    // app code reads these; the fence the old atom_* probes kept) ----
+
+    pub fn recompute_count(self) -> i32 {
+        return self.n_recomputes;
+    }
+
+    /// The discovered edges, joined by id ("0|1") — the declared-DAG
+    /// twin's successor: the DAG is now WHAT THE PROGRAM READS.
+    pub fn deps_of<T, A requires Readable>(self, a: A) -> str {
+        let deps = self.edges[a.atom_id()]!;
+        let out = "";
+        for (let d of deps) {
+            if (out != "") {
+                out = f"{out}|{d}";
+            } else {
+                out = f"{d}";
+            }
+        }
+        return out;
+    }
+}

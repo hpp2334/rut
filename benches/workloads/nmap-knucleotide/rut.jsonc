@@ -1,0 +1,13 @@
+{
+  // nmap-knucleotide/ — the `map<K, V>` primitive's k-mer counting row
+  // (formerly the HOST-backed twin of the removed `knucleotide` mapset
+  // row). A module dir like every workload; the only dep is the logger.
+  // The checksum must equal the pinned 2198604 (same FNV-1a values; the
+  // table is the VM's own primitive map now).
+  "name": "nmap_knucleotide",
+    "deps": {
+    "ink": {
+      "path": "../../../rut/ink"
+    }
+  }
+}

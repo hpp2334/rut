@@ -1,0 +1,13 @@
+{
+  // web/ — 05-todolist-web's browser-crossing rows (an example-local
+  // pkg: the bodies live in the embedding Rust — wasm DOM/timer doors
+  // on wasm32, the fake-DOM twin in tests). The registration scope IS
+  // the package name (`web::*`); the use path spells it too.
+  //
+  // The pkg rides NO deps row anywhere — BOTH lanes register it by
+  // hand (the embedder's `web_pkg`, built from this include_str!'d
+  // source, plus the consumers' structural presence-only `web` row),
+  // so the consumer packages stay biz and ui, and the host crossing is
+  // bound, never mounted.
+  "name": "web"
+}

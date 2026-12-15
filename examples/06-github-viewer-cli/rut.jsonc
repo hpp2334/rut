@@ -1,0 +1,43 @@
+{
+  // 06-github-viewer-cli — the project root: the brain (`mod.rut`) is the
+  // entry module, and the std closure mixes the two dep kinds the engine
+  // allows over a committed std source zip.
+  //
+  // THE CDN ROW: `http` ships as a COMMITTED source zip
+  // (dist/std/http.zip, jsDelivr-served at the std-v26 tag, pinned in
+  // rut.lock — the pin is law at the mount door on every load). Its
+  // structs are CONCRETE, and the zip is closed SOURCE: http's rut
+  // plus its one dep — strbuild, an embedded source group under
+  // `deps/strbuild@<fp16>/` — compiles inside this app's closure;
+  // http's own host rows bind via `rut_std::http::pkg()` (there are
+  // no `*_host` groups in a source zip).
+  //
+  // THE PATH ROWS: json and futures are GENERIC owners, and std ships
+  // every pkg as a source zip — a url row's source serves this app's
+  // consumer-spelled shapes at this app's own compile too — so the
+  // path rows are a CHOICE, not a wall: the tree checkout is this
+  // example's hermetic test input (the fixture lane mounts them from
+  // the tree, the url lane seeds http only). See
+  // docs/src/reference/source-zip.md (the std-CDN section).
+  //
+  // THE APP'S OWN HOST ROWS: `rgh_host` (this project's CLI-I/O pkg)
+  // is an ordinary pkg whose rows cross — the brain imports it, so the
+  // manifest names it. Its bodies live in the embedding Rust half
+  // (src/main.rs), so `rut run` stops at the boot door ("declared but
+  // never bound"): the generic CLI registry carries no rgh_host bodies
+  // by design — the embedder binds them (`install_host_pkg` over the
+  // mounted rows).
+  "name": "rgh",
+    "deps": {
+    "rgh_host": {
+      "path": "./rgh_host"
+    },
+    "json": {
+      "path": "../../rut/json"
+    },
+    "futures": {
+      "path": "../../rut/futures"
+    },
+    "http": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/http.zip" }
+  }
+}

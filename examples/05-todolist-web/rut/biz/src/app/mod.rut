@@ -1,0 +1,170 @@
+// app/ — THE APP (the shell; the views live below). A PRIVATE child of
+// the biz root (`mod app;`): nothing outside the package imports it —
+// the ABI is the offer doors (`main`, `on_click`, `on_input`,
+// `on_timer`), and the shell reads the world and the domain through
+// the `world.`/`domain.` qualified positions.
+
+use ui::store::{ Mutation };
+use ui::widget::{ Widget };
+use ui::diff::{ T1Root, t1_mount, t1_render, t1_event };
+use ui::components::{ col, row, field, check, text, done, pending, muted, btn, quiet, live };
+use web::{ tim_after };
+use builtin::{ panic };
+
+/// The app container: everything a turn needs, built once at boot and
+/// returned to the host, which re-passes it on every event turn.
+/// The framework's T1Root rides as a FIELD (§7.1) beside THE WORLD (the
+/// handles bundle — no domain container). The draft and the note live
+/// IN the store; no duplicates on the container. THE SUBJECT TABLES
+/// ARE GONE (tur's lesson): a row's event semantics ride the mutation
+/// the view wires onto the widget — nothing to look up, nothing to
+/// stale.
+pub struct AppRoot {
+    world: world::World; // the handles + the machine
+    t1: T1Root; // the framework's diff/registry state
+}
+
+// The boot turn: mount the framework on the seeded root (index.html's
+// static contract), paint the first tree, and RETURN the container the
+// host holds for the page's life. The store boots its atoms; the note$
+// atom takes the boot line BEFORE the first paint, so the status line
+// is pixel-identical from turn one (survey §4.5).
+offer fn main() -> opaque {
+    let boot: world::World = world::world_boot("booted — type a title, press Add");
+    let root = AppRoot {
+        world: boot,
+        t1: t1_mount("app"),
+    };
+    paint(root);
+    return opaque(root);
+}
+
+// The RE-ENTRY DOORS: one per event struct, NAMED FOR THE DOM EVENT
+// that produced it — the glue owns the listener rows (id -> element +
+// event name), so it knows the struct when it enqueues and derives the
+// `offer fn` (`on_click`, `on_input`, `on_keydown`, ...) instead of
+// shipping rut a kind code to re-derive. Every door re-passes the
+// container and answers the ENTRY-ERR shape: (opaque(c), "") on a
+// clean turn, (nil, why) on a soft failure — the container does NOT
+// re-cross on a failed turn; the pump keeps the one it holds. Drift
+// stays on the panic channel, loud.
+
+/// The container guard every door opens with: the host's re-passed
+/// opaque must be THE app container — drift is loud, named as such.
+fn take_app(c: opaque) -> AppRoot {
+    let root = opaque::downcast<AppRoot>(c);
+    if (root == nil) {
+        panic("app: the event container is not an AppRoot — host drift");
+    }
+    let r: AppRoot = root!;
+    return r;
+}
+
+/// The DOM-event body shared by every `on_<event>` `offer fn`: the
+/// framework resolves the firing listener id to the widget's OWN event
+/// mutation and runs it through the ONE write lane (tur's
+/// onClick/onInput, framework-side). `detail` is the listened input's
+/// current value when the element IS an input, "" otherwise (clicks
+/// carry nothing). The answer is the booking box: opaque(Req) — book
+/// the timer — or opaque(nil), nothing to book.
+fn dom_event(r: AppRoot, id: str, detail: str) -> (?opaque, str) {
+    let booked = t1_event(r.t1, id, detail);
+    let req = opaque::downcast<domain::Req>(booked);
+    if (req != nil) {
+        tim_after(req!.latency, req!.tag);
+    }
+    paint(r);
+    return (opaque(r), "");
+}
+
+/// The user clicked a widget (button, check, quiet del).
+offer fn on_click(c: opaque, id: str, detail: str) -> (?opaque, str) {
+    let r: AppRoot = take_app(c);
+    return dom_event(r, id, detail);
+}
+
+/// The user typed into the field — the value travels as `value`.
+offer fn on_input(c: opaque, id: str, value: str) -> (?opaque, str) {
+    let r: AppRoot = take_app(c);
+    return dom_event(r, id, value);
+}
+
+/// The timer door: the "server" answers the booked request, THROUGH
+/// the machine's answer wrapper (the answer mutation + the status
+/// line's tail, one write lane). The answer's own err leg (a rejected
+/// title, a lost id) is DATA: the status line tells the user, and the
+/// err channel tells the host.
+offer fn on_timer(c: opaque, tag: str) -> (?opaque, str) {
+    let r: AppRoot = take_app(c);
+    let ans = r.world.answer_ev.run(tag);
+    if (ans.1 != "") {
+        paint(r);
+        return (nil, ans.1);
+    }
+    paint(r);
+    return (opaque(r), "");
+}
+
+// THE PAINT (§7.2): NO flush line — pull-on-read. The view's first get
+// computes what this turn's writes staled, at most once per write-set;
+// then the tree goes to t1_render, whose keyed diff patches the live
+// page in place — nothing changed = nothing fires. The turn-turn
+// flush the old paint ran is RETIRED (the survey addendum records the
+// reversal); the render itself stays unconditional, once per turn.
+fn paint(r: AppRoot) -> nil {
+    let tree = view(r);
+    let root: T1Root = r.t1;
+    t1_render(root, tree);
+}
+
+// THE VIEW — App (§7.2). PURE WIRING: the tree is STATIC COMPOSITION
+// plus REACTIVE PROPS (tur's reads-as-props) — the draft rides the
+// field as a derived, the status line is a derived, the whole list is
+// a derived subtree. The view READS NOTHING and writes nothing
+// (survey §4.2 kept, completed: the pulls moved to the render door);
+// the events ride the widgets' own mutations (on_click/on_input).
+fn view(r: AppRoot) -> Widget {
+    let world: world::World = r.world;
+
+    let tree = col().gap(12).pad(16).hook("root");
+
+    let head = row().gap(8).hook("head");
+    head.w(field().placeholder("What needs doing?").value_of(world.draft_view$).on_input(world.draft_ev).hook("new-todo"));
+    head.w(btn("Add").on_click(world.add_ev).hook("add-btn"));
+    tree.w(head);
+
+    // the status line — a derived prop, resolved at the render door:
+    // "N open | M done | K in flight — <note>", byte-identical to
+    // every phase before
+    tree.w(muted("").text_of(world.status_line$).hook("status"));
+
+    // the list — tur's Each, package-sized: the whole card is one
+    // derived subtree
+    tree.w(live(world.list_tree$));
+    return tree;
+}
+
+// ---- THE ROW (the old todo_row package) -------------------------------
+// check + title + quiet del, keyed `row-<id>` — the diff's identity, so
+// the row SURVIVES every patch between commits. The check's `on` is app
+// state: a done flip patches one token. `flying` turns the title into
+// its in-flight variant. THE EVENT WIRING: each control carries its
+// machine mutation with the row's id BOUND AS DATA (tur's
+// `mutate((ctx, _ev) => act(ctx, index))` — .on_row(m, id), no
+// runtime closure).
+
+pub(pkg) fn todo_row(t: domain::Todo, flying: bool, toggle_row: Mutation<i64, opaque>, remove_row: Mutation<i64, opaque>) -> Widget {
+    let row_w = row().gap(8).key(f"row-{t.id}").hook(f"row-{t.id}");
+    row_w.w(check(t.done).on_row(toggle_row, t.id).hook(f"mark-{t.id}"));
+    let lbl = text(t.title);
+    if (flying) {
+        lbl = pending(f"... {t.title}");
+    } else {
+        if (t.done) {
+            lbl = done(t.title);
+        }
+    }
+    row_w.w(lbl.hook(f"lbl-{t.id}"));
+    row_w.w(quiet("del").on_row(remove_row, t.id).hook(f"del-{t.id}"));
+    return row_w;
+}

@@ -1,0 +1,11 @@
+// builtin/stacktrace.rut — the opt-in stack snapshot. Capture stores RAW
+// frames in the hidden engine slot; every member symbolicates lazily
+// through the compiler's intrinsic lowering.
+pub intrinsic struct StackTrace {
+    pub fn capture() -> StackTrace;
+    pub fn len(self) -> i32;
+    pub fn name(self, i: i32) -> str;
+    pub fn line(self, i: i32) -> i32;
+    pub fn col(self, i: i32) -> i32;
+    pub fn render(self) -> str;
+}

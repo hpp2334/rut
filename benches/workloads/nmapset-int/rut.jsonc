@@ -1,0 +1,13 @@
+{
+  // nmapset-int/ — the `map<K, V>` primitive's i32 churn row (formerly
+  // the HOST-backed twin of the removed `hashmap-int` mapset row). A
+  // module dir like every workload; the only dep is the logger. The
+  // checksum must equal the pinned 734932704 (the op stream is the old
+  // row's; the table is the VM's own primitive map now).
+  "name": "nmapset_int",
+    "deps": {
+    "ink": {
+      "path": "../../../rut/ink"
+    }
+  }
+}

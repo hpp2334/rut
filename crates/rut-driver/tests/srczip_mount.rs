@@ -1,0 +1,169 @@
+//! The source-zip mount laws — [`Bundle::parse`] over the real std
+//! envelope (the committed fixture) and over hand-built archives — the
+//! declaration driven mod tree with its vis records, the identity
+//! verification on embedded groups, the `.rutbundle`-entry refusal, and
+//! the loud child-spelling ambiguity.
+
+use rut_ast::Vis;
+
+use rut_driver::bundle::write_srczip;
+
+fn entries_of(list: &[(&str, &str)]) -> Vec<(String, Vec<u8>)> {
+    list.iter()
+        .map(|(n, t)| (n.to_string(), t.as_bytes().to_vec()))
+        .collect()
+}
+
+#[test]
+fn source_zip_mounts_the_real_std_json() {
+    // the current std envelope — committed, immutable, the exact
+    // bytes a primed cache serves for the pinned url (the dist/std
+    // mirror of the std-vNN cut)
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../dist/std/json.zip");
+    let bytes = std::fs::read(path).expect("the committed std envelope");
+    let program = rut_driver::Bundle::parse(&bytes).expect("the real zip mounts");
+    assert_eq!(program.pkg_name(), "json");
+    let mut specs: Vec<&str> = program.pkgs().iter().map(|p| p.name()).collect();
+    specs.sort_unstable();
+    assert_eq!(
+        specs,
+        vec!["json", "strbuild"],
+        "the embedded groups mount under their ROW keys — the per-row          binding law (the identity stays in the directory layout, the          fp verification keeps the anti-tamper law)"
+    );
+    let root = &program.pkgs()[0];
+    assert_eq!(root.manifest().name.as_deref(), Some("json"));
+    let dep = program
+        .pkgs()
+        .iter()
+        .find(|p| p.name() == "strbuild")
+        .expect("strbuild's group rides json's closure");
+    // strbuild's own source declares the host rows — the demand-side
+    // read derives them
+    let rows = rut_driver::Bundle::builder()
+        .pkg(dep.clone())
+        .build()
+        .expected_host_fns();
+    assert!(
+        !rows.is_empty(),
+        "the source derives to host rows: {rows:?}"
+    );
+}
+
+#[test]
+fn source_zip_mounts_a_flat_lib() {
+    let entries = entries_of(&[
+        ("rut.jsonc", r#"{"name": "flat"}"#),
+        ("src/mod.rut", "fn f() -> i64 {\n    7\n}\n"),
+    ]);
+    let zip = write_srczip(&entries).expect("zip writes");
+    let program = rut_driver::Bundle::parse(&zip).expect("the flat lib mounts");
+    assert_eq!(program.pkgs().len(), 1);
+    assert_eq!(program.pkgs()[0].name(), "flat");
+    assert!(program.pkgs()[0].children().is_empty());
+}
+
+#[test]
+fn source_zip_mounts_children_by_declaration_with_vis() {
+    let entries = entries_of(&[
+        ("rut.jsonc", r#"{"name": "tree"}"#),
+        (
+            "src/mod.rut",
+            "pub mod math;\nmod imp;\npub mod layout;\nfn f() -> i64 {\n    1\n}\n",
+        ),
+        ("src/math.rut", "fn g() -> i64 {\n    2\n}\n"),
+        ("src/imp.rut", "fn h() -> i64 {\n    3\n}\n"),
+        ("src/layout/mod.rut", "fn k() -> i64 {\n    4\n}\n"),
+    ]);
+    let zip = write_srczip(&entries).expect("zip writes");
+    let program = rut_driver::Bundle::parse(&zip).expect("the tree mounts");
+    let tree = &program.pkgs()[0];
+    assert_eq!(tree.children().len(), 3);
+    let math = tree.children().get("math").expect("the single-file child");
+    assert_eq!(math.vis, Vis::Pub);
+    assert_eq!(math.file, "math.rut");
+    let imp = tree.children().get("imp").expect("the private child");
+    assert_eq!(imp.vis, Vis::Self_);
+    let layout = tree
+        .children()
+        .get("layout")
+        .expect("the directory-form child");
+    assert_eq!(layout.file, "layout/mod.rut");
+}
+
+#[test]
+fn source_zip_refuses_a_tampered_identity() {
+    // a root naming an embedded group whose directory spelling no
+    // longer matches its bytes
+    let entries: Vec<(String, Vec<u8>)> = vec![
+        (
+            "rut.jsonc".to_string(),
+            br#"{"name": "root", "deps": {"x": {"path": "deps/x@0000000000000000"}}}"#.to_vec(),
+        ),
+        (
+            "src/mod.rut".to_string(),
+            b"fn f() -> i64 {\n    1\n}\n".to_vec(),
+        ),
+        (
+            "deps/x@0000000000000000/rut.jsonc".to_string(),
+            br#"{"name": "x"}"#.to_vec(),
+        ),
+        (
+            "deps/x@0000000000000000/src/mod.rut".to_string(),
+            b"fn g() -> i64 {\n    2\n}\n".to_vec(),
+        ),
+    ];
+    let zip = write_srczip(&entries).expect("zip writes");
+    let err = rut_driver::Bundle::parse(&zip).expect_err("the identity must not verify");
+    assert!(
+        err.to_string().contains("identity"),
+        "the error names the identity law: {err}"
+    );
+}
+
+#[test]
+fn source_zip_refuses_a_rutbundle_entry() {
+    // the source zip carries no IR payload: a `.rutbundle` entry is the
+    // placement grammar's refusal, surfaced through the one load door.
+    // The writer refuses one, so the fixture is built with the external
+    // zip crate (the bytes a hand-made archive can carry).
+    use ::zip as zipc;
+    use std::io::{Cursor, Write as _};
+    use zipc::write::SimpleFileOptions;
+    let mut buf = Cursor::new(Vec::new());
+    {
+        let mut w = zipc::ZipWriter::new(&mut buf);
+        let opts = SimpleFileOptions::default();
+        w.start_file("rut.jsonc", opts).unwrap();
+        w.write_all(br#"{"name": "app"}"#).unwrap();
+        w.start_file("app.rutbundle", opts).unwrap();
+        w.write_all(b"ir").unwrap();
+        w.finish().unwrap();
+    }
+    let err = rut_driver::Bundle::parse(&buf.into_inner()).unwrap_err();
+    assert!(
+        err.to_string().contains("not a source-zip payload"),
+        "the `.rutbundle` entry refusal: {err}"
+    );
+}
+
+#[test]
+fn source_zip_mounts_past_the_child_spelling_ambiguity() {
+    // both child spellings in a SEALED zip: the wire lane keeps no
+    // ledger (the row's home is the pack doors' — the policy law), so
+    // the mount takes neither spelling and the zip still loads; the
+    // compile's use-site miss is the loud half
+    let entries = entries_of(&[
+        ("rut.jsonc", r#"{"name": "amb"}"#),
+        ("src/mod.rut", "mod m;\nfn f() -> i64 {\n    1\n}\n"),
+        ("src/m/mod.rut", "fn g() -> i64 {\n    2\n}\n"),
+        ("src/m.rut", "fn h() -> i64 {\n    3\n}\n"),
+    ]);
+    let zip = write_srczip(&entries).expect("zip writes");
+    let program = rut_driver::Bundle::parse(&zip).expect("the zip mounts");
+    let pkg = program.pkgs().first().expect("the root pkg mounts");
+    assert!(
+        !pkg.children().contains_key("m"),
+        "neither ambiguous spelling mounts: {:?}",
+        pkg.children().keys().collect::<Vec<_>>()
+    );
+}

@@ -1,0 +1,12 @@
+{
+  // checkedadd/ — the `(T, ok)` pair economy, isolated: a hot loop of
+  // `a.checked_add(b)` through a helper fn, destructured at the call site.
+  // A module dir like the rest of the workloads; the JS twin is
+  // ../checkedadd.js.
+  "name": "checkedadd",
+    "deps": {
+    "ink": {
+      "path": "../../../rut/ink"
+    }
+  }
+}

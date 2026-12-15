@@ -1,0 +1,16 @@
+{
+  // 00-todolist — the app is a module dir, like every rut program: the
+  // manifest carries the deps, and the embedder (`src/main.rs`,
+  // `tests/session.rs`) loads this dir through the packer over the
+  // two seams (`Packer::builder(&fs, &depot)`) — the directory's one
+  // door.
+  //
+  // NO STD ROWS: the app rides the one-sequence law's builtin `[T]`
+  // only. The embedder still names its load half (the depot seam:
+  // `FileDepot::at(&mut fs, &rut_home())` — the global dep store; `rut
+  // install` fills it, every run reads it cache-only — a cold start
+  // misses loud, a warm store mounts its trees; the TESTS prime an
+  // offline `MemDepot` from the committed artifacts (dist/std plays
+  // the wire), so the gates never touch the network.
+  "name": "todolist"
+}

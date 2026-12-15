@@ -1,0 +1,385 @@
+# Values and variables
+
+Every value in rut has a type, and every type is known at compile time.
+This chapter covers the primitive types, how literals infer their types,
+how bindings work, and the one rule that organizes everything else:
+**primitives copy, every other value is a shared cell**.
+
+For the full grammar of literals and inference rules, see
+[the reference on literals and inference](../reference/literals-and-inference.md).
+
+## The primitive types
+
+| Group | Types | Notes |
+|---|---|---|
+| unsigned integers | `u8` `u16` `u32` `u64` | fixed width |
+| signed integers | `i8` `i16` `i32` `i64` | two's complement |
+| floats | `f32` `f64` | IEEE 754 |
+| boolean | `bool` | `true` / `false` |
+| text | `str` | immutable UTF-8, compared by content |
+| binary | `bytes` | immutable octet buffer, compared by content |
+| erased | `opaque` | a box holding any value — see [errors and optionality](errors.md) |
+
+There is no character type. A `str`
+iterates as one-codepoint `str`s, and codepoints read as `u32`
+(`s.code_at(i)`) — see
+[string slicing and views](../reference/string-views.md).
+
+## Variables: `let` and `const`
+
+```rut
+use ink::{ Logger };
+
+offer fn main() {
+    let log = Logger::new("vars");
+    let a = 10;          // a mutable binding — the default
+    a = 30;              // OK — `let` may reassign
+    const b = 10;        // a const binding — the opt-out
+    // b = 20;           // ERROR: a `const` binding is not reassignable
+    b;
+    log.info(f"a={a} b={b}");
+}
+```
+
+```text
+a=30 b=10
+```
+
+Mutability is the default: a `let` binding may be reassigned, written
+through (`p.x = 3`), and indexed into (`xs[0] = 7`). `const` is the
+opt-OUT, and it is shallow: it refuses only the binding's own
+reassignment (`b = 20`), while writes through the value (`p.x = 3` on
+a `const p`) stay legal. Sharing is not gated at all — two bindings
+can name the same value, and either may write.
+
+The same `const` keyword also declares a **module constant** at module
+scope — `const NAME: T = value;`, with a load-time literal initializer
+(see [Modules and visibility](../reference/modules-and-visibility.md#module-level-const)).
+`let` is a function-local binding; a module-scope `let` is a diagnostic
+naming the `const` fix.
+
+Every type has a zero value: `0` for numbers, `false` for `bool`, the
+empty string, `nil` for nullables. But nothing fills a record literal's
+fields for you: a literal must cover every field — spelled in the
+literal, or covered by the field's declared initializer (see
+[enums and structs](types.md)).
+
+## Numbers
+
+An unsuffixed integer literal defaults to `i32`; an unsuffixed float
+defaults to `f32`. The default is also a *ceiling*: a literal adapts to
+the expected type only while it fits the default.
+
+```rut
+use ink::{ Logger };
+
+offer fn main() {
+    let log = Logger::new("numbers");
+    let a = 10;                        // i32
+    let b = 10u8;                      // u8 via suffix
+    let c: u64 = 10;                   // u64 via annotation — 10 fits
+    let big = 18446744073709551615u64; // past the i32 default: suffix required
+    let d = 1.5;                       // f32
+    let d64: f64 = 1.5;                // f64 via annotation
+    let hex = 0xFF_u32;                // 0x / 0b / 0o bases, _ separators
+    log.info(f"a={a} d={d} d64={d64} hex={hex} big={big}");
+}
+```
+
+```text
+a=10 d=1.5 d64=1.5 hex=255 big=18446744073709551615
+```
+
+Conversions are explicit casts: `expr as T`. Casts truncate like C —
+they never trap.
+
+```rut
+use ink::{ Logger };
+
+offer fn main() {
+    let log = Logger::new("casts");
+    let cast = 300 as u8;   // 44 — keeps the low 8 bits
+    log.info(f"cast={cast}");
+}
+```
+
+```text
+cast=44
+```
+
+Arithmetic has two sharp edges:
+
+- **Mixed widths do not mix.** Both operands must have the same width —
+  convert one side first. `let total = 0.0;` makes an `f32`, and
+  adding an `f64` to it is a type error; annotate `let total: f64 = 0.0;`
+  when you mean double precision.
+- **Overflow, division by zero, and out-of-bounds indexing trap.** For
+  the explicit non-trapping ladder (`wrapping_add`, `saturating_mul`,
+  `checked_add`), see [the standard library](stdlib.md).
+
+## Text: plain, raw, and format strings
+
+Four literal forms. A plain string is always inert — no interpolation
+ever happens implicitly.
+
+```rut
+use ink::{ Logger };
+
+offer fn main() {
+    let log = Logger::new("text");
+    let name = "rut";
+    let s = "hi\tname";              // plain: escapes processed
+    let raw = r"C:\temp\log.txt";    // raw: every byte is literal
+    let t = f"hi {name}!";           // format: placeholders evaluated
+    log.info(f"{s} | {raw} | {t}");
+}
+```
+
+```text
+hi	name | C:\temp\log.txt | hi rut!
+```
+
+Plain and format strings share the same escapes (`\t \n \r \\ \"`
+and `\u{...}`). In an f-string, `{ expr }` splices any expression —
+identifiers, calls, arithmetic — except nested string literals
+(bind one to a variable first). `{{` and `}}` are literal braces:
+
+```rut
+use ink::{ Logger };
+
+offer fn main() {
+    let log = Logger::new("text");
+    log.info(f"open{{close}} braces");   // prints: open{close} braces
+}
+```
+
+```text
+open{close} braces
+```
+
+What an f-string can render: integers (decimal), floats (shortest
+round-trip decimal: `3.5`, `0.1`), `bool` (`true`/`false`), `str`
+(contents), and enum members (their name: `Color::Green` renders
+`Green`). Composite values — structs, arrays — are a
+compile error inside an f-string; write a `to_string()`-style method
+and call it, or use a debug dump for development.
+
+### Multi-line literals — `r#"..."#` and `f#"..."#`
+
+The `#` count after `r` / `f` is the literal's level. Level 0 is
+single-line (a newline inside it is an error). From one `#` up, the
+body spans lines and closes at a `"` followed by that many `#`s —
+quotes need no escaping, and every byte between the delimiters is the
+value (no indentation stripping: the newline right after `r#"` is
+part of the value):
+
+```rut
+use ink::{ Logger };
+
+offer fn main() {
+    let log = Logger::new("text");
+    let sql = r#"
+        select id, name
+        from users
+    "#;
+    let quote = r#"she said "never""#;
+    log.info(f#"query:{sql}quote={quote}"#);
+}
+```
+
+```text
+query:
+        select id, name
+        from users
+    quote=she said "never"
+```
+
+`f#"..."#` is the format string with the same body law: escapes and
+`{{`/`}}` work as usual, chunks may span lines, and holes stay
+single-line. Raw and format still do not combine (`rf#"..."#` does not
+parse). The level rules live in
+[the reference](../reference/literals-and-inference.md).
+
+## Sequences and buffers
+
+The sequence is the heap array `[T]` — growable in place. Build it from
+a literal, a repeat, or the empty literal plus `push`:
+
+```rut
+use ink::{ Logger };
+
+offer fn main() {
+    let log = Logger::new("arrays");
+    let arr = [1, 2, 3];         // [i32] — the literal allocates the cell
+    let zero: [u8] = [0u8; 34];  // 34 slots of 0
+    log.info(f"len={arr.len()} first={arr[0]} zero.len={zero.len()}");
+}
+```
+
+```text
+len=3 first=1 zero.len=34
+```
+
+`[T]` is the one sequence type: `let xs: [i32] = []; xs.push(10);`
+appends, `pop()` removes and returns the last element (trapping on
+empty), and `len()` is the live count. Indexing and `for..of` use the
+same fused lowering; a `for` loop snapshots the length at entry, so
+pushes in the body do not extend the walk. `slice(from, to)` mints a
+`?[T]` window that stays attached to the parent as it grows, and
+`push`/`pop` through a window trap. There is no `use` to name `[T]` —
+it is grammar. See [the standard library](stdlib.md) for the full
+surface.
+
+`bytes` is the binary primitive. `encode_utf8(s)` turns text into
+octets, `decode_utf8_lossy(b)` reads it back (invalid bytes yield
+U+FFFD) — gated builtin fns, imported with `use builtin::{ .. }` — while
+`bytes::zeroed(n)` and `bytes::from(a)` build buffers directly:
+
+```rut
+use builtin::{ decode_utf8_lossy, encode_utf8 };
+use ink::{ Logger };
+
+offer fn main() {
+    let log = Logger::new("bytes");
+    let b = encode_utf8("rut runs");
+    let ok = decode_utf8_lossy(b) == "rut runs";   // true — content comparison
+    log.info(f"len={b.len()} roundtrip={ok}");
+}
+```
+
+```text
+len=8 roundtrip=true
+```
+
+## Sharing: the one rule
+
+Primitives and `fn` values **copy** on assignment, argument passing,
+and return. **Every other value is a shared cell**: `let q = p` is an
+O(1) handle move, and a write through any alias is visible through all
+of them.
+
+```rut
+use ink::{ Logger };
+
+struct Point { pub x: i32; pub y: i32 }
+
+offer fn main() {
+    let log = Logger::new("sharing");
+    let p = Point { x: 1, y: 2 };
+    let q = p;          // q and p name ONE cell
+    p.x = 4;            // q.x is 4 now
+    log.info(f"q.x={q.x}");
+}
+```
+
+```text
+q.x=4
+```
+
+Equality follows the same split:
+
+| Operands | `==` means |
+|---|---|
+| numbers, `bool` | value comparison |
+| `str`, `bytes` | content comparison |
+| records, tuples, enums, opaque, arrays, maps, closures, interface objects | cell identity — the same cell |
+| `?T` | exactly `T \| nil`: `nil` equals only `nil`; two present values as their `T` |
+
+The one materializer on `bytes` is `bytes.concat(a, b)` — a fresh
+buffer with the joined octets (there is no copy member: `bytes` is
+immutable). There is no generic
+copy for any other type; if you need a divergent value, build a new
+one.
+
+Absence is `nil` on a nullable `?T` — a nullable peels only through
+the postfix assert `e!` — see
+[errors and optionality](errors.md).
+
+## Tuples
+
+Records `(A, B)` are first-struct values with numeric fields:
+
+```rut
+use ink::{ Logger };
+
+fn divmod(a: i32, b: i32) -> (i32, i32) {
+    return (a / b, a % b);
+}
+
+offer fn main() {
+    let log = Logger::new("tuples");
+    let (q, r) = divmod(17, 5);   // destructuring
+    let t = (1, true);
+    log.info(f"q={q} r={r} t.0={t.0}");
+}
+```
+
+```text
+q=3 r=2 t.0=1
+```
+
+The pair is also rut's standard error channel — the next chapters use
+it constantly.
+
+## Put it together
+
+Put this in a module directory and run it: `literals/rut.jsonc` names
+the package the program uses, and the program is
+`literals/src/mod.rut`:
+
+```jsonc
+// literals/rut.jsonc
+{
+  "name": "literals",
+
+  "deps": {
+    // the pins live in literals/rut.lock — `rut install` writes it
+    "ink": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/ink.zip" }
+  }
+}
+```
+
+Save the program as `literals/src/mod.rut`, then `rut install literals`
+(fetches the url dep and writes `rut.lock`) and
+`rut run literals`:
+
+```rut
+use ink::{ Logger };
+
+struct Point { pub x: f32; pub y: f32 }
+
+fn literals(name: str) {
+    let log = Logger::new("literals");
+    let a = 10;                      // i32 (default)
+    let b = 10u8;                    // u8 via suffix
+    let c: u64 = 10;                 // u64 via annotation — fits the default
+    let big = 18446744073709551615u64; // past the `i32` default: suffix REQUIRED
+    let cast = 300 as u8;            // 44 — `as` truncates
+    let d = 1.5;                     // f32 (default)
+    let e = 1.5f32;                  // f32 via suffix
+    let d64: f64 = 1.5;              // f64 via annotation
+    let s = "hi\tname";              // plain string: escapes processed
+    let raw = r"C:\temp\log.txt";    // raw literal: NO escape processing
+    let t = f"hi {name}!";           // format literal
+    let ch = "h";                    // a 1-codepoint str
+    let arr = [1, 2, 3];         // [i32] — array literal
+    let zero: [f32] = [0.0; 1024];     // repeat literal — growable, flat
+    let grow = [1, 2, 3];              // array literal
+    arr[0] = 7;                      // a write through the binding
+    zero[0] = 9.0f32;
+    let bin = bytes(64);             // 64 zeroed octets
+    let p = Point { x: 1, y: 2 };    // record literal: no `new`
+
+    log.info(f"a={a} e={e} d64={d64} ch={ch} p.x={p.x} zero[0]={zero[0]} len={grow.len()} bin={bin.len()}");
+}
+
+offer fn main() {
+    literals("rut");
+}
+```
+
+```text
+a=10 e=1.5 d64=1.5 ch=h p.x=1 zero[0]=9 len=3 bin=64
+```
+
+Next: [control flow and `when`](control-flow.md).

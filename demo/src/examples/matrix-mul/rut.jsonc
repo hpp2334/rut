@@ -1,0 +1,9 @@
+{
+  // matrix-mul/ — flat [f32] hot loops: unboxed buffers, no per-element refcounts.
+  "name": "matrix_mul",
+    "deps": {
+    "ink": {
+      "path": "../../../../rut/ink"
+    }
+  }
+}

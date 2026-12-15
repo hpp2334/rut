@@ -1,0 +1,50 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/rut-ir",
+    "crates/rut-vm",
+    "crates/rut-vm-threaded",
+    "crates/rut-std",
+    "crates/rut-ast",
+    "crates/rut-compiler",
+    "crates/rut-driver",
+    "crates/rut-native",
+    "crates/rut-fmt",
+    "crates/rut-wasm",
+    "crates/rut-lsp",
+    "crates/rut-lsp-wasm",
+    "crates/rut-cli",
+    "crates/rut-testkit",
+    "examples/00-todolist",
+    "examples/01-sort",
+    "examples/02-digest",
+    "examples/03-plugin",
+    "examples/05-todolist-web",
+    "examples/06-github-viewer-cli",
+    "benches/probe",
+]
+
+# The lint gate: every warn-level rustc/clippy lint is an error inside
+# the workspace (third-party deps unaffected — this table only reaches
+# members through their `[lints] workspace = true`). The toolchain is
+# pinned, so new-lint surprises arrive only with an explicit bump.
+[workspace.lints.rust]
+warnings = "deny"
+
+[workspace.package]
+version = "0.2.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+zip = { version = "8", default-features = false, features = ["deflate"] }
+# the error idiom crate-wide (build-time proc-macro, zero runtime
+# footprint — wasm unaffected); the driver's errors derive it
+thiserror = "2"
+# dev-only test support: a scratch directory that dies with the test
+rut-testkit = { path = "crates/rut-testkit" }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1

@@ -1,0 +1,21 @@
+[package]
+name = "rut-bench-probe"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "in-process benchmark probe for the rut VM — compile/verify/exec times, fuel and VM-heap high-water accounting"
+
+[[bin]]
+name = "rut-bench-probe"
+path = "src/main.rs"
+
+[dependencies]
+rut-vm = { path = "../../crates/rut-vm" }
+rut-std = { path = "../../crates/rut-std" }
+rut-ast = { path = "../../crates/rut-ast" }
+rut-driver = { path = "../../crates/rut-driver" }
+rut-native = { path = "../../crates/rut-native" }
+
+# opt into the workspace lint gate (warnings = deny)
+[lints]
+workspace = true

@@ -1,0 +1,18 @@
+{
+  // ui/ — the UI-FRAMEWORK package (the two-package law): the atom store
+  // machinery + the t1 widget framework + the component vocabulary. ONE
+  // directory, ONE module, a FILE-MODULE TREE: the root module is
+  // `mod.rut` (the surface law), and `mod` declarations mount the
+  // children — `store/`, `widget/`, `lowering/`, `diff/`,
+  // `components/` (each its own `mod.rut`).
+  //
+  // `web` is the crossing pkg: the embedder
+  // registers it in both lanes (src/mount.rs), so it rides no manifest
+  // path here — the registration prefix every crossing carries is `web`.
+  // The DECLARATION is still structural, not absent: this pkg's diff
+  // layer `use`s `web`'s rows, and the walk/mirror lanes stamp the
+  // presence-only `web` row onto the parsed manifest
+  // (src/mount.rs `declare_web`) — a rut.jsonc text cannot spell it
+  // while the pathless-descriptor grammar stays deferred.
+  "name": "ui"
+}

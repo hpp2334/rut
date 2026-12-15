@@ -1,0 +1,213 @@
+# Functions, closures, and generics
+
+Function declarations, anonymous closures, and monomorphized generics
+with admission-only bounds.
+
+## Functions
+
+```rut
+use ink::{ Logger };
+
+fn add(a: i32, b: i32) -> i32 {
+    return a + b;
+}
+
+offer fn main() {
+    let log = Logger::new("t");
+    log.info(f"{add(2, 3)}");
+}
+```
+
+```text
+5
+```
+
+- Parameters are `name: Type`; they are mutable like any `let` —
+  `fn step(p: Point)` may write the caller's object (see
+  [Modules and visibility](modules-and-visibility.md)).
+- A function without a result arrow returns `nil`; `return;` (or
+  falling off the end) is its return.
+- A function WITH a result arrow must return on every path: a body
+  that can fall off the end diagnoses — `missing return: 'f' is
+  '-> str' but a path reaches the end of the body`, naming the
+  function and its arrow — instead of handing the caller a
+  never-written value. Ending the body in a **tail** — the last
+  expression, no `;` (the block value law) — is the implicit return
+  and counts: the analysis sees `return`, a value-producing body
+  tail, `break`/`continue`, an `if`/`else` whose arms both return or
+  produce the tail, an exhaustive `when` whose arms all return, and a
+  `while (true)` with no `break` bound to it (the scan-loop shape);
+  dead statements after a `return` are still just dead code. The same
+  law covers the closure block form.
+- Methods are functions in a type's body: the first parameter spelled
+  `self` makes it an instance method; absence of `self` makes it a
+  struct method (see [Classes and constructors](structs.md)).
+- `offer fn` publishes a function to the embedder (see
+  [Modules and visibility](modules-and-visibility.md)); `async fn`
+  declares a suspending function (see [Async and await](async.md)).
+- Function types are first-class: `fn apply(f: fn(i32) -> i32, v: i32) -> i32`.
+
+## Member values
+
+Every inherent member is a value at `Type::member`, whether or not it
+spells `self`. An instance member's value takes the receiver as its first
+parameter; a struct method's takes only its declared parameters.
+`bar.g(s)` and `Bar::g(bar, s)` are the same application — the receiver is
+evaluated first, cell values share (nothing copies), and the member's own
+body runs. The call spelling is sugar: it compiles to a direct call, never
+through a materialized value.
+
+```rut
+use ink::{ Logger };
+
+struct Tally { n: i32; 
+
+    pub fn of(n: i32) -> Self { return Self { n: n }; }
+    pub fn plus(self, k: i32) -> i32 { return self.n + k; }
+}
+
+
+fn apply(f: fn(Tally, i32) -> i32, t: Tally, k: i32) -> i32 { return f(t, k); }
+
+offer fn main() {
+    let log = Logger::new("t");
+    let t = Tally::of(1);
+    let f = Tally::plus;                       // fn(Tally, i32) -> i32
+    log.info(f"{f(t, 2)} {apply(Tally::plus, t, 3)} {t.plus(4)}");
+}
+```
+
+```text
+3 4 5
+```
+
+- A member value is a function pointer: copyable, no captures, no bound
+  receiver. There is no `bar.g` value spelling — `bar.g` is a field
+  access; write `Bar::g` or call it.
+- Concrete at the site: a generic struct spells its arguments on the head
+  (`Box<i32>::get`), or takes them from the expected `fn` type's receiver
+  slot (`let f: fn(Box<i32>) -> i32 = Box::get;`). An unspelled generic
+  diagnoses with the fix.
+- A generic member has no value — call it with its type arguments
+  (`Tally::put<i32>(t, v)`).
+- `async` members have no value — call them on a value.
+- Interface members are signatures, not bodies: there is nothing to
+  point at.
+
+## Closures
+
+The closure spellings are the **anonymous fn** — a block body — and the
+**arrow form**, `(params) => expr`, whose right-hand side is the body
+expression. Both mint the same closure value and obey the capture law
+below:
+
+```rut
+use ink::{ Logger };
+
+offer fn main() {
+    let log = Logger::new("t");
+    let add = fn (a: i32, b: i32) -> i32 { return a + b; };
+    let area_of = fn (r: f32) -> f32 {
+        let sq = r * r;
+        return sq * 3.14159265f32;
+    };
+    let inc: fn(i32) -> i32 = (x: i32) => x + 1;   // the arrow form
+    log.info(f"add={add(1, 2)} area={area_of(1)} inc={inc(1)}");
+}
+```
+
+```text
+add=3 area=3.1415927 inc=2
+```
+
+- An anonymous fn inhabits `fn(P..) -> R` directly — it is a value of
+  the function type, copyable like a primitive.
+- **The capture law**: primitives, `nil`, and `fn` values copy — a
+  captured scalar is the closure's own slot, and reassigning it inside
+  the closure never moves the original. Ref-headed values (records,
+  arrays, `str`/`bytes`, `?T`, enums) cross as handles: writes
+  through the captured handle reach the shared cell, and so does a
+  whole-value REASSIGNMENT — a captured-and-reassigned binding is
+  promoted to a hidden shared-slot cell, so both frames stay linked
+  for the binding's whole scope (a stash-then-reassign, a reassign
+  inside the closure, and the `for..of` loop variable — one binding
+  reassigned per iteration, its reassignment gated by the header's
+  `const` opt-out — all follow this one law). Refcounting keeps
+  captures alive; a closure is itself a shared cell value.
+
+## Generics
+
+```rut
+use ink::{ Logger };
+
+fn first<T>(xs: [T], fallback: T) -> T {
+    if (xs.len() == 0) { return fallback; }
+    return xs[0];
+}
+
+offer fn main() {
+    let log = Logger::new("t");
+    let head = first([10, 20], -1);      // first<i32>   — monomorphized
+    let name = first(["a", "b"], "?");   // first<str>   — separate instance
+    log.info(f"{head} {name}");
+}
+```
+
+```text
+10 a
+```
+
+- **Generics monomorphize at compile time**: each instantiation emits
+  its own typed code. `T` infers from the arguments; explicit type
+  arguments may be spelled at call sites, including method calls:
+  `self.st.get<T>(self)`.
+- Interface-typed arguments are ordinary arguments: a `T` instantiated at an
+  interface type becomes a handle slot, implementing no interface and
+  satisfying no bound.
+- **Generic parameters are unconstrained by default** — you cannot call
+  methods on a bare `T`. Pass values in, take an `I`-typed parameter,
+  or spell the bound (`T requires I`).
+- There are no const-generic user parameters. The engine's declared
+  surfaces fix
+  their shapes (`[T]` is one type; lengths are runtime values).
+
+### Inline bounds — `requires`
+
+```rut
+gparam := Ident ('requires' bound)?
+bound := Type ('|' Type)*
+```
+
+`fn f<T requires A | B>(x: T)` — an **admission-only** bound on fn,
+method, and struct generic parameters (struct and interface generic
+parameters reject `requires`):
+
+- The bound gates which instantiations compile: enforcement is at every
+  substitution-completing site (free-fn calls, method instantiation,
+  method enqueue). A failing instantiation diagnoses with the
+  bound spelled out — "`bool` does not satisfy `T` requires `i32 |
+  str`".
+- Members may be concrete type names (satisfied by exact type
+  identity), aliases (expanded first — see
+  [Type aliases and union bounds](type-aliases.md)), a single interface
+  (admitted only when the type's head names it — the declaration is
+  read where `T` is chosen), or a **type union** of concrete
+  names/aliases. An interface member inside a union spelling is invalid —
+  an interface bound stands alone.
+- **Interface-typed values satisfy nothing**: a `T` instantiated at an
+  interface type fails any bound — only a concrete type whose head
+  names the interface admits.
+- A non-union bound **proves the widening**: the body may widen a
+  `T`-typed value into a bound-interface-typed slot
+  (`let w: Labeled = x;`), but gains no method calls on bare `T`.
+- A **union bound** carries the whole-bound contract: a method call on
+  a union-bounded value requires **every** member to provide the method
+  — even a member that is never actually instantiated. Dispatch is
+  untouched: each instantiation still binds the concrete member's own
+  method.
+- Bounds may reference the item's other generics:
+  `fn hold<T, U requires [T]>(x: U)`.
+- Generic **structs** take bounds on their parameters — the bound
+  records on the struct descriptor and admits every instantiation:
+  `pub struct Slot<T requires i32 | i64> { .. }` — the same admission
+  law as a fn's `requires`.

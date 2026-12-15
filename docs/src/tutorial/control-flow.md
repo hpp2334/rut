@@ -1,0 +1,454 @@
+# Control flow and when
+
+rut has the classic structured statements — `if`/`else`, `while`,
+`for` — and exactly one match construct: `when`, an exhaustive pattern
+*expression*. The full
+rules live in [the reference on control flow](../reference/control-flow.md).
+
+## `if` and `else`
+
+Braces are always required, whatever the body length:
+
+```rut
+use ink::{ Logger };
+
+offer fn main() {
+    let log = Logger::new("flow");
+    for (let hits of [0, 5, 12]) {
+        let first = false;
+        let warm = false;
+        let hot = false;
+        if (hits == 0) {
+            first = true;
+        } else if (hits < 10) {
+            warm = true;
+        } else {
+            hot = true;
+        }
+        log.info(f"hits={hits} first={first} warm={warm} hot={hot}");
+    }
+}
+```
+
+```text
+hits=0 first=true warm=false hot=false
+hits=5 first=false warm=true hot=false
+hits=12 first=false warm=false hot=true
+```
+
+The condition must be a `bool` — there is no truthiness coercion, and
+no parenthesized-assignment footgun.
+
+### `if` is an expression too
+
+The same spelling produces a value wherever an expression goes: each
+arm is a block, and the arm's **tail** — the expression before the
+arm's `}`, with no `;` — is what the arm yields. The arms must agree on
+one type, and that type is the `if`'s:
+
+```rut
+use ink::{ Logger };
+
+fn grade(n: i32) -> str {
+    let band = if (n > 90) { "hi" } else if (n > 50) { "mid" } else { "lo" };
+    band
+}
+
+offer fn main() {
+    let log = Logger::new("if-expr");
+    for (let n of [95, 72, 10]) {
+        let verdict = if (n > 50) { "pass" } else { "fail" };
+        log.info(f"{n}: {grade(n)}, {verdict}");
+    }
+}
+```
+
+```text
+95: hi, pass
+72: mid, pass
+10: lo, fail
+```
+
+No `else` and the whole `if` produces `nil` — that is the statement
+form above, running its arm for effect. A trailing `;` after the
+statement form discards quietly; without it, a trailing `if` statement
+with an `else` at the end of a block IS the block's value. That is the
+block tail law — see [`return`](#return) — and `if` in tail position is
+where it shines.
+
+## Loops
+
+**`while`** repeats until its condition is false:
+
+```rut
+use ink::{ Logger };
+
+offer fn main() {
+    let log = Logger::new("sieve");
+    let i = 2;
+    let limit = 12;
+    let marks = [0; 16];
+    let m = i * i;
+    while (m <= limit) {
+        marks[m] = 1;
+        m += i;
+    }
+    log.info(f"marks[4]={marks[4]} marks[5]={marks[5]} stopped at m={m}");
+}
+```
+
+```text
+marks[4]=1 marks[5]=0 stopped at m=14
+```
+
+**`for..of`** iterates a sequence: `[T]` (arrays), `map<K, V>`
+(yielding the entry pair), `str` (yielding one-codepoint `str`s),
+`bytes` (yielding `u8`s). Anything else refuses — a user type drives
+its own walk through its members (see
+[interfaces](../reference/interfaces.md)):
+
+```rut
+use ink::{ Logger };
+
+offer fn main() {
+    let log = Logger::new("loops");
+    let n = 0;
+    for (let w of ["rut", "runs", "rut"]) {
+        // w is a str
+    }
+    for (let c of "héllo") {
+        n += 1;             // 5 iterations — codepoints, not the 6 bytes
+    }
+    log.info(f"n={n}");
+}
+```
+
+```text
+n=5
+```
+
+The loop variable is a fresh binding each iteration — and a **normal**
+one: mutable by default, like any `let` (spell `const` to refuse the
+body's reassignment of it).
+
+**Indexed `for`** is the C shape. The header is a normal binding too:
+the update clause assigns the counter every iteration, so the header
+spells plain `let` — `const` there refuses at parse (the induction
+variable is reassigned by the loop).
+
+```rut
+use ink::{ Logger };
+
+offer fn main() {
+    let log = Logger::new("loops");
+    let xs = [3, 1, 4];
+    let n = xs.len();
+    let total = 0;
+    for (let i = 0; i < n; i += 1) {
+        total += xs[i];
+    }
+    log.info(f"total={total}");
+}
+```
+
+```text
+total=8
+```
+
+**`break` and `continue`** work in every loop form; there are no labels
+and no `do..while`.
+
+## `return`
+
+`return expr;` exits the function. If the function returns nothing, the
+arrow is omitted and `return;` (or simply falling off the end) returns:
+
+```rut
+use ink::{ Logger };
+
+fn swap(xs: [i32], a: i32, b: i32) {
+    let t = xs[a];
+    xs[a] = xs[b];
+    xs[b] = t;
+    // no return — the function's type is nil
+}
+
+offer fn main() {
+    let log = Logger::new("swap");
+    let xs = [1, 2, 3];
+    swap(xs, 0, 2);
+    log.info(f"first={xs[0]} last={xs[2]}");
+}
+```
+
+```text
+first=3 last=1
+```
+
+A function WITH an arrow must produce its value on every path: spell
+`return`, or end the body with a **tail** — the last expression,
+written without `;`. The tail is the block's value, and a fn body's
+tail is the implicit return; a body that can still fall off the end
+without one diagnoses `missing return`. The two spellings mix freely:
+
+```rut
+use ink::{ Logger };
+
+fn plus_one(n: i32) -> i32 {
+    n + 1
+}
+
+fn fact(n: i32) -> i32 {
+    if (n <= 1) {
+        1
+    } else {
+        n * fact(n - 1)
+    }
+}
+
+offer fn main() {
+    let log = Logger::new("tail");
+    log.info(f"{plus_one(41)} {fact(5)}");
+}
+```
+
+```text
+42 120
+```
+
+The trailing `if` in `fact` is the statement form in tail position —
+its arms produce the body's answer. Tails are not special to fn bodies:
+any block's last expression without `;` is that block's value, which is
+exactly how the `if`-as-expression arms above yield theirs.
+
+## `when` — the one match
+
+`when (value) { pattern -> body, ... }` is an expression: the first
+matching arm produces the value. No fallthrough — exactly one arm runs.
+
+```rut
+use ink::{ Logger };
+
+fn classify(n: i32) -> str {
+    return when (n) {
+        0       -> "zero",
+        1, 2, 3 -> "small",     // comma-separated alternatives
+        else    -> "big",       // the wildcard
+    };
+}
+
+offer fn main() {
+    let log = Logger::new("when");
+    for (let n of [0, 2, 9]) {
+        log.info(f"{n}: {classify(n)}");
+    }
+}
+```
+
+```text
+0: zero
+2: small
+9: big
+```
+
+The arm body before the `,` is an expression; arms can also be blocks:
+
+```rut
+use ink::{ Logger };
+
+enum Light { Green, Yellow, Red }
+
+fn go()    { Logger::new("light").info("go"); }
+fn brake() { Logger::new("light").info("brake"); }
+fn stop()  { Logger::new("light").info("stop"); }
+
+offer fn main() {
+    let l = Light::Yellow;
+    when (l) {
+        Light::Green  -> { go(); },
+        Light::Yellow -> { brake(); },
+        Light::Red    -> { stop(); },
+    }
+}
+```
+
+```text
+brake
+```
+
+Used as a statement, the `when`'s value is discarded — the block arms
+above run for effect. But block arms are value blocks: a block arm's
+tail is the arm's value, and expression and block arms mix freely
+under the same one-type law (see [below](#one-type-across-the-arms)):
+
+```rut
+let w =
+    when (x) {
+        0 -> 10,
+        1 -> { let t = 11; t },
+        else -> 12,
+    };
+```
+
+### Patterns
+
+The patterns are: enum members (`Light::Red`), literals (integers,
+floats, `bool`, `str`), comma-separated alternatives, and `else`.
+There are no ranges, no destructuring, and no guards — an `if` inside
+the arm body does that job.
+
+### Exhaustiveness is enforced
+
+- **Enum scrutinee:** either cover every member or add `else`. A
+  partial `when` over an enum is a compile error — when you add a
+  member later, the compiler finds every `when` you must extend.
+- **Any other scrutinee:** `else` is mandatory (integers and strings
+  cannot be enumerated).
+
+```rut
+use ink::{ Logger };
+
+enum Light { Green, Yellow, Red }
+
+fn go()    { Logger::new("light").info("go"); }
+fn brake() { Logger::new("light").info("brake"); }
+fn stop()  { Logger::new("light").info("stop"); }
+
+fn drive(l: Light) {
+    when (l) {
+        Light::Green  -> { go(); },
+        Light::Yellow -> { brake(); },
+        Light::Red    -> { stop(); },   // all members: no else needed
+    }
+}
+
+fn describe(n: i32) -> str {
+    return when (n) {
+        0    -> "zero",
+        else -> "not zero",            // non-enum scrutinee: else REQUIRED
+    };
+}
+
+offer fn main() {
+    drive(Light::Red);
+    let log = Logger::new("light");
+    log.info(describe(0));
+    log.info(describe(7));
+}
+```
+
+```text
+stop
+zero
+not zero
+```
+
+`when` over a `bool` reads nicely as a two-arm check:
+
+```rut
+use ink::{ Logger };
+
+struct Point { pub x: i32; pub y: i32 }
+
+offer fn main() {
+    let log = Logger::new("nullable");
+    let p: ?Point = Point { x: 1, y: 2 };
+    when (p != nil) {
+        true -> { log.info(f"point {p!.x} {p!.y}"); },
+        else -> { log.info("point: nil"); },
+    }
+}
+```
+
+```text
+point 1 2
+```
+
+Duplicate patterns — and arms made unreachable by an earlier one — are
+compile errors.
+
+### One type across the arms
+
+All arm expressions must agree: that shared type is the `when`'s type.
+A `when` that builds a value usually reads best wrapped in a function —
+the function's return type then pins every arm:
+
+```rut
+use ink::{ Logger };
+
+enum Light { Green, Yellow, Red }
+
+fn light_for(i: i32) -> Light {
+    return when (i) {
+        0    -> Light::Green,
+        1    -> Light::Yellow,
+        else -> Light::Red,
+    };
+}
+
+offer fn main() {
+    let log = Logger::new("light");
+    log.info(f"{light_for(0)} {light_for(1)} {light_for(5)}");
+}
+```
+
+```text
+Green Yellow Red
+```
+
+## Put it together
+
+```rut
+use ink::{ Logger };
+
+enum Light { Green, Yellow, Red }
+
+fn action(l: Light) -> str {
+    return when (l) {
+        Light::Green  -> "go",
+        Light::Yellow -> "brake",
+        Light::Red    -> "stop",
+    };
+}
+
+fn light_for(i: i32) -> Light {
+    return when (i) {
+        0    -> Light::Green,
+        1    -> Light::Yellow,
+        else -> Light::Red,
+    };
+}
+
+fn classify(n: i32) -> str {
+    return when (n) {
+        0       -> "zero",
+        1, 2, 3 -> "small",
+        else    -> "big",
+    };
+}
+
+offer fn main() {
+    let log = Logger::new("lights");
+
+    for (let n of [0, 2, 9]) {
+        log.info(f"{n}: {classify(n)}");
+    }
+
+    let i = 0;
+    while (i < 3) {
+        log.info(action(light_for(i)));
+        i += 1;
+    }
+}
+```
+
+```text
+0: zero
+2: small
+9: big
+go
+brake
+stop
+```
+
+Next: [functions, closures, and generics](functions.md).

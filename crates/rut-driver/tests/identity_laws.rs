@@ -1,0 +1,73 @@
+//! The identity laws — moved from `src/bundle/identity.rs`'s
+//! `#[cfg(test)]` module and the tree-flavor sweep: the fingerprint over
+//! the empty set, the fixed (sorted-path, length-framed) input order —
+//! input order never moves the hash — the every-carried-file-enters law,
+//! and the `<name>@<16 hex>` identity shape law. The wire flavor
+//! (`fp16_of`) died with the compiled lane; the tree flavor is the one
+//! fingerprint.
+
+use rut_driver::bundle::{fp16_of_tree, mount_name, parse_identity, valid_mount_key, valid_spec};
+
+#[test]
+fn empty_set_is_the_empty_hash() {
+    // a pkg with no rode files (an engine mount's ledger row)
+    // fingerprints the empty byte string — deterministic
+    assert_eq!(fp16_of_tree(&[]), "e3b0c44298fc1c14");
+}
+
+#[test]
+fn fixed_order_and_every_file_enters() {
+    let entries = vec![
+        ("mod.rut".to_string(), b"body".to_vec()),
+        ("rut.jsonc".to_string(), b"manifest".to_vec()),
+    ];
+    let a = fp16_of_tree(&entries);
+    // reordering the INPUT list must not move the hash — the order is
+    // the sorted path order, never the archive's
+    let entries2 = vec![
+        ("rut.jsonc".to_string(), b"manifest".to_vec()),
+        ("mod.rut".to_string(), b"body".to_vec()),
+    ];
+    assert_eq!(a, fp16_of_tree(&entries2));
+    // a changed byte changes the hash
+    let changed = vec![
+        ("mod.rut".to_string(), b"body2".to_vec()),
+        ("rut.jsonc".to_string(), b"manifest".to_vec()),
+    ];
+    assert_ne!(a, fp16_of_tree(&changed));
+    // the tree flavor hashes exactly the carried files: a foreign entry
+    // is part of the tree and moves the hash
+    let noisy = vec![
+        ("rut.jsonc".to_string(), b"manifest".to_vec()),
+        ("mod.rut".to_string(), b"body".to_vec()),
+        ("extra.rut".to_string(), b"noise".to_vec()),
+    ];
+    assert_ne!(a, fp16_of_tree(&noisy));
+    // the framing kills boundary ambiguity: the same concatenated bytes
+    // under different path splits are different trees
+    let one = vec![("ab".to_string(), b"c".to_vec())];
+    let two = vec![
+        ("a".to_string(), b"b".to_vec()),
+        ("".to_string(), b"c".to_vec()),
+    ];
+    assert_ne!(fp16_of_tree(&one), fp16_of_tree(&two));
+}
+
+#[test]
+fn identity_shape_law() {
+    assert!(parse_identity("util@0123456789abcdef").is_some());
+    assert!(parse_identity("util@e3b0c44298fc1c14").is_some());
+    // 15 hex, 17 hex, uppercase, bad name, no @
+    assert!(parse_identity("util@0123456789abcde").is_none());
+    assert!(parse_identity("util@0123456789abcdef0").is_none());
+    assert!(parse_identity("util@0123456789ABCDEF").is_none());
+    assert!(parse_identity("ut-il@0123456789abcdef").is_none());
+    assert!(parse_identity("util").is_none());
+    // the separator cannot collide with a real name
+    assert!(!valid_spec("util@0123456789abcdef"));
+    assert!(valid_mount_key("util"));
+    assert!(valid_mount_key("util@0123456789abcdef"));
+    assert!(!valid_mount_key("ut-il"));
+    assert_eq!(mount_name("util@0123456789abcdef"), "util");
+    assert_eq!(mount_name("util"), "util");
+}

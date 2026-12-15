@@ -1,0 +1,115 @@
+//! The example's ONE world — the body installs and the declared
+//! host-fn table, spelled once and consumed by the binary
+//! (`src/main.rs`), the offline suite, and the live smoke (the test
+//! crates include this file with `#[path = "../src/world.rs"]
+//! mod world;`).
+//!
+//! The two-homes shape WAS the bug: the suite's world (right, and the
+//! one the tests run) and the binary's world (wrong, and the one no
+//! gate ran) drifted — the binary never bound strbuild's host rows
+//! (json's
+//! writer) and never joined its host surface into its expected table, so
+//! the eager decl↔bodies join panicked at boot (exit 101) while every
+//! offline test stayed green. One home ends the drift struct: the
+//! suite varies ONLY the http lane (the fixture `pkg_with` vs the
+//! real `pkg()`), passed in; the expected table reads the same tree
+//! mounts for both.
+//!
+//! Each consumer uses a subset of the home (the bin:
+//! `host_pkgs` + `expected`; the suite: `decl_world` + `expected` +
+//! `host_pkgs`; the boot gate: `store_warm`), so a slice of the
+//! surface is unused per compiling crate — that is the shape of one
+//! shared home, not dead code:
+#![allow(dead_code)]
+
+use rut_driver::Depot;
+use rut_vm::HostPkg;
+
+/// The host-body installs: strbuild (json's
+/// writer rides it — the host rows are in every consumer's
+/// declared set, so the bodies install beside it), the async
+/// launcher set, and the http lane the CALLER names (the suite's
+/// fixture `pkg_with`, the binary's real `pkg()`).
+pub fn host_pkgs(http: HostPkg) -> Vec<HostPkg> {
+    vec![rut_std::strbuild::pkg(), rut_std::futures::pkg(), http]
+}
+
+/// The declared world, as tree mounts: the std closure (json, http) +
+/// rgh_host + the futures pkg — every one a walked pkg riding
+/// its real rut.jsonc manifest, so the declared closure covers the
+/// deps' own host rows (json's strbuild pair included). The binary's
+/// CHAIN still rides the manifest walk (the brain's source is the
+/// walk's root; the pinned http zip offers the same names — the mount
+/// door's sha256 law keeps the two spellings one world); its expected
+/// table reads THIS, the same home the suite reads.
+pub fn decl_world() -> rut_driver::Bundle {
+    let tree = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut");
+    let mut program = rut_driver::Bundle::builder();
+    for d in ["json", "http"] {
+        for p in walk_pkgs(&tree.join(d)).expect("mount tree pkg").pkgs() {
+            program = program.pkg(p.clone());
+        }
+    }
+    for p in walk_pkgs(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("rgh_host"))
+        .expect("mount rgh_host")
+        .pkgs()
+    {
+        program = program.pkg(p.clone());
+    }
+    for p in walk_pkgs(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"))
+        .expect("the futures pkg walks")
+        .pkgs()
+    {
+        program = program.pkg(p.clone());
+    }
+    program.build()
+}
+
+/// The declared host-fn table over [`decl_world`] — the raw rows'
+/// contract check reads it (`HostRegistry::verify_against`).
+pub fn expected() -> rut_vm::interp::ExpectedHostFns {
+    decl_world().expected_host_fns()
+}
+
+/// TRUE when the global dep depot already holds every url row the
+/// lock pins — the walk then resolves cache-only. A cold depot would
+/// refuse the load (the install-first law: the walk's miss is the
+/// loud `rut install` recipe); the boot gate SKIPS on cold, it never
+/// fails for a cold store. (`rut install` in the example dir warms
+/// it — the depot's vouching read answers: the meta.json vouches the
+/// pin.) The conventional embedder depot is
+/// `FileDepot::at(&mut fs, &rut_home())` — the ENDGAME shape.
+pub fn store_warm() -> bool {
+    let lock_text =
+        std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("rut.lock"))
+            .expect("read rut.lock");
+    let lock = rut_driver::parse_lock(&lock_text).expect("parse rut.lock");
+    let mut fs = rut_native::Disk::new();
+    let depot = rut_driver::FileDepot::at(&mut fs, &rut_native::rut_home());
+    lock.deps()
+        .iter()
+        .all(|row| depot.entry(&row.pkg, &row.sha256, &row.url).is_some())
+}
+
+/// The packer over the DEPOT: the project root packed (install-first:
+/// `rut install` in this directory fills it; a miss is the loud
+/// install recipe, never a network call) and parsed back as the
+/// program value.
+pub fn load_project() -> Result<rut_driver::Bundle, String> {
+    let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let fs = rut_native::Disk::new();
+    let key = base.to_string_lossy().into_owned();
+    let mut depot_fs = rut_native::Disk::new();
+    let depot = rut_driver::FileDepot::at(&mut depot_fs, &rut_native::rut_home());
+    let packed = rut_driver::Packer::builder(&fs, &depot)
+        .build()
+        .pack(&key)
+        .map_err(|e| e.to_string())?;
+    rut_driver::Bundle::parse(packed.bytes()).map_err(|e| e.to_string())
+}
+
+/// One dep-free package directory, offered as walked pkgs (the
+/// closed-world tree lane).
+pub fn walk_pkgs(dir: &std::path::Path) -> Result<rut_driver::Bundle, String> {
+    rut_native::dir_pkgs(dir).map_err(|e| e.to_string())
+}

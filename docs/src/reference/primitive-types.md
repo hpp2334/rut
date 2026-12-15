@@ -1,0 +1,181 @@
+# Primitive types
+
+The primitive types, the one sharing regime, and integer semantics.
+
+## The type table
+
+| Group | Types | Notes |
+|---|---|---|
+| unsigned int | `u8` `u16` `u32` `u64` | fixed width |
+| signed int | `i8` `i16` `i32` `i64` | two's complement |
+| float | `f32` `f64` | IEEE 754 |
+| misc | `bool` | |
+| text | `str` | immutable UTF-8, length-prefixed; compared by content; `s.slice(a, b)` is an O(1) view (see [String slicing and views](string-views.md)) |
+| binary | `bytes` | immutable, content-compared octet buffer; the engine-level `u8` array |
+| seq | `[T]` | mutable, growable heap array — shared; runtime length, `push`/`pop` (see [Built-in generic types](builtin-generic-types.md)) |
+| keyed | `map<K, V>` | the one keyed table — keys admitted by a closed set; a set is `map<K, nil>` (see [below](#keyed-tables--mapk-v)) |
+| nullable | `?T` | nil-able cell; `nil` is the null (see [By-reference and nullable](by-reference-and-nullable.md)) |
+| erasure | `opaque` | the erasure box (see [opaque — erasure and downcast](opaque.md)) |
+| user | `struct` records | shared cell handles (see [Structs and records](structs.md)) |
+
+There is **no character type**: `'x'` does not parse, and `str`
+iteration yields one-codepoint `str`s. Codepoints are spelled with
+integers:
+
+| Member | Meaning |
+|---|---|
+| `s.code_at(i: i32) -> u32` | the codepoint at codepoint index `i` (traps out of bounds — the index is a bug, not data) |
+| `str::from_code(n: u32) -> str` | the 1-codepoint `str` for `n` |
+| `str::join(parts: [str]) -> str` | join the elements of a `[str]` in one pass |
+
+Absence is `nil` on a nullable
+`?T`.
+
+## Size and members
+
+`.len()` is the sequence member shared by every sequence: `[T]`,
+`str` (codepoints), `bytes` (octets). `[T]` also carries `push`, `pop`,
+and the `?[T]` `slice` window.
+
+`str` members: `len()`, `code_at(i)`, `slice(from, to) -> str`,
+`starts_with(head) -> bool`; type-methods `str::from_code(n) -> str`
+and `str::join(parts: [str]) -> str`.
+`bytes` members: `len()`, `slice(from, to) -> bytes`; type-methods
+`bytes::zeroed(n) -> bytes`, `bytes::from(a: [u8]) -> bytes`, and
+`bytes::concat(a: bytes, b: bytes) -> bytes`. These are builtin's
+`intrinsic primitive` items — the declared member sets on `intrinsic
+primitive str` / `intrinsic primitive bytes`, ambient by kind (no
+`use`). The text↔octet
+conversions are the **gated codec fns** — `encode_utf8(s) -> bytes`,
+`decode_utf8(b) -> (?str, ?str)` (strict: success `(str, nil)`,
+failure `(nil, "invalid UTF-8 at octet {i}")`), `decode_utf8_lossy(b)
+-> str` (U+FFFD substitution) — resolving only through
+`use builtin::{ .. }`.
+
+`bytes` indexes and iterates like a sequence: `b[i]` is the octet
+(`u8`) and `for (x of b)` walks the octets. `b.slice(from, to)` mints
+an **O(1) window** — an ordinary `bytes` cell whose bounds are
+**octet bounds** (`bytes` is octet-exact where `str.slice` is
+codepoint-exact); a bounds violation traps, and every read goes
+through the window (`b[i]`, `len()`, iteration, `==`),
+exactly as the `str` view does — see
+[String views](string-views.md). `bytes::concat(a, b)` is the fresh
+owned join: concatenation materializes, both operands' window bytes
+copy out.
+
+## Keyed tables — `map<K, V>`
+
+`map<K, V>` is the one keyed collection: a builtin boot primitive, ambient
+by kind like `str`/`bytes` (no `use`, no host package, no embedder row).
+The key set is closed — `i8` `i16` `i32` `i64` `u8` `u16` `u32` `u64`
+`bool` `str` `bytes` — and checked at every concrete `map<K, V>`
+formation. Floats are absent (no stable equality contract) and a record
+key is refused: encode a custom key canonically to `bytes`. `V` is any
+type.
+
+Construction is the record literal with a map head — `map<K, V>{ .. }`,
+or the empty `map<K, V>{}`. The head may also be a **type alias** whose
+target is a map: `type Ages = map<str, i32>;` then `Ages{ "a": 1 }`.
+A literal without type arguments (`map{ .. }`) is refused (the map takes
+two type arguments). The static forms `map<K, V>::new()` and
+`map<K, V>::with_capacity(n)` exist for explicit capacity/generic code.
+Every entry spells `key: value`; the members are
+`new`/`with_capacity`/`put`/`get`/`has`/`remove`/`len`, where `put`
+answers whether the key was newly added.
+
+```rut
+type Ages = map<str, i32>;
+let ages: Ages = Ages{ "apple": 1, "pear": 2 };
+
+let x = ages["apple"];        // ?i32 — nil means absent
+ages["apple"] = 3;            // index write: insert or replace (a statement)
+ages["apple"] += 4;           // ages["apple"] = ages["apple"]! + 4
+for (const (k, v) of ages) {  // the element is the pair (K, V)
+    // k: str, v: i32
+}
+```
+
+- **Indexing**: `t[k]` answers `?V`; `t[k] = v` is the `put(k, v)`
+  operation as a statement. A compound `t[k] op= v` is exactly
+  `t[k] = t[k]! op v` — a missing key traps `NilDeref` at the map index,
+  the ordinary `?V` assert.
+- **The `?V` aliasing law**: the table stores the answer box. A hit
+  answers the **stored cell**, not a copy; two reads of one key name one
+  box until a replace re-stores, and a held alias keeps the old box (and
+  its payload) alive after replace/remove.
+- **Iteration** yields `(K, V)` in **birth order** — insertion order of
+  live entries; a remove-then-reinsert moves the entry to the end. The
+  walk is the snapshot taken when the loop starts. `for (const p of m)`
+  binds `p: (K, V)`; `for (const (k, v) of m)` destructures the same
+  element in the header. There is no key-only loop for maps.
+- **The unit map — a set.** `map<K, nil>` stores keys only:
+  `put(k, nil)`/`t[k] = nil` store the key with no value column,
+  `get`/`t[k]` answer `nil` (present vs absent is `has`), and iteration
+  yields `(k, nil)`. This IS rut's set — there is
+  no `set` type and no set-literal shorthand; a set literal spells the
+  nil value, `map<str, nil>{ "a": nil }`.
+
+## One regime: primitives by value, everything else shared
+
+Primitives (`u8..u64`, `i8..i64`, `f32`/`f64`, `bool`) and `fn` values
+copy on assignment, passing, and return — plain slot moves. **Every
+other type is a refcounted heap cell handle**: assignment shares, and
+mutation through any alias is visible through all of them — struct
+instances, `str`, `bytes`, `[T]`, enums, `opaque` boxes,
+interface-typed values, `?T` boxes alike. Writing is gated by the
+const-binding law (see [Modules and visibility](modules-and-visibility.md)),
+never by the sharing.
+
+There is no eager copy: the one materializing op on `bytes` is
+**`bytes::concat(a, b)`** (the fresh owned join — both operands'
+window bytes copy out; `bytes::from(a)` copies the array too). Bytes
+is immutable, so there is no copy member — a "diverged" buffer is a
+newly built one. There
+is no `&`/`*` syntax anywhere.
+`==` on cells is **identity** (the raw slot compare); `str`/`bytes`
+compare by content — the full table is in
+[Rc, dispose, and identity](rc-dispose-identity.md).
+
+No `box<T>`, no loans: a loan needs an exclusivity proof, and rut has
+no borrow checker. The construct is rejected, not deferred. The only
+borrows anywhere are host-side, call-scoped ones at the embedding
+boundary.
+
+## Tuples and the answer channel
+
+Tuples are first-struct values: type `(A, B)`, value `(a, b)`, numeric
+field access `.0`, `.1`, .., destructuring:
+
+```rut
+let (lo, hi) = bounds;
+fn checked_add(self, y: u8) -> (u8, bool);
+```
+
+**`(?T, err)` — concretely `(value, ok)` / `(T, str)` — is the answer
+channel** for results and errors. The convention is law:
+
+- empty err + a value = **success**
+- empty err + `nil` = **"not found"** (a legitimately absent value)
+- non-empty err = **failed**
+
+`checked_add`/`checked_sub`/`checked_mul` return `(value, ok)` — `false`
+exactly on overflow, `value` the wrapped bits either way.
+
+## Integer semantics
+
+- Overflow in `+ - * <<` **traps** in debug and release. Wrapping
+  escapes are compiler-lowered methods, ambient on every integer
+  primitive (no `use`):
+
+  | Family | Members |
+  |---|---|
+  | wrapping (two's complement) | `wrapping_add` `wrapping_sub` `wrapping_mul` `wrapping_shl` |
+  | saturating | `saturating_add` `saturating_sub` `saturating_mul` |
+  | checked (`(T, bool)`) | `checked_add` `checked_sub` `checked_mul` |
+
+- Division by zero traps; `int / int` is integer division.
+- **Mixed-width arithmetic is an error** — both operands must have equal
+  width; convert first with `as`.
+- Conversions are the numeric cast `expr as T`, truncating like C/Rust —
+  see [Literals and inference](literals-and-inference.md). There are no
+  implicit numeric conversions at all.

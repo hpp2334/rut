@@ -1,0 +1,12 @@
+{
+  // maps/ — the primitive `map<K, V>` lane: literal/index/compound/pair
+  // iteration, and the unit-map set (`map<K, nil>`). The map is ambient
+  // (a builtin generic), so the only mounted package is `ink` for the
+  // logger.
+  "name": "maps",
+    "deps": {
+    "ink": {
+      "path": "../../../../rut/ink"
+    }
+  }
+}

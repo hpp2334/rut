@@ -1,0 +1,13 @@
+{
+  // nmap-hashset/ — the unit-map set: `map<i32, nil>` churn (a set is a
+  // nil-valued map; there is no set type). Descends from the removed
+  // `hashset` mapset row through the native-key twins; the op stream and
+  // checksum are unchanged. A module dir like every workload; the only
+  // dep is the logger. The checksum must equal the pinned 21500055.
+  "name": "nmap_hashset",
+    "deps": {
+    "ink": {
+      "path": "../../../rut/ink"
+    }
+  }
+}

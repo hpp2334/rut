@@ -1,0 +1,1128 @@
+//! The graph walk itself: [`GraphCompiler`] ensures every module in
+//! the closure, compiles each under its own scope, and routes the
+//! owner-anchored instantiation requests.
+
+use std::collections::{BTreeSet, HashMap, HashSet};
+
+use rut_ast::lexer::diag::Diag;
+use rut_ir::program::Program;
+use rut_ir::sym;
+use rut_ir::Interner;
+
+/// `finish`'s decomposed walk: diags and the pushed programs.
+type GraphOut = (Vec<Diag>, Vec<Program>);
+/// `validate_qualified_uses`'s ok-result: the dep heads to ensure, the
+/// validated own-uses triples, and the cross-package re-export bindings
+/// (`(importing file, leaf, the row's full path)` — law 3 hands a
+/// foreign edge to the dependency's exports lane).
+type IfaceRespell = (
+    Vec<String>,
+    Vec<(String, String, String)>,
+    Vec<(String, String, Vec<String>)>,
+);
+use rut_ast::lexer::span::Span;
+use rut_ast::parser::parse_with_recover;
+
+use rut_ast::{Doc, ItemRef, Vis};
+
+use crate::compile::Seeds;
+use crate::session::{Mounted, Session};
+
+/// A resolved module: the claim ticket into the walk's tables — the
+/// pushed program's index and the unit's scope. One compilation model:
+/// every module links.
+
+#[derive(Clone)]
+pub(super) struct Unit {
+    pub(super) idx: usize,
+    pub(super) scope: rut_ir::ScopeId,
+}
+
+pub(super) struct GraphCompiler<'a> {
+    pub(super) session: &'a Session,
+    pub(super) next_scope: rut_ir::ScopeId,
+    /// the SESSION's interner — one table for the whole compilation
+    /// (R3): every unit's parse interns here, every dep's exports
+    /// carry ids from it, so ids compare across units and nothing
+    /// bridges two tables by text. The link stamps it into the merged
+    /// record.
+    pub(super) names: Interner,
+    /// post-order: dependencies precede their users
+    pub(super) programs: Vec<Program>,
+    pub(super) done: HashMap<String, Unit>,
+    pub(super) visiting: HashSet<String>,
+    pub(super) diags: Vec<Diag>,
+    /// linked SOURCE units' exact compile inputs — the recompile a
+    /// request-heavy owner gets replays them verbatim, seeds aside
+    pub(super) unit_src: HashMap<String, UnitSrc>,
+    /// instantiation requests routed to declaring packages, with the
+    /// requesting unit's spec (its program holds the argument rows the
+    /// seed blocks copy)
+    pub(super) requests: Vec<(String, crate::check::InstRequest)>,
+    /// accumulated seeds per owner across resolution rounds (a second
+    /// recompile must keep the first round's seeds)
+    pub(super) seed_pool: HashMap<String, Vec<(String, crate::check::InstRequest)>>,
+    /// request keys already routed to a seed pool: a re-seeded owner's
+    /// own mirrors re-emit the same rows every recompile, and feeding
+    /// them back would loop the resolution forever
+    pub(super) seeded_keys: HashSet<rut_ir::program::InstKey>,
+    /// owners that received at least one NEW seed this round — the only
+    /// units a resolution round re-resolves
+    pub(super) fresh_owners: HashSet<String>,
+    /// deps' per-module decl rows (phase 3): the use validation's
+    /// table, parsed once per spec and shared across consumers
+    pub(super) dep_decls:
+        HashMap<String, std::collections::BTreeMap<String, Vec<crate::mods::DeclRow>>>,
+    /// the same collection's LOUD half (mount/coherence problems), per
+    /// spec — rides the dep-rows cache so `ensure_source` and the use
+    /// validation share ONE parse of the pkg
+    pub(super) dep_problems: HashMap<String, Vec<String>>,
+    /// The program root's spec — the dev arm's key: only the ROOT may
+    /// `use` its `dev-deps` heads (D5's allowlist reads it). From
+    /// `compile_graph`/`compile_units`' `root_spec`.
+    pub(super) root: String,
+}
+
+/// A linked source unit's compile inputs, recorded for the owner-side
+/// recompile (`ensure_source` replays them verbatim, seeds aside).
+/// Each bound record rides BOTH names: `origin` the exporter's mount
+/// key (the owner-anchor spelling — a bundle group's content
+/// identity), `head` the head text the consumer's `use` spelled (the
+/// per-file binding key — the use row that binds a row of these
+/// exports).
+pub(super) struct UnitSrc {
+    pub(super) text: String,
+    pub(super) bound: Vec<(
+        rut_ir::ScopeId,
+        rut_ir::program::ModuleExports,
+        String,
+        String,
+    )>,
+    /// the file-module layout the unit compiled with (phase 3) — the
+    /// replay must reassemble the same module tree
+    pub(super) layout: crate::check::ModInputs,
+    /// the own-package use bindings the unit validated with — the
+    /// replay re-binds the same bare names to their target modules
+    pub(super) own_uses: Vec<(String, String, String)>,
+    /// the cross-package re-export hand-offs (`(file, leaf, row path)`)
+    /// — the replay binds the same dependency export rows
+    pub(super) foreign_uses: Vec<(String, String, Vec<String>)>,
+    /// the manifest gate's per-pkg key this unit compiled with — the
+    /// replay re-reads the same gate
+    pub(super) builtin_reflect: bool,
+    /// the capability keys this unit's own manifest declared — the
+    /// replay lays the same gated origins
+    pub(super) declared_keys: Vec<&'static str>,
+    /// whether this unit IS the engine-mounted core tree — the
+    /// exemption marker replayed with the rest
+    pub(super) engine_core: bool,
+}
+
+impl<'a> GraphCompiler<'a> {
+    /// Decompose the finished walk: diags and the pushed programs.
+    pub(super) fn finish(self) -> GraphOut {
+        let GraphCompiler {
+            diags, programs, ..
+        } = self;
+        (diags, programs)
+    }
+
+    /// Compile (or mount) `spec` if needed — every module links. The
+    /// bookkeeping keys on the pkg's MOUNT KEY (the canonical
+    /// registration name): a bare use head bridging to an
+    /// identity-keyed group and a ledger row spelling that identity
+    /// converge on one unit, never two compilations of one pkg.
+    pub(super) fn ensure(&mut self, spec: &str) -> Option<Unit> {
+        let spec = match self.session.resolve(spec) {
+            Ok(m) => m.spec.clone(),
+            Err(e) => {
+                self.diags.push(Diag::new(Span::new(0, 0), e.to_string()));
+                return None;
+            }
+        };
+        if let Some(u) = self.done.get(&spec) {
+            return Some(u.clone());
+        }
+        if !self.visiting.insert(spec.clone()) {
+            self.diags.push(Diag::new(
+                Span::new(0, 0),
+                format!("cyclic use: `{spec}` is already being compiled"),
+            ));
+            return None;
+        }
+        let module = match self.session.resolve(&spec) {
+            Ok(m) => m,
+            Err(e) => {
+                self.diags.push(Diag::new(Span::new(0, 0), e.to_string()));
+                return None;
+            }
+        };
+        // ONE body shape, ONE compile path: every package's body is its
+        // root module's source (`src/mod.rut`), host rows included —
+        // the rows ride the unit's own compile (the compile law).
+        let scope = self.alloc_scope(&spec)?;
+        self.ensure_source(&spec, module, scope)
+    }
+
+    /// The declaration-gated ensure — the use law at the graph (D5's
+    /// compile-side half). Consumer `spec` may ensure and bind only
+    /// the heads its manifest declares (`deps` plus the
+    /// program root's `dev-deps`; `builtin` rides unconditionally): a
+    /// mounted-but-undeclared head is D5, diagnosed in place, the unit
+    /// fails; an unmounted one is `ensure`'s own resolve error
+    /// (NoModule — the same resolver text either way, so the miss
+    /// diagnoses exactly once).
+    fn ensure_use(&mut self, spec: &str, dep: &str) -> Option<Unit> {
+        if let Err(e) = self.session.resolve_use(spec, dep, &self.root) {
+            self.diags.push(Diag::new(Span::new(0, 0), e.to_string()));
+            return None;
+        }
+        self.ensure(dep)
+    }
+
+    /// Allocate the next module scope — the sentinel-scope guard (the
+    /// id law): scope `MAX_SCOPE` (4095) is the RESERVED sentinel scope
+    /// (`HOST_BOX_TID`'s unreachable home), never mounted, so the
+    /// allocator refuses there. A graph that deep is a diagnostic, not
+    /// a silent collision with the sentinel.
+    fn alloc_scope(&mut self, spec: &str) -> Option<rut_ir::ScopeId> {
+        if u32::from(self.next_scope) >= rut_ir::id::MAX_SCOPE {
+            self.diags.push(Diag::new(
+                Span::new(0, 0),
+                format!(
+                    "the module graph exceeds the scope budget ({}) — `{spec}` mounts past it",
+                    rut_ir::id::MAX_SCOPE
+                ),
+            ));
+            return None;
+        }
+        let scope = self.next_scope;
+        self.next_scope += 1;
+        Some(scope)
+    }
+
+    /// The compile path: parse the module's source, resolve its uses,
+    /// compile the unit, link it. The unit's text is its own source —
+    /// every decl's origin IS this module, so no origin map exists.
+    /// `scope` was assigned by the dispatcher before the deps ensured.
+    /// One body shape: every package compiles this way, host rows
+    /// included (the rows ride the unit's own compile — the compile
+    /// law).
+    fn ensure_source(
+        &mut self,
+        spec: &str,
+        module: &Mounted,
+        scope: rut_ir::ScopeId,
+    ) -> Option<Unit> {
+        // the unit's text: this module's source, then the mounted mod
+        // files (phase 3 — each file keeps its own module scope; the
+        // concatenation is the compilation's byte layout, the file
+        // ranges attribute every decl to its module).
+        let mut combined = module.body.clone();
+        let mut files: Vec<(u32, String)> = vec![(0, String::new())];
+        for (path, m) in &module.mods {
+            combined.push('\n');
+            files.push((combined.len() as u32, path.clone()));
+            combined.push_str(&m.text);
+        }
+        // the file layout BEFORE the parse: a failed parse's diags
+        // attribute the same way (the file ranges are byte
+        // arithmetic, text aside)
+        let layout = mod_inputs_of(module, files);
+        // the SESSION's table (the one-way interner law, R3): the
+        // parse interns here and the compile rides the same table —
+        // every source id resolves, and ids compare across units
+        let parsed = parse_with_recover(combined.clone(), &mut self.names);
+        if !parsed.ast().is_clean() {
+            self.diags.extend(attribute_diags(
+                parsed.ast().errors().to_vec(),
+                spec,
+                &layout,
+            ));
+            return None;
+        }
+        // phase-2 plumbing: collect the pkg's mounted module set —
+        // every file (root + children) parses to its own
+        // `ItemKind::Module` root, declarations gathered with the mod
+        // path attached. Here the collection runs for its LOUD half: a
+        // declared child with no mounted module, a mounted module
+        // nothing declares, a child that fails to parse — each named,
+        // never guessed around. The rows AND problems ride the shared
+        // dep cache (`dep_mod_table`'s lane): a consumer's earlier use
+        // validation may already have paid the parse.
+        if !module.mods.is_empty() {
+            if let Some(problems) = self.dep_mount_problems(spec) {
+                for p in problems {
+                    self.diags.push(Diag::new(Span::new(0, 0), p));
+                }
+            }
+        }
+        // phase 3: the use statements validate against the DEPS' mounted
+        // trees, plus the own-package lane (the intra-package import).
+        // Uses are the cross-package door — each dep segment must be a
+        // `pub mod` of the dep, the leaf a `pub` decl of the walked
+        // module; the own lane walks the consumer's own mod tree and
+        // gates its leaves under the crossing predicate. The validated
+        // dep heads ensure; the own bindings ride the compile.
+        let (uses, own_uses, foreign_reexports) =
+            self.validate_qualified_uses(spec, &parsed, &layout)?;
+        // the pkg-rooted module path (`calc::math::sqrt(x)`) spells NO
+        // use — the fully-qualified form is self-sufficient — so a
+        // DECLARED dep that mounts a mod tree ensures beside the used
+        // heads (its exports are the path's resolution input; the
+        // binding stays the tree's own). Flat deps stay lazy: a path
+        // can never root inside them, so an unused flat dep never
+        // compiles.
+        let mut uses = uses;
+        let declared_trees: Vec<String> = {
+            let mut names: Vec<String> = module.manifest.deps.keys().cloned().collect();
+            names.sort();
+            names
+                .into_iter()
+                .filter(|d| {
+                    uses.iter().all(|u| u != d)
+                        // a back-edge (a dep mid-compile up the stack —
+                        // the loose hand-world tables declare both ways)
+                        // has no exports to offer yet; the real worlds
+                        // are DAGs and never trip this
+                        && !self.visiting.contains(d)
+                        && self
+                            .session
+                            .resolve_use(spec, d, &self.root)
+                            .ok()
+                            .is_some_and(|m| !m.mods.is_empty())
+                })
+                .collect()
+        };
+        for dep in declared_trees {
+            // the ensure's own refusals (a loud resolve error) fail the
+            // unit; a tree the walk cannot build never reaches here
+            self.ensure_use(spec, &dep)?;
+            uses.push(dep);
+        }
+        // the mounted builtin tree rides every compilation unit: the name
+        // prelude is exactly the primitive items, so primitive names
+        // need no `use` (a `use builtin::{ .. }` statement stays legal but
+        // redundant for them), while builtin's `pub` names bind only when
+        // the module's use named them — the binding loops read each
+        // row's ambient bit.
+        if spec != rut_ir::sym::ENGINE_PKG
+            && self.session.resolve(rut_ir::sym::ENGINE_PKG).is_ok()
+            && !uses.iter().any(|u| u == rut_ir::sym::ENGINE_PKG)
+        {
+            uses.push(rut_ir::sym::ENGINE_PKG.to_string());
+        }
+
+        // every dep links; its exports bind into this unit — the use
+        // law gates each head first (declared, not merely mounted).
+        // Each bound record rides its mount key (`origin`, the owner
+        // anchor) AND the spelled head (the per-file binding key).
+        let mut bound: Vec<(
+            rut_ir::ScopeId,
+            rut_ir::program::ModuleExports,
+            String,
+            String,
+        )> = Vec::new();
+        let mut bound_scopes = HashSet::new();
+        for dep in &uses {
+            let dep_unit = self.ensure_use(spec, dep)?;
+            // the binding's origin spells the exporter's MOUNT KEY (the
+            // canonical registration name — a bare head bridging to an
+            // identity-keyed group anchors its instantiation requests
+            // where the owner unit actually lives); bare mounts spell
+            // themselves, so directory worlds bind unchanged
+            let origin = self
+                .session
+                .resolve(dep)
+                .map(|m| m.spec.clone())
+                .unwrap_or_else(|_| dep.clone());
+            if bound_scopes.insert(dep_unit.scope) {
+                // the exporter's spec rides the binding
+                bound.push((
+                    dep_unit.scope,
+                    self.programs[dep_unit.idx].exports.clone(),
+                    origin,
+                    dep.clone(),
+                ));
+            }
+        }
+
+        // the deps' decl rows, keyed by the spelled head (the
+        // validated-must-bind classification input): the use-line error
+        // reads the dep's vis/kind row to name the fix — a private row
+        // its `pub`, a `pub async fn` the async gap. The tables ride the
+        // shared cache (validate filled them); a compiled dep's decls
+        // ride its binary and classify generically.
+        let dep_tables: Vec<(
+            String,
+            std::collections::BTreeMap<String, Vec<crate::mods::DeclRow>>,
+        )> = uses
+            .iter()
+            .filter_map(|h| self.dep_mod_table(h).cloned().map(|t| (h.clone(), t)))
+            .collect();
+
+        // the validation parse hands straight to the compile — one
+        // parse per unit, not one per pass over it (the pair artifact
+        // carries the tree AND the normalized text its spans index)
+        let declared_keys = module.manifest.builtin.declared_keys();
+        let out = crate::compile::compile_program_pre(
+            parsed,
+            &mut self.names,
+            spec,
+            scope,
+            &bound,
+            true,
+            &Seeds::none(),
+            &layout,
+            &own_uses,
+            &foreign_reexports,
+            &dep_tables,
+            // the manifest gate's per-pkg key: read off THIS unit's own
+            // manifest
+            module.manifest.builtin.reflect,
+            // the declared keys beside it: the declaring side reads
+            // them at the export lay (the gated origin)
+            &declared_keys,
+            // the exemption marker: THIS unit is the engine-mounted
+            // core tree (the identity the core-only gates key on)
+            module.engine_core,
+        );
+        for r in &out.requests {
+            self.requests.push((spec.to_string(), r.clone()));
+        }
+        if !out.diags.is_empty() || out.program.is_none() {
+            self.diags.extend(attribute_diags(out.diags, spec, &layout));
+            if out.program.is_none() && self.diags.is_empty() {
+                self.diags.push(Diag::new(
+                    Span::new(0, 0),
+                    format!("module `{spec}` produced no program"),
+                ));
+            }
+            return None;
+        }
+        let program = out.program.unwrap();
+        // the exact compile inputs, for the owner-side recompile a
+        // consumer request triggers (seeds aside, the replay is verbatim
+        // — same export bindings, same text, same module layout)
+        self.unit_src.insert(
+            spec.to_string(),
+            UnitSrc {
+                text: combined,
+                bound,
+                layout,
+                own_uses,
+                foreign_uses: foreign_reexports,
+                builtin_reflect: module.manifest.builtin.reflect,
+                declared_keys: module.manifest.builtin.declared_keys(),
+                engine_core: module.engine_core,
+            },
+        );
+        let idx = self.programs.len();
+        self.programs.push(program);
+        let unit = Unit { idx, scope };
+        self.done.insert(spec.to_string(), unit.clone());
+        Some(unit)
+    }
+
+    /// The reachable descriptor closure of `args` in `prog`'s table, as
+    /// one sparse block per scope: rows at their exact locals (padding
+    /// shells fill gaps), so the owner registering the block reproduces
+    /// the requester's id space — the two sides spell every argument the
+    /// same way. Boot rows pass through and carry no descriptor. Rows
+    /// under `owner_scope` skip entirely: those are the owner's OWN
+    /// types as the requester spelled them — the owner's recompile
+    /// re-derives them from its own source at the same locals, and a
+    /// seed copy would collide with the fresh rows (same scope number).
+    pub(super) fn desc_closure(
+        prog: &Program,
+        args: &[rut_ir::types::TypeId],
+        owner_scope: rut_ir::ScopeId,
+    ) -> std::collections::BTreeMap<(rut_ir::ScopeId, u32), rut_ir::types::RutType> {
+        let mut out = std::collections::BTreeMap::new();
+        let mut stack: Vec<rut_ir::types::TypeId> = args.to_vec();
+        while let Some(id) = stack.pop() {
+            if id == rut_ir::types::HOST_BOX_TID {
+                continue;
+            }
+            let s = id.scope_id();
+            if s == owner_scope {
+                continue;
+            }
+            if s == rut_ir::BOOT_SCOPE {
+                continue;
+            }
+            let l = id.local_id();
+            if out.contains_key(&(s, l)) {
+                continue;
+            }
+            let Some(row) = prog.types.try_type_at(id) else {
+                continue;
+            };
+
+            out.insert((s, l), row.clone());
+            match &row.kind {
+                rut_ir::types::TyKind::Array { elem } | rut_ir::types::TyKind::Opt { elem } => {
+                    stack.push(*elem)
+                }
+                rut_ir::types::TyKind::Map { key, val } => {
+                    stack.push(*key);
+                    stack.push(*val);
+                }
+                // record cells: a frame's fields reach the ckpt enum,
+                // the answer type, the child frames — the walk must
+                // reach them or the link drops rows
+                rut_ir::types::TyKind::Struct { fields }
+                | rut_ir::types::TyKind::AsyncFrame { fields, .. } => {
+                    for f in fields {
+                        stack.push(f.ty);
+                    }
+                }
+                rut_ir::types::TyKind::Fn { params, ret } => {
+                    stack.extend_from_slice(params);
+                    stack.push(*ret);
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+}
+
+/// The dep heads one parsed unit's `use` statements name, in source
+/// order, deduped. `path[0]` is the package — the dep the graph
+/// ensures and binds; the mod-path segments behind it are the
+/// qualified-use lanes' (validation walks the dep's tree, the binding
+/// composes them onto the host mod rows). The OWN-PACKAGE lane is
+/// excluded: a head the consumer's own package claims (its spec, or a
+/// `mod` edge visible-walked from the use's file) is the
+/// intra-package import — no package to ensure or declare; the
+/// compile binds it through the layout. Silent: the compile's
+/// validation owns the diagnostics, this is the ensure-list /
+/// closure-check split. `layout` maps each use statement's span to
+/// its file (the own walk's start).
+pub fn dep_use_heads(
+    session: &Session,
+    spec: &str,
+    root: &str,
+    layout: &crate::check::ModInputs,
+    doc: &Doc,
+) -> Vec<String> {
+    let ast = doc.ast();
+    // the module names this file DECLARES (`mod NAME;`): a declared edge
+    // whose module did not mount is the intra-package lane's miss — the
+    // compile names it, never the package-closure check (the source zip's
+    // child-miss policy: the unbound use is the normal NoModule diag)
+    let mod_decls: Vec<String> = ast
+        .root()
+        .items(ast)
+        .iter()
+        .filter_map(|it| match it {
+            ItemRef::ModDecl(h) => Some(doc.text(h.get(ast).name.span).to_string()),
+            _ => None,
+        })
+        .collect();
+    let mut out: Vec<String> = Vec::new();
+    for it in ast.root().items(ast) {
+        let ItemRef::Use(uh) = it else {
+            continue;
+        };
+        let u = uh.get(ast);
+        let head = doc.text(u.path[0].span).to_string();
+        let from = layout.file_of(it.span(ast).lo).to_string();
+        if session.resolve_use(spec, &head, root).is_err()
+            && (session.own_use_head(spec, &head, &from).is_some() || mod_decls.contains(&head))
+        {
+            continue; // the intra-package lane — no package behind it
+        }
+        if !out.contains(&head) {
+            out.push(head);
+        }
+    }
+    out
+}
+
+/// A re-export cycle's stable spelling: the closed walk's module chain
+/// rotated so its smallest name leads, then joined (`a -> b -> a`).
+/// The same cycle reached from either end spells ONE identity — the
+/// reported set keys on it, never on the direction the use line
+/// happened to walk.
+fn cycle_spelling(chain: &[String]) -> String {
+    let body = &chain[..chain.len().saturating_sub(1)];
+    let Some(start) = body
+        .iter()
+        .enumerate()
+        .min_by_key(|(_, m)| m.as_str())
+        .map(|(i, _)| i)
+    else {
+        return chain.join(" -> ");
+    };
+    let mut rotated: Vec<&str> = body[start..].iter().map(String::as_str).collect();
+    rotated.extend(body[..start].iter().map(String::as_str));
+    let first = rotated[0];
+    rotated.push(first);
+    rotated.join(" -> ")
+}
+
+/// The file-module inputs a compilation resolves against (phase 3):
+/// the concatenated text's file ranges plus the scope tree built from
+/// the pkg's mounted module set — [`crate::check::mod_tree_from`] is
+/// the one law (each child's parent segment implies the edge; `mod`
+/// vs `pub mod` rides the edge's vis).
+pub fn mod_inputs_of(
+    module: &crate::session::Mounted,
+    files: Vec<(u32, String)>,
+) -> crate::check::ModInputs {
+    // the mounted children's records ride their `ModSource` (the file
+    // lane's root-relative path, the rows/archive lanes' directory
+    // form); the ROOT names its own file: every package's root is
+    // `mod.rut` — the convention's own spelling, one kind
+    let root_file: String = "mod.rut".to_string();
+    let mut mod_files: std::collections::BTreeMap<String, Option<String>> = module
+        .mods
+        .iter()
+        .map(|(path, m)| (path.clone(), Some(m.file.clone())))
+        .collect();
+    mod_files
+        .entry(String::new())
+        .or_insert_with(|| Some(root_file));
+    crate::check::ModInputs {
+        files,
+        scopes: crate::check::mod_tree_from(
+            module.mods.iter().map(|(path, m)| (path.as_str(), m.vis)),
+        )
+        .scopes,
+        mod_files,
+    }
+}
+
+/// Tag + rebase a compile's diags at the unit-append boundary: the
+/// spans index the COMBINED text — the pkg's root file and its mod
+/// children concatenated — so each diag reads its
+/// file module off the layout (`ModInputs::file_of`: root file → the
+/// spec, a child → `spec/path`) and rebases its span to file-local
+/// bytes. A span-0 diag has no position to show and stays unattributed
+/// (the graph-level refusals' shape).
+pub(super) fn attribute_diags(
+    diags: impl IntoIterator<Item = Diag>,
+    spec: &str,
+    layout: &crate::check::ModInputs,
+) -> Vec<Diag> {
+    diags
+        .into_iter()
+        .map(|mut d| {
+            if d.span.lo == 0 && d.span.hi == 0 {
+                return d;
+            }
+            let path = layout.file_of(d.span.lo);
+            let start = layout
+                .files
+                .iter()
+                .rev()
+                .find(|(s, _)| *s <= d.span.lo)
+                .map(|(s, _)| *s)
+                .unwrap_or(0);
+            d.span = Span::new(
+                d.span.lo.saturating_sub(start),
+                d.span.hi.saturating_sub(start),
+            );
+            if path.is_empty() {
+                d.in_file(spec)
+            } else {
+                d.in_file(format!("{spec}/{path}"))
+            }
+        })
+        .collect()
+}
+
+impl GraphCompiler<'_> {
+    /// The use statements validate against the DEPS' mounted trees
+    /// (phase 3): `use dep::a::b::{C}` walks `a::b` — each segment must
+    /// be a `pub mod` of the dep (a plain `mod` is invisible from
+    /// outside the package), and each leaf name must be a `pub` decl of
+    /// the walked module. Flat uses (`use dep::{A,B}` / `use dep::A;`)
+    /// validate each leaf against the dep's ROOT module — the exports
+    /// the flat binding walks — at the use line: a typo'd import is
+    /// rejected where it is written, not at a call site that may never
+    /// be written. The OWN-PACKAGE lane rides beside them: a head that
+    /// is no declared dep may name the consumer's own package — its
+    /// spec naming the root module, or a `mod` edge walked from the
+    /// importing file's mod path (`use imp::{TodoList}` beside
+    /// `mod imp;`); each leaf must be a decl of the walked module,
+    /// visible from the importing file under the crossing predicate
+    /// (import is no visibility bypass), and a module name is not an
+    /// import — walk it. The leaf texts spell the fix at the walked
+    /// module: a miss is the dep lanes' unknown-import shape (plus the
+    /// module the name does live in, when it lives in the package), a
+    /// visibility refusal names the importing file and the declaring
+    /// file's recorded path, a module name names the walk. A head that
+    /// names BOTH a declared dep and an own mod edge is the loud
+    /// ambiguity (mounts and mod edges are different namespaces; silence
+    /// here would be a trap). Answers the dep heads to ensure plus the
+    /// validated own bindings (`(importing file, name)` → target
+    /// module) — `None` = diagnosed, the unit fails.
+    fn validate_qualified_uses(
+        &mut self,
+        spec: &str,
+        doc: &Doc,
+        layout: &crate::check::ModInputs,
+    ) -> Option<IfaceRespell> {
+        let ast = doc.ast();
+        let dep_heads = dep_use_heads(self.session, spec, &self.root, layout, doc);
+        let mut dep_heads = dep_heads;
+        let mut ok = true;
+        let mut own_uses: Vec<(String, String, String)> = Vec::new();
+        // law 3's cross-package hand-off: an own module's `pub use` of a
+        // DEPENDENCY name is an export row of the re-exporter; a
+        // consumer in the same package binds it from the dependency's
+        // exports (the row's path names the target's exporting spelling,
+        // never a path to chase across the boundary)
+        let mut foreign_reexports: Vec<(String, String, Vec<String>)> = Vec::new();
+        // a cycle is one fact of the re-export graph, not one per use
+        // line that walks into it — the first use line reports it; the
+        // set keys by the walked SPELLING, so every independent cycle
+        // is named once (one latch per unit would silence the second)
+        let mut cycle_reported: BTreeSet<String> = BTreeSet::new();
+        let session = self.session;
+        for it in ast.root().items(ast).to_vec() {
+            let ItemRef::Use(uh) = it else {
+                continue;
+            };
+            let un = uh.get(ast);
+            let (path, names) = (&un.path, &un.names);
+            let head_text = doc.text(path[0].span).to_string();
+            let span = it.span(ast);
+            // the importing file's mod path — the own walk starts here
+            let from = layout.file_of(span.lo).to_string();
+            // the head's two namespaces: the mounted+declared dep
+            // (today's law) and the own package. Neither answers →
+            // today's resolve shapes; both → the loud ambiguity.
+            let dep = session.resolve_use(spec, &head_text, &self.root).ok();
+            let own_head = session.own_use_head(spec, &head_text, &from);
+            if dep.is_none() && own_head.is_none() {
+                let e = session
+                    .resolve_use(spec, &head_text, &self.root)
+                    .unwrap_err();
+                // the use's own span: the refusal is written at the
+                // line it was spelled (the ambiguity branch's shape)
+                self.diags.extend(attribute_diags(
+                    vec![Diag::new(span, e.to_string())],
+                    spec,
+                    layout,
+                ));
+                ok = false;
+                continue;
+            }
+            if let (Some(_), Some(target)) = (&dep, &own_head) {
+                let what = if target.is_empty() {
+                    "this package's own name (the root module)".to_string()
+                } else {
+                    format!(
+                        "this package's own module `{head_text}` ({})",
+                        layout.display(target),
+                    )
+                };
+                // the use statement's span indexes the combined text —
+                // attribute it like every compile diag
+                self.diags.extend(attribute_diags(
+                    vec![Diag::new(
+                        span,
+                        format!(
+                            "`{head_text}` names both the declared dependency `{head_text}` and {what} — \
+                             the use path is ambiguous; rename one of the two",
+                        ),
+                    )],
+                    spec,
+                    layout,
+                ));
+                ok = false;
+                continue;
+            }
+            let Some(pkg) = dep else {
+                // ---- the own-package lane ----
+                // the interior segments walk child mods (`mod_walk` —
+                // the compiler's own qualified walk; edges are
+                // intra-package namespaces, the LEAF visibility-gates)
+                let start = own_head.expect("own lane checked above");
+                let segs_txt: Vec<&str> = path[1..].iter().map(|seg| doc.text(seg.span)).collect();
+                let at = match crate::check::mod_walk(layout, &start, &segs_txt) {
+                    Ok(at) => at,
+                    Err((i, cur)) => {
+                        // attributed like every compile diag: the
+                        // arrow names the use line
+                        self.diags.extend(attribute_diags(
+                            vec![Diag::new(
+                                span,
+                                format!(
+                                    "`{}` is not a module under `{}` — only `mod` children \
+                                     extend a qualified path",
+                                    segs_txt[i],
+                                    if cur.is_empty() {
+                                        head_text.as_str()
+                                    } else {
+                                        cur.as_str()
+                                    },
+                                ),
+                            )],
+                            spec,
+                            layout,
+                        ));
+                        ok = false;
+                        continue;
+                    }
+                };
+                // the leaves: decls of the walked module, visible from
+                // the importing file under the crossing predicate. The
+                // texts spell the fix: a miss reads the walked module
+                // the way the use spelled it (plus where the name does
+                // live, when it lives in this package); a visibility
+                // refusal names the importing file and the declaring
+                // file's recorded path; a module name names the walk.
+                let walked_name = |at: &str| -> String {
+                    if at.is_empty() {
+                        spec.to_string()
+                    } else {
+                        at.replace('/', "::")
+                    }
+                };
+                let mut bad: Vec<Diag> = Vec::new();
+                {
+                    let Some(table) = self.dep_mod_table(spec) else {
+                        continue;
+                    };
+                    let Some(rows) = table.get(&at) else { continue };
+                    for n in names {
+                        let text = doc.text(n.span);
+                        match rows.iter().find(|d| d.name == text) {
+                            None => {
+                                // the name may still live in a sibling
+                                // module of this package — the hint
+                                // names it (first hit, mod-path order)
+                                let home = table
+                                    .iter()
+                                    .filter(|(m, _)| m.as_str() != at.as_str())
+                                    .find(|(_, rows)| rows.iter().any(|d| d.name == text))
+                                    .map(|(m, _)| walked_name(m));
+                                let hint = match home {
+                                    Some(h) => format!(" (declared in module `{h}`)"),
+                                    None => String::new(),
+                                };
+                                bad.push(Diag::new(
+                                    span,
+                                    format!(
+                                        "`{}` has no `{text}` — unknown import{hint}",
+                                        walked_name(&at),
+                                    ),
+                                ));
+                            }
+                            Some(d) if d.kind == crate::mods::DeclKind::Mod => {
+                                let mut fix = String::new();
+                                for seg in path {
+                                    fix.push_str(doc.text(seg.span));
+                                    fix.push_str("::");
+                                }
+                                bad.push(Diag::new(
+                                    span,
+                                    format!(
+                                        "`{text}` is a module of this package — a module is not \
+                                         imported; walk it: `use {fix}{text}::{{ .. }}`"
+                                    ),
+                                ));
+                            }
+                            Some(d) if !crate::check::vis_crosses(&from, &at, d.vis) => {
+                                bad.push(Diag::new(
+                                    span,
+                                    format!(
+                                        "`{text}` is not visible from `{}` — mark it `pub` \
+                                         (or `pub(pkg)`) in `{}`",
+                                        layout.display(&from),
+                                        layout.display(&at),
+                                    ),
+                                ));
+                            }
+                            // a re-export row NAMES its target: follow
+                            // the edge (law 5's one walk) to the
+                            // DECLARING module — the six binding
+                            // consumers then resolve it exactly as a
+                            // direct leaf. A cycle refuses; an edge
+                            // that leaves the package is the exports'
+                            // (law 3: the dep's exports bind it).
+                            Some(d) if d.kind == crate::mods::DeclKind::Use => {
+                                let row = |m: &str, n: &str| -> Option<Vec<String>> {
+                                    table
+                                        .get(m)?
+                                        .iter()
+                                        .find(|r| {
+                                            r.name == n && r.kind == crate::mods::DeclKind::Use
+                                        })
+                                        .and_then(|r| r.path.clone())
+                                };
+                                match crate::check::reexport_edge(layout, spec, row, &at, text) {
+                                    crate::check::ReexportEdge::Declaring(target) => {
+                                        own_uses.push((from.clone(), text.to_string(), target));
+                                    }
+                                    crate::check::ReexportEdge::Foreign(head) => {
+                                        // the row's full path is the target's
+                                        // exporting spelling: its head is the
+                                        // dependency, its interior the walked
+                                        // module — the exports lane binds it
+                                        let path = d.path.clone().unwrap_or_else(|| {
+                                            vec![head.clone(), text.to_string()]
+                                        });
+                                        if !dep_heads.contains(&head) {
+                                            dep_heads.push(head);
+                                        }
+                                        foreign_reexports.push((
+                                            from.clone(),
+                                            text.to_string(),
+                                            path,
+                                        ));
+                                    }
+                                    crate::check::ReexportEdge::Cycle(chain) => {
+                                        let spelling = cycle_spelling(&chain);
+                                        if cycle_reported.insert(spelling) {
+                                            let through = chain
+                                                .iter()
+                                                .map(|m| format!("`{m}`"))
+                                                .collect::<Vec<_>>()
+                                                .join(" -> ");
+                                            bad.push(Diag::new(
+                                                span,
+                                                format!(
+                                                    "cyclic `pub use` — `{text}` re-exports \
+                                                     itself through {through}"
+                                                ),
+                                            ));
+                                        }
+                                    }
+                                }
+                            }
+                            Some(_) => {
+                                own_uses.push((from.clone(), text.to_string(), at.clone()));
+                            }
+                        }
+                    }
+                }
+                if !bad.is_empty() {
+                    // the use statement's span indexes the combined text
+                    // — attribute it like every compile diag (the
+                    // renderer spells `--> file:line:col` off it)
+                    self.diags.extend(attribute_diags(bad, spec, layout));
+                    ok = false;
+                }
+                continue;
+            };
+            // the dep lane: the head is a mounted, declared dep — the
+            // nameability gate already answered above
+            let dep_name = head_text;
+            if path.len() < 2 {
+                // the flat spelling — each leaf must be a decl of the
+                // dep's root module: a fn/const/type/struct row binds
+                // flat, a `mod` row binds the MODULE name (the
+                // qualified forms `math::sqrt(x)`/`math::PI` resolve
+                // through it). The gate names only what the dep never
+                // declared: visibility stays the binding's business
+                // exactly as today — a private row keeps importing, and
+                // what the exports never carried keeps failing at its
+                // use site.
+                let mut bad: Vec<Diag> = Vec::new();
+                {
+                    let Some(table) = self.dep_mod_table(&dep_name) else {
+                        continue;
+                    };
+                    let Some(rows) = table.get("") else { continue };
+                    for n in names {
+                        let text = doc.text(n.span);
+                        match rows.iter().find(|d| d.name == text) {
+                            None if dep_name == sym::ENGINE_PKG => {
+                                bad.push(Diag::new(
+                                    span,
+                                    format!("`{text}` is not exported by `builtin`"),
+                                ));
+                            }
+                            None => bad.push(Diag::new(
+                                span,
+                                format!("`{dep_name}` has no `{text}` — unknown import"),
+                            )),
+                            // a re-export row's origin is the row's own
+                            // `gated_origin` flag — the bind gate reads
+                            // it at the binding, never the spelling
+                            Some(_) => {}
+                        }
+                    }
+                }
+                if !bad.is_empty() {
+                    // the use statement's span indexes the combined text
+                    // — attribute it like every compile diag (the
+                    // renderer spells `--> file:line:col` off it)
+                    self.diags.extend(attribute_diags(bad, spec, layout));
+                    ok = false;
+                }
+                continue;
+            }
+            // the nameability gate already answered: `pkg` is the
+            // declared dep the head resolved to. Mod-path validation
+            // walks only declared heads.
+            // walk the mod path, one `pub mod` edge per segment — the
+            // shared law [`crate::check::mod_walk_pub`] is the one
+            // home (the dep's scope tree rides in; `Err` names the
+            // failing index and WHY, the walked path rebuilding from
+            // the segments before it)
+            let dep_tree = crate::graph::mod_inputs_of(pkg, Vec::new());
+            let segs_txt: Vec<&str> = path[1..].iter().map(|seg| doc.text(seg.span)).collect();
+            let at = match crate::check::mod_walk_pub(&dep_tree, "", &segs_txt) {
+                Ok(at) => at,
+                Err((i, miss)) => {
+                    let seg_text = segs_txt[i];
+                    let walked = segs_txt[..i].join("/");
+                    match miss {
+                        crate::check::PubMiss::NotModule if dep_tree.is_flat() => {
+                            self.diags.push(Diag::new(
+                                Span::new(0, 0),
+                                format!(
+                                    "`{seg_text}` is not a module of `{dep_name}` — `{dep_name}` is a flat package; \
+                                     its names bind flat: `use {dep_name}::{{ .. }}`"
+                                ),
+                            ));
+                        }
+                        crate::check::PubMiss::NotModule => {
+                            self.diags.push(Diag::new(
+                                Span::new(0, 0),
+                                format!(
+                                    "`{seg_text}` is not a module of `{dep_name}` — no `mod {seg_text};` under {} \
+                                     (`use {dep_name}::..` walks the dep's mounted `mod` tree)",
+                                    dep_tree.display(&walked),
+                                ),
+                            ));
+                        }
+                        crate::check::PubMiss::NotPub => {
+                            self.diags.push(Diag::new(
+                                Span::new(0, 0),
+                                format!(
+                                    "`{seg_text}` is not visible from outside the package (`mod`, not `pub mod`) — \
+                                     spell `pub mod {seg_text};` in `{dep_name}`'s {} to widen it",
+                                    dep_tree.display(&walked),
+                                ),
+                            ));
+                        }
+                    }
+                    ok = false;
+                    continue;
+                }
+            };
+            // the leaf names: each must be a `pub` decl of the walked
+            // module — every body is source, every dep's rows are
+            // readable, the leaf gate always runs
+            let mut verdicts: Vec<Option<String>> = Vec::new();
+            {
+                let Some(table) = self.dep_mod_table(&dep_name) else {
+                    continue;
+                };
+                let Some(rows) = table.get(&at) else { continue };
+                for n in names {
+                    let text = doc.text(n.span);
+                    match rows.iter().find(|d| d.name == text) {
+                        None => verdicts.push(Some(format!(
+                            "`{text}` is not declared in `{dep_name}`'s module `{at}` ({})",
+                            dep_tree.display(&at),
+                        ))),
+                        Some(d) if d.vis != Vis::Pub => verdicts.push(Some(format!(
+                            "`{text}` in `{dep_name}::{}` is not `pub` — only `pub` names cross packages",
+                            at.replace('/', "::"),
+                        ))),
+                        // a re-export row's origin is the row's own
+                        // `gated_origin` flag — the bind gate reads it
+                        // at the binding, never the spelling (same as
+                        // the flat lane's)
+                        Some(_) => verdicts.push(None),
+                    }
+                }
+            }
+            for msg in verdicts.into_iter().flatten() {
+                self.diags.push(Diag::new(Span::new(0, 0), msg));
+                ok = false;
+            }
+        }
+        if !ok {
+            return None;
+        }
+        Some((dep_heads, own_uses, foreign_reexports))
+    }
+
+    /// The dep's per-module decl rows (parsed once per spec — the
+    /// consumers share it). Every dep is source: the collection reads
+    /// the root body + mounted tree, so a qualified-use leaf naming a
+    /// host row validates against the path-carrying rows.
+    fn dep_mod_table(
+        &mut self,
+        spec: &str,
+    ) -> Option<&std::collections::BTreeMap<String, Vec<crate::mods::DeclRow>>> {
+        if !self.dep_decls.contains_key(spec) {
+            let pkg = self.session.resolve(spec).ok()?;
+            let (set, problems) = crate::mods::collect_module_set(spec, pkg, &mut self.names);
+            let table: std::collections::BTreeMap<String, Vec<crate::mods::DeclRow>> =
+                set.units.into_iter().map(|u| (u.path, u.decls)).collect();
+            self.dep_problems.insert(spec.to_string(), problems);
+            self.dep_decls.insert(spec.to_string(), table);
+        }
+        self.dep_decls.get(spec)
+    }
+
+    /// The dep collection's loud half for `spec` — the same single
+    /// parse `dep_mod_table` pays for (the table rides the same cache),
+    /// so an ensured unit and its consumers never parse the pkg twice
+    /// for the same rows.
+    fn dep_mount_problems(&mut self, spec: &str) -> Option<Vec<String>> {
+        if self.dep_decls.contains_key(spec) {
+            return self.dep_problems.get(spec).cloned();
+        }
+        // fill both halves in one collection (the quiet-table path
+        // re-derives nothing)
+        let pkg = self.session.resolve(spec).ok()?;
+        let (set, problems) = crate::mods::collect_module_set(spec, pkg, &mut self.names);
+        let table: std::collections::BTreeMap<String, Vec<crate::mods::DeclRow>> =
+            set.units.into_iter().map(|u| (u.path, u.decls)).collect();
+        self.dep_problems.insert(spec.to_string(), problems.clone());
+        self.dep_decls.insert(spec.to_string(), table);
+        Some(problems)
+    }
+}
+
+/// The scope allocator's probe (the test facade's door — the id law's
+/// acceptance pin): a bare walk over an empty mount table — enough to
+/// reach [`GraphCompiler::alloc_scope`] (the fields the guard reads
+/// are the counter and the diag list alone) — then one allocation
+/// against `next_scope`. `Ok` is the handed-out scope (the counter's
+/// own value); the refusal is its budget diagnostic. Compiled only
+/// under the `test-internal` feature, so no public door exists in a
+/// normal build.
+#[cfg(feature = "test-internal")]
+pub fn alloc_scope_probe(
+    session: &Session,
+    next_scope: rut_ir::ScopeId,
+) -> Result<rut_ir::ScopeId, Diag> {
+    let mut c = GraphCompiler {
+        session,
+        next_scope,
+        names: Interner::new(),
+        programs: Vec::new(),
+        done: HashMap::new(),
+        visiting: HashSet::new(),
+        diags: Vec::new(),
+        unit_src: HashMap::new(),
+        requests: Vec::new(),
+        seed_pool: HashMap::new(),
+        seeded_keys: HashSet::new(),
+        fresh_owners: HashSet::new(),
+        dep_decls: HashMap::new(),
+        dep_problems: HashMap::new(),
+        root: String::new(),
+    };
+    match c.alloc_scope("some::pkg") {
+        Some(scope) => Ok(scope),
+        None => Err(c
+            .diags
+            .into_iter()
+            .next()
+            .expect("a refusal carries its budget diagnostic")),
+    }
+}

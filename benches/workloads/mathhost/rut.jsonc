@@ -1,0 +1,13 @@
+{
+  // mathhost/ — the float members (abs/min/max/signum) in a hot
+  // loop: every call lowers to a per-width CallNat native — the
+  // float-Nat hot-path canary. The members are ambient (declared on
+  // the float primitives' own bodies in core); `ink` is
+  // declared for the logger. The JS twin is ../mathhost.js.
+  "name": "mathhost",
+    "deps": {
+    "ink": {
+      "path": "../../../rut/ink"
+    }
+  }
+}
