@@ -1,6 +1,17 @@
 //! The frame machine: the ONE `frames: Vec<Frame>` stack with the active
-//! frame at `last()`, the register-file pool, entry, the two run doors,
-//! and the one `Ret` body.
+//! frame at `last()`, the ONE operand stack every frame's window slices,
+//! entry, the two run doors, and the one `Ret` body.
+//!
+//! The one-stack law: the machine owns ONE stack. A frame owns no storage
+//! — it is a window on that stack: a rut frame is `{ func, pc, base,
+//! ret_dst }` whose register `r` is `stack[base + r]`; a host crossing
+//! records the top it was entered at. Every frame is entered at the entry
+//! sp and every pop returns the stack to it. No register file is
+//! allocated, pooled, or carried per call.
+//!
+//! Stack invariant: `stack.len() == entry_sp()` whenever a frame is
+//! entered or a crossing opens; `stack.len() == base + nregs` whenever a
+//! rut frame is the top.
 //!
 //! Rut frames and host crossings share the stack: every host dispatch
 //! pushes a `Frame::Host` for the body's duration, so a nested rut call
@@ -13,43 +24,35 @@
 use super::*;
 
 /// One rut frame position — the machine's own execution state: the
-/// function id, the resume pc, the register file, and the caller's dst.
-#[derive(Default)]
+/// function id, the resume pc, the window's base on the ONE stack, and the
+/// caller's dst. Register `r` of this frame is `stack[base + r]`.
+#[derive(Clone, Copy)]
 pub struct RutFrame {
     pub func: u32,
     pub pc: u32,
-    pub regs: Vec<Slot>,
+    pub base: u32,
     pub ret_dst: Option<Reg>,
 }
 
 /// One frame on the unified call stack: a rut frame (the machine runs
 /// ops in it) or a host crossing (a dispatch into embedder code, pushed
 /// for the body's duration — rut frames called from the body stack
-/// above it).
+/// above it). `sp` is the stack top the crossing was entered at — the
+/// length a pop restores when this frame is the survivor.
 pub enum Frame {
     Rut(RutFrame),
-    Host { func: u32 },
+    Host { func: u32, sp: u32 },
 }
 
 impl Vm {
-    /// Take a zeroed register file from the pool (or allocate one).
-    pub(super) fn take_regs(&mut self, n: usize) -> Vec<Slot> {
-        match self.reg_pool.pop() {
-            Some(mut v) => {
-                v.resize(n, Slot::int(0));
-                v
-            }
-            None => vec![Slot::int(0); n],
-        }
-    }
-
-    /// Return a frame's register file to the pool (values are released by
-    /// the caller first; slots are plain 8-byte words, so clearing is safe).
-    pub(super) fn put_regs(&mut self, mut v: Vec<Slot>) {
-        const REG_POOL_MAX: usize = 64;
-        if self.reg_pool.len() < REG_POOL_MAX {
-            v.clear();
-            self.reg_pool.push(v);
+    /// The entry sp: where the next frame's window starts and where a pop
+    /// returns the stack to — the window end of the rut frame below, the
+    /// top the crossing below was entered at, or 0.
+    pub(super) fn entry_sp(&self) -> usize {
+        match self.frames.last() {
+            Some(Frame::Rut(f)) => f.base as usize + self.prog.funcs[f.func as usize].regs.len(),
+            Some(Frame::Host { sp, .. }) => *sp as usize,
+            None => 0,
         }
     }
 
@@ -77,29 +80,46 @@ impl Vm {
     /// Read the active frame's register `r`.
     #[inline(always)]
     pub(crate) fn reg(&self, r: Reg) -> Slot {
-        self.top_rut().regs[r as usize]
+        let base = self.top_rut().base as usize;
+        self.stack[base + r as usize]
     }
 
     /// Write the active frame's register `r`.
     #[inline(always)]
-    pub(super) fn set_reg(&mut self, r: Reg, v: Slot) {
-        self.top_rut_mut().regs[r as usize] = v;
+    pub(crate) fn set_reg(&mut self, r: Reg, v: Slot) {
+        let at = self.top_rut().base as usize + r as usize;
+        self.stack[at] = v;
     }
 
     /// Replace the active frame's register `r`, answering the old slot
     /// (the release-on-replace sites' shape).
     #[inline(always)]
     pub(super) fn swap_reg(&mut self, r: Reg, v: Slot) -> Slot {
-        std::mem::replace(&mut self.top_rut_mut().regs[r as usize], v)
+        let at = self.top_rut().base as usize + r as usize;
+        std::mem::replace(&mut self.stack[at], v)
     }
 
-    /// Enter a rut frame — one push. The caller's frame (if any) stays
-    /// on the stack below; `do_ret` restores it.
-    pub(crate) fn enter(&mut self, func: u32, regs: Vec<Slot>, ret_dst: Option<Reg>) {
+    /// Enter a rut frame — one push. The window lands at the entry sp,
+    /// zero-filled (the release-on-unwind law reads every ref-typed register
+    /// of a torn frame); `args` are the CALLER's registers, copied into the
+    /// callee's parameter slots `[0..args.len())`. Never retains — the call
+    /// ABI's per-ref-param retain is the caller's (a root entry passes `&[]`).
+    pub(crate) fn enter(&mut self, func: u32, args: &[Reg], ret_dst: Option<Reg>) {
+        let base = self.entry_sp();
+        debug_assert_eq!(self.stack.len(), base, "the stack sits at the entry sp");
+        self.stack.resize(
+            base + self.prog.funcs[func as usize].regs.len(),
+            Slot::int(0),
+        );
+        for (i, &a) in args.iter().enumerate() {
+            let src = self.top_rut().base as usize + a as usize;
+            let v = self.stack[src];
+            self.stack[base + i] = v;
+        }
         self.frames.push(Frame::Rut(RutFrame {
             func,
             pc: 0,
-            regs,
+            base: base as u32,
             ret_dst,
         }));
     }
@@ -119,53 +139,55 @@ impl Vm {
             self.heap.retain(val);
         }
         // release the returning frame's registers (destructors)
-        let regs = f.regs;
         for &i in &self.image.ref_regs[f.func as usize] {
-            self.heap.release(regs[i as usize]);
+            self.heap.release(self.stack[f.base as usize + i as usize]);
         }
-        self.put_regs(regs);
-        match self.frames.last_mut() {
-            Some(Frame::Rut(caller)) => {
-                if let Some(d) = f.ret_dst {
-                    // the dst register takes ownership of the pending ref
-                    let old = caller.regs[d as usize];
-                    caller.regs[d as usize] = val;
-                    let dty = self.regs_ty(d);
-                    if self.is_ref(dty) {
-                        self.heap.release(old);
-                    }
-                } else if is_ref {
-                    // value discarded — consume the pending ref
-                    self.heap.release(val);
+        self.stack.truncate(self.entry_sp());
+        let caller_base = match self.frames.last() {
+            Some(Frame::Rut(caller)) => Some(caller.base as usize),
+            None | Some(Frame::Host { .. }) => None,
+        };
+        if let Some(caller_base) = caller_base {
+            if let Some(d) = f.ret_dst {
+                // the dst register takes ownership of the pending ref
+                let at = caller_base + d as usize;
+                let old = self.stack[at];
+                self.stack[at] = val;
+                let dty = self.regs_ty(d);
+                if self.is_ref(dty) {
+                    self.heap.release(old);
                 }
-                None
+            } else if is_ref {
+                // value discarded — consume the pending ref
+                self.heap.release(val);
             }
+            None
+        } else {
             // the caller owns the pending reference (the caller-release
             // law): decode nothing here
-            None | Some(Frame::Host { .. }) => Some(RootRet {
+            Some(RootRet {
                 slot: val,
                 ty: ret_ty,
-            }),
+            })
         }
     }
 
     /// Pop and release every frame above `base`. Rut frames release
-    /// their ref-typed registers and return the register file to the
-    /// pool; host frames carry no state.
+    /// their ref-typed registers; then ONE truncate returns the stack to
+    /// the entry sp. Host frames carry no state.
     pub(super) fn unwind_to(&mut self, base: usize) {
         while self.frames.len() > base {
             match self.frames.pop() {
                 Some(Frame::Rut(f)) => {
-                    let regs = f.regs;
                     for &i in &self.image.ref_regs[f.func as usize] {
-                        self.heap.release(regs[i as usize]);
+                        self.heap.release(self.stack[f.base as usize + i as usize]);
                     }
-                    self.put_regs(regs);
                 }
                 Some(Frame::Host { .. }) => {}
                 None => break,
             }
         }
+        self.stack.truncate(self.entry_sp());
     }
 
     /// The one root-run door: run `func` to its root `Ret` — on a clean
@@ -179,12 +201,15 @@ impl Vm {
     /// owns the machine. Queued `dispose` calls drain before the answer.
     /// The answer follows [`RootRet`]: a ref answer's pending reference
     /// is the caller's.
-    pub(super) fn run_root(&mut self, func: u32, regs: Vec<Slot>) -> Result<RootRet, Trap> {
+    pub(super) fn run_root(&mut self, func: u32, params: &[Slot]) -> Result<RootRet, Trap> {
         if matches!(self.frames.last(), Some(Frame::Rut(_))) {
             self.unwind_to(0);
         }
         let base = self.frames.len();
-        self.enter(func, regs, None);
+        self.enter(func, &[], None);
+        for (i, &p) in params.iter().enumerate() {
+            self.set_reg(i as Reg, p);
+        }
         match self.run_loop() {
             Ok(v) => self.drain_disposal(v),
             Err(t) => {

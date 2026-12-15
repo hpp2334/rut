@@ -79,7 +79,7 @@ impl Vm {
             },
             hosts: HostLane::new(host_slots, host_keep),
             const_slots,
-            reg_pool: Vec::new(),
+            stack: Vec::new(),
             thread_table,
             sched: Sched::new(host_wakes),
         })

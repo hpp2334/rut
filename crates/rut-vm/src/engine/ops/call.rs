@@ -24,24 +24,20 @@ impl Vm {
     pub(in crate::engine) fn op_call(&mut self, func: u32, argv_off: u32, argc: u16, dst: Reg) {
         let prog = Rc::clone(&self.prog);
         let args = self.cur_argv(&prog, argv_off, argc);
-        let nregs = self.prog.funcs[func as usize].regs.len();
-        let mut regs = self.take_regs(nregs);
-        for (i, &a) in args.iter().enumerate() {
-            regs[i] = self.reg(a);
+        self.enter(func, args, reg_opt(dst));
+        for i in 0..args.len() {
             if self.is_ref(self.param_ty(func, i)) {
-                self.heap.retain(regs[i]);
+                self.heap.retain(self.reg(i as Reg));
             }
         }
-        self.enter(func, regs, reg_opt(dst));
     }
 
     /// `CallI` — shared by `step` and the `run_loop` fast path; the
     /// receiver is `argv[0]`. The caller hands in the op's own `pc` (the
     /// threaded dispatchers carry it in an argument — the frame's stored
-    /// pc may be stale) and owns the pc law through the bool answer:
-    /// `true` = a rut frame was pushed (execution continues in the
-    /// callee; the caller redispatches), `false` = the host crossing ran
-    /// (`call_host`) and the frame's pc advanced past the op.
+    /// pc may be stale) and the body owns the pc law: the frame is pinned
+    /// AT this op for a trap (the host crossing or the enter prep), and
+    /// advances past it on success before a rut frame is pushed.
     #[inline(always)]
     pub(in crate::engine) fn op_call_i(
         &mut self,
@@ -50,7 +46,7 @@ impl Vm {
         argc: u16,
         dst: Reg,
         pc: u32,
-    ) -> Result<bool, Trap> {
+    ) -> Result<(), Trap> {
         // pin the frame AT this op: a trap (inside the host crossing or
         // the enter prep) parks here, so `resume()` re-runs the call
         self.top_rut_mut().pc = pc;
@@ -83,19 +79,16 @@ impl Vm {
         if self.prog.funcs[fid as usize].host.is_some() {
             self.call_host(fid, argv_off, argc, dst)?;
             self.top_rut_mut().pc = pc + 1;
-            return Ok(false);
-        }
-        let nregs = self.prog.funcs[fid as usize].regs.len();
-        let mut regs = self.take_regs(nregs);
-        for (i, &a) in args.iter().enumerate() {
-            regs[i] = self.reg(a);
-            if self.is_ref(self.param_ty(fid, i)) {
-                self.heap.retain(regs[i]);
-            }
+            return Ok(());
         }
         self.top_rut_mut().pc = pc + 1;
-        self.enter(fid, regs, reg_opt(dst));
-        Ok(true)
+        self.enter(fid, args, reg_opt(dst));
+        for i in 0..args.len() {
+            if self.is_ref(self.param_ty(fid, i)) {
+                self.heap.retain(self.reg(i as Reg));
+            }
+        }
+        Ok(())
     }
 
     /// `CallFn` — shared by `step` and the `run_loop` fast path. Reads the
@@ -119,23 +112,21 @@ impl Vm {
         let ncaptures = self.prog.funcs[fid as usize].n_captures as usize;
         let declared = nparams.saturating_sub(ncaptures);
         let nregs = self.prog.funcs[fid as usize].regs.len();
-        let mut regs = self.take_regs(nregs);
-        for (i, &a) in args.iter().enumerate().take(declared) {
-            regs[i] = self.reg(a);
+        let copied = args.len().min(declared);
+        self.enter(fid, &args[..copied], reg_opt(dst));
+        for i in 0..copied {
             if self.is_ref(self.param_ty(fid, i)) {
-                self.heap.retain(regs[i]);
+                self.heap.retain(self.reg(i as Reg));
             }
         }
         for (i, &c) in captures.iter().enumerate() {
-            if declared + i < regs.len() {
-                regs[declared + i] = c;
-                let ty = self.param_ty(fid, declared + i);
-                if self.is_ref(ty) {
+            if declared + i < nregs {
+                self.set_reg((declared + i) as Reg, c);
+                if self.is_ref(self.param_ty(fid, declared + i)) {
                     self.heap.retain(c);
                 }
             }
         }
-        self.enter(fid, regs, reg_opt(dst));
         Ok(())
     }
 }

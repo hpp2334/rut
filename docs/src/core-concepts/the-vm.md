@@ -39,8 +39,9 @@ for the loop itself.
 ## Typed bytecode
 
 The instruction set is register-based: operands are `u16` indices into
-a per-frame slot file, and **every register has a static type recorded
-in the function's signature**. That single decision is what lets the
+the frame's window on the VM's one stack (a register is a frame slot —
+the name is the addressing mode, not a hardware register), and **every
+register has a static type recorded in the function's signature**. That single decision is what lets the
 hot path stay tag-free (see [reified types](reified-types.md)) and what
 makes refcounting precise: the compiler emits plain moves for scalars
 and retain/release moves for references, with no runtime tag checks.
@@ -119,8 +120,9 @@ execution at all: loading a module runs nothing.
 ## The interpreter loop and traps
 
 Execution is a decode-dispatch loop over frames. A frame is the
-function's code, a program counter, its typed register file, and (for
-async frames) the resume state. Calls push frames; returns pop them;
+function's code, a program counter, and a base into the machine's one
+stack — its registers are the window above that base — and (for async
+frames) the resume state. Calls push frames; returns pop them;
 direct calls are an index plus jump, and interface calls are two loads plus
 an indirect jump through the itable.
 

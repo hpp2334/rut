@@ -1,5 +1,6 @@
 //! Threaded call/ret bodies: the call crossings (host and rut bodies), the
-//! native call, and the frame-changing root return.
+//! native call, and the frame-changing root return. A crossing may relocate
+//! the stack — `Redispatch` re-derives the base.
 use super::*;
 
 impl Vm {
@@ -31,7 +32,9 @@ impl Vm {
             // `type_repr` lookup both live below that call).
             self.top_rut_mut().pc = pc;
             self.call_host(*func, *argv_off, *argc, *dst)?;
-            Ok(Flow::Next(pc + 1))
+            self.top_rut_mut().pc = pc + 1;
+            // a crossing may relocate the stack — Redispatch re-derives the base
+            Ok(Flow::Redispatch)
         } else {
             self.top_rut_mut().pc = pc + 1;
             self.op_call(*func, *argv_off, *argc, *dst);
@@ -56,14 +59,10 @@ impl Vm {
         };
         // the body owns the pc law (the same one `step_one` rides): it
         // pins the frame at the op for the crossing, advances past it
-        // before the enter. `true` = a rut frame was pushed (Redispatch
-        // re-reads the new frame's state); `false` = the host crossing
-        // ran in this frame (continue at pc + 1).
-        if self.op_call_i(*slot, *argv_off, *argc, *dst, pc)? {
-            Ok(Flow::Redispatch)
-        } else {
-            Ok(Flow::Next(pc + 1))
-        }
+        // before the enter or on the crossing's success.
+        self.op_call_i(*slot, *argv_off, *argc, *dst, pc)?;
+        // a crossing may relocate the stack — Redispatch re-derives the base
+        Ok(Flow::Redispatch)
     }
 
     pub(super) unsafe fn t_call_fn(
@@ -107,7 +106,9 @@ impl Vm {
         // parks AT the nat (the same shape `call_host` keeps for its crossing)
         self.top_rut_mut().pc = pc;
         self.call_nat(*nat, *recv, *argv_off, *argc, *dst)?;
-        Ok(Flow::Next(pc + 1))
+        self.top_rut_mut().pc = pc + 1;
+        // a crossing may relocate the stack — Redispatch re-derives the base
+        Ok(Flow::Redispatch)
     }
 
     pub(super) unsafe fn t_ret(

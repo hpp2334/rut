@@ -40,7 +40,7 @@ pub(crate) fn capture(vm: &Vm) -> Vec<TraceFrame> {
     for i in (0..walk_len).rev() {
         let f = match &vm.frames[i] {
             // a host crossing names its row; it has no pc
-            Frame::Host { func } => TraceFrame { func: *func, pc: 0 },
+            Frame::Host { func, .. } => TraceFrame { func: *func, pc: 0 },
             Frame::Rut(f) => {
                 // a rut frame with a rut frame above it is suspended at
                 // a call — its pc is the RESUME point (call op + 1), so

@@ -12,6 +12,7 @@ pub struct Vm {
     heap: Heap,                   // the RC heap — refcounted, self-managed
     frames: Vec<Frame>,           // the frame machine: the ONE call stack —
                                   // rut frames + host crossings, active at last()
+    stack: Vec<Slot>,             // the ONE call stack: every frame's register window
     budget: Budget,               // fuel: the per-op countdown + the ops-spent counter
     hosts: HostLane,              // the host-fn dispatch rows (joined from
                                   // the HostRegistry at construction) and the trap channel
@@ -21,14 +22,17 @@ pub struct Vm {
 }
 ```
 
-A `Vm` is single-threaded by construction. The call stack is one
-`frames: Vec<Frame>` with the active frame at `last()`: a rut frame is
-one record, `RutFrame { func, pc, regs, ret_dst }`, and a host dispatch
-pushes a `Frame::Host` for its body's duration, so rut and host frames
-interleave on the one stack. Calls push, returns pop — and a nested run
-(a host fn calling back into rut) enters directly above the host frame;
-nothing is swapped out. Register files are recycled through a
-pool, and per-function side tables (reference-typed register indices,
+A `Vm` is single-threaded by construction. The machine owns ONE call
+stack: `frames: Vec<Frame>` holds the frame records (active at `last()`)
+and `stack: Vec<Slot>` holds every frame's registers. A rut frame is one
+plain record, `RutFrame { func, pc, base, ret_dst }` — its registers are
+the window `stack[base .. base + n)`, so a "register" is a frame slot
+named by index (the addressing mode of a register-based bytecode, not a
+hardware register). A host dispatch pushes a `Frame::Host` for its
+body's duration, so rut and host frames interleave on the one stack.
+Calls push a window, returns and unwinds truncate the stack back to the
+survivor's top; nothing is swapped out and no register file is allocated
+per call. Per-function side tables (reference-typed register indices,
 per-type field layouts, baked type representations) keep the hot loop
 free of type-table lookups.
 

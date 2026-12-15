@@ -367,18 +367,13 @@ impl Vm {
             // the call ABI (op_call_i's law): retain each argument the
             // callee's signature takes by reference; the callee's root
             // ret releases them — drive adds no references of its own
-            let mut regs: Vec<Slot> = vec![fut];
-            for (i, &s) in regs.clone().iter().enumerate() {
-                if self.is_ref(self.param_ty(fid, i)) {
-                    self.heap.retain(s);
-                }
+            if self.is_ref(self.param_ty(fid, 0)) {
+                self.heap.retain(fut);
             }
-            let nregs = self.prog.funcs[fid as usize].regs.len();
-            regs.resize(nregs, Slot::int(0));
             // a trap (including OutOfFuel) parks the frame at pc; the
             // root answer is discarded (a ref value's pending reference
             // is ours)
-            let ans = self.run_root(fid, regs)?;
+            let ans = self.run_root(fid, &[fut])?;
             self.discard_root_ret(ans);
         }
         let st = cell_of(fut);

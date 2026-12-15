@@ -7,8 +7,8 @@
 //! These methods are the **single source of truth** for the threaded op
 //! behavior, called by both the native `become` handlers and the portable
 //! wasm loop. They read/write registers through the `regs` pointer passed
-//! as an argument (not `self.top_rut().regs`), so the hot loop keeps state in
-//! registers.
+//! as an argument (not through the frame's window on the stack), so the hot
+//! loop keeps state in registers.
 //!
 //! Ops not implemented here map to `T_SLOW` and run through the match
 //! interpreter in `run_loop`/`step_one`.
@@ -32,12 +32,15 @@ impl Machine for Vm {
     fn thread_state(&mut self) -> ThreadState<Slot> {
         let func = self.top_rut().func;
         let pc = self.top_rut().pc;
+        let base = self.top_rut().base as usize;
         let f = &self.prog.funcs[func as usize];
         let code = f.code.as_ptr();
         ThreadState {
             code,
             tags: self.image.op_tags[func as usize].as_ptr(),
-            regs: self.top_rut_mut().regs.as_mut_ptr(),
+            // SAFETY: `base` is the active frame's window start inside
+            // `stack` (its end is the stack top by the invariant).
+            regs: unsafe { self.stack.as_mut_ptr().add(base) },
             pc,
             fuel: self
                 .budget
@@ -71,12 +74,15 @@ impl Machine for Vm {
 
     fn frame_ptrs(&mut self) -> (*const Op, *const u8, *mut Slot, u32) {
         let func = self.top_rut().func;
+        let base = self.top_rut().base as usize;
         let f = &self.prog.funcs[func as usize];
         let code = f.code.as_ptr();
         (
             code,
             self.image.op_tags[func as usize].as_ptr(),
-            self.top_rut_mut().regs.as_mut_ptr(),
+            // SAFETY: `base` is the active frame's window start inside
+            // `stack` (its end is the stack top by the invariant).
+            unsafe { self.stack.as_mut_ptr().add(base) },
             self.top_rut().pc,
         )
     }

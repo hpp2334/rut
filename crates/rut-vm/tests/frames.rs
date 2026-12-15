@@ -3,10 +3,14 @@
 //! runs stack above it, a nested return STOPS at it (the crossing stays
 //! intact for its caller), and `is_parked` reads the frame shape — a
 //! live rut frame parks, a crossing or a quiet machine does not. The
-//! end-to-end shapes of these laws ride `crates/rut-cli/tests/reentrancy.rs`.
+//! one-stack law is pinned here too: a crossing whose nested run
+//! relocates the one stack leaves the caller's registers reading true
+//! after the crossing. The end-to-end shapes of these laws ride
+//! `crates/rut-cli/tests/reentrancy.rs`.
 
+use rut_ir::ops::Op;
 use rut_ir::program::{FuncCode, Program};
-use rut_ir::types::{TypeTable, TY_I64, TY_NIL};
+use rut_ir::types::{PrimTy, TypeTable, TY_I64, TY_NIL};
 
 use rut_vm::interp::{HostRegistry, Vm};
 use rut_vm::testing::{self, boot, call_row, Frame, RootRet};
@@ -133,9 +137,9 @@ fn is_parked_reads_the_live_rut_frame() {
     let mut vm = vm_with_hop(hosts);
     assert!(!vm.is_parked(), "no frames, no park");
 
-    // park a rut frame by hand (func 0's regs are empty — nothing to
+    // park a rut frame by hand (func 0's window is empty — nothing to
     // release): the frame's PRESENCE is the park, nothing else
-    testing::vm_enter(&mut vm, 0, Vec::new(), None);
+    testing::vm_enter(&mut vm, 0, None);
     assert!(vm.is_parked(), "a live rut frame IS the parked run");
     assert!(matches!(
         testing::vm_frames(&vm).last(),
@@ -148,4 +152,109 @@ fn is_parked_reads_the_live_rut_frame() {
     assert!(answer.is_some(), "the popped frame's answer is the root");
     assert!(testing::vm_frames(&vm).is_empty());
     assert!(!vm.is_parked(), "the stack emptied — no park");
+}
+
+/// The relocation pin's machine: `t` (func 0) calls the host `t::hop`
+/// (func 1) and then computes on registers live across the crossing;
+/// `wide` (func 2) is a 32 768-register body whose window forces the one
+/// stack to reallocate while the crossing's caller is suspended.
+fn vm_with_relocation(registry: HostRegistry) -> Vm {
+    let mut prog = Program {
+        name: "unit".to_string(),
+        types: TypeTable::boot(),
+        ..Program::default()
+    };
+    prog.funcs.push(FuncCode {
+        name: "t".into(),
+        params: vec![],
+        ret: TY_I64,
+        n_captures: 0,
+        regs: vec![TY_I64; 3],
+        argv: vec![],
+        labels: vec![],
+        code: vec![
+            Op::Call {
+                func: 1,
+                argv_off: 0,
+                argc: 0,
+                dst: 0,
+            },
+            Op::ConstRaw { dst: 1, bits: 7 },
+            Op::AddI {
+                prim: PrimTy::I64,
+                dst: 2,
+                a: 0,
+                b: 1,
+            },
+            Op::Ret { val: Some(2) },
+        ],
+        spans: vec![(0, 0); 4],
+        pos: vec![(0, 0); 4],
+        host: None,
+    });
+    prog.funcs.push(FuncCode {
+        name: "t::hop".into(),
+        params: vec![],
+        ret: TY_I64,
+        n_captures: 0,
+        regs: vec![],
+        argv: vec![],
+        labels: vec![],
+        code: vec![],
+        spans: vec![],
+        pos: vec![],
+        host: Some("t::hop".into()),
+    });
+    prog.funcs.push(FuncCode {
+        name: "wide".into(),
+        params: vec![],
+        ret: TY_NIL,
+        n_captures: 0,
+        regs: vec![TY_I64; 32_768],
+        argv: vec![],
+        labels: vec![],
+        code: vec![Op::Ret { val: None }],
+        spans: vec![(0, 0)],
+        pos: vec![(0, 0)],
+        host: None,
+    });
+    prog.offers.push(("t".into(), 0));
+    prog.offers.push(("wide".into(), 2));
+    boot(prog, registry)
+}
+
+/// A crossing that relocates the stack leaves the caller true: the nested
+/// run's window really moved the stack, the truncate restored the
+/// crossing's sp, and the caller's registers read true after the crossing.
+#[test]
+fn a_crossing_that_relocates_the_stack_leaves_the_caller_true() {
+    let mut hosts = HostRegistry::new();
+    rut_vm::register!(hosts, "t::hop", () -> i64, |vm: &mut Vm| -> Result<i64, Trap> {
+        let before = testing::vm_stack_base(vm);
+        let RootRet { .. } = testing::vm_call_slot(vm, "wide", &[]).expect("the nested run");
+        assert_ne!(
+            testing::vm_stack_base(vm),
+            before,
+            "the pin must RELOCATE the stack — widen `wide`"
+        );
+        assert_eq!(
+            testing::vm_stack_len(vm),
+            3,
+            "the nested window truncated to the crossing's sp"
+        );
+        Ok(35)
+    });
+    let mut vm = vm_with_relocation(hosts);
+    let RootRet { slot, .. } = testing::vm_call_slot(&mut vm, "t", &[]).expect("the root run");
+    assert_eq!(
+        unsafe { slot.i },
+        42,
+        "35 from the crossing + 7 held in r1 across it"
+    );
+    assert_eq!(
+        testing::vm_stack_len(&vm),
+        0,
+        "the root ret emptied the stack"
+    );
+    assert!(testing::vm_frames(&vm).is_empty());
 }

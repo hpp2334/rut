@@ -19,7 +19,7 @@ use crate::Value;
 
 // ---- door kind (a): flip + re-export ----
 
-pub use crate::engine::frame::{Frame, RutFrame};
+pub use crate::engine::frame::Frame;
 pub use crate::engine::RootRet;
 pub use crate::heap::cell::{cell, cell_of};
 pub use crate::host::builtin::{weak_new_row, weak_upgrade_row};
@@ -40,9 +40,10 @@ pub fn vm_frames(vm: &Vm) -> &[Frame] {
     &vm.frames
 }
 
-/// Enter a rut frame on the stack.
-pub fn vm_enter(vm: &mut Vm, func: u32, regs: Vec<Slot>, ret_dst: Option<Reg>) {
-    vm.enter(func, regs, ret_dst);
+/// Enter a rut frame on the stack (an empty-arg root entry; the window
+/// is sized by the function's register table).
+pub fn vm_enter(vm: &mut Vm, func: u32, ret_dst: Option<Reg>) {
+    vm.enter(func, &[], ret_dst);
 }
 
 /// Execute `Ret`: the root answer when no caller frame takes the value.
@@ -50,14 +51,24 @@ pub fn vm_do_ret(vm: &mut Vm, val: Slot) -> Option<RootRet> {
     vm.do_ret(val)
 }
 
-/// The active rut frame, mutably.
-pub fn vm_top_rut_mut(vm: &mut Vm) -> &mut RutFrame {
-    vm.top_rut_mut()
-}
-
 /// Read the active frame's register `r`.
 pub fn vm_reg(vm: &Vm, r: Reg) -> Slot {
     vm.reg(r)
+}
+
+/// Write the active frame's register `r`.
+pub fn vm_set_reg(vm: &mut Vm, r: Reg, v: Slot) {
+    vm.set_reg(r, v);
+}
+
+/// The one stack's length — the window law's observable.
+pub fn vm_stack_len(vm: &Vm) -> usize {
+    vm.stack.len()
+}
+
+/// The one stack's base address — the relocation law's observable.
+pub fn vm_stack_base(vm: &Vm) -> *const Slot {
+    vm.stack.as_ptr()
 }
 
 /// Call an offered fn with prepared argument slots through the raw lane.

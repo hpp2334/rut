@@ -176,7 +176,8 @@ pub fn tag_of(op: &Op) -> u8 {
 pub enum Flow<O> {
     Next(u32),
     Done(O),
-    /// the frame changed (call/ret): re-read `thread_state` and continue
+    /// the frame changed (call/ret) or the register storage may have moved:
+    /// re-read through `frame_ptrs` and continue
     Redispatch,
 }
 
@@ -213,6 +214,12 @@ pub struct ThreadState<W> {
 /// - `regs` points to the current frame's register file, long enough for
 ///   every register index embedded in `op` (the verifier guarantees
 ///   register indices stay in range).
+/// - `regs` points into the machine's own storage and is valid only across
+///   code that cannot move it. A body that runs anything able to grow that
+///   storage (a host crossing — the host may re-enter the machine) must
+///   answer `Flow::Redispatch` with the pc already advanced: both dispatchers
+///   re-derive the base through `frame_ptrs` on `Redispatch` and carry the
+///   argument pointer unchanged on `Next`.
 /// - `pc` is the index of `op` in the current frame's code.
 ///
 /// The method may read `*op` freely and must not do anything through

@@ -35,7 +35,7 @@ fn vm_with(types: TypeTable, reg_ty: &[TypeId]) -> Vm {
         ..Program::default()
     };
     let mut vm = testing::boot(prog, HostRegistry::new());
-    testing::vm_enter(&mut vm, 0, vec![Slot::null(); reg_ty.len()], None);
+    testing::vm_enter(&mut vm, 0, None);
     vm
 }
 
@@ -80,8 +80,8 @@ fn tuple_ty(types: &mut TypeTable, k: TypeId, v: TypeId) -> TypeId {
 
 /// `map::new` into `dst`, with `cap`/`ty` spelled in r14/r15.
 fn new_map(vm: &mut Vm, ty: TypeId, dst: Reg) {
-    testing::vm_top_rut_mut(vm).regs[14] = Slot::int(0);
-    testing::vm_top_rut_mut(vm).regs[15] = Slot::int(ty.as_bits() as i64);
+    testing::vm_set_reg(vm, 14, Slot::int(0));
+    testing::vm_set_reg(vm, 15, Slot::int(ty.as_bits() as i64));
     testing::nat_table_new(vm, &[14, 15], Some(dst)).unwrap();
 }
 
@@ -284,7 +284,7 @@ fn unit_map_stores_no_values() {
     );
     new_map(&mut vm, m, 0);
     let key = testing::vm_heap(&mut vm).alloc_str("a".into()).unwrap();
-    testing::vm_top_rut_mut(&mut vm).regs[1] = key;
+    testing::vm_set_reg(&mut vm, 1, key);
     testing::nat_table_put(&mut vm, Some(0), &[1], Some(3)).unwrap();
     assert!(testing::vm_reg(&vm, 3).as_bool(), "fresh");
     assert!(testing::nat_table_has(&mut vm, Some(0), &[1], Some(3)).is_ok());
@@ -296,8 +296,8 @@ fn unit_map_stores_no_values() {
         "unit get is null"
     );
     // the pair walk yields a nil value
-    testing::vm_top_rut_mut(&mut vm).regs[13] = Slot::int(tup.as_bits() as i64);
-    testing::vm_top_rut_mut(&mut vm).regs[12] = Slot::null();
+    testing::vm_set_reg(&mut vm, 13, Slot::int(tup.as_bits() as i64));
+    testing::vm_set_reg(&mut vm, 12, Slot::null());
     testing::nat_table_entries(&mut vm, Some(0), &[13], Some(12)).unwrap();
     let arr = testing::vm_reg(&vm, 12);
     let items = cell_of(arr).seq_items_copy().unwrap();
@@ -305,7 +305,7 @@ fn unit_map_stores_no_values() {
     assert!(unsafe { record_field(items[0], 1).r }.is_null());
     assert_eq!(cell_of(record_field(items[0], 0)).as_bytes(), b"a");
     testing::vm_heap(&mut vm).release(key);
-    testing::vm_top_rut_mut(&mut vm).regs[1] = Slot::null();
+    testing::vm_set_reg(&mut vm, 1, Slot::null());
 }
 
 #[test]
@@ -326,13 +326,13 @@ fn gets_are_rc_neutral_and_replace_remove_death_release() {
     let map_base = testing::vm_heap(&mut vm).used_bytes();
 
     let key = testing::vm_heap(&mut vm).alloc_str("k".into()).unwrap();
-    testing::vm_top_rut_mut(&mut vm).regs[1] = key;
+    testing::vm_set_reg(&mut vm, 1, key);
     let payload = testing::vm_heap(&mut vm).alloc_str("v".into()).unwrap();
-    testing::vm_top_rut_mut(&mut vm).regs[4] = payload;
+    testing::vm_set_reg(&mut vm, 4, payload);
     testing::vm_op_make_opt(&mut vm, 2, 4, opt).unwrap();
     // the box aliases the payload: release the payload register's ref
     release_reg(&mut vm, 4);
-    testing::vm_top_rut_mut(&mut vm).regs[4] = Slot::null();
+    testing::vm_set_reg(&mut vm, 4, Slot::null());
     testing::nat_table_put(&mut vm, Some(0), &[1, 2], Some(3)).unwrap();
 
     // 1000 gets: retain + release of the same box — rc neutral
@@ -348,36 +348,36 @@ fn gets_are_rc_neutral_and_replace_remove_death_release() {
 
     // a replace releases the displaced box (the payload string dies)
     let payload2 = testing::vm_heap(&mut vm).alloc_str("w".into()).unwrap();
-    testing::vm_top_rut_mut(&mut vm).regs[4] = payload2;
+    testing::vm_set_reg(&mut vm, 4, payload2);
     testing::vm_op_make_opt(&mut vm, 2, 4, opt).unwrap();
     release_reg(&mut vm, 4);
-    testing::vm_top_rut_mut(&mut vm).regs[4] = Slot::null();
+    testing::vm_set_reg(&mut vm, 4, Slot::null());
     testing::nat_table_put(&mut vm, Some(0), &[1, 2], Some(3)).unwrap();
     // removing releases the second box; the register ref keeps it
     // alive until we drop it
     testing::nat_table_remove(&mut vm, Some(0), &[1], Some(3)).unwrap();
     release_reg(&mut vm, 2);
-    testing::vm_top_rut_mut(&mut vm).regs[2] = Slot::null();
+    testing::vm_set_reg(&mut vm, 2, Slot::null());
     testing::vm_heap(&mut vm).release(key);
-    testing::vm_top_rut_mut(&mut vm).regs[1] = Slot::null();
+    testing::vm_set_reg(&mut vm, 1, Slot::null());
     assert_eq!(testing::vm_heap(&mut vm).used_bytes(), map_base);
 
     // death: a live entry's box is released by the cell's own walk
     let key = testing::vm_heap(&mut vm).alloc_str("d".into()).unwrap();
-    testing::vm_top_rut_mut(&mut vm).regs[1] = key;
+    testing::vm_set_reg(&mut vm, 1, key);
     let payload = testing::vm_heap(&mut vm).alloc_str("x".into()).unwrap();
-    testing::vm_top_rut_mut(&mut vm).regs[4] = payload;
+    testing::vm_set_reg(&mut vm, 4, payload);
     testing::vm_op_make_opt(&mut vm, 2, 4, opt).unwrap();
     release_reg(&mut vm, 4);
-    testing::vm_top_rut_mut(&mut vm).regs[4] = Slot::null();
+    testing::vm_set_reg(&mut vm, 4, Slot::null());
     testing::nat_table_put(&mut vm, Some(0), &[1, 2], Some(3)).unwrap();
     let map = testing::vm_reg(&vm, 0);
-    testing::vm_top_rut_mut(&mut vm).regs[0] = Slot::null();
+    testing::vm_set_reg(&mut vm, 0, Slot::null());
     testing::vm_heap(&mut vm).release(map); // the map dies, releasing the stored box
     release_reg(&mut vm, 2);
-    testing::vm_top_rut_mut(&mut vm).regs[2] = Slot::null();
+    testing::vm_set_reg(&mut vm, 2, Slot::null());
     testing::vm_heap(&mut vm).release(key);
-    testing::vm_top_rut_mut(&mut vm).regs[1] = Slot::null();
+    testing::vm_set_reg(&mut vm, 1, Slot::null());
     assert_eq!(
         testing::vm_heap(&mut vm).used_bytes(),
         base,
@@ -404,22 +404,22 @@ fn pair_snapshot_is_birth_ordered_and_survives_replace() {
     for name in ["b", "a", "c"] {
         let k = testing::vm_heap(&mut vm).alloc_str(name.into()).unwrap();
         keys.push(k);
-        testing::vm_top_rut_mut(&mut vm).regs[1] = k;
+        testing::vm_set_reg(&mut vm, 1, k);
         let p = testing::vm_heap(&mut vm)
             .alloc_str(format!("{name}!"))
             .unwrap();
-        testing::vm_top_rut_mut(&mut vm).regs[4] = p;
+        testing::vm_set_reg(&mut vm, 4, p);
         testing::vm_op_make_opt(&mut vm, 2, 4, opt).unwrap();
         release_reg(&mut vm, 4);
-        testing::vm_top_rut_mut(&mut vm).regs[4] = Slot::null();
+        testing::vm_set_reg(&mut vm, 4, Slot::null());
         testing::nat_table_put(&mut vm, Some(0), &[1, 2], Some(3)).unwrap();
     }
     // the register still holds the last box; let the map own its refs
     release_reg(&mut vm, 2);
-    testing::vm_top_rut_mut(&mut vm).regs[2] = Slot::null();
+    testing::vm_set_reg(&mut vm, 2, Slot::null());
 
-    testing::vm_top_rut_mut(&mut vm).regs[13] = Slot::int(tup.as_bits() as i64);
-    testing::vm_top_rut_mut(&mut vm).regs[12] = Slot::null();
+    testing::vm_set_reg(&mut vm, 13, Slot::int(tup.as_bits() as i64));
+    testing::vm_set_reg(&mut vm, 12, Slot::null());
     testing::nat_table_entries(&mut vm, Some(0), &[13], Some(12)).unwrap();
     let arr = testing::vm_reg(&vm, 12);
     let items = cell_of(arr).seq_items_copy().unwrap();
@@ -432,17 +432,17 @@ fn pair_snapshot_is_birth_ordered_and_survives_replace() {
 
     // replace "a" AFTER the snapshot: the tuple keeps its own value
     // (the stored box was retained into the record)
-    testing::vm_top_rut_mut(&mut vm).regs[1] = keys[1];
+    testing::vm_set_reg(&mut vm, 1, keys[1]);
     let p = testing::vm_heap(&mut vm)
         .alloc_str("CHANGED".into())
         .unwrap();
-    testing::vm_top_rut_mut(&mut vm).regs[4] = p;
+    testing::vm_set_reg(&mut vm, 4, p);
     testing::vm_op_make_opt(&mut vm, 2, 4, opt).unwrap();
     release_reg(&mut vm, 4);
-    testing::vm_top_rut_mut(&mut vm).regs[4] = Slot::null();
+    testing::vm_set_reg(&mut vm, 4, Slot::null());
     testing::nat_table_put(&mut vm, Some(0), &[1, 2], Some(3)).unwrap();
     release_reg(&mut vm, 2);
-    testing::vm_top_rut_mut(&mut vm).regs[2] = Slot::null();
+    testing::vm_set_reg(&mut vm, 2, Slot::null());
     assert_eq!(
         cell_of(record_field(items[1], 1)).as_bytes(),
         b"a!",
@@ -451,14 +451,14 @@ fn pair_snapshot_is_birth_ordered_and_survives_replace() {
 
     // dropping the map must not free the tuple's payload
     let map = testing::vm_reg(&vm, 0);
-    testing::vm_top_rut_mut(&mut vm).regs[0] = Slot::null();
+    testing::vm_set_reg(&mut vm, 0, Slot::null());
     testing::vm_heap(&mut vm).release(map);
     assert_eq!(cell_of(record_field(items[1], 1)).as_bytes(), b"a!");
 
     testing::vm_heap(&mut vm).release(arr);
-    testing::vm_top_rut_mut(&mut vm).regs[12] = Slot::null();
+    testing::vm_set_reg(&mut vm, 12, Slot::null());
     for k in keys {
         testing::vm_heap(&mut vm).release(k);
     }
-    testing::vm_top_rut_mut(&mut vm).regs[1] = Slot::null();
+    testing::vm_set_reg(&mut vm, 1, Slot::null());
 }

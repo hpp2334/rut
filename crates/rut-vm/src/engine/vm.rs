@@ -23,8 +23,9 @@ pub struct Vm {
     /// the host dispatch rows, their bodies, the trap channel
     pub(in crate::engine) hosts: HostLane,
     pub(in crate::engine) const_slots: Vec<Slot>,
-    /// recycled per-frame register files (avoids a Vec alloc per call)
-    pub(in crate::engine) reg_pool: Vec<Vec<Slot>>,
+    /// the ONE call stack: every frame's register window lives here
+    /// (`stack[base + r]` — the one-stack law)
+    pub(crate) stack: Vec<Slot>,
     /// threaded handler table, built once and reused across bails
     pub(in crate::engine) thread_table: rut_vm_threaded::Table<Vm>,
     /// the async driving loop's queues, clock, and wake cell

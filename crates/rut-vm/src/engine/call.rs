@@ -53,12 +53,7 @@ impl Vm {
                 format!("`{offer}` takes {nparams} params, {} given", args.len()),
             ));
         }
-        let nregs = self.prog.funcs[func as usize].regs.len();
-        let mut regs = self.take_regs(nregs);
-        for (i, a) in args.iter().enumerate() {
-            regs[i] = *a;
-        }
-        self.run_root(func, regs)
+        self.run_root(func, args)
     }
 
     /// Call a compiled function id with prepared argument slots — the
@@ -76,12 +71,7 @@ impl Vm {
                 format!("call takes {nparams} params, {} given", args.len()),
             ));
         }
-        let nregs = self.prog.funcs[func as usize].regs.len();
-        let mut regs = self.take_regs(nregs);
-        for (i, s) in args.into_iter().enumerate() {
-            regs[i] = s;
-        }
-        Ok(self.run_root(func, regs)?.slot)
+        Ok(self.run_root(func, &args)?.slot)
     }
 
     /// Drop a root answer the caller does not want. A ref-typed answer's

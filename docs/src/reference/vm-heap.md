@@ -23,8 +23,8 @@ land. The point of the discipline:
 |---|---|
 | every cell — structs, enums, `opaque` boxes, weak boxes ([the Rc heap](rc-heap.md)) | module binaries and maps (read zero-copy, never copied into the heap) |
 | variable-size payload blocks — `[T]` data, string buffers | the shared type table |
-| coroutine frames and register blocks ([async and await](async.md)) | native-module state |
-| the ready ring, the frame pool, the timer wheel | host-side handles, caches, futures, channel buffers at the boundary |
+| coroutine frames (the async record cells) ([async and await](async.md)) | native-module state |
+| the ready ring, the call stack, the timer wheel | host-side handles, caches, futures, channel buffers at the boundary |
 
 Host-side Rust state is the host's memory, charged to the host.
 
@@ -51,8 +51,7 @@ means dropping references so the retry fits, or rebuilding the VM with a
 larger budget ([resource limits](resource-limits.md)).
 
 Every route that materializes a rut value charges before the write:
-cell mint, array growth, string concatenation, frame-pool growth,
-`opaque` store inserts. **The contributor rule**: an allocation path
+cell mint, array growth, string concatenation, `opaque` store inserts. **The contributor rule**: an allocation path
 that materializes a rut value and does not charge first is a bug — the
 budget would not bind, `heap_usage` would lie, and the leak report would
 miss it.

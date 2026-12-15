@@ -30,7 +30,10 @@ equivalent `match` loop.
 Every `Op` variant has a tag and a handler, so hot code never bails. Calls and
 `ret` change frames and return `Flow::Redispatch`; the engine re-reads the new
 frame's code/tags/regs/pc through `Machine::frame_ptrs` (fuel stays in the
-threaded arguments, so redispatch is a handful of loads). `T_SLOW` remains as
+threaded arguments, so redispatch is a handful of loads). Host and native
+crossings answer `Redispatch` too: a crossing can re-enter the machine and
+relocate the register storage, so no body keeps the argument pointer across
+one. `T_SLOW` remains as
 a safety net: a future op with no handler still maps to it and runs through
 `rut-vm`'s match interpreter (`step_one`), with the machine state synced.
 

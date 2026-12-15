@@ -10,8 +10,9 @@ definitions live in `rut-ir/src/ops/op.rs`; the VM that executes them in
 
 ## Registers and functions
 
-Registers are `u16` indices into a per-frame `Vec<Slot>`; a register file
-can never reach `u16::MAX`, which is reserved as the `NOREG` sentinel for
+Registers are `u16` indices into the function's window on the VM's one
+stack (`stack[base + r]`, one window per activation); a register file can
+never reach `u16::MAX`, which is reserved as the `NOREG` sentinel for
 optional single-register operands (a call destination, a native receiver).
 One function:
 

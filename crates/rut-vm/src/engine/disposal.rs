@@ -79,21 +79,19 @@ impl Vm {
     /// retained here and released by the callee's root ret (a trap parks the
     /// frame holding its own refs).
     fn run_dispose(&mut self, fid: u32, obj: Slot, cx: Slot) -> Result<(), Trap> {
-        let nregs = self.prog.funcs[fid as usize].regs.len();
-        let mut regs = self.take_regs(nregs);
-        regs[0] = obj;
-        regs[1] = cx;
-        for (i, &s) in [obj, cx].iter().enumerate() {
-            if self.is_ref(self.param_ty(fid, i)) {
-                self.heap.retain(s);
-            }
-        }
         debug_assert!(
             !self.is_parked(),
             "the disposal drain runs on a quiescent machine"
         );
         let base = self.frames.len();
-        self.enter(fid, regs, None);
+        self.enter(fid, &[], None);
+        self.set_reg(0, obj);
+        self.set_reg(1, cx);
+        for (i, &s) in [obj, cx].iter().enumerate() {
+            if self.is_ref(self.param_ty(fid, i)) {
+                self.heap.retain(s);
+            }
+        }
         match self.run_loop() {
             // the dispose body's root answer is discarded; a ref answer's
             // pending reference is the caller's to release

@@ -116,8 +116,8 @@ impl Vm {
             let f = self.top_rut().func as usize;
             &prog.funcs[f].argv[argv_off as usize..argv_off as usize + argc as usize]
         };
-        // snapshot the args: the register file may swap inside the body
-        // (nested calls). `Slot` is Copy (one machine word).
+        // snapshot the args: the stack may move inside the body (nested
+        // calls). `Slot` is Copy (one machine word).
         const INLINE_ARITY: usize = 8;
         let mut inline = [Slot::null(); INLINE_ARITY];
         let mut spill: Vec<Slot> = Vec::new();
@@ -134,11 +134,14 @@ impl Vm {
         // ONE indirect call — the same unit an op dispatch pays. The
         // adapter converts, invokes the body, and reports traps through
         // the channel.
-        self.frames.push(Frame::Host { func });
+        self.frames.push(Frame::Host {
+            func,
+            sp: self.stack.len() as u32,
+        });
         let out = (slot.code)(self, snapshot, slot.ctx);
         let popped = self.frames.pop();
         debug_assert!(
-            matches!(popped, Some(Frame::Host { func: f }) if f == func),
+            matches!(popped, Some(Frame::Host { func: f, .. }) if f == func),
             "the host crossing's frame is the stack top"
         );
         if args.len() > INLINE_ARITY {
@@ -178,11 +181,14 @@ impl Vm {
         args: &[Slot],
     ) -> Result<(Slot, bool), Trap> {
         let slot = self.hosts.slots[func as usize];
-        self.frames.push(Frame::Host { func });
+        self.frames.push(Frame::Host {
+            func,
+            sp: self.stack.len() as u32,
+        });
         let out = (slot.code)(self, args, slot.ctx);
         let popped = self.frames.pop();
         debug_assert!(
-            matches!(popped, Some(Frame::Host { func: f }) if f == func),
+            matches!(popped, Some(Frame::Host { func: f, .. }) if f == func),
             "the host crossing's frame is the stack top"
         );
         if let Some(t) = self.hosts.trap.take() {
