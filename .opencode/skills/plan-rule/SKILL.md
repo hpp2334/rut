@@ -1,6 +1,6 @@
 ---
 name: Plan Rule
-description: The rules for writing a plan in this repo — apply whenever a plan is being authored or revised (a "plan X" / "design X" / "how should we do X" ask, a design discussion converging on a decision, or any document meant to drive implementation later). A plan is a LAW plus its derived changes, never a patch list — find the mechanism that makes the problem a non-issue, cite ground truth verified this session (file:line), supersede the old law outright with NO backward compat (shims, dual paths, and kept-for-safety code are forbidden; pinned tests update in the same change), and package it as self-contained phases any implementer can execute without this conversation.
+description: The rules for writing a plan in this repo — apply whenever a plan is being authored or revised (a "plan X" / "design X" / "how should we do X" ask, a design discussion converging on a decision, or any document meant to drive implementation later). A plan is a LAW plus its derived changes, never a patch list — find the mechanism that makes the problem a non-issue, cite ground truth verified this session (file:line), supersede the old law outright with NO backward compat (shims, dual paths, and kept-for-safety code are forbidden; pinned tests update in the same change), and package it as self-contained phases any implementer can execute without this conversation. Every plan describes the current situation (core logic, data flow, folded core code fragments), the expected behaviour, and the user journey with concrete user code usage.
 ---
 
 # Plan Rule
@@ -77,6 +77,33 @@ section with the evidence (or per-area citations for small plans).
 - Docs claims count too: cite the book page and line when the plan
   contradicts or relies on documented behavior.
 
+## Describe the system, not just the diff
+
+A plan that only names edits is not self-contained: the implementer cannot
+judge whether an edit honors the law. Every plan therefore carries, before
+the phases:
+
+- **Current situation** — how the system works today: the old law, where its
+  home is, the core logic and the data flow that makes the symptom natural.
+  Fold the load-bearing code fragments directly into the prose (small,
+  verbatim, with `path:line`), not just a citation to go read the file later.
+- **Data flow** — trace the actual path of the datum through each layer from
+  input to observable output (e.g. source text → lexer → parser → solver →
+  wire envelope → UI), naming the functions/types at each hop. The same
+  trace appears for the expected shape when the change reroutes it.
+- **Core logic** — the mechanism (state, invariants, decisions) stated in
+  prose plus the few decisive fragments; explain why the current code
+  produces the behaviour, not merely what line changes.
+- **Expected behaviour** — the end state a user or caller observes, with
+  acceptance criteria a reviewer can check.
+- **User journey and user code usage** — walk the concrete path a user takes
+  (what they type, run, click, or send) and show the actual calling code /
+  input snippet before and after the change, in this repo's real syntax and
+  API spellings. If the change has no user-facing surface, say so and show
+  the caller-facing (internal or embedder) usage instead.
+- **Fold, don't dump** — include only the fragments that carry the logic; a
+  plan is still a contract, not a copy of the source tree.
+
 ## Format
 
 Sections, in order — keep the phase structure greppable, so one phase's text
@@ -85,11 +112,16 @@ can be lifted out and worked from alone:
 1. `# <title>` — the law in one line if possible.
 2. `## Goal` — what and why: the itch, and the unsystematic thing observed
    (name the old law that owns it).
-3. **The law / decision cascade** — bullets, ALL binding on the implementer.
+3. `## Current situation` — today's mechanism: old law, core logic, data
+   flow, folded core code fragments (`path:line`).
+4. `## Expected behaviour` — the observable end state, acceptance criteria,
+   and the concrete user journey plus user code usage (before/after
+   snippets; or the caller-facing usage when there is no user surface).
+5. **The law / decision cascade** — bullets, ALL binding on the implementer.
    Keep the law separate from its derived consequences; consequences are
    checkable, the law is the judge.
-4. `## Ground truth` — the verified evidence (see above).
-5. **Changes / Acts / `## Phases`** — ordered phases; **each phase leaves
+6. `## Ground truth` — the verified evidence (see above).
+7. **Changes / Acts / `## Phases`** — ordered phases; **each phase leaves
    every gate green**. Parallel work is tasks INSIDE a phase
    (`### Task A/B/C`), never phases in parallel:
    - tasks declare **disjoint file scopes**; overlapping scopes mean two
@@ -102,14 +134,14 @@ can be lifted out and worked from alone:
    - 2–4 tasks is the sweet spot; more needs justification in the plan;
    - natural splits: measure vs implement vs document; disjoint modules; a
      gate-building phase (fixtures, falsifiers) before an engine phase.
-6. `## Gates` — the exact commands, per AGENTS.md, and which lanes the
+8. `## Gates` — the exact commands, per AGENTS.md, and which lanes the
    change triggers: the baseline trio (`cargo fmt --all --check`,
    `cargo clippy --workspace --all-targets`, `cargo nextest run`); the wasm
    release lane when lexer/parser/`rut-lsp-wasm`/TextMate move; `mdbook
    build` (en + zh) + pot re-extract + PO folds when prose moves;
    `book_blocks` when book code moves; `pack-std.cjs --check` when std
    surface moves.
-7. `## Out of scope` — explicit non-goals, INCLUDING the human acts (std
+9. `## Out of scope` — explicit non-goals, INCLUDING the human acts (std
    publish, version bumps, deploys) so no implementer drifts into them.
 
 ## Self-containment (the plan travels alone)
@@ -118,6 +150,9 @@ Zero conversation context rides with a phase. Therefore:
 
 - Full paths, real identifiers, spelled-out signatures. No "as discussed",
   no "the approach we agreed on", no unresolved pronouns.
+- The current situation, core logic, data flow, expected behaviour, user
+  journey, and user code usage are written out in the plan itself — not
+  left implicit in the diff or deferred to the repository.
 - Acceptance criteria are checkable statements — test names to add/flip,
   gates to pass, exact message shapes — never vibes ("make it clean").
 - Each phase carries enough of the law to be implemented alone; repeat the
@@ -127,9 +162,11 @@ Zero conversation context rides with a phase. Therefore:
 
 ## Size discipline
 
-- **Small mechanical change** → a one-phase plan: Goal / Changes (numbered
-  per file, verbatim signatures for new code) / Gates / Out of scope. A few
-  thousand words at most; a plan is overhead past its risk.
+- **Small mechanical change** → a one-phase plan: Goal / Current situation
+  (with the decisive fragments and data flow) / Expected behaviour (user
+  journey + usage snippet) / Changes (numbered per file, verbatim signatures
+  for new code) / Gates / Out of scope. A few thousand words at most; a plan
+  is overhead past its risk.
 - **Systemic change** → the full shape: law + ground truth + acts, each act
   leaving the gates green, dependency order stated ("Act 2 required by Act
   1, not polish").
@@ -147,10 +184,14 @@ Run down the list; any NO means fix the plan first:
 4. Would the fresh-restart design contain this shape?
 5. Is anything kept for compatibility with no living consumer? (delete it)
 6. Are all load-bearing facts cited from this session's reading?
-7. Do parallel tasks declare disjoint scopes and name their cross-task facts?
-8. Does each phase leave every gate green, with gates spelled as commands?
-9. Could a stranger implement it correctly from the text alone?
-10. Is out-of-scope explicit, including the human acts?
+7. Does the plan describe the current situation with folded core code
+   fragments, core logic, and the data flow through each layer?
+8. Does it state the expected behaviour, user journey, and concrete user
+   code usage (or caller-facing usage when no user surface exists)?
+9. Do parallel tasks declare disjoint scopes and name their cross-task facts?
+10. Does each phase leave every gate green, with gates spelled as commands?
+11. Could a stranger implement it correctly from the text alone?
+12. Is out-of-scope explicit, including the human acts?
 
 ## Saving
 
