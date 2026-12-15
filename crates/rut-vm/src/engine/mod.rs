@@ -47,7 +47,7 @@ pub(crate) use boot::BootParts;
 pub use call::RootRet;
 pub(crate) use host_abi::{Ctx, HostCode, HostSlot};
 
-// the const-generic op codes and the untyped sentinel
+// the const-generic op codes and the absence sentinel
 use consts::*;
 
 // free helpers live in the submodules; pull them into the engine root so

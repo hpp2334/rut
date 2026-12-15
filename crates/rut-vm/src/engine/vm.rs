@@ -93,7 +93,7 @@ impl Vm {
             .regs
             .get(r as usize)
             .copied()
-            .unwrap_or(TY_ANY)
+            .unwrap_or(TY_ABSENT)
     }
 
     /// A scalar-repr vtable receiver's static type, if it is one.
@@ -103,7 +103,7 @@ impl Vm {
     /// handle's own type reaches the vtable.
     pub(in crate::engine) fn scalar_recv_ty(&self, recv: Reg) -> Option<TypeId> {
         let rty = self.regs_ty(recv);
-        (rty != TY_ANY && !self.is_ref(rty)).then_some(rty)
+        (rty != TY_ABSENT && !self.is_ref(rty)).then_some(rty)
     }
 
     pub(crate) fn param_ty(&self, func: u32, i: usize) -> TypeId {
@@ -111,7 +111,7 @@ impl Vm {
             .params
             .get(i)
             .copied()
-            .unwrap_or(TY_ANY)
+            .unwrap_or(TY_ABSENT)
     }
 
     pub(crate) fn is_ref(&self, ty: TypeId) -> bool {

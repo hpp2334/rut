@@ -25,7 +25,7 @@ use operands::{regs_of, tys_of};
 /// through base 0 into the boot prefix, silently reading an unrelated
 /// row) dies here as a refusal. Scope [`MAX_SCOPE`] is the RESERVED
 /// sentinel scope — never mounted, so the `u32::MAX` sentinels refuse
-/// here too; the two sanctioned sentinel spellings (`TY_ANY` op
+/// here too; the two sanctioned sentinel spellings (`TY_ABSENT` op
 /// operands, `HOST_BOX_TID`) are skipped by their lanes before this
 /// runs.
 fn check_ty(blocks: &[Option<Block>], t: TypeId) -> Result<(), String> {
@@ -116,8 +116,8 @@ pub fn verify(prog: &Program) -> Result<(), String> {
                     )));
                 }
             }
-            // type operands must be in the table — the untyped sentinel
-            // is the one sanctioned spelling (the ops' `TY_ANY`), the
+            // type operands must be in the table — the absence sentinel
+            // is the one sanctioned spelling (the ops' `TY_ABSENT`), the
             // reserved sentinel scope refuses for everything else
             for t in tys_of(op) {
                 if t != HOST_BOX_TID {

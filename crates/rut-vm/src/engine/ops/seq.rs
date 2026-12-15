@@ -223,7 +223,7 @@ impl Vm {
         let elems = self.cur_argv(&prog, argv_off, argc);
         let elem = match self.prog.types.kind(ty) {
             TyKind::Array { elem } => *elem,
-            _ => TY_ANY,
+            _ => TY_ABSENT,
         };
         // Ref-valued elements transfer OWNERSHIP to the array: the block
         // stores bare pointers, while the argv registers' references die
@@ -235,7 +235,7 @@ impl Vm {
         // drops the array's reference at cell death. Opt-prim stores are
         // never ref-typed, and `alloc_array`'s Opt arm still declines the
         // incoming references.
-        if elem != TY_ANY
+        if elem != TY_ABSENT
             && self.image.type_repr[elem.scope_id() as usize][elem.local_id() as usize].is_ref()
         {
             for &e in elems {
