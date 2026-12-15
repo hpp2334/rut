@@ -1,5 +1,5 @@
 //! The quick-fix lane's gate — the `codeActions` envelope through the
-//! public `Lsp` door (the house law: no unit-test tree). An unbound
+//! public `Lsp` door (the house law: no test code under `src/`). An unbound
 //! name under the caret — lone, or the HEAD of a `::` path — offers
 //! the use line that binds it — one
 //! `quickfix` action per exact-label auto-import row, the edit keyed

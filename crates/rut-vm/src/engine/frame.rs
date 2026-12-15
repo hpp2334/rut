@@ -15,18 +15,18 @@ use super::*;
 /// One rut frame position — the machine's own execution state: the
 /// function id, the resume pc, the register file, and the caller's dst.
 #[derive(Default)]
-pub(super) struct RutFrame {
-    pub(super) func: u32,
-    pub(super) pc: u32,
-    pub(super) regs: Vec<Slot>,
-    pub(super) ret_dst: Option<Reg>,
+pub struct RutFrame {
+    pub func: u32,
+    pub pc: u32,
+    pub regs: Vec<Slot>,
+    pub ret_dst: Option<Reg>,
 }
 
 /// One frame on the unified call stack: a rut frame (the machine runs
 /// ops in it) or a host crossing (a dispatch into embedder code, pushed
 /// for the body's duration — rut frames called from the body stack
 /// above it).
-pub(super) enum Frame {
+pub enum Frame {
     Rut(RutFrame),
     Host { func: u32 },
 }
@@ -67,7 +67,7 @@ impl Vm {
 
     /// The active rut frame, mutably.
     #[inline(always)]
-    pub(super) fn top_rut_mut(&mut self) -> &mut RutFrame {
+    pub(crate) fn top_rut_mut(&mut self) -> &mut RutFrame {
         match self.frames.last_mut() {
             Some(Frame::Rut(f)) => f,
             _ => unreachable!("ops execute only over a rut frame"),
@@ -76,7 +76,7 @@ impl Vm {
 
     /// Read the active frame's register `r`.
     #[inline(always)]
-    pub(super) fn reg(&self, r: Reg) -> Slot {
+    pub(crate) fn reg(&self, r: Reg) -> Slot {
         self.top_rut().regs[r as usize]
     }
 
@@ -95,7 +95,7 @@ impl Vm {
 
     /// Enter a rut frame — one push. The caller's frame (if any) stays
     /// on the stack below; `do_ret` restores it.
-    pub(super) fn enter(&mut self, func: u32, regs: Vec<Slot>, ret_dst: Option<Reg>) {
+    pub(crate) fn enter(&mut self, func: u32, regs: Vec<Slot>, ret_dst: Option<Reg>) {
         self.frames.push(Frame::Rut(RutFrame {
             func,
             pc: 0,
@@ -107,7 +107,7 @@ impl Vm {
     /// Execute `Ret`: returns the root answer if no caller frame takes
     /// the value — the stack emptied, or the frame below is a host
     /// crossing (the nested run's host caller receives it).
-    pub(super) fn do_ret(&mut self, val: Slot) -> Option<RootRet> {
+    pub(crate) fn do_ret(&mut self, val: Slot) -> Option<RootRet> {
         let Some(Frame::Rut(f)) = self.frames.pop() else {
             unreachable!("Ret pops a rut frame — a host frame never executes ops");
         };

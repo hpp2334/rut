@@ -17,7 +17,7 @@ pub struct Vm {
     /// the precomputed executable image (ring 1)
     pub(in crate::engine) image: Image,
     /// the frame machine: the ONE call stack, the active frame at `last()`
-    pub(in crate::engine) frames: Vec<Frame>,
+    pub(crate) frames: Vec<Frame>,
     /// the per-op fuel countdown + the ops-spent counter
     pub(in crate::engine) budget: Budget,
     /// the host dispatch rows, their bodies, the trap channel

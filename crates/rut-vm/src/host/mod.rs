@@ -23,6 +23,3 @@ mod value;
 
 pub use opaque::Opaque;
 pub use value::Value;
-
-#[cfg(test)]
-mod tests;

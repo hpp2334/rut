@@ -1,19 +1,205 @@
-//! Shared test fixtures and the test-only row door: every test machine
-//! boots through the builder — the one load door — so a fixture cannot
-//! skip the verifier.
+//! The test facade — the ONE sanctioned test-adjacent src file: fixtures,
+//! re-exports over the crate's `pub(crate)` doors, and free wrappers for
+//! the integration suites in `tests/`. Compiled only under the
+//! `test-internal` feature (the self dev-dependency enables it for this
+//! crate's own test targets), so a normal build never compiles the module
+//! and no public path to a wrapped door exists. No `#[test]` fns live
+//! here — every pin lives in `tests/`.
 
 use std::rc::Rc;
+use std::time::Duration;
 
+use rut_ir::ops::Reg;
 use rut_ir::program::Program;
+use rut_ir::types::TypeId;
 
-use crate::heap::{Slot, Trap, TrapKind};
-use crate::host::convert::{slot_to_value, value_in};
+use crate::heap::{Heap, KeyKind, KeyRef, KeyVal, MapTable, Slot, Trap, TrapKind};
 use crate::interp::{HostRegistry, Vm};
 use crate::Value;
 
+// ---- door kind (a): flip + re-export ----
+
+pub use crate::engine::frame::{Frame, RutFrame};
+pub use crate::engine::RootRet;
+pub use crate::heap::cell::{cell, cell_of};
+pub use crate::host::builtin::{weak_new_row, weak_upgrade_row};
+pub use crate::host::convert::{slot_to_value, value_in};
+pub use crate::host::handler::HostParam;
+pub use crate::image::verify::verify;
+pub use crate::image::{Image, ImageError};
+
+// ---- door kind (b): facade wrappers ----
+
+/// The machine's heap, borrowed mutably.
+pub fn vm_heap(vm: &mut Vm) -> &mut Heap {
+    &mut vm.heap
+}
+
+/// The machine's frame stack.
+pub fn vm_frames(vm: &Vm) -> &[Frame] {
+    &vm.frames
+}
+
+/// Enter a rut frame on the stack.
+pub fn vm_enter(vm: &mut Vm, func: u32, regs: Vec<Slot>, ret_dst: Option<Reg>) {
+    vm.enter(func, regs, ret_dst);
+}
+
+/// Execute `Ret`: the root answer when no caller frame takes the value.
+pub fn vm_do_ret(vm: &mut Vm, val: Slot) -> Option<RootRet> {
+    vm.do_ret(val)
+}
+
+/// The active rut frame, mutably.
+pub fn vm_top_rut_mut(vm: &mut Vm) -> &mut RutFrame {
+    vm.top_rut_mut()
+}
+
+/// Read the active frame's register `r`.
+pub fn vm_reg(vm: &Vm, r: Reg) -> Slot {
+    vm.reg(r)
+}
+
+/// Call an offered fn with prepared argument slots through the raw lane.
+pub fn vm_call_slot(vm: &mut Vm, name: &str, args: &[Slot]) -> Result<RootRet, Trap> {
+    vm.call_slot(name, args)
+}
+
+/// `MakeOpt` — box `v` into a fresh one-slot cell.
+pub fn vm_op_make_opt(vm: &mut Vm, dst: Reg, src: Reg, ty: TypeId) -> Result<(), Trap> {
+    vm.op_make_opt(dst, src, ty)
+}
+
+/// `map<K, V>::new()` / `with_capacity(cap)` — argv `[cap, ty]`.
+pub fn nat_table_new(vm: &mut Vm, args: &[Reg], dst: Option<Reg>) -> Result<(), Trap> {
+    vm.nat_table_new(args, dst)
+}
+
+/// `put(k)` / `put(k, v)`.
+pub fn nat_table_put(
+    vm: &mut Vm,
+    recv: Option<Reg>,
+    args: &[Reg],
+    dst: Option<Reg>,
+) -> Result<(), Trap> {
+    vm.nat_table_put(recv, args, dst)
+}
+
+/// `get(k)`.
+pub fn nat_table_get(
+    vm: &mut Vm,
+    recv: Option<Reg>,
+    args: &[Reg],
+    dst: Option<Reg>,
+) -> Result<(), Trap> {
+    vm.nat_table_get(recv, args, dst)
+}
+
+/// `has(k)`.
+pub fn nat_table_has(
+    vm: &mut Vm,
+    recv: Option<Reg>,
+    args: &[Reg],
+    dst: Option<Reg>,
+) -> Result<(), Trap> {
+    vm.nat_table_has(recv, args, dst)
+}
+
+/// `remove(k)`.
+pub fn nat_table_remove(
+    vm: &mut Vm,
+    recv: Option<Reg>,
+    args: &[Reg],
+    dst: Option<Reg>,
+) -> Result<(), Trap> {
+    vm.nat_table_remove(recv, args, dst)
+}
+
+/// `TableEntries` — the pair snapshot.
+pub fn nat_table_entries(
+    vm: &mut Vm,
+    recv: Option<Reg>,
+    args: &[Reg],
+    dst: Option<Reg>,
+) -> Result<(), Trap> {
+    vm.nat_table_entries(recv, args, dst)
+}
+
+/// The borrowed probe for a key register.
+pub fn key_ref(key_ty: TypeId, slot: Slot) -> Result<KeyRef<'static>, Trap> {
+    crate::engine::native::map::key_ref(key_ty, slot)
+}
+
+/// `MapTable::new`.
+pub fn map_new(kind: KeyKind, cap: i32) -> MapTable {
+    MapTable::new(kind, cap)
+}
+
+/// `MapTable::put`.
+pub fn map_put(
+    table: &mut MapTable,
+    heap: &Heap,
+    key: KeyRef<'_>,
+    val: Option<Slot>,
+) -> Result<bool, Trap> {
+    table.put(heap, key, val)
+}
+
+/// `MapTable::get`.
+pub fn map_get(table: &MapTable, key: KeyRef<'_>) -> Result<Option<Slot>, Trap> {
+    table.get(key)
+}
+
+/// `MapTable::has`.
+pub fn map_has(table: &MapTable, key: KeyRef<'_>) -> Result<bool, Trap> {
+    table.has(key)
+}
+
+/// `MapTable::remove`.
+pub fn map_remove(table: &mut MapTable, heap: &Heap, key: KeyRef<'_>) -> Result<bool, Trap> {
+    table.remove(heap, key)
+}
+
+/// `MapTable::len`.
+pub fn map_len(table: &MapTable) -> i32 {
+    table.len()
+}
+
+/// `MapTable::iter_snapshot`.
+pub fn map_iter_snapshot(table: &MapTable) -> Vec<(KeyVal, Option<Slot>)> {
+    table.iter_snapshot()
+}
+
+/// `KeyRef::eq_val`.
+pub fn key_ref_eq_val(key: &KeyRef<'_>, stored: &KeyVal) -> bool {
+    key.eq_val(stored)
+}
+
+/// `KeyKind::of_ty`.
+pub fn key_kind_of_ty(ty: TypeId) -> Result<KeyKind, Trap> {
+    KeyKind::of_ty(ty)
+}
+
+/// Direct dispatch of a host row on prepared argument slots.
+pub fn vm_call_host_entry(vm: &mut Vm, func: u32, args: &[Slot]) -> Result<(Slot, bool), Trap> {
+    vm.call_host_entry(func, args)
+}
+
+/// Park until a host future settles (or `d` fires).
+pub fn vm_wait_hosts(vm: &mut Vm, d: Option<Duration>) -> bool {
+    vm.wait_hosts(d)
+}
+
+/// Live opaque-store entries — THE one leak-probe spelling.
+pub fn opaque_live_of(vm: &Vm) -> usize {
+    vm.heap.opaque_live()
+}
+
+// ---- fixtures ----
+
 /// A bare machine: the boot type table, no funcs, no consts, no host
 /// rows.
-pub(crate) fn bare_vm() -> Vm {
+pub fn bare_vm() -> Vm {
     let prog = Program {
         types: rut_ir::types::TypeTable::boot(),
         ..Program::default()
@@ -22,7 +208,7 @@ pub(crate) fn bare_vm() -> Vm {
 }
 
 /// Boot `prog` with `hosts` through [`Vm::builder`].
-pub(crate) fn boot(prog: Program, hosts: HostRegistry) -> Vm {
+pub fn boot(prog: Program, hosts: HostRegistry) -> Vm {
     Vm::builder()
         .program(Rc::new(prog))
         .hosts(hosts)
@@ -37,7 +223,7 @@ pub(crate) fn boot(prog: Program, hosts: HostRegistry) -> Vm {
 /// convert through the row's declared params (`value_in`), the body
 /// runs on the VM thread, and the answer decodes positionally
 /// (`slot_to_value`). A test/tooling read, like `first_ready`.
-pub(crate) fn call_row(vm: &mut Vm, row: &str, args: &[Value]) -> Result<Value, Trap> {
+pub fn call_row(vm: &mut Vm, row: &str, args: &[Value]) -> Result<Value, Trap> {
     let func = vm
         .prog
         .funcs

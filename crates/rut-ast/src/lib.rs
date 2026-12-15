@@ -45,6 +45,14 @@ pub mod lexer;
 mod names;
 pub mod parser;
 
+// the test facade — the ONE sanctioned test-adjacent src file: wrappers
+// over the crate's pub(crate) doors for the integration suites in
+// `tests/`. The self dev-dependency enables the feature for this
+// crate's own test targets only, so a normal build never compiles the
+// module and no public path to a wrapped door exists.
+#[cfg(feature = "test-internal")]
+pub mod testing;
+
 pub use ast::*;
 pub use bindings::{expr_children, resolve as resolve_binding, BindKind, Binding};
 pub use document::Doc;

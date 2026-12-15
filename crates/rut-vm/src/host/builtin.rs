@@ -57,7 +57,7 @@ fn trace_render_row(vm: &mut Vm, t: Opaque<TraceBox>) -> Result<String, Trap> {
 /// erasure box the intrinsic lowering minted over the argument; a primitive referent
 /// traps ("weak needs a reference type" — `Weak<i32>` compiles and dies
 /// here, the no-bound contract), a nil referent traps ("weak on nil").
-pub(crate) fn weak_new_row(vm: &mut Vm, v: OpaqueRef) -> Result<OpaqueRef, Trap> {
+pub fn weak_new_row(vm: &mut Vm, v: OpaqueRef) -> Result<OpaqueRef, Trap> {
     let (referent, val_ty) = vm.opaque_rut_value(Slot { r: v.ptr() }).ok_or_else(|| {
         Trap::new(
             TrapKind::Invalid,
@@ -77,7 +77,7 @@ pub(crate) fn weak_new_row(vm: &mut Vm, v: OpaqueRef) -> Result<OpaqueRef, Trap>
 /// `weak_upgrade(w)` — the live referent sealed in a fresh `?opaque`
 /// box, or the flat nil once the referent died (a true nil, never a box
 /// containing nil). Repeat upgrades are stable.
-pub(crate) fn weak_upgrade_row(vm: &mut Vm, w: OpaqueRef) -> Result<Option<OpaqueRef>, Trap> {
+pub fn weak_upgrade_row(vm: &mut Vm, w: OpaqueRef) -> Result<Option<OpaqueRef>, Trap> {
     let boxed = Slot { r: w.ptr() };
     let (referent, val_ty) = {
         let payload = vm.heap.weak_payload(boxed).ok_or_else(|| {

@@ -8,7 +8,7 @@
 //! The world is an in-memory file map (the walk's whole input): a
 //! root is its `rut.jsonc` + `src/mod.rut`, so which manifest got
 //! read names which walk ran. The machinery laws (the neutral queue,
-//! the cancel door) live in `event_loop`'s own unit gate; this file
+//! the cancel door) live in `tests/event_loop_machinery.rs`; this file
 //! drives the LANE — `Cmd::ReloadDeps`'s composition of those doors.
 
 use std::cell::RefCell;

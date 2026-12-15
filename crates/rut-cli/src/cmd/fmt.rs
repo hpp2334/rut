@@ -1,7 +1,7 @@
 //! the `fmt` face: the clap args and the exact summary rendering — the
 //! operation lives in `logic::fmt`.
 
-use crate::logic;
+use rut_cli::logic;
 
 /// the `fmt` arg surface.
 #[derive(clap::Args)]

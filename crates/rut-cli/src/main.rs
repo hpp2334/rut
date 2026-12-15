@@ -1,13 +1,9 @@
 //! the `rut` binary — run / new / install / pack / fmt / dump.
 
 mod cmd;
-mod logic;
-
-#[cfg(test)]
-#[path = "../tests/support/mod.rs"]
-mod test_support;
 
 use clap::Parser;
+use rut_cli::logic;
 
 /// the rut toolchain's temporary-run lane: run, scaffold, install,
 /// format, pack, inspect.

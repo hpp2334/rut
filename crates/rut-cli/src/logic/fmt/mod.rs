@@ -12,7 +12,7 @@ use crate::logic::Failure;
 /// Why a format run refused: a read/write/no-file refusal is usage; a
 /// style/readback/parse refusal is runtime.
 #[derive(Debug, thiserror::Error)]
-pub(crate) enum FmtError {
+pub enum FmtError {
     #[error("fmt: no .rut files under {path}")]
     NoFiles { path: String },
     #[error("fmt: cannot read {path}: {source}")]
@@ -49,21 +49,21 @@ impl From<FmtError> for Failure {
 }
 
 /// One format request: the file or directory tree and the check switch.
-pub(crate) struct Request<'a> {
-    pub(crate) path: &'a str,
-    pub(crate) check: bool,
+pub struct Request<'a> {
+    pub path: &'a str,
+    pub check: bool,
 }
 
 /// What one format run saw: every file visited and the ones that were
 /// (or, under `--check`, would be) changed.
-pub(crate) struct Report {
-    pub(crate) files: usize,
-    pub(crate) changed: Vec<String>,
+pub struct Report {
+    pub files: usize,
+    pub changed: Vec<String>,
 }
 
 /// `rut fmt <file.rut | dir> [--check]` — walk the tree, format each
 /// file, rewrite in place (or only report, under `--check`).
-pub(crate) fn execute(req: &Request<'_>) -> Result<Report, FmtError> {
+pub fn execute(req: &Request<'_>) -> Result<Report, FmtError> {
     let path = req.path;
     let check = req.check;
     let p = Path::new(path);
@@ -161,7 +161,7 @@ pub(crate) fn execute(req: &Request<'_>) -> Result<Report, FmtError> {
 /// anything lands on disk. `Err` is the refusal line's tail; the
 /// caller labels it `fmt: <file>: ` and exits non-zero, so the file
 /// stays untouched.
-fn readback(out: &str) -> Result<(), &'static str> {
+pub fn readback(out: &str) -> Result<(), &'static str> {
     let doc = rut_ast::parser::parse_with_recover(out.to_string());
     if doc.ast().is_clean() {
         Ok(())
@@ -184,24 +184,5 @@ fn style_for(f: &Path) -> Result<rut_fmt::Style, String> {
         if !dir.pop() {
             return Ok(rut_fmt::Style::default());
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::readback;
-
-    /// law 5 at the door: a printer output that does not parse clean
-    /// is refused — the caller exits non-zero before any write, so the
-    /// file stays untouched. The bad shape is the plan's own founding
-    /// bug: the bare struct-literal field access the paren lane must
-    /// never emit again.
-    #[test]
-    fn the_write_door_refuses_what_does_not_read_back() {
-        assert_eq!(
-            readback("fn f() {\n    let x = P { a: 1 }.a;\n}\n"),
-            Err("the formatted text does not parse clean")
-        );
-        assert_eq!(readback("fn f() {}\n"), Ok(()));
     }
 }

@@ -1,7 +1,7 @@
 //! the `dump` face: the clap args and the readback print — the
 //! operation lives in `logic::dump`.
 
-use crate::logic;
+use rut_cli::logic;
 
 /// the `dump` arg surface.
 #[derive(clap::Args)]

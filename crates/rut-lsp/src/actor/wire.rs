@@ -1,6 +1,6 @@
 //! The ABI's wire types: ONE place that spells every envelope's field
 //! names. The JS face (`js/index.d.ts`) declares the mirror of this
-//! file; the crate's `#[cfg(test)]` gates and the extension's
+//! file; the crate's `tests/` gates and the extension's
 //! `test/e2e-wasm.js` wire-shape block assert that the bytes on the
 //! wire still carry exactly these keys.
 //!

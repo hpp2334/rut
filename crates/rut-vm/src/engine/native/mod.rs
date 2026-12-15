@@ -8,7 +8,7 @@ use super::*;
 mod array;
 mod bytes;
 mod float;
-mod map;
+pub(crate) mod map;
 mod str;
 
 impl Vm {

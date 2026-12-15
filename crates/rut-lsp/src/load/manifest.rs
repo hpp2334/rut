@@ -19,7 +19,7 @@
 //! dirs and the walk mounts directories — so the editor never parses
 //! bytes; the source-zip codec is rut-driver's own gated lane. The
 //! test-only unpack surface that used to live here was removed with
-//! the unit-test tree that pinned it.)
+//! the test suite that pinned it.)
 
 use rut_driver::bundle::manifest::parse_manifest;
 use rut_driver::bundle::Manifest;

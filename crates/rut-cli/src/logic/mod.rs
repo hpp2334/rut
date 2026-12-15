@@ -5,17 +5,17 @@
 //! must be reported while work is running travels as [`Event`]s through
 //! the caller's [`Sink`]. `deps` answers `Result`/`String`.
 
-pub(crate) mod deps;
-pub(crate) mod dump;
-pub(crate) mod fmt;
-pub(crate) mod install;
-pub(crate) mod new;
-pub(crate) mod pack;
-pub(crate) mod run;
+pub mod deps;
+pub mod dump;
+pub mod fmt;
+pub mod install;
+pub mod new;
+pub mod pack;
+pub mod run;
 
 /// Why an operation stopped. The face maps Usage → 2, Runtime → 1.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum FailureKind {
+pub enum FailureKind {
     Usage,
     Runtime,
 }
@@ -26,9 +26,9 @@ pub(crate) enum FailureKind {
 /// convert here; this struct is the face's one exit boundary.
 #[derive(Debug, thiserror::Error)]
 #[error("{text}")]
-pub(crate) struct Failure {
-    pub(crate) kind: FailureKind,
-    pub(crate) text: String,
+pub struct Failure {
+    pub kind: FailureKind,
+    pub text: String,
 }
 
 impl Failure {
@@ -56,7 +56,7 @@ fn with_newline(mut text: String) -> String {
 }
 
 /// Output that must stream while work is still running.
-pub(crate) enum Event {
+pub enum Event {
     /// one url dep answered from the depot: spec + artifact bytes
     DepHit { spec: String, bytes: usize },
     /// one url dep about to hit the wire
@@ -98,6 +98,6 @@ pub(crate) enum Event {
 }
 
 /// Where an operation's running output goes — the command supplies it.
-pub(crate) trait Sink {
+pub trait Sink {
     fn event(&mut self, event: Event);
 }

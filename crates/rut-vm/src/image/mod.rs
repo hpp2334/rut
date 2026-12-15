@@ -11,21 +11,21 @@ use rut_ir::id::ScopeId;
 use rut_ir::program::Program;
 use rut_ir::types::{Repr, RutType, TyKind, TypeId, HOST_BOX_TID};
 
-mod verify;
+pub(crate) mod verify;
 
 pub(crate) use verify::spelling_same;
 
 /// Why an [`Image`] was refused: the load gate rejected the program
 /// (a structural defect — `Verify`).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum ImageError {
+pub enum ImageError {
     Verify(String),
 }
 
 /// The precomputed executable image: type representations, the per-function
 /// and per-type reference scans, the threaded dispatch tags, and the async
 /// lane's yield-slot table.
-pub(crate) struct Image {
+pub struct Image {
     /// `type_repr[scope][local]` — the baked representation of the type
     /// `TypeId::pack(scope, local)` names (the id law: the machine nests
     /// by scope). A scope the program never mounted carries an empty
@@ -49,7 +49,7 @@ pub(crate) struct Image {
 impl Image {
     /// The load door: verify, then precompute. A refusal is the gate's
     /// verdict (`ImageError::Verify`).
-    pub(crate) fn build(prog: &Program) -> Result<Image, ImageError> {
+    pub fn build(prog: &Program) -> Result<Image, ImageError> {
         verify::verify(prog).map_err(ImageError::Verify)?;
         // the table is scope blocks (the id law) — the machine's
         // per-scope tables iterate the very blocks, holes empty (the

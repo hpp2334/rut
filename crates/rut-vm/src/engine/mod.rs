@@ -25,9 +25,9 @@ mod call;
 mod consts;
 pub(crate) mod disposal;
 mod drive;
-mod frame;
+pub(crate) mod frame;
 pub(crate) mod host_abi;
-mod native;
+pub(crate) mod native;
 mod ops;
 mod records;
 mod run;
@@ -39,15 +39,12 @@ pub(crate) mod util;
 mod vm;
 mod wake;
 
-#[cfg(test)]
-mod tests;
-
 pub use drive::{Drive, Idle, Wait};
 pub use vm::Vm;
 pub use wake::{HostWakes, HostWakesHandle};
 
 pub(crate) use boot::BootParts;
-pub(crate) use call::RootRet;
+pub use call::RootRet;
 pub(crate) use host_abi::{Ctx, HostCode, HostSlot};
 
 // the const-generic op codes and the untyped sentinel

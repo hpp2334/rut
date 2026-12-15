@@ -15,7 +15,7 @@ use crate::logic::Failure;
 
 /// Why a pack refused.
 #[derive(Debug, thiserror::Error)]
-pub(crate) enum PackError {
+pub enum PackError {
     /// the install-first gate's preformatted block
     #[error("{0}")]
     Gate(String),
@@ -44,22 +44,22 @@ impl From<PackError> for Failure {
 
 /// One pack request: the package directory and the optional output
 /// path.
-pub(crate) struct Request<'a> {
-    pub(crate) dir: &'a str,
-    pub(crate) out: Option<&'a str>,
+pub struct Request<'a> {
+    pub dir: &'a str,
+    pub out: Option<&'a str>,
 }
 
 /// What one pack wrote: the directory as spelled, the artifact path and
 /// size.
-pub(crate) struct Report {
-    pub(crate) dir: String,
-    pub(crate) out: PathBuf,
-    pub(crate) bytes: usize,
+pub struct Report {
+    pub dir: String,
+    pub out: PathBuf,
+    pub bytes: usize,
 }
 
 /// `rut pack <dir> [-o out]` — the install-first gate, then the packer
 /// over the two seams, then one source zip on disk.
-pub(crate) fn execute(req: &Request<'_>) -> Result<Report, PackError> {
+pub fn execute(req: &Request<'_>) -> Result<Report, PackError> {
     let dir = req.dir;
     let p = Path::new(dir);
     let closure = deps::walk::UrlDepClosure::of(p);

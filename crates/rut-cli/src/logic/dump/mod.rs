@@ -10,7 +10,7 @@ use crate::logic::Failure;
 /// Why a dump refused: a read refusal is usage; every diagnostic render
 /// is runtime.
 #[derive(Debug, thiserror::Error)]
-pub(crate) enum DumpError {
+pub enum DumpError {
     #[error("cannot read {path}: {source}")]
     Read {
         path: String,
@@ -39,19 +39,19 @@ impl From<DumpError> for Failure {
 const MODULE: &str = "main";
 
 /// One dump request: the `.rut` file.
-pub(crate) struct Request<'a> {
-    pub(crate) path: &'a str,
+pub struct Request<'a> {
+    pub path: &'a str,
 }
 
 /// What one dump read back: the AST render, then the IR render.
-pub(crate) struct Report {
-    pub(crate) text: String,
+pub struct Report {
+    pub text: String,
 }
 
 /// `rut dump <file.rut>` — load, parse, compile, and render the two
 /// readbacks; a read refusal is usage, a parse/compile/graph diagnostic
 /// is runtime.
-pub(crate) fn execute(req: &Request<'_>) -> Result<Report, DumpError> {
+pub fn execute(req: &Request<'_>) -> Result<Report, DumpError> {
     let path = req.path;
     let src = load(path)?;
     // the recovering entry: always a tree; the AST render slices the

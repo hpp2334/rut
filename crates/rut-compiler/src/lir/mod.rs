@@ -17,7 +17,11 @@ mod call;
 mod compile;
 mod expr;
 mod generic;
-mod intrinsic;
+// crate-internal (never public — `lir::intrinsic::api` is sealed): the
+// wide marker exists so the test facade can re-export the intrinsic
+// table's vocabulary (door kind (a) — the facade `pub use` is the only
+// public path)
+pub(crate) mod intrinsic;
 mod lit;
 mod ops;
 mod peephole;

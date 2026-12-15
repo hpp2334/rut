@@ -1,8 +1,8 @@
 //! The ONE closure walk — a project's url-dep rows, manifest order,
 //! first-sight url dedupe.
 //!
-//! One traversal serves every lane: run/pack take a [`UrlDepClosure`]
-//! snapshot through [`UrlDepClosure::of`], install drives its per-row resolver
+//! One traversal serves every lane: run/pack take a `UrlDepClosure`
+//! snapshot through `UrlDepClosure::of`, install drives its per-row resolver
 //! as a [`UrlRows`] visitor through [`walk`]. The walk owns
 //! canonicalization, the visited/cycle guards, path-dep recursion,
 //! manifest order (`[deps]` then `[dev-deps]`), and the url dedupe —
@@ -34,7 +34,7 @@ pub(crate) struct UrlDepClosure {
 
 /// The visitor [`walk`] drives: one call per url row, on its FIRST
 /// sight. The visitor's own policy — collect, resolve, refuse.
-pub(crate) trait UrlRows {
+pub trait UrlRows {
     fn url_row(&mut self, spec: &str, url: &str) -> Result<(), String>;
 }
 
@@ -74,7 +74,7 @@ impl UrlDepClosure {
 /// on the current chain is the loud cycle refusal, a directory already
 /// visited (a diamond) is skipped — it visits once. `url_row` is
 /// called on the first sight of each url.
-pub(crate) fn walk(root: &Path, rows: &mut impl UrlRows) -> Result<(), String> {
+pub fn walk(root: &Path, rows: &mut impl UrlRows) -> Result<(), String> {
     Walker::default().visit(root, rows)
 }
 
@@ -152,94 +152,4 @@ pub(crate) fn read_manifest(dir: &Path) -> Result<rut_driver::bundle::Manifest, 
         )
     })?;
     rut_driver::bundle::parse_manifest(&text).map_err(|e| e.to_string())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::test_support::{scratch, write};
-
-    /// A collecting visitor — the walk's observable output.
-    struct Specs(Vec<(String, String)>);
-
-    impl UrlRows for Specs {
-        fn url_row(&mut self, spec: &str, url: &str) -> Result<(), String> {
-            self.0.push((spec.to_string(), url.to_string()));
-            Ok(())
-        }
-    }
-
-    fn specs(root: &Path) -> Result<Vec<(String, String)>, String> {
-        let mut specs = Specs(Vec::new());
-        walk(root, &mut specs).map(|()| specs.0)
-    }
-
-    /// A cyclic path-dep graph is ONE loud refusal naming the directory
-    /// being rescanned — the install lane included (it no longer stops
-    /// silently at the visited set).
-    #[test]
-    fn a_cyclic_path_graph_refuses_loudly() {
-        let root = scratch("walk-cycle");
-        let app = root.join("app");
-        let b = root.join("b");
-        write(
-            &app,
-            "rut.jsonc",
-            r#"{"name": "app", "deps": {"b": {"path": "../b"}}}"#,
-        );
-        write(
-            &b,
-            "rut.jsonc",
-            r#"{"name": "b", "deps": {"app": {"path": "../app"}}}"#,
-        );
-
-        let err = specs(&app).expect_err("a cycle refuses");
-        assert!(err.starts_with("cyclic use: `"), "{err}");
-        assert!(
-            err.contains("is already being scanned for url deps"),
-            "{err}"
-        );
-    }
-
-    /// A diamond (two path rows reaching ONE shared dep) visits the
-    /// shared directory once: one row, first-sight order, no cycle
-    /// false-positive.
-    #[test]
-    fn a_diamond_visits_the_shared_dep_once() {
-        let root = scratch("walk-diamond");
-        let app = root.join("app");
-        let b = root.join("b");
-        let c = root.join("c");
-        let shared = root.join("shared");
-        write(
-            &app,
-            "rut.jsonc",
-            r#"{"name": "app", "deps": {"b": {"path": "../b"}, "c": {"path": "../c"}, "z": {"url": "https://x/z.zip"}}}"#,
-        );
-        write(
-            &b,
-            "rut.jsonc",
-            r#"{"name": "b", "deps": {"shared": {"path": "../shared"}}}"#,
-        );
-        write(
-            &c,
-            "rut.jsonc",
-            r#"{"name": "c", "deps": {"shared": {"path": "../shared"}}}"#,
-        );
-        write(
-            &shared,
-            "rut.jsonc",
-            r#"{"name": "shared", "deps": {"util": {"url": "https://x/util.zip"}}}"#,
-        );
-
-        let rows = specs(&app).expect("a diamond resolves");
-        assert_eq!(
-            rows,
-            vec![
-                ("util".to_string(), "https://x/util.zip".to_string()),
-                ("z".to_string(), "https://x/z.zip".to_string()),
-            ],
-            "the shared dep answers once, in first-sight (manifest) order"
-        );
-    }
 }

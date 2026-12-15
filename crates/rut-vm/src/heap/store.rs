@@ -194,7 +194,7 @@ impl Store {
     }
 
     /// Live entries — the test-only leak probe (`Heap::opaque_live`).
-    #[cfg(test)]
+    #[cfg(feature = "test-internal")]
     pub(crate) fn live(&self) -> usize {
         self.live.get()
     }

@@ -19,9 +19,6 @@ pub(crate) use operands::spelling_same;
 
 use operands::{regs_of, tys_of};
 
-#[cfg(test)]
-mod tests;
-
 /// The id law's bounds check: `t` names a mounted row — its scope's
 /// block is carried and the local sits inside it. Per-block bounds,
 /// never a flat table length: the 0-base trap class (an id densified
@@ -49,7 +46,7 @@ fn check_ty(blocks: &[Option<Block>], t: TypeId) -> Result<(), String> {
     }
 }
 
-pub(crate) fn verify(prog: &Program) -> Result<(), String> {
+pub fn verify(prog: &Program) -> Result<(), String> {
     let blocks = &prog.types.blocks;
     // the declared-conformance pairs: both halves name real rows — the
     // type half per-block (the id law), the interface half by count

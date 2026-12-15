@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use crate::logic;
+use rut_cli::logic;
 
 /// the `pack` arg surface.
 #[derive(clap::Args)]

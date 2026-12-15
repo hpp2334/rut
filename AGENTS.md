@@ -19,6 +19,27 @@ consequences:
   `#[allow(...)]` with a one-line reason is the house style (grep for
   existing examples before inventing wording).
 
+## Test-home law: tests live in `tests/`, never `src/`
+
+Test code lives in `crates/rut-*/tests/*.rs` — each top-level file is its
+own cargo integration crate. Multi-file suites are `tests/<suite>.rs` +
+`tests/<suite>/<child>.rs`; shared fixtures live in `tests/common/`. No
+test code under `src/`, in any rut-* crate: `src/` carries no `#[test]`
+and no `#[cfg(test)]` (comments stripped), and no path under `src/` is a
+`tests/` directory or a `tests.rs` file — the gate
+(`crates/rut-testkit/tests/test_home_gate.rs`) walks every crate's
+`src/` and fails loudly naming file + token on drift. A suite asserts
+through the crate's existing public doors wherever they express the
+pin; internals-bound suites reach internals through the crate's one
+`testing` facade (`src/testing.rs`, declared
+`#[cfg(feature = "test-internal")] pub mod testing;`), enabled only by
+the crate's own self dev-dependency (`<crate-name> = { path = ".",
+features = ["test-internal"] }`), so embedder builds never compile it.
+The facade carries no `#[test]` fns; its doors are re-exports, wrappers,
+in-module `#[cfg(feature = "test-internal")] pub fn` doors, or test-local
+literals — `pub(crate)` fields never flip to `pub` on a root-reachable
+type, and `src/testing.rs` stays the ONE sanctioned test-adjacent file.
+
 ## Planning: read the plan-rule skill before writing any plan
 
 Any "plan X" / "design X" / design-convergence work — any document meant
@@ -175,7 +196,7 @@ pipeline lives in the `Doc`.
   items), so the queries spell `crate::doc::…` and no consumer
   reaches past the ABI; `rut-ast` stays as shared tree vocabulary,
   `rut-driver`/`rut-ir` are other lanes. The grammar tests drive the
-  parser via rut-ast's own unit-test tree (the sanctioned seam, like
+  parser via rut-ast's own test suite (the sanctioned seam, like
   the futures LocalPool); the fail-fast `parse` door exists for "a
   diag means stop" callers — today only rut-ast's own tests — while
   fmt/doc/driver ride the recovering entry. The LSP side pins the
@@ -279,15 +300,18 @@ door. There is no public `verify` function — an embedder calls
 
 **The public-face law:** a `pub` item on the machine exists for an
 embedder path (the tables in `docs/src/reference/embedding.md`); a test
-never gets a `pub` door on `Vm`/`Heap`. Test-only access lives in
-`crates/rut-vm/src/testing.rs` (compiled only under `#[cfg(test)]`), and a
-test asserts the protocol's answers (`pending_tasks`, `Idle`) or the
+never gets a `pub` door on `Vm`/`Heap` outside the facade. Test-only
+access lives in the feature-gated `testing` facade
+(`#[cfg(feature = "test-internal")]`, enabled only by the crate's own
+self dev-dependency — absent from every embedder build), and a test
+asserts the protocol's answers (`pending_tasks`, `Idle`) or the
 fixture's own slots — never a queue or poll-set receipt.
 
 Within a ring, one file is one concern and `mod.rs` is a surface
 (module decls + re-exports + the ring's primary type) — never a
-catch-all. Tests are sibling files (`tests.rs`/`tests/`), never
-inline in a production file.
+catch-all. Tests live in `crates/rut-vm/tests/` as integration crates —
+`src/` carries no test code (the test-home law, gated by
+`rut-testkit/tests/test_home_gate.rs`).
 
 ## Source-only program law: one artifact, source compiles
 
@@ -427,10 +451,11 @@ order:
   driven on the native `LocalPool` (`Lsp::spawn_native`) over an `Io`
   mock, sharing the `tests/common/` harness. There is NO unit-test
   tree (`src/tests/` is gone): an assertion the envelopes cannot
-  express does not ship. The one in-crate exception is
-  `actor::event_loop`'s own `#[cfg(test)] mod tests` — the NEUTRAL-QUEUE/cancel machinery
+  express does not ship. The NEUTRAL-QUEUE/cancel machinery — which
   drives the loop's private handles directly (dummy cmds, the defer
-  queue), which no envelope can reach.
+  queue), outside what any envelope can reach — rides the crate's
+  `testing` facade from `crates/rut-lsp/tests/event_loop_machinery.rs`,
+  like every other internals-bound suite.
   `crates/rut-lsp-wasm` is the wasm-bindgen
   face: one exported `RutLsp` class whose every method delegates onto
   the core's `Lsp` handle; its deps are rut-lsp + the wasm trio

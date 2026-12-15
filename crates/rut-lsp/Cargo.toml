@@ -55,9 +55,19 @@ futures = { version = "0.3", default-features = false, features = [
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 futures = { version = "0.3", features = ["executor"] }
 
+[features]
+# the test facade's gate (`src/testing.rs`) — the self dev-dependency
+# below enables it for this crate's own test targets only; a normal
+# build never compiles the facade
+test-internal = []
+
 [dev-dependencies]
 # a test's scratch directory dies with the test
 rut-testkit = { workspace = true }
+# the facade rides the self dev-dependency: this crate's own
+# test/example/bench targets see `src/testing.rs`; every normal
+# dependency edge compiles without it
+rut-lsp = { path = ".", features = ["test-internal"] }
 
 # opt into the workspace lint gate (warnings = deny)
 [lints]

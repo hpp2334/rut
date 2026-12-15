@@ -18,6 +18,18 @@ rut-vm-threaded = { path = "../rut-vm-threaded" }
 # never uses), inline-more is the pure inlining hint.
 hashbrown = { version = "0.14.5", default-features = false, features = ["inline-more"] }
 
+[features]
+# the test facade's gate (`src/testing.rs`) — the self dev-dependency
+# below enables it for this crate's own test targets only; a normal
+# build never compiles the facade
+test-internal = []
+
 # opt into the workspace lint gate (warnings = deny)
 [lints]
 workspace = true
+
+[dev-dependencies]
+# the facade rides the self dev-dependency: this crate's own
+# test/example/bench targets see `src/testing.rs`; every normal
+# dependency edge compiles without it
+rut-vm = { path = ".", features = ["test-internal"] }

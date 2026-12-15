@@ -13,9 +13,19 @@ path = "src/lib.rs"
 rut-ir = { path = "../rut-ir" }
 rut-ast = { path = "../rut-ast" }
 
+[features]
+# the test facade's gate (`src/testing.rs`) — the self dev-dependency
+# below enables it for this crate's own test targets only; a normal
+# build never compiles the facade
+test-internal = []
+
 [dev-dependencies]
 rut-driver = { path = "../rut-driver" }
 rut-vm = { path = "../rut-vm" }
+# the facade rides the self dev-dependency: this crate's own
+# test/example/bench targets see `src/testing.rs`; every normal
+# dependency edge compiles without it
+rut-compiler = { path = ".", features = ["test-internal"] }
 
 # opt into the workspace lint gate (warnings = deny)
 [lints]

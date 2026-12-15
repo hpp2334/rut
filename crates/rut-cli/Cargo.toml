@@ -5,6 +5,9 @@ edition.workspace = true
 license.workspace = true
 description = "the `rut` binary — run / pack / install"
 
+[lib]
+name = "rut_cli"
+
 [[bin]]
 name = "rut"
 path = "src/main.rs"

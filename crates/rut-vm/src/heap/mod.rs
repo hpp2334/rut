@@ -18,7 +18,7 @@ use std::rc::Rc;
 mod alloc;
 mod arena;
 pub(crate) mod blocks;
-mod cell;
+pub(crate) mod cell;
 pub mod map;
 mod own;
 mod refs;
@@ -99,8 +99,8 @@ impl Heap {
 
     /// Live opaque-store entries — the test-only leak probe: every
     /// living `Opaque` handle pins one entry, a settled machine reads 0.
-    #[cfg(test)]
-    pub(crate) fn opaque_live(&self) -> usize {
+    #[cfg(feature = "test-internal")]
+    pub fn opaque_live(&self) -> usize {
         self.arena.store.live()
     }
 

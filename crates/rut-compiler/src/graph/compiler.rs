@@ -1074,65 +1074,41 @@ impl GraphCompiler<'_> {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A bare walk over an empty mount table — enough to reach the
-    /// scope-allocation door (the fields the guard reads are the
-    /// counter and the diag list alone).
-    fn bare_walk<'a>(session: &'a Session, next_scope: rut_ir::ScopeId) -> GraphCompiler<'a> {
-        GraphCompiler {
-            session,
-            next_scope,
-            programs: Vec::new(),
-            done: HashMap::new(),
-            visiting: HashSet::new(),
-            diags: Vec::new(),
-            unit_src: HashMap::new(),
-            requests: Vec::new(),
-            seed_pool: HashMap::new(),
-            seeded_keys: HashSet::new(),
-            fresh_owners: HashSet::new(),
-            dep_decls: HashMap::new(),
-            dep_problems: HashMap::new(),
-            root: String::new(),
-        }
-    }
-
-    /// The scope-budget falsifier (the id law's acceptance pin): the
-    /// allocation door refuses AT `MAX_SCOPE` — scope 4095 is the
-    /// RESERVED sentinel scope (`HOST_BOX_TID`'s unreachable home,
-    /// never mounted) — with the budget diagnostic naming the ceiling,
-    /// and the counter stays put (the sentinel never hands out). The
-    /// last legal scope (`MAX_SCOPE - 1`, 4094) still allocates.
-    #[test]
-    fn the_scope_budget_refuses_at_the_sentinel_scope() {
-        // AT the budget: the refusal — no scope, the diagnostic, no
-        // counter movement
-        let session = Session::default();
-        let mut c = bare_walk(&session, rut_ir::id::MAX_SCOPE as rut_ir::ScopeId);
-        assert_eq!(c.alloc_scope("some::pkg"), None);
-        assert!(
-            c.diags.iter().any(|d| d
-                .msg
-                .contains("the module graph exceeds the scope budget (4095)")),
-            "the refusal names the budget: {:?}",
-            c.diags
-        );
-        assert_eq!(
-            c.next_scope,
-            rut_ir::id::MAX_SCOPE as rut_ir::ScopeId,
-            "the sentinel scope is never handed out"
-        );
-
-        // the last legal scope still allocates (scopes 1..=4094 are
-        // module scopes)
-        let mut c = bare_walk(&session, (rut_ir::id::MAX_SCOPE - 1) as rut_ir::ScopeId);
-        assert_eq!(
-            c.alloc_scope("some::pkg"),
-            Some((rut_ir::id::MAX_SCOPE - 1) as rut_ir::ScopeId)
-        );
-        assert!(c.diags.is_empty(), "a legal allocation is quiet");
+/// The scope allocator's probe (the test facade's door — the id law's
+/// acceptance pin): a bare walk over an empty mount table — enough to
+/// reach [`GraphCompiler::alloc_scope`] (the fields the guard reads
+/// are the counter and the diag list alone) — then one allocation
+/// against `next_scope`. `Ok` is the handed-out scope (the counter's
+/// own value); the refusal is its budget diagnostic. Compiled only
+/// under the `test-internal` feature, so no public door exists in a
+/// normal build.
+#[cfg(feature = "test-internal")]
+pub fn alloc_scope_probe(
+    session: &Session,
+    next_scope: rut_ir::ScopeId,
+) -> Result<rut_ir::ScopeId, Diag> {
+    let mut c = GraphCompiler {
+        session,
+        next_scope,
+        programs: Vec::new(),
+        done: HashMap::new(),
+        visiting: HashSet::new(),
+        diags: Vec::new(),
+        unit_src: HashMap::new(),
+        requests: Vec::new(),
+        seed_pool: HashMap::new(),
+        seeded_keys: HashSet::new(),
+        fresh_owners: HashSet::new(),
+        dep_decls: HashMap::new(),
+        dep_problems: HashMap::new(),
+        root: String::new(),
+    };
+    match c.alloc_scope("some::pkg") {
+        Some(scope) => Ok(scope),
+        None => Err(c
+            .diags
+            .into_iter()
+            .next()
+            .expect("a refusal carries its budget diagnostic")),
     }
 }

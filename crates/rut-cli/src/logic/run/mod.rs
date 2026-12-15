@@ -9,6 +9,8 @@
 //! prints.
 
 mod drive;
+
+pub use drive::run_offer;
 mod offer;
 
 use std::path::Path;
@@ -19,7 +21,7 @@ use crate::logic::{Failure, Sink};
 /// Why a run refused. The message lives on the variant; the `From`
 /// impl maps each variant to the face's exit class.
 #[derive(Debug, thiserror::Error)]
-pub(crate) enum RunError {
+pub enum RunError {
     /// the install-first gate's preformatted block
     #[error("{0}")]
     Gate(String),
@@ -84,10 +86,10 @@ impl From<RunError> for Failure {
 
 /// One run request: the input path, the optional offer designation and
 /// overload budget.
-pub(crate) struct Request<'a> {
-    pub(crate) path: &'a str,
-    pub(crate) offer: Option<String>,
-    pub(crate) fuel: Option<u64>,
+pub struct Request<'a> {
+    pub path: &'a str,
+    pub offer: Option<String>,
+    pub fuel: Option<u64>,
 }
 
 /// `rut run <path>` — a directory packs a source zip in memory (the
@@ -95,7 +97,7 @@ pub(crate) struct Request<'a> {
 /// then THE ONE LANE over the decoded program. `log` is the program's
 /// stdout (the ink pkg), supplied by the face as an owned `'static`
 /// closure.
-pub(crate) fn execute(
+pub fn execute(
     req: &Request<'_>,
     _events: &mut dyn Sink,
     log: impl FnMut(&str) + 'static,

@@ -1,7 +1,7 @@
 //! the `install` face: the clap args, the progress/result lines, and the
 //! exit code — the operation lives in `logic::install`.
 
-use crate::logic::{self, Event, Sink};
+use rut_cli::logic::{self, Event, Sink};
 
 /// the `install` arg surface.
 #[derive(clap::Args)]

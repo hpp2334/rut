@@ -15,7 +15,7 @@ use super::{Event, Failure, Sink};
 /// Why an install refused. Every arm is usage (exit 2); the inner
 /// `String` arms are the shared helpers' own texts, prefixed here.
 #[derive(Debug, thiserror::Error)]
-pub(crate) enum InstallError {
+pub enum InstallError {
     #[error("install: {dir} is not a module directory (give a package directory carrying a `rut.jsonc` manifest)")]
     NotDir { dir: String },
     #[error("install: {0}")]
@@ -45,21 +45,21 @@ impl From<InstallError> for Failure {
     }
 }
 
-mod lock;
+pub mod lock;
 mod mirror;
 mod resolve;
 
 use resolve::{collect_rows, progress_loop};
 
 /// One install request: the project directory and the `--locked` mode.
-pub(crate) struct Request<'a> {
-    pub(crate) dir: &'a str,
-    pub(crate) locked: bool,
+pub struct Request<'a> {
+    pub dir: &'a str,
+    pub locked: bool,
 }
 
 /// Record the command line the install lock's holder line advertises —
 /// the face supplies it (the `logic/` tier never reads argv).
-pub(crate) fn record_command(command: String) {
+pub fn record_command(command: String) {
     lock::record_command(command);
 }
 
@@ -68,7 +68,7 @@ pub(crate) fn record_command(command: String) {
 /// `<dir>/rut.lock` (plain) or verify the existing one (`--locked`).
 /// Not a directory ⇒ usage: a package is a directory carrying its
 /// manifest.
-pub(crate) fn execute(req: &Request<'_>, events: &mut dyn Sink) -> Result<(), InstallError> {
+pub fn execute(req: &Request<'_>, events: &mut dyn Sink) -> Result<(), InstallError> {
     let dir = req.dir;
     let p = Path::new(dir);
     if !p.is_dir() {

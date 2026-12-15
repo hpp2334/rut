@@ -27,7 +27,7 @@ use crate::logic::Failure;
 
 /// Why a scaffold refused. Every arm is usage (exit 2).
 #[derive(Debug, thiserror::Error)]
-pub(crate) enum NewError {
+pub enum NewError {
     #[error("new: `{name}` is not a legal package name — [a-zA-Z0-9_]+, non-empty")]
     BadName { name: String },
     #[error("new: `{dir}` already has a `{file}` — refusing to overwrite")]
@@ -54,20 +54,20 @@ impl From<NewError> for Failure {
 const MANIFEST_TEMPLATE: &str = include_str!("../../../template/rut.jsonc");
 
 /// The scaffolded lock — the template bytes, verbatim.
-const LOCK_TEMPLATE: &str = include_str!("../../../template/rut.lock");
+pub const LOCK_TEMPLATE: &str = include_str!("../../../template/rut.lock");
 
 /// The scaffolded root module — the book's hello.
 const MOD_RUT: &str = include_str!("../../../template/src/mod.rut");
 
 /// One scaffold request: the target directory (the package name is its
 /// basename).
-pub(crate) struct Request<'a> {
-    pub(crate) dir: &'a str,
+pub struct Request<'a> {
+    pub dir: &'a str,
 }
 
 /// What the scaffold created: the directory as spelled.
-pub(crate) struct Report {
-    pub(crate) dir: String,
+pub struct Report {
+    pub dir: String,
 }
 
 /// The `--version` string — the CLI's semver beside the std pin baked
@@ -79,7 +79,7 @@ pub(crate) struct Report {
 /// function of compile-time-baked inputs (`CARGO_PKG_VERSION` + the
 /// `include_str!`d template), computed once into a static — that
 /// static IS the lifetime, no leak call.
-pub(crate) fn full_version() -> &'static str {
+pub fn full_version() -> &'static str {
     static FULL_VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     FULL_VERSION
         .get_or_init(|| format!("{} ({})", env!("CARGO_PKG_VERSION"), std_pin()))
@@ -116,7 +116,7 @@ fn std_pin() -> String {
 /// basename and obeys the manifest law — refused, never sanitized; an
 /// existing `rut.jsonc`, `src/mod.rut`, or `rut.lock` is never
 /// clobbered; other pre-existing files are left alone.
-pub(crate) fn execute(req: &Request<'_>) -> Result<Report, NewError> {
+pub fn execute(req: &Request<'_>) -> Result<Report, NewError> {
     let dir = req.dir;
     let p = Path::new(dir);
     let name = p
@@ -175,43 +175,4 @@ pub(crate) fn execute(req: &Request<'_>) -> Result<Report, NewError> {
 /// produce what the manifest grammar accepts.
 fn manifest_text(name: &str) -> String {
     MANIFEST_TEMPLATE.replace("__NAME__", name)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{full_version, LOCK_TEMPLATE};
-
-    /// `--version` carries the semver beside the baked pin — and the
-    /// pin IS the MAX `@std-v` token in the lock template (the same
-    /// scan `std_pin` runs, recomputed here against the raw bytes).
-    #[test]
-    fn version_carries_the_baked_std_pin() {
-        let full = full_version();
-        let (ver, pin) = full
-            .split_once(" (")
-            .and_then(|(v, rest)| rest.strip_suffix(')').map(|p| (v, p)))
-            .expect("full_version must read `SEMVER (std-vNN)`");
-        assert!(is_semver(ver), "{ver:?} is not bare semver");
-        let expected = LOCK_TEMPLATE
-            .match_indices("@std-v")
-            .map(|(at, _)| {
-                let tail = &LOCK_TEMPLATE[at + "@std-v".len()..];
-                let end = tail
-                    .find(|c: char| !c.is_ascii_digit())
-                    .unwrap_or(tail.len());
-                tail[..end].parse::<u64>().unwrap()
-            })
-            .max()
-            .expect("the lock template always carries std pins");
-        assert_eq!(pin, format!("std-v{expected}"));
-    }
-
-    /// `X.Y.Z` — three dot-separated all-digit parts, nothing else.
-    fn is_semver(s: &str) -> bool {
-        let mut parts = s.split('.');
-        let three = (&mut parts)
-            .take(3)
-            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
-        three && parts.next().is_none()
-    }
 }

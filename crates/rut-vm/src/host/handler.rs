@@ -59,10 +59,12 @@ use crate::host::Opaque;
 /// the nil check on ref params (the transitive `??T` coercion funnel
 /// leaves "nil cannot reach here" unproven), the cell-kind match on
 /// borrows (that IS the read), and the owned `String`/`Vec<u8>` copy.
-pub(crate) trait HostParam {
+pub trait HostParam {
     const TY: TypeId;
     type Repr<'a>;
-    /// SAFETY (per impl): the returned value is valid for the whole
+    /// # Safety
+    ///
+    /// Per impl: the returned value is valid for the whole
     /// host-call scope — the snapshot slots are copies of the call's arg
     /// registers (which own their references), the arena never moves
     /// cells, and the borrowable crossing types are
@@ -73,8 +75,13 @@ pub(crate) trait HostParam {
     /// The checked twin: the pre-phase-1 read, semantics and trap
     /// messages preserved (`expect_kind` + `narrow_i64` + read). Not on
     /// the rut→host hot path — the adapters read through [`HostParam::read`].
-    /// Deliberately kept OFF the hot path (`host/tests/fast_lane.rs` exercises
+    /// Deliberately kept OFF the hot path (`tests/fast_lane.rs` exercises
     /// it as the debug verifier); embedder marshalling is `Ret::from_slot`.
+    ///
+    /// # Safety
+    ///
+    /// The slot must hold the declared repr for the whole host-call scope,
+    /// as for [`HostParam::read`].
     #[allow(dead_code)] // the debug/embedder-verification twin — see doc
     unsafe fn read_checked<'a>(vm: &Vm, slot: Slot) -> Result<Self::Repr<'a>, Trap>;
 }

@@ -1,7 +1,7 @@
 //! the `new` face: the clap args and the three success lines — the
 //! operation lives in `logic::new`.
 
-use crate::logic;
+use rut_cli::logic;
 
 /// the `new` arg surface.
 #[derive(clap::Args)]

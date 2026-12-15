@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use crate::logic::{self, Event, Sink};
+use rut_cli::logic::{self, Event, Sink};
 
 /// the `run` arg surface.
 #[derive(clap::Args)]

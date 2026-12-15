@@ -49,7 +49,7 @@ impl Vm {
 
     /// `map<K, V>::new()` / `with_capacity(cap)` — argv `[cap, ty]`.
     /// The map type id names `K`/`V`; `V = nil` is the unit map.
-    fn nat_table_new(&mut self, args: &[Reg], dst: Option<Reg>) -> Result<(), Trap> {
+    pub(crate) fn nat_table_new(&mut self, args: &[Reg], dst: Option<Reg>) -> Result<(), Trap> {
         let cap = unsafe { self.reg(args[0]).i }.clamp(0, i32::MAX as i64) as i32;
         let ty = TypeId::from_bits(unsafe { self.reg(args[1]).i } as u32);
         let (key, val) = match self.prog.types.kind(ty) {
@@ -69,7 +69,7 @@ impl Vm {
     /// `put(k)` / `put(k, v)` — argv `[key]` (unit) or `[key, val_box]`.
     /// The table retains the box it stores, releasing any displaced one;
     /// `dst` answers `newly`.
-    fn nat_table_put(
+    pub(crate) fn nat_table_put(
         &mut self,
         recv: Option<Reg>,
         args: &[Reg],
@@ -91,7 +91,7 @@ impl Vm {
 
     /// `get(k)` — the stored `?V` box, null on a miss. The answer is a
     /// retained handle (the aliasing law rides the box).
-    fn nat_table_get(
+    pub(crate) fn nat_table_get(
         &mut self,
         recv: Option<Reg>,
         args: &[Reg],
@@ -123,7 +123,7 @@ impl Vm {
     }
 
     /// `has(k)`.
-    fn nat_table_has(
+    pub(crate) fn nat_table_has(
         &mut self,
         recv: Option<Reg>,
         args: &[Reg],
@@ -138,7 +138,7 @@ impl Vm {
 
     /// `remove(k)` — the stored box releases through the heap; `dst`
     /// answers whether the key was present.
-    fn nat_table_remove(
+    pub(crate) fn nat_table_remove(
         &mut self,
         recv: Option<Reg>,
         args: &[Reg],
@@ -155,7 +155,7 @@ impl Vm {
     /// dst a fresh `[(K, V)]` array in birth order. One `(K, V)` record
     /// per live entry; a fresh key cell per entry (no stored key cell
     /// exists to hand out) and the stored box's field 0 as `V`.
-    fn nat_table_entries(
+    pub(crate) fn nat_table_entries(
         &mut self,
         recv: Option<Reg>,
         args: &[Reg],
@@ -215,7 +215,7 @@ fn map_parts(slot: Slot) -> Result<MapParts, Trap> {
 /// The BORROWED probe for a key register: its flavor is the map's static
 /// `K`, so the read is typed — bits straight from the word, octets as a
 /// window into the cell (no per-probe copy).
-fn key_ref(key_ty: TypeId, slot: Slot) -> Result<KeyRef<'static>, Trap> {
+pub(crate) fn key_ref(key_ty: TypeId, slot: Slot) -> Result<KeyRef<'static>, Trap> {
     match KeyKind::of_ty(key_ty)? {
         KeyKind::Bits => Ok(KeyRef::Bits(unsafe { slot.i } as u64)),
         KeyKind::Str => {
@@ -246,7 +246,3 @@ fn opt_payload(box_slot: Slot) -> Slot {
         _ => Slot::null(),
     }
 }
-
-#[cfg(test)]
-#[path = "tests/map.rs"]
-mod tests;

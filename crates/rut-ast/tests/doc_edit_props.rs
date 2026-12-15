@@ -141,7 +141,7 @@ fn mutate(rng: &mut Rng, text: &str) -> String {
 /// same-kind same-span nodes (a wrapper over its own region), and
 /// `node_at`'s tie between them breaks on the arena layout — the
 /// chain's content is the same either way (the exact parent rows are
-/// pinned in-crate, `ast::index::tests`).
+/// pinned in `tests/index_laws.rs`).
 fn chain_at(doc: &Doc, pos: u32) -> Vec<(&'static str, (u32, u32))> {
     let ast = doc.ast();
     let full: Vec<(&'static str, (u32, u32))> = match ast.node_at(pos) {

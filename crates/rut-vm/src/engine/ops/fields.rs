@@ -148,12 +148,7 @@ impl Vm {
     /// copy; primitives/`nil` copy the bits. `ty` is the nullable's own
     /// type.
     #[inline(always)]
-    pub(in crate::engine) fn op_make_opt(
-        &mut self,
-        dst: Reg,
-        src: Reg,
-        ty: TypeId,
-    ) -> Result<(), Trap> {
+    pub(crate) fn op_make_opt(&mut self, dst: Reg, src: Reg, ty: TypeId) -> Result<(), Trap> {
         let raw = self.reg(src);
         let elem = match self.prog.types.kind(ty) {
             TyKind::Opt { elem } => *elem,

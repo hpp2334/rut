@@ -31,16 +31,19 @@ enum Shape {
     Free,
 }
 
-struct Entry {
-    owner: Option<&'static str>,
-    name: &'static str,
+/// One row of the intrinsic lowering table. `pub` in this
+/// crate-internal module (the test facade re-exports it — the only
+/// public path); `host`/`shape` stay the lowering's own vocabulary.
+pub struct Entry {
+    pub owner: Option<&'static str>,
+    pub name: &'static str,
     /// the host registration row's bare suffix (`trace_len`); empty
     /// for a free fn.
     host: &'static str,
     shape: Shape,
 }
 
-const ENTRIES: &[Entry] = &[
+pub const ENTRIES: &[Entry] = &[
     // ---- StackTrace ----
     Entry {
         owner: Some("StackTrace"),
@@ -120,7 +123,7 @@ const ENTRIES: &[Entry] = &[
 
 /// The table's row for `(owner, name)` — `owner` is the well-known type
 /// name (`None` for a free fn).
-fn entry(owner: Option<&str>, name: &str) -> Option<&'static Entry> {
+pub fn entry(owner: Option<&str>, name: &str) -> Option<&'static Entry> {
     ENTRIES.iter().find(|e| e.owner == owner && e.name == name)
 }
 
@@ -537,60 +540,5 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 Err(())
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The completeness half: every intrinsic item the live engine
-    /// surface declares has exactly one row; every row names a declared
-    /// item. The two "no members" types carry none — the weave and the VM
-    /// mint them.
-    #[test]
-    fn every_intrinsic_item_has_one_lowering() {
-        let items: &[(Option<&str>, &str)] = &[
-            (Some("StackTrace"), "capture"),
-            (Some("StackTrace"), "len"),
-            (Some("StackTrace"), "name"),
-            (Some("StackTrace"), "line"),
-            (Some("StackTrace"), "col"),
-            (Some("StackTrace"), "render"),
-            (Some("Weak"), "new"),
-            (Some("Weak"), "upgrade"),
-            (None, "panic"),
-            (None, "encode_utf8"),
-            (None, "decode_utf8"),
-            (None, "decode_utf8_lossy"),
-        ];
-        for &(owner, name) in items {
-            assert!(
-                entry(owner, name).is_some(),
-                "intrinsic item `{owner:?}::{name}` has no lowering"
-            );
-        }
-        for e in ENTRIES {
-            assert!(
-                items.iter().any(|&(o, n)| o == e.owner && n == e.name),
-                "lowering `{:?}::{}` names no declared item",
-                e.owner,
-                e.name
-            );
-        }
-        // exactly one row per item — no duplicate keys
-        for (i, a) in ENTRIES.iter().enumerate() {
-            assert!(
-                !ENTRIES[..i]
-                    .iter()
-                    .any(|b| a.owner == b.owner && a.name == b.name),
-                "duplicate lowering for `{:?}::{}`",
-                a.owner,
-                a.name
-            );
-        }
-        // the memberless types have no rows
-        assert!(ENTRIES.iter().all(|e| e.owner != Some("Future")));
-        assert!(ENTRIES.iter().all(|e| e.owner != Some("DisposalContext")));
     }
 }

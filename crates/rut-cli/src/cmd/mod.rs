@@ -11,7 +11,7 @@ pub(crate) mod run;
 
 use std::path::Path;
 
-use crate::logic::{self, FailureKind};
+use rut_cli::logic::{self, FailureKind};
 
 /// The one exit door: print the operation's stderr block, then exit by
 /// its class (usage → 2, runtime → 1). Any domain error converts in.

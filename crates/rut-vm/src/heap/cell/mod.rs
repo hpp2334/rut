@@ -101,11 +101,11 @@ pub struct TraceFrame {
 // `cell` is the unsafe sibling of `cell_of`; the heap keeps the pair as one
 // accessor surface, though no site names this one yet.
 #[allow(dead_code)]
-pub(crate) unsafe fn cell<'a>(s: Slot) -> &'a CellVal {
+pub unsafe fn cell<'a>(s: Slot) -> &'a CellVal {
     unsafe { &*s.r }
 }
 
-pub(crate) fn cell_of(s: Slot) -> &'static CellVal {
+pub fn cell_of(s: Slot) -> &'static CellVal {
     unsafe { &*s.r }
 }
 
