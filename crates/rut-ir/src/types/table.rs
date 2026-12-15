@@ -1,5 +1,5 @@
 use super::kind::{RutType, TyKind};
-use super::prim::{Repr, TypeId};
+use super::prim::{ElemRepr, Repr, TypeId};
 use crate::id::ScopeId;
 use crate::sym::{self, IdentId};
 
@@ -98,16 +98,7 @@ impl TypeTable {
 
     /// True when slots of this type are cell handles.
     pub fn is_ref(&self, id: TypeId) -> bool {
-        !matches!(
-            self.kind(id),
-            TyKind::Nil
-                | TyKind::Prim(_)
-                // the poison type answers not-a-cell (unreachable in
-                // clean runs — nothing mints `Err` yet): the honest
-                // degrade pairs with `repr_of`'s `Any`
-                | TyKind::Err
-                | TyKind::Fn { .. }
-        )
+        self.repr_of(id).is_ref()
     }
 
     /// The baked runtime representation of a type (see [`Repr`]).
@@ -123,6 +114,20 @@ impl TypeTable {
             TyKind::Err => Repr::Any,
             _ => Repr::Ref,
         }
+    }
+
+    /// The element repr an array op bakes for elements of type `elem` —
+    /// the array-side twin of `repr_of`. `elem` is the element's OWN id
+    /// (`[?i64]`'s is `?i64`, `bytes`' is `u8`): a `[?p]` element rides the
+    /// primitive-optional store (`OptValue`); every other element keeps its
+    /// type's own slot class (`Plain`).
+    pub fn elem_of(&self, elem: TypeId) -> ElemRepr {
+        if let TyKind::Opt { elem: inner } = self.kind(elem) {
+            if let TyKind::Prim(p) = self.kind(*inner) {
+                return ElemRepr::OptValue(*p);
+            }
+        }
+        ElemRepr::Plain(self.repr_of(elem))
     }
 
     /// Structural interning for anonymous instantiations (`Box<T>`,

@@ -76,7 +76,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 arr,
                 idx,
                 val,
-                repr: Repr::Prim(PrimTy::U8),
+                repr: self.ctx.types.elem_of(TY_U8),
             },
             sp,
         );
@@ -138,7 +138,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 dst: out,
                 ty: TY_BYTES,
                 len: total,
-                repr: Repr::Prim(PrimTy::U8),
             },
             sp,
         );

@@ -282,8 +282,8 @@ Equality follows the same split:
 |---|---|
 | numbers, `bool` | value comparison |
 | `str`, `bytes` | content comparison |
-| records, tuples | compile error — no equality contract; compare the fields yourself |
-| enums, `?T`, opaque, arrays, maps, closures, interface objects | cell identity |
+| records, tuples, enums, opaque, arrays, maps, closures, interface objects | cell identity — the same cell |
+| `?T` | exactly `T \| nil`: `nil` equals only `nil`; two present values as their `T` |
 
 The one materializer on `bytes` is `bytes.concat(a, b)` — a fresh
 buffer with the joined octets (there is no copy member: `bytes` is

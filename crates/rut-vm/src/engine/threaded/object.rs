@@ -110,6 +110,22 @@ impl Vm {
         Ok(Flow::Next(pc + 1))
     }
 
+    pub(super) unsafe fn t_optcmp(
+        &mut self,
+        op: &Op,
+        regs: *mut Slot,
+        pc: u32,
+    ) -> Result<Flow<RootRet>, Trap> {
+        let Op::OptCmp { eq, dst, a, b, law } = op else {
+            unreachable_op!("op_optcmp: unexpected op")
+        };
+        let x = unsafe { *regs.add(*a as usize) };
+        let y = unsafe { *regs.add(*b as usize) };
+        let v = self.opt_cmp(x, y, *law)?;
+        unsafe { *regs.add(*dst as usize) = Slot::bool(v == *eq) };
+        Ok(Flow::Next(pc + 1))
+    }
+
     pub(super) unsafe fn t_brtable(
         &mut self,
         op: &Op,

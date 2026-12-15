@@ -159,6 +159,10 @@ impl Vm {
                 let v = Slot::same_ref(r!(a), r!(b)) == eq;
                 self.set_reg(dst, Slot::bool(v));
             }
+            Op::OptCmp { eq, dst, a, b, law } => {
+                let v = self.opt_cmp(r!(a), r!(b), law)?;
+                self.set_reg(dst, Slot::bool(v == eq));
+            }
 
             Op::Jmp { target } => self.top_rut_mut().pc = target,
             Op::Br {
@@ -239,19 +243,14 @@ impl Vm {
             Op::WeakUpgrade { recv, dst, ty } => self.op_weak_upgrade(recv, dst, ty)?,
             Op::DecodeUtf8 { dst, src, ty } => self.op_decode_utf8(dst, src, ty)?,
 
-            Op::ArrNew { dst, ty, len, repr } => {
+            Op::ArrNew { dst, ty, len } => {
                 let elem = match self.prog.types.kind(ty) {
                     TyKind::Array { elem } => *elem,
                     TyKind::Bytes => rut_ir::types::TY_U8,
                     _ => return Err(Trap::new(TrapKind::Invalid, "arrnew on non-array")),
                 };
                 let n = unsafe { r!(len).i }.max(0) as usize;
-                let c = self.heap.alloc_array_filled(
-                    elem,
-                    n,
-                    default_slot_repr(repr),
-                    &self.prog.types,
-                )?;
+                let c = self.heap.alloc_array_filled(elem, n, &self.prog.types)?;
                 let old = self.swap_reg(dst, c);
                 self.heap.release(old);
             }

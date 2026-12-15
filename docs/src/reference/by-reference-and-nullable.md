@@ -113,7 +113,7 @@ offer fn main() -> nil {
 ```
 
 - `p == nil` / `p != nil` compare against the null slot — the guard;
-  `?T == ?T` is slot identity (see
+  `?T == ?T` compares as `T | nil` (see
   [Rc, dispose, and identity](rc-dispose-identity.md)); a MIXED
   `?T`/`T` compare is a compile error — spell `p! == t`.
 - The guard idiom: `if (f != nil) { let t = f!; t.x(); }` — inside a
@@ -140,13 +140,14 @@ offer fn main() -> nil {
 | numeric / `bool` primitives | value | IEEE 754 for floats (`NaN != NaN`, `-0.0 == 0.0`) |
 | `str` | content (codepoints) | content compare |
 | `bytes` | content (octets) | content compare |
-| records, tuples | **compile error** — not defined | none — compare the fields yourself |
-| everything else — arrays, enums, closures, interface objects, `opaque`, `?T` | **cell identity** | the raw slot compare |
+| records, tuples, arrays, enums, closures, interface objects, `opaque` | **cell identity** | the raw slot compare |
+| `?T` | **exactly `T \| nil`** — `nil` equals only `nil`; two present values by `T`'s own row | the optional compare |
 
 `[1, 2] == [1, 2]` is **false** — two cells. Identity is O(1) with no
 deep walk; compare content where content is the contract (a loop, or a
-hash/eq interface contract for keys). `?T == ?T` is slot identity: two
-`nil`s are equal, a null and a box are not. See
+hash/eq interface contract for keys). `?T == ?T` compares as `T | nil`:
+two `nil`s are equal, a `nil` and a present value are not, and two
+present values compare exactly as their `T` does. See
 [Rc, dispose, and identity](rc-dispose-identity.md) for the full law.
 
 ## `bytes` is immutable — no copy member

@@ -114,15 +114,17 @@ miss is `nil` and nothing else: a lookup that finds nothing returns
 
 - Primitives compare **by value**.
 - `str` compares **by content** (codepoints); `bytes` by octets.
-- A record has **no** `==` — a compile error; the field-wise compare
-  is a loop you write.
-- Everything else compares **by identity** — two bindings are equal
-  exactly when they name the same cell.
+- Everything else — records and tuples included — compares **by
+  identity**: two bindings are equal exactly when they name the same
+  cell.
+- An optional `?T` is exactly `T | nil`: `nil` equals only `nil`, and
+  two present values compare as their `T` does.
 
 Identity is the only equality full sharing can defend: two separately
 built `[1, 2]` arrays are two cells, so `[1,2] == [1,2]` is `false`.
-Records refuse `==` — the field-wise compare is that loop, written
-where content is the contract. The one place identity quietly behaves
+The same holds for records — `P { x: 1 } == P { x: 1 }` is `false`; the
+field-wise compare is a loop you write where content is the contract.
+The one place identity quietly behaves
 like value equality: enum variants are immortal singletons, so
 `Flavor::Sour == Flavor::Sour` is `true`.
 

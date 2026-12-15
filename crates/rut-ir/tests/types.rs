@@ -46,7 +46,49 @@ fn doors_answer_the_err_row() {
     assert!(!t.is_ref(TY_ERR), "the poison type is not a cell");
     assert_eq!(t.repr_of(TY_ERR), Repr::Any);
     assert!(!t.crosses_boundary(&i, TY_ERR));
-    assert_eq!(arr_elem_repr(&t, TY_ERR), Repr::Any);
+    assert_eq!(t.elem_of(TY_ERR), ElemRepr::Plain(Repr::Any));
+}
+
+/// `elem_of` is the array-side twin of `repr_of`: a `[?p]` element rides
+/// the primitive-optional store (`OptValue`); every other element keeps
+/// its type's own slot class (`Plain`).
+#[test]
+fn elem_of_is_the_array_side_twin_of_repr_of() {
+    let t = TypeTable::boot();
+    assert_eq!(t.elem_of(TY_I64), ElemRepr::Plain(Repr::Prim(PrimTy::I64)));
+    assert_eq!(t.elem_of(TY_STR), ElemRepr::Plain(Repr::Ref));
+    assert_eq!(t.elem_of(TY_NIL), ElemRepr::Plain(Repr::Any));
+    assert_eq!(
+        t.elem_of(TY_OPT_STR),
+        ElemRepr::Plain(Repr::Ref),
+        "a reference payload keeps the cell backing"
+    );
+
+    let mut names = Interner::new();
+    let mut types = TypeTable::new_module(1);
+    let opt_i64 = types.intern(RutType {
+        name: names.intern("?i64"),
+        kind: TyKind::Opt { elem: TY_I64 },
+    });
+    let opt_opt_i64 = types.intern(RutType {
+        name: names.intern("??i64"),
+        kind: TyKind::Opt { elem: opt_i64 },
+    });
+    assert_eq!(types.elem_of(opt_i64), ElemRepr::OptValue(PrimTy::I64));
+    assert!(types.elem_of(opt_i64).is_opt());
+    assert_eq!(types.elem_of(opt_opt_i64), ElemRepr::Plain(Repr::Ref));
+    assert!(!types.elem_of(opt_opt_i64).is_opt());
+}
+
+/// The IR dump spells reprs by name.
+#[test]
+fn the_reprs_spell_names() {
+    assert_eq!(Repr::Prim(PrimTy::I64).to_string(), "i64");
+    assert_eq!(Repr::Ref.to_string(), "ref");
+    assert_eq!(Repr::Any.to_string(), "any");
+    assert_eq!(ElemRepr::Plain(Repr::Ref).to_string(), "ref");
+    assert_eq!(ElemRepr::OptValue(PrimTy::I64).to_string(), "opt(i64)");
+    assert_eq!(ElemRepr::OptRaw(PrimTy::U8).to_string(), "raw(u8)");
 }
 
 /// One block per scope: an export record that re-ships a

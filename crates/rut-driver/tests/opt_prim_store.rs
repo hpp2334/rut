@@ -1,7 +1,7 @@
 //! The primitive-optional element store (the nmapset-round2
 //! phase-2 repr): a `[?prim]` array backing holds each element as a raw
 //! payload plus a one-byte nil tag instead of a boxed one-slot cell. The
-//! element ops lower to the `OptPrim` repr family (the store elision
+//! element ops lower to the `OptValue` repr family (the store elision
 //! removes the per-store `makeopt`; the deref fold removes the per-read
 //! mint), reads answer value semantics (a fresh opt value), and the
 //! release walk contributes no children for the raw store.
@@ -84,12 +84,12 @@ fn ir_dump(app_src: &str) -> String {
 // ---- the lowering: element ops ride the opt-prim repr family -----------
 
 /// A `[?i64]` churn compiles to element ops on the raw store: the store
-/// carries the elided-raw repr (`OptPrimRaw`), the direct-use read carries
-/// the deref-folded load repr (`OptPrimLoad`), and NO `makeopt` remains —
-/// the box the `T → ?T` coercion used to mint per store/load is gone from
-/// the op stream. A read whose `?i64` result binds a NAME (multi-use)
-/// keeps the mint form (`OptPrim`) — the fresh opt value is built inside
-/// the engine, so no box op survives in any case.
+/// carries the raw form, `OptRaw`; the direct-use read carries the
+/// deref-folded `OptRaw`; and NO `makeopt` remains — the box the `T → ?T`
+/// coercion used to mint per store/load is gone from the op stream. A read
+/// whose `?i64` result binds a NAME (multi-use) keeps the value form,
+/// `OptValue` — the fresh opt value is built inside the engine, so no box
+/// op survives in any case.
 #[test]
 fn opt_prim_element_ops_lower_to_the_prim_store() {
     let src = r#"
@@ -116,41 +116,31 @@ fn opt_prim_element_ops_lower_to_the_prim_store() {
         Some(f) => f,
         None => panic!("main is in the dump:\n{dump}"),
     };
-    // repr codes: PrimTy::I64 wire code 7 — OptPrimRaw(I64) = 26 + 7 = 33,
-    // OptPrim(I64) = 14 + 7 = 21, OptPrimLoad(I64) = 38 + 7 = 45.
+    let line = |op: &str, suffix: &str| {
+        main_body
+            .lines()
+            .any(|l| l.contains(op) && l.trim_end().ends_with(suffix))
+    };
     assert!(
-        main_body.contains(":33"),
-        "stores into a `[?i64]` must bake OptPrimRaw (the elided raw form):\n{dump}"
+        line("arrset ", ":raw(i64)"),
+        "stores into a `[?i64]` must bake the raw form (the elided box):\n{dump}"
     );
     assert!(
-        main_body.contains(":45"),
-        "a read whose only use is the payload must bake OptPrimLoad (the deref fold):\n{dump}"
+        line("arrget ", ":raw(i64)"),
+        "a read whose only use is the payload must bake the raw form (the deref fold):\n{dump}"
     );
     assert!(
-        main_body.contains(":21"),
-        "a read bound to a name keeps the mint form (value semantics):\n{dump}"
+        line("arrget ", ":opt(i64)"),
+        "a read bound to a name keeps the value form:\n{dump}"
     );
     assert!(
         !main_body.contains("makeopt"),
         "no `T → ?T` box may survive the churn — the raw store needs no cell:\n{dump}"
     );
-    let lines: Vec<&str> = dump.lines().collect();
-    let mut start = 0;
-    for (i, l) in lines.iter().enumerate() {
-        if l.starts_with("fn #50") {
-            start = i;
-        }
-        if start > 0 && i > start && l.starts_with("fn #") {
-            break;
-        }
-        if start > 0 {
-            eprintln!("L: {l}");
-        }
-    }
 }
 
 /// The elision and the fold are LOCAL rewrites of `[?prim]` traffic: the
-/// same churn over `[?str]` keeps the cell backing (`Ref` repr code 12, a
+/// same churn over `[?str]` keeps the cell backing (the `ref` spelling, a
 /// `makeopt` for the box) — the reference-element path is unchanged.
 #[test]
 fn reference_elements_keep_the_cell_backing() {
@@ -173,12 +163,13 @@ fn reference_elements_keep_the_cell_backing() {
         dump.contains("makeopt"),
         "a `?str` element boxes (the Ref law — cell backing):\n{dump}"
     );
-    // the op-level repr annotations ride as ` :NN` (space-anchored): the
-    // bare `:NN` form also matches the regs header's `rN:NN` type ids,
-    // and the boot-row append (the tykind-err cut) shifted every
-    // non-boot id up one
     assert!(
-        !dump.contains(" :33") && !dump.contains(" :45") && !dump.contains(" :21"),
+        dump.lines()
+            .any(|l| l.contains("arrset ") && l.trim_end().ends_with(":ref")),
+        "a `?str` store must keep the plain ref spelling:\n{dump}"
+    );
+    assert!(
+        !dump.contains(" :opt(") && !dump.contains(" :raw("),
         "a `?str` store must not bake the opt-prim forms:\n{dump}"
     );
 }

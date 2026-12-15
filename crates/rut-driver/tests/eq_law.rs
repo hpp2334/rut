@@ -1,13 +1,13 @@
-//! The `==` law: the operator asks the operand type's equality
-//! contract — primitives by value, `str`/`bytes` by content, the
-//! identity kinds (enum, `?T`, `opaque`, closure, interface object,
-//! `nil`) by CELL IDENTITY (`Op::RefEq`). A record — `TyKind::Struct`,
-//! covering structs, tuples, and the `#T` generic placeholder — has
-//! NO contract: the operator is a COMPILE ERROR with ONE message,
-//! no exemptions (a generic body compiles once for every `T`), no
-//! lints. Quiet ONLY when the rhs is the poison type (already
-//! diagnosed at its own site). The pins here hold the message, the
-//! quiet rhs, and the identity kinds staying legal.
+//! The `==` law: every type has a `==` — primitives by value,
+//! `str`/`bytes` by content, every other type — records and tuples
+//! included — by reference (cell identity: two values are equal
+//! exactly when they name the same cell). An optional `?T` is exactly
+//! `T | nil`: `nil` equals only `nil`, and two present values compare
+//! as their `T` does. The pins here hold the unchanged rows, the
+//! record/tuple/generic identity compares, and the identity kinds
+//! staying legal.
+
+use std::rc::Rc;
 
 /// Compile-only harness: keeps the diagnostics (the identity
 /// kinds' run-time proof lives with the runtime's `same_ref`).
@@ -26,117 +26,6 @@ fn diags_of(src: &str) -> Vec<String> {
         .iter()
         .map(|d| d.msg.clone())
         .collect()
-}
-
-#[test]
-fn struct_eq_is_a_compile_error() {
-    let ds = diags_of(
-        "struct P { pub x: i32; }\n\
-         offer fn main() -> bool {\n\
-             let a = P { x: 1 };\n\
-             let b = P { x: 1 };\n\
-             return a == b;\n\
-         }\n",
-    );
-    assert!(
-        ds.iter()
-            .any(|d| d.contains("`==` is not defined for `P` — compare the fields yourself")),
-        "the struct `==` refusal names P and points at the field-wise compare: {ds:?}"
-    );
-}
-
-#[test]
-fn struct_ne_is_the_same_error() {
-    let ds = diags_of(
-        "struct P { pub x: i32; }\n\
-         offer fn main() -> bool {\n\
-             let a = P { x: 1 };\n\
-             let b = P { x: 2 };\n\
-             return a != b;\n\
-         }\n",
-    );
-    assert!(
-        ds.iter()
-            .any(|d| d.contains("`==` is not defined for `P` — compare the fields yourself")),
-        "`!=` gives the one message too: {ds:?}"
-    );
-}
-
-#[test]
-fn tuple_eq_is_a_compile_error() {
-    let ds = diags_of(
-        "offer fn main() -> bool {\n\
-             let a = (1, 2);\n\
-             let b = (1, 2);\n\
-             return a == b;\n\
-         }\n",
-    );
-    // the tuple row's printed name is not pinned — assert the
-    // stable halves of the one message only
-    assert!(
-        ds.iter()
-            .any(|d| d.contains("`==` is not defined for")
-                && d.contains("compare the fields yourself")),
-        "the tuple `==` refusal carries the one message: {ds:?}"
-    );
-}
-
-#[test]
-fn generic_param_eq_is_a_compile_error() {
-    // the body compiles once for EVERY T (each materialization asks
-    // its own T's contract) — a live call is what compiles it (a
-    // dead fn never reaches the compiler), so the refusal pins both
-    // call shapes: the record-T instantiation refuses with the one
-    // message; exempting it would let the RefEq copy ride
-    // materialization silently
-    let ds = diags_of(
-        "struct P { pub x: i32; }\n\
-         fn f<T>(a: T, b: T) -> bool { return a == b; }\n\
-         offer fn main() -> bool {\n\
-             let p = P { x: 1 };\n\
-             let q = P { x: 2 };\n\
-             return f<P>(p, q);\n\
-         }\n",
-    );
-    assert!(
-        ds.iter().any(|d| d.contains("`==` is not defined for `P`")
-            && d.contains("compare the fields yourself")),
-        "the record-T materialization refuses with the one message: {ds:?}"
-    );
-    // the inferred spelling rides the same refusal
-    let ds2 = diags_of(
-        "struct P { pub x: i32; }\n\
-         fn f<T>(a: T, b: T) -> bool { return a == b; }\n\
-         offer fn main() -> bool {\n\
-             let p = P { x: 1 };\n\
-             let q = P { x: 2 };\n\
-             return f(p, q);\n\
-         }\n",
-    );
-    assert!(
-        ds2.iter()
-            .any(|d| d.contains("`==` is not defined for `P`")),
-        "inference lands on the same refusal: {ds2:?}"
-    );
-}
-
-#[test]
-fn a_poison_rhs_is_quiet() {
-    let ds = diags_of(
-        "struct P { pub x: i32; }\n\
-         offer fn main() -> bool {\n\
-             let p = P { x: 1 };\n\
-             return p == bogus;\n\
-         }\n",
-    );
-    assert!(
-        ds.iter().any(|d| d.contains("unknown name `bogus`")),
-        "the unknown name is diagnosed at its own site: {ds:?}"
-    );
-    assert!(
-        !ds.iter().any(|d| d.contains("`==` is not defined")),
-        "the poison rhs is quiet — no second `==` error: {ds:?}"
-    );
 }
 
 #[test]
@@ -159,4 +48,150 @@ fn the_identity_kinds_stay_legal() {
         ds.is_empty(),
         "the identity kinds ride the cell compare legally: {ds:?}"
     );
+}
+
+/// One source pkg over the auto core — the chain's graph. Closure and
+/// shape refusals come back as one span-0 diagnostic.
+fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
+    graph_of(
+        rut_driver::Session::builder()
+            .bundle(rut_driver::BundleBuilder::module(spec, src).build())
+            .build()
+            .compile(),
+    )
+}
+
+fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compiler::GraphOutput {
+    match c {
+        Ok(c) => c.graph,
+        Err(e) => rut_compiler::GraphOutput {
+            diags: vec![rut_ast::lexer::diag::Diag::new(
+                rut_ast::lexer::span::Span::new(0, 0),
+                e.msg,
+            )],
+            program: None,
+        },
+    }
+}
+
+/// Compile, verify, and run `main` — the i64 return.
+fn run_main(src: &str) -> i64 {
+    let out = compiled("app_main", src);
+    assert!(
+        out.diags.is_empty(),
+        "{}",
+        out.diags
+            .iter()
+            .map(|d| d.msg.clone())
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    let prog = out.program.expect("linked program");
+    let flat = rut_compiler::link::flatten(prog);
+    let limits = rut_vm::interp::Limits {
+        fuel: Some(2_000_000),
+        heap_limit_bytes: Some(16 * 1024 * 1024),
+    };
+    rut_vm::interp::Vm::builder()
+        .program(Rc::new(flat))
+        .limits(limits)
+        .hosts(rut_vm::interp::HostRegistry::new())
+        .build()
+        .expect("vm")
+        .call::<_, i64>("main", ())
+        .expect("run")
+}
+
+#[test]
+fn the_unchanged_rows_compare_as_today() {
+    let src = "\
+enum Light { Green, Yellow, Red }
+
+fn bare() -> i64 {
+    let r: i64 = 0;
+    if (5 == 5) { r = r.wrapping_add(1); }
+    if (!(5 == 6)) { r = r.wrapping_add(2); }
+    if (-0.0 == 0.0) { r = r.wrapping_add(4); }
+    if (\"x\" == \"x\") { r = r.wrapping_add(8); }
+    if (!(\"x\" == \"y\")) { r = r.wrapping_add(16); }
+    if (bytes::from([1, 2]) == bytes::from([1, 2])) { r = r.wrapping_add(32); }
+    let arr: [i64] = [1];
+    let arr2 = arr;
+    if (arr == arr2) { r = r.wrapping_add(64); }
+    if (!([1] == [1])) { r = r.wrapping_add(128); }
+    if (Light::Green == Light::Green) { r = r.wrapping_add(256); }
+    if (Light::Green != Light::Red) { r = r.wrapping_add(512); }
+    let o = opaque(1);
+    let o2 = o;
+    if (o == o2) { r = r.wrapping_add(1024); }
+    if (opaque(1) != opaque(1)) { r = r.wrapping_add(2048); }
+    if (nil == nil) { r = r.wrapping_add(4096); }
+    return r;
+}
+
+offer fn main() -> i64 { return bare(); }
+";
+    assert_eq!(run_main(src), 8191);
+}
+
+#[test]
+fn records_compare_by_reference() {
+    let src = "\
+struct P {
+    pub x: i32;
+}
+
+offer fn main() -> i64 {
+    let a = P { x: 1 };
+    let b = P { x: 1 };
+    let c = a;
+    let r: i64 = 0;
+    if (!(a == b)) { r = r.wrapping_add(1); }
+    if (a == c) { r = r.wrapping_add(2); }
+    if (a != b) { r = r.wrapping_add(4); }
+    if (!(a != c)) { r = r.wrapping_add(8); }
+    return r;
+}
+";
+    assert_eq!(run_main(src), 15);
+}
+
+#[test]
+fn tuples_compare_by_reference() {
+    let src = "\
+offer fn main() -> i64 {
+    let t = (1, 2);
+    let u = t;
+    let r: i64 = 0;
+    if (!((1, 2) == (1, 2))) { r = r.wrapping_add(1); }
+    if (t == u) { r = r.wrapping_add(2); }
+    return r;
+}
+";
+    assert_eq!(run_main(src), 3);
+}
+
+#[test]
+fn a_generic_compare_asks_each_t() {
+    let src = "\
+struct P {
+    pub x: i32;
+}
+
+fn same<T>(a: T, b: T) -> bool {
+    return a == b;
+}
+
+offer fn main() -> i64 {
+    let a = P { x: 1 };
+    let b = P { x: 1 };
+    let r: i64 = 0;
+    if (!(same<P>(a, b))) { r = r.wrapping_add(1); }
+    if (same<P>(a, a)) { r = r.wrapping_add(2); }
+    if (same<i64>(5, 5)) { r = r.wrapping_add(4); }
+    if (!(same<i64>(5, 6))) { r = r.wrapping_add(8); }
+    return r;
+}
+";
+    assert_eq!(run_main(src), 15);
 }

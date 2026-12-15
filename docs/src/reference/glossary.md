@@ -11,7 +11,7 @@ community's word and documents only the delta — there are exactly two.
 | deterministic reference mode | whole-program compilation over a declared closure — byte-identical everywhere; the contract every other lane is measured against, not a fallback ([The compilation model](compilation-model.md)) |
 | source zip | the publication unit — a package directory packed for travel (`rut.jsonc` at the root, `src/`, every dep embedded under `deps/<name>@<fp16>/`); it compiles with the consumer's toolchain, so it never goes stale the way compiled IR would — the book's publication lane ([Source packages and the source zip](source-zip.md)) |
 | templates | instantiation-independent bodies: exported generic decls compiled once against `#<param>` placeholder rows and carried in the `Program`, so any consumer-spelled shape can materialize at the consumer |
-| instantiate | the consumer-side materialization of the generics the consumer spelled — template substitution, ledger lookups, repr refolds; the only consumer-side codegen |
+| instantiate | the consumer-side materialization of the generics the consumer spelled — template substitution, ledger lookups; the only consumer-side codegen |
 | link | scope resolution + relocation + merge — arithmetic only, never type-aware, never code-generating |
 | load + relocate | mounting a decoded program into a run: its ids rebase onto the loader's own numbering (dynamic relocation, PIE-style) |
 | pre-instantiated bodies | the ledger rows the owner's own closure already compiled — ≈ COMDAT-folded duplicates |

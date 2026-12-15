@@ -82,14 +82,14 @@ machine):
 | float arithmetic | `AddF` `SubF` `MulF` `DivF` `ModF` `NegF` | |
 | int bitwise | `AndI` `OrI` `XorI` `ShlI` `ShrI` | shifts mask the count; overflow traps |
 | compares | `EqI`…`GeI` (+`prim`), `EqF`…`GeF` | bools and codepoints ride the int slots |
-| equality on refs | `StrCmp` (content), `ArrayCmp` (content), `RefEq` (cell identity) | the `==` law's arms — records never reach here (a check-time refusal) |
+| equality on refs | `StrCmp` (content), `ArrayCmp` (content), `RefEq` (cell identity — records included; the `== nil` guard), `OptCmp` (the optional compare — `nil` equals only `nil`, else the payload's law) | the `==` law's arms |
 | control | `Jmp`, `Br`, `BrTable` | `BrTable` arms in the `labels` pool |
 | calls | `Call`, `CallI`, `CallFn`, `CallNat`, `Ret` | see below |
 | records | `NewCell`, `MakeRecord`, `GetF`, `SetF` | `MakeRecord` allocates + initializes every field in one op; field operands bake the field's `Repr` |
 | ownership | `Own` (payload copy; `bytes::from`'s lowering) | opcode 90 (`OnDrop`) is retired — cell-death code is the `[disposal]` marker, dispatched by the release path, not an op ([the Rc heap](rc-heap.md)) |
 | nullables | `MakeOpt` | `T -> ?T`: box into a one-slot cell (shares, never copies) |
 | weak refs | `WeakNew`, `WeakUpgrade` | [Weak references](weak-refs.md) |
-| arrays | `ArrNew` (zeroed), `ArrLit` (fixed), `ArrGet`/`ArrSet`, `ArrGetF`/`ArrSetF` (fused field+index) | bounds trap; element repr baked in |
+| arrays | `ArrNew` (zeroed), `ArrLit` (fixed), `ArrGet`/`ArrSet`, `ArrGetF`/`ArrSetF` (fused field+index) | bounds trap; `ArrGet`/`ArrSet`/`ArrGetF`/`ArrSetF` bake an `ElemRepr` — how the op's register meets one backing element: `Plain(Repr)`, or `OptValue(p)`/`OptRaw(p)` over a `[?p]` backing (the raw payload + nil-tag store); `ArrNew` bakes none — it is the zero-fill |
 | enums | `EnumNew` | immortal singleton cell per member |
 | type machine | `TidOf`, `Unbox`, `Box` | the two readbacks + their guards |
 | closures | `MakeClosure` | `{ func, captures }`, captures in the pool |

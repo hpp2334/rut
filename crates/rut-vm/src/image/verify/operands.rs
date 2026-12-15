@@ -2,39 +2,24 @@
 //! check, and the layout law's spelling comparison.
 use rut_ir::ops::Op;
 use rut_ir::program::FuncCode;
-use rut_ir::types::{Repr, TyKind};
+use rut_ir::types::{ElemRepr, TyKind};
 
-/// Is `repr` a legal baked element representation for an array op over
-/// elements of type `ety`? Either the plain resolution
-/// (`arr_elem_repr` — the emit sites' choice) or, post-peephole, the
-/// refinement forms with the SAME payload prim: `OptPrimRaw` on stores
-/// (the MakeOpt elision) and `OptPrimLoad` on reads (the deref fold).
-/// A refinement onto a non-`?prim` element, or a payload-prim mismatch,
-/// is a miscompile and must fail verification.
+/// Is `repr` a legal baked element repr for an array op over elements
+/// of type `ety`? Two element reprs name one backing when they are the
+/// same mode over the same payload: `OptValue` and `OptRaw` are the two
+/// register conventions over ONE `[?p]` backing, so the peephole's fold
+/// from the one to the other is legal on a read and on a store alike
+/// (the opcode gives the direction). Any other pairing — a `Plain` over
+/// an opt backing, an opt form over a plain backing, a payload-prim
+/// mismatch — is a miscompile and must fail verification.
 pub(super) fn elem_repr_ok(
     types: &rut_ir::types::TypeTable,
     ety: rut_ir::types::TypeId,
-    repr: Repr,
-    is_store: bool,
+    repr: ElemRepr,
 ) -> bool {
-    if rut_ir::types::arr_elem_repr(types, ety) == repr {
-        return true;
-    }
-    let Some(p) = repr.opt_prim() else {
-        return false;
-    };
-    let TyKind::Opt { elem } = types.kind(ety) else {
-        return false;
-    };
-    let TyKind::Prim(q) = types.kind(*elem) else {
-        return false;
-    };
-    if p != *q {
-        return false;
-    }
-    match repr {
-        Repr::OptPrimRaw(_) => is_store,
-        Repr::OptPrimLoad(_) => !is_store,
+    match (types.elem_of(ety), repr) {
+        (ElemRepr::Plain(want), ElemRepr::Plain(got)) => want == got,
+        (ElemRepr::OptValue(p), ElemRepr::OptValue(q) | ElemRepr::OptRaw(q)) => p == q,
         _ => false,
     }
 }
@@ -164,6 +149,7 @@ pub(super) fn regs_of(op: &Op, f: &FuncCode) -> Vec<u16> {
         Op::StrCmp { dst, a, b, .. }
         | Op::RefEq { dst, a, b, .. }
         | Op::ArrayCmp { dst, a, b, .. }
+        | Op::OptCmp { dst, a, b, .. }
         | Op::ArrGet {
             dst,
             arr: a,

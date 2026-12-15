@@ -1,10 +1,11 @@
 //! The verifier's pins: the bodyless-stub refusal, the legal host thunk,
-//! and the signature type-id gates (caller and thunk).
+//! the signature type-id gates (caller and thunk), and the element law
+//! the two-repr rewrite is measured against.
 
 use rut_ir::ops::Op;
 use rut_ir::program::{FuncCode, Program};
 use rut_ir::sym::{IdentId, Interner};
-use rut_ir::types::TypeId;
+use rut_ir::types::{ElemRepr, PrimTy, Repr, RutType, TyKind, TypeId, TypeTable, TY_I64};
 use rut_vm::testing::{verify, Image, ImageError};
 
 fn empty_func(name: IdentId, host_id: Option<IdentId>) -> FuncCode {
@@ -176,4 +177,126 @@ fn an_op_operand_into_an_unmounted_scope_refuses() {
         "{msg}"
     );
     assert!(msg.contains("op @0"), "{msg}");
+}
+
+/// A world whose own block (scope 1) interns `?i64` (r0 = `[?i64]`,
+/// r1 = an index, r2 = a value, r3 = a `?i64` destination, r4 = `[i64]`),
+/// and one function `main` running exactly `ops`.
+fn elem_world(ops: Vec<Op>) -> Program {
+    let mut interner = Interner::new();
+    let mut types = TypeTable::new_module(1);
+    let opt = types.intern(RutType {
+        name: interner.intern("?i64"),
+        kind: TyKind::Opt { elem: TY_I64 },
+    });
+    let arr_opt = types.intern(RutType {
+        name: interner.intern("[?i64]"),
+        kind: TyKind::Array { elem: opt },
+    });
+    let arr_plain = types.intern(RutType {
+        name: interner.intern("[i64]"),
+        kind: TyKind::Array { elem: TY_I64 },
+    });
+    let main = FuncCode {
+        name: interner.intern("main"),
+        params: Vec::new(),
+        ret: TypeId::from_bits(0),
+        n_captures: 0,
+        regs: vec![arr_opt, TY_I64, TY_I64, opt, arr_plain],
+        argv: Vec::new(),
+        labels: Vec::new(),
+        code: ops,
+        spans: Vec::new(),
+        pos: Vec::new(),
+        host_id: None,
+    };
+    Program {
+        interner,
+        funcs: vec![main],
+        types,
+        ..Default::default()
+    }
+}
+
+fn elem_set(repr: ElemRepr) -> Vec<Op> {
+    vec![
+        Op::ArrSet {
+            arr: 0,
+            idx: 1,
+            val: 2,
+            repr,
+        },
+        Op::Ret { val: None },
+    ]
+}
+
+fn elem_get(repr: ElemRepr) -> Vec<Op> {
+    vec![
+        Op::ArrGet {
+            dst: 3,
+            arr: 0,
+            idx: 1,
+            repr,
+        },
+        Op::Ret { val: None },
+    ]
+}
+
+/// The load gate's verdict text for one program (empty when it verifies).
+fn elem_refusal(ops: Vec<Op>) -> String {
+    match Image::build(&elem_world(ops)) {
+        Ok(_) => String::new(),
+        Err(ImageError::Verify(msg)) => msg,
+    }
+}
+
+/// A refusal at `main`'s op 0 carrying `message` verbatim.
+fn assert_elem_refused(ops: Vec<Op>, message: &str) {
+    let msg = elem_refusal(ops);
+    assert!(
+        msg.starts_with(&format!("function main (#0): op @0: {message}")),
+        "{msg}"
+    );
+}
+
+#[test]
+fn the_element_law_accepts_the_emit_form_and_the_folded_form() {
+    // the two register conventions over the one `[?i64]` backing — the
+    // value form and the raw form — on a read and on a store alike
+    assert!(Image::build(&elem_world(elem_set(ElemRepr::OptValue(PrimTy::I64)))).is_ok());
+    assert!(Image::build(&elem_world(elem_set(ElemRepr::OptRaw(PrimTy::I64)))).is_ok());
+    assert!(Image::build(&elem_world(elem_get(ElemRepr::OptValue(PrimTy::I64)))).is_ok());
+    assert!(Image::build(&elem_world(elem_get(ElemRepr::OptRaw(PrimTy::I64)))).is_ok());
+}
+
+#[test]
+fn the_element_law_refuses_a_payload_prim_mismatch() {
+    assert_elem_refused(
+        elem_set(ElemRepr::OptRaw(PrimTy::I32)),
+        "array op repr does not match the element type",
+    );
+}
+
+#[test]
+fn the_element_law_refuses_a_plain_repr_over_an_opt_backing() {
+    assert_elem_refused(
+        elem_get(ElemRepr::Plain(Repr::Ref)),
+        "array op repr does not match the element type",
+    );
+}
+
+#[test]
+fn the_element_law_refuses_an_opt_form_over_a_plain_backing() {
+    assert_elem_refused(
+        vec![
+            Op::ArrGet {
+                dst: 2,
+                arr: 4,
+                idx: 1,
+                repr: ElemRepr::OptRaw(PrimTy::I64),
+            },
+            Op::Ret { val: None },
+        ],
+        "array op repr does not match the element type",
+    );
 }

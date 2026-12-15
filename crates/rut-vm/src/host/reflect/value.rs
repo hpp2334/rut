@@ -2,7 +2,7 @@
 //! at, entries, get, and the nil/unwrap/len/enum reads.
 use crate::engine::Vm;
 use crate::heap::{cell_of, CellData, KeyVal, OpaqueRef, Slot, Trap, TrapKind};
-use rut_ir::types::{arr_elem_repr, FieldVis, TypeId, TY_NIL, TY_OPAQUE};
+use rut_ir::types::{FieldVis, TypeId, TY_NIL, TY_OPAQUE};
 
 use super::{effective_of, kind_code, map_parts_of, seal_view};
 
@@ -223,7 +223,7 @@ pub(super) fn reflect_value_at_row(
     if i < 0 || i as i64 >= len {
         return Ok(None);
     }
-    if arr_elem_repr(&vm.prog.types, elem).opt_prim().is_some() {
+    if vm.prog.types.elem_of(elem).is_opt() {
         // a `[?prim]` backing: the mint answers the box or the flat nil
         let minted = crate::engine::util::opt_elem_get(&vm.heap, cell, i as i64, elem)?;
         if unsafe { minted.r }.is_null() {

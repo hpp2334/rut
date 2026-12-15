@@ -74,11 +74,10 @@ take it explicitly (`downcast<Point>(o)`).
 Laws enforced here:
 
 - **The `==` law** — primitives and `str` compare by value; every other
-  cell type compares by identity; `?T == ?T` is slot identity and
+  type — records and tuples included — compares by cell identity;
+  `?T == ?T` compares as `T | nil` (one `OptCmp` per layer) and
   `p == nil` / `p != nil` compare against the null slot, while a MIXED
-  nullable/plain compare is the demand-`!` error (spell `p! == t`);
-  struct and tuple operands are a compile error (*compare the fields
-  yourself* — for a tuple, destructure the pair).
+  nullable/plain compare is the demand-`!` error (spell `p! == t`).
 - **The type-question folds** — an `is_same_type<T, U>()` call with
   both arguments concrete folds to a constant (the same answer the
   linked runtime compare would give); and when BOTH sides of an

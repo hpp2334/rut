@@ -10,7 +10,7 @@
 //!   (`let a: Foo = f`), arithmetic, the `as` cast, the for-of
 //!   iterable, the index read;
 //! - the KEEP half (the not-peels, must not regress): the `!= nil`
-//!   guard idiom, the `?T == ?T` shared-cell compare, the implicit
+//!   guard idiom, the `?T == ?T` optional compare, the implicit
 //!   box (`T → ?T` cannot fail), `[?T]` element stores, `for x of
 //!   [?T]` binding `?T` elements, the asserted receiver call.
 
@@ -268,8 +268,9 @@ offer fn main() -> i32 {{\n\
     );
 }
 
-/// THE SHARED-CELL PIN (the keep list): `?T == ?T` compares the
-/// optional cells — aliased bindings compare true, no assert asked.
+/// THE OPTIONAL-COMPARE PIN: `?T == ?T` compares as `T | nil` — two
+/// bindings of one `?Foo` are the same present record, so they compare
+/// true, no assert asked.
 #[test]
 fn the_nullable_compare_stays_green() {
     let src = format!(

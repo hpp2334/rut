@@ -1,6 +1,7 @@
 //! Scalar arithmetic/bitwise/compare/convert bodies and the
 //! const-generic op codes the dispatch passes as const args.
 use super::*;
+use rut_ir::types::OptLaw;
 
 impl Vm {
     // ---- arithmetic ----
@@ -104,6 +105,26 @@ impl Vm {
             COP_LE => a <= b,
             _ => a >= b, // COP_GE
         }
+    }
+
+    /// `OptCmp`'s body — THE optional compare, one layer: nil equals only
+    /// nil; two present values compare by the payload law. Both engines
+    /// call this one body; the payload reads are borrows.
+    #[inline(always)]
+    pub(in crate::engine) fn opt_cmp(&self, x: Slot, y: Slot, law: OptLaw) -> Result<bool, Trap> {
+        let xn = unsafe { x.r.is_null() };
+        let yn = unsafe { y.r.is_null() };
+        if xn || yn {
+            return Ok(xn && yn);
+        }
+        let (px, py) = (opt_payload(x)?, opt_payload(y)?);
+        Ok(match law {
+            OptLaw::Prim(p) if p.is_float() => self.cmp_float::<{ COP_EQ }>(px, py),
+            OptLaw::Prim(p) => self.cmp_int::<{ COP_EQ }>(p, px, py),
+            OptLaw::Str => cell_of(px).as_bytes() == cell_of(py).as_bytes(),
+            OptLaw::Bytes => cell_of(px).array_eq(cell_of(py)),
+            OptLaw::Ref => Slot::same_ref(px, py),
+        })
     }
 
     /// Integer bit-operation body without the `is_int` guard — the

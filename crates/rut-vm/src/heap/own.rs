@@ -54,7 +54,7 @@ impl Heap {
                         let src_block = src.block;
                         let w = p.width() + 1;
                         drop(src);
-                        let dst = self.alloc_array_filled(elem, n, Slot::null(), table)?;
+                        let dst = self.alloc_array_filled(elem, n, table)?;
                         if let CellData::Array { items: dout, .. } = &cell_of(dst).data {
                             let db = dout.borrow_mut();
                             if n > 0 {

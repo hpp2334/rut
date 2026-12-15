@@ -698,15 +698,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let len = self.last_reg;
         let aty = self.ctx.mk_array(elem);
         let dst = self.new_reg(aty);
-        self.emit(
-            Op::ArrNew {
-                dst,
-                ty: aty,
-                len,
-                repr: rut_ir::types::arr_elem_repr(&self.ctx.types, elem),
-            },
-            sp.lo,
-        );
+        self.emit(Op::ArrNew { dst, ty: aty, len }, sp.lo);
         // a `nil` fill IS the zero-fill — ArrNew alone is the memset. Any
         // all-zero literal is too (0, 0u64, 0u8, false, 0.0): the block
         // arrives zeroed, so the fill loop would rewrite zero with zero
@@ -736,7 +728,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self.emit(cmpop(CmpOp::Lt, PrimTy::I32, more, idx, len), sp.lo);
         self.br(more, l_body, l_end);
         self.bind(l_body);
-        let repr = rut_ir::types::arr_elem_repr(&self.ctx.types, elem);
+        let repr = self.ctx.types.elem_of(elem);
         self.emit(
             Op::ArrSet {
                 arr: dst,

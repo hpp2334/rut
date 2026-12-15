@@ -1135,11 +1135,10 @@ fn remap_op(
             src,
             ty: map(ty),
         },
-        Op::ArrNew { dst, ty, len, repr } => Op::ArrNew {
+        Op::ArrNew { dst, ty, len } => Op::ArrNew {
             dst,
             ty: map(ty),
             len,
-            repr,
         },
         Op::ArrLit {
             dst,

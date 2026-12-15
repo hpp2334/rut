@@ -1,6 +1,6 @@
 use super::nat::Nat;
 use super::{Label, Reg};
-use crate::types::{PrimTy, Repr, TypeId};
+use crate::types::{ElemRepr, OptLaw, PrimTy, Repr, TypeId};
 
 #[derive(Clone, Debug, PartialEq)]
 
@@ -247,6 +247,16 @@ pub enum Op {
         a: Reg,
         b: Reg,
     },
+    /// `==`/`!=` on two `?U` operands — the optional compare: nil equals
+    /// only nil; two present values compare by `U`'s law (`law`). One
+    /// optional layer; a `??V` chain is composed by the compiler.
+    OptCmp {
+        eq: bool,
+        dst: Reg,
+        a: Reg,
+        b: Reg,
+        law: OptLaw,
+    },
 
     Jmp {
         target: Label,
@@ -382,7 +392,6 @@ pub enum Op {
         dst: Reg,
         ty: TypeId,
         len: Reg,
-        repr: Repr,
     }, // Array<T>(n) zeroed
     ArrLit {
         dst: Reg,
@@ -394,13 +403,16 @@ pub enum Op {
         dst: Reg,
         arr: Reg,
         idx: Reg,
-        repr: Repr,
+        /// `repr` is the element repr — how this op's register meets one
+        /// backing element (see `ElemRepr`); the verifier checks it against
+        /// `TypeTable::elem_of` of the element type.
+        repr: ElemRepr,
     }, // bounds trap
     ArrSet {
         arr: Reg,
         idx: Reg,
         val: Reg,
-        repr: Repr,
+        repr: ElemRepr,
     },
     /// fused `obj.field[idx]` / `obj.field[idx] = val` — `field` is a known
     /// `Array<T>` handle, read as a *borrow* (no retain/release): the owner
@@ -412,14 +424,14 @@ pub enum Op {
         obj: Reg,
         field: u32,
         idx: Reg,
-        repr: Repr,
+        repr: ElemRepr,
     },
     ArrSetF {
         obj: Reg,
         field: u32,
         idx: Reg,
         val: Reg,
-        repr: Repr,
+        repr: ElemRepr,
     },
 
     /// enum member value (immortal singleton cell)

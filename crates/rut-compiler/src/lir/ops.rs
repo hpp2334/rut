@@ -7,6 +7,125 @@ use super::*;
 use crate::check::TcResult;
 
 impl<'a, 'b> FnCompiler<'a, 'b> {
+    /// `a == b` / `a != b` for two `?U` registers — the optional compare:
+    /// nil equals only nil; two present values compare by `U`'s law. One
+    /// optional layer is one `OptCmp`; a `??V` chain composes in
+    /// `emit_opt_chain` (an op bakes one flat law and cannot recurse).
+    fn emit_opt_cmp(
+        &mut self,
+        eq: bool,
+        dst: Reg,
+        opt_ty: TypeId,
+        a: Reg,
+        b: Reg,
+        sp: rut_ast::lexer::span::Span,
+    ) {
+        let TyKind::Opt { elem: u } = self.ctx.types.kind(opt_ty).clone() else {
+            unreachable!("the optional compare on a non-optional type");
+        };
+        let law = match self.ctx.types.eq_law_of(u) {
+            EqLaw::Prim(p) => OptLaw::Prim(p),
+            EqLaw::Str => OptLaw::Str,
+            EqLaw::Bytes => OptLaw::Bytes,
+            EqLaw::Ref => OptLaw::Ref,
+            EqLaw::Opt => return self.emit_opt_chain(eq, dst, u, a, b, sp),
+        };
+        self.emit(Op::OptCmp { eq, dst, a, b, law }, sp.lo);
+        self.last_reg = dst;
+    }
+
+    /// The optional compare over `??V`: `a == b` is
+    /// `a nil ? (b nil) : b nil ? false : a! == b!`. The outer guards are
+    /// `RefEq` against the null slot; the peeled registers are compared
+    /// by `emit_opt_cmp` again. `dst` is written on every path.
+    fn emit_opt_chain(
+        &mut self,
+        eq: bool,
+        dst: Reg,
+        v: TypeId,
+        a: Reg,
+        b: Reg,
+        sp: rut_ast::lexer::span::Span,
+    ) {
+        let null = self.emit_null(sp.lo);
+        let a_nil = self.new_reg(TY_BOOL);
+        self.emit(
+            Op::RefEq {
+                eq: true,
+                dst: a_nil,
+                a,
+                b: null,
+            },
+            sp.lo,
+        );
+        let b_nil = self.new_reg(TY_BOOL);
+        self.emit(
+            Op::RefEq {
+                eq: true,
+                dst: b_nil,
+                a: b,
+                b: null,
+            },
+            sp.lo,
+        );
+        let l_a_nil = self.new_label();
+        let l_a_present = self.new_label();
+        let l_one_nil = self.new_label();
+        let l_both = self.new_label();
+        let l_end = self.new_label();
+        self.br(a_nil, l_a_nil, l_a_present);
+        // a is nil: the answer is `(b == nil) == eq`
+        self.bind(l_a_nil);
+        self.emit(
+            Op::RefEq {
+                eq,
+                dst,
+                a: b,
+                b: null,
+            },
+            sp.lo,
+        );
+        self.jmp(l_end);
+        self.bind(l_a_present);
+        self.br(b_nil, l_one_nil, l_both);
+        // exactly one is nil: `!eq`
+        self.bind(l_one_nil);
+        self.emit(
+            Op::ConstRaw {
+                dst,
+                bits: (!eq) as u64,
+            },
+            sp.lo,
+        );
+        self.jmp(l_end);
+        // both present: compare the peeled `?V` values
+        self.bind(l_both);
+        let repr = self.ctx.types.repr_of(v);
+        let pa = self.new_reg(v);
+        self.emit(
+            Op::GetF {
+                dst: pa,
+                obj: a,
+                field: 0,
+                repr,
+            },
+            sp.lo,
+        );
+        let pb = self.new_reg(v);
+        self.emit(
+            Op::GetF {
+                dst: pb,
+                obj: b,
+                field: 0,
+                repr,
+            },
+            sp.lo,
+        );
+        self.emit_opt_cmp(eq, dst, v, pa, pb, sp);
+        self.last_reg = dst;
+        self.bind(l_end);
+    }
+
     // ---- operators (equal widths; traps by default) ----
 
     pub(crate) fn compile_binary(
@@ -59,14 +178,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // nullable rhs through the funnel (the `?T == ?T` compare must
         // stay) or would now demand there; the mixed verdict below
         // decides the paylee rhs honestly.
+        let rhs_is_nil = match rhs {
+            ExprRef::Lit(lh) => matches!(lh.get(self.ctx.ast).lit, Lit::Nil),
+            _ => false,
+        };
         let rhs_hint = match (op, self.ctx.types.kind(lt).clone()) {
-            (Eq | Ne, TyKind::Opt { .. }) => {
-                let rhs_is_nil = match rhs {
-                    ExprRef::Lit(lh) => matches!(lh.get(self.ctx.ast).lit, Lit::Nil),
-                    _ => false,
-                };
-                rhs_is_nil.then_some(lt)
-            }
+            (Eq | Ne, TyKind::Opt { .. }) => rhs_is_nil.then_some(lt),
             _ => Some(lt),
         };
         let rt_ = self.compile_expr(rhs, rhs_hint)?;
@@ -107,11 +224,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let ty = lt;
         match op {
             Eq | Ne => {
-                // the `==` law: primitives by value, string and bytes by
-                // content, the identity kinds by CELL IDENTITY (the raw slot
-                // compare); a record has NO contract — struct, tuple, or
-                // `#<param>` placeholder — the operator is a compile error
-                // (the field-wise compare is the author's, spelled per type)
+                // the `==` law — `TypeTable::eq_law_of` is its one home:
+                // primitives by value, text by content, every other type
+                // by reference. An optional is exactly `T | nil`: the
+                // guard is the null-slot test, everything else the
+                // optional compare.
                 let eq = op == Eq;
                 let dst = self.new_reg(TY_BOOL);
                 // the typeid-comparison fold: BOTH operands are
@@ -142,12 +259,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         return Ok(TY_BOOL);
                     }
                 }
-                match self.ctx.types.kind(ty).clone() {
-                    TyKind::Prim(p) => {
+                match self.ctx.types.eq_law_of(ty) {
+                    EqLaw::Prim(p) => {
                         let cop = if eq { CmpOp::Eq } else { CmpOp::Ne };
                         self.emit(cmpop(cop, p, dst, lhs_reg, rhs_reg), sp.lo);
                     }
-                    TyKind::Str => {
+                    EqLaw::Str => {
                         self.emit(
                             Op::StrCmp {
                                 eq,
@@ -158,7 +275,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             sp.lo,
                         );
                     }
-                    TyKind::Bytes => {
+                    EqLaw::Bytes => {
                         self.emit(
                             Op::ArrayCmp {
                                 eq,
@@ -169,21 +286,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             sp.lo,
                         );
                     }
-                    TyKind::Struct { .. } => {
-                        // the quiet-audit law: the rhs may be poison, already
-                        // diagnosed at its own site — no second error
-                        if !self.ctx.ty_is_err(rt_) {
-                            self.ctx.err(
-                                sp,
-                                format!(
-                                    "`==` is not defined for `{}` — compare the fields yourself",
-                                    self.ctx.type_name(ty)
-                                ),
-                            );
-                        }
-                        return Err(());
-                    }
-                    _ => {
+                    EqLaw::Ref => {
                         self.emit(
                             Op::RefEq {
                                 eq,
@@ -193,6 +296,22 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             },
                             sp.lo,
                         );
+                    }
+                    EqLaw::Opt => {
+                        if rhs_is_nil {
+                            // the guard — the null-slot test
+                            self.emit(
+                                Op::RefEq {
+                                    eq,
+                                    dst,
+                                    a: lhs_reg,
+                                    b: rhs_reg,
+                                },
+                                sp.lo,
+                            );
+                        } else {
+                            self.emit_opt_cmp(eq, dst, ty, lhs_reg, rhs_reg, sp);
+                        }
                     }
                 }
                 Ok(TY_BOOL)

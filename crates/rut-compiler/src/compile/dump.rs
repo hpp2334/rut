@@ -90,6 +90,9 @@ fn op_str(op: &Op, f: &rut_ir::program::FuncCode) -> String {
         Op::StrCmp { eq, dst, a, b } => format!("strcmp {eq} r{dst}, r{a}, r{b}"),
         Op::ArrayCmp { eq, dst, a, b } => format!("arraycmp {eq} r{dst}, r{a}, r{b}"),
         Op::RefEq { eq, dst, a, b } => format!("refeq {eq} r{dst}, r{a}, r{b}"),
+        Op::OptCmp { eq, dst, a, b, law } => {
+            format!("optcmp {eq} r{dst}, r{a}, r{b} :{law}")
+        }
         Op::Jmp { target } => format!("jmp L{target}"),
         Op::Br {
             cond,
@@ -209,13 +212,13 @@ fn op_str(op: &Op, f: &rut_ir::program::FuncCode) -> String {
             obj,
             field,
             repr,
-        } => format!("getf r{dst}, r{obj}, f{field} :{}", repr.to_u8()),
+        } => format!("getf r{dst}, r{obj}, f{field} :{repr}"),
         Op::SetF {
             obj,
             field,
             val,
             repr,
-        } => format!("setf r{obj}, f{field}, r{val} :{}", repr.to_u8()),
+        } => format!("setf r{obj}, f{field}, r{val} :{repr}"),
         Op::Own { dst, src, ty } => format!("own r{dst}, r{src}, t{ty}"),
         Op::ArrNew { dst, ty, len, .. } => format!("arrnew r{dst}, t{ty}, r{len}"),
         Op::ArrLit {
@@ -236,27 +239,27 @@ fn op_str(op: &Op, f: &rut_ir::program::FuncCode) -> String {
             arr,
             idx,
             repr,
-        } => format!("arrget r{dst}, r{arr}, r{idx} :{}", repr.to_u8()),
+        } => format!("arrget r{dst}, r{arr}, r{idx} :{repr}"),
         Op::ArrSet {
             arr,
             idx,
             val,
             repr,
-        } => format!("arrset r{arr}, r{idx}, r{val} :{}", repr.to_u8()),
+        } => format!("arrset r{arr}, r{idx}, r{val} :{repr}"),
         Op::ArrGetF {
             dst,
             obj,
             field,
             idx,
             repr,
-        } => format!("arrgetf r{dst}, r{obj}, f{field}, r{idx} :{}", repr.to_u8()),
+        } => format!("arrgetf r{dst}, r{obj}, f{field}, r{idx} :{repr}"),
         Op::ArrSetF {
             obj,
             field,
             idx,
             val,
             repr,
-        } => format!("arrsetf r{obj}, f{field}, r{idx}, r{val} :{}", repr.to_u8()),
+        } => format!("arrsetf r{obj}, f{field}, r{idx}, r{val} :{repr}"),
         Op::EnumNew { dst, ty, member } => format!("enumnew r{dst}, t{ty}, m{member}"),
         Op::TidOf { dst, obj } => format!("tidof r{dst}, r{obj}"),
         Op::Unbox { dst, box_, ty } => format!("unbox r{dst}, r{box_}, t{ty}"),

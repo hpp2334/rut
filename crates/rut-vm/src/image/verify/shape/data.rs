@@ -84,18 +84,8 @@ pub(super) fn check(prog: &Program, f: &FuncCode, op: &Op) -> Result<(), String>
                 TyKind::Bytes => TY_U8,
                 _ => return Err("array op on a non-sequence register".into()),
             };
-            if !elem_repr_ok(&prog.types, ety, *repr, matches!(op, Op::ArrSet { .. })) {
+            if !elem_repr_ok(&prog.types, ety, *repr) {
                 return Err("array op repr does not match the element type".into());
-            }
-        }
-        Op::ArrNew { ty, repr, .. } => {
-            let ety = match prog.types.kind(*ty) {
-                TyKind::Array { elem } => *elem,
-                TyKind::Bytes => TY_U8,
-                _ => return Err("arrnew over a non-array type".into()),
-            };
-            if rut_ir::types::arr_elem_repr(&prog.types, ety) != *repr {
-                return Err("arrnew repr does not match the element type".into());
             }
         }
         Op::ArrGetF {
@@ -118,7 +108,7 @@ pub(super) fn check(prog: &Program, f: &FuncCode, op: &Op) -> Result<(), String>
                 }
                 _ => return Err("field-array op on a non-record register".into()),
             };
-            if !elem_repr_ok(&prog.types, ety, *repr, matches!(op, Op::ArrSetF { .. })) {
+            if !elem_repr_ok(&prog.types, ety, *repr) {
                 return Err("field-array op repr does not match the element type".into());
             }
         }

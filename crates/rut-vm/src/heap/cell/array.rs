@@ -304,7 +304,7 @@ impl ArrData {
     }
 
     /// Store a RAW payload into element `i` — the some-tag implied form the
-    /// MakeOpt elision bakes into `ArrSet{repr: OptPrimRaw}`.
+    /// MakeOpt elision bakes into `ArrSet{repr: OptRaw}`.
     #[inline]
     pub fn write_opt_raw(&mut self, i: usize, raw: Slot) {
         let (w, e) = match self.kind {

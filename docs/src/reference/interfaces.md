@@ -453,9 +453,8 @@ The model trades three guarantees for its one mechanism, on purpose:
 ## Equality
 
 `==` is a built-in operator with no dynamic dispatch: primitives by
-value, `str`/`bytes` by content, records refuse the operator outright —
-a compile error (`==` is not defined for records; compare the fields
-yourself), everything else by cell identity — see
+value, `str`/`bytes` by content, everything else — records included —
+by cell identity, and an optional `?T` is exactly `T | nil` — see
 [Rc, dispose, and identity](rc-dispose-identity.md). Field-wise
 comparison is an interface-shaped contract implemented per type; it
 is not connected to `==`.

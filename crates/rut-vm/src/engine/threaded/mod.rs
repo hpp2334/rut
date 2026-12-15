@@ -136,6 +136,7 @@ impl Machine for Vm {
     threaded_delegate!(op_strcmp => t_strcmp);
     threaded_delegate!(op_arraycmp => t_arraycmp);
     threaded_delegate!(op_refeq => t_refeq);
+    threaded_delegate!(op_optcmp => t_optcmp);
     threaded_delegate!(op_brtable => t_brtable);
     threaded_delegate!(op_newcell => t_newcell);
     threaded_delegate!(op_makerecord => t_makerecord);

@@ -64,7 +64,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 dst,
                 ty: TY_BYTES,
                 len: len_reg,
-                repr: self.ctx.types.repr_of(TY_U8),
             },
             sp.lo,
         );
@@ -314,7 +313,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 dst,
                                 ty: TY_BYTES,
                                 len: len_reg,
-                                repr: self.ctx.types.repr_of(TY_U8),
                             },
                             sp.lo,
                         );

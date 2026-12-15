@@ -3149,19 +3149,9 @@ fn check_template_stability(ctx: &Ctx, first_fid: u32) -> Option<(String, String
                         }
                     }
                 }
-                Op::ArrNew { ty, repr, .. } => {
-                    if let Some(e) = arr_elem(*ty) {
-                        if rut_ir::types::arr_elem_repr(&ctx.types, e) != *repr {
-                            return refuse(
-                                fc,
-                                "an array op whose baked repr is not the element type's",
-                            );
-                        }
-                    }
-                }
                 Op::ArrGet { arr, repr, .. } | Op::ArrSet { arr, repr, .. } => {
                     if let Some(e) = arr_elem(reg_ty(*arr)) {
-                        if rut_ir::types::arr_elem_repr(&ctx.types, e) != *repr {
+                        if ctx.types.elem_of(e) != *repr {
                             return refuse(
                                 fc,
                                 "an array element op whose baked repr is not the element type's",
@@ -3177,7 +3167,7 @@ fn check_template_stability(ctx: &Ctx, first_fid: u32) -> Option<(String, String
                 } => {
                     let want = field_ty(reg_ty(*obj), *field)
                         .and_then(arr_elem)
-                        .map(|e| rut_ir::types::arr_elem_repr(&ctx.types, e));
+                        .map(|e| ctx.types.elem_of(e));
                     if let Some(w) = want {
                         if w != *repr {
                             return refuse(

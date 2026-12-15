@@ -89,6 +89,7 @@ pub fn run<M: Machine>(
             T_STRCMP => unsafe { m.op_strcmp(op, regs, pc)? },
             T_ARRAYCMP => unsafe { m.op_arraycmp(op, regs, pc)? },
             T_REFEQ => unsafe { m.op_refeq(op, regs, pc)? },
+            T_OPTCMP => unsafe { m.op_optcmp(op, regs, pc)? },
             T_BRTABLE => unsafe { m.op_brtable(op, regs, pc)? },
             T_NEWCELL => unsafe { m.op_newcell(op, regs, pc)? },
             T_MAKERECORD => unsafe { m.op_makerecord(op, regs, pc)? },

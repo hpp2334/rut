@@ -242,14 +242,14 @@ impl Heap {
         )
     }
 
-    /// A `CellData::Array` with `n` elements pre-filled with `default` — the
-    /// `Array<T>(n)` / `bytes_zeroed` path. Builds the packed store at its
-    /// final length in one allocation (no `Vec<Slot>` temporary).
+    /// A `CellData::Array` with `n` zeroed elements — the `Array<T>(n)` /
+    /// `bytes_zeroed` path. The zero word IS every element's zero (0, 0.0,
+    /// false, a null handle, an all-nil tag byte), so the fill is one memset
+    /// over the packed store at its final length.
     pub fn alloc_array_filled(
         &self,
         elem: TypeId,
         n: usize,
-        default: Slot,
         table: &TypeTable,
     ) -> Result<Slot, Trap> {
         let kind = ArrKind::of(elem, table);
@@ -257,19 +257,10 @@ impl Heap {
         let block = self.arena.blocks.alloc(w * n);
         let cap = (self.arena.blocks.cap_of(block) / w) as u32;
         let mut d = ArrData::new(kind, block, cap);
-        // An all-zero default (nil, 0, 0.0, false, '\0') needs no
-        // per-element push loop — but the block may be RECYCLED (the
-        // free lists hand back dirty memory, blocks.rs), so the payload
-        // is zeroed with one memset instead of trusted. Non-zero
-        // defaults keep the push loop.
-        if unsafe { default.i } == 0 {
-            unsafe { std::ptr::write_bytes(block, 0, w * n) };
-            d.len = n as u32;
-        } else {
-            for _ in 0..n {
-                d.push(default, &self.arena.blocks);
-            }
-        }
+        // the block may be RECYCLED (the free lists hand back dirty
+        // memory, blocks.rs), so the payload is zeroed instead of trusted
+        unsafe { std::ptr::write_bytes(block, 0, w * n) };
+        d.len = n as u32;
         let bytes = (n as u64) * w as u64;
         self.mint(
             TypeId::from_bits(0),

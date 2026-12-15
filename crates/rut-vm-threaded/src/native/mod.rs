@@ -123,6 +123,7 @@ op_handler!(h_const, op_const);
 op_handler!(h_strcmp, op_strcmp);
 op_handler!(h_arraycmp, op_arraycmp);
 op_handler!(h_refeq, op_refeq);
+op_handler!(h_optcmp, op_optcmp);
 op_handler!(h_brtable, op_brtable);
 op_handler!(h_newcell, op_newcell);
 op_handler!(h_makerecord, op_makerecord);
@@ -195,6 +196,7 @@ fn table<M: Machine>() -> Table<M> {
     t[T_STRCMP as usize] = h_strcmp::<M>;
     t[T_ARRAYCMP as usize] = h_arraycmp::<M>;
     t[T_REFEQ as usize] = h_refeq::<M>;
+    t[T_OPTCMP as usize] = h_optcmp::<M>;
     t[T_BRTABLE as usize] = h_brtable::<M>;
     t[T_NEWCELL as usize] = h_newcell::<M>;
     t[T_MAKERECORD as usize] = h_makerecord::<M>;

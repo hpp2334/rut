@@ -90,7 +90,8 @@ pub const T_MAKECLOSURE: u8 = 79;
 pub const T_PANIC: u8 = 80;
 pub const T_CONV: u8 = 82;
 pub const T_STRCODEAT: u8 = 83;
-pub const NTAGS: usize = 84;
+pub const T_OPTCMP: u8 = 84;
+pub const NTAGS: usize = 85;
 
 pub fn tag_of(op: &Op) -> u8 {
     match op {
@@ -149,6 +150,7 @@ pub fn tag_of(op: &Op) -> u8 {
         Op::StrCmp { .. } => T_STRCMP,
         Op::ArrayCmp { .. } => T_ARRAYCMP,
         Op::RefEq { .. } => T_REFEQ,
+        Op::OptCmp { .. } => T_OPTCMP,
         Op::BrTable { .. } => T_BRTABLE,
         Op::NewCell { .. } => T_NEWCELL,
         Op::MakeRecord { .. } => T_MAKERECORD,
@@ -1001,6 +1003,20 @@ pub trait Machine {
     /// engine's tag table guarantees the match) and `regs`/`pc` follow the
     /// register-file contract.
     unsafe fn op_refeq(
+        &mut self,
+        op: &Op,
+        regs: *mut Self::Word,
+        pc: u32,
+    ) -> Result<Flow<Self::Out>, Self::Err> {
+        let _ = (op, regs, pc);
+        unimplemented!()
+    }
+    /// # Safety
+    ///
+    /// See the [`Machine`] trait docs: `op` must be this handler's op (the
+    /// engine's tag table guarantees the match) and `regs`/`pc` follow the
+    /// register-file contract.
+    unsafe fn op_optcmp(
         &mut self,
         op: &Op,
         regs: *mut Self::Word,

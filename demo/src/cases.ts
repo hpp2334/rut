@@ -10,7 +10,8 @@
  * Sources reflect TODAY's
  * surface — bindings share by reference (copy-by-value and
  * `own` are gone; `bytes::clone()` is the one copy), `==` is identity
- * for cells, the pointer shape is the nullable `?T` (prefix-only;
+ * for cells (records included), and a `?T` compares as `T | nil`, the
+ * pointer shape is the nullable `?T` (prefix-only;
  * `*T`/`&v` diagnose), records are spelled `struct`, `char` literals
  * are 1-codepoint `str`, and there is no arrow form (block bodies).
  */
@@ -51,7 +52,7 @@ export const CASES: RutCase[] = [
   {
     id: "values-and-pointers",
     name: "values & pointers",
-    blurb: "bindings share by reference — field-wise record compare (`==` is not defined), absence as ?T",
+    blurb: "bindings share by reference — records compare by cell identity, absence as ?T",
     source: [
       "use ink::{Logger};",
       "",
@@ -65,7 +66,7 @@ export const CASES: RutCase[] = [
       "    q.x = 5;                    // q writes the shared cell too",
       "    let same = Point { x: 1, y: 2 };",
       "    log.info(f\"q.x={q.x} p.x={p.x}\");",
-      "    // `==` on records is NOT DEFINED — the compare is field-wise",
+      "    // `==` on records is cell identity — a field-wise compare is spelled by hand",
       "    let same_fields = q.x == p.x && q.y == p.y;   // true — one shared cell",
       "    let distinct_fields = q.x == same.x && q.y == same.y;  // false — a different cell",
       "    log.info(f\"same_fields={same_fields} distinct_fields={distinct_fields}\");",
@@ -73,7 +74,7 @@ export const CASES: RutCase[] = [
       "    rp!.x = 9;                  // the assert peels ONE ? — writes share the cell",
       "    log.info(f\"rp.x={rp!.x} p.x={p.x}\");",
       "    let rq: ?Point = same;",
-      "    log.info(f\"rp==rp {rp == rp}, rp==rq {rp == rq}\"); // slot identity",
+      "    log.info(f\"rp==rp {rp == rp}, rp==rq {rp == rq}\"); // ?T is T | nil — the same record, then two different records",
       "}",
     ].join("\n"),
   },

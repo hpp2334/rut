@@ -130,23 +130,14 @@ pub(super) fn window_sets(
     None
 }
 
-/// Zero/default element from a baked repr without a type-table lookup
-/// (used by `ArrNew`'s zero-fill): primitives default to 0, handles null.
-pub(super) fn default_slot_repr(repr: Repr) -> Slot {
-    match repr {
-        Repr::Prim(_) => Slot::int(0),
-        _ => Slot::null(),
-    }
-}
-
 // ---- the primitive-optional element store ----------------
 //
 // A `[?prim]` backing (`ArrKind::Opt`) holds each element as a raw payload
-// plus a nil tag — never a cell. The element ops route here by their baked
-// `Repr::OptPrim*`, so the hot path pays no runtime kind check and the
-// generic `seq_get`/`seq_set` never see an opt store (debug-asserted in
-// `read_unchecked`/`write_unchecked`). Both engines call these helpers, so
-// they execute identical code (lock-step by construction).
+// plus a nil tag — never a cell. The element ops route here by their
+// `ElemRepr::OptValue`/`ElemRepr::OptRaw`, so the hot path pays no runtime
+// kind check and the generic `seq_get`/`seq_set` never see an opt store
+// (debug-asserted in `read_unchecked`/`write_unchecked`). Both engines call
+// these helpers, so they execute identical code (lock-step by construction).
 //
 // The rc law of the raw store: no element is a handle — writes retain
 // nothing and the displaced value is raw bits (nothing released); reads
@@ -195,7 +186,28 @@ fn opt_lookup<'a>(
     }
 }
 
-/// `ArrGet{repr: OptPrim}` — decode element `i`, minting a fresh opt value
+/// The payload of a PRESENT `?U` value: field 0 of its box — the record
+/// cell `MakeOpt` or an element read mints, or the downcast alias (a
+/// store entry whose held slot IS the payload — the handoff `op_getf`
+/// performs for field 0). A borrow: nothing is retained or released.
+pub(super) fn opt_payload(raw: Slot) -> Result<Slot, Trap> {
+    if let Some(e) = crate::heap::store::store_entry(raw) {
+        return match &e.e {
+            crate::heap::store::OpaqueEntry::Rut(r) => Ok(r.slot),
+            // unreachable for a `?U` (a host-payload box never downcasts
+            // to a rut type) — the defensive trap `op_getf` raises
+            crate::heap::store::OpaqueEntry::Host(_) => Err(Trap::new(
+                TrapKind::Invalid,
+                "optional payload on a host box",
+            )),
+        };
+    }
+    cell_of(raw)
+        .record_get(0)
+        .ok_or_else(|| Trap::new(TrapKind::Invalid, "optional payload on a non-record"))
+}
+
+/// `ArrGet{OptValue}` — decode element `i`, minting a fresh opt value
 /// for non-nil (the mint's rc=1 IS the destination's reference).
 #[inline]
 pub(crate) fn opt_elem_get(
@@ -214,7 +226,7 @@ pub(crate) fn opt_elem_get(
     }
 }
 
-/// `ArrGet{repr: OptPrimLoad}` (the deref-folded form) — the RAW payload;
+/// `ArrGet{OptRaw}` — the RAW payload;
 /// a nil tag is the `NilDeref` trap, exactly the `ArrGet + GetF{0}` pair's
 /// behavior minus the mint.
 #[inline]
@@ -229,7 +241,7 @@ pub(super) fn opt_elem_get_load(cell: &CellVal, i: i64) -> Result<Slot, Trap> {
     }
 }
 
-/// `ArrSet{repr: OptPrim}` — encode a proper `?prim` value (cell or null)
+/// `ArrSet{OptValue}` — encode a proper `?prim` value (cell or null)
 /// into the store. Nothing retained; the displaced element is raw bits.
 #[inline]
 pub(super) fn opt_elem_set(cell: &CellVal, i: i64, v: Slot) -> Result<(), Trap> {
@@ -243,7 +255,7 @@ pub(super) fn opt_elem_set(cell: &CellVal, i: i64, v: Slot) -> Result<(), Trap> 
     }
 }
 
-/// `ArrSet{repr: OptPrimRaw}` (the MakeOpt-elided form) — store the RAW
+/// `ArrSet{OptRaw}` — store the RAW
 /// payload, some-tag implied. Nothing retained; nothing released.
 #[inline]
 pub(super) fn opt_elem_set_raw(cell: &CellVal, i: i64, raw: Slot) -> Result<(), Trap> {

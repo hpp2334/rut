@@ -127,7 +127,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// use auto-derefs. A `[?prim]` backing carries the primitive-optional
     /// element repr (the raw payload + nil-tag store): the read mints a
     /// fresh opt value (value semantics), and the deref-fold peephole may
-    /// refine it to `OptPrimLoad` when the only use is the payload read.
+    /// refine it to the raw form, `OptRaw`, when the only use is the payload read.
     pub(crate) fn emit_slice_get(
         &mut self,
         recv: u16,
@@ -137,7 +137,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     ) -> TcResult<u16> {
         match &info.source {
             SliceSource::Array => {
-                let repr = rut_ir::types::arr_elem_repr(&self.ctx.types, info.elem);
+                let repr = self.ctx.types.elem_of(info.elem);
                 let dst = self.new_reg(info.elem);
                 self.emit(
                     Op::ArrGet {
@@ -179,7 +179,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 Ok(dst)
             }
             SliceSource::Bytes => {
-                let repr = self.ctx.types.repr_of(TY_U8);
+                let repr = self.ctx.types.elem_of(TY_U8);
                 let dst = self.new_reg(TY_U8);
                 self.emit(
                     Op::ArrGet {
@@ -209,7 +209,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     ) -> TcResult<()> {
         match &info.source {
             SliceSource::Array => {
-                let repr = rut_ir::types::arr_elem_repr(&self.ctx.types, info.elem);
+                let repr = self.ctx.types.elem_of(info.elem);
                 self.emit(
                     Op::ArrSet {
                         arr: recv,

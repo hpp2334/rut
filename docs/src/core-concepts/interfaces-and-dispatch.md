@@ -269,9 +269,8 @@ and [the Rc heap](../reference/rc-heap.md).
 ## Equality is not an interface
 
 `==` is built-in and cannot be opted into or out of: primitives compare
-by value, `str`/`bytes` by content, records refuse the operator
-outright — a compile error (`==` is not defined for records; compare
-the fields yourself). Everything else compares by cell identity. The
+by value, `str`/`bytes` by content, everything else — records included
+— by cell identity, and an optional `?T` is exactly `T | nil`. The
 field-wise contract is an interface-shaped story of your own — a member
 you spell, or the map packages' own key rules. See
 [everything is a value](everything-is-a-value.md).

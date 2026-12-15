@@ -89,8 +89,9 @@ type term that follows:
   operand traps `NilDeref` at the `!`'s own site.
 - Uses demand the assert: `p!.x`, `p!.m(..)`, `p![i]`, `for (x of p!)`,
   arithmetic on the payload.
-- `p == nil` / `p != nil` compare against the null slot; `?T == ?T` is
-  slot identity (see [Rc, dispose, and identity](rc-dispose-identity.md)).
+- `p == nil` / `p != nil` compare against the null slot; `?T == ?T`
+  compares as `T | nil` — `nil` equals only `nil`, two present values
+  by `T`'s own `==` (see [Rc, dispose, and identity](rc-dispose-identity.md)).
 - A `?T` binding IS the cell reference — writes through it hit the
   shared cell (gated only by the `const` opt-out, see
   [Modules and visibility](modules-and-visibility.md)).
