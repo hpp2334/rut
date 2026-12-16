@@ -75,16 +75,13 @@ impl Vm {
             // the `[?p]` raw store, value form: encode the cell/null into the
             // raw element; no rc on either side (the displaced element is raw
             // bits)
-            ElemRepr::OptValue(_) => opt_elem_set(cell, i, v),
+            ElemRepr::OptValue(_) => opt_elem_set(&self.heap, cell, i, v),
             // the `[?p]` raw store, raw form: store the RAW payload, some-tag
             // implied; no rc on either side
-            ElemRepr::OptRaw(_) => opt_elem_set_raw(cell, i, v),
+            ElemRepr::OptRaw(_) => opt_elem_set_raw(&self.heap, cell, i, v),
             // an ordinary backing: the element as a slot of its own repr
             ElemRepr::Plain(r) => {
-                let old = match window_sets(cell, i, v) {
-                    Some(r) => r?,
-                    None => seq_set(cell, i, v)?,
-                };
+                let old = seq_set(&self.heap, cell, i, v)?;
                 if r.is_ref() {
                     self.heap.retain(v);
                     self.heap.release(old);
@@ -156,18 +153,18 @@ impl Vm {
             // the `[?p]` raw store, value form: encode; no rc on either side
             ElemRepr::OptValue(_) => {
                 let arr_cell = f_arr_cell(obj_cell, field);
-                opt_elem_set(arr_cell, i, v)
+                opt_elem_set(&self.heap, arr_cell, i, v)
             }
             // the `[?p]` raw store, raw form: store the RAW payload; no rc on
             // either side
             ElemRepr::OptRaw(_) => {
                 let arr_cell = f_arr_cell(obj_cell, field);
-                opt_elem_set_raw(arr_cell, i, v)
+                opt_elem_set_raw(&self.heap, arr_cell, i, v)
             }
             // an ordinary backing: the element as a slot of its own repr
             ElemRepr::Plain(r) => {
                 let arr_cell = f_arr_cell(obj_cell, field);
-                let old = seq_set(arr_cell, i, v)?;
+                let old = seq_set(&self.heap, arr_cell, i, v)?;
                 if r.is_ref() {
                     self.heap.retain(v);
                     self.heap.release(old);

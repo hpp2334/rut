@@ -51,13 +51,10 @@ offer fn main() {
 | `a[i]`, `a[i] = x` | element access; out-of-bounds traps |
 | `len() -> i32` | the live element count |
 | `for (x of a)` | snapshot iteration; `x` is the shared element |
-| `slice(from, to) -> ?[T]` | a fixed-length window; see [String slicing and views](string-views.md) |
+| `slice(from, to) -> [T]` | a copy paid on first write; see [String slicing and views](string-views.md) |
 
-- A window is a shared cell: reads and writes go through to the parent,
-  parent growth keeps the window attached to the same cell, and the
-  window's own length stays fixed. `push`/`pop` through a window trap —
-  copy the elements out to grow or shrink. See
-  [String slicing and views](string-views.md).
+- A slice is another value of its type: it shares the block and copies on
+  first write. See [String slicing and views](string-views.md).
 - `[T]` has **no declared members**, so it can never satisfy an
   interface. Membership is the wrapper's job: `ArrFlow<T>` and
   `JsonArr<T>` wrap `[T]` directly and carry the flow/json members (see

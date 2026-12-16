@@ -224,9 +224,9 @@ len=3 first=1 zero.len=34
 appends, `pop()` removes and returns the last element (trapping on
 empty), and `len()` is the live count. Indexing and `for..of` use the
 same fused lowering; a `for` loop snapshots the length at entry, so
-pushes in the body do not extend the walk. `slice(from, to)` mints a
-`?[T]` window that stays attached to the parent as it grows, and
-`push`/`pop` through a window trap. There is no `use` to name `[T]` —
+pushes in the body do not extend the walk. `slice(from, to)` returns an
+ordinary `[T]` sharing the receiver's block — a copy paid on first
+write. There is no `use` to name `[T]` —
 it is grammar. See [the standard library](stdlib.md) for the full
 surface.
 

@@ -18,8 +18,9 @@ closures' captured cells — is a **heap cell handle**:
 
 There is no eager copy of any composite — bindings share by reference.
 **`bytes.concat(a, b)` is the one copy escape hatch**: the fresh owned
-join — both operands' octets copy out (`bytes::from(a)` copies its
-array too). Every other type shares on binding; a
+join — both operands' octets copy out (`bytes::from(a)` shares the
+array's live window; the array's first write copies). Every other type
+shares on binding; a
 divergent value of any other type is unreachable — build a new one
 instead.
 

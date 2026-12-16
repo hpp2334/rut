@@ -77,37 +77,37 @@ impl ArrKind {
     }
 }
 
-/// The element run of one array cell: a block, a length, an element
-/// capacity, and how to read the bytes back. The block is freed by the
-/// release path (never by `Drop` glue — freeing needs the `&Arena` the
-/// release walk already holds); blocks never move, so element reads are
-/// plain offset math off the block pointer.
+/// The element run of one array cell: a window on a refcounted block and
+/// how to read the bytes back. The block is freed by the release path
+/// (never by `Drop` glue — freeing needs the `&Arena` the release walk
+/// already holds); blocks never move, so element reads are plain offset
+/// math off the window base.
 pub struct ArrData {
-    pub(crate) block: *mut u8,
-    pub(crate) len: u32,
-    /// element capacity (struct-rounded via the block header)
-    pub(crate) cap: u32,
+    pub(crate) blk: Blk,
     pub(crate) kind: ArrKind,
 }
 
 impl ArrData {
     /// An empty run with room for `cap` elements — the block arrives
     /// zeroed, which IS the zero-fill for `Array<T>(n)`.
-    pub(crate) fn new(kind: ArrKind, block: *mut u8, cap: u32) -> ArrData {
+    pub(crate) fn new(kind: ArrKind, block: *mut u8, len: u32, cap: u32) -> ArrData {
         ArrData {
-            block,
-            len: 0,
-            cap,
+            blk: Blk {
+                block,
+                off: 0,
+                len,
+                cap,
+            },
             kind,
         }
     }
 
     pub fn len(&self) -> usize {
-        self.len as usize
+        self.blk.len as usize
     }
 
     pub fn is_empty(&self) -> bool {
-        self.len == 0
+        self.blk.len == 0
     }
 
     fn width(&self) -> usize {
@@ -116,7 +116,8 @@ impl ArrData {
 
     #[inline]
     fn slot_at(&self, i: usize) -> Slot {
-        let p = unsafe { self.block.add(i * self.width()) } as *const Slot;
+        let w = self.width();
+        let p = unsafe { self.blk.data(w).add(i * w) } as *const Slot;
         match self.kind {
             ArrKind::Slots => unsafe { std::ptr::read(p) },
             ArrKind::U8 => Slot::int(unsafe { *(p as *const u8) } as i64),
@@ -138,7 +139,7 @@ impl ArrData {
             // as a cell handle in a ref-typed register.
             ArrKind::Opt(p) => {
                 let w = p.width();
-                let e = unsafe { self.block.add(i * self.width()) };
+                let e = unsafe { self.blk.data(self.width()).add(i * self.width()) };
                 if unsafe { *e.add(w) } == 0 {
                     Slot::null()
                 } else {
@@ -176,12 +177,14 @@ impl ArrData {
             unreachable!("opt_tag on a non-opt store (mint law)");
         };
         let w = p.width();
-        unsafe { *self.block.add(i * self.width() + w) != 0 }
+        let e = unsafe { self.blk.data(self.width()).add(i * self.width()) };
+        unsafe { *e.add(w) != 0 }
     }
 
     #[inline]
     fn write_slot(&mut self, i: usize, s: Slot) {
-        let p = unsafe { self.block.add(i * self.width()) } as *mut Slot;
+        let w = self.width();
+        let p = unsafe { self.blk.data(w).add(i * w) } as *mut Slot;
         unsafe {
             match self.kind {
                 ArrKind::Slots => std::ptr::write(p, s),
@@ -199,10 +202,10 @@ impl ArrData {
                 // payload's bits plus tag 1. The box itself is never stored;
                 // nothing here retains or releases.
                 ArrKind::Opt(pt) => {
-                    let w = pt.width();
-                    let e = self.block.add(i * self.width());
+                    let pw = pt.width();
+                    let e = self.blk.data(w).add(i * w);
                     if s.r.is_null() {
-                        std::ptr::write_bytes(e, 0, w + 1);
+                        std::ptr::write_bytes(e, 0, pw + 1);
                     } else {
                         let raw = cell_of(s).record_get(0);
                         let q = e as *mut Slot;
@@ -222,7 +225,7 @@ impl ArrData {
                             PrimTy::F64 => std::ptr::write_unaligned(q as *mut f64, raw.as_f64()),
                             PrimTy::Bool => *e = raw.as_bool() as u8,
                         }
-                        *e.add(w) = 1;
+                        *e.add(pw) = 1;
                     }
                 }
             }
@@ -230,7 +233,7 @@ impl ArrData {
     }
 
     pub fn get(&self, i: usize) -> Option<Slot> {
-        if i < self.len as usize {
+        if i < self.len() {
             Some(self.slot_at(i))
         } else {
             None
@@ -267,7 +270,7 @@ impl ArrData {
     }
 
     pub fn set(&mut self, i: usize, s: Slot) -> Option<Slot> {
-        if i >= self.len as usize {
+        if i >= self.len() {
             return None;
         }
         let old = self.slot_at(i);
@@ -291,7 +294,7 @@ impl ArrData {
         if !self.opt_tag(i) {
             return None;
         }
-        let e = unsafe { self.block.add(i * self.width()) };
+        let e = unsafe { self.blk.data(self.width()).add(i * self.width()) };
         Some(ArrData::prim_payload(e, p))
     }
 
@@ -306,8 +309,10 @@ impl ArrData {
     /// MakeOpt elision bakes into `ArrSet{repr: OptRaw}`.
     #[inline]
     pub fn write_opt_raw(&mut self, i: usize, raw: Slot) {
-        let (w, e) = match self.kind {
-            ArrKind::Opt(p) => (p.width(), unsafe { self.block.add(i * self.width()) }),
+        let (pw, e) = match self.kind {
+            ArrKind::Opt(p) => (p.width(), unsafe {
+                self.blk.data(self.width()).add(i * self.width())
+            }),
             _ => return,
         };
         let q = e as *mut Slot;
@@ -329,7 +334,7 @@ impl ArrData {
                 ArrKind::Opt(PrimTy::Bool) => *e = raw.as_bool() as u8,
                 _ => {}
             }
-            *e.add(w) = 1;
+            *e.add(pw) = 1;
         }
     }
 
@@ -349,32 +354,41 @@ impl ArrData {
     /// Append one element. Growth needs the block store; the runtime
     /// `push` native reserves first (`Heap::array_reserve`), so this
     /// grows only on construction paths that push past their own
-    /// declared capacity.
+    /// declared capacity — those windows always start at offset 0 with a
+    /// sole block.
     pub(crate) fn push(&mut self, s: Slot, blocks: &Blocks) {
-        if self.len == self.cap {
-            let old_len = self.len as usize;
-            self.block = blocks.grow(
-                self.block,
-                old_len * self.width(),
-                (old_len + 1) * self.width(),
+        let off = self.blk.off as usize;
+        let len = self.blk.len as usize;
+        let cap = self.blk.cap as usize;
+        if off + len >= cap {
+            debug_assert_eq!(
+                off, 0,
+                "push grows only the construction window at offset 0"
             );
-            self.cap = (blocks.cap_of(self.block) / self.width()) as u32;
+            debug_assert_eq!(
+                blocks.refs_of(self.blk.block),
+                1,
+                "push in place needs a sole block"
+            );
+            let w = self.width();
+            self.blk.block = blocks.grow(self.blk.block, len * w, (len + 1) * w);
+            self.blk.cap = (blocks.cap_of(self.blk.block) / w) as u32;
         }
-        self.write_slot(self.len as usize, s);
-        self.len += 1;
+        self.write_slot(len, s);
+        self.blk.len += 1;
     }
 
     pub fn pop(&mut self) -> Option<Slot> {
-        if self.len == 0 {
+        if self.blk.len == 0 {
             return None;
         }
-        let v = self.slot_at(self.len as usize - 1);
-        self.len -= 1;
+        let v = self.slot_at(self.blk.len as usize - 1);
+        self.blk.len -= 1;
         Some(v)
     }
 
     pub fn to_slots(&self) -> Vec<Slot> {
-        (0..self.len as usize).map(|i| self.slot_at(i)).collect()
+        (0..self.len()).map(|i| self.slot_at(i)).collect()
     }
 }
 
@@ -382,7 +396,7 @@ impl CellVal {
     /// The octets of a `bytes` cell as a BORROWED window — the key probe
     /// path (no per-crossing copy; `bytes` is immutable in the language,
     /// so the block cannot move under the borrow). A window reads through
-    /// to its backing array. `None` for any other shape.
+    /// its block's offset. `None` for any other shape.
     ///
     /// The audit keeps the `Option`: the reflect lane's key probe
     /// (`host/reflect/dispatch.rs::key_ref_of`) classifies the key cell
@@ -393,21 +407,8 @@ impl CellVal {
             CellData::Array { items, .. } => {
                 let b = items.borrow();
                 match b.kind {
-                    ArrKind::U8 => {
-                        Some(unsafe { std::slice::from_raw_parts(b.block, b.len as usize) })
-                    }
-                    _ => None,
-                }
-            }
-            CellData::ArrView { parent, off, len } => {
-                let p = cell_of(*parent);
-                let CellData::Array { items, .. } = &p.data else {
-                    return None;
-                };
-                let b = items.borrow();
-                match b.kind {
                     ArrKind::U8 => Some(unsafe {
-                        std::slice::from_raw_parts(b.block.add(*off as usize), *len as usize)
+                        std::slice::from_raw_parts(b.blk.data(1), b.blk.len as usize)
                     }),
                     _ => None,
                 }
@@ -423,16 +424,9 @@ impl CellVal {
         self.seq_bytes_copy()
     }
     /// Content equality of two sequences (`bytes` compares by
-    /// content — it is a `u8` array). Element-wise, shallow. Windows
-    /// read through (the str view law's content-equality arm,
-    /// mirrored): a window side flattens onto its backing, so a
-    /// window equals an owned cell with the same octets.
+    /// content — it is a `u8` array). Element-wise, shallow; each side
+    /// reads through its own window.
     pub fn array_eq(&self, other: &CellVal) -> bool {
-        if matches!(&self.data, CellData::ArrView { .. })
-            || matches!(&other.data, CellData::ArrView { .. })
-        {
-            return self.window_eq(other);
-        }
         let (a, b) = match (&self.data, &other.data) {
             (CellData::Array { items: a, .. }, CellData::Array { items: b, .. }) => {
                 (a.borrow(), b.borrow())
@@ -445,51 +439,17 @@ impl CellVal {
         match a.kind {
             // same kind, same width: narrow kinds compare their packed
             // bytes; the slot kind compares handles/64-bit raw
-            ArrKind::Slots => (0..a.len as usize).all(|i| {
+            ArrKind::Slots => (0..a.len()).all(|i| {
                 let (x, y) = (a.slot_at(i), b.slot_at(i));
                 Slot::same_ref(x, y)
             }),
             _ => {
                 let w = a.width();
                 unsafe {
-                    std::slice::from_raw_parts(a.block, a.len as usize * w)
-                        == std::slice::from_raw_parts(b.block, b.len as usize * w)
+                    std::slice::from_raw_parts(a.blk.data(w), a.len() * w)
+                        == std::slice::from_raw_parts(b.blk.data(w), b.len() * w)
                 }
             }
-        }
-    }
-    /// The window side of content equality: each side flattens to
-    /// (backing items, offset, length), then element `i` compares
-    /// through the bounds-checked accessors — packed stores widen to
-    /// slots, the same shallow compare the owned path's slot arm runs.
-    fn window_eq(&self, other: &CellVal) -> bool {
-        let (a, b) = (Self::seq_parts(self), Self::seq_parts(other));
-        a.2 == b.2
-            && (0..a.2 as usize).all(|i| {
-                let x = a.0.borrow().get(a.1 as usize + i);
-                let y = b.0.borrow().get(b.1 as usize + i);
-                match (x, y) {
-                    (Some(x), Some(y)) => Slot::same_ref(x, y),
-                    // both sides are live windows over equal lengths —
-                    // the read never leaves the backing (the mint's
-                    // bounds law)
-                    _ => unreachable!("window_eq read past a live window"),
-                }
-            })
-    }
-    /// A sequence side flattened for a read: the backing items, the
-    /// element offset, and the length. A window's parent is always the
-    /// root backing array (the minting law flattens view-of-view), and
-    /// both sides of `array_eq` are sequence cells (its own arm is the
-    /// verifier's unreachable).
-    fn seq_parts(cell: &CellVal) -> (&std::cell::RefCell<ArrData>, u32, u32) {
-        match &cell.data {
-            CellData::Array { items, .. } => (items, 0, items.borrow().len() as u32),
-            CellData::ArrView { parent, off, len } => match &cell_of(*parent).data {
-                CellData::Array { items, .. } => (items, *off, *len),
-                _ => unreachable!("a view's parent is the backing array (mint law)"),
-            },
-            _ => unreachable!("array_eq over non-sequence cells (verifier)"),
         }
     }
     /// A sequence cell's elements, copied. Panics on any other shape:
@@ -501,89 +461,24 @@ impl CellVal {
             _ => unreachable!("seq_items_copy on a non-array cell (verifier)"),
         }
     }
-    /// The element type the array cell was minted under. Panics on any
-    /// other shape (see `seq_items_copy`).
-    pub fn elem_ty(&self) -> TypeId {
-        match &self.data {
-            CellData::Array { elem, .. } => *elem,
-            _ => unreachable!("elem_ty on a non-array cell (verifier)"),
-        }
-    }
     /// Copy a `Vec<u8>`/`Array<u8>` cell's packed payload to a flat byte
     /// vector (the `bytes` conversion path); avoids widening through `Slot`.
-    /// A window copies its own octets out of the parent's block (offset
-    /// ..offset+len) — the read-through the clone/concat/host lane rides.
-    /// Panics on any other shape (see `bytes_copy`).
+    /// A window copies its own octets out of the block (the read-through
+    /// the clone/concat/host lane rides).
     pub fn seq_bytes_copy(&self) -> Vec<u8> {
         match &self.data {
             CellData::Array { items, .. } => {
                 let b = items.borrow();
                 match b.kind {
                     ArrKind::U8 => unsafe {
-                        std::slice::from_raw_parts(b.block, b.len as usize).to_vec()
+                        std::slice::from_raw_parts(b.blk.data(1), b.blk.len as usize).to_vec()
                     },
                     _ => (0..b.len())
                         .map(|i| b.get(i).map(|s| unsafe { s.i } as u8).unwrap_or(0))
                         .collect(),
                 }
             }
-            CellData::ArrView { parent, off, len } => {
-                let p = cell_of(*parent);
-                let CellData::Array { items, .. } = &p.data else {
-                    unreachable!("a view's parent is the backing array (mint law)");
-                };
-                let b = items.borrow();
-                match b.kind {
-                    // the window bounds were validated against the
-                    // parent's live length at slice time, so off+len
-                    // never runs past the block (blocks never move)
-                    ArrKind::U8 => unsafe {
-                        std::slice::from_raw_parts(b.block.add(*off as usize), *len as usize)
-                            .to_vec()
-                    },
-                    _ => (0..*len as usize)
-                        .map(|i| {
-                            b.get(*off as usize + i)
-                                .map(|s| unsafe { s.i } as u8)
-                                .unwrap_or(0)
-                        })
-                        .collect(),
-                }
-            }
             _ => unreachable!("bytes copy on a non-array cell (verifier)"),
-        }
-    }
-    /// The raw octets of a `bytes` cell WITHOUT copying — the block
-    /// store's own slice (the borrowed key probe, nmap-borrow-probe).
-    /// Same lifetime contract as `as_str`/`as_bytes`: blocks never move,
-    /// and a crossing's arg register retains the cell for the call's
-    /// scope. Answers for a `str` cell or a `u8` array (owned or
-    /// windowed — the crossing's `&[u8]` view) and panics otherwise.
-    pub fn bytes_view(&self) -> &[u8] {
-        match &self.data {
-            CellData::Str(v) => v.bytes(),
-            CellData::Array { items, .. } if items.borrow().kind == ArrKind::U8 => {
-                let d = items.borrow();
-                // SAFETY: the block lives as long as the cell (the same
-                // contract boundary's `&[u8]` crossing runs on)
-                unsafe { std::slice::from_raw_parts(d.block, d.len as usize) }
-            }
-            CellData::ArrView { parent, off, len } => {
-                let p = cell_of(*parent);
-                match &p.data {
-                    CellData::Array { items, .. } if items.borrow().kind == ArrKind::U8 => {
-                        let d = items.borrow();
-                        // SAFETY: the block lives as long as the cell —
-                        // the view retains the parent, and the window
-                        // bounds were validated at slice time
-                        unsafe {
-                            std::slice::from_raw_parts(d.block.add(*off as usize), *len as usize)
-                        }
-                    }
-                    _ => unreachable!("bytes_view over a non-u8 backing (verifier)"),
-                }
-            }
-            _ => unreachable!("bytes_view on a non-str/bytes cell (verifier)"),
         }
     }
 }

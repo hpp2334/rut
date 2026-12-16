@@ -10,106 +10,40 @@ pub(crate) fn seq_get(cell: &crate::heap::CellVal, i: i64) -> Result<Slot, Trap>
     // negative and overflow checks, then a direct element read
     if let CellData::Array { items, .. } = &cell.data {
         let d = items.borrow();
-        if (i as u64) < d.len as u64 {
+        if (i as u64) < d.blk.len as u64 {
             // covers i < 0 AND i >= len
             return Ok(unsafe { d.read_unchecked(i as usize) });
         }
         return Err(Trap::new(
             TrapKind::IndexOutOfBounds,
-            format!("array index {i} out of bounds (len {})", d.len),
+            format!("array index {i} out of bounds (len {})", d.blk.len),
         ));
     }
-    let CellData::ArrView { parent, off, len } = &cell.data else {
-        unreachable!("array op on a non-sequence register (verifier)")
-    };
-    // an array window: element i is parent[off + i], bounds vs the
-    // window
-    if i as u32 >= *len {
-        return Err(Trap::new(
-            TrapKind::IndexOutOfBounds,
-            format!("view index {i} out of bounds (len {len})"),
-        ));
-    }
-    let p = cell_of(*parent);
-    let CellData::Array { items, .. } = &p.data else {
-        unreachable!("view over a non-array backing (mint law)")
-    };
-    let items = items.borrow();
-    items.get(*off as usize + i as usize).ok_or_else(|| {
-        Trap::new(
-            TrapKind::IndexOutOfBounds,
-            format!("view index {i} out of bounds (len {len})"),
-        )
-    })
+    unreachable!("array op on a non-sequence register (verifier)")
 }
 
-pub(super) fn seq_set(cell: &crate::heap::CellVal, i: i64, v: Slot) -> Result<Slot, Trap> {
-    // the hot path first: a plain array — ONE unsigned compare folds the
-    // negative and overflow checks, then a direct element write
-    if let CellData::Array { items, .. } = &cell.data {
-        let mut d = items.borrow_mut();
-        if (i as u64) < d.len as u64 {
-            // covers i < 0 AND i >= len
-            return Ok(unsafe { d.write_unchecked(i as usize, v) });
-        }
-        return Err(Trap::new(
-            TrapKind::IndexOutOfBounds,
-            format!("index {i} out of bounds (len {})", d.len),
-        ));
-    }
-    let CellData::ArrView { parent, off, len } = &cell.data else {
-        unreachable!("array op on a non-sequence register (verifier)")
-    };
-    // WRITE-THROUGH: a window write hits the parent
-    if i as u32 >= *len {
-        return Err(Trap::new(
-            TrapKind::IndexOutOfBounds,
-            format!("view index {i} out of bounds (len {len})"),
-        ));
-    }
-    let p = cell_of(*parent);
-    let CellData::Array { items, .. } = &p.data else {
-        unreachable!("view over a non-array backing (mint law)")
-    };
-    let mut items = items.borrow_mut();
-    let idx = *off as usize + i as usize;
-    items.set(idx, v).ok_or_else(|| {
-        Trap::new(
-            TrapKind::IndexOutOfBounds,
-            format!("view index {i} out of bounds (len {len})"),
-        )
-    })
-}
-
-/// The window intercept for `ArrGetF`/`ArrSetF` element access: writes go
-/// through — element `i` of the window is `parent[off + i]`. `None` = not
-/// a window.
-pub(super) fn window_sets(
+pub(super) fn seq_set(
+    heap: &Heap,
     cell: &crate::heap::CellVal,
     i: i64,
     v: Slot,
-) -> Option<Result<Slot, Trap>> {
-    let CellData::ArrView { parent, off, len } = &cell.data else {
-        return None; // not a window
+) -> Result<Slot, Trap> {
+    let CellData::Array { items, .. } = &cell.data else {
+        unreachable!("array op on a non-sequence register (verifier)")
     };
-    if i < 0 || i as u32 >= *len {
-        return Some(Err(Trap::new(
+    let len = items.borrow().blk.len;
+    if (i as u64) >= len as u64 {
+        return Err(Trap::new(
             TrapKind::IndexOutOfBounds,
-            format!("view index {i} out of bounds (len {len})"),
-        )));
+            format!("array index {i} out of bounds (len {len})"),
+        ));
     }
-    let p = cell_of(*parent);
-    let CellData::Array { items, .. } = &p.data else {
-        unreachable!("view over a non-array backing (mint law)")
+    heap.arr_unshare(cell)?;
+    let CellData::Array { items, .. } = &cell.data else {
+        unreachable!("array op on a non-sequence register (verifier)")
     };
-    let idx = *off as usize + i as usize;
-    return Some(match items.borrow_mut().set(idx, v) {
-        Some(old) => Ok(old),
-        None => Err(Trap::new(
-            TrapKind::IndexOutOfBounds,
-            format!("view index {i} out of bounds (len {len})"),
-        )),
-    });
+    let mut d = items.borrow_mut();
+    Ok(unsafe { d.write_unchecked(i as usize, v) })
 }
 
 // ---- the primitive-optional element store ----------------
@@ -128,41 +62,24 @@ pub(super) fn window_sets(
 // does NOT retain the mint.
 
 /// One element access resolved against the backing: the items run and the
-/// absolute element index, bounds-checked per shape (direct array: one
-/// unsigned compare folding negative + overflow, the `seq_get` shape;
-/// window: bounds vs the window). The register is a sequence — a plain
-/// array or a window (verifier).
+/// absolute element index, bounds-checked with one unsigned compare folding
+/// negative + overflow (the `seq_get` shape). The register is an array —
+/// its shape is the gate's.
 fn opt_lookup<'a>(
     cell: &'a CellVal,
     i: i64,
 ) -> Result<(std::cell::Ref<'a, crate::heap::ArrData>, usize), Trap> {
-    match &cell.data {
-        CellData::Array { items, .. } => {
-            let d = items.borrow();
-            if i as u64 >= d.len as u64 {
-                return Err(Trap::new(
-                    TrapKind::IndexOutOfBounds,
-                    format!("array index {i} out of bounds (len {})", d.len),
-                ));
-            }
-            Ok((d, i as usize))
-        }
-        CellData::ArrView { parent, off, len } => {
-            let p = cell_of(*parent);
-            let CellData::Array { items, .. } = &p.data else {
-                unreachable!("view over a non-array backing (mint law)")
-            };
-            let d = items.borrow();
-            if i < 0 || i as u32 >= *len {
-                return Err(Trap::new(
-                    TrapKind::IndexOutOfBounds,
-                    format!("view index {i} out of bounds (len {len})"),
-                ));
-            }
-            Ok((d, *off as usize + i as usize))
-        }
-        _ => unreachable!("array op on a non-sequence register (verifier)"),
+    let CellData::Array { items, .. } = &cell.data else {
+        unreachable!("array op on a non-sequence register (verifier)")
+    };
+    let d = items.borrow();
+    if i as u64 >= d.blk.len as u64 {
+        return Err(Trap::new(
+            TrapKind::IndexOutOfBounds,
+            format!("array index {i} out of bounds (len {})", d.blk.len),
+        ));
     }
+    Ok((d, i as usize))
 }
 
 /// The payload of a PRESENT `?U` value: field 0 of its box — the record
@@ -216,8 +133,12 @@ pub(super) fn opt_elem_get_load(cell: &CellVal, i: i64) -> Result<Slot, Trap> {
 
 /// `ArrSet{OptValue}` — encode a proper `?prim` value (cell or null)
 /// into the store. Nothing retained; the displaced element is raw bits.
+/// Bounds check first, then the unshare gate, then the write.
 #[inline]
-pub(super) fn opt_elem_set(cell: &CellVal, i: i64, v: Slot) -> Result<(), Trap> {
+pub(super) fn opt_elem_set(heap: &Heap, cell: &CellVal, i: i64, v: Slot) -> Result<(), Trap> {
+    let (d, _) = opt_lookup(cell, i)?;
+    drop(d);
+    heap.arr_unshare(cell)?;
     let (mut d, at) = opt_lookup_mut(cell, i)?;
     d.write_opt(at, v);
     Ok(())
@@ -226,59 +147,41 @@ pub(super) fn opt_elem_set(cell: &CellVal, i: i64, v: Slot) -> Result<(), Trap> 
 /// `ArrSet{OptRaw}` — store the RAW
 /// payload, some-tag implied. Nothing retained; nothing released.
 #[inline]
-pub(super) fn opt_elem_set_raw(cell: &CellVal, i: i64, raw: Slot) -> Result<(), Trap> {
+pub(super) fn opt_elem_set_raw(heap: &Heap, cell: &CellVal, i: i64, raw: Slot) -> Result<(), Trap> {
+    let (d, _) = opt_lookup(cell, i)?;
+    drop(d);
+    heap.arr_unshare(cell)?;
     let (mut d, at) = opt_lookup_mut(cell, i)?;
     d.write_opt_raw(at, raw);
     Ok(())
 }
 
 /// The write-side resolver: the items run (exclusively borrowed) plus the
-/// absolute element index — same shapes and bounds as [`opt_lookup`].
+/// absolute element index — same bounds as [`opt_lookup`].
 fn opt_lookup_mut<'a>(
     cell: &'a CellVal,
     i: i64,
 ) -> Result<(std::cell::RefMut<'a, crate::heap::ArrData>, usize), Trap> {
-    match &cell.data {
-        CellData::Array { items, .. } => {
-            let d = items.borrow_mut();
-            if i as u64 >= d.len as u64 {
-                return Err(Trap::new(
-                    TrapKind::IndexOutOfBounds,
-                    format!("array index {i} out of bounds (len {})", d.len),
-                ));
-            }
-            Ok((d, i as usize))
-        }
-        CellData::ArrView { parent, off, len } => {
-            let p = cell_of(*parent);
-            let CellData::Array { items, .. } = &p.data else {
-                unreachable!("view over a non-array backing (mint law)")
-            };
-            let d = items.borrow_mut();
-            if i < 0 || i as u32 >= *len {
-                return Err(Trap::new(
-                    TrapKind::IndexOutOfBounds,
-                    format!("view index {i} out of bounds (len {len})"),
-                ));
-            }
-            Ok((d, *off as usize + i as usize))
-        }
-        _ => unreachable!("array op on a non-sequence register (verifier)"),
+    let CellData::Array { items, .. } = &cell.data else {
+        unreachable!("array op on a non-sequence register (verifier)")
+    };
+    let d = items.borrow_mut();
+    if i as u64 >= d.blk.len as u64 {
+        return Err(Trap::new(
+            TrapKind::IndexOutOfBounds,
+            format!("array index {i} out of bounds (len {})", d.blk.len),
+        ));
     }
+    Ok((d, i as usize))
 }
 
-/// The elem TypeId of the opt-prim backing an element op targets — direct
-/// array (its own elem) or window (the parent's). The mint needs the `?p`
-/// type id to build the fresh opt value.
+/// The elem TypeId of the opt-prim backing an element op targets. The
+/// mint needs the `?p` type id to build the fresh opt value.
 pub(super) fn opt_elem_ty(cell: &CellVal) -> TypeId {
-    match &cell.data {
-        CellData::Array { elem, .. } => *elem,
-        CellData::ArrView { parent, .. } => match &cell_of(*parent).data {
-            CellData::Array { elem, .. } => *elem,
-            _ => unreachable!("view over a non-array backing (mint law)"),
-        },
-        _ => unreachable!("array op on a non-sequence register (verifier)"),
-    }
+    let CellData::Array { elem, .. } = &cell.data else {
+        unreachable!("array op on a non-sequence register (verifier)")
+    };
+    *elem
 }
 
 /// The backing-array cell of a fused field-array access: the record's

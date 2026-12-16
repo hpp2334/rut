@@ -35,6 +35,21 @@ pub fn vm_heap(vm: &mut Vm) -> &mut Heap {
     &mut vm.heap
 }
 
+/// A str slice: `from..to` byte offsets into `parent`'s own window.
+pub fn str_slice(heap: &Heap, parent: Slot, from: u32, to: u32) -> Result<Slot, Trap> {
+    heap.alloc_str_slice(parent, from, to)
+}
+
+/// An array slice: `from..to` element offsets into `parent`'s own window.
+pub fn arr_slice(heap: &Heap, parent: Slot, from: u32, to: u32) -> Result<Slot, Trap> {
+    heap.alloc_arr_slice(parent, from, to)
+}
+
+/// Set (`Some`) or clear (`None`) the machine's heap budget.
+pub fn vm_heap_limit(vm: &mut Vm, bytes: Option<u64>) {
+    vm.heap.set_limit(bytes);
+}
+
 /// The machine's frame stack.
 pub fn vm_frames(vm: &Vm) -> &[Frame] {
     &vm.frames

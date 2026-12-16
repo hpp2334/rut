@@ -123,7 +123,7 @@ compiled-in table:
 | `Concat` | `s.concat(parts...)` |
 | `StrLen` / `ArrLen` | `s.len()` (codepoints) / array and bytes length |
 | `StrJoin` | join an array of strings in one pass |
-| `StrSlice` / `ArrSlice` | `slice(from, to)` — O(1) views ([String slicing and views](string-views.md)) |
+| `StrSlice` / `ArrSlice` | `slice(from, to)` — O(1) shares of the receiver's block, copied on first write ([String slicing and views](string-views.md)) |
 | `BytesConcat` | `bytes.concat(a, b)` — the fresh owned join; both operands' window bytes copy out |
 | `CaptureTrace`, `TraceLen/Name/Line/Col/Render` | the stack-trace surface ([Diagnostics](diagnostics.md)) |
 | `StrStartsWith` | the prefix test at the string's start, compared host-side; offset cases spell `slice(pos, len)` and test the window |

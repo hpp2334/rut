@@ -1,8 +1,9 @@
 //! The one-sequence law, phase 1: `[T]` grows in place. `push(v)`
 //! appends (retaining a ref element, charging growth), `pop()` removes
 //! the last element (transferring a ref, trapping on empty), `len()` is
-//! the live count, windows stay attached to the parent cell but reject
-//! push/pop, and `for (x of a)` snapshots the length at loop entry.
+//! the live count, a slice is an ordinary `[T]` sharing a block (a copy
+//! paid on first write), and `for (x of a)` snapshots the length at loop
+//! entry.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -55,8 +56,6 @@ fn run_main_trap(src: &str) -> rut_vm::Trap {
     }
 }
 
-const VIEW_TRAP: &str = "an array view is fixed-length — copy the elements out to grow or shrink";
-
 #[test]
 fn push_pop_len_grows() {
     let src = "\
@@ -105,43 +104,36 @@ offer fn main() -> i32 {
 }
 
 #[test]
-fn view_push_pop_traps() {
-    let push = "\
+fn slice_push_pop_grow_the_slice_only() {
+    let src = "\
 offer fn main() -> i32 {
     let a: [i32] = [1, 2, 3];
-    let w = a.slice(0, 2)!;
+    let w = a.slice(0, 2);
     w.push(9);
-    return 0;
+    if (w.len() != 3) { return -1; }
+    if (a.len() != 3) { return -2; }
+    let x = w.pop();
+    if (x != 9) { return -3; }
+    if (w.len() != 2) { return -4; }
+    if (a[2] != 3) { return -5; }
+    return 1;
 }
 ";
-    let t = run_main_trap(push);
-    assert_eq!(t.kind, rut_vm::TrapKind::Invalid);
-    assert_eq!(t.msg, VIEW_TRAP, "{}", t.msg);
-
-    let pop = "\
-offer fn main() -> i32 {
-    let a: [i32] = [1, 2, 3];
-    let w = a.slice(0, 2)!;
-    return w.pop();
-}
-";
-    let t = run_main_trap(pop);
-    assert_eq!(t.kind, rut_vm::TrapKind::Invalid);
-    assert_eq!(t.msg, VIEW_TRAP, "{}", t.msg);
+    assert_eq!(run_main(src), 1);
 }
 
 #[test]
-fn parent_growth_keeps_view_attached() {
+fn parent_growth_leaves_the_slice_alone() {
     let src = "\
 offer fn main() -> i32 {
     let a: [i32] = [1, 2];
-    let w = a.slice(0, 2)!;
+    let w = a.slice(0, 2);
     a.push(9);
     if (w[0] != 1) { return -1; }
     if (w.len() != 2) { return -2; }
     if (a.len() != 3) { return -3; }
     w[0] = 40;
-    if (a[0] != 40) { return -4; }
+    if (a[0] != 1) { return -4; }
     return 1;
 }
 ";
@@ -325,6 +317,8 @@ offer fn main() -> i32 {
 
 #[test]
 fn bytes_from_array_copies_live_length() {
+    // bytes::from is a share of the live window (the array's first write
+    // copies, leaving the bytes unchanged).
     let src = "\
 offer fn main() -> i32 {
     let a: [u8] = [];

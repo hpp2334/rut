@@ -14,9 +14,10 @@ pub enum Nat {
     /// `s.slice(from, to)` — an O(1) view into the string's octets:
     /// codepoint-indexed bounds, byte offsets inside
     StrSlice,
-    /// `v.slice(from, to)` — an O(1) array window:
-    /// recv = the backing array, args = [from, to, live_len]; the result
-    /// is an `ArrView` cell the caller boxes as the `?[T]`
+    /// `v.slice(from, to)` — an O(1) array share:
+    /// recv = the array, args = [from, to, live_len]; the result is an
+    /// ordinary array cell sharing the receiver's block (a write copies
+    /// the window out first)
     ArrSlice,
     /// `StackTrace::capture`: the
     /// frame walk — RAW frames into a fresh `StackTrace` cell at dst,

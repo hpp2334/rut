@@ -162,11 +162,6 @@ exact concrete  >  I (interface-typed, declared I)
   over one cell folds to a type-id switch. What the compiler must **not**
   assume is the type inside a box at a given program point; speculative
   devirtualization through `opaque` is JIT behavior and does not exist.
-- **The window tier** parallels interface widening:
-  a concrete `[T]` has the fixed-length `?[T]` window tier above it.
-  The element type is part of the type's identity; a window is never
-  boxed or erased beyond its `?` box.
-
 The intended program shape: exact types on the hot path, interface-typed
 values where polymorphism is real, `opaque` only inside heterogeneous
 storage. Lints flag `downcast` in loop bodies and erasure crossing

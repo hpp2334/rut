@@ -423,13 +423,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     }
                 }
                 if name == sym::SLICE && args.len() == 2 {
-                    // b.slice(from, to) -> bytes — an O(1) window: mints
-                    // an `ArrView` over the octets and answers it as a
-                    // plain `bytes` (str.slice's law: the view IS the
-                    // value, NOT boxed). Bounds are OCTET bounds,
-                    // validated by the native against the live octet
-                    // count — the exact emission of the Array-source
-                    // window (`ArrLen` for live, then `ArrSlice`).
+                    // b.slice(from, to) -> bytes — an O(1) share: the
+                    // native mints an ordinary `bytes` cell over the
+                    // receiver's block and answers it unboxed. Bounds
+                    // are OCTET bounds, validated by the native against
+                    // the live octet count — the same emission as the
+                    // Array-source share (`ArrLen` for live, then
+                    // `ArrSlice`).
                     let ft = self.compile_expr(args[0], Some(TY_I32))?;
                     if ft != TY_I32 {
                         self.ctx.err(sp, "slice(from, to) takes `i32` bounds");
@@ -575,11 +575,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 return Ok(TY_I32);
             }
         }
-        // `a.slice(from, to)` — an O(1) array window: mints
-        // an `ArrView` cell over the backing array and boxes it as
-        // `?[T]`. Reads AND writes through the pointer go
-        // to the parent (the `*T` aliasing law); the window is
-        // fixed-length. str has its own slice (handled above).
+        // `a.slice(from, to)` — an O(1) array share: mints an ordinary
+        // `[T]` cell sharing the receiver's block. Reads go through the
+        // window; the first write on either side copies that side's
+        // window into a fresh block. str has its own slice (handled
+        // above).
         if name == sym::SLICE && args.len() == 2 {
             if let Some(info) = self.slice_info(rt) {
                 // the fused member declares no binders — the arity gate
@@ -612,7 +612,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 sp.lo,
                             );
                         }
-                        let view = self.new_reg(rt);
+                        let dst = self.new_reg(rt);
                         {
                             let (argv_off, argc) = self.pool_args(&[fr, tr, live]);
                             self.emit(
@@ -621,22 +621,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                     recv: rreg,
                                     argv_off,
                                     argc,
-                                    dst: view,
+                                    dst,
                                 },
                                 sp.lo,
                             );
                         }
-                        let ptr_ty = self.ctx.mk_opt(rt);
-                        let dst = self.new_reg(ptr_ty);
-                        self.emit(
-                            Op::MakeOpt {
-                                dst,
-                                src: view,
-                                ty: ptr_ty,
-                            },
-                            sp.lo,
-                        );
-                        return Ok(ptr_ty);
+                        return Ok(rt);
                     }
                     _ => {
                         self.ctx

@@ -226,14 +226,12 @@ fn growth_keeps_birth_handles_and_order() {
 }
 
 #[test]
-fn view_keys_equal_owned_keys_by_content() {
-    // the native's borrowed probe over a `str` view reads through to
-    // the backing octets — the same key as the owned `str`
+fn slice_keys_equal_owned_keys_by_content() {
+    // the native's borrowed probe over a `str` slice reads through to
+    // the backing block — the same key as an owned `str`
     let mut vm = vm_with(TypeTable::boot(), &[]);
     let parent = testing::vm_heap(&mut vm).alloc_str("alpha".into()).unwrap();
-    let view = testing::vm_heap(&mut vm)
-        .alloc_str_view(parent, 1, 3, true)
-        .unwrap();
+    let view = testing::str_slice(testing::vm_heap(&mut vm), parent, 1, 4).unwrap();
     let owned = testing::vm_heap(&mut vm).alloc_str("lph".into()).unwrap();
     let from_view = testing::key_ref(TY_STR, view);
     let from_owned = testing::key_ref(TY_STR, owned);

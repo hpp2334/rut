@@ -39,45 +39,23 @@ impl Heap {
             }
             TyKind::Str => {
                 let cell = cell_of(s);
-                self.alloc_str_bytes(cell.as_bytes().to_vec())
+                self.alloc_str_slice(s, 0, cell.as_bytes().len() as u32)
             }
             TyKind::Bytes => {
                 let cell = cell_of(s);
-                self.alloc_bytes(cell.bytes_copy())
+                let CellData::Array { items, .. } = &cell.data else {
+                    unreachable!("own: the register holds bytes (verifier)")
+                };
+                let len = items.borrow().len() as u32;
+                self.alloc_arr_slice(s, 0, len)
             }
-            TyKind::Array { elem } => {
+            TyKind::Array { .. } => {
                 let cell = cell_of(s);
                 let CellData::Array { items, .. } = &cell.data else {
                     unreachable!("own: the register holds an array (verifier)")
                 };
-                let src = items.borrow();
-                // the primitive-optional store copies as raw bytes
-                // (payload + nil tags): it holds no handles, so the
-                // copy is a block memcpy — value semantics by law.
-                if let Some(p) = src.opt_kind() {
-                    let n = src.len();
-                    let src_block = src.block;
-                    let w = p.width() + 1;
-                    drop(src);
-                    let dst = self.alloc_array_filled(elem, n, table)?;
-                    if let CellData::Array { items: dout, .. } = &cell_of(dst).data {
-                        let db = dout.borrow_mut();
-                        if n > 0 {
-                            unsafe {
-                                std::ptr::copy_nonoverlapping(src_block, db.block, n * w);
-                            }
-                        }
-                    }
-                    return Ok(dst);
-                }
-                let mut out = Vec::with_capacity(src.len());
-                for i in 0..src.len() {
-                    if let Some(it) = src.get(i) {
-                        out.push(self.clone_slot(it, elem, table)?);
-                    }
-                }
-                drop(src);
-                self.alloc_array(elem, out, table)
+                let len = items.borrow().len() as u32;
+                self.alloc_arr_slice(s, 0, len)
             }
             TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => {
                 let cell = cell_of(s);

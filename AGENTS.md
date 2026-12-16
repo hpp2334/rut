@@ -325,6 +325,17 @@ self dev-dependency — absent from every embedder build), and a test
 asserts the protocol's answers (`pending_tasks`, `Idle`) or the
 fixture's own slots — never a queue or poll-set receipt.
 
+**The block law:** every variable-size payload — `str` octets,
+`bytes`/`[T]` element runs — lives in a refcounted block; a cell holds
+a window `Blk { block, off, len, cap }` on it. A slice shares the
+block (O(1)); a write needs sole ownership — `reserve_append` copies a
+shared block before the first append. There is no view kind: a slice
+of a `str` is an ordinary `str` cell, and a block carries its own
+charge (a cell charges its header). For arrays the write gates are
+`Heap::arr_unshare` (`set`, `pop`) and `Heap::array_reserve` (`push`);
+a slice of a `[T]` is an ordinary `[T]`. A new array-block write goes
+through the gates, never around them.
+
 Within a ring, one file is one concern and `mod.rs` is a surface
 (module decls + re-exports + the ring's primary type) — never a
 catch-all. Tests live in `crates/rut-vm/tests/` as integration crates —

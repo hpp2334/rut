@@ -10,7 +10,7 @@ The primitive types, the one sharing regime, and integer semantics.
 | signed int | `i8` `i16` `i32` `i64` | two's complement |
 | float | `f32` `f64` | IEEE 754 |
 | misc | `bool` | |
-| text | `str` | immutable UTF-8, length-prefixed; compared by content; `s.slice(a, b)` is an O(1) view (see [String slicing and views](string-views.md)) |
+| text | `str` | immutable UTF-8, length-prefixed; compared by content; `s.slice(a, b)` is an O(1) share (see [Slicing and copy-on-write](string-views.md)) |
 | binary | `bytes` | immutable, content-compared octet buffer; the engine-level `u8` array |
 | seq | `[T]` | mutable, growable heap array — shared; runtime length, `push`/`pop` (see [Built-in generic types](builtin-generic-types.md)) |
 | keyed | `map<K, V>` | the one keyed table — keys admitted by a closed set; a set is `map<K, nil>` (see [below](#keyed-tables--mapk-v)) |
@@ -35,7 +35,7 @@ Absence is `nil` on a nullable
 
 `.len()` is the sequence member shared by every sequence: `[T]`,
 `str` (codepoints), `bytes` (octets). `[T]` also carries `push`, `pop`,
-and the `?[T]` `slice` window.
+and `slice(from, to) -> [T]` (a copy paid on first write).
 
 `str` members: `len()`, `code_at(i)`, `slice(from, to) -> str`,
 `starts_with(head) -> bool`; type-methods `str::from_code(n) -> str`
@@ -54,11 +54,11 @@ failure `(nil, "invalid UTF-8 at octet {i}")`), `decode_utf8_lossy(b)
 
 `bytes` indexes and iterates like a sequence: `b[i]` is the octet
 (`u8`) and `for (x of b)` walks the octets. `b.slice(from, to)` mints
-an **O(1) window** — an ordinary `bytes` cell whose bounds are
-**octet bounds** (`bytes` is octet-exact where `str.slice` is
-codepoint-exact); a bounds violation traps, and every read goes
-through the window (`b[i]`, `len()`, iteration, `==`),
-exactly as the `str` view does — see
+an **O(1) share** — a share of the parent's block, an ordinary `bytes`
+cell whose bounds are **octet bounds** (`bytes` is octet-exact where
+`str.slice` is codepoint-exact); a bounds violation traps, and every
+read goes through the window (`b[i]`, `len()`, iteration, `==`),
+exactly as the `str` slice does — see
 [String views](string-views.md). `bytes::concat(a, b)` is the fresh
 owned join: concatenation materializes, both operands' window bytes
 copy out.
@@ -128,9 +128,10 @@ never by the sharing.
 
 There is no eager copy: the one materializing op on `bytes` is
 **`bytes::concat(a, b)`** (the fresh owned join — both operands'
-window bytes copy out; `bytes::from(a)` copies the array too). Bytes
-is immutable, so there is no copy member — a "diverged" buffer is a
-newly built one. There
+window bytes copy out; `bytes::from(a)` shares the array's live
+window, and the array's first write copies). Bytes is immutable, so
+there is no copy member — a "diverged" buffer is a newly built one.
+There
 is no `&`/`*` syntax anywhere.
 `==` on cells is **identity** (the raw slot compare); `str`/`bytes`
 compare by content — the full table is in

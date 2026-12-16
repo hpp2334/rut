@@ -75,9 +75,11 @@ resumable ([resource limits](resource-limits.md)).
     linear; the block header carries the struct-rounded capacity, so
     free re-derives the struct with no side table.
   - Large blocks (> 2 KiB) get dedicated allocations, freed wholesale.
-  - Blocks are 1:1 with their cell (the cell is the counted unit) and
-    **never move**, so a raw `&[u8]` into the store stays valid for the
-    cell's life.
+  - Blocks are **refcounted** and carry their own charge: a slice shares
+    the block (the cell charges only its header), the last reference
+    refunds the block's charge and frees it, and blocks **never move**
+    while they live (growth and copy-on-write replace a block), so a raw
+    `&[u8]` into the store stays valid for the cell's life.
 - **Immortal singletons.** Interned string literals and dataless enum
   variants live in a slab freed only at `Vm` drop; they carry the
   `rc == 0` sentinel.

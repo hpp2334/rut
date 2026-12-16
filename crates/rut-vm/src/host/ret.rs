@@ -107,25 +107,9 @@ pub(crate) fn bytes_view<'a>(slot: Slot) -> &'a [u8] {
         CellData::Str(v) => v.bytes(),
         CellData::Array { items, .. } if items.borrow().kind == ArrKind::U8 => {
             let d = items.borrow();
-            // SAFETY: the block lives as long as the cell (arg retention)
-            unsafe { std::slice::from_raw_parts(d.block, d.len as usize) }
-        }
-        // a window: the borrowed octet run parent[off..off+len] — the
-        // view retains the parent, and the window bounds were
-        // validated at slice time (the same read-through the str
-        // view's `as_bytes` arm runs)
-        CellData::ArrView { parent, off, len } => {
-            let p = cell_of(*parent);
-            match &p.data {
-                CellData::Array { items, .. } if items.borrow().kind == ArrKind::U8 => {
-                    let d = items.borrow();
-                    // SAFETY: as the owned arm — the view's arg
-                    // register retains the cell, the cell retains the
-                    // parent, and parent blocks never move
-                    unsafe { std::slice::from_raw_parts(d.block.add(*off as usize), *len as usize) }
-                }
-                _ => &[],
-            }
+            // SAFETY: the block lives as long as the cell (arg retention),
+            // and the window base adds its offset
+            unsafe { std::slice::from_raw_parts(d.blk.data(1), d.blk.len as usize) }
         }
         _ => &[],
     }

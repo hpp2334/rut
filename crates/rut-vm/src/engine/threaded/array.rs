@@ -73,16 +73,17 @@ impl Vm {
         let v = unsafe { *regs.add(*val as usize) };
         match repr {
             // the `[?p]` raw store, value form: encode; no rc on either side
-            ElemRepr::OptValue(_) => opt_elem_set(cell, i, v).map(|_| Flow::Next(pc + 1)),
+            ElemRepr::OptValue(_) => {
+                opt_elem_set(&self.heap, cell, i, v).map(|_| Flow::Next(pc + 1))
+            }
             // the `[?p]` raw store, raw form: store the RAW payload; no rc on
             // either side
-            ElemRepr::OptRaw(_) => opt_elem_set_raw(cell, i, v).map(|_| Flow::Next(pc + 1)),
+            ElemRepr::OptRaw(_) => {
+                opt_elem_set_raw(&self.heap, cell, i, v).map(|_| Flow::Next(pc + 1))
+            }
             // an ordinary backing: the element as a slot of its own repr
             ElemRepr::Plain(r) => {
-                let old = match window_sets(cell, i, v) {
-                    Some(r) => r?,
-                    None => seq_set(cell, i, v)?,
-                };
+                let old = seq_set(&self.heap, cell, i, v)?;
                 if r.is_ref() {
                     self.heap.retain(v);
                     self.heap.release(old);
@@ -168,18 +169,18 @@ impl Vm {
             // the `[?p]` raw store, value form: encode; no rc on either side
             ElemRepr::OptValue(_) => {
                 let arr_cell = f_arr_cell(obj_cell, *field);
-                opt_elem_set(arr_cell, i, v).map(|_| Flow::Next(pc + 1))
+                opt_elem_set(&self.heap, arr_cell, i, v).map(|_| Flow::Next(pc + 1))
             }
             // the `[?p]` raw store, raw form: store the RAW payload; no rc on
             // either side
             ElemRepr::OptRaw(_) => {
                 let arr_cell = f_arr_cell(obj_cell, *field);
-                opt_elem_set_raw(arr_cell, i, v).map(|_| Flow::Next(pc + 1))
+                opt_elem_set_raw(&self.heap, arr_cell, i, v).map(|_| Flow::Next(pc + 1))
             }
             // an ordinary backing: the element as a slot of its own repr
             ElemRepr::Plain(r) => {
                 let arr_cell = f_arr_cell(obj_cell, *field);
-                let old = seq_set(arr_cell, i, v)?;
+                let old = seq_set(&self.heap, arr_cell, i, v)?;
                 if r.is_ref() {
                     self.heap.retain(v);
                     self.heap.release(old);

@@ -78,7 +78,7 @@ intrinsic primitive str {
     fn len(self) -> i32;                     // codepoints
     fn code_at(self, i: i32) -> u32;         // the codepoint at index i
                                              // (traps out of bounds)
-    fn slice(self, from: i32, to: i32) -> str; // O(1) view, codepoint bounds
+    fn slice(self, from: i32, to: i32) -> str; // O(1) share, codepoint bounds
     fn starts_with(self, head: str) -> bool; // the prefix test; offset cases
                                              // spell `slice(pos, len)` and
                                              // test the window
@@ -225,11 +225,11 @@ place ([Built-in generic types](builtin-generic-types.md)).
 | `push(v) -> nil` / `pop() -> T` | append; `pop` returns the removed element and **traps on empty** |
 | `get`/`set` via `v[i]`, `for (x of v)` | compiler-lowered; element reads/writes are plain `T`, and `for` snapshots the length at entry |
 | `len() -> i32` | the live element count |
-| `slice(from, to) -> ?[T]` | compiler-lowered O(1) fixed-length window; stays attached on parent growth, and `push`/`pop` through it trap |
+| `slice(from, to) -> [T]` | compiler-lowered O(1) share of the receiver's block; a copy paid on first write |
 
-`[u8]` is the mutable byte builder: `bytes::from(a)` copies exactly the
-live octets into the immutable `bytes`; `bytes::zeroed(n)` allocates a
-zeroed buffer. `[T]` has no declared members, so it never satisfies an
+`[u8]` is the mutable byte builder: `bytes::from(a)` shares the array's
+live window as the immutable `bytes` (the array's first write copies);
+`bytes::zeroed(n)` allocates a zeroed buffer. `[T]` has no declared members, so it never satisfies an
 interface — `ArrFlow<T>` and `JsonArr<T>` are its member-bearing
 wrappers.
 

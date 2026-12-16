@@ -27,8 +27,8 @@ pub(crate) mod store;
 mod trap;
 
 pub use arena::OpaqueRef;
-pub(crate) use arena::{release_ref_slot, Arena, ReleasePlan};
-pub(crate) use blocks::Blocks;
+pub(crate) use arena::{drop_block, release_ref_slot, Arena, ReleasePlan};
+pub(crate) use blocks::{Blk, Blocks};
 
 pub use cell::{ArrData, ArrKind, CellData, CellVal, Slots, StrVal, TraceFrame};
 // `cell` is the unsafe sibling of `cell_of`; no site names it yet, but the
@@ -102,6 +102,13 @@ impl Heap {
     #[cfg(feature = "test-internal")]
     pub fn opaque_live(&self) -> usize {
         self.arena.store.live()
+    }
+
+    /// Set (`Some`) or clear (`None`) the heap budget — the test-only
+    /// door beside `opaque_live`.
+    #[cfg(feature = "test-internal")]
+    pub fn set_limit(&self, bytes: Option<u64>) {
+        self.acct.limit.set(bytes);
     }
 
     pub fn used_bytes(&self) -> u64 {

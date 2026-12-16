@@ -215,8 +215,8 @@ impl Vm {
         ty: TypeId,
     ) -> Result<(), Trap> {
         // the bytes read-through: the register's static type is the
-        // `bytes` spelling — an owned u8 array or a window over one
-        // (the verifier typed the register; the read goes through both)
+        // `bytes` spelling — a u8 array cell; the read goes through its
+        // window
         let cell = cell_of(self.reg(src));
         let bytes = cell.bytes_copy();
         // the two legs' `?str` ids — the tuple's own field types

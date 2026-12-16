@@ -1,9 +1,10 @@
-# String slicing and views
+# Slicing and copy-on-write
 
-`s.slice(from, to)` — the O(1) string window. A slice is a **view**: no
-octets move or copy; the new `str` cell retains the original and
-records a byte window. Slicing is safe because `str` is immutable — a
-view can never observe mutation, so no pointer spelling is needed.
+`s.slice(from, to)` — the O(1) string slice. A slice is an ordinary
+`str` cell sharing the original's refcounted block: no octets move or
+copy; the new cell records a byte window on that block. Appending to a
+string someone has sliced copies its own text first, so a slice never
+observes mutation.
 
 ## Surface
 
@@ -51,71 +52,90 @@ offer fn main() {
 6 7 é
 ```
 
-## The view cell
+## The shared block
 
-A slice mints a small view cell: `{ parent, off, len, ascii }` — a
-**retained** handle to the owned parent string plus byte offsets into
-its block.
+A slice mints an ordinary `str` cell over the same block as its parent:
+the cell holds a window `{ block, off, len, cap }`, and the block header
+carries the reference count.
 
-- The view charges only its own header (~32 bytes) against the heap
-  budget; the parent's octets stay alive as long as any view does
-  (deterministic destruction: view rc-0 → parent release).
-- **View-of-view flattens**: slicing a view combines offsets onto the
-  root, so the parent is always an owned string and reads never chain.
-- The ascii flag is inherited from the root at slice time (a window of
+- A slice charges only its own header (24 bytes) against the heap
+  budget; the block is charged once and stays alive while any cell over
+  it does. The last cell out refunds the block's charge and frees it
+  (deterministic destruction).
+- **Slice-of-slice stays on the block**: slicing a slice adds offsets on
+  the same block, so reads never chain through parents.
+- The ascii flag is inherited from the parent at slice time (a window of
   an ASCII string is ASCII).
 
-## Reads go through, writes never do
+## Reads go through, the append copies out
 
-Every string operation reads through views transparently: content
+Every string operation reads the window transparently: content
 equality, codepoint count, indexing, iteration, f-string rendering,
 `encode`, and the host boundary (which copies the window's bytes out).
 
-The in-place append fast path (the `out = f"{out}.."` accumulator) is
-gated to **owned, uniquely-referenced** cells. Concatenating a view
-copies its bytes out — `f"{view}!"` yields a fresh owned string, and
-the view (and its parent) are unchanged. No operation can ever mutate
-through a string view. The accumulator is linear in the total output —
-builtin ships no string-builder struct; a long-lived builder is the
-`strbuild` package's `StringBuilder` ([stdlib](stdlib.md)).
+`str` has no write path on the surface. The engine's in-place append
+fast path (the `out = f"{out}.."` accumulator) needs **sole ownership** of
+the block: a string someone has sliced copies its own text into a fresh
+block before its first append, leaving every slice unchanged —
+`f"{s}!"` after `w = s.slice(..)` changes `s`, never `w`. Concatenating
+a slice itself copies its bytes out — `f"{view}!"` yields a fresh
+string. The accumulator is linear in the total output — builtin ships no
+string-builder struct; a long-lived builder is the `strbuild` package's
+`StringBuilder` ([stdlib](stdlib.md)).
 
 ## Cost model
 
 | Operation | Cost |
 |---|---|
-| `s.slice(a, b)` | O(1) — one small cell + one retain (UTF-8 walk only for non-ASCII bounds) |
-| read/compare/render a view | O(window) — same as any str |
+| `s.slice(a, b)` | O(1) — one small cell + one block reference (UTF-8 walk only for non-ASCII bounds) |
+| read/compare/render a slice | O(window) — same as any str |
 | concat out / the host crossing | O(window) — the materializing copy |
 | parsing a 1 KiB line out of a 1 MiB buffer | one 32-byte cell, zero copies |
 
 Digest-style workloads (splitting, tokenizing, windowing) stop copying
 entirely; peak heap reports the buffer once instead of per-piece.
 
-## `[T]` windows
+## `[T]` slices — a copy, paid on first write
 
-`v.slice(from, to)` on `[T]` mints a fixed-length window over the
-backing array, boxed as **`?[T]`** (the `T → ?T` coercion — see
-[Built-in generic types](builtin-generic-types.md)). The window **is**
-the shared cell:
+`v.slice(from, to)` on `[T]` mints an ordinary `[T]` cell sharing the
+receiver's block — O(1) for primitive-element arrays and `bytes`, and a
+pointer pass (no copy) for a reference-element array, whose window
+elements are retained. There is no `?[T]` box and no `!`: the result is
+a plain `[T]`.
 
-- reads: `w![i]`, `w!.len()`, `for (x of w!)` — the assert peels the
-  nullable, then the window's law applies (element `i` is
-  `parent[off + i]`, bounds are the window's);
-- writes: `w![i] = x` (and compound assignment) **hit the parent**;
-- **fixed-length**: `push`/`pop` through a view trap — copy the
-  elements out to grow (a `for`-push loop does it);
-- reslicing flattens onto the root backing (`w!.slice(a, b)`);
-- parent growth **keeps the window attached**: `push` grows the same
-  array cell in place, so the window still reads and writes the live
-  parent; its own length stays fixed;
-- iteration yields the stored elements as-is under the sharing law: a
-  cell element shares its cell, so a write through the loop variable
-  hits the parent; primitive elements copy out as slots always do.
+- reads: `w[i]`, `w.len()`, `for (x of w)` — an out-of-bounds index
+  traps against the slice's own length (`array index {i} out of bounds
+  (len {n})`);
+- the first `set`/`push`/`pop` on either side of a live share copies
+  that side's window into a fresh block first, so the other side is
+  unchanged;
+- a slice grows and shrinks like any `[T]`: `w.push(9)` appends to the
+  slice, `w.pop()` removes its last element;
+- reslicing adds offsets on the same block (`w.slice(a, b)`), with no
+  parent chain;
+- parent growth leaves the slice alone: `v.push(5)` copies `v`'s window
+  out first when the block is shared;
+- a reference-element slice retains its window's elements (no copy); the
+  elements are shared handles, so writes through a reference element hit
+  the shared cell.
 
-The asymmetry is deliberate: `str`/`bytes` are immutable, so their
-views carry no mutability law — purely an optimization plus a nicer
-parsing surface (`b.slice(from, to)` is the bytes window beside the
-`str` view: O(1), octet bounds, reads through, an ordinary `bytes`
-cell). Array windows change what writes mean, which is why
-they surface as an explicit `?[T]` value while the string view is
-invisible.
+`bytes` rides the same law and has no write path, so `b.slice(from, to)`
+shares its block and never copies.
+
+```rut
+use ink::{ Logger };
+
+offer fn main() {
+    let log = Logger::new("t");
+    let v: [i32] = [1, 2, 3, 4];
+    let w = v.slice(1, 3);         // [2, 3] — shares v's block
+    w[0] = 20;                     // copies w's window; v is unchanged
+    w.push(9);                     // [20, 3, 9]
+    v.push(5);                     // v copies once, then grows
+    log.info(f"[{v[0]} {v[1]} {v[2]} {v[3]} {v[4]}] [{w[0]} {w[1]} {w[2]}]");
+}
+```
+
+```text
+[1 2 3 4 5] [20 3 9]
+```

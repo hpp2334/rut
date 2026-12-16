@@ -42,27 +42,6 @@ pub enum CellData {
         val_ty: Option<TypeId>,
         table: RefCell<Box<MapTable>>,
     },
-    /// str slice view: a window into an OWNED str cell,
-    /// retained by `parent`. `off`/`len` are byte offsets into the
-    /// parent's block; codepoint bounds were resolved to bytes at
-    /// creation, and view-of-view flattens onto the root, so `parent`
-    /// is always an owned `Str`.
-    StrView {
-        parent: Slot,
-        off: u32,
-        len: u32,
-        ascii: bool,
-    },
-    /// array window: a fixed-length view over a backing
-    /// `Array` cell, retained by `parent`. Element `i` of the window is
-    /// element `off + i` of the parent — WRITES GO THROUGH (the `*T`
-    /// aliasing law): the window is a pointer, not a copy. Fixed-length
-    /// by construction; `push`/`pop` on a window trap.
-    ArrView {
-        parent: Slot,
-        off: u32,
-        len: u32,
-    },
     /// enum member — immortal singleton per (ty, member)
     Enum {
         member: u32,
@@ -114,3 +93,11 @@ pub fn cell_of(s: Slot) -> &'static CellVal {
 /// taxes every allocation in the arena. `Closure` is deliberately
 /// minimal — its signature lives in `prog.funcs`, not the cell.
 const _: () = assert!(std::mem::size_of::<CellVal>() <= 72);
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(std::mem::size_of::<StrVal>() == 24);
+#[cfg(not(target_pointer_width = "64"))]
+const _: () = assert!(std::mem::size_of::<StrVal>() <= 24);
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(std::mem::size_of::<ArrData>() == 24);
+#[cfg(not(target_pointer_width = "64"))]
+const _: () = assert!(std::mem::size_of::<ArrData>() <= 24);

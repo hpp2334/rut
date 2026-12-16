@@ -156,9 +156,10 @@ present values compare exactly as their `T` does. See
 is immutable in the language: there is no `clone` member, no copy
 escape hatch. `bytes.concat(a, b)` is the ONE materializing op (by
 design, disclosed): the fresh owned join, both operands' window bytes
-copying out. `bytes::from(a)` also deep-copies. Every other type
-shares on binding, and a divergent value of any other type is
-unreachable — build a new one instead.
+copying out. `bytes::from(a)` shares the array's live window; the
+array's first write copies. Every other type shares on binding, and a
+divergent value of any other type is unreachable — build a new one
+instead.
 
 ```rut
 use ink::{ Logger };
@@ -186,10 +187,10 @@ true true
 - Keyed collections: `get(k) -> ?V` — `nil` = absent, a hit answers the
   **stored cell** (the aliasing law: two gets of one key name one cell
   until a replace re-stores).
-- Array windows (`v.slice(a, b) -> ?[T]`) are the shared cell: writes
-  through the window hit the parent, parent growth keeps the window
-  attached, and `push`/`pop` through it trap (see
-  [String slicing and views](string-views.md)).
+- A slice (`v.slice(a, b) -> [T]`) is an ordinary `[T]` sharing the
+  receiver's block: the first write on either side copies that side's
+  window out, and a reference-element slice retains its window's
+  elements (see [String slicing and views](string-views.md)).
 - Erasure rides the same laws: `opaque(v)` aliases the payload's cell,
   and `opaque::downcast<T>(o)`'s match is the box's own inner cell (see
   [opaque — erasure and downcast](opaque.md)).

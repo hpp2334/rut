@@ -2,11 +2,11 @@
 //! `seq_get`/`seq_set` — the `Array` arm comes first, ONE unsigned
 //! compare folds the negative and overflow checks, then a direct
 //! unchecked element read/write. Bounds behavior and trap text are
-//! preserved (a negative index still prints the negative i64, window
-//! traps keep their `view index …` text), every element kind decodes
-//! identically through the unchecked accessors, windows keep their
-//! write-through semantics, and threaded-vs-parked parity holds on a
-//! hot index loop.
+//! preserved (a negative index still prints the negative i64, a slice
+//! bounds trap prints the array text), every element kind decodes
+//! identically through the unchecked accessors, a slice's first write
+//! copies its window out, and threaded-vs-parked parity holds on a hot
+//! index loop.
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
@@ -185,7 +185,7 @@ offer fn main() -> i32 {
 ";
     let t = run_main_trap(src);
     assert_eq!(t.kind, rut_vm::TrapKind::IndexOutOfBounds);
-    assert_eq!(t.msg, "index -3 out of bounds (len 3)", "{}", t.msg);
+    assert_eq!(t.msg, "array index -3 out of bounds (len 3)", "{}", t.msg);
 }
 
 /// `i == len` traps on both sides, and an i64-huge index (which would
@@ -211,7 +211,7 @@ offer fn main() -> i32 {
 ";
     let t = run_main_trap(set);
     assert_eq!(t.kind, rut_vm::TrapKind::IndexOutOfBounds);
-    assert_eq!(t.msg, "index 3 out of bounds (len 3)", "{}", t.msg);
+    assert_eq!(t.msg, "array index 3 out of bounds (len 3)", "{}", t.msg);
 
     let huge = "\
 offer fn main() -> i32 {
@@ -229,44 +229,44 @@ offer fn main() -> i32 {
     );
 }
 
-// ---- windows: the ArrView arms are unchanged ----
+// ---- slices: ordinary arrays sharing blocks ----
 
-/// Window reads and write-through writes keep working; window bounds are
-/// vs the window (with the `view index …` text), negative included.
+/// A slice reads through its window and its first write copies the
+/// window out, leaving the parent unchanged.
 #[test]
-fn window_get_set_write_through_unchanged() {
+fn slice_get_set_are_independent() {
     let src = "\
 offer fn main() -> i32 {
     let v: [i32] = [];
     v.push(1); v.push(2); v.push(3);
     let w = v.slice(1, 3);
-    let x = w![0] + w![1];
-    w![0] = 40;
-    return x * 1000 + v[1] * 10 + w![1];
+    let x = w[0] + w[1];
+    w[0] = 40;
+    return x * 1000 + v[1] * 10 + w[1];
 }
 ";
-    // x = 5, write-through makes v[1] = 40, w[1] = 3 → 5000 + 400 + 3
-    assert_eq!(run_main(src), 5403);
+    // x = 5, the write copies w only, so v[1] = 2 and w[1] = 3 → 5000 + 20 + 3
+    assert_eq!(run_main(src), 5023);
 }
 
 #[test]
-fn window_bounds_traps_unchanged() {
+fn slice_bounds_trap_with_the_array_text() {
     let src = "\
 offer fn main() -> i32 {
     let v: [i32] = [];
     v.push(1); v.push(2);
     let w = v.slice(0, 2);
-    return w![5];
+    return w[5];
 }
 ";
     let t = run_main_trap(src);
     assert_eq!(t.kind, rut_vm::TrapKind::IndexOutOfBounds);
-    assert_eq!(t.msg, "view index 5 out of bounds (len 2)", "{}", t.msg);
+    assert_eq!(t.msg, "array index 5 out of bounds (len 2)", "{}", t.msg);
 
-    let neg = src.replace("w![5]", "w![0 - 1]");
+    let neg = src.replace("w[5]", "w[0 - 1]");
     let t = run_main_trap(&neg);
     assert_eq!(t.kind, rut_vm::TrapKind::IndexOutOfBounds);
-    assert_eq!(t.msg, "view index -1 out of bounds (len 2)", "{}", t.msg);
+    assert_eq!(t.msg, "array index -1 out of bounds (len 2)", "{}", t.msg);
 }
 
 // ---- the fused field paths and parity ----

@@ -3006,13 +3006,12 @@ fn dbg_digest_diags() {
 }
 
 #[test]
-fn str_slice_views_read_through_and_flatten() {
-    // `s.slice(from, to)` is an O(1) view: codepoint bounds,
+fn str_slices_read_through_and_flatten() {
+    // `s.slice(from, to)` shares the parent's block: codepoint bounds,
     // byte offsets inside; reads go through (len, ==, f-string holes,
-    // for-of); view-of-view flattens onto the root; a view stored in a
-    // `[str]` keeps its window alive; appending to a view's string copies
-    // out instead of writing through (value semantics win at the
-    // assignment).
+    // for-of); slicing a slice adds offsets on the same block; a slice
+    // stored in a `[str]` keeps its window alive; appending to a sliced
+    // string copies its own text out first (no write reaches the slice).
     let src = r#"
 use ink::{ Logger };
 offer fn main() -> nil {
@@ -3069,12 +3068,11 @@ offer fn main() -> nil {
 }
 
 #[test]
-fn array_views_are_write_through_pointers() {
-    // `v.slice(from, to)` on `[T]` is `?[T]`: an O(1) window
-    // whose writes hit the parent (the aliasing law). The window's own
-    // length stays fixed while the parent grows (growth keeps the window
-    // attached to the same cell); reslicing flattens; for-of walks the
-    // window.
+fn array_slices_are_independent_copies() {
+    // `v.slice(from, to)` on `[T]` is an ordinary `[T]` sharing the
+    // receiver's block: reads go through, the first write on either side
+    // copies that side's window, reslicing adds offsets, and for-of walks
+    // the slice.
     let src = r#"
 use ink::{ Logger };
 offer fn main() -> nil {
@@ -3082,17 +3080,17 @@ offer fn main() -> nil {
     let v: [i32] = [];
     v.push(1); v.push(2); v.push(3); v.push(4);
     let w = v.slice(1, 3);
-    log.info(f"[{w![0]} {w![1]}] len={w!.len()}");
-    w![0] = 20;
-    log.info(f"v1={v[1]} w0={w![0]}");
-    let w2 = w!.slice(0, 1);
-    w2![0] = 99;
-    log.info(f"v1={v[1]}");
+    log.info(f"[{w[0]} {w[1]}] len={w.len()}");
+    w[0] = 20;
+    log.info(f"v1={v[1]} w0={w[0]}");
+    let w2 = w.slice(0, 1);
+    w2[0] = 99;
+    log.info(f"v1={v[1]} w0={w[0]} w2={w2[0]}");
     let s = 0;
-    for (let x of w!) { s += x; }
+    for (let x of w) { s += x; }
     log.info(f"s={s}");
     v.push(5);
-    log.info(f"wlen={w!.len()} vlen={v.len()} v1={v[1]}");
+    log.info(f"wlen={w.len()} vlen={v.len()} v1={v[1]}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -3101,30 +3099,34 @@ offer fn main() -> nil {
         lines,
         vec![
             "[2 3] len=2",
-            "v1=20 w0=20",
-            "v1=99",
-            "s=102",
-            "wlen=2 vlen=5 v1=99"
+            "v1=2 w0=20",
+            "v1=2 w0=20 w2=99",
+            "s=23",
+            "wlen=2 vlen=5 v1=2"
         ]
     );
 }
 
 #[test]
-fn array_views_are_fixed_length_and_bounds_checked() {
-    // push/pop through a view traps; window
-    // bounds are the window's, not the parent's.
+fn array_slices_are_growable_and_bounds_checked() {
+    // a slice is an ordinary `[T]`: push/pop grow or shrink the slice
+    // only (copying its window out first), and its bounds are its own.
     let src = r#"
 use ink::{ Logger };
 offer fn main() -> nil {
+    let log = Logger::new("win");
     let v: [i32] = [];
     v.push(1); v.push(2);
     let w = v.slice(0, 2);
-    w!.push(3);
-    Logger::new("win").info("unreachable");
+    w.push(3);
+    log.info(f"{w.len()} {v.len()} {w[2]}");
+    let x = w.pop();
+    log.info(f"{x} {w.len()}");
 }
 "#;
-    let (_, trap, _) = run_case(src, 1_000_000);
-    assert_eq!(trap.as_deref(), Some("Invalid"));
+    let (lines, trap, _) = run_case(src, 1_000_000);
+    assert_eq!(trap, None);
+    assert_eq!(lines, vec!["3 2 3", "3 2"]);
 
     let src = r#"
 use ink::{ Logger };
@@ -3132,7 +3134,7 @@ offer fn main() -> nil {
     let v: [i32] = [];
     v.push(1); v.push(2);
     let w = v.slice(0, 2);
-    let x = w![5];
+    let x = w[5];
     Logger::new("win").info(f"{x}");
 }
 "#;

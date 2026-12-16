@@ -204,7 +204,6 @@ pub(super) fn reflect_value_len_row(vm: &mut Vm, v: OpaqueRef) -> Result<Option<
     let n = match vm.prog.types.kind(ty) {
         rut_ir::types::TyKind::Array { .. } => match &cell_of(slot).data {
             CellData::Array { items, .. } => items.borrow().len() as i64,
-            CellData::ArrView { len, .. } => *len as i64,
             _ => return Ok(None),
         },
         rut_ir::types::TyKind::Map { .. } => {
@@ -234,8 +233,7 @@ pub(super) fn reflect_value_at_row(
     };
     let cell = cell_of(slot);
     let len = match &cell.data {
-        CellData::Array { items, .. } => items.borrow().len as i64,
-        CellData::ArrView { len, .. } => *len as i64,
+        CellData::Array { items, .. } => items.borrow().len() as i64,
         _ => return Ok(None),
     };
     if i < 0 || i as i64 >= len {
@@ -320,14 +318,8 @@ pub(super) fn reflect_value_entries_row(
         }
         return Err(e);
     }
-    let arr_ty = find_array_of(vm, pair_ty)?;
-    // the cell is minted over the ELEMENT type (the pair record), never
-    // the array type — the release walk reads the cell's elem field
-    let arr = match vm
-        .heap
-        .alloc_array(pair_ty, records.clone(), &vm.prog.types)
-    {
-        Ok(a) => a,
+    let arr_ty = match find_array_of(vm, pair_ty) {
+        Ok(t) => t,
         Err(e) => {
             for r in records {
                 vm.heap.release(r);
@@ -335,6 +327,13 @@ pub(super) fn reflect_value_entries_row(
             return Err(e);
         }
     };
+    // the cell is minted over the ELEMENT type (the pair record), never
+    // the array type — the release walk reads the cell's elem field.
+    // `alloc_array` consumes `records` on every outcome (success or trap),
+    // so there is no error-side release loop here.
+    let arr = vm
+        .heap
+        .alloc_array(pair_ty, records.clone(), &vm.prog.types)?;
     Ok(Some(vm.seal_opaque(arr, arr_ty)?))
 }
 

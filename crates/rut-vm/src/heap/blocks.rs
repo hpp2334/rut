@@ -3,11 +3,12 @@
 //! variable-size part of it — string octets, array element runs — lives in
 //! a *block* carved from size-classed pages.
 //!
-//! Blocks are 1:1 with their owning cell (the cell is the RC unit; the
-//! block's lifetime is its cell's), so blocks carry no refcount of their
-//! own: alloc → use → free when the release path drops the cell. Freeing
-//! is explicit — the release walk and `Arena::drop` call `free` with the
-//! `&Arena` they already hold; block payloads have no `Drop` glue.
+//! A block is the share unit: cells hold a window ([`Blk`]) on it and the
+//! block header carries its own reference count. A slice shares the
+//! block (O(1)); a write needs sole ownership, so a shared block is
+//! copied into a fresh one before the write. Freeing is explicit — the
+//! release walk and `Arena::drop` call `release`/`free` with the `&Arena`
+//! they already hold; block payloads have no `Drop` glue.
 //!
 //! - **Small blocks** (≤ `SMALL_MAX`): segregated free lists per size
 //!   struct, no coalescing. A freed block returns to its struct list; the
@@ -15,12 +16,13 @@
 //!   struct is what keeps append-accumulation loops linear (the fasta
 //!   contract).
 //! - **Large blocks**: dedicated boxed allocations, freed wholesale.
-//! - **Blocks never move**: a block's address is stable
-//!   for its lifetime, so raw `&[u8]`/`&mut [u8]` into the store stay
-//!   valid — the same non-moving guarantee the arena gives cell slots.
+//! - **Blocks never move**: a block's address is stable for its lifetime
+//!   (growth and copy-on-write replace it with a fresh block, never move
+//!   it), so raw `&[u8]`/`&mut [u8]` into the store stay valid — the same
+//!   non-moving guarantee the arena gives cell slots.
 //!
-//! Layout: every block is an 8-byte header (`cap`) followed by the
-//! payload, 8-byte aligned. `cap` is the CLASS-rounded capacity — the
+//! Layout: every block is an 8-byte header (`cap` + `refs`) followed by
+//! the payload, 8-byte aligned. `cap` is the CLASS-rounded capacity — the
 //! free path re-derives the struct from it with no side table, which is
 //! why the header must carry the struct value itself, never a raw
 //! request size.
@@ -42,9 +44,30 @@ const SMALL_MAX: usize = *CLASSES.last().unwrap();
 /// (recycled memory is not re-zeroed: `len` bounds every read).
 const PAGE_WORDS: usize = 4096;
 
-/// Header bytes before each payload: `cap: u32` + 4 pad, so the payload
-/// starts 8-aligned.
+/// Header bytes before each payload: `cap: u32` + `refs: u32`, so the
+/// payload starts 8-aligned.
 const HDR: usize = 8;
+
+/// A cell's window into a block: `off`/`len`/`cap` are in the payload's
+/// units (bytes for `str`, elements for arrays); `cap` is absolute from
+/// the block base. `packed(4)` keeps the 20-byte window from rounding to
+/// 24 so `StrVal`/`ArrData` stay 24 bytes with their tag alongside.
+#[repr(C, packed(4))]
+#[derive(Clone, Copy)]
+pub struct Blk {
+    pub(crate) block: *mut u8,
+    pub(crate) off: u32,
+    pub(crate) len: u32,
+    pub(crate) cap: u32,
+}
+
+impl Blk {
+    /// The window's first byte: `block + off * stride`.
+    #[inline]
+    pub(crate) fn data(&self, stride: usize) -> *mut u8 {
+        unsafe { self.block.add(self.off as usize * stride) }
+    }
+}
 
 fn stats_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
@@ -98,8 +121,19 @@ impl Blocks {
             .expect("caller checks SMALL_MAX")
     }
 
+    /// The capacity a fresh `alloc(len)` carries — the charge a block of
+    /// `len` units owes the heap budget.
+    pub(crate) fn charge_of(len: usize) -> usize {
+        let req = (len.max(1) + 7) & !7;
+        if req > SMALL_MAX {
+            req
+        } else {
+            CLASSES[Self::struct_of(req)]
+        }
+    }
+
     /// A payload block with at least `len` usable bytes. The caller
-    /// initializes the contents.
+    /// initializes the contents. Every return path publishes `refs = 1`.
     pub(crate) fn alloc(&self, len: usize) -> *mut u8 {
         let req = (len.max(1) + 7) & !7;
         if req > SMALL_MAX {
@@ -114,9 +148,11 @@ impl Blocks {
         let (rp, rcap) = self.recent.get();
         if !rp.is_null() && rcap == need {
             self.recent.set((std::ptr::null_mut(), 0));
+            self.init_header(rp, need);
             return rp;
         }
         if let Some(p) = self.free.borrow_mut()[Self::struct_of(need)].pop() {
+            self.init_header(p, need);
             return p;
         }
         // carve: header + payload, in whole words, bump-allocated in the
@@ -138,7 +174,19 @@ impl Blocks {
             // overlap
             let b = base as *mut u8;
             *(b as *mut u32) = need as u32; // cap
+            *(b.add(4) as *mut u32) = 1; // refs
             b.add(HDR)
+        }
+    }
+
+    /// Publish the header of a recycled block: class capacity + one
+    /// reference.
+    #[inline]
+    fn init_header(&self, p: *mut u8, cap: usize) {
+        unsafe {
+            let h = p.sub(HDR);
+            *(h as *mut u32) = cap as u32;
+            *(h.add(4) as *mut u32) = 1;
         }
     }
 
@@ -146,7 +194,11 @@ impl Blocks {
         let words = (need + HDR).div_ceil(8);
         let mut b = vec![0u64; words].into_boxed_slice();
         let payload = unsafe { (b.as_mut_ptr() as *mut u8).add(HDR) };
-        unsafe { *(b.as_mut_ptr() as *mut u32) = need as u32 };
+        unsafe {
+            let base = b.as_mut_ptr() as *mut u8;
+            *(base as *mut u32) = need as u32;
+            *(base.add(4) as *mut u32) = 1;
+        }
         self.dedicated.borrow_mut().insert(payload as usize, b);
         payload
     }
@@ -157,12 +209,45 @@ impl Blocks {
         unsafe { *(p.sub(HDR) as *const u32) as usize }
     }
 
+    /// The block's block-level reference count.
+    #[inline]
+    pub(crate) fn refs_of(&self, p: *mut u8) -> u32 {
+        unsafe { *(p.sub(HDR).add(4) as *const u32) }
+    }
+
+    /// Take one more reference to a block.
+    #[inline]
+    pub(crate) fn retain(&self, p: *mut u8) {
+        unsafe {
+            let r = (p.sub(HDR).add(4) as *mut u32).as_mut().unwrap();
+            *r += 1;
+        }
+    }
+
+    /// Drop one reference. Returns `true` when that was the last one
+    /// (the caller refunds the block's charge and frees it).
+    #[inline]
+    pub(crate) fn release(&self, p: *mut u8) -> bool {
+        unsafe {
+            let r = (p.sub(HDR).add(4) as *mut u32).as_mut().unwrap();
+            debug_assert!(*r > 0, "block release underflow");
+            if *r <= 1 {
+                *r = 0;
+                true
+            } else {
+                *r -= 1;
+                false
+            }
+        }
+    }
+
     /// Grow a block to hold at least `want` bytes, geometrically: the new
     /// capacity is `max(want, 2 * current cap)`, struct-rounded — so
     /// appending one byte at a time touches the allocator O(log n) times,
     /// not O(n). Returns the (possibly moved) payload; the first `old_len`
     /// bytes are preserved. The caller updates its stored pointer.
     pub(crate) fn grow(&self, p: *mut u8, old_len: usize, want: usize) -> *mut u8 {
+        debug_assert_eq!(self.refs_of(p), 1, "grow in place needs a sole block");
         let c = self.cap_of(p);
         if want <= c {
             return p;

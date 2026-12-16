@@ -125,24 +125,20 @@ When a cell's strong count reaches zero:
   one place the everything-is-a-cell law does not reach.
 - **`[T]` grows in place**: the array cell carries a runtime length and
   a hidden capacity; `push` doubles the block when needed, so aliases
-  and windows follow the same cell. Growth is charged against the heap
-  budget and keeps the cell's accounted bytes in sync.
+  follow the same cell. A shared block (a live slice) is copied first,
+  and growth is charged against the heap budget before the write.
 - **Composite-element buffers store handles**: `[Point]` holds one cell
   pointer per element; the buffer itself is the counted unit. A
   `[?prim]` array stores the raw payload plus a one-byte nil tag, never a
   per-element cell; `pop`/index mint a proper optional.
 - A literal or repeat allocates a fresh cell where it is written;
   nothing folds it into the constant pool.
-- **Array window cells** hold a handle to their parent plus `off`/`len`
-  — never a pointer into the data block. Views dispatch through the
-  owner, so parent growth keeps the window attached to the same cell;
-  the window's own length stays fixed. `push`/`pop` through a view trap,
-  and indexing bounds-checks against `len ∩ owner len` and **traps** out
-  of range instead of reading garbage.
 - **`str` is immutable**: interned literals live in the module's constant
   pool (immortal); runtime-built strings are ordinary cells whose
-  buffers are internally copy-on-write — an implementation detail no
-  program can observe, because `str` has no mutation API.
+  buffers live in refcounted blocks shared by slices. The engine's append
+  fast path needs sole ownership of the block, so a string someone has
+  sliced copies its own text into a fresh block before its first append —
+  a slice never observes the parent change.
 - **No interior pointers exist anywhere**, which is what keeps every
   heap walk a simple typed walk.
 
@@ -158,7 +154,7 @@ The weak lists (referent slot word → its `WeakBox` cells) and the
 disposal-armed markers (cells whose `dispose` is queued or has run)
 are arena side tables, not header words.
 
-Cell kinds: string, array (growable), array window, record
+Cell kinds: string, array (growable), record
 (every user struct — vtable + payload slots), enum (tag + payload
 slots; dataless variants are immortal singletons), opaque box, weak box,
 and the coroutine frames the async weave mints. Reified layouts are

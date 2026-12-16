@@ -193,11 +193,10 @@ x=10 last=42 len-after-pop=0 filled=1024 total=6
 `[T]` is the one sequence: `push` appends, `pop` removes and returns the
 last element (trapping on empty), `len()` is the live count, and a
 `for..of` loop snapshots the length at entry. A `[u8]` is the mutable
-byte builder; `bytes::from(a)` freezes its live octets into the
-immutable `bytes`. A `slice(from, to)` window is compiler-lowered — an
-O(1) `?[T]` view that writes through to the parent, stays attached when
-the parent grows, and traps on `push`/`pop` (copy the elements out to
-grow or shrink).
+byte builder; `bytes::from(a)` shares its live window as the immutable
+`bytes` (the array's first write copies). A `slice(from, to)` is
+compiler-lowered — an O(1) `[T]` share of the receiver's block, with a
+copy paid on first write.
 
 ## Keyed collections — `map<K, V>`
 

@@ -1,5 +1,5 @@
 //! Sequence natives: the heap array's runtime length
-//! (`Array<T>.len()` / `bytes_len`), its in-place window, and the
+//! (`Array<T>.len()` / `bytes_len`), its slice share, and the
 //! growable `[T]` push/pop (the one-sequence law).
 use super::*;
 
@@ -8,10 +8,6 @@ impl Vm {
         let cell = cell_of(self.reg(recv.unwrap()));
         let n = match &cell.data {
             crate::heap::CellData::Array { items, .. } => items.borrow().len() as i64,
-            // a window answers its own length (the view read-through:
-            // `w.len()` is the window's, not the parent's — the same
-            // law the scalar-field intercept serves array windows)
-            crate::heap::CellData::ArrView { len, .. } => *len as i64,
             _ => unreachable!("ArrLen on a non-sequence receiver (verifier)"),
         };
         if let Some(d) = dst {
@@ -20,48 +16,28 @@ impl Vm {
         Ok(())
     }
 
-    /// `v.slice(from, to)` — an O(1) window over the backing array
-    ///. recv = the backing array cell (or a box/window to
-    /// flatten); args = [from, to, live_len]. Bounds are the caller's
-    /// LIVE length, not the capacity. The result is an `ArrView` cell —
-    /// the caller boxes it as `?[T]`.
+    /// `v.slice(from, to)` — an O(1) share of the backing array's block.
+    /// recv = the array cell; args = [from, to, live_len]. Bounds are the
+    /// caller's LIVE length, not the capacity. The result is an ordinary
+    /// array cell whose window is offset into the same block; a write
+    /// copies the window out first.
     pub(super) fn nat_arr_slice(
         &mut self,
         recv: Option<Reg>,
         args: &[Reg],
         dst: Option<Reg>,
     ) -> Result<(), Trap> {
-        let mut parent = self.reg(recv.unwrap());
+        let slot = self.reg(recv.unwrap());
         let from = unsafe { self.reg(args[0]).i };
         let to = unsafe { self.reg(args[1]).i };
-        let mut live = unsafe { self.reg(args[2]).i };
-        let mut base: u32 = 0;
-        // flatten windows onto the root backing array (view-of-view)
-        let root = loop {
-            let c = cell_of(parent);
-            match &c.data {
-                crate::heap::CellData::ArrView {
-                    parent: p,
-                    off,
-                    len,
-                } => {
-                    base += *off;
-                    live = *len as i64;
-                    parent = *p;
-                }
-                crate::heap::CellData::Array { .. } => break parent,
-                _ => unreachable!("ArrSlice on a non-sequence receiver (verifier)"),
-            }
-        };
+        let live = unsafe { self.reg(args[2]).i };
         if from < 0 || to < from || to > live {
             return Err(Trap::new(
                 TrapKind::IndexOutOfBounds,
                 format!("slice {from}..{to} out of bounds (len {live})"),
             ));
         }
-        let c = self
-            .heap
-            .alloc_arr_view(root, base + from as u32, (to - from) as u32)?;
+        let c = self.heap.alloc_arr_slice(slot, from as u32, to as u32)?;
         self.store_result(dst, c)?;
         Ok(())
     }
@@ -70,8 +46,8 @@ impl Vm {
     /// owning array cell, args = [the element], dst = a dead nil temp.
     /// A ref element is retained by the array; the primitive-optional
     /// store holds raw payload bits and retains nothing. Growth is
-    /// reserved (charged, `cell.bytes` kept in sync) BEFORE the store,
-    /// so `ArrData::push` never grows uncharged.
+    /// reserved (charged) BEFORE the store, so `ArrData::push` never
+    /// grows uncharged; a shared block is copied out first.
     pub(super) fn nat_arr_push(
         &mut self,
         recv: Option<Reg>,
@@ -84,12 +60,6 @@ impl Vm {
             crate::heap::CellData::Array { elem, items } => {
                 let d = items.borrow();
                 (*elem, d.kind, d.len())
-            }
-            crate::heap::CellData::ArrView { .. } => {
-                return Err(Trap::new(
-                    TrapKind::Invalid,
-                    "an array view is fixed-length — copy the elements out to grow or shrink",
-                ))
             }
             _ => unreachable!("ArrPush on a non-array receiver (verifier)"),
         };
@@ -113,10 +83,12 @@ impl Vm {
     }
 
     /// `a.pop()` — remove last; empty traps. recv = the owning array
-    /// cell, no args, dst = the removed element. A ref element is a
-    /// TRANSFER to the caller (no retain, no release of the popped
-    /// slot); the primitive-optional store mints a proper `?prim` (its
-    /// raw payload bits never masquerade as a cell handle).
+    /// cell, no args, dst = the removed element. Bounds are checked
+    /// first, then a shared block is copied out (`arr_unshare`) before
+    /// the pop. A ref element is a TRANSFER to the caller (no retain, no
+    /// release of the popped slot); the primitive-optional store mints a
+    /// proper `?prim` (its raw payload bits never masquerade as a cell
+    /// handle).
     pub(super) fn nat_arr_pop(&mut self, recv: Option<Reg>, dst: Option<Reg>) -> Result<(), Trap> {
         let slot = self.reg(recv.unwrap());
         let cell = cell_of(slot);
@@ -124,12 +96,6 @@ impl Vm {
             crate::heap::CellData::Array { elem, items } => {
                 let d = items.borrow();
                 (*elem, d.kind, items)
-            }
-            crate::heap::CellData::ArrView { .. } => {
-                return Err(Trap::new(
-                    TrapKind::Invalid,
-                    "an array view is fixed-length — copy the elements out to grow or shrink",
-                ))
             }
             _ => unreachable!("ArrPop on a non-array receiver (verifier)"),
         };
@@ -140,6 +106,7 @@ impl Vm {
                 "pop on an empty array",
             ));
         }
+        self.heap.arr_unshare(cell)?;
         if matches!(kind, crate::heap::ArrKind::Opt(_)) {
             let v = opt_elem_get(&self.heap, cell, len as i64 - 1, elem)?;
             items.borrow_mut().pop();

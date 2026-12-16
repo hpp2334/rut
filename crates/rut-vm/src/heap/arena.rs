@@ -291,8 +291,18 @@ impl Drop for Arena {
                         // the release path below)
                         let cell = unsafe { &mut *p };
                         match &mut cell.data {
-                            CellData::Str(sv) => self.blocks.free(sv.block),
-                            CellData::Array { items, .. } => self.blocks.free(items.borrow().block),
+                            CellData::Str(sv) => {
+                                let block = sv.blk.block;
+                                if self.blocks.release(block) {
+                                    self.blocks.free(block);
+                                }
+                            }
+                            CellData::Array { items, .. } => {
+                                let block = items.borrow().blk.block;
+                                if self.blocks.release(block) {
+                                    self.blocks.free(block);
+                                }
+                            }
                             _ => {}
                         }
                         unsafe { std::ptr::drop_in_place(p) };
@@ -413,10 +423,6 @@ unsafe fn collect_ref_children(c: &CellVal, plan: &ReleasePlan) -> Vec<Slot> {
         // store entry now — `release_entry` walks its held slot); a rut
         // `opaque` in a record field / array element is a store slot and
         // routes through `release_ref_slot`'s entry path by its tag.
-        // a str view retains the window's parent
-        CellData::StrView { parent, .. } => out.push(*parent),
-        // an array window retains its backing array
-        CellData::ArrView { parent, .. } => out.push(*parent),
         // every stored `?V` box is a rut cell the map retains; keys are
         // pure Rust data and drop with the table itself
         CellData::Map { table, .. } => out.extend(table.borrow().values()),
@@ -433,6 +439,18 @@ unsafe fn collect_ref_children(c: &CellVal, plan: &ReleasePlan) -> Vec<Slot> {
         CellData::Enum { .. } | CellData::Str(_) => {}
     }
     out
+}
+
+/// Release one reference to a block; at the last reference refund the
+/// block's charge and free the block. The one block-death door for live
+/// cells (`Arena::drop` releases and frees without the refund).
+#[inline]
+pub(crate) fn drop_block(arena: &Rc<Arena>, acct: &Rc<HeapAcct>, block: *mut u8) {
+    if arena.blocks.release(block) {
+        let bytes = arena.blocks.cap_of(block) as u64;
+        acct.used.set(acct.used.get().saturating_sub(bytes));
+        arena.blocks.free(block);
+    }
 }
 
 /// Drop a cell whose strong count reached zero: refund its accounting,
@@ -459,8 +477,8 @@ pub(crate) fn release_cell(arena: &Rc<Arena>, acct: &Rc<HeapAcct>, p: *mut CellV
         // were collected above, so a ref-typed array's handles are already
         // out before its block goes.
         match &mut (*p).data {
-            CellData::Str(sv) => arena.blocks.free(sv.block),
-            CellData::Array { items, .. } => arena.blocks.free(items.borrow().block),
+            CellData::Str(sv) => drop_block(arena, acct, sv.blk.block),
+            CellData::Array { items, .. } => drop_block(arena, acct, items.borrow().blk.block),
             _ => {}
         }
         let bytes = (*p).bytes as u64;

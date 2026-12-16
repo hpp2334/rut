@@ -64,8 +64,9 @@ impl Vm {
                     if d == args[0]
                         && !tref.is_null()
                         && cell_of(target).refs.get() == 1
-                        // an owned cell only: appending through a VIEW
-                        // would write into its parent
+                        // a slice is an ordinary str cell: its block may
+                        // be shared, and reserve_append copies it out
+                        // before the first append
                         && matches!(&cell_of(target).data, CellData::Str(_))
                         && !args[1..].iter().any(|a| unsafe { self.reg(*a).r } == tref)
                     {
@@ -109,8 +110,8 @@ impl Vm {
                 // `from` offset argument retired with the fused scan
                 // native (the ambient-vocabulary flip); offset cases
                 // spell `slice(pos, len)` and test the window's start.
-                // Both registers are the `str` spelling (the gate row) —
-                // owned or windowed, the read goes through both.
+                // Both registers are the `str` spelling (the gate row);
+                // the read goes through the cell's own window.
                 let scell = cell_of(self.reg(recv.unwrap()));
                 let hcell = cell_of(self.reg(args[0]));
                 let head = hcell.as_str();
@@ -127,9 +128,9 @@ impl Vm {
                 }
             }
             Nat::StrSlice => {
-                // s.slice(from, to) — an O(1) window: codepoint
-                // bounds here, byte offsets inside. The view retains the
-                // root owned str; view-of-view flattens onto the root.
+                // s.slice(from, to) — an O(1) share: codepoint bounds
+                // here, byte offsets within the cell's own window. The
+                // slice is an ordinary str cell over the same block.
                 let s = self.reg(recv.unwrap());
                 let from = unsafe { self.reg(args[0]).i };
                 let to = unsafe { self.reg(args[1]).i };
@@ -141,20 +142,6 @@ impl Vm {
                         format!("slice {from}..{to} out of bounds (len {clen})"),
                     ));
                 }
-                // flatten onto the root owned str
-                let mut parent = s;
-                let mut base = 0u32;
-                let root_ascii = loop {
-                    let c = cell_of(parent);
-                    match &c.data {
-                        CellData::StrView { parent: p, off, .. } => {
-                            base += *off;
-                            parent = *p;
-                        }
-                        CellData::Str(v) => break v.ascii,
-                        _ => unreachable!("StrSlice on a non-string receiver (verifier)"),
-                    }
-                };
                 // codepoint bounds -> byte offsets within the window
                 let (bfrom, bto) = if cell.str_ascii() {
                     (from as usize, to as usize)
@@ -171,12 +158,7 @@ impl Vm {
                             .unwrap_or(text.len()),
                     )
                 };
-                let c = self.heap.alloc_str_view(
-                    parent,
-                    base + bfrom as u32,
-                    (bto - bfrom) as u32,
-                    root_ascii,
-                )?;
+                let c = self.heap.alloc_str_slice(s, bfrom as u32, bto as u32)?;
                 self.store_result(dst, c)?;
             }
             Nat::StrJoin => {

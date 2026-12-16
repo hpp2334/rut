@@ -79,7 +79,7 @@ fn run_main_trap(src: &str) -> rut_vm::Trap {
 // ---- the lowering pins ----
 
 #[test]
-fn slice_lowers_to_the_window_native_and_concat_to_the_join() {
+fn slice_lowers_to_the_share_native_and_concat_to_the_join() {
     let out = compile_program(
         "use builtin::{ encode_utf8 };\n\
          offer fn main() -> i32 {\n\
@@ -152,7 +152,7 @@ fn index_and_iteration_disclosed() {
 /// slice-of-slice flattens, and a window outlives the helper's
 /// parameter (the view retains the parent).
 #[test]
-fn slice_windows_read_through() {
+fn slice_reads_through() {
     let v = run_main(
         "use builtin::{ decode_utf8, encode_utf8 };\n\
          fn win(b: bytes) -> bytes {\n\
@@ -209,7 +209,7 @@ fn slice_bounds_trap() {
 /// operands' window octets in order (flattened), the operands are
 /// unchanged, and concat of empties is empty.
 #[test]
-fn concat_materializes_and_flattens_views() {
+fn concat_materializes() {
     let v = run_main(
         "use builtin::{ decode_utf8, encode_utf8 };\n\
          offer fn main() -> str {\n\
