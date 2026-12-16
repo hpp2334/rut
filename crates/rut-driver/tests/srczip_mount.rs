@@ -4,6 +4,8 @@
 //! verification on embedded groups, the `.rutbundle`-entry refusal, and
 //! the loud child-spelling ambiguity.
 
+use std::path::PathBuf;
+
 use rut_ast::Vis;
 
 use rut_driver::bundle::write_srczip;
@@ -16,11 +18,17 @@ fn entries_of(list: &[(&str, &str)]) -> Vec<(String, Vec<u8>)> {
 
 #[test]
 fn source_zip_mounts_the_real_std_json() {
-    // the current std envelope — committed, immutable, the exact
-    // bytes a primed cache serves for the pinned url (the dist/std
-    // mirror of the std-vNN cut)
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../dist/std/json.zip");
-    let bytes = std::fs::read(path).expect("the committed std envelope");
+    // the live json tree packed fresh through the one packer — the
+    // source zip carries json + its embedded strbuild closure
+    let tree = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut/json"));
+    let fs = rut_native::Disk::new();
+    let depot = rut_native::MemDepot::new();
+    let bytes = rut_driver::Packer::builder(&fs, &depot)
+        .build()
+        .pack(&tree.to_string_lossy())
+        .expect("pack rut/json")
+        .bytes()
+        .to_vec();
     let program = rut_driver::Bundle::parse(&bytes).expect("the real zip mounts");
     assert_eq!(program.pkg_name(), "json");
     let mut specs: Vec<&str> = program.pkgs().iter().map(|p| p.name()).collect();

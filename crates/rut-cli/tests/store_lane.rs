@@ -294,6 +294,7 @@ fn a_zip_dep_publishes_the_unpacked_tree_and_runs_offline() {
     );
     let lock = rut_driver::LockFile::from_rows(vec![rut_driver::LockRow {
         pkg: "gen".into(),
+        version: None,
         url: url.clone(),
         sha256: pin.clone(),
     }]);
@@ -410,11 +411,13 @@ fn cold_run_names_every_missing_dep_at_once() {
     let lock = rut_driver::LockFile::from_rows(vec![
         rut_driver::LockRow {
             pkg: "a".into(),
+            version: None,
             url: url_a,
             sha256: pin.clone(),
         },
         rut_driver::LockRow {
             pkg: "b".into(),
+            version: None,
             url: url_b,
             sha256: pin,
         },
@@ -502,6 +505,7 @@ fn a_generic_url_dep_closure_runs() {
         &rut_driver::render_lock(&rut_driver::LockFile::from_rows(vec![
             rut_driver::LockRow {
                 pkg: "gen".into(),
+                version: None,
                 url: url.clone(),
                 sha256: pin.clone(),
             },

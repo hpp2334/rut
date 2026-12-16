@@ -51,6 +51,6 @@ pub use error::RemoteError;
 pub use home::rut_home;
 pub use mem_depot::MemDepot;
 pub use pack::default_out_path;
-pub use remote::HttpRemote;
+pub use remote::{HttpRemote, HttpReply};
 pub use source::Disk;
 pub use walk::{dir_pkgs, tree_dir, tree_pkg};

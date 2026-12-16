@@ -226,14 +226,12 @@ async function depWalkChecks(log) {
     const REPO = join(__dirname, '..', '..', '..');
     const FIXTURES = join(__dirname, 'fixtures', 'dep-walk');
 
-    // the url identity + its pin: the committed flow zip's bytes
-    // hash (the std-v26 lane; nothing reads the artifact here — the
-    // store's meta vouches the pin; install-time verification is the
-    // only hash pass). The probe name `Box` exists ONLY in the
-    // fixture store tree, so no std-twin can answer for it.
-    const bundleBytes = fs.readFileSync(join(REPO, 'dist', 'std', 'flow.zip'));
-    const pin = crypto.createHash('sha256').update(bundleBytes).digest('hex');
-    const url = 'https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/flow.zip';
+    // the url identity + a fixture pin (the store's meta vouches the
+    // pin; install-time verification is the only hash pass). The probe
+    // name `Box` exists ONLY in the fixture store tree, so no std-twin
+    // can answer for it.
+    const pin = '7fd2d47421e17df567606ca816b9352495fed28571277d359771c84416aba587';
+    const url = 'https://fixtures.test/flow.zip';
 
     // the scratch world: ws/ becomes a workspace folder; outside/ sits
     // beside it — outside the folder boundary by construction; home/
@@ -261,7 +259,7 @@ async function depWalkChecks(log) {
             `${JSON.stringify(
                 {
                     format: 'rutlock',
-                    format_version: 1,
+                    format_version: 2,
                     deps: [{ pkg: 'flow', url, sha256: pin }],
                 },
                 null,

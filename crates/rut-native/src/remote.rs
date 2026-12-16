@@ -19,6 +19,15 @@ use crate::error::RemoteError;
 #[cfg(feature = "http")]
 const MAX_FETCH_BYTES: usize = 256 * 1024 * 1024;
 
+/// The wire's reply: the status and response body bytes — status is for
+/// the caller's protocol (a public metadata probe reads 200/404, a
+/// publish PUT reads 201/200/409), never pre-judged here.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HttpReply {
+    pub status: u16,
+    pub body: Vec<u8>,
+}
+
 /// The wire: `get_bytes` is install's fetcher — the bare GET, the
 /// transport only. It never writes anywhere (the store's publish is
 /// install's verify-then-rename through the depot), and it has no
@@ -88,6 +97,113 @@ impl HttpRemote {
                         )));
                     }
                     Ok(bytes)
+                })
+            })
+            .map_err(|e| {
+                RemoteError::new(format!("{joined_url}: cannot spawn the fetch thread: {e}"))
+            })?;
+        match handle.join() {
+            Ok(r) => r,
+            Err(_) => Err(RemoteError::new(format!(
+                "{joined_url}: the fetch thread panicked"
+            ))),
+        }
+    }
+
+    /// A bare GET returning the status and body without judging the
+    /// status: `rut publish`'s public exact-version existence probe.
+    #[cfg(feature = "http")]
+    pub fn get_response(&self, url: &str) -> Result<HttpReply, RemoteError> {
+        self.request(reqwest::Method::GET, url, None, None)
+    }
+
+    /// A bare GET without the wire feature: loud, naming the fix.
+    #[cfg(not(feature = "http"))]
+    pub fn get_response(&self, _url: &str) -> Result<HttpReply, RemoteError> {
+        Err(RemoteError::new(
+            "this build does not network — build with the `http` feature",
+        ))
+    }
+
+    /// PUT a source zip with `Authorization: Bearer <token>` and
+    /// `Content-Type: application/zip`, returning the status and body
+    /// without judging the status: `rut publish`'s upload lane.
+    #[cfg(feature = "http")]
+    pub fn put_zip(&self, url: &str, token: &str, bytes: &[u8]) -> Result<HttpReply, RemoteError> {
+        self.request(
+            reqwest::Method::PUT,
+            url,
+            Some(token.to_string()),
+            Some(bytes.to_vec()),
+        )
+    }
+
+    /// PUT without the wire feature: loud, naming the fix.
+    #[cfg(not(feature = "http"))]
+    pub fn put_zip(
+        &self,
+        _url: &str,
+        _token: &str,
+        _bytes: &[u8],
+    ) -> Result<HttpReply, RemoteError> {
+        Err(RemoteError::new(
+            "this build does not network — build with the `http` feature",
+        ))
+    }
+
+    #[cfg(feature = "http")]
+    fn request(
+        &self,
+        method: reqwest::Method,
+        url: &str,
+        bearer: Option<String>,
+        body: Option<Vec<u8>>,
+    ) -> Result<HttpReply, RemoteError> {
+        let url = url.to_string();
+        let client = self.client.clone();
+        let joined_url = url.clone();
+        let handle = std::thread::Builder::new()
+            .name("rut-http".into())
+            .spawn(move || {
+                let rt = tokio::runtime::Runtime::new()
+                    .map_err(|e| RemoteError::new(format!("{url}: {e}")))?;
+                rt.block_on(async move {
+                    let mut req = client.request(method, &url);
+                    if let Some(token) = bearer {
+                        req = req.header(reqwest::header::AUTHORIZATION, format!("Bearer {token}"));
+                    }
+                    if let Some(bytes) = body {
+                        req = req
+                            .header(reqwest::header::CONTENT_TYPE, "application/zip")
+                            .body(bytes);
+                    }
+                    let resp = req
+                        .send()
+                        .await
+                        .map_err(|e| RemoteError::new(format!("{url}: {e}")))?;
+                    let status = resp.status().as_u16();
+                    if let Some(len) = resp.content_length() {
+                        if len as usize > MAX_FETCH_BYTES {
+                            return Err(RemoteError::new(format!(
+                                "{url}: {len} bytes exceeds the fetch cap ({MAX_FETCH_BYTES})"
+                            )));
+                        }
+                    }
+                    let bytes = resp
+                        .bytes()
+                        .await
+                        .map_err(|e| RemoteError::new(format!("{url}: {e}")))?
+                        .to_vec();
+                    if bytes.len() > MAX_FETCH_BYTES {
+                        return Err(RemoteError::new(format!(
+                            "{url}: {} bytes exceeds the fetch cap ({MAX_FETCH_BYTES})",
+                            bytes.len()
+                        )));
+                    }
+                    Ok(HttpReply {
+                        status,
+                        body: bytes,
+                    })
                 })
             })
             .map_err(|e| {

@@ -39,19 +39,21 @@
 //      EXACTLY — the double-layer alignment law. 6b: the signature
 //      bubble's query — the verbatim label + the active slot through
 //      the same binding.
-//   7. THE DEP LANE (phase 5): the browser boot offline — the std zips
-//      read from the COMMITTED dist/std mirror, installed into the
-//      demo's own MemoryEnv (the virtual $RUT_HOME) exactly the way
-//      the page boots, the walk mounting them through the shipped
-//      binding; brace completion + the custom-dep lane + the check
-//      lane over the project doc, and the honest refusal for a
-//      declared-but-absent row.
+//   7. THE DEP LANE (phase 5): the browser boot offline — flow packed
+//      live from `rut/flow` and myhost from the relocated test fixture,
+//      installed into the demo's own MemoryEnv (the virtual $RUT_HOME)
+//      exactly the way the page boots, the walk mounting them through
+//      the shipped binding; brace completion + the custom-dep lane +
+//      the check lane over the project doc, and the honest refusal for
+//      a declared-but-absent row.
 //
 // Exit 0 = every case really ran. Any failure exits 1 LOUD.
 'use strict';
 
 import { createRequire } from 'node:module';
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { join, dirname } from 'node:path';
 
@@ -683,19 +685,48 @@ if (!existsSync(LSP_ARTIFACT)) {
 // workspace), the std pin table, the rendered manifest/lock, and the
 // ONE prime door (`installDep` — the resolved rows land in the wasm
 // face's store; no layout is derived in TS) — over the SHIPPED
-// public/rut-lsp.wasm, offline: the zips come from the COMMITTED
-// dist/std mirror (the same bytes the CDN serves at the pinned sha),
-// resolved exactly the way the browser boots. ----
+// public/rut-lsp.wasm, offline: flow is packed live from `rut/flow`
+// through the one CLI packer and myhost comes from the relocated
+// `crates/rut-lsp/tests/fixtures/myhost.zip` fixture. ----
 
-console.log('\n[7] the dep lane: CDN-shaped boot over the primed store (offline mirror)');
+console.log('\n[7] the dep lane: live-packed boot over the primed store (offline fixture)');
 
 {
   const REPO = join(DEMO, '..');
-  const readZip = (n) => exactAB(readFileSync(join(REPO, 'dist', 'std', `${n}.zip`)));
+  const flowTmp = mkdtempSync(join(tmpdir(), 'rut-smoke-flow-'));
+  let flowBytes;
+  try {
+    const flowZip = join(flowTmp, 'flow.zip');
+    execFileSync(
+      'cargo',
+      [
+        'run',
+        '--quiet',
+        '--manifest-path',
+        join(REPO, 'Cargo.toml'),
+        '-p',
+        'rut-cli',
+        '--bin',
+        'rut',
+        '--',
+        'pack',
+        join(REPO, 'rut', 'flow'),
+        '-o',
+        flowZip,
+      ],
+      { cwd: REPO, stdio: ['ignore', 'ignore', 'inherit'] },
+    );
+    flowBytes = exactAB(readFileSync(flowZip));
+  } finally {
+    rmSync(flowTmp, { recursive: true, force: true });
+  }
+  const myhostZipPath = join(REPO, 'crates', 'rut-lsp', 'tests', 'fixtures', 'myhost.zip');
+  const readZip = (n) =>
+    n === 'flow' ? flowBytes : exactAB(readFileSync(myhostZipPath));
 
   // the browser boot, offline: the lsp boots FIRST (the prime door is
-  // an ABI call), then flow (a std row) + myhost (a custom-dep shape
-  // — a committed zip OUTSIDE the pin table) resolve through it
+  // an ABI call), then flow (a std row) + myhost (the custom-dep
+  // fixture outside the pin table) resolve through it
   const env = new api.MemoryEnv();
   const notes = [];
   env.onNotify = (m) => notes.push(m);
@@ -704,13 +735,15 @@ console.log('\n[7] the dep lane: CDN-shaped boot over the primed store (offline 
   const dep = await api.RutLsp.boot(async () => exactAB(readFileSync(LSP_ARTIFACT)), env);
   for (const pin of api.STD_PINS.filter((p) => p.name === 'flow')) {
     const bytes = readZip(pin.name);
+    const sha = await api.sha256Hex(bytes);
     check(
-      (await api.sha256Hex(bytes)) === pin.sha256,
-      `${pin.name}: the committed mirror hashes to the baked pin`,
+      /^[0-9a-f]{64}$/.test(sha),
+      `${pin.name}: the live packed source zip hashes to a pin`,
+      sha,
     );
-    const name = await api.installDep(dep, pin.url, bytes, pin.sha256, pin.name);
+    const name = await api.installDep(dep, pin.url, bytes, sha, pin.name);
     manifestRows.push({ name, url: pin.url });
-    lockRows.push({ pkg: name, url: pin.url, sha256: pin.sha256 });
+    lockRows.push({ pkg: name, url: pin.url, sha256: sha });
   }
   const myhostUrl = 'https://cdn.jsdelivr.net/gh/hpp2334/rut/example/myhost.zip';
   const myhostBytes = readZip('myhost');

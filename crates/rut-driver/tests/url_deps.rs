@@ -855,6 +855,7 @@ fn sync_wrapper_records_url_dep_miss() {
         &rut_driver::render_lock(&rut_driver::LockFile::from_rows(vec![
             rut_driver::LockRow {
                 pkg: "util".into(),
+                version: None,
                 url: url.to_string(),
                 sha256: "2f6e6a20c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e".into(),
             },
@@ -1125,6 +1126,7 @@ fn a_lock_pin_mismatch_names_both_hashes() {
         &rut_driver::render_lock(&rut_driver::LockFile::from_rows(vec![
             rut_driver::LockRow {
                 pkg: "util".into(),
+                version: None,
                 url: url.to_string(),
                 sha256: stale.into(),
             },
@@ -1157,7 +1159,7 @@ fn a_malformed_lock_refuses_loudly_naming_the_file() {
     write(
         &app,
         "rut.lock",
-        r#"{"format": "rutlock", "format_version": 1, "deps": [{ "pkg": "util", "url": "https://x/u.zip", "sha256": "nothex" }]}"#,
+        r#"{"format": "rutlock", "format_version": 2, "deps": [{ "pkg": "util", "url": "https://x/u.zip", "sha256": "nothex" }]}"#,
     );
 
     let err = load(&app, &empty()).unwrap_err().to_string();
@@ -1211,6 +1213,7 @@ fn the_computed_pins_validate_through_the_served_lock() {
         &rut_driver::render_lock(&rut_driver::LockFile::from_rows(vec![
             rut_driver::LockRow {
                 pkg: "util".into(),
+                version: None,
                 url: url.to_string(),
                 sha256: stale.into(),
             },

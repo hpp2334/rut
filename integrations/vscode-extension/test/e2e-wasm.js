@@ -365,15 +365,11 @@ async function main() {
     // shape `rut new` scaffolds — a manifest declaring url deps, a
     // lock pinning them, and the global store the walk reads. The
     // fixture synthesizes the store exactly as `rut install` lays it:
-    // deps/<name>@<sha256[:16]>/ with meta.json vouching the FULL
-    // sha256 of the COMMITTED dist/std zip (the bytes the url names —
-    // asserted, so a stale mirror cannot serve quietly) and the
-    // unpack/ tree carrying the repo sources the zips pack. The urls
-    // and pins derive from the CLI template's own pin table, so a std
-    // re-cut moves this gate with it. The embedded builtin tree's mirror
-    // rows (`.rut/builtin/…`) join the deps rows — the store copies
-    // `rut install` writes, byte-equal to the embed. ----
-    const stdZipPath = (name) => path.join(REPO, 'dist', 'std', `${name}.zip`);
+    // deps/<name>@<sha256[:16]>/ with meta.json vouching the lock pin
+    // and the unpack/ tree carrying the repo sources. The urls and pins
+    // derive from the CLI template's own pin table. The embedded
+    // builtin tree's mirror rows (`.rut/builtin/…`) join the deps rows
+    // — the store copies `rut install` writes, byte-equal to the embed.
     const stdPins = (() => {
         const manifestText = fs.readFileSync(
             path.join(REPO, 'crates', 'rut-cli', 'template', 'rut.jsonc'),
@@ -401,7 +397,7 @@ async function main() {
             JSON.stringify(
                 {
                     format: 'rutlock',
-                    format_version: 1,
+                    format_version: 2,
                     deps: Object.entries(stdPins).map(([pkg, { url, sha256 }]) => ({
                         pkg,
                         url,
@@ -477,19 +473,6 @@ async function main() {
     };
     let std;
     {
-        // the store vouches the pins: the committed zips' bytes hash to
-        // the lock pins the fixture serves (the same law rut install
-        // verifies — a drifted mirror dies here, not in a test below)
-        for (const [name, { sha256 }] of Object.entries(stdPins)) {
-            assert.strictEqual(
-                crypto
-                    .createHash('sha256')
-                    .update(fs.readFileSync(stdZipPath(name)))
-                    .digest('hex'),
-                sha256,
-                `dist/std/${name}.zip matches the template pin`,
-            );
-        }
         std = await RutLsp.load(fs.readFileSync(WASM_PATH), makeStdEnv());
         // the extension's own sequence: the manifest table first, then
         // the walk mounts the store's world into the same defs store
@@ -2495,8 +2478,8 @@ async function main() {
         const enc = new TextEncoder();
         const PIN = 'abcdef0123456789'.repeat(4);
         const GONE_PIN = '0123456789abcdef'.repeat(4);
-        const KIT_URL = 'https://cdn.jsdelivr.net/gh/example/rut@std-v1/dist/std/kit.zip';
-        const GONE_URL = 'https://cdn.jsdelivr.net/gh/example/rut@std-v1/dist/std/gone.zip';
+        const KIT_URL = 'https://fixtures.test/kit.zip';
+        const GONE_URL = 'https://fixtures.test/gone.zip';
         const KIT_DIR = `.rut/deps/kit@${PIN.slice(0, 16)}`;
         const files = new Map(
             Object.entries({
@@ -2505,7 +2488,7 @@ async function main() {
                 '/ws/walkproj/rut.lock': JSON.stringify(
                     {
                         format: 'rutlock',
-                        format_version: 1,
+                        format_version: 2,
                         deps: [
                             { pkg: 'kit', url: KIT_URL, sha256: PIN },
                             { pkg: 'gone', url: GONE_URL, sha256: GONE_PIN },
@@ -2864,7 +2847,7 @@ async function main() {
         {
             const enc2 = new TextEncoder();
             const PRIME_PIN = 'feedface12345678'.repeat(4);
-            const PRIME_URL = 'https://cdn.jsdelivr.net/gh/example/rut@std-v1/dist/std/primed.zip';
+            const PRIME_URL = 'https://fixtures.test/primed.zip';
             const ws = new Map([
                 [
                     '/ws/primed/rut.jsonc',
@@ -2877,7 +2860,7 @@ async function main() {
                     '/ws/primed/rut.lock',
                     JSON.stringify({
                         format: 'rutlock',
-                        format_version: 1,
+                        format_version: 2,
                         deps: [{ pkg: 'primed', url: PRIME_URL, sha256: PRIME_PIN }],
                     }),
                 ],

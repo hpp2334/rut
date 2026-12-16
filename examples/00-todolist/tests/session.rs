@@ -1,39 +1,21 @@
 //! The example's gate: drive the rut library from the host side and
 //! assert the full CRUD session — `cargo test --workspace` runs it.
 
-use rut_driver::Depot;
 use rut_vm::OpaqueRef;
 use std::path::Path;
 
-/// dist/std plays the depot: the PINNED artifacts (the published
-/// std-v26 bytes the manifest rows name) prime a closed-world
-/// [`rut_native::MemDepot`] (the dep is data — the artifact bytes and
-/// their extracted tree; the sha derives at the put), so this gate
+/// This example declares no url deps (no committed dist mirror
+/// exists), so its offline closed-world depot is empty and the gate
 /// cannot network by construction — no env, no set_var races.
-/// The walk over the primed depot is the same embedder shape
-/// src/main.rs spells, with the closed world swapped in.
 fn warm(base: &Path) -> rut_native::MemDepot {
     let manifest_text = std::fs::read_to_string(base.join("rut.jsonc")).expect("rut.jsonc");
     let manifest = rut_driver::bundle::parse_manifest(&manifest_text).expect("parse rut.jsonc");
-    let dist = base.join("../../dist/std");
-    let mut depot = rut_native::MemDepot::new();
-    for (spec, desc) in &manifest.deps {
-        let Some(url) = desc.get("url") else { continue };
-        let artifact = url.rsplit('/').next().unwrap_or_default();
-        let bytes = std::fs::read(dist.join(artifact))
-            .unwrap_or_else(|e| panic!("the committed artifact is the depot — {artifact}: {e}"));
-        let tree = tree_of(&bytes);
-        depot
-            .put(spec, url, &bytes, &tree)
-            .expect("prime the depot");
-    }
-    depot
-}
-
-/// The staged tree a dep artifact rides: a source zip's entries via
-/// the driver's pure reader — laid verbatim.
-fn tree_of(bytes: &[u8]) -> Vec<(String, Vec<u8>)> {
-    rut_driver::bundle::read_srczip(bytes).expect("unzip the source zip")
+    assert!(
+        manifest.deps.values().all(|d| d.get("url").is_none()),
+        "{} has no url deps to prime (no committed dist mirror)",
+        manifest.name.as_deref().unwrap_or("example")
+    );
+    rut_native::MemDepot::new()
 }
 
 fn load() -> rut_driver::Bundle {

@@ -25,15 +25,17 @@ the resolution laws, and where everything lives in the toolchain tree.
 }
 
 // a consumer (an app directory): a `path` row for a sibling package
-// of your own, url rows for the toolchain's packages (source zips) —
-// the pins live in the app's rut.lock (`rut install` writes it)
+// of your own, registry `version` rows (or direct url rows) for the
+// toolchain's packages — the pins live in the app's rut.lock
+// (`rut install` writes it; lock format version 2)
 {
   "name": "app",
+  "registry": "https://registry.example",
 
   "deps": {
     "greet": { "path": "../greet" },
-    "flow": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/flow.zip" },
-    "ink":     { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/ink.zip" }
+    "flow": { "version": "1.2" },
+    "ink": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/ink.zip" }
   }
 }
 ```
@@ -43,7 +45,9 @@ The keys, all of them:
 | key | meaning |
 |---|---|
 | `name` | the package's use-path name: bare `[a-zA-Z0-9_]+` only. A scoped or quoted spelling is a manifest error. It is also the host rows' registration scope — the embedding Rust opens its bindings under this one name ([Host fns](host-fns.md)) |
-| `deps` | the transitively mounted dependencies — and the declaration table: a pkg may `use` exactly the heads its manifest names (`deps` ∪ `builtin`, plus `dev-deps` at the program root), so a head riding someone else's `deps` is mounted but not nameable ([Nameability](dependency-kinds.md#nameability)). One source per descriptor: `pkg = { path = "..." }` (relative to this manifest) or `pkg = { url = "https://…" }` (a remote source zip) — never both, never neither. Url rows carry **no pin**: the `sha256` key is retired from the grammar, and the pins live in the walk root's `rut.lock` beside this manifest — `rut install` writes it and every load verifies against it ([Dependency kinds](dependency-kinds.md), [The rut CLI](cli.md)). `optional` is rejected here. |
+| `version` | the package release version: strict canonical `x.y.z` (three non-negative decimal integers in `0..=4294967295`, no leading zeros). Optional on local-only packages; required by `rut publish` ([The rut CLI](cli.md)) |
+| `registry` | one canonical `http(s)` registry origin (`scheme://host[:port]`, no path/query/fragment/trailing slash) that this manifest's registry dependency rows resolve against. Optional on its own; required when any `deps` row carries a `version` descriptor ([Package registry and consumption](registry.md)). |
+| `deps` | the transitively mounted dependencies — and the declaration table: a pkg may `use` exactly the heads its manifest names (`deps` ∪ `builtin`, plus `dev-deps` at the program root), so a head riding someone else's `deps` is mounted but not nameable ([Nameability](dependency-kinds.md#nameability)). One source per descriptor: `pkg = { path = "..." }` (relative to this manifest), `pkg = { url = "https://…" }` (a direct remote source zip), or `pkg = { version = "1.2" }` (`x.y.z`, `x.y`, `x`, or `latest` — a registry request requiring top-level `registry`) — never more than one, never none. Descriptors carry **no pin**: the `sha256` key is retired from the grammar, and the pins live in the walk root's `rut.lock` beside this manifest (v2: registry rows carry their exact resolved `version`, direct url rows do not) — plain `rut install` resolves aliases and writes it; `--locked` verifies it without alias resolution; every load verifies against it ([Dependency kinds](dependency-kinds.md), [Package registry and consumption](registry.md), [The rut CLI](cli.md)). `optional` is rejected here. |
 | `dev-deps` | mounted only while building/testing this pkg itself — never in a consumer's world. Descriptors are **`path`-only**: a dev row is directory-time metadata for the declarer's own build, nothing to fetch ([Dependency kinds](dependency-kinds.md)) |
 | `style` | formatter knobs: `indent_width` (1–8, default 4), `max_width` (≥ 20, default 100). Schema-free at the manifest layer — unknown keys ride; malformed values are formatter errors, never compile errors. Resolution: the nearest ancestor manifest of the formatted file; no manifest → defaults. |
 | `builtin` | the engine capabilities' participation contract: `builtin: { reflect: true }` is the one spelling today — it lets THIS pkg `use builtin::reflect::..` (default false; the declaration does not travel — a consumer spells its own) |

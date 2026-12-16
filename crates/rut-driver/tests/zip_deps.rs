@@ -122,7 +122,7 @@ fn a_source_zip_dep_packs_mounts_and_runs() {
         &app,
         "rut.lock",
         &format!(
-            r#"{{ "format": "rutlock", "format_version": 1, "deps": [{{ "pkg": "util", "url": "{url}", "sha256": "{zip_sha}" }}] }}"#
+            r#"{{ "format": "rutlock", "format_version": 2, "deps": [{{ "pkg": "util", "url": "{url}", "sha256": "{zip_sha}" }}] }}"#
         ),
     );
     let mut map = BTreeMap::new();
@@ -201,7 +201,7 @@ fn a_packed_zip_embeds_its_path_deps_and_the_consumer_sees_them() {
         &app,
         "rut.lock",
         &format!(
-            r#"{{ "format": "rutlock", "format_version": 1, "deps": [{{ "pkg": "ink", "url": "{url}", "sha256": "{zip_sha}" }}] }}"#
+            r#"{{ "format": "rutlock", "format_version": 2, "deps": [{{ "pkg": "ink", "url": "{url}", "sha256": "{zip_sha}" }}] }}"#
         ),
     );
     let mut map = BTreeMap::new();
@@ -249,7 +249,7 @@ fn a_stale_pin_misses_at_the_depot_door() {
         &app,
         "rut.lock",
         &format!(
-            r#"{{ "format": "rutlock", "format_version": 1, "deps": [{{ "pkg": "util", "url": "{url}", "sha256": "{stale}" }}] }}"#
+            r#"{{ "format": "rutlock", "format_version": 2, "deps": [{{ "pkg": "util", "url": "{url}", "sha256": "{stale}" }}] }}"#
         ),
     );
     let mut map = BTreeMap::new();

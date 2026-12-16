@@ -26,6 +26,9 @@ thiserror = { workspace = true }
 fd-lock = "4"
 rut-driver = { path = "../rut-driver" }
 rut-compiler = { path = "../rut-compiler" }
+# the publish lane's server error envelope rendering (the registry's
+# `{error:{code,message}}` JSON)
+serde_json = "1"
 # the walk + the remotes + the pack lanes (the native host half)
 rut-native = { path = "../rut-native" }
 rut-fmt = { path = "../rut-fmt" }

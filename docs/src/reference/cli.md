@@ -19,6 +19,7 @@ checkout, or a plain `cargo build --release`
 rut run [<dir | mod.zip>] [--offer <fn>] [--fuel N]
 rut new <dir>
 rut install [<dir>] [--locked]
+rut publish <dir> --registry <origin> [--tag <name>@v<version>]
 rut fmt <file.rut | dir> [--check]
 rut pack <dir> [-o out]
 rut dump <file.rut>
@@ -115,7 +116,7 @@ Behavior:
 | package name | derived from the target's basename — bare `[a-zA-Z0-9_]+`, non-empty (the manifest's law). An illegal name is refused, never sanitized (exit 2) |
 | clobber refusal | a target already holding a `rut.jsonc`, a `src/mod.rut`, or a `rut.lock` is refused (exit 2, naming the file) — other pre-existing files are fine |
 | parents | created as needed — `rut new a/b/hello` works |
-| files written | `rut.jsonc` — the derived name plus the whole swappable std set (seven packages) as unpinned url deps at the `@std-v26` tag (source zips); `rut.lock` — the set's pins, rendered through the lock grammar ([`install`](#install) is its re-writer); `src/mod.rut` — the ink hello |
+| files written | `rut.jsonc` — the derived name plus the whole swappable std set (seven packages) as unpinned url deps (source zips; the committed pins are rollout inputs — the live registry cutover regenerates them); `rut.lock` — the set's pins in lock format version 2, rendered through the lock grammar ([`install`](#install) is its re-writer); `src/mod.rut` — the ink hello |
 | first run | **refuses**: `rut run`/`rut pack` never download — `rut install <dir>` fetches the std set (7 source zips) into the global dep store (with progress; `--locked` re-warms the same set without writing the lock); then every run reads the store only |
 
 The three created files, for `rut new hello` — all verbatim:
@@ -126,9 +127,8 @@ The three created files, for `rut new hello` — all verbatim:
   // dir — the manifest carries the deps, and `src/mod.rut` is the root
   // module the loader mounts.
   //
-  // THE STD SET: all seven swappable std libs, each a COMMITTED
-  // source zip (dist/std, jsDelivr-served at the std-v26 tag) —
-  // source compiles with YOUR toolchain, so the zip never goes stale:
+  // THE STD SET: all seven swappable std libs as source-zip url rows
+  // — source compiles with YOUR toolchain, so the zip never goes stale:
   // there is no compiled artifact to fall out of date.
   // The pins live in `rut.lock` beside this file (machine-generated:
   // the scaffold wrote them; `rut install` re-pins after a dep edit —
@@ -153,7 +153,7 @@ The three created files, for `rut new hello` — all verbatim:
 // the sha256 is law at the mount door on every load.
 {
   "format": "rutlock",
-  "format_version": 1,
+  "format_version": 2,
   "deps": [
     { "pkg": "flow",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/flow.zip",     "sha256": "7fd2d47421e17df567606ca816b9352495fed28571277d359771c84416aba587" },
     { "pkg": "futures",  "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/futures.zip",  "sha256": "fcaebf6ac411ff70810db41da2c84f9bd148092299f2f88312e1a8d15479739d" },
@@ -183,28 +183,44 @@ rut install app/               # resolve the url deps, write rut.lock
 rut install app/ --locked      # CI: verify against rut.lock, write nothing
 ```
 
-Resolves the closure's url deps and **pins them in `rut.lock`** — the
-pin ledger beside the walk root's `rut.jsonc`, one per root, **committed**
-(like Cargo.lock): it is what makes everyone's build resolve the same
-bytes. The lane: collect every url row the closure declares (the walk's
-own collection — a path dep's url rows are collected with it, so the
-root's lock pins the whole closure), fetch each cache-first and
-sequentially, mount-validate the whole graph against the **computed**
-pins (install never writes a lock over bytes that do not load), then
-write `<dir>/rut.lock` atomically. A source zip argument is refused
-(exit 2): a packed archive is closed — there is nothing to install;
-install from the project directory that declares the deps.
+Resolves the closure's url and registry deps and **pins them in
+`rut.lock`** — the pin ledger beside the walk root's `rut.jsonc`, one
+per root, **committed** (like Cargo.lock): it is what makes everyone's
+build resolve the same bytes. The lane: collect every url/registry row
+the closure declares (the walk's own collection — a path dep's rows are
+collected with it, so the root's lock pins the whole closure).
 
-The lock is machine-generated and **byte-deterministic** — rows sorted
-by url, fixed field order (`pkg`/`url`/`sha256`), a header comment, a
-trailing newline — so the same closure renders the same bytes and the
-file diffs cleanly. The url is the identity (the fetch key; one url,
-one row); `pkg` is display-only (the first dep name that spelled the
-url). Parsing is JSONC-lenient like the manifest's (comments and
-trailing commas legal — hand-edits load), and the value refusals are
-path-targeted (`deps[1].sha256: must be 64 hex digits…`). An empty
-closure still writes the empty-deps lock: the record that the closure
-resolved to nothing.
+- **Plain install** resolves each registry `version` descriptor through
+  the public metadata API, requires the canonical exact-version URL to
+  belong to the declared registry origin and the exact version to
+  satisfy the request, downloads that exact URL, and requires the bytes
+  to hash to the metadata `sha256`. Each cache-first fetch is
+  sequential; the whole graph is mount-validated against the **computed**
+  pins before `<dir>/rut.lock` is written atomically.
+- **`--locked`** verifies the existing lock: a registry manifest row is
+  mapped to a locked row only when its package, registry origin, and
+  exact version satisfy the manifest's requested version/alias — no
+  metadata request and no alias resolution. The pinned URL is fetched if
+  the store is cold and its bytes must match the pinned `sha256`.
+
+A source zip argument is refused (exit 2): a packed archive is closed —
+there is nothing to install; install from the project directory that
+declares the deps. Plain install also rewrites lock format version 1
+into version 2; `--locked` refuses a v1 lock loudly (`format_version:
+expected 2, found 1`).
+
+The lock is machine-generated and **byte-deterministic** — version 2,
+rows sorted by url, fixed field order `pkg`/`version`/`url`/`sha256`
+for a registry row (exact version) and `pkg`/`url`/`sha256` for a
+direct url row (no version field), a header comment, a trailing newline
+— so the same closure renders the same bytes and the file diffs cleanly.
+The url is the identity (the fetch key; one url, one row); `pkg` is
+display-only (the first dep name that spelled the url). Parsing is
+JSONC-lenient like the manifest's (comments and trailing commas legal —
+hand-edits load), and the value refusals are path-targeted
+(`deps[1].sha256: must be 64 hex digits…`). An empty closure still
+writes the empty-deps lock: the record that the closure resolved to
+nothing.
 
 Every install (`--locked` included) also writes the **builtin
 mirror** — the one toolchain-embedded tree at `$RUT_HOME/builtin/`,
@@ -241,6 +257,7 @@ hits only the store.
 | a dep's url has no lock row | the `+` diff row, exit 2: ``+ <url> (dep `X` has no rut.lock row)`` |
 | fetched bytes break the lock's pin | the `~` row, exit 2 — it names the url and BOTH hashes: ``~ <url> (dep `X` pins <lock sha>, the fetched bytes hash to <served sha>)`` |
 | a lock row no dep names anymore | the `-` row, exit 2: ``- <url> (no dep names this url anymore)`` |
+| a registry manifest request outside the pinned version/origin | refusal naming `rut.lock untouched`, exit 2; no metadata requested |
 
 Any drift prints `install: --locked found drift, rut.lock untouched:`
 and the diff block; the lock file on disk is byte-for-byte what it was.
@@ -274,7 +291,7 @@ same store with the wire off:
 | store root | `$RUT_HOME/deps/<name>@<sha256[:16]>/` — the global dep store: `RUT_HOME` overrides the home (`~/.rut` the default), the pin IS the address (the bare `<name>@<pin16>`: the manifest row's name + the lock pin's first 16 hex digits). Each dep dir holds `artifact.zip` (the pinned source zip as downloaded — the only package artifact), `meta.json` (the verification surface: name, url, the full sha256, and `format_version` 2; readers never re-hash), and `unpack/` (the extracted source tree — the directory package every url dep mounts from). No dep cache lands beside a project: the project stays `rut.jsonc` + `rut.lock` + `src/` ([loading](loading.md)) |
 | install locks | `$RUT_HOME/locks/<sha256(canonical project path)[:16]>.lock` — `install`'s per-project kernel-enforced mutex (stable files, created if missing; a future `--gc` prunes the accumulation). Readers never lock, and the store itself stays lock-free — content addressing + idempotent publishes make concurrent installs on DIFFERENT projects safe in parallel |
 | store-first | a hit never touches the network — offline reloads are the point |
-| miss (install) | GET (redirects on) under hard timeouts (10 s connect, 60 s whole-request — a stalled host fails loudly, never hangs), non-2xx is a loud error, a size cap refuses without buffering; the publish is verify-then-rename — the whole dep dir (artifact + meta + unpack tree) fills a tmp sibling and lands by ONE atomic rename, so a reader never sees a partial dep |
+| miss (install) | GET (redirects on) under hard timeouts (10 s connect, 60 s whole-request — a stalled host fails loudly, never hangs), non-2xx is a loud error, a size cap refuses without buffering; registry rows first resolve metadata (plain mode only), check canonical URL/version, and require metadata digest agreement with the downloaded bytes; the publish is verify-then-rename — the whole dep dir (artifact + meta + unpack tree) fills a tmp sibling and lands by ONE atomic rename, so a reader never sees a partial dep |
 | miss (run/pack) | the loud install-first refusal — run and pack never download |
 | poisoned entry | the pin is the loader's law at the mount door — the pin's source is the root's `rut.lock`; when the door refuses, the CLI deletes the store dir whose meta names that url and exits 2 — the next `install` re-fetches and heals |
 
@@ -331,9 +348,12 @@ and the manifest disagree on — refuses at the same door.
 
 **The source zip's manifest is rewritten at pack.** Every `[deps]`
 descriptor (and every root `[dev-deps]` row) becomes
-`{ "path": "deps/<name>@<fp16>" }` — `url` fields and external `path`
-values drop (everything embeds), the row keys stay, and comments outside
-the replaced descriptor blocks ride. The dep dirname is the **tree
+`{ "path": "deps/<name>@<fp16>" }` — `url` and registry `version`
+descriptor fields and external `path` values drop (everything embeds),
+the manifest's top-level `registry` origin is removed, the package's
+own release `version` stays, the row keys stay, and comments outside
+the replaced descriptor blocks ride. Registry rows resolve through
+`rut.lock` only; `run` and `pack` never contact the registry. The dep dirname is the **tree
 identity**: the first 16 lowercase hex of sha256 over the package's own
 rewritten manifest and its `src/**.rut` sources (path-framed,
 path-sorted); two identities of one name coexist side by side.
@@ -343,6 +363,31 @@ Pack-time tree gates: a `.rut` outside a `src/` shell refuses —
 move it under `src/`, or delete it`` — and an undeclared `.rut` under
 `src/` refuses — ``nothing declares this module — `mod …;` it from its
 parent or delete it``.
+
+## `publish`
+
+```sh
+rut publish app/ --registry https://registry.example --tag app@v1.2.3
+```
+
+Publishes one exact package version to the package registry. The
+manifest must declare `name` and a strict canonical `version` (`x.y.z`).
+When `--tag` is given it must equal exactly `<name>@v<version>` — the
+GitHub Release workflow passes `$GITHUB_REF_NAME`, whose release tag is
+the same spelling. `--registry` is a canonical `http(s)` origin
+(`scheme://host[:port]`, no path, query, fragment, or trailing slash).
+
+The machine token comes only from `RUT_OIDC_TOKEN` (never argv or
+logs); the release workflow mints it with audience equal to the
+registry origin. The command first GETs the public exact metadata at
+`/api/v1/packages/<name>/versions/<version>`: an existing version exits
+`0` without packing or uploading. A `404` packs that one package with
+the deterministic source-zip packer and PUTs it with
+`Authorization: Bearer` and `Content-Type: application/zip`. Outcomes:
+`201` prints published, `200` prints unchanged, and any other answer
+renders the server's error envelope loudly (exit `1`) — `409
+version_exists`, `403 no_trusted_publisher`, `404 package_not_found`,
+`429 rate_limited`.
 
 ## `dump`
 
@@ -370,8 +415,8 @@ One parse mode — every tool takes the same grammar:
 | code | meaning |
 |---|---|
 | `0` | success |
-| `1` | compile diagnostics; no program emitted; a VM verify failure; VM boot failure; a trap at run; `fmt` refuses a file that does not parse; `fmt --check` found drift; a `pack` output-write failure |
-| `2` | usage errors (missing arguments); unreadable input file; `run` on an input that is neither a module directory nor a source zip (`.zip`); a url dep missing from the global dep store (the install-first refusal — `run`/`pack` never download); `fmt` finds no `.rut` files under a directory; a url dep the root's `rut.lock` does not pin, or whose fetched bytes break the lock's pin (the poisoned store entry is evicted); `install` on a path that is not a module directory (a zip included); `install --locked` drift, including the missing-lock refusal; `install` on a directory whose graph fails to mount against the computed pins; `new` onto an existing `rut.jsonc`/`src/mod.rut`/`rut.lock`, or an illegal package name; a `pack` refusal — a `.rut` outside the `src/` shell, an undeclared `.rut` under `src/`, a dep row the closure cannot embed, a url dep the lock does not pin |
+| `1` | compile diagnostics; no program emitted; a VM verify failure; VM boot failure; a trap at run; `fmt` refuses a file that does not parse; `fmt --check` found drift; a `pack` output-write failure; a `publish` server/network error |
+| `2` | usage errors (missing arguments); unreadable input file; `run` on an input that is neither a module directory nor a source zip (`.zip`); a url dep missing from the global dep store (the install-first refusal — `run`/`pack` never download); `fmt` finds no `.rut` files under a directory; a url dep the root's `rut.lock` does not pin, or whose fetched bytes break the lock's pin (the poisoned store entry is evicted); `install` on a path that is not a module directory (a zip included); `install --locked` drift, including the missing-lock refusal; `install` on a directory whose graph fails to mount against the computed pins; `new` onto an existing `rut.jsonc`/`src/mod.rut`/`rut.lock`, or an illegal package name; a `pack` refusal — a `.rut` outside the `src/` shell, an undeclared `.rut` under `src/`, a dep row the closure cannot embed, a url dep the lock does not pin; a `publish` input refusal — missing manifest `version`, mismatched `--tag`, invalid registry origin, missing `RUT_OIDC_TOKEN`, or a pack refusal; registry install refusals — metadata digest/URL/alias disagreement, a registry request with no satisfying locked pin, or a v1 `rut.lock` |
 
 Diagnostics go to stderr; the success summaries (`pack`'s packed line,
 `install`'s resolved/verified lines and lock reports) go to

@@ -119,7 +119,7 @@ fn trailing_commas_at_every_nesting_level() {
     // deps list and each row object
     let lock = r#"{
   "format": "rutlock",
-  "format_version": 1,
+  "format_version": 2,
   "deps": [
     { "pkg": "p", "url": "https://x/p.zip", "sha256": "2f6e6a20c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e", },
   ],
@@ -137,7 +137,7 @@ fn a_comment_may_sit_between_the_comma_and_its_closer() {
     let text = "{\n  \"style\": {\"a\": \"1\", /* why */ },\n  \"name\": \"x\", // why\n}";
     let m = parse_manifest(text).expect("a comment behind the comma elides it");
     assert_eq!(m.style.get("a").map(String::as_str), Some("1"));
-    let lock = "{\n  \"format\": \"rutlock\",\n  \"format_version\": 1,\n  \"deps\": [\n    \
+    let lock = "{\n  \"format\": \"rutlock\",\n  \"format_version\": 2,\n  \"deps\": [\n    \
                 { \"pkg\": \"p\", \"url\": \"https://x/p.zip\", \
                 \"sha256\": \"2f6e6a20c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e\" }, \
                 /* why */\n  ],\n}";

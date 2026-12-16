@@ -12,5 +12,6 @@
   // taker, the same spelling grants the import right. The declaration
   // does not travel.
   "name": "builtin",
+  "version": "0.2.0",
   "builtin": { "reflect": true }
 }

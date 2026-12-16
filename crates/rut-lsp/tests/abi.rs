@@ -24,7 +24,7 @@ const PLUGIN_SHAPE: &str = r#"{
   "name": "plugin",
   "deps": {
     "server": { "path": "../server" },
-    "flow": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std/flow.zip" }
+    "flow": { "url": "https://fixtures.test/flow.zip" }
   }
 }"#;
 

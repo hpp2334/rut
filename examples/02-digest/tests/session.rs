@@ -6,31 +6,40 @@
 //! crc32fast/serde_json crates on deterministic pseudo-random inputs —
 //! including every padding-edge length the block digests have.
 
-use rut_driver::Depot;
 use std::path::Path;
 
 use base64::Engine as _;
 use md5::Digest as _;
 use rut_vm::OpaqueRef;
 
-/// dist/std plays the depot: the PINNED artifacts (the published
-/// std-v26 bytes the manifest rows name) prime a closed-world
-/// [`rut_native::MemDepot`], so this gate cannot network by
-/// construction — no env, no set_var races.
+/// The live tree packed fresh plays the depot (the committed lock's
+/// pins vouch the bytes), a closed-world [`rut_native::MemDepot`], so
+/// this gate cannot network by construction — no env, no set_var races.
 fn warm(base: &Path) -> rut_native::MemDepot {
     let manifest_text = std::fs::read_to_string(base.join("rut.jsonc")).expect("rut.jsonc");
     let manifest = rut_driver::bundle::parse_manifest(&manifest_text).expect("parse rut.jsonc");
-    let dist = base.join("../../dist/std");
+    let lock_text = std::fs::read_to_string(base.join("rut.lock")).expect("rut.lock");
+    let lock = rut_driver::parse_lock(&lock_text).expect("parse rut.lock");
+    let tree_root = base.join("../../rut");
+    let fs = rut_native::Disk::new();
     let mut depot = rut_native::MemDepot::new();
     for (spec, desc) in &manifest.deps {
         let Some(url) = desc.get("url") else { continue };
-        let artifact = url.rsplit('/').next().unwrap_or_default();
-        let bytes = std::fs::read(dist.join(artifact))
-            .unwrap_or_else(|e| panic!("the committed artifact is the depot — {artifact}: {e}"));
+        let pin = lock
+            .deps()
+            .iter()
+            .find(|r| r.pkg == *spec && r.url == *url)
+            .map(|r| r.sha256.clone())
+            .expect("the lock pins each dep url");
+        let pack_depot = rut_native::MemDepot::new();
+        let bytes = rut_driver::Packer::builder(&fs, &pack_depot)
+            .build()
+            .pack(&tree_root.join(spec).to_string_lossy())
+            .unwrap_or_else(|e| panic!("pack rut/{spec}: {e}"))
+            .bytes()
+            .to_vec();
         let tree = tree_of(&bytes);
-        depot
-            .put(spec, url, &bytes, &tree)
-            .expect("prime the depot");
+        depot.prime(spec, &pin, url, &bytes, &tree);
     }
     depot
 }

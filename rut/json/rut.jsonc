@@ -23,6 +23,7 @@
   // `strbuild` is the one plain dep; the source zip is CLOSED — its
   // `deps/` carries the strbuild source group under its identity dir.
   "name": "json",
+  "version": "0.2.0",
   "builtin": { "reflect": true },
   "deps": {
     "strbuild": {

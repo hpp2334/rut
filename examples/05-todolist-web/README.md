@@ -328,8 +328,8 @@ examples/05-todolist-web/
   [dependency-kinds](../../docs/src/reference/dependency-kinds.md) three
   passes (the deps walk — `ui` by its local path row, and through it
   compile) FOR REAL — the manifest, not a Rust fn, is the module list.
-  The tests prime an offline remote from the committed dist/std
-  artifacts (dist/std plays the wire), so the gates never network.
+  The tests use path-only dependency manifests over an empty offline
+  depot (no committed dist mirror), so the gates never network.
 * **both lanes, one closure.** The wasm lane keeps the run
   I/O-free (wasm hosts mount in memory), so `src/mount.rs` registers
   the same packages BY HAND — one `Mounted` per package in

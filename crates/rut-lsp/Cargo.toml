@@ -64,6 +64,9 @@ test-internal = []
 [dev-dependencies]
 # a test's scratch directory dies with the test
 rut-testkit = { workspace = true }
+# live-tree source-zip packing for the store/check lanes (pure native host half;
+# the wire feature stays off in tests)
+rut-native = { path = "../rut-native", default-features = false }
 # the facade rides the self dev-dependency: this crate's own
 # test/example/bench targets see `src/testing.rs`; every normal
 # dependency edge compiles without it

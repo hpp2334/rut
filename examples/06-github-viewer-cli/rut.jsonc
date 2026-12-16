@@ -1,11 +1,11 @@
 {
   // 06-github-viewer-cli — the project root: the brain (`mod.rut`) is the
-  // entry module, and the std closure mixes the two dep kinds the engine
-  // allows over a committed std source zip.
+  // entry module, and the dependency closure mixes path rows and one
+  // pinned source-zip url row.
   //
-  // THE CDN ROW: `http` ships as a COMMITTED source zip
-  // (dist/std/http.zip, jsDelivr-served at the std-v26 tag, pinned in
-  // rut.lock — the pin is law at the mount door on every load). Its
+  // THE URL ROW: `http` ships as a source zip pinned in rut.lock — the
+  // pin is law at the mount door on every load (no committed dist
+  // mirror rides the tree). Its
   // structs are CONCRETE, and the zip is closed SOURCE: http's rut
   // plus its one dep — strbuild, an embedded source group under
   // `deps/strbuild@<fp16>/` — compiles inside this app's closure;

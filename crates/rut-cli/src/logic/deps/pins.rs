@@ -1,4 +1,5 @@
-//! The ONE `rut.lock` reader: one parse into `url → Pin { pkg, sha256 }`.
+//! The ONE `rut.lock` reader: one parse into `url → Pin { pkg, sha256,
+//! version }`.
 //!
 //! A missing lock is `Ok(empty)` — a project with no url deps needs no
 //! lock. A malformed lock is the path-targeted refusal. Callers keep
@@ -10,11 +11,13 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 /// One lock row's pin: the store address's two halves (the `pkg` column
-/// and the sha256 the bytes must hash to).
+/// and the sha256 the bytes must hash to), plus the exact registry
+/// version a registry row pins (None for a direct url row).
+#[derive(Clone, Debug)]
 pub(crate) struct Pin {
-    #[allow(dead_code)] // the lock's pkg column rides the row; the address read uses the sha
     pub(crate) pkg: String,
     pub(crate) sha256: String,
+    pub(crate) version: Option<String>,
 }
 
 /// Read a project's `rut.lock` — missing ⇒ empty, malformed ⇒ the
@@ -36,8 +39,40 @@ pub(crate) fn read(dir: &Path) -> Result<BTreeMap<String, Pin>, String> {
                 Pin {
                     pkg: r.pkg.clone(),
                     sha256: r.sha256.clone(),
+                    version: r.version.clone(),
                 },
             )
         })
         .collect())
+}
+
+/// The highest satisfying locked registry row for a manifest registry
+/// descriptor: same package key, a pinned exact version satisfying the
+/// requested alias, and a pinned URL whose origin equals the manifest's
+/// declared registry. Answers `(url, pin)` — no alias network call.
+pub(crate) fn find_registry(
+    law: &BTreeMap<String, Pin>,
+    spec: &str,
+    registry: &str,
+    request: &str,
+) -> Option<(String, Pin)> {
+    law.iter()
+        .filter(|(url, pin)| {
+            pin.pkg == spec
+                && pin.version.as_deref().is_some_and(|version| {
+                    rut_driver::bundle::version_satisfies(request, version)
+                        && rut_driver::bundle::url_origin(url) == Some(registry)
+                })
+        })
+        .max_by_key(|(_, pin)| pin.version.as_deref().map(version_key).unwrap_or((0, 0, 0)))
+        .map(|(url, pin)| (url.clone(), pin.clone()))
+}
+
+fn version_key(version: &str) -> (u64, u64, u64) {
+    let mut parts = version.split('.').map(|p| p.parse::<u64>().unwrap_or(0));
+    (
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+    )
 }

@@ -7,7 +7,7 @@
 use std::path::Path;
 
 use plugin::Plugin;
-use rut_driver::{Depot as _, FileDepot};
+use rut_driver::FileDepot;
 
 /// The pack lane with the path dep's bytes walked from the tree — the
 /// scratch `FileDepot` is primed from the checkout, so the gate cannot
@@ -22,27 +22,15 @@ fn pack_seeded() -> Result<Vec<u8>, String> {
     let manifest_text =
         std::fs::read_to_string(d.join("rut.jsonc")).map_err(|e| format!("rut.jsonc: {e}"))?;
     let manifest = rut_driver::bundle::parse_manifest(&manifest_text).map_err(|e| e.to_string())?;
-    let dist = d.join("../../../dist/std");
+    assert!(
+        manifest.deps.values().all(|d| d.get("url").is_none()),
+        "the plugin closure is path-only — no url artifacts to prime"
+    );
     let fs = rut_native::Disk::new();
     let mut depot_fs = rut_native::Disk::new();
-    let mut depot = FileDepot::at(&mut depot_fs, &cache.to_string_lossy());
-    for desc in manifest.deps.values() {
-        let Some(url) = desc.get("url") else { continue };
-        let artifact = url.rsplit('/').next().unwrap_or_default();
-        let bytes = std::fs::read(dist.join(artifact)).map_err(|e| {
-            format!("the committed artifact is the depot — cannot read {artifact}: {e}")
-        })?;
-        let tree = rut_driver::bundle::read_srczip(&bytes).map_err(|e| format!("{url}: {e}"))?;
-        let spec = artifact
-            .rsplit_once('.')
-            .map(|(stem, _)| stem.to_string())
-            .unwrap_or_else(|| artifact.to_string());
-        depot
-            .put(&spec, url, &bytes, &tree)
-            .map_err(|e| e.to_string())?;
-    }
-    // the packer over the primed depot: the url rows resolve through
-    // `FileDepot::entry` — cache-only by construction
+    let depot = FileDepot::at(&mut depot_fs, &cache.to_string_lossy());
+    // the packer over the primed depot (path-only closure — no url
+    // artifacts; no committed dist mirror exists)
     rut_driver::Packer::builder(&fs, &depot)
         .build()
         .pack(&d.to_string_lossy())
@@ -66,37 +54,20 @@ fn load_dir() -> Plugin {
     Plugin::load(dir(), &limits()).unwrap()
 }
 
-/// Prime the plugin's HERMETIC SCRATCH depot (`<tmp>/rut-03-plugin-cache`,
-/// the depot `Plugin::load` names — [`plugin::cache_root`]) from the
-/// committed dist/std artifacts — the same doctrine `pack_seeded`
-/// applies to the pack lane's scratch depot: the pin's bytes are
-/// the committed bytes, so the gate is hermetic by construction (the
-/// CDN is only the human lane). ONCE per process: the tests run on
-/// parallel threads; the depot's own publish is atomic (tmp sibling →
-/// one rename), so concurrent primers are idempotent.
+/// The plugin closure is path-only (server is a sibling directory), so
+/// the hermetic scratch depot needs no primed url artifacts — there is
+/// no committed dist mirror. ONCE per process keeps the assertion cheap.
 fn prime_project_cache() {
     static PRIMED: std::sync::Once = std::sync::Once::new();
     PRIMED.call_once(|| {
-        use rut_driver::Depot as _;
         let d = dir();
         let manifest_text =
             std::fs::read_to_string(d.join("rut.jsonc")).expect("read the plugin manifest");
         let manifest = rut_driver::bundle::parse_manifest(&manifest_text).expect("parse manifest");
-        let dist = d.join("../../../dist/std");
-        let mut depot_fs = rut_native::Disk::new();
-        let mut depot =
-            rut_driver::FileDepot::at(&mut depot_fs, &plugin::cache_root().to_string_lossy());
-        for (spec, desc) in &manifest.deps {
-            let Some(url) = desc.get("url") else { continue };
-            let artifact = url.rsplit('/').next().unwrap_or_default();
-            let bytes = std::fs::read(dist.join(artifact)).unwrap_or_else(|e| {
-                panic!("the committed artifact is the depot — {artifact}: {e}")
-            });
-            let tree = rut_driver::bundle::read_srczip(&bytes).expect("unzip the source zip");
-            depot
-                .put(spec, url, &bytes, &tree)
-                .expect("prime the depot");
-        }
+        assert!(
+            manifest.deps.values().all(|d| d.get("url").is_none()),
+            "the plugin closure is path-only — no url artifacts to prime"
+        );
     });
 }
 

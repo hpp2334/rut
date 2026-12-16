@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 
 use super::descriptor::{check_dep_key, parse_deps_descriptor, parse_dev_descriptor};
 use super::expect::{expect_field_string, expect_string};
-use super::{valid_spec, Manifest, ManifestError};
+use super::{valid_registry_origin, valid_spec, valid_version, Manifest, ManifestError};
 
 // ---- the syntax boundary: serde_json's diagnostics become the
 // module's single-line `line N:` shape. serde_json's Display appends
@@ -88,6 +88,24 @@ pub(super) fn walk_top_lane(
                 )));
             }
             m.name = Some(name);
+        }
+        "version" => {
+            let version = expect_string(key, value)?;
+            if !valid_version(&version) {
+                return Err(ManifestError(format!(
+                    "version: '{version}' is not a canonical x.y.z release version — three non-negative integers in 0..=4294967295, no leading zeros"
+                )));
+            }
+            m.version = Some(version);
+        }
+        "registry" => {
+            let origin = expect_string(key, value)?;
+            if !valid_registry_origin(&origin) {
+                return Err(ManifestError(format!(
+                    "registry: '{origin}' is not a canonical http(s) origin — scheme://host[:port], no path, query, fragment, or trailing slash"
+                )));
+            }
+            m.registry = Some(origin);
         }
         // the declared package kind RETIRED: there is ONE package kind
         // — a `host fn` row rides any package's module tree — so the

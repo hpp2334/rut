@@ -109,5 +109,6 @@
 
 - [Project structure and rut.jsonc](reference/project-structure.md)
 - [Dependency kinds](reference/dependency-kinds.md)
+- [Package registry and consumption](reference/registry.md)
 - [The rut CLI](reference/cli.md)
 - [Glossary](reference/glossary.md)

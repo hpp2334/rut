@@ -9,6 +9,7 @@
   // neither. The dep arrow is one-way (sse → http; http stays
   // oblivious — the layer law holds).
   "name": "sse",
+  "version": "0.2.0",
   "deps": {
     "http": {
       "path": "../http"

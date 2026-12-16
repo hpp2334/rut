@@ -38,12 +38,9 @@ fn session(p: &mut plugin::Plugin) -> i64 {
     p.shutdown().unwrap()
 }
 
-/// Prime the plugin's HERMETIC SCRATCH depot from the committed
-/// dist/std artifacts — the pin's bytes are the committed bytes, so
-/// the demo is hermetic by construction (the CDN is never a lane
-/// here; the rootless `online` wire belongs to the store lanes, and
-/// this demo owns its depot wholesale). The LOAD and PACK lanes read
-/// it through `FileDepot::entry` — the depot is the only bytes home.
+/// The plugin closure is path-only (server is a sibling directory), so
+/// its hermetic scratch depot needs no primed url artifacts — there is
+/// no committed dist mirror. The LOAD and PACK lanes stay offline.
 fn prime_cache() {
     let manifest_text = std::fs::read_to_string(Path::new(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -51,21 +48,10 @@ fn prime_cache() {
     )))
     .expect("read the plugin manifest");
     let manifest = rut_driver::bundle::parse_manifest(&manifest_text).expect("parse manifest");
-    let dist = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../dist/std"));
-    let mut depot_fs = rut_native::Disk::new();
-    let mut depot =
-        rut_driver::FileDepot::at(&mut depot_fs, &plugin::cache_root().to_string_lossy());
-    for (spec, desc) in &manifest.deps {
-        let Some(url) = desc.get("url") else { continue };
-        let artifact = url.rsplit('/').next().unwrap_or_default();
-        let bytes = std::fs::read(dist.join(artifact))
-            .unwrap_or_else(|e| panic!("the committed artifact is the depot — {artifact}: {e}"));
-        let tree = rut_driver::bundle::read_srczip(&bytes).expect("unzip the source zip");
-        use rut_driver::Depot as _;
-        depot
-            .put(spec, url, &bytes, &tree)
-            .expect("prime the depot");
-    }
+    assert!(
+        manifest.deps.values().all(|d| d.get("url").is_none()),
+        "the plugin closure is path-only — no url artifacts to prime"
+    );
 }
 
 fn main() {

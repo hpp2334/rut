@@ -12,5 +12,6 @@
   // there is no compiled wire): a consumer's `Flow<i32>` compiles
   // inside the consumer's own closure — consumer-spelled shapes
   // monomorphize at the consumer's own compile.
-  "name": "flow"
+  "name": "flow",
+  "version": "0.2.0"
 }

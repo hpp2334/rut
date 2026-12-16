@@ -33,11 +33,13 @@ unknown key it now is — `manifest: unknown key 'peer-deps'`.
 - Keys are bare package names — the same `[a-zA-Z0-9_]+` law as `name`;
   a dep-table key outside it is a path-targeted manifest error.
 - A `deps` descriptor accepts exactly one source: `path` (a directory,
-  relative to this manifest) or `url` (a remote **source zip** over
-  http(s) — the url's path must end `.zip`) — both
-  set, or neither, is the one-descriptor-one-source
-  manifest error. Any other key is the strict-manifest error naming
-  the path (`deps.flow: unknown key 'feats'`).
+  relative to this manifest), `url` (a remote **source zip** over
+  http(s) — the url's path must end `.zip`), or `version` (a registry
+  package request — `x.y.z`, `x.y`, `x`, or `latest`, requiring the
+  manifest's top-level `registry` origin) — more than one set, or
+  neither, is the one-descriptor-one-source manifest error. Any other
+  key is the strict-manifest error naming the path (`deps.flow: unknown
+  key 'feats'`).
 - A `dev-deps` descriptor is **`path`-only** — dev rows mount only for
   the declarer's own build walk (directories, never fetches); `url`,
   `optional`, and `lib` refuse as the unknown keys they are.
@@ -115,48 +117,48 @@ end `.zip` — there is no second transport and no wire pair:
   the store on a miss — the CI lane)
   ([The rut CLI](cli.md)).
 
-### The std tree on jsDelivr
+### Registry version dependencies
 
-**Which kind, when.** The toolchain's swappable standard packages
-(`ink`, `flow`, `json`, …) are consumed as **url rows pinned by the
-project's `rut.lock`** from this CDN — that is the recommended import
-for everything the toolchain ships. A `path` row is for **your own
-local packages**: a sibling directory in the same project (the modules
-tutorial's `greet` app mounting `../pkg` is the shape). The tag advances
-per cut (`std-v26` today) and is never re-pointed — a lock pin names the
-current cut's envelope, and an old tag serves its own immutable commit:
-its source recompiles like any other source.
+A manifest may name one registry origin and request packages by
+`version` descriptor:
 
-**Publish your own packages as source zips.** The same recommendation
-runs in both directions: `rut pack <dir>` emits the `.zip`, and the zip
-compiles with the CONSUMER's toolchain — so it never goes stale. There is
-no compiled lane to choose between: a package is source, and source is
-what travels ([source packages and the source zip](source-zip.md)).
+```jsonc
+{
+  "name": "app",
+  "registry": "https://registry.example",
+  "deps": {
+    "json": { "version": "1.2" }
+  }
+}
+```
 
-The std tree ships as committed per-package source zips —
-`https://cdn.jsdelivr.net/gh/hpp2334/rut@<tag>/dist/std/<pkg>.zip`
-(only the current cut is committed; old tags serve their own commits).
-The manifests here keep placeholder tags; the worked manifests in the
-quick-start, the tutorial, and the examples carry the real urls, and
-their committed `rut.lock`s carry the real pins (the pin names the
-current cut's envelope). Tags advance (`std-vNN`) and are never
-re-pointed — jsDelivr caches aggressively; the artifacts are committed
-at `dist/std/`, and the tag push plus jsDelivr's propagation is the
-maintainer's manual step.
+The request forms are exact `x.y.z`, `x.y`, `x`, or `latest`; plain
+`rut install` resolves the alias through the public registry metadata
+API, checks the canonical exact-version URL belongs to the declared
+origin, downloads that URL, verifies the metadata digest against the
+bytes, and pins `{ pkg, version, url, sha256 }` in lock version 2.
+`rut install --locked` maps the request to a satisfying locked row by
+package + registry origin + exact version without metadata requests,
+and refuses a manifest bump outside the pin. Direct `url` and local
+`path` rows keep their behavior. `rut run`/`rut pack` use only the
+local depot and lock; a packed source zip turns registry rows into
+`path` rows and removes the top-level `registry` — no registry
+reachability travels in a published zip. See
+[Package registry and consumption](registry.md).
 
-**What a url row delivers** is the engine's instantiation law, read from
-the CDN side. A source zip delivers by compiling: the consumer's
-toolchain compiles the embedded trees in its own closure, so generics
-monomorphize from source — every shape the consumer spells works, with
-current toolchain semantics throughout. Host surfaces, concrete-struct
-libs, and generic owners all deliver the same way, because the source is
-there: a consumer's `JsonArr<Todo>` or `decode_json<JsonArr<Todo>>`
-compiles at the consumer's compile, with the generic body owned by the
-declaring package and materialized from that package's source in the same
-run ([the compilation model](compilation-model.md)). The zip is closed:
-every dep its manifest declares rides embedded, so a json zip carries
-`strbuild` inside — the ordinary closure law, nothing to supply at the
-consumer's side.
+**What a url row delivers** is the engine's instantiation law, read
+from the source-zip side. A source zip delivers by compiling: the
+consumer's toolchain compiles the embedded trees in its own closure, so
+generics monomorphize from source — every shape the consumer spells
+works, with current toolchain semantics throughout. Host surfaces,
+concrete-struct libs, and generic owners all deliver the same way,
+because the source is there: a consumer's `JsonArr<Todo>` or
+`decode_json<JsonArr<Todo>>` compiles at the consumer's compile, with
+the generic body owned by the declaring package and materialized from
+that package's source in the same run ([the compilation
+model](compilation-model.md)). The zip is closed: every dep its manifest
+declares rides embedded, so a json zip carries `strbuild` inside — the
+ordinary closure law, nothing to supply at the consumer's side.
 
 ## Semantics
 
@@ -318,11 +320,18 @@ declare the dep row your consumer reaches it through
 ```jsonc
 // an app that wants json's whole surface
 {
+  "name": "app",
+  "registry": "https://registry.example",
   "deps": {
-    "json": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/json.zip" }
+    "json": { "version": "1.2" }
   }
 }
 ```
+
+A direct `url` row to a source zip remains supported for custom
+artifacts and historical pins; the registry `version` descriptor is the
+per-package release consumption lane ([Package registry and
+consumption](registry.md)).
 
 One row is the whole story: the zip is closed, and json's own
 `deps` — `strbuild` — ride inside it as embedded

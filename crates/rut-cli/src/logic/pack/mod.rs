@@ -57,14 +57,13 @@ pub struct Report {
     pub bytes: usize,
 }
 
-/// `rut pack <dir> [-o out]` — the install-first gate, then the packer
-/// over the two seams, then one source zip on disk.
-pub fn execute(req: &Request<'_>) -> Result<Report, PackError> {
-    let dir = req.dir;
-    let p = Path::new(dir);
+/// The install-first gate, then the driver's one packer over the two
+/// seams — the source zip's bytes. Shared by `pack` (writes a file) and
+/// `publish` (uploads the bytes): one gate, one packer, one artifact.
+pub(crate) fn pack_bytes(p: &Path, cmd: &str) -> Result<Vec<u8>, PackError> {
     let closure = deps::walk::UrlDepClosure::of(p);
     if let Err(e) = deps::store::ensure_cached(&closure) {
-        return Err(PackError::Gate(deps::store::ensure_refusal("pack", &e)));
+        return Err(PackError::Gate(deps::store::ensure_refusal(cmd, &e)));
     }
     // the packer over the two seams: the real filesystem reads the
     // project, the depot (the global store) serves the url rows — the
@@ -78,12 +77,20 @@ pub fn execute(req: &Request<'_>) -> Result<Report, PackError> {
         .build()
         .pack(&p.to_string_lossy())
         .map_err(|e| PackError::Packer(e.to_string()))?;
-    let bytes = packed.bytes();
+    Ok(packed.bytes().to_vec())
+}
+
+/// `rut pack <dir> [-o out]` — the install-first gate, then the packer
+/// over the two seams, then one source zip on disk.
+pub fn execute(req: &Request<'_>) -> Result<Report, PackError> {
+    let dir = req.dir;
+    let p = Path::new(dir);
+    let bytes = pack_bytes(p, "pack")?;
     let out = req
         .out
         .map(PathBuf::from)
         .unwrap_or_else(|| rut_native::default_out_path(p));
-    if let Err(e) = std::fs::write(&out, bytes) {
+    if let Err(e) = std::fs::write(&out, &bytes) {
         return Err(PackError::Write {
             path: out.display().to_string(),
             source: e,

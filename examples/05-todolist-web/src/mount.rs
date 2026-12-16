@@ -4,9 +4,9 @@
 //! THE MANIFEST (the native lane's truth): `rut/biz/` is the project
 //! root — the TWO-PACKAGE law's biz side — and every package it names
 //! (ui) is walked by
-//! [`walk_dir`] over the primed closed world (`std_depot`;
-//! dist/std plays the depot — the PINNED artifacts, so no gate
-//! networks). The four passes run FOR
+//! [`walk_dir`] over the primed closed world (`std_depot` — path-only
+//! deps today, so the depot is empty and no gate networks). The four
+//! passes run FOR
 //! REAL. The manifest, not a Rust fn, is the pkg list. [`probe_dir`]
 //! walks a test probe the same way.
 //!
@@ -55,19 +55,10 @@ use rut_driver::{Compiled, Pkg, SessionBuilder};
 /// The `web` pkg's source, verbatim — the contract the bodies bind.
 pub const WEB_SRC: &str = include_str!("../web/src/mod.rut");
 
-// the url-dep mounts, from the COMMITTED CDN artifacts — the std-v26
-// SOURCE ZIPS the locks pin (the sha256 is law at the mount door).
-// THE OFFER LAW: the mirror mounts `Bundle::parse` per
-// artifact — the in-memory twin of the walk's cache lane over the
-// SAME bytes, so both lanes compile the same mounted programs
-// (mount_lane's byte pin; the old bundle twin's pack-closure
-// subtleties are gone — source in, source compiled, both sides).
-// the PINNED envelope (`dist/std`) — the same bytes the offline
-// cache primes below, so the mirror's offers and the manifest lane's
-// walk ride ONE wire; the committed pins name the std-v26 bytes
-// (pack-std --check's mirror == envelope is the byte law).
-// (The ui package owns no std dependency: `map` and `[T]` are
-// primitives, so no CDN zip rides the mirror.)
+// The path-only manifests this example walks declare no url rows, so
+// the offline closed-world depot stays empty; no committed dist mirror
+// rides the tree. The ui package owns no std dependency: `map` and
+// `[T]` are primitives, so no url zip rides the mirror.
 
 // the module trees, verbatim: root + every mounted child — the
 // mirror's whole job is an independent embedder spelling what the
@@ -235,22 +226,13 @@ pub fn mirror_run() -> Result<SessionBuilder, String> {
     Ok(rut_driver::Session::builder().bundle(program.build()))
 }
 
-/// dist/std plays the depot: the pinned artifacts prime a
-/// closed-world [`rut_native::MemDepot`] (the dep is data — the
-/// artifact bytes and their extracted tree; the sha derives at the
-/// put), and every manifest-lane walk rides it — a miss NEVER
-/// touches the network, so the gate cannot network by construction.
-/// The pin's bytes are the committed bytes (`pack-std --check` green);
-/// the CDN is only the human lane.
+/// The example's manifests declare local `path` deps only, so its
+/// closed-world offline depot is empty — there is no committed dist
+/// mirror; a miss NEVER touches the network, so the gate cannot
+/// network by construction.
 #[cfg(not(target_arch = "wasm32"))]
 fn std_depot() -> rut_native::MemDepot {
-    // every manifest this example loads with deps — the app's two
-    // packages and the two probes that name the std closure
-    // (harness/softfail are dep-free) — walked for url rows exactly
-    // like the loader's own prefetch walks
     let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let dist = base.join("../../dist/std");
-    let mut urls = std::collections::BTreeSet::new();
     for rel in [
         "rut/biz/rut.jsonc",
         "rut/ui/rut.jsonc",
@@ -263,32 +245,12 @@ fn std_depot() -> rut_native::MemDepot {
         let Ok(manifest) = rut_driver::bundle::parse_manifest(&text) else {
             continue;
         };
-        for desc in manifest.deps.values() {
-            if let Some(url) = desc.get("url") {
-                urls.insert(url.clone());
-            }
-        }
+        assert!(
+            manifest.deps.values().all(|d| d.get("url").is_none()),
+            "{rel} declares a url dep, but this example's offline depot is path-only (no committed dist mirror)"
+        );
     }
-    let mut depot = rut_native::MemDepot::new();
-    for url in &urls {
-        let artifact = url.rsplit('/').next().unwrap_or_default();
-        let bytes = std::fs::read(dist.join(artifact))
-            .unwrap_or_else(|e| panic!("the committed artifact is the depot — {artifact}: {e}"));
-        let tree = rut_driver::bundle::read_srczip(&bytes)
-            .unwrap_or_else(|e| panic!("unzip {artifact}: {e}"));
-        // the spec is the manifest's own key for the url — the lock's
-        // `pkg` column names the same row (the dep key IS the first
-        // collector's spec; these fixtures name them alike)
-        let spec = artifact
-            .rsplit_once('.')
-            .map(|(stem, _)| stem.to_string())
-            .unwrap_or_else(|| artifact.to_string());
-        use rut_driver::Depot as _;
-        depot
-            .put(&spec, url, &bytes, &tree)
-            .expect("prime the depot");
-    }
-    depot
+    rut_native::MemDepot::new()
 }
 
 /// The manifest lane's directory walk over the primed closed world —
@@ -345,8 +307,8 @@ pub fn project() -> Result<rut_driver::Bundle, String> {
 
 /// A probe's manifest lane — `tests/<probe>/` walked for real, the
 /// probe's own manifest naming its deps (the sibling ui row stays a
-/// local `path`; the std rows are pinned jsDelivr urls; the `web` head
-/// rides the walk's structural stamp, see [`walk_dir`]). The softfail
+/// local `path`; no url rows today; the `web` head rides the walk's
+/// structural stamp, see [`walk_dir`]). The softfail
 /// fixture is the deliberate exception: no crossings is its point, so
 /// its test loads bare.
 #[cfg(not(target_arch = "wasm32"))]

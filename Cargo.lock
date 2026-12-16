@@ -1189,6 +1189,7 @@ dependencies = [
  "rut-std",
  "rut-testkit",
  "rut-vm",
+ "serde_json",
  "thiserror",
 ]
 
@@ -1246,6 +1247,7 @@ dependencies = [
  "rut-driver",
  "rut-ir",
  "rut-lsp",
+ "rut-native",
  "rut-testkit",
  "serde",
  "serde_json",

@@ -1,0 +1,86 @@
+# Publish one immutable package version from a GitHub Release.
+# Release tag: `<name>@v<version>` — resolves `rut/<name>`, mints a
+# GitHub OIDC token whose audience is the registry public origin
+# (`vars.REGISTRY_ORIGIN`), and runs `rut publish`. The registry
+# Worker is the immutability authority; an unchanged retry exits 0
+# without packing or uploading.
+name: publish-package
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          toolchain: nightly-2026-07-15
+
+      - name: Resolve package directory
+        id: package
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          if [[ ! "$tag" =~ ^([a-z][a-z0-9_]{0,63})@v(.+)$ ]]; then
+            echo "::error::release tag must be <name>@v<version>, got '$tag'"
+            exit 1
+          fi
+          name="${BASH_REMATCH[1]}"
+          dir="rut/$name"
+          if [[ ! -f "$dir/rut.jsonc" ]]; then
+            echo "::error::no package directory $dir for release tag '$tag'"
+            exit 1
+          fi
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+
+      - name: Build rut CLI
+        run: cargo build --release -p rut-cli --bin rut
+
+      - name: Mint GitHub OIDC token
+        id: oidc
+        shell: bash
+        env:
+          REGISTRY_ORIGIN: ${{ vars.REGISTRY_ORIGIN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${REGISTRY_ORIGIN:-}" ]]; then
+            echo "::error::repository variable REGISTRY_ORIGIN must name the registry public origin"
+            exit 1
+          fi
+          if [[ ! "$REGISTRY_ORIGIN" =~ ^https?://[^/?#]+$ ]]; then
+            echo "::error::REGISTRY_ORIGIN must be a canonical http(s) origin, got '$REGISTRY_ORIGIN'"
+            exit 1
+          fi
+          response=$(curl --silent --show-error --fail \
+            -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            -G --data-urlencode "audience=$REGISTRY_ORIGIN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL")
+          token=$(printf '%s' "$response" | jq -r '.value // empty')
+          if [[ -z "$token" ]]; then
+            echo "::error::GitHub OIDC token endpoint returned no token"
+            exit 1
+          fi
+          echo "::add-mask::$token"
+          echo "token=$token" >> "$GITHUB_OUTPUT"
+
+      - name: Publish release
+        shell: bash
+        env:
+          PACKAGE_DIR: ${{ steps.package.outputs.dir }}
+          REGISTRY_ORIGIN: ${{ vars.REGISTRY_ORIGIN }}
+          RUT_OIDC_TOKEN: ${{ steps.oidc.outputs.token }}
+        run: |
+          set -euo pipefail
+          ./target/release/rut publish "$PACKAGE_DIR" \
+            --registry "$REGISTRY_ORIGIN" \
+            --tag "$GITHUB_REF_NAME"

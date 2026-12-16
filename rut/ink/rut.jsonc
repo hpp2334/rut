@@ -7,5 +7,6 @@
   // compiled wire): every consumer compiles this pkg's rut as part of
   // its own closure, so `Logger()` and `logger.log(..)` bind from the
   // source at the consumer's compile.
-  "name": "ink"
+  "name": "ink",
+  "version": "0.2.0"
 }

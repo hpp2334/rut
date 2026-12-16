@@ -12,7 +12,8 @@ const GEN_SHA: &str = "2f6e6a20c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4
 fn ink_row() -> LockRow {
     LockRow {
         pkg: "ink".into(),
-        url: "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std/ink.zip".into(),
+        version: None,
+        url: "https://fixtures.test/ink.zip".into(),
         sha256: INK_SHA.into(),
     }
 }
@@ -20,8 +21,18 @@ fn ink_row() -> LockRow {
 fn gen_row() -> LockRow {
     LockRow {
         pkg: "gen".into(),
-        url: "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std/gen.zip".into(),
+        version: None,
+        url: "https://fixtures.test/gen.zip".into(),
         sha256: GEN_SHA.into(),
+    }
+}
+
+fn registry_row() -> LockRow {
+    LockRow {
+        pkg: "flow".into(),
+        version: Some("1.2.3".into()),
+        url: "https://registry.example/api/v1/packages/flow/versions/1.2.3/pkg.zip".into(),
+        sha256: INK_SHA.into(),
     }
 }
 
@@ -32,10 +43,10 @@ const RENDERED: &str = "\
 // the sha256 is law at the mount door on every load.
 {
   \"format\": \"rutlock\",
-  \"format_version\": 1,
+  \"format_version\": 2,
   \"deps\": [
-    { \"pkg\": \"gen\", \"url\": \"https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std/gen.zip\", \"sha256\": \"2f6e6a20c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e\" },
-    { \"pkg\": \"ink\", \"url\": \"https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std/ink.zip\", \"sha256\": \"4197b14904bd9a5d8b0995d86b7d1b1e50d80e9cb1a1c1e6e2a5e8e9c0d1b2a3\" }
+    { \"pkg\": \"gen\", \"url\": \"https://fixtures.test/gen.zip\", \"sha256\": \"2f6e6a20c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e\" },
+    { \"pkg\": \"ink\", \"url\": \"https://fixtures.test/ink.zip\", \"sha256\": \"4197b14904bd9a5d8b0995d86b7d1b1e50d80e9cb1a1c1e6e2a5e8e9c0d1b2a3\" }
   ]
 }
 ";
@@ -53,7 +64,7 @@ fn the_plain_lock_parses() {
 
 #[test]
 fn hex_must_be_64_digits_and_the_error_is_path_targeted() {
-    let text = r#"{"format": "rutlock", "format_version": 1, "deps": [{ "pkg": "gen", "url": "https://x/p.zip", "sha256": "nothex" }]}"#.to_string();
+    let text = r#"{"format": "rutlock", "format_version": 2, "deps": [{ "pkg": "gen", "url": "https://x/p.zip", "sha256": "nothex" }]}"#.to_string();
     let err = parse_lock(&text).unwrap_err();
     assert_eq!(
         err.to_string(),
@@ -61,7 +72,7 @@ fn hex_must_be_64_digits_and_the_error_is_path_targeted() {
     );
     // 63 digits is not 64
     let text = format!(
-        r#"{{"format": "rutlock", "format_version": 1, "deps": [{{ "pkg": "gen", "url": "https://x/p.zip", "sha256": "{}" }}]}}"#,
+        r#"{{"format": "rutlock", "format_version": 2, "deps": [{{ "pkg": "gen", "url": "https://x/p.zip", "sha256": "{}" }}]}}"#,
         &INK_SHA[1..]
     );
     let err = parse_lock(&text).unwrap_err();
@@ -72,13 +83,13 @@ fn hex_must_be_64_digits_and_the_error_is_path_targeted() {
     );
     // a non-string is not a pin either
     let err = parse_lock(
-        r#"{"format": "rutlock", "format_version": 1, "deps": [{"pkg": "p", "url": "https://x/p", "sha256": 3}]}"#,
+        r#"{"format": "rutlock", "format_version": 2, "deps": [{"pkg": "p", "url": "https://x/p", "sha256": 3}]}"#,
     )
     .unwrap_err();
     assert_eq!(err.to_string(), "deps[0]: expected a string for 'sha256'");
     // and the pin is not optional — every row pins its url
     let err = parse_lock(
-        r#"{"format": "rutlock", "format_version": 1, "deps": [{"pkg": "p", "url": "https://x/p"}]}"#,
+        r#"{"format": "rutlock", "format_version": 2, "deps": [{"pkg": "p", "url": "https://x/p"}]}"#,
     )
     .unwrap_err();
     assert_eq!(err.to_string(), "deps[0]: missing 'sha256'");
@@ -88,7 +99,7 @@ fn hex_must_be_64_digits_and_the_error_is_path_targeted() {
 fn uppercase_hex_normalizes_to_lowercase() {
     // the pin law compares byte-exactly — the parse normalizes first
     let text = format!(
-        r#"{{"format": "rutlock", "format_version": 1, "deps": [{{ "pkg": "gen", "url": "https://x/p.zip", "sha256": "{}" }}]}}"#,
+        r#"{{"format": "rutlock", "format_version": 2, "deps": [{{ "pkg": "gen", "url": "https://x/p.zip", "sha256": "{}" }}]}}"#,
         INK_SHA.to_ascii_uppercase()
     );
     let lock = parse_lock(&text).unwrap();
@@ -101,7 +112,7 @@ fn a_duplicate_url_refuses() {
     // under two names is ONE row (the collect law), so two rows
     // naming it is a corrupt lock
     let text = format!(
-        r#"{{"format": "rutlock", "format_version": 1, "deps": [
+        r#"{{"format": "rutlock", "format_version": 2, "deps": [
               {{ "pkg": "ink", "url": "https://x/p.zip", "sha256": "{INK_SHA}" }},
               {{ "pkg": "pigment", "url": "https://x/p.zip", "sha256": "{GEN_SHA}" }}
             ]}}"#
@@ -121,7 +132,7 @@ fn the_format_gates_are_exact() {
         err.to_string(),
         "format_version: expected an integer, found nothing"
     );
-    let err = parse_lock(r#"{"format_version": 1, "deps": []}"#).unwrap_err();
+    let err = parse_lock(r#"{"format_version": 2, "deps": []}"#).unwrap_err();
     assert_eq!(err.to_string(), "format: expected 'rutlock', found nothing");
     let base = |format: &str, version: &str| {
         format!(r#"{{"format": {format}, "format_version": {version}, "deps": []}}"#)
@@ -138,8 +149,11 @@ fn the_format_gates_are_exact() {
         err.to_string(),
         "format_version: expected an integer, found \"1\""
     );
-    let err = parse_lock(&base("\"rutlock\"", "2")).unwrap_err();
-    assert_eq!(err.to_string(), "format_version: expected 1, found 2");
+    let err = parse_lock(&base("\"rutlock\"", "3")).unwrap_err();
+    assert_eq!(err.to_string(), "format_version: expected 2, found 3");
+    // version 1 is refused loudly — plain install rewrites it into v2
+    let err = parse_lock(&base("\"rutlock\"", "1")).unwrap_err();
+    assert_eq!(err.to_string(), "format_version: expected 2, found 1");
     let err = parse_lock(&base("\"rutlock\"", "1.0")).unwrap_err();
     assert_eq!(
         err.to_string(),
@@ -151,7 +165,7 @@ fn the_format_gates_are_exact() {
 fn unknown_keys_ride() {
     // forward compatibility, the manifest's rule — at every level
     let text = format!(
-        r#"{{"format": "rutlock", "format_version": 1, "future": {{"a": [1, 2]}}, "deps": [
+        r#"{{"format": "rutlock", "format_version": 2, "future": {{"a": [1, 2]}}, "deps": [
               {{ "pkg": "ink", "url": "https://x/i.zip", "sha256": "{INK_SHA}", "fetched": "2026-10-12" }}
             ]}}"#
     );
@@ -164,27 +178,53 @@ fn the_known_shapes_are_typed() {
     // the root, the rows array, each row
     let err = parse_lock("[1, 2]").unwrap_err();
     assert_eq!(err.to_string(), "rut.lock: expected a JSON object");
-    let err = parse_lock(r#"{"format": "rutlock", "format_version": 1, "deps": {}}"#).unwrap_err();
+    let err = parse_lock(r#"{"format": "rutlock", "format_version": 2, "deps": {}}"#).unwrap_err();
     assert_eq!(err.to_string(), "deps: expected an array, found {}");
     let err =
-        parse_lock(r#"{"format": "rutlock", "format_version": 1, "deps": ["gen"]}"#).unwrap_err();
+        parse_lock(r#"{"format": "rutlock", "format_version": 2, "deps": ["gen"]}"#).unwrap_err();
     assert_eq!(
         err.to_string(),
         "deps[0]: expected an object, found \"gen\""
     );
     let err = parse_lock(
-        r#"{"format": "rutlock", "format_version": 1, "deps": [{"url": "https://x/p", "sha256": "abcdefgh"}]}"#,
+        r#"{"format": "rutlock", "format_version": 2, "deps": [{"url": "https://x/p", "sha256": "abcdefgh"}]}"#,
     )
     .unwrap_err();
     assert_eq!(err.to_string(), "deps[0]: missing 'pkg'");
     let err = parse_lock(
-        r#"{"format": "rutlock", "format_version": 1, "deps": [{"pkg": 3, "url": "https://x/p"}]}"#,
+        r#"{"format": "rutlock", "format_version": 2, "deps": [{"pkg": 3, "url": "https://x/p"}]}"#,
     )
     .unwrap_err();
     assert_eq!(err.to_string(), "deps[0]: expected a string for 'pkg'");
-    let err = parse_lock(r#"{"format": "rutlock", "format_version": 1, "deps": [{"pkg": "p"}]}"#)
+    let err = parse_lock(r#"{"format": "rutlock", "format_version": 2, "deps": [{"pkg": "p"}]}"#)
         .unwrap_err();
     assert_eq!(err.to_string(), "deps[0]: missing 'url'");
+}
+
+#[test]
+fn registry_rows_carry_an_exact_version() {
+    let lock = LockFile::from_rows(vec![registry_row(), gen_row()]);
+    let text = render_lock(&lock);
+    assert!(text.contains("\"version\": \"1.2.3\""), "{text}");
+    let parsed = parse_lock(&text).expect("registry row parses");
+    let flow = parsed
+        .deps()
+        .iter()
+        .find(|r| r.pkg == "flow")
+        .expect("flow row");
+    assert_eq!(flow.version.as_deref(), Some("1.2.3"));
+    let gen = parsed.deps().iter().find(|r| r.pkg == "gen").unwrap();
+    assert_eq!(gen.version, None);
+    // a non-canonical version refuses path-targeted
+    let bad = r#"{"format": "rutlock", "format_version": 2, "deps": [{"pkg": "flow", "version": "1.2", "url": "https://x/p.zip", "sha256": "4197b14904bd9a5d8b0995d86b7d1b1e50d80e9cb1a1c1e6e2a5e8e9c0d1b2a3"}]}"#;
+    let err = parse_lock(bad).unwrap_err();
+    assert!(
+        err.to_string().starts_with("deps[0]: version '1.2'"),
+        "{err}"
+    );
+    let bad = r#"{"format": "rutlock", "format_version": 2, "deps": [{"pkg": "flow", "version": 3, "url": "https://x/p.zip", "sha256": "4197b14904bd9a5d8b0995d86b7d1b1e50d80e9cb1a1c1e6e2a5e8e9c0d1b2a3"}]}"#;
+    let err = parse_lock(bad).unwrap_err();
+    assert_eq!(err.to_string(), "deps[0]: expected a string for 'version'");
 }
 
 // ---- the JSONC front stage ----
@@ -194,7 +234,7 @@ fn jsonc_comments_and_trailing_commas_parse() {
     // the lock parses through the SAME front stage as the manifest:
     // hand-edits keep their prose
     let text = format!(
-        "// the std set, pinned\n{{\n  // the gates\n  \"format\": \"rutlock\", /* mid */\n  \"format_version\": 1,\n  \"deps\": [\n    {{ \"pkg\": \"ink\", \"url\": \"https://x/i.zip\", \"sha256\": \"{INK_SHA}\", }}, // trailing prose\n  ],\n}}"
+        "// the std set, pinned\n{{\n  // the gates\n  \"format\": \"rutlock\", /* mid */\n  \"format_version\": 2,\n  \"deps\": [\n    {{ \"pkg\": \"ink\", \"url\": \"https://x/i.zip\", \"sha256\": \"{INK_SHA}\", }}, // trailing prose\n  ],\n}}"
     );
     let lock = parse_lock(&text).expect("JSONC leniency");
     assert_eq!(lock.deps()[0].pkg, "ink");
@@ -234,7 +274,7 @@ fn render_an_empty_lock() {
     let out = render_lock(&LockFile::default());
     assert_eq!(
         out,
-        "// rut.lock — generated by `rut install`; commit it. Rows sorted by url;\n// the sha256 is law at the mount door on every load.\n{\n  \"format\": \"rutlock\",\n  \"format_version\": 1,\n  \"deps\": []\n}\n"
+        "// rut.lock — generated by `rut install`; commit it. Rows sorted by url;\n// the sha256 is law at the mount door on every load.\n{\n  \"format\": \"rutlock\",\n  \"format_version\": 2,\n  \"deps\": []\n}\n"
     );
 }
 
@@ -262,7 +302,7 @@ fn parse_accepts_hand_edits_and_renders_the_canonical_shape() {
     // a hand-edited lock (different order, unaligned, commented)
     // parses, and re-rendering snaps it to the canonical bytes
     let hand = format!(
-        "// my edits\n{{\"deps\": [{{ \"url\": \"https://x/p.zip\", \"pkg\": \"gen\", \"sha256\": \"{GEN_SHA}\" }}, {{ \"pkg\": \"ink\", \"url\": \"https://x/i.zip\", \"sha256\": \"{INK_SHA}\" }}], \"format\": \"rutlock\", \"format_version\": 1}}"
+        "// my edits\n{{\"deps\": [{{ \"url\": \"https://x/p.zip\", \"pkg\": \"gen\", \"sha256\": \"{GEN_SHA}\" }}, {{ \"pkg\": \"ink\", \"url\": \"https://x/i.zip\", \"sha256\": \"{INK_SHA}\" }}], \"format\": \"rutlock\", \"format_version\": 2}}"
     );
     let lock = parse_lock(&hand).unwrap();
     let out = render_lock(&lock);

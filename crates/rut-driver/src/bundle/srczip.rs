@@ -268,6 +268,12 @@ pub fn rewrite_for_zip(
             )));
         }
     }
+    // the published manifest carries no registry reachability: the
+    // top-level `registry` row is removed (deps rows became `path`
+    // rows; `version` release metadata stays)
+    if remove_top_level_row(&mut out, "registry") {
+        // removed cleanly (with its separator comma)
+    }
     // the re-parse gate: everything the rewrite does not touch must
     // survive (the deps rows are checked separately below — they are
     // the rewrite's own product)
@@ -277,8 +283,14 @@ pub fn rewrite_for_zip(
              normalize the manifest's dep rows and re-pack"
         ))
     })?;
+    if result.registry.is_some() {
+        return Err(SrcZipError(
+            "the rewritten rut.jsonc kept its `registry` origin".into(),
+        ));
+    }
     let mut check = original.clone();
     check.deps = Default::default();
+    check.registry = None;
     let mut expect = result.clone();
     expect.deps = Default::default();
     if check != expect {
@@ -310,6 +322,73 @@ pub fn rewrite_for_zip(
         }
     }
     Ok(out)
+}
+
+/// The span of one top-level object member (`"key": value`) in a JSONC
+/// manifest — the key's opening quote through the end of its value
+/// (excluding any separator comma). Comment-aware like the object-row
+/// scanner below.
+fn top_level_member_span(text: &str, key: &str) -> Option<std::ops::Range<usize>> {
+    let b = text.as_bytes();
+    let mut i = 0usize;
+    skip_ws_comments(b, &mut i);
+    if b.get(i) != Some(&b'{') {
+        return None;
+    }
+    i += 1;
+    loop {
+        skip_ws_comments(b, &mut i);
+        if i >= b.len() || b[i] == b'}' {
+            return None;
+        }
+        if b[i] != b'"' {
+            return None;
+        }
+        let key_start = i;
+        let token = read_string(b, &mut i)?;
+        skip_ws_comments(b, &mut i);
+        if b.get(i) != Some(&b':') {
+            return None;
+        }
+        i += 1;
+        skip_ws_comments(b, &mut i);
+        skip_value(b, &mut i)?;
+        let value_end = i;
+        if token == key {
+            return Some(key_start..value_end);
+        }
+        skip_ws_comments(b, &mut i);
+        if b.get(i) == Some(&b',') {
+            i += 1;
+        }
+    }
+}
+
+/// Remove one top-level member from a JSONC object textually, taking
+/// its separator comma with it (preceding comma if any, else the
+/// following one) so the surrounding comments and members stay valid.
+fn remove_top_level_row(text: &mut String, key: &str) -> bool {
+    let Some(span) = top_level_member_span(text, key) else {
+        return false;
+    };
+    let b = text.as_bytes();
+    let mut prev = span.start;
+    while prev > 0 && (b[prev - 1] as char).is_ascii_whitespace() {
+        prev -= 1;
+    }
+    if prev > 0 && b[prev - 1] == b',' {
+        text.replace_range(prev - 1..span.end, "");
+        return true;
+    }
+    let mut next = span.end;
+    while next < b.len() && (b[next] as char).is_ascii_whitespace() {
+        next += 1;
+    }
+    if next < b.len() && b[next] == b',' {
+        next += 1;
+    }
+    text.replace_range(span.start..next, "");
+    true
 }
 
 // ---- the JSONC scanner -------------------------------------------------

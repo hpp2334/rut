@@ -1,7 +1,7 @@
-//! The dep tables' descriptor grammars: `deps` (one source — `path` or
-//! `url`) and `dev-deps` (`path` only). All diagnostics are
-//! PATH-TARGETED: the descriptor's path (`deps.gen`) prefixes every
-//! refusal.
+//! The dep tables' descriptor grammars: `deps` (one source — `path`,
+//! `url`, or `version`) and `dev-deps` (`path` only). All diagnostics
+//! are PATH-TARGETED: the descriptor's path (`deps.gen`) prefixes
+//! every refusal.
 
 use std::collections::BTreeMap;
 
@@ -22,14 +22,15 @@ pub(super) fn check_dep_key(table: &str, key: &str) -> Result<(), ManifestError>
     Ok(())
 }
 
-/// A `deps` descriptor: exactly ONE source — `path` (a directory) or
-/// `url` (a remote source zip: its path must end `.zip`), never both,
-/// never neither. The
-/// `sha256` pin is RETIRED from the grammar — pins live in `rut.lock`
-/// — so the key refuses loudly (the `host_scope` treatment: a silent
-/// ignore would surface as an unpinned fetch later). `optional` is
-/// rejected (not a deps key — the strict-keys law); any other key is
-/// the table strictness — a path-targeted error.
+/// A `deps` descriptor: exactly ONE source — `path` (a directory),
+/// `url` (a remote source zip: its path must end `.zip`), or `version`
+/// (a registry package request: `x.y.z`, `x.y`, `x`, or `latest`),
+/// never two, never none. The `sha256` pin is RETIRED from the grammar
+/// — pins live in `rut.lock` — so the key refuses loudly (the
+/// `host_scope` treatment: a silent ignore would surface as an
+/// unpinned fetch later). `optional` is rejected (not a deps key — the
+/// strict-keys law); any other key is the table strictness — a
+/// path-targeted error.
 pub(super) fn parse_deps_descriptor(
     table: &str,
     spec: &str,
@@ -47,6 +48,15 @@ pub(super) fn parse_deps_descriptor(
             "path" | "url" => {
                 out.insert(k.clone(), expect_field_string(&path, k, v)?);
             }
+            "version" => {
+                let request = expect_field_string(&path, k, v)?;
+                if !super::valid_version_request(&request) {
+                    return Err(ManifestError(format!(
+                        "{path}: 'version' must be x.y.z, x.y, x, or latest, found '{request}'"
+                    )));
+                }
+                out.insert(k.clone(), request);
+            }
             "sha256" => {
                 return Err(ManifestError(format!(
                     "{path}: 'sha256' retired — pins live in rut.lock (run `rut install`)"
@@ -62,18 +72,33 @@ pub(super) fn parse_deps_descriptor(
             }
         }
     }
-    match (out.contains_key("path"), out.contains_key("url")) {
-        (true, true) => {
+    let sources: Vec<&str> = ["path", "url", "version"]
+        .into_iter()
+        .filter(|k| out.contains_key(*k))
+        .collect();
+    match sources.as_slice() {
+        ["path", "url"] => {
             return Err(ManifestError(format!(
                 "{path}: 'path' and 'url' are both set — one descriptor, one source: a directory or a remote url, never both"
             )));
         }
-        (false, false) => {
+        [first, second] => {
             return Err(ManifestError(format!(
-                "{path}: the descriptor has no source — 'path' for a directory, or 'url' for a remote artifact"
+                "{path}: '{first}' and '{second}' are both set — one descriptor, one source: a directory, a remote url, or a registry version, never both"
             )));
         }
-        _ => {}
+        [first, second, third] => {
+            return Err(ManifestError(format!(
+                "{path}: '{first}', '{second}', and '{third}' are all set — one descriptor, one source: a directory, a remote url, or a registry version, never more"
+            )));
+        }
+        [] => {
+            return Err(ManifestError(format!(
+                "{path}: the descriptor has no source — 'path' for a directory, 'url' for a remote artifact, or 'version' for a registry package"
+            )));
+        }
+        [_] => {}
+        _ => unreachable!("three source keys are enumerated"),
     }
     if let Some(url) = out.get("url") {
         if !(url.starts_with("https://") || url.starts_with("http://")) {

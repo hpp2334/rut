@@ -66,6 +66,39 @@ fn deps_parse() {
 }
 
 #[test]
+fn version_is_optional_and_strict_canonical_x_y_z() {
+    let m = parse_manifest(r#"{"name": "flow"}"#).unwrap();
+    assert_eq!(m.version, None);
+    for version in ["0.0.0", "1.2.3", "4294967295.4294967295.4294967295"] {
+        let text = format!(r#"{{"name": "flow", "version": "{version}"}}"#);
+        let m = parse_manifest(&text).unwrap();
+        assert_eq!(m.version.as_deref(), Some(version));
+    }
+    for bad in [
+        "v1.2.3",
+        "1.2",
+        "1.2.3.4",
+        "01.2.3",
+        "1.02.3",
+        "1.2.03",
+        "-1.2.3",
+        "1.2.3-rc",
+        "1.2.3 ",
+        "",
+        "4294967296.0.0",
+    ] {
+        let text = format!(r#"{{"name": "flow", "version": "{bad}"}}"#);
+        let err = parse_manifest(&text).unwrap_err();
+        assert!(
+            err.to_string().starts_with("version: "),
+            "{bad}: the refusal is path-targeted: {err}"
+        );
+    }
+    let err = parse_manifest(r#"{"name": "flow", "version": 123}"#).unwrap_err();
+    assert_eq!(err.to_string(), "version: expected a string, found 123");
+}
+
+#[test]
 fn the_kind_and_entry_keys_refuse_with_the_retirement_message() {
     // THE ONE-PACKAGE LAW: `type` and `entry` are retired — one
     // package kind (a `host fn` row rides any package's module tree),
@@ -315,7 +348,7 @@ fn manifest_lib_builds_presence_only_rows_the_grammar_rejects() {
     let err = parse_manifest(r#"{"name": "app", "deps": {"ink": {}}}"#).unwrap_err();
     assert_eq!(
         err.to_string(),
-        "deps.ink: the descriptor has no source — 'path' for a directory, or 'url' for a remote artifact"
+        "deps.ink: the descriptor has no source — 'path' for a directory, 'url' for a remote artifact, or 'version' for a registry package"
     );
 }
 
@@ -425,7 +458,7 @@ fn url_descriptor_refusal_matrix() {
     let err = parse_manifest(r#"{"deps": {"gen": {}}}"#).unwrap_err();
     assert_eq!(
         err.to_string(),
-        "deps.gen: the descriptor has no source — 'path' for a directory, or 'url' for a remote artifact"
+        "deps.gen: the descriptor has no source — 'path' for a directory, 'url' for a remote artifact, or 'version' for a registry package"
     );
     // non-http(s)
     let err = parse_manifest(r#"{"deps": {"gen": {"url": "ftp://x/p.zip"}}}"#).unwrap_err();
@@ -495,4 +528,88 @@ fn the_engine_package_name_is_reserved() {
             .as_deref(),
         Some("app")
     );
+}
+
+#[test]
+fn registry_and_version_descriptors_parse_with_the_manifest_origin() {
+    let m = parse_manifest(
+        r#"{
+  "name": "app",
+  "registry": "https://registry.example",
+  "deps": {
+    "flow": { "version": "1.2" },
+    "json": { "version": "latest" },
+    "one": { "version": "1" },
+    "exact": { "version": "1.2.3" }
+  }
+}"#,
+    )
+    .unwrap();
+    assert_eq!(m.registry.as_deref(), Some("https://registry.example"));
+    assert_eq!(
+        m.deps
+            .get("flow")
+            .unwrap()
+            .get("version")
+            .map(String::as_str),
+        Some("1.2")
+    );
+    assert_eq!(
+        m.deps
+            .get("json")
+            .unwrap()
+            .get("version")
+            .map(String::as_str),
+        Some("latest")
+    );
+    // canonical origin forms incl port
+    for origin in ["http://localhost:8787", "https://reg.example:443"] {
+        let m = parse_manifest(&format!(r#"{{"name": "a", "registry": "{origin}"}}"#)).unwrap();
+        assert_eq!(m.registry.as_deref(), Some(origin));
+    }
+    for bad in [
+        "ftp://registry.example",
+        "https://registry.example/",
+        "https://registry.example/api",
+        "https://registry.example?x=1",
+        "https://registry.example#frag",
+        "https://user@registry.example",
+        "https://registry.example:notaport",
+        "registry.example",
+    ] {
+        let err = parse_manifest(&format!(r#"{{"name": "a", "registry": "{bad}"}}"#)).unwrap_err();
+        assert!(err.to_string().starts_with("registry: "), "{bad}: {err}");
+    }
+    // version request validation
+    for bad in [
+        "1.2.3.4", "v1.2", "01.2", "1.02", "1.2-rc", "1.2.3.0", "", "1..2",
+    ] {
+        let err = parse_manifest(&format!(
+            r#"{{"name": "a", "registry": "https://r.example", "deps": {{"flow": {{"version": "{bad}"}}}}}}"#
+        ))
+        .unwrap_err();
+        assert!(err.to_string().starts_with("deps.flow: "), "{bad}: {err}");
+    }
+    // a version descriptor requires top-level registry
+    let err = parse_manifest(r#"{"name": "a", "deps": {"flow": {"version": "1.2"}}}"#).unwrap_err();
+    assert!(
+        err.to_string()
+            .contains("deps.flow: a `version` descriptor requires a top-level `registry` origin"),
+        "{err}"
+    );
+    // exactly one source: version beside path/url refuses
+    let err = parse_manifest(
+        r#"{"name": "a", "registry": "https://r.example", "deps": {"flow": {"version": "1.2", "url": "https://x/p.zip"}}}"#,
+    )
+    .unwrap_err();
+    assert!(
+        err.to_string().contains("'url' and 'version' are both set"),
+        "{err}"
+    );
+    // dev-deps stays path-only
+    let err = parse_manifest(
+        r#"{"name": "a", "registry": "https://r.example", "dev-deps": {"flow": {"version": "1.2"}}}"#,
+    )
+    .unwrap_err();
+    assert_eq!(err.to_string(), "dev-deps.flow: unknown key 'version'");
 }

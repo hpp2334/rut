@@ -6,5 +6,6 @@
   // root's own rows stay flat (`myhost::legacy_ping`); the embedding
   // Rust binds them through the pkg scope (`HostPkg::new("myhost")` +
   // `"net::connect"`).
-  "name": "myhost"
+  "name": "myhost",
+  "version": "0.2.0"
 }

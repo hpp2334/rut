@@ -12,5 +12,6 @@
   // there is no compiled wire): every consumer compiles this pkg's rut
   // as part of its own closure, so `b.append(...)` binds from the
   // source at the consumer's compile.
-  "name": "strbuild"
+  "name": "strbuild",
+  "version": "0.2.0"
 }

@@ -24,7 +24,7 @@ use rut_driver::{Depot, EntryMeta, FileDepot};
 /// vouch gate with the meta the put laid)
 const PIN: &str = "4197b14904bd9a5d8b0995d86b7d1b1e50d80e9cb1a1c1e6e2a5e8e9c0d1b2a3";
 const OTHER_PIN: &str = "2f6e6a20c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e";
-const ZIP_URL: &str = "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std/ink.zip";
+const ZIP_URL: &str = "https://fixtures.test/ink.zip";
 
 /// A tree entry — the unpack payload the tests put.
 fn tree(entries: &[(&str, &[u8])]) -> Vec<(String, Vec<u8>)> {

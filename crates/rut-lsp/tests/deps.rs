@@ -19,11 +19,11 @@ const PLUGIN_SHAPE: &str = r#"{
   "name": "plugin",
   "deps": {
     "server": { "path": "../server" },
-    "mylib": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std/mylib.zip" }
+    "mylib": { "url": "https://fixtures.test/mylib.zip" }
   }
 }"#;
 
-const MYLIB_URL: &str = "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std/mylib.zip";
+const MYLIB_URL: &str = "https://fixtures.test/mylib.zip";
 /// a self-consistent pin row — the ledger's stamping, never a fetched value
 const MYLIB_PIN: &str = "ce5f554cdf6f6dbfe758281e598e18b46158db7be26277b662c9ed3c1a5c71a7";
 
@@ -70,6 +70,7 @@ fn the_lock_pins_the_url_rows_and_a_missing_row_stays_none() {
         &rut_driver::render_lock(&rut_driver::LockFile::from_rows(vec![
             rut_driver::LockRow {
                 pkg: "mylib".into(),
+                version: None,
                 url: MYLIB_URL.into(),
                 sha256: MYLIB_PIN.into(),
             },
@@ -122,7 +123,7 @@ fn a_malformed_lock_hints_the_error_not_silent_pins() {
     io.put("/ws/proj/rut.jsonc", url_manifest);
     io.put(
         "/ws/proj/rut.lock",
-        r#"{"format": "rutlock", "format_version": 1, "deps": [{"pkg": "p", "url": "https://x/p.zip", "sha256": "nothex"}]}"#,
+        r#"{"format": "rutlock", "format_version": 2, "deps": [{"pkg": "p", "url": "https://x/p.zip", "sha256": "nothex"}]}"#,
     );
     let io = Rc::new(io);
     let mut s = S::with_io(&io);
@@ -191,7 +192,7 @@ fn the_retired_keys_refuse_loudly() {
     // the bundle wire pair RETIRED with the compiled artifact: the
     // strict-keys law refuses `format` / `format_version` like any
     // unknown key (no special retirement message)
-    let bad = s.parse_manifest(r#"{"name": "x", "format": "rutbundle", "format_version": 13}"#);
+    let bad = s.parse_manifest(r#"{"name": "x", "format": "rutbundle", "format_version": 23}"#);
     let err = bad["error"].as_str().unwrap();
     assert!(
         err.contains("unknown key") && err.contains("format"),

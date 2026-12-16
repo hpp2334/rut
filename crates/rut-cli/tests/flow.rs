@@ -1,7 +1,7 @@
 //! flow e2e — the `rut/flow` push-pipeline package through the shipped
-//! source-zip lane: the consumer world mounts the unpacked `dist/std`
-//! flow zip (the exact bytes jsDelivr serves at the pinned tag — its
-//! closure rides inside), and every case runs the full pipeline:
+//! source-zip lane: the consumer world mounts the unpacked live flow
+//! source zip (packed fresh through the one packer — its closure rides
+//! inside), and every case runs the full pipeline:
 //! compile → decode → verify → interpret. The surface: the `Flow::new`
 //! push-fn entries (the wrapper constructions are flow's own — the
 //! wrappers stay the declared `IntoFlow` rows), the adapters
@@ -22,18 +22,22 @@ fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// The flow closure's unpacked zip — the exact bytes jsDelivr serves
-/// at the pinned tag: the zip carries its closure closed (the
-/// rewritten rows resolve inside), so ONE unpack mounts the whole
-/// graph — no container dep rides inside it (`map` and `[T]` are
-/// primitives). This is the
-/// source transport's own lane (`rut install` unpacks the same bytes
-/// into `deps/<name>@<fp16>/` and mounts the directory package it
-/// carries).
+/// The flow closure's unpacked zip — the live tree packed fresh: the
+/// zip carries its closure closed (the rewritten rows resolve inside),
+/// so ONE unpack mounts the whole graph — no container dep rides inside
+/// it (`map` and `[T]` are primitives). This is the source transport's
+/// own lane (`rut install` unpacks the same bytes into
+/// `deps/<name>@<fp16>/` and mounts the directory package it carries).
 fn unpacked_flow() -> Vec<rut_driver::Pkg> {
     let base = root();
-    let bytes = std::fs::read(base.join("dist/std/flow.zip"))
-        .unwrap_or_else(|e| panic!("dist/std/flow.zip: {e}"));
+    let fs = rut_native::Disk::new();
+    let depot = rut_native::MemDepot::new();
+    let bytes = rut_driver::Packer::builder(&fs, &depot)
+        .build()
+        .pack(&base.join("rut/flow").to_string_lossy())
+        .unwrap_or_else(|e| panic!("pack rut/flow: {e}"))
+        .bytes()
+        .to_vec();
     let entries =
         rut_driver::bundle::read_srczip(&bytes).unwrap_or_else(|e| panic!("read flow.zip: {e}"));
     let dir = rut_testkit::Scratch::new("flow-e2e");

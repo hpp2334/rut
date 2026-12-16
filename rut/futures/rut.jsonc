@@ -20,5 +20,6 @@
   // engine mints the race, library law cancels the losers.
   // `completer<T>()` — the manually-resolvable future primitive: the
   // mint plus the resolution RIGHT (`Completer<T>`).
-  "name": "futures"
+  "name": "futures",
+  "version": "0.2.0"
 }

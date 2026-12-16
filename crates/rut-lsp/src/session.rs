@@ -5,7 +5,7 @@
 //! [`crate::actor::event_loop`]); the host's `Lsp` is only the inbox handle,
 //! and no caller ever borrows the state.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -28,7 +28,7 @@ pub(crate) struct Session {
     /// the file and hands the bytes to `set_lock`; the manifest
     /// grammar carries no pins). `parse_manifest` stamps the rows
     /// onto its url deps.
-    pub(crate) lock_pins: BTreeMap<String, String>,
+    pub(crate) lock_pins: crate::load::manifest::LockLedger,
     /// the direct-dep module names — the open document's own package
     /// name plus every dep row its ROOT manifest declares (`deps`,
     /// `dev-deps` at the walk root). The host hands the
@@ -81,7 +81,7 @@ impl Session {
         let prelude = crate::load::prelude::index(&mut names);
         Session {
             world: World::new(prelude, names),
-            lock_pins: BTreeMap::new(),
+            lock_pins: crate::load::manifest::LockLedger::default(),
             direct_deps: HashSet::new(),
             hints_shown: HashSet::new(),
             walk_task: None,
@@ -174,7 +174,7 @@ impl Session {
                 Ok(n)
             }
             Err(e) => {
-                self.lock_pins = BTreeMap::new();
+                self.lock_pins = Default::default();
                 Err(e)
             }
         }

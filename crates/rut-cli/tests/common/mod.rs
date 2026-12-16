@@ -126,6 +126,7 @@ pub fn locked_project(tag: &str, rows: &[(&str, &str, &str)]) -> rut_testkit::Sc
         rows.iter()
             .map(|(pkg, url, sha)| rut_driver::LockRow {
                 pkg: (*pkg).into(),
+                version: None,
                 url: (*url).into(),
                 sha256: (*sha).into(),
             })

@@ -30,12 +30,13 @@ and loading it never fetches.
 
 ### The published manifest
 
-Every `[deps]` (and root `[dev-deps]`) descriptor is rewritten to the one
-canonical spelling:
+Every `[deps]` (and root `[dev-deps]`) descriptor — `path`, `url`, or a
+registry `version` row — is rewritten to the one canonical spelling:
 
 ```jsonc
 {
   "name": "app",
+  "version": "1.0.0",
   "deps": {
     "flow": { "path": "deps/flow@0123456789abcdef" },
     "ink":  { "path": "deps/ink@fedcba9876543210" }
@@ -43,9 +44,11 @@ canonical spelling:
 }
 ```
 
-The `url` fields and external `path` values drop — everything embeds —
-the row keys stay, and every comment outside the replaced descriptor
-blocks rides. The surgery is textual and comment-aware; the result is
+The `url` and `version` descriptor fields and external `path` values
+drop — everything embeds — the row keys stay, and every comment outside
+the replaced descriptor blocks rides. The manifest's top-level
+`registry` origin is removed; the package's own release `version` field
+stays. A published source zip carries no registry reachability. The surgery is textual and comment-aware; the result is
 re-parsed and compared against the original, and any drift refuses at
 pack (`normalize the manifest's dep rows and re-pack`). A url row the
 walk *records as a miss* keeps its `url` spelling: the **driver's**
@@ -176,37 +179,39 @@ dep dir fills a tmp sibling and lands by one atomic rename, so a reader
 never sees a partial dep. Readers never lock; the store stays lock-free
 by content addressing, and installs serialize per project.
 
-## The std CDN lane
+## Package publishing and the registry
 
-The std tree (`rut/`) ships as **committed** per-package source zips at
-`dist/std/<pkg>.zip` — one zip per std package a `deps` row can spell.
-Only the current cut is committed (the `dist/std/` working mirror plus
-the latest `dist/std-vNN/` envelope); old tags serve their own immutable
-commits. jsDelivr's gh lane
-serves repo files at a ref, so the artifacts ARE the delivery and the
-publish act is a git tag:
+Packages publish as **source zips** per exact version through the
+package registry. The release tag `<name>@v<version>` triggers
+`.github/workflows/publish-package.yml`, which resolves `rut/<name>`,
+mints a GitHub OIDC token with audience `REGISTRY_ORIGIN`, and runs:
 
-```jsonc
-{
-  "deps": {
-    "http": {
-      "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@<tag>/dist/std/http.zip"
-    }
-  }
-}
+```sh
+RUT_OIDC_TOKEN=<token> rut publish rut/<name> \
+  --registry <REGISTRY_ORIGIN> --tag "$GITHUB_REF_NAME"
 ```
 
-`<tag>` is a placeholder — real urls live in the worked manifests, and
-the real pins live in each project's committed `rut.lock` (the in-repo
-examples' locks are the reference; anti-rot: docs never rot pins).
+`rut publish` requires the manifest's `name`/`version` and checks the
+public exact metadata first: an existing version exits successfully
+without packing or uploading. Otherwise it packs that one package with
+the deterministic packer and uploads the bytes with bearer auth. The
+registry Worker is the immutability authority (`201` published, `200`
+unchanged, `409 version_exists` for different bytes, `403
+no_trusted_publisher`, `404 package_not_found`).
+
+The historical `std-vNN` jsDelivr lane and its committed `dist/std/`
+mirror are gone from the tree (old tags still serve their own immutable
+commits); the global cut/publish scripts are gone. Per-package releases
+publish through the registry; consumers use the manifest `registry` +
+`version` descriptors and the lock-v2 pins ([the package registry and
+consumption](registry.md)).
 
 The laws:
 
-- **Committed artifacts, immutable tags.** The zips are packer output
-  (deterministic — same input ⇒ byte-identical, so freshness is a pure
-  equality gate). Tags advance (`std-vNN`) and are never re-pointed —
-  jsDelivr caches aggressively.
-- **Everything rides closed.** A std zip embeds its own deps — `json`'s
+- **Durable source zips.** The zips are packer output (deterministic —
+  same input ⇒ byte-identical), and a published `(package, version)`
+  never changes its bytes.
+- **Everything rides closed.** A package zip embeds its own deps — `json`'s
   zip carries its `strbuild` tree inside, so its wrappers' `use` heads
   resolve wherever it travels. `rut install` never walks into a fetched
   zip: the lock keeps direct rows only.

@@ -39,6 +39,7 @@ pub fn write_lock(dir: &Path, table: &BTreeMap<String, Vec<u8>>) {
         .iter()
         .map(|(url, bytes)| rut_driver::LockRow {
             pkg: spec_of(url),
+            version: None,
             url: url.clone(),
             sha256: rut_driver::EntryMeta::sha256_of(bytes),
         })

@@ -1,6 +1,6 @@
-//! The manifest grammar — a package manifest (`name`, plus the
-//! optional `deps`/`dev-deps`/`style`/`builtin` tables), parsed into
-//! [`Manifest`].
+//! The manifest grammar — a package manifest (`name`, optional
+//! `version` and the `deps`/`dev-deps`/`style`/`builtin` tables),
+//! parsed into [`Manifest`].
 //!
 //! **One directory is one module.** Its manifest names the exact
 //! package it answers to:
@@ -87,7 +87,10 @@ use walk::{syntax_error, underscore_refused, walk_top_lane};
 // the manifest DATA — one home in the pure compiler; the grammar's
 // siblings (walk, descriptor, expect) import these through `super::`,
 // and the crate's `bundle::…` spellings re-export through here
-pub use rut_compiler::manifest::{valid_spec, Builtin, Manifest, ManifestError};
+pub use rut_compiler::manifest::{
+    url_origin, valid_registry_origin, valid_spec, valid_version, valid_version_request,
+    version_satisfies, Builtin, Manifest, ManifestError,
+};
 
 /// Parse the manifest: **JSONC** syntax (comments + trailing commas,
 /// stripped by `jsonc::strip` before the parser sees them — the
@@ -129,6 +132,14 @@ fn parse_manifest_lane(text: &str, engine_own: bool) -> Result<Manifest, Manifes
             return Err(underscore_refused_top(key));
         }
         walk_top_lane(key, value, &mut m)?;
+    }
+    // a registry descriptor requires the manifest's top-level origin
+    for (spec, desc) in &m.deps {
+        if desc.contains_key("version") && m.registry.is_none() {
+            return Err(ManifestError(format!(
+                "deps.{spec}: a `version` descriptor requires a top-level `registry` origin"
+            )));
+        }
     }
     // THE RESERVED NAME: `builtin` names the language's engine package.
     // It rides every world by law; a user manifest cannot name it or

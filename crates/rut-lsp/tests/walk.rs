@@ -29,7 +29,7 @@ use rut_lsp::Lsp;
 
 /// a full 64-hex pin — the lock stores, the dir name abbreviates
 const KIT_PIN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-const KIT_URL: &str = "https://cdn.jsdelivr.net/gh/example/rut@std-v1/dist/std/kit.zip";
+const KIT_URL: &str = "https://fixtures.test/kit.zip";
 /// a second pin — the meta-mismatch world vouches this one
 const OTHER_PIN: &str = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
 
@@ -160,6 +160,7 @@ fn lock_text(rows: Vec<(&str, &str, &str)>) -> String {
         rows.into_iter()
             .map(|(pkg, url, sha256)| rut_driver::LockRow {
                 pkg: pkg.into(),
+                version: None,
                 url: url.into(),
                 sha256: sha256.into(),
             })
@@ -320,7 +321,7 @@ fn a_malformed_lock_hints_once_and_the_empty_ledger_stands() {
     project(
         &proj,
         "walkapp",
-        Some("{\"format\": \"rutlock\", \"format_version\": 1, \"deps\": []"),
+        Some("{\"format\": \"rutlock\", \"format_version\": 2, \"deps\": []"),
         &format!("{{\"kit\": {{\"url\": \"{KIT_URL}\"}}}}"),
         "fn main() -> nil {\n}\n",
     );
@@ -1276,31 +1277,41 @@ fn a_path_dep_feeds_the_use_path_tier() {
     );
 }
 
+/// Pack one live toolchain tree as a source zip through the one
+/// packer — the test's real std transport for the store/check lanes.
+fn pack_live(name: &str) -> Vec<u8> {
+    let tree = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut")).join(name);
+    let fs = rut_native::Disk::new();
+    let depot = rut_native::MemDepot::new();
+    rut_driver::Packer::builder(&fs, &depot)
+        .build()
+        .pack(&tree.to_string_lossy())
+        .unwrap_or_else(|e| panic!("pack rut/{name}: {e}"))
+        .bytes()
+        .to_vec()
+}
+
 /// the real std transport through the store (the old `add_bundle`
-/// std test): a `.zip` dep whose `unpack/` is exactly what
-/// install's read_srczip lane lays — the surface type-checks and F12
-/// lands in the REAL tree, never a `bundle:` origin
-const FLOW_ZIP: &[u8] = include_bytes!("../../../dist/std/flow.zip");
-const FLOW_URL: &str = "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std/flow.zip";
+/// std test): flow's live-tree source zip whose `unpack/` is exactly
+/// what install's read_srczip lane lays — the surface type-checks and
+/// F12 lands in the REAL tree, never a `bundle:` origin.
+fn flow_zip() -> Vec<u8> {
+    pack_live("flow")
+}
+const FLOW_URL: &str = "https://fixtures.test/flow.zip";
 /// self-consistent only — readers never re-hash (meta vouches the pin)
 const FLOW_PIN: &str = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
 
-/// THE FULL STD WORLD (the playground's own shape): all seven source
-/// zips — the committed current-cut envelope — declared + pinned +
-/// store-mounted at once. The pinning law this gate owns: the check
-/// lane must keep answering through the whole store-mounted world —
-/// the zips are STRICT-CLEAN (the manifest carries `name` + `deps`
-/// rows only), the float members and the `builtin::math` consts ride
-/// core. One grammar, store mounts included.
-const SEVEN_STD: &[(&str, &[u8])] = &[
-    ("flow", include_bytes!("../../../dist/std/flow.zip")),
-    ("futures", include_bytes!("../../../dist/std/futures.zip")),
-    ("http", include_bytes!("../../../dist/std/http.zip")),
-    ("ink", include_bytes!("../../../dist/std/ink.zip")),
-    ("json", include_bytes!("../../../dist/std/json.zip")),
-    ("sse", include_bytes!("../../../dist/std/sse.zip")),
-    ("strbuild", include_bytes!("../../../dist/std/strbuild.zip")),
-];
+/// The seven live std trees packed fresh: the playground's own shape
+/// declared + pinned + store-mounted at once. The check lane must keep
+/// answering through the whole store-mounted world; the float members
+/// and the `builtin::math` consts ride core.
+fn seven_std() -> Vec<(&'static str, Vec<u8>)> {
+    ["flow", "futures", "http", "ink", "json", "sse", "strbuild"]
+        .into_iter()
+        .map(|name| (name, pack_live(name)))
+        .collect()
+}
 /// one made-up pin the seven ride (distinct per name — the address is
 /// `<name>@<pin16>`; readers never re-hash, meta vouches)
 fn seven_pin(name: &str) -> String {
@@ -1316,11 +1327,12 @@ fn the_full_std_world_keeps_the_check_lane_alive() {
     let home = ws.join("store");
     let proj = ws.join("proj");
     let url = |n: &str| format!("https://cdn.example/rut/dist/std/{n}.zip");
+    let std = seven_std();
     let lock = rut_driver::render_lock(&rut_driver::LockFile::from_rows(
-        SEVEN_STD
-            .iter()
+        std.iter()
             .map(|(n, _)| rut_driver::LockRow {
                 pkg: (*n).to_string(),
+                version: None,
                 url: url(n),
                 sha256: seven_pin(n),
             })
@@ -1329,8 +1341,7 @@ fn the_full_std_world_keeps_the_check_lane_alive() {
     .to_string();
     let deps = format!(
         "{{{}}}",
-        SEVEN_STD
-            .iter()
+        std.iter()
             .map(|(n, _)| format!("\"{n}\": {{\"url\": \"{}\"}}", url(n)))
             .collect::<Vec<_>>()
             .join(",")
@@ -1342,7 +1353,7 @@ fn the_full_std_world_keeps_the_check_lane_alive() {
         &deps,
         "offer fn main() {\n}\n",
     );
-    for (n, zip) in SEVEN_STD {
+    for (n, zip) in &std {
         let dir = store_dep(&home, n, &seven_pin(n), &url(n));
         for (rel, bytes) in rut_driver::bundle::read_srczip(zip).expect("the std zip unpacks") {
             let p = dir.join(UNPACK_DIR).join(&rel);
@@ -1395,7 +1406,8 @@ fn a_std_zip_store_dep_mounts_the_flow_surface() {
         "fn main() -> nil {\n}\n",
     );
     let dir = store_dep(&home, "flow", FLOW_PIN, FLOW_URL);
-    for (rel, bytes) in rut_driver::bundle::read_srczip(FLOW_ZIP).expect("the flow zip unpacks") {
+    let flow_zip = flow_zip();
+    for (rel, bytes) in rut_driver::bundle::read_srczip(&flow_zip).expect("the flow zip unpacks") {
         let p = dir.join(UNPACK_DIR).join(&rel);
         std::fs::create_dir_all(p.parent().expect("a parent")).expect("the parent creates");
         std::fs::write(p, bytes).expect("the file writes");
@@ -1434,8 +1446,8 @@ fn a_std_zip_store_dep_mounts_the_flow_surface() {
 /// `cannot resolve` on a dep the editor demonstrably serves; the
 /// playground's custom-dep lane found exactly that), and F12 lands in
 /// the real child files.
-const MYHOST_ZIP: &[u8] = include_bytes!("../../../dist/std/myhost.zip");
-const MYHOST_URL: &str = "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std/myhost.zip";
+const MYHOST_ZIP: &[u8] = include_bytes!("fixtures/myhost.zip");
+const MYHOST_URL: &str = "https://fixtures.test/myhost.zip";
 /// self-consistent only — readers never re-hash (meta vouches the pin)
 const MYHOST_PIN: &str = "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20";
 

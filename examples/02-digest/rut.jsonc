@@ -5,8 +5,7 @@
   // two seams (`Packer::builder(&fs, &depot)`) — the directory's one
   // door.
   //
-  // THE CDN ROW: json ships as a COMMITTED source zip
-  // (dist/std/json.zip, jsDelivr-served at the tag, pinned in rut.lock —
+  // THE URL ROW: json ships as a source zip (pinned in rut.lock —
   // the pin is law at the mount door on every load). It is a GENERIC
   // owner: this consumer drives json's writer directly through its own
   // `encode` member (json's interface observes it structurally), and the
@@ -15,8 +14,7 @@
   // — the global dep store; `rut install` fills it, every run reads it
   // cache-only) — a cold start misses loud, a warm store mounts its
   // tree; the TESTS prime an offline `MemDepot` from the committed
-  // artifacts (dist/std plays the wire), so the gates never touch the
-  // network. json's container wrappers are json's OWN source, and its
+  // live tree zips, so the gates never touch the network. json's container wrappers are json's OWN source, and its
   // `[deps]` pull strbuild along (the bundle is closed), so the embedder
   // pairs the load with `strbuild::pkg()` (the tests do; exactly ink +
   // `logger::pkg`).

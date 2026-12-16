@@ -2,7 +2,7 @@
 // the sha256 is law at the mount door on every load.
 {
   "format": "rutlock",
-  "format_version": 1,
+  "format_version": 2,
   "deps": [
     { "pkg": "flow",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/flow.zip",     "sha256": "7fd2d47421e17df567606ca816b9352495fed28571277d359771c84416aba587" },
     { "pkg": "futures",  "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/futures.zip",  "sha256": "fcaebf6ac411ff70810db41da2c84f9bd148092299f2f88312e1a8d15479739d" },

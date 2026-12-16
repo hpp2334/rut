@@ -61,10 +61,10 @@ analyzer's read-only dep walk mounts that world, so **completion,
 hover, and the check lane light up when the walk lands** — the deps
 panel shows the per-dep status.
 
-- **Custom deps**: paste any std-zip-shaped url (e.g. a jsDelivr
-  `dist/std/myhost.zip` ref) — the page fetches, hashes, installs, and
-  declares it (manifest + lock rows), then re-walks. The dep completes
-  and type-checks through the editor lanes.
+- **Custom deps**: paste any source-zip url (e.g. the myhost fixture
+  shape) — the page fetches, hashes, installs, and declares it
+  (manifest + lock rows), then re-walks. The dep completes and
+  type-checks through the editor lanes.
 - **The RUN lane is a different world**: ▶ Run (and auto-run) compile
   against the wasm engine's own mounted slice, which carries the std
   heads but not your custom deps — a run of a custom-dep program

@@ -1800,7 +1800,7 @@ fn member_visibility_fields_cross_package_runs() {
             app,
             "rut.lock",
             &format!(
-                r#"{{ "format": "rutlock", "format_version": 1, "deps": [{{ "pkg": "dep", "url": "https://cdn.example/x/dep.zip", "sha256": "{sha}" }}] }}"#
+                r#"{{ "format": "rutlock", "format_version": 2, "deps": [{{ "pkg": "dep", "url": "https://cdn.example/x/dep.zip", "sha256": "{sha}" }}] }}"#
             ),
         );
         let mut map = BTreeMap::new();

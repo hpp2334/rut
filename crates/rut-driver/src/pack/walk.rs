@@ -35,7 +35,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::bundle::{is_identity, parse_manifest, valid_mount_key, Manifest, MANIFEST_NAME};
+use crate::bundle::{
+    is_identity, parse_manifest, url_origin, valid_mount_key, version_satisfies, Manifest,
+    MANIFEST_NAME,
+};
+use crate::lock::LockRow;
+
 use crate::depot::Depot;
 use crate::fs::{join, normalize, Fs, FsError};
 use crate::program::{MissWhy, MissingDep};
@@ -225,6 +230,52 @@ fn read_manifest_inner(fs: &dyn Fs, dir: &str) -> Result<Manifest, LoadError> {
 /// The lock file's one name — beside the walk root's `rut.jsonc`.
 const LOCK_NAME: &str = "rut.lock";
 
+/// The walk root's parsed `rut.lock`: the url pin map plus the full
+/// rows (registry constraint matching needs exact versions and origins).
+#[derive(Clone, Debug, Default)]
+pub(crate) struct LockMap {
+    by_url: BTreeMap<String, (String, String)>,
+    rows: Vec<LockRow>,
+}
+
+impl LockMap {
+    /// The pinned `(pkg, sha256)` for one url — the pin law's door.
+    pub(crate) fn get(&self, url: &str) -> Option<&(String, String)> {
+        self.by_url.get(url)
+    }
+
+    /// The lock row satisfying a registry manifest row: same package
+    /// key, a registry row carrying an exact version that satisfies the
+    /// requested alias, and a pinned URL belonging to the declared
+    /// registry origin. Highest satisfying exact version wins.
+    pub(crate) fn find_registry(
+        &self,
+        spec: &str,
+        registry: &str,
+        request: &str,
+    ) -> Option<&LockRow> {
+        self.rows
+            .iter()
+            .filter(|row| {
+                row.pkg == spec
+                    && row.version.as_deref().is_some_and(|version| {
+                        version_satisfies(request, version)
+                            && url_origin(&row.url) == Some(registry)
+                    })
+            })
+            .max_by_key(|row| row.version.as_deref().map(version_key).unwrap_or((0, 0, 0)))
+    }
+}
+
+fn version_key(version: &str) -> (u64, u64, u64) {
+    let mut parts = version.split('.').map(|p| p.parse::<u64>().unwrap_or(0));
+    (
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+    )
+}
+
 /// The walk root's `rut.lock` as the pin map the walk travels with —
 /// url → `(pkg, sha256)`: the pkg is the store address's left half
 /// (the lock's own column — install publishes under it), the sha256
@@ -233,29 +284,28 @@ const LOCK_NAME: &str = "rut.lock";
 /// the loud walk error naming the file and the parse error (`line N:`
 /// syntax, path-targeted value laws — the manifest's shapes, through
 /// the same JSONC front stage). One lock per root: it pins the whole
-/// closure's url rows (root + every path-dep manifest's
-/// `[deps]`/`[dev-deps]`; url deps are leaves, so nothing beyond them
+/// closure's url and registry rows (root + every path-dep manifest's
+/// `[deps]`/`[dev-deps]`; dep rows are leaves, so nothing beyond them
 /// is ever read), and the url is the identity — the map's key.
-pub fn read_lock(fs: &dyn Fs, dir: &str) -> Result<BTreeMap<String, (String, String)>, RunError> {
+pub fn read_lock(fs: &dyn Fs, dir: &str) -> Result<LockMap, RunError> {
     read_lock_inner(fs, dir).map_err(RunError::from)
 }
 
-fn read_lock_inner(
-    fs: &dyn Fs,
-    dir: &str,
-) -> Result<BTreeMap<String, (String, String)>, LoadError> {
+fn read_lock_inner(fs: &dyn Fs, dir: &str) -> Result<LockMap, LoadError> {
     let key = join(dir, LOCK_NAME);
     let bytes = match fs.read(&key) {
         Ok(bytes) => bytes,
-        Err(_) => return Ok(BTreeMap::new()), // no lock file ⇒ no pins
+        Err(_) => return Ok(LockMap::default()), // no lock file ⇒ no pins
     };
     let text = String::from_utf8(bytes).map_err(|_| LoadError::law(format!("{key}: not UTF-8")))?;
     let lock = crate::parse_lock(&text).map_err(|e| LoadError::law(format!("{key}: {e}")))?;
-    Ok(lock
+    let rows: Vec<LockRow> = lock.deps().to_vec();
+    let by_url = lock
         .deps()
         .iter()
         .map(|row| (row.url.clone(), (row.pkg.clone(), row.sha256.clone())))
-        .collect())
+        .collect();
+    Ok(LockMap { by_url, rows })
 }
 
 // ---------------------------------------------------------------------
@@ -269,7 +319,7 @@ fn read_lock_inner(
 /// true even if the walk ever grows one. UNREACHABLE today; it stays
 /// as the invariant's tripwire).
 struct Fetched<'a> {
-    lock: &'a BTreeMap<String, (String, String)>,
+    lock: &'a LockMap,
     visiting_urls: BTreeSet<String>,
 }
 
@@ -551,7 +601,7 @@ pub fn walk_dir(
     world: &mut World<'_>,
     fs: &dyn Fs,
     dir: &str,
-    lock: &BTreeMap<String, (String, String)>,
+    lock: &LockMap,
 ) -> Result<String, RunError> {
     walk_dir_inner(world, fs, dir, lock).map_err(RunError::from)
 }
@@ -560,7 +610,7 @@ fn walk_dir_inner(
     world: &mut World<'_>,
     fs: &dyn Fs,
     dir: &str,
-    lock: &BTreeMap<String, (String, String)>,
+    lock: &LockMap,
 ) -> Result<String, LoadError> {
     let manifest = read_manifest_inner(fs, dir)?;
     let root = manifest.name.clone().ok_or_else(|| {
@@ -572,7 +622,16 @@ fn walk_dir_inner(
     // the root's own files
     world.locs.insert(root.clone(), Loc::Dir);
     let mut visiting = vec![normalize(dir)];
-    resolve_table(world, fs, lock, dir, &root, &manifest.deps, &mut visiting)?;
+    resolve_table(
+        world,
+        fs,
+        lock,
+        dir,
+        &root,
+        manifest.registry.as_deref(),
+        &manifest.deps,
+        &mut visiting,
+    )?;
     // the dev pass — the ROOT's dev table mounts exactly like `[deps]`;
     // a dep's dev table is never walked (pass 2 is root-only)
     resolve_table(
@@ -581,6 +640,7 @@ fn walk_dir_inner(
         lock,
         dir,
         &root,
+        manifest.registry.as_deref(),
         &manifest.dev_deps,
         &mut visiting,
     )?;
@@ -620,13 +680,22 @@ pub(crate) fn mount_key_for(dep_dir: &str, spec: &str) -> String {
 fn resolve_deps(
     world: &mut World<'_>,
     fs: &dyn Fs,
-    lock: &BTreeMap<String, (String, String)>,
+    lock: &LockMap,
     dir: &str,
     parent: &str,
     manifest: &Manifest,
     visiting: &mut Vec<String>,
 ) -> Result<(), LoadError> {
-    resolve_table(world, fs, lock, dir, parent, &manifest.deps, visiting)
+    resolve_table(
+        world,
+        fs,
+        lock,
+        dir,
+        parent,
+        manifest.registry.as_deref(),
+        &manifest.deps,
+        visiting,
+    )
 }
 
 /// Walk one descriptor table — the `[deps]` walk (pass 1; pass 2 feeds
@@ -647,9 +716,10 @@ fn resolve_deps(
 fn resolve_table(
     world: &mut World<'_>,
     fs: &dyn Fs,
-    lock: &BTreeMap<String, (String, String)>,
+    lock: &LockMap,
     dir: &str,
     parent: &str,
+    registry: Option<&str>,
     table: &BTreeMap<String, BTreeMap<String, String>>,
     visiting: &mut Vec<String>,
 ) -> Result<(), LoadError> {
@@ -663,6 +733,25 @@ fn resolve_table(
                 visiting_urls: Default::default(),
             };
             mount_url_dep(world, spec, url, parent, &mut fetched)?;
+            continue;
+        }
+        if let Some(request) = desc.get("version") {
+            let Some(registry) = registry else {
+                return Err(LoadError::law(format!(
+                    "dep `{spec}` requests version `{request}` but the manifest has no `registry` origin"
+                )));
+            };
+            let row = lock.find_registry(spec, registry, request).ok_or_else(|| {
+                LoadError::law(format!(
+                    "dep `{spec}` requests {registry} version `{request}` — rut.lock has no pinned row satisfying it: run `rut install`"
+                ))
+            })?;
+            let url = row.url.clone();
+            let mut fetched = Fetched {
+                lock,
+                visiting_urls: Default::default(),
+            };
+            mount_url_dep(world, spec, &url, parent, &mut fetched)?;
             continue;
         }
         let rel = desc
@@ -722,7 +811,7 @@ fn mount_zip_tree(
     spec: &str,
     url: &str,
     parent: &str,
-    lock: &BTreeMap<String, (String, String)>,
+    lock: &LockMap,
     entries: Vec<(String, Vec<u8>)>,
 ) -> Result<(), LoadError> {
     let fs = EntryFs::new(&format!("url-dep:{url}"), &entries);

@@ -224,10 +224,11 @@ fn install_plain(p: &Path, events: &mut dyn Sink) -> Result<(), InstallError> {
         let lock = LockFile::from_rows(
             got.rows
                 .iter()
-                .filter_map(|(spec, url)| {
-                    got.pins.get(url).map(|sha| LockRow {
-                        pkg: spec.clone(),
-                        url: url.clone(),
+                .filter_map(|row| {
+                    got.pins.get(&row.url).map(|sha| LockRow {
+                        pkg: row.spec.clone(),
+                        version: row.version.clone(),
+                        url: row.url.clone(),
                         sha256: sha.clone(),
                     })
                 })
@@ -254,10 +255,11 @@ fn install_plain(p: &Path, events: &mut dyn Sink) -> Result<(), InstallError> {
     let rows: Vec<LockRow> = got
         .rows
         .iter()
-        .map(|(spec, url)| LockRow {
-            pkg: spec.clone(),
-            url: url.clone(),
-            sha256: got.pins[url].clone(),
+        .map(|row| LockRow {
+            pkg: row.spec.clone(),
+            version: row.version.clone(),
+            url: row.url.clone(),
+            sha256: got.pins[&row.url].clone(),
         })
         .collect();
     // the row diff vs the existing lock (a missing or malformed lock
@@ -267,21 +269,18 @@ fn install_plain(p: &Path, events: &mut dyn Sink) -> Result<(), InstallError> {
         .and_then(|t| rut_driver::parse_lock(&t).ok())
         .map(|l| l.deps().to_vec())
         .unwrap_or_default();
-    let old_shas: BTreeMap<&str, &str> = old
-        .iter()
-        .map(|r| (r.url.as_str(), r.sha256.as_str()))
-        .collect();
+    let old_rows: BTreeMap<&str, &LockRow> = old.iter().map(|r| (r.url.as_str(), r)).collect();
     let new_urls: BTreeSet<&str> = rows.iter().map(|r| r.url.as_str()).collect();
     let added = rows
         .iter()
-        .filter(|r| !old_shas.contains_key(r.url.as_str()))
+        .filter(|r| !old_rows.contains_key(r.url.as_str()))
         .count();
     let changed = rows
         .iter()
         .filter(|r| {
-            old_shas
-                .get(r.url.as_str())
-                .is_some_and(|sha| *sha != r.sha256)
+            old_rows.get(r.url.as_str()).is_some_and(|old| {
+                old.sha256 != r.sha256 || old.version != r.version || old.pkg != r.pkg
+            })
         })
         .count();
     let dropped = old
@@ -372,7 +371,7 @@ fn install_locked(p: &Path, events: &mut dyn Sink) -> Result<(), InstallError> {
     })?;
     let remote = store::get_remote();
     let got = progress_loop(p, &remote, true, events)?;
-    let closure_urls: BTreeSet<&str> = got.rows.iter().map(|(_, u)| u.as_str()).collect();
+    let closure_urls: BTreeSet<&str> = got.rows.iter().map(|row| row.url.as_str()).collect();
     let mut drift = got.drift;
     for row in lock.deps() {
         if !closure_urls.contains(row.url.as_str()) {

@@ -8,18 +8,17 @@
 //! - `template/rut.jsonc` — the manifest; `__NAME__` is the target's
 //!   basename, substituted twice (the header comment and the `name`
 //!   row). The dep rows are spelled out literally — unpinned url rows,
-//!   `{ "url": … }` only.
+//!   `{ "url": … }` only (the registry cutover is a rollout input).
 //! - `template/rut.lock` — the pins, written verbatim: byte-identical
 //!   to what `rut install` writes for that manifest (canonical — rows
-//!   sorted by url, columns aligned; `render_lock` is the normalizer).
+//!   sorted by url, columns aligned; `render_lock` is the normalizer),
+//!   lock format version 2.
 //! - `template/src/mod.rut` — the root module, the book's first program
 //!   byte-for-byte (docs/src/quick-start/first-program.md).
 //!
-//! LOCKSTEP: the lock's shas are the sha256 of the frozen
-//! `dist/std-<tag>/` artifacts the urls name; when the tag lane moves,
-//! the template rows move with it — `tests/new_lane.rs` holds the law
-//! by checking the SCAFFOLDED lock's pins against the committed
-//! snapshot (the lock is the carrier — no duplicate table anywhere).
+//! LOCKSTEP: the template manifest and lock are the carriers (`tests/
+//! new_lane.rs` checks their agreement and canonical render — no
+//! duplicate pin table anywhere).
 
 use std::path::Path;
 

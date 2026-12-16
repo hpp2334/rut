@@ -7,6 +7,7 @@ pub(crate) mod fmt;
 pub(crate) mod install;
 pub(crate) mod new;
 pub(crate) mod pack;
+pub(crate) mod publish;
 pub(crate) mod run;
 
 use std::path::Path;

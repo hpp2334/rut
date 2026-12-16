@@ -1,8 +1,8 @@
 //! The `rut new` lane through the binary: the scaffold's three files
 //! (manifest + lock + root module), the refusals (clobber, illegal
-//! name), the born-formatted template, the pins against the committed
-//! `dist/std-vNN` snapshot, and the offline end-to-end — the
-//! full-deps manifest mounts clean and the ink-only hello runs.
+//! name), the born-formatted template, the manifest/lock pin agreement,
+//! and the offline end-to-end — the full-deps manifest mounts clean and
+//! the ink-only hello runs.
 //!
 //! The templates are real files (`../template/`), so every byte law
 //! here reads the SAME files the binary embeds — no restatement, the
@@ -82,8 +82,8 @@ fn scaffold_creates_the_manifest_and_root_module() {
             .unwrap_or_else(|| panic!("the manifest declares `{pkg}`"));
         let url = &dep["url"];
         assert!(
-            url.ends_with(&format!("/dist/std/{pkg}.zip")),
-            "`{pkg}` rides the std tag: {url}"
+            url.starts_with("https://") && url.ends_with(".zip"),
+            "`{pkg}` names a source zip url: {url}"
         );
         assert!(
             dep.get("sha256").is_none(),
@@ -258,65 +258,6 @@ fn install_writes_the_builtin_mirror() {
     );
 }
 
-#[test]
-fn pins_match_the_frozen_std_snapshot() {
-    let (_root, dir) = scaffold("pins", "hello");
-    // the scaffolded lock is the carrier — parse ITS rows and hold
-    // each pin against the committed artifact; no table duplication
-    let lock_text = std::fs::read_to_string(dir.join("rut.lock")).unwrap();
-    let lock = rut_driver::parse_lock(&lock_text).expect("the scaffolded rut.lock parses");
-    assert_eq!(lock.deps().len(), 7, "the lock pins exactly the seven");
-    // the live tag is DERIVED from the lock's own urls (the cut
-    // advances it; nothing here spells a number)
-    let tag = lock
-        .deps()
-        .iter()
-        .filter_map(|r| {
-            r.url
-                .split_once('@')
-                .and_then(|(_, r)| r.split_once('/').map(|(t, _)| t.to_string()))
-        })
-        .next()
-        .expect("the lock's urls spell the std tag");
-    assert!(tag.starts_with("std-v"), "the tag: {tag}");
-    let frozen = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../dist")
-        .join(&tag);
-    for row in lock.deps() {
-        assert!(
-            row.url.ends_with(&format!("/dist/std/{}.zip", row.pkg)),
-            "`{}` rides the std tag: {}",
-            row.pkg,
-            row.url
-        );
-        let bytes = std::fs::read(frozen.join(format!("{}.zip", row.pkg)))
-            .unwrap_or_else(|e| panic!("the frozen dist/{tag}/{}.zip: {e}", row.pkg));
-        assert_eq!(
-            row.sha256,
-            rut_driver::EntryMeta::of(&row.pkg, &row.url, &bytes).sha256(),
-            "the `{}` pin is the sha256 of the frozen artifact",
-            row.pkg
-        );
-    }
-    // the manifest and the lock tell the same story: every manifest
-    // url has its pin row, unpinned in the manifest itself
-    let manifest = std::fs::read_to_string(dir.join("rut.jsonc")).unwrap();
-    let m = rut_driver::parse_manifest(&manifest).unwrap();
-    assert_eq!(
-        m.deps.len(),
-        lock.deps().len(),
-        "one lock row per manifest url row"
-    );
-    for (pkg, dep) in &m.deps {
-        assert!(
-            lock.deps()
-                .iter()
-                .any(|r| &r.pkg == pkg && r.url == dep["url"]),
-            "the lock pins `{pkg}`'s url"
-        );
-    }
-}
-
 /// A localhost HTTP server serving fixed payloads by path — the tail
 /// after `host:port/` (a query string is tolerated and ignored);
 /// 404 for anything the table does not name. Shaped after
@@ -365,57 +306,48 @@ impl BundleServer {
 
 #[test]
 fn scaffolded_project_runs_against_a_local_server() {
-    // the wire: the whole FROZEN snapshot — the seven the manifest
-    // names, plus the host surfaces they can pull (a source zip carries
-    // its closure; the server answers whatever the graph asks). The tag
-    // is DERIVED from the scaffold's own lock (the cut advances it).
-    // This gate PROVES the pinned std world keeps working: the
-    // envelope's zips are STRICT-CLEAN on the one grammar, current
-    // pins intact
-    let (_probe_root, probe_dir) = scaffold("e2e-tag", "hello");
-    let probe_lock = std::fs::read_to_string(probe_dir.join("rut.lock")).unwrap();
-    let tag = rut_driver::parse_lock(&probe_lock)
-        .expect("the scaffolded rut.lock parses")
-        .deps()
-        .iter()
-        .filter_map(|r| {
-            r.url
-                .split_once('@')
-                .and_then(|(_, r)| r.split_once('/').map(|(t, _)| t.to_string()))
-        })
-        .next()
-        .expect("the lock's urls spell the std tag");
-    let frozen = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../dist")
-        .join(&tag);
+    // the wire: the seven live std trees packed fresh and served by a
+    // local fixture server (the template's committed pins are rollout
+    // inputs), so this gate proves the scaffolded full-deps world
+    // installs, runs, and leaves the project's three-file shape.
     let mut payloads = BTreeMap::new();
-    for e in std::fs::read_dir(&frozen).unwrap() {
-        let e = e.unwrap();
-        let n = e.file_name().to_string_lossy().into_owned();
-        if n.ends_with(".zip") {
-            payloads.insert(
-                e.file_name().to_string_lossy().into_owned(),
-                std::fs::read(e.path()).unwrap(),
-            );
-        }
+    for pkg in STD_PKGS {
+        let tree = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../rut")
+            .join(pkg);
+        let fs = rut_native::Disk::new();
+        let depot = rut_native::MemDepot::new();
+        let bytes = rut_driver::Packer::builder(&fs, &depot)
+            .build()
+            .pack(&tree.to_string_lossy())
+            .unwrap_or_else(|e| panic!("pack rut/{pkg}: {e}"))
+            .bytes()
+            .to_vec();
+        payloads.insert(format!("{pkg}.zip"), bytes);
     }
     let server = BundleServer::serve(payloads);
 
     // the scaffold with ONLY the dep urls rewritten to the local
-    // server — manifest AND lock (the lock's rows carry the same urls;
-    // the pins are the same bytes either way)
+    // server — manifest AND lock (each manifest URL value mapped to
+    // the server's `<pkg>.zip`)
     let (root, dir) = scaffold("e2e", "hello");
+    let manifest_text = std::fs::read_to_string(dir.join("rut.jsonc")).unwrap();
+    let manifest = rut_driver::parse_manifest(&manifest_text).unwrap();
+    let mut replacements: Vec<(String, String)> = Vec::new();
+    for (pkg, desc) in &manifest.deps {
+        let url = desc.get("url").expect("template dep is a url row");
+        replacements.push((
+            url.clone(),
+            format!("http://127.0.0.1:{}/{pkg}.zip", server.port),
+        ));
+    }
     for file in ["rut.jsonc", "rut.lock"] {
         let path = dir.join(file);
-        let text = std::fs::read_to_string(&path).unwrap();
-        std::fs::write(
-            &path,
-            text.replace(
-                &format!("https://cdn.jsdelivr.net/gh/hpp2334/rut@{tag}/dist/std/"),
-                &format!("http://127.0.0.1:{}/", server.port),
-            ),
-        )
-        .unwrap();
+        let mut text = std::fs::read_to_string(&path).unwrap();
+        for (from, to) in &replacements {
+            text = text.replace(from, to);
+        }
+        std::fs::write(&path, text).unwrap();
     }
 
     // the install-first law: run never downloads — install warms the

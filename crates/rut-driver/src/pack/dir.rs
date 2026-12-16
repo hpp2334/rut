@@ -76,12 +76,7 @@ fn root_manifest_of(fs: &dyn Fs, dir: &str) -> Result<(Manifest, String), PackEr
 
 /// The walked root: the world (drained by the caller), the root's
 /// name, the pin map, the parsed manifest.
-type WalkedRoot<'a> = (
-    World<'a>,
-    String,
-    BTreeMap<String, (String, String)>,
-    Manifest,
-);
+type WalkedRoot<'a> = (World<'a>, String, crate::pack::walk::LockMap, Manifest);
 
 /// The pack lane's shared head: the manifest gates, then the closure
 /// walk over the depot — the root's name answers, name-checked.
@@ -253,7 +248,7 @@ fn collect_tree(
     mount_key: &str,
     manifest: &Manifest,
     world: &World<'_>,
-    lock: &BTreeMap<String, (String, String)>,
+    lock: &crate::pack::walk::LockMap,
     memo: &mut BTreeMap<String, StagedNode>,
 ) -> Result<StagedNode, PackError> {
     // the cycle guard's identity: the lexically normalized key (the
@@ -284,6 +279,28 @@ fn collect_tree(
                 ))
             })?;
             collect_url_node(spec, url, pkg, pin, world)?
+        } else if let Some(request) = desc.get("version") {
+            // registry rows resolve ONLY through the lock (no metadata
+            // fetch in pack): a missing satisfying row or a missing
+            // depot tree refuses loudly — a published zip never keeps
+            // registry reachability.
+            let registry = manifest.registry.as_deref().ok_or_else(|| {
+                PackError::law(format!(
+                    "pack: dep `{spec}` requests version `{request}` but the manifest has no `registry` origin"
+                ))
+            })?;
+            let row = lock.find_registry(spec, registry, request).ok_or_else(|| {
+                PackError::law(format!(
+                    "pack: dep `{spec}` requests {registry} version `{request}` — rut.lock has no pinned row satisfying it: run `rut install` first"
+                ))
+            })?;
+            if world.missed(&row.url) {
+                return Err(PackError::law(format!(
+                    "pack: dep `{spec}` ({}) is not in the dep depot: run `rut install` first",
+                    row.url
+                )));
+            }
+            collect_url_node(spec, &row.url, &row.pkg, &row.sha256, world)?
         } else if let Some(rel) = desc.get("path") {
             let dep_dir_key = join(dir_key, rel);
             let dep_manifest_key = join(&dep_dir_key, MANIFEST_NAME);
@@ -303,7 +320,7 @@ fn collect_tree(
             )?
         } else {
             return Err(PackError::law(format!(
-                "pack: dep `{spec}` has no `path` or `url`"
+                "pack: dep `{spec}` has no `path`, `url`, or `version`"
             )));
         };
         rows.insert(spec.clone(), format!("deps/{}", node.ident));

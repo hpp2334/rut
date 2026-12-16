@@ -956,7 +956,7 @@ pub(crate) fn def_use(op: &Op, argv: &[Reg]) -> (Vec<u16>, Vec<u16>) {
         // compile's shape). The pack must be fresher than this change —
         // bundles packed by an older compiler carry the unfolded mov and
         // fail the dir/bundle parity gate until repacked
-        // (scripts/pack-std.cjs).
+        // (the package release workflow / release packer).
         Op::ArrNew { dst, len, .. } => {
             d.push(*dst);
             u.push(*len);

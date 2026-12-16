@@ -407,56 +407,68 @@ acceptance):
   Cloudflare Pages (production from `main`):
   <https://playground.rut.hpp2334.com>.
 
-## Std publishing (pack → commit → publish)
+## Package publishing (release → `rut publish`)
 
-The law: std ships as SOURCE ZIPS at immutable `std-vNN` git tags —
-jsDelivr's gh lane serves committed repo files at a ref, so a tag names
-committed bytes, and publish ADVANCES, never rewrites (an existing tag is
-refused; a botched publish is fixed by the NEXT cut, never by re-tagging).
-The pin table lives ONLY in `crates/rut-cli/template/rut.lock` — the lock is
-the carrier: no script keeps a second pkg/sha/tag table (that duplication is
-exactly how the retired bin lane rotted), and `cargo nextest run -p rut-cli
---test new_lane` holds the law.
+The law: packages ship as SOURCE ZIPS published per package version to
+the package registry at immutable `<name>@v<version>` GitHub Releases. A
+publishable manifest declares `name` and `version` (strict canonical
+`x.y.z` — three non-negative integers in `0..=4294967295`, no leading
+zeros); every `rut/*/rut.jsonc` carries its package version.
 
-Delivery is THREE ACTS with one boundary — no script ever types `git commit`:
+The release workflow `.github/workflows/publish-package.yml` runs on
+`release: [published]` with `contents: read` and `id-token: write`:
 
-1. **Cut**: `node scripts/pack-std.cjs` — derives the next tag (`git tag
-   -l "std-v*"` max + 1), packs the seven source zips into `dist/std-vNN/`
-   AND the same bytes into the `dist/std/` working mirror (the path the
-   lock urls serve), and re-pins `crates/rut-cli/template/rut.jsonc`
-   (url token swap) + `template/rut.lock` (regenerated). It prints a
-   NEXT banner and STOPS before git.
-2. **Review + commit (a HUMAN act)**: read `git diff` — 14 source zips
-   (the `dist/std-vNN/` envelope + the `dist/std/` mirror) + 2 text
-   files — and commit. This is the review point.
-3. **Publish**: `node scripts/publish-std.cjs` — the gates, then
-   `git tag -a <tag>` + push, then a jsDelivr sha-verify of all seven urls,
-   then the e2e: `rut new → install → run` against a scratch `RUT_HOME`
-   (the proof never touches a real store — install fills
-   `$RUT_HOME/deps`, run/pack read it cache-only) must print
-   `hello, rut!`. Install serializes per project via a kernel-enforced
-   lock under `$RUT_HOME/locks/` (10-minute wait, holder named);
-   readers never lock; the global store stays lock-free by content
-   addressing.
+1. Resolves the package directory `rut/<name>` from `$GITHUB_REF_NAME`
+   (`<name>@v<version>`).
+2. Builds `rut` and mints a GitHub OIDC token whose audience is the
+   repository variable `REGISTRY_ORIGIN`.
+3. Runs `RUT_OIDC_TOKEN=<token> rut publish rut/<name> --registry
+   "$REGISTRY_ORIGIN" --tag "$GITHUB_REF_NAME"`.
 
-Gate modes (no act; each gate dies loudly on drift): `node
-scripts/pack-std.cjs --check` is the offline, CI-shaped gate (repacks to a
-temp dir and byte-compares against the committed envelope — no network, no
-git writes); `node scripts/publish-std.cjs --dry-run` runs the publish
-gates and PRINTS the tag + push without doing them (it still derives the
-tag from origin).
+`rut publish` reads the manifest's `name`/`version`, requires `--tag`
+(if given) to be exactly `<name>@v<version>`, and requires a canonical
+`http(s)` registry origin. The token comes only from `RUT_OIDC_TOKEN`
+(never argv or logs). It first GETs the public exact metadata
+`/api/v1/packages/<name>/versions/<version>`: a `200` exits successfully
+without packing or uploading; a `404` packs that one package with the
+existing deterministic packer and PUTs the bytes with
+`Authorization: Bearer` and `Content-Type: application/zip`. It reports
+`201` published, `200` unchanged, and renders every other server error
+loudly (`409 version_exists`, `403 no_trusted_publisher`, …). The Worker
+registry is the immutability authority. Gate: `cargo nextest run -p
+rut-cli --test publish_lane` holds the exact-tag/version checks, the
+existence short-circuit, auth header forwarding, and the one-packer
+bytes.
 
-History: the source zip is the ONLY package artifact. Std ships source
-zips — seven of them (`flow`, `futures`, `http`, `ink`, `json`, `sse`,
-`strbuild`; `calc`/`calc_host` died with the float-math law) — and no
-tool loads IR bytes: there is no compiled wire, no `.rutbundle`, no
-`.rutc`, and no symbol sidecar, so every program and every dep compiles
-from source with the running toolchain. The old compiled envelopes are
-GONE — the `dist/std-v8`…`std-v16/` dirs and the `dist/std/*.rutbundle`
-mirrors were purged. The only committed envelope is the current cut:
-`dist/std-vNN/` + the `dist/std/` zip mirror. Old tags serve their own
-immutable commits; stale source bytes re-pack, they never load back.
-The old pack script lives in git history.
+History: the old repo-wide `std-vNN` cut/publish scripts
+(`pack-std.cjs` / `publish-std.cjs`) are deleted; historical tags and
+their old assets remain history. The committed `dist/std`/`dist/std-vNN`
+mirrors and envelopes are removed (the `myhost.zip` test fixture lives
+under `crates/rut-lsp/tests/fixtures/`); the template's committed pins
+stay until the registry rollout input cuts them over. The source zip is
+the ONLY package artifact — no tool loads IR bytes: there is no
+compiled wire, no `.rutbundle`, no `.rutc`, and no symbol sidecar, so
+every program and every dep compiles from source with the running
+toolchain.
+
+Consumption law: a manifest may declare one canonical `registry` origin
+and `deps` rows with a `version` descriptor (`x.y.z`/`x.y`/`x`/`latest`;
+exactly one of `path`/`url`/`version`; `dev-deps` path-only). Lock
+format version 2 pins registry rows as `{pkg, version, url, sha256}`
+and direct url rows as `{pkg, url, sha256}`; version 1 refuses loudly
+and plain `rut install` rewrites it. Plain install resolves aliases via
+public metadata, requires the canonical exact-version URL on the
+declared origin and a version satisfying the request, verifies the
+metadata digest against the downloaded bytes, then publishes; `--locked`
+never requests metadata — it maps each registry row to a lock row
+matching package + origin + satisfying exact version, fetches the
+pinned URL only when cold, verifies the pin, refuses drift with
+`rut.lock untouched`. `run`/`pack` are offline over the depot/lock;
+packed source zips rewrite every dep to `path`, strip top-level
+`registry`, keep package release `version`, and carry no registry
+reachability. Gate: `cargo nextest run -p rut-cli --test
+install_registry_lane` (local HTTP registry fixture; tampered digest/url
+/alias refusals; locked no-metadata; run/pack offline).
 
 ## VS Code extension — `npm run release` (build → gates → pack)
 

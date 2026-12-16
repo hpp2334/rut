@@ -21,12 +21,13 @@
 //! }
 //! ```
 //!
-//! Strict keys are exactly `name`, `deps`, `dev-deps`, `style`,
-//! `builtin` — there is one package kind and one root: the body is
-//! `src/mod.rut` beside the manifest (the package's root module), its
-//! `mod` declarations mount the child tree, and a `host fn` row rides
-//! any package's module tree. The retired `type`/`entry` keys refuse
-//! loudly at the grammar (rut-driver's walk), never a silent ignore.
+//! Strict keys are exactly `name`, `version`, `registry`, `deps`,
+//! `dev-deps`, `style`, `builtin` — there is one package kind and one
+//! root: the body is `src/mod.rut` beside the manifest (the package's
+//! root module), its `mod` declarations mount the child tree, and a
+//! `host fn` row rides any package's module tree. The retired
+//! `type`/`entry` keys refuse loudly at the grammar (rut-driver's
+//! walk), never a silent ignore.
 //!
 //! A consumer mounts modules by exact name → directory:
 //!
@@ -91,9 +92,22 @@ impl Builtin {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Manifest {
     pub name: Option<String>,
+    /// `version` — the package release version: strict canonical `x.y.z`
+    /// (three non-negative decimal integers in `0..=4294967295`, no
+    /// leading zeros). Absent on local-only packages; required by
+    /// `rut publish`.
+    pub version: Option<String>,
+    /// `registry` — the one registry origin this manifest's dependency
+    /// descriptors resolve against: canonical `http(s)://host[:port]`
+    /// with no path, query, fragment, or trailing slash. Optional on
+    /// its own; required when any `deps` row carries a `version`
+    /// descriptor.
+    pub registry: Option<String>,
     /// `deps` — exact specifier → descriptor: exactly one source key,
-    /// `path` (a directory) or `url` (a remote source zip — the url's
-    /// path must end `.zip`). The old `sha256` pin key is retired from
+    /// `path` (a directory), `url` (a remote source zip — the url's
+    /// path must end `.zip`), or `version` (a registry package request
+    /// — `x.y.z`, `x.y`, `x`, or `latest`; requires top-level
+    /// `registry`). The old `sha256` pin key is retired from
     /// the grammar (pins live in `rut.lock`): the grammar refuses it.
     /// Kept for the host to resolve; the run does not read the
     /// filesystem or the network.
@@ -154,4 +168,102 @@ impl std::error::Error for ManifestError {}
 /// governs manifest `name` values and dep-table keys.
 pub fn valid_spec(spec: &str) -> bool {
     !spec.is_empty() && spec.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// A strict canonical release version: exactly `x.y.z`, three
+/// non-negative decimal integers in `0..=4294967295` with no leading
+/// zeros (the registry's version grammar).
+pub fn valid_version(version: &str) -> bool {
+    let mut parts = version.split('.');
+    let (Some(major), Some(minor), Some(patch), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return false;
+    };
+    valid_version_component(major)
+        && valid_version_component(minor)
+        && valid_version_component(patch)
+}
+
+/// A manifest dependency version request: exact `x.y.z`, partial `x.y`
+/// or `x`, or `latest`. Numeric canonical components only (no leading
+/// zeros), no ranges, prefixes, prereleases, or build metadata.
+pub fn valid_version_request(request: &str) -> bool {
+    if request == "latest" {
+        return true;
+    }
+    let parts: Vec<&str> = request.split('.').collect();
+    (1..=3).contains(&parts.len()) && parts.iter().all(|p| valid_version_component(p))
+}
+
+/// Does an exact release version satisfy a requested `x.y.z` / `x.y` /
+/// `x` / `latest` alias? Both inputs must already be canonical.
+pub fn version_satisfies(request: &str, exact: &str) -> bool {
+    if !valid_version(exact) || !valid_version_request(request) {
+        return false;
+    }
+    if request == "latest" {
+        return true;
+    }
+    let req: Vec<&str> = request.split('.').collect();
+    let have: Vec<&str> = exact.split('.').collect();
+    req.iter().zip(have.iter()).all(|(r, h)| r == h)
+}
+
+/// A canonical registry / package origin: `http(s)://host[:port]` with
+/// no path, query, fragment, userinfo, or trailing slash.
+pub fn valid_registry_origin(origin: &str) -> bool {
+    let authority = match origin
+        .strip_prefix("https://")
+        .or_else(|| origin.strip_prefix("http://"))
+    {
+        Some(authority) => authority,
+        None => return false,
+    };
+    if authority.is_empty()
+        || authority.contains(['/', '?', '#', '@'])
+        || authority
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control())
+    {
+        return false;
+    }
+    match authority.rsplit_once(':') {
+        Some((host, port)) => {
+            !host.is_empty()
+                && !port.is_empty()
+                && port.bytes().all(|b| b.is_ascii_digit())
+                && port.parse::<u16>().is_ok()
+        }
+        None => true,
+    }
+}
+
+/// The `scheme://host[:port]` origin of an http(s) URL, if any — the
+/// comparison key the locked registry constraint lane uses (a lock
+/// row's canonical URL must belong to the manifest's declared registry
+/// origin).
+pub fn url_origin(url: &str) -> Option<&str> {
+    let scheme_end = url.find("://")?;
+    let scheme = &url[..scheme_end];
+    if scheme != "http" && scheme != "https" {
+        return None;
+    }
+    let authority_start = scheme_end + 3;
+    let rest = &url[authority_start..];
+    let authority_len = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    if authority_len == 0 {
+        return None;
+    }
+    Some(&url[..authority_start + authority_len])
+}
+
+fn valid_version_component(part: &str) -> bool {
+    if part.is_empty() || part.len() > 10 {
+        return false;
+    }
+    if part.len() > 1 && part.starts_with('0') {
+        return false;
+    }
+    part.bytes().all(|b| b.is_ascii_digit()) && part.parse::<u32>().is_ok()
 }

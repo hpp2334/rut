@@ -1,0 +1,31 @@
+{
+    "$schema": "node_modules/wrangler/config-schema.json",
+    "name": "rut-pkg-registry",
+    "main": "src/index.ts",
+    "compatibility_date": "2026-01-01",
+    "assets": {
+        "directory": "./public",
+        "not_found_handling": "single-page-application",
+        "run_worker_first": ["/api/*", "/auth/*"]
+    },
+    "vars": {
+        "PUBLIC_ORIGIN": "https://registry.example",
+        "MAX_PACKAGE_BYTES": "10485760",
+        "HOURLY_LIMIT": "1000",
+        "GITHUB_CLIENT_ID": ""
+    },
+    "d1_databases": [
+        {
+            "binding": "DB",
+            "database_name": "rut-pkg-registry",
+            "database_id": "00000000-0000-0000-0000-000000000000",
+            "migrations_dir": "migrations"
+        }
+    ],
+    "r2_buckets": [
+        {
+            "binding": "PKGS",
+            "bucket_name": "rut-pkg-registry-pkgs"
+        }
+    ]
+}

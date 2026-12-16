@@ -6,5 +6,6 @@
   // beyond the callee's own work IS the crossing, so the bench row that
   // mounts this pkg (benches/workloads/crossing-nop) measures exactly
   // that. Mounted via `[deps]` like any tree pkg.
-  "name": "bench_cross"
+  "name": "bench_cross",
+  "version": "0.2.0"
 }

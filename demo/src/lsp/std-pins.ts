@@ -8,8 +8,9 @@
  * committed bytes immutably; the sha values still verify every fetch,
  * so a drifted CDN answer refuses the dep, never mounts quiet bytes).
  *
- * A std re-cut (`pack-std` → review → `publish-std`) moves this table
- * with it: `PIN_TAG` and the shas here must stay the lock's.
+ * A package release publishes its version through the GitHub Release
+ * workflow (`rut publish`, `.github/workflows/publish-package.yml`);
+ * this committed `std-v26` pin table stays the playground snapshot.
  */
 
 /** the std cut whose source zips the fetches pin (published by the human act) */

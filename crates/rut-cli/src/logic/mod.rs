@@ -11,6 +11,7 @@ pub mod fmt;
 pub mod install;
 pub mod new;
 pub mod pack;
+pub mod publish;
 pub mod run;
 
 /// Why an operation stopped. The face maps Usage → 2, Runtime → 1.

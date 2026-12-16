@@ -42,18 +42,15 @@ every one against its `.expected` sidecar. The parser conformance suite
 
 ## Std from a CDN — what a url row delivers
 
-The std tree ships as committed per-package source zips
-(`dist/std/<pkg>.zip`, cut + freshness-gated by
-`scripts/pack-std.cjs`), served by jsDelivr at an immutable
-`@std-vNN` tag and pinned by sha256 — the pin is law at the mount door
-on every load, offline or not (the committed artifact IS the cache; a
-project manifest is the only url carrier, and the embedder seeds the
-fetcher from it — [embedding](../docs/src/reference/embedding.md)).
-Only the CURRENT cut is committed: the `dist/std/` working mirror plus
-the `dist/std-vNN/` envelope of the latest tag. Old tags serve their
-own immutable commits; every zip is source, so stale bytes simply
-recompile with the running toolchain instead of loading a stale IR
-artifact.
+The std tree ships as per-package source zips; package releases publish
+per exact version through the GitHub Release workflow
+(`.github/workflows/publish-package.yml`) and `rut publish`, and
+consumers pin them in `rut.lock` through registry version descriptors or
+direct url rows ([the package registry](../docs/src/reference/registry.md)).
+The historical committed `dist/std` mirror is gone; old tags serve
+their own immutable commits. Every zip is source, so stale bytes simply
+recompile with the running toolchain instead of
+loading a stale IR artifact.
 The CDN delivers the std packages as source trees — the
 host-row carriers (`ink`, `strbuild`, `futures`), the concrete-class
 lib (`http` — 06 rides it), and the generic owners (`flow`, `json`):

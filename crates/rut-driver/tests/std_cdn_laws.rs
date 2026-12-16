@@ -1,9 +1,9 @@
-//! The std-CDN laws — the url-dep mount lane end to end. Every world
-//! here packs the LIVE tree fresh and serves the bytes through the
-//! test-local depot table, because these laws are about MOUNT/COMPILE
-//! behavior, not frozen bytes. The CDN lane itself is the `std-vNN`
-//! SOURCE zips (freshness lives in rut-cli's `new_lane` pin gate +
-//! `pack-std --check`); older tags stay at their immutable commits.
+//! The std source-zip mount laws — the url-dep mount lane end to end.
+//! Every world here packs the LIVE tree fresh and serves the bytes
+//! through the test-local depot table, because these laws are about
+//! MOUNT/COMPILE behavior, not frozen bytes. Published packages are
+//! per-package versioned source zips (the registry lane); url rows
+//! keep working for direct artifact URLs.
 //!
 //! 1. **Freshness** — every toolchain tree still PACKS clean (the std
 //!    cut's raw material; the zip pins gate the cut).
@@ -40,44 +40,15 @@ const PKGS: &[(&str, &str)] = &[
     ("bench-cross", "bench_cross"),
 ];
 
-/// The live std tag, derived from the lock template (the carrier the
-/// CLI scaffold pins — the cut advances it; no tag number here).
-const LOCK_TEMPLATE: &str = include_str!("../../rut-cli/template/rut.lock");
-
-/// The `std-vNN` the lock template pins: the numeric max of its
-/// `@std-v` url tokens (the same derivation `rut new`'s version prose
-/// spells).
-fn lock_tag() -> String {
-    const TOKEN: &str = "@std-v";
-    let mut rest = LOCK_TEMPLATE;
-    let mut max = 0u64;
-    while let Some(at) = rest.find(TOKEN) {
-        let tail = &rest[at + TOKEN.len()..];
-        let end = tail
-            .find(|c: char| !c.is_ascii_digit())
-            .unwrap_or(tail.len());
-        if let Ok(n) = tail[..end].parse::<u64>() {
-            max = max.max(n);
-        }
-        rest = tail;
-    }
-    assert!(max > 0, "the lock template pins no std tag");
-    format!("std-v{max}")
-}
-
 /// One artifact's bytes + its url, keyed by the DEPS KEY a consumer
 /// row spells (the manifest name). The bytes are the LIVE tree's fresh
-/// pack — the committed envelope lane is gone — and the url is a
-/// stand-in string: the fetcher here IS the test's in-memory table,
-/// so any url a publisher might name works (the one transport is a
-/// source zip ending `.zip`). The tag is the lock template's own.
+/// pack and the url is a fixture string: the fetcher here IS the
+/// test's in-memory table, so any url a publisher might name works
+/// (the one transport is a source zip ending `.zip`).
 fn artifact(key: &str) -> (String, Vec<u8>) {
     let tree = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut")).join(key);
     let bytes = pack_zip(&tree, &empty()).unwrap_or_else(|e| panic!("pack rut/{key}: {e}"));
-    let url = format!(
-        "https://cdn.jsdelivr.net/gh/hpp2334/rut@{}/dist/std/{key}.zip",
-        lock_tag()
-    );
+    let url = format!("https://fixtures.test/std/{key}.zip");
     (url, bytes)
 }
 
@@ -154,8 +125,8 @@ const BOX_APP: &str = "use gen::{ Box };\n\noffer fn main() -> i32 {\n    let it
 fn every_toolchain_tree_packs_clean() {
     // the std cut's raw material: every tree in the set packs clean
     // under the current toolchain (the zip freshness law itself is the
-    // pin gate — rut-cli's `new_lane` — and `pack-std --check`'s
-    // byte-compare)
+    // pin gate — rut-cli's `new_lane` — and the release workflow's
+    // `rut publish` packs this same tree)
     for (dir, _) in PKGS {
         let tree = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut")).join(dir);
         pack_zip(&tree, &empty()).unwrap_or_else(|e| panic!("pack rut/{dir}: {e}"));
