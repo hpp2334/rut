@@ -226,8 +226,8 @@ impl HostParam for &str {
     const TY: TypeId = TY_STR;
     type Repr<'a> = &'a str;
     // FAST LANE unchanged by phase 1: this read never had `expect_kind`
-    // — the `as_str` cell-kind match IS the read (the dynamic fact, plan
-    // §0.3), and a wrong-shaped cell degrades to the empty view, never UB.
+    // — the declared `TY_STR` is the gate fact, and `as_str` answers for
+    // a str cell (the door panics on a violated shape, never UB).
     #[inline] // hot lane
     unsafe fn read<'a>(_vm: &Vm, slot: Slot) -> Result<Self::Repr<'a>, Trap> {
         let s = cell_of(slot).as_str();
@@ -261,8 +261,9 @@ impl HostParam for String {
     const TY: TypeId = TY_STR;
     type Repr<'a> = String;
     // FAST LANE: the copy IS the read (plan §0.3 keeps the copy); the
-    // `expect_kind` string-compare in front of it is gone — the join +
-    // checker guarantee the cell, and `as_str` is kind-matched anyway.
+    // declared `TY_STR` is the gate fact, and `as_str` answers for a
+    // str cell — the read_checked lane's string-compare stays for the
+    // checked callers.
     #[inline] // hot lane
     unsafe fn read<'a>(_vm: &Vm, slot: Slot) -> Result<Self::Repr<'a>, Trap> {
         Ok(cell_of(slot).as_str().to_string())

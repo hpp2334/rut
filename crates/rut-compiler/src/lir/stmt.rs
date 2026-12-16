@@ -1216,36 +1216,22 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return Err(());
         }
         // a map sequence yields the entry pair `(K, V)`: ONE
-        // `TableEntries` snapshot into a fresh `[(K, V)]` register, then
+        // `MapEntries` snapshot into a fresh `[(K, V)]` register, then
         // the ordinary array loop below (puts/removes in the body never
         // touch the snapshot; birth order is the table's).
         if let TyKind::Map { key, val } = *self.ctx.types.kind(it) {
             let elem = self.ctx.mk_tuple(vec![key, val]);
             self.check_for_of_destructure(destructure.as_deref(), elem, sp)?;
             let entries_ty = self.ctx.mk_array(elem);
-            let tuple_k = self.konst(ConstVal::TypeId(elem));
-            let ty_reg = self.new_reg(TY_U32);
+            let entries = self.new_reg(entries_ty);
             self.emit(
-                Op::Const {
-                    dst: ty_reg,
-                    k: tuple_k as u32,
+                Op::MapEntries {
+                    dst: entries,
+                    map: iter_reg,
+                    ty: elem,
                 },
                 sp.lo,
             );
-            let entries = self.new_reg(entries_ty);
-            {
-                let (argv_off, argc) = self.pool_args(&[ty_reg]);
-                self.emit(
-                    Op::CallNat {
-                        nat: Nat::TableEntries,
-                        recv: iter_reg,
-                        argv_off,
-                        argc,
-                        dst: entries,
-                    },
-                    sp.lo,
-                );
-            }
             it = entries_ty;
             iter_reg = entries;
         }

@@ -875,6 +875,8 @@ fn dst_slot(op: &mut Op) -> Option<&mut u16> {
         | Op::GetF { dst, .. }
         | Op::Own { dst, .. }
         | Op::MakeOpt { dst, .. }
+        | Op::MapNew { dst, .. }
+        | Op::MapEntries { dst, .. }
         | Op::ArrNew { dst, .. }
         | Op::ArrLit { dst, .. }
         | Op::ArrGet { dst, .. }
@@ -935,6 +937,15 @@ pub(crate) fn def_use(op: &Op, argv: &[Reg]) -> (Vec<u16>, Vec<u16>) {
         Op::DecodeUtf8 { dst, src, .. } => {
             d.push(*dst);
             u.push(*src);
+        }
+        // the map ops def their answer and read the capacity / the map
+        Op::MapNew { dst, cap, .. } => {
+            d.push(*dst);
+            u.push(*cap);
+        }
+        Op::MapEntries { dst, map, .. } => {
+            d.push(*dst);
+            u.push(*map);
         }
         Op::Const { dst, .. }
         | Op::ConstRaw { dst, .. }
@@ -1150,6 +1161,8 @@ fn replace_reads(op: &mut Op, pools: &mut Pools, from: u16, to: u16) {
         }
         Op::Own { src, .. } => f(src),
         Op::ArrNew { len, .. } => f(len),
+        Op::MapNew { cap, .. } => f(cap),
+        Op::MapEntries { map, .. } => f(map),
 
         Op::ArrGet { arr, idx, .. } => {
             f(arr);

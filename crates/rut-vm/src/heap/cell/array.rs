@@ -172,11 +172,10 @@ impl ArrData {
     /// The nil tag of element `i` of the primitive-optional store.
     #[inline]
     fn opt_tag(&self, i: usize) -> bool {
-        debug_assert!(matches!(self.kind, ArrKind::Opt(_)));
-        let w = match self.kind {
-            ArrKind::Opt(p) => p.width(),
-            _ => 0,
+        let ArrKind::Opt(p) = self.kind else {
+            unreachable!("opt_tag on a non-opt store (mint law)");
         };
+        let w = p.width();
         unsafe { *self.block.add(i * self.width() + w) != 0 }
     }
 
@@ -205,7 +204,7 @@ impl ArrData {
                     if s.r.is_null() {
                         std::ptr::write_bytes(e, 0, w + 1);
                     } else {
-                        let raw = cell_of(s).record_get(0).unwrap_or(Slot::int(0));
+                        let raw = cell_of(s).record_get(0);
                         let q = e as *mut Slot;
                         match pt {
                             PrimTy::U8 => *(e) = raw.i as u8,
@@ -335,6 +334,11 @@ impl ArrData {
     }
 
     /// The array's prim-optional element kind, if it has one.
+    ///
+    /// The audit keeps the `Option`: the backing's store flavor is a
+    /// run-time fact of the mint (the gate row types only the register),
+    /// and `own`'s array copy (`heap/own.rs`) classifies it to pick the
+    /// memcpy lane — a question, not a shape door.
     pub fn opt_kind(&self) -> Option<PrimTy> {
         match self.kind {
             ArrKind::Opt(p) => Some(p),
@@ -379,6 +383,11 @@ impl CellVal {
     /// path (no per-crossing copy; `bytes` is immutable in the language,
     /// so the block cannot move under the borrow). A window reads through
     /// to its backing array. `None` for any other shape.
+    ///
+    /// The audit keeps the `Option`: the reflect lane's key probe
+    /// (`host/reflect/dispatch.rs::key_ref_of`) classifies the key cell
+    /// at run time and answers its own nil-miss trap — the engine's own
+    /// probe (`engine/native/map.rs::key_ref`) is static and extracts.
     pub fn bytes_ref(&self) -> Option<&[u8]> {
         match &self.data {
             CellData::Array { items, .. } => {
@@ -407,9 +416,11 @@ impl CellVal {
         }
     }
     /// The raw octets of a `bytes` cell — `bytes` is a `u8` array at the
-    /// engine level; empty for any other shape.
+    /// engine level. Panics on any other shape: every caller holds the
+    /// `Bytes` fact (the gate's `Bytes` row, a declared crossing type,
+    /// or `Own`'s `bytes` arm).
     pub fn bytes_copy(&self) -> Vec<u8> {
-        self.seq_bytes_copy().unwrap_or_default()
+        self.seq_bytes_copy()
     }
     /// Content equality of two sequences (`bytes` compares by
     /// content — it is a `u8` array). Element-wise, shallow. Windows
@@ -426,7 +437,7 @@ impl CellVal {
             (CellData::Array { items: a, .. }, CellData::Array { items: b, .. }) => {
                 (a.borrow(), b.borrow())
             }
-            _ => return false,
+            _ => unreachable!("ArrayCmp over non-sequence cells (verifier)"),
         };
         if a.len() != b.len() || a.kind != b.kind {
             return false;
@@ -452,69 +463,77 @@ impl CellVal {
     /// through the bounds-checked accessors — packed stores widen to
     /// slots, the same shallow compare the owned path's slot arm runs.
     fn window_eq(&self, other: &CellVal) -> bool {
-        let (a, b) = match (Self::seq_parts(self), Self::seq_parts(other)) {
-            (Some(a), Some(b)) => (a, b),
-            _ => return false,
-        };
+        let (a, b) = (Self::seq_parts(self), Self::seq_parts(other));
         a.2 == b.2
             && (0..a.2 as usize).all(|i| {
                 let x = a.0.borrow().get(a.1 as usize + i);
                 let y = b.0.borrow().get(b.1 as usize + i);
                 match (x, y) {
                     (Some(x), Some(y)) => Slot::same_ref(x, y),
-                    _ => false,
+                    // both sides are live windows over equal lengths —
+                    // the read never leaves the backing (the mint's
+                    // bounds law)
+                    _ => unreachable!("window_eq read past a live window"),
                 }
             })
     }
     /// A sequence side flattened for a read: the backing items, the
     /// element offset, and the length. A window's parent is always the
-    /// root backing array (the minting law flattens view-of-view).
-    fn seq_parts(cell: &CellVal) -> Option<(&std::cell::RefCell<ArrData>, u32, u32)> {
+    /// root backing array (the minting law flattens view-of-view), and
+    /// both sides of `array_eq` are sequence cells (its own arm is the
+    /// verifier's unreachable).
+    fn seq_parts(cell: &CellVal) -> (&std::cell::RefCell<ArrData>, u32, u32) {
         match &cell.data {
-            CellData::Array { items, .. } => Some((items, 0, items.borrow().len() as u32)),
+            CellData::Array { items, .. } => (items, 0, items.borrow().len() as u32),
             CellData::ArrView { parent, off, len } => match &cell_of(*parent).data {
-                CellData::Array { items, .. } => Some((items, *off, *len)),
-                _ => None,
+                CellData::Array { items, .. } => (items, *off, *len),
+                _ => unreachable!("a view's parent is the backing array (mint law)"),
             },
-            _ => None,
+            _ => unreachable!("array_eq over non-sequence cells (verifier)"),
         }
     }
-    pub fn seq_items_copy(&self) -> Option<Vec<Slot>> {
+    /// A sequence cell's elements, copied. Panics on any other shape:
+    /// every caller holds the sequence fact (the gate's array row, the
+    /// cohort's own type, or the test's fixture).
+    pub fn seq_items_copy(&self) -> Vec<Slot> {
         match &self.data {
-            CellData::Array { items, .. } => Some(items.borrow().to_slots()),
-            _ => None,
+            CellData::Array { items, .. } => items.borrow().to_slots(),
+            _ => unreachable!("seq_items_copy on a non-array cell (verifier)"),
         }
     }
-    pub fn elem_ty(&self) -> Option<TypeId> {
+    /// The element type the array cell was minted under. Panics on any
+    /// other shape (see `seq_items_copy`).
+    pub fn elem_ty(&self) -> TypeId {
         match &self.data {
-            CellData::Array { elem, .. } => Some(*elem),
-            _ => None,
+            CellData::Array { elem, .. } => *elem,
+            _ => unreachable!("elem_ty on a non-array cell (verifier)"),
         }
     }
     /// Copy a `Vec<u8>`/`Array<u8>` cell's packed payload to a flat byte
     /// vector (the `bytes` conversion path); avoids widening through `Slot`.
     /// A window copies its own octets out of the parent's block (offset
     /// ..offset+len) — the read-through the clone/concat/host lane rides.
-    pub fn seq_bytes_copy(&self) -> Option<Vec<u8>> {
+    /// Panics on any other shape (see `bytes_copy`).
+    pub fn seq_bytes_copy(&self) -> Vec<u8> {
         match &self.data {
             CellData::Array { items, .. } => {
                 let b = items.borrow();
-                Some(match b.kind {
+                match b.kind {
                     ArrKind::U8 => unsafe {
                         std::slice::from_raw_parts(b.block, b.len as usize).to_vec()
                     },
                     _ => (0..b.len())
                         .map(|i| b.get(i).map(|s| unsafe { s.i } as u8).unwrap_or(0))
                         .collect(),
-                })
+                }
             }
             CellData::ArrView { parent, off, len } => {
                 let p = cell_of(*parent);
                 let CellData::Array { items, .. } = &p.data else {
-                    return None;
+                    unreachable!("a view's parent is the backing array (mint law)");
                 };
                 let b = items.borrow();
-                Some(match b.kind {
+                match b.kind {
                     // the window bounds were validated against the
                     // parent's live length at slice time, so off+len
                     // never runs past the block (blocks never move)
@@ -529,16 +548,17 @@ impl CellVal {
                                 .unwrap_or(0)
                         })
                         .collect(),
-                })
+                }
             }
-            _ => None,
+            _ => unreachable!("bytes copy on a non-array cell (verifier)"),
         }
     }
     /// The raw octets of a `bytes` cell WITHOUT copying — the block
-    /// store's own slice (the borrowed key probe, nmap-borrow-probe);
-    /// empty for any other shape. Same lifetime contract as
-    /// `as_str`/`as_bytes`: blocks never move, and a crossing's arg
-    /// register retains the cell for the call's scope.
+    /// store's own slice (the borrowed key probe, nmap-borrow-probe).
+    /// Same lifetime contract as `as_str`/`as_bytes`: blocks never move,
+    /// and a crossing's arg register retains the cell for the call's
+    /// scope. Answers for a `str` cell or a `u8` array (owned or
+    /// windowed — the crossing's `&[u8]` view) and panics otherwise.
     pub fn bytes_view(&self) -> &[u8] {
         match &self.data {
             CellData::Str(v) => v.bytes(),
@@ -560,10 +580,10 @@ impl CellVal {
                             std::slice::from_raw_parts(d.block.add(*off as usize), *len as usize)
                         }
                     }
-                    _ => &[],
+                    _ => unreachable!("bytes_view over a non-u8 backing (verifier)"),
                 }
             }
-            _ => &[],
+            _ => unreachable!("bytes_view on a non-str/bytes cell (verifier)"),
         }
     }
 }

@@ -11,7 +11,11 @@
 //! A scope is a stable module identifier, not a link-time detail: the
 //! compiler emits `(scope, local)` references and the linked program
 //! mounts each unit's block under its scope — a module's ids ARE the
-//! linked program's ids, with no rebase anywhere.
+//! linked program's ids, with no rebase anywhere, save ONE: an
+//! instantiation compiled in several units is several rows, link's
+//! claim keeps the first unit's, and every reference to another
+//! unit's copy of it lands on the claim (`rut_compiler::link` — the
+//! claim-is-total law).
 //!
 //! [`MAX_SCOPE`] is the RESERVED sentinel scope (never mounted; the
 //! compiler guards allocation at this budget), which is what keeps the

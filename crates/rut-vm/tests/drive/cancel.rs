@@ -33,9 +33,7 @@ fn cancel_retires_the_frame_and_idle_arrives_when_the_lots_empty() {
     );
     assert_eq!(m.vm.pending_tasks(), 0, "every lot empty");
     assert_eq!(m.aborts(), 1, "the abort closure fired exactly once");
-    let st =
-        m.vm.record_field(m.frame, af::STATE_FIELD as usize)
-            .expect("the state lane");
+    let st = m.vm.record_field(m.frame, af::STATE_FIELD as usize);
     assert!(unsafe { st.r.is_null() }, "the cancelled frame retired");
     assert!(!m.vm.cancel(m.frame), "a retired frame does not re-cancel");
 }

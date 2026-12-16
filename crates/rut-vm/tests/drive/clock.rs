@@ -78,9 +78,7 @@ fn run_until_idle_jumps_the_clock_while_host_work_parks() {
         0,
         "the host future and the timer both retired"
     );
-    let st =
-        m.vm.record_field(sleep_frame, af::STATE_FIELD as usize)
-            .expect("the sleep frame's state lane");
+    let st = m.vm.record_field(sleep_frame, af::STATE_FIELD as usize);
     assert!(
         unsafe { st.r.is_null() },
         "the sleep frame retired on the re-drive after the expiry"
@@ -120,15 +118,11 @@ fn run_until_idle_wakes_before_the_deadline_and_the_timer_still_fires() {
         "the timer lane still ran — the clock jumped the rest of the way"
     );
     assert_eq!(m.vm.pending_tasks(), 0, "both lots emptied");
-    let st =
-        m.vm.record_field(sleep_frame, af::STATE_FIELD as usize)
-            .expect("the sleep frame's state lane");
+    let st = m.vm.record_field(sleep_frame, af::STATE_FIELD as usize);
     assert!(
         unsafe { st.r.is_null() },
         "the sleep frame fired after the early host wake"
     );
-    let answer =
-        m.vm.record_field(m.frame, af::ANSWER_FIELD as usize)
-            .expect("the answer lane");
+    let answer = m.vm.record_field(m.frame, af::ANSWER_FIELD as usize);
     assert_eq!(unsafe { answer.i }, 42, "the probe's answer landed");
 }

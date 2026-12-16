@@ -104,9 +104,9 @@ pub(super) fn reflect_value_field_row(
     if f.vis != FieldVis::Pub {
         return Ok(None);
     }
-    let payload = vm
-        .record_field(slot, i as usize)
-        .ok_or_else(|| Trap::new(TrapKind::Invalid, "reflect: the record is short a slot"))?;
+    // the row validated the record shape and the index above — the
+    // door is total over them
+    let payload = vm.record_field(slot, i as usize);
     Ok(Some(seal_view(vm, payload, f.ty)?))
 }
 
@@ -163,9 +163,8 @@ pub(super) fn reflect_value_unwrap_row(
             if unsafe { slot.r }.is_null() {
                 return Ok(None);
             }
-            let payload = vm.record_field(slot, 0).ok_or_else(|| {
-                Trap::new(TrapKind::Invalid, "reflect: the opt box has no payload")
-            })?;
+            // the row validated the opt box above — the door is total
+            let payload = vm.record_field(slot, 0);
             Ok(Some(seal_view(vm, payload, elem)?))
         }
         rut_ir::types::TyKind::Opaque => {
@@ -250,10 +249,7 @@ pub(super) fn reflect_value_at_row(
         }
         return Ok(Some(vm.seal_opaque(minted, elem)?));
     }
-    let item = match crate::engine::util::seq_get(cell, i as i64) {
-        Ok(s) => s,
-        Err(_) => return Ok(None),
-    };
+    let item = crate::engine::util::seq_get(cell, i as i64)?;
     Ok(Some(seal_view(vm, item, elem)?))
 }
 

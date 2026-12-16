@@ -460,6 +460,17 @@ impl<'a> GraphCompiler<'a> {
             };
 
             out.insert((s, l), row.clone());
+            // a carried instantiation's structural identity names its
+            // base template row and its arguments: the owner's
+            // structural re-spell reads them off the mounted block, so
+            // the closure must carry them — a base left uncarried lands
+            // on the mount's pad shell and the owner's ledger key
+            // diverges from the requester's (the mirror's claim never
+            // lands, and the bodyless stub ships)
+            if let Some(inst) = &row.inst {
+                stack.push(inst.base);
+                stack.extend(inst.args.iter().copied());
+            }
             match &row.kind {
                 rut_ir::types::TyKind::Array { elem } | rut_ir::types::TyKind::Opt { elem } => {
                     stack.push(*elem)

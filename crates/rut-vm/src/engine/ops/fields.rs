@@ -52,7 +52,7 @@ impl Vm {
             let entry = crate::heap::store::store_entry(raw).unwrap();
             let v = match (&entry.e, field) {
                 (crate::heap::store::OpaqueEntry::Rut(r), 0) => r.slot,
-                _ => return Err(Trap::new(TrapKind::Invalid, "field on non-record")),
+                _ => unreachable!("field access on a pointer must be the payload slot (verifier)"),
             };
             let old = self.swap_reg(dst, v);
             if repr.is_ref() {
@@ -62,13 +62,13 @@ impl Vm {
             return Ok(());
         }
         let cell = cell_of(raw);
-        let v = match &cell.data {
-            CellData::Record { fields } => fields
-                .borrow()
-                .get(field as usize)
-                .ok_or_else(|| Trap::new(TrapKind::Invalid, "field index out of range"))?,
-            _ => return Err(Trap::new(TrapKind::Invalid, "field on non-record")),
+        let CellData::Record { fields } = &cell.data else {
+            unreachable!("GetF: obj is a record (verifier)")
         };
+        let v = fields
+            .borrow()
+            .get(field as usize)
+            .ok_or_else(|| Trap::new(TrapKind::Invalid, "field index out of range"))?;
         let old = self.swap_reg(dst, v);
         if repr.is_ref() {
             self.heap.retain(v);
@@ -87,21 +87,15 @@ impl Vm {
         repr: Repr,
     ) -> Result<(), Trap> {
         let raw = self.nil_checked(self.reg(obj))?;
-        // a store slot is never a record (defensive, the same trap the
-        // old box cells hit) — check the tag BEFORE any cell deref
-        if crate::heap::store::is_entry(raw) {
-            return Err(Trap::new(TrapKind::Invalid, "field-set on non-record"));
-        }
         let cell = cell_of(raw);
         let v = self.reg(val);
-        let old = if let CellData::Record { fields } = &cell.data {
-            fields
-                .borrow_mut()
-                .set(field as usize, v)
-                .ok_or_else(|| Trap::new(TrapKind::Invalid, "field index out of range"))?
-        } else {
-            return Err(Trap::new(TrapKind::Invalid, "field-set on non-record"));
+        let CellData::Record { fields } = &cell.data else {
+            unreachable!("SetF: obj is a record (verifier)")
         };
+        let old = fields
+            .borrow_mut()
+            .set(field as usize, v)
+            .ok_or_else(|| Trap::new(TrapKind::Invalid, "field index out of range"))?;
         if repr.is_ref() {
             self.heap.retain(v);
             self.heap.release(old);
@@ -220,27 +214,15 @@ impl Vm {
         src: Reg,
         ty: TypeId,
     ) -> Result<(), Trap> {
-        // the bytes read-through: an owned u8 array or a window over one
-        // (the view read-through law — the same shape `is_bytes_cell`
-        // checks beside the bytes natives)
-        use crate::heap::ArrKind;
+        // the bytes read-through: the register's static type is the
+        // `bytes` spelling — an owned u8 array or a window over one
+        // (the verifier typed the register; the read goes through both)
         let cell = cell_of(self.reg(src));
-        let bytes_ok = match &cell.data {
-            CellData::Array { items, .. } => items.borrow().kind == ArrKind::U8,
-            CellData::ArrView { parent, .. } => match &cell_of(*parent).data {
-                CellData::Array { items, .. } => items.borrow().kind == ArrKind::U8,
-                _ => false,
-            },
-            _ => false,
-        };
-        if !bytes_ok {
-            return Err(Trap::new(TrapKind::Invalid, "decode on non-bytes"));
-        }
         let bytes = cell.bytes_copy();
         // the two legs' `?str` ids — the tuple's own field types
         let (leg0, leg1) = match self.prog.types.kind(ty) {
             TyKind::Struct { fields } if fields.len() == 2 => (fields[0].ty, fields[1].ty),
-            _ => return Err(Trap::new(TrapKind::Invalid, "decode on a non-pair type")),
+            _ => unreachable!("decode on a non-pair type (verifier)"),
         };
         let (str_leg, err_leg) = match String::from_utf8(bytes) {
             Ok(s) => {

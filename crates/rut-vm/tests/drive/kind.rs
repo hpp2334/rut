@@ -152,9 +152,7 @@ fn a_struct_row_named_hframe_decoy_is_never_host_polled() {
         "the parked decoy is not host work — nothing pending"
     );
     assert_eq!(vm.pending_tasks(), 0, "the decoy is not host work");
-    let st = vm
-        .record_field(frame, af::STATE_FIELD as usize)
-        .expect("the state lane");
+    let st = vm.record_field(frame, af::STATE_FIELD as usize);
     assert!(
         !unsafe { st.r.is_null() },
         "the decoy parked (its drive step ran), but outside the poll set"

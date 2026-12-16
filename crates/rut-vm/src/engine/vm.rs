@@ -62,12 +62,14 @@ impl Vm {
         self.effective_ty(s)
     }
 
-    /// A sequence cell's elements, copied. `None` on a non-sequence or
-    /// a store/nil slot.
-    pub fn seq_items_copy(&self, s: Slot) -> Option<Vec<Slot>> {
-        if unsafe { s.r.is_null() } || crate::heap::store::store_entry(s).is_some() {
-            return None;
-        }
+    /// A sequence cell's elements, copied. Panics on a nil slot, a store
+    /// box, or a non-sequence cell — the door answers for a sequence
+    /// cell; the callers hold the cohort's own type.
+    pub fn seq_items_copy(&self, s: Slot) -> Vec<Slot> {
+        assert!(
+            !unsafe { s.r.is_null() } && crate::heap::store::store_entry(s).is_none(),
+            "seq_items_copy on a nil slot or a store box"
+        );
         cell_of(s).seq_items_copy()
     }
 
@@ -89,12 +91,10 @@ impl Vm {
         self.heap.charge_public(bytes)
     }
 
+    /// A register's declared static type. The index is a register operand
+    /// — the load gate range-checks every operand against the signature.
     pub(in crate::engine) fn regs_ty(&self, r: Reg) -> TypeId {
-        self.prog.funcs[self.top_rut().func as usize]
-            .regs
-            .get(r as usize)
-            .copied()
-            .unwrap_or(TY_ABSENT)
+        self.prog.funcs[self.top_rut().func as usize].regs[r as usize]
     }
 
     /// A scalar-repr vtable receiver's static type, if it is one.
@@ -107,12 +107,10 @@ impl Vm {
         (rty != TY_ABSENT && !self.is_ref(rty)).then_some(rty)
     }
 
+    /// A parameter's declared static type — `i` is a callee register
+    /// index the call lane derives from the callee's own arity.
     pub(crate) fn param_ty(&self, func: u32, i: usize) -> TypeId {
-        self.prog.funcs[func as usize]
-            .params
-            .get(i)
-            .copied()
-            .unwrap_or(TY_ABSENT)
+        self.prog.funcs[func as usize].params[i]
     }
 
     pub(crate) fn is_ref(&self, ty: TypeId) -> bool {

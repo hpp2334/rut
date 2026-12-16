@@ -28,7 +28,7 @@ impl Vm {
                     }
                     return Ok(());
                 }
-                let s = self.render(v, args[0])?;
+                let s = self.render(v, args[0]);
                 let c = self.heap.alloc_str(s)?;
                 self.store_result(dst, c)?;
             }
@@ -109,24 +109,10 @@ impl Vm {
                 // `from` offset argument retired with the fused scan
                 // native (the ambient-vocabulary flip); offset cases
                 // spell `slice(pos, len)` and test the window's start.
-                let s = self.reg(recv.unwrap());
-                let scell = cell_of(s);
-                if !matches!(&scell.data, CellData::Str(_) | CellData::StrView { .. }) {
-                    return Err(Trap::new(TrapKind::Invalid, "starts_with on non-string"));
-                }
-                if args.is_empty() {
-                    return Err(Trap::new(
-                        TrapKind::Invalid,
-                        "starts_with: head must be a string",
-                    ));
-                }
+                // Both registers are the `str` spelling (the gate row) —
+                // owned or windowed, the read goes through both.
+                let scell = cell_of(self.reg(recv.unwrap()));
                 let hcell = cell_of(self.reg(args[0]));
-                if !matches!(&hcell.data, CellData::Str(_) | CellData::StrView { .. }) {
-                    return Err(Trap::new(
-                        TrapKind::Invalid,
-                        "starts_with: head must be a string",
-                    ));
-                }
                 let head = hcell.as_str();
                 let text = scell.as_str();
                 let ok = if scell.str_ascii() && hcell.str_ascii() {
@@ -148,9 +134,6 @@ impl Vm {
                 let from = unsafe { self.reg(args[0]).i };
                 let to = unsafe { self.reg(args[1]).i };
                 let cell = cell_of(s);
-                if !matches!(&cell.data, CellData::Str(_) | CellData::StrView { .. }) {
-                    return Err(Trap::new(TrapKind::Invalid, "slice on non-string"));
-                }
                 let clen = cell.char_len() as i64;
                 if from < 0 || to < from || to > clen {
                     return Err(Trap::new(
@@ -169,7 +152,7 @@ impl Vm {
                             parent = *p;
                         }
                         CellData::Str(v) => break v.ascii,
-                        _ => return Err(Trap::new(TrapKind::Invalid, "slice on non-string")),
+                        _ => unreachable!("StrSlice on a non-string receiver (verifier)"),
                     }
                 };
                 // codepoint bounds -> byte offsets within the window
@@ -198,28 +181,24 @@ impl Vm {
             }
             Nat::StrJoin => {
                 // join every element of an `Array<str>`: one sizing pass,
-                // then one copy into a single allocation.
+                // then one copy into a single allocation. The argument is
+                // the array (the gate row) — one extraction carries both
+                // passes.
                 let arr = self.reg(args[0]);
-                let total = match &cell_of(arr).data {
-                    crate::heap::CellData::Array { items, .. } => {
-                        let items = items.borrow();
-                        let mut n = 0usize;
-                        for i in 0..items.len() {
-                            if let Some(s) = items.get(i) {
-                                n += cell_of(s).as_str().len();
-                            }
-                        }
-                        n
-                    }
-                    _ => return Err(Trap::new(TrapKind::Invalid, "str::join on non-array")),
+                let CellData::Array { items, .. } = &cell_of(arr).data else {
+                    unreachable!("StrJoin on a non-array-of-str receiver (verifier)")
                 };
+                let items = items.borrow();
+                let mut total = 0usize;
+                for i in 0..items.len() {
+                    if let Some(s) = items.get(i) {
+                        total += cell_of(s).as_str().len();
+                    }
+                }
                 let mut out = Vec::with_capacity(total);
-                if let crate::heap::CellData::Array { items, .. } = &cell_of(arr).data {
-                    let items = items.borrow();
-                    for i in 0..items.len() {
-                        if let Some(s) = items.get(i) {
-                            out.extend_from_slice(cell_of(s).as_bytes());
-                        }
+                for i in 0..items.len() {
+                    if let Some(s) = items.get(i) {
+                        out.extend_from_slice(cell_of(s).as_bytes());
                     }
                 }
                 let c = self.heap.alloc_str_bytes(out)?;
@@ -231,18 +210,22 @@ impl Vm {
     }
 
     /// Per-type formatting — the table. The register's static
-    /// type says how to read the slot.
-    pub(super) fn render(&self, v: Slot, reg: Reg) -> Result<String, Trap> {
+    /// type says how to read the slot (the gate's `Str` row: a
+    /// primitive, `str`, or an enum — the shape is the verifier's,
+    /// the engine only reads it).
+    pub(super) fn render(&self, v: Slot, reg: Reg) -> String {
         let ty = self.regs_ty(reg);
         match self.prog.types.kind(ty) {
-            TyKind::Prim(PrimTy::F32) => Ok(format!("{}", unsafe { v.f } as f32)),
-            TyKind::Prim(PrimTy::F64) => Ok(format!("{}", unsafe { v.f })),
-            TyKind::Prim(PrimTy::Bool) => Ok(if v.as_bool() {
-                "true".into()
-            } else {
-                "false".into()
-            }),
-            TyKind::Prim(p) => Ok(match p {
+            TyKind::Prim(PrimTy::F32) => format!("{}", unsafe { v.f } as f32),
+            TyKind::Prim(PrimTy::F64) => format!("{}", unsafe { v.f }),
+            TyKind::Prim(PrimTy::Bool) => {
+                if v.as_bool() {
+                    "true".into()
+                } else {
+                    "false".into()
+                }
+            }
+            TyKind::Prim(p) => match p {
                 // unsigned widths must format unsigned — the slot is an i64,
                 // so a u64 with bit 63 set would otherwise print negative
                 PrimTy::U8 => (unsafe { v.i } as u8).to_string(),
@@ -250,18 +233,18 @@ impl Vm {
                 PrimTy::U32 => (unsafe { v.i } as u32).to_string(),
                 PrimTy::U64 => (unsafe { v.i } as u64).to_string(),
                 _ => unsafe { v.i }.to_string(),
-            }),
-            TyKind::Str => Ok(cell_of(v).as_str().to_string()),
+            },
+            TyKind::Str => cell_of(v).as_str().to_string(),
             TyKind::Enum { members } => {
                 let Some(member) = cell_of(v).as_enum_member() else {
-                    return Err(Trap::new(TrapKind::Invalid, "render on non-enum"));
+                    unreachable!("render: the cell is the register's enum member (verifier)")
                 };
-                Ok(members[member as usize].0.text.to_string())
+                members[member as usize].0.text.to_string()
             }
-            _ => Err(Trap::new(
-                TrapKind::Invalid,
-                "this type is not formattable inside f\"...\"",
-            )),
+            // the gate's `Str` row admits a primitive, `str`, or an enum
+            // — every kind is an arm above (the `str` identity aliases
+            // before render runs)
+            _ => unreachable!("Str: the argument is formattable (verifier)"),
         }
     }
 }

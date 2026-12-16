@@ -56,6 +56,12 @@ at the op.
 - Fuel is accounted per op — one cheap tick per op, checked every op;
   the heap budget is charged per allocation. There is no interrupt lane:
   nothing preempts a running program between fuel ticks.
+- The engine never re-checks an operand's shape — a register holding
+  its declared type, a field index against the record's layout — the
+  load verifier established all of it once, before any op ran
+  ([the load verifier](loading.md#the-load-verifier)); the loop only
+  re-establishes what a script's data can violate at run time (nil,
+  bounds, erased types).
 
 ## The host boundary
 

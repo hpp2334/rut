@@ -7,20 +7,6 @@
 //! out, views flatten to owned).
 use super::*;
 
-/// Is this cell a `bytes` payload — an owned `u8` array or a window
-/// over one (the view read-through law)?
-fn is_bytes_cell(c: &CellVal) -> bool {
-    use crate::heap::ArrKind;
-    match &c.data {
-        CellData::Array { items, .. } => items.borrow().kind == ArrKind::U8,
-        CellData::ArrView { parent, .. } => match &cell_of(*parent).data {
-            CellData::Array { items, .. } => items.borrow().kind == ArrKind::U8,
-            _ => false,
-        },
-        _ => false,
-    }
-}
-
 impl Vm {
     /// `bytes.concat(a, b)` — the fresh owned join: concatenation
     /// materializes, both operands' window bytes copy out (views
@@ -34,11 +20,9 @@ impl Vm {
     ) -> Result<(), Trap> {
         let a = cell_of(self.reg(recv.unwrap()));
         let b = cell_of(self.reg(args[0]));
-        if !is_bytes_cell(a) || !is_bytes_cell(b) {
-            return Err(Trap::new(TrapKind::Invalid, "concat on non-bytes"));
-        }
-        // the materializing join: both cells' window octets copy out
-        // (the same read-through the host crossing runs)
+        // both registers are the `bytes` spelling (the gate's
+        // `BytesConcat` row) — an owned u8 array or a window over one;
+        // the copy reads through both
         let mut out = a.bytes_copy();
         out.extend_from_slice(&b.bytes_copy());
         let c = self.heap.alloc_bytes(out)?;
@@ -57,9 +41,8 @@ impl Vm {
         dst: Option<Reg>,
     ) -> Result<(), Trap> {
         let cell = cell_of(self.reg(recv.unwrap()));
-        if !is_bytes_cell(cell) {
-            return Err(Trap::new(TrapKind::Invalid, "decode on non-bytes"));
-        }
+        // the receiver is the `bytes` spelling (the gate's
+        // `DecodeUtf8Lossy` row) — the copy reads through windows
         let src = cell.bytes_copy();
         let c = self
             .heap

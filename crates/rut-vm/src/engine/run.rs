@@ -8,19 +8,16 @@
 use super::*;
 
 impl Vm {
+    /// `pc` is always in range: the load gate refuses a function that is
+    /// neither a host thunk nor a body (the body law).
     pub(super) fn run_loop(&mut self) -> Result<RootRet, Trap> {
         loop {
             let pc = self.top_rut().pc;
-            let len = self.prog.funcs[self.top_rut().func as usize].code.len() as u32;
-            if pc < len {
-                let table = self.thread_table; // Copy — a 680-byte fn-ptr array
-                match rut_vm_threaded::run(self, pc, &table)? {
-                    rut_vm_threaded::ThreadOut::Done(v) => return Ok(v),
-                    rut_vm_threaded::ThreadOut::Bail => {}
-                }
+            let table = self.thread_table; // Copy — `run` takes `&mut self` and the table together
+            match rut_vm_threaded::run(self, pc, &table)? {
+                rut_vm_threaded::ThreadOut::Done(v) => return Ok(v),
+                rut_vm_threaded::ThreadOut::Bail => {}
             }
-            // either the stretch bailed, or pc fell off the end (the
-            // verifier rejects that shape): run one op through the match
             if let Some(v) = self.step_one()? {
                 return Ok(v);
             }
@@ -31,14 +28,9 @@ impl Vm {
     /// `Some(root)` if this was the root `ret`.
     pub(super) fn step_one(&mut self) -> Result<Option<RootRet>, Trap> {
         let prog = Rc::clone(&self.prog);
-        let Some(op) = prog.funcs[self.top_rut().func as usize]
-            .code
-            .get(self.top_rut().pc as usize)
-        else {
-            // fell off the end — verifier rejects this shape; be safe
-            return Ok(self.do_ret(Slot::int(0)));
-        };
-        self.tick(self.top_rut().pc)?;
+        let (func, pc) = (self.top_rut().func, self.top_rut().pc);
+        let op = &prog.funcs[func as usize].code[pc as usize];
+        self.tick(pc)?;
         // `Ret` is the one op that can end the run — handle it here so the
         // root return value surfaces cleanly
         if let Op::Ret { val } = op {
@@ -176,13 +168,17 @@ impl Vm {
                 let table = &self.prog.funcs[self.top_rut().func as usize].labels
                     [*table_off as usize..*table_off as usize + *count as usize];
                 let raw = self.reg(*idx);
-                // null names no member: the default arm
-                let m = if unsafe { raw.r.is_null() } {
-                    u32::MAX as usize
+                // null names no member: the default arm (the async weave
+                // retires a frame by nulling its state field — a re-drive
+                // lands here)
+                self.top_rut_mut().pc = if unsafe { raw.r.is_null() } {
+                    *default
                 } else {
-                    cell_of(raw).as_enum_member().unwrap_or(u32::MAX) as usize
+                    let Some(member) = cell_of(raw).as_enum_member() else {
+                        unreachable!("BrTable: the register is the checkpoint enum (verifier)")
+                    };
+                    table[member as usize]
                 };
-                self.top_rut_mut().pc = table.get(m).copied().unwrap_or(*default);
             }
             _ => {
                 self.top_rut_mut().pc += 1;

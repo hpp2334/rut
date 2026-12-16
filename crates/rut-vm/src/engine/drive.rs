@@ -321,14 +321,14 @@ impl Vm {
         // compiler's `frame_yield_slots` rows, precomputed per scope —
         // one O(1) read), then the vtable row's fill at it
         let fid = self.image.yield_slot[ty.scope_id() as usize][ty.local_id() as usize]
-            .and_then(|slot| {
-                self.prog
-                    .vtables
-                    .get(ty.scope_id() as usize)
-                    .and_then(|rows| rows.get(ty.local_id() as usize))
-                    .and_then(|row| row.get(slot as usize))
-                    .copied()
-                    .flatten()
+            .map(|slot| {
+                // the declared-fill law: the vtable row answers every slot
+                let Some(fid) = self.prog.vtables[ty.scope_id() as usize][ty.local_id() as usize]
+                    [slot as usize]
+                else {
+                    unreachable!("declared-fill law, link.rs:972")
+                };
+                fid
             })
             .ok_or_else(|| {
                 Trap::new(
@@ -381,10 +381,7 @@ impl Vm {
         // the outcome is the state field
         let cell = cell_of(fut);
         let CellData::Record { fields } = &cell.data else {
-            return Err(Trap::new(
-                TrapKind::Invalid,
-                "drive: future is not a record",
-            ));
+            unreachable!("drive: the future is a frame record (verifier)")
         };
         let state = fields
             .borrow()
@@ -444,9 +441,7 @@ impl Vm {
                         self.note_host_park(pty, pend);
                         break;
                     }
-                    pend = cell_of(pend)
-                        .record_get(rut_ir::async_frame::PENDING_FIELD)
-                        .unwrap_or(Slot::null());
+                    pend = cell_of(pend).record_get(rut_ir::async_frame::PENDING_FIELD);
                     guard += 1;
                 }
             }

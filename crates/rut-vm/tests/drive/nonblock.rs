@@ -61,9 +61,7 @@ fn run_until_idle_nonblock_never_parks_the_deadline_arm() {
         "the deadline arm must not park under NonBlock"
     );
     assert_eq!(m.vm.now_ms(), 50, "the clock lane still ran");
-    let st =
-        m.vm.record_field(sleep_frame, af::STATE_FIELD as usize)
-            .expect("the sleep frame's state lane");
+    let st = m.vm.record_field(sleep_frame, af::STATE_FIELD as usize);
     assert!(
         unsafe { st.r.is_null() },
         "the timer frame retired before the WouldBlock verdict"

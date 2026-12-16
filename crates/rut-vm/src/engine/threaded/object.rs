@@ -30,7 +30,7 @@ impl Vm {
             let entry = crate::heap::store::store_entry(s).unwrap();
             let v = match (&entry.e, field) {
                 (crate::heap::store::OpaqueEntry::Rut(r), 0) => r.slot,
-                _ => return Err(Trap::new(TrapKind::Invalid, "getf on non-record")),
+                _ => unreachable!("field access on a pointer must be the payload slot (verifier)"),
             };
             let old = unsafe { *regs.add(*dst as usize) };
             unsafe { *regs.add(*dst as usize) = v };
@@ -41,13 +41,13 @@ impl Vm {
             return Ok(Flow::Next(pc + 1));
         }
         let cell = cell_of(s);
-        let v = match &cell.data {
-            CellData::Record { fields } => fields
-                .borrow()
-                .get(*field as usize)
-                .ok_or_else(|| Trap::new(TrapKind::Invalid, "field index out of range"))?,
-            _ => return Err(Trap::new(TrapKind::Invalid, "getf on non-record")),
+        let CellData::Record { fields } = &cell.data else {
+            unreachable!("GetF: obj is a record (verifier)")
         };
+        let v = fields
+            .borrow()
+            .get(*field as usize)
+            .ok_or_else(|| Trap::new(TrapKind::Invalid, "field index out of range"))?;
         let old = unsafe { *regs.add(*dst as usize) };
         unsafe { *regs.add(*dst as usize) = v };
         if repr.is_ref() {
@@ -73,20 +73,15 @@ impl Vm {
             unreachable_op!("op_setf: unexpected op")
         };
         let raw = unsafe { *regs.add(*obj as usize) };
-        // a store slot is never a record (defensive, the same trap the old
-        // box cells hit) — check the tag BEFORE any cell deref
-        if crate::heap::store::is_entry(raw) {
-            return Err(Trap::new(TrapKind::Invalid, "setf on non-record"));
-        }
         let cell = cell_of(raw);
         let v = unsafe { *regs.add(*val as usize) };
-        let old = match &cell.data {
-            CellData::Record { fields } => fields
-                .borrow_mut()
-                .set(*field as usize, v)
-                .ok_or_else(|| Trap::new(TrapKind::Invalid, "field index out of range"))?,
-            _ => return Err(Trap::new(TrapKind::Invalid, "setf on non-record")),
+        let CellData::Record { fields } = &cell.data else {
+            unreachable!("SetF: obj is a record (verifier)")
         };
+        let old = fields
+            .borrow_mut()
+            .set(*field as usize, v)
+            .ok_or_else(|| Trap::new(TrapKind::Invalid, "field index out of range"))?;
         if repr.is_ref() {
             self.heap.retain(v);
             self.heap.release(old);
@@ -145,13 +140,16 @@ impl Vm {
         let table = &prog.funcs[self.top_rut().func as usize].labels
             [*table_off as usize..*table_off as usize + *count as usize];
         let raw = unsafe { *regs.add(*idx as usize) };
-        // null names no member: the default arm
-        let m = if unsafe { raw.r.is_null() } {
-            u32::MAX as usize
+        // null names no member: the default arm (the async weave retires
+        // a frame by nulling its state field — a re-drive lands here)
+        Ok(Flow::Next(if unsafe { raw.r.is_null() } {
+            *default
         } else {
-            cell_of(raw).as_enum_member().unwrap_or(u32::MAX) as usize
-        };
-        Ok(Flow::Next(table.get(m).copied().unwrap_or(*default)))
+            let Some(member) = cell_of(raw).as_enum_member() else {
+                unreachable!("BrTable: the register is the checkpoint enum (verifier)")
+            };
+            table[member as usize]
+        }))
     }
 
     pub(super) unsafe fn t_newcell(
@@ -165,11 +163,12 @@ impl Vm {
         };
         // the threaded twin of step.rs's NewCell arm — a frame is a
         // record cell, zeroed exactly like a struct
-        let n = match self.prog.types.kind(*ty) {
-            TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => fields.len(),
-            _ => 0,
+        let (TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. }) =
+            self.prog.types.kind(*ty)
+        else {
+            unreachable!("NewCell over a non-record type (verifier)")
         };
-        let c = self.heap.alloc_record_zeroed(*ty, n)?;
+        let c = self.heap.alloc_record_zeroed(*ty, fields.len())?;
         let old = unsafe { *regs.add(*dst as usize) };
         unsafe { *regs.add(*dst as usize) = c };
         self.heap.release(old);

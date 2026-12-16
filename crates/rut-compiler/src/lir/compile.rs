@@ -163,7 +163,38 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             FoundDecl::Method(mh) => {
                 let m = mh.get(ctx.ast);
                 let Some(b) = m.body else {
-                    return Ok(()); // bodiless shouldn't be queued
+                    // a bodyless method of the INTRINSIC surface
+                    // (StackTrace::capture, …) is the engine's member
+                    // row: keep the declared signature on the reserved
+                    // FuncCode (the export row reads it); the lowering
+                    // table intercepts every call through the export
+                    // row's linkage flag. Any OTHER bodyless method is a
+                    // mirror stub — link keys it by the EMPTY body and
+                    // binds the call to the owner's compiled copy, so it
+                    // must stay empty here.
+                    if !self_ty.is_some_and(|t| ctx.type_is_intrinsic(t)) {
+                        return Ok(());
+                    }
+                    let mut params: Vec<TypeId> = Vec::new();
+                    for &p in &m.params {
+                        if ctx.is_self_param(p) {
+                            params.push(self_ty.unwrap_or(TY_ERR));
+                        } else if let Some(t) = ctx.param_ty(p) {
+                            params.push(ctx.resolve_sig_ty(t, &[], self_ty));
+                        }
+                    }
+                    let ret = m
+                        .ret
+                        .map(|r| ctx.resolve_sig_ty(r, &[], self_ty))
+                        .unwrap_or(TY_NIL);
+                    let fc = &mut ctx.funcs[fid as usize];
+                    fc.params = params;
+                    fc.ret = ret;
+                    // the verifier's well-formedness law wants a
+                    // terminator; every call is lowered before it can
+                    // reach this stub
+                    fc.code = vec![Op::Ret { val: None }];
+                    return Ok(());
                 };
                 (m.params.clone(), m.ret, m.generics.clone(), b, m.name)
             }

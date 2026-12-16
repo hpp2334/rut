@@ -1,11 +1,14 @@
-//! Op-shape checks by family. `mod.rs` is the dispatch: control flow and
-//! calls go to `call`, data shapes to `data`, scalar shapes to `scalar`;
-//! every shape without a dedicated check falls through.
+//! Op-shape checks by family. `mod.rs` is the dispatch, and it is
+//! EXHAUSTIVE: control flow and calls go to `call`, data shapes to
+//! `data`, scalar shapes to `scalar`, native signatures to `native`;
+//! the ops with no precondition today join one explicit `Ok(())` arm.
+//! A new `Op` variant does not compile until it is classified.
 use rut_ir::ops::Op;
 use rut_ir::program::{FuncCode, Program};
 
 mod call;
 mod data;
+mod native;
 mod scalar;
 
 pub(super) fn check(prog: &Program, f: &FuncCode, op: &Op) -> Result<(), String> {
@@ -15,7 +18,9 @@ pub(super) fn check(prog: &Program, f: &FuncCode, op: &Op) -> Result<(), String>
         | Op::BrTable { .. }
         | Op::Call { .. }
         | Op::CallI { .. }
-        | Op::MakeClosure { .. } => call::check(prog, f, op),
+        | Op::CallFn { .. }
+        | Op::MakeClosure { .. }
+        | Op::Panic { .. } => call::check(prog, f, op),
         Op::EnumNew { .. }
         | Op::GetF { .. }
         | Op::SetF { .. }
@@ -24,8 +29,18 @@ pub(super) fn check(prog: &Program, f: &FuncCode, op: &Op) -> Result<(), String>
         | Op::ArrNew { .. }
         | Op::ArrGetF { .. }
         | Op::ArrSetF { .. }
-        | Op::MakeRecord { .. } => data::check(prog, f, op),
-        Op::AddF { .. }
+        | Op::MakeRecord { .. }
+        | Op::NewCell { .. }
+        | Op::ArrLit { .. }
+        | Op::MakeOpt { .. }
+        | Op::DecodeUtf8 { .. }
+        | Op::MapNew { .. }
+        | Op::MapEntries { .. }
+        | Op::Own { .. } => data::check(prog, f, op),
+        Op::StrCmp { .. }
+        | Op::ArrayCmp { .. }
+        | Op::StrCodeAt { .. }
+        | Op::AddF { .. }
         | Op::SubF { .. }
         | Op::MulF { .. }
         | Op::DivF { .. }
@@ -59,6 +74,30 @@ pub(super) fn check(prog: &Program, f: &FuncCode, op: &Op) -> Result<(), String>
         | Op::GeI { .. }
         | Op::NegI { .. }
         | Op::Conv { .. } => scalar::check(prog, f, op),
-        _ => Ok(()),
+        Op::CallNat {
+            nat,
+            recv,
+            argv_off,
+            argc,
+            ..
+        } => native::check(prog, f, *nat, *recv, *argv_off, *argc),
+        // the ops with no precondition today — the one explicit
+        // no-shape arm (a new variant may not hide here: the match is
+        // exhaustive, so admitting one is a deliberate edit)
+        Op::Mov { .. }
+        | Op::MovRef { .. }
+        | Op::Const { .. }
+        | Op::ConstRaw { .. }
+        | Op::Not { .. }
+        | Op::RefEq { .. }
+        | Op::OptCmp { .. }
+        | Op::Ret { .. }
+        | Op::WeakNew { .. }
+        | Op::WeakUpgrade { .. }
+        | Op::TidOf { .. }
+        | Op::Unbox { .. }
+        | Op::Box { .. }
+        | Op::LoopHead
+        | Op::Pad { .. } => Ok(()),
     }
 }

@@ -35,9 +35,9 @@ fn value_views(vm: &Vm, box_slot: Slot, what: &str) -> Result<Vec<(Slot, TypeId)
     let mut out = Vec::with_capacity(n);
     for i in 0..n as i64 {
         let item = crate::engine::util::seq_get(cell, i)?;
-        let h = vm.record_field(item, 0).ok_or_else(|| {
-            Trap::new(TrapKind::Invalid, "reflect: the Value view is short a slot")
-        })?;
+        // the element is a `Value` record (the boxed `[Value]`'s element
+        // type) — the door is total over it
+        let h = vm.record_field(item, 0);
         out.push(effective_of(vm, h)?);
     }
     Ok(out)
@@ -147,12 +147,10 @@ pub(super) fn reflect_map_row(
             let pair = crate::engine::util::seq_get(cell, i)?;
             // each half is a `Value` record; the box rides its field 0
             let half = |vm: &Vm, pair: Slot, f: usize| -> Result<Slot, Trap> {
-                let value = vm.record_field(pair, f).ok_or_else(|| {
-                    Trap::new(TrapKind::Invalid, "reflect: the pair is short a slot")
-                })?;
-                vm.record_field(value, 0).ok_or_else(|| {
-                    Trap::new(TrapKind::Invalid, "reflect: the Value view is short a slot")
-                })
+                // the pair is a `(Value, Value)` tuple record and each
+                // half is a `Value` record — both doors are total over
+                // the shapes the boxed `[(Value, Value)]` names
+                Ok(vm.record_field(vm.record_field(pair, f), 0))
             };
             let ka = half(vm, pair, 0)?;
             let vb = half(vm, pair, 1)?;
@@ -217,7 +215,7 @@ pub(super) fn reflect_map_row(
 
 /// The typed key probe for a slot already known to carry `K`.
 fn key_ref_of(key_ty: TypeId, slot: Slot) -> Result<KeyRef<'static>, Trap> {
-    match KeyKind::of_ty(key_ty)? {
+    match KeyKind::of_ty(key_ty) {
         KeyKind::Bits => Ok(KeyRef::Bits(unsafe { slot.i } as u64)),
         KeyKind::Str => Ok(KeyRef::Str(cell_of(slot).as_str())),
         KeyKind::Bytes => cell_of(slot)

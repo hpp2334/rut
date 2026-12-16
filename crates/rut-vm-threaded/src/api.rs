@@ -165,6 +165,14 @@ pub fn tag_of(op: &Op) -> u8 {
         Op::Panic { .. } => T_PANIC,
         Op::Conv { .. } => T_CONV,
         Op::StrCodeAt { .. } => T_STRCODEAT,
+        // the typed allocation ops and the layout pin are unthreaded:
+        // T_SLOW is the precedent (they allocate once per call, they are
+        // not loop-hot)
+        Op::MakeOpt { .. }
+        | Op::DecodeUtf8 { .. }
+        | Op::MapNew { .. }
+        | Op::MapEntries { .. }
+        | Op::Pad { .. } => T_SLOW,
         // every current variant has a tag; keep the fallback so a future op
         // still runs (via the match interpreter) instead of miscompiling
         #[allow(unreachable_patterns)]

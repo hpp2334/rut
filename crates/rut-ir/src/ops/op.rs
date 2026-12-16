@@ -387,6 +387,21 @@ pub enum Op {
         src: Reg,
         ty: TypeId,
     },
+    /// `map<K, V>::new()` / `with_capacity(cap)` / the map literal — the
+    /// table cell of the map type `ty`, reserved for `cap` entries. An op
+    /// carries its type; a native carries values.
+    MapNew {
+        dst: Reg,
+        ty: TypeId,
+        cap: Reg,
+    },
+    /// the `for..of` snapshot: `map`'s live entries as a fresh array of
+    /// `ty` — the `(K, V)` pair record — in birth order
+    MapEntries {
+        dst: Reg,
+        map: Reg,
+        ty: TypeId,
+    },
 
     ArrNew {
         dst: Reg,

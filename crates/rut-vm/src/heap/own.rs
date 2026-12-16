@@ -26,17 +26,16 @@ impl Heap {
             // sharing boxes is safe.
             TyKind::Map { .. } => {
                 let cell = cell_of(s);
-                if let CellData::Map {
+                let CellData::Map {
                     key_ty,
                     val_ty,
                     table,
                 } = &cell.data
-                {
-                    let table = table.borrow().clone_retaining(self);
-                    self.mint_map(ty, *key_ty, *val_ty, table)
-                } else {
-                    Err(Trap::new(TrapKind::Invalid, "own: not a map"))
-                }
+                else {
+                    unreachable!("own: the register holds a map (verifier)")
+                };
+                let table = table.borrow().clone_retaining(self);
+                self.mint_map(ty, *key_ty, *val_ty, table)
             }
             TyKind::Str => {
                 let cell = cell_of(s);
@@ -48,54 +47,52 @@ impl Heap {
             }
             TyKind::Array { elem } => {
                 let cell = cell_of(s);
-                if let CellData::Array { items, .. } = &cell.data {
-                    let src = items.borrow();
-                    // the primitive-optional store copies as raw bytes
-                    // (payload + nil tags): it holds no handles, so the
-                    // copy is a block memcpy — value semantics by law.
-                    if let Some(p) = src.opt_kind() {
-                        let n = src.len();
-                        let src_block = src.block;
-                        let w = p.width() + 1;
-                        drop(src);
-                        let dst = self.alloc_array_filled(elem, n, table)?;
-                        if let CellData::Array { items: dout, .. } = &cell_of(dst).data {
-                            let db = dout.borrow_mut();
-                            if n > 0 {
-                                unsafe {
-                                    std::ptr::copy_nonoverlapping(src_block, db.block, n * w);
-                                }
+                let CellData::Array { items, .. } = &cell.data else {
+                    unreachable!("own: the register holds an array (verifier)")
+                };
+                let src = items.borrow();
+                // the primitive-optional store copies as raw bytes
+                // (payload + nil tags): it holds no handles, so the
+                // copy is a block memcpy — value semantics by law.
+                if let Some(p) = src.opt_kind() {
+                    let n = src.len();
+                    let src_block = src.block;
+                    let w = p.width() + 1;
+                    drop(src);
+                    let dst = self.alloc_array_filled(elem, n, table)?;
+                    if let CellData::Array { items: dout, .. } = &cell_of(dst).data {
+                        let db = dout.borrow_mut();
+                        if n > 0 {
+                            unsafe {
+                                std::ptr::copy_nonoverlapping(src_block, db.block, n * w);
                             }
                         }
-                        return Ok(dst);
                     }
-                    let mut out = Vec::with_capacity(src.len());
-                    for i in 0..src.len() {
-                        if let Some(it) = src.get(i) {
-                            out.push(self.clone_slot(it, elem, table)?);
-                        }
-                    }
-                    drop(src);
-                    self.alloc_array(elem, out, table)
-                } else {
-                    Err(Trap::new(TrapKind::Invalid, "own: not an array"))
+                    return Ok(dst);
                 }
+                let mut out = Vec::with_capacity(src.len());
+                for i in 0..src.len() {
+                    if let Some(it) = src.get(i) {
+                        out.push(self.clone_slot(it, elem, table)?);
+                    }
+                }
+                drop(src);
+                self.alloc_array(elem, out, table)
             }
             TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => {
                 let cell = cell_of(s);
-                if let CellData::Record { fields: src } = &cell.data {
-                    let srcb = src.borrow();
-                    let mut out = Vec::with_capacity(srcb.len());
-                    for (i, f) in fields.iter().enumerate() {
-                        if let Some(it) = srcb.get(i) {
-                            out.push(self.clone_slot(it, f.ty, table)?);
-                        }
+                let CellData::Record { fields: src } = &cell.data else {
+                    unreachable!("own: the register holds a record (verifier)")
+                };
+                let srcb = src.borrow();
+                let mut out = Vec::with_capacity(srcb.len());
+                for (i, f) in fields.iter().enumerate() {
+                    if let Some(it) = srcb.get(i) {
+                        out.push(self.clone_slot(it, f.ty, table)?);
                     }
-                    drop(srcb);
-                    self.alloc_record(ty, out)
-                } else {
-                    Err(Trap::new(TrapKind::Invalid, "own: not a record"))
                 }
+                drop(srcb);
+                self.alloc_record(ty, out)
             }
             TyKind::Opaque => {
                 // box once, share the inner handle. A host
@@ -106,7 +103,7 @@ impl Heap {
                 // NEW entry — value semantics for the box identity, the
                 // old anchor-cell law verbatim.
                 let Some(entry) = store::store_entry(s) else {
-                    return Err(Trap::new(TrapKind::Invalid, "own: not a box"));
+                    unreachable!("own: the register holds a box (verifier)")
                 };
                 match &entry.e {
                     store::OpaqueEntry::Host(_) => {

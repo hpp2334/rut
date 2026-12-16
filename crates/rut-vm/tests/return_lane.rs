@@ -45,7 +45,9 @@ fn vm_with_ret(registry: HostRegistry, caller_regs: Vec<TypeId>, ret: TypeId) ->
         pos: vec![],
         host,
     };
-    prog.funcs.push(mk("main", caller_regs, None));
+    let mut main = mk("main", caller_regs, None);
+    main.code = vec![rut_ir::ops::Op::Ret { val: None }];
+    prog.funcs.push(main);
     let mut thunk = mk("probe", vec![], Some("t::probe".into()));
     thunk.ret = ret;
     thunk.argv = vec![];

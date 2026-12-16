@@ -176,8 +176,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             ResolvedHead::Native => {
                 // the boot keyed table's statics: `map<K, V>::new()` and
                 // `map<K, V>::with_capacity(n)` — both lower to the one
-                // `TableNew` crossing (argv `[cap, TypeId(map_ty)]`), the
-                // VM reading `K`/`V` off the map's own row.
+                // `MapNew` op, the type its operand (an op carries its
+                // type), the VM reading `K`/`V` off the map's own row.
                 if base == sym::MAP {
                     if base_generics.len() != 2 {
                         self.ctx
@@ -236,29 +236,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             return Err(());
                         }
                     };
-                    let map_k = self.konst(ConstVal::TypeId(map_ty));
-                    let ty_reg = self.new_reg(TY_U32);
+                    let dst = self.new_reg(map_ty);
                     self.emit(
-                        Op::Const {
-                            dst: ty_reg,
-                            k: map_k as u32,
+                        Op::MapNew {
+                            dst,
+                            ty: map_ty,
+                            cap,
                         },
                         sp.lo,
                     );
-                    let dst = self.new_reg(map_ty);
-                    {
-                        let (argv_off, argc) = self.pool_args(&[cap, ty_reg]);
-                        self.emit(
-                            Op::CallNat {
-                                nat: Nat::TableNew,
-                                recv: NOREG,
-                                argv_off,
-                                argc,
-                                dst,
-                            },
-                            sp.lo,
-                        );
-                    }
                     return Ok(map_ty);
                 }
                 // boot primitive statics: the erasure primitive's

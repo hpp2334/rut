@@ -11,7 +11,7 @@ use rut_vm::heap::CellData;
 use rut_vm::interp::{HostRegistry, Vm};
 use rut_vm::testing;
 use rut_vm::testing::cell_of;
-use rut_vm::{Slot, TrapKind};
+use rut_vm::Slot;
 
 /// A VM over a hand-built type table: one dummy func whose register
 /// types feed `store_result`'s ref test, and `reg_ty`-typed slots.
@@ -24,7 +24,7 @@ fn vm_with(types: TypeTable, reg_ty: &[TypeId]) -> Vm {
         regs: reg_ty.to_vec(),
         argv: Vec::new(),
         labels: Vec::new(),
-        code: Vec::new(),
+        code: vec![rut_ir::ops::Op::Ret { val: None }],
         spans: Vec::new(),
         pos: Vec::new(),
         host: None,
@@ -78,11 +78,10 @@ fn tuple_ty(types: &mut TypeTable, k: TypeId, v: TypeId) -> TypeId {
     })
 }
 
-/// `map::new` into `dst`, with `cap`/`ty` spelled in r14/r15.
+/// `map::new` into `dst` — cap 0 in r14, the type is the operand.
 fn new_map(vm: &mut Vm, ty: TypeId, dst: Reg) {
     testing::vm_set_reg(vm, 14, Slot::int(0));
-    testing::vm_set_reg(vm, 15, Slot::int(ty.as_bits() as i64));
-    testing::nat_table_new(vm, &[14, 15], Some(dst)).unwrap();
+    testing::vm_op_map_new(vm, dst, ty, 14).unwrap();
 }
 
 /// `MakeOpt`'s box: a fresh one-field record over `payload`. The
@@ -96,10 +95,10 @@ fn make_box(vm: &mut Vm, opt_ty: TypeId, payload: Slot) -> Slot {
 }
 
 fn record_field(s: Slot, i: usize) -> Slot {
-    match &testing::cell_of(s).data {
-        CellData::Record { fields } => fields.borrow().get(i).unwrap_or(Slot::null()),
-        _ => Slot::null(),
-    }
+    let CellData::Record { fields } = &testing::cell_of(s).data else {
+        unreachable!("record_field: the entry is a record cell (mint law)");
+    };
+    fields.borrow().as_slice()[i]
 }
 
 /// Release the active frame's register `r` through the heap.
@@ -227,17 +226,6 @@ fn growth_keeps_birth_handles_and_order() {
 }
 
 #[test]
-fn mix_kind_is_trapped() {
-    let mut vm = vm_with(TypeTable::boot(), &[]);
-    let mut t = testing::map_new(KeyKind::Bits, 0);
-    testing::map_put(&mut t, testing::vm_heap(&mut vm), KeyRef::Bits(1), None).unwrap();
-    let err =
-        testing::map_put(&mut t, testing::vm_heap(&mut vm), KeyRef::Str("a"), None).unwrap_err();
-    assert_eq!(err.kind, TrapKind::Invalid);
-    assert!(err.msg.contains("mixed key kinds"));
-}
-
-#[test]
 fn view_keys_equal_owned_keys_by_content() {
     // the native's borrowed probe over a `str` view reads through to
     // the backing octets — the same key as the owned `str`
@@ -247,8 +235,8 @@ fn view_keys_equal_owned_keys_by_content() {
         .alloc_str_view(parent, 1, 3, true)
         .unwrap();
     let owned = testing::vm_heap(&mut vm).alloc_str("lph".into()).unwrap();
-    let from_view = testing::key_ref(TY_STR, view).unwrap();
-    let from_owned = testing::key_ref(TY_STR, owned).unwrap();
+    let from_view = testing::key_ref(TY_STR, view);
+    let from_owned = testing::key_ref(TY_STR, owned);
     assert_eq!(from_view.hash(), from_owned.hash());
     assert!(testing::key_ref_eq_val(
         &from_view,
@@ -275,7 +263,7 @@ fn unit_map_stores_no_values() {
     let opt = opt_ty(&mut types, TY_NIL);
     let tup = tuple_ty(&mut types, TY_STR, TY_NIL);
     // r0 map, r1 key, r2 dst (?nil), r3 bool, r12 entries dst,
-    // r14/r15 the new argv
+    // r14 the new capacity
     let mut vm = vm_with(
         types,
         &[
@@ -296,11 +284,10 @@ fn unit_map_stores_no_values() {
         "unit get is null"
     );
     // the pair walk yields a nil value
-    testing::vm_set_reg(&mut vm, 13, Slot::int(tup.as_bits() as i64));
     testing::vm_set_reg(&mut vm, 12, Slot::null());
-    testing::nat_table_entries(&mut vm, Some(0), &[13], Some(12)).unwrap();
+    testing::vm_op_map_entries(&mut vm, 12, 0, tup).unwrap();
     let arr = testing::vm_reg(&vm, 12);
-    let items = cell_of(arr).seq_items_copy().unwrap();
+    let items = cell_of(arr).seq_items_copy();
     assert_eq!(items.len(), 1);
     assert!(unsafe { record_field(items[0], 1).r }.is_null());
     assert_eq!(cell_of(record_field(items[0], 0)).as_bytes(), b"a");
@@ -392,7 +379,7 @@ fn pair_snapshot_is_birth_ordered_and_survives_replace() {
     let opt = opt_ty(&mut types, TY_STR);
     let tup = tuple_ty(&mut types, TY_STR, TY_STR);
     // r0 map, r1 key, r2 box, r3 bool, r4 payload, r12 entries dst,
-    // r13 tuple ty, r14/r15 new argv
+    // r14 the new capacity
     let mut vm = vm_with(
         types,
         &[
@@ -418,11 +405,10 @@ fn pair_snapshot_is_birth_ordered_and_survives_replace() {
     release_reg(&mut vm, 2);
     testing::vm_set_reg(&mut vm, 2, Slot::null());
 
-    testing::vm_set_reg(&mut vm, 13, Slot::int(tup.as_bits() as i64));
     testing::vm_set_reg(&mut vm, 12, Slot::null());
-    testing::nat_table_entries(&mut vm, Some(0), &[13], Some(12)).unwrap();
+    testing::vm_op_map_entries(&mut vm, 12, 0, tup).unwrap();
     let arr = testing::vm_reg(&vm, 12);
-    let items = cell_of(arr).seq_items_copy().unwrap();
+    let items = cell_of(arr).seq_items_copy();
     assert_eq!(items.len(), 3);
     let names: Vec<&[u8]> = items
         .iter()

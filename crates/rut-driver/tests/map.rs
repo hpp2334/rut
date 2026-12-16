@@ -270,7 +270,7 @@ fn a_map_literal_rejects_the_shorthand_entry() {
 // ---- construction ----
 
 #[test]
-fn the_literal_lowers_to_one_table_new_and_one_put_per_entry() {
+fn the_literal_lowers_to_one_map_new_and_one_put_per_entry() {
     let out = compile_program(
         "offer fn main() -> i32 {\n\
          \x20   let m = map<str, i32>{ \"a\": 1, \"b\": 2 };\n\
@@ -279,11 +279,7 @@ fn the_literal_lowers_to_one_table_new_and_one_put_per_entry() {
     );
     assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
     let dump = out.ir_dump();
-    assert_eq!(
-        dump.matches("callnat TableNew").count(),
-        1,
-        "one TableNew: {dump}"
-    );
+    assert_eq!(dump.matches("mapnew ").count(), 1, "one MapNew: {dump}");
     assert_eq!(
         dump.matches("callnat TablePut").count(),
         2,

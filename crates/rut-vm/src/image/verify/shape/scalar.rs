@@ -1,11 +1,47 @@
-//! Scalar-shape checks: float/int arithmetic, negate, compare, and the
-//! numeric conversion's embedded primitives.
+//! Scalar-shape checks: float/int arithmetic, negate, compare, the content
+//! compares' string/sequence registers, the codepoint read's operands, and
+//! the numeric conversion's embedded primitives.
 use rut_ir::ops::Op;
 use rut_ir::program::{FuncCode, Program};
 use rut_ir::types::TyKind;
 
 pub(super) fn check(prog: &Program, f: &FuncCode, op: &Op) -> Result<(), String> {
     match op {
+        Op::StrCmp { a, b, .. } => {
+            // the content compare reads both sides as strings
+            for r in [a, b] {
+                if !matches!(prog.types.kind(f.regs[*r as usize]), TyKind::Str) {
+                    return Err("StrCmp on a non-str register".into());
+                }
+            }
+        }
+        Op::ArrayCmp { a, b, .. } => {
+            // the content compare reads both sides as sequences — two
+            // arrays or two bytes (a bytes cell IS a u8 array; a mixed
+            // pair is a miscompile, the element kinds cannot agree)
+            let kind = |r: u16| prog.types.kind(f.regs[r as usize]);
+            let seq = |k: &TyKind| matches!(k, TyKind::Array { .. } | TyKind::Bytes);
+            if !seq(kind(*a)) || !seq(kind(*b)) {
+                return Err("ArrayCmp on a non-sequence register".into());
+            }
+            let same = matches!(
+                (kind(*a), kind(*b)),
+                (TyKind::Array { .. }, TyKind::Array { .. }) | (TyKind::Bytes, TyKind::Bytes)
+            );
+            if !same {
+                return Err("ArrayCmp operands are not the same sequence kind".into());
+            }
+        }
+        Op::StrCodeAt { s, idx, .. } => {
+            // the codepoint read: the string's octets and the raw index
+            // word (the bounds are the live length — a run-time matter)
+            if !matches!(prog.types.kind(f.regs[*s as usize]), TyKind::Str) {
+                return Err("StrCodeAt on a non-str register".into());
+            }
+            if !matches!(prog.types.kind(f.regs[*idx as usize]), TyKind::Prim(p) if p.is_int()) {
+                return Err("StrCodeAt index is not an integer".into());
+            }
+        }
         Op::AddF { prim, a, b, .. }
         | Op::SubF { prim, a, b, .. }
         | Op::MulF { prim, a, b, .. }
@@ -99,6 +135,9 @@ pub(super) fn check(prog: &Program, f: &FuncCode, op: &Op) -> Result<(), String>
         {
             return Err("conv operand types do not match the embedded primitives".into());
         }
+        Op::Conv { .. } => {}
+        // only this family's ops are routed here (the dispatcher is
+        // exhaustive over `Op`)
         _ => {}
     }
     Ok(())

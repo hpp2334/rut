@@ -6,6 +6,7 @@ mod async_rows;
 mod code;
 mod exports;
 mod inst;
+mod walk;
 
 pub use async_rows::{AsyncKind, AsyncRow};
 pub use code::{ConstVal, FuncCode, IfaceDesc, IfaceMethod};
@@ -16,6 +17,7 @@ pub use exports::{
 pub use inst::{
     canon, Canon, InstFn, InstFnKind, InstKey, InstTy, TemplateKind, TemplateRow, TemplateStub,
 };
+pub use walk::TypeSite;
 
 use crate::types::{TypeId, TypeTable};
 
@@ -49,11 +51,15 @@ pub struct Program {
     pub disposal_impls: Vec<Vec<Option<u32>>>,
     /// the engine-minted async rows (the registry law): the compiler's
     /// mints, id-keyed — one [`AsyncRow`] per weave, so the engine side
-    /// looks the family up by (kind, key) and never re-derives a name
+    /// looks the family up by (kind, key) and never re-derives a name.
+    /// The ids are the LINKED program's: link moves a minting unit's
+    /// losing instantiation mirrors onto their claims, like every
+    /// other row.
     pub async_rows: Vec<AsyncRow>,
     /// the per-frame-type Future::yield slot (the drain of the
     /// compiler's `frame_yield_slot` map): `(frame row, slot)` —
-    /// drive's table, precomputed by the image
+    /// drive's table, precomputed by the image. The pairs are the
+    /// LINKED program's (see [`Self::async_rows`]).
     pub frame_yield_slots: Vec<(TypeId, u32)>,
     pub consts: Vec<ConstVal>,
     pub funcs: Vec<FuncCode>,

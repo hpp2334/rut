@@ -145,13 +145,11 @@ impl Heap {
     #[inline]
     pub fn reserve_append(&self, s: Slot, extra: usize) -> Result<(), Trap> {
         let p = unsafe { s.r } as *mut CellVal;
-        if !matches!(unsafe { &(*p).data }, CellData::Str(_)) {
-            return Err(Trap::new(TrapKind::Invalid, "reserve_append on non-str"));
-        }
         unsafe {
             let cell = &mut *p;
+            // the concat fast path's own match picked an owned str cell
             let CellData::Str(v) = &mut cell.data else {
-                unreachable!()
+                unreachable!("reserve_append: the caller's match chose an owned str cell")
             };
             let need = v.len as usize + extra;
             if need > v.cap as usize {
@@ -173,14 +171,13 @@ impl Heap {
     #[inline]
     pub fn array_reserve(&self, s: Slot, need: usize) -> Result<(), Trap> {
         let p = unsafe { s.r } as *mut CellVal;
-        if !matches!(unsafe { &(*p).data }, CellData::Array { .. }) {
-            return Err(Trap::new(TrapKind::Invalid, "reserve on non-array"));
-        }
         unsafe {
             let cell = &mut *p;
             let old_bytes = cell.bytes;
+            // the push native's match refused the fixed-length view; the
+            // gate's `ArrPush` row typed the receiver an array
             let CellData::Array { items, .. } = &mut cell.data else {
-                unreachable!()
+                unreachable!("array_reserve: the receiver is a growable array (verifier)")
             };
             let d = items.get_mut();
             if need <= d.cap as usize {
@@ -202,13 +199,11 @@ impl Heap {
     #[inline]
     pub fn append_bytes(&self, s: Slot, extra: &[u8]) -> Result<(), Trap> {
         let p = unsafe { s.r } as *mut CellVal;
-        if !matches!(unsafe { &(*p).data }, CellData::Str(_)) {
-            return Err(Trap::new(TrapKind::Invalid, "append_bytes on non-str"));
-        }
         unsafe {
             let cell = &mut *p;
+            // the concat fast path's own match picked an owned str cell
             let CellData::Str(v) = &mut cell.data else {
-                unreachable!()
+                unreachable!("append_bytes: the caller's match chose an owned str cell")
             };
             let need = v.len as usize + extra.len();
             if need > v.cap as usize {
@@ -323,7 +318,7 @@ impl Heap {
         val_ty: Option<TypeId>,
         cap: i32,
     ) -> Result<Slot, Trap> {
-        let kind = KeyKind::of_ty(key_ty)?;
+        let kind = KeyKind::of_ty(key_ty);
         self.mint_map(ty, key_ty, val_ty, MapTable::new(kind, cap))
     }
 

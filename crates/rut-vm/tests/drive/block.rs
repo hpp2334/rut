@@ -33,9 +33,7 @@ fn run_until_idle_block_drains_a_settling_host_future() {
         "Block parked until the settle; it did not return early"
     );
     assert_eq!(m.vm.pending_tasks(), 0, "nothing left pending");
-    let answer =
-        m.vm.record_field(m.frame, af::ANSWER_FIELD as usize)
-            .expect("the answer lane");
+    let answer = m.vm.record_field(m.frame, af::ANSWER_FIELD as usize);
     assert_eq!(unsafe { answer.i }, 42, "the take marshal landed");
 }
 
@@ -88,9 +86,7 @@ fn run_until_idle_tolerates_a_spurious_wake_and_re_parks() {
         t0.elapsed() >= Duration::from_millis(45),
         "the spurious wake did not end the run — the re-park waited out the settle"
     );
-    let answer =
-        m.vm.record_field(m.frame, af::ANSWER_FIELD as usize)
-            .expect("the answer lane");
+    let answer = m.vm.record_field(m.frame, af::ANSWER_FIELD as usize);
     assert_eq!(
         unsafe { answer.i },
         42,
@@ -124,9 +120,7 @@ fn run_until_idle_propagates_a_detached_trap_leaving_other_frames_pending() {
         m.vm.pending_tasks() > 0,
         "the trap exits with other frames pending — the embedder exits, the lots keep them"
     );
-    let st =
-        m.vm.record_field(sleep_frame, af::STATE_FIELD as usize)
-            .expect("the sleep frame's state lane");
+    let st = m.vm.record_field(sleep_frame, af::STATE_FIELD as usize);
     assert!(
         !unsafe { st.r.is_null() },
         "the unrelated timer stays armed behind the propagated trap"

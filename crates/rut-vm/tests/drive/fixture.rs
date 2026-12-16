@@ -420,13 +420,8 @@ impl HostMachine {
                             "mini sleep: the box holds no rut value",
                         )
                     })?;
-                let cancelled = vm
-                    .record_field(frame, af::CANCELLED_FIELD as usize)
-                    .map(|s| s.as_bool())
-                    .unwrap_or(false);
-                let state = vm
-                    .record_field(frame, af::STATE_FIELD as usize)
-                    .unwrap_or(Slot::null());
+                let cancelled = vm.record_field(frame, af::CANCELLED_FIELD as usize).as_bool();
+                let state = vm.record_field(frame, af::STATE_FIELD as usize);
                 let fresh = !unsafe { state.r.is_null() }
                     && vm
                         .enum_member_slot(ckpt_ty, 0)
@@ -434,10 +429,7 @@ impl HostMachine {
                         .map(|s0| Slot::same_ref(state, s0))
                         .unwrap_or(false);
                 if fresh && !cancelled {
-                    let ms = vm
-                        .record_field(frame, af::LOCALS_BASE as usize)
-                        .map(|s| unsafe { s.i } as u64)
-                        .unwrap_or(0);
+                    let ms = unsafe { vm.record_field(frame, af::LOCALS_BASE as usize).i } as u64;
                     let s1 = vm.enum_member_slot(ckpt_ty, 1)?;
                     vm.arm_timer(vm.now_ms() + ms, frame);
                     vm.set_record_field(frame, af::STATE_FIELD as usize, s1);

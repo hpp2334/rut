@@ -12,7 +12,7 @@ impl Vm {
             // `w.len()` is the window's, not the parent's — the same
             // law the scalar-field intercept serves array windows)
             crate::heap::CellData::ArrView { len, .. } => *len as i64,
-            _ => return Err(Trap::new(TrapKind::Invalid, "len on non-sequence")),
+            _ => unreachable!("ArrLen on a non-sequence receiver (verifier)"),
         };
         if let Some(d) = dst {
             self.set_reg(d, Slot::int(n));
@@ -50,7 +50,7 @@ impl Vm {
                     parent = *p;
                 }
                 crate::heap::CellData::Array { .. } => break parent,
-                _ => return Err(Trap::new(TrapKind::Invalid, "slice on non-sequence")),
+                _ => unreachable!("ArrSlice on a non-sequence receiver (verifier)"),
             }
         };
         if from < 0 || to < from || to > live {
@@ -91,7 +91,7 @@ impl Vm {
                     "an array view is fixed-length — copy the elements out to grow or shrink",
                 ))
             }
-            _ => return Err(Trap::new(TrapKind::Invalid, "push on non-sequence")),
+            _ => unreachable!("ArrPush on a non-array receiver (verifier)"),
         };
         let val = self.reg(args[0]);
         let retain = !matches!(kind, crate::heap::ArrKind::Opt(_)) && self.prog.types.is_ref(elem);
@@ -120,10 +120,10 @@ impl Vm {
     pub(super) fn nat_arr_pop(&mut self, recv: Option<Reg>, dst: Option<Reg>) -> Result<(), Trap> {
         let slot = self.reg(recv.unwrap());
         let cell = cell_of(slot);
-        let (elem, kind, len) = match &cell.data {
+        let (elem, kind, items) = match &cell.data {
             crate::heap::CellData::Array { elem, items } => {
                 let d = items.borrow();
-                (*elem, d.kind, d.len())
+                (*elem, d.kind, items)
             }
             crate::heap::CellData::ArrView { .. } => {
                 return Err(Trap::new(
@@ -131,8 +131,9 @@ impl Vm {
                     "an array view is fixed-length — copy the elements out to grow or shrink",
                 ))
             }
-            _ => return Err(Trap::new(TrapKind::Invalid, "pop on non-sequence")),
+            _ => unreachable!("ArrPop on a non-array receiver (verifier)"),
         };
+        let len = items.borrow().len();
         if len == 0 {
             return Err(Trap::new(
                 TrapKind::IndexOutOfBounds,
@@ -141,17 +142,10 @@ impl Vm {
         }
         if matches!(kind, crate::heap::ArrKind::Opt(_)) {
             let v = opt_elem_get(&self.heap, cell, len as i64 - 1, elem)?;
-            if let crate::heap::CellData::Array { items, .. } = &cell.data {
-                items.borrow_mut().pop();
-            }
+            items.borrow_mut().pop();
             return self.store_result(dst, v);
         }
-        let v = match &cell.data {
-            crate::heap::CellData::Array { items, .. } => {
-                items.borrow_mut().pop().expect("non-empty above")
-            }
-            _ => unreachable!(),
-        };
+        let v = items.borrow_mut().pop().expect("non-empty above");
         self.store_result(dst, v)
     }
 }

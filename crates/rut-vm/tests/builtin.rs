@@ -100,11 +100,11 @@ fn a_future_frame_dies_with_its_struct_cell() {
         .opaque_rut_value(Slot { r: sealed.ptr() })
         .expect("the mint seals the struct cell");
     assert_eq!(inst_ty, future_ty);
-    let recovered = vm.future_frame(inst).expect("h holds the frame box");
+    let recovered = vm.future_frame(inst);
     assert!(Slot::same_ref(recovered, frame));
     assert_eq!(
-        vm.record_field(recovered, 0).map(|s| unsafe { s.i }),
-        Some(7),
+        unsafe { vm.record_field(recovered, 0).i },
+        7,
         "the frame's state is intact"
     );
 

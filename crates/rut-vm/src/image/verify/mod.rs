@@ -82,12 +82,9 @@ pub fn verify(prog: &Program) -> Result<(), String> {
         // the signature check runs for EVERY function — a host thunk's and a
         // stub's ids included — before the no-code skip
         signature::check(blocks, f).map_err(ctx)?;
-        // bodyless host functions have no code to verify; a BODYLESS
-        // mirror stub (empty code, no params — every compiled body ends
-        // in its implicit Ret) that lost the ledger claim was
-        // redirected at link, and one nothing claimed is refused at
-        // its call site (the Call arm below — never executed)
-        if f.host.is_some() || (f.code.is_empty() && f.params.is_empty()) {
+        // the body law: a host thunk is the one bodyless shape; every
+        // other function is verified below, body included
+        if f.host.is_some() {
             continue;
         }
         let nregs = f.regs.len();
@@ -128,7 +125,14 @@ pub fn verify(prog: &Program) -> Result<(), String> {
         }
         match f.code.last() {
             Some(rut_ir::ops::Op::Ret { .. }) => {}
-            _ => return Err(ctx("function must end in Ret".into())),
+            Some(_) => return Err(ctx("function must end in Ret".into())),
+            None => {
+                return Err(ctx(
+                    "bodyless fn — not a host thunk and no body: an instantiation that never \
+                     materialized"
+                        .into(),
+                ))
+            }
         }
     }
     Ok(())

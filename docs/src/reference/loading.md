@@ -38,7 +38,10 @@ Before any code executes, the verifier re-checks every function in the
 | call arity | call argument counts match the callee's declared signature |
 | enum members | `EnumNew` member indices in range, target actually an enum |
 | interface slots | `CallI` slot ids name a row of the global iface-slot table |
-| host thunks | bodyless functions are skipped (nothing to verify) |
+| op shapes | every op with a precondition has it restated per family: a `NewCell`/`GetF` type names a record, an `ArrLit` type an array, a `MakeOpt` type an opt, `BrTable`'s register is its checkpoint enum, both `StrCmp` operands are `str` — ops with no precondition join one explicit no-shape arm |
+| native signatures | every `CallNat` states its receiver register's static type, argument count, and argument types: `ArrLen` on a sequence, `Concat` all `str`, `TablePut`'s key typed the map's `K` over the closed key set, the float members on their own width |
+| host thunks | a function with a `host_id` is skipped (nothing to verify) |
+| body | every other function has a body whose last op is `Ret`; an empty body is a load error naming the function |
 
 A failed verification is a **load error** naming the module and function —
 `function name (#i): op @pc: message`. Verification is structural: it

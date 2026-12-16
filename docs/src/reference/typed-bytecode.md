@@ -94,6 +94,7 @@ machine):
 | nullables | `MakeOpt` | `T -> ?T`: box into a one-slot cell (shares, never copies) |
 | weak refs | `WeakNew`, `WeakUpgrade` | [Weak references](weak-refs.md) |
 | arrays | `ArrNew` (zeroed), `ArrLit` (fixed), `ArrGet`/`ArrSet`, `ArrGetF`/`ArrSetF` (fused field+index) | bounds trap; `ArrGet`/`ArrSet`/`ArrGetF`/`ArrSetF` bake an `ElemRepr` — how the op's register meets one backing element: `Plain(Repr)`, or `OptValue(p)`/`OptRaw(p)` over a `[?p]` backing (the raw payload + nil-tag store); `ArrNew` bakes none — it is the zero-fill |
+| maps | `MapNew` (with capacity), `MapEntries` (the `for..of` snapshot) | the map's type is an operand: an op carries its type, a native carries values |
 | enums | `EnumNew` | immortal singleton cell per member |
 | type machine | `TidOf`, `Unbox`, `Box` | the two readbacks + their guards |
 | closures | `MakeClosure` | `{ func, captures }`, captures in the pool |
@@ -155,6 +156,12 @@ An op exists for exactly one of three reasons:
    cells with known headers), plus control flow and calls — and the two
    readbacks reification needs: `TidOf` (what is it?) and `Unbox` (the
    payload, guarded).
+
+**An op carries its type.** When the engine needs a type to execute an
+operation, the type is an operand: `MapNew { ty }`, `MakeRecord { ty }`,
+`Unbox { ty }`. A native never reads a type from a register. A type the
+*script* compares is a value — `TidOf` and the folded ids, below — and
+stays one.
 
 ### The type question's lowering
 

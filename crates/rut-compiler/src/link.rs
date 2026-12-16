@@ -203,13 +203,19 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
     // pre-computes the per-module plans, so the emission pass — which
     // skips dropped functions — offsets every later module correctly.
     let mut claim_ty: std::collections::HashMap<InstKey, TypeId> = std::collections::HashMap::new();
+    // the ONE claim table (the claim-is-total law): a losing
+    // instantiation mirror's pair → its claim's pair. Built here, in
+    // the planning pass, flat — a row competes only under its own
+    // canon key and the first claimer wins it, so a loser points
+    // DIRECTLY at the winner (never a chain to follow), and the
+    // sentinel scope is never a key (no row sits there). Every
+    // family that leaves a module rides `redirect`, the table's one
+    // lookup; the link's tail walk proves nothing it retired survived.
+    let mut dead: std::collections::HashMap<TypeId, TypeId> = std::collections::HashMap::new();
     let mut claim_fn: std::collections::HashMap<InstKey, u32> = std::collections::HashMap::new();
     let mut func_off_plan: u32 = 0;
     #[derive(Default)]
     struct ModulePlan {
-        /// the module's mirror pair spelling -> the claimed global pair
-        /// (the instantiation-mirror claim, pair -> pair)
-        ty_redirect: std::collections::HashMap<TypeId, TypeId>,
         /// local fn id -> the claimed global fn id
         fn_redirect: std::collections::HashMap<u32, u32>,
         /// local fn ids whose bodies lose the claim and are dropped
@@ -241,7 +247,12 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
             let key = inst_ty_key(&m.types, r);
             match claim_ty.get(&key) {
                 Some(&g) => {
-                    plan.ty_redirect.insert(r.ty, g);
+                    // the winner's own pair listed again is LIVE — only a
+                    // DIFFERENT pair is a mirror; the pair dies here,
+                    // once, for the whole program
+                    if g != r.ty {
+                        dead.insert(r.ty, g);
+                    }
                 }
                 None => {
                     // the winner's pair IS the global pair (the id law:
@@ -323,31 +334,13 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
         }
     }
 
-    // The GLOBAL claim redirect: a mirror row's pair maps onto the
-    // claiming row's pair wherever it is referenced — including from
-    // another module's block (a seed-carried requester row referenced
-    // by the owner's own mirrors). Per-module plans record the same
-    // pairs; the merged map keeps cross-module references honest.
-    let mut all_redirect: std::collections::HashMap<TypeId, TypeId> =
-        std::collections::HashMap::new();
-    for plan in &plans {
-        for (&from, &to) in &plan.ty_redirect {
-            all_redirect.insert(from, to);
-        }
-    }
-    let redirect = |id: TypeId| -> TypeId {
-        if id == HOST_BOX_TID {
-            return id;
-        }
-        let mut cur = id;
-        for _ in 0..8 {
-            match all_redirect.get(&cur).copied() {
-                Some(next) if next != cur => cur = next,
-                _ => break,
-            }
-        }
-        cur
-    };
+    // The claim's ONE lookup: an id leaves a module only through here
+    // (the claim-is-total law) — a losing mirror's pair lands on its
+    // claim. The table is flat by construction (a row competes only
+    // under its own canon key, the first claimer wins it, so a loser
+    // points directly at the winner) and the sentinel scope is never
+    // a key, so `HOST_BOX_TID` answers itself without a special case.
+    let redirect = |id: TypeId| -> TypeId { dead.get(&id).copied().unwrap_or(id) };
 
     // Every scope's final linked FUNCTION base, from the settled plans
     // (the same forward-reference law as the type bases above: a
@@ -550,6 +543,10 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
     // resolve against
     let mut out_types_ledger = Vec::new();
     let mut out_fns_ledger = Vec::new();
+    // the merged ledger's one-pair-one-row rule: a pair this link
+    // already emitted (the winner's own pair listed again) is the same
+    // row twice — skip it, exactly like a losing mirror
+    let mut emitted_pairs: std::collections::HashSet<TypeId> = std::collections::HashSet::new();
 
     for (mi, (mut m, plan)) in modules.into_iter().zip(plans).enumerate() {
         let nfuncs = plan.appended as u32;
@@ -759,6 +756,12 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
             if redirect(r.ty) != r.ty {
                 continue;
             }
+            // a repeat of a pair this link already emitted is the same
+            // row twice (the winner's own pair listed again) — one
+            // instantiation, one row, whichever list spelled it
+            if !emitted_pairs.insert(r.ty) {
+                continue;
+            }
             // the template window's rows (v22) die here too: their
             // arguments spell `#<param>` placeholder rows — inert keys
             // that would otherwise ride the merged ledger
@@ -823,11 +826,11 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
         // rebase into the
         // merged func table (a v27 re-export row's declaring-unit pair
         // is consumed by the rebase — the row spells the global id, no
-        // scope); the carried type blocks ride VERBATIM — the ids
-        // inside are the linked program's pairs already, and a scope
-        // re-shipped by several units' exports mounts once (first
-        // writer wins, the same one-block-per-scope law the table
-        // speaks). Inherent method locals ride
+        // scope); every type id rides the claim table (a losing
+        // mirror's pair lands on its claim — the claim-is-total law),
+        // and a scope re-shipped by several units' exports mounts once
+        // (first writer wins, the same one-block-per-scope law the
+        // table speaks). Inherent method locals ride
         // verbatim: a generic struct's rows spell 0 by law (bodies ride
         // the request machinery), and the rebase must not mistake the
         // placeholder for a fn id.
@@ -847,13 +850,20 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                 rows.iter()
                     .map(|t| RutType {
                         name: t.name.clone(),
-                        inst: t.inst.clone(),
+                        // the instantiation base and arguments ride the
+                        // claim table like the kind's ids (a losing
+                        // mirror's pair lands on its claim)
+                        inst: t.inst.as_ref().map(|inst| rut_ir::types::Inst {
+                            base: redirect(inst.base),
+                            args: inst.args.iter().map(|&a| redirect(a)).collect(),
+                        }),
                         // names ride verbatim; the pair ids inside ride
-                        // verbatim. `IfaceObj` refs are the exception:
-                        // they re-lay through the global iface table
-                        // (`tm`), the table the merged iface rows are
-                        // re-keyed to
-                        kind: remap_kind(&t.kind, &|t: TypeId| t, &tm),
+                        // the claim table (a losing mirror's pair lands
+                        // on its claim). `IfaceObj` refs are the
+                        // exception: they re-lay through the global
+                        // iface table (`tm`), the table the merged iface
+                        // rows are re-keyed to
+                        kind: remap_kind(&t.kind, &redirect, &tm),
                     })
                     .collect(),
             ));
@@ -866,8 +876,8 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
             out.exports.funcs.push(ExportedFn {
                 name: f.name.clone(),
                 module: f.module.clone(),
-                params: f.params.clone(),
-                ret: f.ret,
+                params: f.params.iter().map(|&t| redirect(t)).collect(),
+                ret: redirect(f.ret),
                 local,
                 scope: None,
                 is_async: f.is_async,
@@ -881,7 +891,7 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
             out.exports.consts.push(ExportedConst {
                 name: c.name.clone(),
                 module: c.module.clone(),
-                ty: c.ty,
+                ty: redirect(c.ty),
                 bits: c.bits,
             });
         }
@@ -889,17 +899,18 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
             // the (scope, local) pair is the row's packed identity: an
             // ordinary row's `None` reads as "the exporter's own
             // scope", which a union of units leaves ambiguous — the
-            // unit's own scope is spelled out, and the pair resolves
-            // through the merged blocks exactly like a re-export row's
+            // unit's own scope is spelled out, and the pair rides the
+            // claim table like every id, exactly like a re-export row's
+            let pair = redirect(TypeId::pack(t.scope.unwrap_or(m.scope), t.local));
             out.exports.type_exports.push(ExportedType {
                 name: t.name.clone(),
                 module: t.module.clone(),
-                local: t.local,
+                local: pair.local_id(),
                 is_generic: t.is_generic,
                 params: t.params.clone(),
-                scope: Some(t.scope.unwrap_or(m.scope)),
+                scope: Some(pair.scope_id()),
                 owner: t.owner.clone(),
-                impls: t.impls.clone(),
+                impls: t.impls.iter().map(|&i| redirect(i)).collect(),
                 gated_origin: t.gated_origin,
                 linkage: t.linkage,
             });
@@ -909,8 +920,8 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                 name: g.name.clone(),
                 module: g.module.clone(),
                 params: g.params.clone(),
-                args: g.args.clone(),
-                ret: g.ret,
+                args: g.args.iter().map(|&t| redirect(t)).collect(),
+                ret: redirect(g.ret),
                 owner: g.owner.clone(),
                 gated_origin: g.gated_origin,
             });
@@ -925,15 +936,15 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                 local: tm(t.local),
                 name: t.name.clone(),
                 base: t.base,
-                args: t.args.clone(),
+                args: t.args.iter().map(|&a| redirect(a)).collect(),
                 generics: t.generics,
                 methods: t
                     .methods
                     .iter()
                     .map(|meth| IfaceMethod {
                         name: meth.name.clone(),
-                        params: meth.params.clone(),
-                        ret: meth.ret,
+                        params: meth.params.iter().map(|&p| redirect(p)).collect(),
+                        ret: redirect(meth.ret),
                         is_async: meth.is_async,
                     })
                     .collect(),
@@ -941,14 +952,14 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
         }
         for ih in &m.exports.inherents {
             out.exports.inherents.push(ExportedInherent {
-                target: ih.target,
+                target: redirect(ih.target),
                 methods: ih
                     .methods
                     .iter()
                     .map(|meth| ExportedMethod {
                         name: meth.name.clone(),
-                        params: meth.params.clone(),
-                        ret: meth.ret,
+                        params: meth.params.iter().map(|&p| redirect(p)).collect(),
+                        ret: redirect(meth.ret),
                         local: meth.local,
                         generics: meth.generics.clone(),
                         marker: meth.marker,
@@ -1031,7 +1042,44 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
     out.inst_types = out_types_ledger;
     out.inst_fns = out_fns_ledger;
 
+    // the claim-is-total law's proof: no pair the claim retired survives
+    // in the linked program. The first survivor names its site — the
+    // row family that must ride the claim table. It dies here at link,
+    // loudly, never at first dispatch (the declared-fill completeness
+    // check's shape, one law later).
+    claim_is_total(&out, &dead)?;
+
     Ok(out)
+}
+
+/// The claim-is-total law's tail check: walk every type id the linked
+/// program carries; the first one still in the claim's table is a
+/// leak — some row family skipped the claim.
+pub(crate) fn claim_is_total(
+    prog: &Program,
+    dead: &std::collections::HashMap<TypeId, TypeId>,
+) -> Result<(), LinkError> {
+    let mut survivor = None;
+    prog.for_each_type_id(&mut |site, id| {
+        if survivor.is_none() && dead.contains_key(&id) {
+            survivor = Some((site, id));
+        }
+    });
+    match survivor {
+        None => Ok(()),
+        Some((site, id)) => {
+            let name = if prog.types.try_type_at(id).is_some() {
+                prog.type_name(id).to_string()
+            } else {
+                format!("#{id}")
+            };
+            Err(LinkError(format!(
+                "`{site}` carries type id {id} ({name}) — a losing \
+                 instantiation mirror's pair survived the claim; the row family \
+                 must ride the claim table"
+            )))
+        }
+    }
 }
 
 /// Remap the ids inside a type descriptor. Names pass through (one
@@ -1107,78 +1155,14 @@ fn remap_op(
     sm: &impl Fn(u32) -> u32,
     const_off: u32,
 ) -> Op {
+    // the type-id operands ride rut-ir's ONE table of which ops carry
+    // one (`Op::map_type_ids`); the fn-id, slot and const-offset
+    // vocabularies stay here, and the wildcard covers only id-free ops
+    let op = op.map_type_ids(&mut |t| map(t));
     match op {
         Op::Const { dst, k } => Op::Const {
             dst,
             k: k + const_off,
-        },
-        Op::NewCell { dst, ty } => Op::NewCell { dst, ty: map(ty) },
-        Op::MakeRecord {
-            dst,
-            ty,
-            argv_off,
-            argc,
-        } => Op::MakeRecord {
-            dst,
-            ty: map(ty),
-            argv_off,
-            argc,
-        },
-        Op::Own { dst, src, ty } => Op::Own {
-            dst,
-            src,
-            ty: map(ty),
-        },
-        Op::MakeOpt { dst, src, ty } => Op::MakeOpt {
-            dst,
-            src,
-            ty: map(ty),
-        },
-        Op::WeakNew { dst, src, ty } => Op::WeakNew {
-            dst,
-            src,
-            ty: map(ty),
-        },
-        Op::WeakUpgrade { recv, dst, ty } => Op::WeakUpgrade {
-            recv,
-            dst,
-            ty: map(ty),
-        },
-        Op::DecodeUtf8 { dst, src, ty } => Op::DecodeUtf8 {
-            dst,
-            src,
-            ty: map(ty),
-        },
-        Op::ArrNew { dst, ty, len } => Op::ArrNew {
-            dst,
-            ty: map(ty),
-            len,
-        },
-        Op::ArrLit {
-            dst,
-            ty,
-            argv_off,
-            argc,
-        } => Op::ArrLit {
-            dst,
-            ty: map(ty),
-            argv_off,
-            argc,
-        },
-        Op::EnumNew { dst, ty, member } => Op::EnumNew {
-            dst,
-            ty: map(ty),
-            member,
-        },
-        Op::Unbox { dst, box_, ty } => Op::Unbox {
-            dst,
-            box_,
-            ty: map(ty),
-        },
-        Op::Box { dst, val, ty } => Op::Box {
-            dst,
-            val,
-            ty: map(ty),
         },
         Op::Call {
             func,

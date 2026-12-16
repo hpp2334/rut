@@ -25,9 +25,7 @@ impl Vm {
             // the `[?p]` raw store, value form: decode; non-nil mints a
             // fresh opt VALUE whose reference dst takes over
             ElemRepr::OptValue(_) => {
-                let Some(elem) = opt_elem_ty(cell) else {
-                    return Err(Trap::new(TrapKind::Invalid, "element get on non-sequence"));
-                };
+                let elem = opt_elem_ty(cell);
                 let v = opt_elem_get(&self.heap, cell, i, elem)?;
                 let old = unsafe { *regs.add(*dst as usize) };
                 unsafe { *regs.add(*dst as usize) = v };
@@ -116,10 +114,8 @@ impl Vm {
             // the `[?p]` raw store, value form: resolve the backing, decode
             // and mint the fresh opt VALUE whose reference dst takes over
             ElemRepr::OptValue(_) => {
-                let arr_cell = f_arr_cell(obj_cell, *field)?;
-                let Some(elem) = opt_elem_ty(arr_cell) else {
-                    return Err(Trap::new(TrapKind::Invalid, "element get on non-sequence"));
-                };
+                let arr_cell = f_arr_cell(obj_cell, *field);
+                let elem = opt_elem_ty(arr_cell);
                 let v = opt_elem_get(&self.heap, arr_cell, i, elem)?;
                 let old = unsafe { *regs.add(*dst as usize) };
                 unsafe { *regs.add(*dst as usize) = v };
@@ -129,31 +125,15 @@ impl Vm {
             // the `[?p]` raw store, raw form: the RAW payload out, nil tag
             // traps — dst is a prim register, no rc
             ElemRepr::OptRaw(_) => {
-                let arr_cell = f_arr_cell(obj_cell, *field)?;
+                let arr_cell = f_arr_cell(obj_cell, *field);
                 let v = opt_elem_get_load(arr_cell, i)?;
                 unsafe { *regs.add(*dst as usize) = v };
                 Ok(Flow::Next(pc + 1))
             }
             // an ordinary backing: the element as a slot of its own repr
             ElemRepr::Plain(r) => {
-                let v = match &obj_cell.data {
-                    // the common case: a record field — read its array
-                    CellData::Record { fields } => {
-                        let arr = fields.borrow().get(*field as usize).ok_or_else(|| {
-                            Trap::new(TrapKind::Invalid, "field index out of range")
-                        })?;
-                        seq_get(cell_of(arr), i)?
-                    }
-                    // a window obj: an ELEMENT read through the window —
-                    // parent[off + i], bounds vs the window
-                    CellData::ArrView { .. } => seq_get(obj_cell, i)?,
-                    _ => {
-                        return Err(Trap::new(
-                            TrapKind::Invalid,
-                            "field-array get on non-record",
-                        ))
-                    }
-                };
+                let arr_cell = f_arr_cell(obj_cell, *field);
+                let v = seq_get(arr_cell, i)?;
                 let old = unsafe { *regs.add(*dst as usize) };
                 unsafe { *regs.add(*dst as usize) = v };
                 if r.is_ref() {
@@ -187,35 +167,19 @@ impl Vm {
         match repr {
             // the `[?p]` raw store, value form: encode; no rc on either side
             ElemRepr::OptValue(_) => {
-                let arr_cell = f_arr_cell(obj_cell, *field)?;
+                let arr_cell = f_arr_cell(obj_cell, *field);
                 opt_elem_set(arr_cell, i, v).map(|_| Flow::Next(pc + 1))
             }
             // the `[?p]` raw store, raw form: store the RAW payload; no rc on
             // either side
             ElemRepr::OptRaw(_) => {
-                let arr_cell = f_arr_cell(obj_cell, *field)?;
+                let arr_cell = f_arr_cell(obj_cell, *field);
                 opt_elem_set_raw(arr_cell, i, v).map(|_| Flow::Next(pc + 1))
             }
             // an ordinary backing: the element as a slot of its own repr
             ElemRepr::Plain(r) => {
-                let old = match &obj_cell.data {
-                    // the common case: a record field — write its array
-                    CellData::Record { fields } => {
-                        let arr = fields.borrow().get(*field as usize).ok_or_else(|| {
-                            Trap::new(TrapKind::Invalid, "field index out of range")
-                        })?;
-                        seq_set(cell_of(arr), i, v)?
-                    }
-                    // a window obj: an ELEMENT write through the window —
-                    // parent[off + i], bounds vs the window
-                    CellData::ArrView { .. } => seq_set(obj_cell, i, v)?,
-                    _ => {
-                        return Err(Trap::new(
-                            TrapKind::Invalid,
-                            "field-array set on non-record",
-                        ))
-                    }
-                };
+                let arr_cell = f_arr_cell(obj_cell, *field);
+                let old = seq_set(arr_cell, i, v)?;
                 if r.is_ref() {
                     self.heap.retain(v);
                     self.heap.release(old);

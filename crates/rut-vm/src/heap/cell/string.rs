@@ -58,6 +58,10 @@ impl CellVal {
     /// The text as a `&str`. The engine maintains the UTF-8 invariant
     /// itself (see `StrVal`), so this asserts it instead of re-checking it;
     /// byte-level callers should prefer `as_bytes`.
+    ///
+    /// The door answers for a `str` cell (owned or windowed) and panics
+    /// otherwise: every caller holds a `str` fact (the gate's `Str` row,
+    /// a declared crossing type, or the key set's `str` flavor).
     pub fn as_str(&self) -> &str {
         match &self.data {
             CellData::Str(v) => unsafe { std::str::from_utf8_unchecked(v.bytes()) },
@@ -71,10 +75,11 @@ impl CellVal {
                     )
                 }
             }
-            _ => "",
+            _ => unreachable!("not a str cell"),
         }
     }
-    /// The raw UTF-8 octets of a `str` cell — empty for any other shape.
+    /// The raw UTF-8 octets of a `str` cell — `str` is a `char` sequence
+    /// at the engine level. Panics on any other shape (see `as_str`).
     pub fn as_bytes(&self) -> &[u8] {
         match &self.data {
             CellData::Str(v) => v.bytes(),
@@ -84,25 +89,27 @@ impl CellVal {
                 let p = cell_of(*parent).as_bytes();
                 &p[*off as usize..*off as usize + *len as usize]
             }
-            _ => &[],
+            _ => unreachable!("not a str cell"),
         }
     }
     /// The number of `char`s: the byte length when all-ASCII (the flag is
-    /// computed once at allocation), else a UTF-8 scan.
+    /// computed once at allocation), else a UTF-8 scan. Panics on any
+    /// other shape (see `as_str`).
     pub fn char_len(&self) -> usize {
         match &self.data {
             CellData::Str(v) if v.ascii => v.len as usize,
             CellData::StrView { len, ascii, .. } if *ascii => *len as usize,
             CellData::Str(_) | CellData::StrView { .. } => self.as_str().chars().count(),
-            _ => 0,
+            _ => unreachable!("not a str cell"),
         }
     }
-    /// True when this `str` is all-ASCII, so a char index is a byte index.
+    /// True when this `str` is all-ASCII, so a char index is a byte
+    /// index. Panics on any other shape (see `as_str`).
     pub fn str_ascii(&self) -> bool {
         match &self.data {
             CellData::Str(v) => v.ascii,
             CellData::StrView { ascii, .. } => *ascii,
-            _ => false,
+            _ => unreachable!("not a str cell"),
         }
     }
 }

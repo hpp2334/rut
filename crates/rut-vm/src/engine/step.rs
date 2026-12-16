@@ -185,12 +185,14 @@ impl Vm {
                 // a null slot names no member: the dispatch falls to the
                 // default arm (the async weave retires a frame by nulling
                 // its state field — a re-drive lands here)
-                let m = if unsafe { raw.r.is_null() } {
-                    u32::MAX as usize
+                self.top_rut_mut().pc = if unsafe { raw.r.is_null() } {
+                    default
                 } else {
-                    cell_of(raw).as_enum_member().unwrap_or(u32::MAX) as usize
+                    let Some(member) = cell_of(raw).as_enum_member() else {
+                        unreachable!("BrTable: the register is the checkpoint enum (verifier)")
+                    };
+                    table[member as usize]
                 };
-                self.top_rut_mut().pc = table.get(m).copied().unwrap_or(default);
             }
 
             // every call op is intercepted by `step_one` (the run-loop
@@ -204,11 +206,12 @@ impl Vm {
             Op::NewCell { dst, ty } => {
                 // THE frame allocation path — a frame is a record cell,
                 // its fields zero exactly like a struct's
-                let n = match self.prog.types.kind(ty) {
-                    TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => fields.len(),
-                    _ => 0,
+                let (TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. }) =
+                    self.prog.types.kind(ty)
+                else {
+                    unreachable!("NewCell over a non-record type (verifier)")
                 };
-                let c = self.heap.alloc_record_zeroed(ty, n)?;
+                let c = self.heap.alloc_record_zeroed(ty, fields.len())?;
                 let old = self.swap_reg(dst, c);
                 self.heap.release(old);
             }
@@ -242,6 +245,8 @@ impl Vm {
             Op::WeakNew { dst, src, ty } => self.op_weak_new(dst, src, ty)?,
             Op::WeakUpgrade { recv, dst, ty } => self.op_weak_upgrade(recv, dst, ty)?,
             Op::DecodeUtf8 { dst, src, ty } => self.op_decode_utf8(dst, src, ty)?,
+            Op::MapNew { dst, ty, cap } => self.op_map_new(dst, ty, cap)?,
+            Op::MapEntries { dst, map, ty } => self.op_map_entries(dst, map, ty)?,
 
             Op::ArrNew { dst, ty, len } => {
                 let elem = match self.prog.types.kind(ty) {

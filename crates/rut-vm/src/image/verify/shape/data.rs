@@ -1,5 +1,7 @@
 //! Data-shape checks: record field access, array element ops/literals, enum
-//! members, and fused record construction.
+//! members, fused record construction, the record/array/opt mints, the map
+//! mint and pair snapshot, the strict utf8 pair decode, and the deep copy's
+//! spelling law.
 use rut_ir::ops::Op;
 use rut_ir::program::{FuncCode, Program};
 use rut_ir::types::{Repr, TyKind, TY_U8};
@@ -112,6 +114,95 @@ pub(super) fn check(prog: &Program, f: &FuncCode, op: &Op) -> Result<(), String>
                 return Err("field-array op repr does not match the element type".into());
             }
         }
+        Op::NewCell { ty, .. } => {
+            // the zeroed record mint: a struct or an async frame — a
+            // frame is a record cell, its fields zeroed like a struct's
+            if !matches!(
+                prog.types.kind(*ty),
+                TyKind::Struct { .. } | TyKind::AsyncFrame { .. }
+            ) {
+                return Err("NewCell over a non-record type".into());
+            }
+        }
+        Op::ArrLit { ty, .. } => {
+            if !matches!(prog.types.kind(*ty), TyKind::Array { .. }) {
+                return Err("ArrLit over a non-array type".into());
+            }
+        }
+        Op::MakeOpt { ty, .. } => {
+            // the body reads the nullable's element off this row
+            if !matches!(prog.types.kind(*ty), TyKind::Opt { .. }) {
+                return Err("MakeOpt over a non-nullable type".into());
+            }
+        }
+        Op::MapNew { ty, cap, .. } => {
+            // the mint reads `K`/`V` off the map row — the one fact the
+            // body relies on
+            if !matches!(prog.types.kind(*ty), TyKind::Map { .. }) {
+                return Err("MapNew over a non-map type".into());
+            }
+            // the capacity rides an integer register (the body clamps it)
+            if !matches!(
+                prog.types.kind(f.regs[*cap as usize]),
+                TyKind::Prim(p) if p.is_int()
+            ) {
+                return Err("MapNew capacity is not an integer".into());
+            }
+        }
+        Op::MapEntries { map, ty, .. } => {
+            // the body reads `K`/`V` off the map register's row and
+            // stores them into a record of `ty`
+            let (key, val) = match prog.types.kind(f.regs[*map as usize]) {
+                TyKind::Map { key, val } => (*key, *val),
+                _ => return Err("MapEntries over a non-map register".into()),
+            };
+            // `ty` is the `(K, V)` pair: a two-field record, `key` then
+            // `val` — one spelling (two units' rows for ONE
+            // instantiation compare structurally, the `MakeRecord` law)
+            let fields = match prog.types.kind(*ty) {
+                TyKind::Struct { fields } if fields.len() == 2 => fields,
+                _ => {
+                    return Err(
+                        "MapEntries pair type does not match the map's key and value".into(),
+                    )
+                }
+            };
+            let same = spelling_same(&prog.types, fields[0].ty, key)
+                && spelling_same(&prog.types, fields[1].ty, val);
+            if !same {
+                return Err("MapEntries pair type does not match the map's key and value".into());
+            }
+        }
+        Op::DecodeUtf8 { src, ty, .. } => {
+            // the bytes read-through: the register's static type is the
+            // `bytes` spelling (an owned u8 array or a window over one)
+            if !matches!(prog.types.kind(f.regs[*src as usize]), TyKind::Bytes) {
+                return Err("decode on a non-bytes register".into());
+            }
+            // the two legs' `?str` ids are the tuple's own fields
+            match prog.types.kind(*ty) {
+                TyKind::Struct { fields } if fields.len() == 2 => {}
+                _ => return Err("decode on a non-pair type".into()),
+            }
+        }
+        Op::Own { src, ty, .. } => {
+            // the register and the op's type name the same value shape:
+            // one spelling (`spelling_same`, the layout law), or the
+            // one cross-spelling emission — `bytes.from`'s `bytes`
+            // spelling over a `[u8]` register (the one-sequence law: a
+            // bytes cell IS a u8 array, so both spellings copy through
+            // the same octets)
+            let reg_ty = f.regs[*src as usize];
+            let same = reg_ty == *ty
+                || spelling_same(&prog.types, reg_ty, *ty)
+                || matches!(
+                    (prog.types.kind(reg_ty), prog.types.kind(*ty)),
+                    (TyKind::Array { elem }, TyKind::Bytes) if *elem == TY_U8
+                );
+            if !same {
+                return Err("Own over a type the register does not hold".into());
+            }
+        }
         Op::MakeRecord {
             ty, argv_off, argc, ..
         } => {
@@ -147,6 +238,9 @@ pub(super) fn check(prog: &Program, f: &FuncCode, op: &Op) -> Result<(), String>
                 _ => return Err("MakeRecord over a non-record type".into()),
             }
         }
+        Op::ArrNew { .. } => {}
+        // only this family's ops are routed here (the dispatcher is
+        // exhaustive over `Op`)
         _ => {}
     }
     Ok(())

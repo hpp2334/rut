@@ -39,13 +39,9 @@ impl Vm {
             Nat::ArrSlice => self.nat_arr_slice(recv, args, dst),
             Nat::BytesConcat => self.nat_bytes_concat(recv, args, dst),
             Nat::DecodeUtf8Lossy => self.nat_decode_utf8_lossy(recv, dst),
-            Nat::TableNew
-            | Nat::TablePut
-            | Nat::TableGet
-            | Nat::TableHas
-            | Nat::TableRemove
-            | Nat::TableLen
-            | Nat::TableEntries => self.call_map_nat(nat, recv, args, dst),
+            Nat::TablePut | Nat::TableGet | Nat::TableHas | Nat::TableRemove | Nat::TableLen => {
+                self.call_map_nat(nat, recv, args, dst)
+            }
             // the float math surface — the f64 rows and their f32 twins
             // (the float primitives' own member surface; the width
             // rides the nat)
@@ -104,18 +100,20 @@ impl Vm {
             | Nat::F32Max
             | Nat::F32Signum => self.call_float_nat(nat, recv, args, dst),
             // The trace family moved behind the engine's `builtin` rows:
-            // the compiler emits the host call, never a native. These
-            // arms are unreachable vocabulary retained only until the op
-            // table drops them.
+            // the compiler emits the host call, never a native — the
+            // native gate refuses the vocabulary at load
+            // (`verify/shape/native.rs`), so no verified program
+            // dispatches here. The variants stay in the enum only
+            // because nat tags are positional (`as u8` is the wire
+            // encoding; v19's shift law).
             Nat::CaptureTrace
             | Nat::TraceLen
             | Nat::TraceName
             | Nat::TraceLine
             | Nat::TraceCol
-            | Nat::TraceRender => Err(Trap::new(
-                TrapKind::Invalid,
-                "the trace natives are `builtin` rows now — the compiler emits the host call",
-            )),
+            | Nat::TraceRender => unreachable!(
+                "the trace natives are `builtin` rows — the native gate refuses them (verifier)"
+            ),
         }
     }
 }

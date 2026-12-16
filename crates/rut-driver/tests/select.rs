@@ -527,8 +527,7 @@ fn the_drain_records_the_minted_rows() {
     // the linked program carries one row per minted weave — the sleep
     // lane, the select2 race, the completer — keyed by (kind, answer
     // types), the ids the engine side looks the family up by instead of
-    // re-deriving a name. The rows are additive data this phase: the
-    // engine below still drives through the text protocol.
+    // re-deriving a name.
     let src = r#"
 use builtin::{ Future };
 use futures::{ launch_future, sleep, select2, Either2, completer, Completer };
@@ -600,6 +599,18 @@ offer fn main() -> nil {
                 .iter()
                 .any(|&(t, _)| t == row.frame_ty),
             "the frame's yield slot drained"
+        );
+        // the rows name LIVE ids: a minting unit's Future<answer> row
+        // is an instantiation, and link's claim may retire its pair
+        // for another unit's. The id the compiled wrapper's
+        // `downcast<Future<..>>` compares against rides a `typeid`
+        // const — it must be the row's `fut_ty`, or the engine mints
+        // a cell whose pair the comparison never matches (F6's
+        // NilDeref).
+        assert!(
+            prog.consts
+                .contains(&rut_ir::program::ConstVal::TypeId(row.fut_ty)),
+            "the wrapper's downcast names the row's fut_ty: {row:?}"
         );
     }
     // the merged table aims at the merged vtable: a recorded slot

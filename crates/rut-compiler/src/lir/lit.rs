@@ -238,7 +238,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             _ => self.resolve_type_now(ty),
         };
         // the one record literal's head decides: a map head is the keyed
-        // table's literal (TableNew + one TablePut per entry).
+        // table's literal (MapNew + one TablePut per entry).
         if let TyKind::Map { key, val } = *self.ctx.types.kind(sty) {
             return self.compile_map_lit(sty, key, val, fields, sp);
         }
@@ -503,7 +503,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// The map literal: every entry must spell `key: value` (no
     /// shorthand), the key/value expressions type as `K`/`V` (a unit
     /// map's value must be `nil`), and the construction is the ONE
-    /// `TableNew` + one `TablePut` per entry in source order. Duplicate
+    /// `MapNew` + one `TablePut` per entry in source order. Duplicate
     /// keys behave as successive puts; a trap mid-literal leaves the
     /// partially built map in the owning register and the ordinary
     /// scope release reclaims it.
@@ -529,29 +529,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             },
             sp.lo,
         );
-        let map_k = self.konst(ConstVal::TypeId(sty));
-        let ty_reg = self.new_reg(TY_U32);
+        let map_reg = self.new_reg(sty);
         self.emit(
-            Op::Const {
-                dst: ty_reg,
-                k: map_k as u32,
+            Op::MapNew {
+                dst: map_reg,
+                ty: sty,
+                cap,
             },
             sp.lo,
         );
-        let map_reg = self.new_reg(sty);
-        {
-            let (argv_off, argc) = self.pool_args(&[cap, ty_reg]);
-            self.emit(
-                Op::CallNat {
-                    nat: Nat::TableNew,
-                    recv: NOREG,
-                    argv_off,
-                    argc,
-                    dst: map_reg,
-                },
-                sp.lo,
-            );
-        }
         for fi in &fields {
             if !fi.colon {
                 self.ctx

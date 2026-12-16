@@ -19,8 +19,9 @@
 //! the grow is `HashTable`'s.
 //!
 //! The key set is CLOSED (i8..i64, u8..u64, bool, str, bytes), fixed by
-//! the table's first insert and admitted thereafter: a mismatch is an
-//! engine bug and traps, never a silent absent.
+//! the map's static `K`: the load gate's closed-key-set row admits a
+//! `map<K, V>` type only over this set, so a probe outside it is a
+//! miscompile and panics, never a silent absent.
 //!
 //! Handles are BIRTH indices — monotonic, never recycled, immune to
 //! growth. The `for..of` snapshot sorts by them, so the walk is the
@@ -35,18 +36,17 @@
 use hashbrown::hash_table;
 use hashbrown::HashTable;
 
-use super::{Heap, Slot, Trap, TrapKind};
+use super::{Heap, Slot, Trap};
 use rut_ir::types::{
     TypeId, TY_BOOL, TY_BYTES, TY_I16, TY_I32, TY_I64, TY_I8, TY_STR, TY_U16, TY_U32, TY_U64, TY_U8,
 };
 
-/// Which payload flavor the table stores — fixed by the first inserted
-/// key and admitted thereafter (the type checker keeps keys homogeneous
-/// per map by construction; the check is defense, and a mismatch is a
-/// trap rather than a silent absent).
+/// Which payload flavor the table stores — fixed by the map's static
+/// `K` (`KeyKind::of_ty`); the type checker keeps keys homogeneous per
+/// map by construction, so the flavor never disagrees with a probe.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyKind {
-    /// nothing stored yet
+    /// nothing stored yet (a testing-only birth kind)
     Unset,
     /// integer primitives and `bool` — equality is the payload bits
     Bits,
@@ -59,22 +59,19 @@ pub enum KeyKind {
 impl KeyKind {
     /// The closed key set's flavor for a static key type. The boot ids
     /// are fixed in every linked table (the dense prefix), so no
-    /// `TypeTable` is needed here. Anything outside the set — floats,
-    /// records, user types — traps by name; the checker's key admission
-    /// is the compile-time gate, this is the engine's defense.
-    pub(crate) fn of_ty(ty: TypeId) -> Result<KeyKind, Trap> {
+    /// `TypeTable` is needed here. The load gate's closed-key-set row
+    /// admits a key type only over this set — anything outside it
+    /// (floats, records, user types) is a miscompile.
+    pub(crate) fn of_ty(ty: TypeId) -> KeyKind {
         match ty {
             TY_I8 | TY_I16 | TY_I32 | TY_I64 | TY_U8 | TY_U16 | TY_U32 | TY_U64 | TY_BOOL => {
-                Ok(KeyKind::Bits)
+                KeyKind::Bits
             }
-            TY_STR => Ok(KeyKind::Str),
-            TY_BYTES => Ok(KeyKind::Bytes),
-            _ => Err(Trap::new(
-                TrapKind::Invalid,
-                format!(
-                    "map: key type #{ty} outside the closed key set — the integer primitives, `bool`, `str`, `bytes`"
-                ),
-            )),
+            TY_STR => KeyKind::Str,
+            TY_BYTES => KeyKind::Bytes,
+            _ => unreachable!(
+                "map: key type #{ty} outside the closed key set — the integer primitives, `bool`, `str`, `bytes` (verifier)"
+            ),
         }
     }
 }
@@ -115,7 +112,7 @@ pub enum KeyRef<'a> {
 }
 
 impl<'a> KeyRef<'a> {
-    /// The key's flavor — what `admit` checks.
+    /// The key's flavor.
     pub fn kind(&self) -> KeyKind {
         match self {
             KeyRef::Bits(_) => KeyKind::Bits,
@@ -140,7 +137,11 @@ impl<'a> KeyRef<'a> {
             (KeyRef::Bits(a), KeyVal::Bits(b)) => a == b,
             (KeyRef::Str(a), KeyVal::Str(b)) => *a == b.as_str(),
             (KeyRef::Bytes(a), KeyVal::Bytes(b)) => *a == b.as_slice(),
-            _ => false,
+            // a probe and the stored key share the table's one flavor
+            // (`KeyKind::of_ty` fixed it at the mint; the deleted
+            // `admit` row guarded exactly this) — the cross arms never
+            // run
+            _ => unreachable!("map: probe and stored key disagree on flavor"),
         }
     }
 
@@ -173,8 +174,8 @@ pub(crate) struct Entry {
 }
 
 /// The keyed table's SwissTable core (the `map<K, V>` cell's payload):
-/// a real `HashTable` with borrowed probes plus the admission kind and
-/// the birth counter.
+/// a real `HashTable` with borrowed probes plus the static key flavor
+/// and the birth counter.
 pub struct MapTable {
     kind: KeyKind,
     /// the borrowed-probe table — one probe per op over the lane's own
@@ -209,15 +210,13 @@ impl MapTable {
     /// monotonic birth with THE one owned key copy (`newly = true`).
     /// `val` arrives BORROWED — this method retains the box it stores
     /// (the retain-on-store law); the displaced box releases through the
-    /// heap first (the release-context law). Admission runs BEFORE any
-    /// retain, so a trapped crossing strands nothing.
+    /// heap first (the release-context law).
     pub(crate) fn put(
         &mut self,
         heap: &Heap,
         key: KeyRef<'_>,
         val: Option<Slot>,
     ) -> Result<bool, Trap> {
-        self.admit(key.kind())?;
         let h = key.hash();
         match self.entries.entry(h, |it| key.eq_val(&it.0), stored_hash) {
             hash_table::Entry::Occupied(mut e) => {
@@ -246,7 +245,6 @@ impl MapTable {
     /// The get probe: the stored `?V` box (`None` = miss or the unit
     /// map) — the caller retains what it stores.
     pub(crate) fn get(&self, key: KeyRef<'_>) -> Result<Option<Slot>, Trap> {
-        self.admit(key.kind())?;
         Ok(self
             .entries
             .find(key.hash(), |it| key.eq_val(&it.0))
@@ -255,7 +253,6 @@ impl MapTable {
 
     /// The membership probe.
     pub(crate) fn has(&self, key: KeyRef<'_>) -> Result<bool, Trap> {
-        self.admit(key.kind())?;
         Ok(self
             .entries
             .find(key.hash(), |it| key.eq_val(&it.0))
@@ -266,7 +263,6 @@ impl MapTable {
     /// releasing through the heap first (the entry-death law; dropping a
     /// cell handle bare would leak it). Answers whether it was present.
     pub(crate) fn remove(&mut self, heap: &Heap, key: KeyRef<'_>) -> Result<bool, Trap> {
-        self.admit(key.kind())?;
         match self.entries.find_entry(key.hash(), |it| key.eq_val(&it.0)) {
             Ok(occupied) => {
                 let ((_, entry), _slot) = occupied.remove();
@@ -329,18 +325,6 @@ impl MapTable {
             entries,
             next: self.next,
         }
-    }
-
-    /// Kind admission: homogeneous per table by construction; a mismatch
-    /// is an engine bug and traps instead of silently missing.
-    fn admit(&self, kind: KeyKind) -> Result<(), Trap> {
-        if self.kind != KeyKind::Unset && self.kind != kind {
-            return Err(Trap::new(
-                TrapKind::Invalid,
-                format!("map: mixed key kinds in one table (table holds {kind:?} keys)"),
-            ));
-        }
-        Ok(())
     }
 }
 

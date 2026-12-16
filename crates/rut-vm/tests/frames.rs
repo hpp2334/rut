@@ -16,10 +16,9 @@ use rut_vm::interp::{HostRegistry, Vm};
 use rut_vm::testing::{self, boot, call_row, Frame, RootRet};
 use rut_vm::{Slot, Trap, TrapKind, Value};
 
-/// A minimal machine: `funcs[0]` is the bodyless offer `t` (empty code
-/// with no params — the verifier's sanctioned bodyless shape; the run
-/// loop answers its implicit ret), `funcs[1]` the joined `t::hop` host
-/// thunk the crossing pins drive through.
+/// A minimal machine: `funcs[0]` is the offer `t` — a body of one `Ret`,
+/// answering nil; `funcs[1]` the joined `t::hop` host thunk the crossing
+/// pins drive through.
 fn vm_with_hop(registry: HostRegistry) -> Vm {
     let mut prog = Program {
         name: "unit".to_string(),
@@ -34,7 +33,7 @@ fn vm_with_hop(registry: HostRegistry) -> Vm {
         regs: vec![],
         argv: vec![],
         labels: vec![],
-        code: vec![],
+        code: vec![Op::Ret { val: None }],
         spans: vec![],
         pos: vec![],
         host: None,
@@ -80,7 +79,7 @@ fn a_crossing_is_one_host_frame_and_rut_runs_stack_above_it() {
 
         // a nested root run stacks ABOVE the crossing...
         let RootRet { slot, .. } = testing::vm_call_slot(vm, "t", &[]).expect("the nested run");
-        assert_eq!(unsafe { slot.i }, 0, "the bodyless offer's implicit ret");
+        assert_eq!(unsafe { slot.i }, 0, "the offer's nil ret");
         // ...and its return STOPPED at the crossing: it is intact
         assert_eq!(testing::vm_frames(vm).len(), 1, "the nested return left the crossing standing");
         assert!(matches!(testing::vm_frames(vm).last(), Some(Frame::Host { .. })));

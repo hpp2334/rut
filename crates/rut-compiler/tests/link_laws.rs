@@ -258,3 +258,275 @@ fn async_rows_merge_first_writer_wins() {
              through the global iface enumeration"
     );
 }
+
+/// A unit that spells ONE instantiation (`Pair<i32>`, owned by
+/// `owner`) in its own block and references that pair from EVERY row
+/// family a program carries.
+fn speller(name: &str, scope: rut_ir::ScopeId, names: &mut Interner) -> (Program, TypeId) {
+    use rut_ir::program::{
+        AsyncKind, AsyncRow, ExportedConst, ExportedFn, ExportedGenericFn, ExportedIface,
+        ExportedInherent, ExportedMethod, ExportedType, InstFn, InstFnKind, InstTy, Linkage,
+        MARKER_NONE,
+    };
+    let mut p = module(name, scope, false, names);
+    let pair = rut_ir::Name::new(names.intern("Pair"), "Pair");
+    let mir = p.types.intern_own(RutType {
+        name: pair.clone(),
+        inst: None,
+        kind: TyKind::Struct { fields: Vec::new() },
+    });
+    let frame = p.types.intern_own(RutType {
+        name: rut_ir::Name::new(names.intern("#frame@completer"), "#frame@completer"),
+        inst: None,
+        kind: TyKind::Struct { fields: Vec::new() },
+    });
+    let ckpt = p.types.intern_own(RutType {
+        name: rut_ir::Name::new(names.intern("#ckpt@completer"), "#ckpt@completer"),
+        inst: None,
+        kind: TyKind::Enum {
+            members: Vec::new(),
+        },
+    });
+    let holder = names.intern("Holder");
+    p.ifaces.push(IfaceDesc {
+        name: rut_ir::Name::new(holder, "Holder"),
+        base: holder,
+        args: vec![],
+        generics: 0,
+        methods: vec![IfaceMethod {
+            name: rut_ir::Name::new(names.intern("m"), "m"),
+            params: vec![],
+            ret: TY_I32,
+            is_async: false,
+        }],
+    });
+    p.iface_slots.push((0, 0));
+    // a dedicated inst fn (fid 1) so the claim pass never touches `main`
+    let mut f = p.funcs[0].clone();
+    f.name = "pair_new".into();
+    f.params = vec![mir];
+    f.ret = mir;
+    f.regs = vec![TY_I32, mir];
+    f.code = vec![Op::NewCell { dst: 1, ty: mir }, Op::Ret { val: None }];
+    p.funcs.push(f);
+    p.consts.push(ConstVal::TypeId(mir));
+    p.inst_types.push(InstTy {
+        owner: "owner".into(),
+        decl: pair,
+        args: vec![TY_I32],
+        ty: mir,
+    });
+    p.inst_fns.push(InstFn {
+        owner: "owner".into(),
+        kind: InstFnKind::Free {
+            name: rut_ir::Name::new(names.intern("pair_new"), "pair_new"),
+            subst: vec![mir],
+            origins: vec![TY_I32],
+        },
+        fid: 1,
+    });
+    p.async_rows.push(AsyncRow {
+        kind: AsyncKind::Completer,
+        key: vec![mir],
+        frame_ty: frame,
+        ckpt_ty: ckpt,
+        fut_ty: mir,
+    });
+    p.frame_yield_slots.push((mir, 0));
+    let plain = Linkage::Plain;
+    p.exports.funcs.push(ExportedFn {
+        name: rut_ir::Name::new(names.intern("get"), "get"),
+        module: "".into(),
+        params: vec![mir],
+        ret: mir,
+        local: 1,
+        scope: None,
+        is_async: false,
+        host: None,
+        type_params: 0,
+        gated_origin: false,
+        linkage: plain,
+    });
+    p.exports.consts.push(ExportedConst {
+        name: rut_ir::Name::new(names.intern("K"), "K"),
+        module: "".into(),
+        ty: mir,
+        bits: 0,
+    });
+    p.exports.type_blocks.push((
+        scope,
+        vec![
+            RutType {
+                name: rut_ir::Name::new(names.intern("Wrap"), "Wrap"),
+                inst: None,
+                kind: TyKind::Opt { elem: mir },
+            },
+            RutType {
+                name: rut_ir::Name::new(names.intern("Rebind"), "Rebind"),
+                inst: Some(rut_ir::types::Inst {
+                    base: mir,
+                    args: vec![mir, TY_I32],
+                }),
+                kind: TyKind::Struct { fields: Vec::new() },
+            },
+        ],
+    ));
+    p.exports.type_exports.push(ExportedType {
+        name: rut_ir::Name::new(names.intern("Pair"), "Pair"),
+        module: "".into(),
+        local: mir.local_id(),
+        is_generic: false,
+        params: vec![],
+        scope: None,
+        owner: None,
+        impls: vec![mir],
+        gated_origin: false,
+        linkage: plain,
+    });
+    p.exports.fn_generics.push(ExportedGenericFn {
+        name: rut_ir::Name::new(names.intern("id"), "id"),
+        module: "".into(),
+        params: vec![],
+        args: vec![mir],
+        ret: mir,
+        owner: None,
+        gated_origin: false,
+    });
+    p.exports.ifaces.push(ExportedIface {
+        local: 0,
+        name: rut_ir::Name::new(holder, "Holder"),
+        base: holder,
+        args: vec![],
+        generics: 0,
+        methods: vec![IfaceMethod {
+            name: rut_ir::Name::new(names.intern("get"), "get"),
+            params: vec![mir],
+            ret: mir,
+            is_async: false,
+        }],
+    });
+    p.exports.inherents.push(ExportedInherent {
+        target: mir,
+        methods: vec![ExportedMethod {
+            name: rut_ir::Name::new(names.intern("len"), "len"),
+            params: vec![mir],
+            ret: TY_I32,
+            local: 1,
+            generics: vec![],
+            marker: MARKER_NONE,
+        }],
+    });
+    (p, mir)
+}
+
+/// Two units spell ONE instantiation; link's claim keeps the first
+/// unit's row. Every row the OTHER unit ships — the registry, the
+/// consts, the functions, both ledgers and every export row — names
+/// the claim, whichever unit wins (link both orders). The walk is the
+/// proof: no dead pair survives anywhere (the claim-is-total law).
+#[test]
+fn every_row_family_rides_the_claim_whichever_unit_wins() {
+    use rut_ir::program::InstFnKind;
+    for consumer_first in [false, true] {
+        let mut names = Interner::new();
+        let (owner, po) = speller("owner", 1, &mut names);
+        let (consumer, pc) = speller("consumer", 2, &mut names);
+        let (modules, live, dead) = if consumer_first {
+            (vec![consumer, owner], pc, po)
+        } else {
+            (vec![owner, consumer], po, pc)
+        };
+        let out = link(modules).expect("link");
+        let mut dead_sites: Vec<rut_ir::program::TypeSite> = Vec::new();
+        out.for_each_type_id(&mut |site, id| {
+            if id == dead {
+                dead_sites.push(site);
+            }
+        });
+        assert!(
+            dead_sites.is_empty(),
+            "a dead pair survived at {dead_sites:?}"
+        );
+        // positive: every planted family names the claim
+        assert_eq!(out.async_rows.len(), 1, "one weave once the keys are live");
+        assert_eq!(out.async_rows[0].key, vec![live]);
+        assert_eq!(out.async_rows[0].fut_ty, live);
+        assert_eq!(out.frame_yield_slots, vec![(live, 0)]);
+        assert!(out.consts.contains(&ConstVal::TypeId(live)));
+        assert!(out.funcs.iter().all(|f| f.ret != dead));
+        assert!(out.inst_types.iter().all(|r| r.ty == live));
+        assert!(out.inst_fns.iter().all(|r| match &r.kind {
+            InstFnKind::Free { subst, origins, .. } => {
+                subst != &vec![dead] && origins != &vec![dead]
+            }
+            InstFnKind::Method { subst, origins, .. } => {
+                subst != &vec![dead] && origins != &vec![dead]
+            }
+            InstFnKind::HostThunk { .. } => true,
+        }));
+        assert!(out
+            .exports
+            .funcs
+            .iter()
+            .all(|f| f.params == vec![live] && f.ret == live));
+        assert!(out.exports.consts.iter().all(|c| c.ty == live));
+        assert!(out
+            .exports
+            .type_blocks
+            .iter()
+            .all(|(_, rows)| rows.iter().all(|t| match &t.kind {
+                TyKind::Opt { elem } => *elem == live,
+                TyKind::Struct { .. } => t.inst.as_ref().is_some_and(|i| {
+                    i.base == live && i.args.iter().all(|&a| a == live || a == TY_I32)
+                }),
+                _ => false,
+            })));
+        assert!(out.exports.type_exports.iter().all(|t| {
+            t.impls == vec![live] && TypeId::pack(t.scope.expect("spelled"), t.local) == live
+        }));
+        assert!(out
+            .exports
+            .fn_generics
+            .iter()
+            .all(|g| g.args == vec![live] && g.ret == live));
+        assert!(out.exports.ifaces.iter().all(|t| t
+            .methods
+            .iter()
+            .all(|m| m.params == vec![live] && m.ret == live)));
+        assert!(out.exports.inherents.iter().all(|ih| {
+            ih.target == live
+                && ih
+                    .methods
+                    .iter()
+                    .all(|m| m.params == vec![live] && m.ret != dead)
+        }));
+    }
+}
+
+/// The tail check's contract, pinned on its exact message: a program
+/// carrying a retired pair is refused at the link's end, the survivor
+/// naming its site; a clean table passes.
+#[test]
+fn a_retired_pair_is_refused_at_the_tail() {
+    let mut names = Interner::new();
+    let prog = rut_compiler::link::flatten(module("solo", 4, true, &mut names));
+    let point = prog
+        .consts
+        .iter()
+        .find_map(|c| match c {
+            ConstVal::TypeId(t) => Some(*t),
+            _ => None,
+        })
+        .expect("the fixture's Point const");
+    let err = rut_compiler::testing::claim_is_total(&prog, &[(point, TY_I32)])
+        .expect_err("a retired pair is refused");
+    assert_eq!(
+        err.0,
+        format!(
+            "`consts` carries type id {point} (Point) — a losing \
+             instantiation mirror's pair survived the claim; the row family \
+             must ride the claim table"
+        )
+    );
+    assert!(rut_compiler::testing::claim_is_total(&prog, &[]).is_ok());
+}

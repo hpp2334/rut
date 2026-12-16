@@ -257,6 +257,14 @@ pub(super) fn regs_of(op: &Op, f: &FuncCode) -> Vec<u16> {
             push(*dst);
             push(*src);
         }
+        Op::MapNew { dst, cap, .. } => {
+            push(*dst);
+            push(*cap);
+        }
+        Op::MapEntries { dst, map, .. } => {
+            push(*dst);
+            push(*map);
+        }
         Op::SetF { obj, val, .. } => {
             push(*obj);
             push(*val);
@@ -333,7 +341,9 @@ pub(super) fn tys_of(op: &Op) -> Vec<rut_ir::types::TypeId> {
         | Op::MakeOpt { ty, .. }
         | Op::WeakNew { ty, .. }
         | Op::WeakUpgrade { ty, .. }
-        | Op::DecodeUtf8 { ty, .. } => vec![*ty],
+        | Op::DecodeUtf8 { ty, .. }
+        | Op::MapNew { ty, .. }
+        | Op::MapEntries { ty, .. } => vec![*ty],
         _ => Vec::new(),
     }
 }

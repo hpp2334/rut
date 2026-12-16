@@ -38,3 +38,18 @@ pub use crate::lir::intrinsic::api::{entry, Entry, ENTRIES};
 // module (field privacy is module-scoped — no facade wrapper could
 // construct the walk) and re-exported here.
 pub use crate::graph::compiler::alloc_scope_probe;
+
+// ---- the claim-is-total tail check — link.rs's door ----
+
+/// The link tail's proof door, for the integration pins: walk the
+/// program and answer whether any pair of the claim's table survived
+/// it — the error names the first survivor's site. `dead` spells the
+/// claim table as `(retired, claim)` pairs.
+pub fn claim_is_total(
+    prog: &rut_ir::program::Program,
+    dead: &[(rut_ir::TypeId, rut_ir::TypeId)],
+) -> Result<(), crate::link::LinkError> {
+    let table: std::collections::HashMap<rut_ir::TypeId, rut_ir::TypeId> =
+        dead.iter().copied().collect();
+    crate::link::claim_is_total(prog, &table)
+}

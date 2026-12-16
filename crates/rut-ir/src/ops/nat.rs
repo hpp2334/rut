@@ -77,10 +77,9 @@ pub enum Nat {
     /// is the wire encoding; v19's shift law).
     ArrPop,
     // ---- the keyed table `map<K, V>` family (appended LAST: nat tags
-    // are positional; the wire encodes `as u8`) -----------------------
-    /// mint a map cell — argv `[cap: i32, ty: u32]`, the map type id
-    /// carrying `K`/`V`; `dst` is the map
-    TableNew,
+    // are positional; the wire encodes `as u8`). The construction and
+    // the pair walk are OPS — `Op::MapNew`/`Op::MapEntries`: an op
+    // carries its type, a native carries values. ---------------------
     /// insert or replace — argv `[key]` (unit map) or `[key, val_box]`;
     /// `dst` answers `newly`
     TablePut,
@@ -92,9 +91,6 @@ pub enum Nat {
     TableRemove,
     /// live entry count — `dst` is i32
     TableLen,
-    /// the `for..of` snapshot — argv `[tuple_ty: u32]`; `dst` is a fresh
-    /// `[(K, V)]` array in birth order
-    TableEntries,
     // ---- the float math surface (appended LAST: nat tags are
     // positional; the wire encodes `as u8`) --------------------------
     // 27 members × two widths: `F64Sqrt..F64Signum` then the f32

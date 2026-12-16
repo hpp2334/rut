@@ -55,10 +55,11 @@ fn unsealed(vm: &Vm, b: &OpaqueRef, what: &str) -> Result<Slot, Trap> {
 }
 
 /// The raw frame behind a core `Future<T>` struct cell (the launcher's
-/// sealed `opaque(f)` recovers the struct, field `h` the frame).
-fn future_frame(vm: &Vm, fut: Slot, what: &str) -> Result<Slot, Trap> {
+/// sealed `opaque(f)` recovers the struct, field `h` the frame). The
+/// cell is engine-minted — `Vm::future_frame` is total over it; the
+/// crossing's own nil answer lives in `child_frame`.
+fn future_frame(vm: &Vm, fut: Slot) -> Slot {
     vm.future_frame(fut)
-        .map_err(|t| Trap::new(t.kind, format!("async engine: `{what}`: {}", t.msg)))
 }
 
 /// A child slot's raw frame. Select frames store the child `Future<T>`
@@ -71,7 +72,7 @@ fn child_frame(vm: &Vm, child: Slot, what: &str) -> Result<Slot, Trap> {
             format!("async engine: `{what}` child is nil"),
         ));
     }
-    future_frame(vm, child, what)
+    Ok(future_frame(vm, child))
 }
 
 // ---- the structured-competition bodies (select2 / select_all / completer)
@@ -152,7 +153,6 @@ fn registry_row<'v>(vm: &'v Vm, kind: AsyncKind, key: &[TypeId]) -> Result<&'v A
 /// The checkpoint state slot, null once retired.
 fn state_of(vm: &Vm, frame: Slot) -> Slot {
     vm.record_field(frame, af::STATE_FIELD as usize)
-        .unwrap_or(Slot::null())
 }
 
 /// A retired frame: state null (completed, dropped at its checkpoint,
@@ -214,9 +214,7 @@ fn settle_select2(vm: &Vm, frame: Slot, idx: u32, winner: Slot) -> Result<(), Tr
         }
     };
     let either2 = vm.alloc_zeroed_record(composite, field_ty.0)?;
-    let ans = vm
-        .record_field(winner, af::ANSWER_FIELD as usize)
-        .unwrap_or(Slot::null());
+    let ans = vm.record_field(winner, af::ANSWER_FIELD as usize);
     let boxed = box_answer_for_field(vm, field_ty.1.unwrap_or(rut_ir::types::TY_NIL), ans)?;
     vm.set_record_field(either2, idx as usize, boxed);
     // the box's mint reference transfers to the either2 field's own (the
@@ -285,7 +283,7 @@ pub fn pkg() -> HostPkg {
     rut_vm::pkg_fn!(pkg, "__launch", (OpaqueRef,) -> (),
     |vm: &mut Vm, f: OpaqueRef| {
         let fut = unsealed(vm, &f, "__launch")?;
-        let frame = future_frame(vm, fut, "__launch")?;
+        let frame = future_frame(vm, fut);
         vm.launch(frame);
         Ok(())
     });
@@ -295,7 +293,7 @@ pub fn pkg() -> HostPkg {
     rut_vm::pkg_fn!(pkg, "__abort", (OpaqueRef,) -> bool,
     |vm: &mut Vm, f: OpaqueRef| {
         let fut = unsealed(vm, &f, "__abort")?;
-        let frame = future_frame(vm, fut, "__abort")?;
+        let frame = future_frame(vm, fut);
         Ok(vm.cancel(frame))
     });
     // sleep's engine-assisted mint: the sleep frame with `ms` in its
@@ -331,13 +329,8 @@ pub fn pkg() -> HostPkg {
     |vm: &mut Vm, f: OpaqueRef| {
         let frame = unsealed(vm, &f, "__sleep_yield")?;
         let ckpt = ckpt_of(vm, vm.value_ty(frame))?;
-        let cancelled = vm
-            .record_field(frame, af::CANCELLED_FIELD as usize)
-            .map(|s| s.as_bool())
-            .unwrap_or(false);
-        let state = vm
-            .record_field(frame, af::STATE_FIELD as usize)
-            .unwrap_or(Slot::null());
+        let cancelled = vm.record_field(frame, af::CANCELLED_FIELD as usize).as_bool();
+        let state = vm.record_field(frame, af::STATE_FIELD as usize);
         let fresh = !unsafe { state.r.is_null() }
             && vm
                 .enum_member_slot(ckpt, 0)
@@ -345,10 +338,7 @@ pub fn pkg() -> HostPkg {
                 .map(|s0| Slot::same_ref(state, s0))
                 .unwrap_or(false);
         if fresh && !cancelled {
-            let ms = vm
-                .record_field(frame, af::LOCALS_BASE as usize)
-                .map(|s| unsafe { s.i } as u64)
-                .unwrap_or(0);
+            let ms = unsafe { vm.record_field(frame, af::LOCALS_BASE as usize).i } as u64;
             let s1 = vm.enum_member_slot(ckpt, 1)?;
             vm.arm_timer(vm.now_ms() + ms, frame);
             vm.set_record_field(frame, af::STATE_FIELD as usize, s1);
@@ -383,10 +373,7 @@ pub fn pkg() -> HostPkg {
     |vm: &mut Vm, f: OpaqueRef| {
         let frame = unsealed(vm, &f, "__select2_yield")?;
         let ckpt = ckpt_of(vm, vm.value_ty(frame))?;
-        let cancelled = vm
-            .record_field(frame, af::CANCELLED_FIELD as usize)
-            .map(|s| s.as_bool())
-            .unwrap_or(false);
+        let cancelled = vm.record_field(frame, af::CANCELLED_FIELD as usize).as_bool();
         let state = state_of(vm, frame);
         let fresh = !unsafe { state.r.is_null() }
             && vm
@@ -394,12 +381,9 @@ pub fn pkg() -> HostPkg {
                 .ok()
                 .map(|s0| Slot::same_ref(state, s0))
                 .unwrap_or(false);
-        let a = vm
-            .record_field(frame, af::CHILD_A_FIELD as usize)
-            .unwrap_or(Slot::null());
-        let b = vm
-            .record_field(frame, af::CHILD_B_FIELD as usize)
-            .unwrap_or(Slot::null());
+        // the children are stored at the mint — the fields are always set
+        let a = vm.record_field(frame, af::CHILD_A_FIELD as usize);
+        let b = vm.record_field(frame, af::CHILD_B_FIELD as usize);
         let a_frame = if unsafe { a.r.is_null() } {
             Slot::null()
         } else {
@@ -463,8 +447,9 @@ pub fn pkg() -> HostPkg {
         let (cohort_slot, _cohort_ty) = vm
             .opaque_rut_value(Slot { r: cohort.ptr() })
             .ok_or_else(|| Trap::new(TrapKind::Invalid, "async engine: `__select_all` received a box that holds no rut value"))?;
-        let members = vm.seq_items_copy(cohort_slot)
-            .ok_or_else(|| Trap::new(TrapKind::Invalid, "async engine: `__select_all` takes a `[Future<T>]` cohort"))?;
+        // the cohort is the compiled `opaque(f)` seal over the script's
+        // `[Future<T>]` array — the door is total over it
+        let members = vm.seq_items_copy(cohort_slot);
         let first = *members.first().ok_or_else(|| {
             Trap::new(
                 TrapKind::Invalid,
@@ -495,10 +480,7 @@ pub fn pkg() -> HostPkg {
     |vm: &mut Vm, f: OpaqueRef| {
         let frame = unsealed(vm, &f, "__select_all_yield")?;
         let ckpt = ckpt_of(vm, vm.value_ty(frame))?;
-        let cancelled = vm
-            .record_field(frame, af::CANCELLED_FIELD as usize)
-            .map(|s| s.as_bool())
-            .unwrap_or(false);
+        let cancelled = vm.record_field(frame, af::CANCELLED_FIELD as usize).as_bool();
         let state = state_of(vm, frame);
         let fresh = !unsafe { state.r.is_null() }
             && vm
@@ -506,14 +488,9 @@ pub fn pkg() -> HostPkg {
                 .ok()
                 .map(|s0| Slot::same_ref(state, s0))
                 .unwrap_or(false);
-        let cohort = vm
-            .record_field(frame, af::CHILD_A_FIELD as usize)
-            .unwrap_or(Slot::null());
-        let members = if unsafe { cohort.r.is_null() } {
-            Vec::new()
-        } else {
-            vm.seq_items_copy(cohort).unwrap_or_default()
-        };
+        // the cohort rides CHILD_A since the mint — the door is total
+        let cohort = vm.record_field(frame, af::CHILD_A_FIELD as usize);
+        let members = vm.seq_items_copy(cohort);
         // the members are core `Future<T>` struct cells; every arm below
         // drives the FRAME behind each struct
         let frames: Vec<Slot> = members
@@ -585,7 +562,7 @@ pub fn pkg() -> HostPkg {
     rut_vm::pkg_fn!(pkg, "__resolve", (OpaqueRef, OpaqueRef) -> bool,
     |vm: &mut Vm, f: OpaqueRef, v: OpaqueRef| {
         let fut = unsealed(vm, &f, "__resolve")?;
-        let frame = future_frame(vm, fut, "__resolve")?;
+        let frame = future_frame(vm, fut);
         let (val, _val_ty) = vm
             .opaque_rut_value(Slot { r: v.ptr() })
             .ok_or_else(|| Trap::new(TrapKind::Invalid, "async engine: `__resolve` received a box that holds no rut value"))?;
@@ -594,9 +571,7 @@ pub fn pkg() -> HostPkg {
         }
         vm.set_record_field(frame, af::ANSWER_FIELD as usize, val);
         retire(vm, frame);
-        let awaiter = vm
-            .record_field(frame, af::AWAITER_FIELD as usize)
-            .unwrap_or(Slot::null());
+        let awaiter = vm.record_field(frame, af::AWAITER_FIELD as usize);
         if unsafe { !awaiter.r.is_null() } {
             // the launch takes its own reference BEFORE the edge is
             // cleared: the edge can be the awaiter's LAST owner (the
@@ -614,10 +589,7 @@ pub fn pkg() -> HostPkg {
     rut_vm::pkg_fn!(pkg, "__completer_yield", (OpaqueRef,) -> (),
     |vm: &mut Vm, f: OpaqueRef| {
         let frame = unsealed(vm, &f, "__completer_yield")?;
-        let cancelled = vm
-            .record_field(frame, af::CANCELLED_FIELD as usize)
-            .map(|s| s.as_bool())
-            .unwrap_or(false);
+        let cancelled = vm.record_field(frame, af::CANCELLED_FIELD as usize).as_bool();
         if cancelled {
             retire(vm, frame);
         }
@@ -643,9 +615,7 @@ fn settle_select_all(vm: &Vm, frame: Slot, idx: u32, winner: Slot) -> Result<(),
     };
     let tuple = vm.alloc_zeroed_record(composite, nfields)?;
     vm.set_record_field(tuple, 0, Slot::int(idx as i64));
-    let ans = vm
-        .record_field(winner, af::ANSWER_FIELD as usize)
-        .unwrap_or(Slot::null());
+    let ans = vm.record_field(winner, af::ANSWER_FIELD as usize);
     vm.set_record_field(tuple, 1, ans);
     vm.set_record_field(frame, af::ANSWER_FIELD as usize, tuple);
     // the mint reference transfers to the answer lane's own (the store

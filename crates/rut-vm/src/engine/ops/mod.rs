@@ -1,13 +1,15 @@
 //! Object/array/sum/call op bodies shared by `run_loop` and `step`.
 //!
 //! One file per op family: `seq` (array element reads/writes/literals),
-//! `fields` (record fields, weak, opt/record mint, utf8 decode), and `call`
-//! (the call crossings). `mod.rs` keeps the shared prelude the families
+//! `fields` (record fields, weak, opt/record mint, utf8 decode), `map`
+//! (the keyed-table mint and pair snapshot), and `call` (the call
+//! crossings). `mod.rs` keeps the shared prelude the families
 //! ride: the sum move, the result store, and the nil guard.
 use super::*;
 
 mod call;
 mod fields;
+mod map;
 mod seq;
 
 impl Vm {

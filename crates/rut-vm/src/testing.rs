@@ -81,9 +81,10 @@ pub fn vm_op_make_opt(vm: &mut Vm, dst: Reg, src: Reg, ty: TypeId) -> Result<(),
     vm.op_make_opt(dst, src, ty)
 }
 
-/// `map<K, V>::new()` / `with_capacity(cap)` — argv `[cap, ty]`.
-pub fn nat_table_new(vm: &mut Vm, args: &[Reg], dst: Option<Reg>) -> Result<(), Trap> {
-    vm.nat_table_new(args, dst)
+/// `MapNew` — the map cell mint: `map<K, V>::new()` / `with_capacity(cap)`
+/// / the literal. The type is the operand; `cap` rides register `cap`.
+pub fn vm_op_map_new(vm: &mut Vm, dst: Reg, ty: TypeId, cap: Reg) -> Result<(), Trap> {
+    vm.op_map_new(dst, ty, cap)
 }
 
 /// `put(k)` / `put(k, v)`.
@@ -126,18 +127,14 @@ pub fn nat_table_remove(
     vm.nat_table_remove(recv, args, dst)
 }
 
-/// `TableEntries` — the pair snapshot.
-pub fn nat_table_entries(
-    vm: &mut Vm,
-    recv: Option<Reg>,
-    args: &[Reg],
-    dst: Option<Reg>,
-) -> Result<(), Trap> {
-    vm.nat_table_entries(recv, args, dst)
+/// `MapEntries` — the `for..of` pair snapshot: `ty` is the `(K, V)`
+/// pair record, the map the `map` register.
+pub fn vm_op_map_entries(vm: &mut Vm, dst: Reg, map: Reg, ty: TypeId) -> Result<(), Trap> {
+    vm.op_map_entries(dst, map, ty)
 }
 
 /// The borrowed probe for a key register.
-pub fn key_ref(key_ty: TypeId, slot: Slot) -> Result<KeyRef<'static>, Trap> {
+pub fn key_ref(key_ty: TypeId, slot: Slot) -> KeyRef<'static> {
     crate::engine::native::map::key_ref(key_ty, slot)
 }
 
@@ -187,7 +184,7 @@ pub fn key_ref_eq_val(key: &KeyRef<'_>, stored: &KeyVal) -> bool {
 }
 
 /// `KeyKind::of_ty`.
-pub fn key_kind_of_ty(ty: TypeId) -> Result<KeyKind, Trap> {
+pub fn key_kind_of_ty(ty: TypeId) -> KeyKind {
     KeyKind::of_ty(ty)
 }
 

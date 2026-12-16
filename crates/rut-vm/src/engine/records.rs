@@ -29,45 +29,55 @@ impl Vm {
         self.heap.enum_member(ty, member)
     }
 
-    /// Read a record field; `None` on a non-record or out of range.
-    pub fn record_field(&self, cell: Slot, i: usize) -> Option<Slot> {
-        if unsafe { cell.r.is_null() } {
-            return None;
-        }
-        match &cell_of(cell).data {
-            CellData::Record { fields } => fields.borrow().get(i),
-            _ => None,
-        }
+    /// Read a record field. Panics on a null slot, a non-record cell, or
+    /// an out-of-range index — the door answers for a record: the
+    /// callers hold the shape fact (an engine-minted frame, a declared
+    /// host type) or validate it first (the reflect rows).
+    pub fn record_field(&self, cell: Slot, i: usize) -> Slot {
+        let CellData::Record { fields } = &self.record_cell(cell, "record_field").data else {
+            unreachable!("record_field on a non-record cell (verifier)");
+        };
+        fields.borrow().as_slice()[i]
     }
 
     /// Write a record field with the full rc law (retain the new value,
-    /// release the old when the field is ref-repr). No-op on a
-    /// non-record or out of range.
+    /// release the old when the field is ref-repr). Panics on a null
+    /// slot, a non-record cell, or an out-of-range index (see
+    /// `record_field`).
     pub fn set_record_field(&self, cell: Slot, i: usize, v: Slot) {
-        if unsafe { cell.r.is_null() } {
-            return;
-        }
-        let cell = cell_of(cell);
+        let cell = self.record_cell(cell, "set_record_field");
         let CellData::Record { fields } = &cell.data else {
-            return;
+            unreachable!("set_record_field on a non-record cell (verifier)");
         };
-        let old = match fields.borrow_mut().set(i, v) {
-            Some(o) => o,
-            None => return,
-        };
+        let old = fields
+            .borrow_mut()
+            .set(i, v)
+            .expect("set_record_field: the field index is in range (verifier)");
         let is_ref = match self.prog.types.kind(cell.ty) {
             // record cells (SetF/GetF field repr): a frame's field ops
-            // ride the same repr law
-            TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => fields
-                .get(i)
-                .map(|f| self.prog.types.repr_of(f.ty).is_ref())
-                .unwrap_or(false),
-            _ => false,
+            // ride the same repr law; the field index is in range (the
+            // mint sizes the cell from this very type row)
+            TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => {
+                self.prog.types.repr_of(fields[i].ty).is_ref()
+            }
+            _ => unreachable!("set_record_field: a record cell rides a record type (mint law)"),
         };
         if is_ref {
             self.heap.retain(v);
             self.heap.release(old);
         }
+    }
+
+    /// The cell behind a record door's slot: the door's callers pass a
+    /// script-held or engine-minted cell handle, never the zero word —
+    /// a null slot is a violated fact and panics (cell_of on it would
+    /// read past the arena).
+    fn record_cell(&self, cell: Slot, what: &str) -> &crate::heap::CellVal {
+        assert!(
+            !unsafe { cell.r.is_null() },
+            "{what}: the slot is nil — the door answers for a record cell"
+        );
+        cell_of(cell)
     }
 
     /// The rut-value box's payload — the erasure box's
@@ -101,32 +111,20 @@ impl Vm {
     /// The raw engine frame behind a core `Future<T>` struct cell: field 0
     /// (`h`) is the erasure box the engine minted over the frame. The
     /// struct's private layout is the engine's to read; users cannot.
-    pub fn future_frame(&self, fut: Slot) -> Result<Slot, Trap> {
-        if unsafe { fut.r.is_null() } {
-            return Err(Trap::new(TrapKind::NilDeref, "a nil `Future` has no frame"));
+    ///
+    /// The door answers for the engine-minted `Future` shape and panics
+    /// otherwise: the struct is `mint_future`'s own product (the callers
+    /// — the std async rows, the tests — pass a script-held instance or
+    /// recover it from the engine's own seal), so every check below is a
+    /// mint fact in the trusted form.
+    pub fn future_frame(&self, fut: Slot) -> Slot {
+        let h = self.record_field(fut, rut_ir::async_frame::FUTURE_H_FIELD as usize);
+        match self.opaque_rut_value(h) {
+            Some((frame, _ty)) => frame,
+            None => unreachable!(
+                "future_frame: `h` is the engine-minted frame box, not a host payload (mint law)"
+            ),
         }
-        let h = self
-            .record_field(fut, rut_ir::async_frame::FUTURE_H_FIELD as usize)
-            .ok_or_else(|| {
-                Trap::new(
-                    TrapKind::Invalid,
-                    "the `Future` struct has no `h` frame field",
-                )
-            })?;
-        if unsafe { h.r.is_null() } {
-            return Err(Trap::new(
-                TrapKind::Invalid,
-                "the `Future` struct's hidden slot is nil — no frame was sealed",
-            ));
-        }
-        self.opaque_rut_value(h)
-            .map(|(frame, _ty)| frame)
-            .ok_or_else(|| {
-                Trap::new(
-                    TrapKind::Invalid,
-                    "the `Future` struct's hidden slot holds no frame box",
-                )
-            })
     }
 
     /// Mint one core `Future<T>` struct cell over a freshly minted frame:

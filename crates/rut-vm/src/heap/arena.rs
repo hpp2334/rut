@@ -101,15 +101,11 @@ impl ReleasePlan {
         }
     }
 
-    /// The per-type `is_ref` answer — nested by scope; a hole or an
-    /// out-of-block local reads false (the load gate refuses ids into
-    /// holes, so a clean run never relies on that false).
+    /// The per-type `is_ref` answer — nested by scope, direct-indexed:
+    /// the load gate refuses ids into holes, so a violated id panics
+    /// (there is no `false` to read past a hole).
     pub(crate) fn is_ref(&self, ty: TypeId) -> bool {
-        self.is_ref
-            .get(ty.scope_id() as usize)
-            .and_then(|b| b.get(ty.local_id() as usize))
-            .copied()
-            .unwrap_or(false)
+        self.is_ref[ty.scope_id() as usize][ty.local_id() as usize]
     }
 }
 
@@ -407,14 +403,7 @@ unsafe fn collect_ref_children(c: &CellVal, plan: &ReleasePlan) -> Vec<Slot> {
             // so it contributes no children (reading its bytes as slots
             // would hand raw payload bits to the release walk).
             let d = items.borrow();
-            if !matches!(d.kind, crate::heap::ArrKind::Opt(_))
-                && plan
-                    .is_ref
-                    .get(elem.scope_id() as usize)
-                    .and_then(|b| b.get(elem.local_id() as usize))
-                    .copied()
-                    .unwrap_or(false)
-            {
+            if !matches!(d.kind, crate::heap::ArrKind::Opt(_)) && plan.is_ref(*elem) {
                 out.extend(d.to_slots());
             }
         }

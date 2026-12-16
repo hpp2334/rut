@@ -178,14 +178,24 @@ fn borrow_reads_keep_their_cell_kind_match() {
         let b = <&[u8] as HostParam>::read(&vm, s).unwrap();
         assert_eq!(b, b"hello");
     }
-    // &str over a bytes cell: `as_str` degrades to the empty view —
-    // the kind match IS the guard, exactly the pre-phase-1 behavior
+    // &[u8] over a bytes cell: the owned octets
     let bytes = vm_heap(&mut vm).alloc_bytes(vec![9u8, 8, 7]).unwrap();
     unsafe {
-        let v = <&str as HostParam>::read(&vm, bytes).unwrap();
-        assert_eq!(v, "");
         let b = <&[u8] as HostParam>::read(&vm, bytes).unwrap();
         assert_eq!(b, &[9u8, 8, 7]);
+    }
+}
+
+#[test]
+#[should_panic(expected = "not a str cell")]
+fn a_str_read_over_a_non_str_cell_panics_the_violated_fact() {
+    let mut vm = bare_vm();
+    // &str over a bytes cell: the declared type is the gate fact, so a
+    // wrong-shaped cell is a violated fact — the door panics (the
+    // gate-or-nothing law), it never degrades to the empty view
+    let bytes = vm_heap(&mut vm).alloc_bytes(vec![9u8, 8, 7]).unwrap();
+    unsafe {
+        let _ = <&str as HostParam>::read(&vm, bytes);
     }
 }
 
