@@ -46,8 +46,6 @@ fn op_str(op: &Op, f: &rut_ir::program::FuncCode) -> String {
     let argv = |off: u32, argc: u16| &f.argv[off as usize..off as usize + argc as usize];
     match op {
         Op::MakeOpt { dst, src, .. } => format!("makeopt r{dst}, r{src}"),
-        Op::WeakNew { dst, src, .. } => format!("weaknew r{dst}, r{src}"),
-        Op::WeakUpgrade { recv, dst, .. } => format!("weakupgrade r{dst}, r{recv}"),
         Op::DecodeUtf8 { dst, src, .. } => format!("decodeutf8 r{dst}, r{src}"),
         Op::MapNew { dst, ty, cap } => format!("mapnew r{dst}, r{cap}, t{ty}"),
         Op::MapEntries { dst, map, ty } => format!("mapentries r{dst}, r{map}, t{ty}"),

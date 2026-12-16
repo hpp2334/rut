@@ -8,11 +8,10 @@ use std::path::{Path, PathBuf};
 /// The retired register-file pool tokens: none may appear in prod text.
 const FORBIDDEN: [&str; 3] = ["reg_pool", "take_regs", "put_regs"];
 
-/// Every `.rs` file under `crates/rut-vm/src`.
-fn src_files() -> Vec<PathBuf> {
-    let start = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+/// Every `.rs` file under `root`.
+fn rs_files(root: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
-    let mut stack = vec![start];
+    let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
         for entry in std::fs::read_dir(&dir).expect("read src dir") {
             let entry = entry.expect("src dir entry");
@@ -26,6 +25,11 @@ fn src_files() -> Vec<PathBuf> {
     }
     out.sort();
     out
+}
+
+/// Every `.rs` file under `crates/rut-vm/src`.
+fn src_files() -> Vec<PathBuf> {
+    rs_files(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"))
 }
 
 /// Strip line comments and block comments — everything left is prod
@@ -156,6 +160,51 @@ fn the_threaded_call_family_never_answers_next() {
     assert!(
         hits.is_empty(),
         "the one-stack gate found crossing bodies that can reuse a relocated register window:\n{}",
+        hits.join("\n")
+    );
+}
+
+/// The one-op-body law's own gate: the second executor (the match
+/// interpreter and its bail bridge) is gone, and no prod token may
+/// resurrect it in either crate.
+#[test]
+fn the_second_engine_stays_dead() {
+    let engine = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/engine");
+    for retired in ["step.rs", "run.rs", "ops"] {
+        let path = engine.join(retired);
+        assert!(
+            !path.exists(),
+            "the one-op-body gate found a retired engine path: {}",
+            path.display()
+        );
+    }
+
+    const RETIRED: [&str; 4] = ["T_SLOW", "ThreadOut", "Bail", "step_one"];
+    let mut hits: Vec<String> = Vec::new();
+    for crate_name in ["rut-vm", "rut-vm-threaded"] {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join(crate_name)
+            .join("src");
+        let files = rs_files(&root);
+        assert!(
+            !files.is_empty(),
+            "the walk found the {crate_name} src tree: {}",
+            root.display()
+        );
+        for file in files {
+            let text = std::fs::read_to_string(&file).expect("read src file");
+            let stripped = strip(&text);
+            for token in RETIRED {
+                if stripped.contains(token) {
+                    hits.push(format!("{}: {token}", file.display()));
+                }
+            }
+        }
+    }
+    assert!(
+        hits.is_empty(),
+        "the one-op-body gate found retired bail/interpreter tokens:\n{}",
         hits.join("\n")
     );
 }

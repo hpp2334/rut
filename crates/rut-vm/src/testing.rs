@@ -9,7 +9,7 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use rut_ir::ops::Reg;
+use rut_ir::ops::{Op, Reg};
 use rut_ir::program::Program;
 use rut_ir::types::TypeId;
 
@@ -91,15 +91,31 @@ pub fn vm_call_slot(vm: &mut Vm, name: &str, args: &[Slot]) -> Result<RootRet, T
     vm.call_slot(name, args)
 }
 
+/// The active rut frame's register window pointer, panicking when the
+/// machine is not over a rut frame (the old direct op calls required one).
+fn active_rut_regs(vm: &mut Vm) -> *mut Slot {
+    let base = match vm_frames(vm).last() {
+        Some(Frame::Rut(f)) => f.base as usize,
+        _ => panic!("ops execute only over a rut frame"),
+    };
+    // SAFETY: `base` is the active frame's window start inside `stack`
+    // (its end is the stack top by the one-stack invariant).
+    unsafe { vm.stack.as_mut_ptr().add(base) }
+}
+
 /// `MakeOpt` — box `v` into a fresh one-slot cell.
 pub fn vm_op_make_opt(vm: &mut Vm, dst: Reg, src: Reg, ty: TypeId) -> Result<(), Trap> {
-    vm.op_make_opt(dst, src, ty)
+    let op = Op::MakeOpt { dst, src, ty };
+    let regs = active_rut_regs(vm);
+    unsafe { vm.t_makeopt(&op, regs, 0) }.map(|_| ())
 }
 
 /// `MapNew` — the map cell mint: `map<K, V>::new()` / `with_capacity(cap)`
 /// / the literal. The type is the operand; `cap` rides register `cap`.
 pub fn vm_op_map_new(vm: &mut Vm, dst: Reg, ty: TypeId, cap: Reg) -> Result<(), Trap> {
-    vm.op_map_new(dst, ty, cap)
+    let op = Op::MapNew { dst, ty, cap };
+    let regs = active_rut_regs(vm);
+    unsafe { vm.t_mapnew(&op, regs, 0) }.map(|_| ())
 }
 
 /// `put(k)` / `put(k, v)`.
@@ -145,7 +161,9 @@ pub fn nat_table_remove(
 /// `MapEntries` — the `for..of` pair snapshot: `ty` is the `(K, V)`
 /// pair record, the map the `map` register.
 pub fn vm_op_map_entries(vm: &mut Vm, dst: Reg, map: Reg, ty: TypeId) -> Result<(), Trap> {
-    vm.op_map_entries(dst, map, ty)
+    let op = Op::MapEntries { dst, map, ty };
+    let regs = active_rut_regs(vm);
+    unsafe { vm.t_mapentries(&op, regs, 0) }.map(|_| ())
 }
 
 /// The borrowed probe for a key register.

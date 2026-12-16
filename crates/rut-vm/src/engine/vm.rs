@@ -26,7 +26,7 @@ pub struct Vm {
     /// the ONE call stack: every frame's register window lives here
     /// (`stack[base + r]` — the one-stack law)
     pub(crate) stack: Vec<Slot>,
-    /// threaded handler table, built once and reused across bails
+    /// the threaded handler table, built once at boot; there is no bail path
     pub(in crate::engine) thread_table: rut_vm_threaded::Table<Vm>,
     /// the async driving loop's queues, clock, and wake cell
     pub(in crate::engine) sched: Sched,
@@ -59,6 +59,33 @@ impl Vm {
     /// The rut-visible runtime type of a value slot (a Rut box answers
     /// its payload type, a host box `TY_OPAQUE`, a cell its own type).
     pub fn value_ty(&self, s: Slot) -> TypeId {
+        self.effective_ty(s)
+    }
+
+    /// The rut-visible type of a value slot: a rut-value
+    /// box answers its payload's runtime type, a host payload box the box
+    /// itself (TY_OPAQUE — `opaque::downcast<T>` answers `nil` for every
+    /// rut T), anything else its cell's own type. Store entries (the P2
+    /// repr) read through the tag; cells fall through.
+    pub(in crate::engine) fn effective_ty(&self, s: Slot) -> TypeId {
+        if let Some(e) = crate::heap::store::store_entry(s) {
+            return match &e.e {
+                crate::heap::store::OpaqueEntry::Host(_) => rut_ir::types::TY_OPAQUE,
+                crate::heap::store::OpaqueEntry::Rut(r) => r.val_ty,
+            };
+        }
+        cell_of(s).ty
+    }
+
+    /// The TidOf/downcast law: a host payload box has no rut runtime type
+    /// — report the sentinel so `downcast<T>` compares false for every T
+    /// and yields None — never a trap.
+    pub(crate) fn tid_ty(&self, s: Slot) -> TypeId {
+        if let Some(e) = crate::heap::store::store_entry(s) {
+            if let crate::heap::store::OpaqueEntry::Host(_) = &e.e {
+                return rut_ir::types::HOST_BOX_TID;
+            }
+        }
         self.effective_ty(s)
     }
 

@@ -5,8 +5,8 @@
 //! preserved (a negative index still prints the negative i64, a slice
 //! bounds trap prints the array text), every element kind decodes
 //! identically through the unchecked accessors, a slice's first write
-//! copies its window out, and threaded-vs-parked parity holds on a hot
-//! index loop.
+//! copies its window out, and uncapped-vs-fuel-chunked parity holds on a
+//! hot index loop.
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
@@ -53,9 +53,9 @@ fn run_main(src: &str) -> i32 {
 }
 
 /// Run `main` with a tiny fuel budget, resuming in `chunk` steps — every
-/// op lands on the park → resume → `step_one` boundary, so the match
-/// interpreter executes the stretches the threaded engine would.
-fn run_main_parked(src: &str, chunk: u64) -> i32 {
+/// op still runs through the same threaded handler, but between chunks
+/// the engine parks and resumes at the fuel boundary.
+fn run_main_fuel_chunked(src: &str, chunk: u64) -> i32 {
     let mut vm = make_vm_with_fuel(src, chunk);
     match vm.call::<_, i32>("main", ()) {
         Ok(v) => return v,
@@ -345,10 +345,11 @@ offer fn main() -> i32 {
     assert_eq!(run_main(src), 717);
 }
 
-/// A hot index loop run through the threaded engine matches the parked
-/// run (every op through the park → resume → step boundary).
+/// A hot index loop run uncapped matches the fuel-chunked run (every op
+/// through the same threaded handler, with a park → resume boundary
+/// between fuel chunks).
 #[test]
-fn hot_index_loop_threaded_matches_parked() {
+fn hot_index_loop_uncapped_matches_fuel_chunked() {
     let src = "\
 offer fn main() -> i32 {
     let n = 3000;
@@ -364,7 +365,7 @@ offer fn main() -> i32 {
     return acc + a[n - 1];
 }
 ";
-    let threaded = run_main(src);
-    let parked = run_main_parked(src, 137);
-    assert_eq!(threaded, parked);
+    let uncapped = run_main(src);
+    let chunked = run_main_fuel_chunked(src, 137);
+    assert_eq!(uncapped, chunked);
 }

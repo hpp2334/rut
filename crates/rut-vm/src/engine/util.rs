@@ -52,8 +52,8 @@ pub(super) fn seq_set(
 // plus a nil tag — never a cell. The element ops route here by their
 // `ElemRepr::OptValue`/`ElemRepr::OptRaw`, so the hot path pays no runtime
 // kind check and the generic `seq_get`/`seq_set` never see an opt store
-// (debug-asserted in `read_unchecked`/`write_unchecked`). Both engines call
-// these helpers, so they execute identical code (lock-step by construction).
+// (debug-asserted in `read_unchecked`/`write_unchecked`). The op bodies call
+// these helpers, so element reads and writes share one implementation.
 //
 // The rc law of the raw store: no element is a handle — writes retain
 // nothing and the displaced value is raw bits (nothing released); reads

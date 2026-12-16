@@ -288,7 +288,6 @@ offer fn go2() -> i64 {
                 | Op::MakeRecord { ty, .. }
                 | Op::Own { ty, .. }
                 | Op::MakeOpt { ty, .. }
-                | Op::WeakNew { ty, .. }
                 | Op::ArrNew { ty, .. }
                 | Op::ArrLit { ty, .. }
                 | Op::EnumNew { ty, .. }

@@ -1,7 +1,7 @@
-//! Map op bodies: the keyed-table mint and the `for..of` pair snapshot.
-//! The type is the operand (an op carries its type; a native carries
-//! values) — no map construction or snapshot ever read a type out of a
-//! register.
+//! Threaded map bodies: the keyed-table mint and the `for..of` pair
+//! snapshot. The type is the operand (an op carries its type; a native
+//! carries values) — no map construction or snapshot ever read a type out
+//! of a register.
 use super::*;
 use crate::heap::KeyVal;
 
@@ -9,14 +9,23 @@ impl Vm {
     /// `MapNew` — the table's one heap home: `map<K, V>::new()`,
     /// `with_capacity(cap)`, and the literal. `V = nil` is the unit map.
     #[inline(always)]
-    pub(crate) fn op_map_new(&mut self, dst: Reg, ty: TypeId, cap: Reg) -> Result<(), Trap> {
-        let TyKind::Map { key, val } = self.prog.types.kind(ty) else {
+    pub(crate) unsafe fn t_mapnew(
+        &mut self,
+        op: &Op,
+        regs: *mut Slot,
+        pc: u32,
+    ) -> Result<Flow<RootRet>, Trap> {
+        let Op::MapNew { dst, ty, cap } = op else {
+            unreachable_op!("op_mapnew: unexpected op")
+        };
+        let TyKind::Map { key, val } = self.prog.types.kind(*ty) else {
             unreachable!("MapNew: ty is a map (verifier)")
         };
-        let cap = unsafe { self.reg(cap).i }.clamp(0, i32::MAX as i64) as i32;
+        let cap = unsafe { (*regs.add(*cap as usize)).i }.clamp(0, i32::MAX as i64) as i32;
         let val_ty = (*val != rut_ir::types::TY_NIL).then_some(*val);
-        let c = self.heap.alloc_map(ty, *key, val_ty, cap)?;
-        self.store_result(reg_opt(dst), c)
+        let c = self.heap.alloc_map(*ty, *key, val_ty, cap)?;
+        self.store_result_raw(regs, *dst, c);
+        Ok(Flow::Next(pc + 1))
     }
 
     /// `MapEntries` — the `for..of` pair snapshot: `map`'s live entries
@@ -24,8 +33,16 @@ impl Vm {
     /// order. One `(K, V)` record per live entry; a fresh key cell per
     /// entry (no stored key cell exists to hand out) and the stored box's
     /// field 0 as `V`.
-    pub(crate) fn op_map_entries(&mut self, dst: Reg, map: Reg, ty: TypeId) -> Result<(), Trap> {
-        let (key_ty, val_ty, table) = map_parts(self.reg(map))?;
+    pub(crate) unsafe fn t_mapentries(
+        &mut self,
+        op: &Op,
+        regs: *mut Slot,
+        pc: u32,
+    ) -> Result<Flow<RootRet>, Trap> {
+        let Op::MapEntries { dst, map, ty } = op else {
+            unreachable_op!("op_mapentries: unexpected op")
+        };
+        let (key_ty, val_ty, table) = map_parts(unsafe { *regs.add(*map as usize) })?;
         let snapshot = table.borrow().iter_snapshot();
         let mut records = Vec::with_capacity(snapshot.len());
         for (key, val) in snapshot {
@@ -45,10 +62,27 @@ impl Vm {
                 }
                 _ => Slot::null(),
             };
-            records.push(self.heap.alloc_record(ty, vec![key_slot, val_slot])?);
+            records.push(self.heap.alloc_record(*ty, vec![key_slot, val_slot])?);
         }
-        let arr = self.heap.alloc_array(ty, records, &self.prog.types)?;
-        self.store_result(reg_opt(dst), arr)
+        let arr = self.heap.alloc_array(*ty, records, &self.prog.types)?;
+        self.store_result_raw(regs, *dst, arr);
+        Ok(Flow::Next(pc + 1))
+    }
+
+    /// Store a freshly minted result through the raw register window: a
+    /// `NOREG` destination discards (releases) the mint, otherwise the dst
+    /// releases its displaced value when ref-typed.
+    fn store_result_raw(&mut self, regs: *mut Slot, dst: Reg, v: Slot) {
+        if let Some(d) = reg_opt(dst) {
+            let old = unsafe { *regs.add(d as usize) };
+            unsafe { *regs.add(d as usize) = v };
+            let ty = self.regs_ty(d);
+            if self.is_ref(ty) {
+                self.heap.release(old);
+            }
+        } else {
+            self.heap.release(v);
+        }
     }
 }
 

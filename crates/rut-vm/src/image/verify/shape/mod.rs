@@ -92,8 +92,6 @@ pub(super) fn check(prog: &Program, f: &FuncCode, op: &Op) -> Result<(), String>
         | Op::RefEq { .. }
         | Op::OptCmp { .. }
         | Op::Ret { .. }
-        | Op::WeakNew { .. }
-        | Op::WeakUpgrade { .. }
         | Op::TidOf { .. }
         | Op::Unbox { .. }
         | Op::Box { .. }

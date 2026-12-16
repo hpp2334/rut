@@ -185,16 +185,6 @@ impl Op {
                 src,
                 ty: f(ty),
             },
-            Op::WeakNew { dst, src, ty } => Op::WeakNew {
-                dst,
-                src,
-                ty: f(ty),
-            },
-            Op::WeakUpgrade { recv, dst, ty } => Op::WeakUpgrade {
-                recv,
-                dst,
-                ty: f(ty),
-            },
             Op::DecodeUtf8 { dst, src, ty } => Op::DecodeUtf8 {
                 dst,
                 src,

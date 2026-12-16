@@ -73,6 +73,9 @@ impl Vm {
             unreachable_op!("op_setf: unexpected op")
         };
         let raw = unsafe { *regs.add(*obj as usize) };
+        if unsafe { raw.r.is_null() } {
+            return Err(Trap::new(TrapKind::NilDeref, "nil dereference"));
+        }
         let cell = cell_of(raw);
         let v = unsafe { *regs.add(*val as usize) };
         let CellData::Record { fields } = &cell.data else {
@@ -161,8 +164,7 @@ impl Vm {
         let Op::NewCell { dst, ty } = op else {
             unreachable_op!("op_newcell: unexpected op")
         };
-        // the threaded twin of step.rs's NewCell arm — a frame is a
-        // record cell, zeroed exactly like a struct
+        // a frame is a record cell, zeroed exactly like a struct
         let (TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. }) =
             self.prog.types.kind(*ty)
         else {
@@ -178,7 +180,7 @@ impl Vm {
     pub(super) unsafe fn t_makerecord(
         &mut self,
         op: &Op,
-        _regs: *mut Slot,
+        regs: *mut Slot,
         pc: u32,
     ) -> Result<Flow<RootRet>, Trap> {
         let Op::MakeRecord {
@@ -190,7 +192,139 @@ impl Vm {
         else {
             unreachable_op!("op_makerecord: unexpected op")
         };
-        self.op_make_record(*dst, *ty, *argv_off, *argc)?;
+        let prog = Rc::clone(&self.prog);
+        let vals = self.cur_argv(&prog, *argv_off, *argc);
+        let c = self.heap.alloc_record_zeroed(*ty, vals.len())?;
+        if let CellData::Record { fields } = &cell_of(c).data {
+            let mut fb = fields.borrow_mut();
+            for &i in &self.image.data_ref_fields[ty.scope_id() as usize][ty.local_id() as usize] {
+                let v = unsafe { *regs.add(vals[i as usize] as usize) };
+                self.heap.retain(v);
+            }
+            for (i, &vre) in vals.iter().enumerate() {
+                let v = unsafe { *regs.add(vre as usize) };
+                fb.set(i, v);
+            }
+        }
+        let old = unsafe { *regs.add(*dst as usize) };
+        unsafe { *regs.add(*dst as usize) = c };
+        self.heap.release(old);
+        Ok(Flow::Next(pc + 1))
+    }
+
+    /// `MakeOpt` — box `v` into a fresh one-slot cell (the `T → ?T`
+    /// coercion). The box ALIASES `v`'s cell — sharing, never a copy;
+    /// primitives/`nil` copy the bits. `ty` is the nullable's own type.
+    #[inline(always)]
+    pub(crate) unsafe fn t_makeopt(
+        &mut self,
+        op: &Op,
+        regs: *mut Slot,
+        pc: u32,
+    ) -> Result<Flow<RootRet>, Trap> {
+        let Op::MakeOpt { dst, src, ty } = op else {
+            unreachable_op!("op_makeopt: unexpected op")
+        };
+        let raw = unsafe { *regs.add(*src as usize) };
+        let elem = match self.prog.types.kind(*ty) {
+            TyKind::Opt { elem } => *elem,
+            _ => unreachable!("MakeOpt on a non-nullable type"),
+        };
+        // the box aliases the payload's cell: a cell-repr
+        // element (or an `fn` value, whose slot is the closure cell)
+        // retains the handle — a window box references its window too
+        //. Primitives/`nil` copy the bits.
+        let is_fn = matches!(self.prog.types.kind(elem), TyKind::Fn { .. });
+        let is_cell_repr = self.prog.types.repr_of(elem).is_ref() || is_fn;
+        let raw_null = unsafe { raw.r.is_null() };
+        let v = if !is_cell_repr || raw_null {
+            raw
+        } else {
+            self.heap.retain(raw);
+            raw
+        };
+        let c = self.heap.alloc_record_zeroed(*ty, 1)?;
+        if let CellData::Record { fields } = &cell_of(c).data {
+            fields.borrow_mut().set(0, v);
+        }
+        let old = unsafe { *regs.add(*dst as usize) };
+        unsafe { *regs.add(*dst as usize) = c };
+        if self.is_ref(*ty) {
+            self.heap.release(old);
+        }
+        Ok(Flow::Next(pc + 1))
+    }
+
+    /// `DecodeUtf8` — `decode_utf8(b) -> (?str, ?str)`: the STRICT
+    /// decode with an error channel. Success is `(Some str, nil)`;
+    /// failure is `(nil, "invalid UTF-8 at octet {i}")` where i is the
+    /// 0-based index of the first offending octet (`valid_up_to`) —
+    /// exactly one leg non-nil, never both, never neither. `ty` is the
+    /// tuple's own id; the legs are its `?str` fields, minted the way
+    /// the `MakeOpt`/`MakeRecord` runtime halves do — a Some leg is the
+    /// opt box, a nil leg is the bare NULL slot (a true nil, the
+    /// nil law, never a box containing nil).
+    pub(super) unsafe fn t_decodeutf8(
+        &mut self,
+        op: &Op,
+        regs: *mut Slot,
+        pc: u32,
+    ) -> Result<Flow<RootRet>, Trap> {
+        let Op::DecodeUtf8 { dst, src, ty } = op else {
+            unreachable_op!("op_decodeutf8: unexpected op")
+        };
+        // the bytes read-through: the register's static type is the
+        // `bytes` spelling — a u8 array cell; the read goes through its
+        // window
+        let cell = cell_of(unsafe { *regs.add(*src as usize) });
+        let bytes = cell.bytes_copy();
+        // the two legs' `?str` ids — the tuple's own field types
+        let (leg0, leg1) = match self.prog.types.kind(*ty) {
+            TyKind::Struct { fields } if fields.len() == 2 => (fields[0].ty, fields[1].ty),
+            _ => unreachable!("decode on a non-pair type (verifier)"),
+        };
+        let (str_leg, err_leg) = match String::from_utf8(bytes) {
+            Ok(s) => {
+                let sv = self.heap.alloc_str(s)?;
+                self.heap.retain(sv); // the opt box's field handle
+                let ok = self.heap.alloc_opt_value(leg0, sv)?;
+                self.heap.release(sv); // the creator handle goes
+                (Some(ok), None)
+            }
+            Err(e) => {
+                let msg = format!("invalid UTF-8 at octet {}", e.utf8_error().valid_up_to());
+                let ev = self.heap.alloc_str(msg)?;
+                self.heap.retain(ev); // the opt box's field handle
+                let err = self.heap.alloc_opt_value(leg1, ev)?;
+                self.heap.release(ev); // the creator handle goes
+                (None, Some(err))
+            }
+        };
+        let tuple = self.heap.alloc_record_zeroed(*ty, 2)?;
+        if let CellData::Record { fields } = &cell_of(tuple).data {
+            let mut fb = fields.borrow_mut();
+            match (str_leg, err_leg) {
+                // the leg cell's creator handle transfers to the tuple's
+                // field: retain (the field's own reference), store, drop
+                // the mint handle
+                (Some(ok), None) => {
+                    self.heap.retain(ok);
+                    fb.set(0, ok);
+                    self.heap.release(ok);
+                    fb.set(1, Slot::null());
+                }
+                (None, Some(err)) => {
+                    fb.set(0, Slot::null());
+                    self.heap.retain(err);
+                    fb.set(1, err);
+                    self.heap.release(err);
+                }
+                _ => unreachable!("exactly one leg is non-nil"),
+            }
+        }
+        let old = unsafe { *regs.add(*dst as usize) };
+        unsafe { *regs.add(*dst as usize) = tuple };
+        self.heap.release(old);
         Ok(Flow::Next(pc + 1))
     }
 
@@ -240,7 +374,7 @@ impl Vm {
         let Op::TidOf { dst, obj } = op else {
             unreachable_op!("op_tidof: unexpected op")
         };
-        // host payload boxes report the sentinel — see the step.rs TidOf
+        // host payload boxes report the sentinel — see the TidOf law
         let ty = self.tid_ty(unsafe { *regs.add(*obj as usize) });
         unsafe { *regs.add(*dst as usize) = Slot::int(ty.as_bits() as i64) };
         Ok(Flow::Next(pc + 1))
@@ -276,8 +410,19 @@ impl Vm {
                 ),
             ));
         }
-        self.move_sum_val(*dst, val, *ty);
+        self.move_sum_val(regs, *dst, val, *ty);
         Ok(Flow::Next(pc + 1))
+    }
+
+    /// move a sum payload into dst with ref discipline, through the raw
+    /// register window
+    fn move_sum_val(&mut self, regs: *mut Slot, dst: Reg, val: Slot, ty: TypeId) {
+        let old = unsafe { *regs.add(dst as usize) };
+        unsafe { *regs.add(dst as usize) = val };
+        if self.is_ref(ty) {
+            self.heap.retain(val);
+            self.heap.release(old);
+        }
     }
 
     pub(super) unsafe fn t_box(

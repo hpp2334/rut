@@ -6,7 +6,7 @@
 //! real tail calls, it overflows and the test aborts.
 
 use rut_ir::ops::Op;
-use rut_vm_threaded::{Flow, Machine, ThreadOut, ThreadState, T_MOV};
+use rut_vm_threaded::{Flow, Machine, ThreadState, T_MOV};
 
 const N: i64 = 5_000_000;
 
@@ -34,7 +34,6 @@ impl Machine for Counter {
             fuel_used: 0,
         }
     }
-    fn sync(&mut self, _pc: u32, _fuel: i64, _used: u64) {}
     fn sync_fuel(&mut self, _fuel: i64, _used: u64) {} // root-`Ret` writeback
     fn park(&mut self, _pc: u32, _used: u64) {}
 
@@ -63,10 +62,7 @@ fn long_chain_is_flat_and_correct() {
                 acc: 0,
             };
             let table = rut_vm_threaded::build_table::<Counter>();
-            match rut_vm_threaded::run(&mut c, 0, &table).unwrap() {
-                ThreadOut::Done(v) => v,
-                ThreadOut::Bail => panic!("unexpected bail"),
-            }
+            rut_vm_threaded::run(&mut c, 0, &table).unwrap()
         })
         .expect("spawn");
 

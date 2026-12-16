@@ -360,23 +360,6 @@ pub enum Op {
         src: Reg,
         ty: TypeId,
     },
-    /// `Weak.new(v)`: mint a WeakBox side cell holding an
-    /// UNRETAINED slot word to `v`'s cell. `ty` is the instantiated
-    /// `Weak<elem>` id (the MakeOpt law: the op carries its type — the
-    /// natives' CallNat form cannot). Traps on a nil `v` ("weak on nil").
-    WeakNew {
-        dst: Reg,
-        src: Reg,
-        ty: TypeId,
-    },
-    /// `w.upgrade()`: the live referent retained into a
-    /// fresh `?elem` box (`ty` is the `?elem` id), or the NULL SLOT when
-    /// the referent died — a true `nil`, never a box containing nil.
-    WeakUpgrade {
-        recv: Reg,
-        dst: Reg,
-        ty: TypeId,
-    },
     /// `decode_utf8(b) -> (?str, ?str)` — the STRICT decode with an
     /// error channel: success is `(Some str, nil)`, failure is
     /// `(nil, "invalid UTF-8 at octet {i}")` — exactly one leg non-nil.

@@ -46,7 +46,7 @@ pub(crate) fn capture(vm: &Vm) -> Vec<TraceFrame> {
                 // a call — its pc is the RESUME point (call op + 1), so
                 // the call site is one before it. Otherwise (a host
                 // crossing above, or nothing) the pc is pinned AT the
-                // call site: both engines keep the caller's pc at the
+                // call site: the machine keeps the caller's pc at the
                 // op for the duration of a host dispatch.
                 let pc = if matches!(vm.frames.get(i + 1), Some(Frame::Rut(_))) {
                     f.pc.saturating_sub(1)

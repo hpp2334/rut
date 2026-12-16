@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use rut_ir::ops::*;
 use rut_ir::program::{ConstVal, Program};
-use rut_ir::types::{PrimTy, Repr, TyKind, TypeId};
+use rut_ir::types::{PrimTy, TyKind, TypeId};
 
 use crate::heap::{cell_of, CellData, CellVal, Heap, OpaqueRef, Slot, Trap, TrapKind};
 
@@ -28,11 +28,8 @@ mod drive;
 pub(crate) mod frame;
 pub(crate) mod host_abi;
 pub(crate) mod native;
-mod ops;
 mod records;
-mod run;
 mod scalar;
-mod step;
 mod threaded;
 pub(crate) mod trace;
 pub(crate) mod util;

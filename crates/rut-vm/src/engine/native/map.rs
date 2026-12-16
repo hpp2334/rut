@@ -1,7 +1,7 @@
 //! The keyed-table `map<K, V>` natives — the five `Table*` crossings the
 //! compiler emits for the primitive's members: put/get/has/remove/len.
 //! Construction and the `for..of` pair walk are OPS
-//! (`Op::MapNew`/`Op::MapEntries` in `engine/ops/map.rs` — an op carries
+//! (`Op::MapNew`/`Op::MapEntries` in `engine/threaded/map.rs` — an op carries
 //! its type; a native carries values).
 //!
 //! The map is an ordinary reference cell ([`CellData::Map`]): the static

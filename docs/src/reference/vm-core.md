@@ -38,14 +38,14 @@ free of type-table lookups.
 
 ## The interpreter loop
 
-The loop is a `match` over decoded ops — `decode` is a table index, not a
-byte scan. On native targets the default engine is a **threaded**
-dispatcher (`rut-vm-threaded`): every op ends by tail-calling the next
-op's handler, so dispatch is a jump and hot state stays in registers. A
-portable loop over the same handler methods backs wasm and other targets;
-behavior is identical, only the dispatch shape differs. Ops the threaded
-engine does not absorb *bail* to the match interpreter with the pc pinned
-at the op.
+Every decoded op has a handler — `decode` is a table index, not a byte
+scan. On native targets the default engine is a **threaded** dispatcher
+(`rut-vm-threaded`): every op ends by tail-calling the next op's handler,
+so dispatch is a jump and hot state stays in registers. A portable loop
+over the same handler methods backs wasm and other targets; both backends
+call the same threaded handler methods, every op has a handler, and
+behavior is identical, only the dispatch shape differs. There is no bail
+path and no separate match interpreter.
 
 - Direct calls are an index + jump; interface (itable) calls are two loads
   (itable row) + an indirect jump.

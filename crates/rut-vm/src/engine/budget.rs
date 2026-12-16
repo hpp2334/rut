@@ -12,23 +12,6 @@ pub(in crate::engine) struct Budget {
 }
 
 impl Vm {
-    /// One op of fuel for the match path: parks at `pc` on
-    /// exhaustion so `resume()` re-executes it.
-    pub(in crate::engine) fn tick(&mut self, pc: u32) -> Result<(), Trap> {
-        self.budget.fuel_used += 1;
-        if let Some(fuel) = self.budget.fuel {
-            if fuel == 0 {
-                self.top_rut_mut().pc = pc;
-                return Err(Trap::new(
-                    TrapKind::OutOfFuel,
-                    "fuel exhausted — the frame is parked; add fuel and resume()",
-                ));
-            }
-            self.budget.fuel = Some(fuel - 1);
-        }
-        Ok(())
-    }
-
     pub fn add_fuel(&mut self, n: u64) {
         self.budget.fuel = self.budget.fuel.map(|f| f.saturating_add(n));
     }

@@ -13,17 +13,21 @@
 //! - `wasm` — a portable loop over the same [`Machine`] methods, for wasm
 //!   and any other target without verified tail calls.
 //!
-//! Both backends call the **same** `Machine::op_*` methods, so behavior is
-//! identical; only the dispatch shape differs. Unthreaded ops return
-//! [`ThreadOut::Bail`] with the pc left at that op so the VM's match
-//! interpreter takes over.
+//! **The one-table law.** [`op_table!`] owns the sole list of real ops; the
+//! tag constants, [`tag_of`], the [`Machine`] trait's op methods, the
+//! native handler table, and the portable match are all generated from it.
+//! Every real `Op` has exactly one handler and both backends call the same
+//! [`Machine::op_*`](Machine) body, so behavior is identical; only the
+//! dispatch shape differs.
 //!
-//! **Status:** wired into `rut-vm` and the default on native. Every op has a
-//! handler, so hot code never bails; see `README.md` for the A/B numbers
-//! (every workload faster, ~1.5× geomean).
+//! **No bail path.** There is no slow tag and no match interpreter to fall
+//! back to: `run` and the handlers return `Result<M::Out, M::Err>` directly,
+//! and unused tag slots panic loudly as `"unknown op tag"`.
 
 #![cfg_attr(rut_threaded, feature(explicit_tail_calls, rust_preserve_none_cc))]
 #![cfg_attr(rut_threaded, allow(incomplete_features))]
+
+mod ops;
 
 mod api;
 pub use api::*;

@@ -99,6 +99,42 @@ impl Vm {
         std::mem::replace(&mut self.stack[at], v)
     }
 
+    /// The op's operand span, sliced from the CURRENT function's pool —
+    /// ops address their argument lists by `(off, argc)`.
+    #[inline(always)]
+    pub(in crate::engine) fn cur_argv<'p>(
+        &self,
+        prog: &'p Program,
+        off: u32,
+        argc: u16,
+    ) -> &'p [Reg] {
+        &prog.funcs[self.top_rut().func as usize].argv[off as usize..off as usize + argc as usize]
+    }
+
+    /// Store a freshly minted result into an optional destination register.
+    /// The register takes the mint's single reference; a ref-typed dst
+    /// releases the displaced value, and a `None` (NOREG) destination
+    /// releases the mint itself.
+    pub(in crate::engine) fn store_result(
+        &mut self,
+        dst: Option<Reg>,
+        v: Slot,
+    ) -> Result<(), Trap> {
+        if let Some(d) = dst {
+            let old = self.swap_reg(d, v);
+            // store_result is used for freshly minted cells: the register
+            // now owns the mint's single reference; release the old ref if
+            // the dst register is ref-typed
+            let ty = self.regs_ty(d);
+            if self.is_ref(ty) {
+                self.heap.release(old);
+            }
+        } else {
+            self.heap.release(v);
+        }
+        Ok(())
+    }
+
     /// Enter a rut frame — one push. The window lands at the entry sp,
     /// zero-filled (the release-on-unwind law reads every ref-typed register
     /// of a torn frame); `args` are the CALLER's registers, copied into the

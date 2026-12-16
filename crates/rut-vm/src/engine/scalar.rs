@@ -108,8 +108,8 @@ impl Vm {
     }
 
     /// `OptCmp`'s body — THE optional compare, one layer: nil equals only
-    /// nil; two present values compare by the payload law. Both engines
-    /// call this one body; the payload reads are borrows.
+    /// nil; two present values compare by the payload law. The one OptCmp
+    /// body calls this; the payload reads are borrows.
     #[inline(always)]
     pub(in crate::engine) fn opt_cmp(&self, x: Slot, y: Slot, law: OptLaw) -> Result<bool, Trap> {
         let xn = unsafe { x.r.is_null() };

@@ -32,7 +32,7 @@
 //!   with the argument's temporary;
 //! - the heap comes back clean: usage after the run returns to the
 //!   post-boot baseline (the weak lists leak nothing), and an OOM at the
-//!   WeakNew mint surfaces as `OutOfMemory` before any registration.
+//!   weak mint surfaces as `OutOfMemory` before any registration.
 //!
 //! VERSION 13: the weak batch (TyKind::Weak + the two Weak ops — new
 //! encoded vocabulary, the bump law).
@@ -804,7 +804,7 @@ offer fn main() -> i32 {{
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let prog = out.program.expect("linked program");
     let flat = rut_compiler::link::flatten(prog);
-    // a budget the boot + Tile cannot both fit beside the WeakNew mint
+    // a budget the boot + Tile cannot both fit beside the weak mint
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(1),

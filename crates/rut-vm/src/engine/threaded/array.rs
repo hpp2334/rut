@@ -215,7 +215,7 @@ impl Vm {
     pub(super) unsafe fn t_arrlit(
         &mut self,
         op: &Op,
-        _regs: *mut Slot,
+        regs: *mut Slot,
         pc: u32,
     ) -> Result<Flow<RootRet>, Trap> {
         let Op::ArrLit {
@@ -227,7 +227,36 @@ impl Vm {
         else {
             unreachable_op!("op_arrlit: unexpected op")
         };
-        self.op_arr_lit(*dst, *ty, *argv_off, *argc)?;
+        let prog = Rc::clone(&self.prog);
+        let elems = self.cur_argv(&prog, *argv_off, *argc);
+        let TyKind::Array { elem } = self.prog.types.kind(*ty) else {
+            unreachable!("ArrLit over a non-array type (verifier)")
+        };
+        let elem = *elem;
+        // Ref-valued elements transfer OWNERSHIP to the array: the block
+        // stores bare pointers, while the argv registers' references die
+        // with this frame (frame-exit release, or an earlier register
+        // reuse) — without the retain the elements are freed under the
+        // array and any later element read resolves a recycled slot (the
+        // mutation-closure misbind family). `ArrSet` keeps the same law;
+        // the release walk's element collection (`collect_ref_children`)
+        // drops the array's reference at cell death. Opt-prim stores are
+        // never ref-typed, and `alloc_array`'s Opt arm still declines the
+        // incoming references.
+        if self.is_ref(elem) {
+            for &e in elems {
+                let v = unsafe { *regs.add(e as usize) };
+                self.heap.retain(v);
+            }
+        }
+        let vals: Vec<Slot> = elems
+            .iter()
+            .map(|&e| unsafe { *regs.add(e as usize) })
+            .collect();
+        let c = self.heap.alloc_array(elem, vals, &self.prog.types)?;
+        let old = unsafe { *regs.add(*dst as usize) };
+        unsafe { *regs.add(*dst as usize) = c };
+        self.heap.release(old);
         Ok(Flow::Next(pc + 1))
     }
 
