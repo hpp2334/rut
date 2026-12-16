@@ -10,8 +10,7 @@ use rut_ir::types::{
     TY_OPAQUE,
 };
 use rut_vm::interp::{HostRegistry, Vm};
-use rut_vm::testing::{boot, call_row, value_in};
-use rut_vm::{Completer, OpaqueRef, Slot, Trap, TrapKind, Value};
+use rut_vm::{Completer, OpaqueRef, Slot, Trap, TrapKind};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::mpsc;
@@ -168,9 +167,10 @@ impl HostMachine {
         // the mini sleep's engine-backed pair (the
         // `__sleep_yield` precedent: a compiled wrapper seals
         // the raw frame into a box and calls the bodyless
-        // thunk). Fid order here IS the wiring below; `__start`
-        // dispatches by name through `testing::call_row` — the
-        // drive tests' mint lane (`mint_state` rides it too).
+        // thunk). Fid order here IS the wiring below; each host row's
+        // offer is a small rut wrapper calling its thunk, so the drive
+        // tests drive the mint lane through the public typed `Vm::call`
+        // (`mint_state` rides it too).
         const YIELD_FID: u32 = 1;
         const TAKE_FID: u32 = 2;
         const CANCEL_FID: u32 = 3;
@@ -332,6 +332,92 @@ impl HostMachine {
             // never dispatches it — the call site mints the frame
             // — so the registered body is the teaching trap
             thunk("probe".into(), vec![], TY_I64),
+            // the typed-call wrappers: each offer calls its bodyless
+            // host thunk and answers the declared result
+            FuncCode {
+                name: "probe__start.offer".into(),
+                regs: vec![TY_OPAQUE],
+                params: vec![],
+                ret: TY_OPAQUE,
+                n_captures: 0,
+                argv: vec![],
+                labels: vec![],
+                code: vec![
+                    Op::Call {
+                        func: 0,
+                        argv_off: 0,
+                        argc: 0,
+                        dst: 0,
+                    },
+                    Op::Ret { val: Some(0) },
+                ],
+                spans: vec![],
+                pos: vec![],
+                host: None,
+            },
+            FuncCode {
+                name: "probe__yield.offer".into(),
+                regs: vec![TY_OPAQUE, TY_I32],
+                params: vec![TY_OPAQUE],
+                ret: TY_I32,
+                n_captures: 0,
+                argv: vec![0],
+                labels: vec![],
+                code: vec![
+                    Op::Call {
+                        func: YIELD_FID,
+                        argv_off: 0,
+                        argc: 1,
+                        dst: 1,
+                    },
+                    Op::Ret { val: Some(1) },
+                ],
+                spans: vec![],
+                pos: vec![],
+                host: None,
+            },
+            FuncCode {
+                name: "probe__take.offer".into(),
+                regs: vec![TY_OPAQUE, TY_I64],
+                params: vec![TY_OPAQUE],
+                ret: TY_I64,
+                n_captures: 0,
+                argv: vec![0],
+                labels: vec![],
+                code: vec![
+                    Op::Call {
+                        func: TAKE_FID,
+                        argv_off: 0,
+                        argc: 1,
+                        dst: 1,
+                    },
+                    Op::Ret { val: Some(1) },
+                ],
+                spans: vec![],
+                pos: vec![],
+                host: None,
+            },
+            FuncCode {
+                name: "probe.offer".into(),
+                regs: vec![TY_I64],
+                params: vec![],
+                ret: TY_I64,
+                n_captures: 0,
+                argv: vec![],
+                labels: vec![],
+                code: vec![
+                    Op::Call {
+                        func: 7,
+                        argv_off: 0,
+                        argc: 0,
+                        dst: 0,
+                    },
+                    Op::Ret { val: Some(0) },
+                ],
+                spans: vec![],
+                pos: vec![],
+                host: None,
+            },
         ];
 
         let prog = Program {
@@ -377,7 +463,12 @@ impl HostMachine {
             frame_yield_slots: vec![(frame_ty, 0), (sleep_ty, 0)],
             consts: vec![],
             funcs,
-            offers: vec![],
+            offers: vec![
+                ("probe__start".into(), 8),
+                ("probe__yield".into(), 9),
+                ("probe__take".into(), 10),
+                ("probe".into(), 11),
+            ],
             inst_types: vec![],
             inst_fns: vec![],
             templates: vec![],
@@ -440,16 +531,16 @@ impl HostMachine {
             }
         );
 
-        let mut vm = boot(prog, hosts);
+        let mut vm = Vm::builder()
+            .program(Rc::new(prog))
+            .hosts(hosts)
+            .build()
+            .expect("test fixture boots");
 
         // ---- the frame mint (the call site's shape): `__start`
         // answers the state cell; the cold frame arms it ----
-        let out = call_row(&mut vm, "probe__start", &[]).expect("the start row");
-        let Value::Opaque(_) = &out else {
-            panic!("__start answers an opaque, got {out:?}");
-        };
+        let state: OpaqueRef = vm.call("probe__start", ()).expect("the start row");
         let cell = rx.try_recv().expect("the fixture's completer");
-        let state = value_in(&mut vm, &out, TY_OPAQUE).expect("the state cell in");
         let nfields = match vm.prog.types.kind(frame_ty) {
             TyKind::AsyncFrame { fields, .. } => fields.len(),
             _ => unreachable!("the host frame type is a frame record"),
@@ -457,9 +548,8 @@ impl HostMachine {
         let frame = vm
             .alloc_zeroed_record(frame_ty, nfields)
             .expect("the frame record");
-        vm.set_record_field(frame, af::STATE_FIELD as usize, state);
-        vm.release(state); // the register's ref — the field owns the cell
-        drop(out); // the handle's ref — only the field's remains
+        vm.set_record_field(frame, af::STATE_FIELD as usize, Slot { r: state.ptr() });
+        drop(state); // the handle's ref — only the field's remains
         HostMachine {
             vm,
             cell,
@@ -476,12 +566,9 @@ impl HostMachine {
     /// it back; the returned `OpaqueRef` is the state cell the
     /// row probes drive.
     pub(super) fn mint_state(&mut self) -> (OpaqueRef, Completer<i64>) {
-        let out = call_row(&mut self.vm, "probe__start", &[]).expect("the start row");
-        let Value::Opaque(cell) = out else {
-            panic!("__start answers an opaque, got a different Value");
-        };
+        let out: OpaqueRef = self.vm.call("probe__start", ()).expect("the start row");
         let completer = self.rx.try_recv().expect("the fixture's completer");
-        (cell, completer)
+        (out, completer)
     }
 
     /// The probe row's abort-closure bump count (the cancel

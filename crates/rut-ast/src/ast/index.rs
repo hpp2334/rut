@@ -27,11 +27,9 @@ use crate::lexer::span::Span;
 use crate::Ast;
 
 /// The tree index — the tree's derived geometry, built from the root
-/// by [`TreeIndex::build`]. `pub` marks the door-(a) flip: the module
-/// chain (`ast` → `index`) is crate-internal, so no public path to
-/// this type exists without the test facade's re-export
-/// (`rut_ast::testing::TreeIndex`) — normal builds expose nothing.
-pub struct TreeIndex {
+/// by [`TreeIndex::build`]. Crate-internal: `ast` is sealed and `index`
+/// is `pub(crate)`, so no consumer path to this type exists.
+pub(crate) struct TreeIndex {
     /// parents[kind][idx] — the parent's address. The root's row stays
     /// `None`, so do dead holes.
     parents: Vec<Vec<Option<AnyHandle>>>,
@@ -41,10 +39,8 @@ pub struct TreeIndex {
     /// always precedes its children, and the walk is a pure function of
     /// the tree SHAPE — never of the arena's slot layout (an edited
     /// tree recycles slots a cold parse doesn't, and a tie keyed on
-    /// `idx` would answer differently for identical shapes). The
-    /// crate-internal marker is the test facade's read door
-    /// (`crate::testing::index_rows`) — no consumer path exists.
-    pub(crate) rows: Vec<(Span, AnyHandle)>,
+    /// `idx` would answer differently for identical shapes).
+    rows: Vec<(Span, AnyHandle)>,
 }
 
 impl TreeIndex {

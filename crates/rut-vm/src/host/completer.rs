@@ -24,7 +24,7 @@
 //! `wakes` field holds the machine's own `Arc<HostWakes>` — state and
 //! cell travel together; the rut cells are minted by `__take`/
 //! `into_slot` on the VM thread. `std::thread` appears only in
-//! embedder closures, never here (`interp/tests/wake.rs` plays the
+//! embedder closures, never here (`tests/wake.rs` plays the
 //! embedder's worker — those are the exception, not machinery).
 
 use std::sync::{Arc, Mutex};

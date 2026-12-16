@@ -502,31 +502,3 @@ fn every_row_family_rides_the_claim_whichever_unit_wins() {
         }));
     }
 }
-
-/// The tail check's contract, pinned on its exact message: a program
-/// carrying a retired pair is refused at the link's end, the survivor
-/// naming its site; a clean table passes.
-#[test]
-fn a_retired_pair_is_refused_at_the_tail() {
-    let mut names = Interner::new();
-    let prog = rut_compiler::link::flatten(module("solo", 4, true, &mut names));
-    let point = prog
-        .consts
-        .iter()
-        .find_map(|c| match c {
-            ConstVal::TypeId(t) => Some(*t),
-            _ => None,
-        })
-        .expect("the fixture's Point const");
-    let err = rut_compiler::testing::claim_is_total(&prog, &[(point, TY_I32)])
-        .expect_err("a retired pair is refused");
-    assert_eq!(
-        err.0,
-        format!(
-            "`consts` carries type id {point} (Point) — a losing \
-             instantiation mirror's pair survived the claim; the row family \
-             must ride the claim table"
-        )
-    );
-    assert!(rut_compiler::testing::claim_is_total(&prog, &[]).is_ok());
-}

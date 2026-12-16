@@ -1,22 +1,32 @@
-//! The test-home law's mechanical gate: no test code under `src/` in
-//! any rut-* crate. The gate walks every `crates/rut-*/src/**/*.rs`,
-//! strips `//` line comments and nested `/* */` block comments (string
-//! literals KEPT — a hit inside a string is a real hit, the purity
-//! stance), and asserts the remaining text spells neither `#[test]` nor
-//! `#[cfg(test)]`. It also asserts no path under any `src/` is a
-//! `tests/` directory or a `tests.rs` file. The sanctioned
-//! test-adjacent spelling is `#[cfg(feature = "test-internal")]` (the
-//! facade declaration and the in-module doors), which the gate allows.
+//! The no-test-only-prod law's mechanical gate: production source in
+//! every rut-* crate carries no test-only material, and tests are
+//! ordinary external consumers of the crate's public API. The gate
+//! walks every `crates/rut-*/src/**/*.rs`, strips `//` line comments
+//! and nested `/* */` block comments (string literals KEPT — a hit
+//! inside a string is a real hit, the purity stance), and asserts the
+//! remaining text spells none of `#[test]`, `#[cfg(test)]`,
+//! `test-internal`, or `pub mod testing`. It also asserts no path under
+//! any `src/` is a `tests/` directory, a `tests.rs` file, or a
+//! `testing.rs` file. Finally it walks every `crates/rut-*/Cargo.toml`
+//! with TOML `#` comments stripped, and refuses any `test-internal`
+//! wiring or self dev-dependency (`<crate-name> = { path = "." ... }`).
 
 use std::path::{Path, PathBuf};
 
-/// The forbidden tokens: no test attribute and no cfg(test) gate may
-/// appear in prod text of any rut-* crate.
-const FORBIDDEN: [&str; 2] = ["#[test]", "#[cfg(test)]"];
+/// The forbidden tokens: no test attribute, cfg(test) gate, test-only
+/// feature, or testing facade module may appear in prod text of any
+/// rut-* crate.
+const FORBIDDEN: [&str; 4] = [
+    "#[test]",
+    "#[cfg(test)]",
+    "test-internal",
+    "pub mod testing",
+];
 
-/// Every `.rs` file under every `crates/rut-*/src/`, plus any layout
-/// violations found while walking (`tests/` dirs, `tests.rs` files).
-fn src_files() -> (Vec<PathBuf>, Vec<String>) {
+/// Every `.rs` file under every `crates/rut-*/src/`, every
+/// `crates/rut-*/Cargo.toml`, plus any layout violations found while
+/// walking (`tests/` dirs, `tests.rs` files, `testing.rs` files).
+fn workspace_files() -> (Vec<PathBuf>, Vec<PathBuf>, Vec<String>) {
     let crates_root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .join("crates");
@@ -35,8 +45,10 @@ fn src_files() -> (Vec<PathBuf>, Vec<String>) {
     );
 
     let mut files = Vec::new();
+    let mut manifests = Vec::new();
     let mut layout_hits = Vec::new();
     for crate_dir in crates {
+        manifests.push(crate_dir.join("Cargo.toml"));
         let src = crate_dir.join("src");
         if !src.is_dir() {
             continue;
@@ -55,13 +67,17 @@ fn src_files() -> (Vec<PathBuf>, Vec<String>) {
                     if path.file_name().is_some_and(|name| name == "tests.rs") {
                         layout_hits.push(format!("{}: tests.rs file under src", path.display()));
                     }
+                    if path.file_name().is_some_and(|name| name == "testing.rs") {
+                        layout_hits.push(format!("{}: testing.rs file under src", path.display()));
+                    }
                     files.push(path);
                 }
             }
         }
     }
     files.sort();
-    (files, layout_hits)
+    manifests.sort();
+    (files, manifests, layout_hits)
 }
 
 /// Strip line comments and block comments — everything left is prod
@@ -128,13 +144,69 @@ fn strip(text: &str) -> String {
     out
 }
 
+/// Strip TOML `#` comments while keeping quoted strings intact, so a
+/// comment mentioning a forbidden spelling is not a hit.
+fn strip_toml(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '\'' {
+            out.push(c);
+            i += 1;
+            while i < chars.len() {
+                out.push(chars[i]);
+                if chars[i] == '\'' {
+                    i += 1;
+                    break;
+                }
+                i += 1;
+            }
+            continue;
+        }
+        if c == '"' {
+            out.push(c);
+            i += 1;
+            while i < chars.len() {
+                let c = chars[i];
+                out.push(c);
+                if c == '\\' && i + 1 < chars.len() {
+                    out.push(chars[i + 1]);
+                    i += 2;
+                    continue;
+                }
+                i += 1;
+                if c == '"' {
+                    break;
+                }
+            }
+            continue;
+        }
+        if c == '#' {
+            while i < chars.len() && chars[i] != '\n' {
+                i += 1;
+            }
+            continue;
+        }
+        out.push(c);
+        i += 1;
+    }
+    out
+}
+
 #[test]
 fn the_test_home_law_holds() {
-    let (files, mut hits) = src_files();
+    let (files, manifests, mut hits) = workspace_files();
     assert!(
         files.len() > 200,
         "the walk found the workspace's src files: {}",
         files.len()
+    );
+    assert!(
+        manifests.len() > 5,
+        "the walk found the workspace's manifests: {}",
+        manifests.len()
     );
     for file in &files {
         let text = std::fs::read_to_string(file).expect("read src file");
@@ -145,9 +217,32 @@ fn the_test_home_law_holds() {
             }
         }
     }
+    for manifest in &manifests {
+        let text = std::fs::read_to_string(manifest).expect("read crate manifest");
+        let stripped = strip_toml(&text);
+        if stripped.contains("test-internal") {
+            hits.push(format!("{}: test-internal in manifest", manifest.display()));
+        }
+        let crate_name = manifest
+            .parent()
+            .and_then(Path::file_name)
+            .and_then(|name| name.to_str())
+            .expect("manifest parent crate name");
+        for (line_no, line) in stripped.lines().enumerate() {
+            if let Some((key, value)) = line.split_once('=') {
+                if key.trim() == crate_name && value.contains("path = \".\"") {
+                    hits.push(format!(
+                        "{}:{}: self dependency on {crate_name}",
+                        manifest.display(),
+                        line_no + 1
+                    ));
+                }
+            }
+        }
+    }
     assert!(
         hits.is_empty(),
-        "the test-home gate found forbidden test code under src/:\n{}",
+        "the no-test-only-prod gate found forbidden test wiring:\n{}",
         hits.join("\n")
     );
 }

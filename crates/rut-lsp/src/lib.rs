@@ -151,16 +151,6 @@ use std::rc::Rc;
 // `actor::event_loop::Msg`. ----
 mod actor;
 
-// ---- the test facade (`src/testing.rs`) — the ONE sanctioned
-// test-adjacent src file: re-exports over the crate's `pub(crate)`
-// doors and free wrappers for the integration suites in `tests/`.
-// Compiled only under the `test-internal` feature (the self
-// dev-dependency enables it for this crate's own test targets), so a
-// normal build never compiles the module and no public path to a
-// wrapped door exists ----
-#[cfg(feature = "test-internal")]
-pub mod testing;
-
 // ---- the session — the editing session's accumulated facts, one
 // method per request; the loop and the boot doors spell
 // `session::Session` ----

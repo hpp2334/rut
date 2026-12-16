@@ -1,58 +1,99 @@
 //! The answer-lane tests (the legal-host-returns phase): the three boot
-//! `?T` rows plus plain `bytes` cross back. `call_host_entry` is driven
-//! DIRECTLY (the fast-lane tests' shape): `funcs[0]` is a plain caller
-//! frame, `funcs[1]` is the joined host thunk with the lane's own ret —
-//! the mint, the flat-nil miss, the rc transfer, and the trap texts are the
-//! subject.
+//! `?T` rows plus plain `bytes` cross back. Driven through hand-built
+//! programs whose offered `main` calls the joined host row and answers its
+//! result: the typed answers, the flat-nil misses, the lane trap, and the
+//! heap balance are the subject.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
+use rut_ir::ops::Op;
+use rut_ir::program::{FuncCode, Program};
 use rut_ir::types::{
-    TypeId, HOST_BOX_TID, TY_BYTES, TY_I32, TY_NIL, TY_OPT_BYTES, TY_OPT_OPAQUE, TY_OPT_STR, TY_STR,
+    TypeId, TypeTable, HOST_BOX_TID, TY_BYTES, TY_I32, TY_I64, TY_OPAQUE, TY_OPT_BYTES,
+    TY_OPT_OPAQUE, TY_OPT_STR,
 };
 
-use rut_vm::interp::{HostRegistry, Ret, Vm};
-use rut_vm::testing::{boot, cell_of, vm_call_host_entry, vm_heap};
-use rut_vm::{Opaque, OpaqueRef, Slot, Trap};
+use rut_vm::interp::{CallArg, HostRegistry, Ret, Vm};
+use rut_vm::{Opaque, OpaqueRef};
 
-/// `unwrap_err` for the trap channel (the fast-lane tests' helper)
-fn err_of<T>(r: Result<T, Trap>) -> Trap {
-    match r {
-        Ok(_) => panic!("expected a trap, got Ok"),
-        Err(t) => t,
-    }
-}
-
-/// A VM with a plain caller frame (`funcs[0]`, the regs table the test
-/// types) and the `t::probe` host thunk (`funcs[1]`, the ret the test
-/// names) joined to the registered body. The boot table already carries the
-/// `?str`/`?bytes`/`?opaque` rows — a ret names its CONST directly.
-fn vm_with_ret(registry: HostRegistry, caller_regs: Vec<TypeId>, ret: TypeId) -> Vm {
-    let mut prog = rut_ir::program::Program {
-        types: rut_ir::types::TypeTable::boot(),
-        ..rut_ir::program::Program::default()
-    };
-    let mk = |name: &str, regs: Vec<TypeId>, host: Option<Box<str>>| rut_ir::program::FuncCode {
-        name: name.into(),
+/// A VM whose offered `main` calls the `t::probe` host thunk and answers
+/// its result; the boot table carries the `?str`/`?bytes`/`?opaque` rows.
+fn vm_with_ret(registry: HostRegistry, ret: TypeId) -> Vm {
+    let main = FuncCode {
+        name: "main".into(),
         params: vec![],
-        ret: TY_NIL,
+        ret,
         n_captures: 0,
-        regs,
-        argv: vec![0],
+        regs: vec![ret],
+        argv: vec![],
+        labels: vec![],
+        code: vec![
+            Op::Call {
+                func: 1,
+                argv_off: 0,
+                argc: 0,
+                dst: 0,
+            },
+            Op::Ret { val: Some(0) },
+        ],
+        spans: vec![],
+        pos: vec![],
+        host: None,
+    };
+    let thunk = FuncCode {
+        name: "t::probe".into(),
+        params: vec![],
+        ret,
+        n_captures: 0,
+        regs: vec![],
+        argv: vec![],
         labels: vec![],
         code: vec![],
         spans: vec![],
         pos: vec![],
-        host,
+        host: Some("t::probe".into()),
     };
-    let mut main = mk("main", caller_regs, None);
-    main.code = vec![rut_ir::ops::Op::Ret { val: None }];
-    prog.funcs.push(main);
-    let mut thunk = mk("probe", vec![], Some("t::probe".into()));
-    thunk.ret = ret;
-    thunk.argv = vec![];
-    prog.funcs.push(thunk);
-    boot(prog, registry)
+    let mut prog = Program {
+        types: TypeTable::boot(),
+        funcs: vec![main, thunk],
+        ..Program::default()
+    };
+    prog.offers.push(("main".into(), 0));
+    Vm::builder()
+        .program(Rc::new(prog))
+        .hosts(registry)
+        .build()
+        .expect("test fixture boots")
+}
+
+/// A VM whose `main` returns a zero-word (null) slot under a `bytes`
+/// declared return type — the non-option declared shape with no payload.
+fn vm_with_null_bytes_ret() -> Vm {
+    let main = FuncCode {
+        name: "main".into(),
+        params: vec![],
+        ret: TY_BYTES,
+        n_captures: 0,
+        regs: vec![TY_BYTES],
+        argv: vec![],
+        labels: vec![],
+        code: vec![Op::ConstRaw { dst: 0, bits: 0 }, Op::Ret { val: Some(0) }],
+        spans: vec![],
+        pos: vec![],
+        host: None,
+    };
+    let mut prog = Program {
+        types: TypeTable::boot(),
+        funcs: vec![main],
+        ..Program::default()
+    };
+    prog.offers.push(("main".into(), 0));
+    Vm::builder()
+        .program(Rc::new(prog))
+        .hosts(HostRegistry::new())
+        .build()
+        .expect("test fixture boots")
 }
 
 #[test]
@@ -66,6 +107,7 @@ fn the_answer_lanes_bind_by_identity() {
     // no lane, no binding: ?i32 cannot cross back (the sentinel scope's
     // spelling — `HOST_BOX_TID`, never a mounted row)
     assert_eq!(<Option<i32> as Ret>::TY, HOST_BOX_TID);
+    assert_eq!(<Opaque<i64> as CallArg>::NAME, "Opaque");
 }
 
 #[test]
@@ -74,21 +116,14 @@ fn a_qstr_answer_mints_the_opt_box_and_reads_back_nil_flattened() {
     rut_vm::register!(hosts, "t::probe", () -> Option<String>,
         move |_vm: &mut Vm| Ok(Some("ada".to_string())),
     );
-    let mut vm = vm_with_ret(hosts, vec![TY_I32, TY_OPT_STR], TY_OPT_STR);
+    let mut vm = vm_with_ret(hosts, TY_OPT_STR);
     let base = vm.heap_usage();
-    let (reg, ret_is_ref) = vm_call_host_entry(&mut vm, 1, &[]).expect("the crossing");
-    assert!(ret_is_ref);
-    assert!(!unsafe { reg.r.is_null() }, "a Some answer mints the box");
-    // the mint is a one-slot ?str box whose payload is the answer
+    let answer: Option<String> = vm.call("main", ()).expect("the crossing");
     assert_eq!(
-        vm.prog.types.type_at(TY_OPT_STR).kind,
-        rut_ir::types::TyKind::Opt { elem: TY_STR },
+        answer,
+        Some("ada".to_string()),
+        "the owned copy crossed back"
     );
-    // the read direction closes the circle: nil-flattened decode
-    let back = <Option<String> as Ret>::from_slot(&vm, reg, TY_OPT_STR).expect("decode");
-    assert_eq!(back, Some("ada".to_string()), "the owned copy crossed back");
-    // balance: the answer slot owns the box (field 0 owns the str cell)
-    vm_heap(&mut vm).release(reg);
     assert_eq!(vm.heap_usage(), base, "the mint released exactly once");
 }
 
@@ -98,10 +133,10 @@ fn a_qstr_miss_answers_the_flat_nil_and_mints_nothing() {
     rut_vm::register!(hosts, "t::probe", () -> Option<String>,
         move |_vm: &mut Vm| Ok(None),
     );
-    let mut vm = vm_with_ret(hosts, vec![TY_I32, TY_OPT_STR], TY_OPT_STR);
+    let mut vm = vm_with_ret(hosts, TY_OPT_STR);
     let base = vm.heap_usage();
-    let (reg, _) = vm_call_host_entry(&mut vm, 1, &[]).expect("the crossing");
-    assert_eq!(unsafe { reg.i }, 0, "the miss is the flat nil");
+    let answer: Option<String> = vm.call("main", ()).expect("the crossing");
+    assert_eq!(answer, None, "the miss is the flat nil");
     assert_eq!(vm.heap_usage(), base, "no cell minted for the miss");
 }
 
@@ -113,13 +148,10 @@ fn bytes_answers_are_the_owned_copy() {
     rut_vm::register!(hosts, "t::probe", () -> Vec<u8>,
         move |_vm: &mut Vm| Ok(vec![1u8, 2, 3]),
     );
-    let mut vm = vm_with_ret(hosts, vec![TY_I32, TY_BYTES], TY_BYTES);
+    let mut vm = vm_with_ret(hosts, TY_BYTES);
     let base = vm.heap_usage();
-    let (reg, ret_is_ref) = vm_call_host_entry(&mut vm, 1, &[]).expect("the crossing");
-    assert!(ret_is_ref);
-    let back = <Vec<u8> as Ret>::from_slot(&vm, reg, TY_BYTES).expect("decode");
-    assert_eq!(back, vec![1u8, 2, 3], "the octets crossed");
-    vm_heap(&mut vm).release(reg);
+    let answer: Vec<u8> = vm.call("main", ()).expect("the crossing");
+    assert_eq!(answer, vec![1u8, 2, 3], "the octets crossed");
     assert_eq!(
         vm.heap_usage(),
         base,
@@ -133,13 +165,10 @@ fn a_qbytes_answer_mints_under_the_bytes_lane() {
     rut_vm::register!(hosts, "t::probe", () -> Option<Vec<u8>>,
         move |_vm: &mut Vm| Ok(Some(vec![9u8, 8])),
     );
-    let mut vm = vm_with_ret(hosts, vec![TY_I32, TY_OPT_BYTES], TY_OPT_BYTES);
+    let mut vm = vm_with_ret(hosts, TY_OPT_BYTES);
     let base = vm.heap_usage();
-    let (reg, _) = vm_call_host_entry(&mut vm, 1, &[]).expect("the crossing");
-    assert!(!unsafe { reg.r.is_null() }, "a Some answer mints the box");
-    let back = <Option<Vec<u8>> as Ret>::from_slot(&vm, reg, TY_OPT_BYTES).expect("decode");
-    assert_eq!(back, Some(vec![9u8, 8]));
-    vm_heap(&mut vm).release(reg);
+    let answer: Option<Vec<u8>> = vm.call("main", ()).expect("the crossing");
+    assert_eq!(answer, Some(vec![9u8, 8]));
     assert_eq!(vm.heap_usage(), base, "box + payload released exactly once");
 }
 
@@ -147,7 +176,7 @@ fn a_qbytes_answer_mints_under_the_bytes_lane() {
 fn a_qopaque_answer_wraps_the_handle_and_the_nil_case_is_flat() {
     // the Some case: the handle's reference transfers into the box's
     // field 0 — identity preserved, the balance closes exactly
-    let ptr: Rc<std::cell::Cell<usize>> = Rc::new(std::cell::Cell::new(0));
+    let ptr: Rc<Cell<usize>> = Rc::new(Cell::new(0));
     let p2 = ptr.clone();
     let mut hosts = HostRegistry::new();
     rut_vm::register!(hosts, "t::probe", () -> Option<Opaque<i64>>,
@@ -157,20 +186,18 @@ fn a_qopaque_answer_wraps_the_handle_and_the_nil_case_is_flat() {
             Ok(Some(b))
         },
     );
-    let mut vm = vm_with_ret(hosts, vec![TY_I32, TY_OPT_OPAQUE], TY_OPT_OPAQUE);
+    let mut vm = vm_with_ret(hosts, TY_OPT_OPAQUE);
     let base = vm.heap_usage();
-    let (reg, _) = vm_call_host_entry(&mut vm, 1, &[]).expect("the crossing");
-    if let rut_vm::heap::CellData::Record { fields } = &cell_of(reg).data {
-        let f0 = fields.borrow().get(0).unwrap_or(Slot::null());
-        assert_eq!(
-            unsafe { f0.r } as usize,
-            ptr.get(),
-            "the box field IS the minted handle's word (transferred, not copied)"
-        );
-    } else {
-        panic!("the ?opaque value is a one-slot box");
-    }
-    vm_heap(&mut vm).release(reg);
+    let answer: Option<Opaque<i64>> = vm.call("main", ()).expect("the crossing");
+    let boxed = answer.expect("the Some answer");
+    assert_eq!(
+        boxed.handle().ptr() as usize,
+        ptr.get(),
+        "the box field IS the minted handle's word (transferred, not copied)"
+    );
+    assert_eq!(boxed.with(|v| *v).unwrap(), 7);
+    assert!(vm.heap_usage() > base, "the returned handle pins the entry");
+    drop(boxed);
     assert_eq!(vm.heap_usage(), base, "box + entry released exactly once");
 
     // the nil case (the phase's law): None answers the flat nil —
@@ -179,10 +206,10 @@ fn a_qopaque_answer_wraps_the_handle_and_the_nil_case_is_flat() {
     rut_vm::register!(hosts, "t::probe", () -> Option<Opaque<i64>>,
         move |_vm: &mut Vm| Ok(None),
     );
-    let mut vm = vm_with_ret(hosts, vec![TY_I32, TY_OPT_OPAQUE], TY_OPT_OPAQUE);
+    let mut vm = vm_with_ret(hosts, TY_OPT_OPAQUE);
     let base = vm.heap_usage();
-    let (reg, _) = vm_call_host_entry(&mut vm, 1, &[]).expect("the crossing");
-    assert_eq!(unsafe { reg.i }, 0, "the nil case is the flat nil");
+    let answer: Option<Opaque<i64>> = vm.call("main", ()).expect("the crossing");
+    assert!(answer.is_none(), "the nil case is the flat nil");
     assert_eq!(vm.heap_usage(), base, "no cell minted for the nil");
 }
 
@@ -193,8 +220,10 @@ fn an_answer_without_a_lane_traps_and_names_the_law() {
     rut_vm::register!(hosts, "t::probe", () -> Option<i32>,
         move |_vm: &mut Vm| Ok(Some(5)),
     );
-    let mut vm = vm_with_ret(hosts, vec![TY_I32, TY_I32], TY_I32);
-    let err = vm_call_host_entry(&mut vm, 1, &[]).expect_err("a laneless answer traps");
+    let mut vm = vm_with_ret(hosts, TY_I32);
+    let err = vm
+        .call::<_, i32>("main", ())
+        .expect_err("a laneless answer traps");
     assert!(
         err.msg.contains("does not cross as a host-fn answer"),
         "{}",
@@ -205,21 +234,84 @@ fn an_answer_without_a_lane_traps_and_names_the_law() {
 
 #[test]
 fn a_qstr_read_over_a_non_option_slot_names_the_mismatch() {
-    let mut vm = {
-        let mut hosts = HostRegistry::new();
-        rut_vm::register!(hosts, "t::probe", () -> i64, move |_vm: &mut Vm| Ok(0));
-        vm_with_ret(hosts, vec![TY_I32], TY_I32)
-    };
-    let bytes = vm_heap(&mut vm).alloc_bytes(vec![1u8]).unwrap();
-    let err = err_of(<Option<String> as Ret>::from_slot(&vm, bytes, TY_BYTES));
+    let mut hosts = HostRegistry::new();
+    rut_vm::register!(hosts, "t::probe", () -> Vec<u8>,
+        move |_vm: &mut Vm| Ok(vec![1u8]),
+    );
+    let mut vm = vm_with_ret(hosts, TY_BYTES);
+    let err = vm
+        .call::<_, Option<String>>("main", ())
+        .expect_err("a bytes answer is not the ?str option");
     assert!(err.msg.contains("is not the option"), "{}", err.msg);
+
     // the nil-flattened read over a NULL slot binds only under a real
     // `?T` — a null word against a non-option declared type is the
     // reference-kind mismatch, never a silent None
-    let err = err_of(<Option<String> as Ret>::from_slot(
-        &vm,
-        Slot::null(),
-        TY_BYTES,
-    ));
+    let mut vm = vm_with_null_bytes_ret();
+    let err = vm
+        .call::<_, Option<String>>("main", ())
+        .expect_err("a null answer under a non-option declared type");
     assert!(err.msg.contains("is not the option"), "{}", err.msg);
+}
+
+#[test]
+fn an_opaque_argument_crosses_as_a_typed_call_arg() {
+    let mut hosts = HostRegistry::new();
+    rut_vm::register!(hosts, "t::take", (Opaque<i64>,) -> i64,
+        |_vm: &mut Vm, b: Opaque<i64>| b.with(|v| *v),
+    );
+    let thunk = FuncCode {
+        name: "t::take".into(),
+        params: vec![TY_OPAQUE],
+        ret: TY_I64,
+        n_captures: 0,
+        regs: vec![],
+        argv: vec![],
+        labels: vec![],
+        code: vec![],
+        spans: vec![],
+        pos: vec![],
+        host: Some("t::take".into()),
+    };
+    let main = FuncCode {
+        name: "main".into(),
+        params: vec![TY_OPAQUE],
+        ret: TY_I64,
+        n_captures: 0,
+        regs: vec![TY_OPAQUE, TY_I64],
+        argv: vec![0],
+        labels: vec![],
+        code: vec![
+            Op::Call {
+                func: 1,
+                argv_off: 0,
+                argc: 1,
+                dst: 1,
+            },
+            Op::Ret { val: Some(1) },
+        ],
+        spans: vec![],
+        pos: vec![],
+        host: None,
+    };
+    let mut prog = Program {
+        types: TypeTable::boot(),
+        funcs: vec![main, thunk],
+        ..Program::default()
+    };
+    prog.offers.push(("main".into(), 0));
+    let mut vm = Vm::builder()
+        .program(Rc::new(prog))
+        .hosts(hosts)
+        .build()
+        .expect("test fixture boots");
+    let base = vm.heap_usage();
+    let b = Opaque::alloc(&mut vm, 7i64).expect("alloc");
+    let answer: i64 = vm.call("main", (b,)).expect("the crossing");
+    assert_eq!(answer, 7);
+    assert_eq!(
+        vm.heap_usage(),
+        base,
+        "the argument handle released with the call"
+    );
 }

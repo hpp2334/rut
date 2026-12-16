@@ -12,9 +12,7 @@
 
 use super::*;
 
-// crate-internal (never public — `lir::intrinsic` is sealed): the wide
-// marker exists so the test facade can re-export `api`'s intrinsic
-// table (door kind (a) — the facade `pub use` is the only public path)
+// crate-internal (never public — `lir::intrinsic` is sealed)
 pub(crate) mod api;
 
 /// Inclusive bounds of an integer primitive, as exact mathematical values.

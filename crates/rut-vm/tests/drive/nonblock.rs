@@ -3,8 +3,10 @@
 //! parks (the wasm lane's contract).
 use super::fixture::HostMachine;
 use rut_ir::async_frame as af;
-use rut_vm::interp::{Idle, Wait};
-use rut_vm::testing::bare_vm;
+use rut_ir::program::Program;
+use rut_ir::types::TypeTable;
+use rut_vm::interp::{HostRegistry, Idle, Vm, Wait};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 /// `Wait::NonBlock` never parks: host-parked work answers
@@ -35,7 +37,15 @@ fn run_until_idle_nonblock_answers_wouldblock_and_drains() {
         "a settle inside the call drains without parking"
     );
 
-    let mut vm = bare_vm();
+    let prog = Program {
+        types: TypeTable::boot(),
+        ..Program::default()
+    };
+    let mut vm = Vm::builder()
+        .program(Rc::new(prog))
+        .hosts(HostRegistry::new())
+        .build()
+        .expect("test fixture boots");
     assert_eq!(
         vm.run_until_idle(Wait::NonBlock).expect("clean run"),
         Idle::Drained,

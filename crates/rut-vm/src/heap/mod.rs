@@ -97,20 +97,6 @@ impl Heap {
         }
     }
 
-    /// Live opaque-store entries — the test-only leak probe: every
-    /// living `Opaque` handle pins one entry, a settled machine reads 0.
-    #[cfg(feature = "test-internal")]
-    pub fn opaque_live(&self) -> usize {
-        self.arena.store.live()
-    }
-
-    /// Set (`Some`) or clear (`None`) the heap budget — the test-only
-    /// door beside `opaque_live`.
-    #[cfg(feature = "test-internal")]
-    pub fn set_limit(&self, bytes: Option<u64>) {
-        self.acct.limit.set(bytes);
-    }
-
     pub fn used_bytes(&self) -> u64 {
         self.acct.used.get()
     }

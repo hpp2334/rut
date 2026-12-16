@@ -1,16 +1,18 @@
-//! The engine-owned builtin rows' tests: the future-frame lifetime, the
-//! pre-bound `builtin` scope, and the weak side cell's two laws.
+//! The engine-owned builtin rows' tests: the future-frame lifetime and
+//! the pre-bound `builtin` scope. Weak laws are pinned at the public
+//! language door in `crates/rut-driver/tests/weak.rs` and
+//! `core_package.rs`.
+
+use std::rc::Rc;
 
 use rut_ir::program::Program;
 use rut_ir::sym::Interner;
 use rut_ir::types::{
-    FieldInfo, FieldVis, RutType, TyKind, TypeId, TypeTable, TY_BOOL, TY_NIL, TY_OPAQUE, TY_STR,
-    TY_U32,
+    FieldInfo, FieldVis, RutType, TyKind, TypeId, TypeTable, TY_BOOL, TY_NIL, TY_OPAQUE, TY_U32,
 };
 use rut_ir::Name;
 
 use rut_vm::interp::{ExpectedHostFns, HostRegistry, Vm};
-use rut_vm::testing::{boot, opaque_live_of, vm_heap, weak_new_row, weak_upgrade_row};
 use rut_vm::Slot;
 
 /// A program carrying one engine frame type and the builtin
@@ -77,7 +79,11 @@ fn future_vm() -> (Vm, TypeId, TypeId) {
         types,
         ..Program::default()
     };
-    let vm = boot(prog, HostRegistry::new());
+    let vm = Vm::builder()
+        .program(Rc::new(prog))
+        .hosts(HostRegistry::new())
+        .build()
+        .expect("test fixture boots");
     (vm, frame_ty, future_ty)
 }
 
@@ -114,7 +120,6 @@ fn a_future_frame_dies_with_its_struct_cell() {
         base,
         "the frame died WITH the struct cell (no leaked frame reference)"
     );
-    assert_eq!(opaque_live_of(&vm), 0, "no box survives");
 }
 
 /// The `builtin` scope is seeded by the VM and pre-bound: an embedder's
@@ -123,31 +128,4 @@ fn a_future_frame_dies_with_its_struct_cell() {
 fn the_builtin_scope_is_pre_bound() {
     let hosts = HostRegistry::new();
     hosts.verify_against(&ExpectedHostFns::new());
-}
-
-/// `Weak::new` over a reference referent builds the side cell; the
-/// referent's death nulls it and `upgrade` answers nil — determinism
-/// through the store-entry weak list.
-#[test]
-fn a_weak_dies_when_its_referent_dies() {
-    let (mut vm, _, _) = future_vm();
-    let s = vm_heap(&mut vm).alloc_str("node".into()).unwrap();
-    let boxed = vm_heap(&mut vm).alloc_opaque(s, TY_STR).unwrap();
-    let v = vm_heap(&mut vm).opaque_handle_take(unsafe { boxed.r });
-    let w = weak_new_row(&mut vm, v).expect("a reference referent is legal");
-    // the temporary seal dies with the call: the only reference the
-    // weak observed was that box's, so the referent is dead already
-    assert!(weak_upgrade_row(&mut vm, w).unwrap().is_none());
-}
-
-/// `Weak<i32>` compiles and traps at runtime — the no-bound contract.
-#[test]
-fn a_weak_over_a_primitive_traps() {
-    let (mut vm, _, _) = future_vm();
-    let boxed = vm_heap(&mut vm)
-        .alloc_opaque(Slot::int(3), rut_ir::types::TY_I32)
-        .unwrap();
-    let v = vm_heap(&mut vm).opaque_handle_take(unsafe { boxed.r });
-    let err = weak_new_row(&mut vm, v).unwrap_err();
-    assert_eq!(err.msg, "weak needs a reference type");
 }

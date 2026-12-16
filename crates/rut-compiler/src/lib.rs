@@ -67,12 +67,3 @@ pub use mods::ModSource;
 /// The staged row vocabulary — the public input face the driver's
 /// load lane constructs and mounts.
 pub use session::{HostRow, Mounted};
-
-// the test facade (`src/testing.rs`) — the ONE sanctioned
-// test-adjacent src file: wrappers, re-exports, and feature doors for
-// the integration suites in `tests/`. The self dev-dependency enables
-// the feature for this crate's own test targets only, so a normal
-// build never compiles the module and no public path to a wrapped
-// door exists.
-#[cfg(feature = "test-internal")]
-pub mod testing;

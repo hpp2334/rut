@@ -20,9 +20,7 @@
 //! builder — `Vm::builder()…build()` — not an embedder call, after
 //! link).
 
-// crate-internal (never public — `GraphCompiler` is sealed): the wide
-// marker exists so the test facade can re-export `compiler`'s
-// `alloc_scope_probe` feature door (door kind (c))
+// crate-internal (never public — `GraphCompiler` is sealed)
 pub(crate) mod compiler;
 mod instantiate;
 mod seeds;

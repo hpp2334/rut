@@ -5,6 +5,8 @@
 //! native-signature table (receiver, argc, argument kinds, the closed
 //! key set).
 
+use std::rc::Rc;
+
 use rut_ir::ops::{Nat, Op};
 use rut_ir::program::{FuncCode, Program};
 use rut_ir::sym::Interner;
@@ -12,7 +14,21 @@ use rut_ir::types::{
     ElemRepr, FieldInfo, FieldVis, PrimTy, Repr, RutType, TyKind, TypeId, TypeTable, TY_BYTES,
     TY_F64, TY_I64, TY_NIL, TY_STR, TY_U8,
 };
-use rut_vm::testing::{verify, Image, ImageError};
+use rut_vm::interp::{Vm, VmErrorKind};
+
+/// The load gate's verdict for one program (empty when it verifies):
+/// the builder's verifier runs before boot, so a boot error still means
+/// the program verified.
+fn verify(prog: &Program) -> Result<(), String> {
+    match Vm::builder().program(Rc::new(prog.clone())).build() {
+        Ok(_)
+        | Err(rut_vm::interp::VmError {
+            kind: VmErrorKind::Boot,
+            ..
+        }) => Ok(()),
+        Err(e) => Err(e.msg),
+    }
+}
 
 fn empty_func(name: &str, host: Option<&str>) -> FuncCode {
     FuncCode {
@@ -148,8 +164,8 @@ fn a_host_thunk_signature_type_id_outside_the_table_refuses() {
 /// THE ID LAW'S FALSIFIER (the plan's): an op operand naming an
 /// unmounted scope — `TypeId::pack(9, 0)` with no scope-9 block — is a
 /// load-gate refusal, never a silent densify through base 0 into the
-/// boot prefix. `Image::build` is the one door, so no image and no `Vm`
-/// exists over the program.
+/// boot prefix. The builder's verifier is the one door, so no image and
+/// no `Vm` exists over the program.
 #[test]
 fn an_op_operand_into_an_unmounted_scope_refuses() {
     let main = FuncCode {
@@ -178,11 +194,8 @@ fn an_op_operand_into_an_unmounted_scope_refuses() {
         types: rut_ir::types::TypeTable::boot(),
         ..Default::default()
     };
-    let err = match Image::build(&prog) {
-        Err(e) => e,
-        Ok(_) => panic!("an op operand into an unmounted scope must refuse at the load gate"),
-    };
-    let ImageError::Verify(msg) = err;
+    let msg = verify(&prog)
+        .expect_err("an op operand into an unmounted scope must refuse at the load gate");
     assert!(
         msg.contains("type id 9437184 (scope 9, local 0) names no mounted row"),
         "{msg}"
@@ -257,10 +270,7 @@ fn elem_get(repr: ElemRepr) -> Vec<Op> {
 
 /// The load gate's verdict text for one program (empty when it verifies).
 fn elem_refusal(ops: Vec<Op>) -> String {
-    match Image::build(&elem_world(ops)) {
-        Ok(_) => String::new(),
-        Err(ImageError::Verify(msg)) => msg,
-    }
+    verify(&elem_world(ops)).err().unwrap_or_default()
 }
 
 /// A refusal at `main`'s op 0 carrying `message` verbatim.
@@ -276,10 +286,10 @@ fn assert_elem_refused(ops: Vec<Op>, message: &str) {
 fn the_element_law_accepts_the_emit_form_and_the_folded_form() {
     // the two register conventions over the one `[?i64]` backing — the
     // value form and the raw form — on a read and on a store alike
-    assert!(Image::build(&elem_world(elem_set(ElemRepr::OptValue(PrimTy::I64)))).is_ok());
-    assert!(Image::build(&elem_world(elem_set(ElemRepr::OptRaw(PrimTy::I64)))).is_ok());
-    assert!(Image::build(&elem_world(elem_get(ElemRepr::OptValue(PrimTy::I64)))).is_ok());
-    assert!(Image::build(&elem_world(elem_get(ElemRepr::OptRaw(PrimTy::I64)))).is_ok());
+    assert!(verify(&elem_world(elem_set(ElemRepr::OptValue(PrimTy::I64)))).is_ok());
+    assert!(verify(&elem_world(elem_set(ElemRepr::OptRaw(PrimTy::I64)))).is_ok());
+    assert!(verify(&elem_world(elem_get(ElemRepr::OptValue(PrimTy::I64)))).is_ok());
+    assert!(verify(&elem_world(elem_get(ElemRepr::OptRaw(PrimTy::I64)))).is_ok());
 }
 
 #[test]

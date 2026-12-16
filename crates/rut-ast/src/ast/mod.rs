@@ -29,9 +29,7 @@ mod doc;
 mod error;
 mod expr;
 mod handle;
-// crate-internal (never public — `ast` itself is sealed): the wide
-// marker exists so the test facade can re-export `index::TreeIndex`
-// (door kind (a) — the facade `pub use` is the only public path)
+// crate-internal (never public — `ast` itself is sealed)
 pub(crate) mod index;
 mod item;
 mod name;

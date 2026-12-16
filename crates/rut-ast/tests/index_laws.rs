@@ -1,43 +1,27 @@
-//! The index ≡ cold law — cursor rows, parent rows, and the cursor
-//! answers agree with a cold rebuild after every edit. Moved from the
-//! in-crate block; the index is reached through the test facade
-//! (`Ast::index`/`TreeIndex.rows`/`TreeIndex.parent` are pub(crate);
-//! `TreeIndex` itself rides the facade's door-(a) re-export).
-
-use std::collections::BTreeMap;
+//! The index ≡ cold law — after every edit the derived cursor geometry
+//! (deepest node, parent, ancestor chain) agrees with a cold parse at
+//! every byte, observed through the public `Doc`/`Ast` doors.
 
 use rut_ast::lexer::source::Edit;
-use rut_ast::testing::{self, TreeIndex};
 use rut_ast::{AnyHandle, Ast, Doc, Interner};
 
-/// one index row's canonical name — ((lo, hi), kind): slot indexes
-/// differ between an edited tree and a cold rebuild, the shape may
-/// not
-type Row = ((u32, u32), &'static str);
+/// a node's canonical identity — span + kind: slot indexes differ
+/// between an edited tree and a cold rebuild, the shape may not
+type NodeId = ((u32, u32), &'static str);
 
-/// the index's SHAPE — cursor rows and parent rows, projected
-fn shape(idx: &TreeIndex, ast: &Ast) -> (Vec<Row>, BTreeMap<Row, Row>) {
-    let name_row = |h: AnyHandle| -> Row {
-        let s = ast.span_of(h);
-        ((s.lo, s.hi), h.kind_name())
-    };
-    let mut rows: Vec<Row> = testing::index_rows(idx)
-        .iter()
-        .map(|&(_, h)| name_row(h))
-        .collect();
-    rows.sort();
-    let mut parents: BTreeMap<Row, Row> = BTreeMap::new();
-    for &(_, h) in testing::index_rows(idx) {
-        if let Some(p) = testing::index_parent(idx, h) {
-            parents.insert(name_row(h), name_row(p));
-        }
-    }
-    (rows, parents)
+fn node_id(ast: &Ast, h: AnyHandle) -> NodeId {
+    let s = ast.span_of(h);
+    ((s.lo, s.hi), h.kind_name())
 }
 
-/// the edit ≡ cold law at the index level: after every edit, the
-/// rebuilt index equals the cold parse's — cursor rows AND parent
-/// rows, exactly — and the cursor answers agree at every byte.
+/// the ancestor chain of `h`, self first, as canonical identities
+fn chain(ast: &Ast, h: AnyHandle) -> Vec<NodeId> {
+    ast.ancestors(h).map(|a| node_id(ast, a)).collect()
+}
+
+/// the edit ≡ cold law as observed through the public geometry: after
+/// every edit the text and the cursor answers — deepest node, parent,
+/// and ancestor chain — agree with a cold parse at every byte.
 fn assert_index_edit_cold(src0: &str, edits: &[&str]) {
     let mut doc = Doc::parse(src0.to_string(), &mut Interner::new());
     let mut old = src0.to_string();
@@ -45,20 +29,36 @@ fn assert_index_edit_cold(src0: &str, edits: &[&str]) {
         doc.edit(Edit::between(&old, text), &mut Interner::new());
         old = (*text).to_string();
         let cold = Doc::parse(text.to_string(), &mut Interner::new());
-        let (edited_rows, edited_parents) = shape(testing::ast_index(doc.ast()), doc.ast());
-        let (cold_rows, cold_parents) = shape(testing::ast_index(cold.ast()), cold.ast());
-        assert_eq!(edited_rows, cold_rows, "step {i}: cursor rows differ");
-        assert_eq!(edited_parents, cold_parents, "step {i}: parent rows differ");
+        assert_eq!(doc.len(), cold.len(), "step {i}: text length differs");
+        assert_eq!(
+            doc.text(doc.span()),
+            cold.text(cold.span()),
+            "step {i}: document text differs"
+        );
+        let (a, c) = (doc.ast(), cold.ast());
+        assert_eq!(
+            node_id(a, a.root().any()),
+            node_id(c, c.root().any()),
+            "step {i}: root span differs"
+        );
         for pos in 0..=doc.len() {
-            let ea = doc
-                .ast()
-                .node_at(pos)
-                .map(|h| (h.kind_name(), doc.ast().span_of(h)));
-            let ca = cold
-                .ast()
-                .node_at(pos)
-                .map(|h| (h.kind_name(), cold.ast().span_of(h)));
-            assert_eq!(ea, ca, "step {i}: node_at({pos}) differs");
+            let eh = a.node_at(pos);
+            let ch = c.node_at(pos);
+            assert_eq!(
+                eh.map(|h| (h.kind_name(), a.span_of(h))),
+                ch.map(|h| (h.kind_name(), c.span_of(h))),
+                "step {i}: node_at({pos}) differs"
+            );
+            assert_eq!(
+                eh.map(|h| a.parent(h).map(|p| (p.kind_name(), a.span_of(p)))),
+                ch.map(|h| c.parent(h).map(|p| (p.kind_name(), c.span_of(p)))),
+                "step {i}: parent of node_at({pos}) differs"
+            );
+            assert_eq!(
+                eh.map(|h| chain(a, h)),
+                ch.map(|h| chain(c, h)),
+                "step {i}: ancestors of node_at({pos}) differ"
+            );
         }
     }
 }

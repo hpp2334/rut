@@ -96,6 +96,95 @@ fn doubling_program(extra: &str) -> String {
     src
 }
 
+/// A VM over an inline host pkg whose `catch_write` row nested-calls the
+/// app's `attempt_write` offer and catches an `OutOfMemory` trap.
+fn vm_with_catch_write(src: &str, heap_limit_bytes: u64) -> rut_vm::interp::Vm {
+    let mut hosts = rut_vm::interp::HostRegistry::new();
+    rut_vm::register!(
+        hosts,
+        "probe::catch_write",
+        () -> i64,
+        |vm: &mut rut_vm::interp::Vm| -> Result<i64, rut_vm::Trap> {
+            match vm.call::<_, i64>("attempt_write", ()) {
+                Ok(_) => Ok(0),
+                Err(t) if t.kind == rut_vm::TrapKind::OutOfMemory => Ok(-7),
+                Err(t) => Err(t),
+            }
+        }
+    );
+    let program = rut_driver::Bundle::builder()
+        .pkg(rut_driver::Pkg::builder("probe", "pub host fn catch_write() -> i64;\n").build())
+        .pkg(
+            rut_driver::Pkg::builder("app", src)
+                .manifest(rut_driver::Manifest::lib("app", &["probe"]))
+                .build(),
+        )
+        .root("app")
+        .build();
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
+        .build()
+        .compile()
+        .unwrap();
+    assert!(
+        compiled.graph.diags.is_empty(),
+        "{:?}",
+        compiled.graph.diags
+    );
+    let prog = rut_compiler::link::flatten(compiled.graph.program.expect("program"));
+    let limits = rut_vm::interp::Limits {
+        fuel: Some(50_000_000),
+        heap_limit_bytes: Some(heap_limit_bytes),
+    };
+    rut_vm::interp::Vm::builder()
+        .program(Rc::new(prog))
+        .limits(limits)
+        .hosts(hosts)
+        .build()
+        .expect("vm")
+}
+
+#[test]
+fn a_failed_growth_leaves_the_visible_strs_intact_and_the_heap_at_baseline() {
+    let src = r#"
+use probe::{ catch_write };
+
+offer fn attempt_write() -> i64 {
+    let s = "x";
+    let i = 0;
+    while (i < 24) {
+        s = f"{s}{s}";
+        i += 1;
+    }
+    return s.len() as i64;
+}
+
+offer fn main() -> i64 {
+    let a = "ab";
+    let s = f"{a}{a}";
+    let w = s.slice(0, 2);
+    let got = catch_write();
+    if (got != -7) { return -1; }
+    if (w != "ab") { return -2; }
+    if (s != "abab") { return -3; }
+    return 1;
+}
+"#;
+    let mut vm = vm_with_catch_write(src, 64 * 1024);
+    let base = vm.heap_usage();
+    let answer: i64 = vm.call("main", ()).expect("run");
+    assert_eq!(answer, 1);
+    assert_eq!(
+        vm.heap_usage(),
+        base,
+        "the failed growth and its caught frame refund to baseline"
+    );
+    assert!(
+        vm.heap_peak() > base,
+        "the run really allocated before the budget tripped"
+    );
+}
+
 #[test]
 fn slices_are_o1_until_a_write() {
     let control = doubling_program("");

@@ -1,11 +1,7 @@
-use rut_ast::parser::parse_with_recover;
-use rut_compiler::check::ModInputs;
 use rut_compiler::graph::compile_graph;
 use rut_compiler::host::rows_of_pkg;
 use rut_compiler::manifest::Manifest;
 use rut_compiler::session::{Mounted, Session};
-use rut_compiler::testing;
-use rut_ir::Interner;
 
 /// The acceptance pkg: a `pub host fn` row beside an ordinary fn
 /// that calls it — the one-package law's whole story in one unit.
@@ -38,22 +34,41 @@ fn rows_of_pkg_lowers_the_mounted_rows() {
     assert_eq!(row.full_name("pkg"), "pkg::f");
 }
 
-/// A non-crossing signature refuses AT ITS SPAN: the collect's
-/// diag names the type and carries the row's position.
+/// A non-crossing signature refuses through the public compile door
+/// AT ITS SPAN: no program, no row, one diag naming the type and
+/// carrying the row's position.
 #[test]
 fn a_non_crossing_signature_is_a_spanned_diag() {
     let src = "pub host fn bad(x: widget) -> i64;\n";
-    let doc = parse_with_recover(src.to_string(), &mut Interner::new());
-    assert!(doc.ast().is_clean());
-    let (rows, diags) = testing::host_collect(&doc, &ModInputs::flat());
-    assert!(rows.is_empty(), "no row lands: {rows:?}");
-    assert_eq!(diags.len(), 1, "the refusal is the diag: {diags:?}");
-    assert!(diags[0].msg.contains("`widget` is not a crossing type"));
+    let mut session = Session::new();
+    let pkg = mounted("pkg", src);
+    session.mount(pkg.clone()).expect("a legal mount");
+    let out = compile_graph(&session, "pkg");
+    assert!(out.program.is_none(), "no program lands: {:?}", out.diags);
+    let diag = out
+        .diags
+        .iter()
+        .find(|d| d.msg.contains("not a crossing type"))
+        .expect("the refusal is the diag");
+    assert_eq!(
+        out.diags
+            .iter()
+            .filter(|d| d.msg.contains("not a crossing type"))
+            .count(),
+        1,
+        "one refusal diag: {:?}",
+        out.diags
+    );
     // spanned: the row's own position (the hi cut is past the
     // signature; the lo may sit at byte 0 for a first-line row)
     assert!(
-        diags[0].span.hi > diags[0].span.lo,
+        diag.span.hi > diag.span.lo,
         "the refusal names the row's region"
+    );
+    assert!(
+        rows_of_pkg(&pkg).is_empty(),
+        "no row lands: {:?}",
+        rows_of_pkg(&pkg)
     );
 }
 

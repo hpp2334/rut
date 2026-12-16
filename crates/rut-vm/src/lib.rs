@@ -11,9 +11,6 @@ mod host;
 mod image;
 pub mod interp;
 
-#[cfg(feature = "test-internal")]
-pub mod testing;
-
 pub use heap::{HostPayload, OpaqueRef, Slot, Trap, TrapKind};
 pub use host::{Opaque, Value};
 pub use interp::{

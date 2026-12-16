@@ -166,9 +166,9 @@ impl Vm {
     }
 
     /// Invoke a host slot's body directly on prepared argument slots —
-    /// the engine's one host-call unit for the drive lane's thunk crossing
-    /// and the test row lane (`crate::testing::call_row`); the hot op
-    /// path is [`Vm::call_host`], which owns the register write-back. The
+    /// the engine's one host-call unit for the drive lane's thunk crossing;
+    /// the hot op path is [`Vm::call_host`], which owns the register
+    /// write-back. The
     /// binding was resolved at boot; a body reports its trap through the
     /// channel. The crossing's `Frame::Host` pushes for the body's
     /// duration (the same law `call_host` keeps), so a nested rut call

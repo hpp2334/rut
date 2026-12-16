@@ -46,7 +46,7 @@ use rut_ir::types::{
 /// map by construction, so the flavor never disagrees with a probe.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyKind {
-    /// nothing stored yet (a testing-only birth kind)
+    /// nothing stored yet (a sentinel, never a real key kind)
     Unset,
     /// integer primitives and `bool` — equality is the payload bits
     Bits,

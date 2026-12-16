@@ -3,13 +3,14 @@
 //! single threaded body — the old match body's guard, kept at the one
 //! surviving home instead of drifting behind the threaded path.
 
+use std::rc::Rc;
+
 use rut_ir::ops::Op;
 use rut_ir::program::{FuncCode, Program};
 use rut_ir::types::{FieldInfo, FieldVis, Repr, RutType, TyKind, TypeTable, TY_NIL, TY_OPAQUE};
 use rut_ir::{sym, IdentId, Name};
 
 use rut_vm::interp::{HostRegistry, Vm};
-use rut_vm::testing::{boot, vm_call_slot};
 use rut_vm::TrapKind;
 
 /// A minimal machine: `main` (func 0) holds two null-initialized
@@ -56,13 +57,17 @@ fn vm_with_null_setf() -> Vm {
         host: None,
     });
     prog.offers.push(("main".into(), 0));
-    boot(prog, HostRegistry::new())
+    Vm::builder()
+        .program(Rc::new(prog))
+        .hosts(HostRegistry::new())
+        .build()
+        .expect("test fixture boots")
 }
 
 #[test]
 fn setf_on_a_null_receiver_traps_nil_deref_through_the_one_body() {
     let mut vm = vm_with_null_setf();
-    let err = match vm_call_slot(&mut vm, "main", &[]) {
+    let err = match vm.call::<_, ()>("main", ()) {
         Ok(_) => panic!("SetF on a null receiver must trap"),
         Err(t) => t,
     };

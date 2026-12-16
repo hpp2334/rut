@@ -6,12 +6,13 @@
 //! the kind still classifies. (The host frame layout is the
 //! `ensure_host_async` mint spelled by hand; the wrapper is a bare
 //! `Ret` — a drive step leaves the state armed, so the frame parks.)
+use std::rc::Rc;
+
 use rut_ir::async_frame as af;
 use rut_ir::ops::Op;
 use rut_ir::program::{FuncCode, IfaceDesc, IfaceMethod, Program};
 use rut_ir::types::{FieldInfo, FieldVis, RutType, TyKind, TypeId, TY_BOOL, TY_I64, TY_OPAQUE};
 use rut_vm::interp::{HostRegistry, Idle, Vm, Wait};
-use rut_vm::testing::{boot, vm_heap};
 use rut_vm::Slot;
 
 /// The host frame's five fixed fields (state, cancelled, awaiter,
@@ -123,16 +124,18 @@ fn parked_machine(
         template_first_fid: 0,
         template_end_fid: 0,
     };
-    let mut vm = boot(prog, HostRegistry::new());
+    let mut vm = Vm::builder()
+        .program(Rc::new(prog))
+        .hosts(HostRegistry::new())
+        .build()
+        .expect("test fixture boots");
     let frame = vm
         .alloc_zeroed_record(frame_ty, 5)
         .expect("the frame record");
     // the armed state box: the drive's park probe reads field 0
-    let state = vm_heap(&mut vm)
-        .alloc_opaque(Slot::int(0), TY_OPAQUE)
-        .expect("the state box");
-    vm.set_record_field(frame, af::STATE_FIELD as usize, state);
-    vm.release(state);
+    let state = vm.alloc_opaque_str("state".into()).expect("the state box");
+    vm.set_record_field(frame, af::STATE_FIELD as usize, Slot { r: state.ptr() });
+    drop(state);
     (vm, frame, frame_ty)
 }
 

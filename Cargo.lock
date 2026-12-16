@@ -1158,7 +1158,6 @@ name = "rut-ast"
 version = "0.2.0"
 dependencies = [
  "once_cell",
- "rut-ast",
  "rut-ir",
  "serde_json",
 ]
@@ -1198,7 +1197,6 @@ name = "rut-compiler"
 version = "0.2.0"
 dependencies = [
  "rut-ast",
- "rut-compiler",
  "rut-driver",
  "rut-ir",
  "rut-vm",
@@ -1246,7 +1244,6 @@ dependencies = [
  "rut-compiler",
  "rut-driver",
  "rut-ir",
- "rut-lsp",
  "rut-native",
  "rut-testkit",
  "serde",
@@ -1300,7 +1297,6 @@ version = "0.2.0"
 dependencies = [
  "hashbrown 0.14.5",
  "rut-ir",
- "rut-vm",
  "rut-vm-threaded",
 ]
 

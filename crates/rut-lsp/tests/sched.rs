@@ -7,9 +7,9 @@
 //!
 //! The world is an in-memory file map (the walk's whole input): a
 //! root is its `rut.jsonc` + `src/mod.rut`, so which manifest got
-//! read names which walk ran. The machinery laws (the neutral queue,
-//! the cancel door) live in `tests/event_loop_machinery.rs`; this file
-//! drives the LANE — `Cmd::ReloadDeps`'s composition of those doors.
+//! read names which walk ran. This file drives the LANE through the
+//! public `Lsp` + `Io` doors: the debounce window, burst coalescing,
+//! cancellation, and the wake source's installation and isolation.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -285,6 +285,31 @@ fn an_envless_reload_answers_the_error_envelope_eagerly() {
             .contains("no host environment"),
         "{out}"
     );
+}
+
+#[test]
+fn a_spurious_wake_on_an_idle_loop_is_harmless() {
+    // the wake source is installed at set_env, so the timer can fire
+    // with nothing deferred: the tick drains an empty queue and the
+    // loop keeps its lane for the next reload
+    let mut io = MemIo {
+        clock: true,
+        ..Default::default()
+    };
+    root(&mut io, "/ws/idle", "idlea");
+    let (lsp, mut pool, io) = boot(io);
+
+    io.fire();
+    pool.run_until_stalled();
+    assert!(io.arms.borrow().is_empty(), "no window was ever armed");
+    assert!(io.manifests().is_empty(), "no walk ran");
+
+    reload_pending!(reload = lsp, pool, ["/ws/idle"]);
+    assert_eq!(*io.arms.borrow(), vec![WINDOW_MS], "the lane still arms");
+    io.fire();
+    let out = take(pool.run_until(reload));
+    assert_eq!(out["missing"].as_array().unwrap().len(), 0, "{out}");
+    assert_eq!(io.manifests(), vec!["/ws/idle/rut.jsonc".to_string()]);
 }
 
 #[test]

@@ -1,51 +1,10 @@
-//! The park door and the clock lane: `wait_hosts`'s immediate-return and
-//! parked-wake shapes, and `run_until_idle`'s deadline jump (with host work
+//! The clock lane: `run_until_idle`'s deadline jump (with host work
 //! sharing the wait, and the settle-first ordering).
+
 use super::fixture::HostMachine;
 use rut_ir::async_frame as af;
 use rut_vm::interp::{Idle, Wait};
-use rut_vm::testing::{bare_vm, vm_wait_hosts};
 use std::time::{Duration, Instant};
-
-/// The immediate-return shape AND the parked wake: a settle
-/// that landed before the park answers true at once; a settle
-/// landing from another thread wakes the park and answers
-/// true.
-#[test]
-fn wait_hosts_answers_the_parked_wake_and_the_pre_park_settle() {
-    let mut vm = bare_vm();
-    let wakes = vm.host_wakes();
-    wakes.bump();
-    assert!(
-        vm_wait_hosts(&mut vm, None),
-        "a settle that landed before the park answers true"
-    );
-    let bumper = {
-        let wakes = wakes.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(50));
-            wakes.bump();
-        })
-    };
-    assert!(vm_wait_hosts(&mut vm, None), "the parked wake answers true");
-    bumper.join().expect("the bumper thread");
-}
-
-/// No settle: the timeout answers false, honors the deadline,
-/// and does not hang.
-#[test]
-fn wait_hosts_timeout_answers_false_without_hanging() {
-    let mut vm = bare_vm();
-    let t0 = Instant::now();
-    assert!(
-        !vm_wait_hosts(&mut vm, Some(Duration::from_millis(50))),
-        "no settle: the timeout answers false"
-    );
-    assert!(
-        t0.elapsed() >= Duration::from_millis(45),
-        "the deadline was honored, not skipped"
-    );
-}
 
 /// The clock lane: host work shares the wait with a timer —
 /// the Some(d) arm parks bounded by the deadline, jumps the

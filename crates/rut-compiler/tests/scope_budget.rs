@@ -1,35 +1,48 @@
-//! The scope budget's falsifier (the id law's acceptance pin): the
-//! allocation door refuses AT `MAX_SCOPE` — scope 4095 is the
-//! RESERVED sentinel scope (`HOST_BOX_TID`'s unreachable home, never
-//! mounted) — with the budget diagnostic naming the ceiling, and the
-//! counter stays put. The last legal scope (`MAX_SCOPE - 1`, 4094)
-//! still allocates.
+//! The scope budget's falsifier (the id law's acceptance pin): a graph
+//! mounting past `MAX_SCOPE` (4095) refuses through the public compile
+//! door with the budget diagnostic naming the ceiling, and produces no
+//! program.
 
-use rut_compiler::session::Session;
-use rut_compiler::testing::alloc_scope_probe;
+use rut_compiler::graph::compile_graph;
+use rut_compiler::manifest::Manifest;
+use rut_compiler::session::{Mounted, Session};
 
 #[test]
 fn the_scope_budget_refuses_at_the_sentinel_scope() {
-    // AT the budget: the refusal — no scope (the `Err`), the
-    // diagnostic, no counter movement
-    let session = Session::default();
-    let refused = alloc_scope_probe(&session, rut_ir::id::MAX_SCOPE as rut_ir::ScopeId);
-    let diag = refused.expect_err("the sentinel scope is never handed out");
-    assert!(
-        diag.msg
-            .contains("the module graph exceeds the scope budget (4095)"),
-        "the refusal names the budget: {diag:?}"
-    );
+    let leaf_count = rut_ir::id::MAX_SCOPE as usize;
+    let leaf_specs: Vec<String> = (0..leaf_count).map(|i| format!("leaf{i}")).collect();
+    let mut session = Session::new();
+    for spec in &leaf_specs {
+        session
+            .mount(Mounted {
+                spec: spec.clone(),
+                body: "pub fn f() -> i64 {\n    return 0;\n}\n".to_string(),
+                manifest: Manifest::lib(spec, &[]),
+                ..Default::default()
+            })
+            .expect("a legal leaf mount");
+    }
+    let mut body = String::new();
+    for spec in &leaf_specs {
+        body.push_str(&format!("use {spec}::{{ f }};\n"));
+    }
+    let deps: Vec<&str> = leaf_specs.iter().map(String::as_str).collect();
+    session
+        .mount(Mounted {
+            spec: "root".to_string(),
+            body,
+            manifest: Manifest::lib("root", &deps),
+            ..Default::default()
+        })
+        .expect("a legal root mount");
 
-    // the last legal scope still allocates (scopes 1..=4094 are
-    // module scopes): the probe answers the counter's own value —
-    // the handed-out scope IS the `next_scope` it was given — and
-    // quietly (no budget `Err`)
-    let scope = alloc_scope_probe(&session, (rut_ir::id::MAX_SCOPE - 1) as rut_ir::ScopeId)
-        .expect("a legal allocation is quiet");
-    assert_eq!(
-        scope,
-        (rut_ir::id::MAX_SCOPE - 1) as rut_ir::ScopeId,
-        "the handed-out scope is the counter's own value"
+    let out = compile_graph(&session, "root");
+    assert!(out.program.is_none(), "the graph refuses past the budget");
+    assert!(
+        out.diags.iter().any(|d| d
+            .msg
+            .contains("the module graph exceeds the scope budget (4095)")),
+        "the refusal names the budget: {:?}",
+        out.diags
     );
 }

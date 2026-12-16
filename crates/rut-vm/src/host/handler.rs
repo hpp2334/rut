@@ -13,7 +13,7 @@ use crate::engine::Ctx;
 use crate::engine::Vm;
 use crate::heap::{cell_of, OpaqueRef, Slot, Trap, TrapKind};
 use crate::host::registry::HostSig;
-use crate::host::ret::{bytes_view, expect_kind, narrow_i64, Ret};
+use crate::host::ret::{bytes_view, Ret};
 use crate::host::Opaque;
 
 // ---- the magic handler: the fn's Rust shape IS
@@ -26,20 +26,14 @@ use crate::host::Opaque;
 /// for borrows — and the handler bound is HRTB over `'a`, so a borrowed
 /// param cannot outlive its call: the type system blocks smuggling.
 ///
-/// The read is SPLIT (the crossing-fastpath plan, phase 1):
+/// The read is the unchecked fast lane (the crossing-fastpath plan,
+/// phase 1): [`HostParam::read`] does raw slot-bit reads for prims, no
+/// `expect_kind`, no `narrow_i64`, no string compare. It is what the
+/// host-fn entry adapters ([`handler_fallible!`]/[`handler_infallible!`],
+/// the `HostSlot` code pointers — the rut→host hot lane) call, and its
+/// only callers.
 ///
-/// - [`HostParam::read`] is the **unchecked fast lane** — raw slot-bit
-///   reads for prims, no `expect_kind`, no `narrow_i64`, no string
-///   compare. It is what the host-fn entry adapters
-///   ([`handler_fallible!`]/[`handler_infallible!`], the `HostSlot` code
-///   pointers — the rut→host hot lane) call, and its only callers.
-/// - [`HostParam::read_checked`] is the historical **checked read** —
-///   `expect_kind` (the declared type's kind lookup + string-compare
-///   match) plus the `narrow_i64` range check, then the same read. It is
-///   off the hot path; it stays for embedder-path / debug verification
-///   where the caller cannot claim the guarantees below.
-///
-/// SAFETY (`read`): calling it with a slot that does not hold the
+/// SAFETY: calling it with a slot that does not hold the
 /// declared repr is undefined (a prim read reinterprets the bits). The
 /// adapters may skip the re-verification because the shape was CHECKED
 /// ONCE, upstream of every call:
@@ -72,18 +66,6 @@ pub trait HostParam {
     /// for the checked-once contract that lets the adapters skip
     /// re-verification.
     unsafe fn read<'a>(vm: &Vm, slot: Slot) -> Result<Self::Repr<'a>, Trap>;
-    /// The checked twin: the pre-phase-1 read, semantics and trap
-    /// messages preserved (`expect_kind` + `narrow_i64` + read). Not on
-    /// the rut→host hot path — the adapters read through [`HostParam::read`].
-    /// Deliberately kept OFF the hot path (`tests/fast_lane.rs` exercises
-    /// it as the debug verifier); embedder marshalling is `Ret::from_slot`.
-    ///
-    /// # Safety
-    ///
-    /// The slot must hold the declared repr for the whole host-call scope,
-    /// as for [`HostParam::read`].
-    #[allow(dead_code)] // the debug/embedder-verification twin — see doc
-    unsafe fn read_checked<'a>(vm: &Vm, slot: Slot) -> Result<Self::Repr<'a>, Trap>;
 }
 
 macro_rules! param_prim {
@@ -99,10 +81,6 @@ macro_rules! param_prim {
             #[inline] // crossing-fastpath phase 2: hot read/into_slot impls
             unsafe fn read<'a>(_vm: &Vm, slot: Slot) -> Result<Self::Repr<'a>, Trap> {
                 Ok(unsafe { slot.i } as $t)
-            }
-            unsafe fn read_checked<'a>(vm: &Vm, slot: Slot) -> Result<Self::Repr<'a>, Trap> {
-                expect_kind(vm, slot, $ty, $name)?;
-                narrow_i64::<$t>(unsafe { slot.i }, $name)
             }
         }
     };
@@ -126,10 +104,6 @@ impl HostParam for u64 {
     unsafe fn read<'a>(_vm: &Vm, slot: Slot) -> Result<Self::Repr<'a>, Trap> {
         Ok(unsafe { slot.i } as u64)
     }
-    unsafe fn read_checked<'a>(vm: &Vm, slot: Slot) -> Result<Self::Repr<'a>, Trap> {
-        expect_kind(vm, slot, TY_U64, "u64")?;
-        Ok(unsafe { slot.i } as u64)
-    }
 }
 
 impl HostParam for f64 {
@@ -138,10 +112,6 @@ impl HostParam for f64 {
     #[inline] // hot lane
     unsafe fn read<'a>(_vm: &Vm, slot: Slot) -> Result<Self::Repr<'a>, Trap> {
         Ok(slot.as_f64()) // the raw union read
-    }
-    unsafe fn read_checked<'a>(vm: &Vm, slot: Slot) -> Result<Self::Repr<'a>, Trap> {
-        expect_kind(vm, slot, TY_F64, "f64")?;
-        Ok(slot.as_f64())
     }
 }
 
@@ -152,10 +122,6 @@ impl HostParam for f32 {
     unsafe fn read<'a>(_vm: &Vm, slot: Slot) -> Result<Self::Repr<'a>, Trap> {
         Ok(slot.as_f64() as f32)
     }
-    unsafe fn read_checked<'a>(vm: &Vm, slot: Slot) -> Result<Self::Repr<'a>, Trap> {
-        expect_kind(vm, slot, TY_F32, "f32")?;
-        Ok(slot.as_f64() as f32)
-    }
 }
 
 impl HostParam for bool {
@@ -164,10 +130,6 @@ impl HostParam for bool {
     #[inline] // hot lane
     unsafe fn read<'a>(_vm: &Vm, slot: Slot) -> Result<Self::Repr<'a>, Trap> {
         Ok(slot.as_bool()) // the slot's 0/1 word
-    }
-    unsafe fn read_checked<'a>(vm: &Vm, slot: Slot) -> Result<Self::Repr<'a>, Trap> {
-        expect_kind(vm, slot, TY_BOOL, "bool")?;
-        Ok(slot.as_bool())
     }
 }
 
@@ -188,10 +150,6 @@ impl HostParam for OpaqueRef {
             ));
         }
         Ok(vm.heap.opaque_handle(p)) // the bump is the handle's own count
-    }
-    unsafe fn read_checked<'a>(vm: &Vm, slot: Slot) -> Result<Self::Repr<'a>, Trap> {
-        expect_kind(vm, slot, TY_OPAQUE, "OpaqueRef")?;
-        Self::read(vm, slot)
     }
 }
 
@@ -214,10 +172,6 @@ impl<T: 'static> HostParam for Opaque<T> {
         }
         Opaque::from_handle(&vm.heap.opaque_handle(p))
     }
-    unsafe fn read_checked<'a>(vm: &Vm, slot: Slot) -> Result<Self::Repr<'a>, Trap> {
-        expect_kind(vm, slot, TY_OPAQUE, "Opaque")?;
-        Self::read(vm, slot)
-    }
 }
 
 /// zero-copy borrow: the octets read straight out of the block store —
@@ -234,9 +188,6 @@ impl HostParam for &str {
         // SAFETY: arg-register retention + non-moving arena + immutability
         Ok(unsafe { std::mem::transmute::<&str, &'a str>(s) })
     }
-    unsafe fn read_checked<'a>(vm: &Vm, slot: Slot) -> Result<Self::Repr<'a>, Trap> {
-        Self::read(vm, slot) // the historical read: the cell-kind match, nothing more
-    }
 }
 
 /// zero-copy borrow
@@ -251,9 +202,6 @@ impl HostParam for &[u8] {
         // SAFETY: as `&str` — the bytes block outlives the call
         Ok(unsafe { std::mem::transmute::<&[u8], &'a [u8]>(b) })
     }
-    unsafe fn read_checked<'a>(vm: &Vm, slot: Slot) -> Result<Self::Repr<'a>, Trap> {
-        Self::read(vm, slot)
-    }
 }
 
 /// owned copy — the explicit "I keep this data" shape
@@ -262,15 +210,10 @@ impl HostParam for String {
     type Repr<'a> = String;
     // FAST LANE: the copy IS the read (plan §0.3 keeps the copy); the
     // declared `TY_STR` is the gate fact, and `as_str` answers for a
-    // str cell — the read_checked lane's string-compare stays for the
-    // checked callers.
+    // str cell.
     #[inline] // hot lane
     unsafe fn read<'a>(_vm: &Vm, slot: Slot) -> Result<Self::Repr<'a>, Trap> {
         Ok(cell_of(slot).as_str().to_string())
-    }
-    unsafe fn read_checked<'a>(vm: &Vm, slot: Slot) -> Result<Self::Repr<'a>, Trap> {
-        expect_kind(vm, slot, TY_STR, "String")?;
-        Self::read(vm, slot)
     }
 }
 
@@ -282,10 +225,6 @@ impl HostParam for Vec<u8> {
     #[inline] // hot lane
     unsafe fn read<'a>(_vm: &Vm, slot: Slot) -> Result<Self::Repr<'a>, Trap> {
         Ok(cell_of(slot).bytes_copy())
-    }
-    unsafe fn read_checked<'a>(vm: &Vm, slot: Slot) -> Result<Self::Repr<'a>, Trap> {
-        expect_kind(vm, slot, TY_BYTES, "Vec<u8>")?;
-        Self::read(vm, slot)
     }
 }
 

@@ -193,12 +193,6 @@ impl Store {
         self.deaths.set(self.deaths.get() + 1);
     }
 
-    /// Live entries — the test-only leak probe (`Heap::opaque_live`).
-    #[cfg(feature = "test-internal")]
-    pub(crate) fn live(&self) -> usize {
-        self.live.get()
-    }
-
     /// Teardown: drop every entry still live (the trap-torn-frame / leak
     /// survivors — no legal owner exists, or the `Rc`s would have kept
     /// the arena alive). The finalize hook is the release walk's and the

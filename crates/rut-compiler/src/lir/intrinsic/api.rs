@@ -32,19 +32,18 @@ enum Shape {
     Free,
 }
 
-/// One row of the intrinsic lowering table. `pub` in this
-/// crate-internal module (the test facade re-exports it — the only
-/// public path); `host`/`shape` stay the lowering's own vocabulary.
-pub struct Entry {
-    pub owner: Option<IdentId>,
-    pub name: IdentId,
+/// One row of the intrinsic lowering table, internal to this module;
+/// `host`/`shape` stay the lowering's own vocabulary.
+struct Entry {
+    owner: Option<IdentId>,
+    name: IdentId,
     /// the host registration row's bare suffix (`trace_len`); empty
     /// for a free fn.
     host: &'static str,
     shape: Shape,
 }
 
-pub const ENTRIES: &[Entry] = &[
+const ENTRIES: &[Entry] = &[
     // ---- StackTrace ----
     Entry {
         owner: Some(sym::STACK_TRACE),
@@ -124,7 +123,7 @@ pub const ENTRIES: &[Entry] = &[
 
 /// The table's row for `(owner, name)` — `owner` is the well-known type
 /// name (`None` for a free fn).
-pub fn entry(owner: Option<IdentId>, name: IdentId) -> Option<&'static Entry> {
+fn entry(owner: Option<IdentId>, name: IdentId) -> Option<&'static Entry> {
     ENTRIES.iter().find(|e| e.owner == owner && e.name == name)
 }
 
