@@ -17,7 +17,7 @@ impl<'a> Ctx<'a> {
     /// (`?Self`-spelled parameters) re-spell to the NEW instantiation's
     /// object. Cached in `iface_inst` alongside the local mints, so a
     /// spelling and an impl head land on one descriptor.
-    pub fn mint_extern_iface_inst(&mut self, name: IdentId, args: Vec<TypeId>) -> u32 {
+    pub(crate) fn mint_extern_iface_inst(&mut self, name: IdentId, args: Vec<TypeId>) -> u32 {
         if let Some(&id) = self.iface_inst.get(&(name, args.clone())) {
             return id;
         }
@@ -110,7 +110,7 @@ impl<'a> Ctx<'a> {
     /// ONE global yield slot, and every engine-minted frame over that
     /// elem fills it (`extra_vtable_fills`). No export row exists;
     /// nothing in source can name or implement it.
-    pub fn mk_future_inst(&mut self, name: IdentId, arg: TypeId) -> u32 {
+    pub(crate) fn mk_future_inst(&mut self, name: IdentId, arg: TypeId) -> u32 {
         if let Some(&id) = self.iface_inst.get(&(name, vec![arg])) {
             return id;
         }
@@ -139,7 +139,7 @@ impl<'a> Ctx<'a> {
     /// frame's fixed prefix, in the engine's order; the answer lane
     /// carries the element (`state` is the fn's checkpoint enum at
     /// runtime — both are ref cells, so the repr law agrees).
-    pub fn mk_future_frame(&mut self, elem: TypeId) -> TypeId {
+    pub(crate) fn mk_future_frame(&mut self, elem: TypeId) -> TypeId {
         if let Some(t) = self.future_frames.get(&elem) {
             return *t;
         }
@@ -179,7 +179,7 @@ impl<'a> Ctx<'a> {
     /// frame in its hidden slot 0. The internal `Future<elem>` vtable row
     /// (the frame ABI) is minted FIRST so every frame's yield slot
     /// exists.
-    pub fn mk_future(&mut self, elem: TypeId) -> TypeId {
+    pub(crate) fn mk_future(&mut self, elem: TypeId) -> TypeId {
         self.mk_future_inst(sym::FUTURE, elem);
         let ty = match self.future_generic.clone() {
             Some(g) => self.mk_extern_data_inst(sym::FUTURE, &g, vec![elem]),
@@ -216,7 +216,7 @@ impl<'a> Ctx<'a> {
     /// `DisposalContext` are ordinary `core` source structs, not
     /// traits — an unbound spelling of either falls to the ordinary
     /// use-gate.
-    pub fn engine_contract_head_error(&self, name: IdentId) -> Option<String> {
+    pub(crate) fn engine_contract_head_error(&self, name: IdentId) -> Option<String> {
         if name == sym::ITERABLE {
             return Some(
                 "`Iterable` is gone — `for..of` takes a sequence (`[T]`, `map<K, V>`, `str`, `bytes`); a user type drives its own iteration through ordinary member calls".to_string(),
@@ -232,7 +232,7 @@ impl<'a> Ctx<'a> {
 
     /// Resolve a type AST node into the type table. `env` binds generic
     /// params of the enclosing instantiation.
-    pub fn resolve_type(&mut self, node: TyRef, env: &[(rut_ir::Name, TypeId)]) -> TypeId {
+    pub(crate) fn resolve_type(&mut self, node: TyRef, env: &[(rut_ir::Name, TypeId)]) -> TypeId {
         let sp = node.span(self.ast);
         match node {
             TyRef::Fn(h) => {

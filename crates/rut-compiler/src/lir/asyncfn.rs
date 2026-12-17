@@ -2017,7 +2017,7 @@ impl<'a> Ctx<'a> {
     /// resolution, one spelling). Idempotent per woven fid — the
     /// wrapper is one body per export, whatever the local call traffic
     /// wove first.
-    pub fn ensure_async_start(
+    pub(crate) fn ensure_async_start(
         &mut self,
         name: IdentId,
         fid: u32,

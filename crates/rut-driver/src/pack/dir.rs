@@ -511,7 +511,7 @@ fn validate_tree(fs: &dyn Fs, dir: &str, mounted: &Mounted) -> Result<(), PackEr
     // gate B — every `src/**.rut` is mounted: the root file, or a
     // declared child's file. The child's answer is the RECORD the
     // mount laid down beside its declaring file
-    // (`rut_compiler::mods::child_dir`) — never a mod path re-derived
+    // (`rut_compiler::ModuleMount::child_dir`) — never a mod path re-derived
     // from the file's shape, which reads `m/b.rut` as `m/b` and refuses
     // a single-file parent's child mounted at `m/a/b`. The records are
     // ROOT-FILE-DIR-relative (`src/`, the one root at `src/mod.rut`).

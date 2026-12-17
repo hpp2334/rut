@@ -16,6 +16,7 @@ use rut_ast::{
     AnyHandle, BindKind, Binding, EnumMemberNode, FieldDeclNode, ModDeclNode, ModuleConstNode,
     UseNode,
 };
+use rut_compiler::ModuleTree;
 
 use super::lookup::HoverOut;
 
@@ -434,7 +435,7 @@ fn render_decl(w: &World, file: FileId, d: &Def) -> Option<String> {
     if let Some(mh) = node.downcast::<ModDeclNode>() {
         let md_node = mh.get(ast);
         let m = ModView { file: di, h: *node };
-        let child = rut_compiler::check::child_path(
+        let child = ModuleTree::child_path(
             crate::resolve::mods::mod_path_of(di),
             di.doc.text(md_node.name.span),
         );
@@ -518,8 +519,7 @@ fn module_of_edge(
     let ast = f.doc.ast();
     let mh = edge.downcast::<ModDeclNode>()?;
     let name = f.doc.text(mh.get(ast).name.span);
-    let child =
-        rut_compiler::check::child_path(crate::resolve::mods::mod_path_of(w.file(parent)), name);
+    let child = ModuleTree::child_path(crate::resolve::mods::mod_path_of(w.file(parent)), name);
     let target = if w.file(asker).stamp.mod_path.as_deref() == Some(child.as_str()) {
         asker
     } else {

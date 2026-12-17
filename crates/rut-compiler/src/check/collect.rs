@@ -8,7 +8,7 @@ use rut_ir::program::IfaceDesc;
 impl<'a> Ctx<'a> {
     // ---- collection ----
 
-    pub fn collect(&mut self) {
+    pub(crate) fn collect(&mut self) {
         let items = self.ast.root().items(self.ast).to_vec();
         // pass 0: the use rows — `used`, `use_sites`, and the ONE-NAME
         // REGISTRY's use claims — recorded BEFORE anything resolves (a
@@ -539,7 +539,7 @@ impl<'a> Ctx<'a> {
     /// Mark a type id bound from a used surface as intrinsic (v36) — the
     /// literal ban and the hidden-slot law read it. A generic template
     /// propagates the mark to its instantiations in `mk_extern_data_inst`.
-    pub fn add_intrinsic_type(&mut self, ty: TypeId) {
+    pub(crate) fn add_intrinsic_type(&mut self, ty: TypeId) {
         self.intrinsic_types.insert(ty);
     }
 
@@ -547,7 +547,7 @@ impl<'a> Ctx<'a> {
     /// through its `DataDecl::linkage`; a used type answers through the
     /// bound export row's flag (generic instantiations inherit the
     /// template's mark).
-    pub fn type_is_intrinsic(&self, ty: TypeId) -> bool {
+    pub(crate) fn type_is_intrinsic(&self, ty: TypeId) -> bool {
         if self.intrinsic_types.contains(&ty) {
             return true;
         }
@@ -833,7 +833,7 @@ impl<'a> Ctx<'a> {
     /// `(name, args)` key every later legit mint (an annotation, a
     /// signature substitution) fetches — the emptiness then leaks into
     /// the link's cross-module member check.
-    pub fn mk_iface_inst(&mut self, name: IdentId, args: Vec<TypeId>) -> u32 {
+    pub(crate) fn mk_iface_inst(&mut self, name: IdentId, args: Vec<TypeId>) -> u32 {
         if self.extern_trait(name).is_some() {
             return self.mint_extern_iface_inst(name, args);
         }
@@ -930,7 +930,7 @@ impl<'a> Ctx<'a> {
     /// resolution and the coverage check can proceed; it is a
     /// template-level type, never a runtime one — the phase-2 dispatch
     /// half substitutes the struct's concrete argument per instantiation.
-    pub fn param_placeholder(&mut self, p: rut_ir::Name) -> TypeId {
+    pub(crate) fn param_placeholder(&mut self, p: rut_ir::Name) -> TypeId {
         let spelling: Box<str> = format!("#{}", p.text).into();
         let name = rut_ir::Name::new(p.id, spelling);
         // reuse before mint: an existing Param row for this parameter is
@@ -955,7 +955,7 @@ impl<'a> Ctx<'a> {
     /// so recursive shapes (`Node<T> { next: Option<Node<T>> }`) terminate.
     /// The struct's inline bounds gate the substitution here (admission-only) — once per concrete argument list, at the spelling
     /// that created it.
-    pub fn mk_data_inst(&mut self, data: IdentId, args: Vec<TypeId>, sp: Span) -> TypeId {
+    pub(crate) fn mk_data_inst(&mut self, data: IdentId, args: Vec<TypeId>, sp: Span) -> TypeId {
         if let Some(&t) = self.type_inst.get(&(data, args.clone())) {
             return t;
         }
@@ -1089,7 +1089,7 @@ impl<'a> Ctx<'a> {
     /// land on the rows the unit already uses. A row-kinded field
     /// (`Node<#T>` spelled inside the template) keeps the template's row —
     /// the mirror law covers the direct-argument shapes.
-    pub fn mk_extern_data_inst(
+    pub(crate) fn mk_extern_data_inst(
         &mut self,
         data: IdentId,
         g: &ExternGeneric,

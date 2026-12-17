@@ -36,9 +36,9 @@ const NEST_MAX: u32 = 1024;
 /// re-intern, so sharing stays consistent. The empty list is the span
 /// `(0, 0)` and is never stored.
 pub(crate) struct Pools {
-    pub argv: Vec<Reg>,
+    pub(crate) argv: Vec<Reg>,
     argv_ix: HashMap<Vec<Reg>, u32>,
-    pub labels: Vec<Label>,
+    pub(crate) labels: Vec<Label>,
 }
 
 impl Pools {
@@ -129,23 +129,23 @@ pub(crate) const NO_FIELD: u32 = u32::MAX;
 #[derive(Clone)]
 pub(crate) struct AsyncFrame {
     /// argv[0] — the hidden frame cell (register 0 by construction)
-    pub frame_reg: u16,
+    pub(crate) frame_reg: u16,
     /// the engine-minted frame type (locals patch its field list as
     /// bindings compile — the `mk_data_inst` in-place law)
-    pub frame_ty: TypeId,
+    pub(crate) frame_ty: TypeId,
     /// the checkpoint enum: `s0` plus one member per await; the member
     /// list is patched after the body compiles
-    pub ckpt_ty: TypeId,
+    pub(crate) ckpt_ty: TypeId,
     /// next checkpoint index to assign (1 — `s0` is the entry state)
-    pub next_state: u32,
+    pub(crate) next_state: u32,
     /// next frame field index for a binding (`LOCALS_BASE` + params)
-    pub next_field: u32,
+    pub(crate) next_field: u32,
     /// each await's resume-arm label, in state order — the dispatch
     /// table reads it after the body compiles
-    pub arm_labels: Vec<u32>,
+    pub(crate) arm_labels: Vec<u32>,
 }
 
-pub struct FnCompiler<'a, 'b> {
+pub(crate) struct FnCompiler<'a, 'b> {
     ctx: &'b mut Ctx<'a>,
     regs: Vec<TypeId>,
     code: Vec<Op>,

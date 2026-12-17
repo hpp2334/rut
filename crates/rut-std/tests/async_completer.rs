@@ -40,7 +40,6 @@ fn run_main(src: &str) -> Result<(), String> {
         return Err(format!("{:?}", compiled.graph.diags));
     }
     let prog = compiled.graph.program.expect("linked program");
-    let flat = rut_compiler::link::flatten(prog);
     let mut hosts = HostRegistry::new();
     hosts.install_host_pkg(&ctx, rut_std::futures::pkg());
     hosts.verify_against(&expected);
@@ -49,7 +48,7 @@ fn run_main(src: &str) -> Result<(), String> {
         heap_limit_bytes: Some(16 * 1024 * 1024),
     };
     let mut vm = Vm::builder()
-        .program(Rc::new(flat))
+        .program(Rc::new(prog))
         .limits(limits)
         .hosts(hosts)
         .build()

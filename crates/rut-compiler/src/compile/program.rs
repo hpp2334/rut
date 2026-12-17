@@ -106,7 +106,8 @@ fn respell_exported_ty(
 }
 
 /// A compiled module. `program` still carries scope-qualified ids — the
-/// driver links a graph and flattens once.
+/// graph compiles every unit and links the programs through
+/// [`crate::Linker`] once.
 pub(crate) struct ProgramOutput {
     pub(crate) diags: Vec<Diag>,
     pub(crate) program: Option<Program>,
@@ -131,47 +132,110 @@ pub(crate) struct ProgramOutput {
 /// by the spelled head (the validated-must-bind classification input:
 /// the visibility/kind row that spells the use-line fix) — a head with
 /// no entry (a compiled dep's binary) classifies generically.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn compile_program_pre(
+pub(crate) struct UnitCompiler<'a> {
     parsed: rut_ast::Doc,
-    names: &mut Interner,
-    module_name: &str,
+    names: &'a mut Interner,
+    module_name: &'a str,
     scope: rut_ir::ScopeId,
-    uses: &[(
+    uses: &'a [(
         rut_ir::ScopeId,
         rut_ir::program::ModuleExports,
         String,
         String,
     )],
     allow_uses: bool,
-    seeds: &Seeds<'_>,
-    mods: &crate::check::ModInputs,
-    own_uses: &[(String, String, String)],
-    foreign_uses: &[(String, String, Vec<String>)],
-    dep_decls: &[(
+    seeds: &'a Seeds<'a>,
+    mods: &'a crate::module_tree::ModuleTree,
+    own_uses: &'a [(String, String, String)],
+    foreign_uses: &'a [(String, String, Vec<String>)],
+    dep_decls: &'a [(
         String,
         std::collections::BTreeMap<String, Vec<crate::mods::DeclRow>>,
     )],
     builtin_reflect: bool,
-    declared_keys: &[&'static str],
+    declared_keys: &'a [&'static str],
     engine_core: bool,
-) -> ProgramOutput {
-    compile_program_inner(
-        parsed,
-        names,
-        module_name,
-        scope,
-        uses,
-        allow_uses,
-        seeds,
-        mods,
-        own_uses,
-        foreign_uses,
-        dep_decls,
-        builtin_reflect,
-        declared_keys,
-        engine_core,
-    )
+}
+
+impl<'a> UnitCompiler<'a> {
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn new(
+        parsed: rut_ast::Doc,
+        names: &'a mut Interner,
+        module_name: &'a str,
+        scope: rut_ir::ScopeId,
+        uses: &'a [(
+            rut_ir::ScopeId,
+            rut_ir::program::ModuleExports,
+            String,
+            String,
+        )],
+        allow_uses: bool,
+        seeds: &'a Seeds<'a>,
+        mods: &'a crate::module_tree::ModuleTree,
+        own_uses: &'a [(String, String, String)],
+        foreign_uses: &'a [(String, String, Vec<String>)],
+        dep_decls: &'a [(
+            String,
+            std::collections::BTreeMap<String, Vec<crate::mods::DeclRow>>,
+        )],
+        builtin_reflect: bool,
+        declared_keys: &'a [&'static str],
+        engine_core: bool,
+    ) -> UnitCompiler<'a> {
+        UnitCompiler {
+            parsed,
+            names,
+            module_name,
+            scope,
+            uses,
+            allow_uses,
+            seeds,
+            mods,
+            own_uses,
+            foreign_uses,
+            dep_decls,
+            builtin_reflect,
+            declared_keys,
+            engine_core,
+        }
+    }
+
+    /// Compile one unit into its program output.
+    pub(crate) fn compile(self) -> ProgramOutput {
+        let UnitCompiler {
+            parsed,
+            names,
+            module_name,
+            scope,
+            uses,
+            allow_uses,
+            seeds,
+            mods,
+            own_uses,
+            foreign_uses,
+            dep_decls,
+            builtin_reflect,
+            declared_keys,
+            engine_core,
+        } = self;
+        compile_program_inner(
+            parsed,
+            names,
+            module_name,
+            scope,
+            uses,
+            allow_uses,
+            seeds,
+            mods,
+            own_uses,
+            foreign_uses,
+            dep_decls,
+            builtin_reflect,
+            declared_keys,
+            engine_core,
+        )
+    }
 }
 
 /// Resolve an exports `fn_generics` row back to its unit-local fn decl.
@@ -220,7 +284,7 @@ fn compile_program_inner(
     )],
     allow_uses: bool,
     seeds: &Seeds<'_>,
-    mods: &crate::check::ModInputs,
+    mods: &crate::module_tree::ModuleTree,
     own_uses: &[(String, String, String)],
     foreign_uses: &[(String, String, Vec<String>)],
     dep_decls: &[(

@@ -87,7 +87,7 @@ fn run_lines(src: &str) -> Vec<String> {
         "unexpected diags:\n{:?}",
         compiled.graph.diags
     );
-    let prog = rut_compiler::link::flatten(compiled.graph.program.expect("program"));
+    let prog = compiled.graph.program.expect("program");
     let lines = Rc::new(RefCell::new(Vec::<String>::new()));
     let sink = lines.clone();
     let ctx = world()
@@ -532,7 +532,7 @@ fn async_setup(src: &str) -> (rut_vm::interp::Vm, Rc<RefCell<Vec<String>>>) {
         compiled.graph.diags
     );
     let prog = compiled.graph.program.expect("linked program");
-    let flat = rut_compiler::link::flatten(prog);
+    let flat = prog;
     let sink = Rc::new(RefCell::new(Vec::<String>::new()));
     let sink2 = sink.clone();
     let ctx = async_program(&pkgs).host_pkg_ctx();

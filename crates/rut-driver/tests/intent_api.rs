@@ -52,7 +52,7 @@ fn util_world(tag: &str) -> rut_testkit::Scratch {
 /// The flat linked root program — the lane-equality probe
 /// (dir vs source-zip must spell the same program).
 fn linked_program(compiled: &rut_driver::Compiled) -> rut_ir::program::Program {
-    rut_compiler::link::flatten(compiled.graph.program.clone().expect("linked"))
+    compiled.graph.program.clone().expect("linked")
 }
 
 /// One run over the parsed handle: parse once, offer many. Two runs
@@ -95,7 +95,7 @@ fn bundle_parse_once_offers_many_across_runs() {
 
 /// Boot a linked program and call its offer — the run-behavior probe.
 fn run_offer(program: rut_ir::program::Program) -> i64 {
-    let flat = rut_compiler::link::flatten(program);
+    let flat = program;
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))
         .limits(rut_vm::interp::Limits::default())
@@ -145,7 +145,7 @@ fn pkg_host_offers_the_host_bodies() {
             .map(|d| d.msg.clone())
             .collect::<Vec<_>>()
     );
-    let flat = rut_compiler::link::flatten(compiled.graph.program.expect("linked"));
+    let flat = compiled.graph.program.expect("linked");
     let limits = rut_vm::interp::Limits::default();
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))

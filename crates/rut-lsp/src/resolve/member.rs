@@ -8,6 +8,7 @@
 use std::collections::HashSet;
 
 use rut_ast::{AnyHandle, Binding, ExprRef, IdentId, Lit, RecordLitNode, UseNode, Vis};
+use rut_compiler::ModuleTree;
 
 use crate::doc::Span;
 use crate::resolve::cursor::Recv;
@@ -245,7 +246,7 @@ pub(crate) fn member_dial_allows(w: &World, site: FileId, decl_file: &File, vis:
             return vis == Vis::Pub;
         }
     }
-    rut_compiler::check::vis_crosses(
+    ModuleTree::vis_crosses(
         w.file(site).stamp.mod_path.as_deref().unwrap_or(""),
         crate::resolve::mods::mod_path_of(decl_file),
         vis,

@@ -4,7 +4,7 @@
 //! asserts the merged rows equal the units' rebased rows exactly
 //! (funcs, consts, type_exports, type_blocks).
 
-use rut_compiler::link::link;
+use rut_compiler::Linker;
 use rut_ir::id::TypeId;
 use rut_ir::ops::Op;
 use rut_ir::program::{ExportedConst, ExportedFn, ExportedType, FuncCode, Program};
@@ -132,7 +132,7 @@ fn the_merged_exports_are_the_union_of_the_units_rebased_rows() {
         linkage: rut_ir::program::Linkage::Plain,
     });
 
-    let out = link(vec![geo, app]).expect("link");
+    let out = Linker::link(vec![geo, app]).expect("link");
 
     // ---- funcs: names pass through, signatures verbatim packed, fn
     // locals rebased into the merged table, scope pairs consumed
@@ -211,7 +211,7 @@ fn one_unit_links_to_its_own_rebased_exports() {
         3.5f64.to_bits(),
         &mut names,
     );
-    let out = link(vec![p]).expect("link");
+    let out = Linker::link(vec![p]).expect("link");
     assert_eq!(out.exports.funcs.len(), 1);
     assert_eq!(out.exports.funcs[0].scope, None);
     assert_eq!(out.exports.funcs[0].local, 1);
@@ -298,7 +298,7 @@ fn declared_conformance_pairs_merge_and_relay_through_the_global_iface() {
         9,
         &mut names,
     );
-    let out = link(vec![a, b]).expect("link");
+    let out = Linker::link(vec![a, b]).expect("link");
     assert_eq!(out.ifaces.len(), 1, "one global Shape");
     assert_eq!(out.type_impls.len(), 2, "both declarations ride");
     assert!(out.type_impls.iter().all(|&(_, i)| i == 0));

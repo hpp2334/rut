@@ -39,7 +39,7 @@ use crate::doc::Diag;
 use crate::world::World;
 use ls_types::Diagnostic;
 use rut_ast::{ItemRef, Vis};
-use rut_compiler::ModSource;
+use rut_compiler::{ModSource, ModuleTree};
 use rut_driver::{Manifest, Pkg};
 
 /// One assembled package's file modules, keyed by mod path (`""` = the
@@ -308,7 +308,7 @@ fn degraded_diags(group: &PkgFiles, doc_pkg: &str) -> Option<Vec<Diag>> {
 /// One file's degraded parse copy: every `use` naming a head the
 /// degraded world cannot offer — not `builtin` (the engine auto-offers
 /// the compiled tree), not a head the doc's own package claims (the
-/// shared law `rut_compiler::check::mod_head` over the group's mod-path
+/// shared law `ModuleTree::head` over the group's mod-path
 /// table) — is blanked: its bytes become spaces, newlines kept. Byte-preserving
 /// by construction, so every span the degraded run reports indexes the
 /// same offsets the mapping table's ORIGINAL texts hold — never a
@@ -329,15 +329,9 @@ fn blank_dangling_heads(text: &str, group: &PkgFiles, path: &str) -> String {
         };
         let head = doc.text(head.span);
         if head == rut_ir::sym::ENGINE_PKG
-            || rut_compiler::check::mod_head(
-                &rut_compiler::check::mod_tree_from(
-                    group.files.keys().map(|p| (p.as_str(), Vis::Pub)),
-                ),
-                &group.module,
-                path,
-                head,
-            )
-            .is_some()
+            || ModuleTree::from_children(group.files.keys().map(|p| (p.as_str(), Vis::Pub)))
+                .head(&group.module, path, head)
+                .is_some()
         {
             continue; // the degraded world offers it — the statement stands
         }
@@ -361,7 +355,7 @@ fn blank_dangling_heads(text: &str, group: &PkgFiles, path: &str) -> String {
 /// relative path answers the law's bare form, never a stale literal.
 fn child_file(root_uri: &str, path: &str, uri: &str) -> String {
     crate::resolve::mods::root_relative(root_uri, uri)
-        .unwrap_or_else(|| rut_compiler::check::display(path, None))
+        .unwrap_or_else(|| ModuleTree::display_path(path, None))
 }
 
 /// The world's pkgs: every group mounts as `Pkg::builder` + its mod

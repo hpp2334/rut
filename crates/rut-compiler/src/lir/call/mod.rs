@@ -962,14 +962,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         };
         for (i, seg) in segs.iter().enumerate().skip(1) {
             // a child mod extends the walk
-            if let Some((path, _vis)) = self
-                .ctx
-                .mods
-                .scopes
-                .get(&m)
-                .and_then(|s| s.children.get(self.ctx.spelling(seg.name)))
-            {
-                m = path.clone();
+            if let Some(path) = self.ctx.mods.child(&m, self.ctx.spelling(seg.name)) {
+                m = path.to_string();
                 continue;
             }
             // a non-mod segment ends the chain — only as the LAST

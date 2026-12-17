@@ -8,7 +8,7 @@
 /// Why a use path did not resolve. A miss points at the consumer
 /// manifest — the `[deps]` table (or the host) decides what exists.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ResolveError {
+pub(crate) enum ResolveError {
     /// not `[a-zA-Z0-9_]+`
     BadSpec { spec: String },
     /// no module with that exact name is mounted

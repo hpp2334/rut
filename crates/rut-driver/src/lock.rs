@@ -95,7 +95,8 @@ fn found(value: Option<&Value>) -> String {
 /// value laws are path-targeted.
 pub fn parse_lock(text: &str) -> Result<LockFile, LockError> {
     let plain = strip(text);
-    let root: Value = serde_json::from_str(&plain).map_err(|e| LockError(syntax_error(&e).0))?;
+    let root: Value =
+        serde_json::from_str(&plain).map_err(|e| LockError(syntax_error(&e).to_string()))?;
     let Some(root) = root.as_object() else {
         return Err(LockError("rut.lock: expected a JSON object".into()));
     };

@@ -14,7 +14,7 @@ impl<'a> Ctx<'a> {
     /// declaring row's v36 linkage flag (the call site lowers it from
     /// the compiler's table).
     #[allow(clippy::too_many_arguments)] // the arity IS the pass's shape — plumbing, not an API to nest
-    pub fn add_extern_fn(
+    pub(crate) fn add_extern_fn(
         &mut self,
         site: &str,
         name: rut_ir::Name,
@@ -46,7 +46,7 @@ impl<'a> Ctx<'a> {
     /// `(method name → receiver prim, lowering id)`.
     /// AMBIENT — primitive receivers resolve their methods without a
     /// `use`; the body compiler expands the call inline.
-    pub fn add_builtin_impl(
+    pub(crate) fn add_builtin_impl(
         &mut self,
         name: IdentId,
         prim: TypeId,
@@ -61,7 +61,11 @@ impl<'a> Ctx<'a> {
     /// The lowering of `name` on a receiver of primitive type `recv`, if
     /// core's numeric-method table declares it (the methods the
     /// primitive's own body spells).
-    pub fn builtin_impl(&self, name: IdentId, recv: TypeId) -> Option<rut_ir::ops::Intrinsic> {
+    pub(crate) fn builtin_impl(
+        &self,
+        name: IdentId,
+        recv: TypeId,
+    ) -> Option<rut_ir::ops::Intrinsic> {
         self.builtin_impls
             .get(&name)?
             .iter()
@@ -74,14 +78,14 @@ impl<'a> Ctx<'a> {
     /// resolves in every file, a use-bound row only where its `use` was
     /// written. Core's fns are all use-gated, so a fn miss falls through
     /// to the ordinary unknown-name diagnostic.
-    pub fn extern_fn(&self, name: IdentId) -> Option<&ExternFn> {
+    pub(crate) fn extern_fn(&self, name: IdentId) -> Option<&ExternFn> {
         self.extern_fns
             .get(&(self.cur_mod.clone(), name))
             .or_else(|| self.extern_fns.get(&(AMBIENT_SITE.to_string(), name)))
     }
 
     /// Bind a used constant (native modules: `calc::PI`) in `site`.
-    pub fn add_extern_const(&mut self, site: &str, name: IdentId, ty: TypeId, bits: u64) {
+    pub(crate) fn add_extern_const(&mut self, site: &str, name: IdentId, ty: TypeId, bits: u64) {
         self.extern_consts
             .insert((site.to_string(), name), (ty, bits));
     }
@@ -89,7 +93,7 @@ impl<'a> Ctx<'a> {
     /// The used constant bound in the CURRENT file (ambient fallback
     /// included — none of today's const rows are ambient, but the
     /// shape is the one law).
-    pub fn extern_const(&self, name: IdentId) -> Option<(TypeId, u64)> {
+    pub(crate) fn extern_const(&self, name: IdentId) -> Option<(TypeId, u64)> {
         self.extern_consts
             .get(&(self.cur_mod.clone(), name))
             .or_else(|| self.extern_consts.get(&(AMBIENT_SITE.to_string(), name)))
@@ -98,13 +102,13 @@ impl<'a> Ctx<'a> {
 
     /// Bind a used type name to the exporter's scope-qualified id, in
     /// `site` (the per-file binding law).
-    pub fn add_extern_type(&mut self, site: &str, name: IdentId, ty: TypeId) {
+    pub(crate) fn add_extern_type(&mut self, site: &str, name: IdentId, ty: TypeId) {
         self.extern_types.insert((site.to_string(), name), ty);
     }
 
     /// The used type bound in the CURRENT file — the bare-name type
     /// ladder's per-file answer.
-    pub fn extern_type(&self, name: IdentId) -> Option<TypeId> {
+    pub(crate) fn extern_type(&self, name: IdentId) -> Option<TypeId> {
         self.extern_types
             .get(&(self.cur_mod.clone(), name))
             .or_else(|| self.extern_types.get(&(AMBIENT_SITE.to_string(), name)))
@@ -118,7 +122,7 @@ impl<'a> Ctx<'a> {
     /// spells the owner's own row, e.g. in a `typeid T` probe);
     /// the template-table itself is unit-global by law (an impl may
     /// live in a different module than its type).
-    pub fn add_extern_generic(
+    pub(crate) fn add_extern_generic(
         &mut self,
         name: IdentId,
         owner: String,
@@ -154,7 +158,7 @@ impl<'a> Ctx<'a> {
     /// registers the descriptor without a name binding (an impl's trait
     /// the module never named — visible to the use-gate diagnostic,
     /// invisible to resolution).
-    pub fn add_extern_iface_decl(
+    pub(crate) fn add_extern_iface_decl(
         &mut self,
         name: Option<IdentId>,
         desc: &rut_ir::program::ExportedIface,
@@ -202,7 +206,7 @@ impl<'a> Ctx<'a> {
     /// field carries — needs the maps filled. Rows this unit resolved
     /// itself are already registered; a row whose base is not a used
     /// generic struct passes through.
-    pub fn register_carried_insts(&mut self) {
+    pub(crate) fn register_carried_insts(&mut self) {
         let rows: Vec<(TypeId, RutType)> = self
             .types
             .blocks
@@ -271,7 +275,7 @@ impl<'a> Ctx<'a> {
     /// Bind a used enum (the linkable-structs phase) in `site`: the
     /// member paths (`EncodeErrorKind.Depth`) resolve through this
     /// registry; the descriptor row itself rides the carried type block.
-    pub fn add_extern_enum(
+    pub(crate) fn add_extern_enum(
         &mut self,
         site: &str,
         name: IdentId,
@@ -283,7 +287,7 @@ impl<'a> Ctx<'a> {
     }
 
     /// The used enum bound in the CURRENT file (the per-file law).
-    pub fn extern_enum(&self, name: IdentId) -> Option<(TypeId, Vec<(IdentId, i64)>)> {
+    pub(crate) fn extern_enum(&self, name: IdentId) -> Option<(TypeId, Vec<(IdentId, i64)>)> {
         self.extern_enums
             .get(&(self.cur_mod.clone(), name))
             .map(|(ty, members)| (*ty, members.iter().map(|(n, v)| (n.id, *v)).collect()))
@@ -292,7 +296,7 @@ impl<'a> Ctx<'a> {
     /// The element of a `Future<E>` handle: the core struct
     /// instantiation's closed-vocabulary map, with the generic
     /// instantiation ledger as the structural fallback (a foreign row).
-    pub fn future_elem(&self, ty: TypeId) -> Option<TypeId> {
+    pub(crate) fn future_elem(&self, ty: TypeId) -> Option<TypeId> {
         if let Some(e) = self.future_elems.get(&ty) {
             return Some(*e);
         }
@@ -313,7 +317,8 @@ impl<'a> Ctx<'a> {
     /// concrete target: a `Self`-spelled trait object (the descriptor's
     /// `?Self`, at any structural depth) becomes the concrete type. A
     /// row that mentions no `Self` passes through unchanged.
-    pub fn respell_trait_self_deep(
+    #[allow(dead_code)] // recursive helper retained after sealing
+    pub(crate) fn respell_trait_self_deep(
         &mut self,
         t: TypeId,
         iface_id: u32,
@@ -380,7 +385,7 @@ impl<'a> Ctx<'a> {
     /// (exporter-packed ids); the importing unit re-mints the row over
     /// THIS unit's element. The element resolves structurally through
     /// the binding's own type exports first, then the carried/boot rows.
-    pub fn respell_future_ret(
+    pub(crate) fn respell_future_ret(
         &mut self,
         ret: TypeId,
         exported_types: &[(IdentId, TypeId)],
@@ -452,7 +457,7 @@ impl<'a> Ctx<'a> {
     /// each fn id scope-qualified with the exporter's scope. (The
     /// rows' marker byte rides along for the consumer's own reads;
     /// since v31 the closed set is `{none, [disposal]}`.)
-    pub fn add_extern_inherent(
+    pub(crate) fn add_extern_inherent(
         &mut self,
         target: TypeId,
         methods: Vec<rut_ir::program::ExportedMethod>,
@@ -471,7 +476,7 @@ impl<'a> Ctx<'a> {
     /// Bind a used module's exported generic fn (the linkable-structs
     /// phase) in `site`: the placeholder signature the call site
     /// checks against, and the declaring pkg the body requests route to.
-    pub fn add_extern_generic_fn(
+    pub(crate) fn add_extern_generic_fn(
         &mut self,
         site: &str,
         name: rut_ir::Name,
@@ -493,7 +498,7 @@ impl<'a> Ctx<'a> {
     }
 
     /// The used generic fn bound in the CURRENT file (the per-file law).
-    pub fn extern_generic_fn(&self, name: IdentId) -> Option<&ExternGenericFn> {
+    pub(crate) fn extern_generic_fn(&self, name: IdentId) -> Option<&ExternGenericFn> {
         self.extern_generic_fns
             .get(&(self.cur_mod.clone(), name))
             .or_else(|| {
@@ -510,7 +515,7 @@ impl<'a> Ctx<'a> {
     /// the struct, `extern_generics` its template). The substitution
     /// pairs the template's parameter names with the receiver's
     /// concrete arguments, in the row's own order.
-    pub fn find_extern_method(&self, rt: TypeId, name: IdentId) -> Option<InherentRow> {
+    pub(crate) fn find_extern_method(&self, rt: TypeId, name: IdentId) -> Option<InherentRow> {
         for (i, ih) in self.extern_inherents.iter().enumerate() {
             // the receiver names the struct: either directly (the plain
             // extern row) or through its instantiation's decl name
@@ -550,19 +555,19 @@ impl<'a> Ctx<'a> {
 
     /// Does the used struct surface provide `name` at all (the
     /// capability probe for union bounds and diagnostics)?
-    pub fn has_extern_method(&self, rt: TypeId, name: IdentId) -> bool {
+    pub(crate) fn has_extern_method(&self, rt: TypeId, name: IdentId) -> bool {
         self.find_extern_method(rt, name).is_some()
     }
 
     /// The id of a used module's exported trait, if the module used the
     /// name (the use-both gate).
-    pub fn extern_trait(&self, name: IdentId) -> Option<&ExternIface> {
+    pub(crate) fn extern_trait(&self, name: IdentId) -> Option<&ExternIface> {
         self.extern_iface_decls.get(&name)
     }
 
     /// Bind a dep module (`use calc::{ math }`) in `site`: the
     /// module's member rows, composed off the dep's exports.
-    pub fn add_extern_mod(&mut self, site: &str, name: IdentId, module: DepMod) {
+    pub(crate) fn add_extern_mod(&mut self, site: &str, name: IdentId, module: DepMod) {
         self.extern_mods.insert((site.to_string(), name), module);
     }
 
@@ -572,7 +577,7 @@ impl<'a> Ctx<'a> {
     /// Cloned — the caller compiles against the rows while owning the
     /// context. `None` = the head names no dep module (the caller's
     /// ladder carries on).
-    pub fn extern_mod(&self, name: IdentId) -> Option<DepMod> {
+    pub(crate) fn extern_mod(&self, name: IdentId) -> Option<DepMod> {
         self.extern_mods
             .get(&(self.cur_mod.clone(), name))
             .or_else(|| self.extern_mods.get(&(AMBIENT_SITE.to_string(), name)))

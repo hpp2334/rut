@@ -252,14 +252,23 @@ pipeline lives in the `Doc`.
   makes the inverted walk a local change when one arrives. The world
   mutates in place per mount/sync/close — rebuilt never.
 - **No mirrors**: the language laws rut-lsp lives by have ONE home,
-  in the compiler's crates — `rut_compiler::check::{vis_crosses,
-  mod_head, mod_walk, mod_walk_pub, display}` (visibility, the
-  mod-tree mount laws, the display-path law: a diagnostic names a
-  module's file by its root-relative path) and
-  `rut_compiler::mods::mount_edges` (the mount core). An LSP copy of
-  any of them is forbidden: the adapters in `resolve::mods` carry the
-  world's stamped files INTO the pure walks; they never re-spell a
-  law beside it.
+  in the compiler's crates — `ModuleTree::vis_crosses`,
+  `ModuleTree::head`, `ModuleTree::walk`, `ModuleTree::walk_pub`,
+  `ModuleTree::display_path` (visibility, the mod-tree mount laws, the
+  display-path law: a diagnostic names a module's file by its
+  root-relative path) and `ModuleMount::edges` (the mount core). An LSP
+  copy of any of them is forbidden: the adapters in `resolve::mods`
+  carry the world's stamped files INTO the pure walks; they never
+  re-spell a law beside it.
+- **The compiler class face**: `rut-compiler`'s modules are all
+  private; its one public face at crate root is the capability classes
+  (`Compiler`, `Linker`, `ModuleTree`, `ModuleMount`) plus the data and
+  result records they speak. Inside private modules every item is
+  `pub(crate)`/private unless it is on that root face — least
+  visibility, and no test-only public doors; the source gate
+  `crates/rut-compiler/tests/public_face.rs` pins the exact root
+  `pub use` set, the absence of `pub mod`, and the no-bare-`pub` rule
+  in internal implementation files.
 - **One caret, one answer**: the editor classifies a caret exactly
   once — `resolve::cursor` derives the `Cursor`; `resolve::walk::resolve`
   walks it to declarations answering the typed `resolve::Def`; a

@@ -73,7 +73,7 @@ fn run_main(src: &str) -> i32 {
     let out = compiled("app_main", src);
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let prog = out.program.expect("linked program");
-    let flat = rut_compiler::link::flatten(prog);
+    let flat = prog;
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
@@ -91,7 +91,7 @@ fn run_main(src: &str) -> i32 {
 fn compile_vm(src: &str) -> (rut_ir::program::Program, rut_vm::interp::Vm) {
     let out = compiled("app_main", src);
     assert!(out.diags.is_empty(), "{:?}", out.diags);
-    let flat = rut_compiler::link::flatten(out.program.expect("linked program"));
+    let flat = out.program.expect("linked program");
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
@@ -394,7 +394,7 @@ fn render_degrades_when_stripped() {
     for f in prog.funcs.iter_mut() {
         f.pos.clear(); // --release: spans' positions stripped
     }
-    let flat = rut_compiler::link::flatten(prog);
+    let flat = prog;
     let limits = rut_vm::interp::Limits::default();
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))

@@ -26,7 +26,7 @@ fn compile(src: &str) -> rut_compiler::GraphOutput {
 fn make_vm(src: &str) -> rut_vm::interp::Vm {
     let out = compile(src);
     assert!(out.diags.is_empty(), "{:?}", out.diags);
-    let prog = rut_compiler::link::flatten(out.program.expect("program"));
+    let prog = out.program.expect("program");
     let limits = rut_vm::interp::Limits {
         fuel: Some(50_000_000),
         heap_limit_bytes: Some(64 * 1024 * 1024),
@@ -138,7 +138,7 @@ fn vm_with_catch_write(src: &str, heap_limit_bytes: u64) -> rut_vm::interp::Vm {
         "{:?}",
         compiled.graph.diags
     );
-    let prog = rut_compiler::link::flatten(compiled.graph.program.expect("program"));
+    let prog = compiled.graph.program.expect("program");
     let limits = rut_vm::interp::Limits {
         fuel: Some(50_000_000),
         heap_limit_bytes: Some(heap_limit_bytes),

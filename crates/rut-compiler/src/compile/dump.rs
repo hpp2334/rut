@@ -4,9 +4,9 @@ use rut_ir::ops::{Op, NOREG};
 
 /// irDump — the demo page's IR pane: per-function typed
 /// register tables and op listings. Names are the rows' own labels
-/// (`FuncCode.name`). The read door is one crate up: the driver's
-/// `Compiled::ir_dump` spells this over the linked program.
-pub fn ir_dump_of(funcs: &[rut_ir::program::FuncCode]) -> String {
+/// (`FuncCode.name`). The read door is [`crate::GraphOutput::ir_dump`]
+/// over the linked program.
+pub(crate) fn ir_dump_of(funcs: &[rut_ir::program::FuncCode]) -> String {
     let mut out = String::new();
     for (i, f) in funcs.iter().enumerate() {
         if f.code.is_empty() {

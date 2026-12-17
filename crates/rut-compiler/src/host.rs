@@ -5,7 +5,8 @@
 //! (`pkg::path::name`). The rows are NOT lowered at load time — the
 //! pkg's own compile collects them (`collect`) beside its ordinary
 //! source, and the demand side (the embedder's expected-fns table)
-//! re-derives them from the same source through [`rows_of_pkg`]. The
+//! re-derives them from the same source through
+//! [`Compiler::host_rows`](crate::Compiler::host_rows). The
 //! compiler-limitation rule holds at the row: every signature must be
 //! concrete over the crossing set, or the row refuses at its own span.
 //!
@@ -21,7 +22,7 @@ use rut_ast::{Ast, Handle, ItemRef, Linkage, ParamRef, TyRef, Vis};
 use rut_ir::types::{TypeId, TY_NIL, TY_OPAQUE, TY_OPT_BYTES, TY_OPT_OPAQUE, TY_OPT_STR, TY_U32};
 use rut_ir::Interner;
 
-use crate::check::ModInputs;
+use crate::module_tree::ModuleTree;
 use crate::session::{HostRow, Mounted};
 
 /// A crossing-set type annotation's resolved id → its boot `TypeId`:
@@ -184,11 +185,11 @@ pub(crate) fn row_of(
 
 /// One unit's host rows: every `Linkage::Host` `FnNode` of the root
 /// plus the concatenated children — the row's `path` is
-/// [`ModInputs::file_of`]'s answer for the item span (`""` at the
+/// [`ModuleTree::file_of`]'s answer for the item span (`""` at the
 /// root), the same attribution the whole compile's diagnostics carry.
 /// Answers the rows beside their spanned diagnostics (a non-crossing
 /// signature is the row's own refusal, never a guess-around).
-pub(crate) fn collect(ast: &Ast, text: &str, mods: &ModInputs) -> (Vec<HostRow>, Vec<Diag>) {
+pub(crate) fn collect(ast: &Ast, text: &str, mods: &ModuleTree) -> (Vec<HostRow>, Vec<Diag>) {
     let mut rows = Vec::new();
     let mut diags = Vec::new();
     for it in ast.root().items(ast) {
@@ -209,14 +210,14 @@ pub(crate) fn collect(ast: &Ast, text: &str, mods: &ModInputs) -> (Vec<HostRow>,
     (rows, diags)
 }
 
-/// The demand side's door: the host rows of a MOUNTED pkg, re-derived
-/// from the same home the compile reads — the root module's source and
-/// the mounted children, parsed and lowered through `row_of` (the
-/// one row-lowering). The expected-fns table spells its registrations
-/// through this; a file that fails to parse contributes no rows (the
+/// The demand side's helper: the host rows of a MOUNTED pkg — the
+/// root module's source and the mounted children, parsed and lowered
+/// through `row_of` (the one row-lowering); [`crate::Compiler::host_rows`]
+/// is the public door. The expected-fns table spells its registrations
+/// through it; a file that fails to parse contributes no rows (the
 /// compile's diagnostics are the loud half), and a non-crossing row is
 /// skipped for the same reason.
-pub fn rows_of_pkg(pkg: &Mounted) -> Vec<HostRow> {
+pub(crate) fn rows_of_pkg(pkg: &Mounted) -> Vec<HostRow> {
     // the demand side's ids never compare with a unit's (the rows
     // carry text names; the signatures resolve to the well-known
     // primitive rows), so one local table rides the whole pkg walk

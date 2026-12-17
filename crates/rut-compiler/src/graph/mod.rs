@@ -15,7 +15,7 @@
 //! The post-compile chain is three stages: **instantiate**
 //! (`instantiate` — the consumer-side codegen: the source owner's
 //! reseed with the requesters' descriptors), **link**
-//! ([`link`](mod@crate::link) — scope resolution, relocation, merge;
+//! ([`crate::Linker`] — scope resolution, relocation, merge;
 //! arithmetic only), and **verify** (the load gate, run by the VM's
 //! builder — `Vm::builder()…build()` — not an embedder call, after
 //! link).
@@ -25,7 +25,7 @@ pub(crate) mod compiler;
 mod instantiate;
 mod seeds;
 
-pub use compiler::{dep_use_heads, mod_inputs_of};
+pub(crate) use compiler::{dep_use_heads, mod_inputs_of};
 
 use compiler::GraphCompiler;
 use seeds::build_seed_groups;
@@ -33,11 +33,10 @@ use seeds::build_seed_groups;
 use std::collections::{HashMap, HashSet};
 
 use rut_ast::lexer::diag::Diag;
-use rut_ast::lexer::span::Span;
 use rut_ir::program::Program;
 use rut_ir::Interner;
 
-use crate::session::Session;
+use crate::session::Compiler;
 
 /// A linked module graph.
 pub struct GraphOutput {
@@ -47,49 +46,29 @@ pub struct GraphOutput {
     pub program: Option<Program>,
 }
 
-/// Compile `root_spec` and its transitive uses from `session`.
-pub fn compile_graph(session: &Session, root_spec: &str) -> GraphOutput {
-    let units = compile_units(session, root_spec);
-    if !units.ok {
-        return GraphOutput {
-            diags: units.diags,
-            program: None,
-        };
-    }
-    match crate::link::link(units.programs) {
-        Ok(mut p) => {
-            // the rendered trace label is the USER's program (the entry
-            // package), never the first post-order dependency (which is
-            // the engine's `builtin` pkg in every world)
-            p.name = root_spec.to_string();
-            GraphOutput {
-                diags: units.diags,
-                program: Some(p),
-            }
-        }
-        Err(e) => {
-            let mut diags = units.diags;
-            diags.push(Diag::new(Span::new(0, 0), format!("link: {e}")));
-            GraphOutput {
-                diags,
-                program: None,
-            }
-        }
+impl GraphOutput {
+    /// The IR dump — the linked program's rendered IR pane. Empty when
+    /// the compile produced no linked program (the diags say why).
+    pub fn ir_dump(&self) -> String {
+        self.program
+            .as_ref()
+            .map(|p| crate::compile::ir_dump_of(&p.funcs))
+            .unwrap_or_default()
     }
 }
 
-/// Per-package compile results — [`compile_graph`]'s walk.
+/// Per-package compile results — the graph walk's output.
 pub(crate) struct Units {
-    pub diags: Vec<Diag>,
-    /// every pushed program, post-order (compile_graph links these)
-    pub programs: Vec<Program>,
+    pub(crate) diags: Vec<Diag>,
+    /// every pushed program, post-order (the compile links these)
+    pub(crate) programs: Vec<Program>,
     /// `true` when the root produced a program (the walk succeeded)
-    pub ok: bool,
+    pub(crate) ok: bool,
 }
 
 /// Compile (or mount) every module in `root_spec`'s use closure — the
-/// packer's view of [`compile_graph`].
-pub(crate) fn compile_units(session: &Session, root_spec: &str) -> Units {
+/// packer's view of [`crate::Compiler::compile`].
+pub(crate) fn compile_units(session: &Compiler, root_spec: &str) -> Units {
     let mut c = GraphCompiler {
         session,
         next_scope: 1,

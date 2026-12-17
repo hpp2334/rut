@@ -544,7 +544,6 @@ fn compile_playground(
             CompileOutput {
                 diags: parse_diags,
                 ast_json,
-                ast_dump: String::new(),
                 ir_dump: String::new(),
             },
             Default::default(),
@@ -601,7 +600,6 @@ fn compile_playground(
                             format!("the manifest does not parse: {e}"),
                         )],
                         ast_json,
-                        ast_dump: String::new(),
                         ir_dump: String::new(),
                     },
                     ctx,
@@ -637,7 +635,6 @@ fn compile_playground(
                 CompileOutput {
                     diags: c.graph.diags,
                     ast_json,
-                    ast_dump: String::new(),
                     ir_dump,
                 },
                 ctx,
@@ -651,7 +648,6 @@ fn compile_playground(
                     e.msg,
                 )],
                 ast_json,
-                ast_dump: String::new(),
                 ir_dump: String::new(),
             },
             ctx,

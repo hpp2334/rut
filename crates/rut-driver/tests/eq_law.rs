@@ -87,7 +87,7 @@ fn run_main(src: &str) -> i64 {
             .join("\n")
     );
     let prog = out.program.expect("linked program");
-    let flat = rut_compiler::link::flatten(prog);
+    let flat = prog;
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),

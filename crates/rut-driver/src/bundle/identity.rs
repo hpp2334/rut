@@ -18,10 +18,8 @@
 //! bare name OR an identity). The packer computes the fingerprint from
 //! the staged tree it is about to emit.
 
-use rut_compiler::identity as strings;
-
 /// The `deps/` directory groups ride under — ONE level, every group.
-pub use strings::DEPS_DIR;
+pub use rut_compiler::DEPS_DIR;
 
 /// The hex sha256 of `bytes` — the pin law's arithmetic, the crate's
 /// one hasher (`pub(crate)`: only the crate composes it). The public
@@ -48,10 +46,11 @@ pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
 ///
 /// The identity STRINGS (`identity`, `parse_identity`, `is_identity`,
 /// `valid_mount_key`, `mount_name`) are one home lower — the pure
-/// compiler's `rut_compiler::identity` (the mount table's resolve
-/// laws enforce them there); this module keeps only the hashing half,
-/// and re-exports the strings so the crate's `bundle::identity::…`
-/// spellings hold.
+/// compiler's root identity functions (`rut_compiler::{identity,
+/// parse_identity, is_identity, valid_mount_key, mount_name}`, the
+/// mount table's resolve laws enforce them there); this module keeps
+/// only the hashing half, and re-exports the strings so the crate's
+/// `bundle::identity::…` spellings hold.
 pub fn fp16_of_tree(files: &[(String, Vec<u8>)]) -> String {
     use sha2::{Digest, Sha256};
     let mut sorted: Vec<&(String, Vec<u8>)> = files.iter().collect();
@@ -71,4 +70,4 @@ pub fn fp16_of_tree(files: &[(String, Vec<u8>)]) -> String {
     s
 }
 
-pub use strings::{identity, is_identity, mount_name, parse_identity, valid_mount_key};
+pub use rut_compiler::{identity, is_identity, mount_name, parse_identity, valid_mount_key};

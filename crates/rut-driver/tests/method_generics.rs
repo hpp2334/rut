@@ -72,7 +72,7 @@ fn run_returns(src: &str) -> Result<i32, String> {
             .collect::<Vec<_>>()
             .join("; "));
     }
-    let prog = rut_compiler::link::flatten(out.program.expect("linked program"));
+    let prog = out.program.expect("linked program");
     let limits = Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(4 * 1024 * 1024),

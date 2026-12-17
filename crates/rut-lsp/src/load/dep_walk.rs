@@ -4,7 +4,7 @@
 //! ([`crate::env::Io`]): pure reads, one fast handler turn, no walk
 //! task, no awaits (the actor seam's law — the walk is a sync body
 //! over `&mut Session` exactly like every other handler). The mod
-//! tree mounts through rut-driver's ONE mount core (`mount_edges`) —
+//! tree mounts through rut-compiler's ONE mount core (`ModuleMount::edges`) —
 //! the compile's own law, no second walker. The mod-name completion
 //! slot's disk probe (the module files beside the current file, the
 //! env capability's second pure read) lives in
@@ -59,7 +59,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet};
 
 use rut_ast::Vis;
-use rut_compiler::mods::{mount_edges, Child, ChildLookup, Edge, Refusal};
+use rut_compiler::{Child, ChildLookup, Edge, ModuleMount, Refusal};
 use rut_ir::Interner;
 
 use crate::doc::Document;
@@ -264,8 +264,8 @@ fn mount_row(ctx: &mut WalkCtx, state: &mut Session, dir: &str, row: &DepRow, de
     }
 }
 
-/// one package's mod tree through rut-driver's ONE mount core
-/// ([`mount_edges`]): the root module (`src/mod.rut`) stamps at mod
+/// one package's mod tree through rut-compiler's ONE mount core
+/// ([`ModuleMount::edges`]): the root module (`src/mod.rut`) stamps at mod
 /// path `""`, then every `mod NAME;` edge resolves through `read` —
 /// the directory form `NAME/mod.rut` beside the declaring file first,
 /// then the single-file spelling `NAME.rut`; BOTH present is the
@@ -433,7 +433,7 @@ fn mount_mod_tree(
     // the builtin's Err — a cyclic mount (the chain repeats a canonical
     // identity) or a failing read — ends this package's walk with ONE
     // hint naming the reason
-    if let Err(e) = mount_edges(root_edges, &mut read, &mut visit) {
+    if let Err(e) = ModuleMount::edges(root_edges, &mut read, &mut visit) {
         state.hint_once(
             io,
             &format!("mods:{root_path}"),

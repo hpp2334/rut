@@ -16,7 +16,7 @@ use super::ManifestError;
 pub(super) fn expect_string(path: &str, value: &Value) -> Result<String, ManifestError> {
     match value.as_str() {
         Some(s) => Ok(s.to_string()),
-        None => Err(ManifestError(format!(
+        None => Err(ManifestError::new(format!(
             "{path}: expected a string, found {value}"
         ))),
     }
@@ -31,7 +31,7 @@ pub(super) fn expect_field_string(
 ) -> Result<String, ManifestError> {
     match value.as_str() {
         Some(s) => Ok(s.to_string()),
-        None => Err(ManifestError(format!(
+        None => Err(ManifestError::new(format!(
             "{table}: expected a string for '{key}'"
         ))),
     }

@@ -10,7 +10,7 @@ impl<'a> Ctx<'a> {
     // ---- monomorphization driver (generic calls enter the
     // queue; HIR contains no generic code) ----
 
-    pub fn ensure_inst(&mut self, inst: Inst) -> u32 {
+    pub(crate) fn ensure_inst(&mut self, inst: Inst) -> u32 {
         if let Some(&f) = self.inst_map.get(&inst) {
             return f;
         }
@@ -105,7 +105,7 @@ impl<'a> Ctx<'a> {
     /// redirects the mirror onto the owner's compiled copy (the key
     /// canonicalizes the instantiation the same way the owner's own
     /// row spells it) and drops the bodyless stub.
-    pub fn mirror_inst(&mut self, inst: Inst) -> u32 {
+    pub(crate) fn mirror_inst(&mut self, inst: Inst) -> u32 {
         if let Some(&f) = self.inst_map.get(&inst) {
             return f;
         }
@@ -157,7 +157,7 @@ impl<'a> Ctx<'a> {
     }
 
     #[allow(clippy::result_unit_err)] // TcResult's unit marks "diag recorded"
-    pub fn compile_queue(&mut self, root: Inst) -> TcResult<()> {
+    pub(crate) fn compile_queue(&mut self, root: Inst) -> TcResult<()> {
         self.ensure_inst(root);
         self.drain_queue()
     }
@@ -167,7 +167,7 @@ impl<'a> Ctx<'a> {
     /// requests and carry no `main`/`offer fn`/struct-method roots of
     /// its own).
     #[allow(clippy::result_unit_err)] // TcResult's unit marks "diag recorded"
-    pub fn drain_queue(&mut self) -> TcResult<()> {
+    pub(crate) fn drain_queue(&mut self) -> TcResult<()> {
         let mut guard = 0;
         let mut failed = false;
         while let Some(inst) = self.queue.pop() {
@@ -223,7 +223,7 @@ impl<'a> Ctx<'a> {
     /// already in `ctx.diags`; swallowing it here would ship the
     /// reserved empty fn and fail verification instead.
     #[allow(clippy::result_unit_err)] // TcResult's unit marks "diag recorded"
-    pub fn build_vtables(&mut self) -> TcResult<Vec<Vec<Vec<Option<u32>>>>> {
+    pub(crate) fn build_vtables(&mut self) -> TcResult<Vec<Vec<Vec<Option<u32>>>>> {
         // (type, slot, inst) — collected first, compiled after, so
         // queue-driven interning cannot mutate what we walk. Pairs sort
         // on the type id (the packed `(scope, local)` bits — scope
@@ -325,7 +325,7 @@ impl<'a> Ctx<'a> {
     /// lookup — the marker IS the designated slot (v20). The member
     /// queues eagerly at its impl (no call site exists); a generic
     /// target was refused at collect — no static row.
-    pub fn disposal_impls(&mut self) -> Vec<Vec<Option<u32>>> {
+    pub(crate) fn disposal_impls(&mut self) -> Vec<Vec<Option<u32>>> {
         let mut out: Vec<Vec<Option<u32>>> = self
             .types
             .blocks
@@ -361,7 +361,7 @@ impl<'a> Ctx<'a> {
     /// — the marked member runs at refcount zero — so the optimizer must
     /// not delete its mint. Derived from the DECLARATIONS, so it is
     /// stable at every point of the monomorphization queue.
-    pub fn disposal_set(&self) -> std::collections::HashSet<TypeId> {
+    pub(crate) fn disposal_set(&self) -> std::collections::HashSet<TypeId> {
         let mut set = std::collections::HashSet::new();
         let disposal = sym::DISPOSAL_MARKER;
         for (_, d) in &self.datas {
@@ -375,7 +375,7 @@ impl<'a> Ctx<'a> {
         set
     }
 
-    pub fn compile_module_consts(&mut self) {
+    pub(crate) fn compile_module_consts(&mut self) {
         let entries: Vec<ModuleConstRow> = self.module_consts.clone();
         for (_, ty, init, _) in entries {
             let sp = init.span(self.ast);

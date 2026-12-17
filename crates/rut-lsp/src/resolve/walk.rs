@@ -6,6 +6,7 @@
 //! silence law).
 
 use rut_ast::{ModDeclNode, UseNode, Vis};
+use rut_compiler::ModuleTree;
 
 use super::cursor::{member_span, path_seg, Cursor, UseAt};
 use super::def::Def;
@@ -53,7 +54,7 @@ fn decl_targets(w: &World, file: FileId, d: &Def) -> Vec<Def> {
         // package's same-path child never leaks in. An unstamped doc
         // answers nothing here and falls through.
         if let Some(from) = w.file(file).stamp.mod_path.as_deref() {
-            let child = rut_compiler::check::child_path(from, name);
+            let child = ModuleTree::child_path(from, name);
             if let Some(mounted) =
                 crate::resolve::mods::find_mod(w, w.file(file).stamp.module.as_deref(), &child)
             {
@@ -176,11 +177,9 @@ fn use_targets(w: &World, file: FileId, c: &Cursor) -> Vec<Def> {
             let Some(walked) = crate::resolve::mods::use_walk(w, &pkg, file, &interior) else {
                 return Vec::new();
             };
-            let Some(parent) = crate::resolve::mods::find_mod(
-                w,
-                Some(&pkg),
-                rut_compiler::check::parent_of(&walked),
-            ) else {
+            let Some(parent) =
+                crate::resolve::mods::find_mod(w, Some(&pkg), ModuleTree::parent_of(&walked))
+            else {
                 return Vec::new();
             };
             // the mounting edge — the id compares (the same spelling
@@ -226,7 +225,7 @@ fn module_segment_defs(
     // TARGET's own package (the queried file's own entry when the
     // parent is the open document)
     let name = path.rsplit('/').next();
-    let parent_path = rut_compiler::check::parent_of(path);
+    let parent_path = ModuleTree::parent_of(path);
     let parent = if w.file(file).stamp.module.as_deref() == w.file(target).stamp.module.as_deref()
         && w.file(file).stamp.mod_path.as_deref() == Some(parent_path)
     {
@@ -455,7 +454,7 @@ fn target_defs(w: &World, target: &MemberTarget) -> Vec<Def> {
 
 /// the own-lane leaf: the walked mod path's scope answers the
 /// declaring type / module-const / free-fn defs — each row VISIBLE from
-/// the importing file (`rut_compiler::check::vis_crosses`: "import is no
+/// the importing file (`ModuleTree::vis_crosses`: "import is no
 /// visibility bypass" — a leaf the use line refuses jumps nowhere),
 /// a `pub use` row followed to its DECLARING module (law 5's one
 /// walk — the scope doors' `reexport_declaring`). `leaf` is the
@@ -477,7 +476,7 @@ fn own_leaf_defs(w: &World, file: FileId, walked: &str, leaf: rut_ast::Name) -> 
         return Vec::new();
     };
     let from = w.file(file).stamp.mod_path.as_deref().unwrap_or("");
-    let allows = |vis: Vis| rut_compiler::check::vis_crosses(from, &walked, vis);
+    let allows = |vis: Vis| ModuleTree::vis_crosses(from, &walked, vis);
     let scope = w.file(f);
     let mut defs: Vec<Def> = Vec::new();
     if let Some(t) = scope.ty(leaf.ident).filter(|t| allows(t.vis())) {
@@ -532,7 +531,7 @@ fn own_leaf_defs(w: &World, file: FileId, walked: &str, leaf: rut_ast::Name) -> 
 /// NAME;` edge in the parent module's file — the foreign lane's
 /// target law, keyed on the own package
 fn own_edge_defs(w: &World, file: FileId, walked: &str) -> Vec<Def> {
-    let parent_path = rut_compiler::check::parent_of(walked);
+    let parent_path = ModuleTree::parent_of(walked);
     let Some(name) = walked.rsplit('/').next() else {
         return Vec::new();
     };
@@ -561,7 +560,7 @@ fn own_scope(w: &World, file: FileId, walked: &str) -> Option<FileId> {
 
 /// does the walk REFUSE this use head? The compiler's flat law: the
 /// head names the asking file's own package, but the package has no
-/// child module (`mod_head`'s own-spec arm refuses a flat tree), so
+/// child module (`ModuleTree::head`'s own-spec arm refuses a flat tree), so
 /// the whole use line is refused and nothing may answer for it. The
 /// ONE predicate — the Head arm answers through it and the
 /// completion tier reads it to stay silent.

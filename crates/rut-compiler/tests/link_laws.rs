@@ -1,4 +1,4 @@
-use rut_compiler::link::link;
+use rut_compiler::Linker;
 use rut_ir::ops::Op;
 use rut_ir::program::{ConstVal, FuncCode, IfaceDesc, IfaceMethod, Program};
 use rut_ir::types::{FieldInfo, FieldVis, RutType, TyKind, TypeId, TypeTable, TY_I32};
@@ -64,7 +64,7 @@ fn links_and_mounts_types_and_funcs() {
     let mut names = Interner::new();
     let a = module("a", 1, true, &mut names);
     let b = module("b", 2, true, &mut names);
-    let out = link(vec![a, b]).expect("link");
+    let out = Linker::link(vec![a, b]).expect("link");
 
     // each unit's own block mounted under its scope — the pairs ARE
     // the linked ids, nothing appended or rebased
@@ -94,7 +94,7 @@ fn links_and_mounts_types_and_funcs() {
 #[test]
 fn duplicate_module_is_an_error() {
     let mut names = Interner::new();
-    let err = link(vec![
+    let err = Linker::link(vec![
         module("a", 1, false, &mut names),
         module("a", 1, false, &mut names),
     ])
@@ -117,7 +117,7 @@ fn a_scope_re_emitted_with_different_rows_is_an_error() {
         inst: None,
         kind: TyKind::Nil,
     });
-    let err = link(vec![a, b]).unwrap_err();
+    let err = Linker::link(vec![a, b]).unwrap_err();
     assert!(
         err.to_string()
             .contains("scope 3 re-emitted with different rows"),
@@ -180,7 +180,7 @@ fn same_iface_across_modules_merges_into_one_global_iface() {
     let mut names = Interner::new();
     let a = trait_module("a", &mut names);
     let b = trait_module("b", &mut names);
-    let out = link(vec![a, b]).expect("link");
+    let out = Linker::link(vec![a, b]).expect("link");
     assert_eq!(out.ifaces.len(), 1, "one global Shape");
     assert_eq!(out.iface_slots, vec![(0, 0)], "one global slot");
     for f in &out.funcs {
@@ -244,7 +244,7 @@ fn async_rows_merge_first_writer_wins() {
     // the re-lay entry: b's local slot 0 aims at its own iface —
     // global slot 1 after the enumeration
     b.frame_yield_slots.push((TypeId::pack(2, 9), 0));
-    let out = link(vec![a, b]).expect("link");
+    let out = Linker::link(vec![a, b]).expect("link");
     assert_eq!(
         out.async_rows.len(),
         1,
@@ -436,7 +436,7 @@ fn every_row_family_rides_the_claim_whichever_unit_wins() {
         } else {
             (vec![owner, consumer], po, pc)
         };
-        let out = link(modules).expect("link");
+        let out = Linker::link(modules).expect("link");
         let mut dead_sites: Vec<rut_ir::program::TypeSite> = Vec::new();
         out.for_each_type_id(&mut |site, id| {
             if id == dead {

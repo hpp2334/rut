@@ -218,7 +218,7 @@ offer fn main() -> i32 { let a = A { n: 9 }; return 0; }
         "a user type, not a boot id"
     );
     // the linked program keeps the row and the VM releases cleanly
-    let flat = rut_compiler::link::flatten(prog.clone());
+    let flat = prog.clone();
     assert!(
         flat.disposal_impls
             .iter()
@@ -268,7 +268,7 @@ offer fn main() -> i32 { let a = A { n: 9 }; return a.n; }
     let with = format!("use builtin::{{ DisposalContext }};\n{body}");
     let out = compiled("app_main", &with);
     assert!(out.diags.is_empty(), "diags: {:?}", out.diags);
-    let prog = rut_compiler::link::flatten(out.program.as_ref().expect("linked program").clone());
+    let prog = out.program.as_ref().expect("linked program").clone();
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),

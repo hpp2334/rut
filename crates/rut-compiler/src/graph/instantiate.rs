@@ -131,7 +131,7 @@ impl<'a> GraphCompiler<'a> {
         // replay re-derives the same ids from the same text because the
         // ids never moved (one session, one interner)
         let doc = parse_with_recover(text, &mut self.names);
-        let out = crate::compile::compile_program_pre(
+        let out = crate::compile::UnitCompiler::new(
             doc,
             &mut self.names,
             owner,
@@ -149,7 +149,8 @@ impl<'a> GraphCompiler<'a> {
             builtin_reflect,
             &declared_keys,
             engine_core,
-        );
+        )
+        .compile();
         if !out.diags.is_empty() || out.program.is_none() {
             self.diags
                 .extend(attribute_diags(out.diags, owner, &layout));

@@ -34,7 +34,7 @@ fn make_vm(src: &str) -> rut_vm::interp::Vm {
 fn make_vm_with_fuel(src: &str, fuel: u64) -> rut_vm::interp::Vm {
     let out = compile(src);
     assert!(out.diags.is_empty(), "{:?}", out.diags);
-    let prog = rut_compiler::link::flatten(out.program.expect("program"));
+    let prog = out.program.expect("program");
     let limits = rut_vm::interp::Limits {
         fuel: Some(fuel),
         heap_limit_bytes: Some(64 * 1024 * 1024),

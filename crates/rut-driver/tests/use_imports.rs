@@ -134,7 +134,7 @@ fn a_valid_flat_import_compiles_and_the_name_runs() {
                offer fn main() -> i32 { return half(10); }\n";
     let g = graph_of(src);
     assert!(g.diags.is_empty(), "zero diagnostics: {:?}", msgs(&g));
-    let flat = rut_compiler::link::flatten(g.program.expect("linked program"));
+    let flat = g.program.expect("linked program");
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
@@ -372,7 +372,7 @@ fn own_graph_of(root_src: &str, modules: &[(&str, String)]) -> rut_compiler::Gra
 
 /// Run a compiled own-package program's `main` and answer its `i32`.
 fn run_main_i32(g: &rut_compiler::GraphOutput) -> i32 {
-    let flat = rut_compiler::link::flatten(g.program.clone().expect("linked program"));
+    let flat = g.program.clone().expect("linked program");
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),

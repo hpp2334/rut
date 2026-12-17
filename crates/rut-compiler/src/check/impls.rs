@@ -212,7 +212,7 @@ impl<'a> Ctx<'a> {
 
     /// Record a used type's crossable declared impls (the exports binder's
     /// one door) and emit the eager pairs.
-    pub fn add_extern_impls(&mut self, ty: TypeId, rows: &[TypeId]) {
+    pub(crate) fn add_extern_impls(&mut self, ty: TypeId, rows: &[TypeId]) {
         let ids = self.iface_ids_of(rows);
         for &id in &ids {
             self.record_type_impl(ty, id);
@@ -223,7 +223,7 @@ impl<'a> Ctx<'a> {
 
     /// Record a used generic template's declared impl rows (resolved per
     /// instantiation later).
-    pub fn add_extern_generic_impls(&mut self, name: IdentId, rows: &[TypeId]) {
+    pub(crate) fn add_extern_generic_impls(&mut self, name: IdentId, rows: &[TypeId]) {
         self.extern_generic_impls.insert(name, rows.to_vec());
     }
 
@@ -231,7 +231,7 @@ impl<'a> Ctx<'a> {
     /// EVERY exported generic (even one this file never names), so a
     /// carried instantiation can substitute them structurally by its
     /// instantiation arguments.
-    pub fn add_extern_impl_template(
+    pub(crate) fn add_extern_impl_template(
         &mut self,
         name: IdentId,
         params: &[rut_ir::Name],
@@ -555,7 +555,7 @@ impl<'a> Ctx<'a> {
     /// member is an interface (infinitely many satisfiers). The
     /// closed-union export enumeration's question (the driver's pack
     /// pass): which instantiations of this generic fn exist?
-    pub fn bound_concrete_members(&mut self, node: TyRef) -> Option<Vec<TypeId>> {
+    pub(crate) fn bound_concrete_members(&mut self, node: TyRef) -> Option<Vec<TypeId>> {
         let mut out: Vec<TypeId> = Vec::new();
         for m in self.resolve_bound_members(node, &[]) {
             match m {

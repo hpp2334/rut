@@ -66,7 +66,7 @@ fn run_offer<R: rut_vm::interp::Ret>(loaded: rut_driver::Bundle, offer: &str) ->
             .collect::<Vec<_>>()
             .join("\n")
     );
-    let flat = rut_compiler::link::flatten(g.graph.program.expect("linked program"));
+    let flat = g.graph.program.expect("linked program");
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),

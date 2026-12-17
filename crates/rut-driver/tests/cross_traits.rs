@@ -105,7 +105,7 @@ fn linked(modules: &[(&str, &str)]) -> rut_driver::Compiled {
 /// Compile a graph's linked program down to a runnable VM and answer
 /// `main`'s return.
 fn run_main(p: rut_ir::program::Program) -> i32 {
-    let flat = rut_compiler::link::flatten(p);
+    let flat = p;
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(4 * 1024 * 1024),

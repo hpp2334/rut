@@ -92,7 +92,6 @@ fn setup(src: &str) -> (Vm, std::rc::Rc<std::cell::RefCell<Vec<String>>>) {
             .join("\n")
     );
     let prog = compiled.graph.program.expect("linked program");
-    let flat = rut_compiler::link::flatten(prog);
     let lines = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
     let sink = lines.clone();
     let mut hosts = HostRegistry::new();
@@ -106,7 +105,7 @@ fn setup(src: &str) -> (Vm, std::rc::Rc<std::cell::RefCell<Vec<String>>>) {
         heap_limit_bytes: Some(16 * 1024 * 1024),
     };
     let vm = Vm::builder()
-        .program(std::rc::Rc::new(flat))
+        .program(std::rc::Rc::new(prog))
         .limits(limits)
         .hosts(hosts)
         .build()

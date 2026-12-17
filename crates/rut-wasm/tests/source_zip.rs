@@ -79,13 +79,13 @@ fn source_zip_mounts_from_bytes_and_runs() {
         .compile()
         .expect("compile the walk");
     assert!(g.graph.diags.is_empty(), "{:?}", g.graph.diags);
-    let flat = rut_compiler::link::flatten(g.graph.program.expect("linked program"));
+    let prog = g.graph.program.expect("linked program");
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(4 * 1024 * 1024),
     };
     let mut vm = rut_vm::interp::Vm::builder()
-        .program(Rc::new(flat))
+        .program(Rc::new(prog))
         .limits(limits)
         .hosts(rut_vm::interp::HostRegistry::new())
         .build()

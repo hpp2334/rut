@@ -78,7 +78,7 @@ fn compile_child(src: &str, kinds: &str) -> rut_compiler::GraphOutput {
 fn vm_of(out: rut_compiler::GraphOutput) -> rut_vm::interp::Vm {
     assert!(out.diags.is_empty(), "diags: {:?}", out.diags);
     let prog = out.program.expect("linked program");
-    let flat = rut_compiler::link::flatten(prog);
+    let flat = prog;
     rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))
         .limits(rut_vm::interp::Limits {

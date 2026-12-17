@@ -21,7 +21,7 @@ pub(crate) fn syntax_error(err: &serde_json::Error) -> ManifestError {
     let line = err.line().max(1);
     let raw = err.to_string();
     let message = strip_location(&raw).unwrap_or(raw.as_str());
-    ManifestError(format!("line {line}: {message}"))
+    ManifestError::new(format!("line {line}: {message}"))
 }
 
 /// Drop serde_json's `at line L column C` tail (it is already the
@@ -50,9 +50,9 @@ pub(super) fn expect_object<'a>(
     table: &str,
     value: &'a Value,
 ) -> Result<&'a Map<String, Value>, ManifestError> {
-    value
-        .as_object()
-        .ok_or_else(|| ManifestError(format!("{table}: expected an object, found {}", raw(value))))
+    value.as_object().ok_or_else(|| {
+        ManifestError::new(format!("{table}: expected an object, found {}", raw(value)))
+    })
 }
 
 /// The `_`-prefixed prose lane RETIRED with the JSONC cutover: the
@@ -62,7 +62,7 @@ pub(super) fn expect_object<'a>(
 /// dropping its prose. `path` is the key's walk path (`deps.gen`,
 /// `style.indent`, …) — the value laws' targeting.
 pub(crate) fn underscore_refused(path: &str, key: &str) -> ManifestError {
-    ManifestError(format!(
+    ManifestError::new(format!(
         "{path}: `{key}` — the `_`-prefixed prose lane retired; JSONC comments are the prose now (write a `//` comment above the key)"
     ))
 }
@@ -83,7 +83,7 @@ pub(super) fn walk_top_lane(
         "name" => {
             let name = expect_string(key, value)?;
             if !valid_spec(&name) {
-                return Err(ManifestError(format!(
+                return Err(ManifestError::new(format!(
                     "name: '{name}' is not a bare package name — expected [a-zA-Z0-9_]+"
                 )));
             }
@@ -92,7 +92,7 @@ pub(super) fn walk_top_lane(
         "version" => {
             let version = expect_string(key, value)?;
             if !valid_version(&version) {
-                return Err(ManifestError(format!(
+                return Err(ManifestError::new(format!(
                     "version: '{version}' is not a canonical x.y.z release version — three non-negative integers in 0..=4294967295, no leading zeros"
                 )));
             }
@@ -101,7 +101,7 @@ pub(super) fn walk_top_lane(
         "registry" => {
             let origin = expect_string(key, value)?;
             if !valid_registry_origin(&origin) {
-                return Err(ManifestError(format!(
+                return Err(ManifestError::new(format!(
                     "registry: '{origin}' is not a canonical http(s) origin — scheme://host[:port], no path, query, fragment, or trailing slash"
                 )));
             }
@@ -112,20 +112,18 @@ pub(super) fn walk_top_lane(
         // key refuses loudly naming the law (shape-blind, the retired
         // keys' treatment: the value never reaches a type law)
         "type" => {
-            return Err(ManifestError(
+            return Err(ManifestError::new(
                 "type: retired — there is one package kind; a `host fn` row rides any \
-                 package's module tree"
-                    .into(),
+                 package's module tree",
             ));
         }
         // the entry override RETIRED: the root module is `src/mod.rut`
         // under the package, declared by `mod NAME;` — the key refuses
         // loudly naming the fix (shape-blind, like `type`)
         "entry" => {
-            return Err(ManifestError(
+            return Err(ManifestError::new(
                 "entry: retired — the root module is `src/mod.rut` under the package, \
-                 declared by `mod NAME;`"
-                    .into(),
+                 declared by `mod NAME;`",
             ));
         }
         // `host_scope` (the retired registration-prefix override)
@@ -134,9 +132,8 @@ pub(super) fn walk_top_lane(
         // a confusing boot panic later — the error names the fix
         // (the registration scope is the package name)
         "host_scope" => {
-            return Err(ManifestError(
-                "host_scope: retired — the registration scope is the package name; delete the key (rename the pkg if its scope must change)"
-                    .into(),
+            return Err(ManifestError::new(
+                "host_scope: retired — the registration scope is the package name; delete the key (rename the pkg if its scope must change)",
             ));
         }
         // `namespace` (the qualified-access head) refuses LOUDLY: the
@@ -145,10 +142,9 @@ pub(super) fn walk_top_lane(
         // own spellings now. A silent ignore would strand an old
         // manifest's meaning at some call site far from the manifest.
         "namespace" => {
-            return Err(ManifestError(
+            return Err(ManifestError::new(
                 "namespace: retired — module paths (`use calc::{ math }`) and `pub use` \
-                 re-exports are the spellings now; delete the key"
-                    .into(),
+                 re-exports are the spellings now; delete the key",
             ));
         }
         // the host body's constants table RETIRED, and the
@@ -157,10 +153,9 @@ pub(super) fn walk_top_lane(
         // a lib module as ordinary module consts). The key refuses
         // loudly, everywhere (no discard-by-decree lane)
         "consts" => {
-            return Err(ManifestError(
+            return Err(ManifestError::new(
                 "consts: retired — a host surface declares `pub host fn` rows only; \
-                 delete the key"
-                    .into(),
+                 delete the key",
             ));
         }
         "deps" => walk_deps(value, m)?,
@@ -172,7 +167,9 @@ pub(super) fn walk_top_lane(
             // unknown keys — an old or mistyped key refuses LOUDLY,
             // naming the key (a silent ignore would strand retired
             // manifests' meaning)
-            return Err(ManifestError(format!("manifest: unknown key '{other}'")));
+            return Err(ManifestError::new(format!(
+                "manifest: unknown key '{other}'"
+            )));
         }
     }
     Ok(())
@@ -239,7 +236,7 @@ pub(super) fn walk_builtin(value: &Value, m: &mut Manifest) -> Result<(), Manife
         match key.as_str() {
             "reflect" => {
                 let Some(b) = v.as_bool() else {
-                    return Err(ManifestError(format!(
+                    return Err(ManifestError::new(format!(
                         "builtin.reflect: expected a boolean, found {}",
                         raw(v)
                     )));
@@ -247,7 +244,9 @@ pub(super) fn walk_builtin(value: &Value, m: &mut Manifest) -> Result<(), Manife
                 m.builtin.reflect = b;
             }
             other => {
-                return Err(ManifestError(format!("builtin: unknown key '{other}'")));
+                return Err(ManifestError::new(format!(
+                    "builtin: unknown key '{other}'"
+                )));
             }
         }
     }

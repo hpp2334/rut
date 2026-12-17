@@ -65,9 +65,10 @@
 //! loudly naming the fix; and duplicate keys are last-wins (standard
 //! JSON semantics — the grammar adds no machinery).
 //!
-//! The DATA lives in the pure compiler ([`rut_compiler::manifest`] —
-//! the staged rows carry it and the mount table reads the dep tables
-//! off it); this module is the TEXT half — the one grammar that
+//! The DATA lives in the pure compiler ([`rut_compiler::Manifest`] and
+//! [`rut_compiler::Builtin`] — the staged rows carry it and the mount
+//! table reads the dep tables off it); this module is the TEXT half —
+//! the one grammar that
 //! parses jsonc into those types (serde_json stays driver-side; the
 //! compiler's dependency line is exactly `rut-ast` + `rut-ir`).
 //! ONE grammar, every lane: the directory door, the source-zip
@@ -87,7 +88,7 @@ use walk::{syntax_error, underscore_refused, walk_top_lane};
 // the manifest DATA — one home in the pure compiler; the grammar's
 // siblings (walk, descriptor, expect) import these through `super::`,
 // and the crate's `bundle::…` spellings re-export through here
-pub use rut_compiler::manifest::{
+pub use rut_compiler::{
     url_origin, valid_registry_origin, valid_spec, valid_version, valid_version_request,
     version_satisfies, Builtin, Manifest, ManifestError,
 };
@@ -123,7 +124,7 @@ fn parse_manifest_lane(text: &str, engine_own: bool) -> Result<Manifest, Manifes
     let plain = jsonc::strip(text);
     let root: Value = serde_json::from_str(&plain).map_err(|e| syntax_error(&e))?;
     let Some(root) = root.as_object() else {
-        return Err(ManifestError("manifest: expected a JSON object".into()));
+        return Err(ManifestError::new("manifest: expected a JSON object"));
     };
     let mut m = Manifest::default();
     for (key, value) in root {
@@ -136,7 +137,7 @@ fn parse_manifest_lane(text: &str, engine_own: bool) -> Result<Manifest, Manifes
     // a registry descriptor requires the manifest's top-level origin
     for (spec, desc) in &m.deps {
         if desc.contains_key("version") && m.registry.is_none() {
-            return Err(ManifestError(format!(
+            return Err(ManifestError::new(format!(
                 "deps.{spec}: a `version` descriptor requires a top-level `registry` origin"
             )));
         }
@@ -147,14 +148,14 @@ fn parse_manifest_lane(text: &str, engine_own: bool) -> Result<Manifest, Manifes
     // user tree shadow the engine surface). The engine's OWN record is
     // exempt — it IS the reserved package (see `parse_manifest_engine`).
     if !engine_own && m.name.as_deref() == Some(rut_ir::sym::ENGINE_PKG) {
-        return Err(ManifestError(format!(
+        return Err(ManifestError::new(format!(
             "`{}` is reserved — it names the language's engine package; choose another package name",
             rut_ir::sym::ENGINE_PKG
         )));
     }
     for (table, rows) in [("deps", &m.deps), ("dev-deps", &m.dev_deps)] {
         if rows.contains_key(rut_ir::sym::ENGINE_PKG) {
-            return Err(ManifestError(format!(
+            return Err(ManifestError::new(format!(
                 "`{}` is reserved — the engine package rides every world; a `[{table}]` row cannot name it",
                 rut_ir::sym::ENGINE_PKG
             )));
@@ -165,7 +166,7 @@ fn parse_manifest_lane(text: &str, engine_own: bool) -> Result<Manifest, Manifes
     // pulled transitively or held for development, never both.
     for name in m.deps.keys() {
         if m.dev_deps.contains_key(name) {
-            return Err(ManifestError(format!(
+            return Err(ManifestError::new(format!(
                 "`{name}` appears in both `[deps]` and `[dev-deps]` — a package is either pulled transitively or held for development, never both"
             )));
         }

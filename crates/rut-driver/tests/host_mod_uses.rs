@@ -299,9 +299,7 @@ fn a_qualified_host_call_runs_the_registered_body() {
         "{:?}",
         compiled.graph.diags
     );
-    let prog = std::rc::Rc::new(rut_compiler::link::flatten(
-        compiled.graph.program.expect("linked"),
-    ));
+    let prog = std::rc::Rc::new(compiled.graph.program.expect("linked"));
     let mut vm = rut_vm::interp::Vm::builder()
         .program(prog)
         .limits(rut_vm::interp::Limits::default())

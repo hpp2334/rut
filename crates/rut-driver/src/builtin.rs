@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 
 use crate::bundle::{parse_manifest_engine, Builtin};
 use rut_ast::Vis;
-use rut_compiler::mods::ModSource;
+use rut_compiler::ModSource;
 use rut_compiler::Mounted;
 
 /// The package name of the language's own lib — the one home is

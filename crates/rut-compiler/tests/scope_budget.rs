@@ -3,17 +3,15 @@
 //! door with the budget diagnostic naming the ceiling, and produces no
 //! program.
 
-use rut_compiler::graph::compile_graph;
-use rut_compiler::manifest::Manifest;
-use rut_compiler::session::{Mounted, Session};
+use rut_compiler::{Compiler, Manifest, Mounted};
 
 #[test]
 fn the_scope_budget_refuses_at_the_sentinel_scope() {
     let leaf_count = rut_ir::id::MAX_SCOPE as usize;
     let leaf_specs: Vec<String> = (0..leaf_count).map(|i| format!("leaf{i}")).collect();
-    let mut session = Session::new();
+    let mut compiler = Compiler::new();
     for spec in &leaf_specs {
-        session
+        compiler
             .mount(Mounted {
                 spec: spec.clone(),
                 body: "pub fn f() -> i64 {\n    return 0;\n}\n".to_string(),
@@ -27,7 +25,7 @@ fn the_scope_budget_refuses_at_the_sentinel_scope() {
         body.push_str(&format!("use {spec}::{{ f }};\n"));
     }
     let deps: Vec<&str> = leaf_specs.iter().map(String::as_str).collect();
-    session
+    compiler
         .mount(Mounted {
             spec: "root".to_string(),
             body,
@@ -36,7 +34,7 @@ fn the_scope_budget_refuses_at_the_sentinel_scope() {
         })
         .expect("a legal root mount");
 
-    let out = compile_graph(&session, "root");
+    let out = compiler.compile("root");
     assert!(out.program.is_none(), "the graph refuses past the budget");
     assert!(
         out.diags.iter().any(|d| d

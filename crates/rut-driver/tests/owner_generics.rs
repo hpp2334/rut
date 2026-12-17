@@ -106,7 +106,7 @@ fn session_of(modules: &[(&str, &str, bool)]) -> rut_driver::Bundle {
 fn run_offer<R: rut_vm::interp::Ret>(world: &rut_driver::Bundle, root: &str, offer: &str) -> R {
     let g = graph_of(compiled_world(world, root));
     assert!(g.diags.is_empty(), "{:?}", g.diags);
-    let flat = rut_compiler::link::flatten(g.program.expect("linked program"));
+    let flat = g.program.expect("linked program");
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
@@ -306,7 +306,7 @@ offer fn go2() -> i64 {
 
     // ONE body set: every `Cell<i64>` instantiation fn appears once
     // across the whole program
-    let flat = rut_compiler::link::flatten(p);
+    let flat = p;
     // two distinct functions may legitimately share a leaf name across
     // packages (the engine's capture row); a
     // DUPLICATE here is one name with the same signature appearing twice

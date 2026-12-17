@@ -1,6 +1,7 @@
 //! The mount core (pure) — and the compile's recording door over it
-//! ([`mount_mod_children`]). Every edge resolves through a
-//! caller-supplied child lookup; no fs, no net, no `Path` here.
+//! ([`ModuleMount::children`](super::ModuleMount::children)). Every edge
+//! resolves through a caller-supplied child lookup; no fs, no net, no
+//! `Path` here.
 
 use std::collections::BTreeMap;
 
@@ -50,7 +51,7 @@ pub enum ChildLookup {
 /// read and the FS walk alike — and the pack gate reads the record the
 /// mount laid down. A lane that joins the parent's MOD PATH as a
 /// directory is the mirror this law deleted.
-pub fn child_dir(parent_file: &str) -> &str {
+pub(crate) fn child_dir(parent_file: &str) -> &str {
     parent_file
         .rsplit_once('/')
         .map(|(dir, _)| dir)
@@ -62,7 +63,7 @@ pub fn child_dir(parent_file: &str) -> &str {
 /// (`<dir>/NAME/<child_file>`) and the single-file form
 /// (`<dir>/NAME.rut`). `child_file` is the caller's convention
 /// (`mod.rut` — the one spelling).
-pub fn child_probes(parent_file: &str, name: &str, child_file: &str) -> (String, String) {
+pub(crate) fn child_probes(parent_file: &str, name: &str, child_file: &str) -> (String, String) {
     let dir = child_dir(parent_file);
     let stem = if dir.is_empty() {
         name.to_string()
@@ -125,7 +126,7 @@ pub struct MidMiss {
 /// canonical identity, first mount wins on a repeated path. `visit` sees each
 /// outcome and answers whether to keep walking. The only `Err` is a cycle or a
 /// failing `read`.
-pub fn mount_edges(
+pub(crate) fn mount_edges(
     root_edges: Vec<(String, Vis)>,
     read: &mut dyn FnMut(&str, &str) -> Result<ChildLookup, String>,
     visit: &mut dyn FnMut(Edge<'_>) -> (Child, bool),
@@ -234,7 +235,8 @@ pub(crate) fn mod_edges_of(doc: &Doc) -> Vec<(String, Vis)> {
 
 /// Mount a file's mod tree: parse `root_text`, resolve every
 /// `ModDecl` against `read(parent_mod_path, name)`, recursively —
-/// the compile's RECORDING DOOR over the pure core [`mount_edges`]:
+/// the compile's RECORDING DOOR over the pure core
+/// [`ModuleMount::edges`](super::ModuleMount::edges):
 /// a lookup miss is recorded through `miss`, naming the declaring
 /// file and the spellings it probed. Cycle-guarded by canonical file
 /// identity: a file already in the current mount chain is the loud
@@ -256,7 +258,7 @@ pub(crate) fn mod_edges_of(doc: &Doc) -> Vec<(String, Vis)> {
 /// the walk continues, and the doors apply the policy (the run lane
 /// compiles and the unbound `use` is the loud half; the editor reads
 /// it as a hint). The only remaining `Err` is a cycle.
-pub fn mount_mod_children(
+pub(crate) fn mount_mod_children(
     root_text: &str,
     root_canon: &str,
     child_file: &str,
@@ -271,7 +273,7 @@ pub fn mount_mod_children(
     let root_edges = mod_edges_of(&p);
     let mut out = BTreeMap::new();
     // the declaring file's RECORD, by mod path — the refusal messages
-    // name it ([`crate::check::display`]): the root speaks the
+    // name it ([`crate::ModuleTree::display_path`]): the root speaks the
     // directory form, each cleanly parsed child its own root-relative
     // path
     let mut files: BTreeMap<String, String> =
@@ -349,7 +351,7 @@ pub fn mount_mod_children(
                 };
                 miss(MidMiss {
                     name: name.to_string(),
-                    declaring: crate::check::display(parent, parent_file),
+                    declaring: crate::ModuleTree::display_path(parent, parent_file),
                     expected,
                 });
                 (Child::Childless, true)

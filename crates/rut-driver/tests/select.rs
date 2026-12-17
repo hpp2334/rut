@@ -65,7 +65,7 @@ fn setup_with(src: &str, extra_pkgs: &[rut_driver::Pkg]) -> (Vm, Rc<RefCell<Vec<
         compiled.graph.diags
     );
     let prog = compiled.graph.program.expect("linked program");
-    let flat = rut_compiler::link::flatten(prog);
+    let flat = prog;
     let sink = Rc::new(RefCell::new(Vec::<String>::new()));
     let sink2 = sink.clone();
     let ctx = pkgs

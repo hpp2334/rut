@@ -1,14 +1,14 @@
-//! The compile-time mount table. The run chain is
-//! the only public door (`Session::builder()..build()..compile()` —
-//! the driver's), and this table is the engine half it drives: the
-//! driver stages the world and mounts the rows through
-//! [`Session::mount`], then calls [`crate::graph::compile_graph`].
-//! The loading model is documented at `docs/src/reference/loading.md`.
+//! The compile-time mount table. The run chain is the only public door
+//! (`Compiler::new` / `mount` / `compile` — the driver's), and this
+//! table is the engine half it drives: the driver stages the world and
+//! mounts the rows through [`Compiler::mount`], then calls
+//! [`Compiler::compile`]. The loading model is documented at
+//! `docs/src/reference/loading.md`.
 //!
 //! **One directory is one module.** Its `rut.jsonc` names the exact
 //! package it answers to; the manifest grammar itself — the JSONC
 //! text and `parse_manifest` — lives one crate up in rut-driver's
-//! `bundle` module; the parsed [`crate::manifest::Manifest`] data (its
+//! `bundle` module; the parsed [`crate::Manifest`] data (its
 //! dep tables and its error shapes) is this crate's. This module is
 //! the mount table that parsed manifest feeds:
 //!
@@ -22,26 +22,23 @@
 //! names are bare `[a-zA-Z0-9_]+` identifiers; a miss points at the
 //! consumer manifest (`[deps]`).
 //!
-//! Two doors share that resolution: [`Session::resolve`] (the raw
-//! mount lookup) and [`Session::resolve_use`] — the USE door, which
-//! adds the nameability law on top: a mounted head passes only when
-//! the consumer DECLARES it (its manifest's `deps`, plus the program root's
-//! `dev-deps`; `builtin` rides unconditionally). The
-//! mounted-but-undeclared miss is D5, the dedicated diagnostic. The
-//! sibling `own_use_head` answers the own-package lane: a
-//! use head that is no declared dep may name the consumer's OWN
-//! package — its spec (the root module) or a `mod` edge visible-walked
-//! from the importing file.
+//! Two doors share that resolution: the raw mount lookup (`resolve`)
+//! and the USE door (`resolve_use`), which adds the nameability law on
+//! top: a mounted head passes only when the consumer DECLARES it (its
+//! manifest's `deps`, plus the program root's `dev-deps`; `builtin`
+//! rides unconditionally). The mounted-but-undeclared miss is D5, the
+//! dedicated diagnostic. The sibling `own_use_head` answers the
+//! own-package lane: a use head that is no declared dep may name the
+//! consumer's OWN package — its spec (the root module) or a `mod` edge
+//! visible-walked from the importing file.
 //!
-//! The dep kinds: `[deps]` is today's transitively-mounted
-//! table; `[dev-deps]`
-//! mounts only while building the pkg itself (the walk's law: the
-//! dev table mounts for the root only — the Session never sees one).
-//! The retired `[peer-deps]` table
-//! left the grammar (strict keys) and its mount machinery is gone —
-//! two dep tables remain.
+//! The dep kinds: `[deps]` is today's transitively-mounted table;
+//! `[dev-deps]` mounts only while building the pkg itself (the walk's
+//! law: the dev table mounts for the root only — the compiler never
+//! sees one). The retired `[peer-deps]` table left the grammar (strict
+//! keys) and its mount machinery is gone — two dep tables remain.
 //!
-//! The `Session` itself does no I/O — the crate's dependency line is
+//! The `Compiler` itself does no I/O — the crate's dependency line is
 //! the proof (exactly `rut-ast` + `rut-ir`); wasm hosts mount in
 //! memory, and the native reads ride the driver's `Fs` seam one crate
 //! up (the pack lane lives there too).
@@ -49,33 +46,58 @@
 mod error;
 mod mount;
 
-pub use error::ResolveError;
+pub(crate) use error::ResolveError;
 pub use mount::{HostRow, Mounted};
 
 use std::collections::BTreeMap;
 
+use rut_ast::lexer::diag::Diag;
+use rut_ast::lexer::span::Span;
+use rut_ast::parser::parse_with_recover;
+use rut_ir::Interner;
+
 use crate::identity::valid_mount_key;
 use crate::manifest::ManifestError;
+use crate::GraphOutput;
+
+/// A closure-check failure — the resolver's error text with the
+/// file-prefix shape the driver reports.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClosureError(String);
+
+impl std::fmt::Display for ClosureError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for ClosureError {}
+
+impl ClosureError {
+    pub(crate) fn new(msg: impl Into<String>) -> ClosureError {
+        ClosureError(msg.into())
+    }
+}
 
 /// The business-owned mount table. The host decides what exists; the
 /// resolver maps exact specifiers. The driver's run chain mounts the
 /// offered pkgs here and walks the graph over them — the compile
 /// door's own machinery, one crate up.
 #[derive(Clone, Debug, Default)]
-pub struct Session {
+pub struct Compiler {
     modules: BTreeMap<String, Mounted>,
 }
 
-impl Session {
-    pub fn new() -> Session {
-        Session::default()
+impl Compiler {
+    pub fn new() -> Compiler {
+        Compiler::default()
     }
 
     /// Mount a pkg. Its `spec` is a mount key — a bare package name or
     /// a content identity (`name@fp16`, a `deps/` group's key).
     pub fn mount(&mut self, pkg: Mounted) -> Result<(), ManifestError> {
         if !valid_mount_key(&pkg.spec) {
-            return Err(ManifestError(format!(
+            return Err(ManifestError::new(format!(
                 "`{}` is not a package name — expected `[a-zA-Z0-9_]+` or `name@<16 hex>`",
                 pkg.spec
             )));
@@ -84,11 +106,108 @@ impl Session {
         Ok(())
     }
 
-    /// Programmatic single-pkg mount (the run chain's and the
-    /// packer's mounts) — no file. First mount wins is the CALLER's
-    /// law; this table keeps the last.
-    pub fn register_module(&mut self, spec: &str, pkg: Mounted) -> Result<(), ManifestError> {
-        self.mount(pkg.named(spec))
+    /// The mounted pkgs, spec order.
+    pub fn packages(&self) -> impl Iterator<Item = (&str, &Mounted)> + '_ {
+        self.modules.iter().map(|(k, v)| (k.as_str(), v))
+    }
+
+    /// Compile `root_spec` and its transitive uses.
+    pub fn compile(&self, root_spec: &str) -> GraphOutput {
+        let units = crate::graph::compile_units(self, root_spec);
+        if !units.ok {
+            return GraphOutput {
+                diags: units.diags,
+                program: None,
+            };
+        }
+        match crate::link::Linker::link(units.programs) {
+            Ok(mut p) => {
+                // the rendered trace label is the USER's program (the entry
+                // package), never the first post-order dependency (which is
+                // the engine's `builtin` pkg in every world)
+                p.name = root_spec.to_string();
+                GraphOutput {
+                    diags: units.diags,
+                    program: Some(p),
+                }
+            }
+            Err(e) => {
+                let mut diags = units.diags;
+                diags.push(Diag::new(Span::new(0, 0), format!("link: {e}")));
+                GraphOutput {
+                    diags,
+                    program: None,
+                }
+            }
+        }
+    }
+
+    /// One package's derived host rows (the demand side's door): the
+    /// host rows of a MOUNTED pkg, re-derived from the same home the
+    /// compile reads.
+    pub fn host_rows(pkg: &Mounted) -> Vec<HostRow> {
+        crate::host::rows_of_pkg(pkg)
+    }
+
+    /// Runs the driver's closure check (root presence + every mounted
+    /// file's use-head resolution with the existing message shapes) and
+    /// returns the first failure as the error's Display text.
+    pub fn check_closure(&self, root_spec: &str) -> Result<(), ClosureError> {
+        if self.resolve(root_spec).is_err() {
+            return Err(ClosureError::new(format!(
+                "entrypoint `{root_spec}` is not offered — .pkg(..)/.mount(..) it (or offer the walk's root) before .compile()"
+            )));
+        }
+        for (spec, pkg) in self.modules() {
+            // a per-file layout for the use split: files = [(0, this
+            // file's mod path)], the scopes tree the pkg mounted — the
+            // own-package lane's walk starts at the file the use is
+            // written in
+            let layout_for =
+                |from: &str| crate::graph::mod_inputs_of(pkg, vec![(0, from.to_string())]);
+            // the root's own uses — the one parse (every mounted body
+            // is source; host rows ride beside ordinary code)
+            {
+                // the recovering entry: the closure check wants the
+                // whole file's `use` heads even beside syntax diags
+                // the body stays mounted (the match borrows) — clone to
+                // move into the parse
+                let p = parse_with_recover(pkg.body.clone(), &mut Interner::new());
+                if p.ast().is_clean() {
+                    let layout = layout_for("");
+                    for name in crate::graph::dep_use_heads(self, spec, root_spec, &layout, &p) {
+                        if let Err(e) = self.resolve_use(spec, &name, root_spec) {
+                            return Err(ClosureError::new(e.to_string()));
+                        }
+                    }
+                }
+            }
+            // the mounted mod tree's files are units too: their `use`
+            // statements join the same closure check
+            for m in pkg.mods.values() {
+                // recovering: a file beside its syntax diags still
+                // joins the closure check
+                let p = parse_with_recover(m.text.clone(), &mut Interner::new());
+                if !p.ast().is_clean() {
+                    continue; // the compile reports the syntax
+                }
+                let layout = layout_for(&m.path);
+                for name in crate::graph::dep_use_heads(self, spec, root_spec, &layout, &p) {
+                    if let Err(e) = self.resolve_use(spec, &name, root_spec) {
+                        return Err(ClosureError::new(format!(
+                            "`{}` ({}): {e}",
+                            pkg.spec, m.path
+                        )));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The mounted pkgs, spec order (crate-private view with keys).
+    pub(crate) fn modules(&self) -> impl Iterator<Item = (&String, &Mounted)> {
+        self.modules.iter()
     }
 
     /// Exact resolution: the mount key must be mounted as-is — a miss
@@ -99,7 +218,7 @@ impl Session {
     /// identity spelling that name binds it (the loaded-bundle lane —
     /// a consumer outside the archive names its groups bare); several
     /// are the loud ambiguity (coexistence never guesses).
-    pub fn resolve(&self, spec: &str) -> Result<&Mounted, ResolveError> {
+    pub(crate) fn resolve(&self, spec: &str) -> Result<&Mounted, ResolveError> {
         if !valid_mount_key(spec) {
             return Err(ResolveError::BadSpec {
                 spec: spec.to_string(),
@@ -146,7 +265,7 @@ impl Session {
     /// unconditionally: the graph already rides the prelude into every
     /// unit. `root` is the program root's spec — the one consumer whose
     /// `dev-deps` are nameable (dev tables mount only for a self-build).
-    pub fn resolve_use(
+    pub(crate) fn resolve_use(
         &self,
         consumer: &str,
         head: &str,
@@ -168,8 +287,8 @@ impl Session {
     }
 
     /// The own-package answer for a use head — the sibling the use
-    /// validation consults beside [`Session::resolve_use`]. `Some` when
-    /// the CONSUMER's own package claims the head: a `mod` edge
+    /// validation consults beside `resolve_use`. `Some` when the
+    /// CONSUMER's own package claims the head: a `mod` edge
     /// visible-walked from `from` (the importing file's mod path; the
     /// current module first, then the ancestors, nearest wins — the
     /// qualified positions' walk exactly), or the consumer's OWN spec
@@ -177,16 +296,11 @@ impl Session {
     /// edges are intra-package namespaces, the LEAF gate decides what
     /// crosses. A flat package (no mod children) claims nothing — its
     /// own name was never a legal use head there. The shared law
-    /// [`crate::check::mod_head`] is the one home: the pkg's scope
+    /// [`crate::ModuleTree::head`] is the one home: the pkg's scope
     /// tree rides in, the pkg's spec answers the own-package arm.
     pub(crate) fn own_use_head(&self, consumer: &str, head: &str, from: &str) -> Option<String> {
         let pkg = self.resolve(consumer).ok()?;
-        crate::check::mod_head(
-            &crate::graph::mod_inputs_of(pkg, Vec::new()),
-            &pkg.spec,
-            from,
-            head,
-        )
+        crate::graph::mod_inputs_of(pkg, Vec::new()).head(&pkg.spec, from, head)
     }
 
     /// The nameability allowlist: the heads `consumer` may `use` — its
@@ -202,10 +316,5 @@ impl Session {
         };
         c.manifest.deps.contains_key(head)
             || (c.spec == root && c.manifest.dev_deps.contains_key(head))
-    }
-
-    /// The mounted pkgs, spec order.
-    pub fn modules(&self) -> impl Iterator<Item = (&String, &Mounted)> {
-        self.modules.iter()
     }
 }

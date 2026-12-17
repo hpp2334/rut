@@ -1,7 +1,7 @@
 //! The package value: one shape. A `Mounted` is pure data — a named
 //! package. The driver's load lane (the pack flow's discovery engine
 //! and the source-zip staging) yields them; the run chain mounts them;
-//! the compile-time mount table ([`crate::session::Session`]) holds
+//! the compile-time mount table ([`crate::Compiler`]) holds
 //! them. Walker-found metadata (the pkg's own manifest — dep tables
 //! included) is pub data on it; the walk's own bookkeeping (where the
 //! pkg's files live) never rides — it died with the walk's move to
@@ -9,10 +9,9 @@
 //!
 //! The body is ONE shape: the root module's source text (`src/mod.rut`
 //! — every package's root). A `host fn` row is an ordinary decl of
-//! that source: the pkg's own compile collects the rows
-//! ([`crate::host::collect`]) and lays the bodyless thunks; the demand
-//! side re-derives them through [`crate::host::rows_of_pkg`]. No kind,
-//! no second body shape.
+//! that source: the pkg's own compile collects the rows and lays the
+//! bodyless thunks; the demand side re-derives them through
+//! [`crate::Compiler::host_rows`]. No kind, no second body shape.
 //!
 //! This module is the row vocabulary ONLY — the compiler's public
 //! input face. The Bundle-reading staging (the srczip halves that turn
@@ -35,23 +34,23 @@ pub struct HostRow {
     /// the module path relative to the pkg root — `""` for a row on
     /// the root surface (flat pkgs), `"net"` / `"net/tls"` under a
     /// `mod` tree
-    pub path: String,
+    pub(crate) path: String,
     /// the row's own name (`connect`) — never path-qualified
-    pub name: String,
-    pub params: Vec<rut_ir::types::TypeId>,
-    pub ret: rut_ir::types::TypeId,
-    pub is_async: bool,
+    pub(crate) name: String,
+    pub(crate) params: Vec<rut_ir::types::TypeId>,
+    pub(crate) ret: rut_ir::types::TypeId,
+    pub(crate) is_async: bool,
     /// the row's declared TYPE parameters (`pub host fn f<T>()`) —
     /// the compiler's own lane. The wire `params` lead with one `u32`
     /// per type parameter (the linked type id crosses prepended), so
     /// the engine binding's Rust shape is unchanged; this count tells
     /// the surface builder how many of `params` those are.
-    pub type_params: usize,
+    pub(crate) type_params: usize,
     /// the row's spelled visibility: `pub host fn` lays an export row
     /// (the qualified-use leaf gate reads the same spelling), a bare
     /// `host fn` stays intra-package — the thunk still exists and the
     /// embedder still binds it.
-    pub is_pub: bool,
+    pub(crate) is_pub: bool,
 }
 
 impl HostRow {
@@ -76,12 +75,28 @@ impl HostRow {
         out
     }
 
+    /// The row's value-signature parameter types (the type-parameter
+    /// prefixes included).
+    pub fn params(&self) -> &[rut_ir::types::TypeId] {
+        &self.params
+    }
+
+    /// The row's return type.
+    pub fn ret(&self) -> rut_ir::types::TypeId {
+        self.ret
+    }
+
+    /// Whether the row is a `host async fn`.
+    pub fn is_async(&self) -> bool {
+        self.is_async
+    }
+
     /// The FULL registration name — `pkg::path::name` (`myhost::net::connect`).
     /// The one source for the registration string: the export rows'
     /// host ids and the expected-fns table both spell it
     /// through here; flat rows are the `path = ""` case — they spell
     /// `pkg::name` (`myhost::name`).
-    pub fn full_name(&self, pkg: &str) -> String {
+    pub(crate) fn full_name(&self, pkg: &str) -> String {
         format!("{pkg}::{}", self.rel_name())
     }
 }

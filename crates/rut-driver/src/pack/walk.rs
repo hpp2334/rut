@@ -45,8 +45,8 @@ use crate::depot::Depot;
 use crate::fs::{join, normalize, Fs, FsError};
 use crate::program::{MissWhy, MissingDep};
 use crate::run::RunError;
-use rut_compiler::mods::{child_dir, mount_mod_children, ChildLookup, MidMiss, ModSource};
 use rut_compiler::Mounted;
+use rut_compiler::{ChildLookup, MidMiss, ModSource, ModuleMount};
 
 use super::LoadError;
 
@@ -395,7 +395,7 @@ fn read_root_module(fs: &dyn Fs, dir: &str) -> Result<Option<(String, String)>, 
 /// children probe beside the root file — inside the package's `src/`
 /// shell.
 ///
-/// The found child's RECORD — what [`crate::mods`] answers for its mod
+/// The found child's RECORD — what [`ModuleMount`] answers for its mod
 /// path — is the found key relative to the root file's directory:
 /// `imp.rut`, `m/a/b.rut`, `imp/mod.rut`, the exact file the user
 /// opens. `root_canon` answers the record when the probe key's shape
@@ -410,7 +410,7 @@ pub(crate) fn dir_child_lookup(
     name: &str,
 ) -> Result<ChildLookup, String> {
     // the probe base IS the parent FILE's directory — the one home of
-    // the rule (`crate::mods::child_dir`) read over the parent's
+    // the rule (`ModuleMount::child_dir`) read over the parent's
     // root-relative record; a parent outside that directory falls back
     // to its own physical parent
     let root_dir = files.get("").and_then(|f| dir_of(f));
@@ -426,7 +426,7 @@ pub(crate) fn dir_child_lookup(
             });
             match (&root_dir, rel) {
                 (Some(root), Some(rel)) => {
-                    let child = child_dir(&rel);
+                    let child = ModuleMount::child_dir(&rel);
                     if child.is_empty() {
                         root.clone()
                     } else {
@@ -553,7 +553,7 @@ fn lib_pkg(
     files.insert(String::new(), root_file.to_string());
     let mut lookup =
         |parent: &str, name: &str| dir_child_lookup(fs, dir, &mut files, &root_canon, parent, name);
-    let mods: BTreeMap<String, ModSource> = mount_mod_children(
+    let mods: BTreeMap<String, ModSource> = ModuleMount::children(
         &root_text,
         &root_canon,
         "mod.rut",

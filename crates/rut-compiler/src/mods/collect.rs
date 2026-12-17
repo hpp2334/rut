@@ -18,17 +18,17 @@ use crate::session::Mounted;
 /// carries none).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct DeclRow {
-    pub name: String,
-    pub vis: Vis,
-    pub kind: DeclKind,
+    pub(crate) name: String,
+    pub(crate) vis: Vis,
+    pub(crate) kind: DeclKind,
     /// the decl's async marker (plan10 phase 3): the unbound-use law
     /// speaks the async gap only for an async row — a plain `pub async
     /// fn` crosses through its start wrapper now, so what still binds
     /// nothing is the generic shape
-    pub is_async: bool,
+    pub(crate) is_async: bool,
     /// the re-exported path ([`DeclKind::Use`] only): the use's spelled
     /// head and interior segments, then the imported name
-    pub path: Option<Vec<String>>,
+    pub(crate) path: Option<Vec<String>>,
 }
 
 /// The declaration kinds the collection records.
@@ -57,8 +57,8 @@ pub(crate) enum DeclKind {
 /// the declarations collected off its own root (the module is never
 /// spliced into the parent's).
 pub(crate) struct ModuleUnit {
-    pub path: String,
-    pub decls: Vec<DeclRow>,
+    pub(crate) path: String,
+    pub(crate) decls: Vec<DeclRow>,
 }
 
 /// A package's mounted module set, parsed per file — the phase-2
@@ -67,7 +67,7 @@ pub(crate) struct ModuleUnit {
 #[derive(Default)]
 pub(crate) struct ModuleSet {
     /// the root unit first (`""`), then the children in mod-path order
-    pub units: Vec<ModuleUnit>,
+    pub(crate) units: Vec<ModuleUnit>,
 }
 
 /// Collect a pkg's module set: every mounted file parses to its own
@@ -172,7 +172,7 @@ pub(crate) fn collect_module_set(
                 format!("{parent}/{name}")
             };
             if !pkg.mods.contains_key(&child) {
-                let file = crate::check::display(parent, file_of(parent));
+                let file = crate::ModuleTree::display_path(parent, file_of(parent));
                 problems.push(format!(
                     "`mod {name};` in `{spec}`'s {file} — no `{child}` module is mounted \
                      (the loader mounts `{child}/{child_file}` beside it)"
@@ -206,8 +206,8 @@ pub(crate) fn collect_module_set(
             problems.push(format!(
                 "`{spec}`'s `{}` is mounted but no `mod {name};` declares it — \
                  declarations are the graph: spell `mod {name};` in {}",
-                crate::check::display(path, mounted),
-                crate::check::display(&parent, file_of(&parent)),
+                crate::ModuleTree::display_path(path, mounted),
+                crate::ModuleTree::display_path(&parent, file_of(&parent)),
             ));
         }
     }

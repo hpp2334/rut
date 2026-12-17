@@ -154,7 +154,14 @@ impl Manifest {
 /// A malformed manifest — a load error, never a runtime trap. The
 /// message IS the diagnostic (the grammar's own wording rides inside).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ManifestError(pub String);
+pub struct ManifestError(String);
+
+impl ManifestError {
+    /// Build a manifest error from its diagnostic text.
+    pub fn new(msg: impl Into<String>) -> ManifestError {
+        ManifestError(msg.into())
+    }
+}
 
 impl std::fmt::Display for ManifestError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

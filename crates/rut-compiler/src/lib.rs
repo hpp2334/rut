@@ -17,53 +17,67 @@
 //! paths, no net, no env, no VM, no driver (the grep gate). The
 //! staging half lives one crate up: `rut-driver` reads the world (the
 //! source zip, the packer, the builtin tree), mounts the rows through
-//! [`session::Session`]'s public mount door, and calls
-//! [`graph::compile_graph`]; the VM consumes the linked program — it
-//! never names this crate. The row vocabulary the driver stages
-//! ([`Mounted`], the manifest data in [`manifest`]) is this crate's
-//! public input face.
+//! [`Compiler`]'s public mount door, and calls [`Compiler::compile`];
+//! the VM consumes the linked program — it never names this crate. The
+//! row vocabulary the driver stages ([`Mounted`], the manifest data in
+//! [`Manifest`]) is this crate's public input face.
 
 // the fused middle-end — resolve + typecheck with body compilation
-pub mod check;
-pub mod lir;
+mod check;
+mod lir;
 
 // the graph compiler — the orchestration (per-pkg scopes, post-order
 // link order, owner-anchored generics)
-pub mod graph;
+mod graph;
 
 // the pipeline — the engine room: per-unit pre lane, the seed types,
 // the IR dump
-pub mod compile;
+mod compile;
 
 // the mount table + its resolve laws; the staged row vocabulary
-pub mod session;
+mod session;
 
 // the mod-tree law and the host-row lowering (the one row-lowering
 // every lane shares)
-pub mod host;
-pub mod mods;
+mod host;
+mod mods;
+
+// the module-tree class — the pure mod-path/visibility laws and tree
+// builder every lane shares
+mod module_tree;
 
 // the mechanical link pass (relocation and merge, arithmetic only)
-pub mod link;
+mod link;
 
 // the manifest data (the rows the driver stages carry it) and the
 // identity string laws — the pure halves of the bundle format; the
 // JSONC grammar and the hashing stay in rut-driver
-pub mod identity;
-pub mod manifest;
+mod identity;
+mod manifest;
 
 /// The wasm envelope's compile record — `ir_dump` rides
-/// [`compile::CompileOutput::ir_dump`]-shaped reads on the driver's
-/// `Compiled`.
+/// [`CompileOutput::ir_dump`]-shaped reads on the driver's `Compiled`.
 pub use compile::CompileOutput;
 /// A linked module graph.
 pub use graph::GraphOutput;
-/// The link pass's public face — [`link`](mod@link) (merge module
-/// binaries into one program) and [`LinkError`].
-pub use link::{link, LinkError};
+/// The identity string laws — the `name@fp16` shape, the mount key,
+/// and the `deps/` directory group name.
+pub use identity::{identity, is_identity, mount_name, parse_identity, valid_mount_key, DEPS_DIR};
+/// The link pass's public face — [`Linker`] (merge module binaries
+/// into one program) and [`LinkError`].
+pub use link::{LinkError, Linker};
+/// The manifest data and its pure validators — the rows the driver's
+/// bundle grammar reads and builds on.
+pub use manifest::{
+    url_origin, valid_registry_origin, valid_spec, valid_version, valid_version_request,
+    version_satisfies, Builtin, Manifest, ManifestError,
+};
 /// The mod-tree law's mounted child record (the driver, the lsp, and
-/// the wasm spell it here — one home).
-pub use mods::ModSource;
-/// The staged row vocabulary — the public input face the driver's
-/// load lane constructs and mounts.
-pub use session::{HostRow, Mounted};
+/// the wasm spell it here — one home) and the pure mount core.
+pub use mods::{Child, ChildLookup, Edge, MidMiss, ModSource, ModuleMount, Refusal};
+/// The module-tree class — the pure mod-path/visibility laws and the
+/// re-export edge walk's result.
+pub use module_tree::{ModuleTree, ReexportEdge};
+/// The staged row vocabulary and the compiler's capability class — the
+/// public input face the driver's load lane constructs and mounts.
+pub use session::{ClosureError, Compiler, HostRow, Mounted};

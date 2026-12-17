@@ -31,7 +31,7 @@ fn world(root: &str, src: &str, deps: &[(&str, &str)]) -> rut_compiler::GraphOut
 }
 
 fn run(p: rut_ir::program::Program, offer: &str) -> i32 {
-    let prog = rut_compiler::link::flatten(p);
+    let prog = p;
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(prog))
         .limits(rut_vm::interp::Limits::default())

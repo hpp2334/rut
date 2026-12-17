@@ -12,7 +12,7 @@ enum FoundDecl {
 impl<'a, 'b> FnCompiler<'a, 'b> {
     /// Compile one instantiation into `ctx.funcs[fid]`.
     #[allow(clippy::result_unit_err)] // TcResult's unit marks "diag recorded"
-    pub fn compile(ctx: &mut Ctx<'a>, inst: &Inst, fid: u32) -> TcResult<()> {
+    pub(crate) fn compile(ctx: &mut Ctx<'a>, inst: &Inst, fid: u32) -> TcResult<()> {
         // every body resolves in its DECL's module (phase 3): the key's
         // node names the file, the span names the module. Bare names
         // and qualified heads from here on walk that module's scope.

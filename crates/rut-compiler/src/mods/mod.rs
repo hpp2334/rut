@@ -2,21 +2,21 @@
 //! package's module set is the file tree its `mod` declarations name
 //! (`NAME/mod.rut` — or the single-file `NAME.rut` — beside the
 //! declaring file), never a directory listing. This module is the
-//! PURE half of that law:
+//! PURE half of that law; its public face is [`ModuleMount`]:
 //!
-//! - [`mount_edges`] — the mounting core: depth-first in declaration
-//!   order from a file's own `mod` declarations, every edge resolved
-//!   through a caller-supplied child lookup, cycle-guarded by the
-//!   canonical identity of each mounted file (the dep walk's law
-//!   mirrored: the visiting chain is the cycle guard, first mount
-//!   wins on a repeated path). `visit` sees each outcome and answers
-//!   whether to keep walking — the editor's dep walk rides the same
-//!   core with its budget lanes.
-//! - `mount_mod_children` — the compile's recording door over the
+//! - [`ModuleMount::edges`] — the mounting core: depth-first in
+//!   declaration order from a file's own `mod` declarations, every edge
+//!   resolved through a caller-supplied child lookup, cycle-guarded by
+//!   the canonical identity of each mounted file (the dep walk's law
+//!   mirrored: the visiting chain is the cycle guard, first mount wins
+//!   on a repeated path). `visit` sees each outcome and answers whether
+//!   to keep walking — the editor's dep walk rides the same core with
+//!   its budget lanes.
+//! - [`ModuleMount::children`] — the compile's recording door over the
 //!   core: parses the root and collects the [`ModSource`] rows, and
 //!   turns a lookup miss into a recorded [`MidMiss`] row (the walk's
-//!   ledger carries it; the doors — the CLI's run/pack, the
-//!   editor — apply the policy; only a cycle stays the loud error).
+//!   ledger carries it; the doors — the CLI's run/pack, the editor —
+//!   apply the policy; only a cycle stays the loud error).
 //!   The walk's FS lane and the source-zip mount staging (one crate
 //!   up, the driver's) mount through it. One flavor: every package is
 //!   source. Each child has TWO spellings: the directory form
@@ -36,7 +36,10 @@
 mod collect;
 mod edges;
 
+use std::collections::BTreeMap;
+
 use rut_ast::Vis;
+use rut_ir::Interner;
 
 /// One mounted file module (a `mod` child). The root file never rides
 /// here — it is the pkg's body text; this map holds the tree's
@@ -57,13 +60,57 @@ pub struct ModSource {
     /// `m/a/b.rut`, `imp/mod.rut`), the zip
     /// lane by stripping the source prefix; the source-zip/in-memory
     /// lanes keep the directory form (`<path>/mod.rut`). The display
-    /// law ([`crate::check::display`]) answers it verbatim.
+    /// law ([`crate::ModuleTree::display_path`]) answers it verbatim.
     pub file: String,
 }
 
-pub use edges::{
-    child_dir, mount_edges, mount_mod_children, Child, ChildLookup, Edge, MidMiss, Refusal,
-};
+/// The pure mount core: child-path probes, the depth-first mounting
+/// walk, and the compile's recording door over it.
+pub struct ModuleMount;
+
+impl ModuleMount {
+    /// The directory a `mod NAME;` declaration mounts its child in — the
+    /// parent FILE's directory, never a directory named after the parent's
+    /// mod path.
+    pub fn child_dir(parent_file: &str) -> &str {
+        edges::child_dir(parent_file)
+    }
+
+    /// The two root-relative spellings a `mod NAME;` in `parent_file`
+    /// probes: the directory form (`<dir>/NAME/<child_file>`) and the
+    /// single-file form (`<dir>/NAME.rut`).
+    pub fn child_probes(parent_file: &str, name: &str, child_file: &str) -> (String, String) {
+        edges::child_probes(parent_file, name, child_file)
+    }
+
+    /// The mount core: depth-first in declaration order from the root
+    /// file's own `mod` declarations, every edge resolved through `read`,
+    /// cycle-guarded by canonical identity, first mount wins on a
+    /// repeated path.
+    pub fn edges(
+        root_edges: Vec<(String, Vis)>,
+        read: &mut dyn FnMut(&str, &str) -> Result<ChildLookup, String>,
+        visit: &mut dyn FnMut(Edge<'_>) -> (Child, bool),
+    ) -> Result<(), String> {
+        edges::mount_edges(root_edges, read, visit)
+    }
+
+    /// The compile's recording door: parse `root_text`, mount every
+    /// `mod` declaration through `read` — a lookup miss is recorded
+    /// through `miss` and mounts childless; only a cycle stays the loud
+    /// error. Answers the mounted children keyed by mod path.
+    pub fn children(
+        root_text: &str,
+        root_canon: &str,
+        child_file: &str,
+        names: &mut Interner,
+        read: &mut dyn FnMut(&str, &str) -> Result<ChildLookup, String>,
+        miss: &mut dyn FnMut(MidMiss),
+    ) -> Result<BTreeMap<String, ModSource>, String> {
+        edges::mount_mod_children(root_text, root_canon, child_file, names, read, miss)
+    }
+}
+
+pub use edges::{Child, ChildLookup, Edge, MidMiss, Refusal};
 
 pub(crate) use collect::{collect_module_set, DeclKind, DeclRow};
-pub use edges::child_probes;

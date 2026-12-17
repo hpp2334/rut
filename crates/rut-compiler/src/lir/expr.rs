@@ -12,18 +12,18 @@ use rut_ir::sym;
 /// signature (receiver first) plus everything the mint needs. The value
 /// lane and the call lane are the only consumers.
 pub(crate) struct MemberProj {
-    pub dname: IdentId,
-    pub mname: IdentId,
+    pub(crate) dname: IdentId,
+    pub(crate) mname: IdentId,
     /// struct substitution ++ the member's own (already spelled) args
-    pub subst: Vec<(rut_ir::Name, TypeId)>,
+    pub(crate) subst: Vec<(rut_ir::Name, TypeId)>,
     /// [self_ty?, ...declared] — the callee body's own `params` rows
-    pub ptys: Vec<TypeId>,
-    pub ret: TypeId,
+    pub(crate) ptys: Vec<TypeId>,
+    pub(crate) ret: TypeId,
     /// the exporter's fn for a plain used struct; `None` = mint locally
-    pub fixed: Option<u32>,
+    pub(crate) fixed: Option<u32>,
     /// a used struct's generic row: the body lives in the owner's unit,
     /// so the mint requests a mirror instead of compiling here
-    pub mirror: bool,
+    pub(crate) mirror: bool,
 }
 
 impl MemberProj {
@@ -1075,14 +1075,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         };
         for (i, seg) in segs.iter().enumerate().skip(1) {
             // a child mod extends the walk
-            if let Some((path, _vis)) = self
-                .ctx
-                .mods
-                .scopes
-                .get(&m)
-                .and_then(|s| s.children.get(self.ctx.spelling(seg.name)))
-            {
-                m = path.clone();
+            if let Some(path) = self.ctx.mods.child(&m, self.ctx.spelling(seg.name)) {
+                m = path.to_string();
                 continue;
             }
             // a non-mod segment: the trailing `Enum.Member` pair, or

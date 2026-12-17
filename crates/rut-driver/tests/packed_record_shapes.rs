@@ -104,7 +104,7 @@ fn compile(program: rut_driver::Bundle) -> rut_compiler::GraphOutput {
 
 fn run(graph: &rut_compiler::GraphOutput, tag: &str) -> i32 {
     let prog = graph.program.clone().expect("linked");
-    let flat = rut_compiler::link::flatten(prog);
+    let flat = prog;
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))
         .limits(rut_vm::interp::Limits {

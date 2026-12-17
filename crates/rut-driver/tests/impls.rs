@@ -270,7 +270,7 @@ fn reassignment_invalidates_a_stale_origin() {
 fn run_main(src: &str) -> i32 {
     let out = compile(src);
     assert!(out.diags.is_empty(), "{:?}", out.diags);
-    let prog = rut_compiler::link::flatten(out.program.expect("program"));
+    let prog = out.program.expect("program");
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(4 * 1024 * 1024),
@@ -485,7 +485,7 @@ fn pub_struct_methods_cross_private_ones_stay_home() {
 }
 
 fn run_main_src(p: rut_ir::program::Program) -> i32 {
-    let prog = rut_compiler::link::flatten(p);
+    let prog = p;
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(prog))
         .limits(rut_vm::interp::Limits::default())

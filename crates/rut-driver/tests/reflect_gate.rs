@@ -559,7 +559,7 @@ fn the_chained_reexport_refuses_once_at_the_use_line() {
         .compile()
         .expect("compile");
     assert!(c.graph.diags.is_empty(), "{:?}", c.graph.diags);
-    let flat = rut_compiler::link::flatten(c.graph.program.expect("linked"));
+    let flat = c.graph.program.expect("linked");
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
@@ -753,7 +753,7 @@ fn the_compiled_dep_lane_gates_the_reexport_origin() {
         .compile()
         .expect("compile");
     assert!(g.graph.diags.is_empty(), "{:?}", g.graph.diags);
-    let flat = rut_compiler::link::flatten(g.graph.program.expect("linked"));
+    let flat = g.graph.program.expect("linked");
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),

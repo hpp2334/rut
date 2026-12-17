@@ -75,7 +75,7 @@ fn world(root: &str, src: &str, deps: &[(&str, &str)]) -> rut_driver::Compiled {
 fn run_main(src: &str) -> i32 {
     let out = compile(src);
     assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
-    let prog = rut_compiler::link::flatten(out.graph.program.expect("program"));
+    let prog = out.graph.program.expect("program");
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(8 * 1024 * 1024),

@@ -1,5 +1,5 @@
 //! The seed types — the owner side of consumer instantiation
-//! requests, handed to the pre lane (`compile_program_pre`).
+//! requests, handed to the pre lane (`UnitCompiler`).
 
 /// The owner side of consumer requests, seeded into a recompiled unit.
 /// One group per requester: the requester's reachable type descriptors

@@ -66,7 +66,7 @@ fn run_main(modules: &[(&str, &str)]) -> i32 {
             .collect::<Vec<_>>()
             .join("\n")
     );
-    let prog = rut_compiler::link::flatten(g.program.expect("program"));
+    let prog = g.program.expect("program");
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(prog))
         .hosts(rut_vm::interp::HostRegistry::new())

@@ -18,17 +18,17 @@
 //!
 //! The WALKS are rut-compiler's, one home each — this module builds the
 //! tree ([`mod_tree`]) and calls the law:
-//! - the own-package head → `rut_compiler::check::mod_head`
+//! - the own-package head → `ModuleTree::head`
 //!   ([`position_head`]);
 //! - the intra-package interior walk (any declared edge; the LEAF
-//!   members tier-gate by visibility — `rut_compiler::check::vis_crosses`)
-//!   → `rut_compiler::check::mod_walk` ([`position_walk`]);
+//!   members tier-gate by visibility — `ModuleTree::vis_crosses`)
+//!   → `ModuleTree::walk` ([`position_walk`]);
 //! - the cross-package walk (every edge `pub` — a bare `mod`/`pub(pkg)`
-//!   child never crosses) → `rut_compiler::check::mod_walk_pub`
+//!   child never crosses) → `ModuleTree::walk_pub`
 //!   ([`use_walk`]).
 
 use rut_ast::Vis;
-use rut_compiler::check::{child_path, parent_of, ModInputs, ModScope};
+use rut_compiler::ModuleTree;
 
 use crate::world::{File, FileId, World};
 
@@ -94,7 +94,7 @@ pub(crate) fn use_module_leaf(
         .mods()
         .into_iter()
         .find(|m| m.ident() == id && m.vis() == Vis::Pub)?;
-    let path = child_path(walked, edge.name());
+    let path = ModuleTree::child_path(walked, edge.name());
     find_mod(w, Some(pkg), &path).map(|f| (f, path))
 }
 
@@ -106,14 +106,14 @@ fn mod_edges(f: &File, path: &str) -> std::collections::BTreeMap<String, (String
         .into_iter()
         .map(|m| {
             let name = m.name().to_string();
-            let child = child_path(path, &name);
+            let child = ModuleTree::child_path(path, &name);
             (name, (child, m.vis()))
         })
         .collect()
 }
 
 /// The mod tree the world's stamped files spell for `pkg` — the
-/// [`ModInputs`] rut-compiler's pure laws walk. One scope row per file
+/// [`ModuleTree`] rut-compiler's pure laws walk. One scope row per file
 /// module: a stamped file keys its `stamp.mod_path`, a flat named
 /// file (`mod_path` `None`) speaks for the package's root
 /// ([`matches_mod`]'s law). The store order answers everywhere —
@@ -122,14 +122,14 @@ fn mod_edges(f: &File, path: &str) -> std::collections::BTreeMap<String, (String
 /// for its own path (the document's own scope). Every stamped child
 /// path implies its ancestor rows (bare where no file stands): the
 /// tree is structurally complete exactly as the compiler's
-/// [`ModInputs`] is. The ROOT's `""` row exists only where edges
+/// [`ModuleTree`] is. The ROOT's `""` row exists only where edges
 /// imply it — the file that speaks for the root fills it, and a
 /// childless root stays absent — so `is_flat` answers the compiler's
 /// question: a package with no `mod` child anywhere has NO tree, and
-/// `mod_head`'s own-spec arm refuses its own name (the compiler's
-/// flat law).
-pub(crate) fn mod_tree(w: &World, pkg: Option<&str>, prefer: FileId) -> ModInputs {
-    let mut tree = ModInputs::default();
+/// `ModuleTree::head`'s own-spec arm refuses its own name (the
+/// compiler's flat law).
+pub(crate) fn mod_tree(w: &World, pkg: Option<&str>, prefer: FileId) -> ModuleTree {
+    let mut tree = ModuleTree::new();
     let mine = |f: &File| f.stamp.module.as_deref() == pkg;
     // the package root — the display carrier's base: every record is a
     // mounted file's origin minus this file's directory, and the root
@@ -152,33 +152,20 @@ pub(crate) fn mod_tree(w: &World, pkg: Option<&str>, prefer: FileId) -> ModInput
             continue; // the root pass below owns the `""` row
         }
         stamped.push(p);
-        tree.mod_files
-            .entry(p.to_string())
-            .or_insert_with(|| record_of(root, f));
-        tree.scopes
-            .entry(p.to_string())
-            .or_insert_with(|| ModScope {
-                parent: parent_of(p).to_string(),
-                children: mod_edges(f, p),
-            });
+        tree.ensure_mod_file(p, record_of(root, f));
+        tree.ensure_scope(p, ModuleTree::parent_of(p), mod_edges(f, p));
     }
     // the ancestor rows every stamped child implies — bare where no
     // file stands (the walk passes through), never clobbering a
     // standing row
     for p in &stamped {
-        let mut anc = parent_of(p).to_string();
+        let mut anc = ModuleTree::parent_of(p).to_string();
         loop {
-            if tree.scopes.contains_key(&anc) {
+            if tree.has_scope(&anc) {
                 break; // the row stands; its own chain came with it
             }
-            let parent = parent_of(&anc).to_string();
-            tree.scopes.insert(
-                anc.clone(),
-                ModScope {
-                    parent: parent.clone(),
-                    children: std::collections::BTreeMap::new(),
-                },
-            );
+            let parent = ModuleTree::parent_of(&anc).to_string();
+            tree.set_scope(&anc, &parent, std::collections::BTreeMap::new());
             if anc.is_empty() {
                 break;
             }
@@ -190,14 +177,10 @@ pub(crate) fn mod_tree(w: &World, pkg: Option<&str>, prefer: FileId) -> ModInput
     // no stamped root stands ([`matches_mod`]'s law) — fills it with
     // its edges; a childless root contributes no row (the flat law)
     if let Some(f) = root {
-        tree.mod_files
-            .entry(String::new())
-            .or_insert_with(|| record_of(root, f));
+        tree.ensure_mod_file("", record_of(root, f));
         let children = mod_edges(f, "");
         if !children.is_empty() {
-            let row = tree.scopes.entry(String::new()).or_default();
-            row.parent = String::new();
-            row.children = children;
+            tree.set_scope("", "", children);
         }
     }
     // the document's own rows read first: the `prefer` file overwrites
@@ -209,11 +192,9 @@ pub(crate) fn mod_tree(w: &World, pkg: Option<&str>, prefer: FileId) -> ModInput
         if let Some(p) = doc.stamp.mod_path.as_deref() {
             let children = mod_edges(doc, p);
             if !children.is_empty() || !p.is_empty() {
-                let row = tree.scopes.entry(p.to_string()).or_default();
-                row.parent = parent_of(p).to_string();
-                row.children = children;
+                tree.set_scope(p, ModuleTree::parent_of(p), children);
             }
-            tree.mod_files.insert(p.to_string(), record_of(root, doc));
+            tree.set_mod_file(p, record_of(root, doc));
         }
     }
     tree
@@ -223,16 +204,16 @@ pub(crate) fn mod_tree(w: &World, pkg: Option<&str>, prefer: FileId) -> ModInput
 /// the reading file's module or of one of its ancestors (nearest
 /// wins; any declared edge walks — visibility gates the LEAF members,
 /// not the head), else the package's own name names the root module.
-/// rut-compiler's [`ModInputs`]-walking `mod_head` is the one home; this
-/// reads the doc's stamp into it ([`mod_tree`] keys the tree off the
-/// same stamp, so this is exactly the pair the face knows). A doc
-/// with no mod path is in no package — the own lane answers nothing
+/// rut-compiler's [`ModuleTree`]-walking `ModuleTree::head` is the one
+/// home; this reads the doc's stamp into it ([`mod_tree`] keys the tree
+/// off the same stamp, so this is exactly the pair the face knows). A
+/// doc with no mod path is in no package — the own lane answers nothing
 /// for it.
 pub(crate) fn position_head(w: &World, file: FileId, head: &str) -> Option<String> {
     let doc = w.file(file);
     let from = doc.stamp.mod_path.clone()?;
     let pkg = doc.stamp.module.as_deref();
-    rut_compiler::check::mod_head(&mod_tree(w, pkg, file), pkg.unwrap_or(""), &from, head)
+    mod_tree(w, pkg, file).head(pkg.unwrap_or(""), &from, head)
 }
 
 /// The own-package head resolution for a head held as the tree's id —
@@ -250,7 +231,7 @@ pub(crate) fn position_head_id(w: &World, file: FileId, head: rut_ast::IdentId) 
         if let Some(m) = mods.iter().find(|m| m.ident() == head) {
             return position_head(w, file, m.name());
         }
-        let parent = rut_compiler::check::parent_of(&cur_mod).to_string();
+        let parent = ModuleTree::parent_of(&cur_mod).to_string();
         if parent == cur_mod {
             break;
         }
@@ -266,8 +247,8 @@ pub(crate) fn position_head_id(w: &World, file: FileId, head: rut_ast::IdentId) 
 
 /// The intra-package interior walk — each further segment must be a
 /// declared child of the module the walk stands at (any edge vis; the
-/// LEAF members tier-gate). rut-compiler's `mod_walk` over the world's
-/// tree; `None` = a segment does not resolve — the caller offers
+/// LEAF members tier-gate). rut-compiler's `ModuleTree::walk` over the
+/// world's tree; `None` = a segment does not resolve — the caller offers
 /// nothing rather than wrong names.
 pub(crate) fn position_walk(
     w: &World,
@@ -277,16 +258,17 @@ pub(crate) fn position_walk(
     segs: &[String],
 ) -> Option<String> {
     let segs: Vec<&str> = segs.iter().map(String::as_str).collect();
-    rut_compiler::check::mod_walk(&mod_tree(w, pkg, file), start, &segs).ok()
+    mod_tree(w, pkg, file).walk(start, &segs).ok()
 }
 
 /// The CROSS-PACKAGE walk — as [`position_walk`], and every edge must
-/// be `pub` (rut-compiler's `mod_walk_pub`; a bare `mod`/`pub(pkg)` child
-/// never crosses). `None` = a segment does not resolve or is not
-/// `pub` — the caller offers nothing rather than wrong names.
+/// be `pub` (rut-compiler's `ModuleTree::walk_pub`; a bare
+/// `mod`/`pub(pkg)` child never crosses). `None` = a segment does not
+/// resolve or is not `pub` — the caller offers nothing rather than
+/// wrong names.
 pub(crate) fn use_walk(w: &World, pkg: &str, file: FileId, segs: &[String]) -> Option<String> {
     let segs: Vec<&str> = segs.iter().map(String::as_str).collect();
-    rut_compiler::check::mod_walk_pub(&mod_tree(w, Some(pkg), file), "", &segs).ok()
+    mod_tree(w, Some(pkg), file).walk_pub("", &segs)
 }
 
 /// The file that speaks for `pkg`'s ROOT module: the first stamped
@@ -365,7 +347,7 @@ pub fn display_of(w: &World, pkg: Option<&str>, child: &str) -> String {
             f,
         )
     });
-    rut_compiler::check::display(child, file.as_deref())
+    ModuleTree::display_path(child, file.as_deref())
 }
 
 /// [`display_of`] over ONE resolved file — the render's shape (the
@@ -373,7 +355,7 @@ pub fn display_of(w: &World, pkg: Option<&str>, child: &str) -> String {
 /// file; the law's bare form when the file carries no path fact).
 pub(crate) fn display_of_single(w: &World, f: &File, child: &str) -> String {
     let file = record_of(root_file(w, f.stamp.module.as_deref(), &f.stamp.origin), f);
-    rut_compiler::check::display(child, file.as_deref())
+    ModuleTree::display_path(child, file.as_deref())
 }
 
 /// The display record a mounted file carries: its origin's path

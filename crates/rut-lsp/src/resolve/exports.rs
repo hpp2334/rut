@@ -14,6 +14,7 @@
 use std::collections::HashSet;
 
 use rut_ast::{AnyHandle, UseNode, Vis};
+use rut_compiler::ModuleTree;
 
 use super::member::used_ifaces;
 use super::scope::{bound_has, type_decl, type_via_imports, use_bound_scope};
@@ -316,7 +317,7 @@ pub(crate) fn walked_exports<'a>(
             if m.vis() != Vis::Pub {
                 continue;
             }
-            let child = rut_compiler::check::child_path(&path, m.name());
+            let child = ModuleTree::child_path(&path, m.name());
             rows.push(ExportRow::Mod(m, child));
         }
         for t in f.types() {

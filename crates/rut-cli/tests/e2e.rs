@@ -111,19 +111,17 @@ fn run_case_keep_vm(
 }
 
 /// The demo-envelope lane over the case world: the same compile, plus
-/// the AST dumps + IR render a `CompileOutput` carries (the dump tests).
+/// the AST dump JSON + IR render a `CompileOutput` carries (the dump tests).
 fn compile_out(src: &str, module: &str) -> rut_compiler::CompileOutput {
     let combined = with_logger_use(src);
     // the recovering ENTRY is the recover choice — always a tree; the
     // dumps slice the Doc's own normalized text
     let p = rut_ast::parser::parse_with_recover(combined, &mut rut_ast::Interner::new());
     let diags = p.ast().errors().to_vec();
-    let ast_dump = rut_ast::AstPrinter::text_of(&p);
     let ast_json = rut_ast::AstPrinter::json_of(&p);
     if !diags.is_empty() {
         return rut_compiler::CompileOutput {
             diags,
-            ast_dump,
             ast_json,
             ir_dump: String::new(),
         };
@@ -132,10 +130,16 @@ fn compile_out(src: &str, module: &str) -> rut_compiler::CompileOutput {
     let ir_dump = compiled.ir_dump();
     rut_compiler::CompileOutput {
         diags: compiled.graph.diags,
-        ast_dump,
         ast_json,
         ir_dump,
     }
+}
+
+/// The labeled text dump over the same normalized parse `compile_out` builds.
+fn ast_text(src: &str) -> String {
+    let combined = with_logger_use(src);
+    let p = rut_ast::parser::parse_with_recover(combined, &mut rut_ast::Interner::new());
+    rut_ast::AstPrinter::text_of(&p)
 }
 
 /// Compile a snippet with the logger use appended (the original spans of
@@ -700,7 +704,7 @@ offer fn main() -> nil { Logger::new("app").info(f"{1 + 1}"); }
     // the AST dumps ride CompileOutput (the demo envelope lane)
     let out = compile_out(src, "main");
     assert!(out.diags.is_empty(), "{:?}", out.diags);
-    let text = &out.ast_dump;
+    let text = ast_text(src);
     // v2 dump shapes: DFS-numbered ids (root Module @0, first item @1)
     // and EXACT item spans (the enum ends at its own `}`)
     assert!(text.contains("@0 Module [0,112)"), "root: {text}");
@@ -1236,15 +1240,16 @@ offer fn main() -> nil {
     // the AST dumps ride CompileOutput (the demo envelope lane)
     let out = compile_out(src, "main");
     assert!(out.diags.is_empty(), "{:?}", out.diags);
+    let text = ast_text(src);
     assert!(
-        out.ast_dump.contains("vis: pub(super)"),
+        text.contains("vis: pub(super)"),
         "member vis label: {}",
-        out.ast_dump
+        text
     );
     assert!(
-        !out.ast_dump.contains("vis: pub\n      name: n"),
+        !text.contains("vis: pub\n      name: n"),
         "unannotated stays quiet: {}",
-        out.ast_dump
+        text
     );
     let (lines, trap, _) = run_case(src, 1_000_000);
     assert_eq!(trap, None);

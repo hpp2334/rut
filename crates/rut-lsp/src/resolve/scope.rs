@@ -13,6 +13,7 @@
 //! [`crate::resolve::exports`].
 
 use rut_ast::Vis;
+use rut_compiler::{ModuleTree, ReexportEdge};
 
 use crate::world::ty::Ty;
 use crate::world::views::{ConstView, FnView, ModView, TyView, UseView};
@@ -221,7 +222,7 @@ fn own_use_head(w: &World, file: FileId, head: &str) -> Option<String> {
     doc.mods()
         .iter()
         .any(|m| m.name() == head)
-        .then(|| rut_compiler::check::child_path(crate::resolve::mods::mod_path_of(doc), head))
+        .then(|| ModuleTree::child_path(crate::resolve::mods::mod_path_of(doc), head))
 }
 
 /// the module an intra-package use path lands on: the start module
@@ -259,7 +260,7 @@ fn reexport_row(
 }
 
 /// The DECLARING module when `module` re-exports `id` — law 5's one
-/// walk (`rut_compiler::check::reexport_edge`), the world's rows carried
+/// walk (`ModuleTree::reexport_edge`), the world's rows carried
 /// in. `None` = no row (the name is the module's own business) or the
 /// edge cycles / leaves the package (cross-package edges are the
 /// surface's business, never a path chase). The walk's law is
@@ -277,14 +278,13 @@ pub(crate) fn reexport_declaring(
     let row = reexport_row(w, pkg, prefer, module, id)?;
     let seed = row.last().map(String::as_str).unwrap_or_default();
     let tree = crate::resolve::mods::mod_tree(w, pkg, prefer);
-    match rut_compiler::check::reexport_edge(
-        &tree,
+    match tree.reexport_edge(
         pkg.unwrap_or(""),
         |m, n| reexport_row(w, pkg, prefer, m, w.names.lookup(n)?),
         module,
         seed,
     ) {
-        rut_compiler::check::ReexportEdge::Declaring(d) if d != module => Some(d),
+        ReexportEdge::Declaring(d) if d != module => Some(d),
         _ => None,
     }
 }
@@ -399,7 +399,7 @@ fn declaring_file(
 /// module; a cycle binds nothing, and a row that names a DEPENDENCY is
 /// law 3's surface edge — [`reexport_target_files`] follows it to the
 /// declaring package's decl) — visible
-/// from the importing file ([`rut_compiler::check::vis_crosses`] —
+/// from the importing file ([`ModuleTree::vis_crosses`] —
 /// `import is no visibility bypass`; the compiler's own-use binding
 /// reads the same walk and then the TARGET module's decl tables:
 /// `fn_in`/`const_in`/`resolve_qualified_leaf_ty`). A module name is no
@@ -426,7 +426,7 @@ fn leaf_scope<'a>(
     let from = w.file(file).stamp.mod_path.as_deref().unwrap_or("");
     let def_mod = crate::resolve::mods::mod_path_of(w.file(cur));
     let mut rows = decl_rows_visible(w.file(cur), id, |vis| {
-        rut_compiler::check::vis_crosses(from, def_mod, vis)
+        ModuleTree::vis_crosses(from, def_mod, vis)
     });
     // law 3's cross-package hand-off: the walked module's row names a
     // DEPENDENCY (the compiler hands the binding to that surface) — the
@@ -712,7 +712,7 @@ pub(crate) fn type_via_imports<'a>(
 /// do; a cross-package path stays decls-only — the re-export edge is
 /// a USE row's (the surface owns it), never a path chased across the
 /// boundary — with the leaves tier-gated by visibility:
-/// [`rut_compiler::check::vis_crosses`] against the reading file
+/// [`ModuleTree::vis_crosses`] against the reading file
 /// intra-package, `pub`-only cross-package, ambient rows passing. A
 /// head the file does not bind answers NONE — never the flat sweep.
 pub(crate) fn qualified_scope<'a>(
@@ -755,7 +755,7 @@ pub(crate) fn qualified_scope<'a>(
             || if cross {
                 vis == Vis::Pub
             } else {
-                rut_compiler::check::vis_crosses(from, def_mod, vis)
+                ModuleTree::vis_crosses(from, def_mod, vis)
             }
     };
     scope.types.retain(|t| gate(t.vis(), t.ambient()));
@@ -815,8 +815,7 @@ fn module_head(
     //    unstamped-doc shape (no doc context: the edge's own
     //    record walks, the unnamed-owner law finds the child)
     if let Some(m) = doc.mods().into_iter().find(|m| m.ident() == head) {
-        let child =
-            rut_compiler::check::child_path(crate::resolve::mods::mod_path_of(doc), m.name());
+        let child = ModuleTree::child_path(crate::resolve::mods::mod_path_of(doc), m.name());
         if let Some(f) = module_at(w, file, doc.stamp.module.as_deref(), &child) {
             return Some((f, HeadSrc::Own));
         }
@@ -915,10 +914,7 @@ fn module_walk(
 /// the edge view's own rendering (its own span, its own document).
 fn module_hop(w: &World, file: FileId, cur: FileId, seg: rut_ast::IdentId) -> Option<FileId> {
     let edge = w.file(cur).mods().into_iter().find(|m| m.ident() == seg)?;
-    let child = rut_compiler::check::child_path(
-        crate::resolve::mods::mod_path_of(w.file(cur)),
-        edge.name(),
-    );
+    let child = ModuleTree::child_path(crate::resolve::mods::mod_path_of(w.file(cur)), edge.name());
     module_at(w, file, w.file(cur).stamp.module.as_deref(), &child)
 }
 

@@ -14,7 +14,7 @@
 //! linked program's ids, with no rebase anywhere, save ONE: an
 //! instantiation compiled in several units is several rows, link's
 //! claim keeps the first unit's, and every reference to another
-//! unit's copy of it lands on the claim (`rut_compiler::link` — the
+//! unit's copy of it lands on the claim (`rut_compiler::Linker` — the
 //! claim-is-total law).
 //!
 //! [`MAX_SCOPE`] is the RESERVED sentinel scope (never mounted; the

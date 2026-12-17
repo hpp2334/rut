@@ -31,8 +31,8 @@ pub(crate) enum SliceSource {
 
 #[derive(Clone)]
 pub(crate) struct SliceInfo {
-    pub source: SliceSource,
-    pub elem: TypeId,
+    pub(crate) source: SliceSource,
+    pub(crate) elem: TypeId,
 }
 
 impl SliceInfo {

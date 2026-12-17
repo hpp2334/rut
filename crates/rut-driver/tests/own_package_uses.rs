@@ -170,7 +170,7 @@ fn rendered(src: &str, g: &rut_compiler::GraphOutput) -> String {
 /// Compile, link, verify, and run `main` — the answer back.
 fn run_main(g: rut_compiler::GraphOutput, expected: i64) {
     assert!(g.diags.is_empty(), "zero diagnostics: {:?}", msgs(&g));
-    let flat = rut_compiler::link::flatten(g.program.expect("linked program"));
+    let flat = g.program.expect("linked program");
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),

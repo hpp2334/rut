@@ -212,7 +212,7 @@ fn same_name_two_identities_one_program() {
             .collect::<Vec<_>>()
             .join("; ")
     );
-    let flat = rut_compiler::link::flatten(g.graph.program.expect("linked"));
+    let flat = g.graph.program.expect("linked");
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))
         .limits(rut_vm::interp::Limits {
@@ -320,7 +320,7 @@ fn same_identity_via_two_routes_mounts_once() {
             .collect::<Vec<_>>()
             .join("; ")
     );
-    let flat = rut_compiler::link::flatten(g.graph.program.expect("linked"));
+    let flat = g.graph.program.expect("linked");
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))
         .limits(rut_vm::interp::Limits {
@@ -358,7 +358,7 @@ fn run_main(loaded: rut_driver::Bundle) -> i64 {
             .collect::<Vec<_>>()
             .join("\n")
     );
-    let flat = rut_compiler::link::flatten(g.graph.program.expect("linked program"));
+    let flat = g.graph.program.expect("linked program");
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
@@ -680,7 +680,7 @@ offer fn main() -> i64 {
     // the two generic exports' bodies materialized once each (the
     // ledger's cell rows are unique)
     let chain = g.program.expect("linked program");
-    let flat = rut_compiler::link::flatten(chain);
+    let flat = chain;
     let insts: Vec<String> = flat
         .inst_fns
         .iter()

@@ -8,7 +8,7 @@
 //! This module is the pure string half of that law: the identity
 //! shape, the mount-key law, the bare-name projection. It lives in the
 //! compiler because the mount table's resolve laws
-//! ([`crate::session::Session`]) enforce it on every mount. The
+//! ([`crate::Compiler`]) enforce it on every mount. The
 //! HASHING half — `fp16_of_tree` over a tree's bytes — needs sha256
 //! and stays in rut-driver's `bundle::identity` (same law, one
 //! grammar, two crates: strings here, bytes there).

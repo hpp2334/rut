@@ -15,7 +15,7 @@ use super::{valid_spec, ManifestError};
 /// manifest `name`.
 pub(super) fn check_dep_key(table: &str, key: &str) -> Result<(), ManifestError> {
     if !valid_spec(key) {
-        return Err(ManifestError(format!(
+        return Err(ManifestError::new(format!(
             "{table}: '{key}' is not a bare package name — expected [a-zA-Z0-9_]+"
         )));
     }
@@ -51,24 +51,24 @@ pub(super) fn parse_deps_descriptor(
             "version" => {
                 let request = expect_field_string(&path, k, v)?;
                 if !super::valid_version_request(&request) {
-                    return Err(ManifestError(format!(
+                    return Err(ManifestError::new(format!(
                         "{path}: 'version' must be x.y.z, x.y, x, or latest, found '{request}'"
                     )));
                 }
                 out.insert(k.clone(), request);
             }
             "sha256" => {
-                return Err(ManifestError(format!(
+                return Err(ManifestError::new(format!(
                     "{path}: 'sha256' retired — pins live in rut.lock (run `rut install`)"
                 )));
             }
             "optional" => {
-                return Err(ManifestError(format!(
+                return Err(ManifestError::new(format!(
                     "{path}: 'optional' is not a deps-descriptor key"
                 )));
             }
             other => {
-                return Err(ManifestError(format!("{path}: unknown key '{other}'")));
+                return Err(ManifestError::new(format!("{path}: unknown key '{other}'")));
             }
         }
     }
@@ -78,22 +78,22 @@ pub(super) fn parse_deps_descriptor(
         .collect();
     match sources.as_slice() {
         ["path", "url"] => {
-            return Err(ManifestError(format!(
+            return Err(ManifestError::new(format!(
                 "{path}: 'path' and 'url' are both set — one descriptor, one source: a directory or a remote url, never both"
             )));
         }
         [first, second] => {
-            return Err(ManifestError(format!(
+            return Err(ManifestError::new(format!(
                 "{path}: '{first}' and '{second}' are both set — one descriptor, one source: a directory, a remote url, or a registry version, never both"
             )));
         }
         [first, second, third] => {
-            return Err(ManifestError(format!(
+            return Err(ManifestError::new(format!(
                 "{path}: '{first}', '{second}', and '{third}' are all set — one descriptor, one source: a directory, a remote url, or a registry version, never more"
             )));
         }
         [] => {
-            return Err(ManifestError(format!(
+            return Err(ManifestError::new(format!(
                 "{path}: the descriptor has no source — 'path' for a directory, 'url' for a remote artifact, or 'version' for a registry package"
             )));
         }
@@ -102,7 +102,7 @@ pub(super) fn parse_deps_descriptor(
     }
     if let Some(url) = out.get("url") {
         if !(url.starts_with("https://") || url.starts_with("http://")) {
-            return Err(ManifestError(format!(
+            return Err(ManifestError::new(format!(
                 "{path}: 'url' must be an http(s) url, found '{url}'"
             )));
         }
@@ -110,7 +110,7 @@ pub(super) fn parse_deps_descriptor(
         // fragment stripped) must end `.zip`, ASCII-case-insensitively
         let file = url.split(['?', '#']).next().unwrap_or("");
         if !file.to_ascii_lowercase().ends_with(".zip") {
-            return Err(ManifestError(format!(
+            return Err(ManifestError::new(format!(
                 "{path}: 'url' must name a source zip ending .zip"
             )));
         }
@@ -141,7 +141,7 @@ pub(super) fn parse_dev_descriptor(
                 out.insert(k.clone(), expect_field_string(&path, k, v)?);
             }
             other => {
-                return Err(ManifestError(format!("{path}: unknown key '{other}'")));
+                return Err(ManifestError::new(format!("{path}: unknown key '{other}'")));
             }
         }
     }
