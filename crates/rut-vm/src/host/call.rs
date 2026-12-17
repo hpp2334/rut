@@ -29,10 +29,10 @@ impl Vm {
         // supplies the declared return/param types for the crossing
         let ty = self.offer_ret_ty(offer)?;
         let func = self
-            .prog
+            .program()
             .offer(offer)
             .expect("offer_ret_ty resolved the offered fn");
-        let nparams = self.prog.funcs[func as usize].params.len();
+        let nparams = self.program().funcs[func as usize].params.len();
         if values.len() != nparams {
             return Err(Trap::new(
                 TrapKind::Invalid,
@@ -49,7 +49,7 @@ impl Vm {
         let RootRet { slot, .. } = self.call_slot(offer, &slots)?;
         let out = R::from_slot(self, slot, ty)?;
         if self.is_ref(ty) {
-            self.heap.release(slot);
+            self.heap().release(slot);
         }
         Ok(out)
     }
@@ -61,7 +61,7 @@ impl Vm {
         let RootRet { slot, ty } = self.resume_slot()?;
         let out = R::from_slot(self, slot, ty)?;
         if self.is_ref(ty) {
-            self.heap.release(slot);
+            self.heap().release(slot);
         }
         Ok(out)
     }

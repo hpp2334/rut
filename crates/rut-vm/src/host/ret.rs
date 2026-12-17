@@ -60,17 +60,20 @@ pub(crate) fn expect_kind(vm: &Vm, slot: Slot, declared: TypeId, rust: &str) -> 
             TrapKind::Invalid,
             format!(
                 "boundary: got `{}` where `{rust}` binds: {m}",
-                vm.prog.type_name(declared)
+                vm.program().type_name(declared)
             ),
         )
     };
     if unsafe { slot.r.is_null() }
-        && !matches!(vm.prog.types.kind(declared), TyKind::Prim(_) | TyKind::Nil)
+        && !matches!(
+            vm.program().types.kind(declared),
+            TyKind::Prim(_) | TyKind::Nil
+        )
     {
         // a null ref slot only ever binds a primitive (or nil)
         return Err(bad("nil does not bind a reference type".into()));
     }
-    match vm.prog.types.kind(declared) {
+    match vm.program().types.kind(declared) {
         TyKind::Prim(PrimTy::U8) if rust == "u8" => Ok(()),
         TyKind::Prim(PrimTy::U16) if rust == "u16" => Ok(()),
         TyKind::Prim(PrimTy::U32) if rust == "u32" => Ok(()),
@@ -87,7 +90,7 @@ pub(crate) fn expect_kind(vm: &Vm, slot: Slot, declared: TypeId, rust: &str) -> 
         TyKind::Opaque if rust.starts_with("Opaque") => Ok(()),
         TyKind::Nil if rust == "()" => Ok(()),
         TyKind::Struct { fields }
-            if vm.prog.types.type_at(declared).name.id == rut_ir::sym::TUPLE =>
+            if vm.program().types.type_at(declared).name.id == rut_ir::sym::TUPLE =>
         {
             // arity is checked by the caller's field loop; here only the
             // "is it the anonymous tuple family" question
@@ -242,7 +245,7 @@ impl Ret for String {
     }
     #[inline] // hot lane
     fn into_slot(self, vm: &mut Vm) -> Result<Slot, Trap> {
-        vm.heap.alloc_str(self)
+        vm.heap().alloc_str(self)
     }
 }
 
@@ -259,7 +262,7 @@ impl Ret for Vec<u8> {
     }
     #[inline] // hot lane
     fn into_slot(self, vm: &mut Vm) -> Result<Slot, Trap> {
-        vm.heap.alloc_bytes(self)
+        vm.heap().alloc_bytes(self)
     }
 }
 
@@ -278,7 +281,7 @@ impl Ret for OpaqueRef {
                 "boundary: nil does not bind `OpaqueRef`",
             ));
         }
-        Ok(vm.heap.opaque_handle(p))
+        Ok(vm.heap().opaque_handle(p))
     }
     #[inline] // hot lane
     fn into_slot(self, vm: &mut Vm) -> Result<Slot, Trap> {
@@ -305,7 +308,7 @@ impl<T: 'static> Ret for Opaque<T> {
                 "boundary: nil does not bind `Opaque`",
             ));
         }
-        Opaque::from_handle(&vm.heap.opaque_handle(p))
+        Opaque::from_handle(&vm.heap().opaque_handle(p))
     }
     #[inline] // hot lane
     fn into_slot(self, vm: &mut Vm) -> Result<Slot, Trap> {
@@ -334,12 +337,12 @@ impl<T: Ret> Ret for Option<T> {
         std::any::type_name::<Self>()
     }
     fn from_slot(vm: &Vm, slot: Slot, declared: TypeId) -> Result<Self, Trap> {
-        let TyKind::Opt { elem } = vm.prog.types.kind(declared) else {
+        let TyKind::Opt { elem } = vm.program().types.kind(declared) else {
             return Err(Trap::new(
                 TrapKind::Invalid,
                 format!(
                     "boundary: `{}` is not the option `{}` binds",
-                    vm.prog.type_name(declared),
+                    vm.program().type_name(declared),
                     Self::rust_name()
                 ),
             ));
@@ -371,7 +374,7 @@ impl<T: Ret> Ret for Option<T> {
             None => Ok(Slot::int(0)), // the miss: the flat nil (the zero)
             Some(v) => {
                 let raw = v.into_slot(vm)?;
-                vm.heap.alloc_opt_value(ty, raw)
+                vm.heap().alloc_opt_value(ty, raw)
             }
         }
     }
@@ -386,10 +389,10 @@ macro_rules! tuple_ret {
             fn from_slot(vm: &Vm, slot: Slot, declared: TypeId) -> Result<Self, Trap> {
                 use rut_ir::types::TyKind;
                 let rust = <Self as Ret>::rust_name();
-                let TyKind::Struct { fields } = vm.prog.types.kind(declared) else {
+                let TyKind::Struct { fields } = vm.program().types.kind(declared) else {
                     return Err(Trap::new(
                         TrapKind::Invalid,
-                        format!("boundary: `{}` is not the record `{rust}` binds", vm.prog.type_name(declared)),
+                        format!("boundary: `{}` is not the record `{rust}` binds", vm.program().type_name(declared)),
                     ));
                 };
                 let fields = fields.clone();
@@ -444,7 +447,10 @@ impl Ret for Value {
     }
     fn from_slot(vm: &Vm, slot: Slot, declared: TypeId) -> Result<Self, Trap> {
         Ok(crate::host::convert::slot_to_value(
-            slot, declared, &vm.prog, &vm.heap,
+            slot,
+            declared,
+            vm.program(),
+            vm.heap(),
         ))
     }
 }

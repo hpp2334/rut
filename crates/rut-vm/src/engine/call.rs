@@ -40,13 +40,13 @@ impl Vm {
     /// resumable; resuming re-runs the host fn from its op, the standing
     /// host-fn-trap rule).
     pub(crate) fn call_slot(&mut self, offer: &str, args: &[Slot]) -> Result<RootRet, Trap> {
-        let Some(func) = self.prog.offer(offer) else {
+        let Some(func) = self.code().program().offer(offer) else {
             return Err(Trap::new(
                 TrapKind::Invalid,
                 format!("no offered fn `{offer}`"),
             ));
         };
-        let nparams = self.prog.funcs[func as usize].params.len();
+        let nparams = self.code().program().funcs[func as usize].params.len();
         if args.len() != nparams {
             return Err(Trap::new(
                 TrapKind::Invalid,
@@ -64,7 +64,7 @@ impl Vm {
     /// `Value` row: an honestly sealed composite would not survive the
     /// lossy round-trip.
     pub(crate) fn call_fid_ret_slot(&mut self, func: u32, args: Vec<Slot>) -> Result<Slot, Trap> {
-        let nparams = self.prog.funcs[func as usize].params.len();
+        let nparams = self.code().program().funcs[func as usize].params.len();
         if args.len() != nparams {
             return Err(Trap::new(
                 TrapKind::Invalid,
@@ -79,7 +79,7 @@ impl Vm {
     /// retain-once law).
     pub(super) fn discard_root_ret(&mut self, r: RootRet) {
         if self.is_ref(r.ty) {
-            self.heap.release(r.slot);
+            self.heap().release(r.slot);
         }
     }
 
@@ -103,9 +103,9 @@ impl Vm {
 
     pub(crate) fn offer_ret_ty(&self, offer: &str) -> Result<TypeId, Trap> {
         let f = self
-            .prog
+            .program()
             .offer(offer)
             .ok_or_else(|| Trap::new(TrapKind::Invalid, format!("no offered fn `{offer}`")))?;
-        Ok(self.prog.funcs[f as usize].ret)
+        Ok(self.code().ret_ty(f))
     }
 }

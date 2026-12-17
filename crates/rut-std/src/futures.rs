@@ -88,7 +88,7 @@ fn child_frame(vm: &Vm, child: Slot, what: &str) -> Result<Slot, Trap> {
 /// A frame's answer-lane type (field 4's declared type — the composite
 /// for the competition frames, the fn's return for a woven frame).
 fn answer_ty_of(vm: &Vm, frame_ty: TypeId) -> Result<TypeId, Trap> {
-    match vm.prog.types.kind(frame_ty) {
+    match vm.program().types.kind(frame_ty) {
         // a frame is a record cell — Struct | AsyncFrame share the read
         // (every caller passes an AsyncFrame row)
         rut_ir::types::TyKind::Struct { fields }
@@ -110,7 +110,7 @@ fn answer_ty_of(vm: &Vm, frame_ty: TypeId) -> Result<TypeId, Trap> {
 
 /// A frame row's checkpoint enum — its own STATE_FIELD declared type.
 fn ckpt_of(vm: &Vm, frame_ty: TypeId) -> Result<TypeId, Trap> {
-    match vm.prog.types.kind(frame_ty) {
+    match vm.program().types.kind(frame_ty) {
         // a frame is a record cell — Struct | AsyncFrame share the read
         // (every caller passes an AsyncFrame row)
         rut_ir::types::TyKind::Struct { fields }
@@ -134,7 +134,7 @@ fn ckpt_of(vm: &Vm, frame_ty: TypeId) -> Result<TypeId, Trap> {
 /// record of what it minted, keyed by (kind, answer ids) — a miss means
 /// the async surface was never compiled, so there is no weave to drive.
 fn registry_row<'v>(vm: &'v Vm, kind: AsyncKind, key: &[TypeId]) -> Result<&'v AsyncRow, Trap> {
-    vm.prog.async_row(kind, key).ok_or_else(|| {
+    vm.program().async_row(kind, key).ok_or_else(|| {
         Trap::new(
             TrapKind::Invalid,
             format!(
@@ -182,12 +182,15 @@ fn cancel_child(vm: &mut Vm, child: Slot) {
 /// primitive copies its bits. The minted box's reference transfers to
 /// the caller. A non-nullable field stores raw.
 fn box_answer_for_field(vm: &Vm, field_ty: TypeId, raw: Slot) -> Result<Slot, Trap> {
-    let rut_ir::types::TyKind::Opt { elem } = vm.prog.types.kind(field_ty) else {
+    let rut_ir::types::TyKind::Opt { elem } = vm.program().types.kind(field_ty) else {
         return Ok(raw);
     };
     let elem = *elem;
-    let is_fn = matches!(vm.prog.types.kind(elem), rut_ir::types::TyKind::Fn { .. });
-    if (vm.prog.types.repr_of(elem).is_ref() || is_fn) && !unsafe { raw.r.is_null() } {
+    let is_fn = matches!(
+        vm.program().types.kind(elem),
+        rut_ir::types::TyKind::Fn { .. }
+    );
+    if (vm.program().types.repr_of(elem).is_ref() || is_fn) && !unsafe { raw.r.is_null() } {
         vm.retain(raw);
     }
     vm.alloc_opt_value(field_ty, raw)
@@ -200,7 +203,7 @@ fn box_answer_for_field(vm: &Vm, field_ty: TypeId, raw: Slot) -> Result<Slot, Tr
 fn settle_select2(vm: &Vm, frame: Slot, idx: u32, winner: Slot) -> Result<(), Trap> {
     let sel_ty = vm.value_ty(frame);
     let composite = answer_ty_of(vm, sel_ty)?;
-    let field_ty = match vm.prog.types.kind(composite) {
+    let field_ty = match vm.program().types.kind(composite) {
         rut_ir::types::TyKind::Struct { fields } => {
             let nfields = fields.len();
             let fty = fields.get(idx as usize).map(|f| f.ty);
@@ -250,7 +253,7 @@ fn mint_select2(vm: &Vm, a: Slot, b: Slot) -> Result<OpaqueRef, Trap> {
     let a_ans = answer_ty_of(vm, vm.value_ty(a_frame))?;
     let b_ans = answer_ty_of(vm, vm.value_ty(b_frame))?;
     let row = registry_row(vm, AsyncKind::Select2, &[a_ans, b_ans])?;
-    let nfields = match vm.prog.types.kind(row.frame_ty) {
+    let nfields = match vm.program().types.kind(row.frame_ty) {
         rut_ir::types::TyKind::Struct { fields }
         | rut_ir::types::TyKind::AsyncFrame { fields, .. } => fields.len(),
         _ => {
@@ -306,7 +309,7 @@ pub fn pkg() -> HostPkg {
         // the minted frame type's own field count (state, cancelled,
         // awaiter, pending, answer, ms) — the ANSWER lane joined the
         // engine layout, so the count reads the type, never a literal
-        let nfields = match vm.prog.types.kind(row.frame_ty) {
+        let nfields = match vm.program().types.kind(row.frame_ty) {
             rut_ir::types::TyKind::Struct { fields }
             | rut_ir::types::TyKind::AsyncFrame { fields, .. } => fields.len(),
             _ => return Err(rut_vm::Trap::new(
@@ -459,7 +462,7 @@ pub fn pkg() -> HostPkg {
         let first_frame = child_frame(vm, first, "__select_all")?;
         let t_ans = answer_ty_of(vm, vm.value_ty(first_frame))?;
         let row = registry_row(vm, AsyncKind::SelectAll, &[t_ans])?;
-        let nfields = match vm.prog.types.kind(row.frame_ty) {
+        let nfields = match vm.program().types.kind(row.frame_ty) {
             rut_ir::types::TyKind::Struct { fields }
             | rut_ir::types::TyKind::AsyncFrame { fields, .. } => fields.len(),
             _ => return Err(Trap::new(TrapKind::Invalid, "async engine: the select-all frame type is not a record")),
@@ -544,7 +547,7 @@ pub fn pkg() -> HostPkg {
     |vm: &mut Vm, ty: u32| {
         let ty = TypeId::from_bits(ty);
         let row = registry_row(vm, AsyncKind::Completer, &[ty])?;
-        let nfields = match vm.prog.types.kind(row.frame_ty) {
+        let nfields = match vm.program().types.kind(row.frame_ty) {
             rut_ir::types::TyKind::Struct { fields }
             | rut_ir::types::TyKind::AsyncFrame { fields, .. } => fields.len(),
             _ => return Err(Trap::new(TrapKind::Invalid, "async engine: the completer frame type is not a record")),
@@ -604,7 +607,7 @@ pub fn pkg() -> HostPkg {
 fn settle_select_all(vm: &Vm, frame: Slot, idx: u32, winner: Slot) -> Result<(), Trap> {
     let sel_ty = vm.value_ty(frame);
     let composite = answer_ty_of(vm, sel_ty)?;
-    let nfields = match vm.prog.types.kind(composite) {
+    let nfields = match vm.program().types.kind(composite) {
         rut_ir::types::TyKind::Struct { fields } => fields.len(),
         _ => {
             return Err(Trap::new(

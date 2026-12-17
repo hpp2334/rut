@@ -13,7 +13,7 @@ use super::{effective_of, seal_view};
 /// element, each element a `Value` record whose field 0 is the box.
 fn value_views(vm: &Vm, box_slot: Slot, what: &str) -> Result<Vec<(Slot, TypeId)>, Trap> {
     let (slot, ty) = effective_of(vm, box_slot)?;
-    match vm.prog.types.kind(ty) {
+    match vm.program().types.kind(ty) {
         rut_ir::types::TyKind::Array { .. } => {}
         _ => {
             return Err(Trap::new(
@@ -53,7 +53,7 @@ pub(super) fn reflect_build_row(
     fields: OpaqueRef,
 ) -> Result<Option<OpaqueRef>, Trap> {
     let t = TypeId::from_bits(t);
-    let decl = match vm.prog.types.kind(t).clone() {
+    let decl = match vm.program().types.kind(t).clone() {
         rut_ir::types::TyKind::Struct { fields } => fields,
         // an async frame is engine machinery — never reflect surface
         rut_ir::types::TyKind::AsyncFrame { .. } => return Ok(None),
@@ -72,12 +72,12 @@ pub(super) fn reflect_build_row(
         if payload_ty != f.ty {
             return Ok(None);
         }
-        if vm.prog.types.repr_of(f.ty).is_ref() {
+        if vm.program().types.repr_of(f.ty).is_ref() {
             vm.retain(payload);
         }
         slots.push(payload);
     }
-    let record = vm.heap.alloc_record(t, slots)?;
+    let record = vm.heap().alloc_record(t, slots)?;
     Ok(Some(vm.seal_opaque(record, t)?))
 }
 
@@ -89,7 +89,7 @@ pub(super) fn reflect_array_row(
     elems: OpaqueRef,
 ) -> Result<Option<OpaqueRef>, Trap> {
     let t = TypeId::from_bits(t);
-    let elem = match vm.prog.types.kind(t) {
+    let elem = match vm.program().types.kind(t) {
         rut_ir::types::TyKind::Array { elem } => *elem,
         _ => return Ok(None),
     };
@@ -99,7 +99,7 @@ pub(super) fn reflect_array_row(
         if payload_ty != elem {
             return Ok(None);
         }
-        if vm.prog.types.repr_of(elem).is_ref() {
+        if vm.program().types.repr_of(elem).is_ref() {
             vm.retain(payload);
         }
         slots.push(payload);
@@ -107,7 +107,7 @@ pub(super) fn reflect_array_row(
     // the cell is minted over the ELEMENT type (the release walk reads
     // it to decide which slots are handles) — the array type id here
     // would brand every raw payload a cell handle
-    let arr = vm.heap.alloc_array(elem, slots, &vm.prog.types)?;
+    let arr = vm.heap().alloc_array(elem, slots, &vm.program().types)?;
     Ok(Some(vm.seal_opaque(arr, t)?))
 }
 
@@ -120,7 +120,7 @@ pub(super) fn reflect_map_row(
     pairs: OpaqueRef,
 ) -> Result<Option<OpaqueRef>, Trap> {
     let t = TypeId::from_bits(t);
-    let (key_ty, val_ty) = match vm.prog.types.kind(t) {
+    let (key_ty, val_ty) = match vm.program().types.kind(t) {
         rut_ir::types::TyKind::Map { key, val } => {
             (*key, if *val == TY_NIL { None } else { Some(*val) })
         }
@@ -129,7 +129,10 @@ pub(super) fn reflect_map_row(
     // the pairs arrive as a boxed `[(Value, Value)]` array — the shape
     // is what the door spells, the halves are what the checks gate
     let (slot, ty) = effective_of(vm, Slot { r: pairs.ptr() })?;
-    if !matches!(vm.prog.types.kind(ty), rut_ir::types::TyKind::Array { .. }) {
+    if !matches!(
+        vm.program().types.kind(ty),
+        rut_ir::types::TyKind::Array { .. }
+    ) {
         return Ok(None);
     }
     let cell = cell_of(slot);
@@ -137,7 +140,7 @@ pub(super) fn reflect_map_row(
         CellData::Array { items, .. } => items.borrow().len(),
         _ => return Ok(None),
     };
-    let map = vm.heap.alloc_map(t, key_ty, val_ty, n as i32)?;
+    let map = vm.heap().alloc_map(t, key_ty, val_ty, n as i32)?;
     let table = match &cell_of(map).data {
         CellData::Map { table, .. } => table,
         _ => unreachable!("alloc_map builds a map cell"),
@@ -172,10 +175,10 @@ pub(super) fn reflect_map_row(
                         // the matching law's refusal — nil, not a trap
                         return Ok(false);
                     }
-                    if vm.prog.types.repr_of(vty).is_ref() {
+                    if vm.program().types.repr_of(vty).is_ref() {
                         vm.retain(payload);
                     }
-                    Some(vm.heap.alloc_opt_value(vty, payload)?)
+                    Some(vm.heap().alloc_opt_value(vty, payload)?)
                 }
                 None => {
                     let (_payload, payload_ty) = effective_of(vm, vb)?;
@@ -186,17 +189,17 @@ pub(super) fn reflect_map_row(
                     None
                 }
             };
-            match table.borrow_mut().put(&vm.heap, key, stored) {
+            match table.borrow_mut().put(vm.heap(), key, stored) {
                 Ok(_) => {
                     // the mint's creator ref is spent — the table
                     // retained its own
                     if let Some(b) = stored {
-                        vm.heap.release(b);
+                        vm.heap().release(b);
                     }
                 }
                 Err(e) => {
                     if let Some(b) = stored {
-                        vm.heap.release(b);
+                        vm.heap().release(b);
                     }
                     return Err(e);
                 }
@@ -207,7 +210,7 @@ pub(super) fn reflect_map_row(
     if !build(vm)? {
         // a half refused the matching law: the partial map dies, the
         // door answers nil
-        vm.heap.release(map);
+        vm.heap().release(map);
         return Ok(None);
     }
     Ok(Some(vm.seal_opaque(map, t)?))
@@ -237,7 +240,7 @@ pub(super) fn reflect_enum_member_row(
     i: i32,
 ) -> Result<Option<OpaqueRef>, Trap> {
     let t = TypeId::from_bits(t);
-    let n = match vm.prog.types.kind(t) {
+    let n = match vm.program().types.kind(t) {
         rut_ir::types::TyKind::Enum { members } => members.len() as i32,
         _ => return Ok(None),
     };
@@ -261,7 +264,7 @@ pub(super) fn reflect_opt_row(
     inner: OpaqueRef,
 ) -> Result<Option<OpaqueRef>, Trap> {
     let t = TypeId::from_bits(t);
-    let elem = match vm.prog.types.kind(t).clone() {
+    let elem = match vm.program().types.kind(t).clone() {
         rut_ir::types::TyKind::Opt { elem } => elem,
         _ => return Ok(None),
     };
@@ -271,7 +274,7 @@ pub(super) fn reflect_opt_row(
             return Ok(None);
         }
         // the opt box takes the payload's reference (its field 0 law)
-        if vm.prog.types.repr_of(elem).is_ref() {
+        if vm.program().types.repr_of(elem).is_ref() {
             vm.retain(payload);
         }
         vm.alloc_opt_value(t, payload)?
@@ -300,7 +303,7 @@ pub(super) fn reflect_dispatch_row(
 ) -> Result<Option<OpaqueRef>, Trap> {
     let t = TypeId::from_bits(t);
     let iface = TypeId::from_bits(iface);
-    let iface_id = match vm.prog.types.kind(iface).clone() {
+    let iface_id = match vm.program().types.kind(iface).clone() {
         rut_ir::types::TyKind::IfaceObj { iface_id, .. } => iface_id,
         _ => {
             return Ok(None);
@@ -311,11 +314,11 @@ pub(super) fn reflect_dispatch_row(
     if m < 0 {
         return Ok(None);
     }
-    let Some(slot) = vm.prog.slot_of(iface_id, m as u32) else {
+    let Some(slot) = vm.program().slot_of(iface_id, m as u32) else {
         return Ok(None);
     };
     let fid = match vm
-        .prog
+        .program()
         .vtables
         .get(t.scope_id() as usize)
         .and_then(|rows| rows.get(t.local_id() as usize))
@@ -333,13 +336,13 @@ pub(super) fn reflect_dispatch_row(
         // home's own member.
         None => {
             let mut found = None;
-            'scopes: for (s, rows) in vm.prog.vtables.iter().enumerate() {
+            'scopes: for (s, rows) in vm.program().vtables.iter().enumerate() {
                 for (l, row) in rows.iter().enumerate() {
                     let id = TypeId::pack(s as ScopeId, l as u32);
                     if id == t {
                         continue;
                     }
-                    if !crate::image::spelling_same(&vm.prog.types, id, t) {
+                    if !crate::image::spelling_same(&vm.program().types, id, t) {
                         continue;
                     }
                     if let Some(f) = row.get(slot as usize).and_then(|f| *f) {
@@ -354,7 +357,7 @@ pub(super) fn reflect_dispatch_row(
             }
         }
     };
-    if vm.prog.funcs[fid as usize].host.is_some() {
+    if vm.program().funcs[fid as usize].host.is_some() {
         return Err(Trap::new(
             TrapKind::Invalid,
             "reflect: dispatch on an engine-backed member is not a rut body",
@@ -363,7 +366,7 @@ pub(super) fn reflect_dispatch_row(
     // the arguments: a boxed `[Value]` array, each element a Value
     // record over the argument's own box
     let views = value_views(vm, Slot { r: args.ptr() }, "dispatch")?;
-    let params = vm.prog.funcs[fid as usize].params.clone();
+    let params = vm.program().funcs[fid as usize].params.clone();
     if views.len() != params.len() {
         return Err(Trap::new(
             TrapKind::Invalid,
@@ -385,25 +388,25 @@ pub(super) fn reflect_dispatch_row(
         // agree, and the raw-id equality alone would refuse the
         // toolchain's own carried copies
         if payload_ty != params[i]
-            && !crate::image::spelling_same(&vm.prog.types, payload_ty, params[i])
+            && !crate::image::spelling_same(&vm.program().types, payload_ty, params[i])
         {
             return Err(Trap::new(
                 TrapKind::Invalid,
                 format!(
                     "reflect: dispatch argument {} is `{}`, `{}` expected",
                     i + 1,
-                    vm.prog.type_name(payload_ty),
-                    vm.prog.type_name(params[i])
+                    vm.program().type_name(payload_ty),
+                    vm.program().type_name(params[i])
                 ),
             ));
         }
-        if vm.prog.types.repr_of(params[i]).is_ref() {
+        if vm.program().types.repr_of(params[i]).is_ref() {
             vm.retain(payload);
         }
         regs.push(payload);
     }
     let ret = vm.call_fid_ret_slot(fid, regs)?;
-    let ret_ty = vm.prog.funcs[fid as usize].ret;
+    let ret_ty = vm.program().funcs[fid as usize].ret;
     // the root answer seals DIRECTLY under the method's declared
     // return type — the raw slot, never a decoded round-trip (the
     // honest box; the caller's `Value` view reads it through)

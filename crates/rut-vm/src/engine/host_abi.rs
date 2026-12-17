@@ -6,7 +6,6 @@
 //! the VM trades in (threaded op handlers, vtables): a code pointer, a state
 //! word, and the frozen `is_ref` bit for the refcount law.
 
-use super::frame::Frame;
 use super::*;
 use crate::engine::Vm;
 use crate::heap::Slot;
@@ -78,6 +77,31 @@ impl HostLane {
             scratch: Vec::new(),
         }
     }
+
+    /// The dispatch row for `func` — copied out for the indirect call.
+    fn slot(&self, func: u32) -> HostSlot {
+        self.slots[func as usize]
+    }
+
+    /// Take a reported trap out of the channel.
+    fn take_trap(&mut self) -> Option<Trap> {
+        self.trap.take()
+    }
+
+    /// Record a trap reported across the host lane.
+    fn set_trap(&mut self, t: Trap) {
+        self.trap = Some(t);
+    }
+
+    /// Take the arg-spill scratch buffer for reuse.
+    fn take_scratch(&mut self) -> Vec<Slot> {
+        std::mem::take(&mut self.scratch)
+    }
+
+    /// Return the arg-spill scratch buffer.
+    fn put_scratch(&mut self, scratch: Vec<Slot>) {
+        self.scratch = scratch;
+    }
 }
 
 impl Vm {
@@ -100,66 +124,61 @@ impl Vm {
         // the join resolved the binding; the entry is a code pointer, a
         // word, a TypeId, and the ret-is-ref bit — copied out in one
         // move, no Rc traffic
-        let slot = self.hosts.slots[func as usize];
-        // the operand span, sliced from the program's argv table. The
-        // old shape paid an `Rc::clone` (+ drop) per call purely to
-        // split borrows: the slice had to outlive the `&mut self` the
-        // snapshot below takes. The raw pointer carries it instead.
-        // SAFETY: `self.prog` is assigned once, at boot, and never
-        // reassigned — the `Rc` holds its pointee for the Vm's whole
-        // life, so the slice stays valid through the end of this call;
-        // only immutable argv-table words are read through it (the
-        // program is frozen after construction — the same trust the
-        // threaded loop's raw pointers run on).
-        let args: &[Reg] = unsafe {
-            let prog = &*Rc::as_ptr(&self.prog);
-            let f = self.top_rut().func as usize;
-            &prog.funcs[f].argv[argv_off as usize..argv_off as usize + argc as usize]
-        };
+        let slot = self.domains().hosts.slot(func);
+        // the operand span, sliced from the program's argv table, and the
+        // arg snapshot taken through one Domains split: `code` is shared,
+        // `stack`/`hosts` are mutable/disjoint, so no raw pointer or
+        // `Rc::clone` borrow-split is needed.
+        //
         // snapshot the args: the stack may move inside the body (nested
         // calls). `Slot` is Copy (one machine word).
         const INLINE_ARITY: usize = 8;
         let mut inline = [Slot::null(); INLINE_ARITY];
         let mut spill: Vec<Slot> = Vec::new();
-        let snapshot: &[Slot] = if args.len() <= INLINE_ARITY {
-            for (i, a) in args.iter().enumerate() {
-                inline[i] = self.reg(*a);
+        {
+            let d = self.domains();
+            let prog = d.code.program();
+            let f = d.stack.top_rut().func as usize;
+            let args = &prog.funcs[f].argv[argv_off as usize..argv_off as usize + argc as usize];
+            if argc as usize <= INLINE_ARITY {
+                for (i, a) in args.iter().enumerate() {
+                    inline[i] = d.stack.reg(*a);
+                }
+            } else {
+                spill = d.hosts.take_scratch(); // reused, never in practice
+                spill.extend(args.iter().map(|a| d.stack.reg(*a)));
             }
-            &inline[..args.len()]
+            d.stack.push_host(func);
+        }
+        let snapshot: &[Slot] = if argc as usize <= INLINE_ARITY {
+            &inline[..argc as usize]
         } else {
-            spill = std::mem::take(&mut self.hosts.scratch); // reused, never in practice
-            spill.extend(args.iter().map(|a| self.reg(*a)));
             &spill
         };
         // ONE indirect call — the same unit an op dispatch pays. The
         // adapter converts, invokes the body, and reports traps through
         // the channel.
-        self.frames.push(Frame::Host {
-            func,
-            sp: self.stack.len() as u32,
-        });
         let out = (slot.code)(self, snapshot, slot.ctx);
-        let popped = self.frames.pop();
-        debug_assert!(
-            matches!(popped, Some(Frame::Host { func: f, .. }) if f == func),
-            "the host crossing's frame is the stack top"
-        );
-        if args.len() > INLINE_ARITY {
-            self.hosts.scratch = spill;
-        }
-        if let Some(t) = self.hosts.trap.take() {
-            return Err(t);
-        }
-        // the returned slot's reference count IS the register's —
-        // transfer, not borrow (crossing-ownership law).
-        // The is-ref verdict is the join's bit (phase 2) — no
-        // `type_repr` lookup on the hot path.
-        if let Some(d) = reg_opt(dst) {
-            if slot.ret_is_ref {
-                let old = self.swap_reg(d, out);
-                self.heap.release(old);
-            } else {
-                self.set_reg(d, out);
+        {
+            let d = self.domains();
+            d.stack.pop_host(func);
+            if argc as usize > INLINE_ARITY {
+                d.hosts.put_scratch(spill);
+            }
+            if let Some(t) = d.hosts.take_trap() {
+                return Err(t);
+            }
+            // the returned slot's reference count IS the register's —
+            // transfer, not borrow (crossing-ownership law).
+            // The is-ref verdict is the join's bit (phase 2) — no
+            // `type_repr` lookup on the hot path.
+            if let Some(dst) = reg_opt(dst) {
+                if slot.ret_is_ref {
+                    let old = d.stack.swap_reg(dst, out);
+                    d.heap.release(old);
+                } else {
+                    d.stack.set_reg(dst, out);
+                }
             }
         }
         Ok(())
@@ -180,25 +199,19 @@ impl Vm {
         func: u32,
         args: &[Slot],
     ) -> Result<(Slot, bool), Trap> {
-        let slot = self.hosts.slots[func as usize];
-        self.frames.push(Frame::Host {
-            func,
-            sp: self.stack.len() as u32,
-        });
+        let slot = self.domains().hosts.slot(func);
+        self.domains().stack.push_host(func);
         let out = (slot.code)(self, args, slot.ctx);
-        let popped = self.frames.pop();
-        debug_assert!(
-            matches!(popped, Some(Frame::Host { func: f, .. }) if f == func),
-            "the host crossing's frame is the stack top"
-        );
-        if let Some(t) = self.hosts.trap.take() {
+        let d = self.domains();
+        d.stack.pop_host(func);
+        if let Some(t) = d.hosts.take_trap() {
             return Err(t);
         }
         Ok((out, slot.ret_is_ref))
     }
 
     pub(crate) fn trap_taken(&mut self, t: Trap) -> Slot {
-        self.hosts.trap = Some(t);
+        self.domains().hosts.set_trap(t);
         Slot::int(0)
     }
 }

@@ -30,15 +30,16 @@ pub(crate) struct TraceBox {
 /// the user's trace. The rut frame below it IS the user's
 /// `StackTrace::capture()` caller — frame 0, at the call site.
 pub(crate) fn capture(vm: &Vm) -> Vec<TraceFrame> {
-    let walk_len = match vm.frames.last() {
-        Some(Frame::Host { .. }) => vm.frames.len() - 1,
-        _ => vm.frames.len(),
+    let frames = vm.frames();
+    let walk_len = match frames.last() {
+        Some(Frame::Host { .. }) => frames.len() - 1,
+        _ => frames.len(),
     };
-    let mut frames = Vec::with_capacity(walk_len);
+    let mut out = Vec::with_capacity(walk_len);
     // the walk runs outermost-first so the pushed order lands
     // innermost first
     for i in (0..walk_len).rev() {
-        let f = match &vm.frames[i] {
+        let f = match &frames[i] {
             // a host crossing names its row; it has no pc
             Frame::Host { func, .. } => TraceFrame { func: *func, pc: 0 },
             Frame::Rut(f) => {
@@ -48,7 +49,7 @@ pub(crate) fn capture(vm: &Vm) -> Vec<TraceFrame> {
                 // crossing above, or nothing) the pc is pinned AT the
                 // call site: the machine keeps the caller's pc at the
                 // op for the duration of a host dispatch.
-                let pc = if matches!(vm.frames.get(i + 1), Some(Frame::Rut(_))) {
+                let pc = if matches!(frames.get(i + 1), Some(Frame::Rut(_))) {
                     f.pc.saturating_sub(1)
                 } else {
                     f.pc
@@ -56,9 +57,9 @@ pub(crate) fn capture(vm: &Vm) -> Vec<TraceFrame> {
                 TraceFrame { func: f.func, pc }
             }
         };
-        frames.push(f);
+        out.push(f);
     }
-    frames
+    out
 }
 
 /// The frame count (innermost first).
@@ -85,7 +86,7 @@ pub(crate) fn frame(t: &TraceBox, i: i32) -> Result<TraceFrame, Trap> {
 /// row name (`host`); a rut frame its own.
 pub(crate) fn name(vm: &Vm, t: &TraceBox, i: i32) -> Result<String, Trap> {
     let f = frame(t, i)?;
-    let fc = &vm.prog.funcs[f.func as usize];
+    let fc = &vm.program().funcs[f.func as usize];
     Ok(fc.host.as_deref().unwrap_or(&fc.name).to_string())
 }
 
@@ -93,7 +94,7 @@ pub(crate) fn name(vm: &Vm, t: &TraceBox, i: i32) -> Result<String, Trap> {
 /// span table (pc == entry index), so this is one direct read. `(0, 0)`
 /// when stripped (the driver never filled it).
 fn frame_pos(vm: &Vm, f: TraceFrame) -> (u32, u32) {
-    let fc = &vm.prog.funcs[f.func as usize];
+    let fc = &vm.program().funcs[f.func as usize];
     match fc.pos.get(f.pc as usize) {
         Some(&(line, col)) => (line, col),
         None => (0, 0),
@@ -118,13 +119,13 @@ pub(crate) fn col(vm: &Vm, t: &TraceBox, i: i32) -> Result<i32, Trap> {
 ///   `at c (app_main #2 @ pc 41)`    — stripped: pc-only degradation
 ///   `at host_row (<host>)`          — a host crossing (no rut position)
 pub(crate) fn render(vm: &Vm, t: &TraceBox) -> String {
-    let prog_name = &vm.prog.name;
+    let prog_name = &vm.program().name;
     let mut out = String::new();
     for (i, f) in t.frames.iter().enumerate() {
         if i > 0 {
             out.push('\n');
         }
-        let fc = &vm.prog.funcs[f.func as usize];
+        let fc = &vm.program().funcs[f.func as usize];
         if let Some(host) = &fc.host {
             // a host crossing: the registered row name, no rut position
             out.push_str(&format!("at {host} (<host>)"));

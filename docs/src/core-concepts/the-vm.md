@@ -11,18 +11,18 @@ verification, and the interpreter's execution and budgeting model.
 
 ```rust
 pub struct Vm {
-    pub prog: Rc<Program>,        // the linked program
+    code: Code,                   // linked program + image + consts + threaded table
     heap: Heap,                   // the RC heap — refcounted, self-managed
-    frames: Vec<Frame>,           // the frame machine: the ONE call stack —
-                                  // rut frames + host crossings, active at last()
+    stack: CallStack,             // the ONE call stack: frame records + register windows
     budget: Budget,               // fuel: the per-op countdown + the ops-spent counter
     hosts: HostLane,              // the host-fn dispatch rows (joined from
                                   // the HostRegistry at construction) and the trap channel
     sched: Sched,                 // the async driving loop: ready frames, sleep
                                   // timers, the virtual clock, the wake cell
-    ...
 }
 ```
+
+`Vm`'s state fields are private. The linked program is read through `vm.program()`, and the heap and budget are observed or refueled through the telemetry/budget doors — `vm.heap_usage()`, `vm.heap_peak()`, `vm.fuel_used()`, and `vm.add_fuel()`. Engine domain modules borrow the capsules only through capsule methods; `Domains` is engine-internal.
 
 A VM is single-threaded by construction (`!Send`). The host holds one
 and drives it with methods: `call` an offer fn, then

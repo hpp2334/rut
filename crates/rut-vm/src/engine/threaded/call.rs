@@ -21,7 +21,7 @@ impl Vm {
         else {
             unreachable_op!("op_call: unexpected op")
         };
-        if self.prog.funcs[*func as usize].host.is_some() {
+        if self.code().program().funcs[*func as usize].host.is_some() {
             // park at this op on a trap — `resume()` re-runs the host fn
             // (including any nested `vm.call` it makes) rather than
             // skipping the call and losing its result.
@@ -135,12 +135,12 @@ impl Vm {
     /// copy loop covers every direct call.
     #[inline(always)]
     fn call_direct(&mut self, func: u32, argv_off: u32, argc: u16, dst: Reg) {
-        let prog = Rc::clone(&self.prog);
+        let prog = self.code().program_rc();
         let args = self.cur_argv(&prog, argv_off, argc);
         self.enter(func, args, reg_opt(dst));
         for i in 0..args.len() {
             if self.is_ref(self.param_ty(func, i)) {
-                self.heap.retain(self.reg(i as Reg));
+                self.heap().retain(self.reg(i as Reg));
             }
         }
     }
@@ -162,7 +162,7 @@ impl Vm {
         // pin the frame AT this op: a trap (inside the host crossing or
         // the enter prep) parks here, so `resume()` re-runs the call
         self.top_rut_mut().pc = pc;
-        let prog = Rc::clone(&self.prog);
+        let prog = self.code().program_rc();
         let args = self.cur_argv(&prog, argv_off, argc);
         let recv = args[0];
         let ty = self
@@ -170,8 +170,8 @@ impl Vm {
             .unwrap_or_else(|| self.effective_ty(self.reg(recv)));
         // the declared-fill law: every declared (type × interface) pair
         // answers EVERY slot of that interface — link checks it at boot
-        let Some(fid) =
-            self.prog.vtables[ty.scope_id() as usize][ty.local_id() as usize][slot as usize]
+        let Some(fid) = self.code().program().vtables[ty.scope_id() as usize]
+            [ty.local_id() as usize][slot as usize]
         else {
             unreachable!("declared-fill law, link.rs:972")
         };
@@ -179,14 +179,14 @@ impl Vm {
         // `host` names the registered body — the sleep future's
         // `Future::yield`. Run the host crossing; there is no frame to
         // enter (the same law `Op::Call` applies to host fns).
-        if self.prog.funcs[fid as usize].host.is_some() {
+        if self.code().program().funcs[fid as usize].host.is_some() {
             self.call_host(fid, argv_off, argc, dst)?;
             self.top_rut_mut().pc = pc + 1;
             return Ok(());
         }
         self.top_rut_mut().pc = pc + 1;
         self.enter(fid, args, reg_opt(dst));
-        let nparams = self.prog.funcs[fid as usize].params.len();
+        let nparams = self.code().program().funcs[fid as usize].params.len();
         for i in 0..args.len() {
             // the pool span always carries the receiver (argv[0]) — a
             // STATIC interface member spells no receiver param
@@ -194,7 +194,7 @@ impl Vm {
             // the callee's params. The signature takes no reference to a
             // non-param slot: only a real param index decides the retain.
             if i < nparams && self.is_ref(self.param_ty(fid, i)) {
-                self.heap.retain(self.reg(i as Reg));
+                self.heap().retain(self.reg(i as Reg));
             }
         }
         Ok(())
@@ -204,29 +204,29 @@ impl Vm {
     /// `Vec` clone).
     #[inline(always)]
     fn call_closure(&mut self, fval: Reg, argv_off: u32, argc: u16, dst: Reg) -> Result<(), Trap> {
-        let prog = Rc::clone(&self.prog);
+        let prog = self.code().program_rc();
         let args = self.cur_argv(&prog, argv_off, argc);
         let cell = cell_of(self.reg(fval));
         let CellData::Closure { func, captures } = &cell.data else {
             unreachable!("CallFn on a non-fn register (verifier)")
         };
         let (fid, captures): (u32, &[Slot]) = (*func, captures.as_slice());
-        let nparams = self.prog.funcs[fid as usize].params.len();
-        let ncaptures = self.prog.funcs[fid as usize].n_captures as usize;
+        let nparams = self.code().program().funcs[fid as usize].params.len();
+        let ncaptures = self.code().program().funcs[fid as usize].n_captures as usize;
         let declared = nparams.saturating_sub(ncaptures);
-        let nregs = self.prog.funcs[fid as usize].regs.len();
+        let nregs = self.code().program().funcs[fid as usize].regs.len();
         let copied = args.len().min(declared);
         self.enter(fid, &args[..copied], reg_opt(dst));
         for i in 0..copied {
             if self.is_ref(self.param_ty(fid, i)) {
-                self.heap.retain(self.reg(i as Reg));
+                self.heap().retain(self.reg(i as Reg));
             }
         }
         for (i, &c) in captures.iter().enumerate() {
             if declared + i < nregs {
                 self.set_reg((declared + i) as Reg, c);
                 if self.is_ref(self.param_ty(fid, declared + i)) {
-                    self.heap.retain(c);
+                    self.heap().retain(c);
                 }
             }
         }

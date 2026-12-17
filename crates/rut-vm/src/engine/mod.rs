@@ -2,19 +2,18 @@
 //! loop, disposal, stack traces — and the raw root answer ([`RootRet`]).
 //!
 //! The engine speaks `Slot` only: it names the heap below it and the
-//! image's precomputed tables, never a host type. Its frame stack and
-//! queues are `pub(in crate::engine)` (the capsule law); the host ring
+//! image's precomputed tables, never a host type. Its domain capsules
+//! are private behind named doors (the capsule law); the host ring
 //! reaches the machine only through the `pub(crate)` doors re-exported
 //! here.
 //!
 //! `mod.rs` is a surface: module declarations, the runtime `Limits` the
 //! machine boots with, and the re-exports.
 
-use std::rc::Rc;
 use std::time::Duration;
 
 use rut_ir::ops::*;
-use rut_ir::program::{ConstVal, Program};
+use rut_ir::program::Program;
 use rut_ir::types::{PrimTy, TyKind, TypeId};
 
 use crate::heap::{cell_of, CellData, CellVal, Heap, OpaqueRef, Slot, Trap, TrapKind};
@@ -22,6 +21,7 @@ use crate::heap::{cell_of, CellData, CellVal, Heap, OpaqueRef, Slot, Trap, TrapK
 mod boot;
 mod budget;
 mod call;
+mod code;
 mod consts;
 pub(crate) mod disposal;
 mod drive;

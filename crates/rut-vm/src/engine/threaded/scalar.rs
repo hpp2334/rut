@@ -176,10 +176,10 @@ impl Vm {
             unreachable_op!("op_movref: unexpected op")
         };
         let v = unsafe { *regs.add(*src as usize) };
-        self.heap.retain(v);
+        self.heap().retain(v);
         let old = unsafe { *regs.add(*dst as usize) };
         unsafe { *regs.add(*dst as usize) = v };
-        self.heap.release(old);
+        self.heap().release(old);
         Ok(Flow::Next(pc + 1))
     }
 
@@ -192,15 +192,14 @@ impl Vm {
         let Op::Const { dst, k } = op else {
             unreachable_op!("op_const: unexpected op")
         };
-        let s = self.const_slots[*k as usize];
-        let is_ref = matches!(self.prog.consts[*k as usize], ConstVal::Str(_));
+        let (s, is_ref) = self.code().const_slot(*k);
         if is_ref {
-            self.heap.retain(s);
+            self.heap().retain(s);
         }
         let old = unsafe { *regs.add(*dst as usize) };
         unsafe { *regs.add(*dst as usize) = s };
         if is_ref {
-            self.heap.release(old);
+            self.heap().release(old);
         }
         Ok(Flow::Next(pc + 1))
     }

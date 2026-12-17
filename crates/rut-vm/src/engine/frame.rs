@@ -21,6 +21,7 @@
 //! destructors), transfers the pending root reference once, and either
 //! lands the value in the caller's dst or answers it as the root result.
 
+use super::code::Code;
 use super::*;
 
 /// One rut frame position — the machine's own execution state: the
@@ -44,13 +45,73 @@ pub enum Frame {
     Host { func: u32, sp: u32 },
 }
 
-impl Vm {
+/// The one call stack capsule: the frame records and the register-window
+/// stack. Both vectors are private; every transition and read crosses a
+/// door on this type.
+pub(in crate::engine) struct CallStack {
+    frames: Vec<Frame>,
+    stack: Vec<Slot>,
+}
+
+impl CallStack {
+    pub(in crate::engine) fn new() -> CallStack {
+        CallStack {
+            frames: Vec::new(),
+            stack: Vec::new(),
+        }
+    }
+
+    /// The frame records, outermost first (the active frame is `last()`).
+    pub(in crate::engine) fn frames(&self) -> &[Frame] {
+        &self.frames
+    }
+
+    /// The number of live frames.
+    pub(in crate::engine) fn depth(&self) -> usize {
+        self.frames.len()
+    }
+
+    /// The stack's current length.
+    pub(in crate::engine) fn stack_len(&self) -> usize {
+        self.stack.len()
+    }
+
+    /// The stack's base pointer.
+    pub(in crate::engine) fn stack_ptr(&mut self) -> *mut Slot {
+        self.stack.as_mut_ptr()
+    }
+
+    /// The active frame's register window base pointer (`stack[base..]`).
+    pub(in crate::engine) fn window_ptr(&mut self, base: usize) -> *mut Slot {
+        // SAFETY: `base` is the active frame's window start inside the
+        // stack (its end is the stack top by the invariant).
+        unsafe { self.stack_ptr().add(base) }
+    }
+
+    /// Push a host-crossing frame at the current stack top.
+    pub(in crate::engine) fn push_host(&mut self, func: u32) {
+        self.frames.push(Frame::Host {
+            func,
+            sp: self.stack_len() as u32,
+        });
+    }
+
+    /// Pop the host-crossing frame, debug-asserting it is the row we
+    /// entered for.
+    pub(in crate::engine) fn pop_host(&mut self, func: u32) {
+        let popped = self.frames.pop();
+        debug_assert!(
+            matches!(popped, Some(Frame::Host { func: f, .. }) if f == func),
+            "the host crossing's frame is the stack top"
+        );
+    }
+
     /// The entry sp: where the next frame's window starts and where a pop
     /// returns the stack to — the window end of the rut frame below, the
     /// top the crossing below was entered at, or 0.
-    pub(super) fn entry_sp(&self) -> usize {
+    pub(super) fn entry_sp(&self, code: &Code) -> usize {
         match self.frames.last() {
-            Some(Frame::Rut(f)) => f.base as usize + self.prog.funcs[f.func as usize].regs.len(),
+            Some(Frame::Rut(f)) => f.base as usize + code.regs_len(f.func),
             Some(Frame::Host { sp, .. }) => *sp as usize,
             None => 0,
         }
@@ -61,7 +122,7 @@ impl Vm {
 
     /// The active rut frame — the stack top.
     #[inline(always)]
-    pub(super) fn top_rut(&self) -> &RutFrame {
+    pub(in crate::engine) fn top_rut(&self) -> &RutFrame {
         match self.frames.last() {
             Some(Frame::Rut(f)) => f,
             _ => unreachable!("ops execute only over a rut frame"),
@@ -70,7 +131,7 @@ impl Vm {
 
     /// The active rut frame, mutably.
     #[inline(always)]
-    pub(crate) fn top_rut_mut(&mut self) -> &mut RutFrame {
+    pub(in crate::engine) fn top_rut_mut(&mut self) -> &mut RutFrame {
         match self.frames.last_mut() {
             Some(Frame::Rut(f)) => f,
             _ => unreachable!("ops execute only over a rut frame"),
@@ -79,14 +140,14 @@ impl Vm {
 
     /// Read the active frame's register `r`.
     #[inline(always)]
-    pub(crate) fn reg(&self, r: Reg) -> Slot {
+    pub(in crate::engine) fn reg(&self, r: Reg) -> Slot {
         let base = self.top_rut().base as usize;
         self.stack[base + r as usize]
     }
 
     /// Write the active frame's register `r`.
     #[inline(always)]
-    pub(crate) fn set_reg(&mut self, r: Reg, v: Slot) {
+    pub(in crate::engine) fn set_reg(&mut self, r: Reg, v: Slot) {
         let at = self.top_rut().base as usize + r as usize;
         self.stack[at] = v;
     }
@@ -94,7 +155,7 @@ impl Vm {
     /// Replace the active frame's register `r`, answering the old slot
     /// (the release-on-replace sites' shape).
     #[inline(always)]
-    pub(super) fn swap_reg(&mut self, r: Reg, v: Slot) -> Slot {
+    pub(in crate::engine) fn swap_reg(&mut self, r: Reg, v: Slot) -> Slot {
         let at = self.top_rut().base as usize + r as usize;
         std::mem::replace(&mut self.stack[at], v)
     }
@@ -111,28 +172,10 @@ impl Vm {
         &prog.funcs[self.top_rut().func as usize].argv[off as usize..off as usize + argc as usize]
     }
 
-    /// Store a freshly minted result into an optional destination register.
-    /// The register takes the mint's single reference; a ref-typed dst
-    /// releases the displaced value, and a `None` (NOREG) destination
-    /// releases the mint itself.
-    pub(in crate::engine) fn store_result(
-        &mut self,
-        dst: Option<Reg>,
-        v: Slot,
-    ) -> Result<(), Trap> {
-        if let Some(d) = dst {
-            let old = self.swap_reg(d, v);
-            // store_result is used for freshly minted cells: the register
-            // now owns the mint's single reference; release the old ref if
-            // the dst register is ref-typed
-            let ty = self.regs_ty(d);
-            if self.is_ref(ty) {
-                self.heap.release(old);
-            }
-        } else {
-            self.heap.release(v);
-        }
-        Ok(())
+    /// Whether a rut run is parked mid-frame (the resume door's shape:
+    /// the frame stack holds a live rut frame).
+    pub(in crate::engine) fn is_parked(&self) -> bool {
+        matches!(self.frames.last(), Some(Frame::Rut(_)))
     }
 
     /// Enter a rut frame — one push. The window lands at the entry sp,
@@ -140,13 +183,16 @@ impl Vm {
     /// of a torn frame); `args` are the CALLER's registers, copied into the
     /// callee's parameter slots `[0..args.len())`. Never retains — the call
     /// ABI's per-ref-param retain is the caller's (a root entry passes `&[]`).
-    pub(crate) fn enter(&mut self, func: u32, args: &[Reg], ret_dst: Option<Reg>) {
-        let base = self.entry_sp();
+    pub(in crate::engine) fn enter(
+        &mut self,
+        code: &Code,
+        func: u32,
+        args: &[Reg],
+        ret_dst: Option<Reg>,
+    ) {
+        let base = self.entry_sp(code);
         debug_assert_eq!(self.stack.len(), base, "the stack sits at the entry sp");
-        self.stack.resize(
-            base + self.prog.funcs[func as usize].regs.len(),
-            Slot::int(0),
-        );
+        self.stack.resize(base + code.regs_len(func), Slot::int(0));
         for (i, &a) in args.iter().enumerate() {
             let src = self.top_rut().base as usize + a as usize;
             let v = self.stack[src];
@@ -163,39 +209,44 @@ impl Vm {
     /// Execute `Ret`: returns the root answer if no caller frame takes
     /// the value — the stack emptied, or the frame below is a host
     /// crossing (the nested run's host caller receives it).
-    pub(crate) fn do_ret(&mut self, val: Slot) -> Option<RootRet> {
+    pub(in crate::engine) fn do_ret(
+        &mut self,
+        code: &Code,
+        heap: &Heap,
+        val: Slot,
+    ) -> Option<RootRet> {
         let Some(Frame::Rut(f)) = self.frames.pop() else {
             unreachable!("Ret pops a rut frame — a host frame never executes ops");
         };
-        let ret_ty = self.prog.funcs[f.func as usize].ret;
-        let is_ref = self.is_ref(ret_ty);
+        let ret_ty = code.ret_ty(f.func);
+        let is_ref = code.is_ref(ret_ty);
         // retain ONCE for the pending transfer to the caller — the frame
         // release below drops the callee register's own reference
         if is_ref {
-            self.heap.retain(val);
+            heap.retain(val);
         }
         // release the returning frame's registers (destructors)
-        for &i in &self.image.ref_regs[f.func as usize] {
-            self.heap.release(self.stack[f.base as usize + i as usize]);
+        for &i in code.ref_regs(f.func) {
+            heap.release(self.stack[f.base as usize + i as usize]);
         }
-        self.stack.truncate(self.entry_sp());
-        let caller_base = match self.frames.last() {
-            Some(Frame::Rut(caller)) => Some(caller.base as usize),
+        self.stack.truncate(self.entry_sp(code));
+        let caller = match self.frames.last() {
+            Some(Frame::Rut(caller)) => Some(caller),
             None | Some(Frame::Host { .. }) => None,
         };
-        if let Some(caller_base) = caller_base {
+        if let Some(caller) = caller {
             if let Some(d) = f.ret_dst {
                 // the dst register takes ownership of the pending ref
-                let at = caller_base + d as usize;
+                let at = caller.base as usize + d as usize;
                 let old = self.stack[at];
                 self.stack[at] = val;
-                let dty = self.regs_ty(d);
-                if self.is_ref(dty) {
-                    self.heap.release(old);
+                let dty = code.reg_ty(caller.func, d);
+                if code.is_ref(dty) {
+                    heap.release(old);
                 }
             } else if is_ref {
                 // value discarded — consume the pending ref
-                self.heap.release(val);
+                heap.release(val);
             }
             None
         } else {
@@ -211,19 +262,67 @@ impl Vm {
     /// Pop and release every frame above `base`. Rut frames release
     /// their ref-typed registers; then ONE truncate returns the stack to
     /// the entry sp. Host frames carry no state.
-    pub(super) fn unwind_to(&mut self, base: usize) {
+    pub(super) fn unwind_to(&mut self, code: &Code, heap: &Heap, base: usize) {
         while self.frames.len() > base {
             match self.frames.pop() {
                 Some(Frame::Rut(f)) => {
-                    for &i in &self.image.ref_regs[f.func as usize] {
-                        self.heap.release(self.stack[f.base as usize + i as usize]);
+                    for &i in code.ref_regs(f.func) {
+                        heap.release(self.stack[f.base as usize + i as usize]);
                     }
                 }
                 Some(Frame::Host { .. }) => {}
                 None => break,
             }
         }
-        self.stack.truncate(self.entry_sp());
+        self.stack.truncate(self.entry_sp(code));
+    }
+}
+
+impl Vm {
+    /// Store a freshly minted result into an optional destination register.
+    /// The register takes the mint's single reference; a ref-typed dst
+    /// releases the displaced value, and a `None` (NOREG) destination
+    /// releases the mint itself.
+    pub(in crate::engine) fn store_result(
+        &mut self,
+        dst: Option<Reg>,
+        v: Slot,
+    ) -> Result<(), Trap> {
+        if let Some(d) = dst {
+            let old = self.swap_reg(d, v);
+            // store_result is used for freshly minted cells: the register
+            // now owns the mint's single reference; release the old ref if
+            // the dst register is ref-typed
+            let ty = self.regs_ty(d);
+            if self.is_ref(ty) {
+                self.heap().release(old);
+            }
+        } else {
+            self.heap().release(v);
+        }
+        Ok(())
+    }
+
+    /// Enter a rut frame — one push through the CallStack capsule.
+    pub(crate) fn enter(&mut self, func: u32, args: &[Reg], ret_dst: Option<Reg>) {
+        let d = self.domains();
+        let code = d.code;
+        d.stack.enter(code, func, args, ret_dst);
+    }
+
+    /// Execute `Ret` — the stack transition lives on the CallStack capsule.
+    pub(crate) fn do_ret(&mut self, val: Slot) -> Option<RootRet> {
+        let d = self.domains();
+        let (code, heap) = (d.code, d.heap);
+        d.stack.do_ret(code, heap, val)
+    }
+
+    /// Pop and release every frame above `base` through the CallStack
+    /// capsule.
+    pub(super) fn unwind_to(&mut self, base: usize) {
+        let d = self.domains();
+        let (code, heap) = (d.code, d.heap);
+        d.stack.unwind_to(code, heap, base);
     }
 
     /// The one root-run door: run `func` to its root `Ret` — on a clean
@@ -238,10 +337,10 @@ impl Vm {
     /// The answer follows [`RootRet`]: a ref answer's pending reference
     /// is the caller's.
     pub(super) fn run_root(&mut self, func: u32, params: &[Slot]) -> Result<RootRet, Trap> {
-        if matches!(self.frames.last(), Some(Frame::Rut(_))) {
+        if self.is_parked() {
             self.unwind_to(0);
         }
-        let base = self.frames.len();
+        let base = self.frames().len();
         self.enter(func, &[], None);
         for (i, &p) in params.iter().enumerate() {
             self.set_reg(i as Reg, p);
@@ -264,6 +363,6 @@ impl Vm {
     /// Whether a rut run is parked mid-frame (the resume door's shape:
     /// the frame stack holds a live rut frame).
     pub fn is_parked(&self) -> bool {
-        matches!(self.frames.last(), Some(Frame::Rut(_)))
+        self.stack().is_parked()
     }
 }

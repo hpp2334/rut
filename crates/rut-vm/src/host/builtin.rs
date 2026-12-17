@@ -67,11 +67,11 @@ pub fn weak_new_row(vm: &mut Vm, v: OpaqueRef) -> Result<OpaqueRef, Trap> {
     if unsafe { referent.r.is_null() } {
         return Err(Trap::new(TrapKind::NilDeref, "weak on nil"));
     }
-    if !vm.prog.types.repr_of(val_ty).is_ref() {
+    if !vm.program().types.repr_of(val_ty).is_ref() {
         return Err(Trap::new(TrapKind::Invalid, "weak needs a reference type"));
     }
-    let boxed = vm.heap.alloc_weak_box(referent, val_ty)?;
-    Ok(vm.heap.opaque_handle_take(unsafe { boxed.r }))
+    let boxed = vm.heap().alloc_weak_box(referent, val_ty)?;
+    Ok(vm.heap().opaque_handle_take(unsafe { boxed.r }))
 }
 
 /// `weak_upgrade(w)` — the live referent sealed in a fresh `?opaque`
@@ -80,7 +80,7 @@ pub fn weak_new_row(vm: &mut Vm, v: OpaqueRef) -> Result<OpaqueRef, Trap> {
 pub fn weak_upgrade_row(vm: &mut Vm, w: OpaqueRef) -> Result<Option<OpaqueRef>, Trap> {
     let boxed = Slot { r: w.ptr() };
     let (referent, val_ty) = {
-        let payload = vm.heap.weak_payload(boxed).ok_or_else(|| {
+        let payload = vm.heap().weak_payload(boxed).ok_or_else(|| {
             Trap::new(
                 TrapKind::Invalid,
                 "weak_upgrade: the box is not a weak side cell",

@@ -24,7 +24,7 @@ use rut_ir::types::TypeId;
 /// value side resolves a seal to the payload cell's exact type first.
 fn kind_code(vm: &Vm, t: TypeId) -> i32 {
     use rut_ir::types::TyKind;
-    let k = vm.prog.types.kind(t);
+    let k = vm.program().types.kind(t);
     match k {
         TyKind::Nil => 0,
         TyKind::Prim(p) => match p {
@@ -72,7 +72,7 @@ fn effective_of(vm: &Vm, box_slot: Slot) -> Result<(Slot, TypeId), Trap> {
         )
     })?;
     let ty = if matches!(
-        vm.prog.types.kind(val_ty),
+        vm.program().types.kind(val_ty),
         rut_ir::types::TyKind::IfaceObj { .. }
     ) {
         cell_of(slot).ty
@@ -86,7 +86,7 @@ fn effective_of(vm: &Vm, box_slot: Slot) -> Result<(Slot, TypeId), Trap> {
 /// payload's reference: a reference repr is retained here, a raw
 /// payload crosses by value.
 fn seal_view(vm: &Vm, payload: Slot, ty: TypeId) -> Result<OpaqueRef, Trap> {
-    if vm.prog.types.repr_of(ty).is_ref() {
+    if vm.program().types.repr_of(ty).is_ref() {
         vm.retain(payload);
     }
     vm.seal_opaque(payload, ty)

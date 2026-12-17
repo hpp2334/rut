@@ -26,7 +26,6 @@ use std::any::Any;
 use std::rc::Rc;
 
 use rut_ir::program::Program;
-use rut_ir::types::{Repr, HOST_BOX_TID};
 
 use crate::engine::{BootParts, HostSlot, Limits, Vm};
 use crate::heap::{Trap, TrapKind};
@@ -187,14 +186,7 @@ pub(crate) fn resolve_hosts(
                 // degenerate program (ret id missing from the table — the
                 // unbound-thunk check above is the error that matters)
                 // reads Any, never a panic
-                let ret_is_ref = fc.ret != HOST_BOX_TID
-                    && image
-                        .type_repr
-                        .get(fc.ret.scope_id() as usize)
-                        .and_then(|b| b.get(fc.ret.local_id() as usize))
-                        .copied()
-                        .unwrap_or(Repr::Any)
-                        .is_ref();
+                let ret_is_ref = image.ret_is_ref(fc.ret);
                 host_slots.push(HostSlot::new(b.code, b.ctx, ret_is_ref));
             }
             None => host_slots.push(HostSlot::NEVER),

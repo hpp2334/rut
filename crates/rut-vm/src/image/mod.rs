@@ -31,19 +31,19 @@ pub struct Image {
     /// by scope). A scope the program never mounted carries an empty
     /// vec — the load gate refuses any id into a hole, so a clean run
     /// never indexes one.
-    pub(crate) type_repr: Vec<Vec<Repr>>,
+    type_repr: Vec<Vec<Repr>>,
     /// per-function indices of reference-typed registers — `do_ret` only
     /// needs to release these, so it skips the type-table lookup per slot
-    pub(crate) ref_regs: Vec<Vec<u16>>,
+    ref_regs: Vec<Vec<u16>>,
     /// per-type indices of reference-typed fields, for fused construction —
     /// nested like `type_repr`: scope → local → field indices
-    pub(crate) data_ref_fields: Vec<Vec<Vec<u16>>>,
+    data_ref_fields: Vec<Vec<Vec<u16>>>,
     /// per-function dispatch tags for `rut-vm-threaded` (one per op)
-    pub(crate) op_tags: Vec<Vec<u8>>,
+    op_tags: Vec<Vec<u8>>,
     /// `yield_slot[scope][local]` — the frame type's `Future::yield`
     /// slot (the compiler's `frame_yield_slots` rows, precomputed);
     /// `None` when the type is not a drivable frame
-    pub(crate) yield_slot: Vec<Vec<Option<u32>>>,
+    yield_slot: Vec<Vec<Option<u32>>>,
 }
 
 impl Image {
@@ -145,6 +145,40 @@ impl Image {
     pub(crate) fn is_ref(&self, ty: TypeId) -> bool {
         ty != HOST_BOX_TID
             && self.type_repr[ty.scope_id() as usize][ty.local_id() as usize].is_ref()
+    }
+
+    /// The missing-row-safe `is_ref` predicate for the host join: a
+    /// degenerate program (ret id missing from the table) reads Any,
+    /// never a panic.
+    pub(crate) fn ret_is_ref(&self, ty: TypeId) -> bool {
+        ty != HOST_BOX_TID
+            && self
+                .type_repr
+                .get(ty.scope_id() as usize)
+                .and_then(|b| b.get(ty.local_id() as usize))
+                .copied()
+                .unwrap_or(Repr::Any)
+                .is_ref()
+    }
+
+    pub(crate) fn ref_regs(&self, func: u32) -> &[u16] {
+        &self.ref_regs[func as usize]
+    }
+
+    pub(crate) fn data_ref_fields(&self, ty: TypeId) -> &[u16] {
+        &self.data_ref_fields[ty.scope_id() as usize][ty.local_id() as usize]
+    }
+
+    pub(crate) fn op_tags(&self, func: u32) -> &[u8] {
+        &self.op_tags[func as usize]
+    }
+
+    pub(crate) fn yield_slot(&self, ty: TypeId) -> Option<u32> {
+        self.yield_slot
+            .get(ty.scope_id() as usize)
+            .and_then(|rows| rows.get(ty.local_id() as usize))
+            .copied()
+            .flatten()
     }
 }
 

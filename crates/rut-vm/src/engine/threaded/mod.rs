@@ -40,31 +40,25 @@ impl Machine for Vm {
     type Word = Slot;
 
     fn thread_state(&mut self) -> ThreadState<Slot> {
-        let func = self.top_rut().func;
-        let pc = self.top_rut().pc;
-        let base = self.top_rut().base as usize;
-        let f = &self.prog.funcs[func as usize];
-        let code = f.code.as_ptr();
+        let d = self.domains();
+        let func = d.stack.top_rut().func;
+        let pc = d.stack.top_rut().pc;
+        let base = d.stack.top_rut().base as usize;
+        let code = d.code.program().funcs[func as usize].code.as_ptr();
         ThreadState {
             code,
-            tags: self.image.op_tags[func as usize].as_ptr(),
-            // SAFETY: `base` is the active frame's window start inside
-            // `stack` (its end is the stack top by the invariant).
-            regs: unsafe { self.stack.as_mut_ptr().add(base) },
+            tags: d.code.op_tags(func),
+            regs: d.stack.window_ptr(base),
             pc,
-            fuel: self
-                .budget
-                .fuel
-                .map(|f| f.min(i64::MAX as u64) as i64)
-                .unwrap_or(-1),
-            fuel_used: self.budget.fuel_used,
+            fuel: d.budget.fuel_arg(),
+            fuel_used: d.budget.used(),
         }
     }
 
     fn park(&mut self, pc: u32, fuel_used: u64) -> Trap {
-        self.top_rut_mut().pc = pc;
-        self.budget.fuel_used = fuel_used;
-        self.budget.fuel = Some(0);
+        let d = self.domains();
+        d.stack.top_rut_mut().pc = pc;
+        d.budget.park(fuel_used);
         Trap::new(
             TrapKind::OutOfFuel,
             "fuel exhausted — the frame is parked; add fuel and resume()",
@@ -72,23 +66,18 @@ impl Machine for Vm {
     }
 
     fn sync_fuel(&mut self, fuel: i64, fuel_used: u64) {
-        self.budget.fuel_used = fuel_used;
-        self.budget.fuel = if fuel < 0 { None } else { Some(fuel as u64) };
+        self.domains().budget.sync(fuel, fuel_used);
     }
 
     fn frame_ptrs(&mut self) -> (*const Op, *const u8, *mut Slot, u32) {
-        let func = self.top_rut().func;
-        let base = self.top_rut().base as usize;
-        let f = &self.prog.funcs[func as usize];
-        let code = f.code.as_ptr();
-        (
-            code,
-            self.image.op_tags[func as usize].as_ptr(),
-            // SAFETY: `base` is the active frame's window start inside
-            // `stack` (its end is the stack top by the invariant).
-            unsafe { self.stack.as_mut_ptr().add(base) },
-            self.top_rut().pc,
-        )
+        let d = self.domains();
+        let func = d.stack.top_rut().func;
+        let base = d.stack.top_rut().base as usize;
+        let code = d.code.program().funcs[func as usize].code.as_ptr();
+        let tags = d.code.op_tags(func);
+        let regs = d.stack.window_ptr(base);
+        let pc = d.stack.top_rut().pc;
+        (code, tags, regs, pc)
     }
 
     rut_vm_threaded::op_table!(op_delegates);
@@ -98,8 +87,10 @@ impl Vm {
     /// The one run door: enter the threaded dispatcher at the active
     /// frame's pc. Every real op is handled by its sole threaded body.
     pub(super) fn run_loop(&mut self) -> Result<RootRet, Trap> {
-        let pc = self.top_rut().pc;
-        let table = self.thread_table;
+        let (pc, table) = {
+            let d = self.domains();
+            (d.stack.top_rut().pc, d.code.thread_table())
+        };
         rut_vm_threaded::run(self, pc, &table)
     }
 }

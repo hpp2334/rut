@@ -149,7 +149,7 @@ impl HostParam for OpaqueRef {
                 "boundary: nil does not bind `OpaqueRef`",
             ));
         }
-        Ok(vm.heap.opaque_handle(p)) // the bump is the handle's own count
+        Ok(vm.heap().opaque_handle(p)) // the bump is the handle's own count
     }
 }
 
@@ -170,7 +170,7 @@ impl<T: 'static> HostParam for Opaque<T> {
                 "boundary: nil does not bind `Opaque`",
             ));
         }
-        Opaque::from_handle(&vm.heap.opaque_handle(p))
+        Opaque::from_handle(&vm.heap().opaque_handle(p))
     }
 }
 
@@ -258,8 +258,8 @@ macro_rules! handler_fallible {
                 HostSig::new(&[$($n::TY,)*], R::TY);
             #[allow(non_snake_case, unused_variables, unused_mut)] // the `let`s carry the type-param names (A1..A8)
             fn entry(vm: &mut Vm, slots: &[Slot], ctx: Ctx) -> Slot {
-                // SAFETY: ctx is Box<F>, owned by vm.hosts for the
-                // machine's lifetime; single thread
+                // SAFETY: ctx is Box<F>, owned by the host lane capsule
+                // for the machine's lifetime; single thread
                 let f = unsafe { &mut *(ctx as *mut F) };
                 let mut run = || -> Result<R, Trap> {
                     // params through the unchecked fast lane (`read`):
@@ -291,7 +291,7 @@ macro_rules! handler_infallible {
                 HostSig::new(&[$($n::TY,)*], R::TY);
             #[allow(non_snake_case, unused_variables, unused_mut)] // the `let`s carry the type-param names (A1..A8)
             fn entry(vm: &mut Vm, slots: &[Slot], ctx: Ctx) -> Slot {
-                // SAFETY: as the fallible impl — Box<F> via vm.hosts
+                // SAFETY: as the fallible impl — Box<F> via the host lane capsule
                 let f = unsafe { &mut *(ctx as *mut F) };
                 let out = {
                     // params through the unchecked fast lane (`read`) —

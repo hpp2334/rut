@@ -334,6 +334,7 @@ lives in `rut-native`.
 | `pkg_fn!` / `pkg_async_fn!` | the builder's sugar: one spelling → one row / the five-row async family (the spelling may carry the mod path: `"net::send"` → `net::send__start` et al) |
 | `hosts.register::<_, (P…), R, _>(name, f)` | the raw lane: bind one body under a full `scope::name` string |
 | `hosts.verify_against(&expected)` | the raw lane's net: panic on declared-unbound / bound-undeclared / signature drift |
+| `vm.program()` | the linked program (read-only) |
 | `vm.call::<A, R>(export, args)` | call an export with Rust values, get a Rust value back ([value boundary](value-boundary.md)) |
 | `vm.resume::<R>()` | resume a budget-parked call after refueling |
 | `vm.run_until_idle(wait) -> Result<Idle, Trap>` | the driving protocol — the one loop a host needs ([the contract](#the-embedders-driving-contract)) |
@@ -342,7 +343,8 @@ lives in `rut-native`.
 | `vm.next_deadline() -> Option<u64>` | the earliest timer deadline, if any |
 | `vm.set_now(t_ms)` | advance the virtual clock |
 | `vm.pending_tasks() -> usize` | unfinished async work |
-| `vm.fuel_used()` / `vm.heap_usage()` | budget meters |
+| `vm.fuel_used()` / `vm.add_fuel(n)` | fuel telemetry / refuel door |
+| `vm.heap_usage()` / `vm.heap_peak()` | heap telemetry — live bytes / high-water mark |
 | `vm.alloc_opaque_str(s)` | mint an `opaque` box over host-built text (the logger's named logger) |
 
 ### The embedder's driving contract

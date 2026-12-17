@@ -12,7 +12,7 @@ impl Vm {
     /// Allocate a zeroed record of an in-table type; the slot owns one
     /// reference. The sleep future's mint is the intended caller.
     pub fn alloc_zeroed_record(&self, ty: TypeId, n: usize) -> Result<Slot, Trap> {
-        self.heap.alloc_record_zeroed(ty, n)
+        self.heap().alloc_record_zeroed(ty, n)
     }
 
     /// Box `raw` as the `?opt_ty` one-slot cell; the slot owns one
@@ -20,13 +20,13 @@ impl Vm {
     /// select composite's `?T` answer fields are the intended caller,
     /// and they retain through `set_record_field`).
     pub fn alloc_opt_value(&self, opt_ty: TypeId, raw: Slot) -> Result<Slot, Trap> {
-        self.heap.alloc_opt_value(opt_ty, raw)
+        self.heap().alloc_opt_value(opt_ty, raw)
     }
 
     /// The checkpoint enum's immortal member singleton (the engine
     /// half's state writes answer with the minted cell, per the survey).
     pub fn enum_member_slot(&self, ty: TypeId, member: u32) -> Result<Slot, Trap> {
-        self.heap.enum_member(ty, member)
+        self.heap().enum_member(ty, member)
     }
 
     /// Read a record field. Panics on a null slot, a non-record cell, or
@@ -53,18 +53,18 @@ impl Vm {
             .borrow_mut()
             .set(i, v)
             .expect("set_record_field: the field index is in range (verifier)");
-        let is_ref = match self.prog.types.kind(cell.ty) {
+        let is_ref = match self.code().program().types.kind(cell.ty) {
             // record cells (SetF/GetF field repr): a frame's field ops
             // ride the same repr law; the field index is in range (the
             // mint sizes the cell from this very type row)
             TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => {
-                self.prog.types.repr_of(fields[i].ty).is_ref()
+                self.code().program().types.repr_of(fields[i].ty).is_ref()
             }
             _ => unreachable!("set_record_field: a record cell rides a record type (mint law)"),
         };
         if is_ref {
-            self.heap.retain(v);
-            self.heap.release(old);
+            self.heap().retain(v);
+            self.heap().release(old);
         }
     }
 
@@ -104,8 +104,8 @@ impl Vm {
     /// law, `opaque_handle_take`). `val_ty` is what `downcast<T>`
     /// compares against on the rut side.
     pub fn seal_opaque(&self, val: Slot, val_ty: TypeId) -> Result<OpaqueRef, Trap> {
-        let boxed = self.heap.alloc_opaque(val, val_ty)?;
-        Ok(self.heap.opaque_handle_take(unsafe { boxed.r }))
+        let boxed = self.heap().alloc_opaque(val, val_ty)?;
+        Ok(self.heap().opaque_handle_take(unsafe { boxed.r }))
     }
 
     /// The raw engine frame behind a core `Future<T>` struct cell: field 0
@@ -138,29 +138,29 @@ impl Vm {
         frame_ty: TypeId,
         future_ty: TypeId,
     ) -> Result<OpaqueRef, Trap> {
-        let n = match self.prog.types.kind(future_ty) {
+        let n = match self.code().program().types.kind(future_ty) {
             TyKind::Struct { fields } if !fields.is_empty() => fields.len(),
             _ => {
                 return Err(Trap::new(
                     TrapKind::Invalid,
                     format!(
                         "`{}` is not the core `Future` struct",
-                        self.prog.type_name(future_ty)
+                        self.code().program().type_name(future_ty)
                     ),
                 ))
             }
         };
         let h = self
-            .heap
+            .heap()
             .alloc_opaque(frame, frame_ty)
             // the frame's mint reference would otherwise leak
-            .inspect_err(|_| self.heap.release(frame))?;
+            .inspect_err(|_| self.heap().release(frame))?;
         let mut fields = vec![Slot::null(); n];
         fields[0] = h;
-        let inst = match self.heap.alloc_record(future_ty, fields) {
+        let inst = match self.heap().alloc_record(future_ty, fields) {
             Ok(c) => c,
             Err(e) => {
-                self.heap.release(h);
+                self.heap().release(h);
                 return Err(e);
             }
         };

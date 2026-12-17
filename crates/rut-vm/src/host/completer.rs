@@ -195,7 +195,7 @@ impl<T: Ret + 'static> Ret for Completer<T> {
     }
     fn from_slot(vm: &Vm, slot: Slot, declared: TypeId) -> Result<Self, Trap> {
         expect_kind(vm, slot, declared, "Completer")?;
-        let b = Opaque::<Completer<T>>::from_handle(&vm.heap.opaque_handle(unsafe { slot.r }))?;
+        let b = Opaque::<Completer<T>>::from_handle(&vm.heap().opaque_handle(unsafe { slot.r }))?;
         // a clone of the boxed handle — the same shared cell (the Arc),
         // never a copy of the state
         b.with(|c| c.clone())

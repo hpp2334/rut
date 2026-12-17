@@ -25,7 +25,7 @@ impl Vm {
         // the copy reads through both
         let mut out = a.bytes_copy();
         out.extend_from_slice(&b.bytes_copy());
-        let c = self.heap.alloc_bytes(out)?;
+        let c = self.heap().alloc_bytes(out)?;
         self.store_result(dst, c)?;
         Ok(())
     }
@@ -45,7 +45,7 @@ impl Vm {
         // `DecodeUtf8Lossy` row) — the copy reads through windows
         let src = cell.bytes_copy();
         let c = self
-            .heap
+            .heap()
             .alloc_str(String::from_utf8_lossy(&src).into_owned())?;
         self.store_result(dst, c)?;
         Ok(())

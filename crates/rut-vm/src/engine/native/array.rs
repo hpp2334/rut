@@ -37,7 +37,7 @@ impl Vm {
                 format!("slice {from}..{to} out of bounds (len {live})"),
             ));
         }
-        let c = self.heap.alloc_arr_slice(slot, from as u32, to as u32)?;
+        let c = self.heap().alloc_arr_slice(slot, from as u32, to as u32)?;
         self.store_result(dst, c)?;
         Ok(())
     }
@@ -64,18 +64,19 @@ impl Vm {
             _ => unreachable!("ArrPush on a non-array receiver (verifier)"),
         };
         let val = self.reg(args[0]);
-        let retain = !matches!(kind, crate::heap::ArrKind::Opt(_)) && self.prog.types.is_ref(elem);
+        let retain = !matches!(kind, crate::heap::ArrKind::Opt(_))
+            && self.code().program().types.is_ref(elem);
         if retain {
-            self.heap.retain(val);
+            self.heap().retain(val);
         }
-        if let Err(t) = self.heap.array_reserve(slot, len + 1) {
+        if let Err(t) = self.heap().array_reserve(slot, len + 1) {
             if retain {
-                self.heap.release(val);
+                self.heap().release(val);
             }
             return Err(t);
         }
         if let crate::heap::CellData::Array { items, .. } = &cell.data {
-            items.borrow_mut().push(val, self.heap.blocks());
+            items.borrow_mut().push(val, self.heap().blocks());
         }
         // the member answers nil; dst is a dead temp
         self.store_result(dst, Slot::null())?;
@@ -106,9 +107,9 @@ impl Vm {
                 "pop on an empty array",
             ));
         }
-        self.heap.arr_unshare(cell)?;
+        self.heap().arr_unshare(cell)?;
         if matches!(kind, crate::heap::ArrKind::Opt(_)) {
-            let v = opt_elem_get(&self.heap, cell, len as i64 - 1, elem)?;
+            let v = opt_elem_get(self.heap(), cell, len as i64 - 1, elem)?;
             items.borrow_mut().pop();
             return self.store_result(dst, v);
         }

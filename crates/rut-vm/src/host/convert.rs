@@ -87,7 +87,7 @@ pub fn value_in(vm: &mut Vm, v: &Value, ty: TypeId) -> Result<Slot, String> {
     } else {
         return Err("internal: untyped parameter".to_string());
     };
-    Ok(match (v, vm.prog.types.kind(ty).clone()) {
+    Ok(match (v, vm.program().types.kind(ty).clone()) {
         (Value::Nil, TyKind::Nil)
         | (Value::I64(0), TyKind::Nil) // `return;` crosses as a zero word
         | (Value::Nil, TyKind::Prim(_)) => Slot::int(0),
@@ -100,11 +100,11 @@ pub fn value_in(vm: &mut Vm, v: &Value, ty: TypeId) -> Result<Slot, String> {
         // `alloc_opt_value` makes the slot honest again.
         (v, TyKind::Opt { elem }) => {
             let inner = value_in(vm, v, elem).map_err(|m| format!("payload: {m}"))?;
-            vm.heap.alloc_opt_value(ty, inner).map_err(|t| t.msg)?
+            vm.heap().alloc_opt_value(ty, inner).map_err(|t| t.msg)?
         }
         (Value::I64(n), TyKind::Prim(p)) => {
             if !fits(*n, p) {
-                return Err(format!("`{n}` does not fit `{}`", vm.prog.type_name(ty)));
+                return Err(format!("`{n}` does not fit `{}`", vm.program().type_name(ty)));
             }
             Slot::int(*n)
         }
@@ -125,7 +125,7 @@ pub fn value_in(vm: &mut Vm, v: &Value, ty: TypeId) -> Result<Slot, String> {
                 slots.push(value_in(vm, p, fty).map_err(|m| format!("field {i}: {m}"))?);
             }
             let c = vm
-                .heap
+                .heap()
                 .alloc_record_zeroed(ty, fields.len())
                 .map_err(|t| t.msg)?;
             if let CellData::Record { fields: fs } = &cell_of(c).data {
@@ -135,9 +135,9 @@ pub fn value_in(vm: &mut Vm, v: &Value, ty: TypeId) -> Result<Slot, String> {
             }
             c
         }
-        (Value::Str(s), TyKind::Str) => vm.heap.alloc_str(s.clone()).map_err(|t| t.msg)?,
+        (Value::Str(s), TyKind::Str) => vm.heap().alloc_str(s.clone()).map_err(|t| t.msg)?,
         (Value::Bytes(b), TyKind::Bytes) => {
-            vm.heap.alloc_bytes(b.clone()).map_err(|t| t.msg)?
+            vm.heap().alloc_bytes(b.clone()).map_err(|t| t.msg)?
         }
         (Value::Opaque(h), TyKind::Opaque) => {
             // the handle's word IS a store slot (the tagged entry
@@ -148,7 +148,7 @@ pub fn value_in(vm: &mut Vm, v: &Value, ty: TypeId) -> Result<Slot, String> {
                 crate::heap::store::is_entry(s),
                 "Value::Opaque carrying a non-store word"
             );
-            vm.heap.retain(s); // the parameter register owns its reference
+            vm.heap().retain(s); // the parameter register owns its reference
             s
         }
         // an async frame is engine machinery, never host surface — the
@@ -156,14 +156,14 @@ pub fn value_in(vm: &mut Vm, v: &Value, ty: TypeId) -> Result<Slot, String> {
         (_, TyKind::AsyncFrame { .. }) => {
             return Err(format!(
                 "`{}` is an engine frame — frames never cross the host boundary",
-                vm.prog.type_name(ty)
+                vm.program().type_name(ty)
             ))
         }
         (v, _) => {
             return Err(format!(
                 "is `{}`, `{}` expected",
                 value_kind_name(v),
-                vm.prog.type_name(ty)
+                vm.program().type_name(ty)
             ))
         }
     })

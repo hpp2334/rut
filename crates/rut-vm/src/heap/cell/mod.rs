@@ -64,7 +64,7 @@ pub enum CellData {
 /// frame's function id and the CALL-SITE pc (the op that pushed the
 /// frame; for the innermost rut frame, the capture op itself; a host
 /// crossing carries no pc — it reads 0). No name, no source position —
-/// capture is a raw walk of `vm.frames` (the one unified stack) and
+/// capture is a raw walk of `Vm::frames()` / the `CallStack` (the one unified stack) and
 /// symbolication pays for the lookups only when someone reads them.
 /// A `TraceBox` (the `core` trace rows' opaque payload) owns the
 /// vector; the struct cell only holds the box.

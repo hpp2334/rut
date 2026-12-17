@@ -18,12 +18,12 @@ impl Vm {
         let Op::MapNew { dst, ty, cap } = op else {
             unreachable_op!("op_mapnew: unexpected op")
         };
-        let TyKind::Map { key, val } = self.prog.types.kind(*ty) else {
+        let TyKind::Map { key, val } = self.code().program().types.kind(*ty) else {
             unreachable!("MapNew: ty is a map (verifier)")
         };
         let cap = unsafe { (*regs.add(*cap as usize)).i }.clamp(0, i32::MAX as i64) as i32;
         let val_ty = (*val != rut_ir::types::TY_NIL).then_some(*val);
-        let c = self.heap.alloc_map(*ty, *key, val_ty, cap)?;
+        let c = self.heap().alloc_map(*ty, *key, val_ty, cap)?;
         self.store_result_raw(regs, *dst, c);
         Ok(Flow::Next(pc + 1))
     }
@@ -49,22 +49,24 @@ impl Vm {
             let key_slot = match key {
                 KeyVal::Bits(word) if *key_ty == rut_ir::types::TY_BOOL => Slot::bool(word != 0),
                 KeyVal::Bits(word) => Slot::int(word as i64),
-                KeyVal::Str(s) => self.heap.alloc_str(s)?,
-                KeyVal::Bytes(b) => self.heap.alloc_bytes(b)?,
+                KeyVal::Str(s) => self.heap().alloc_str(s)?,
+                KeyVal::Bytes(b) => self.heap().alloc_bytes(b)?,
             };
             let val_slot = match (val_ty, val) {
                 (Some(vty), Some(box_slot)) => {
                     let payload = opt_payload(box_slot);
-                    if self.prog.types.is_ref(*vty) && !unsafe { payload.r }.is_null() {
-                        self.heap.retain(payload);
+                    if self.code().program().types.is_ref(*vty) && !unsafe { payload.r }.is_null() {
+                        self.heap().retain(payload);
                     }
                     payload
                 }
                 _ => Slot::null(),
             };
-            records.push(self.heap.alloc_record(*ty, vec![key_slot, val_slot])?);
+            records.push(self.heap().alloc_record(*ty, vec![key_slot, val_slot])?);
         }
-        let arr = self.heap.alloc_array(*ty, records, &self.prog.types)?;
+        let arr = self
+            .heap()
+            .alloc_array(*ty, records, &self.code().program().types)?;
         self.store_result_raw(regs, *dst, arr);
         Ok(Flow::Next(pc + 1))
     }
@@ -78,10 +80,10 @@ impl Vm {
             unsafe { *regs.add(d as usize) = v };
             let ty = self.regs_ty(d);
             if self.is_ref(ty) {
-                self.heap.release(old);
+                self.heap().release(old);
             }
         } else {
-            self.heap.release(v);
+            self.heap().release(v);
         }
     }
 }

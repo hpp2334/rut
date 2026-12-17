@@ -23,16 +23,16 @@ impl Vm {
     /// from a dispose body releases the answer this drain was carrying
     /// before it propagates.
     pub(super) fn drain_disposal(&mut self, v: RootRet) -> Result<RootRet, Trap> {
-        while let Some((obj, fid)) = self.heap.take_pending_dispose() {
+        while let Some((obj, fid)) = self.heap().take_pending_dispose() {
             let done = match self.mint_disposal_context() {
                 Ok(cx) => {
                     let d = self.run_dispose(fid, obj, cx);
-                    self.heap.release(cx);
+                    self.heap().release(cx);
                     d
                 }
                 Err(e) => Err(e),
             };
-            self.heap.release(obj);
+            self.heap().release(obj);
             if let Err(t) = done {
                 // the drain dies: the pending answer is the caller's ref
                 self.discard_root_ret(v);
@@ -47,27 +47,27 @@ impl Vm {
     /// `builtin::disposal_context()` payload).
     fn mint_disposal_context(&self) -> Result<Slot, Trap> {
         let ty = self
-            .prog
+            .program()
             .types
             .id_of_name(rut_ir::sym::DISPOSAL_CONTEXT)
-            .filter(|&t| matches!(self.prog.types.kind(t), TyKind::Struct { .. }))
+            .filter(|&t| matches!(self.code().program().types.kind(t), TyKind::Struct { .. }))
             .ok_or_else(|| {
                 Trap::new(
                     TrapKind::Invalid,
                     "the program has no `DisposalContext` struct — core must be mounted",
                 )
             })?;
-        let token = self.heap.alloc_host_box(DisposeBox, None)?;
-        let n = match self.prog.types.kind(ty) {
+        let token = self.heap().alloc_host_box(DisposeBox, None)?;
+        let n = match self.code().program().types.kind(ty) {
             TyKind::Struct { fields } if !fields.is_empty() => fields.len(),
             _ => 1,
         };
         let mut fields = vec![Slot::null(); n];
         fields[0] = token;
-        match self.heap.alloc_record(ty, fields) {
+        match self.heap().alloc_record(ty, fields) {
             Ok(c) => Ok(c),
             Err(e) => {
-                self.heap.release(token);
+                self.heap().release(token);
                 Err(e)
             }
         }
@@ -83,13 +83,13 @@ impl Vm {
             !self.is_parked(),
             "the disposal drain runs on a quiescent machine"
         );
-        let base = self.frames.len();
+        let base = self.stack().depth();
         self.enter(fid, &[], None);
         self.set_reg(0, obj);
         self.set_reg(1, cx);
         for (i, &s) in [obj, cx].iter().enumerate() {
             if self.is_ref(self.param_ty(fid, i)) {
-                self.heap.retain(s);
+                self.heap().retain(s);
             }
         }
         match self.run_loop() {

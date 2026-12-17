@@ -541,7 +541,7 @@ impl HostMachine {
         // answers the state cell; the cold frame arms it ----
         let state: OpaqueRef = vm.call("probe__start", ()).expect("the start row");
         let cell = rx.try_recv().expect("the fixture's completer");
-        let nfields = match vm.prog.types.kind(frame_ty) {
+        let nfields = match vm.program().types.kind(frame_ty) {
             TyKind::AsyncFrame { fields, .. } => fields.len(),
             _ => unreachable!("the host frame type is a frame record"),
         };
@@ -589,7 +589,7 @@ impl HostMachine {
     /// lane's fixture. Returns the frame (the test's own
     /// reference) so the retirement is readable.
     pub(super) fn launch_mini_sleep(&mut self, ms: i64) -> Slot {
-        let nfields = match self.vm.prog.types.kind(self.sleep_ty) {
+        let nfields = match self.vm.program().types.kind(self.sleep_ty) {
             TyKind::AsyncFrame { fields, .. } => fields.len(),
             _ => unreachable!("the sleep frame type is a frame record"),
         };

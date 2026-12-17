@@ -60,7 +60,7 @@ impl Vm {
         // the value arity IS the map's `V` (the gate's `TablePut` row:
         // 1 when `V` is nil, else 2)
         let val = (args.len() > 1).then(|| self.reg(args[1]));
-        let newly = table.borrow_mut().put(&self.heap, key, val)?;
+        let newly = table.borrow_mut().put(self.heap(), key, val)?;
         set_raw!(self, dst, Slot::bool(newly));
         Ok(())
     }
@@ -84,7 +84,7 @@ impl Vm {
             d,
             match stored {
                 Some(v) => {
-                    self.heap.retain(v);
+                    self.heap().retain(v);
                     v
                 }
                 None => Slot::null(),
@@ -93,7 +93,7 @@ impl Vm {
         // the register is `?V` (a ref) by construction; gate the release
         // on the static type like `store_result` does
         if self.is_ref(self.regs_ty(d)) {
-            self.heap.release(old);
+            self.heap().release(old);
         }
         Ok(())
     }
@@ -122,7 +122,7 @@ impl Vm {
     ) -> Result<(), Trap> {
         let (key_ty, _, table) = map_parts(self.reg(recv.unwrap()))?;
         let key = key_ref(*key_ty, self.reg(args[0]));
-        let present = table.borrow_mut().remove(&self.heap, key)?;
+        let present = table.borrow_mut().remove(self.heap(), key)?;
         set_raw!(self, dst, Slot::bool(present));
         Ok(())
     }

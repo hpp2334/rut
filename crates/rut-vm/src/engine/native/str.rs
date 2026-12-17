@@ -20,16 +20,16 @@ impl Vm {
                 // bulk of the cost in string-churn workloads like fasta).
                 // Gate on the *static* type: the slot of a non-string arg is
                 // not a cell handle, so `cell_of` must not touch it.
-                if matches!(self.prog.types.kind(ty), TyKind::Str) {
+                if matches!(self.code().program().types.kind(ty), TyKind::Str) {
                     if let Some(d) = dst {
-                        self.heap.retain(v);
+                        self.heap().retain(v);
                         let old = self.swap_reg(d, v);
-                        self.heap.release(old);
+                        self.heap().release(old);
                     }
                     return Ok(());
                 }
                 let s = self.render(v, args[0]);
-                let c = self.heap.alloc_str(s)?;
+                let c = self.heap().alloc_str(s)?;
                 self.store_result(dst, c)?;
             }
             Nat::StrFromCode => {
@@ -38,7 +38,7 @@ impl Vm {
                 // on the now-dead PrimTy::Char static type; the native says
                 // what the u32 is instead). Lossy on out-range codes.
                 let v = self.reg(args[0]);
-                let c = self.heap.alloc_char(unsafe { v.i } as u32)?;
+                let c = self.heap().alloc_char(unsafe { v.i } as u32)?;
                 self.store_result(dst, c)?;
             }
             Nat::Concat => {
@@ -47,9 +47,9 @@ impl Vm {
                 if args.len() == 1 {
                     let v = self.reg(args[0]);
                     if let Some(d) = dst {
-                        self.heap.retain(v);
+                        self.heap().retain(v);
                         let old = self.swap_reg(d, v);
-                        self.heap.release(old);
+                        self.heap().release(old);
                     }
                     return Ok(());
                 }
@@ -76,10 +76,10 @@ impl Vm {
                             .iter()
                             .map(|a| cell_of(self.reg(*a)).as_bytes().len())
                             .sum();
-                        self.heap.reserve_append(target, total)?;
+                        self.heap().reserve_append(target, total)?;
                         for a in &args[1..] {
                             let extra = cell_of(self.reg(*a)).as_bytes();
-                            self.heap.append_bytes(target, extra)?;
+                            self.heap().append_bytes(target, extra)?;
                         }
                         return Ok(());
                     }
@@ -93,7 +93,7 @@ impl Vm {
                 for a in args {
                     out.extend_from_slice(cell_of(self.reg(*a)).as_bytes());
                 }
-                let c = self.heap.alloc_str_bytes(out)?;
+                let c = self.heap().alloc_str_bytes(out)?;
                 self.store_result(dst, c)?;
             }
             Nat::StrLen => {
@@ -158,7 +158,7 @@ impl Vm {
                             .unwrap_or(text.len()),
                     )
                 };
-                let c = self.heap.alloc_str_slice(s, bfrom as u32, bto as u32)?;
+                let c = self.heap().alloc_str_slice(s, bfrom as u32, bto as u32)?;
                 self.store_result(dst, c)?;
             }
             Nat::StrJoin => {
@@ -183,7 +183,7 @@ impl Vm {
                         out.extend_from_slice(cell_of(s).as_bytes());
                     }
                 }
-                let c = self.heap.alloc_str_bytes(out)?;
+                let c = self.heap().alloc_str_bytes(out)?;
                 self.store_result(dst, c)?;
             }
             _ => unreachable!("call_str_nat: non-string native"),
@@ -197,7 +197,7 @@ impl Vm {
     /// the engine only reads it).
     pub(super) fn render(&self, v: Slot, reg: Reg) -> String {
         let ty = self.regs_ty(reg);
-        match self.prog.types.kind(ty) {
+        match self.code().program().types.kind(ty) {
             TyKind::Prim(PrimTy::F32) => format!("{}", unsafe { v.f } as f32),
             TyKind::Prim(PrimTy::F64) => format!("{}", unsafe { v.f }),
             TyKind::Prim(PrimTy::Bool) => {

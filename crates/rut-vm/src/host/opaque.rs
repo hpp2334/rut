@@ -31,8 +31,8 @@ impl<T: 'static> Opaque<T> {
     /// `size_of::<T>()` charged to the heap budget. No
     /// finalize hook — see [`Opaque::alloc_hosted`].
     pub fn alloc(vm: &mut Vm, val: T) -> Result<Opaque<T>, Trap> {
-        let slot = vm.heap.alloc_host_box(val, None)?;
-        let handle = vm.heap.opaque_handle_take(unsafe { slot.r });
+        let slot = vm.heap().alloc_host_box(val, None)?;
+        let handle = vm.heap().opaque_handle_take(unsafe { slot.r });
         Ok(Opaque {
             handle,
             _marker: PhantomData,
@@ -177,9 +177,9 @@ impl<T: HostPayload> Opaque<T> {
                 .finalize(heap);
         }
         let slot = vm
-            .heap
+            .heap()
             .alloc_host_box(val, Some(finalize_thunk::<T> as fn(&mut dyn Any, &Heap)))?;
-        let handle = vm.heap.opaque_handle_take(unsafe { slot.r });
+        let handle = vm.heap().opaque_handle_take(unsafe { slot.r });
         Ok(Opaque {
             handle,
             _marker: PhantomData,

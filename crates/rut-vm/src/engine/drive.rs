@@ -96,14 +96,34 @@ impl Sched {
             seen: std::cell::Cell::new(0),
         }
     }
+
+    /// Expire due timers into the ready queue; answer the earliest
+    /// remaining deadline (the host loop's next wake). `None` when no
+    /// timer is armed.
+    fn expire_due(&mut self) -> Option<u64> {
+        loop {
+            let (&d, _) = self.timers.iter().next()?;
+            if d <= self.now_ms {
+                if let Some(waiting) = self.timers.remove(&d) {
+                    // the timer entry's references transfer to the queue
+                    for s in waiting {
+                        self.ready.push_back(s);
+                    }
+                }
+            } else {
+                return Some(d);
+            }
+        }
+    }
 }
 
 impl Vm {
     /// `launch_future`'s engine half: the queue owns one reference from
     /// here on (retained; released when the entry is driven).
     pub fn launch(&mut self, fut: Slot) {
-        self.heap.retain(fut);
-        self.sched.ready.push_back(fut);
+        let d = self.domains();
+        d.heap.retain(fut);
+        d.sched.ready.push_back(fut);
     }
 
     /// `LaunchedFutureHandle::abort`'s engine half: flag the task's
@@ -137,20 +157,25 @@ impl Vm {
     /// The sleep future's yield arms its deadline here (engine-assisted
     /// mint; the timer map holds the reference until it fires).
     pub fn arm_timer(&mut self, deadline_ms: u64, fut: Slot) {
-        self.heap.retain(fut);
-        self.sched.timers.entry(deadline_ms).or_default().push(fut);
+        self.heap().retain(fut);
+        self.domains()
+            .sched
+            .timers
+            .entry(deadline_ms)
+            .or_default()
+            .push(fut);
     }
 
     /// The virtual clock (deterministic tests: hosts advance it; the
     /// sleep future's yield arms deadlines against it).
     pub fn now_ms(&self) -> u64 {
-        self.sched.now_ms
+        self.sched().now_ms
     }
     /// Advance/reset the virtual clock. `next_deadline` answers the
     /// earliest sleep deadline; the host sets the clock to it (or
     /// sleeps wall-time and sets the wall value).
     pub fn set_now(&mut self, t_ms: u64) {
-        self.sched.now_ms = t_ms;
+        self.domains().sched.now_ms = t_ms;
     }
 
     /// The machine's ONE wake cell (a clone of the Arc the boot join
@@ -160,26 +185,14 @@ impl Vm {
     /// `run_until_idle`) waits on it. Every settle bumps the
     /// generation; a waiter that parked before it wakes.
     pub fn host_wakes(&self) -> HostWakesHandle {
-        self.sched.wakes.clone()
+        self.sched().wakes.clone()
     }
 
     /// Expire due timers into the ready queue; answer the earliest
     /// remaining deadline (the host loop's next wake). `None` when no
     /// timer is armed.
     pub fn next_deadline(&mut self) -> Option<u64> {
-        loop {
-            let (&d, _) = self.sched.timers.iter().next()?;
-            if d <= self.sched.now_ms {
-                if let Some(waiting) = self.sched.timers.remove(&d) {
-                    // the timer entry's references transfer to the queue
-                    for s in waiting {
-                        self.sched.ready.push_back(s);
-                    }
-                }
-            } else {
-                return Some(d);
-            }
-        }
+        self.domains().sched.expire_due()
     }
 
     /// Frames not yet retired: the ready queue, the armed timers, and
@@ -188,9 +201,10 @@ impl Vm {
     /// (the disclosed best-effort cancellation law: the thread runs to
     /// its blocking completion).
     pub fn pending_tasks(&self) -> usize {
-        self.sched.ready.len()
-            + self.sched.timers.values().map(|v| v.len()).sum::<usize>()
-            + self.sched.host_pending.len()
+        let sched = self.sched();
+        sched.ready.len()
+            + sched.timers.values().map(|v| v.len()).sum::<usize>()
+            + sched.host_pending.len()
     }
 
     /// Drain the ready queue, then poll the host futures, then drain
@@ -220,9 +234,8 @@ impl Vm {
     /// post-poll epoch could hang on work that already landed).
     /// Spurious wakeups are fine — the caller re-polls regardless.
     pub(crate) fn wait_hosts(&self, timeout: Option<Duration>) -> bool {
-        self.sched
-            .wakes
-            .wait_since_for(self.sched.seen.get(), timeout)
+        let sched = self.sched();
+        sched.wakes.wait_since_for(sched.seen.get(), timeout)
     }
 
     /// The driving protocol, engine-owned — the one loop a host loop
@@ -262,7 +275,10 @@ impl Vm {
             // poll or in the park lane — moves the cell past it, so
             // the park below can never miss one (the pre-poll
             // snapshot is the race-free re-check's whole trick)
-            self.sched.seen.set(self.sched.wakes.generation());
+            {
+                let sched = self.sched();
+                sched.seen.set(sched.wakes.generation());
+            }
             self.run_ready()?;
             if self.pending_tasks() == 0 {
                 return Ok(Idle::Drained);
@@ -274,10 +290,10 @@ impl Vm {
                     // timeout path just runs the clock out). The
                     // host-parked read is internal — the poll set's
                     // size is the loop's business, not a public door.
-                    if wait == Wait::Block && !self.sched.host_pending.is_empty() {
-                        self.wait_hosts(Some(Duration::from_millis(
-                            d.saturating_sub(self.sched.now_ms),
-                        )));
+                    let has_host_pending = !self.sched().host_pending.is_empty();
+                    if wait == Wait::Block && has_host_pending {
+                        let wait_ms = d.saturating_sub(self.sched().now_ms);
+                        self.wait_hosts(Some(Duration::from_millis(wait_ms)));
                     }
                     self.set_now(d);
                 }
@@ -320,11 +336,13 @@ impl Vm {
         // the frame's yield slot: the image's per-type table (the
         // compiler's `frame_yield_slots` rows, precomputed per scope —
         // one O(1) read), then the vtable row's fill at it
-        let fid = self.image.yield_slot[ty.scope_id() as usize][ty.local_id() as usize]
+        let fid = self
+            .code()
+            .yield_slot(ty)
             .map(|slot| {
                 // the declared-fill law: the vtable row answers every slot
-                let Some(fid) = self.prog.vtables[ty.scope_id() as usize][ty.local_id() as usize]
-                    [slot as usize]
+                let Some(fid) = self.code().program().vtables[ty.scope_id() as usize]
+                    [ty.local_id() as usize][slot as usize]
                 else {
                     unreachable!("declared-fill law, link.rs:972")
                 };
@@ -335,11 +353,11 @@ impl Vm {
                     TrapKind::Invalid,
                     format!(
                         "drive: {} is not a future — no `Future::yield` row in its vtable",
-                        self.prog.type_name(ty)
+                        self.code().program().type_name(ty)
                     ),
                 )
             })?;
-        if self.prog.funcs[fid as usize].host.is_some() {
+        if self.code().program().funcs[fid as usize].host.is_some() {
             // the engine-backed thunk: a bodyless FuncCode
             // whose host body implements `Future::yield` — the sleep
             // future's timer dance. Run the crossing through the host
@@ -347,19 +365,19 @@ impl Vm {
             // op_call rc law — retain per ref param, release after).
             // The door itself pushes/pops the crossing's `Frame::Host`,
             // so a nested rut call inside the body stacks above it.
-            let params = self.prog.funcs[fid as usize].params.clone();
+            let params = self.code().program().funcs[fid as usize].params.clone();
             let mut snapshot = [Slot::null(); 2];
             for (i, &s) in [fut].iter().enumerate() {
                 let ty = params.get(i).copied().unwrap_or(TypeId::from_bits(0));
                 snapshot[i] = s;
                 if self.is_ref(ty) {
-                    self.heap.retain(s);
+                    self.heap().retain(s);
                 }
             }
             let crossed = self.call_host_entry(fid, &snapshot);
             for (i, &s) in [fut].iter().enumerate() {
                 if self.is_ref(params.get(i).copied().unwrap_or(TypeId::from_bits(0))) {
-                    self.heap.release(s);
+                    self.heap().release(s);
                 }
             }
             crossed?;
@@ -368,7 +386,7 @@ impl Vm {
             // callee's signature takes by reference; the callee's root
             // ret releases them — drive adds no references of its own
             if self.is_ref(self.param_ty(fid, 0)) {
-                self.heap.retain(fut);
+                self.heap().retain(fut);
             }
             // a trap (including OutOfFuel) parks the frame at pc; the
             // root answer is discarded (a ref value's pending reference
@@ -416,7 +434,7 @@ impl Vm {
             // disclosed double-await misuse is absorbed by the dedup.
             self.note_host_park(ty, fut);
             if !matches!(
-                self.prog.types.kind(ty),
+                self.code().program().types.kind(ty),
                 TyKind::AsyncFrame { host: true, .. }
             ) {
                 // the pending CHAIN walk: a woven awaiter's own park is
@@ -435,7 +453,7 @@ impl Vm {
                 while !unsafe { pend.r.is_null() } && guard < 64 {
                     let pty = cell_of(pend).ty;
                     if matches!(
-                        self.prog.types.kind(pty),
+                        self.code().program().types.kind(pty),
                         TyKind::AsyncFrame { host: true, .. }
                     ) {
                         self.note_host_park(pty, pend);
@@ -455,17 +473,21 @@ impl Vm {
     /// duplicating the entry it is still holding).
     fn note_host_park(&mut self, ty: TypeId, fut: Slot) {
         if !matches!(
-            self.prog.types.kind(ty),
+            self.code().program().types.kind(ty),
             TyKind::AsyncFrame { host: true, .. }
         ) {
             return;
         }
-        let queued = &self.sched.host_pending;
-        if queued.iter().any(|s| Slot::same_ref(*s, fut)) {
+        if self
+            .sched()
+            .host_pending
+            .iter()
+            .any(|s| Slot::same_ref(*s, fut))
+        {
             return;
         }
-        self.heap.retain(fut);
-        self.sched.host_pending.push(fut);
+        self.heap().retain(fut);
+        self.domains().sched.host_pending.push(fut);
     }
 
     /// One poll spin over the host-pending set: drive each frame once
@@ -481,12 +503,12 @@ impl Vm {
     fn poll_hosts(&mut self) -> Result<bool, Trap> {
         let mut completed = false;
         let mut i = 0usize;
-        while i < self.sched.host_pending.len() {
-            let fut = self.sched.host_pending[i];
+        while i < self.sched().host_pending.len() {
+            let fut = self.sched().host_pending[i];
             match self.drive(fut) {
                 Ok(Drive::Done) => {
-                    self.sched.host_pending.remove(i);
-                    self.heap.release(fut);
+                    self.domains().sched.host_pending.remove(i);
+                    self.heap().release(fut);
                     completed = true;
                 }
                 Ok(Drive::Parked) => i += 1,
@@ -500,11 +522,13 @@ impl Vm {
     /// host-poll spin can re-drain after a completion wake).
     fn drain_ready(&mut self) -> Result<usize, Trap> {
         let mut n = 0;
-        while let Some(fut) = self.sched.ready.pop_front() {
+        let mut next = self.domains().sched.ready.pop_front();
+        while let Some(fut) = next {
             let r = self.drive(fut);
-            self.heap.release(fut);
+            self.heap().release(fut);
             r?;
             n += 1;
+            next = self.domains().sched.ready.pop_front();
         }
         Ok(n)
     }

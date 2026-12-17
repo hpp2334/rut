@@ -10,7 +10,7 @@ use super::{effective_of, kind_code, map_parts_of, seal_view};
 /// two fields are the `sym::VALUE` row; the element type the
 /// `entries`/`of_map` doors spell in `reflect.rut` (`[(Value, Value)]`).
 fn value_pair_ty(vm: &Vm) -> Result<TypeId, Trap> {
-    let types = &vm.prog.types;
+    let types = &vm.program().types;
     let value_ty = types
         .id_of_name(rut_ir::sym::VALUE)
         .filter(|&t| matches!(types.kind(t), rut_ir::types::TyKind::Struct { .. }));
@@ -27,7 +27,7 @@ fn value_pair_ty(vm: &Vm) -> Result<TypeId, Trap> {
     })
     .ok_or_else(|| {
         let names: Vec<&str> = vm
-            .prog
+            .program()
             .types
             .blocks
             .iter()
@@ -49,7 +49,7 @@ fn value_pair_ty(vm: &Vm) -> Result<TypeId, Trap> {
 /// pair halves carry. The record owns its own reference to the box
 /// (the handle's ref releases with the handle at the row's end).
 fn value_record(vm: &Vm, h: &OpaqueRef) -> Result<Slot, Trap> {
-    let types = &vm.prog.types;
+    let types = &vm.program().types;
     let value_ty = types
         .id_of_name(rut_ir::sym::VALUE)
         .filter(|&t| matches!(types.kind(t), rut_ir::types::TyKind::Struct { .. }))
@@ -61,7 +61,7 @@ fn value_record(vm: &Vm, h: &OpaqueRef) -> Result<Slot, Trap> {
         })?;
     let s = host_ref(h);
     vm.retain(s);
-    vm.heap.alloc_record(value_ty, vec![s])
+    vm.heap().alloc_record(value_ty, vec![s])
 }
 
 /// The store slot a host-returned `OpaqueRef` handle carries (the
@@ -91,7 +91,7 @@ pub(super) fn reflect_value_field_row(
     i: i32,
 ) -> Result<Option<OpaqueRef>, Trap> {
     let (slot, ty) = effective_of(vm, Slot { r: v.ptr() })?;
-    let fields = match vm.prog.types.kind(ty) {
+    let fields = match vm.program().types.kind(ty) {
         rut_ir::types::TyKind::Struct { fields } => fields.clone(),
         // an async frame is engine machinery — never reflect surface
         rut_ir::types::TyKind::AsyncFrame { .. } => return Ok(None),
@@ -121,7 +121,7 @@ pub(super) fn reflect_value_set_field_row(
     x: OpaqueRef,
 ) -> Result<bool, Trap> {
     let (slot, ty) = effective_of(vm, Slot { r: v.ptr() })?;
-    let fields = match vm.prog.types.kind(ty) {
+    let fields = match vm.program().types.kind(ty) {
         rut_ir::types::TyKind::Struct { fields } => fields.clone(),
         // an async frame is engine machinery — never reflect surface
         rut_ir::types::TyKind::AsyncFrame { .. } => return Ok(false),
@@ -144,7 +144,7 @@ pub(super) fn reflect_value_set_field_row(
 
 pub(super) fn reflect_value_is_nil_row(vm: &mut Vm, v: OpaqueRef) -> Result<bool, Trap> {
     let (slot, ty) = effective_of(vm, Slot { r: v.ptr() })?;
-    Ok(match vm.prog.types.kind(ty) {
+    Ok(match vm.program().types.kind(ty) {
         rut_ir::types::TyKind::Nil => true,
         rut_ir::types::TyKind::Opt { .. } => unsafe { slot.r }.is_null(),
         _ => false,
@@ -158,7 +158,7 @@ pub(super) fn reflect_value_unwrap_row(
     v: OpaqueRef,
 ) -> Result<Option<OpaqueRef>, Trap> {
     let (slot, ty) = effective_of(vm, Slot { r: v.ptr() })?;
-    match vm.prog.types.kind(ty).clone() {
+    match vm.program().types.kind(ty).clone() {
         rut_ir::types::TyKind::Opt { elem } => {
             if unsafe { slot.r }.is_null() {
                 return Ok(None);
@@ -185,7 +185,7 @@ pub(super) fn reflect_value_enum_member_row(
     v: OpaqueRef,
 ) -> Result<Option<String>, Trap> {
     let (slot, ty) = effective_of(vm, Slot { r: v.ptr() })?;
-    let (members, member) = match vm.prog.types.kind(ty) {
+    let (members, member) = match vm.program().types.kind(ty) {
         rut_ir::types::TyKind::Enum { members } => (members, cell_of(slot).as_enum_member()),
         _ => return Ok(None),
     };
@@ -201,7 +201,7 @@ pub(super) fn reflect_value_enum_member_row(
 /// `len` — an Array/Map's live count; every other shape answers nil.
 pub(super) fn reflect_value_len_row(vm: &mut Vm, v: OpaqueRef) -> Result<Option<OpaqueRef>, Trap> {
     let (slot, ty) = effective_of(vm, Slot { r: v.ptr() })?;
-    let n = match vm.prog.types.kind(ty) {
+    let n = match vm.program().types.kind(ty) {
         rut_ir::types::TyKind::Array { .. } => match &cell_of(slot).data {
             CellData::Array { items, .. } => items.borrow().len() as i64,
             _ => return Ok(None),
@@ -227,7 +227,7 @@ pub(super) fn reflect_value_at_row(
     i: i32,
 ) -> Result<Option<OpaqueRef>, Trap> {
     let (slot, ty) = effective_of(vm, Slot { r: v.ptr() })?;
-    let elem = match vm.prog.types.kind(ty) {
+    let elem = match vm.program().types.kind(ty) {
         rut_ir::types::TyKind::Array { elem } => *elem,
         _ => return Ok(None),
     };
@@ -239,9 +239,9 @@ pub(super) fn reflect_value_at_row(
     if i < 0 || i as i64 >= len {
         return Ok(None);
     }
-    if vm.prog.types.elem_of(elem).is_opt() {
+    if vm.program().types.elem_of(elem).is_opt() {
         // a `[?prim]` backing: the mint answers the box or the flat nil
-        let minted = crate::engine::util::opt_elem_get(&vm.heap, cell, i as i64, elem)?;
+        let minted = crate::engine::util::opt_elem_get(vm.heap(), cell, i as i64, elem)?;
         if unsafe { minted.r }.is_null() {
             return Ok(None);
         }
@@ -263,7 +263,10 @@ pub(super) fn reflect_value_entries_row(
     v: OpaqueRef,
 ) -> Result<Option<OpaqueRef>, Trap> {
     let (slot, ty) = effective_of(vm, Slot { r: v.ptr() })?;
-    if !matches!(vm.prog.types.kind(ty), rut_ir::types::TyKind::Map { .. }) {
+    if !matches!(
+        vm.program().types.kind(ty),
+        rut_ir::types::TyKind::Map { .. }
+    ) {
         return Ok(None);
     }
     let (key_ty, val_ty, table) = map_parts_of(slot)?;
@@ -277,8 +280,8 @@ pub(super) fn reflect_value_entries_row(
             let key_slot = match &key {
                 KeyVal::Bits(word) if *key_ty == rut_ir::types::TY_BOOL => Slot::bool(*word != 0),
                 KeyVal::Bits(word) => Slot::int(*word as i64),
-                KeyVal::Str(s) => vm.heap.alloc_str(s.clone())?,
-                KeyVal::Bytes(b) => vm.heap.alloc_bytes(b.clone())?,
+                KeyVal::Str(s) => vm.heap().alloc_str(s.clone())?,
+                KeyVal::Bytes(b) => vm.heap().alloc_bytes(b.clone())?,
             };
             let kbox = seal_view(vm, key_slot, *key_ty)?;
             // the value half: the stored `?V` box's own payload under
@@ -297,15 +300,15 @@ pub(super) fn reflect_value_entries_row(
             let vb = match value_record(vm, &vbox) {
                 Ok(s) => s,
                 Err(e) => {
-                    vm.heap.release(ka);
+                    vm.heap().release(ka);
                     return Err(e);
                 }
             };
-            match vm.heap.alloc_record(pair_ty, vec![ka, vb]) {
+            match vm.heap().alloc_record(pair_ty, vec![ka, vb]) {
                 Ok(p) => records.push(p),
                 Err(e) => {
-                    vm.heap.release(ka);
-                    vm.heap.release(vb);
+                    vm.heap().release(ka);
+                    vm.heap().release(vb);
                     return Err(e);
                 }
             }
@@ -314,7 +317,7 @@ pub(super) fn reflect_value_entries_row(
     };
     if let Err(e) = build(vm, &mut records) {
         for r in records {
-            vm.heap.release(r);
+            vm.heap().release(r);
         }
         return Err(e);
     }
@@ -322,7 +325,7 @@ pub(super) fn reflect_value_entries_row(
         Ok(t) => t,
         Err(e) => {
             for r in records {
-                vm.heap.release(r);
+                vm.heap().release(r);
             }
             return Err(e);
         }
@@ -332,15 +335,15 @@ pub(super) fn reflect_value_entries_row(
     // `alloc_array` consumes `records` on every outcome (success or trap),
     // so there is no error-side release loop here.
     let arr = vm
-        .heap
-        .alloc_array(pair_ty, records.clone(), &vm.prog.types)?;
+        .heap()
+        .alloc_array(pair_ty, records.clone(), &vm.program().types)?;
     Ok(Some(vm.seal_opaque(arr, arr_ty)?))
 }
 
 /// The `[(Value, Value)]` array row over `elem` — found by its SHAPE
 /// (one array row per element type in the linked table).
 fn find_array_of(vm: &Vm, elem: TypeId) -> Result<TypeId, Trap> {
-    crate::image::find_row(&vm.prog.types, |t| {
+    crate::image::find_row(&vm.program().types, |t| {
         matches!(&t.kind, rut_ir::types::TyKind::Array { elem: e } if *e == elem)
     })
     .ok_or_else(|| {
@@ -373,7 +376,7 @@ pub(super) fn reflect_value_get_row(
 ) -> Result<Option<OpaqueRef>, Trap> {
     let want = TypeId::from_bits(want);
     let (slot, eff) = effective_of(vm, Slot { r: v.ptr() })?;
-    let hit = match vm.prog.types.kind(want).clone() {
+    let hit = match vm.program().types.kind(want).clone() {
         rut_ir::types::TyKind::IfaceObj { iface_id, .. } => {
             // THE IDENTITY LAW'S LAST MILE: the registry's pairs and the
             // values' tags may spell two units' rows for ONE
@@ -384,12 +387,16 @@ pub(super) fn reflect_value_get_row(
             // and the dispatch's argument gate apply): the pair whose
             // row spells the same name answers — the carried copy's
             // layout IS the declaration's layout.
-            let exact = vm.prog.type_impls.binary_search(&(eff, iface_id)).is_ok();
+            let exact = vm
+                .program()
+                .type_impls
+                .binary_search(&(eff, iface_id))
+                .is_ok();
             let hit = if exact {
                 true
             } else {
-                vm.prog.type_impls.iter().any(|&(r, i)| {
-                    i == iface_id && crate::image::spelling_same(&vm.prog.types, eff, r)
+                vm.program().type_impls.iter().any(|&(r, i)| {
+                    i == iface_id && crate::image::spelling_same(&vm.program().types, eff, r)
                 })
             };
             hit
@@ -398,7 +405,7 @@ pub(super) fn reflect_value_get_row(
         // payload may spell the home's carried copy while `T` spells the
         // requester's own declaration row — the same two-spelling shape.
         // The layout law decides.
-        _ => eff == want || crate::image::spelling_same(&vm.prog.types, eff, want),
+        _ => eff == want || crate::image::spelling_same(&vm.program().types, eff, want),
     };
     if !hit {
         return Ok(None);

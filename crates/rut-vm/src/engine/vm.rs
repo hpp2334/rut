@@ -1,46 +1,167 @@
-//! The machine struct and its accessors. The image tables and the four
-//! domain groups (`Frame` stack, `Budget`, `HostLane`, `Sched`) are
-//! `pub(in crate::engine)` (the capsule law); only `prog` and `heap` are
-//! visible above the engine, and an embedder reads the machine through
-//! its doors.
+//! The machine struct and its accessors. `Vm` is a composition root of six
+//! closed capsules — boot-frozen code, the RC heap, the one call stack, the
+//! budget, the host lane, and the scheduler. The layout is private to this
+//! module; no `pub(in)` leaf is handed out. Every cross-module read or write
+//! crosses a named capsule door; `Domains` is the one simultaneous-borrow
+//! door. Only `program()` (public) and `heap()` (crate-internal) rise above
+//! the engine.
 
 use super::budget::Budget;
+use super::code::Code;
 use super::drive::Sched;
-use super::frame::Frame;
+use super::frame::{CallStack, Frame, RutFrame};
 use super::host_abi::HostLane;
 use super::*;
-use crate::image::Image;
 
 pub struct Vm {
-    pub prog: Rc<Program>,
-    pub(crate) heap: Heap,
-    /// the precomputed executable image (ring 1)
-    pub(in crate::engine) image: Image,
-    /// the frame machine: the ONE call stack, the active frame at `last()`
-    pub(crate) frames: Vec<Frame>,
+    /// the boot-frozen code capsule: linked program + image + consts +
+    /// threaded table
+    code: Code,
+    /// the RC heap — refcounted, self-managed
+    heap: Heap,
+    /// the ONE call stack: frame records + register windows
+    stack: CallStack,
     /// the per-op fuel countdown + the ops-spent counter
-    pub(in crate::engine) budget: Budget,
+    budget: Budget,
     /// the host dispatch rows, their bodies, the trap channel
-    pub(in crate::engine) hosts: HostLane,
-    pub(in crate::engine) const_slots: Vec<Slot>,
-    /// the ONE call stack: every frame's register window lives here
-    /// (`stack[base + r]` — the one-stack law)
-    pub(crate) stack: Vec<Slot>,
-    /// the threaded handler table, built once at boot; there is no bail path
-    pub(in crate::engine) thread_table: rut_vm_threaded::Table<Vm>,
+    hosts: HostLane,
     /// the async driving loop's queues, clock, and wake cell
-    pub(in crate::engine) sched: Sched,
+    sched: Sched,
+}
+
+/// The one simultaneous-borrow door: disjoint references to every domain
+/// capsule. A caller keeps the borrow in a short scope and drops it before
+/// calling back into `&mut Vm` methods.
+pub(in crate::engine) struct Domains<'a> {
+    pub(in crate::engine) code: &'a Code,
+    pub(in crate::engine) heap: &'a Heap,
+    pub(in crate::engine) stack: &'a mut CallStack,
+    pub(in crate::engine) budget: &'a mut Budget,
+    pub(in crate::engine) hosts: &'a mut HostLane,
+    pub(in crate::engine) sched: &'a mut Sched,
 }
 
 impl Vm {
+    /// The one construction path — boot hands over the six capsules.
+    pub(in crate::engine) fn from_domains(
+        code: Code,
+        heap: Heap,
+        stack: CallStack,
+        budget: Budget,
+        hosts: HostLane,
+        sched: Sched,
+    ) -> Vm {
+        Vm {
+            code,
+            heap,
+            stack,
+            budget,
+            hosts,
+            sched,
+        }
+    }
+
+    /// The linked program (read-only, boot-frozen).
+    pub fn program(&self) -> &Program {
+        self.code().program()
+    }
+
+    /// The heap capsule (read-only; the heap mutates through interior
+    /// mutability). Crate-internal — the host ring's capability.
+    pub(crate) fn heap(&self) -> &Heap {
+        &self.heap
+    }
+
+    /// The boot-frozen code capsule.
+    pub(in crate::engine) fn code(&self) -> &Code {
+        &self.code
+    }
+
+    /// The call-stack capsule (read-only).
+    pub(in crate::engine) fn stack(&self) -> &CallStack {
+        &self.stack
+    }
+
+    /// The budget capsule (read-only).
+    pub(in crate::engine) fn budget(&self) -> &Budget {
+        &self.budget
+    }
+
+    /// The scheduler capsule (read-only).
+    pub(in crate::engine) fn sched(&self) -> &Sched {
+        &self.sched
+    }
+
+    /// The frame records (outermost first, active at `last()`).
+    pub(crate) fn frames(&self) -> &[Frame] {
+        self.stack.frames()
+    }
+
+    /// The one simultaneous-borrow door over the six capsules.
+    pub(in crate::engine) fn domains(&mut self) -> Domains<'_> {
+        Domains {
+            code: &self.code,
+            heap: &self.heap,
+            stack: &mut self.stack,
+            budget: &mut self.budget,
+            hosts: &mut self.hosts,
+            sched: &mut self.sched,
+        }
+    }
+
+    // ---- the hot frame accessors (delegating to the CallStack capsule) ----
+
+    /// The active rut frame — the stack top.
+    #[inline(always)]
+    pub(super) fn top_rut(&self) -> &RutFrame {
+        self.stack.top_rut()
+    }
+
+    /// The active rut frame, mutably.
+    #[inline(always)]
+    pub(crate) fn top_rut_mut(&mut self) -> &mut RutFrame {
+        self.stack.top_rut_mut()
+    }
+
+    /// Read the active frame's register `r`.
+    #[inline(always)]
+    pub(crate) fn reg(&self, r: Reg) -> Slot {
+        self.stack.reg(r)
+    }
+
+    /// Write the active frame's register `r`.
+    #[inline(always)]
+    pub(crate) fn set_reg(&mut self, r: Reg, v: Slot) {
+        self.stack.set_reg(r, v);
+    }
+
+    /// Replace the active frame's register `r`, answering the old slot
+    /// (the release-on-replace sites' shape).
+    #[inline(always)]
+    pub(super) fn swap_reg(&mut self, r: Reg, v: Slot) -> Slot {
+        self.stack.swap_reg(r, v)
+    }
+
+    /// The op's operand span, sliced from the CURRENT function's pool —
+    /// ops address their argument lists by `(off, argc)`.
+    #[inline(always)]
+    pub(in crate::engine) fn cur_argv<'p>(
+        &self,
+        prog: &'p Program,
+        off: u32,
+        argc: u16,
+    ) -> &'p [Reg] {
+        self.stack.cur_argv(prog, off, argc)
+    }
+
     pub fn heap_usage(&self) -> u64 {
-        self.heap.used_bytes()
+        self.heap().used_bytes()
     }
 
     /// VM-heap high-water mark — the peak live
     /// heap over the run, for embedding/benching hosts.
     pub fn heap_peak(&self) -> u64 {
-        self.heap.peak_bytes()
+        self.heap().peak_bytes()
     }
 
     /// The in-crossing rc: a host body storing a rut
@@ -49,11 +170,11 @@ impl Vm {
     /// — "release on replace/remove"; §0.8 i's release-context
     /// law: rc work happens with the `Vm` at hand, inside the crossing).
     pub fn retain(&self, s: Slot) {
-        self.heap.retain(s);
+        self.heap().retain(s);
     }
     /// The in-crossing release — see [`Vm::retain`].
     pub fn release(&self, s: Slot) {
-        self.heap.release(s);
+        self.heap().release(s);
     }
 
     /// The rut-visible runtime type of a value slot (a Rut box answers
@@ -104,9 +225,10 @@ impl Vm {
     /// hosts that hand rut a handle over host-built text (the logger's
     /// named logger). The handle owns one reference.
     pub fn alloc_opaque_str(&mut self, s: String) -> Result<OpaqueRef, Trap> {
-        let slot = self.heap.alloc_str(s)?;
-        let p = self.heap.alloc_opaque(slot, rut_ir::types::TY_STR)?;
-        Ok(self.heap.opaque_handle_take(unsafe { p.r }))
+        let heap = self.heap();
+        let slot = heap.alloc_str(s)?;
+        let p = heap.alloc_opaque(slot, rut_ir::types::TY_STR)?;
+        Ok(heap.opaque_handle_take(unsafe { p.r }))
     }
 
     /// The growth-charge hook for host-owned state: [`Heap::charge_public`]
@@ -115,13 +237,13 @@ impl Vm {
     /// this BEFORE growing, so the wasm heap budget governs host growth
     /// exactly as it governs engine cells.
     pub fn charge_public(&mut self, bytes: u64) -> Result<(), Trap> {
-        self.heap.charge_public(bytes)
+        self.heap().charge_public(bytes)
     }
 
     /// A register's declared static type. The index is a register operand
     /// — the load gate range-checks every operand against the signature.
     pub(in crate::engine) fn regs_ty(&self, r: Reg) -> TypeId {
-        self.prog.funcs[self.top_rut().func as usize].regs[r as usize]
+        self.code().reg_ty(self.top_rut().func, r)
     }
 
     /// A scalar-repr vtable receiver's static type, if it is one.
@@ -137,10 +259,10 @@ impl Vm {
     /// A parameter's declared static type — `i` is a callee register
     /// index the call lane derives from the callee's own arity.
     pub(crate) fn param_ty(&self, func: u32, i: usize) -> TypeId {
-        self.prog.funcs[func as usize].params[i]
+        self.code().param_ty(func, i)
     }
 
     pub(crate) fn is_ref(&self, ty: TypeId) -> bool {
-        self.image.is_ref(ty)
+        self.code().is_ref(ty)
     }
 }

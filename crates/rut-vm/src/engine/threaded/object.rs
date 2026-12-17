@@ -35,8 +35,8 @@ impl Vm {
             let old = unsafe { *regs.add(*dst as usize) };
             unsafe { *regs.add(*dst as usize) = v };
             if repr.is_ref() {
-                self.heap.retain(v);
-                self.heap.release(old);
+                self.heap().retain(v);
+                self.heap().release(old);
             }
             return Ok(Flow::Next(pc + 1));
         }
@@ -51,8 +51,8 @@ impl Vm {
         let old = unsafe { *regs.add(*dst as usize) };
         unsafe { *regs.add(*dst as usize) = v };
         if repr.is_ref() {
-            self.heap.retain(v);
-            self.heap.release(old);
+            self.heap().retain(v);
+            self.heap().release(old);
         }
         Ok(Flow::Next(pc + 1))
     }
@@ -86,8 +86,8 @@ impl Vm {
             .set(*field as usize, v)
             .ok_or_else(|| Trap::new(TrapKind::Invalid, "field index out of range"))?;
         if repr.is_ref() {
-            self.heap.retain(v);
-            self.heap.release(old);
+            self.heap().retain(v);
+            self.heap().release(old);
         }
         Ok(Flow::Next(pc + 1))
     }
@@ -139,7 +139,7 @@ impl Vm {
         else {
             unreachable_op!("op_brtable: unexpected op")
         };
-        let prog = Rc::clone(&self.prog);
+        let prog = self.code().program_rc();
         let table = &prog.funcs[self.top_rut().func as usize].labels
             [*table_off as usize..*table_off as usize + *count as usize];
         let raw = unsafe { *regs.add(*idx as usize) };
@@ -166,14 +166,14 @@ impl Vm {
         };
         // a frame is a record cell, zeroed exactly like a struct
         let (TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. }) =
-            self.prog.types.kind(*ty)
+            self.code().program().types.kind(*ty)
         else {
             unreachable!("NewCell over a non-record type (verifier)")
         };
-        let c = self.heap.alloc_record_zeroed(*ty, fields.len())?;
+        let c = self.heap().alloc_record_zeroed(*ty, fields.len())?;
         let old = unsafe { *regs.add(*dst as usize) };
         unsafe { *regs.add(*dst as usize) = c };
-        self.heap.release(old);
+        self.heap().release(old);
         Ok(Flow::Next(pc + 1))
     }
 
@@ -192,14 +192,14 @@ impl Vm {
         else {
             unreachable_op!("op_makerecord: unexpected op")
         };
-        let prog = Rc::clone(&self.prog);
+        let prog = self.code().program_rc();
         let vals = self.cur_argv(&prog, *argv_off, *argc);
-        let c = self.heap.alloc_record_zeroed(*ty, vals.len())?;
+        let c = self.heap().alloc_record_zeroed(*ty, vals.len())?;
         if let CellData::Record { fields } = &cell_of(c).data {
             let mut fb = fields.borrow_mut();
-            for &i in &self.image.data_ref_fields[ty.scope_id() as usize][ty.local_id() as usize] {
+            for &i in self.code().data_ref_fields(*ty) {
                 let v = unsafe { *regs.add(vals[i as usize] as usize) };
-                self.heap.retain(v);
+                self.heap().retain(v);
             }
             for (i, &vre) in vals.iter().enumerate() {
                 let v = unsafe { *regs.add(vre as usize) };
@@ -208,7 +208,7 @@ impl Vm {
         }
         let old = unsafe { *regs.add(*dst as usize) };
         unsafe { *regs.add(*dst as usize) = c };
-        self.heap.release(old);
+        self.heap().release(old);
         Ok(Flow::Next(pc + 1))
     }
 
@@ -226,7 +226,7 @@ impl Vm {
             unreachable_op!("op_makeopt: unexpected op")
         };
         let raw = unsafe { *regs.add(*src as usize) };
-        let elem = match self.prog.types.kind(*ty) {
+        let elem = match self.code().program().types.kind(*ty) {
             TyKind::Opt { elem } => *elem,
             _ => unreachable!("MakeOpt on a non-nullable type"),
         };
@@ -234,23 +234,23 @@ impl Vm {
         // element (or an `fn` value, whose slot is the closure cell)
         // retains the handle — a window box references its window too
         //. Primitives/`nil` copy the bits.
-        let is_fn = matches!(self.prog.types.kind(elem), TyKind::Fn { .. });
-        let is_cell_repr = self.prog.types.repr_of(elem).is_ref() || is_fn;
+        let is_fn = matches!(self.code().program().types.kind(elem), TyKind::Fn { .. });
+        let is_cell_repr = self.code().program().types.repr_of(elem).is_ref() || is_fn;
         let raw_null = unsafe { raw.r.is_null() };
         let v = if !is_cell_repr || raw_null {
             raw
         } else {
-            self.heap.retain(raw);
+            self.heap().retain(raw);
             raw
         };
-        let c = self.heap.alloc_record_zeroed(*ty, 1)?;
+        let c = self.heap().alloc_record_zeroed(*ty, 1)?;
         if let CellData::Record { fields } = &cell_of(c).data {
             fields.borrow_mut().set(0, v);
         }
         let old = unsafe { *regs.add(*dst as usize) };
         unsafe { *regs.add(*dst as usize) = c };
         if self.is_ref(*ty) {
-            self.heap.release(old);
+            self.heap().release(old);
         }
         Ok(Flow::Next(pc + 1))
     }
@@ -279,28 +279,28 @@ impl Vm {
         let cell = cell_of(unsafe { *regs.add(*src as usize) });
         let bytes = cell.bytes_copy();
         // the two legs' `?str` ids — the tuple's own field types
-        let (leg0, leg1) = match self.prog.types.kind(*ty) {
+        let (leg0, leg1) = match self.code().program().types.kind(*ty) {
             TyKind::Struct { fields } if fields.len() == 2 => (fields[0].ty, fields[1].ty),
             _ => unreachable!("decode on a non-pair type (verifier)"),
         };
         let (str_leg, err_leg) = match String::from_utf8(bytes) {
             Ok(s) => {
-                let sv = self.heap.alloc_str(s)?;
-                self.heap.retain(sv); // the opt box's field handle
-                let ok = self.heap.alloc_opt_value(leg0, sv)?;
-                self.heap.release(sv); // the creator handle goes
+                let sv = self.heap().alloc_str(s)?;
+                self.heap().retain(sv); // the opt box's field handle
+                let ok = self.heap().alloc_opt_value(leg0, sv)?;
+                self.heap().release(sv); // the creator handle goes
                 (Some(ok), None)
             }
             Err(e) => {
                 let msg = format!("invalid UTF-8 at octet {}", e.utf8_error().valid_up_to());
-                let ev = self.heap.alloc_str(msg)?;
-                self.heap.retain(ev); // the opt box's field handle
-                let err = self.heap.alloc_opt_value(leg1, ev)?;
-                self.heap.release(ev); // the creator handle goes
+                let ev = self.heap().alloc_str(msg)?;
+                self.heap().retain(ev); // the opt box's field handle
+                let err = self.heap().alloc_opt_value(leg1, ev)?;
+                self.heap().release(ev); // the creator handle goes
                 (None, Some(err))
             }
         };
-        let tuple = self.heap.alloc_record_zeroed(*ty, 2)?;
+        let tuple = self.heap().alloc_record_zeroed(*ty, 2)?;
         if let CellData::Record { fields } = &cell_of(tuple).data {
             let mut fb = fields.borrow_mut();
             match (str_leg, err_leg) {
@@ -308,23 +308,23 @@ impl Vm {
                 // field: retain (the field's own reference), store, drop
                 // the mint handle
                 (Some(ok), None) => {
-                    self.heap.retain(ok);
+                    self.heap().retain(ok);
                     fb.set(0, ok);
-                    self.heap.release(ok);
+                    self.heap().release(ok);
                     fb.set(1, Slot::null());
                 }
                 (None, Some(err)) => {
                     fb.set(0, Slot::null());
-                    self.heap.retain(err);
+                    self.heap().retain(err);
                     fb.set(1, err);
-                    self.heap.release(err);
+                    self.heap().release(err);
                 }
                 _ => unreachable!("exactly one leg is non-nil"),
             }
         }
         let old = unsafe { *regs.add(*dst as usize) };
         unsafe { *regs.add(*dst as usize) = tuple };
-        self.heap.release(old);
+        self.heap().release(old);
         Ok(Flow::Next(pc + 1))
     }
 
@@ -337,13 +337,15 @@ impl Vm {
         let Op::Own { dst, src, ty } = op else {
             unreachable_op!("op_own: unexpected op")
         };
-        let v = self
-            .heap
-            .own(unsafe { *regs.add(*src as usize) }, *ty, &self.prog.types)?;
+        let v = self.heap().own(
+            unsafe { *regs.add(*src as usize) },
+            *ty,
+            &self.code().program().types,
+        )?;
         let old = unsafe { *regs.add(*dst as usize) };
         unsafe { *regs.add(*dst as usize) = v };
         if self.is_ref(*ty) {
-            self.heap.release(old);
+            self.heap().release(old);
         }
         Ok(Flow::Next(pc + 1))
     }
@@ -357,11 +359,11 @@ impl Vm {
         let Op::EnumNew { dst, ty, member } = op else {
             unreachable_op!("op_enumnew: unexpected op")
         };
-        let c = self.heap.enum_member(*ty, *member)?;
-        self.heap.retain(c);
+        let c = self.heap().enum_member(*ty, *member)?;
+        self.heap().retain(c);
         let old = unsafe { *regs.add(*dst as usize) };
         unsafe { *regs.add(*dst as usize) = c };
-        self.heap.release(old);
+        self.heap().release(old);
         Ok(Flow::Next(pc + 1))
     }
 
@@ -405,8 +407,8 @@ impl Vm {
                 TrapKind::BadUnbox,
                 format!(
                     "unbox type mismatch: the box holds `{}`, `{}` was recovered — the erasure's inverse needs the sealed type",
-                    self.prog.type_name(val_ty),
-                    self.prog.type_name(*ty)
+                    self.code().program().type_name(val_ty),
+                    self.code().program().type_name(*ty)
                 ),
             ));
         }
@@ -420,8 +422,8 @@ impl Vm {
         let old = unsafe { *regs.add(dst as usize) };
         unsafe { *regs.add(dst as usize) = val };
         if self.is_ref(ty) {
-            self.heap.retain(val);
-            self.heap.release(old);
+            self.heap().retain(val);
+            self.heap().release(old);
         }
     }
 
@@ -436,12 +438,12 @@ impl Vm {
         };
         let v = unsafe { *regs.add(*val as usize) };
         if self.is_ref(*ty) {
-            self.heap.retain(v);
+            self.heap().retain(v);
         }
-        let c = self.heap.alloc_opaque(v, *ty)?;
+        let c = self.heap().alloc_opaque(v, *ty)?;
         let old = unsafe { *regs.add(*dst as usize) };
         unsafe { *regs.add(*dst as usize) = c };
-        self.heap.release(old);
+        self.heap().release(old);
         Ok(Flow::Next(pc + 1))
     }
 
@@ -460,25 +462,25 @@ impl Vm {
         else {
             unreachable_op!("op_makeclosure: unexpected op")
         };
-        let prog = Rc::clone(&self.prog);
+        let prog = self.code().program_rc();
         let captures = self.cur_argv(&prog, *argv_off, *argc);
         let caps: Vec<Slot> = captures
             .iter()
             .map(|&c| unsafe { *regs.add(c as usize) })
             .collect();
-        let nparams = self.prog.funcs[*func as usize].params.len();
+        let nparams = self.code().program().funcs[*func as usize].params.len();
         let cap_tys: Vec<TypeId> = (nparams - caps.len()..nparams)
             .map(|i| self.param_ty(*func, i))
             .collect();
         for (&c, &t) in caps.iter().zip(cap_tys.iter()) {
             if self.is_ref(t) {
-                self.heap.retain(c);
+                self.heap().retain(c);
             }
         }
-        let c = self.heap.alloc_closure(*func, caps)?;
+        let c = self.heap().alloc_closure(*func, caps)?;
         let old = unsafe { *regs.add(*dst as usize) };
         unsafe { *regs.add(*dst as usize) = c };
-        self.heap.release(old);
+        self.heap().release(old);
         Ok(Flow::Next(pc + 1))
     }
 

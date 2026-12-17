@@ -142,7 +142,7 @@ offer fn main() -> i32 {{
     // the module keeps them for the program's lifetime; 24 B header + the
     // octets each)
     let const_bytes: u64 = vm
-        .prog
+        .program()
         .consts
         .iter()
         .map(|c| match c {

@@ -12,11 +12,11 @@ pub(super) fn reflect_type_kind_row(vm: &mut Vm, t: u32) -> Result<i32, Trap> {
 
 pub(super) fn reflect_type_name_row(vm: &mut Vm, t: u32) -> Result<String, Trap> {
     let t = TypeId::from_bits(t);
-    Ok(vm.prog.type_name(t).to_string())
+    Ok(vm.program().type_name(t).to_string())
 }
 
 fn data_fields(vm: &mut Vm, t: TypeId) -> Option<Vec<rut_ir::types::FieldInfo>> {
-    match vm.prog.types.kind(t) {
+    match vm.program().types.kind(t) {
         rut_ir::types::TyKind::Struct { fields } => Some(fields.clone()),
         // an async frame is engine machinery — never reflect surface
         rut_ir::types::TyKind::AsyncFrame { .. } => None,
@@ -83,7 +83,7 @@ pub(super) fn reflect_type_field_visible_row(vm: &mut Vm, t: u32, i: i32) -> Res
 }
 
 fn enum_members(vm: &mut Vm, t: TypeId) -> Option<Vec<(rut_ir::Name, i64)>> {
-    match vm.prog.types.kind(t) {
+    match vm.program().types.kind(t) {
         rut_ir::types::TyKind::Enum { members } => Some(members.clone()),
         _ => None,
     }
@@ -111,7 +111,7 @@ pub(super) fn reflect_type_member_name_row(vm: &mut Vm, t: u32, i: i32) -> Resul
 
 pub(super) fn reflect_type_elem_row(vm: &mut Vm, t: u32) -> Result<Option<OpaqueRef>, Trap> {
     let t = TypeId::from_bits(t);
-    let elem = match vm.prog.types.kind(t) {
+    let elem = match vm.program().types.kind(t) {
         rut_ir::types::TyKind::Opt { elem } | rut_ir::types::TyKind::Array { elem } => *elem,
         _ => return Ok(None),
     };
@@ -121,7 +121,7 @@ pub(super) fn reflect_type_elem_row(vm: &mut Vm, t: u32) -> Result<Option<Opaque
 
 pub(super) fn reflect_type_key_type_row(vm: &mut Vm, t: u32) -> Result<Option<OpaqueRef>, Trap> {
     let t = TypeId::from_bits(t);
-    let key = match vm.prog.types.kind(t) {
+    let key = match vm.program().types.kind(t) {
         rut_ir::types::TyKind::Map { key, .. } => *key,
         _ => return Ok(None),
     };
@@ -131,7 +131,7 @@ pub(super) fn reflect_type_key_type_row(vm: &mut Vm, t: u32) -> Result<Option<Op
 
 pub(super) fn reflect_type_val_type_row(vm: &mut Vm, t: u32) -> Result<Option<OpaqueRef>, Trap> {
     let t = TypeId::from_bits(t);
-    let val = match vm.prog.types.kind(t) {
+    let val = match vm.program().types.kind(t) {
         rut_ir::types::TyKind::Map { val, .. } => *val,
         _ => return Ok(None),
     };

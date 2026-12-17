@@ -22,7 +22,7 @@ impl Vm {
         argc: u16,
         dst: Reg,
     ) -> Result<(), Trap> {
-        let prog = std::rc::Rc::clone(&self.prog);
+        let prog = self.code().program_rc();
         let args = self.cur_argv(&prog, argv_off, argc);
         let (recv, dst) = (reg_opt(recv), reg_opt(dst));
         match nat {

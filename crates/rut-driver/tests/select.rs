@@ -550,7 +550,7 @@ offer fn main() -> nil {
 }
 "#;
     let (vm, _sink) = setup(src);
-    let prog = &vm.prog;
+    let prog = &vm.program();
     let nil = rut_ir::types::TY_NIL;
     let str_ty = rut_ir::types::TY_STR;
     let sleep_row = prog

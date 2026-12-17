@@ -8,13 +8,15 @@
 use std::any::Any;
 use std::rc::Rc;
 
-use rut_ir::program::{ConstVal, Program};
+use rut_ir::program::Program;
 
-use crate::heap::{Heap, ReleasePlan, Slot, Trap, TrapKind};
+use crate::heap::{Heap, ReleasePlan, Trap};
 use crate::image::Image;
 
 use super::budget::Budget;
+use super::code::Code;
 use super::drive::Sched;
+use super::frame::CallStack;
 use super::host_abi::HostLane;
 use super::{HostSlot, HostWakesHandle, Limits, Vm};
 
@@ -28,20 +30,6 @@ pub(crate) struct BootParts {
     pub(crate) host_slots: Vec<HostSlot>,
     pub(crate) host_keep: Vec<Box<dyn Any>>,
     pub(crate) host_wakes: HostWakesHandle,
-}
-
-/// A const-pool string materialized into a heap slot at load (immortal:
-/// the module keeps the Slot alive for the program's lifetime).
-fn const_to_slot(c: &ConstVal, heap: &Heap) -> Result<Slot, String> {
-    Ok(match c {
-        ConstVal::I64(v) => Slot::int(*v),
-        ConstVal::F64(v) => Slot::float(*v),
-        ConstVal::Bool(v) => Slot::bool(*v),
-        ConstVal::Str(s) => heap
-            .alloc_str(s.clone())
-            .map_err(|t| format!("load: {}", t.msg))?,
-        ConstVal::TypeId(t) => Slot::int(t.as_bits() as i64),
-    })
 }
 
 impl Vm {
@@ -62,26 +50,14 @@ impl Vm {
             ReleasePlan::build(&program.types, &program.funcs),
             program.disposal_impls.clone(),
         );
-        let mut const_slots = Vec::with_capacity(program.consts.len());
-        for c in &program.consts {
-            let s = const_to_slot(c, &heap).map_err(|m| Trap::new(TrapKind::Invalid, m))?;
-            const_slots.push(s);
-        }
-        let thread_table = rut_vm_threaded::build_table::<Vm>();
-        Ok(Vm {
-            prog: program,
+        let code = Code::new(program, image, &heap)?;
+        Ok(Vm::from_domains(
+            code,
             heap,
-            image,
-            frames: Vec::new(),
-            budget: Budget {
-                fuel: limits.fuel,
-                fuel_used: 0,
-            },
-            hosts: HostLane::new(host_slots, host_keep),
-            const_slots,
-            stack: Vec::new(),
-            thread_table,
-            sched: Sched::new(host_wakes),
-        })
+            CallStack::new(),
+            Budget::new(limits.fuel),
+            HostLane::new(host_slots, host_keep),
+            Sched::new(host_wakes),
+        ))
     }
 }
