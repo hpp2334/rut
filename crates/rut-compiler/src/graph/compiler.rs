@@ -133,13 +133,15 @@ impl<'a> GraphCompiler<'a> {
     /// identity-keyed group and a ledger row spelling that identity
     /// converge on one unit, never two compilations of one pkg.
     pub(super) fn ensure(&mut self, spec: &str) -> Option<Unit> {
-        let spec = match self.session.resolve(spec) {
-            Ok(m) => m.spec.clone(),
+        let session = self.session;
+        let module = match session.resolve(spec) {
+            Ok(m) => m,
             Err(e) => {
                 self.diags.push(Diag::new(Span::new(0, 0), e.to_string()));
                 return None;
             }
         };
+        let spec = module.spec.clone();
         if let Some(u) = self.done.get(&spec) {
             return Some(u.clone());
         }
@@ -150,13 +152,6 @@ impl<'a> GraphCompiler<'a> {
             ));
             return None;
         }
-        let module = match self.session.resolve(&spec) {
-            Ok(m) => m,
-            Err(e) => {
-                self.diags.push(Diag::new(Span::new(0, 0), e.to_string()));
-                return None;
-            }
-        };
         // ONE body shape, ONE compile path: every package's body is its
         // root module's source (`src/mod.rut`), host rows included —
         // the rows ride the unit's own compile (the compile law).
