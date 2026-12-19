@@ -32,19 +32,13 @@ fn the_manifest_lane_and_the_mirror_lane_agree() {
     // same offered-name set. The mirror holds every package BUT the
     // root — the app's tree crosses the ABI (loader.js fetches the
     // module rows), which is the one thing an in-memory offer cannot
-    // fetch. The lanes spell their mount keys differently (the walk's
-    // dep groups ride content identities, the mirror's offers the bare
-    // names) — the pin reads the bare-name half, the name the host-row
-    // scopes spell.
+    // fetch. Both lanes spell the bare package name (`Pkg::name`).
     let mut manifest_names: BTreeSet<String> = manifest
         .pkgs()
         .iter()
-        .map(|p| rut_driver::bundle::identity::mount_name(p.name()).to_string())
+        .map(|p| p.name().to_string())
         .collect();
-    let mut mirror_names: BTreeSet<String> = mirror
-        .iter()
-        .map(|p| rut_driver::bundle::identity::mount_name(p.name()).to_string())
-        .collect();
+    let mut mirror_names: BTreeSet<String> = mirror.iter().map(|p| p.name().to_string()).collect();
     // the `web` surface rides NEITHER lane's walk — both offer it by
     // hand (the embedder half); the mirror's app source crosses the ABI
     manifest_names.insert("web".to_string());

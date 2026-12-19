@@ -2,11 +2,11 @@
 //! `#[cfg(test)]` module and the tree-flavor sweep: the fingerprint over
 //! the empty set, the fixed (sorted-path, length-framed) input order —
 //! input order never moves the hash — the every-carried-file-enters law,
-//! and the `<name>@<16 hex>` identity shape law. The wire flavor
-//! (`fp16_of`) died with the compiled lane; the tree flavor is the one
-//! fingerprint.
+//! and the `<name>@<16 hex>` identity shape law plus the typed `Spec`
+//! doors. The wire flavor (`fp16_of`) died with the compiled lane; the
+//! tree flavor is the one fingerprint.
 
-use rut_driver::bundle::{fp16_of_tree, mount_name, parse_identity, valid_mount_key, valid_spec};
+use rut_driver::bundle::{fp16_of_tree, parse_identity, valid_pkg_name, Spec};
 
 #[test]
 fn empty_set_is_the_empty_hash() {
@@ -64,10 +64,19 @@ fn identity_shape_law() {
     assert!(parse_identity("ut-il@0123456789abcdef").is_none());
     assert!(parse_identity("util").is_none());
     // the separator cannot collide with a real name
-    assert!(!valid_spec("util@0123456789abcdef"));
-    assert!(valid_mount_key("util"));
-    assert!(valid_mount_key("util@0123456789abcdef"));
-    assert!(!valid_mount_key("ut-il"));
-    assert_eq!(mount_name("util@0123456789abcdef"), "util");
-    assert_eq!(mount_name("util"), "util");
+    assert!(!valid_pkg_name("util@0123456789abcdef"));
+    // the typed key doors: parse round-trips the identity text, a bare
+    // name is not a key, and `of` validates the name
+    let key = Spec::parse("util@0123456789abcdef").expect("a mount key");
+    assert_eq!(key.pkg(), "util");
+    assert_eq!(key.to_string(), "util@0123456789abcdef");
+    assert_eq!(
+        Spec::of("util", 0x0123456789abcdef).expect("a package name"),
+        key
+    );
+    assert!(Spec::parse("util").is_err());
+    assert!(Spec::parse("ut-il@0123456789abcdef").is_err());
+    assert!(Spec::parse("util@0123456789ABCDEF").is_err());
+    assert!(Spec::of("ut-il", 1).is_err());
+    assert!(Spec::of("util", 0).is_ok());
 }

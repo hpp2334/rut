@@ -203,7 +203,8 @@ and the live smoke read:
 ```rust
 let (loaded, rgh_host) = load_rgh()?;          // the walk + the example-local rows
 
-let mut program = rut_driver::Bundle::builder().root(loaded.pkg_name());
+let mut program = rut_driver::Bundle::builder()
+    .root(loaded.root_spec().expect("a parsed archive names its root"));
 for p in loaded.pkgs() {
     program = program.pkg(p.clone());
 }

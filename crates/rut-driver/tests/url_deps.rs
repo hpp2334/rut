@@ -20,6 +20,7 @@ use common::{
     dep_dir, empty, load, load_packed, pack_zip, pack_zip_primed, packer, write_lock, Table,
 };
 
+use rut_driver::bundle::Spec;
 use rut_driver::Depot;
 
 // ------------------------------------------------------------------
@@ -114,7 +115,8 @@ fn resealed(bytes: &[u8], key: &str, text: &str) -> Vec<u8> {
 }
 
 fn linked_program(loaded: &rut_driver::Bundle) -> rut_ir::program::Program {
-    let mut program = rut_driver::Bundle::builder().root(loaded.pkg_name());
+    let mut program = rut_driver::Bundle::builder()
+        .root(loaded.root_spec().expect("a parsed archive names its root"));
     for p in loaded.pkgs().iter().cloned() {
         program = program.pkg(p);
     }
@@ -139,7 +141,8 @@ fn linked_program(loaded: &rut_driver::Bundle) -> rut_ir::program::Program {
 /// Mount (the host surface offered) + compile + flatten + run one offer.
 fn run_offer<R: rut_vm::interp::Ret>(loaded: rut_driver::Bundle, offer: &str) -> R {
     let mut program = loaded.pkgs().iter().cloned().fold(
-        rut_driver::Bundle::builder().root(loaded.pkg_name()),
+        rut_driver::Bundle::builder()
+            .root(loaded.root_spec().expect("a parsed archive names its root")),
         |b, p| b.pkg(p),
     );
     program =
@@ -202,7 +205,7 @@ fn url_dep_mounts_compiles_and_equals_the_dir_twin() {
     table.insert(url.to_string(), bytes.clone());
     write_lock(&app, &table);
     let loaded = load(&app, &Table::from(table).depot()).expect("url load");
-    assert_eq!(loaded.pkg_name(), "app");
+    assert_eq!(loaded.root_spec().map(Spec::pkg), Some("app"));
     // the url dep mounts as SOURCE — the zip carries the dep's tree
     assert!(
         !common::pkg_named(&loaded, "util").src().is_empty(),
@@ -371,13 +374,13 @@ fn embedder_mount_outranks_the_url_dep() {
     table.insert(url.to_string(), bytes);
     write_lock(&app, &table);
     let walked = load(&app, &Table::from(table).depot()).expect("mount");
-    assert_eq!(walked.pkg_name(), "app");
+    assert_eq!(walked.root_spec().map(Spec::pkg), Some("app"));
     // the compile closes the world; the closure check would name a
     // wrong winner, so just compile the offered world's root
     for p in walked.pkgs().iter().cloned() {
         program = program.pkg(p);
     }
-    program = program.root(walked.pkg_name());
+    program = program.root(walked.root_spec().expect("a parsed archive names its root"));
     let g = rut_driver::Session::builder()
         .bundle(program.build())
         .build()
@@ -447,11 +450,11 @@ fn embedder_offer_mounts_the_store_unpack_tree() {
     let mut depot_fs = rut_native::Disk::new();
     let depot = home.depot(&mut depot_fs);
     let walked = load(&app, &depot).expect("mount the zip dep");
-    assert_eq!(walked.pkg_name(), "app");
+    assert_eq!(walked.root_spec().map(Spec::pkg), Some("app"));
     let util = walked
         .pkgs()
         .iter()
-        .find(|p| rut_driver::bundle::mount_name(p.name()) == "util")
+        .find(|p| p.name() == "util")
         .expect("the zip dep mounted");
     assert!(
         util.src().contains("// mounted from the store"),
@@ -793,11 +796,11 @@ fn a_whole_deep_store_tree_mounts_from_the_store() {
     let mut depot_fs = rut_native::Disk::new();
     let depot = home.depot(&mut depot_fs);
     let walked = load(&app, &depot).expect("the whole deep tree mounts from the depot");
-    assert_eq!(walked.pkg_name(), "app");
+    assert_eq!(walked.root_spec().map(Spec::pkg), Some("app"));
     let util = walked
         .pkgs()
         .iter()
-        .find(|p| rut_driver::bundle::mount_name(p.name()) == "util")
+        .find(|p| p.name() == "util")
         .expect("the dep mounted");
     assert!(
         util.src().starts_with("// mounted from the store"),
@@ -934,7 +937,7 @@ fn pack_url_dep_rode_along_and_deterministic() {
 
     // the packed artifact runs, straight from the output bytes
     let session = rut_driver::Bundle::parse(&packed).expect("load");
-    assert_eq!(session.pkg_name(), "app");
+    assert_eq!(session.root_spec().map(Spec::pkg), Some("app"));
     assert_eq!(run_offer::<i64>(session, "go"), 42);
 
     // determinism across the two spellings too: the map primed the

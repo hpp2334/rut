@@ -224,6 +224,34 @@ fn unattributable_spans_skip() {
 }
 
 #[test]
+fn a_package_name_that_is_not_a_package_name_composes_nothing() {
+    // a malformed package stamp never reaches the builder door: its own
+    // doc stays parse-only (the check lane's guard answers empty)
+    let mut s = S::boot();
+    let bad_uri = "file:///ws/bad/mod.rut";
+    let bad = "fn main() -> nil {\n    let checked: str = \" \";\n    checked = true;\n}\n";
+    s.index_mod_at(bad_uri, "not-a-pkg", "", bad);
+    let a = s.analyze(bad_uri, bad);
+    assert!(
+        a["diags"].as_array().unwrap().is_empty(),
+        "a malformed package name composes nothing: {a}"
+    );
+
+    // and a malformed group beside a legal package is skipped by the
+    // world assembly: the legal package still checks
+    let app_uri = "file:///ws/guarded/app/mod.rut";
+    let doc = "fn main() -> nil {\n    let checked: str = \" \";\n    checked = true;\n}\n";
+    s.index_mod_at(app_uri, "app", "", doc);
+    let a = s.analyze(app_uri, doc);
+    assert!(
+        diag_rows(&a)
+            .iter()
+            .any(|(m, _)| m.contains("assignment type mismatch")),
+        "the legal package still composes beside a malformed group: {a}"
+    );
+}
+
+#[test]
 fn a_star_on_a_use_line_is_one_parse_diag() {
     // the law reaches the editor as ONE parse diag on line 0, whether
     // the star is the leaf or a brace-list member

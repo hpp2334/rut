@@ -5,7 +5,7 @@
 //! (`deps`, `dev-deps`) are read off it, never off pkg fields.
 //!
 //! This module is the types: [`Builtin`], [`Manifest`],
-//! [`ManifestError`], and the bare-name law ([`valid_spec`]). They
+//! [`ManifestError`], and the bare-name law ([`valid_pkg_name`]). They
 //! live in the compiler because the staged rows ([`crate::Mounted`])
 //! carry them and the mount table reads the dep tables off them. The
 //! TEXT half — the JSONC grammar, `parse_manifest` — needs serde_json
@@ -173,7 +173,7 @@ impl std::error::Error for ManifestError {}
 
 /// A bare package name: `[a-zA-Z0-9_]+`, non-empty. The same charset
 /// governs manifest `name` values and dep-table keys.
-pub fn valid_spec(spec: &str) -> bool {
+pub fn valid_pkg_name(spec: &str) -> bool {
     !spec.is_empty() && spec.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 

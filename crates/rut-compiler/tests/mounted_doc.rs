@@ -9,13 +9,17 @@
 //! closure check's miss still names the file the `use` was written in.
 
 use rut_ast::Vis;
-use rut_compiler::{Compiler, Manifest, ModSource, Mounted};
+use rut_compiler::{Compiler, Manifest, ModSource, Mounted, Spec};
 
 /// A staged package: the root file, then `(mod path, edge vis, text)`
 /// children — each recorded as `<path>.rut`.
-fn pkg(spec: &str, root: &str, children: &[(&str, Vis, &str)]) -> Mounted {
+fn key(name: &str) -> Spec {
+    Spec::of(name, 0).expect("a package name")
+}
+
+fn pkg(name: &str, root: &str, children: &[(&str, Vis, &str)]) -> Mounted {
     Mounted {
-        spec: spec.to_string(),
+        spec: key(name),
         body: root.to_string(),
         mods: children
             .iter()
@@ -31,8 +35,9 @@ fn pkg(spec: &str, root: &str, children: &[(&str, Vis, &str)]) -> Mounted {
                 )
             })
             .collect(),
-        manifest: Manifest::lib(spec, &[]),
-        ..Default::default()
+        manifest: Manifest::lib(name, &[]),
+        mounted_by: None,
+        engine_builtin: false,
     }
 }
 
@@ -52,17 +57,15 @@ fn line_of(text: &str, lo: u32) -> usize {
 #[test]
 fn an_open_body_at_a_childs_end_does_not_swallow_the_next_file() {
     let mut compiler = Compiler::new();
-    compiler
-        .mount(pkg(
-            "app",
-            ROOT,
-            &[
-                ("a", Vis::Pkg, "pub fn broken() {\n    let x = 1;\n"),
-                ("b", Vis::Pkg, B),
-            ],
-        ))
-        .expect("a legal mount");
-    let out = compiler.compile("app");
+    compiler.mount(pkg(
+        "app",
+        ROOT,
+        &[
+            ("a", Vis::Pkg, "pub fn broken() {\n    let x = 1;\n"),
+            ("b", Vis::Pkg, B),
+        ],
+    ));
+    let out = compiler.compile(&key("app"));
     assert!(
         out.diags.is_empty(),
         "no file's diagnostic lands in another: {:?}",
@@ -77,17 +80,15 @@ fn an_open_body_at_a_childs_end_does_not_swallow_the_next_file() {
 #[test]
 fn a_real_error_in_a_child_names_only_that_child() {
     let mut compiler = Compiler::new();
-    compiler
-        .mount(pkg(
-            "app",
-            ROOT,
-            &[
-                ("a", Vis::Pkg, "pub fn broken() { let = ;"),
-                ("b", Vis::Pkg, B),
-            ],
-        ))
-        .expect("a legal mount");
-    let out = compiler.compile("app");
+    compiler.mount(pkg(
+        "app",
+        ROOT,
+        &[
+            ("a", Vis::Pkg, "pub fn broken() { let = ;"),
+            ("b", Vis::Pkg, B),
+        ],
+    ));
+    let out = compiler.compile(&key("app"));
     assert!(out.program.is_none(), "the error refuses the unit");
     assert!(!out.diags.is_empty());
     for d in &out.diags {
@@ -106,14 +107,12 @@ fn a_real_error_in_a_child_names_only_that_child() {
 #[test]
 fn a_bom_child_file_compiles() {
     let mut compiler = Compiler::new();
-    compiler
-        .mount(pkg(
-            "app",
-            "mod a;\n\npub fn root_fn() {\n    a::ok();\n}\n",
-            &[("a", Vis::Pub, "\u{FEFF}pub fn ok() {}\n")],
-        ))
-        .expect("a legal mount");
-    let out = compiler.compile("app");
+    compiler.mount(pkg(
+        "app",
+        "mod a;\n\npub fn root_fn() {\n    a::ok();\n}\n",
+        &[("a", Vis::Pub, "\u{FEFF}pub fn ok() {}\n")],
+    ));
+    let out = compiler.compile(&key("app"));
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     assert!(out.program.is_some());
 }
@@ -126,21 +125,19 @@ fn a_bom_child_file_compiles() {
 fn a_crlf_child_file_does_not_move_the_next_file() {
     let b = "pub fn ok() {\n    let q = undefined_name;\n}\n";
     let mut compiler = Compiler::new();
-    compiler
-        .mount(pkg(
-            "app",
-            ROOT,
-            &[
-                (
-                    "a",
-                    Vis::Pkg,
-                    "pub fn helper() {\r\n    let x = 1;\r\n    let y = 2;\r\n}\r\n",
-                ),
-                ("b", Vis::Pkg, b),
-            ],
-        ))
-        .expect("a legal mount");
-    let out = compiler.compile("app");
+    compiler.mount(pkg(
+        "app",
+        ROOT,
+        &[
+            (
+                "a",
+                Vis::Pkg,
+                "pub fn helper() {\r\n    let x = 1;\r\n    let y = 2;\r\n}\r\n",
+            ),
+            ("b", Vis::Pkg, b),
+        ],
+    ));
+    let out = compiler.compile(&key("app"));
     assert!(out.program.is_none(), "the unknown name refuses the unit");
     assert!(!out.diags.is_empty());
     for d in &out.diags {
@@ -159,25 +156,23 @@ fn a_crlf_child_file_does_not_move_the_next_file() {
 #[test]
 fn host_rows_skip_only_the_broken_file() {
     let mut compiler = Compiler::new();
-    compiler
-        .mount(pkg(
-            "app",
-            "pub host fn top(x: i64) -> i64;\n",
-            &[
-                ("a", Vis::Pub, "pub host fn inner(x: i64) -> i64;\n"),
-                ("b", Vis::Pub, "pub host fn gone(x: i64) -> i64;\nlet = ;\n"),
-            ],
-        ))
-        .expect("a legal mount");
+    compiler.mount(pkg(
+        "app",
+        "pub host fn top(x: i64) -> i64;\n",
+        &[
+            ("a", Vis::Pub, "pub host fn inner(x: i64) -> i64;\n"),
+            ("b", Vis::Pub, "pub host fn gone(x: i64) -> i64;\nlet = ;\n"),
+        ],
+    ));
     let mut names: Vec<String> = compiler
-        .host_rows("app")
+        .host_rows(&key("app"))
         .iter()
         .map(|r| r.rel_name())
         .collect();
     names.sort();
     assert_eq!(names, vec!["a::inner".to_string(), "top".to_string()]);
     assert!(
-        compiler.host_rows("nope").is_empty(),
+        compiler.host_rows(&key("nope")).is_empty(),
         "an unmounted spec answers nothing"
     );
 }
@@ -187,15 +182,13 @@ fn host_rows_skip_only_the_broken_file() {
 #[test]
 fn a_second_compile_rides_the_same_table() {
     let mut compiler = Compiler::new();
-    compiler
-        .mount(pkg(
-            "app",
-            ROOT,
-            &[("a", Vis::Pkg, "pub fn a_fn() {}\n"), ("b", Vis::Pkg, B)],
-        ))
-        .expect("a legal mount");
+    compiler.mount(pkg(
+        "app",
+        ROOT,
+        &[("a", Vis::Pkg, "pub fn a_fn() {}\n"), ("b", Vis::Pkg, B)],
+    ));
     for _ in 0..2 {
-        let out = compiler.compile("app");
+        let out = compiler.compile(&key("app"));
         assert!(out.diags.is_empty(), "{:?}", out.diags);
         assert!(out.program.is_some());
     }
@@ -206,24 +199,21 @@ fn a_second_compile_rides_the_same_table() {
 #[test]
 fn closure_check_names_the_importing_file() {
     let mut compiler = Compiler::new();
-    compiler
-        .mount(pkg(
-            "app",
-            "mod imp;\npub fn root_fn() {}\n",
-            &[("imp", Vis::Pub, "use missing::{Thing};\n")],
-        ))
-        .expect("a legal mount");
+    compiler.mount(pkg(
+        "app",
+        "mod imp;\npub fn root_fn() {}\n",
+        &[("imp", Vis::Pub, "use missing::{Thing};\n")],
+    ));
     let err = compiler
-        .check_closure("app")
+        .check_closure(&key("app"))
         .expect_err("the head is not offered")
         .to_string();
     assert!(err.starts_with("`app` (imp): "), "{err}");
     // and a root-level use keeps the bare shape
     let mut flat = Compiler::new();
-    flat.mount(pkg("app", "use missing::{Thing};\n", &[]))
-        .expect("a legal mount");
+    flat.mount(pkg("app", "use missing::{Thing};\n", &[]));
     let err = flat
-        .check_closure("app")
+        .check_closure(&key("app"))
         .expect_err("not offered")
         .to_string();
     assert!(
@@ -247,14 +237,12 @@ fn pad(n: usize) -> String {
 fn an_ops_row_carries_its_fn_module_file() {
     let ok = format!("pub fn ok() -> i64 {{\n{}    return p24;\n}}\n", pad(25));
     let mut compiler = Compiler::new();
-    compiler
-        .mount(pkg(
-            "app",
-            "mod b;\noffer fn main() -> i64 {\n    return b::ok();\n}\n",
-            &[("b", Vis::Pub, &ok)],
-        ))
-        .expect("a legal mount");
-    let out = compiler.compile("app");
+    compiler.mount(pkg(
+        "app",
+        "mod b;\noffer fn main() -> i64 {\n    return b::ok();\n}\n",
+        &[("b", Vis::Pub, &ok)],
+    ));
+    let out = compiler.compile(&key("app"));
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let program = out.program.expect("the package links");
     for (name, want) in [("main", 0), ("ok", 1)] {
@@ -287,10 +275,8 @@ fn a_child_fn_positions_are_its_own_files_lines() {
         pad(25)
     );
     let mut compiler = Compiler::new();
-    compiler
-        .mount(pkg("app", &root, &[("b", Vis::Pub, &b)]))
-        .expect("a legal mount");
-    let out = compiler.compile("app");
+    compiler.mount(pkg("app", &root, &[("b", Vis::Pub, &b)]));
+    let out = compiler.compile(&key("app"));
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let program = out.program.expect("the package links");
     let probe = program

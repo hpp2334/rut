@@ -12,7 +12,7 @@
 //! tree).
 //!
 //! The walk yields [`Walk`](crate::run::Walk) — pure pkgs plus the root's
-//! name. The mount order is the law:
+//! key. The mount order is the law:
 //! 1. the `[deps]` walk;
 //! 2. the dev pass — the ROOT's `[dev-deps]` mount exactly like
 //!    `[deps]` (a dep's dev table is never walked, so a consumer's
@@ -36,7 +36,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::bundle::{
-    is_identity, parse_manifest, url_origin, valid_mount_key, version_satisfies, Manifest,
+    is_identity, parse_identity, parse_manifest, pkg_fp, url_origin, version_satisfies, Manifest,
     MANIFEST_NAME,
 };
 use crate::lock::LockRow;
@@ -45,8 +45,8 @@ use crate::depot::Depot;
 use crate::fs::{join, normalize, Fs, FsError};
 use crate::program::{MissWhy, MissingDep};
 use crate::run::RunError;
-use rut_compiler::Mounted;
-use rut_compiler::{ChildLookup, MidMiss, ModSource, ModuleMount};
+use rut_compiler::Spec;
+use rut_compiler::{ChildLookup, MidMiss, ModSource, ModuleMount, Mounted};
 
 use super::LoadError;
 
@@ -73,20 +73,25 @@ pub struct World<'a> {
     depot: &'a dyn Depot,
     /// The mounted pkgs, keyed by mount key — the first-mount-wins
     /// law's table (the packer's reads dispatch on it).
-    pub(crate) pkgs: BTreeMap<String, Mounted>,
-    pub(crate) locs: BTreeMap<String, Loc>,
-    /// The staged source-zip trees, keyed by the mount spec they
+    pub(crate) pkgs: BTreeMap<Spec, Mounted>,
+    /// The NAME claims: a row key whose package mounted under that name
+    /// (the root, plain directories, url/registry rows). An
+    /// identity-named directory coexists with other contents of its name
+    /// and dedups by content.
+    pub(crate) claims: BTreeMap<String, Spec>,
+    pub(crate) locs: BTreeMap<Spec, Loc>,
+    /// The staged source-zip trees, keyed by the mount key they
     /// mounted under.
-    staged: BTreeMap<String, Vec<(String, Vec<u8>)>>,
+    staged: BTreeMap<Spec, Vec<(String, Vec<u8>)>>,
     /// The url-dep misses, recorded at the mount door (deduped by url
     /// — the same url crossed twice records once). A miss does not
     /// abort the walk: the world stays partial but coherent, and the
     /// source lane carries the rows.
     pub(crate) missing: Vec<MissingDep>,
-    /// The origins the url HITS mounted from — spec → the seam's
-    /// ANSWER ([`DepEntry::origin`]: the store key the depot read the
-    /// entry from, already cut). Recorded at the mount door on the
-    /// hit; the pack lane carries it to [`super::Packed::origin_of`].
+    /// The origins the url HITS mounted from — dep ROW key → the
+    /// seam's ANSWER ([`DepEntry::origin`]: the store key the depot
+    /// read the entry from, already cut). Recorded at the mount door on
+    /// the hit; the pack lane carries it to [`super::Packed::origin_of`].
     /// WALK-LOCAL bookkeeping like the locs — never rides the
     /// [`Mounted`] (pure data).
     pub(crate) origins: BTreeMap<String, String>,
@@ -100,6 +105,7 @@ impl<'a> World<'a> {
         World {
             depot,
             pkgs: BTreeMap::new(),
+            claims: BTreeMap::new(),
             locs: BTreeMap::new(),
             staged: BTreeMap::new(),
             missing: Vec::new(),
@@ -158,17 +164,8 @@ impl<'a> World<'a> {
 
     /// Mount a pkg under `spec` — the table keeps the last; the
     /// first-mount-wins law is the CALLERS' (they resolve-check first).
-    /// The spec rides the pkg (the walk's registration IS the name —
-    /// the same law the run chain's table holds). A key is a bare
-    /// package name or a content identity (`name@fp16`).
-    fn register(&mut self, spec: &str, pkg: Mounted) -> Result<(), LoadError> {
-        if !valid_mount_key(spec) {
-            return Err(LoadError::law(format!(
-                "`{spec}` is not a package name — expected `[a-zA-Z0-9_]+` or `name@<16 hex>`"
-            )));
-        }
-        self.pkgs.insert(spec.to_string(), pkg.named(spec));
-        Ok(())
+    fn register(&mut self, spec: Spec, pkg: Mounted) {
+        self.pkgs.insert(spec, pkg);
     }
 }
 
@@ -197,6 +194,87 @@ fn read_source_text(fs: &dyn Fs, key: &str) -> Result<String, LoadError> {
             "cannot read {key}: stream did not contain valid UTF-8"
         ))
     })
+}
+
+/// Every file under `dir/src/`, relative to `dir`, dot entries
+/// skipped — the tree a source zip rides and the directory lane's
+/// fingerprint input.
+pub(crate) fn collect_src_files(
+    fs: &dyn Fs,
+    dir: &str,
+) -> Result<Vec<(String, Vec<u8>)>, LoadError> {
+    let src = join(dir, "src");
+    let mut out = Vec::new();
+    // a package with no `src/` shell has no source files; the entry
+    // module's own read reports the missing root
+    let entries = match fs.list(&src) {
+        Ok(entries) => entries,
+        Err(FsError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => return Ok(out),
+        Err(e) => return Err(LoadError::law(read_err(&src, e))),
+    };
+    collect_src_files_under(fs, &src, dir, entries, &mut out)?;
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(out)
+}
+
+fn collect_src_files_under(
+    fs: &dyn Fs,
+    at: &str,
+    root: &str,
+    entries: Vec<crate::Stat>,
+    out: &mut Vec<(String, Vec<u8>)>,
+) -> Result<(), LoadError> {
+    for stat in entries {
+        let child = join(at, stat.name());
+        // a link to a DIRECTORY never enters the source tree: the
+        // unfollowed read fails with the opaque `Is a directory`, so
+        // refuse it by name. A link to a FILE is read like the file it
+        // names (the mount's cycle guard relies on the aliasing).
+        if stat.is_symlink() {
+            if let Err(FsError::Io(e)) = fs.read(&child) {
+                if e.kind() == std::io::ErrorKind::IsADirectory {
+                    return Err(LoadError::law(format!(
+                        "{child}: a symbolic link to a directory never enters the source tree \
+                         — replace it with a real directory or delete it"
+                    )));
+                }
+            }
+        }
+        if stat.is_dir() {
+            let children = fs
+                .list(&child)
+                .map_err(|e| LoadError::law(read_err(&child, e)))?;
+            collect_src_files_under(fs, &child, root, children, out)?;
+        } else {
+            let prefix = if root.is_empty() || root.ends_with('/') {
+                root.to_string()
+            } else {
+                format!("{root}/")
+            };
+            let rel = child.strip_prefix(&prefix).unwrap_or(&child).to_string();
+            let bytes = fs
+                .read(&child)
+                .map_err(|e| LoadError::law(read_err(&child, e)))?;
+            out.push((rel, bytes));
+        }
+    }
+    Ok(())
+}
+
+/// A directory package's mount key: its manifest bytes plus every file
+/// under `src/` through [`pkg_fp`] — the one fingerprint every lane
+/// hashes.
+pub(crate) fn dir_spec(fs: &dyn Fs, dir: &str, dm: &Manifest) -> Result<Spec, LoadError> {
+    let manifest_key = join(dir, MANIFEST_NAME);
+    let manifest_bytes = fs
+        .read(&manifest_key)
+        .map_err(|e| LoadError::law(read_err(&manifest_key, e)))?;
+    let name = dm.name.as_deref().ok_or_else(|| {
+        LoadError::law(format!("{}{MANIFEST_NAME} has no `name`", dir_key_dir(dir)))
+    })?;
+    let src_files = collect_src_files(fs, dir)?;
+    let fp = pkg_fp(&manifest_bytes, &src_files);
+    Spec::of(name, fp).map_err(|e| LoadError::law(e.to_string()))
 }
 
 /// The manifest's file name — ONE name, no fallback lane: a directory
@@ -546,6 +624,7 @@ fn lib_pkg(
     root_text: String,
     root_file: &str,
     manifest: &Manifest,
+    spec: Spec,
     miss: &mut dyn FnMut(MidMiss),
 ) -> Result<Mounted, LoadError> {
     let root_canon = normalize(root_file);
@@ -563,10 +642,12 @@ fn lib_pkg(
     )
     .map_err(|e| LoadError::law(format!("{dir}: {e}")))?;
     Ok(Mounted {
+        spec,
         body: root_text,
         mods,
         manifest: manifest.clone(),
-        ..Default::default()
+        mounted_by: None,
+        engine_builtin: false,
     })
 }
 
@@ -580,10 +661,11 @@ fn load_entry_module(
     fs: &dyn Fs,
     dir: &str,
     manifest: &Manifest,
+    spec: Spec,
     miss: &mut dyn FnMut(MidMiss),
 ) -> Result<Mounted, LoadError> {
     match read_root_module(fs, dir)? {
-        Some((root, root_file)) => lib_pkg(fs, dir, root, &root_file, manifest, miss),
+        Some((root, root_file)) => lib_pkg(fs, dir, root, &root_file, manifest, spec, miss),
         None => Err(LoadError::law(format!(
             "module in {dir} has no entry — the root module is `src/mod.rut`"
         ))),
@@ -595,14 +677,14 @@ fn load_entry_module(
 // ---------------------------------------------------------------------
 
 /// The internal sync core — mount the root and every `[deps]` row into
-/// `world`, first mount wins, and answer the root's name. `lock` is
+/// `world`, first mount wins, and answer the root's key. `lock` is
 /// the pin map the whole closure's url rows travel with.
 pub fn walk_dir(
     world: &mut World<'_>,
     fs: &dyn Fs,
     dir: &str,
     lock: &LockMap,
-) -> Result<String, RunError> {
+) -> Result<Spec, RunError> {
     walk_dir_inner(world, fs, dir, lock).map_err(RunError::from)
 }
 
@@ -611,23 +693,27 @@ fn walk_dir_inner(
     fs: &dyn Fs,
     dir: &str,
     lock: &LockMap,
-) -> Result<String, LoadError> {
+) -> Result<Spec, LoadError> {
     let manifest = read_manifest_inner(fs, dir)?;
-    let root = manifest.name.clone().ok_or_else(|| {
+    let root_name = manifest.name.clone().ok_or_else(|| {
         LoadError::law(format!("{}{MANIFEST_NAME} has no `name`", dir_key_dir(dir),))
     })?;
-    let root_module = load_entry_module(fs, dir, &manifest, &mut |m| world.record_mid_edit(m))?;
-    world.register(&root, root_module)?;
+    let root_spec = dir_spec(fs, dir, &manifest)?;
+    let root_module = load_entry_module(fs, dir, &manifest, root_spec.clone(), &mut |m| {
+        world.record_mid_edit(m)
+    })?;
+    world.register(root_spec.clone(), root_module);
+    world.claims.insert(root_name, root_spec.clone());
     // the root's dir rides the world, so the pack lanes can answer for
     // the root's own files
-    world.locs.insert(root.clone(), Loc::Dir);
+    world.locs.insert(root_spec.clone(), Loc::Dir);
     let mut visiting = vec![normalize(dir)];
     resolve_table(
         world,
         fs,
         lock,
         dir,
-        &root,
+        &root_spec,
         manifest.registry.as_deref(),
         &manifest.deps,
         &mut visiting,
@@ -639,12 +725,12 @@ fn walk_dir_inner(
         fs,
         lock,
         dir,
-        &root,
+        &root_spec,
         manifest.registry.as_deref(),
         &manifest.dev_deps,
         &mut visiting,
     )?;
-    Ok(root)
+    Ok(root_spec)
 }
 
 /// The dir prefix in manifest error texts: today's messages spell
@@ -659,20 +745,6 @@ fn dir_key_dir(dir: &str) -> String {
     }
 }
 
-/// The mount key a dep directory mounts under — the shared derivation
-/// the walk and the pack lanes agree on: a directory named
-/// `<name>@<fp16>` (an identity dir — the identity-dir rule,
-/// dir-flavored) mounts under its identity, a plain name under the
-/// row's bare key.
-pub(crate) fn mount_key_for(dep_dir: &str, spec: &str) -> String {
-    let base = dep_dir.rsplit('/').next().unwrap_or_default().to_string();
-    if is_identity(&base) {
-        base
-    } else {
-        spec.to_string()
-    }
-}
-
 /// Resolve a manifest's `[deps]` recursively — pass 1 of
 /// the mount order. `parent` is the spec of the pkg whose table walks
 /// (the first-mount edge every mount below records).
@@ -682,7 +754,7 @@ fn resolve_deps(
     fs: &dyn Fs,
     lock: &LockMap,
     dir: &str,
-    parent: &str,
+    parent: &Spec,
     manifest: &Manifest,
     visiting: &mut Vec<String>,
 ) -> Result<(), LoadError> {
@@ -718,13 +790,13 @@ fn resolve_table(
     fs: &dyn Fs,
     lock: &LockMap,
     dir: &str,
-    parent: &str,
+    parent: &Spec,
     registry: Option<&str>,
     table: &BTreeMap<String, BTreeMap<String, String>>,
     visiting: &mut Vec<String>,
 ) -> Result<(), LoadError> {
     for (spec, desc) in table {
-        if world.pkgs.contains_key(spec) {
+        if world.claims.contains_key(spec) {
             continue; // already mounted — the embedder's (or an earlier) mount wins
         }
         if let Some(url) = desc.get("url") {
@@ -764,33 +836,52 @@ fn resolve_table(
                 "cyclic use: `{spec}` ({dep_dir}) is already being loaded"
             )));
         }
-        // the mount key: a dep directory named `<name>@<fp16>` — an
-        // IDENTITY dir, the identity-dir rule, dir-flavored —
-        // mounts under its identity (two versions of one name coexist
-        // side by side); a plain name mounts bare. The name-vs-key
-        // gate reads the identity's name half either way.
-        let mount_key = mount_key_for(&dep_dir, spec);
-        if world.pkgs.contains_key(&mount_key) {
-            continue; // first mount wins — per-identity exact dedup
-        }
         let dm = read_manifest_inner(fs, &dep_dir)?;
-        if dm.name.as_deref() != Some(crate::bundle::mount_name(&mount_key)) {
+        // the identity-DIRECTORY rule: a dep directory named
+        // `<name>@<fp16>` coexists with other contents of its name and
+        // dedups by content; any other row claims its row key's name.
+        let base = dep_dir.rsplit('/').next().unwrap_or_default();
+        let identity_dir = is_identity(base);
+        let expected_name: String = if identity_dir {
+            parse_identity(base)
+                .map(|(name, _)| name.to_string())
+                .unwrap_or_else(|| spec.clone())
+        } else {
+            spec.clone()
+        };
+        if dm.name.is_none() {
+            return Err(LoadError::DepName {
+                spec: spec.clone(),
+                location: dep_dir.clone(),
+                actual: "<unnamed>".to_string(),
+            });
+        }
+        let dep_spec = dir_spec(fs, &dep_dir, &dm)?;
+        if identity_dir && world.pkgs.contains_key(&dep_spec) {
+            continue; // first mount wins — per-content exact dedup
+        }
+        if dm.name.as_deref() != Some(expected_name.as_str()) {
             return Err(LoadError::DepName {
                 spec: spec.clone(),
                 location: dep_dir.clone(),
                 actual: dm.name.as_deref().unwrap_or("<unnamed>").to_string(),
             });
         }
-        let mut dep_pkg = load_entry_module(fs, &dep_dir, &dm, &mut |m| world.record_mid_edit(m))?;
+        let mut dep_pkg = load_entry_module(fs, &dep_dir, &dm, dep_spec.clone(), &mut |m| {
+            world.record_mid_edit(m)
+        })?;
         // the first-mount edge: the declaring pkg's spec (diagnostic
         // data — the uses diagnostic's "pulled by" clause reads it)
-        dep_pkg.mounted_by = Some(parent.to_string());
-        world.register(&mount_key, dep_pkg)?;
-        world.locs.insert(mount_key.clone(), Loc::Dir);
+        dep_pkg.mounted_by = Some(parent.clone());
+        world.register(dep_spec.clone(), dep_pkg);
+        if !identity_dir {
+            world.claims.insert(spec.clone(), dep_spec.clone());
+        }
+        world.locs.insert(dep_spec.clone(), Loc::Dir);
         visiting.push(dep_key);
         // a dep's dev-deps are NEVER walked — pass 2 is root-only, so a
         // consumer's world never contains another pkg's dev table
-        resolve_deps(world, fs, lock, &dep_dir, &mount_key, &dm, visiting)?;
+        resolve_deps(world, fs, lock, &dep_dir, &dep_spec, &dm, visiting)?;
         visiting.pop();
     }
     Ok(())
@@ -806,11 +897,26 @@ fn resolve_table(
 /// (`url-dep:<url>`) namespaces the tree's keys — the cycle guard's
 /// identity and the diagnostic texts name the dep, never a scratch
 /// path, and no key a real project tree could spell can collide.
+fn entries_spec(entries: &[(String, Vec<u8>)], name: &str) -> Result<Spec, LoadError> {
+    let manifest = entries
+        .iter()
+        .find(|(n, _)| n == MANIFEST_NAME)
+        .map(|(_, b)| b.as_slice())
+        .ok_or_else(|| LoadError::law(format!("no `{MANIFEST_NAME}` at the source-zip root")))?;
+    let src_rows: Vec<(String, Vec<u8>)> = entries
+        .iter()
+        .filter(|(n, _)| n.starts_with("src/"))
+        .cloned()
+        .collect();
+    let fp = pkg_fp(manifest, &src_rows);
+    Spec::of(name, fp).map_err(|e| LoadError::law(e.to_string()))
+}
+
 fn mount_zip_tree(
     world: &mut World<'_>,
     spec: &str,
     url: &str,
-    parent: &str,
+    parent: &Spec,
     lock: &LockMap,
     entries: Vec<(String, Vec<u8>)>,
 ) -> Result<(), LoadError> {
@@ -821,21 +927,24 @@ fn mount_zip_tree(
         .name
         .clone()
         .ok_or_else(|| LoadError::law(format!("{url}: rut.jsonc has no `name`")))?;
-    if root_name != crate::bundle::mount_name(spec) {
+    if root_name != spec {
         return Err(LoadError::law(format!(
             "dep `{spec}` points at {url} — the zip names itself `{root_name}`"
         )));
     }
+    let pkg_spec = entries_spec(&entries, &root_name)?;
     // the staged tree rides the world — the pack lanes' `Unpacked`
     // group reads dispatch on it
-    world.staged.insert(spec.to_string(), entries);
-    let mut root_module =
-        load_entry_module(&fs, &root, &manifest, &mut |m| world.record_mid_edit(m))?;
-    root_module.mounted_by = Some(parent.to_string());
-    world.register(spec, root_module)?;
-    world.locs.insert(spec.to_string(), Loc::Staged);
+    world.staged.insert(pkg_spec.clone(), entries);
+    let mut root_module = load_entry_module(&fs, &root, &manifest, pkg_spec.clone(), &mut |m| {
+        world.record_mid_edit(m)
+    })?;
+    root_module.mounted_by = Some(parent.clone());
+    world.register(pkg_spec.clone(), root_module);
+    world.claims.insert(spec.to_string(), pkg_spec.clone());
+    world.locs.insert(pkg_spec.clone(), Loc::Staged);
     let mut visiting = vec![normalize(&root)];
-    resolve_deps(world, &fs, lock, &root, spec, &manifest, &mut visiting)?;
+    resolve_deps(world, &fs, lock, &root, &pkg_spec, &manifest, &mut visiting)?;
     Ok(())
 }
 
@@ -861,10 +970,10 @@ fn mount_url_dep(
     world: &mut World<'_>,
     spec: &str,
     url: &str,
-    parent: &str,
+    parent: &Spec,
     fetched: &mut Fetched<'_>,
 ) -> Result<(), LoadError> {
-    if world.pkgs.contains_key(spec) {
+    if world.claims.contains_key(spec) {
         return Ok(()); // first mount wins — the embedder's (or an earlier) mount
     }
     // gate 0 — the pin law: the LOCK pins the url (the manifest row

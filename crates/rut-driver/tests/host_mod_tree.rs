@@ -21,6 +21,7 @@ mod common;
 use std::path::Path;
 
 use common::{empty, load_path, pack_zip, pkg_named};
+use rut_driver::bundle::Spec;
 use rut_ir::types::{TY_BOOL, TY_OPAQUE, TY_STR};
 
 const MYHOST_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut/myhost");
@@ -84,7 +85,7 @@ fn one_pkg_program(pkg: &rut_driver::Pkg) -> rut_driver::Bundle {
 #[test]
 fn the_target_shape_loads_with_path_carrying_rows() {
     let loaded = load_path(Path::new(MYHOST_DIR), &empty()).expect("rut/myhost loads");
-    assert_eq!(loaded.pkg_name(), "myhost");
+    assert_eq!(loaded.root_spec().map(Spec::pkg), Some("myhost"));
     let m = pkg_named(&loaded, "myhost");
     // the mounted tree rides the pkg (the dep tables read it)
     assert_eq!(

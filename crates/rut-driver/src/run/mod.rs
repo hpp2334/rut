@@ -52,7 +52,7 @@
 use std::collections::BTreeMap;
 
 pub use crate::program::Bundle;
-use rut_compiler::{Compiler, GraphOutput, Mounted};
+use rut_compiler::{Compiler, GraphOutput, Mounted, Spec};
 
 // the mount act's staging half — source-zip bytes in, the engine's
 // staged rows out ([`stage_srczip`; the row vocabulary is
@@ -67,12 +67,12 @@ pub(crate) use mount::stage_srczip;
 #[derive(Debug)]
 pub(crate) struct Walk {
     pub pkgs: Vec<Mounted>,
-    pub pkg_name: String,
+    pub root: Option<Spec>,
 }
 
-/// Why a run refused to compose or compile: a shape failure (a bad
-/// package name, a missing entrypoint) or a closure failure (a `use`
-/// name nothing offered resolves). The message IS the diagnostic —
+/// Why a run refused to compose or compile: a shape failure (a missing
+/// entrypoint) or a closure failure (a `use` name nothing offered
+/// resolves). The message IS the diagnostic —
 /// the resolver's and the manifest grammar's own texts ride inside.
 /// Compile diagnostics are NOT here: they live on
 /// [`Compiled::graph`] as always.
@@ -165,7 +165,7 @@ impl rut_vm::IntoVmParts for Compiled {
 pub(crate) struct RutRun {
     pkgs: BTreeMap<String, Mounted>,
     host_pkgs: Vec<rut_vm::HostPkg>,
-    entrypoint: Option<String>,
+    entrypoint: Option<Spec>,
 }
 
 /// The mounted host pkgs' declared rows, partitioned by registration
@@ -199,7 +199,7 @@ pub(crate) fn host_pkg_context(session: &Compiler) -> rut_vm::interp::HostPkgCon
         // the registration scope is the pkg's BARE name (an identity-
         // keyed group's rows land where the embedder's registry
         // spells them)
-        let scope = crate::bundle::mount_name(spec);
+        let scope = spec.pkg();
         for row in rows {
             let rel = row.rel_name();
             ctx.declare(scope, &rel, row.params().to_vec(), row.ret());
@@ -238,10 +238,10 @@ pub(crate) fn host_pkg_ctx(pkgs: Vec<Mounted>) -> rut_vm::interp::HostPkgContext
         // fingerprint diverges) never distills, so its rows can never
         // install themselves as the pre-bound core_host family
         crate::builtin::adopt_engine_marker(&mut pkg);
-        if !pkg.engine_builtin && (pkg.spec == crate::builtin::BUILTIN_PKG) {
+        if !pkg.engine_builtin && pkg.spec.pkg() == crate::builtin::BUILTIN_PKG {
             continue;
         }
-        let _ = compiler.mount(pkg);
+        compiler.mount(pkg);
     }
     host_pkg_context(&compiler)
 }
@@ -270,13 +270,13 @@ impl RutRun {
     /// [`SessionBuilder::bundle`] instead, which folds into this door.
     /// First offer wins, exactly like the compose lane.
     pub(crate) fn mount(mut self, pkg: Mounted) -> Self {
-        self.pkgs.entry(pkg.spec.clone()).or_insert(pkg);
+        self.pkgs.entry(pkg.spec.pkg().to_string()).or_insert(pkg);
         self
     }
 
     /// The root pkg — the graph compiles it and its transitive uses.
-    pub(crate) fn entrypoint(mut self, name: &str) -> Self {
-        self.entrypoint = Some(name.to_string());
+    pub(crate) fn entrypoint(mut self, spec: Spec) -> Self {
+        self.entrypoint = Some(spec);
         self
     }
 
@@ -303,12 +303,10 @@ impl RutRun {
         //    at the mount lane (the byte-identity law lives beside the
         //    embedded tree), then the engine's table holds the rows
         let mut compiler = Compiler::new();
-        for (name, pkg) in pkgs {
+        for (_name, pkg) in pkgs {
             let mut pkg = pkg;
             crate::builtin::adopt_engine_marker(&mut pkg);
-            compiler
-                .mount(pkg.named(&name))
-                .map_err(|e| RunError::law(e.to_string()))?;
+            compiler.mount(pkg);
         }
         // 3. HostRegistry + install every `.host(..)` pkg against the rows
         //    snapshot (a wiring drift panics — the contract, unchanged)
@@ -367,7 +365,7 @@ impl Session {
 }
 
 /// The run's compose lane — mount bundles, offer hosts, freeze.
-/// The entrypoint is the BUNDLE's root (`Bundle::pkg_name`); there is
+/// The entrypoint is the BUNDLE's root (`Bundle::root_spec`); there is
 /// no session-level override.
 pub struct SessionBuilder {
     run: RutRun,
@@ -385,8 +383,8 @@ impl SessionBuilder {
         for p in walk.pkgs {
             self.run = self.run.mount(p);
         }
-        if !walk.pkg_name.is_empty() {
-            self.run = self.run.entrypoint(&walk.pkg_name);
+        if let Some(root) = walk.root {
+            self.run = self.run.entrypoint(root);
         }
         self
     }

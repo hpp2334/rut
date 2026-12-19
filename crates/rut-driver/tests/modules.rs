@@ -366,7 +366,8 @@ fn loads_a_directory_graph() {
         .iter()
         .cloned()
         .fold(
-            rut_driver::Bundle::builder().root(loaded.pkg_name()),
+            rut_driver::Bundle::builder()
+                .root(loaded.root_spec().expect("a parsed archive names its root")),
             |b, p| b.pkg(p),
         )
         .build();
@@ -401,17 +402,17 @@ fn consumer_uses_gen_box() {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/sibs/base/src/mod.rut");
     let coll_src = std::fs::read_to_string(&gen).expect("read");
     let base_src = std::fs::read_to_string(&base).expect("read base");
+    let gen_pkg = rut_driver::Pkg::builder("gen", coll_src.as_str())
+        .manifest(rut_driver::Manifest::lib("gen", &["base"]))
+        .build();
+    let gen_spec = gen_pkg.spec().to_string();
     let out = graph_of(
         rut_driver::Session::builder()
             .bundle(
                 rut_driver::Bundle::builder()
                     // base first: the gen source uses its base import
                     .pkg(rut_driver::Pkg::builder("base", base_src.as_str()).build())
-                    .pkg(
-                        rut_driver::Pkg::builder("gen", coll_src.as_str())
-                            .manifest(rut_driver::Manifest::lib("gen", &["base"]))
-                            .build(),
-                    )
+                    .pkg(gen_pkg)
                     .pkg(
                         rut_driver::Pkg::builder(
                             "app_main",
@@ -447,7 +448,7 @@ fn consumer_uses_gen_box() {
         .inst_types
         .iter()
         .filter(|r| {
-            r.owner.as_ref() == "gen"
+            r.owner.as_ref() == gen_spec
                 && r.decl.text.as_ref() == "Box"
                 && r.args.iter().all(|&a| p.type_name(a) == "i32")
         })

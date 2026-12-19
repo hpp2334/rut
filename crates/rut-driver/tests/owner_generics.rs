@@ -11,6 +11,15 @@ use std::path::Path;
 
 mod common;
 use common::{dep_dir, empty, pack_zip};
+use rut_driver::bundle::Spec;
+
+fn spec_of<'a>(world: &'a rut_driver::Bundle, name: &str) -> Option<&'a Spec> {
+    world
+        .pkgs()
+        .iter()
+        .find(|p| p.name() == name)
+        .map(|p| p.spec())
+}
 
 fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compiler::GraphOutput {
     match c {
@@ -64,18 +73,19 @@ fn with_extra(world: &rut_driver::Bundle, extra: rut_driver::Pkg) -> rut_driver:
 /// fixture, compiled at `root`.
 fn compiled_world(
     world: &rut_driver::Bundle,
-    root: &str,
+    root: Option<&Spec>,
 ) -> Result<rut_driver::Compiled, rut_driver::RunError> {
+    let builder = rut_driver::Bundle::builder()
+        .pkg(rut_native::tree_pkg("strbuild").expect("the toolchain tree's rut/strbuild"));
+    let builder = match root {
+        Some(root) => builder.root(root),
+        None => builder,
+    };
     let program = world
         .pkgs()
         .iter()
         .cloned()
-        .fold(
-            rut_driver::Bundle::builder()
-                .pkg(rut_native::tree_pkg("strbuild").expect("the toolchain tree's rut/strbuild"))
-                .root(root),
-            |b, p| b.pkg(p),
-        )
+        .fold(builder, |b, p| b.pkg(p))
         .build();
     rut_driver::Session::builder()
         .bundle(program)
@@ -104,7 +114,7 @@ fn session_of(modules: &[(&str, &str, bool)]) -> rut_driver::Bundle {
 }
 
 fn run_offer<R: rut_vm::interp::Ret>(world: &rut_driver::Bundle, root: &str, offer: &str) -> R {
-    let g = graph_of(compiled_world(world, root));
+    let g = graph_of(compiled_world(world, spec_of(world, root)));
     assert!(g.diags.is_empty(), "{:?}", g.diags);
     let flat = g.program.expect("linked program");
     let limits = rut_vm::interp::Limits {
@@ -256,15 +266,16 @@ offer fn go2() -> i64 {
         ("app", CONSUMER_SRC, false),
         ("app2", consumer2, false),
     ]);
-    let g = graph_of(compiled_world(&s, "app"));
+    let g = graph_of(compiled_world(&s, spec_of(&s, "app")));
     assert!(g.diags.is_empty(), "{:?}", g.diags);
     let p = g.program.expect("linked");
+    let cells_spec = spec_of(&s, "cells").expect("cells mounted");
     // ONE mirror row per (owner, decl, args): the merged ledger carries
     // every unit's row, and the link mapped them ALL onto one global row
     let mut tys: Vec<u32> = p
         .inst_types
         .iter()
-        .filter(|r| r.owner.as_ref() == "cells" && r.decl.text.as_ref() == "Cell")
+        .filter(|r| r.owner.as_ref() == cells_spec.to_string() && r.decl.text.as_ref() == "Cell")
         .map(|r| r.ty.as_bits())
         .collect();
     tys.sort();
@@ -276,7 +287,10 @@ offer fn go2() -> i64 {
     let live = tys[0];
     let mut mirror = Vec::new();
     for r in &p.inst_types {
-        if r.owner.as_ref() == "cells" && r.decl.text.as_ref() == "Cell" && r.ty.as_bits() != live {
+        if r.owner.as_ref() == cells_spec.to_string()
+            && r.decl.text.as_ref() == "Cell"
+            && r.ty.as_bits() != live
+        {
             mirror.push(r.ty.as_bits());
         }
     }
@@ -489,7 +503,7 @@ fn packaged_generic_owner_serves_consumer_requests() {
         .manifest(rut_driver::Manifest::lib("late", &["pairz"]))
         .build(),
     );
-    let g = graph_of(compiled_world(&lone, "late"));
+    let g = graph_of(compiled_world(&lone, spec_of(&lone, "late")));
     assert!(
         g.diags.is_empty(),
         "the consumer-spelled shape compiles from the ridden source: {:?}",
@@ -534,13 +548,13 @@ fn source_zip_matches_the_directory_with_a_generic_lib() {
     );
     let dir_loaded = common::load(&app, &empty()).expect("dir load");
     let from_dir = {
-        let g = graph_of(compiled_world(&dir_loaded, dir_loaded.pkg_name()));
+        let g = graph_of(compiled_world(&dir_loaded, dir_loaded.root_spec()));
         assert!(g.diags.is_empty(), "{:?}", g.diags);
         g.program.expect("linked")
     };
     let bytes = pack_zip(&app, &empty()).expect("pack");
     let session = rut_driver::Bundle::parse(&bytes).expect("load");
-    let g = graph_of(compiled_world(&session, session.pkg_name()));
+    let g = graph_of(compiled_world(&session, session.root_spec()));
     assert!(g.diags.is_empty(), "{:?}", g.diags);
     let from_zip = g.program.expect("linked");
     assert_eq!(from_dir, from_zip, "dir and source zip compile identically");

@@ -216,14 +216,13 @@ pub fn dep_dir(names: &[String], pkg: &str) -> String {
     panic!("no deps/ group for `{pkg}` in the archive");
 }
 
-/// The program pkg whose mount key spells `name` — a bare root or an
-/// identity-keyed group (`name@fp16`); single-instance worlds only.
+/// The program pkg whose bare name is `name`; single-instance worlds only.
 #[allow(dead_code)]
 pub fn pkg_named<'a>(program: &'a rut_driver::Bundle, name: &str) -> &'a rut_driver::Pkg {
     program
         .pkgs()
         .iter()
-        .find(|p| rut_driver::bundle::mount_name(p.name()) == name)
+        .find(|p| p.name() == name)
         .unwrap_or_else(|| {
             panic!(
                 "no pkg named `{name}` (mounted: {:?})",

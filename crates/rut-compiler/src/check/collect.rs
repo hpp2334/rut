@@ -340,7 +340,7 @@ impl<'a> Ctx<'a> {
     /// the constant, so it reads `core` until Phase 5 flips the value.
     /// `true` = the spelling is legal here.
     fn gate_intrinsic_pkg(&mut self, sp: ModuleFileSpan) -> bool {
-        if self.own_spec == sym::ENGINE_PKG {
+        if self.own_spec.pkg() == sym::ENGINE_PKG {
             return true;
         }
         self.err(
@@ -1095,7 +1095,7 @@ impl<'a> Ctx<'a> {
         // the owner-anchored ledger row: wherever this unit's copy of the
         // instantiation travels, the key says whose it is — link unifies
         // rows sharing it into ONE program-wide instantiation
-        let owner: Box<str> = self.owner_of_data(data).into();
+        let owner: Box<str> = self.owner_of_data(data).to_string().into();
         let decl_name = base_name;
         self.ledger_types.push(rut_ir::program::InstTy {
             owner,
@@ -1169,7 +1169,7 @@ impl<'a> Ctx<'a> {
         }
         // a `class` has no outside literal — the gate names the mirror row
 
-        let owner: Box<str> = g.owner.clone().into();
+        let owner: Box<str> = g.owner.to_string().into();
         self.ledger_types.push(rut_ir::program::InstTy {
             owner,
             decl: base_name,

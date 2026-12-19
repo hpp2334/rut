@@ -7,7 +7,9 @@
 mod common;
 use common::{empty, pack_zip};
 
+use rut_driver::bundle::Spec;
 use rut_driver::{BundleBuilder, Session};
+use std::collections::BTreeMap;
 
 const APP: &str = "use util::{twice};\n\noffer fn go() -> i64 {\n    return twice(21);\n}\n";
 const UTIL: &str = "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n";
@@ -42,7 +44,7 @@ fn a_dep_pair_composes_through_pkgs_and_the_reads_answer() {
         .manifest(rut_driver::Manifest::lib("app", &["util"]))
         .pkg(rut_driver::Pkg::builder("util", UTIL).build())
         .build();
-    assert_eq!(program.pkg_name(), "app");
+    assert_eq!(program.root_spec().map(Spec::pkg), Some("app"));
     assert_eq!(program.pkgs().len(), 2, "the root, then the dep");
     assert_eq!(program.pkgs()[0].name(), "app");
     assert_eq!(program.pkgs()[0].src(), APP);
@@ -63,6 +65,83 @@ fn a_dep_pair_composes_through_pkgs_and_the_reads_answer() {
             .map(|d| &d.msg)
             .collect::<Vec<_>>()
     );
+}
+
+#[test]
+fn a_restamped_package_is_rooted_by_its_name() {
+    // a structural manifest restamp moves the package's fingerprint;
+    // the restamped package answers to its NEW key and its bare name
+    let pkg = rut_driver::Pkg::builder("app", APP).build();
+    let old_key = pkg.spec().to_string();
+    let restamped = pkg.with_manifest(rut_driver::Manifest::lib("app", &["util"]));
+    assert_ne!(restamped.spec().to_string(), old_key);
+    let program = rut_driver::Bundle::builder()
+        .pkg(restamped.clone())
+        .root(restamped.name())
+        .build();
+    assert_eq!(program.root_spec(), Some(restamped.spec()));
+    assert_eq!(program.manifest().name.as_deref(), Some("app"));
+}
+
+#[test]
+#[should_panic(expected = "names no added pkg")]
+fn a_stale_key_spelling_is_the_loud_panic() {
+    // a key spelling names exactly that key; the old hash after a
+    // restamp names no added package (root by NAME instead)
+    let pkg = rut_driver::Pkg::builder("app", APP).build();
+    let old_key = pkg.spec().to_string();
+    let restamped = pkg.with_manifest(rut_driver::Manifest::lib("app", &["util"]));
+    assert_ne!(restamped.spec().to_string(), old_key);
+    let _ = rut_driver::Bundle::builder()
+        .pkg(restamped)
+        .root(old_key)
+        .build();
+}
+
+#[test]
+fn hand_built_path_descriptor_spellings_share_one_key() {
+    // canonical riding set (A1): a path descriptor's spelling is build
+    // metadata — the row key and every other descriptor still enter
+    let manifest_with_path = |path: &str| {
+        let mut m = rut_driver::Manifest::lib("app", &[]);
+        m.deps.insert(
+            "util".to_string(),
+            BTreeMap::from([("path".to_string(), path.to_string())]),
+        );
+        m
+    };
+    let source_path = rut_driver::Pkg::builder("app", APP)
+        .manifest(manifest_with_path("../util"))
+        .build();
+    let archive_path = rut_driver::Pkg::builder("app", APP)
+        .manifest(manifest_with_path("deps/util@0000000000000000"))
+        .build();
+    assert_eq!(source_path.spec(), archive_path.spec());
+}
+
+#[test]
+fn hand_built_child_records_name_the_same_child_file() {
+    // canonical riding set (A1): a bare directory-form `mod.rut` child
+    // record rides at `src/<mod path>/mod.rut`, the record the archive
+    // and directory lanes carry
+    let child = |file: &str| {
+        BTreeMap::from([(
+            "store".to_string(),
+            rut_compiler::ModSource {
+                path: "store".to_string(),
+                vis: rut_ast::Vis::Pub,
+                text: "pub fn x() -> i64 { return 1; }\n".to_string(),
+                file: file.to_string(),
+            },
+        )])
+    };
+    let qualified = rut_driver::Pkg::builder("app", APP)
+        .children(child("store/mod.rut"))
+        .build();
+    let bare = rut_driver::Pkg::builder("app", APP)
+        .children(child("mod.rut"))
+        .build();
+    assert_eq!(qualified.spec(), bare.spec());
 }
 
 #[test]
@@ -95,7 +174,7 @@ fn a_parsed_bundle_answers_the_program_reads_and_the_demand_side() {
     .unwrap();
     let bytes = pack_zip(&dir, &empty()).expect("pack the pkg");
     let program = rut_driver::Bundle::parse(&bytes).expect("the root parses");
-    assert_eq!(program.pkg_name(), "host");
+    assert_eq!(program.root_spec().map(Spec::pkg), Some("host"));
     assert_eq!(program.pkgs().len(), 1);
     assert_eq!(program.pkgs()[0].name(), "host");
     assert_eq!(

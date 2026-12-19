@@ -279,7 +279,6 @@ pub(crate) fn reexport_declaring(
     let seed = row.last().map(String::as_str).unwrap_or_default();
     let tree = crate::resolve::mods::mod_tree(w, pkg, prefer);
     match tree.reexport_edge(
-        pkg.unwrap_or(""),
         |m, n| reexport_row(w, pkg, prefer, m, w.names.lookup(n)?),
         module,
         seed,

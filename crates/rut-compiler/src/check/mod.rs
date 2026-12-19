@@ -11,6 +11,7 @@ use rut_ir::program::{canon, Canon, ConstVal, FuncCode, IfaceDesc, InstKey};
 use rut_ir::types::*;
 use rut_ir::{sym, Interner};
 
+use crate::identity::Spec;
 use crate::module_tree::{ModuleTree, ModuleTreeBuilder, ReexportEdge};
 
 pub(crate) mod collect;
@@ -151,7 +152,7 @@ pub(crate) struct AliasDecl {
 #[derive(Clone, Debug)]
 pub(crate) struct ExternGeneric {
     /// the declaring pkg's spec
-    pub(crate) owner: String,
+    pub(crate) owner: Spec,
     /// the generic parameters, in declaration order
     pub(crate) params: Vec<rut_ir::Name>,
     /// the template row's id in THIS module's table (registered from the
@@ -167,7 +168,7 @@ pub(crate) struct ExternGeneric {
 /// seeds; a packaged owner's binary must already carry the row.
 #[derive(Clone, Debug)]
 pub(crate) struct InstRequest {
-    pub(crate) owner: String,
+    pub(crate) owner: Spec,
     /// the declaration's name, as the consumer spells it
     pub(crate) decl: IdentId,
     /// the concrete arguments, in the consumer's type space
@@ -372,7 +373,7 @@ pub(crate) struct Ctx<'a> {
     /// REQUESTER-CARRIED rows themselves are the table's seed blocks —
     /// [`Ctx::row_is_seed`] reads the block's own marker, the block
     /// index IS the attribution.
-    pub(crate) carried_names: std::collections::HashMap<Canon, String>,
+    pub(crate) carried_names: std::collections::HashMap<Canon, Spec>,
     /// the requester-carried declared-conformance rows: canonical type
     /// key → interface ids (mapped into THIS unit's table at the seed
     /// attach).
@@ -383,7 +384,7 @@ pub(crate) struct Ctx<'a> {
     /// the owner override for the next mirrored method inst (the
     /// carried-type law: the mirror's ledger row names the type's HOME
     /// unit, so link unifies it with the real body)
-    pub(crate) pending_mirror_owner: Option<String>,
+    pub(crate) pending_mirror_owner: Option<Spec>,
     pub(crate) module_consts: Vec<ModuleConstRow>,
     // name → index maps
     pub(crate) fn_index: Vec<rut_ir::Name>,
@@ -564,7 +565,7 @@ pub(crate) struct Ctx<'a> {
     /// linkable-structs phase retired splicing, so the orphan rule's
     /// inputs are this spec and the bound names' exporters
     /// ([`Ctx::extern_origins`]).
-    pub(crate) own_spec: String,
+    pub(crate) own_spec: Spec,
     /// This unit's manifest declares `builtin: { reflect: true }` — the
     /// participation contract's taker half: the import right. The bind
     /// gates read it against the rows' `gated_origin` flag (the origin
@@ -622,7 +623,7 @@ pub(crate) struct Ctx<'a> {
     /// type's or trait's DECLARING pkg, recorded beside the binding —
     /// the origin map covers only spliced text, a linked dep contributes
     /// no text, so its names carry their exporter's spec here
-    pub(crate) extern_origins: std::collections::HashMap<IdentId, String>,
+    pub(crate) extern_origins: std::collections::HashMap<IdentId, Spec>,
     /// core's import-gated `pub` names, keyed by IdentId — a
     /// resolution miss that hits it names the fix: `use builtin::{ Name }`.
     /// Filled from the compiled core exports' rows.
@@ -648,7 +649,7 @@ pub(crate) struct Ctx<'a> {
     /// carry their splice origin, linked generics their exporter, own
     /// decls this unit — the instantiation ledger's owner anchor
     /// (`(owner, decl, args)` keys are global across the graph)
-    pub(crate) decl_owner: std::collections::HashMap<IdentId, String>,
+    pub(crate) decl_owner: std::collections::HashMap<IdentId, Spec>,
     /// generic templates bound from used modules' surfaces (see
     /// [`ExternGeneric`])
     pub(crate) extern_generics: std::collections::HashMap<IdentId, ExternGeneric>,
@@ -799,7 +800,7 @@ pub(crate) struct ExternInherent {
 #[derive(Clone, Debug)]
 pub(crate) struct ExternGenericFn {
     pub(crate) name: rut_ir::Name,
-    pub(crate) owner: String,
+    pub(crate) owner: Spec,
     pub(crate) params: Vec<rut_ir::Name>,
     pub(crate) args: Vec<TypeId>,
     pub(crate) ret: TypeId,
@@ -871,6 +872,7 @@ impl<'a> Ctx<'a> {
         files: &'a ModuleFiles,
         names: &'a mut Interner,
         scope: rut_ir::ScopeId,
+        own_spec: Spec,
     ) -> Ctx<'a> {
         Ctx {
             ast: files.ast(),
@@ -938,7 +940,7 @@ impl<'a> Ctx<'a> {
             async_block_founds: std::collections::HashMap::new(),
             frame_yield_slot: std::collections::HashMap::new(),
             allow_uses: false,
-            own_spec: String::new(),
+            own_spec,
             builtin_reflect: false,
             declared_keys: Vec::new(),
             engine_builtin: false,
@@ -1049,7 +1051,7 @@ impl<'a> Ctx<'a> {
     /// The shared law [`ModuleTree::head`] is the one home; this reads
     /// the ctx's tree and spec into it.
     pub(crate) fn resolve_mod_head(&self, from: &str, name: rut_ast::Name) -> Option<String> {
-        self.mods.head(&self.own_spec, from, self.spelling(name))
+        self.mods.head(from, self.spelling(name))
     }
 
     /// Walk a qualified path's INTERIOR segments as child mods: each
@@ -1153,11 +1155,7 @@ impl<'a> Ctx<'a> {
             // the ROOT module: the use head is the package's own name
             // (the only spelling that reaches the root — a scoped
             // package is the only place this hint can fire)
-            let head = if self.own_spec.is_empty() {
-                String::new()
-            } else {
-                format!("`use {}::{{ {n} }}`", self.own_spec)
-            };
+            let head = format!("`use {}::{{ {n} }}`", self.own_spec.pkg());
             return Some(format!(
                 "`{n}` is declared in the root module ({}) — bind it with {head}",
                 self.mods.display(&home),
@@ -1240,7 +1238,7 @@ impl<'a> Ctx<'a> {
         let n = path.last()?.clone();
         match self
             .mods
-            .reexport_edge(&self.own_spec, |mm, _n| self.reexport_row(mm, name), m, &n)
+            .reexport_edge(|mm, _n| self.reexport_row(mm, name), m, &n)
         {
             ReexportEdge::Declaring(d) if d != m => Some(d),
             _ => None,
@@ -1551,10 +1549,6 @@ impl<'a> Ctx<'a> {
             .get(&dname)
             .cloned()
             .unwrap_or_else(|| self.owner_of_data(dname));
-        let origin = origin
-            .rsplit_once('@')
-            .map(|(name, _)| name)
-            .unwrap_or(&origin);
         let owner = self
             .find_data(dname)
             .map(|d| d.name.text.to_string())
@@ -1562,7 +1556,7 @@ impl<'a> Ctx<'a> {
             .unwrap_or_default();
         Some(format!(
             "`{owner}.{label}` — {}",
-            self.carried_vis_hint(label, origin, fvis)
+            self.carried_vis_hint(label, origin.pkg(), fvis)
         ))
     }
 
@@ -2484,7 +2478,7 @@ impl<'a> Ctx<'a> {
     /// where the body lives. Every own decl's bodies live in this unit,
     /// a linked generic's in its exporter — the ledger key's owner
     /// anchor.
-    pub(crate) fn owner_of_data(&self, decl: IdentId) -> String {
+    pub(crate) fn owner_of_data(&self, decl: IdentId) -> Spec {
         self.decl_owner
             .get(&decl)
             .cloned()
@@ -2493,14 +2487,14 @@ impl<'a> Ctx<'a> {
 
     fn request_key(
         &self,
-        owner: &str,
+        owner: &Spec,
         decl: IdentId,
         args: &[TypeId],
         methods: Vec<IdentId>,
         is_fn: bool,
     ) -> InstKey {
         InstKey {
-            owner: owner.into(),
+            owner: owner.to_string().into(),
             decl,
             args: args.iter().map(|&a| canon(&self.types, a)).collect(),
             methods,
@@ -2510,7 +2504,7 @@ impl<'a> Ctx<'a> {
 
     /// Route an instantiation request to its declaring package
     /// (deduplicated — one request per `owner + decl + args`).
-    pub(crate) fn request_inst(&mut self, owner: String, decl: IdentId, args: Vec<TypeId>) {
+    pub(crate) fn request_inst(&mut self, owner: Spec, decl: IdentId, args: Vec<TypeId>) {
         let key = self.request_key(&owner, decl, &args, vec![], false);
         if self.requests_seen.insert(key) {
             self.inst_requests.push(InstRequest {
@@ -2530,7 +2524,7 @@ impl<'a> Ctx<'a> {
     /// rows that the owner merges.
     pub(crate) fn request_inst_method(
         &mut self,
-        owner: String,
+        owner: Spec,
         decl: IdentId,
         args: Vec<TypeId>,
         method: IdentId,
@@ -2553,7 +2547,7 @@ impl<'a> Ctx<'a> {
     /// owner, so the ids spell identically there).
     pub(crate) fn request_generic_fn_body(
         &mut self,
-        owner: String,
+        owner: Spec,
         name: IdentId,
         args: Vec<TypeId>,
     ) {

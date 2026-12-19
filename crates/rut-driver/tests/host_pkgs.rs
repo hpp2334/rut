@@ -7,6 +7,7 @@
 mod common;
 
 use common::{empty, load_path, pkg_named};
+use rut_driver::bundle::Spec;
 use rut_ir::types::{TY_I32, TY_NIL, TY_OPAQUE, TY_STR};
 use rut_vm::OpaqueRef;
 use std::collections::BTreeMap;
@@ -25,7 +26,7 @@ fn one_pkg_program(pkg: &rut_driver::Pkg) -> rut_driver::Bundle {
 #[test]
 fn ink_loads_from_disk_with_its_name_scope() {
     let loaded = load_path(std::path::Path::new(INK_DIR), &empty()).expect("rut/ink loads");
-    assert_eq!(loaded.pkg_name(), "ink");
+    assert_eq!(loaded.root_spec().map(Spec::pkg), Some("ink"));
     let m = pkg_named(&loaded, "ink");
     // the demand-side ctx partitions the rows the pkg's own source
     // declares (the rows are DERIVED at this door, never stored)
@@ -48,7 +49,7 @@ fn ink_loads_from_disk_with_its_name_scope() {
 #[test]
 fn server_loads_from_disk() {
     let loaded = load_path(std::path::Path::new(SERVER_DIR), &empty()).expect("server loads");
-    assert_eq!(loaded.pkg_name(), "server");
+    assert_eq!(loaded.root_spec().map(Spec::pkg), Some("server"));
     let m = pkg_named(&loaded, "server");
     let rows = one_pkg_program(m)
         .host_pkg_ctx()

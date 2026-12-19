@@ -2,20 +2,21 @@
 //! one `TypeTable` row, and key admission refuses non-keyed types at a
 //! spanned diagnostic.
 
-use rut_compiler::{Compiler, GraphOutput, Manifest, Mounted};
+use rut_compiler::{Compiler, GraphOutput, Manifest, Mounted, Spec};
 use rut_ir::types::{TyKind, TypeId, TY_BYTES, TY_I32, TY_STR};
 
 fn compile(body: &str) -> GraphOutput {
+    let spec = Spec::of("test", 0).expect("a package name");
     let mut compiler = Compiler::new();
-    compiler
-        .mount(Mounted {
-            spec: "test".to_string(),
-            body: body.to_string(),
-            manifest: Manifest::lib("test", &[]),
-            ..Default::default()
-        })
-        .expect("a legal mount");
-    compiler.compile("test")
+    compiler.mount(Mounted {
+        spec: spec.clone(),
+        body: body.to_string(),
+        mods: Default::default(),
+        manifest: Manifest::lib("test", &[]),
+        mounted_by: None,
+        engine_builtin: false,
+    });
+    compiler.compile(&spec)
 }
 
 fn diag_msgs(out: &GraphOutput) -> Vec<&str> {

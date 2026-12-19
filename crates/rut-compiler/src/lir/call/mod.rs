@@ -871,7 +871,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         debug_assert_eq!(row.name, self.ctx.spelling(node_name));
         // the registration spelling: the bare half of this unit's
         // mount key prefixes the row's own path-qualified name
-        let full = row.full_name(crate::identity::mount_name(&self.ctx.own_spec));
+        let full = row.full_name(self.ctx.own_spec.pkg());
         let id = self.ctx.intern(&full);
         self.ctx
             .host_row_sigs

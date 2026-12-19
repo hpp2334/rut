@@ -305,7 +305,12 @@ pipeline lives in the `Doc`.
   READS that map. The session owns ONE name table (`Compiler::compile`
   lends it to the walk and takes it back); file geometry lives in each
   module file's own `Source` — `ModuleTree` keeps only the mod-path
-  laws. No lane joins, copies, or re-parses a file's text: in
+  laws. A mount key is `rut_compiler::Spec` — a package's name and the
+  fingerprint of its files (`rut.jsonc` + `src/**`), computed by the
+  driver at every mount lane, carried typed through the session, the
+  graph and the checker; a name resolves to a package when exactly one
+  content claims it; the IR's owner fields stay text (the key's spelling).
+  No lane joins, copies, or re-parses a file's text: in
   `rut-compiler/src` the only parse entries are the mount
   (`ModuleFiles::parse` is the mount's parse entry, in
   `session/mount.rs`) and the loader's pre-session edge discovery
@@ -313,8 +318,10 @@ pipeline lives in the `Doc`.
   `crates/rut-compiler/tests/parse_once_gate.rs` names a drift.
   Diagnostics render off the session the same way — a diag is born
   keyed (`ModuleFiles::diag`; the map keys the parse rows) and
-  `diag_file` spells its file string: `spec` for a root file,
-  `spec/<mod path>` for a child — no rebase; and
+  `diag_file` spells its file string with the package's LABEL — its
+  name while unique in the session, its mount key otherwise
+  (`Compiler::label`) — as `label` for a root file, `label/<mod path>`
+  for a child — no rebase; and
   `Compiler::render_diags` / `Compiled::render_diags` borrow the
   mounted texts, so no caller keeps a source map to label a diag. The
   compose door moves what it mounts

@@ -125,7 +125,7 @@ impl<'a> Ctx<'a> {
     pub(crate) fn add_extern_generic(
         &mut self,
         name: IdentId,
-        owner: String,
+        owner: Spec,
         params: Vec<rut_ir::Name>,
         template: TypeId,
     ) {
@@ -235,12 +235,9 @@ impl<'a> Ctx<'a> {
                 .map(|b| b.name.id)
                 .unwrap_or(row.name.id);
             let (param_len, owner) = if let Some(g) = self.extern_generics.get(&base) {
-                (g.params.len(), g.owner.clone())
+                (g.params.len(), Some(g.owner.clone()))
             } else if let Some(params) = self.extern_generic_impl_params.get(&base) {
-                (
-                    params.len(),
-                    self.decl_owner.get(&base).cloned().unwrap_or_default(),
-                )
+                (params.len(), self.decl_owner.get(&base).cloned())
             } else {
                 continue;
             };
@@ -257,18 +254,23 @@ impl<'a> Ctx<'a> {
             // carried row where it sits, and the link unifies mirrors of
             // one owner-anchored instantiation at the canonical key.
             self.inst_data.insert(ty, (base, inst.args.clone()));
-            let owner: Box<str> = owner.into();
-            let owner_text = owner.to_string();
+            let owner_row: Box<str> = owner
+                .as_ref()
+                .map(Spec::to_string)
+                .unwrap_or_default()
+                .into();
             let decl_name = self
                 .type_label(base)
                 .unwrap_or_else(|| rut_ir::Name::new(base, ""));
             self.ledger_types.push(rut_ir::program::InstTy {
-                owner,
+                owner: owner_row,
                 decl: decl_name,
                 args: inst.args.clone(),
                 ty,
             });
-            self.request_inst(owner_text, base, inst.args);
+            if let Some(owner) = owner {
+                self.request_inst(owner, base, inst.args);
+            }
         }
     }
 
@@ -480,7 +482,7 @@ impl<'a> Ctx<'a> {
         &mut self,
         site: &str,
         name: rut_ir::Name,
-        owner: String,
+        owner: Spec,
         params: Vec<rut_ir::Name>,
         args: Vec<TypeId>,
         ret: TypeId,

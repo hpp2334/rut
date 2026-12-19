@@ -1,0 +1,93 @@
+//! The manifest renderer — the structural [`Manifest`] back to canonical
+//! text. A hand-built package rides its manifest as these bytes, so the
+//! fingerprint covers the same riding set on every lane.
+
+use std::collections::BTreeMap;
+
+use super::Manifest;
+
+/// The canonical text of a structural manifest — the bytes a hand-built
+/// package rides its manifest as. Strict JSON, keys in the order `name`,
+/// `version`, `registry`, `deps`, `dev-deps`, `style`, `builtin`; absent
+/// keys omitted; every map in its (sorted) order; JSON string escaping.
+pub fn render_manifest(m: &Manifest) -> String {
+    let mut fields: Vec<(&str, String)> = Vec::new();
+    if let Some(name) = &m.name {
+        fields.push(("name", json_string(name)));
+    }
+    if let Some(version) = &m.version {
+        fields.push(("version", json_string(version)));
+    }
+    if let Some(registry) = &m.registry {
+        fields.push(("registry", json_string(registry)));
+    }
+    if !m.deps.is_empty() {
+        fields.push(("deps", render_dep_table(&m.deps)));
+    }
+    if !m.dev_deps.is_empty() {
+        fields.push(("dev-deps", render_dep_table(&m.dev_deps)));
+    }
+    if !m.style.is_empty() {
+        fields.push(("style", render_string_map(&m.style)));
+    }
+    let declared = m.builtin.declared_keys();
+    if !declared.is_empty() {
+        let mut out = String::from("{");
+        for (i, key) in declared.iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            out.push_str(&json_string(key));
+            out.push_str(":true");
+        }
+        out.push('}');
+        fields.push(("builtin", out));
+    }
+    let mut out = String::from("{");
+    for (i, (key, value)) in fields.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        out.push_str(&json_string(key));
+        out.push(':');
+        out.push_str(value);
+    }
+    out.push('}');
+    out
+}
+
+/// A JSON string literal — serde_json's escaping, never a hand-rolled one.
+fn json_string(s: &str) -> String {
+    serde_json::to_string(s).expect("a JSON string serializes")
+}
+
+/// A `key → value` table in the map's (sorted) order.
+fn render_string_map(map: &BTreeMap<String, String>) -> String {
+    let mut out = String::from("{");
+    for (i, (key, value)) in map.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        out.push_str(&json_string(key));
+        out.push(':');
+        out.push_str(&json_string(value));
+    }
+    out.push('}');
+    out
+}
+
+/// A dep table: `name → descriptor map`, both in sorted order. An empty
+/// descriptor renders as `{}`.
+fn render_dep_table(table: &BTreeMap<String, BTreeMap<String, String>>) -> String {
+    let mut out = String::from("{");
+    for (i, (key, desc)) in table.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        out.push_str(&json_string(key));
+        out.push(':');
+        out.push_str(&render_string_map(desc));
+    }
+    out.push('}');
+    out
+}

@@ -4,10 +4,10 @@
 //! compiler's public input face, and this module is the load lane that
 //! stages it. Nothing compiles here.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rut_compiler::Mounted;
-use rut_compiler::{ChildLookup, ModSource, ModuleMount};
+use rut_compiler::{ChildLookup, ModSource, ModuleMount, Spec};
 
 /// one zip entry's text, decoded — `None` when the name is absent
 /// (a missing module is the caller's loud error to name)
@@ -109,58 +109,116 @@ fn srczip_mods(
     )
 }
 
+/// The expectation a queued group verifies against its directory
+/// spelling: the parent's prefix and row key (for the refusal text),
+/// and the identity halves the directory names.
+#[derive(Clone)]
+struct GroupExpect {
+    parent_prefix: String,
+    row_key: String,
+    dname: String,
+    fp: String,
+}
+
+/// One queued package to stage under `prefix`.
+#[derive(Clone)]
+struct Queued {
+    prefix: String,
+    row_key: Option<String>,
+    mounted_by: Option<Spec>,
+    expect: Option<GroupExpect>,
+}
+
+/// A group declared by a staged package's manifest — validated at the
+/// parent's stage, verified and keyed at its own.
+struct PendingGroup {
+    group_prefix: String,
+    row_key: String,
+    expect: GroupExpect,
+}
+
 /// Mount one package under `prefix` — the source-zip root (`""`), or an
-/// embedded `deps/<name>@<fp16>/` group (`spec` then carries the
+/// embedded `deps/<name>@<fp16>/` group (`row_key` then carries the
 /// group's row key, `mounted_by` the declaring pkg). The tree mounts by
 /// DECLARATION over the entries
 /// ([`rut_compiler::ModuleMount::children`]
 /// with a lookup resolving the two child spellings against the
 /// archive), and the embedded groups' identities are VERIFIED —
-/// `fp16_of_tree` over the group's own files must equal the directory's
-/// spelling (the packer's half of the law). The archive's groups stage
-/// LEVEL BY LEVEL: a package's own dep rows mount before any
-/// grandchild's, so first-mount-wins resolves a duplicate key at the
-/// shallowest declaring package.
+/// `pkg_fp` over the group's riding set must equal the directory's
+/// spelling (the packer's half of the law), and is the package's key.
+/// The archive's groups stage LEVEL BY LEVEL: a package's own dep rows
+/// mount before any grandchild's, so first-mount-wins resolves a
+/// duplicate key at the shallowest declaring package.
 pub(crate) fn stage_srczip(
     entries: &[(String, Vec<u8>)],
     prefix: &str,
-    spec: Option<String>,
-    mounted_by: Option<String>,
+    key: Option<String>,
+    mounted_by: Option<Spec>,
     pkgs: &mut Vec<Mounted>,
-) -> Result<(), String> {
-    let mut queue: Vec<(String, Option<String>, Option<String>)> =
-        vec![(prefix.to_string(), spec, mounted_by)];
+) -> Result<Spec, String> {
+    let mut queue = vec![Queued {
+        prefix: prefix.to_string(),
+        row_key: key,
+        mounted_by,
+        expect: None,
+    }];
+    let mut root: Option<Spec> = None;
+    let mut mounted_row_keys: BTreeSet<String> = BTreeSet::new();
     let mut cursor = 0;
     while cursor < queue.len() {
-        let (at, key, by) = queue[cursor].clone();
+        let item = queue[cursor].clone();
         cursor += 1;
-        // first mount wins: a row key already mounted in this archive does
-        // not mount twice (and its subtree was queued from the first row)
-        if let Some(key) = &key {
-            if pkgs.iter().any(|p| p.spec == *key) {
+        // first mount wins by ROW KEY: a queued group whose row key is
+        // already in `mounted_row_keys` does not mount twice (and its
+        // subtree was queued from the first row). The root has no row
+        // key; a package's bare name is never the comparison.
+        let Queued {
+            prefix: at,
+            row_key,
+            mounted_by,
+            expect,
+        } = item;
+        if let Some(key) = &row_key {
+            if mounted_row_keys.contains(key) {
                 continue;
             }
         }
-        let (my_spec, groups) = stage_package(entries, &at, key, by, pkgs)?;
-        for (group, group_prefix) in groups {
-            queue.push((group_prefix, Some(group), Some(my_spec.clone())));
+        let (spec, groups) = stage_package(entries, &at, mounted_by, expect, pkgs)?;
+        if let Some(key) = row_key {
+            mounted_row_keys.insert(key);
+        }
+        if root.is_none() {
+            root = Some(spec.clone());
+        }
+        for group in groups {
+            queue.push(Queued {
+                prefix: group.group_prefix,
+                row_key: Some(group.row_key),
+                mounted_by: Some(spec.clone()),
+                expect: Some(group.expect),
+            });
         }
     }
-    Ok(())
+    root.ok_or_else(|| format!("{prefix}: the archive mounted no package"))
 }
 
-/// Mount one package's own pkg at `prefix` and answer its declared
-/// groups as `(row key, absolute group prefix)` — identity-verified,
-/// not yet mounted; [`stage_srczip`] queues them.
+/// Mount one package's own pkg at `prefix` and answer its key plus its
+/// declared groups — identity-verified when the package rides under a
+/// group directory; [`stage_srczip`] queues the groups.
 fn stage_package(
     entries: &[(String, Vec<u8>)],
     prefix: &str,
-    spec: Option<String>,
-    mounted_by: Option<String>,
+    mounted_by: Option<Spec>,
+    expect: Option<GroupExpect>,
     pkgs: &mut Vec<Mounted>,
-) -> Result<(String, Vec<(String, String)>), String> {
-    let manifest_text = zip_text(entries, &format!("{prefix}rut.jsonc"))
+) -> Result<(Spec, Vec<PendingGroup>), String> {
+    let manifest_key = format!("{prefix}rut.jsonc");
+    let manifest_bytes = entries
+        .iter()
+        .find(|(n, _)| n == &manifest_key)
+        .map(|(_, b)| b.as_slice())
         .ok_or_else(|| format!("{prefix}: the archive carries no rut.jsonc"))?;
+    let manifest_text = String::from_utf8_lossy(manifest_bytes);
     // the zip boundary parses on the ONE grammar (the manifest grammar
     // has no wire pair)
     let manifest = crate::bundle::parse_manifest(&manifest_text)
@@ -178,14 +236,28 @@ fn stage_package(
     let root_text = zip_text(entries, &format!("{prefix}{root_rel}"))
         .ok_or_else(|| format!("{prefix}: no {root_rel} — the root module the manifest names"))?;
     let mods = srczip_mods(entries, prefix, root_rel, &root_text, "mod.rut")?;
-    let pkg = Mounted {
-        spec: String::new(),
-        body: root_text,
-        mods,
-        manifest: crate::bundle::Manifest::default(),
-        mounted_by: None,
-        engine_builtin: false,
-    };
+    // the riding set: this package's manifest bytes + its `src/` entries
+    // (relative to the package's prefix) — the one fingerprint every
+    // lane hashes
+    let src_rows: Vec<(String, Vec<u8>)> = entries
+        .iter()
+        .filter_map(|(n, b)| {
+            n.strip_prefix(prefix)
+                .filter(|rel| rel.starts_with("src/"))
+                .map(|rel| (rel.to_string(), b.clone()))
+        })
+        .collect();
+    let fp = crate::bundle::identity::pkg_fp(manifest_bytes, &src_rows);
+    if let Some(ex) = &expect {
+        let computed = format!("{fp:016x}");
+        if computed != ex.fp {
+            return Err(format!(
+                "{}: dep `{}` — the identity {}@{} does not match the group's bytes (@{computed})",
+                ex.parent_prefix, ex.row_key, ex.dname, ex.fp
+            ));
+        }
+    }
+    let spec = Spec::of(&name, fp).map_err(|e| format!("{prefix}rut.jsonc: {e}"))?;
     // the embedded groups the manifest's rewritten rows name — the
     // `deps` closure, PLUS the root's own `dev-deps` (a dev-dep's rows
     // only ever ride the archive's ROOT manifest — a packed dep's
@@ -201,50 +273,43 @@ fn stage_package(
                 .map(|p| (key.clone(), p.clone()))
         })
         .collect();
-    let my_spec = spec.unwrap_or_else(|| name.clone());
-    let pkg = Mounted {
+    pkgs.push(Mounted {
+        spec: spec.clone(),
+        body: root_text,
+        mods,
         manifest,
         mounted_by,
-        ..pkg.named(&my_spec)
-    };
-    pkgs.push(pkg);
+        engine_builtin: false,
+    });
     let mut staged = Vec::new();
     for (key, path) in groups {
         // identity is the directory's own spelling — read, never
-        // hand-typed — and the group's bytes must vouch for it: the
-        // group's own files (the rewritten manifest + `src/` — the
-        // group's embedded `deps/` subtree rides the archive but is not
-        // part of the fingerprint) hash tree-flavored, exactly as the
-        // packer staged them.
+        // hand-typed — and the group's bytes must vouch for it (the
+        // child's own stage verifies the same riding set against this
+        // expectation)
         let id = path.rsplit('/').next().unwrap_or_default();
-        let Some((dname, fp)) = crate::bundle::identity::parse_identity(id) else {
+        let Some((dname, fp16)) = crate::bundle::identity::parse_identity(id) else {
             return Err(format!(
                 "{prefix}: dep `{key}` names {path} — not an identity spelling"
             ));
         };
         let group_prefix = format!("{prefix}{path}/");
-        let files: Vec<(String, Vec<u8>)> = entries
-            .iter()
-            .filter(|(n, _)| n.starts_with(&group_prefix))
-            .map(|(n, b)| (n[group_prefix.len()..].to_string(), b.clone()))
-            .collect();
-        if files.is_empty() {
+        if !entries.iter().any(|(n, _)| n.starts_with(&group_prefix)) {
             return Err(format!(
                 "{prefix}: dep `{key}` names {path} — the archive carries no such group"
             ));
         }
-        let own: Vec<(String, Vec<u8>)> = files
-            .iter()
-            .filter(|(rel, _)| !rel.starts_with("deps/"))
-            .cloned()
-            .collect();
-        let computed = crate::bundle::identity::fp16_of_tree(&own);
-        if computed != fp {
-            return Err(format!(
-                "{prefix}: dep `{key}` — the identity {dname}@{fp} does not match the group's bytes (@{computed})"
-            ));
-        }
-        staged.push((key, group_prefix));
+        let expect = GroupExpect {
+            parent_prefix: prefix.to_string(),
+            row_key: key.clone(),
+            dname: dname.to_string(),
+            fp: fp16.to_string(),
+        };
+        staged.push(PendingGroup {
+            group_prefix,
+            row_key: key,
+            expect,
+        });
     }
-    Ok((my_spec, staged))
+    Ok((spec, staged))
 }

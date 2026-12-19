@@ -65,7 +65,8 @@ fn main() {
             std::process::exit(2);
         }
     };
-    let mut program = rut_driver::Bundle::builder().root(loaded.pkg_name());
+    let mut program = rut_driver::Bundle::builder()
+        .root(loaded.root_spec().expect("a parsed archive names its root"));
     for p in loaded.pkgs() {
         program = program.pkg(p.clone());
     }

@@ -157,7 +157,7 @@ directory and answers the program value directly:
 
 | lane | what it does |
 |---|---|
-| `rut_native::dir_pkgs(dir)` | the closure: `[deps]` recursion (cycle guard, first-mount-wins, name-mismatch is an error), the lock pins vouched at the depot door, url rows served by the depot — a miss is the loud install-first refusal. Answers a `rut_driver::Bundle` (the frozen program; `.pkgs()` the members, `.pkg_name()` the root package's name). |
+| `rut_native::dir_pkgs(dir)` | the closure: `[deps]` recursion (cycle guard, first-mount-wins, name-mismatch is an error), the lock pins vouched at the depot door, url rows served by the depot — a miss is the loud install-first refusal. Answers a `rut_driver::Bundle` (the frozen program; `.pkgs()` the members, `.root_spec()` the root package's mount key — `None` for an unrooted compose). |
 | `rut_native::tree_pkg(name)` | one toolchain-tree package (`rut/flow`, `rut/futures`, …) as a `rut_driver::Pkg`. A pkg whose `[deps]` pull a closure is refused — offer the whole closure (`dir_pkgs`) instead, never a silently-truncated world. |
 
 **The program value** — [`rut_driver::Bundle`] — has two origins:
@@ -166,16 +166,18 @@ the PACKED ZIP and HANDS:
 | door | what it is |
 |---|---|
 | `Bundle::parse(&bytes)` | a packed **source zip** staged as source pkgs — the one load door: unpacks, validates, identity-checks every embedded dep, nothing compiled; the handle CLONES — parse once, offer many, every offer re-mounts per world |
-| `Bundle::builder()` — `BundleBuilder::module(name, src)` / `.root(name)` / `.manifest(m)` / `.pkg(pkg)` / `.build()` | composed pkgs — assembly only, never compiles; the run compiles the member when it is offered |
+| `Bundle::builder()` — `BundleBuilder::module(name, src)` / `.root(name or key)` / `.manifest(m)` / `.pkg(pkg)` / `.build()` | composed pkgs — assembly only, never compiles; the run compiles the member when it is offered |
 | `.pkg(Pkg::builder(name, src).children(rows).manifest(m).build())` | one package — the open record: source body (host rows included), mounted mod tree, declaration |
 
-`Pkg` is a frozen capsule: reads only — `name()` (the mount spec),
-`src()`, `children()` (the mounted mod tree), `manifest()`
-(the declaration rows the nameability law reads); `named(..)` renames
-(a walked identity key to its bare name-half), `with_manifest(m)`
-restamps the declaration. A package that declares host rows composes
-through the same `Pkg::builder` door — the rows are source rows; the
-composed program rides the run through
+`Pkg` is a frozen capsule: reads only — `spec()` (the mount key: the
+package's name and the fingerprint of its files), `name()` (the bare
+package name), `src()`, `children()` (the mounted mod tree),
+`manifest()` (the declaration rows the nameability law reads);
+`with_manifest(m)` restamps the declaration (the manifest is content,
+so the key recomputes). The builder doors parse their names at the
+door and panic on a malformed name. A package that declares host rows
+composes through the same `Pkg::builder` door — the rows are source
+rows; the composed program rides the run through
 `Session::builder().bundle(program)` (first mount wins per pkg name;
 the LAST rooted bundle claims the entrypoint).
 
@@ -311,11 +313,11 @@ no compiled exports to bind and no template lane to miss.
 | `Session::builder()` | the compose lane: `.bundle(program)` (the program is CONSUMED — its packages move into the run, each file parsed once at its mount; first mount wins per pkg name; the last rooted bundle claims the entrypoint), `.host(host_pkg)` (the binding lane — the ONE non-bundle door), `.build()`, `.compile()` ([the law](#the-compile-law)) |
 | `Compiled { graph, hosts }` | the linked graph (diags inside — check `graph.diags` before trusting `graph.program`), the host registry every `.host(..)` pkg installed, `Compiled::render_diags()` (the diagnostics rendered against the run's own mounted files — nothing for the caller to supply), and `Compiled::ir_dump()` — the record's own IR read. A `Compiled` is composed, never assembled: `Session::compile()` is its only source |
 | `Bundle::parse(&bytes)` | unpack + validate a packed source zip ONCE (placement grammar, dep identity) — the handle CLONES (parse once, offer many) |
-| `Bundle::builder()` / `BundleBuilder::module / root / manifest / pkg / build` | the compose lane over HANDS: `module(name, src)` starts a source root, `.root(name)` designates an added package as the root; `.pkg(Pkg)` adds a package; `.build()` freezes (the root's manifest rides the bundle) |
-| `Pkg::builder(name, src)` / `.children(rows)` / `.manifest(m)` / `.build()` | the open record — a source body (host rows included), its mounted mod tree, its declaration |
-| `Pkg` reads | `name()` (the mount spec) · `src()` · `children()` · `manifest()`; `named(name)` renames (a walked identity key to its bare half), `with_manifest(m)` restamps the declaration |
+| `Bundle::builder()` / `BundleBuilder::module / root / manifest / pkg / build` | the compose lane over HANDS: `module(name, src)` starts a source root, `.root(name or key)` designates an added package as the root by name or mount-key spelling; `.pkg(Pkg)` adds a package; `.build()` freezes (the root's manifest rides the bundle). The builder doors parse their names at the door and panic on a malformed name |
+| `Pkg::builder(name, src)` / `.children(rows)` / `.manifest(m)` / `.build()` | the open record — a source body (host rows included), its mounted mod tree, its declaration; the name parses at the door (a malformed one panics) |
+| `Pkg` reads | `spec()` (the mount key) · `name()` (the bare package name) · `src()` · `children()` · `manifest()`; `with_manifest(m)` restamps the declaration |
 | `program.expected_host_fns()` / `program.host_pkg_ctx()` | the declared rows, flattened (the raw lane's `verify_against` input) / partitioned by scope (hosts building registries OUTSIDE the chain) |
-| `RunError` | why a run refused to compose or compile — shape (bad name, missing entrypoint) or closure (a `use` nothing offered resolves); the message IS the diagnostic |
+| `RunError` | why a run refused to compose or compile — shape (a missing entrypoint) or closure (a `use` nothing offered resolves); the message IS the diagnostic |
 | `bundle::{parse_manifest, read_srczip, write_srczip, rewrite_for_zip, fp16_of_tree, ..}` | the source-zip codec, the `rut.jsonc` grammar, the identity law, the entry helpers — pure, in-memory |
 | `pack::{Packed, Packer, PackerBuilder, PackError}` | the directory's one door: `Packer::builder(&fs, &depot)` takes the two seams, `pack(dir)` walks the closure and answers `Packed` (the source-zip bytes) |
 | `EntryMeta::of(name, url, artifact)` / `EntryMeta::sha256_of(bytes)` | the depot entry's record — the ONE hashing door (the pin arithmetic lives behind it) / the bare-hex read for a pin that names no entry yet |

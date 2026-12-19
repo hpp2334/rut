@@ -50,7 +50,7 @@ impl<'a> Ctx<'a> {
                     Some(gf) => gf.owner.clone(),
                     None => self.own_spec.clone(),
                 };
-                let owner: Box<str> = origin.into();
+                let owner: Box<str> = origin.to_string().into();
                 self.ledger_fns.push(rut_ir::program::InstFn {
                     owner,
                     kind: rut_ir::program::InstFnKind::Free {
@@ -69,7 +69,7 @@ impl<'a> Ctx<'a> {
                     Some(o) => o,
                     None => self.owner_of_data(data.id),
                 };
-                let owner: Box<str> = owner.into();
+                let owner: Box<str> = owner.to_string().into();
                 self.ledger_fns.push(rut_ir::program::InstFn {
                     owner,
                     kind: rut_ir::program::InstFnKind::Method {
@@ -82,7 +82,7 @@ impl<'a> Ctx<'a> {
                 });
             }
             FnKey::HostThunk(n) => {
-                let owner: Box<str> = self.own_spec.clone().into();
+                let owner: Box<str> = self.own_spec.to_string().into();
                 self.ledger_fns.push(rut_ir::program::InstFn {
                     owner,
                     kind: rut_ir::program::InstFnKind::HostThunk {

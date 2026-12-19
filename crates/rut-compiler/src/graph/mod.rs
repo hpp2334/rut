@@ -36,6 +36,7 @@ use rut_ast::lexer::diag::Diag;
 use rut_ir::program::Program;
 use rut_ir::Interner;
 
+use crate::identity::Spec;
 use crate::session::Compiler;
 
 /// A linked module graph.
@@ -69,12 +70,12 @@ pub(crate) struct Units {
     pub(crate) names: Interner,
 }
 
-/// Compile (or mount) every module in `root_spec`'s use closure — the
+/// Compile (or mount) every module in `root`'s use closure — the
 /// packer's view of [`crate::Compiler::compile`]. The walk BORROWS the
 /// session's name table (`names` moves in and rides back out on the
 /// [`Units`]): the mounted module-file maps' ids are its ids, so nothing
 /// bridges two tables by text.
-pub(crate) fn compile_units(session: &Compiler, root_spec: &str, names: Interner) -> Units {
+pub(crate) fn compile_units(session: &Compiler, root: &Spec, names: Interner) -> Units {
     let mut c = GraphCompiler {
         session,
         next_scope: 1,
@@ -90,9 +91,9 @@ pub(crate) fn compile_units(session: &Compiler, root_spec: &str, names: Interner
         fresh_owners: HashSet::new(),
         dep_decls: HashMap::new(),
         dep_problems: HashMap::new(),
-        root: root_spec.to_string(),
+        root: root.clone(),
     };
-    let ok = c.ensure(root_spec).is_some();
+    let ok = c.ensure(root).is_some();
     // instantiate: resolve every consumer request against its owner —
     // the source owner's reseed — before the programs reach the link
     // merge

@@ -35,7 +35,8 @@ fn vm_at(dir: &str) -> Vm {
         .iter()
         .cloned()
         .fold(
-            rut_driver::Bundle::builder().root(loaded.pkg_name()),
+            rut_driver::Bundle::builder()
+                .root(loaded.root_spec().expect("a parsed archive names its root")),
             |b, p| b.pkg(p),
         )
         .pkg(rut_native::tree_pkg("strbuild").expect("the toolchain tree's rut/strbuild"))

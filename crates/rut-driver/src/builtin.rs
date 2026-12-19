@@ -10,10 +10,11 @@
 
 use std::collections::BTreeMap;
 
-use crate::bundle::{parse_manifest_engine, Builtin};
+use crate::bundle::{parse_manifest_engine, pkg_fp, Builtin};
 use rut_ast::Vis;
 use rut_compiler::ModSource;
 use rut_compiler::Mounted;
+use rut_compiler::Spec;
 
 /// The package name of the language's own lib — the one home is
 /// [`rut_ir::sym::ENGINE_PKG`].
@@ -55,7 +56,7 @@ pub const BUILTIN_FILES: &[(&str, &str)] = &[
 /// forged variant's fingerprint diverges and the variant never gains
 /// the engine-only exemptions. Computed over the src files (the root
 /// body + every declared child), sorted.
-pub(crate) fn source_fp(files: &[(&str, &str)]) -> String {
+pub(crate) fn source_fp(files: &[(&str, &str)]) -> u64 {
     crate::bundle::identity::tree_fp(files.iter().copied())
 }
 
@@ -69,7 +70,7 @@ pub(crate) fn source_fp(files: &[(&str, &str)]) -> String {
 /// copied. (Was a method on the staged row; it hashes bytes, so it
 /// lives beside the embedded tree — the pure compiler cannot spell
 /// sha256.)
-fn source_fingerprint(pkg: &Mounted, root: &str) -> String {
+fn source_fingerprint(pkg: &Mounted, root: &str) -> u64 {
     // the store-relative spelling: the root is `src/mod.rut`, every
     // child `src/<file>` — exactly the embedded list's paths
     let mut files: Vec<(String, &[u8])> = Vec::new();
@@ -85,11 +86,10 @@ fn source_fingerprint(pkg: &Mounted, root: &str) -> String {
 /// door carrying the REAL bytes gains the marker; a forged
 /// variant's fingerprint diverges)
 fn is_engine_tree(pkg: &Mounted) -> bool {
-    let (files, root): (&[(&str, &str)], &str) = match pkg.spec.as_str() {
-        s if s == BUILTIN_PKG => (&BUILTIN_FILES[1..], "src/mod.rut"),
-        _ => return false,
-    };
-    source_fingerprint(pkg, root) == source_fp(files)
+    if pkg.spec.pkg() != BUILTIN_PKG {
+        return false;
+    }
+    source_fingerprint(pkg, "src/mod.rut") == source_fp(&BUILTIN_FILES[1..])
 }
 
 /// The core-only exemptions' identity law, at the mount lane: a pkg
@@ -103,7 +103,7 @@ fn is_engine_tree(pkg: &Mounted) -> bool {
 /// engine's table (the marker is SET data there — the compiler cannot
 /// see the embedded bytes).
 pub(crate) fn adopt_engine_marker(pkg: &mut Mounted) {
-    if !pkg.engine_builtin && (pkg.spec == BUILTIN_PKG) && is_engine_tree(pkg) {
+    if !pkg.engine_builtin && pkg.spec.pkg() == BUILTIN_PKG && is_engine_tree(pkg) {
         pkg.engine_builtin = true;
     }
 }
@@ -157,12 +157,18 @@ pub(crate) fn builtin_pkg() -> Mounted {
             "the grammar key `{key}` is not declared by the builtin manifest — the gated surface would fail open",
         );
     }
+    let rows: Vec<(String, Vec<u8>)> = BUILTIN_FILES[1..]
+        .iter()
+        .map(|(path, text)| (path.to_string(), text.as_bytes().to_vec()))
+        .collect();
+    let spec = Spec::of(BUILTIN_PKG, pkg_fp(BUILTIN_MANIFEST.as_bytes(), &rows))
+        .expect("the embedded builtin package name is a package name");
     Mounted {
-        spec: BUILTIN_PKG.to_string(),
+        spec,
         body: BUILTIN_MOD.to_string(),
         mods,
         manifest,
+        mounted_by: None,
         engine_builtin: true,
-        ..Default::default()
     }
 }

@@ -24,10 +24,11 @@ pub use files::{entry_key, MANIFEST_NAME, ROOT_MODULE};
 /// is [`EntryMeta`](crate::EntryMeta)'s door and reads
 pub(crate) use identity::sha256_hex;
 pub use identity::{
-    fp16_of_tree, identity, is_identity, mount_name, parse_identity, valid_mount_key, DEPS_DIR,
+    fp16_of_tree, identity, is_identity, parse_identity, pkg_fp, BadSpec, Spec, DEPS_DIR,
 };
 pub use manifest::{
-    parse_manifest, parse_manifest_engine, url_origin, valid_registry_origin, valid_spec,
-    valid_version, valid_version_request, version_satisfies, Builtin, Manifest, ManifestError,
+    parse_manifest, parse_manifest_engine, render_manifest, url_origin, valid_pkg_name,
+    valid_registry_origin, valid_version, valid_version_request, version_satisfies, Builtin,
+    Manifest, ManifestError,
 };
 pub use srczip::{read_srczip, rewrite_for_zip, write_srczip, SrcZipError};

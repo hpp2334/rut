@@ -39,7 +39,7 @@ use crate::doc::Diag;
 use crate::world::World;
 use ls_types::Diagnostic;
 use rut_ast::{ItemRef, Vis};
-use rut_compiler::{ModSource, ModuleTree, ModuleTreeBuilder};
+use rut_compiler::{valid_pkg_name, ModSource, ModuleTree, ModuleTreeBuilder};
 use rut_driver::{Manifest, Pkg};
 
 /// One assembled package's file modules, keyed by mod path (`""` = the
@@ -162,6 +162,9 @@ pub fn check_doc(
     doc_mod_path: Option<&str>,
     mut groups: Vec<PkgFiles>,
 ) -> Vec<Diagnostic> {
+    if !valid_pkg_name(doc_pkg) {
+        return Vec::new(); // no package name composes nothing
+    }
     let path = doc_mod_path.unwrap_or("").to_string();
     // the LIVE text, canonicalized through the Cow door — borrowed when
     // LF-clean, one pass when dirty (the check lane never hands out
@@ -330,8 +333,9 @@ fn blank_dangling_heads(text: &str, group: &PkgFiles, path: &str) -> String {
         let head = doc.text(head.span);
         if head == rut_ir::sym::ENGINE_PKG
             || ModuleTreeBuilder::from_children(group.files.keys().map(|p| (p.as_str(), Vis::Pub)))
+                .own_name(&group.module)
                 .build()
-                .head(&group.module, path, head)
+                .head(path, head)
                 .is_some()
         {
             continue; // the degraded world offers it — the statement stands
@@ -367,9 +371,16 @@ fn child_file(root_uri: &str, path: &str, uri: &str) -> String {
 /// so the D5 nameability law stays the CLI's business — an unmounted
 /// head misses as a span-0 diag, which skips.
 fn build_world(groups: &[PkgFiles]) -> Vec<Pkg> {
-    let names: Vec<String> = groups.iter().map(|g| g.module.clone()).collect();
+    let names: Vec<String> = groups
+        .iter()
+        .filter(|g| valid_pkg_name(&g.module))
+        .map(|g| g.module.clone())
+        .collect();
     let mut out = Vec::new();
     for g in groups {
+        if !valid_pkg_name(&g.module) {
+            continue; // a malformed mount stamp composes nothing
+        }
         let Some(root) = g.files.get("") else {
             continue;
         };

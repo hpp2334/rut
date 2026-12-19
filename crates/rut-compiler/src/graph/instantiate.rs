@@ -16,6 +16,7 @@ use rut_ast::lexer::span::Span;
 use super::build_seed_groups;
 use super::compiler::{attribute_diags, GraphCompiler};
 use crate::compile::Seeds;
+use crate::identity::Spec;
 
 impl<'a> GraphCompiler<'a> {
     /// A request's structural canonical key — owner, declaration id,
@@ -24,7 +25,7 @@ impl<'a> GraphCompiler<'a> {
     /// deterministic for the same source, byte-stable for the same pack.
     fn request_key(
         &self,
-        requester: &str,
+        requester: &Spec,
         r: &crate::check::InstRequest,
     ) -> rut_ir::program::InstKey {
         let args = match self
@@ -40,7 +41,7 @@ impl<'a> GraphCompiler<'a> {
             None => Vec::new(),
         };
         rut_ir::program::InstKey {
-            owner: r.owner.clone().into(),
+            owner: r.owner.to_string().into(),
             decl: r.decl,
             args,
             methods: r.methods.clone(),
@@ -78,7 +79,7 @@ impl<'a> GraphCompiler<'a> {
             // only owners that received NEW seeds this round re-resolve:
             // a reseed re-emits its own mirrors' requests, and re-running
             // an unchanged owner would feed the loop forever
-            let mut owners: Vec<String> = self.fresh_owners.drain().collect();
+            let mut owners: Vec<Spec> = self.fresh_owners.drain().collect();
             owners.sort();
             for owner in owners {
                 let Some(seeds) = self.seed_pool.get(&owner).cloned() else {
@@ -111,7 +112,7 @@ impl<'a> GraphCompiler<'a> {
     /// One seed's argument list in the OWNER's id space: the seed's args
     /// name the requester's registered block rows, which the recompile
     /// registers verbatim — the ids carry over untouched.
-    fn reseed_source_owner(&mut self, owner: &str, seeds: &[(String, crate::check::InstRequest)]) {
+    fn reseed_source_owner(&mut self, owner: &Spec, seeds: &[(Spec, crate::check::InstRequest)]) {
         let Some((idx, scope)) = self.done.get(owner).map(|u| (u.idx, u.scope)) else {
             return;
         };
@@ -155,12 +156,13 @@ impl<'a> GraphCompiler<'a> {
         )
         .compile();
         if !out.diags.is_empty() || out.program.is_none() {
-            self.diags.extend(attribute_diags(out.diags, owner));
+            let label = self.session.label(owner).into_owned();
+            self.diags.extend(attribute_diags(out.diags, &label));
             return;
         }
         self.programs[idx] = out.program.expect("checked above");
         for r in &out.requests {
-            self.requests.push((owner.to_string(), r.clone()));
+            self.requests.push((owner.clone(), r.clone()));
         }
     }
 }

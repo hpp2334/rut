@@ -1,7 +1,7 @@
 //! THE PROGRAM VALUE — a program closure as a FROZEN value: the two
 //! origins are the WIRE ([`Bundle::parse`], a packed SOURCE ZIP) and
 //! HANDS ([`Bundle::builder`] — the compose lane, [`Pkg`] rows its open
-//! record). Reads only: `pkgs()`/`pkg_name()`/`manifest()`/
+//! record). Reads only: `pkgs()`/`root_spec()`/`manifest()`/
 //! [`Bundle::expected_host_fns`]. The run consumes it through
 //! `Session::builder()` (the run module's compose door).
 //!
@@ -10,10 +10,11 @@
 //! door folds.)
 
 use super::RunError;
-use crate::bundle::Manifest;
+use crate::bundle::{pkg_fp, render_manifest, valid_pkg_name, BadSpec, Manifest};
 use crate::run::Walk;
-use rut_compiler::Mounted;
+use rut_compiler::{Mounted, Spec};
 use std::collections::BTreeMap;
+use std::fmt;
 
 /// A program closure as a FROZEN value — the capsule law, taken to
 /// the type level: the fields are private and there are NO compose
@@ -25,9 +26,9 @@ pub struct Bundle {
     /// the ROOT package's parsed `rut.jsonc` — its dep tables live
     /// here
     manifest: Manifest,
-    /// the ROOT pkg's mount name — the run's entrypoint (a parsed
-    /// root's manifest name; a hand pkg's compose spelling)
-    pkg_name: String,
+    /// the ROOT pkg's mount key — the run's entrypoint (`None` = an
+    /// unrooted compose)
+    root: Option<Spec>,
     pkgs: Vec<Pkg>,
 }
 
@@ -124,11 +125,8 @@ impl Bundle {
         let entries =
             crate::bundle::read_srczip(bytes).map_err(|e| RunError::law(format!("srczip: {e}")))?;
         let mut mounted = Vec::new();
-        crate::run::stage_srczip(&entries, "", None, None, &mut mounted).map_err(RunError::law)?;
-        let pkg_name = mounted
-            .first()
-            .map(|p| crate::bundle::identity::mount_name(&p.spec).to_string())
-            .unwrap_or_default();
+        let root = crate::run::stage_srczip(&entries, "", None, None, &mut mounted)
+            .map_err(RunError::law)?;
         let manifest = mounted
             .first()
             .map(|p| p.manifest.clone())
@@ -136,7 +134,7 @@ impl Bundle {
         let pkgs = mounted.into_iter().map(Pkg::from_mounted).collect();
         Ok(Bundle {
             manifest,
-            pkg_name,
+            root: Some(root),
             pkgs,
         })
     }
@@ -145,7 +143,7 @@ impl Bundle {
     /// here, set the root module, add pkgs, freeze.
     pub fn builder() -> BundleBuilder {
         BundleBuilder {
-            pkg_name: None,
+            root: None,
             pkgs: Vec::new(),
         }
     }
@@ -157,15 +155,15 @@ impl Bundle {
         &self.pkgs
     }
 
-    /// The program's root package name — the root pkg's mount spelling.
+    /// The program's root package key — `None` for an unrooted compose.
     /// It claims the run's entrypoint (`Session::builder().bundle(..)`).
-    pub fn pkg_name(&self) -> &str {
-        &self.pkg_name
+    pub fn root_spec(&self) -> Option<&Spec> {
+        self.root.as_ref()
     }
 
     /// The program's ROOT package's parsed `rut.jsonc` — its dep
     /// tables. A bundle without a designated root carries the empty
-    /// manifest and an empty `pkg_name`; a run refuses to compile it.
+    /// manifest and no root key; a run refuses to compile it.
     pub fn manifest(&self) -> &Manifest {
         &self.manifest
     }
@@ -195,10 +193,10 @@ impl Bundle {
     /// moves into the walk (a bundle is offered by value; nothing copies
     /// a package's text). Crate-internal machinery.
     pub(crate) fn into_walk(self) -> Walk {
-        let Bundle { pkg_name, pkgs, .. } = self;
+        let Bundle { root, pkgs, .. } = self;
         Walk {
             pkgs: pkgs.into_iter().map(|p| p.inner).collect(),
-            pkg_name,
+            root,
         }
     }
 }
@@ -208,7 +206,7 @@ impl Bundle {
 /// aggregates them (first-add wins); `.build()` freezes into a
 /// [`Bundle`].
 pub struct BundleBuilder {
-    pkg_name: Option<String>,
+    root: Option<String>,
     pkgs: Vec<Pkg>,
 }
 
@@ -218,20 +216,31 @@ impl BundleBuilder {
     /// its manifest starts empty ([`BundleBuilder::manifest`] stamps
     /// the dep tables). The builder's head: the chain starts here.
     pub fn module(name: &str, src: &str) -> BundleBuilder {
-        let pkg = PkgBuilder::new(name, src).build();
+        let pkg = PkgBuilder::new("BundleBuilder::module", name, src).build();
         BundleBuilder {
-            pkg_name: Some(name.to_string()),
+            root: Some(name.to_string()),
             pkgs: vec![pkg],
         }
     }
 
-    /// Designate the ROOT pkg by name — its mount name becomes the
-    /// bundle's entrypoint and its parsed manifest rides the bundle
-    /// ([`Bundle::manifest`]). The pkg itself is added through
-    /// [`BundleBuilder::pkg`]/[`BundleBuilder::module`] (before or after
-    /// this call); `.build()` enforces the name.
-    pub fn root(mut self, name: &str) -> BundleBuilder {
-        self.pkg_name = Some(name.to_string());
+    /// Designate the ROOT pkg by name or by its mount key's spelling —
+    /// the key becomes the bundle's entrypoint and its parsed manifest
+    /// rides the bundle ([`Bundle::manifest`]). The pkg itself is added
+    /// through [`BundleBuilder::pkg`]/[`BundleBuilder::module`] (before
+    /// or after this call); `.build()` enforces the spelling. The root
+    /// text matches an added pkg by its exact identity spelling first,
+    /// then by its bare name: a key spelling names exactly that key; a
+    /// package restamped through [`Pkg::with_manifest`] has a NEW key —
+    /// root it by NAME.
+    pub fn root(mut self, spec: impl fmt::Display) -> BundleBuilder {
+        let text = spec.to_string();
+        if !valid_pkg_name(&text) && Spec::parse(&text).is_err() {
+            panic!(
+                "BundleBuilder::root(`{text}`): `{text}` is neither a package name nor a mount key — \
+                 expected `[a-zA-Z0-9_]+` or `name@<16 hex>`"
+            );
+        }
+        self.root = Some(text);
         self
     }
 
@@ -241,11 +250,11 @@ impl BundleBuilder {
     /// door).
     pub fn manifest(self, m: crate::bundle::Manifest) -> BundleBuilder {
         let mut pkgs = self.pkgs;
-        if let Some(pkg_name) = self.pkg_name.as_deref() {
-            if let Some(slot) = pkgs.iter_mut().find(|p| p.inner.spec == pkg_name) {
-                slot.inner.manifest = m;
+        if let Some(root) = self.root.as_deref() {
+            if let Some(idx) = root_match_index(&pkgs, root) {
+                pkgs[idx].restamp(m);
                 return BundleBuilder {
-                    pkg_name: self.pkg_name,
+                    root: self.root,
                     pkgs,
                 };
             }
@@ -260,11 +269,11 @@ impl BundleBuilder {
     /// unchanged).
     pub fn pkg(self, pkg: Pkg) -> BundleBuilder {
         let mut pkgs = self.pkgs;
-        if !pkgs.iter().any(|p| p.inner.spec == pkg.inner.spec) {
+        if !pkgs.iter().any(|p| p.name() == pkg.name()) {
             pkgs.push(pkg);
         }
         BundleBuilder {
-            pkg_name: self.pkg_name,
+            root: self.root,
             pkgs,
         }
     }
@@ -273,32 +282,58 @@ impl BundleBuilder {
     /// bundle's manifest; a rootless compose yields the empty manifest
     /// (a run refuses it — only host-fn inspection reads such a bundle).
     pub fn build(self) -> Bundle {
-        let BundleBuilder { pkg_name, pkgs } = self;
-        let (pkg_name, manifest) = match pkg_name {
-            Some(name) => {
-                let root = pkgs
-                    .iter()
-                    .find(|p| p.inner.spec == name)
-                    .unwrap_or_else(|| {
-                        panic!(
-                            "BundleBuilder::root(`{name}`) names no added pkg — add it with \
-                             .pkg(..) or .module(..)"
-                        )
-                    });
-                let mut manifest = root.inner.manifest.clone();
-                if manifest.name.is_none() {
-                    manifest.name = Some(name.clone());
+        let BundleBuilder { root, pkgs } = self;
+        let (root_spec, manifest) = match root {
+            Some(text) => {
+                let matches = root_matches(&pkgs, &text);
+                match matches.len() {
+                    1 => {
+                        let root_pkg = matches[0];
+                        let mut manifest = root_pkg.manifest().clone();
+                        if manifest.name.is_none() {
+                            manifest.name = Some(root_pkg.name().to_string());
+                        }
+                        (Some(root_pkg.spec().clone()), manifest)
+                    }
+                    0 => panic!(
+                        "BundleBuilder::root(`{text}`) names no added pkg — add it with \
+                         .pkg(..) or .module(..)"
+                    ),
+                    n => panic!(
+                        "BundleBuilder::root(`{text}`) names {n} added packages — spell the mount \
+                         key or use a unique name"
+                    ),
                 }
-                (name, manifest)
             }
-            None => (String::new(), Manifest::default()),
+            None => (None, Manifest::default()),
         };
         Bundle {
             manifest,
-            pkg_name,
+            root: root_spec,
             pkgs,
         }
     }
+}
+
+/// The root-text match: the exact identity spelling first, then the
+/// bare name — nothing else (a key spelling with another hash names no
+/// package).
+fn root_matches<'a>(pkgs: &'a [Pkg], text: &str) -> Vec<&'a Pkg> {
+    let by_id: Vec<&Pkg> = pkgs
+        .iter()
+        .filter(|p| p.spec().to_string() == text)
+        .collect();
+    if !by_id.is_empty() {
+        return by_id;
+    }
+    pkgs.iter().filter(|p| p.name() == text).collect()
+}
+
+/// The unique matching pkg's index (the manifest-stamp door), using the
+/// same two-step match as [`root_matches`].
+fn root_match_index(pkgs: &[Pkg], text: &str) -> Option<usize> {
+    let by_id = pkgs.iter().position(|p| p.spec().to_string() == text);
+    by_id.or_else(|| pkgs.iter().position(|p| p.name() == text))
 }
 
 /// One package — a FROZEN capsule record: private fields, GETTER
@@ -316,7 +351,7 @@ impl Pkg {
     /// The compose lane's entry — the standard builder door: the pkg's
     /// name and its root module's text.
     pub fn builder(name: &str, src: &str) -> PkgBuilder {
-        PkgBuilder::new(name, src)
+        PkgBuilder::new("Pkg::builder", name, src)
     }
 
     /// The walk-facing constructor — every loaded pkg (the mount
@@ -325,9 +360,14 @@ impl Pkg {
         Pkg { inner }
     }
 
-    /// the pkg's mount name
-    pub fn name(&self) -> &str {
+    /// the pkg's mount key
+    pub fn spec(&self) -> &Spec {
         &self.inner.spec
+    }
+
+    /// the pkg's bare name
+    pub fn name(&self) -> &str {
+        self.inner.spec.pkg()
     }
 
     /// the root module's source text (its declared `host fn` rows ride
@@ -345,43 +385,115 @@ impl Pkg {
     pub fn manifest(&self) -> &crate::bundle::Manifest {
         &self.inner.manifest
     }
+
+    /// Recompute the mount key after a structural manifest restamp —
+    /// the manifest is content and rides the fingerprint.
+    fn restamp(&mut self, m: crate::bundle::Manifest) {
+        let fp = hand_fp(&m, &self.inner.body, &self.inner.mods);
+        let name = self.inner.spec.pkg().to_string();
+        self.inner.spec = Spec::of(&name, fp).expect("a mounted package names a valid package");
+        self.inner.manifest = m;
+    }
+}
+
+/// A hand-built package's fingerprint: its rendered manifest plus its
+/// root body (`src/mod.rut`) and every child module (`src/<file>`).
+fn hand_fp(
+    manifest: &Manifest,
+    body: &str,
+    mods: &BTreeMap<String, rut_compiler::ModSource>,
+) -> u64 {
+    // The canonical riding set (amendment A1): a path descriptor's
+    // spelling is build metadata — the archive lane rewrites it to
+    // `deps/<identity>`, a source manifest spells `../x`. Normalize
+    // every path row to its (semantic) dep key so a RESTAMPED walked
+    // package (its archive manifest carries rewritten paths and
+    // `Pkg::with_manifest` re-hashes through here) fingerprints the
+    // same as its hand-built twin (source-tree paths) — both through
+    // `hand_fp`. An un-restamped archive-borne package hashes its raw
+    // bytes and is not equated by this; the dep key and every other
+    // descriptor still enter the hash.
+    let mut normalized = manifest.clone();
+    for table in [&mut normalized.deps, &mut normalized.dev_deps] {
+        for (key, desc) in table.iter_mut() {
+            if desc.contains_key("path") {
+                desc.insert("path".to_string(), key.clone());
+            }
+        }
+    }
+    let rendered = render_manifest(&normalized);
+    let mut rows: Vec<(String, Vec<u8>)> = Vec::new();
+    rows.push(("src/mod.rut".to_string(), body.as_bytes().to_vec()));
+    for (path, m) in mods {
+        // a directory-form child's display record may be the bare
+        // `mod.rut`; its file path in the package's `src/` tree is the
+        // mod path qualified — the same record the archive and
+        // directory lanes carry
+        let file = if m.file == "mod.rut" && !path.is_empty() {
+            format!("{path}/mod.rut")
+        } else {
+            m.file.clone()
+        };
+        rows.push((format!("src/{file}"), m.text.as_bytes().to_vec()));
+    }
+    pkg_fp(rendered.as_bytes(), &rows)
 }
 
 /// The pkg's compose lane — children, manifest, freeze. The state is
-/// the pkg under construction (the `Mounted` record inside until
-/// `.build()` freezes it — the staging vocabulary stays
-/// crate-internal).
+/// the pkg under construction; `.build()` computes its mount key from
+/// the riding bytes.
 pub struct PkgBuilder {
-    inner: Mounted,
+    name: Box<str>,
+    body: String,
+    mods: BTreeMap<String, rut_compiler::ModSource>,
+    manifest: Manifest,
 }
 
 impl PkgBuilder {
-    fn new(name: &str, src: &str) -> PkgBuilder {
+    fn new(door: &str, name: &str, src: &str) -> PkgBuilder {
+        if !valid_pkg_name(name) {
+            panic!("{door}(`{name}`): {}", BadSpec::name(name));
+        }
         PkgBuilder {
-            inner: Mounted {
-                spec: name.to_string(),
-                body: src.to_string(),
-                manifest: crate::bundle::Manifest::lib(name, &[]),
-                ..Default::default()
-            },
+            name: name.into(),
+            body: src.to_string(),
+            mods: BTreeMap::new(),
+            manifest: Manifest::lib(name, &[]),
         }
     }
 
     /// The `mod` children (the mounted tree).
     pub fn children(mut self, children: BTreeMap<String, rut_compiler::ModSource>) -> PkgBuilder {
-        self.inner.mods = children;
+        self.mods = children;
         self
     }
 
     /// The pkg's manifest (from `parse_manifest`).
     pub fn manifest(mut self, m: crate::bundle::Manifest) -> PkgBuilder {
-        self.inner.manifest = m;
+        self.manifest = m;
         self
     }
 
     /// Freeze — the fixed pkg, ready for [`BundleBuilder::pkg`].
     pub fn build(self) -> Pkg {
-        Pkg { inner: self.inner }
+        let PkgBuilder {
+            name,
+            body,
+            mods,
+            manifest,
+        } = self;
+        let fp = hand_fp(&manifest, &body, &mods);
+        let spec = Spec::of(&name, fp).expect("the builder door validated the package name");
+        Pkg {
+            inner: Mounted {
+                spec,
+                body,
+                mods,
+                manifest,
+                mounted_by: None,
+                engine_builtin: false,
+            },
+        }
     }
 }
 
@@ -390,19 +502,9 @@ impl Pkg {
     /// lanes that add a structural row to a loaded pkg's manifest (a
     /// hand-registered host surface's presence row: the declaration is
     /// structural data the grammar's text cannot carry). Consumes the
-    /// pkg; the restamped manifest replaces it.
-    pub fn with_manifest(self, m: crate::bundle::Manifest) -> Pkg {
-        let mut inner = self.inner;
-        inner.manifest = m;
-        Pkg { inner }
-    }
-    /// The same pkg under another name — the rename door for lanes
-    /// that mount content-keyed groups under the bare name-half (the
-    /// name the host-row scopes spell). The SOURCE rides untouched (a
-    /// rebuild would re-derive nothing — the text is the truth).
-    pub fn named(self, name: &str) -> Pkg {
-        let mut inner = self.inner;
-        inner.spec = name.to_string();
-        Pkg { inner }
+    /// pkg; the restamped manifest replaces it and re-derives the key.
+    pub fn with_manifest(mut self, m: crate::bundle::Manifest) -> Pkg {
+        self.restamp(m);
+        self
     }
 }

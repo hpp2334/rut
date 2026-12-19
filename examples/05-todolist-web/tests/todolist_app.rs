@@ -483,7 +483,8 @@ fn make_fixture() -> WebHost<FakeDom> {
         .iter()
         .cloned()
         .fold(
-            rut_driver::Bundle::builder().root(loaded.pkg_name()),
+            rut_driver::Bundle::builder()
+                .root(loaded.root_spec().expect("a parsed archive names its root")),
             |b, p| b.pkg(p),
         )
         .build();

@@ -275,8 +275,11 @@ to the offered lib names.
 
 A dep mounted from a source zip carries its **content identity** —
 `name@<16 hex>`, the first 16 hex chars of the sha256 over the group's
-own source set: the rewritten `rut.jsonc` and every `.rut` file under its
-`src/` shell (path-framed, path-sorted). Same source ⇒ same identity, and
+own source set: the rewritten `rut.jsonc` and every file under its
+`src/` shell (path-framed, path-sorted). Every mounted package carries
+the fingerprint of its files — its mount key (`rut_compiler::Spec`: the
+package's name and that fingerprint) — whichever mount lane it rode.
+Same source ⇒ same identity, and
 the same identity mounts once (exact dedup); two identities of one
 name mount side by side — two builds of `util` in one program without
 colliding. `@` sits outside the `[a-zA-Z0-9_]+` name alphabet, so an

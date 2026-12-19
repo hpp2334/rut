@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 
 use super::descriptor::{check_dep_key, parse_deps_descriptor, parse_dev_descriptor};
 use super::expect::{expect_field_string, expect_string};
-use super::{valid_registry_origin, valid_spec, valid_version, Manifest, ManifestError};
+use super::{valid_pkg_name, valid_registry_origin, valid_version, Manifest, ManifestError};
 
 // ---- the syntax boundary: serde_json's diagnostics become the
 // module's single-line `line N:` shape. serde_json's Display appends
@@ -82,7 +82,7 @@ pub(super) fn walk_top_lane(
     match key {
         "name" => {
             let name = expect_string(key, value)?;
-            if !valid_spec(&name) {
+            if !valid_pkg_name(&name) {
                 return Err(ManifestError::new(format!(
                     "name: '{name}' is not a bare package name — expected [a-zA-Z0-9_]+"
                 )));

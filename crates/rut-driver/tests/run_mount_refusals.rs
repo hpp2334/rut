@@ -1,10 +1,11 @@
-//! The run chain's mount refusals — the two loud refusals the run
-//! chain answers before any compile: a `use` head nothing offered
+//! The run chain's mount refusals — a `use` head nothing offered
 //! resolves (the closure check carries the resolver's NoModule text,
-//! pointing at the consumer manifest's `deps` table), and a mount
-//! whose spec is not a package name (the mount table's own law).
-//! Re-pinned from `src/session/mod.rs`'s `#[cfg(test)]` module
-//! (Phase 8): same scenarios through the run chain —
+//! pointing at the consumer manifest's `deps` table), and the two
+//! builder doors that refuse a malformed text loudly at the door (the
+//! compose lane's name door names `Pkg::builder`; the root door names
+//! `BundleBuilder::root` and accepts only a package name or a mount-key
+//! spelling). Re-pinned from `src/session/mod.rs`'s `#[cfg(test)]`
+//! module (Phase 8): same scenarios through the run chain —
 //! `programmatic_mount_sets_spec` died with it (internal plumbing;
 //! its observable — a mounted pkg answers to its spec, first offer
 //! wins — is pinned by `intent_api.rs` and the run-chain tests).
@@ -33,39 +34,22 @@ fn missing_module_names_the_manifest() {
 }
 
 #[test]
-fn malformed_specifier_refuses_the_mount() {
-    // a spec that is not a bare package name (`ink:host` — and the
-    // hyphenated shape) is the mount table's refusal, spelled at
-    // `.compile()` where the world closes
-    let bad_spec = |spec: &str| {
-        rut_driver::Session::builder()
-            .bundle(
-                rut_driver::Bundle::builder()
-                    .pkg(rut_driver::Pkg::builder(spec, "").build())
-                    .root(spec)
-                    .build(),
-            )
-            .build()
-            .compile()
-            .expect_err("a non-package-name spec refuses the mount")
-    };
-    let err = bad_spec("ink:host");
-    assert!(
-        err.msg.contains("`ink:host` is not a package name"),
-        "{}",
-        err.msg
-    );
-    assert!(
-        err.msg
-            .contains("expected `[a-zA-Z0-9_]+` or `name@<16 hex>`"),
-        "{}",
-        err.msg
-    );
-    // the hyphenated spelling refuses the same way
-    let err = bad_spec("just-a-name");
-    assert!(
-        err.msg.contains("`just-a-name` is not a package name"),
-        "{}",
-        err.msg
-    );
+#[should_panic(
+    expected = "Pkg::builder(`ink:host`): `ink:host` is not a package name — expected `[a-zA-Z0-9_]+`"
+)]
+fn pkg_builder_refuses_a_malformed_name() {
+    // a name that is not a bare package name refuses at the builder
+    // door, naming the door and the name law
+    let _ = rut_driver::Pkg::builder("ink:host", "");
+}
+
+#[test]
+#[should_panic(
+    expected = "BundleBuilder::root(`just-a-name`): `just-a-name` is neither a package name nor a mount key — expected `[a-zA-Z0-9_]+` or `name@<16 hex>`"
+)]
+fn bundle_builder_root_refuses_a_malformed_key() {
+    // the root door accepts a package name or a mount-key spelling and
+    // refuses anything else at the door, naming the door and both
+    // shapes
+    let _ = rut_driver::Bundle::builder().root("just-a-name");
 }

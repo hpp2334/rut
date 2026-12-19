@@ -145,7 +145,9 @@ fn main() {
         for p in loaded.pkgs() {
             program = program.pkg(p.clone());
         }
-        let program = program.root(loaded.pkg_name()).build();
+        let program = program
+            .root(loaded.root_spec().expect("a parsed archive names its root"))
+            .build();
         let compiled = rut_driver::Session::builder()
             .bundle(program)
             .build()

@@ -263,8 +263,8 @@ impl<'a> Ctx<'a> {
             let owner = self
                 .decl_owner
                 .get(&head_id)
-                .cloned()
-                .or_else(|| self.extern_origins.get(&head_id).cloned())
+                .or_else(|| self.extern_origins.get(&head_id))
+                .map(Spec::to_string)
                 .unwrap_or_else(|| "unknown".to_string());
             return format!(
                 "`{tname}` does not implement `{iname}` — its declaring package (`{owner}`) does not name `{iname}` on the type's head"
@@ -275,7 +275,7 @@ impl<'a> Ctx<'a> {
                 let owner = self
                     .decl_owner
                     .get(&dname)
-                    .cloned()
+                    .map(Spec::to_string)
                     .unwrap_or_else(|| "unknown".to_string());
                 return format!(
                     "`{tname}` does not implement `{iname}` — its declaring package (`{owner}`) does not name `{iname}` on the type's head"
@@ -288,7 +288,7 @@ impl<'a> Ctx<'a> {
             let owner = self
                 .extern_origins
                 .get(&head_id)
-                .cloned()
+                .map(Spec::to_string)
                 .unwrap_or_else(|| "unknown".to_string());
             return format!(
                 "`{tname}` does not implement `{iname}` — its declaring package (`{owner}`) does not name `{iname}` on the type's head"
@@ -532,7 +532,7 @@ impl<'a> Ctx<'a> {
 
     /// The carried type's HOME unit spec (the mirror ledger's owner
     /// anchor): recorded per carried row canonical key at the seed attach.
-    pub(crate) fn carried_home(&self, concrete: TypeId) -> Option<String> {
+    pub(crate) fn carried_home(&self, concrete: TypeId) -> Option<Spec> {
         self.carried_names
             .get(&canon(&self.types, concrete))
             .cloned()

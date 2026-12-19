@@ -1,6 +1,8 @@
 //! The seed types — the owner side of consumer instantiation
 //! requests, handed to the pre lane (`UnitCompiler`).
 
+use crate::identity::Spec;
+
 /// The owner side of consumer requests, seeded into a recompiled unit.
 /// One group per requester: the requester's reachable type descriptors
 /// (registered as a sparse block under the requester's scope — the
@@ -24,7 +26,7 @@ pub(crate) struct SeedGroup {
     pub(crate) rows: Vec<((rut_ir::ScopeId, u32), rut_ir::types::RutType)>,
     /// the requesting unit's spec — the carried rows' home (the
     /// carried-member law's mirror owner anchor)
-    pub(crate) requester: String,
+    pub(crate) requester: Spec,
     /// `(decl id, args in the registered blocks' id space, the method
     /// ids whose bodies this request needs — empty for a plain type
     /// instantiation)`

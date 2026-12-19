@@ -9,13 +9,16 @@
 use std::collections::BTreeMap;
 
 use crate::bundle::{
-    fp16_of_tree, identity, parse_manifest, rewrite_for_zip, write_srczip, Manifest, MANIFEST_NAME,
+    identity, is_identity, parse_manifest, pkg_fp, rewrite_for_zip, write_srczip, Manifest,
+    MANIFEST_NAME,
 };
 use crate::depot::Depot;
 use crate::fs::{join, normalize, Fs, FsError};
-use crate::pack::walk::{mount_key_for, read_lock, walk_dir, World, MANIFEST_RETIRED};
+use crate::pack::walk::{
+    collect_src_files, dir_spec, read_lock, walk_dir, World, MANIFEST_RETIRED,
+};
 use crate::pack::{rewrite_dev_deps_for_zip, PackError};
-use rut_compiler::Mounted;
+use rut_compiler::{Mounted, Spec};
 
 // ---------------------------------------------------------------------
 // the seam reads
@@ -75,11 +78,11 @@ fn root_manifest_of(fs: &dyn Fs, dir: &str) -> Result<(Manifest, String), PackEr
 }
 
 /// The walked root: the world (drained by the caller), the root's
-/// name, the pin map, the parsed manifest.
-type WalkedRoot<'a> = (World<'a>, String, crate::pack::walk::LockMap, Manifest);
+/// key, the pin map, the parsed manifest.
+type WalkedRoot<'a> = (World<'a>, Spec, crate::pack::walk::LockMap, Manifest);
 
 /// The pack lane's shared head: the manifest gates, then the closure
-/// walk over the depot — the root's name answers, name-checked.
+/// walk over the depot — the root's key answers, name-checked.
 fn walked_root<'a>(
     fs: &'a dyn Fs,
     depot: &'a dyn Depot,
@@ -91,9 +94,10 @@ fn walked_root<'a>(
     let root =
         walk_dir(&mut world, fs, dir, &lock).map_err(|e| PackError::law(format!("pack: {e}")))?;
     let manifest_key = join(dir, MANIFEST_NAME);
-    if root != manifest.name.as_deref().unwrap_or_default() {
+    if root.pkg() != manifest.name.as_deref().unwrap_or_default() {
         return Err(PackError::law(format!(
-            "pack: {manifest_key} names itself `{root}` — expected `{}`",
+            "pack: {manifest_key} names itself `{}` — expected `{}`",
+            root.pkg(),
             manifest.name.as_deref().unwrap_or_default(),
         )));
     }
@@ -119,9 +123,10 @@ pub(super) fn pack_source(
     let name = manifest.name.clone().unwrap_or_default();
     let (mut world, root, lock, _manifest) = walked_root(fs, depot, dir)?;
     let manifest_key = join(dir, MANIFEST_NAME);
-    if root != name {
+    if root.pkg() != name {
         return Err(PackError::law(format!(
-            "pack: {manifest_key} names itself `{root}` — expected `{name}`",
+            "pack: {manifest_key} names itself `{}` — expected `{name}`",
+            root.pkg(),
         )));
     }
     // the post-order collector — a node's fingerprint covers its
@@ -132,7 +137,7 @@ pub(super) fn pack_source(
         fs,
         dir,
         &manifest_text,
-        &name,
+        &root,
         &manifest,
         &world,
         &lock,
@@ -169,7 +174,8 @@ pub(super) fn pack_source(
             let dep_text = String::from_utf8(fs_read(fs, &dep_manifest_key)?)
                 .map_err(|_| PackError::law(format!("pack: {dep_manifest_key}: not UTF-8")))?;
             let dep_manifest = parse_manifest(&dep_text)?;
-            let dep_mount_key = mount_key_for(&dep_dir_key, spec);
+            let dep_mount_key = dir_spec(fs, &dep_dir_key, &dep_manifest)
+                .map_err(|e| PackError::law(format!("pack: {e}")))?;
             let staged = collect_tree(
                 fs,
                 &dep_dir_key,
@@ -245,7 +251,7 @@ fn collect_tree(
     fs: &dyn Fs,
     dir_key: &str,
     manifest_text: &str,
-    mount_key: &str,
+    mount_key: &Spec,
     manifest: &Manifest,
     world: &World<'_>,
     lock: &crate::pack::walk::LockMap,
@@ -307,7 +313,8 @@ fn collect_tree(
             let dep_text = String::from_utf8(fs_read(fs, &dep_manifest_key)?)
                 .map_err(|_| PackError::law(format!("pack: {dep_manifest_key}: not UTF-8")))?;
             let dep_manifest = parse_manifest(&dep_text)?;
-            let dep_mount_key = mount_key_for(&dep_dir_key, spec);
+            let dep_mount_key = dir_spec(fs, &dep_dir_key, &dep_manifest)
+                .map_err(|e| PackError::law(format!("pack: {e}")))?;
             collect_tree(
                 fs,
                 &dep_dir_key,
@@ -329,7 +336,8 @@ fn collect_tree(
         }
     }
     // the tree files: everything under `src/`, dot entries skipped
-    let src_files = collect_src_files(fs, dir_key)?;
+    let src_files =
+        collect_src_files(fs, dir_key).map_err(|e| PackError::law(format!("pack: {e}")))?;
     // the validation gates: no `.rut` outside `src/`; nothing under
     // `src/` the mount never reads
     let mounted = mounted_of(world, mount_key)?;
@@ -340,22 +348,18 @@ fn collect_tree(
     let missed: Vec<String> = world.missing.iter().map(|m| m.url().to_string()).collect();
     let rewritten = rewrite_for_zip(manifest_text, &rows, &missed)
         .map_err(|e| PackError::law(format!("pack: {e}")))?;
-    // the fingerprint: the rewritten manifest + the `src/` `.rut`
-    // sources — content-derived, context-free
-    let mut fp_files: Vec<(String, Vec<u8>)> =
-        vec![(MANIFEST_NAME.to_string(), rewritten.clone().into_bytes())];
-    for (rel, bytes) in &src_files {
-        if rel.ends_with(".rut") {
-            fp_files.push((rel.clone(), bytes.clone()));
-        }
-    }
+    // the publication identity: the rewritten manifest + every `src/`
+    // file — the one fingerprint definition (`pkg_fp`)
+    let fp = pkg_fp(rewritten.as_bytes(), &src_files);
     // the staged dir's spelling: the mount key, content-fingerprinted
     // — UNLESS the row already spells an identity (a committed tree's
     // rewritten rows): the identity IS the content-derived pointer, so
     // it rides as-is
-    let ident = match crate::bundle::identity::parse_identity(mount_key) {
-        Some(_) => mount_key.to_string(),
-        None => format!("{mount_key}@{}", fp16_of_tree(&fp_files)),
+    let base = dir_key.rsplit('/').next().unwrap_or_default();
+    let ident = if is_identity(base) {
+        base.to_string()
+    } else {
+        identity(mount_key.pkg(), &format!("{fp:016x}"))
     };
     let mut entries = vec![(MANIFEST_NAME.to_string(), rewritten.into_bytes())];
     entries.extend(src_files);
@@ -384,39 +388,30 @@ fn collect_url_node(
         ))
     })?;
     let entries = entry.tree();
-    let manifest_text = entries
+    let manifest_bytes = entries
         .iter()
         .find(|(n, _)| n == MANIFEST_NAME)
-        .map(|(_, b)| String::from_utf8_lossy(b).into_owned())
+        .map(|(_, b)| b.as_slice())
         .ok_or_else(|| {
             PackError::law(format!(
                 "pack: {url}: no `{MANIFEST_NAME}` at the source-zip root"
             ))
         })?;
+    let manifest_text = String::from_utf8_lossy(manifest_bytes);
     let dm = parse_manifest(&manifest_text)?;
     let pkg_name = dm
         .name
         .ok_or_else(|| PackError::law(format!("pack: {url}: rut.jsonc has no `name`")))?;
-    let own: Vec<(String, Vec<u8>)> = entries
+    let src_rows: Vec<(String, Vec<u8>)> = entries
         .iter()
-        .filter(|(n, _)| n == MANIFEST_NAME || (n.starts_with("src/") && n.ends_with(".rut")))
+        .filter(|(n, _)| n.starts_with("src/"))
         .cloned()
         .collect();
-    let fp = fp16_of_tree(&own);
+    let fp = pkg_fp(manifest_bytes, &src_rows);
     Ok(StagedNode {
         entries: entries.to_vec(),
-        ident: identity(&pkg_name, &fp),
+        ident: identity(&pkg_name, &format!("{fp:016x}")),
     })
-}
-
-/// Every file under `dir/src/`, relative to `dir`, dot entries
-/// skipped — the tree a source zip rides.
-fn collect_src_files(fs: &dyn Fs, dir: &str) -> Result<Vec<(String, Vec<u8>)>, PackError> {
-    let src = join(dir, "src");
-    let mut out = Vec::new();
-    collect_files_under(fs, &src, dir, &mut out)?;
-    out.sort_by(|a, b| a.0.cmp(&b.0));
-    Ok(out)
 }
 
 fn collect_files_under(
@@ -465,7 +460,7 @@ fn collect_files_under(
 /// The mount a walked pkg registered — the tree gates' ctx. A walk that
 /// answers a name without mounting it is the closure/world disagreement:
 /// loud, never a silent skip of a gate.
-fn mounted_of<'w>(world: &'w World, key: &str) -> Result<&'w Mounted, PackError> {
+fn mounted_of<'w>(world: &'w World, key: &Spec) -> Result<&'w Mounted, PackError> {
     world.pkgs.get(key).ok_or_else(|| {
         PackError::law(format!(
             "pack: `{key}` walked but never mounted — the closure and the world disagree"

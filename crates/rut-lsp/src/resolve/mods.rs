@@ -127,10 +127,10 @@ fn mod_edges(f: &File, path: &str) -> std::collections::BTreeMap<String, (String
 /// imply it — the file that speaks for the root fills it, and a
 /// childless root stays absent — so `is_flat` answers the compiler's
 /// question: a package with no `mod` child anywhere has NO tree, and
-/// `ModuleTree::head`'s own-spec arm refuses its own name (the
+/// `ModuleTree::head`'s own-name arm refuses its own name (the
 /// compiler's flat law).
 pub(crate) fn mod_tree(w: &World, pkg: Option<&str>, prefer: FileId) -> ModuleTree {
-    let mut tree = ModuleTreeBuilder::new();
+    let mut tree = ModuleTreeBuilder::new().own_name(pkg.unwrap_or(""));
     let mine = |f: &File| f.stamp.module.as_deref() == pkg;
     // the package root — the display carrier's base: every record is a
     // mounted file's origin minus this file's directory, and the root
@@ -214,7 +214,7 @@ pub(crate) fn position_head(w: &World, file: FileId, head: &str) -> Option<Strin
     let doc = w.file(file);
     let from = doc.stamp.mod_path.clone()?;
     let pkg = doc.stamp.module.as_deref();
-    mod_tree(w, pkg, file).head(pkg.unwrap_or(""), &from, head)
+    mod_tree(w, pkg, file).head(&from, head)
 }
 
 /// The own-package head resolution for a head held as the tree's id —

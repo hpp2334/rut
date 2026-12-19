@@ -30,6 +30,7 @@ use std::collections::BTreeMap;
 use rut_ast::{ModuleFileSrc, ModuleFiles, Vis};
 use rut_ir::Interner;
 
+use crate::identity::Spec;
 use crate::manifest::Manifest;
 use crate::mods::ModSource;
 use crate::module_tree::{ModuleTree, ModuleTreeBuilder};
@@ -118,10 +119,10 @@ impl HostRow {
 /// and `Compiler::mount` CONSUMES it: the texts move into the package's
 /// module-file map (the mounted-doc law — a file is parsed once, where
 /// it mounts; no lane joins, copies, or re-parses a file's text).
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Mounted {
-    /// the exact package name — bare `[a-zA-Z0-9_]+`
-    pub spec: String,
+    /// the mount key — the package's name and the fingerprint of its files
+    pub spec: Spec,
     /// the body: the root module's `.rut` source (`src/mod.rut`) —
     /// one shape for every package. A `host fn` row rides beside the
     /// ordinary source as an ordinary decl.
@@ -147,11 +148,11 @@ pub struct Mounted {
     /// self-build allowlist reads its own `dev-deps` back later.
     pub manifest: Manifest,
     /// The first-mount edge: WHO pulled this pkg into the world — the
-    /// parent spec whose dep row declared it (a dir walk), the source-zip
-    /// root whose group it rides, or `None` (a hand offer,
-    /// or the walk's own root). Pure diagnostic data: the uses
-    /// diagnostic's later "pulled by `a`" clause reads it.
-    pub mounted_by: Option<String>,
+    /// parent package's mount key whose dep row declared it (a dir
+    /// walk), the source-zip root whose group it rides, or `None` (a
+    /// hand offer, or the walk's own root). Pure diagnostic data: the
+    /// uses diagnostic's later "pulled by `a`" clause reads it.
+    pub mounted_by: Option<Spec>,
     /// This pkg IS the engine's `builtin` tree — set by the driver's
     /// embedded constructor and its mount-lane adoption (the
     /// byte-identity check lives beside the embedded tree in
@@ -160,16 +161,6 @@ pub struct Mounted {
     /// the claim, and the gates read the marker — never the
     /// user-controlled spec string.
     pub engine_builtin: bool,
-}
-
-impl Mounted {
-    /// The same pkg under another name — the mount lanes re-key their
-    /// yield to the name they mount it under (a walked pkg by its
-    /// spec, a root by the manifest's `name`).
-    pub fn named(mut self, spec: &str) -> Mounted {
-        self.spec = spec.to_string();
-        self
-    }
 }
 
 /// A package as the session's table holds it — PARSED ONCE, at mount.
@@ -181,11 +172,11 @@ impl Mounted {
 /// check, the walk, the replay, the decl rows, the host rows — READS
 /// this map; none parses or copies.
 pub(crate) struct Pkg {
-    pub(crate) spec: String,
+    pub(crate) spec: Spec,
     pub(crate) files: ModuleFiles,
     pub(crate) layout: ModuleTree,
     pub(crate) manifest: Manifest,
-    pub(crate) mounted_by: Option<String>,
+    pub(crate) mounted_by: Option<Spec>,
     pub(crate) engine_builtin: bool,
 }
 
@@ -246,7 +237,7 @@ impl Pkg {
             builder.set_mod_file(path, Some(file.clone()));
         }
         builder.ensure_mod_file("", Some("mod.rut".to_string()));
-        let layout = builder.build();
+        let layout = builder.own_name(spec.pkg()).build();
         Pkg {
             spec,
             files,

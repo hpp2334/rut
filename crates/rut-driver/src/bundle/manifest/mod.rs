@@ -80,6 +80,7 @@ mod expect;
 // crate-visible: the lock file parses through the same JSONC front
 // stage (strip) and keeps the same syntax-error shape (syntax_error)
 pub(crate) mod jsonc;
+mod render;
 pub(crate) mod walk;
 
 use serde_json::Value;
@@ -88,8 +89,9 @@ use walk::{syntax_error, underscore_refused, walk_top_lane};
 // the manifest DATA — one home in the pure compiler; the grammar's
 // siblings (walk, descriptor, expect) import these through `super::`,
 // and the crate's `bundle::…` spellings re-export through here
+pub use render::render_manifest;
 pub use rut_compiler::{
-    url_origin, valid_registry_origin, valid_spec, valid_version, valid_version_request,
+    url_origin, valid_pkg_name, valid_registry_origin, valid_version, valid_version_request,
     version_satisfies, Builtin, Manifest, ManifestError,
 };
 

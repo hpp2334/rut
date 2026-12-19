@@ -41,6 +41,10 @@ pub struct ModuleTree {
     /// `m/a/b.rut`, `imp/mod.rut`). `None`/absent = the lane kept no
     /// record, so [`ModuleTree::display`] answers the bare law.
     mod_files: BTreeMap<String, Option<String>>,
+    /// the package's BARE name — the spelling a `use` head can write,
+    /// laid once where the tree is built (the own-package arm of
+    /// [`ModuleTree::head`]).
+    own_name: Box<str>,
 }
 
 /// Why a cross-package walk refused an edge — the diagnostic's fork.
@@ -81,8 +85,16 @@ impl ModuleTreeBuilder {
             tree: ModuleTree {
                 scopes: BTreeMap::new(),
                 mod_files: BTreeMap::new(),
+                own_name: "".into(),
             },
         }
+    }
+
+    /// The package's BARE name — the spelling a `use` head can write.
+    /// Laid once, where the tree is built.
+    pub fn own_name(mut self, name: &str) -> ModuleTreeBuilder {
+        self.tree.own_name = name.into();
+        self
     }
 
     /// One scope row per mounted child path, each edge implied by its
@@ -212,9 +224,9 @@ impl ModuleTree {
 
     /// `head` must be a `mod` child of the module `from` or of one of its
     /// ancestors, nearest scope first; else the package's own name names
-    /// the root — never in a flat tree, never for an empty `own_pkg`.
+    /// the root — never in a flat tree, never for an empty own name.
     /// Answers the child's mod path.
-    pub fn head(&self, own_pkg: &str, from: &str, head: &str) -> Option<String> {
+    pub fn head(&self, from: &str, head: &str) -> Option<String> {
         let mut cur = from.to_string();
         while let Some(scope) = self.scopes.get(&cur) {
             if let Some((path, _vis)) = scope.children.get(head) {
@@ -229,7 +241,7 @@ impl ModuleTree {
         // children, so this only fires where it can mean something —
         // and never in a flat tree, where `pkg.name` was never a legal
         // spelling)
-        if !self.is_flat() && !own_pkg.is_empty() && head == own_pkg {
+        if !self.is_flat() && !self.own_name.is_empty() && head == &*self.own_name {
             return Some(String::new());
         }
         None
@@ -290,7 +302,6 @@ impl ModuleTree {
     /// path reads.
     pub fn reexport_edge(
         &self,
-        own_pkg: &str,
         row: impl Fn(&str, &str) -> Option<Vec<String>>,
         from: &str,
         name: &str,
@@ -311,7 +322,7 @@ impl ModuleTree {
             let Some((head, rest)) = path.split_first() else {
                 return ReexportEdge::Declaring(cur_mod);
             };
-            let Some(mut at) = self.head(own_pkg, &cur_mod, head) else {
+            let Some(mut at) = self.head(&cur_mod, head) else {
                 return ReexportEdge::Foreign(head.clone());
             };
             let Some((leaf, interior)) = rest.split_last() else {

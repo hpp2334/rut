@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use rut_ir::program::Program;
 
 use super::compiler::{GraphCompiler, Unit};
+use crate::identity::Spec;
 
 /// One seed group per requester: the descriptor closure of every
 /// request's arguments, sparse at the requester's locals — the attach
@@ -14,14 +15,14 @@ use super::compiler::{GraphCompiler, Unit};
 /// source-riding compiled owner alike).
 pub(super) fn build_seed_groups<'a>(
     programs: &'a [Program],
-    done: &HashMap<String, Unit>,
-    owner: &str,
-    seeds: &'a [(String, crate::check::InstRequest)],
+    done: &HashMap<Spec, Unit>,
+    owner: &Spec,
+    seeds: &'a [(Spec, crate::check::InstRequest)],
 ) -> Vec<crate::compile::SeedGroup> {
     // one seed group per requester: the descriptor closure of every
     // request's arguments, sparse at the requester's locals
     let mut per_requester: std::collections::BTreeMap<
-        String,
+        Spec,
         std::collections::BTreeMap<(rut_ir::ScopeId, u32), rut_ir::types::RutType>,
     > = std::collections::BTreeMap::new();
     for (requester, r) in seeds {

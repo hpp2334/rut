@@ -34,6 +34,7 @@ use rut_driver::Pkg;
 
 mod common;
 use common::{dep_dir, empty, pack_zip, pkg_named};
+use rut_driver::bundle::Spec;
 
 fn scratch(tag: &str) -> rut_testkit::Scratch {
     rut_testkit::Scratch::new(&format!("mods-{tag}"))
@@ -106,7 +107,7 @@ fn run_main(program: rut_driver::Bundle) -> i64 {
 fn mod_tree_mounts_two_levels_and_runs() {
     let root = world("two-levels", false);
     let loaded = load(&root.join("pkg"));
-    assert_eq!(loaded.pkg_name(), "pkg");
+    assert_eq!(loaded.root_spec().map(Spec::pkg), Some("pkg"));
     let pkg = loaded
         .pkgs()
         .iter()

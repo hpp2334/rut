@@ -21,6 +21,7 @@ const SIBS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/sibs");
 
 mod common;
 use common::{empty, pack_zip, pack_zip_primed};
+use rut_driver::bundle::Spec;
 
 fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compiler::GraphOutput {
     match c {
@@ -193,7 +194,8 @@ fn same_name_two_identities_one_program() {
     );
     let loaded = common::load(&app, &common::Table::from(map).depot()).expect("the diamond loads");
     // and the program runs over BOTH (v1 answers 7, v2 answers 9)
-    let mut program = rut_driver::Bundle::builder().root(loaded.pkg_name());
+    let mut program = rut_driver::Bundle::builder()
+        .root(loaded.root_spec().expect("a parsed archive names its root"));
     for p in loaded.pkgs().iter().cloned() {
         program = program.pkg(p);
     }
@@ -301,7 +303,8 @@ fn same_identity_via_two_routes_mounts_once() {
     );
     let loaded =
         common::load(&app, &common::Table::from(map).depot()).expect("the shared-dep world loads");
-    let mut program = rut_driver::Bundle::builder().root(loaded.pkg_name());
+    let mut program = rut_driver::Bundle::builder()
+        .root(loaded.root_spec().expect("a parsed archive names its root"));
     for p in loaded.pkgs().iter().cloned() {
         program = program.pkg(p);
     }
@@ -339,7 +342,8 @@ fn same_identity_via_two_routes_mounts_once() {
 
 /// Compile, flatten, verify, and run `main` — the i64 result.
 fn run_main(loaded: rut_driver::Bundle) -> i64 {
-    let mut program = rut_driver::Bundle::builder().root(loaded.pkg_name());
+    let mut program = rut_driver::Bundle::builder()
+        .root(loaded.root_spec().expect("a parsed archive names its root"));
     for p in loaded.pkgs().iter().cloned() {
         program = program.pkg(p);
     }
@@ -381,7 +385,7 @@ fn t10_sibling_imports_of_a_shared_inline_pkg_compile() {
     // `appkit` workaround retires as a NECESSITY (it stays legal; the
     // example is another lane's property and is not touched).
     let loaded = load("cons_sibs").expect("mount");
-    assert_eq!(loaded.pkg_name(), "cons_sibs");
+    assert_eq!(loaded.root_spec().map(Spec::pkg), Some("cons_sibs"));
     assert_eq!(
         run_main(loaded),
         16,
@@ -399,11 +403,7 @@ fn walked_pkgs_carry_their_manifest_and_first_mount_edge() {
     // `gen` mounts ONCE under sib_a's pull even though sib_b
     // declares it too.
     let loaded = load("cons_sibs").expect("mount");
-    let by_spec: BTreeMap<_, _> = loaded
-        .pkgs()
-        .iter()
-        .map(|p| (rut_driver::bundle::mount_name(p.name()), p))
-        .collect();
+    let by_spec: BTreeMap<_, _> = loaded.pkgs().iter().map(|p| (p.name(), p)).collect();
     let root = by_spec["cons_sibs"];
     assert_eq!(root.manifest().name.as_deref(), Some("cons_sibs"));
     assert!(
@@ -422,7 +422,7 @@ fn walked_pkgs_carry_their_manifest_and_first_mount_edge() {
         loaded
             .pkgs()
             .iter()
-            .map(|p| rut_driver::bundle::mount_name(p.name()))
+            .map(|p| p.name())
             .filter(|n| *n == "gen")
             .collect::<std::collections::BTreeSet<_>>()
             .len(),
@@ -513,8 +513,10 @@ offer fn main() -> i64 {
     // export alone no longer forces it (owner-anchored instantiation)
     // each hand pkg declares the head it names (the nameability law —
     // the declarations bound uses, never the reverse)
+    let cell = rut_driver::Pkg::builder("cell", cell_src).build();
+    let cell_spec = cell.spec().to_string();
     let program = rut_driver::Bundle::builder()
-        .pkg(rut_driver::Pkg::builder("cell", cell_src).build())
+        .pkg(cell)
         .pkg(
             rut_driver::Pkg::builder("wrap", wrap_src)
                 .manifest(rut_driver::Manifest::lib("wrap", &["cell"]))
@@ -547,7 +549,7 @@ offer fn main() -> i64 {
         // rows are the placeholder compilations (subst = `#<param>`
         // rows) the bundle link lane materializes from
         .filter(|r| r.fid < chain.template_first_fid)
-        .filter(|r| r.owner.as_ref() == "cell")
+        .filter(|r| r.owner.as_ref() == cell_spec)
         .map(|r| match &r.kind {
             rut_ir::program::InstFnKind::Method { data, name, .. } => {
                 format!("{}${}", data.text, name.text)
@@ -640,11 +642,13 @@ offer fn main() -> i64 {
     // `inline` marks the splice law's input explicitly now: the generic
     // export alone no longer forces it (owner-anchored instantiation)
     // each hand pkg declares the heads it names (the nameability law)
+    let cell = rut_driver::Pkg::builder("cell", cell_src).build();
+    let cell_spec = cell.spec().to_string();
     let g = graph_of(
         rut_driver::Session::builder()
             .bundle(
                 rut_driver::Bundle::builder()
-                    .pkg(rut_driver::Pkg::builder("cell", cell_src).build())
+                    .pkg(cell)
                     .pkg(
                         rut_driver::Pkg::builder("wrap", wrap_src)
                             .manifest(rut_driver::Manifest::lib("wrap", &["cell"]))
@@ -684,7 +688,7 @@ offer fn main() -> i64 {
     let insts: Vec<String> = flat
         .inst_fns
         .iter()
-        .filter(|r| r.owner.as_ref() == "cell")
+        .filter(|r| r.owner.as_ref() == cell_spec)
         .map(|r| match &r.kind {
             rut_ir::program::InstFnKind::Method { data, name, .. } => {
                 format!("{}${}", data.text, name.text)

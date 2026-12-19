@@ -60,16 +60,16 @@ mod manifest;
 pub use compile::CompileOutput;
 /// A linked module graph.
 pub use graph::GraphOutput;
-/// The identity string laws — the `name@fp16` shape, the mount key,
-/// and the `deps/` directory group name.
-pub use identity::{identity, is_identity, mount_name, parse_identity, valid_mount_key, DEPS_DIR};
+/// The identity string laws — the `name@fp16` shape, the typed mount
+/// key, and the `deps/` directory group name.
+pub use identity::{identity, is_identity, parse_identity, BadSpec, Spec, DEPS_DIR};
 /// The link pass's public face — [`Linker`] (merge module binaries
 /// into one program) and [`LinkError`].
 pub use link::{LinkError, Linker};
 /// The manifest data and its pure validators — the rows the driver's
 /// bundle grammar reads and builds on.
 pub use manifest::{
-    url_origin, valid_registry_origin, valid_spec, valid_version, valid_version_request,
+    url_origin, valid_pkg_name, valid_registry_origin, valid_version, valid_version_request,
     version_satisfies, Builtin, Manifest, ManifestError,
 };
 /// The mod-tree law's mounted child record (the driver, the lsp, and

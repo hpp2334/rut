@@ -81,7 +81,7 @@ pub(crate) struct ModuleSet {
 /// [`DeclKind::HostFn`], so a qualified use validates against the
 /// path-carrying tree. A file that did not parse contributes its own
 /// diags as problems and an empty unit — its rows would be a guess.
-pub(crate) fn collect_module_set(spec: &str, pkg: &Pkg) -> (ModuleSet, Vec<String>) {
+pub(crate) fn collect_module_set(label: &str, pkg: &Pkg) -> (ModuleSet, Vec<String>) {
     let files = &pkg.files;
     let layout = &pkg.layout;
     let broken: HashSet<&str> = files.broken_files().collect();
@@ -99,7 +99,7 @@ pub(crate) fn collect_module_set(spec: &str, pkg: &Pkg) -> (ModuleSet, Vec<Strin
                 .iter()
                 .filter(|d| d.file.as_deref() == Some(key))
             {
-                problems.push(format!("`{spec}` ({display}): {}", d.msg));
+                problems.push(format!("`{label}` ({display}): {}", d.msg));
             }
             set.units.push(ModuleUnit {
                 path: key.to_string(),
@@ -143,7 +143,7 @@ pub(crate) fn collect_module_set(spec: &str, pkg: &Pkg) -> (ModuleSet, Vec<Strin
             let child = crate::ModuleTree::child_path(parent, name);
             if !layout.has_scope(&child) {
                 problems.push(format!(
-                    "`mod {name};` in `{spec}`'s {} — no `{child}` module is mounted \
+                    "`mod {name};` in `{label}`'s {} — no `{child}` module is mounted \
                      (the loader mounts `{child}/{child_file}` beside it)",
                     layout.display(parent),
                 ));
@@ -163,7 +163,7 @@ pub(crate) fn collect_module_set(spec: &str, pkg: &Pkg) -> (ModuleSet, Vec<Strin
         };
         if !declared.contains_key(name) {
             problems.push(format!(
-                "`{spec}`'s `{}` is mounted but no `mod {name};` declares it — \
+                "`{label}`'s `{}` is mounted but no `mod {name};` declares it — \
                  declarations are the graph: spell `mod {name};` in {}",
                 layout.display(path),
                 layout.display(parent),

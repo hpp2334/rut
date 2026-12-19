@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 mod common;
 use common::{empty, load, pack_zip, pkg_named, write_lock};
+use rut_driver::bundle::Spec;
 
 use rut_ir::types::{TY_NIL, TY_OPAQUE, TY_STR};
 
@@ -86,7 +87,7 @@ fn host_row_pkg_packs_and_loads_back() {
 
     // load: the root's host rows derive from its own source
     let session = rut_driver::Bundle::parse(&bytes).expect("load");
-    assert_eq!(session.pkg_name(), "logger");
+    assert_eq!(session.root_spec().map(Spec::pkg), Some("logger"));
     let rows = host_ctx(pkg_named(&session, "logger"))
         .rows_of("logger")
         .expect("the root's rows derive")
@@ -123,7 +124,7 @@ fn consumer_compiles_against_a_host_row_source_zip_url_dep() {
     table.insert(url.to_string(), bytes.clone());
     write_lock(&app, &table);
     let session = load(&app, &common::Table::from(table).depot()).expect("url load");
-    assert_eq!(session.pkg_name(), "app");
+    assert_eq!(session.root_spec().map(Spec::pkg), Some("app"));
     assert!(
         host_ctx(pkg_named(&session, "logger")).is_mounted("logger"),
         "the dep's rows derive from its own source"
@@ -179,7 +180,7 @@ fn the_real_tree_pkgs_pack_and_load() {
         );
         let session =
             rut_driver::Bundle::parse(&bytes).unwrap_or_else(|e| panic!("load rut/{name}: {e}"));
-        assert_eq!(session.pkg_name(), name);
+        assert_eq!(session.root_spec().map(Spec::pkg), Some(name));
         // every real std pkg mounts its host rows under the bare-name
         // scope (the rows are its own)
         let mounted = host_ctx(pkg_named(&session, name)).is_mounted(name);
@@ -265,10 +266,7 @@ fn a_url_source_zip_is_a_leaf_no_fetch_walk() {
     // zero walking (the source-zip group lane mounts under the dep's
     // content identity; the bare name-half is what consumers bind)
     assert!(
-        session
-            .pkgs()
-            .iter()
-            .any(|p| rut_driver::bundle::identity::mount_name(p.name()) == "gen"),
+        session.pkgs().iter().any(|p| p.name() == "gen"),
         "the dir dep mounted beside the leaf"
     );
 }
@@ -298,7 +296,11 @@ fn std_then_a_host_row_source_zip_consumer_runs_the_pattern() {
     write_lock(&app, &table);
     let session = load(&app, &common::Table::from(table).depot()).expect("load");
     let mut program = session.pkgs().iter().cloned().fold(
-        rut_driver::Bundle::builder().root(session.pkg_name()),
+        rut_driver::Bundle::builder().root(
+            session
+                .root_spec()
+                .expect("a parsed archive names its root"),
+        ),
         |b, p| b.pkg(p),
     );
     program =

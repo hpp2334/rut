@@ -12,13 +12,15 @@ use rut_ir::program::{canon, AsyncKind, AsyncRow, Program};
 use rut_ir::types::{TyKind, TypeId, TY_F64, TY_I32, TY_NIL};
 use rut_ir::{sym, IdentId, Interner};
 
+use crate::identity::Spec;
+
 /// One use-binding's trait map: `(owning scope, its exports, member
 /// remap, dep spec, trait head)` — the cross-module trait plumbing.
 type TraitMapRow<'a> = (
     rut_ir::id::ScopeId,
     &'a rut_ir::program::ModuleExports,
     std::collections::HashMap<u32, u32>,
-    String,
+    Spec,
     String,
 );
 use crate::check::{Ctx, FnKey, Inst, AMBIENT_SITE};
@@ -136,12 +138,12 @@ pub(crate) struct ProgramOutput {
 pub(crate) struct UnitCompiler<'a> {
     parsed: &'a ModuleFiles,
     names: &'a mut Interner,
-    module_name: &'a str,
+    spec: &'a Spec,
     scope: rut_ir::ScopeId,
     uses: &'a [(
         rut_ir::ScopeId,
         rut_ir::program::ModuleExports,
-        String,
+        Spec,
         String,
     )],
     allow_uses: bool,
@@ -163,12 +165,12 @@ impl<'a> UnitCompiler<'a> {
     pub(crate) fn new(
         parsed: &'a ModuleFiles,
         names: &'a mut Interner,
-        module_name: &'a str,
+        spec: &'a Spec,
         scope: rut_ir::ScopeId,
         uses: &'a [(
             rut_ir::ScopeId,
             rut_ir::program::ModuleExports,
-            String,
+            Spec,
             String,
         )],
         allow_uses: bool,
@@ -187,7 +189,7 @@ impl<'a> UnitCompiler<'a> {
         UnitCompiler {
             parsed,
             names,
-            module_name,
+            spec,
             scope,
             uses,
             allow_uses,
@@ -207,7 +209,7 @@ impl<'a> UnitCompiler<'a> {
         let UnitCompiler {
             parsed,
             names,
-            module_name,
+            spec,
             scope,
             uses,
             allow_uses,
@@ -223,7 +225,7 @@ impl<'a> UnitCompiler<'a> {
         compile_program_inner(
             parsed,
             names,
-            module_name,
+            spec,
             scope,
             uses,
             allow_uses,
@@ -271,16 +273,26 @@ fn export_text(module: &str, leaf: &str) -> String {
     }
 }
 
+/// The declaring package of a carried export row: the row's own owner
+/// text (a re-export names the unit that compiled the template — a
+/// mount key this session's own lay spelled), else the exporter's.
+fn carried_owner(row: Option<&str>, origin: &Spec) -> Spec {
+    row.map_or_else(
+        || origin.clone(),
+        |text| Spec::parse(text).expect("a mount key the exporter's own lay spelled"),
+    )
+}
+
 #[allow(clippy::too_many_arguments)]
 fn compile_program_inner(
     pre: &ModuleFiles,
     names: &mut Interner,
-    module_name: &str,
+    spec: &Spec,
     scope: rut_ir::ScopeId,
     uses: &[(
         rut_ir::ScopeId,
         rut_ir::program::ModuleExports,
-        String,
+        Spec,
         String,
     )],
     allow_uses: bool,
@@ -315,7 +327,7 @@ fn compile_program_inner(
     // texts still feed `dep_export_leaf_texts`: the terminal-miss hint's
     // "a use statement could name it" table keys the LEAF spellings
     // (a mod-qualified row's leaf, not its composed id).
-    let mut ctx = Ctx::new_scoped(pre, names, scope);
+    let mut ctx = Ctx::new_scoped(pre, names, scope, spec.clone());
     let mut dep_export_leaf_ids: Vec<IdentId> = Vec::new();
     for (_, exports, ..) in uses {
         for f in &exports.funcs {
@@ -538,10 +550,6 @@ fn compile_program_inner(
     for &id in &dep_export_leaf_ids {
         ctx.dep_exports.insert(id);
     }
-    // the orphan rule's locality input: this unit's own
-    // pkg spec. Every decl's origin IS its module — no source crosses
-    // a boundary, the origin map is gone.
-    ctx.own_spec = module_name.to_string();
     // THE COMPILE LAW: the unit's own host rows collect here, from the
     // same AST the ordinary decls compile from (the one parse, one
     // grammar). Each row lays its bodyless thunk (the `HostThunk`
@@ -556,7 +564,7 @@ fn compile_program_inner(
         diags.extend(host_diags);
         return fail(diags);
     }
-    let host_scope = crate::identity::mount_name(module_name);
+    let host_scope = spec.pkg();
     let mut laid_host_rows: Vec<(crate::session::HostRow, rut_ir::IdentId, u32)> = Vec::new();
     for row in host_rows {
         let reg_name: Box<str> = row.full_name(host_scope).into();
@@ -843,11 +851,7 @@ fn compile_program_inner(
                 // the owner anchor: the DECLARING package (a re-export
                 // row's carried owner wins; an ordinary row is this
                 // mount key)
-                let owner = g
-                    .owner
-                    .as_deref()
-                    .map(str::to_string)
-                    .unwrap_or_else(|| origin.clone());
+                let owner = carried_owner(g.owner.as_deref(), origin);
                 ctx.add_extern_generic_fn(
                     &site,
                     g.name.clone(),
@@ -860,7 +864,7 @@ fn compile_program_inner(
                     // the owner anchor rides its id (a re-export row's
                     // carried owner wins; a bare row anchors at this
                     // unit's mount key — a synthesized name, interned)
-                    let owner = g.owner.clone().unwrap_or_else(|| origin.clone().into());
+                    let owner = g.owner.clone().unwrap_or_else(|| origin.to_string().into());
                     // the gated-origin row law (the fns lay's twin): the
                     // flag chains from the declaring row
                     let gated_origin = g.gated_origin;
@@ -919,11 +923,7 @@ fn compile_program_inner(
                     let base = t.name.id;
                     ctx.add_extern_impl_template(base, &t.params, &t.impls);
                     ctx.extern_generic_templates.insert(base, ty_id);
-                    let owner = t
-                        .owner
-                        .as_deref()
-                        .map(str::to_string)
-                        .unwrap_or_else(|| origin.clone());
+                    let owner = carried_owner(t.owner.as_deref(), origin);
                     ctx.decl_owner.entry(base).or_insert(owner);
                 } else {
                     ctx.add_extern_impls(ty_id, &t.impls);
@@ -941,11 +941,7 @@ fn compile_program_inner(
             // recorded whether or not this file spelled the name
             if *head == sym::ENGINE_PKG && id == sym::FUTURE && t.is_generic {
                 let params = t.params.clone();
-                let owner = t
-                    .owner
-                    .as_deref()
-                    .map(str::to_string)
-                    .unwrap_or_else(|| origin.clone());
+                let owner = carried_owner(t.owner.as_deref(), origin);
                 ctx.future_generic = Some(crate::check::ExternGeneric {
                     owner,
                     params,
@@ -963,11 +959,7 @@ fn compile_program_inner(
                 }
                 // the DECLARING package (a re-export row's owner anchor
                 // wins; an ordinary row is this exporter's)
-                let owner = t
-                    .owner
-                    .as_deref()
-                    .map(str::to_string)
-                    .unwrap_or_else(|| origin.clone());
+                let owner = carried_owner(t.owner.as_deref(), origin);
                 // a used enum: the member paths resolve through the
                 // registry; the descriptor row rode use_types above
                 if let TyKind::Enum { members } = ctx.types.kind(ty_id).clone() {
@@ -1014,7 +1006,9 @@ fn compile_program_inner(
                             // generic instantiation routes to, and the
                             // origin a carried field's visibility hint
                             // names (a chain's carried owner wins)
-                            owner: Some(t.owner.clone().unwrap_or_else(|| origin.clone().into())),
+                            owner: Some(
+                                t.owner.clone().unwrap_or_else(|| origin.to_string().into()),
+                            ),
                             impls: t.impls.clone(),
                             gated_origin,
                             linkage: t.linkage,
@@ -1106,12 +1100,14 @@ fn compile_program_inner(
                 // names its owner through this row; `owner_of_data`
                 // reads it). A re-export row carries the declaring
                 // package; an ordinary row is this exporter's.
-                let owner = exports
-                    .type_exports
-                    .iter()
-                    .find(|t| TypeId::pack(t.scope.unwrap_or(dep_scope), t.local) == target2)
-                    .and_then(|t| t.owner.as_deref().map(str::to_string))
-                    .unwrap_or_else(|| origin.clone());
+                let owner = carried_owner(
+                    exports
+                        .type_exports
+                        .iter()
+                        .find(|t| TypeId::pack(t.scope.unwrap_or(dep_scope), t.local) == target2)
+                        .and_then(|t| t.owner.as_deref()),
+                    origin,
+                );
                 ctx.decl_owner
                     .insert(ctx.types.type_at(target2).name.id, owner);
             }
@@ -1567,7 +1563,7 @@ fn compile_program_inner(
             .lookup_name(&row.name)
             .unwrap_or_else(|| ctx.intern(&row.name));
         let leaf_name = ctx.any_label(leaf_id);
-        let reg_name = row.full_name(crate::identity::mount_name(module_name));
+        let reg_name = row.full_name(spec.pkg());
         let gated_origin = ctx.gated_origin(&row.path);
         exports.funcs.push(rut_ir::program::ExportedFn {
             name: leaf_name,
@@ -2959,7 +2955,7 @@ fn compile_program_inner(
     // `ctx.types` moves into the program below
     let (async_rows, frame_yield_slots) = drain_async_rows(&ctx);
     let program = Program {
-        name: module_name.to_string(),
+        name: spec.to_string(),
         scope,
         exports,
         types: ctx.types,

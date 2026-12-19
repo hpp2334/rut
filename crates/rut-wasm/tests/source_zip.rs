@@ -8,6 +8,8 @@
 
 use std::rc::Rc;
 
+use rut_compiler::Spec;
+
 /// A tiny linkable world (root + one dep), packed as a source zip.
 fn pack_world() -> Vec<u8> {
     let base = rut_testkit::Scratch::new("wasm-source-zip");
@@ -47,7 +49,7 @@ fn source_zip_mounts_from_bytes_and_runs() {
     // the mount: bytes in, no fs — the source tree stages once, the
     // program's reads answer what mounted
     let bundle = rut_driver::Bundle::parse(&bytes).expect("load");
-    assert_eq!(bundle.pkg_name(), "app");
+    assert_eq!(bundle.root_spec().map(Spec::pkg), Some("app"));
     // the root and its dep mounted as SOURCE bodies — the packed source
     // is the body. The embedded group mounts under its ROW KEY (the
     // declaring manifest's `deps` spelling), so the lookup goes by name
@@ -67,7 +69,8 @@ fn source_zip_mounts_from_bytes_and_runs() {
         .expect("the lib group mounted");
     assert!(lib.src().contains("fn four"), "source bodies, not binaries");
     // the ordinary pipeline takes over: compose the program and compile
-    let mut program = rut_driver::Bundle::builder().root(bundle.pkg_name());
+    let mut program = rut_driver::Bundle::builder()
+        .root(bundle.root_spec().expect("a parsed archive names its root"));
     for p in bundle.pkgs() {
         program = program.pkg(p.clone());
     }

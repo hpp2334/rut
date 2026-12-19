@@ -104,7 +104,8 @@ fn load_compile_run(
     write_lock(&app, &table);
     let loaded = load(&app, &Table::from(table).depot()).map_err(|e| e.to_string())?;
     let mut program = loaded.pkgs().iter().cloned().fold(
-        rut_driver::Bundle::builder().root(loaded.pkg_name()),
+        rut_driver::Bundle::builder()
+            .root(loaded.root_spec().expect("a parsed archive names its root")),
         |b, p| b.pkg(p),
     );
     program =
@@ -327,7 +328,11 @@ fn a_concrete_struct_lib_serves_from_the_source_zip() {
     // the builder's host rows demand bodies — the embedder half
     // (the core prelude auto-rides)
     let mut world = session.pkgs().iter().cloned().fold(
-        rut_driver::Bundle::builder().root(session.pkg_name()),
+        rut_driver::Bundle::builder().root(
+            session
+                .root_spec()
+                .expect("a parsed archive names its root"),
+        ),
         |b, p| b.pkg(p),
     );
     world = world.pkg(rut_native::tree_pkg("strbuild").expect("the toolchain tree's rut/strbuild"));

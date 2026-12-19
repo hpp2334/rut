@@ -8,7 +8,10 @@ use std::path::PathBuf;
 
 use rut_ast::Vis;
 
-use rut_driver::bundle::write_srczip;
+use rut_driver::bundle::{write_srczip, Spec};
+
+mod common;
+use common::{dep_dir, empty, pack_zip};
 
 fn entries_of(list: &[(&str, &str)]) -> Vec<(String, Vec<u8>)> {
     list.iter()
@@ -30,7 +33,7 @@ fn source_zip_mounts_the_real_std_json() {
         .bytes()
         .to_vec();
     let program = rut_driver::Bundle::parse(&bytes).expect("the real zip mounts");
-    assert_eq!(program.pkg_name(), "json");
+    assert_eq!(program.root_spec().map(Spec::pkg), Some("json"));
     let mut specs: Vec<&str> = program.pkgs().iter().map(|p| p.name()).collect();
     specs.sort_unstable();
     assert_eq!(
@@ -151,6 +154,89 @@ fn source_zip_refuses_a_rutbundle_entry() {
     assert!(
         err.to_string().contains("not a source-zip payload"),
         "the `.rutbundle` entry refusal: {err}"
+    );
+}
+
+/// A packed directory with one dep (and a file the packer's gates
+/// allow under the dep's `src/`).
+fn packed_with_dep(tag: &str, dep_extra: Option<(&str, &str)>) -> Vec<u8> {
+    let root = rut_testkit::Scratch::new(tag);
+    let dep = root.join("util");
+    std::fs::create_dir_all(dep.join("src")).unwrap();
+    std::fs::write(dep.join("rut.jsonc"), r#"{"name": "util"}"#).unwrap();
+    std::fs::write(
+        dep.join("src/mod.rut"),
+        "pub fn answer() -> i64 { return 42; }\n",
+    )
+    .unwrap();
+    if let Some((rel, text)) = dep_extra {
+        let p = dep.join(rel);
+        if let Some(parent) = p.parent() {
+            std::fs::create_dir_all(parent).unwrap();
+        }
+        std::fs::write(p, text).unwrap();
+    }
+    let app = root.join("app");
+    std::fs::create_dir_all(app.join("src")).unwrap();
+    std::fs::write(
+        app.join("rut.jsonc"),
+        r#"{"name": "app", "deps": {"util": {"path": "../util"}}}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        app.join("src/mod.rut"),
+        "use util::{answer};\noffer fn go() -> i64 { return answer(); }\n",
+    )
+    .unwrap();
+    pack_zip(&app, &empty()).expect("pack")
+}
+
+#[test]
+fn a_groups_key_is_its_directory_spelling() {
+    // a parsed archive carries each group under the spec its directory
+    // `deps/<name>@<fp16>/` spells
+    let bytes = packed_with_dep("srczip-group-key", None);
+    let names: Vec<String> = rut_driver::bundle::read_srczip(&bytes)
+        .expect("read the zip")
+        .into_iter()
+        .map(|(n, _)| n)
+        .collect();
+    let dir = dep_dir(&names, "util");
+    let ident = dir.rsplit('/').next().expect("a deps/ group segment");
+    let program = rut_driver::Bundle::parse(&bytes).expect("parse");
+    let dep = program
+        .pkgs()
+        .iter()
+        .find(|p| p.name() == "util")
+        .expect("the dep group mounts");
+    assert_eq!(dep.spec().to_string(), ident);
+}
+
+#[test]
+fn an_inert_file_under_src_loads_back() {
+    // an inert file under the dep's `src/` rides the archive and the
+    // fingerprint — the packer and the archive verifier hash ONE riding
+    // set, so the group loads back
+    let bytes = packed_with_dep("srczip-inert", Some(("src/notes.txt", "plain notes\n")));
+    let names: Vec<String> = rut_driver::bundle::read_srczip(&bytes)
+        .expect("read the zip")
+        .into_iter()
+        .map(|(n, _)| n)
+        .collect();
+    let dir = dep_dir(&names, "util");
+    assert!(
+        names.contains(&format!("{dir}/src/notes.txt")),
+        "the inert file rides the archive: {names:?}"
+    );
+    let program = rut_driver::Bundle::parse(&bytes).expect("the group loads back");
+    let dep = program
+        .pkgs()
+        .iter()
+        .find(|p| p.name() == "util")
+        .expect("the dep group mounts");
+    assert_eq!(
+        dep.spec().to_string(),
+        dir.rsplit('/').next().expect("a deps/ group segment")
     );
 }
 

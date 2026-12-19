@@ -9,12 +9,12 @@ use serde_json::Value;
 
 use super::expect::expect_field_string;
 use super::walk::expect_object;
-use super::{valid_spec, ManifestError};
+use super::{valid_pkg_name, ManifestError};
 
 /// A dep-table key is a bare package name — the same charset law as the
 /// manifest `name`.
 pub(super) fn check_dep_key(table: &str, key: &str) -> Result<(), ManifestError> {
-    if !valid_spec(key) {
+    if !valid_pkg_name(key) {
         return Err(ManifestError::new(format!(
             "{table}: '{key}' is not a bare package name — expected [a-zA-Z0-9_]+"
         )));

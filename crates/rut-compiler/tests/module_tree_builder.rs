@@ -20,10 +20,7 @@ fn from_children_implies_parent_rows_and_build_answers_walks() {
         tree.mounted().collect::<Vec<_>>(),
         ["layout", "layout/grid"]
     );
-    assert_eq!(
-        tree.head("gadgets", "layout", "grid"),
-        Some("layout/grid".to_string())
-    );
+    assert_eq!(tree.head("layout", "grid"), Some("layout/grid".to_string()));
     assert_eq!(
         tree.walk("", &["layout", "grid"]),
         Ok("layout/grid".to_string())
@@ -60,6 +57,22 @@ fn ensure_keeps_first_row_and_set_overwrites() {
     assert_eq!(overwritten.walk("", &["m", "b"]), Ok("m/b".to_string()));
 
     let flat = ModuleTreeBuilder::new().build();
-    assert_eq!(flat.head("pkg", "", "pkg"), None);
+    assert_eq!(flat.head("", "pkg"), None);
     assert!(flat.walk("", &["a"]).is_err());
+}
+
+/// The own-package name is laid through the builder door and answers
+/// the root module — only for a non-flat tree with a name.
+#[test]
+fn own_name_door_answers_the_root_module() {
+    let tree = ModuleTreeBuilder::from_children([("layout", Vis::Pub)].into_iter())
+        .own_name("gadgets")
+        .build();
+    assert_eq!(tree.head("layout", "gadgets"), Some(String::new()));
+
+    let unnamed = ModuleTreeBuilder::from_children([("layout", Vis::Pub)].into_iter()).build();
+    assert_eq!(unnamed.head("layout", "gadgets"), None);
+
+    let flat_named = ModuleTreeBuilder::new().own_name("pkg").build();
+    assert_eq!(flat_named.head("", "pkg"), None);
 }

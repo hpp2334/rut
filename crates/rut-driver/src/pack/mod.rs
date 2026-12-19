@@ -19,7 +19,7 @@
 //!
 //! Groups stage at `deps/<name>@<fp16>/` — the package's CONTENT
 //! IDENTITY, fingerprinted over its own staged source set (the rewritten
-//! manifest plus every `src/**/*.rut`, sorted). Same source ⇒ same
+//! manifest plus every file under `src/`, sorted). Same source ⇒ same
 //! identity: a repack of the same group
 //! lands at the same dirname, and two identities of one name coexist
 //! side by side.

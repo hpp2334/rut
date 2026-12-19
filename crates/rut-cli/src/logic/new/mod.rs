@@ -123,8 +123,8 @@ pub fn execute(req: &Request<'_>) -> Result<Report, NewError> {
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default();
     // the manifest law: [a-zA-Z0-9_]+, non-empty — the same charset as
-    // dep keys (`rut_driver::bundle::valid_spec`). Refuse, never sanitize.
-    if !rut_driver::bundle::valid_spec(&name) {
+    // dep keys (`rut_driver::bundle::valid_pkg_name`). Refuse, never sanitize.
+    if !rut_driver::bundle::valid_pkg_name(&name) {
         return Err(NewError::BadName { name });
     }
     // refuse to clobber: a dir that already carries any file of the

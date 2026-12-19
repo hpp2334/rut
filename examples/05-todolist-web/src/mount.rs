@@ -274,23 +274,22 @@ pub fn walk_dir(dir: &std::path::Path) -> Result<rut_driver::Bundle, String> {
         .pack(&key)
         .map_err(|e| e.to_string())?;
     let walked = rut_driver::Bundle::parse(packed.bytes()).map_err(|e| e.to_string())?;
-    let mut program = rut_driver::Bundle::builder().root(walked.pkg_name());
+    let mut program = rut_driver::Bundle::builder().root(
+        walked
+            .root_spec()
+            .expect("a parsed archive names its root")
+            .pkg(),
+    );
     for p in walked.pkgs() {
         // the structural `web` row stamps onto the consumers that name
-        // it — their rut.jsonc cannot carry the pathless descriptor
-        // (the walked key fingerprints the dep's content; the bare
-        // name-half is the consumer row the table spells). The walk's
-        // dep keys ride CONTENT IDENTITIES (`ui@fp16` — the archive
-        // group lane's law); the mirror spells BARE names, and the two
-        // lanes must compile one program — so every pkg renames to its
-        // bare name-half (the rename door keeps the body: one package
-        // kind, one shape)
-        let bare = rut_driver::bundle::identity::mount_name(p.name()).to_string();
-        let stamped = WEB_CONSUMERS.contains(&bare.as_str());
+        // it — their rut.jsonc cannot carry the pathless descriptor.
+        // Names are already names on both lanes (the mirror spells bare
+        // names beside the walked packages)
+        let stamped = WEB_CONSUMERS.contains(&p.name());
         let manifest = stamped.then(|| declare_web(p.manifest().clone()));
         let p = match manifest {
-            Some(m) => p.clone().named(&bare).with_manifest(m),
-            None => p.clone().named(&bare),
+            Some(m) => p.clone().with_manifest(m),
+            None => p.clone(),
         };
         program = program.pkg(p);
     }
@@ -337,8 +336,8 @@ pub fn offer(
 /// The walked program's pkgs, cloned into a fresh compose lane.
 fn clone_pkgs(program: &rut_driver::Bundle) -> rut_driver::Bundle {
     let mut out = rut_driver::Bundle::builder();
-    if !program.pkg_name().is_empty() {
-        out = out.root(program.pkg_name());
+    if let Some(root) = program.root_spec() {
+        out = out.root(root);
     }
     for p in program.pkgs() {
         out = out.pkg(p.clone());

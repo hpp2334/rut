@@ -101,7 +101,8 @@ fn compile_root(dir: &Path, src: &str) -> Result<rut_compiler::GraphOutput, Stri
         .iter()
         .cloned()
         .fold(
-            rut_driver::Bundle::builder().root(loaded.pkg_name()),
+            rut_driver::Bundle::builder()
+                .root(loaded.root_spec().expect("a parsed archive names its root")),
             |b, p| b.pkg(p),
         )
         .build();
@@ -309,7 +310,8 @@ fn bundle_group_names_its_declared_in_archive_dep() {
         .iter()
         .cloned()
         .fold(
-            rut_driver::Bundle::builder().root(loaded.pkg_name()),
+            rut_driver::Bundle::builder()
+                .root(loaded.root_spec().expect("a parsed archive names its root")),
             |b, p| b.pkg(p),
         )
         .build();
@@ -345,7 +347,7 @@ fn bundle_group_with_the_row_stripped_is_d5() {
         .pkgs()
         .iter()
         .map(|p| {
-            if rut_driver::bundle::mount_name(p.name()) == "g" {
+            if p.name() == "g" {
                 let mut m = p.manifest().clone();
                 m.deps.remove("u");
                 p.clone().with_manifest(m)
@@ -357,7 +359,8 @@ fn bundle_group_with_the_row_stripped_is_d5() {
     let program = pkgs
         .into_iter()
         .fold(
-            rut_driver::Bundle::builder().root(loaded.pkg_name()),
+            rut_driver::Bundle::builder()
+                .root(loaded.root_spec().expect("a parsed archive names its root")),
             |b, p| b.pkg(p),
         )
         .build();

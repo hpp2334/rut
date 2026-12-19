@@ -8,7 +8,7 @@
 
 use std::path::{Path, PathBuf};
 
-use rut_driver::bundle::entry_key;
+use rut_driver::bundle::{entry_key, Spec};
 use rut_native::default_out_path;
 
 mod common;
@@ -51,7 +51,8 @@ fn make_dir(base: &Path) -> PathBuf {
 }
 
 fn linked_program(loaded: &rut_driver::Bundle) -> rut_ir::program::Program {
-    let mut program = rut_driver::Bundle::builder().root(loaded.pkg_name());
+    let mut program = rut_driver::Bundle::builder()
+        .root(loaded.root_spec().expect("a parsed archive names its root"));
     for p in loaded.pkgs().iter().cloned() {
         program = program.pkg(p);
     }
@@ -335,7 +336,7 @@ fn packs_the_dep_graph_and_loads_it_by_name() {
     let zip = base.join("main.zip");
     std::fs::write(&zip, &bytes).unwrap();
     let session = load_path(&zip, &empty()).unwrap();
-    assert_eq!(session.pkg_name(), "main");
+    assert_eq!(session.root_spec().map(Spec::pkg), Some("main"));
     assert_eq!(
         pkg_named(&session, "main").src(),
         "use m::{ four };\noffer fn main() -> i32 { return four(); }\n",
@@ -406,8 +407,8 @@ fn the_directory_manifest_speaks_jsonc() {
     )
     .unwrap();
     let loaded = load_path(&dir, &empty()).unwrap();
-    let root = loaded.pkg_name();
-    assert_eq!(root, "mod");
+    let root = loaded.root_spec();
+    assert_eq!(root.map(Spec::pkg), Some("mod"));
 }
 
 #[test]
@@ -470,7 +471,8 @@ fn a_packed_re_export_loads_when_the_re_exporter_owns_no_fn() {
         Err(e) => panic!("LOAD REFUSED: {e}"),
     };
     // the program runs on the loaded bundle: `main` answers f's 7
-    let mut program = rut_driver::Bundle::builder().root(loaded.pkg_name());
+    let mut program = rut_driver::Bundle::builder()
+        .root(loaded.root_spec().expect("a parsed archive names its root"));
     for p in loaded.pkgs().iter().cloned() {
         program = program.pkg(p);
     }

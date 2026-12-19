@@ -26,6 +26,7 @@ use rut_ast::lexer::span::Span;
 use rut_ast::{ItemRef, ModuleFiles, Vis};
 
 use crate::compile::Seeds;
+use crate::identity::Spec;
 use crate::session::{Compiler, Pkg};
 
 /// A resolved module: the claim ticket into the walk's tables — the
@@ -49,38 +50,38 @@ pub(super) struct GraphCompiler<'a> {
     pub(super) names: Interner,
     /// post-order: dependencies precede their users
     pub(super) programs: Vec<Program>,
-    pub(super) done: HashMap<String, Unit>,
-    pub(super) visiting: HashSet<String>,
+    pub(super) done: HashMap<Spec, Unit>,
+    pub(super) visiting: HashSet<Spec>,
     pub(super) diags: Vec<Diag>,
     /// linked SOURCE units' exact compile inputs — the recompile a
     /// request-heavy owner gets replays them verbatim, seeds aside
-    pub(super) unit_src: HashMap<String, UnitSrc>,
+    pub(super) unit_src: HashMap<Spec, UnitSrc>,
     /// instantiation requests routed to declaring packages, with the
     /// requesting unit's spec (its program holds the argument rows the
     /// seed blocks copy)
-    pub(super) requests: Vec<(String, crate::check::InstRequest)>,
+    pub(super) requests: Vec<(Spec, crate::check::InstRequest)>,
     /// accumulated seeds per owner across resolution rounds (a second
     /// recompile must keep the first round's seeds)
-    pub(super) seed_pool: HashMap<String, Vec<(String, crate::check::InstRequest)>>,
+    pub(super) seed_pool: HashMap<Spec, Vec<(Spec, crate::check::InstRequest)>>,
     /// request keys already routed to a seed pool: a re-seeded owner's
     /// own mirrors re-emit the same rows every recompile, and feeding
     /// them back would loop the resolution forever
     pub(super) seeded_keys: HashSet<rut_ir::program::InstKey>,
     /// owners that received at least one NEW seed this round — the only
     /// units a resolution round re-resolves
-    pub(super) fresh_owners: HashSet<String>,
+    pub(super) fresh_owners: HashSet<Spec>,
     /// deps' per-module decl rows (phase 3): the use validation's
     /// table, parsed once per spec and shared across consumers
     pub(super) dep_decls:
-        HashMap<String, std::collections::BTreeMap<String, Vec<crate::mods::DeclRow>>>,
+        HashMap<Spec, std::collections::BTreeMap<String, Vec<crate::mods::DeclRow>>>,
     /// the same collection's LOUD half (mount/coherence problems), per
     /// spec — rides the dep-rows cache so `ensure_source` and the use
     /// validation share ONE parse of the pkg
-    pub(super) dep_problems: HashMap<String, Vec<String>>,
-    /// The program root's spec — the dev arm's key: only the ROOT may
+    pub(super) dep_problems: HashMap<Spec, Vec<String>>,
+    /// The program root's mount key — the dev arm's key: only the ROOT may
     /// `use` its `dev-deps` heads (D5's allowlist reads it). From
-    /// `Compiler::compile`/`compile_units`' `root_spec`.
-    pub(super) root: String,
+    /// `Compiler::compile`/`compile_units`' `root`.
+    pub(super) root: Spec,
 }
 
 /// A linked source unit's compile inputs that the MOUNT cannot answer,
@@ -97,7 +98,7 @@ pub(super) struct UnitSrc {
     pub(super) bound: Vec<(
         rut_ir::ScopeId,
         rut_ir::program::ModuleExports,
-        String,
+        Spec,
         String,
     )>,
     /// the own-package use bindings the unit validated with — the
@@ -125,7 +126,7 @@ impl<'a> GraphCompiler<'a> {
     /// registration name): a bare use head bridging to an
     /// identity-keyed group and a ledger row spelling that identity
     /// converge on one unit, never two compilations of one pkg.
-    pub(super) fn ensure(&mut self, spec: &str) -> Option<Unit> {
+    pub(super) fn ensure(&mut self, spec: &Spec) -> Option<Unit> {
         let session = self.session;
         let module = match session.resolve(spec) {
             Ok(m) => m,
@@ -135,37 +136,42 @@ impl<'a> GraphCompiler<'a> {
             }
         };
         let spec = module.spec.clone();
+        let label = session.label(&spec).into_owned();
         if let Some(u) = self.done.get(&spec) {
             return Some(u.clone());
         }
         if !self.visiting.insert(spec.clone()) {
             self.diags.push(Diag::new(
                 Span::new(0, 0),
-                format!("cyclic use: `{spec}` is already being compiled"),
+                format!("cyclic use: `{label}` is already being compiled"),
             ));
             return None;
         }
         // ONE body shape, ONE compile path: every package's body is its
         // root module's source (`src/mod.rut`), host rows included —
         // the rows ride the unit's own compile (the compile law).
-        let scope = self.alloc_scope(&spec)?;
+        let scope = self.alloc_scope(&label)?;
         self.ensure_source(&spec, module, scope)
     }
 
     /// The declaration-gated ensure — the use law at the graph (D5's
-    /// compile-side half). Consumer `spec` may ensure and bind only
+    /// compile-side half). Consumer `consumer` may ensure and bind only
     /// the heads its manifest declares (`deps` plus the
     /// program root's `dev-deps`; `builtin` rides unconditionally): a
     /// mounted-but-undeclared head is D5, diagnosed in place, the unit
     /// fails; an unmounted one is `ensure`'s own resolve error
     /// (NoModule — the same resolver text either way, so the miss
     /// diagnoses exactly once).
-    fn ensure_use(&mut self, spec: &str, dep: &str) -> Option<Unit> {
-        if let Err(e) = self.session.resolve_use(spec, dep, &self.root) {
-            self.diags.push(Diag::new(Span::new(0, 0), e.to_string()));
-            return None;
-        }
-        self.ensure(dep)
+    fn ensure_use(&mut self, consumer: &Spec, head: &str) -> Option<Unit> {
+        let session = self.session;
+        let spec = match session.resolve_use(consumer, head, &self.root) {
+            Ok(pkg) => pkg.spec.clone(),
+            Err(e) => {
+                self.diags.push(Diag::new(Span::new(0, 0), e.to_string()));
+                return None;
+            }
+        };
+        self.ensure(&spec)
     }
 
     /// Allocate the next module scope — the sentinel-scope guard (the
@@ -173,12 +179,12 @@ impl<'a> GraphCompiler<'a> {
     /// (`HOST_BOX_TID`'s unreachable home), never mounted, so the
     /// allocator refuses there. A graph that deep is a diagnostic, not
     /// a silent collision with the sentinel.
-    fn alloc_scope(&mut self, spec: &str) -> Option<rut_ir::ScopeId> {
+    fn alloc_scope(&mut self, label: &str) -> Option<rut_ir::ScopeId> {
         if u32::from(self.next_scope) >= rut_ir::id::MAX_SCOPE {
             self.diags.push(Diag::new(
                 Span::new(0, 0),
                 format!(
-                    "the module graph exceeds the scope budget ({}) — `{spec}` mounts past it",
+                    "the module graph exceeds the scope budget ({}) — `{label}` mounts past it",
                     rut_ir::id::MAX_SCOPE
                 ),
             ));
@@ -196,7 +202,7 @@ impl<'a> GraphCompiler<'a> {
     /// deps ensured. One body shape: every package compiles this way,
     /// host rows included (the rows ride the unit's own compile — the
     /// compile law).
-    fn ensure_source(&mut self, spec: &str, module: &Pkg, scope: rut_ir::ScopeId) -> Option<Unit> {
+    fn ensure_source(&mut self, spec: &Spec, module: &Pkg, scope: rut_ir::ScopeId) -> Option<Unit> {
         // THE MOUNTED-DOC LAW: every mounted file is a row of the
         // package's `ModuleFiles` map (the root file first, then the
         // children in mod-path order, one byte apart) — parsed ONCE,
@@ -207,9 +213,11 @@ impl<'a> GraphCompiler<'a> {
         // Nothing here joins, copies, or re-parses a file's text.
         let files = &module.files;
         let layout = &module.layout;
+        let session = self.session;
+        let label = session.label(spec).into_owned();
         if !files.ast().is_clean() {
             self.diags
-                .extend(attribute_diags(files.ast().errors().to_vec(), spec));
+                .extend(attribute_diags(files.ast().errors().to_vec(), &label));
             return None;
         }
         // phase-2 plumbing: collect the pkg's mounted module set —
@@ -251,17 +259,17 @@ impl<'a> GraphCompiler<'a> {
             names
                 .into_iter()
                 .filter(|d| {
-                    uses.iter().all(|u| u != d)
-                        // a back-edge (a dep mid-compile up the stack —
-                        // the loose hand-world tables declare both ways)
-                        // has no exports to offer yet; the real worlds
-                        // are DAGs and never trip this
-                        && !self.visiting.contains(d)
-                        && self
-                            .session
-                            .resolve_use(spec, d, &self.root)
-                            .ok()
-                            .is_some_and(|m| !m.layout.is_flat())
+                    if uses.iter().any(|u| u == d) {
+                        return false;
+                    }
+                    // a back-edge (a dep mid-compile up the stack —
+                    // the loose hand-world tables declare both ways)
+                    // has no exports to offer yet; the real worlds
+                    // are DAGs and never trip this
+                    match session.resolve_use(spec, d, &self.root) {
+                        Ok(m) => !self.visiting.contains(&m.spec) && !m.layout.is_flat(),
+                        Err(_) => false,
+                    }
                 })
                 .collect()
         };
@@ -277,8 +285,8 @@ impl<'a> GraphCompiler<'a> {
         // redundant for them), while builtin's `pub` names bind only when
         // the module's use named them — the binding loops read each
         // row's ambient bit.
-        if spec != rut_ir::sym::ENGINE_PKG
-            && self.session.resolve(rut_ir::sym::ENGINE_PKG).is_ok()
+        if spec.pkg() != rut_ir::sym::ENGINE_PKG
+            && self.session.resolve_head(rut_ir::sym::ENGINE_PKG).is_ok()
             && !uses.iter().any(|u| u == rut_ir::sym::ENGINE_PKG)
         {
             uses.push(rut_ir::sym::ENGINE_PKG.to_string());
@@ -291,22 +299,20 @@ impl<'a> GraphCompiler<'a> {
         let mut bound: Vec<(
             rut_ir::ScopeId,
             rut_ir::program::ModuleExports,
-            String,
+            Spec,
             String,
         )> = Vec::new();
         let mut bound_scopes = HashSet::new();
         for dep in &uses {
             let dep_unit = self.ensure_use(spec, dep)?;
-            // the binding's origin spells the exporter's MOUNT KEY (the
-            // canonical registration name — a bare head bridging to an
-            // identity-keyed group anchors its instantiation requests
-            // where the owner unit actually lives); bare mounts spell
-            // themselves, so directory worlds bind unchanged
-            let origin = self
-                .session
-                .resolve(dep)
-                .map(|m| m.spec.clone())
-                .unwrap_or_else(|_| dep.clone());
+            // the binding's origin IS the resolved package's own mount key
+            let origin = {
+                let session = self.session;
+                session
+                    .resolve_use(spec, dep, &self.root)
+                    .map(|m| m.spec.clone())
+                    .expect("ensure_use resolved the head")
+            };
             if bound_scopes.insert(dep_unit.scope) {
                 // the exporter's spec rides the binding
                 bound.push((
@@ -324,13 +330,20 @@ impl<'a> GraphCompiler<'a> {
         // its `pub`, a `pub async fn` the async gap. The tables ride the
         // shared cache (validate filled them); a compiled dep's decls
         // ride its binary and classify generically.
-        let dep_tables: Vec<(
+        let mut dep_tables: Vec<(
             String,
             std::collections::BTreeMap<String, Vec<crate::mods::DeclRow>>,
-        )> = uses
-            .iter()
-            .filter_map(|h| self.dep_mod_table(h).cloned().map(|t| (h.clone(), t)))
-            .collect();
+        )> = Vec::new();
+        for h in &uses {
+            let session = self.session;
+            let Ok(m) = session.resolve_use(spec, h, &self.root) else {
+                continue;
+            };
+            let dep_spec = m.spec.clone();
+            if let Some(t) = self.dep_mod_table(&dep_spec).cloned() {
+                dep_tables.push((h.clone(), t));
+            }
+        }
 
         // the module-file map hands straight to the compile — it IS the
         // parse (the artifact carries the tree and each module file's
@@ -360,14 +373,14 @@ impl<'a> GraphCompiler<'a> {
         )
         .compile();
         for r in &out.requests {
-            self.requests.push((spec.to_string(), r.clone()));
+            self.requests.push((spec.clone(), r.clone()));
         }
         if !out.diags.is_empty() || out.program.is_none() {
-            self.diags.extend(attribute_diags(out.diags, spec));
+            self.diags.extend(attribute_diags(out.diags, &label));
             if out.program.is_none() && self.diags.is_empty() {
                 self.diags.push(Diag::new(
                     Span::new(0, 0),
-                    format!("module `{spec}` produced no program"),
+                    format!("module `{label}` produced no program"),
                 ));
             }
             return None;
@@ -378,7 +391,7 @@ impl<'a> GraphCompiler<'a> {
         // verbatim — the same export bindings; text, layout, and the
         // manifest's keys are the mount's, read again at the replay)
         self.unit_src.insert(
-            spec.to_string(),
+            spec.clone(),
             UnitSrc {
                 bound,
                 own_uses,
@@ -388,7 +401,7 @@ impl<'a> GraphCompiler<'a> {
         let idx = self.programs.len();
         self.programs.push(program);
         let unit = Unit { idx, scope };
-        self.done.insert(spec.to_string(), unit.clone());
+        self.done.insert(spec.clone(), unit.clone());
         Some(unit)
     }
 
@@ -482,8 +495,8 @@ impl<'a> GraphCompiler<'a> {
 /// closure-check split. Reads the module-file map — no parse.
 pub(crate) fn dep_use_heads(
     session: &Compiler,
-    spec: &str,
-    root: &str,
+    spec: &Spec,
+    root: &Spec,
     files: &ModuleFiles,
 ) -> Vec<(String, String)> {
     let ast = files.ast();
@@ -555,26 +568,26 @@ fn cycle_spelling(chain: &[String]) -> String {
 /// arrives keyed with its module file's KEY (born there —
 /// `ModuleFiles::diag`, or the map's own tagging of the parse rows); the
 /// key is spelled into the user-facing file string (`diag_file`: the
-/// root module file → the spec, a child → `spec/<mod path>`). A diag
-/// with no key has no position to show and stays unattributed.
-pub(super) fn attribute_diags(diags: impl IntoIterator<Item = Diag>, spec: &str) -> Vec<Diag> {
+/// root module file → the package's label, a child → `label/<mod path>`).
+/// A diag with no key has no position to show and stays unattributed.
+pub(super) fn attribute_diags(diags: impl IntoIterator<Item = Diag>, label: &str) -> Vec<Diag> {
     diags
         .into_iter()
         .map(|d| match d.file.clone() {
-            Some(key) => d.in_file(diag_file(spec, &key)),
+            Some(key) => d.in_file(diag_file(label, &key)),
             None => d,
         })
         .collect()
 }
 
 /// THE DIAG'S FILE STRING — its one spelling, and the key the renderer
-/// looks a file's text up by: the spec for a package's root file (the
-/// key `""`), `spec/<mod path>` for a child.
-pub(crate) fn diag_file(spec: &str, key: &str) -> String {
+/// looks a file's text up by: the package's label for a root file (the
+/// key `""`), `label/<mod path>` for a child.
+pub(crate) fn diag_file(label: &str, key: &str) -> String {
     if key.is_empty() {
-        spec.to_string()
+        label.to_string()
     } else {
-        format!("{spec}/{key}")
+        format!("{label}/{key}")
     }
 }
 
@@ -606,12 +619,14 @@ impl GraphCompiler<'_> {
     /// module) — `None` = diagnosed, the unit fails.
     fn validate_qualified_uses(
         &mut self,
-        spec: &str,
+        spec: &Spec,
         files: &ModuleFiles,
         layout: &crate::module_tree::ModuleTree,
     ) -> Option<IfaceRespell> {
         let ast = files.ast();
-        let mut dep_heads: Vec<String> = dep_use_heads(self.session, spec, &self.root, files)
+        let session = self.session;
+        let label = session.label(spec).into_owned();
+        let mut dep_heads: Vec<String> = dep_use_heads(session, spec, &self.root, files)
             .into_iter()
             .map(|(head, _)| head)
             .collect();
@@ -628,7 +643,6 @@ impl GraphCompiler<'_> {
         // set keys by the walked SPELLING, so every independent cycle
         // is named once (one latch per unit would silence the second)
         let mut cycle_reported: BTreeSet<String> = BTreeSet::new();
-        let session = self.session;
         for it in ast.root().items(ast).to_vec() {
             let ItemRef::Use(uh) = it else {
                 continue;
@@ -651,8 +665,10 @@ impl GraphCompiler<'_> {
                     .unwrap_err();
                 // the use's own span: the refusal is written at the
                 // line it was spelled (the ambiguity branch's shape)
-                self.diags
-                    .extend(attribute_diags(vec![files.diag(span, e.to_string())], spec));
+                self.diags.extend(attribute_diags(
+                    vec![files.diag(span, e.to_string())],
+                    &label,
+                ));
                 ok = false;
                 continue;
             }
@@ -675,7 +691,7 @@ impl GraphCompiler<'_> {
                              the use path is ambiguous; rename one of the two",
                         ),
                     )],
-                    spec,
+                    &label,
                 ));
                 ok = false;
                 continue;
@@ -709,7 +725,7 @@ impl GraphCompiler<'_> {
                                     },
                                 ),
                             )],
-                            spec,
+                            &label,
                         ));
                         ok = false;
                         continue;
@@ -724,7 +740,7 @@ impl GraphCompiler<'_> {
                 // file's recorded path; a module name names the walk.
                 let walked_name = |at: &str| -> String {
                     if at.is_empty() {
-                        spec.to_string()
+                        session.label(spec).into_owned()
                     } else {
                         at.replace('/', "::")
                     }
@@ -801,7 +817,7 @@ impl GraphCompiler<'_> {
                                         })
                                         .and_then(|r| r.path.clone())
                                 };
-                                match layout.reexport_edge(spec, row, &at, text) {
+                                match layout.reexport_edge(row, &at, text) {
                                     crate::module_tree::ReexportEdge::Declaring(target) => {
                                         own_uses.push((from.clone(), text.to_string(), target));
                                     }
@@ -851,7 +867,7 @@ impl GraphCompiler<'_> {
                     // the use statement's span indexes the module-file
                     // map — attribute it like every compile diag (the
                     // renderer spells `--> file:line:col` off it)
-                    self.diags.extend(attribute_diags(bad, spec));
+                    self.diags.extend(attribute_diags(bad, &label));
                     ok = false;
                 }
                 continue;
@@ -859,6 +875,7 @@ impl GraphCompiler<'_> {
             // the dep lane: the head is a mounted, declared dep — the
             // nameability gate already answered above
             let dep_name = head_text;
+            let dep_spec = pkg.spec.clone();
             if path.len() < 2 {
                 // the flat spelling — each leaf must be a decl of the
                 // dep's root module: a fn/const/type/struct row binds
@@ -871,7 +888,7 @@ impl GraphCompiler<'_> {
                 // use site.
                 let mut bad: Vec<Diag> = Vec::new();
                 {
-                    let Some(table) = self.dep_mod_table(&dep_name) else {
+                    let Some(table) = self.dep_mod_table(&dep_spec) else {
                         continue;
                     };
                     let Some(rows) = table.get("") else { continue };
@@ -901,7 +918,7 @@ impl GraphCompiler<'_> {
                     // the use statement's span indexes the module-file
                     // map — attribute it like every compile diag (the
                     // renderer spells `--> file:line:col` off it)
-                    self.diags.extend(attribute_diags(bad, spec));
+                    self.diags.extend(attribute_diags(bad, &label));
                     ok = false;
                 }
                 continue;
@@ -965,7 +982,7 @@ impl GraphCompiler<'_> {
             // readable, the leaf gate always runs
             let mut verdicts: Vec<Option<String>> = Vec::new();
             {
-                let Some(table) = self.dep_mod_table(&dep_name) else {
+                let Some(table) = self.dep_mod_table(&dep_spec) else {
                     continue;
                 };
                 let Some(rows) = table.get(&at) else { continue };
@@ -1005,15 +1022,17 @@ impl GraphCompiler<'_> {
     /// host row validates against the path-carrying rows.
     fn dep_mod_table(
         &mut self,
-        spec: &str,
+        spec: &Spec,
     ) -> Option<&std::collections::BTreeMap<String, Vec<crate::mods::DeclRow>>> {
         if !self.dep_decls.contains_key(spec) {
-            let pkg = self.session.resolve(spec).ok()?;
-            let (set, problems) = crate::mods::collect_module_set(spec, pkg);
+            let session = self.session;
+            let pkg = session.resolve(spec).ok()?;
+            let label = session.label(spec);
+            let (set, problems) = crate::mods::collect_module_set(&label, pkg);
             let table: std::collections::BTreeMap<String, Vec<crate::mods::DeclRow>> =
                 set.units.into_iter().map(|u| (u.path, u.decls)).collect();
-            self.dep_problems.insert(spec.to_string(), problems);
-            self.dep_decls.insert(spec.to_string(), table);
+            self.dep_problems.insert(spec.clone(), problems);
+            self.dep_decls.insert(spec.clone(), table);
         }
         self.dep_decls.get(spec)
     }
@@ -1022,18 +1041,20 @@ impl GraphCompiler<'_> {
     /// parse `dep_mod_table` pays for (the table rides the same cache),
     /// so an ensured unit and its consumers never parse the pkg twice
     /// for the same rows.
-    fn dep_mount_problems(&mut self, spec: &str) -> Option<Vec<String>> {
+    fn dep_mount_problems(&mut self, spec: &Spec) -> Option<Vec<String>> {
         if self.dep_decls.contains_key(spec) {
             return self.dep_problems.get(spec).cloned();
         }
         // fill both halves in one collection (the quiet-table path
         // re-derives nothing)
-        let pkg = self.session.resolve(spec).ok()?;
-        let (set, problems) = crate::mods::collect_module_set(spec, pkg);
+        let session = self.session;
+        let pkg = session.resolve(spec).ok()?;
+        let label = session.label(spec);
+        let (set, problems) = crate::mods::collect_module_set(&label, pkg);
         let table: std::collections::BTreeMap<String, Vec<crate::mods::DeclRow>> =
             set.units.into_iter().map(|u| (u.path, u.decls)).collect();
-        self.dep_problems.insert(spec.to_string(), problems.clone());
-        self.dep_decls.insert(spec.to_string(), table);
+        self.dep_problems.insert(spec.clone(), problems.clone());
+        self.dep_decls.insert(spec.clone(), table);
         Some(problems)
     }
 }

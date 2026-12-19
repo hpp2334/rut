@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use common::{empty, load, load_packed, pack_zip, Table};
+use rut_driver::bundle::Spec;
 
 // ------------------------------------------------------------------
 // the fixture world
@@ -47,7 +48,8 @@ fn host_row_pkg(dir: &Path, name: &str) {
 }
 
 fn run_offer<R: rut_vm::interp::Ret>(loaded: rut_driver::Bundle, offer: &str) -> R {
-    let mut program = rut_driver::Bundle::builder().root(loaded.pkg_name());
+    let mut program = rut_driver::Bundle::builder()
+        .root(loaded.root_spec().expect("a parsed archive names its root"));
     for p in loaded.pkgs().iter().cloned() {
         program = program.pkg(p);
     }
@@ -128,7 +130,7 @@ fn a_source_zip_dep_packs_mounts_and_runs() {
     let mut map = BTreeMap::new();
     map.insert(url.to_string(), zip.clone());
     let loaded = load(&app, &Table::from(map).depot()).expect("mount the zip dep");
-    assert_eq!(loaded.pkg_name(), "app");
+    assert_eq!(loaded.root_spec().map(Spec::pkg), Some("app"));
     let answer: i64 = run_offer(loaded, "go");
     assert_eq!(answer, 42);
 }
