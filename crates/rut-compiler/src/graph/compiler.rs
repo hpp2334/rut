@@ -1,6 +1,6 @@
-//! The graph walk itself: [`GraphCompiler`] ensures every module in
-//! the closure, compiles each under its own scope, and routes the
-//! owner-anchored instantiation requests.
+//! The graph walk itself: [`GraphCompiler`] compiles every module in
+//! the closure under its own scope and routes the owner-anchored
+//! instantiation requests.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -12,7 +12,7 @@ use rut_ir::Interner;
 /// `finish`'s decomposed walk: diags, the pushed programs, and the
 /// session's name table handed back.
 type GraphOut = (Vec<Diag>, Vec<Program>, Interner);
-/// `validate_qualified_uses`'s ok-result: the dep heads to ensure, the
+/// `validate_qualified_uses`'s ok-result: the dep heads to compile, the
 /// validated own-uses triples, and the cross-package re-export bindings
 /// (`(importing file, leaf, the row's full path)` — law 3 hands a
 /// foreign edge to the dependency's exports lane).
@@ -83,7 +83,7 @@ pub(super) struct GraphCompiler<'a> {
     pub(super) dep_decls:
         HashMap<Spec, std::collections::BTreeMap<ModId, Vec<crate::mods::DeclRow>>>,
     /// the same collection's LOUD half (mount/coherence problems), per
-    /// spec — rides the dep-rows cache so `ensure_source` and the use
+    /// spec — rides the dep-rows cache so `compile_cold` and the use
     /// validation share ONE parse of the pkg
     pub(super) dep_problems: HashMap<Spec, Vec<String>>,
     /// The program root's mount key — the dev arm's key: only the ROOT may
@@ -92,11 +92,12 @@ pub(super) struct GraphCompiler<'a> {
     pub(super) root: Spec,
 }
 
-/// A linked source unit's compile inputs that the MOUNT cannot answer,
-/// recorded for the owner-side recompile (`ensure_source` replays them
-/// verbatim, seeds aside). Everything else the replay needs — the text,
-/// the layout, the manifest's gate keys, the engine marker — is read
-/// off the mounted package again (the mounted-doc law: one home).
+/// A linked unit's compile inputs that the MOUNT cannot answer,
+/// recorded by `compile_cold` for the owner-side recompile
+/// (`reseed_owner` replays them verbatim, seeds aside). Everything else
+/// the replay needs — the text, the layout, the manifest's gate keys,
+/// the engine marker — is read off the mounted package again (the
+/// mounted-doc law: one home).
 /// Each bound record rides BOTH names: `origin` the exporter's mount
 /// key (the owner-anchor spelling — a bundle group's content
 /// identity), `head` the head text the consumer's `use` spelled (the
@@ -129,12 +130,14 @@ impl<'a> GraphCompiler<'a> {
         (diags, programs, names)
     }
 
-    /// Compile (or mount) `spec` if needed — every module links. The
-    /// bookkeeping keys on the pkg's MOUNT KEY (the canonical
-    /// registration name): a bare use head bridging to an
-    /// identity-keyed group and a ledger row spelling that identity
-    /// converge on one unit, never two compilations of one pkg.
-    pub(super) fn ensure(&mut self, spec: &Spec) -> Option<Unit> {
+    /// Compile `spec` unless it is already compiled — the walk's one
+    /// memoized, cycle-checked door: every caller reaches a unit through
+    /// it, directly or through [`Self::compile_use`]. The bookkeeping
+    /// keys on the pkg's MOUNT KEY (the canonical registration name): a
+    /// bare use head bridging to an identity-keyed group and a ledger
+    /// row spelling that identity converge on one unit, never two
+    /// compilations of one pkg.
+    pub(super) fn compile(&mut self, spec: &Spec) -> Option<Unit> {
         let session = self.session;
         let module = match session.resolve(spec) {
             Ok(m) => m,
@@ -159,18 +162,19 @@ impl<'a> GraphCompiler<'a> {
         // root module's source (`src/mod.rut`), host rows included —
         // the rows ride the unit's own compile (the compile law).
         let scope = self.alloc_scope(&label)?;
-        self.ensure_source(&spec, module, scope)
+        self.compile_cold(&spec, module, scope)
     }
 
-    /// The declaration-gated ensure — the use law at the graph (D5's
-    /// compile-side half). Consumer `consumer` may ensure and bind only
-    /// the heads its manifest declares (`deps` plus the
-    /// program root's `dev-deps`; `builtin` rides unconditionally): a
-    /// mounted-but-undeclared head is D5, diagnosed in place, the unit
-    /// fails; an unmounted one is `ensure`'s own resolve error
-    /// (NoModule — the same resolver text either way, so the miss
-    /// diagnoses exactly once).
-    fn ensure_use(&mut self, consumer: &Spec, head: &str) -> Option<Unit> {
+    /// The declaration-gated door — [`Self::compile`] reached through a
+    /// `use` head: the use law at the graph (D5's compile-side half), the
+    /// compile-side twin of the session's `resolve` / `resolve_use` pair.
+    /// Consumer `consumer` may compile and bind only the heads its
+    /// manifest declares (`deps` plus the program root's `dev-deps`;
+    /// `builtin` rides unconditionally): a mounted-but-undeclared head is
+    /// D5, diagnosed in place, the unit fails; an unmounted one is
+    /// [`Self::compile`]'s own resolve error (NoModule — the same
+    /// resolver text either way, so the miss diagnoses exactly once).
+    fn compile_use(&mut self, consumer: &Spec, head: &str) -> Option<Unit> {
         let session = self.session;
         let spec = match session.resolve_use(consumer, head, &self.root) {
             Ok(pkg) => pkg.spec.clone(),
@@ -179,7 +183,7 @@ impl<'a> GraphCompiler<'a> {
                 return None;
             }
         };
-        self.ensure(&spec)
+        self.compile(&spec)
     }
 
     /// Allocate the next module scope — the sentinel-scope guard (the
@@ -203,14 +207,17 @@ impl<'a> GraphCompiler<'a> {
         Some(scope)
     }
 
-    /// The compile path: resolve the package's uses, compile the unit,
-    /// link it. The unit's text is the package's module-file map — the
-    /// one the mount parsed; every decl's origin IS this package, so no origin
-    /// map exists. `scope` was assigned by the dispatcher before the
-    /// deps ensured. One body shape: every package compiles this way,
+    /// The cold path — the FIRST compile of a package, reached only from
+    /// [`Self::compile`] on a done-miss: resolve the package's uses,
+    /// compile the unit, link it. Its replay is `reseed_owner` (the
+    /// owner-side recompile a consumer's instantiation request triggers).
+    /// The unit's text is the package's module-file map — the one the
+    /// mount parsed; every decl's origin IS this package, so no origin
+    /// map exists. `scope` was assigned by [`Self::compile`] before the
+    /// deps compiled. One body shape: every package compiles this way,
     /// host rows included (the rows ride the unit's own compile — the
     /// compile law).
-    fn ensure_source(&mut self, spec: &Spec, module: &Pkg, scope: rut_ir::ScopeId) -> Option<Unit> {
+    fn compile_cold(&mut self, spec: &Spec, module: &Pkg, scope: rut_ir::ScopeId) -> Option<Unit> {
         // THE MOUNTED-DOC LAW: every mounted file is a row of the
         // package's `ModuleFiles` map (the root file first, then the
         // children in mod-path order, one byte apart) — parsed ONCE,
@@ -250,12 +257,12 @@ impl<'a> GraphCompiler<'a> {
         // `pub mod` of the dep, the leaf a `pub` decl of the walked
         // module; the own lane walks the consumer's own mod tree and
         // gates its leaves under the crossing predicate. The validated
-        // dep heads ensure; the own bindings ride the compile.
+        // dep heads compile; the own bindings ride the compile.
         let (uses, own_uses, foreign_reexports) =
             self.validate_qualified_uses(spec, files, layout)?;
         // the pkg-rooted module path (`calc::math::sqrt(x)`) spells NO
         // use — the fully-qualified form is self-sufficient — so a
-        // DECLARED dep that mounts a mod tree ensures beside the used
+        // DECLARED dep that mounts a mod tree compiles beside the used
         // heads (its exports are the path's resolution input; the
         // binding stays the tree's own). Flat deps stay lazy: a path
         // can never root inside them, so an unused flat dep never
@@ -282,9 +289,9 @@ impl<'a> GraphCompiler<'a> {
                 .collect()
         };
         for dep in declared_trees {
-            // the ensure's own refusals (a loud resolve error) fail the
+            // `compile_use`'s own refusals (a loud resolve error) fail the
             // unit; a tree the walk cannot build never reaches here
-            self.ensure_use(spec, &dep)?;
+            self.compile_use(spec, &dep)?;
             uses.push(dep);
         }
         // the mounted builtin tree rides every compilation unit: the name
@@ -312,14 +319,14 @@ impl<'a> GraphCompiler<'a> {
         )> = Vec::new();
         let mut bound_scopes = HashSet::new();
         for dep in &uses {
-            let dep_unit = self.ensure_use(spec, dep)?;
+            let dep_unit = self.compile_use(spec, dep)?;
             // the binding's origin IS the resolved package's own mount key
             let origin = {
                 let session = self.session;
                 session
                     .resolve_use(spec, dep, &self.root)
                     .map(|m| m.spec.clone())
-                    .expect("ensure_use resolved the head")
+                    .expect("compile_use resolved the head")
             };
             if bound_scopes.insert(dep_unit.scope) {
                 // the exporter's spec rides the binding
@@ -489,15 +496,15 @@ impl<'a> GraphCompiler<'a> {
 /// The dep heads one mounted package's `use` statements name, in source
 /// order, deduped — each beside the KEY of the file it was written in
 /// (the closure check's miss names that file; the own walk starts
-/// there). `path[0]` is the package — the dep the graph ensures and
+/// there). `path[0]` is the package — the dep the graph compiles and
 /// binds; the mod-path segments behind it are the qualified-use lanes'
 /// (validation walks the dep's tree, the binding composes them onto the
 /// host mod rows). The OWN-PACKAGE lane is excluded: a head the
 /// consumer's own package claims (its spec, or a `mod` edge
 /// visible-walked from the use's file) is the intra-package import — no
-/// package to ensure or declare; the compile binds it through the
+/// package to compile or declare; the compile binds it through the
 /// layout. A file that did not parse contributes nothing (the compile's
-/// validation owns the diagnostics). Silent: this is the ensure-list /
+/// validation owns the diagnostics). Silent: this is the compile-list /
 /// closure-check split. Reads the module-file map — no parse.
 pub(crate) fn dep_use_heads(
     session: &Compiler,
@@ -627,7 +634,7 @@ impl GraphCompiler<'_> {
     /// file's recorded path, a module name names the walk. A head that
     /// names BOTH a declared dep and an own mod edge is the loud
     /// ambiguity (mounts and mod edges are different namespaces; silence
-    /// here would be a trap). Answers the dep heads to ensure plus the
+    /// here would be a trap). Answers the dep heads to compile plus the
     /// validated own bindings (`(importing file, name)` → target
     /// module) — `None` = diagnosed, the unit fails.
     fn validate_qualified_uses(
@@ -1047,7 +1054,7 @@ impl GraphCompiler<'_> {
 
     /// The dep collection's loud half for `spec` — the same single
     /// parse `dep_mod_table` pays for (the table rides the same cache),
-    /// so an ensured unit and its consumers never parse the pkg twice
+    /// so a compiled unit and its consumers never parse the pkg twice
     /// for the same rows.
     fn dep_mount_problems(&mut self, spec: &Spec) -> Option<Vec<String>> {
         if self.dep_decls.contains_key(spec) {

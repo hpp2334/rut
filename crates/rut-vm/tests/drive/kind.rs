@@ -4,7 +4,7 @@
 //! the reserved prefix no longer classifies; the positive pin parks an
 //! `AsyncFrame { host: true }` row named `plain` — no `#` at all, and
 //! the kind still classifies. (The host frame layout is the
-//! `ensure_host_async` mint spelled by hand; the wrapper is a bare
+//! `mint_host_async` mint spelled by hand; the wrapper is a bare
 //! `Ret` — a drive step leaves the state armed, so the frame parks.)
 use std::rc::Rc;
 
@@ -16,7 +16,7 @@ use rut_vm::interp::{HostRegistry, Idle, Vm, Wait};
 use rut_vm::Slot;
 
 /// The host frame's five fixed fields (state, cancelled, awaiter,
-/// pending, answer) — the `ensure_host_async` layout, spelled through
+/// pending, answer) — the `mint_host_async` layout, spelled through
 /// the machine's own interner.
 fn frame_fields(interner: &mut rut_ir::Interner) -> Vec<FieldInfo> {
     ["state", "cancelled", "awaiter", "pending", "answer"]

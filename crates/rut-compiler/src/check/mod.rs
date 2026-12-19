@@ -509,7 +509,7 @@ pub(crate) struct Ctx<'a> {
     /// whether the engine-backed sleep future machinery is already minted
     pub(crate) sleep_minted: bool,
     /// the sleep future's minted frame type (the row
-    /// `ensure_sleep_future` interned) — the sealing wrapper's ABI
+    /// `mint_sleep_future` interned) — the sealing wrapper's ABI
     /// spells it; the mint tracks the id so no lane ever re-derives
     /// the row by position (the 0-base trap this table's law deletes)
     pub(crate) sleep_frame_ty: Option<TypeId>,

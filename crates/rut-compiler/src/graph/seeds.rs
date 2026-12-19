@@ -11,8 +11,8 @@ use crate::identity::Spec;
 /// One seed group per requester: the descriptor closure of every
 /// request's arguments, sparse at the requester's locals — the attach
 /// side merges the groups into one padded run per scope. The owner-side
-/// input shared by both reseed arms (a directory owner and a
-/// source-riding compiled owner alike).
+/// input `reseed_owner` consumes — the one reseed arm (every owner is
+/// one body kind).
 pub(super) fn build_seed_groups<'a>(
     programs: &'a [Program],
     done: &HashMap<Spec, Unit>,

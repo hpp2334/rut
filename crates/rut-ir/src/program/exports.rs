@@ -32,7 +32,7 @@ pub struct ExportedFn {
     /// the fn id's unit scope: `None` — the exporter's own scope
     /// (ordinary rows); `Some(s)` — the DECLARING unit of a `pub use`
     /// re-export row. The row's `(scope, local)` is the declaring
-    /// fn's identity; the consumer binds it and `ensure`s that unit.
+    /// fn's identity; the consumer binds it and the walk compiles that unit.
     pub scope: Option<crate::id::ScopeId>,
     /// `host async fn` — the host future lane: the importing compiler
     /// weaves the call into a cold engine-woven Future frame whose row

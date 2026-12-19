@@ -135,7 +135,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let full: Box<str> = format!("{}::{host}", sym::ENGINE_PKG).into();
         let name = self.ctx.intern(&full);
         self.ctx.native_thunks.insert(full.clone(), (params, ret));
-        self.ctx.ensure_inst(Inst {
+        self.ctx.mint_inst(Inst {
             key: FnKey::HostThunk(rut_ir::Name::new(name, full.clone())),
             subst: vec![],
             iface_origins: vec![],

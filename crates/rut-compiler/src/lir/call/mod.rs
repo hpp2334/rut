@@ -552,7 +552,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
         // used function: the ONE call lane (the compile law) — the
         // row's `(params, ret)` from the exports, the bodyless thunk
-        // inst ensured, the args type-checked against the value
+        // inst minted, the args type-checked against the value
         // signature, one linked type id per declared type parameter
         // prepended, `Op::Call` at the thunk. A consumer call passes
         // the packed `(row_scope, local)`; the boot join binds it
@@ -671,7 +671,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let host = ef.host.as_deref();
         if name == sym::SLEEP_RAW {
             if let Some(host) = host {
-                crate::lir::asyncfn::ensure_sleep_future(self.ctx, host)?;
+                crate::lir::asyncfn::mint_sleep_future(self.ctx, host)?;
             }
         }
         // the structured-competition mints fire at the wrapper's
@@ -715,7 +715,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 return Err(());
             }
             if let Some(host) = host {
-                crate::lir::asyncfn::ensure_select_future(
+                crate::lir::asyncfn::mint_select_future(
                     self.ctx, host, answers[0], answers[1], sp,
                 )?;
             }
@@ -730,7 +730,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let resolved: Vec<TypeId> =
                 generics.iter().map(|g| self.resolve_type_now(*g)).collect();
             if let Some(host) = host {
-                crate::lir::asyncfn::ensure_select_all_future(self.ctx, host, resolved[0], sp)?;
+                crate::lir::asyncfn::mint_select_all_future(self.ctx, host, resolved[0], sp)?;
             }
         } else if ef.type_params > 0 {
             // the declared type parameters (the host-row type-param
@@ -758,7 +758,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // call, keyed on the answer type and the row's own
                 // registration name
                 if let Some(host) = host {
-                    crate::lir::asyncfn::ensure_completer_future(self.ctx, host, resolved[0])?;
+                    crate::lir::asyncfn::mint_completer_future(self.ctx, host, resolved[0])?;
                 }
             }
         } else if !generics.is_empty() {
@@ -840,7 +840,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// [`crate::host::row_of`] — the one row-lowering every lane
     /// shares — the wire signature registers in `ctx.host_row_sigs`
     /// (idempotent beside the unit lay), the bodyless thunk inst
-    /// ensures (the SAME key the lay used — one fid), and the
+    /// mints through the SAME key the lay used (one fid), and the
     /// `ExternFn` carries the local fid so the call emits `Op::Call`
     /// at the unit-local thunk. A call from another module of the
     /// owning package rides this lane through the own-use free-fn
@@ -875,7 +875,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self.ctx
             .host_row_sigs
             .insert(full.clone().into_boxed_str(), (row.params.clone(), row.ret));
-        let fid = self.ctx.ensure_inst(crate::check::Inst {
+        let fid = self.ctx.mint_inst(crate::check::Inst {
             key: crate::check::FnKey::HostThunk(rut_ir::Name::new(id, full.clone())),
             subst: vec![],
             iface_origins: vec![],

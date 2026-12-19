@@ -9,7 +9,7 @@
 //!
 //! The law's doors, each pinned end to end:
 //! - the walked world (the run chain's closure check + the graph's
-//!   `ensure_use`/`validate_qualified_uses` — one door,
+//!   `compile_use`/`validate_qualified_uses` — one door,
 //!   `Session::resolve_use`, feeds both);
 //! - the dev arm (the root's dev-deps nameable at the root only);
 //! - the bundle lane (a source group's in-archive dep: declared → ok,

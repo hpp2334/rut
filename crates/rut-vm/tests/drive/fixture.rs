@@ -1,6 +1,6 @@
 //! The drive tests' machine: one `probe: () -> i64` host async row, its
 //! minted `#hframe@probe` frame, and the mini sleep fixture's timer lane —
-//! the compiler's `ensure_host_async` mint spelled by hand, so a REAL
+//! the compiler's `mint_host_async` mint spelled by hand, so a REAL
 //! parked host future exists without a compiled program.
 use rut_ir::async_frame as af;
 use rut_ir::ops::{Op, NOREG};
@@ -34,7 +34,7 @@ impl HostMachine {
     /// cell armed (the `__start` row's answer in the state
     /// field), nothing launched yet.
     pub(super) fn new() -> HostMachine {
-        // ---- the program: the compiler's `ensure_host_async`
+        // ---- the program: the compiler's `mint_host_async`
         // mint (rut-compiler), spelled by hand. The `#hframe@probe`
         // record, the `Future<i64>` iface slot, the four sugar
         // rows, and the sealing wrapper — the same ops the

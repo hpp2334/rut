@@ -10,7 +10,7 @@ impl<'a> Ctx<'a> {
     // ---- monomorphization driver (generic calls enter the
     // queue; HIR contains no generic code) ----
 
-    pub(crate) fn ensure_inst(&mut self, inst: Inst) -> u32 {
+    pub(crate) fn mint_inst(&mut self, inst: Inst) -> u32 {
         if let Some(&f) = self.inst_map.get(&inst) {
             return f;
         }
@@ -98,7 +98,7 @@ impl<'a> Ctx<'a> {
     }
 
     /// Mint an instantiation's fn id + ledger row WITHOUT queueing a
-    /// body — the mirror arm of [`Ctx::ensure_inst`] (the
+    /// body — the mirror arm of [`Ctx::mint_inst`] (the
     /// linkable-structs phase): a consumer's call into a used generic
     /// struct's method binds a mirror fn that has no body here. The
     /// ledger row names the declaring package as owner, so LINK
@@ -141,7 +141,7 @@ impl<'a> Ctx<'a> {
             _ => {}
         }
         let saved_queue = std::mem::take(&mut self.queue);
-        let fid = self.ensure_inst(inst);
+        let fid = self.mint_inst(inst);
         self.queue = saved_queue;
         fid
     }
@@ -158,7 +158,7 @@ impl<'a> Ctx<'a> {
 
     #[allow(clippy::result_unit_err)] // TcResult's unit marks "diag recorded"
     pub(crate) fn compile_queue(&mut self, root: Inst) -> TcResult<()> {
-        self.ensure_inst(root);
+        self.mint_inst(root);
         self.drain_queue()
     }
 

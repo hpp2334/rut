@@ -28,7 +28,7 @@ pub(crate) struct MemberProj {
 }
 
 impl MemberProj {
-    /// The one mint: `ensure_inst` is keyed on (method, subst), so a
+    /// The one mint: `mint_inst` is keyed on (method, subst), so a
     /// value and a direct call of the same member share one body.
     pub(crate) fn mint(&self, ctx: &mut Ctx, iface_origins: Vec<TypeId>) -> u32 {
         if let Some(fid) = self.fixed {
@@ -47,7 +47,7 @@ impl MemberProj {
         if self.mirror {
             ctx.mirror_inst(inst)
         } else {
-            ctx.ensure_inst(inst)
+            ctx.mint_inst(inst)
         }
     }
 }
@@ -1498,7 +1498,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             subst: vec![],
             iface_origins: vec![],
         };
-        let fid = self.ctx.ensure_inst(inst);
+        let fid = self.ctx.mint_inst(inst);
         self.make_fn_value(fid, ptys, ret_ty, sp)
     }
 

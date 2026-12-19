@@ -600,7 +600,7 @@ fn compile_program_inner(
         ctx.host_row_sigs
             .insert(reg_name.clone(), (row.params.clone(), row.ret));
         let id = ctx.intern(&reg_name);
-        let fid = ctx.ensure_inst(crate::check::Inst {
+        let fid = ctx.mint_inst(crate::check::Inst {
             key: crate::check::FnKey::HostThunk(rut_ir::Name::new(id, reg_name.clone())),
             subst: vec![],
             iface_origins: vec![],
@@ -1552,7 +1552,7 @@ fn compile_program_inner(
                     }
                     let r = fd.ret.map(|r| ctx.resolve_type(r, &[])).unwrap_or(TY_NIL);
                     ctx.cur_mod = saved_mod;
-                    let start = ctx.ensure_async_start(name.id, fid, ps.clone(), r);
+                    let start = ctx.mint_async_start(name.id, fid, ps.clone(), r);
                     (ps, r, start)
                 } else {
                     (f.params.clone(), f.ret, fid)
@@ -2382,7 +2382,7 @@ fn compile_program_inner(
     // type rows, and a row minted before the snapshot would shift every
     // later local and stale the ids a consumer already bound — the
     // exports must keep byte-matching this compile). Appended tail ids
-    // ride no export row; `ensure_inst`
+    // ride no export row; `mint_inst`
     // dedups, so a private fn an earlier root's call site already
     // reached compiles exactly once.
     //
@@ -2468,7 +2468,7 @@ fn compile_program_inner(
         }
     }
     for inst in seeded_bodies {
-        ctx.ensure_inst(inst);
+        ctx.mint_inst(inst);
     }
     diags.append(&mut ctx.diags);
     if ctx.drain_queue().is_err() || !ctx.diags.is_empty() {
@@ -2579,7 +2579,7 @@ fn compile_program_inner(
         }
         if !seeds.is_empty() {
             for inst in seeds {
-                let _ = ctx.ensure_inst(inst.clone());
+                let _ = ctx.mint_inst(inst.clone());
             }
             if ctx.drain_queue().is_err() {
                 diags.append(&mut ctx.diags);
@@ -2688,7 +2688,7 @@ fn compile_program_inner(
             }
         }
         // mint the placeholder substitutions and queue every template
-        // root — ensure_inst appends in decl order, so the exported
+        // root — mint_inst appends in decl order, so the exported
         // rows' fids are in exports order
         let mut roots = Vec::new();
         for decl in &decls {
@@ -2718,7 +2718,7 @@ fn compile_program_inner(
                 subst,
                 iface_origins: vec![],
             };
-            let fid = ctx.ensure_inst(inst.clone());
+            let fid = ctx.mint_inst(inst.clone());
             roots.push((inst, fid));
         }
         let failed = ctx.drain_queue().is_err();

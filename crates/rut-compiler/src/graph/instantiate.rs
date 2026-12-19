@@ -6,7 +6,7 @@
 //! the merge (`crate::link`, arithmetic only), then the load gate's
 //! final verify pass. Everything here serves a consumer's instantiation
 //! requests against the OWNING package: a source owner recompiles with
-//! the requesters' descriptors as seeds (`reseed_source_owner`). It is
+//! the requesters' descriptors as seeds (`reseed_owner`). It is
 //! pure code motion from the walk ([`super::compiler`]) — the seam, not
 //! a new behavior.
 
@@ -88,7 +88,7 @@ impl<'a> GraphCompiler<'a> {
                 // ONE body kind: every owner is a source unit — the
                 // recompile is the reseed (the compile law; the old
                 // host-module refusal died with the kind)
-                self.reseed_source_owner(&owner, &seeds);
+                self.reseed_owner(&owner, &seeds);
                 // the pool ACCUMULATES: a later round's reseed must carry
                 // every seed this owner has seen, or the replacement
                 // program drops the bodies an earlier round already
@@ -112,7 +112,7 @@ impl<'a> GraphCompiler<'a> {
     /// One seed's argument list in the OWNER's id space: the seed's args
     /// name the requester's registered block rows, which the recompile
     /// registers verbatim — the ids carry over untouched.
-    fn reseed_source_owner(&mut self, owner: &Spec, seeds: &[(Spec, crate::check::InstRequest)]) {
+    fn reseed_owner(&mut self, owner: &Spec, seeds: &[(Spec, crate::check::InstRequest)]) {
         let Some((idx, scope)) = self.done.get(owner).map(|u| (u.idx, u.scope)) else {
             return;
         };

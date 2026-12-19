@@ -93,7 +93,7 @@ pub(crate) fn compile_units(session: &Compiler, root: &Spec, names: Interner) ->
         dep_problems: HashMap::new(),
         root: root.clone(),
     };
-    let ok = c.ensure(root).is_some();
+    let ok = c.compile(root).is_some();
     // instantiate: resolve every consumer request against its owner —
     // the source owner's reseed — before the programs reach the link
     // merge

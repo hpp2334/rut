@@ -167,7 +167,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     subst: env,
                     iface_origins: vec![],
                 };
-                let fid = self.ctx.ensure_inst(inst);
+                let fid = self.ctx.mint_inst(inst);
                 let dst = if ret_ty == TY_NIL {
                     None
                 } else {

@@ -68,7 +68,7 @@ impl<'a> Ctx<'a> {
             .map(|(n, _)| n.clone())
             .collect();
         for n in marked {
-            self.ensure_inst(Inst {
+            self.mint_inst(Inst {
                 key: FnKey::Method {
                     data: d.name.clone(),
                     name: n.clone(),

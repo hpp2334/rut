@@ -859,7 +859,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             subst: self.subst.clone(),
             iface_origins: vec![],
         };
-        let fid = self.ctx.ensure_inst(inst);
+        let fid = self.ctx.mint_inst(inst);
         self.ctx
             .lambda_sigs
             .insert(fid, (ptys.clone(), ret_ty, self.subst.clone()));

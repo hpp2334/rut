@@ -584,7 +584,7 @@ fn the_chained_reexport_refuses_once_at_the_use_line() {
 fn the_ambient_qualified_spelling_refuses_through_the_tombstone() {
     // thatlib declares the capability and re-exports `type_of` inside
     // its own `pub mod gated` (an in-memory file child); `ping` is the
-    // ungated root helper whose use line ensures the dep without
+    // ungated root helper whose use line compiles the dep without
     // touching the gated name
     let leak_world = |root_src: &str, root_declares: bool| -> rut_driver::Bundle {
         let dep_manifest = rut_driver::Manifest {

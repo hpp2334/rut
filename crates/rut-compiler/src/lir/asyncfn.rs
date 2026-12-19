@@ -47,7 +47,7 @@ type Layout = crate::check::AsyncLayout;
 /// is the CLOSED struct's layout binding — an internal descriptor (one
 /// designated yield slot per `Future<elem>`), not a trait: no impl
 /// registers, nothing in source can name it.
-pub(crate) fn ensure_layout(
+pub(crate) fn mint_layout(
     ctx: &mut Ctx,
     fid: u32,
     fname: rut_ir::Name,
@@ -214,7 +214,7 @@ pub(crate) fn compile_async_fn(ctx: &mut Ctx, inst: &Inst, fid: u32) -> TcResult
     let Some(body) = f.body else {
         return Err(()); // a bodiless signature never weaves — nothing to compile
     };
-    let layout = ensure_layout(ctx, fid, fname.clone(), ret_ty, param_fields.clone());
+    let layout = mint_layout(ctx, fid, fname.clone(), ret_ty, param_fields.clone());
     weave_async_body_infer(
         ctx,
         fid,
@@ -955,7 +955,7 @@ pub(crate) fn compile_async_call(
         subst: vec![],
         iface_origins: origins,
     };
-    let fid = c.ctx.ensure_inst(inst.clone());
+    let fid = c.ctx.mint_inst(inst.clone());
     if !c.ctx.async_layout.contains_key(&fid) {
         c.ctx.compile_queue(inst)?;
     }
@@ -1017,7 +1017,7 @@ pub(crate) fn compile_async_block(
         subst: c.subst.clone(),
         iface_origins: vec![],
     };
-    let fid = c.ctx.ensure_inst(inst.clone());
+    let fid = c.ctx.mint_inst(inst.clone());
     let diags_before = c.ctx.diags.len();
     let guess = expected_elem.unwrap_or(TY_NIL);
     let plan = |ret: TypeId, infer: bool| crate::check::AsyncBlockSig {
@@ -1102,7 +1102,7 @@ pub(crate) fn compile_async_block_fn(
     let label = format!("#async@{}", node.index());
     let id = ctx.intern(&label);
     let name = rut_ir::Name::new(id, label);
-    let layout = ensure_layout(ctx, fid, name.clone(), sig.ret, sig.caps.clone());
+    let layout = mint_layout(ctx, fid, name.clone(), sig.ret, sig.caps.clone());
     weave_async_body_infer(
         ctx,
         fid,
@@ -1179,7 +1179,7 @@ fn mint_frame(
 /// sealing wrapper derive their names from it directly, so no package
 /// name is hard-coded in the compiler. The host set's `sleep` wrapper
 /// is the only intended caller; the VM's timer map does the waiting.
-pub(crate) fn ensure_sleep_future(ctx: &mut Ctx, host: &str) -> TcResult<()> {
+pub(crate) fn mint_sleep_future(ctx: &mut Ctx, host: &str) -> TcResult<()> {
     if ctx.sleep_minted {
         return Ok(());
     }
@@ -1244,12 +1244,12 @@ pub(crate) fn ensure_sleep_future(ctx: &mut Ctx, host: &str) -> TcResult<()> {
     let thunk_name = ctx.intern(&thunk_label);
     let wrap_label: Box<str> = format!("{host}_yield.wrap").into();
     let wrap_name = ctx.intern(&wrap_label);
-    // both FuncCodes write HERE, at the mint (the `ensure_host_async`
+    // both FuncCodes write HERE, at the mint (the `mint_host_async`
     // pattern): the thunk is the bodyless host row the join binds,
     // the wrapper the sealing fn the vtable fill points at. A
     // declared local row's fid REUSES the unit lay's inst (the key
     // dedups), so the owning package's own thunk id stays one.
-    let thunk_fid = ctx.ensure_inst(crate::check::Inst {
+    let thunk_fid = ctx.mint_inst(crate::check::Inst {
         key: crate::check::FnKey::HostThunk(rut_ir::Name::new(thunk_name, thunk_label.clone())),
         subst: vec![],
         iface_origins: vec![],
@@ -1270,7 +1270,7 @@ pub(crate) fn ensure_sleep_future(ctx: &mut Ctx, host: &str) -> TcResult<()> {
         pos: vec![],
         host: Some(thunk_label),
     };
-    let wfid = ctx.ensure_inst(crate::check::Inst {
+    let wfid = ctx.mint_inst(crate::check::Inst {
         key: crate::check::FnKey::HostThunk(rut_ir::Name::new(wrap_name, wrap_label.clone())),
         subst: vec![],
         iface_origins: vec![],
@@ -1321,19 +1321,19 @@ pub(crate) fn ensure_sleep_future(ctx: &mut Ctx, host: &str) -> TcResult<()> {
 }
 
 /// The engine-backed yield pair for one row (the sleep pair's cousins):
-/// ensure the bodyless host thunk (its `host` names the embedder's
+/// mint the bodyless host thunk (its `host` names the embedder's
 /// registered body) and the sealing wrapper the vtable fill binds,
 /// both derived from the CALLED row's own registration name. The
 /// select/completer wrappers are SHARED — every instantiation's fill
 /// points at the same fn, so their frame register is spelled `opaque`
 /// (the seal is the erasure; the bodies unbox through the crossing,
 /// never through a recorded type). Answers `(thunk fid, wrap fid)`.
-pub(crate) fn ensure_engine_yield_pair(ctx: &mut Ctx, host: &str) -> TcResult<(u32, u32)> {
+pub(crate) fn mint_engine_yield_pair(ctx: &mut Ctx, host: &str) -> TcResult<(u32, u32)> {
     let thunk_label: Box<str> = format!("{host}_yield").into();
     let thunk_name = ctx.intern(&thunk_label);
     let wrap_label: Box<str> = format!("{host}_yield.wrap").into();
     let wrap_name = ctx.intern(&wrap_label);
-    let thunk_fid = ctx.ensure_inst(crate::check::Inst {
+    let thunk_fid = ctx.mint_inst(crate::check::Inst {
         key: crate::check::FnKey::HostThunk(rut_ir::Name::new(thunk_name, thunk_label.clone())),
         subst: vec![],
         iface_origins: vec![],
@@ -1352,7 +1352,7 @@ pub(crate) fn ensure_engine_yield_pair(ctx: &mut Ctx, host: &str) -> TcResult<(u
         pos: vec![],
         host: Some(thunk_label),
     };
-    let wfid = ctx.ensure_inst(crate::check::Inst {
+    let wfid = ctx.mint_inst(crate::check::Inst {
         key: crate::check::FnKey::HostThunk(rut_ir::Name::new(wrap_name, wrap_label.clone())),
         subst: vec![],
         iface_origins: vec![],
@@ -1401,7 +1401,7 @@ pub(crate) fn ensure_engine_yield_pair(ctx: &mut Ctx, host: &str) -> TcResult<(u
 /// derives from it. The host set's `select2` wrapper is the only
 /// intended caller; the names are what the engine bodies re-derive
 /// from the children at runtime.
-pub(crate) fn ensure_select_future(
+pub(crate) fn mint_select_future(
     ctx: &mut Ctx,
     host: &str,
     a_ans: TypeId,
@@ -1443,7 +1443,7 @@ pub(crate) fn ensure_select_future(
         composite,
         extras,
     )?;
-    let (thunk_fid, wfid) = ensure_engine_yield_pair(ctx, host)?;
+    let (thunk_fid, wfid) = mint_engine_yield_pair(ctx, host)?;
     finish_engine_future(ctx, frame_ty, composite, thunk_fid, wfid);
     ctx.select_minted.insert((a_ans, b_ans), frame_ty);
     Ok(())
@@ -1456,7 +1456,7 @@ pub(crate) fn ensure_select_future(
 /// composite. The yield (`{host}_yield`) launches every cohort
 /// member on the fresh arm and arbitrates the first retirement;
 /// `host` is the CALLED row's own registration name.
-pub(crate) fn ensure_select_all_future(
+pub(crate) fn mint_select_all_future(
     ctx: &mut Ctx,
     host: &str,
     t_ans: TypeId,
@@ -1481,7 +1481,7 @@ pub(crate) fn ensure_select_all_future(
         composite,
         extras,
     )?;
-    let (thunk_fid, wfid) = ensure_engine_yield_pair(ctx, host)?;
+    let (thunk_fid, wfid) = mint_engine_yield_pair(ctx, host)?;
     finish_engine_future(ctx, frame_ty, composite, thunk_fid, wfid);
     ctx.select_all_minted.insert(t_ans, frame_ty);
     Ok(())
@@ -1494,7 +1494,7 @@ pub(crate) fn ensure_select_all_future(
 /// the yield (`{host}_yield`, derived from the CALLED row's
 /// registration name) is a no-op except for the cancelled
 /// retire — the future progresses when the resolution RIGHT fires.
-pub(crate) fn ensure_completer_future(ctx: &mut Ctx, host: &str, t_ans: TypeId) -> TcResult<()> {
+pub(crate) fn mint_completer_future(ctx: &mut Ctx, host: &str, t_ans: TypeId) -> TcResult<()> {
     if ctx.completer_minted.contains_key(&t_ans) {
         return Ok(());
     }
@@ -1507,7 +1507,7 @@ pub(crate) fn ensure_completer_future(ctx: &mut Ctx, host: &str, t_ans: TypeId) 
         t_ans,
         vec![],
     )?;
-    let (thunk_fid, wfid) = ensure_engine_yield_pair(ctx, host)?;
+    let (thunk_fid, wfid) = mint_engine_yield_pair(ctx, host)?;
     finish_engine_future(ctx, frame_ty, t_ans, thunk_fid, wfid);
     ctx.completer_minted.insert(t_ans, frame_ty);
     Ok(())
@@ -1593,8 +1593,8 @@ fn finish_engine_future(
 /// the embedder binds; the intrinsic table's native rows (v36) mint
 /// the same shape over the engine's pre-bound names. The engine-backed
 /// yield pairs (`{host}_yield` + `.wrap`) write their FuncCodes at the
-/// MINT (`ensure_sleep_future` / `ensure_engine_yield_pair` — the
-/// `ensure_host_async` pattern), so nothing re-derives them here, and
+/// MINT (`mint_sleep_future` / `mint_engine_yield_pair` — the
+/// `mint_host_async` pattern), so nothing re-derives them here, and
 /// a key in neither table (a minted WRAPPER, mostly) keeps the code
 /// its mint already wrote.
 pub(crate) fn compile_host_thunk(
@@ -1673,7 +1673,7 @@ pub(crate) fn compile_host_thunk(
 /// extern fn): the hidden frame type, the `Future<ret>` impl row, the
 /// wrapper vtable fill, and the four bodyless host thunks (`__start`/
 /// `__yield`/`__take`/`__cancel`) the wrapper and call site dispatch.
-pub(crate) fn ensure_host_async(
+pub(crate) fn mint_host_async(
     ctx: &mut Ctx,
     name: IdentId,
     ef: &crate::check::ExternFn,
@@ -1734,7 +1734,7 @@ pub(crate) fn ensure_host_async(
     let row = |ctx: &mut Ctx, suffix: &str, params: Vec<TypeId>, ret: TypeId| -> u32 {
         let text: Box<str> = format!("{host}{suffix}").into();
         let id = ctx.intern(&text);
-        let fid = ctx.ensure_inst(crate::check::Inst {
+        let fid = ctx.mint_inst(crate::check::Inst {
             key: crate::check::FnKey::HostThunk(rut_ir::Name::new(id, text.clone())),
             subst: vec![],
             iface_origins: vec![],
@@ -1766,7 +1766,7 @@ pub(crate) fn ensure_host_async(
     // the take marshal. One argv span `[r1]` serves all three row
     // calls — every `argv_off` is 0.
     let wrap_id = ctx.intern(&format!("{host}__yield.wrap"));
-    let wfid = ctx.ensure_inst(crate::check::Inst {
+    let wfid = ctx.mint_inst(crate::check::Inst {
         key: crate::check::FnKey::HostThunk(rut_ir::Name::new(
             wrap_id,
             format!("{host}__yield.wrap"),
@@ -1894,7 +1894,7 @@ pub(crate) fn compile_host_async_call(
     sp: ModuleFileSpan,
 ) -> TcResult<TypeId> {
     let sp_lo = sp;
-    let layout = ensure_host_async(c.ctx, name, ef)?;
+    let layout = mint_host_async(c.ctx, name, ef)?;
     if args.len() != ef.params.len() {
         c.ctx.err(
             sp,
@@ -2029,7 +2029,7 @@ impl<'a> Ctx<'a> {
     /// resolution, one spelling). Idempotent per woven fid — the
     /// wrapper is one body per export, whatever the local call traffic
     /// wove first.
-    pub(crate) fn ensure_async_start(
+    pub(crate) fn mint_async_start(
         &mut self,
         name: IdentId,
         fid: u32,
@@ -2125,7 +2125,7 @@ impl<'a> Ctx<'a> {
 /// exporter's own frame row (its unit laid it), and the driving loop
 /// dispatches by the cell's dynamic type. Idempotent per (file, fn) —
 /// the host lane's mint law.
-fn ensure_crossed_async(ctx: &mut Ctx, name: IdentId, ef: &crate::check::ExternFn) -> Layout {
+fn mint_crossed_async(ctx: &mut Ctx, name: IdentId, ef: &crate::check::ExternFn) -> Layout {
     let key = (crate::check::Site::Module(ctx.cur_mod), name);
     if let Some(&l) = ctx.crossed_async.get(&key) {
         return l;
@@ -2228,7 +2228,7 @@ pub(crate) fn compile_crossed_async_call(
     }
     // the annotation layout keeps the frame/ckpt rows in the unit (the
     // await unwraps the struct's `h` box; the rows are unused here)
-    let _layout = ensure_crossed_async(c.ctx, name, ef);
+    let _layout = mint_crossed_async(c.ctx, name, ef);
     // the crossing: the exporter's start wrapper answers the armed
     // core `Future<ret>` struct cell
     let future_ty = c.ctx.mk_future(ef.ret);
