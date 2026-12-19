@@ -333,6 +333,16 @@ pipeline lives in the `Doc`.
   (`Session::builder().bundle(bundle)` takes the program by value —
   `Bundle::into_walk`), and `Compiled` carries the session: a run is
   composed, never assembled.
+- **The verb-per-mechanism law**: a door's verb names its mechanism,
+  and `ensure_*` is reserved for `or_insert` — the row stands
+  afterwards and the first write wins (`Ctx::ensure_local_inst_row`);
+  nothing that computes, mints or compiles is spelled `ensure`. A
+  memoized synthesis is `mint_*` (`Ctx::mint_inst`,
+  `Ctx::mint_extern_iface_inst`, the async mints in `lir/asyncfn.rs`);
+  the graph walk's doors are `compile` / `compile_use` / `compile_cold`
+  (the compile-side twin of the session's `resolve` / `resolve_use`)
+  and its replay is `reseed_owner`. The gate
+  `crates/rut-compiler/tests/verb_gate.rs` names a drift.
 - **One caret, one answer**: the editor classifies a caret exactly
   once — `resolve::cursor` derives the `Cursor`; `resolve::walk::resolve`
   walks it to declarations answering the typed `resolve::Def`; a
