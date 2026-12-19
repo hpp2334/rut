@@ -239,7 +239,7 @@ fn vm_with_relocation(registry: HostRegistry) -> Vm {
             },
             Op::Ret { val: Some(2) },
         ],
-        spans: vec![(0, 0); 4],
+        spans: vec![(0, 0, 0); 4],
         pos: vec![(0, 0); 4],
         host: None,
     });
@@ -265,7 +265,7 @@ fn vm_with_relocation(registry: HostRegistry) -> Vm {
         argv: vec![],
         labels: vec![],
         code: vec![Op::Ret { val: None }],
-        spans: vec![(0, 0)],
+        spans: vec![(0, 0, 0)],
         pos: vec![(0, 0)],
         host: None,
     });

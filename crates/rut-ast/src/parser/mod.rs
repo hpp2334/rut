@@ -22,7 +22,7 @@
 //! tail; `parse`/`parse_with_recover` are wrappers over `Doc::parse`.
 
 use crate::lexer::diag::Diag;
-use crate::lexer::span::{Span, NEST_MAX};
+use crate::lexer::span::{ModuleFileId, Span, NEST_MAX};
 use crate::lexer::token::{Comment, Tok, Token};
 use crate::{CommentData, DocData, ErrorNode, Handle, ItemRef, ModuleNode};
 use rut_ir::Interner;
@@ -76,21 +76,24 @@ pub fn parse_with_recover(src: String, names: &mut Interner) -> crate::Doc {
 ///
 /// `toks` and `ast` are borrowed and swapped out for the frame
 /// machine's duration, then put back — the fresh nodes land in the
-/// caller's store. `lines` is the lexer's line-starts table over the
-/// SAME text `toks` indexes (absolute byte offsets — window tokens
-/// carry doc-absolute spans, the f-string hole tokens included); the
-/// member door's line predicate reads it (the lexer computes it in the
-/// same byte scan — no second pass). `grafts` is the enriched comment
-/// table the doc chains graft from ([`graft_table`]; the grammar never
-/// consults comments, but decl nodes carry their chains — always on).
+/// caller's store. `lines` is the line-starts table in the coordinates
+/// `toks` index — the file's own table; the member door's line
+/// predicate reads it (the lexer computes it in the same byte scan — no
+/// second pass). `grafts` is the enriched comment table the doc chains
+/// graft from ([`graft_table`]; the grammar never consults comments,
+/// but decl nodes carry their chains — always on).
 /// `pre_items` are the lex-tier fences seeded ahead of the window (cold
 /// parses only — an edit window's fences live in the `Doc`'s managed
-/// prefix). `prev_end` seeds the exact-span helper: 0 for a cold parse,
-/// the window's first token lo for an edit (a degenerate fence must not
-/// reach back before the window). `deep_already` presets the once-only
-/// nesting flags when the surviving subtrees already carry a "nesting
-/// too deep" row — the fresh parse then stays ≡ cold (the flat panel
-/// reports the global-first site, which survives the edit).
+/// prefix). `prev_end` is the window's opening bound — `0` for a cold
+/// parse of one file, and the window's first token `lo` for an edit (a
+/// degenerate fence must not reach back before the window).
+/// `deep_already` presets the once-only nesting flags when the
+/// surviving subtrees already carry a "nesting too deep" row — the
+/// fresh parse then stays ≡ cold (the flat panel reports the
+/// global-first site, which survives the edit).
+/// `module_file` is the one fact the entry is told about where it
+/// is — stamped on every name the window mints; the entry never lays
+/// files out, lifts, or compares them.
 ///
 /// Returns the root-level ITEM LIST (the throwaway module frame's
 /// payload — its slot is punched back) and the window's parse diags.
@@ -104,6 +107,7 @@ pub(crate) fn parse_item_window(
     pre_items: Vec<ItemRef>,
     prev_end: u32,
     deep_already: bool,
+    module_file: ModuleFileId,
 ) -> (Vec<ItemRef>, Vec<Diag>) {
     let window = std::mem::take(toks);
     let store = std::mem::replace(ast, crate::Ast::new());
@@ -127,6 +131,7 @@ pub(crate) fn parse_item_window(
         names,
         comments: grafts,
         prev_end,
+        module_file,
     };
     let root = p.run(pre_items);
     // the item list is the payload: take the throwaway module node out
@@ -166,16 +171,15 @@ pub(crate) struct Graft {
 }
 
 /// Enrich the lex lane's comment table against the file's NORMALIZED
-/// text — the one place the doc-graft touches text. `src` is the ONE
-/// file's own text and the comments carry their file-relative spans (as
-/// the lexer produced them); every row offset the grammar reads
-/// (`span`, `next_code`) is emitted at `base`, the byte where that
-/// file's text starts in the doc — the cold multi-file parse passes
-/// each file's base, the edit lane (one file at 0) passes `0`. Called at
-/// the parse lane's entry (cold: `Doc::parse_files`; edit: the refreshed
-/// window table), so the grammar-side [`Parser::doc_above`] rides pure
-/// rows.
-pub(crate) fn graft_table(src: &str, comments: Vec<Comment>, base: u32) -> Vec<Graft> {
+/// text — the one place the doc-graft touches text. `src` is ONE file's
+/// own text and the comments carry their file-relative spans (as the
+/// lexer produced them); every row offset the grammar reads (`span`,
+/// `next_code`) is emitted in the file's own coordinates. The EOF
+/// sentinel stays `(u32::MAX, 0)`: nothing follows the comment in THIS
+/// file. Called at the parse lane's entry (cold: `Doc::parse` /
+/// `ModuleFiles::parse`; edit: the refreshed window table), so the
+/// grammar-side [`Parser::doc_above`] rides pure rows.
+pub(crate) fn graft_table(src: &str, comments: Vec<Comment>) -> Vec<Graft> {
     let mut out = Vec::with_capacity(comments.len());
     // the newline frontier — the lowest byte whose '\n' status is not
     // yet recorded (comments arrive in source order, so one forward
@@ -200,12 +204,12 @@ pub(crate) fn graft_table(src: &str, comments: Vec<Comment>, base: u32) -> Vec<G
                 Some((i, _)) => {
                     let at = hi + i;
                     let nls = src[hi..at].matches('\n').count() as u32;
-                    (at as u32 + base, nls)
+                    (at as u32, nls)
                 }
                 None => (u32::MAX, 0),
             };
         out.push(Graft {
-            span: Span::new(c.span.lo + base, c.span.hi + base),
+            span: c.span,
             doc: c.doc,
             line: src[lo..].starts_with("//"),
             line_initial,
@@ -252,6 +256,8 @@ pub(crate) struct Parser<'a> {
     pub(crate) comments: Vec<Graft>,
     /// hi of the last consumed token — exact item spans end here
     pub(crate) prev_end: u32,
+    /// the module file this window parses — stamped on every name it mints
+    pub(crate) module_file: ModuleFileId,
 }
 
 // ---- span/cursor helpers (C4: cursor only ever moves forward) ----
@@ -354,6 +360,7 @@ impl Parser<'_> {
             return Some(Name {
                 ident: self.names.intern(&name),
                 span: sp,
+                module_file: self.module_file,
             });
         }
         let found = self.peek(0).describe();

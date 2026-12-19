@@ -27,7 +27,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         generics: Vec<TyRef>,
         args: Vec<ExprRef>,
         _expected: Option<TypeId>,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         // the decl name may be a struct (generics substitute) or an
         // enum (concrete — the empty substitution)
@@ -145,7 +145,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // env) rides fresh placeholder types for the unbound rest.
         // The annotations resolve in the TYPE's module (phase 3).
         let saved_hint_mod = self.ctx.cur_mod.clone();
-        self.ctx.cur_mod = self.ctx.mod_of(mnode.span(self.ctx.ast)).to_string();
+        self.ctx.cur_mod = self
+            .ctx
+            .mod_of(mnode.module_file_span(self.ctx.ast))
+            .to_string();
         let hints: Vec<Option<TypeId>> = param_nodes
             .iter()
             .map(|tn| match tn {
@@ -170,7 +173,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let expected = hints[i];
             let t = self.compile_expr(*a, expected)?;
             if let Some(e) = expected {
-                self.widen_to_slot(t, e, sp.lo);
+                self.widen_to_slot(t, e, sp);
             }
             arg_tys.push(t);
             aregs.push(self.last_reg);
@@ -181,7 +184,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // structural unification binds the method's remaining generics —
         // the annotations read in the TYPE's module (phase 3)
         let saved_unify_mod = self.ctx.cur_mod.clone();
-        self.ctx.cur_mod = self.ctx.mod_of(mnode.span(self.ctx.ast)).to_string();
+        self.ctx.cur_mod = self
+            .ctx
+            .mod_of(mnode.module_file_span(self.ctx.ast))
+            .to_string();
         for (i, tn) in param_nodes.iter().enumerate() {
             if let Some(tn) = tn {
                 self.unify_generic_val(
@@ -208,7 +214,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // method's bounds and signature resolve in the TYPE's module
         // (the member-home law puts it there).
         let saved_mod = self.ctx.cur_mod.clone();
-        self.ctx.cur_mod = self.ctx.mod_of(mnode.span(self.ctx.ast)).to_string();
+        self.ctx.cur_mod = self
+            .ctx
+            .mod_of(mnode.module_file_span(self.ctx.ast))
+            .to_string();
         self.ctx.admit_bounds(&mbounds, &subst, sp);
         // final param/ret types under the completed substitution —
         // through the FnCompiler resolver, so `Self` in the method's
@@ -228,7 +237,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         for (i, _) in args.iter().enumerate() {
             if !self.widens_val(args[i], arg_tys[i], ptys[i]) {
                 self.ctx.err(
-                    args[i].span(self.ctx.ast),
+                    args[i].module_file_span(self.ctx.ast),
                     format!(
                         "argument {} is `{}`, `{}` expected",
                         i + 1,
@@ -243,7 +252,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // `ptys[i]` (the concrete-ABI scalar boxes, ref values
             // cross as their handles)
             let before = self.last_reg;
-            self.widen_to_slot(arg_tys[i], ptys[i], sp.lo);
+            self.widen_to_slot(arg_tys[i], ptys[i], sp);
             if self.last_reg != before {
                 aregs[i] = self.last_reg;
             }
@@ -293,7 +302,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     argc,
                     dst: opt_reg(dst),
                 },
-                sp.lo,
+                sp,
             );
         }
         Ok(ret_ty)
@@ -324,7 +333,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         aregs: &[u16],
         ptys: &[TypeId],
         ret_ty: TypeId,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) -> bool {
         let _ = (
             dname,
@@ -357,7 +366,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         aregs: &[u16],
         ptys: &[TypeId],
         ret_ty: TypeId,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) -> bool {
         const MAX_STMTS: usize = 24;
         const MAX_DEPTH: usize = 4;
@@ -445,7 +454,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let tail_res = self.compile_block_value(body, Some(ret_ty));
         if let Ok(Some(t)) = &tail_res {
             if *t != TY_NIL {
-                self.mov_slot(res, self.last_reg, *t, sp.lo);
+                self.mov_slot(res, self.last_reg, *t, sp);
             }
         }
         self.inline_stack.pop();

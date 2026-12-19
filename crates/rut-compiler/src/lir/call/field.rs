@@ -8,7 +8,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         recv: ExprRef,
         name: rut_ast::Name,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         let nid = name.ident;
         // `<namespace>.CONST` died with the namespace mechanism — a
@@ -44,7 +44,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         field: fidx as u32,
                         repr: self.ctx.types.repr_of(fty),
                     },
-                    sp.lo,
+                    sp,
                 );
                 return Ok(fty);
             }
@@ -233,7 +233,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         recv: ExprRef,
         name: rut_ast::Name,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) {
         let nid = name.ident;
         let Some((g, bnode)) = self.union_provenance(recv) else {

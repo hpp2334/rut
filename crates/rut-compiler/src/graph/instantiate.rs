@@ -125,17 +125,17 @@ impl<'a> GraphCompiler<'a> {
             src.own_uses.clone(),
             src.foreign_uses.clone(),
         );
-        // everything else is the MOUNT's (the mounted-doc law): the doc
-        // — the same parse, its ids the session's and never moved — the
-        // layout, the manifest's gate keys, the engine marker. Nothing
-        // is copied or parsed again.
+        // everything else is the MOUNT's (the mounted-doc law): the
+        // module-file map — the same parse, its ids the session's and
+        // never moved — the layout, the manifest's gate keys, the
+        // engine marker. Nothing is copied or parsed again.
         let Some(module) = self.session.resolve(owner).ok() else {
             return;
         };
         let declared_keys = module.manifest.builtin.declared_keys();
         let groups = build_seed_groups(&self.programs, &self.done, owner, seeds);
         let out = crate::compile::UnitCompiler::new(
-            &module.doc,
+            &module.files,
             &mut self.names,
             owner,
             scope,
@@ -155,8 +155,7 @@ impl<'a> GraphCompiler<'a> {
         )
         .compile();
         if !out.diags.is_empty() || out.program.is_none() {
-            self.diags
-                .extend(attribute_diags(out.diags, owner, &module.doc));
+            self.diags.extend(attribute_diags(out.diags, owner));
             return;
         }
         self.programs[idx] = out.program.expect("checked above");

@@ -5,7 +5,7 @@
 //! (`pkg::path::name`). The rows are NOT lowered at load time — the
 //! pkg's own compile collects them (`collect`) beside its ordinary
 //! source, and the demand side (the embedder's expected-fns table)
-//! re-reads them off the same mounted doc through
+//! re-reads them off the same module-file map through
 //! [`Compiler::host_rows`](crate::Compiler::host_rows) — the mount paid
 //! the parse once (the mounted-doc law). The
 //! compiler-limitation rule holds at the row: every signature must be
@@ -17,8 +17,8 @@
 //! `rut_vm::register_async!`.
 
 use rut_ast::lexer::diag::Diag;
-use rut_ast::lexer::span::Span;
-use rut_ast::{Ast, Doc, Handle, ItemRef, Linkage, ParamRef, TyRef, Vis};
+use rut_ast::ModuleFileSpan;
+use rut_ast::{Ast, Handle, ItemRef, Linkage, ModuleFiles, ParamRef, TyRef, Vis};
 use rut_ir::types::{TypeId, TY_NIL, TY_OPAQUE, TY_OPT_BYTES, TY_OPT_OPAQUE, TY_OPT_STR, TY_U32};
 
 use crate::session::HostRow;
@@ -78,20 +78,20 @@ fn annotation_crossing_ret(ast: &Ast, t: TyRef) -> Option<TypeId> {
 /// host signature is bare names over the crossing set; a nested shape
 /// reports as such. `?T` renders as `?` + its inner's text (the answer
 /// optionals are the one legal nesting).
-fn ty_text(doc: &Doc, ast: &Ast, t: TyRef) -> String {
+fn ty_text(files: &ModuleFiles, ast: &Ast, t: TyRef) -> String {
     match t {
         TyRef::Path(h) => {
             let segs = &h.get(ast).segs;
             if segs.len() == 1 && segs[0].generics.is_empty() {
-                doc.text(segs[0].name.span).to_string()
+                files.text(segs[0].name.module_file_span()).to_string()
             } else {
                 segs.iter()
-                    .map(|s| doc.text(s.name.span))
+                    .map(|s| files.text(s.name.module_file_span()))
                     .collect::<Vec<_>>()
                     .join("::")
             }
         }
-        TyRef::Opt(h) => format!("?{}", ty_text(doc, ast, h.get(ast).inner)),
+        TyRef::Opt(h) => format!("?{}", ty_text(files, ast, h.get(ast).inner)),
         _ => "<a nested type>".to_string(),
     }
 }
@@ -103,17 +103,17 @@ fn ty_text(doc: &Doc, ast: &Ast, t: TyRef) -> String {
 /// `(span, message)` refusal; the row is the compile's diagnostic,
 /// never a silent guess.
 pub(crate) fn row_of(
-    doc: &Doc,
+    files: &ModuleFiles,
     ast: &Ast,
     path: &str,
     fh: Handle<rut_ast::FnNode>,
-) -> Result<HostRow, (Span, String)> {
+) -> Result<HostRow, (ModuleFileSpan, String)> {
     let sf = fh.get(ast);
-    let sp = fh.span(ast);
+    let sp = fh.module_file_span(ast);
     // a host row's name is its span's slice (the source door — the
     // span×src join over the file it was written in), never an
     // interner read-back
-    let fname = doc.text(sf.name.span).to_string();
+    let fname = files.text(sf.name.module_file_span()).to_string();
     let mut ptys_value = Vec::new();
     for &p in &sf.params {
         let ParamRef::Param(pd) = p else {
@@ -130,7 +130,7 @@ pub(crate) fn row_of(
                 ),
             ));
         };
-        let tyname = ty_text(doc, ast, th);
+        let tyname = ty_text(files, ast, th);
         let Some(t) = annotation_crossing(ast, th) else {
             return Err((
                 sp,
@@ -144,7 +144,7 @@ pub(crate) fn row_of(
     }
     let rty = match sf.ret {
         Some(r) => {
-            let tyname = ty_text(doc, ast, r);
+            let tyname = ty_text(files, ast, r);
             annotation_crossing_ret(ast, r).ok_or_else(|| {
                 (
                     sp,
@@ -179,12 +179,13 @@ pub(crate) fn row_of(
 }
 
 /// One package's host rows: every `Linkage::Host` `FnNode` among the
-/// mounted doc's root items — the row's `path` is the key of the file
-/// its span sits in (`Doc::file_of`; `""` at the root), the same
-/// attribution the whole compile's diagnostics carry. Answers the rows
-/// beside their spanned diagnostics (a non-crossing signature is the
-/// row's own refusal, never a guess-around). The compile lane's read.
-pub(crate) fn collect(ast: &Ast, doc: &Doc) -> (Vec<HostRow>, Vec<Diag>) {
+/// module-file map's root items — the row's `path` is the key of the
+/// module file its position names (`ModuleFiles::key`; `""` at the
+/// root), the same attribution the whole compile's diagnostics carry.
+/// Answers the rows beside their spanned diagnostics (a non-crossing
+/// signature is the row's own refusal, never a guess-around). The
+/// compile lane's read.
+pub(crate) fn collect(ast: &Ast, files: &ModuleFiles) -> (Vec<HostRow>, Vec<Diag>) {
     let mut rows = Vec::new();
     let mut diags = Vec::new();
     for it in ast.root().items(ast) {
@@ -196,23 +197,23 @@ pub(crate) fn collect(ast: &Ast, doc: &Doc) -> (Vec<HostRow>, Vec<Diag>) {
         if !matches!(fh.get(ast).linkage(), Linkage::Host) {
             continue;
         }
-        let path = doc.file_of(it.span(ast).lo).to_string();
-        match row_of(doc, ast, &path, *fh) {
+        let path = files.key(it.module_file_span(ast).module_file).to_string();
+        match row_of(files, ast, &path, *fh) {
             Ok(row) => rows.push(row),
-            Err((sp, msg)) => diags.push(Diag::new(sp, msg)),
+            Err((sp, msg)) => diags.push(files.diag(sp, msg)),
         }
     }
     (rows, diags)
 }
 
-/// The demand side's read: the host rows of a MOUNTED pkg, off its doc
-/// and through the one row-lowering (`row_of`) —
+/// The demand side's read: the host rows of a MOUNTED pkg, off its
+/// module-file map and through the one row-lowering (`row_of`) —
 /// [`crate::Compiler::host_rows`]'s body. A file that did not parse
 /// contributes no rows (the compile's diagnostics are the loud half),
 /// and a non-crossing row is skipped for the same reason.
-pub(crate) fn rows_of(doc: &Doc) -> Vec<HostRow> {
-    let broken: std::collections::HashSet<&str> = doc.broken_files().collect();
-    collect(doc.ast(), doc)
+pub(crate) fn rows_of(files: &ModuleFiles) -> Vec<HostRow> {
+    let broken: std::collections::HashSet<&str> = files.broken_files().collect();
+    collect(files.ast(), files)
         .0
         .into_iter()
         .filter(|row| !broken.contains(row.path.as_str()))

@@ -17,7 +17,7 @@ use super::*;
 impl<'a, 'b> FnCompiler<'a, 'b> {
     // ---- immediate/register helpers ----
 
-    fn imm_i32(&mut self, v: i64, sp: u32) -> u16 {
+    fn imm_i32(&mut self, v: i64, sp: ModuleFileSpan) -> u16 {
         let d = self.new_reg(TY_I32);
         self.emit(
             Op::ConstRaw {
@@ -28,7 +28,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         );
         d
     }
-    fn imm_u32(&mut self, v: u32, sp: u32) -> u16 {
+    fn imm_u32(&mut self, v: u32, sp: ModuleFileSpan) -> u16 {
         let d = self.new_reg(TY_U32);
         self.emit(
             Op::ConstRaw {
@@ -39,38 +39,38 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         );
         d
     }
-    fn u32_cmp(&mut self, op: CmpOp, a: u16, b: u16, sp: u32) -> u16 {
+    fn u32_cmp(&mut self, op: CmpOp, a: u16, b: u16, sp: ModuleFileSpan) -> u16 {
         let d = self.new_reg(TY_BOOL);
         self.emit(cmpop(op, PrimTy::U32, d, a, b), sp);
         d
     }
-    fn i32_cmp(&mut self, op: CmpOp, a: u16, b: u16, sp: u32) -> u16 {
+    fn i32_cmp(&mut self, op: CmpOp, a: u16, b: u16, sp: ModuleFileSpan) -> u16 {
         let d = self.new_reg(TY_BOOL);
         self.emit(cmpop(op, PrimTy::I32, d, a, b), sp);
         d
     }
-    fn u32_binop(&mut self, op: BitOp, a: u16, b: u16, sp: u32) -> u16 {
+    fn u32_binop(&mut self, op: BitOp, a: u16, b: u16, sp: ModuleFileSpan) -> u16 {
         let d = self.new_reg(TY_U32);
         self.emit(bitop(op, PrimTy::U32, d, a, b), sp);
         d
     }
-    fn u32_shr(&mut self, a: u16, n: u32, sp: u32) -> u16 {
+    fn u32_shr(&mut self, a: u16, n: u32, sp: ModuleFileSpan) -> u16 {
         let k = self.imm_u32(n, sp);
         self.u32_binop(BitOp::Shr, a, k, sp)
     }
-    fn u32_and_imm(&mut self, a: u16, n: u32, sp: u32) -> u16 {
+    fn u32_and_imm(&mut self, a: u16, n: u32, sp: ModuleFileSpan) -> u16 {
         let k = self.imm_u32(n, sp);
         self.u32_binop(BitOp::And, a, k, sp)
     }
-    fn u32_or_imm(&mut self, a: u16, n: u32, sp: u32) -> u16 {
+    fn u32_or_imm(&mut self, a: u16, n: u32, sp: ModuleFileSpan) -> u16 {
         let k = self.imm_u32(n, sp);
         self.u32_binop(BitOp::Or, a, k, sp)
     }
-    fn inc_i32(&mut self, dst: u16, sp: u32) {
+    fn inc_i32(&mut self, dst: u16, sp: ModuleFileSpan) {
         let one = self.imm_i32(1, sp);
         self.emit(arith(ArithOp::Add, PrimTy::I32, dst, dst, one), sp);
     }
-    fn arr_set_u8(&mut self, arr: u16, idx: u16, val: u16, sp: u32) {
+    fn arr_set_u8(&mut self, arr: u16, idx: u16, val: u16, sp: ModuleFileSpan) {
         self.emit(
             Op::ArrSet {
                 arr,
@@ -81,13 +81,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             sp,
         );
     }
-    fn str_code_at(&mut self, s: u16, idx: u16, sp: u32) -> u16 {
+    fn str_code_at(&mut self, s: u16, idx: u16, sp: ModuleFileSpan) -> u16 {
         let d = self.new_reg(TY_U32);
         self.emit(Op::StrCodeAt { dst: d, s, idx }, sp);
         d
     }
     /// Write `val` at `w`, then advance `w` by one.
-    fn store_byte(&mut self, out: u16, w: u16, val: u16, sp: u32) {
+    fn store_byte(&mut self, out: u16, w: u16, val: u16, sp: ModuleFileSpan) {
         self.arr_set_u8(out, w, val, sp);
         self.inc_i32(w, sp);
     }
@@ -96,7 +96,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
     /// `string_encode(s) -> bytes` — UTF-8 encode. Pass 1 sums the encoded
     /// length, `ArrNew` the `bytes`, pass 2 writes the octets.
-    pub(crate) fn emit_string_encode(&mut self, src: u16, sp: u32) -> u16 {
+    pub(crate) fn emit_string_encode(&mut self, src: u16, sp: ModuleFileSpan) -> u16 {
         let n = self.new_reg(TY_I32);
         {
             let (argv_off, argc) = self.pool_args(&[]);
@@ -162,7 +162,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     }
 
     /// `if cp > imm { dst += 1 }` (unsigned `cp`).
-    fn add_if_gt_u32(&mut self, cp: u16, imm: u32, dst: u16, sp: u32) {
+    fn add_if_gt_u32(&mut self, cp: u16, imm: u32, dst: u16, sp: ModuleFileSpan) {
         let k = self.imm_u32(imm, sp);
         let gt = self.u32_cmp(CmpOp::Gt, cp, k, sp);
         let l_add = self.new_label();
@@ -175,7 +175,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
     /// The 1–4 UTF-8 octets for scalar `cp`, written at `out[w]`, advancing
     /// `w`.
-    fn emit_utf8_write(&mut self, cp: u16, out: u16, w: u16, sp: u32) {
+    fn emit_utf8_write(&mut self, cp: u16, out: u16, w: u16, sp: ModuleFileSpan) {
         let l_ascii = self.new_label();
         let l_check2 = self.new_label();
         let l_two = self.new_label();

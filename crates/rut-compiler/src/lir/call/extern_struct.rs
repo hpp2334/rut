@@ -60,7 +60,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         generics: Vec<TyRef>,
         args: Vec<ExprRef>,
         _expected: Option<TypeId>,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         let m = self.ctx.extern_inherents[ih].methods[midx].clone();
         let (name, func, mgen) = (m.name, m.local, m.generics);
@@ -99,10 +99,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // ALL its binders (none spelled rides inference below) —
             // the house text, now at the list's own span
             if generics.len() != mgen.len() {
-                let lo = generics[0].span(self.ctx.ast).lo;
-                let hi = generics[generics.len() - 1].span(self.ctx.ast).hi;
+                let last_sp = generics[generics.len() - 1].module_file_span(self.ctx.ast);
+                let lo = generics[0].module_file_span(self.ctx.ast).lo;
+                let hi = last_sp.hi;
                 self.ctx.err(
-                    rut_ast::lexer::span::Span::new(lo, hi),
+                    last_sp.range(lo, hi),
                     format!(
                         "`{}` takes {} type argument(s), {} given",
                         name.text,
@@ -238,7 +239,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let t = self.compile_expr(*a, Some(want))?;
             if !self.widens_val(*a, t, want) {
                 self.ctx.err(
-                    a.span(self.ctx.ast),
+                    a.module_file_span(self.ctx.ast),
                     format!(
                         "argument {} is `{}`, `{}` expected",
                         i + 1,
@@ -308,7 +309,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     argc,
                     dst: opt_reg(dst),
                 },
-                sp.lo,
+                sp,
             );
         }
         Ok(ret_ty)
@@ -326,7 +327,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         generics: Vec<TyRef>,
         args: Vec<ExprRef>,
         expected: Option<TypeId>,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         if generics.len() > gf.params.len() {
             self.ctx.err(
@@ -421,7 +422,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         for (i, a) in args.iter().enumerate() {
             if !self.widens(arg_tys[i], ptys[i]) {
                 self.ctx.err(
-                    a.span(self.ctx.ast),
+                    a.module_file_span(self.ctx.ast),
                     format!(
                         "argument {} is `{}`, `{}` expected",
                         i + 1,
@@ -463,7 +464,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     argc,
                     dst: opt_reg(dst),
                 },
-                sp.lo,
+                sp,
             );
         }
         Ok(ret)
@@ -478,7 +479,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         arg: TypeId,
         gf: &crate::check::ExternGenericFn,
         env: &mut HashMap<TypeId, TypeId>,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<()> {
         let names: Vec<rut_ir::Name> = gf.params.clone();
         self.infer_named_placeholders(param, arg, &names, env, sp)
@@ -506,7 +507,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         arg: TypeId,
         names: &[rut_ir::Name],
         env: &mut HashMap<TypeId, TypeId>,
-        _sp: rut_ast::lexer::span::Span,
+        _sp: ModuleFileSpan,
     ) -> TcResult<()> {
         if let TyKind::Param { name } = self.ctx.types.kind(param).clone() {
             if names.iter().any(|n| n.id == name.id) {
@@ -567,7 +568,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         struct_args: &[TypeId],
         self_ty: TypeId,
         member_generics: &[TyRef],
-        member_span: Span,
+        member_span: ModuleFileSpan,
         as_value: bool,
     ) -> TcResult<MemberProj> {
         let m = self.ctx.extern_inherents[ih].methods[midx].clone();
@@ -661,7 +662,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self_ty: Option<TypeId>,
         member_generics: &[TyRef],
         args: Vec<ExprRef>,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         let proj = self.project_extern_member(
             ih,
@@ -720,7 +721,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         member_generics: &[TyRef],
         aregs: Vec<u16>,
         arg_tys: Vec<TypeId>,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         // the receiver IS params[0] (the one-signature law) — and the
         // static spelling passes it as the first argument
@@ -813,7 +814,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 argc,
                 dst: opt_reg(dst),
             },
-            sp.lo,
+            sp,
         );
         Ok(proj.ret)
     }

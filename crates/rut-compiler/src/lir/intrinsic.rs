@@ -71,7 +71,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         recv_ty: TypeId,
         recv_reg: u16,
         rhs: ExprRef,
-        sp: Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         let who = intrinsic_name(i);
         let (ty, prim, a, b) = self.int_method_operands(recv_ty, recv_reg, rhs, sp, who)?;
@@ -79,12 +79,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             Intrinsic::WrappingAdd | Intrinsic::WrappingSub | Intrinsic::WrappingMul => {
                 let op = Self::arith_of(i);
                 let dst = self.new_reg(ty);
-                self.emit(wrap_arith(op, prim, dst, a, b), sp.lo);
+                self.emit(wrap_arith(op, prim, dst, a, b), sp);
                 Ok(ty)
             }
             Intrinsic::WrappingShl => {
                 let dst = self.new_reg(ty);
-                self.emit(bitop(BitOp::WrapShl, prim, dst, a, b), sp.lo);
+                self.emit(bitop(BitOp::WrapShl, prim, dst, a, b), sp);
                 Ok(ty)
             }
             Intrinsic::SaturatingAdd | Intrinsic::SaturatingSub | Intrinsic::SaturatingMul => {
@@ -103,7 +103,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         recv_ty: TypeId,
         recv_reg: u16,
         rhs: ExprRef,
-        sp: Span,
+        sp: ModuleFileSpan,
         who: &str,
     ) -> TcResult<(TypeId, PrimTy, u16, u16)> {
         // the quiet-audit law: a poison receiver already diagnosed at
@@ -144,7 +144,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     // ---- shared helpers ----
 
     /// A fresh register holding the raw scalar `v` of an integer primitive.
-    fn int_const(&mut self, ty: TypeId, prim: PrimTy, v: i128, sp: u32) -> u16 {
+    fn int_const(&mut self, ty: TypeId, prim: PrimTy, v: i128, sp: ModuleFileSpan) -> u16 {
         let bits = if prim.is_unsigned() {
             v as u64
         } else {
@@ -157,14 +157,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
     /// `x >> (bits-1)` — the sign mask (all ones when negative, zero when
     /// not), used branchlessly for saturating clamps.
-    fn sign_mask(&mut self, ty: TypeId, prim: PrimTy, x: u16, sp: u32) -> u16 {
+    fn sign_mask(&mut self, ty: TypeId, prim: PrimTy, x: u16, sp: ModuleFileSpan) -> u16 {
         let sh = self.int_const(ty, prim, int_bits(prim) - 1, sp);
         let r = self.new_reg(ty);
         self.emit(bitop(BitOp::Shr, prim, r, x, sh), sp);
         r
     }
 
-    fn cmp(&mut self, op: CmpOp, prim: PrimTy, a: u16, b: u16, sp: u32) -> u16 {
+    fn cmp(&mut self, op: CmpOp, prim: PrimTy, a: u16, b: u16, sp: ModuleFileSpan) -> u16 {
         let r = self.new_reg(TY_BOOL);
         self.emit(cmpop(op, prim, r, a, b), sp);
         r
@@ -181,7 +181,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         ty: TypeId,
         a: u16,
         b: u16,
-        sp: u32,
+        sp: ModuleFileSpan,
     ) -> (u16, u16) {
         let r = self.new_reg(ty);
         self.emit(wrap_arith(op, prim, r, a, b), sp);
@@ -267,7 +267,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
     /// Multiplication overflow, guarded so the division test never divides
     /// by zero (and never evaluates `MIN / -1`).
-    fn mul_overflow(&mut self, prim: PrimTy, ty: TypeId, a: u16, b: u16, r: u16, sp: u32) -> u16 {
+    fn mul_overflow(
+        &mut self,
+        prim: PrimTy,
+        ty: TypeId,
+        a: u16,
+        b: u16,
+        r: u16,
+        sp: ModuleFileSpan,
+    ) -> u16 {
         let zero = self.int_const(ty, prim, 0, sp);
         let ovf = self.new_reg(TY_BOOL);
         let l_zero = self.new_label();
@@ -325,7 +333,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         ty: TypeId,
         a: u16,
         b: u16,
-        sp: u32,
+        sp: ModuleFileSpan,
     ) -> u16 {
         let (imin, imax) = int_bounds(prim);
         match op {
@@ -415,21 +423,21 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         prim: PrimTy,
         a: u16,
         b: u16,
-        sp: Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         let op = Self::arith_of(i);
-        let (r, ovf) = self.wrap_and_overflow(op, prim, ty, a, b, sp.lo);
-        let clamp = self.saturating_clamp(op, prim, ty, a, b, sp.lo);
+        let (r, ovf) = self.wrap_and_overflow(op, prim, ty, a, b, sp);
+        let clamp = self.saturating_clamp(op, prim, ty, a, b, sp);
         let dst = self.new_reg(ty);
         let l_sat = self.new_label();
         let l_ok = self.new_label();
         let l_end = self.new_label();
         self.br(ovf, l_sat, l_ok);
         self.bind(l_sat);
-        self.emit(Op::Mov { dst, src: clamp }, sp.lo);
+        self.emit(Op::Mov { dst, src: clamp }, sp);
         self.jmp(l_end);
         self.bind(l_ok);
-        self.emit(Op::Mov { dst, src: r }, sp.lo);
+        self.emit(Op::Mov { dst, src: r }, sp);
         self.bind(l_end);
         self.last_reg = dst;
         Ok(ty)
@@ -442,14 +450,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         prim: PrimTy,
         a: u16,
         b: u16,
-        sp: Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         let op = Self::arith_of(i);
-        let (r, ovf) = self.wrap_and_overflow(op, prim, ty, a, b, sp.lo);
+        let (r, ovf) = self.wrap_and_overflow(op, prim, ty, a, b, sp);
         // v1.1: the tuple convention — `(wrapped, ok)`, false on overflow
         let no = self.new_reg(TY_BOOL);
-        self.emit(Op::ConstRaw { dst: no, bits: 0 }, sp.lo);
-        let ok = self.cmp(CmpOp::Eq, PrimTy::Bool, ovf, no, sp.lo);
+        self.emit(Op::ConstRaw { dst: no, bits: 0 }, sp);
+        let ok = self.cmp(CmpOp::Eq, PrimTy::Bool, ovf, no, sp);
         let tty = self.ctx.mk_tuple(vec![ty, TY_BOOL]);
         let dst = self.new_reg(tty);
         {
@@ -461,7 +469,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     argv_off,
                     argc,
                 },
-                sp.lo,
+                sp,
             );
         }
         self.last_reg = dst;

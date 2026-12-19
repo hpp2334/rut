@@ -18,7 +18,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         opt_ty: TypeId,
         a: Reg,
         b: Reg,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) {
         let TyKind::Opt { elem: u } = self.ctx.types.kind(opt_ty).clone() else {
             unreachable!("the optional compare on a non-optional type");
@@ -30,7 +30,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             EqLaw::Ref => OptLaw::Ref,
             EqLaw::Opt => return self.emit_opt_chain(eq, dst, u, a, b, sp),
         };
-        self.emit(Op::OptCmp { eq, dst, a, b, law }, sp.lo);
+        self.emit(Op::OptCmp { eq, dst, a, b, law }, sp);
         self.last_reg = dst;
     }
 
@@ -45,9 +45,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         v: TypeId,
         a: Reg,
         b: Reg,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) {
-        let null = self.emit_null(sp.lo);
+        let null = self.emit_null(sp);
         let a_nil = self.new_reg(TY_BOOL);
         self.emit(
             Op::RefEq {
@@ -56,7 +56,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 a,
                 b: null,
             },
-            sp.lo,
+            sp,
         );
         let b_nil = self.new_reg(TY_BOOL);
         self.emit(
@@ -66,7 +66,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 a: b,
                 b: null,
             },
-            sp.lo,
+            sp,
         );
         let l_a_nil = self.new_label();
         let l_a_present = self.new_label();
@@ -83,7 +83,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 a: b,
                 b: null,
             },
-            sp.lo,
+            sp,
         );
         self.jmp(l_end);
         self.bind(l_a_present);
@@ -95,7 +95,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 dst,
                 bits: (!eq) as u64,
             },
-            sp.lo,
+            sp,
         );
         self.jmp(l_end);
         // both present: compare the peeled `?V` values
@@ -109,7 +109,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 field: 0,
                 repr,
             },
-            sp.lo,
+            sp,
         );
         let pb = self.new_reg(v);
         self.emit(
@@ -119,7 +119,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 field: 0,
                 repr,
             },
-            sp.lo,
+            sp,
         );
         self.emit_opt_cmp(eq, dst, v, pa, pb, sp);
         self.last_reg = dst;
@@ -135,7 +135,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         lhs: ExprRef,
         rhs: ExprRef,
         expected: Option<TypeId>,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         use rut_ast::BinOp::*;
         if matches!(op, And | Or) {
@@ -253,7 +253,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 dst,
                                 bits: bits as u64,
                             },
-                            sp.lo,
+                            sp,
                         );
                         self.mark_cond_fold(dst, bits);
                         return Ok(TY_BOOL);
@@ -262,7 +262,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 match self.ctx.types.eq_law_of(ty) {
                     EqLaw::Prim(p) => {
                         let cop = if eq { CmpOp::Eq } else { CmpOp::Ne };
-                        self.emit(cmpop(cop, p, dst, lhs_reg, rhs_reg), sp.lo);
+                        self.emit(cmpop(cop, p, dst, lhs_reg, rhs_reg), sp);
                     }
                     EqLaw::Str => {
                         self.emit(
@@ -272,7 +272,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 a: lhs_reg,
                                 b: rhs_reg,
                             },
-                            sp.lo,
+                            sp,
                         );
                     }
                     EqLaw::Bytes => {
@@ -283,7 +283,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 a: lhs_reg,
                                 b: rhs_reg,
                             },
-                            sp.lo,
+                            sp,
                         );
                     }
                     EqLaw::Ref => {
@@ -294,7 +294,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 a: lhs_reg,
                                 b: rhs_reg,
                             },
-                            sp.lo,
+                            sp,
                         );
                     }
                     EqLaw::Opt => {
@@ -307,7 +307,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                     a: lhs_reg,
                                     b: rhs_reg,
                                 },
-                                sp.lo,
+                                sp,
                             );
                         } else {
                             self.emit_opt_cmp(eq, dst, ty, lhs_reg, rhs_reg, sp);
@@ -343,7 +343,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     _ => CmpOp::Ge,
                 };
                 let dst = self.new_reg(TY_BOOL);
-                self.emit(cmpop(cmp, prim, dst, lhs_reg, rhs_reg), sp.lo);
+                self.emit(cmpop(cmp, prim, dst, lhs_reg, rhs_reg), sp);
                 Ok(TY_BOOL)
             }
             Add | Sub | Mul | Div | Mod => {
@@ -373,7 +373,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     _ => ArithOp::Mod,
                 };
                 let dst = self.new_reg(ty);
-                self.emit(arith(aop, prim, dst, lhs_reg, rhs_reg), sp.lo);
+                self.emit(arith(aop, prim, dst, lhs_reg, rhs_reg), sp);
                 Ok(ty)
             }
             BitAnd | BitOr | BitXor | Shl | Shr => {
@@ -403,7 +403,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     _ => BitOp::Shr,
                 };
                 let dst = self.new_reg(ty);
-                self.emit(bitop(bop, prim, dst, lhs_reg, rhs_reg), sp.lo);
+                self.emit(bitop(bop, prim, dst, lhs_reg, rhs_reg), sp);
                 Ok(ty)
             }
             And | Or => unreachable!(),
@@ -415,7 +415,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         op: rut_ast::BinOp,
         lhs: ExprRef,
         rhs: ExprRef,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         let lt = self.compile_expr(lhs, Some(TY_BOOL))?;
         if lt != TY_BOOL && !self.ctx.ty_is_err(lt) {
@@ -448,14 +448,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 dst: short_reg,
                 bits: (!is_and) as u64,
             },
-            sp.lo,
+            sp,
         );
         self.emit(
             Op::Mov {
                 dst,
                 src: short_reg,
             },
-            sp.lo,
+            sp,
         );
         self.jmp(l_end);
         self.bind(l_rhs);
@@ -475,12 +475,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 dst,
                 src: self.last_reg,
             },
-            sp.lo,
+            sp,
         );
         self.bind(l_end);
         // the value lives in `dst`; move it out so last_reg holds it
         let out = self.new_reg(TY_BOOL);
-        self.emit(Op::Mov { dst: out, src: dst }, sp.lo);
+        self.emit(Op::Mov { dst: out, src: dst }, sp);
         Ok(TY_BOOL)
     }
 
@@ -492,7 +492,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         op: Option<rut_ast::BinOp>,
         target: ExprRef,
         value: ExprRef,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<()> {
         let target_segs: Option<Vec<PathSeg>> = match target {
             ExprRef::Path(h) => Some(h.get(self.ctx.ast).segs.clone()),
@@ -512,7 +512,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         // the binding's own reassignment — no head
                         // check here.
                         let mut cur = if l.cell.is_some() {
-                            self.read_local(&l, sp.lo)
+                            self.read_local(&l, sp)
                         } else {
                             l.reg
                         };
@@ -567,7 +567,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                     field: fidx as u32,
                                     repr: self.ctx.types.repr_of(fty),
                                 },
-                                sp.lo,
+                                sp,
                             );
                             cur = dst;
                             cur_ty = fty;
@@ -627,7 +627,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                         val: self.last_reg,
                                         repr: self.ctx.types.repr_of(fty),
                                     },
-                                    sp.lo,
+                                    sp,
                                 );
                             }
                             Some(bin) => {
@@ -639,7 +639,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                         field: fidx as u32,
                                         repr: self.ctx.types.repr_of(fty),
                                     },
-                                    sp.lo,
+                                    sp,
                                 );
                                 // the law: the accumulator never
                                 // peels — a `?T` field's compound
@@ -658,7 +658,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 let val_reg = self.last_reg;
                                 let res = self.new_reg(cty);
                                 self.emit_compound(bin, cty, cur_v, val_reg, res, sp)?;
-                                let res = self.coerce_to(cty, fty, res, sp.lo);
+                                let res = self.coerce_to(cty, fty, res, sp);
                                 self.emit(
                                     Op::SetF {
                                         obj: cur,
@@ -666,7 +666,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                         val: res,
                                         repr: self.ctx.types.repr_of(fty),
                                     },
-                                    sp.lo,
+                                    sp,
                                 );
                             }
                         }
@@ -726,13 +726,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         }
                         // concrete → slot widening boxes scalars (the slot
                         // ABI): the binding always holds a cell
-                        self.widen_to_slot(t, l.ty, sp.lo);
+                        self.widen_to_slot(t, l.ty, sp);
                         // the capture law's write path: a promoted
                         // binding stores into its shared cell (`SetF`),
                         // an ordinary one takes the value's handle (the
                         // sharing law — a share, never a copy)
                         let src = self.last_reg;
-                        self.write_local(name, src, sp.lo);
+                        self.write_local(name, src, sp);
                         // origin counting: a concrete value
                         // re-pins the origin; anything else erases it —
                         // a stale origin could statically bind the WRONG
@@ -748,13 +748,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         // async weave: mirror the write into
                         // the frame cell — the park's ret releases
                         // registers, the fields are what survive
-                        self.mirror_local(name, sp.lo);
+                        self.mirror_local(name, sp);
                     }
                     Some(bin) => {
                         // compound form: the accumulator reads through
                         // the capture law's accessor, the result stores
                         // through the write path
-                        let cur = self.read_local(&l, sp.lo);
+                        let cur = self.read_local(&l, sp);
                         let t = self.compile_expr(value, Some(l.ty))?;
                         // the quiet-audit law: a poison binding skips
                         // the verdict (the plain form above rides the
@@ -773,9 +773,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         let res = self.new_reg(l.ty);
                         self.emit_compound(bin, l.ty, cur, val_reg, res, sp)?;
                         // res is freshly computed (arith) — a handle move
-                        self.write_local(name, res, sp.lo);
+                        self.write_local(name, res, sp);
                         // async weave: mirror the write (above)
-                        self.mirror_local(name, sp.lo);
+                        self.mirror_local(name, sp);
                     }
                 }
                 Ok(())
@@ -843,7 +843,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             val: self.last_reg,
                             repr: self.ctx.types.repr_of(fty),
                         },
-                        sp.lo,
+                        sp,
                     );
                 }
                 Some(bin) => {
@@ -855,7 +855,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             field: fidx as u32,
                             repr: self.ctx.types.repr_of(fty),
                         },
-                        sp.lo,
+                        sp,
                     );
                     // the law: the accumulator never peels — a
                     // `?T` field's compound assign demands the
@@ -871,7 +871,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     let val_reg = self.last_reg;
                     let res = self.new_reg(cty);
                     self.emit_compound(bin, cty, cur, val_reg, res, sp)?;
-                    let res = self.coerce_to(cty, fty, res, sp.lo);
+                    let res = self.coerce_to(cty, fty, res, sp);
                     self.emit(
                         Op::SetF {
                             obj: rreg,
@@ -879,7 +879,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             val: res,
                             repr: self.ctx.types.repr_of(fty),
                         },
-                        sp.lo,
+                        sp,
                     );
                 }
             }
@@ -947,7 +947,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                     src: vreg,
                                     ty: opt,
                                 },
-                                sp.lo,
+                                sp,
                             );
                             argv.push(box_reg);
                         }
@@ -960,7 +960,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 argc,
                                 dst: NOREG,
                             },
-                            sp.lo,
+                            sp,
                         );
                     }
                     Some(bin) => {
@@ -983,7 +983,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                     argc,
                                     dst: box_reg,
                                 },
-                                sp.lo,
+                                sp,
                             );
                         }
                         let (payload_ty, payload) = self.deref_one(opt, box_reg, sp)?;
@@ -1011,7 +1011,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 src: res,
                                 ty: opt,
                             },
-                            sp.lo,
+                            sp,
                         );
                         let (argv_off, argc) = self.pool_args(&[kreg, boxed]);
                         self.emit(
@@ -1022,7 +1022,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 argc,
                                 dst: NOREG,
                             },
-                            sp.lo,
+                            sp,
                         );
                     }
                 }
@@ -1053,10 +1053,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         self.ctx.err(sp, "element assignment type mismatch");
                     }
                     let vreg = self.last_reg;
-                    self.emit_slice_set(rreg, ireg, vreg, &info, sp.lo)?;
+                    self.emit_slice_set(rreg, ireg, vreg, &info, sp)?;
                 }
                 Some(bin) => {
-                    let cur = self.emit_slice_get(rreg, ireg, &info, sp.lo)?;
+                    let cur = self.emit_slice_get(rreg, ireg, &info, sp)?;
                     // the law: the accumulator never peels — a
                     // `?T` element's compound assign demands the
                     // assert first
@@ -1070,8 +1070,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     let val_reg = self.last_reg;
                     let res = self.new_reg(cty);
                     self.emit_compound(bin, cty, cur, val_reg, res, sp)?;
-                    let res = self.coerce_to(cty, elem, res, sp.lo);
-                    self.emit_slice_set(rreg, ireg, res, &info, sp.lo)?;
+                    let res = self.coerce_to(cty, elem, res, sp);
+                    self.emit_slice_set(rreg, ireg, res, &info, sp)?;
                 }
             }
             Ok(())
@@ -1089,7 +1089,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         bin: rut_ast::BinOp,
         ty: TypeId,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<PrimTy> {
         use rut_ast::BinOp::*;
         let prim = if let TyKind::Prim(p) = self.ctx.types.kind(ty) {
@@ -1145,7 +1145,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         a: u16,
         b: u16,
         dst: u16,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<()> {
         use rut_ast::BinOp::*;
         let prim = self.compound_prim(bin, ty, sp)?;
@@ -1158,7 +1158,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     Div => ArithOp::Div,
                     _ => ArithOp::Mod,
                 };
-                self.emit(arith(aop, prim, dst, a, b), sp.lo);
+                self.emit(arith(aop, prim, dst, a, b), sp);
             }
             BitAnd | BitOr | BitXor | Shl | Shr => {
                 let bop = match bin {
@@ -1168,7 +1168,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     Shl => BitOp::Shl,
                     _ => BitOp::Shr,
                 };
-                self.emit(bitop(bop, prim, dst, a, b), sp.lo);
+                self.emit(bitop(bop, prim, dst, a, b), sp);
             }
             // `compound_prim` already refused this family
             And | Or | Eq | Ne | Lt | Gt | Le | Ge => unreachable!(),
@@ -1176,11 +1176,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         Ok(())
     }
 
-    pub(crate) fn check_formattable(
-        &mut self,
-        ty: TypeId,
-        sp: rut_ast::lexer::span::Span,
-    ) -> TcResult<()> {
+    pub(crate) fn check_formattable(&mut self, ty: TypeId, sp: ModuleFileSpan) -> TcResult<()> {
         // the quiet-audit law: a poison interpolation already diagnosed
         // at its own failure — the formattable verdict stays silent
         if self.ctx.ty_is_err(ty) {

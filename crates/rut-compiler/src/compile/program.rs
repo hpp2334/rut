@@ -1,12 +1,11 @@
-//! The pre lane — the one-module compiler behind the graph: the Doc
-//! arrives pre-parsed (the graph walk's validation parse), the dumps
-//! are never rendered (embedded lanes never read them). One
-//! ~1,400-line function by decision — the phases share too much live
-//! state to split without a borrow fight; the module owns the exports
-//! snapshot and the seed attach.
+//! The pre lane — the one-module compiler behind the graph: the
+//! package's `ModuleFiles` map arrives pre-parsed (the graph walk's
+//! validation parse), the dumps are never rendered (embedded lanes never
+//! read them). One ~1,400-line function by decision — the phases share
+//! too much live state to split without a borrow fight; the module owns
+//! the exports snapshot and the seed attach.
 use rut_ast::lexer::diag::Diag;
-use rut_ast::lexer::span::Span;
-use rut_ast::Doc;
+use rut_ast::{ModuleFileId, ModuleFileSpan, ModuleFiles};
 use rut_ir::async_frame as af;
 use rut_ir::ops::Op;
 use rut_ir::program::{canon, AsyncKind, AsyncRow, Program};
@@ -118,15 +117,15 @@ pub(crate) struct ProgramOutput {
     pub(crate) requests: Vec<crate::check::InstRequest>,
 }
 
-/// The pre lane's one entry: the caller hands the package's MOUNTED
-/// doc by reference (the mount parsed it once — the Doc carries the
-/// tree AND the text its spans index, one segment per file). `Seeds`
+/// The pre lane's one entry: the caller hands the package's
+/// `ModuleFiles` map by reference (the mount parsed it once — the map
+/// carries the tree AND each module file's own text). `Seeds`
 /// carries the owner side of consumer instantiation requests: the
 /// requesters' type descriptors (one sparse block per requester scope)
 /// and the instantiations to materialize before the compile roots.
 /// `mods` carries the package's scope tree (its layout — flat for
-/// single-file packages); which file a decl belongs to is the doc's own
-/// question. `own_uses`
+/// single-file packages); which module file a decl belongs to is the
+/// map's own question. `own_uses`
 /// carries the own-package use bindings the graph validation recorded:
 /// `(importing file mod path, bound name, target module)` — the
 /// bare-name ladder resolves these through the target module's decls,
@@ -135,7 +134,7 @@ pub(crate) struct ProgramOutput {
 /// the visibility/kind row that spells the use-line fix) — a head with
 /// no entry (a compiled dep's binary) classifies generically.
 pub(crate) struct UnitCompiler<'a> {
-    parsed: &'a Doc,
+    parsed: &'a ModuleFiles,
     names: &'a mut Interner,
     module_name: &'a str,
     scope: rut_ir::ScopeId,
@@ -162,7 +161,7 @@ pub(crate) struct UnitCompiler<'a> {
 impl<'a> UnitCompiler<'a> {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
-        parsed: &'a Doc,
+        parsed: &'a ModuleFiles,
         names: &'a mut Interner,
         module_name: &'a str,
         scope: rut_ir::ScopeId,
@@ -258,7 +257,7 @@ fn resolve_local_fn<'a>(
 ) -> Option<(rut_ir::Name, rut_ast::Handle<rut_ast::FnNode>)> {
     ctx.fn_nodes
         .iter()
-        .find(|(n, node)| n.id == leaf && ctx.mod_of(node.span(ctx.ast)) == module)
+        .find(|(n, node)| n.id == leaf && ctx.mod_of(node.module_file_span(ctx.ast)) == module)
         .map(|(n, node)| (n.clone(), *node))
 }
 
@@ -274,7 +273,7 @@ fn export_text(module: &str, leaf: &str) -> String {
 
 #[allow(clippy::too_many_arguments)]
 fn compile_program_inner(
-    pre: &Doc,
+    pre: &ModuleFiles,
     names: &mut Interner,
     module_name: &str,
     scope: rut_ir::ScopeId,
@@ -302,8 +301,9 @@ fn compile_program_inner(
         program: None,
         requests: Vec::new(),
     };
-    // the mounted Doc IS the unit's artifact — every span indexes the
-    // file it was written in (read, never owned or copied)
+    // the module-file map IS the unit's artifact — every position
+    // names the module file it was written in (read, never owned or
+    // copied)
     let ast = pre.ast();
     let mut diags: Vec<Diag> = Vec::new();
     if !ast.is_clean() {
@@ -376,7 +376,7 @@ fn compile_program_inner(
         qualified: bool,
         composed: String,
         pub_use: bool,
-        span: rut_ast::lexer::span::Span,
+        span: ModuleFileSpan,
     }
     // the pkg names this unit's use statements name — a qualified head
     // spelling one of these is the cross-package door the position
@@ -390,7 +390,7 @@ fn compile_program_inner(
     }
     // ---- T1: the per-file binding index. One walk over the AST's use
     // items (the `dep_use_heads` walk's shape), each leaf keyed by the
-    // importing file's mod path (`ctx.doc.file_of`; `""` = the root).
+    // importing file's mod path (`ctx.files.key`; `""` = the root).
     // This is the single source of truth for "which file bound what
     // from which head": the binding loops below insert every dep row
     // per (file, leaf) row instead of unit-globally.
@@ -406,8 +406,11 @@ fn compile_program_inner(
             let u = uh.get(ast);
             let (path, names) = (&u.path, &u.names);
             let head = ctx.spelling(path[0]).to_string();
-            let file = ctx.doc.file_of(it.span(ast).lo).to_string();
-            let span = it.span(ast);
+            let file = ctx
+                .files
+                .key(it.module_file_span(ast).module_file)
+                .to_string();
+            let span = it.module_file_span(ast);
             let prefix = path[1..]
                 .iter()
                 .map(|s| ctx.spelling(*s).to_string())
@@ -520,12 +523,12 @@ fn compile_program_inner(
     // error names the use line, not span 0). The span-0 fallback
     // covers a site no use row carries (never fires for the real
     // bindings; the hand-off rows share their origin's span).
-    let bind_span = |site: &str, id: rut_ir::IdentId| -> Span {
+    let bind_span = |site: &str, id: rut_ir::IdentId| -> ModuleFileSpan {
         use_bindings
             .iter()
             .find(|b| b.file == site && b.leaf == id)
             .map(|b| b.span)
-            .unwrap_or_else(|| Span::new(0, 0))
+            .unwrap_or(ModuleFileSpan::NONE)
     };
     // the value-lane names the mounted dep exports carry — the
     // terminal-miss hint's table: a miss on one of these names the
@@ -767,7 +770,7 @@ fn compile_program_inner(
                 // importing unit binds it only when its OWN manifest
                 // declares it (whatever spelling brought the row in)
                 if f.gated_origin && !builtin_reflect {
-                    diags.push(Diag::new(bind_span(&site, id), REFLECT_GATE_MSG));
+                    diags.push(ctx.diag(bind_span(&site, id), REFLECT_GATE_MSG));
                     gated_refused = true;
                     continue;
                 }
@@ -833,7 +836,7 @@ fn compile_program_inner(
                 // the manifest gate's origin law (the fns loop's twin):
                 // a reflect-origin row binds only for a declaring unit
                 if g.gated_origin && !builtin_reflect {
-                    diags.push(Diag::new(bind_span(&site, id), REFLECT_GATE_MSG));
+                    diags.push(ctx.diag(bind_span(&site, id), REFLECT_GATE_MSG));
                     gated_refused = true;
                     continue;
                 }
@@ -954,7 +957,7 @@ fn compile_program_inner(
                 // the manifest gate's origin law (the fns loop's twin):
                 // a reflect-origin row binds only for a declaring unit
                 if t.gated_origin && !builtin_reflect {
-                    diags.push(Diag::new(bind_span(&site, id), REFLECT_GATE_MSG));
+                    diags.push(ctx.diag(bind_span(&site, id), REFLECT_GATE_MSG));
                     gated_refused = true;
                     continue;
                 }
@@ -1254,7 +1257,7 @@ fn compile_program_inner(
                 if let Some(child) = tree.children.get(&b.leaf) {
                     if child.gated {
                         bound_sites.insert((b.file.clone(), b.leaf));
-                        diags.push(Diag::new(b.span, REFLECT_GATE_MSG));
+                        diags.push(ctx.diag(b.span, REFLECT_GATE_MSG));
                         gated_refused = true;
                         continue;
                     }
@@ -1327,10 +1330,7 @@ fn compile_program_inner(
                 .find(|(h, _)| h == &b.head)
                 .and_then(|(_, t)| t.get(&module))
                 .and_then(|rows| rows.iter().find(|d| d.name == leaf_text));
-            bad.push(Diag::new(
-                b.span,
-                unbound_use_msg(&leaf_text, &b.head, &module, drow),
-            ));
+            bad.push(ctx.diag(b.span, unbound_use_msg(&leaf_text, &b.head, &module, drow)));
         }
         if !bad.is_empty() {
             diags.append(&mut bad);
@@ -1499,14 +1499,14 @@ fn compile_program_inner(
                 // dep-module paths match the composed spelling; a
                 // root fn stays bare (flat pkgs byte-identical)
                 let mod_path = node
-                    .map(|n| ctx.mod_of(n.span(ctx.ast)).to_string())
+                    .map(|n| ctx.mod_of(n.module_file_span(ctx.ast)).to_string())
                     .unwrap_or_default();
                 let row_name = name.clone();
                 let (params, ret, local) = if is_async {
                     let n = node.expect("an async export has its decl node");
                     let fd = n.get(ctx.ast);
                     let saved_mod = ctx.cur_mod.clone();
-                    ctx.cur_mod = ctx.mod_of(n.span(ctx.ast)).to_string();
+                    ctx.cur_mod = ctx.mod_of(n.module_file_span(ctx.ast)).to_string();
                     let mut ps = Vec::new();
                     for &p in &fd.params {
                         let t = match p {
@@ -1640,7 +1640,7 @@ fn compile_program_inner(
         }
         // the exports' signatures resolve in the TYPE's module (phase 3)
         let saved_mod = ctx.cur_mod.clone();
-        ctx.cur_mod = ctx.mod_of(d.node.span(ctx.ast)).to_string();
+        ctx.cur_mod = ctx.mod_of(d.node.module_file_span(ctx.ast)).to_string();
         // the struct's template substitution: each generic parameter
         // spells its `#<param>` placeholder row, `Self` — for a
         // GENERIC struct — its own `#Self` placeholder (the
@@ -1769,7 +1769,7 @@ fn compile_program_inner(
         }
         // the placeholder signature resolves in the fn's module (phase 3)
         let saved_mod = ctx.cur_mod.clone();
-        ctx.cur_mod = ctx.mod_of(node.span(ctx.ast)).to_string();
+        ctx.cur_mod = ctx.mod_of(node.module_file_span(ctx.ast)).to_string();
         let mod_path = ctx.cur_mod.clone();
         // the placeholder substitution: each generic parameter spells
         // its `#<param>` row (interned BEFORE the type snapshot below
@@ -1834,7 +1834,7 @@ fn compile_program_inner(
             }
             // the trait's signatures resolve in ITS module (phase 3)
             let saved_mod = ctx.cur_mod.clone();
-            ctx.cur_mod = ctx.mod_of(inode.span(ctx.ast)).to_string();
+            ctx.cur_mod = ctx.mod_of(inode.module_file_span(ctx.ast)).to_string();
             let ph_args: Vec<TypeId> = generics
                 .iter()
                 .cloned()
@@ -1947,7 +1947,7 @@ fn compile_program_inner(
                 impls: d.impls_cross.clone(),
                 // the gated origin, laid by the declaring side (the
                 // struct's own module)
-                gated_origin: ctx.gated_origin(ctx.mod_of(d.node.span(ctx.ast))),
+                gated_origin: ctx.gated_origin(ctx.mod_of(d.node.module_file_span(ctx.ast))),
                 linkage: ir_linkage(d.linkage),
             });
         }
@@ -1962,7 +1962,7 @@ fn compile_program_inner(
                 owner: None,
                 impls: Vec::new(),
                 // the struct lay's twin (the enum's own module)
-                gated_origin: ctx.gated_origin(ctx.mod_of(e.node.span(ctx.ast))),
+                gated_origin: ctx.gated_origin(ctx.mod_of(e.node.module_file_span(ctx.ast))),
                 linkage: rut_ir::program::Linkage::Plain,
             });
         }
@@ -1978,7 +1978,7 @@ fn compile_program_inner(
                 .aliases
                 .iter()
                 .find(|a| a.name.id == name)
-                .map(|a| ctx.mod_of(a.node.span(ctx.ast)).to_string())
+                .map(|a| ctx.mod_of(a.node.module_file_span(ctx.ast)).to_string())
                 .unwrap_or_default();
             exports.type_exports.push(rut_ir::program::ExportedType {
                 name: ctx.any_label(name),
@@ -2160,7 +2160,7 @@ fn compile_program_inner(
         ctx.mk_data_inst(
             dname,
             args[..struct_arity.min(args.len())].to_vec(),
-            rut_ast::lexer::span::Span::new(0, 0),
+            ModuleFileSpan::NONE,
         );
         if let Some(d) = d {
             // a generic CLASS's bodies substitute the struct parameters
@@ -2371,7 +2371,7 @@ fn compile_program_inner(
             }
             // the signature resolves in the fn's module (phase 3)
             let saved_mod = ctx.cur_mod.clone();
-            ctx.cur_mod = ctx.mod_of(node.span(ctx.ast)).to_string();
+            ctx.cur_mod = ctx.mod_of(node.module_file_span(ctx.ast)).to_string();
             let boxed = fd.params.iter().any(|&p| match p {
                 rut_ast::ParamRef::Param(ph) => match ph.get(ctx.ast).ty {
                     Some(t) => {
@@ -2768,19 +2768,23 @@ fn compile_program_inner(
     }
     let mut funcs = std::mem::take(&mut ctx.funcs);
     // resolve pc → (line, col) beside the byte-offset span table, HERE
-    // while the package's doc is in hand (the compiler's lowering
-    // carries byte offsets only). 1-based both; parallel to `spans`
-    // entry-for-entry, consumed lazily by the StackTrace members. The
-    // doc's own line table answers — one line space over every file (a
-    // file's lines follow the previous file's), over the normalized
-    // text the spans index; never a caller's raw input, and never a
-    // scan of a joined text (there is none).
-    let line_col = |off: u32| -> (u32, u32) {
-        let line = pre.line_of(off);
-        (line + 1, off - pre.line_span(line).lo + 1)
+    // while the package's module-file map is in hand (the compiler's
+    // lowering carries byte offsets only). 1-based both; parallel to
+    // `spans` entry-for-entry, consumed lazily by the StackTrace members.
+    // Each frame's line is read from ITS module file's own table — over
+    // the normalized text the span indexes; never a caller's raw input,
+    // and never a scan of a joined text (there is none).
+    let line_col = |at: ModuleFileSpan| -> (u32, u32) {
+        (pre.line_of(at) + 1, at.lo - pre.line_start_of(at) + 1)
     };
     for f in funcs.iter_mut() {
-        f.pos = f.spans.iter().map(|(_, lo)| line_col(*lo)).collect();
+        f.pos = f
+            .spans
+            .iter()
+            .map(|&(_, module_file, lo)| {
+                line_col(ModuleFileSpan::new(ModuleFileId(module_file), lo, lo))
+            })
+            .collect();
     }
     // ---- the package's own `pub use` re-exports ----------------------
     // A module's `pub` decl crosses on the exports MOD-QUALIFIED
@@ -2796,7 +2800,7 @@ fn compile_program_inner(
         if vis != rut_ast::Vis::Pub {
             continue;
         }
-        let mod_path = ctx.mod_of(init.span(ctx.ast)).to_string();
+        let mod_path = ctx.mod_of(init.module_file_span(ctx.ast)).to_string();
         let saved = std::mem::replace(&mut ctx.cur_mod, mod_path.clone());
         let ty_id = ty
             .map(|t| ctx.resolve_sig_ty(t, &[], None))
@@ -2838,7 +2842,10 @@ fn compile_program_inner(
             if u.vis() != rut_ast::Vis::Pub {
                 return None;
             }
-            let file = ctx.doc.file_of(it.span(ctx.ast).lo).to_string();
+            let file = ctx
+                .files
+                .key(it.module_file_span(ctx.ast).module_file)
+                .to_string();
             Some(
                 u.names
                     .iter()

@@ -13,7 +13,7 @@ fn mounted(spec: &str, body: &str) -> Mounted {
     }
 }
 
-/// The rows re-derive from the mounted doc: the crossing row's
+/// The rows re-derive from the mounted module-file map: the crossing row's
 /// relative name, signature, and async flag answer through
 /// `Compiler::host_rows` (the session's door — the mount parsed the
 /// package once); the export gate and type-parameter count answer

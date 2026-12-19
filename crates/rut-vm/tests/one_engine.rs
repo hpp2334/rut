@@ -52,7 +52,7 @@ fn vm_with_null_setf() -> Vm {
             },
             Op::Ret { val: None },
         ],
-        spans: vec![(0, 0); 2],
+        spans: vec![(0, 0, 0); 2],
         pos: vec![(0, 0); 2],
         host: None,
     });

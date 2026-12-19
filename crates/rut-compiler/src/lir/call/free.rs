@@ -10,7 +10,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         generics: Vec<TyRef>,
         args: Vec<ExprRef>,
         expected: Option<TypeId>,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         let nid = name.ident;
         let Some(fnode) = self
@@ -84,7 +84,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // (phase 3); the argument expressions are the caller's code and
         // stay under the caller's module.
         let saved_mod = self.ctx.cur_mod.clone();
-        let callee_mod = self.ctx.mod_of(fnode.span(self.ctx.ast)).to_string();
+        let callee_mod = self
+            .ctx
+            .mod_of(fnode.module_file_span(self.ctx.ast))
+            .to_string();
         let param_nodes: Vec<Option<TyRef>> =
             params.iter().map(|p| self.ctx.param_ty(*p)).collect();
         if args.len() != params.len() {
@@ -126,7 +129,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             };
             let t = self.compile_expr(*a, expected)?;
             if let Some(e) = expected {
-                self.widen_to_slot(t, e, sp.lo);
+                self.widen_to_slot(t, e, sp);
             }
             arg_tys.push(t);
             aregs.push(self.last_reg);
@@ -176,7 +179,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         for (i, a) in args.iter().enumerate() {
             if !self.widens_val(*a, arg_tys[i], ptys[i]) {
                 self.ctx.err(
-                    a.span(self.ctx.ast),
+                    a.module_file_span(self.ctx.ast),
                     format!(
                         "argument {} is `{}`, `{}` expected",
                         i + 1,
@@ -191,7 +194,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // `ptys[i]` (the concrete-ABI scalar boxes, ref values
             // cross as their handles)
             let before = self.last_reg;
-            self.widen_to_slot(arg_tys[i], ptys[i], sp.lo);
+            self.widen_to_slot(arg_tys[i], ptys[i], sp);
             if self.last_reg != before {
                 aregs[i] = self.last_reg;
             }
@@ -253,7 +256,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     argc,
                     dst: opt_reg(dst),
                 },
-                sp.lo,
+                sp,
             );
         }
         Ok(ret_ty)
@@ -272,7 +275,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         mnode: Handle<MethodDeclNode>,
         member_generics: &[TyRef],
         args: Vec<ExprRef>,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         // the decl name may be a struct (generics substitute) or an
         // enum (concrete — the empty substitution)
@@ -285,7 +288,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 .collect(),
             None => vec![],
         };
-        let head_mod = self.ctx.mod_of(mnode.span(self.ctx.ast)).to_string();
+        let head_mod = self
+            .ctx
+            .mod_of(mnode.module_file_span(self.ctx.ast))
+            .to_string();
         let proj = self.project_member(
             dname,
             &struct_subst,
@@ -294,7 +300,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             member_generics,
             &head_mod,
             sp,
-            mnode.span(self.ctx.ast),
+            mnode.module_file_span(self.ctx.ast),
             false,
         )?;
         if args.len() != proj.ptys.len() {
@@ -319,7 +325,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let t = self.compile_expr(*a, Some(proj.ptys[i]))?;
             if !self.widens_val(*a, t, proj.ptys[i]) {
                 self.ctx.err(
-                    a.span(self.ctx.ast),
+                    a.module_file_span(self.ctx.ast),
                     format!(
                         "argument {} is `{}`, `{}` expected",
                         i + 1,
@@ -373,7 +379,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 argc,
                 dst: opt_reg(dst),
             },
-            sp.lo,
+            sp,
         );
         Ok(proj.ret)
     }

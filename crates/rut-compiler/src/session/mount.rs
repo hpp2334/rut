@@ -16,9 +16,9 @@
 //!
 //! THE MOUNTED-DOC LAW lives here: a file is parsed once, where it
 //! mounts. `Pkg::mount` moves every staged text into the package's
-//! doc and parses it into the session's one name table; every lane
-//! reads that doc — no lane joins, copies, or re-parses a file's text
-//! (the gate: `tests/parse_once_gate.rs`).
+//! module-file map and parses it into the session's one name table;
+//! every lane reads that map — no lane joins, copies, or re-parses a
+//! file's text (the gate: `tests/parse_once_gate.rs`).
 //!
 //! This module is the row vocabulary ONLY — the compiler's public
 //! input face. The Bundle-reading staging (the srczip halves that turn
@@ -27,8 +27,7 @@
 
 use std::collections::BTreeMap;
 
-use rut_ast::lexer::source::FileSrc;
-use rut_ast::{Doc, Vis};
+use rut_ast::{ModuleFileSrc, ModuleFiles, Vis};
 use rut_ir::Interner;
 
 use crate::manifest::Manifest;
@@ -116,9 +115,9 @@ impl HostRow {
 /// One package as the loader yields it: the bare name it answers to,
 /// its root module's source (the body), its mounted mod tree, and the
 /// walker-found metadata. Pure data — the driver's load lane stages it
-/// and `Compiler::mount` CONSUMES it: the texts move into the session's
-/// doc (the mounted-doc law — a file is parsed once, where it mounts;
-/// no lane joins, copies, or re-parses a file's text).
+/// and `Compiler::mount` CONSUMES it: the texts move into the package's
+/// module-file map (the mounted-doc law — a file is parsed once, where
+/// it mounts; no lane joins, copies, or re-parses a file's text).
 #[derive(Clone, Debug, Default)]
 pub struct Mounted {
     /// the exact package name — bare `[a-zA-Z0-9_]+`
@@ -174,16 +173,16 @@ impl Mounted {
 }
 
 /// A package as the session's table holds it — PARSED ONCE, at mount.
-/// The one home of a package's text: every file moved out of the
-/// staged [`Mounted`] into `doc` (the root file first, keyed `""`, then
-/// the children in mod-path order, keyed by their mod path — the key a
-/// byte's file is answered by through `Doc::file_of`), and the layout
-/// (the scope tree, each file's display record) laid from the same
-/// rows. Every lane — the closure check, the walk, the replay, the
-/// decl rows, the host rows — READS this; none parses or copies.
+/// The one home of a package's text: the package's module-file map —
+/// every file moved out of the staged [`Mounted`] into `files` (the root
+/// file first, keyed `""`, then the children in mod-path order, keyed by
+/// their mod path) — and the layout (the scope tree, each file's
+/// display record) laid from the same rows. Every lane — the closure
+/// check, the walk, the replay, the decl rows, the host rows — READS
+/// this map; none parses or copies.
 pub(crate) struct Pkg {
     pub(crate) spec: String,
-    pub(crate) doc: Doc,
+    pub(crate) files: ModuleFiles,
     pub(crate) layout: ModuleTree,
     pub(crate) manifest: Manifest,
     pub(crate) mounted_by: Option<String>,
@@ -195,18 +194,19 @@ impl std::fmt::Debug for Pkg {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Pkg")
             .field("spec", &self.spec)
-            .field("files", &self.doc.files().collect::<Vec<_>>())
+            .field("files", &self.files.keys().collect::<Vec<_>>())
             .field("engine_builtin", &self.engine_builtin)
             .finish()
     }
 }
 
 impl Pkg {
-    /// Mount a staged package: its texts move into one doc (nothing is
-    /// cloned — a file's buffer is the doc's segment), parsed into the
-    /// session's ONE name table, and the layout is laid once from the
-    /// same rows. The root's display record is the convention's own
-    /// spelling: every package's root is `mod.rut`.
+    /// Mount a staged package: its texts move into the package's
+    /// module-file map (nothing is cloned — a file's buffer is its own
+    /// `Source`), parsed into the session's ONE name table, and the
+    /// layout is laid once from the same rows. The root's display record
+    /// is the convention's own spelling: every package's root is
+    /// `mod.rut`.
     pub(crate) fn mount(pkg: Mounted, names: &mut Interner) -> Pkg {
         let Mounted {
             spec,
@@ -217,28 +217,28 @@ impl Pkg {
             engine_builtin,
         } = pkg;
         // the root file first, then the children in mod-path order (the
-        // map's) — the doc's file order IS the layout's child order
-        let mut files = Vec::with_capacity(1 + mods.len());
-        files.push(FileSrc {
+        // map's) — the map's file order IS the layout's child order
+        let mut sources = Vec::with_capacity(1 + mods.len());
+        sources.push(ModuleFileSrc {
             key: String::new(),
             src: body,
         });
         // each child's edge visibility and display record, read off its
-        // row before the text moves (same order as the doc's files)
+        // row before the text moves (same order as the map's files)
         let mut rows: Vec<(Vis, String)> = Vec::with_capacity(mods.len());
         for (_, m) in mods {
             rows.push((m.vis, m.file));
-            files.push(FileSrc {
+            sources.push(ModuleFileSrc {
                 key: m.path,
                 src: m.text,
             });
         }
-        let doc = Doc::parse_files(files, names);
+        let files = ModuleFiles::parse(sources, names);
         // the layout, laid ONCE: each child's parent segment implies its
         // edge (`mod` vs `pub mod` rides the edge's vis), its record is
         // the display law's — and the ROOT names its own file: every
         // package's root is `mod.rut`, the convention's own spelling
-        let children = || doc.files().skip(1);
+        let children = || files.keys().skip(1);
         let mut builder = ModuleTreeBuilder::from_children(
             children().zip(&rows).map(|(path, (vis, _))| (path, *vis)),
         );
@@ -249,7 +249,7 @@ impl Pkg {
         let layout = builder.build();
         Pkg {
             spec,
-            doc,
+            files,
             layout,
             manifest,
             mounted_by,

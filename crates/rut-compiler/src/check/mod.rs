@@ -5,7 +5,6 @@
 //! diag stops before emit.
 
 use rut_ast::lexer::diag::Diag;
-use rut_ast::lexer::span::Span;
 use rut_ast::lexer::token::{FloatSuffix, IntSuffix};
 use rut_ast::*;
 use rut_ir::program::{canon, Canon, ConstVal, FuncCode, IfaceDesc, InstKey};
@@ -305,12 +304,13 @@ impl NameKind {
 pub(crate) struct Ctx<'a> {
     /// the unit's tree — the one store (every `h.get(ctx.ast)` reads it)
     pub(crate) ast: &'a Ast,
-    /// the unit's DOC — the package the mount parsed: every file a
-    /// segment of one address space. Every span in `ast` is a span×src
-    /// join over it (`Ctx::text`), and every decl's module is the file
-    /// its span sits in (`Ctx::mod_of` — `Doc::file_of`). A host row's
-    /// name is its span's slice, never an interner read-back.
-    pub(crate) doc: &'a Doc,
+    /// the unit's module-file map — the package the mount parsed: every
+    /// file its own `Source` under one tree. Every position in `ast`
+    /// joins its module file (`Ctx::text`), and every decl's module is
+    /// its position's module file (`Ctx::mod_of` — `ModuleFiles::key`).
+    /// A host row's name is its span's slice, never an interner
+    /// read-back.
+    pub(crate) files: &'a ModuleFiles,
     /// the session's interner — ONE table per compilation, borrowed
     /// `&mut`: the parse interned here, every dep's ids already resolve,
     /// and synthesized names intern alongside. An id compares across
@@ -606,7 +606,7 @@ pub(crate) struct Ctx<'a> {
     /// order (uses → types/`mod` edges → fns/consts); the SECOND
     /// registration errors, citing the first.
     pub(crate) one_name:
-        std::collections::HashMap<(String, IdentId), (NameKind, Span, Option<String>)>,
+        std::collections::HashMap<(String, IdentId), (NameKind, ModuleFileSpan, Option<String>)>,
     /// The packages this unit's `use` statements name — a qualified
     /// head that names one of these is the cross-package spelling the
     /// position grammar refuses, and the diagnostic names the use fix.
@@ -698,7 +698,7 @@ pub(crate) struct Ctx<'a> {
     /// concrete `map<bad-key, V>` is MINTED without diagnosing so
     /// `check_map_field_keys` reports once at the instantiation that
     /// created it, never at the field's declaration spelling.
-    pub(crate) map_key_instantiation: Option<Span>,
+    pub(crate) map_key_instantiation: Option<ModuleFileSpan>,
 }
 
 /// A used function: the exporter's scope-qualified id and signature.
@@ -859,22 +859,22 @@ pub(crate) fn bound_ty_str(ctx: &Ctx, node: TyRef) -> String {
 pub(crate) type TcResult<T> = Result<T, ()>;
 
 impl<'a> Ctx<'a> {
-    /// A module compiled under its own scope, over its MOUNTED doc (the
-    /// tree and the text its spans index — one artifact, read not
-    /// owned). Borrows the SESSION's interner — the one table the whole
-    /// compilation shares (the mount interned the doc's names here,
-    /// every dep's exports already carry ids from it, so nothing bridges
-    /// two tables by text). Synthesized names intern here; the emitted
-    /// `Program` carries a clone (the transitional stamp the VM reads
-    /// until the label law lands).
+    /// A module compiled under its own scope, over its package's
+    /// `ModuleFiles` map (the tree and each module file's own text —
+    /// one artifact, read not owned). Borrows the SESSION's interner —
+    /// the one table the whole compilation shares (the mount interned
+    /// the map's names here, every dep's exports already carry ids from
+    /// it, so nothing bridges two tables by text). Synthesized names
+    /// intern here; the emitted `Program` carries a clone (the
+    /// transitional stamp the VM reads until the label law lands).
     pub(crate) fn new_scoped(
-        doc: &'a Doc,
+        files: &'a ModuleFiles,
         names: &'a mut Interner,
         scope: rut_ir::ScopeId,
     ) -> Ctx<'a> {
         Ctx {
-            ast: doc.ast(),
-            doc,
+            ast: files.ast(),
+            files,
             names,
             used: std::collections::HashSet::new(),
             diags: Vec::new(),
@@ -1017,11 +1017,10 @@ impl<'a> Ctx<'a> {
 
     // ---- file-module resolution helpers (phase 3) ----
 
-    /// The file module a declaration belongs to: the KEY of the file
-    /// its span's byte start sits in (`Doc::file_of` — a one-file doc
-    /// answers `""`, the root).
-    pub(crate) fn mod_of(&self, sp: Span) -> &str {
-        self.doc.file_of(sp.lo)
+    /// The module file a declaration belongs to: the KEY of the module file
+    /// its position names.
+    pub(crate) fn mod_of(&self, at: ModuleFileSpan) -> &str {
+        self.files.key(at.module_file)
     }
 
     /// The gated-origin row law, at the declaring side: an own-export
@@ -1102,7 +1101,7 @@ impl<'a> Ctx<'a> {
     /// every fn answers.
     pub(crate) fn fn_is_here(&self, name: IdentId) -> bool {
         match self.fn_nodes.iter().find(|(n, _)| n.id == name) {
-            Some((_, node)) => self.mod_of(node.span(self.ast)) == self.cur_mod,
+            Some((_, node)) => self.mod_of(node.module_file_span(self.ast)) == self.cur_mod,
             None => false,
         }
     }
@@ -1114,7 +1113,7 @@ impl<'a> Ctx<'a> {
         let find = |m: &str| {
             self.enums
                 .iter()
-                .find(|(n, d)| *n == name && self.mod_of(d.node.span(self.ast)) == m)
+                .find(|(n, d)| *n == name && self.mod_of(d.node.module_file_span(self.ast)) == m)
                 .map(|(_, d)| d.clone())
         };
         find(m).or_else(|| find(&self.reexport_declaring(m, name)?))
@@ -1215,7 +1214,7 @@ impl<'a> Ctx<'a> {
         for it in self.ast.root().items(self.ast) {
             let ItemRef::Use(h) = it else { continue };
             let d = h.get(self.ast);
-            if d.vis() == Vis::Self_ || self.mod_of(it.span(self.ast)) != m {
+            if d.vis() == Vis::Self_ || self.mod_of(it.module_file_span(self.ast)) != m {
                 continue;
             }
             let Some(leaf) = d.names.iter().find(|n| n.ident == name) else {
@@ -1253,7 +1252,7 @@ impl<'a> Ctx<'a> {
         let find = |m: &str| {
             self.datas
                 .iter()
-                .find(|(n, d)| *n == name && self.mod_of(d.node.span(self.ast)) == m)
+                .find(|(n, d)| *n == name && self.mod_of(d.node.module_file_span(self.ast)) == m)
                 .map(|(_, d)| d.clone())
         };
         find(m).or_else(|| find(&self.reexport_declaring(m, name)?))
@@ -1264,7 +1263,7 @@ impl<'a> Ctx<'a> {
         let find = |m: &str| {
             self.iface_decls
                 .iter()
-                .find(|(n, d)| *n == name && self.mod_of(d.node.span(self.ast)) == m)
+                .find(|(n, d)| *n == name && self.mod_of(d.node.module_file_span(self.ast)) == m)
                 .map(|(_, d)| d.clone())
         };
         find(m).or_else(|| find(&self.reexport_declaring(m, name)?))
@@ -1275,7 +1274,7 @@ impl<'a> Ctx<'a> {
         let find = |m: &str| {
             self.aliases
                 .iter()
-                .find(|a| a.name.id == name && self.mod_of(a.node.span(self.ast)) == m)
+                .find(|a| a.name.id == name && self.mod_of(a.node.module_file_span(self.ast)) == m)
                 .cloned()
         };
         find(m).or_else(|| find(&self.reexport_declaring(m, name)?))
@@ -1286,7 +1285,7 @@ impl<'a> Ctx<'a> {
         let find = |m: &str| {
             self.fn_nodes
                 .iter()
-                .find(|(n, node)| n.id == name && self.mod_of(node.span(self.ast)) == m)
+                .find(|(n, node)| n.id == name && self.mod_of(node.module_file_span(self.ast)) == m)
                 .map(|(_, node)| *node)
         };
         find(m).or_else(|| find(&self.reexport_declaring(m, name)?))
@@ -1297,7 +1296,9 @@ impl<'a> Ctx<'a> {
         let find = |m: &str| {
             self.module_consts
                 .iter()
-                .find(|(n, _, init, _)| n.id == name && self.mod_of(init.span(self.ast)) == m)
+                .find(|(n, _, init, _)| {
+                    n.id == name && self.mod_of(init.module_file_span(self.ast)) == m
+                })
                 .cloned()
         };
         find(m).or_else(|| find(&self.reexport_declaring(m, name)?))
@@ -1309,22 +1310,22 @@ impl<'a> Ctx<'a> {
     /// unknown-name diagnostic).
     pub(crate) fn decl_home(&self, name: IdentId) -> Option<String> {
         if let Some((_, d)) = self.datas.iter().find(|(n, _)| *n == name) {
-            return Some(self.mod_of(d.node.span(self.ast)).to_string());
+            return Some(self.mod_of(d.node.module_file_span(self.ast)).to_string());
         }
         if let Some((_, d)) = self.enums.iter().find(|(n, _)| *n == name) {
-            return Some(self.mod_of(d.node.span(self.ast)).to_string());
+            return Some(self.mod_of(d.node.module_file_span(self.ast)).to_string());
         }
         if let Some((_, d)) = self.iface_decls.iter().find(|(n, _)| *n == name) {
-            return Some(self.mod_of(d.node.span(self.ast)).to_string());
+            return Some(self.mod_of(d.node.module_file_span(self.ast)).to_string());
         }
         if let Some(a) = self.aliases.iter().find(|a| a.name.id == name) {
-            return Some(self.mod_of(a.node.span(self.ast)).to_string());
+            return Some(self.mod_of(a.node.module_file_span(self.ast)).to_string());
         }
         if let Some((_, node)) = self.fn_nodes.iter().find(|(n, _)| n.id == name) {
-            return Some(self.mod_of(node.span(self.ast)).to_string());
+            return Some(self.mod_of(node.module_file_span(self.ast)).to_string());
         }
         if let Some((_, _, init, _)) = self.module_consts.iter().find(|(n, ..)| n.id == name) {
-            return Some(self.mod_of(init.span(self.ast)).to_string());
+            return Some(self.mod_of(init.module_file_span(self.ast)).to_string());
         }
         None
     }
@@ -1333,16 +1334,16 @@ impl<'a> Ctx<'a> {
     /// qualified-leaf miss hint's "it lives in module X" clause.
     pub(crate) fn type_home(&self, name: IdentId) -> Option<String> {
         if let Some((_, d)) = self.datas.iter().find(|(n, _)| *n == name) {
-            return Some(self.mod_of(d.node.span(self.ast)).to_string());
+            return Some(self.mod_of(d.node.module_file_span(self.ast)).to_string());
         }
         if let Some((_, d)) = self.enums.iter().find(|(n, _)| *n == name) {
-            return Some(self.mod_of(d.node.span(self.ast)).to_string());
+            return Some(self.mod_of(d.node.module_file_span(self.ast)).to_string());
         }
         if let Some((_, d)) = self.iface_decls.iter().find(|(n, _)| *n == name) {
-            return Some(self.mod_of(d.node.span(self.ast)).to_string());
+            return Some(self.mod_of(d.node.module_file_span(self.ast)).to_string());
         }
         if let Some(a) = self.aliases.iter().find(|a| a.name.id == name) {
-            return Some(self.mod_of(a.node.span(self.ast)).to_string());
+            return Some(self.mod_of(a.node.module_file_span(self.ast)).to_string());
         }
         None
     }
@@ -1360,19 +1361,18 @@ impl<'a> Ctx<'a> {
         let here = self.cur_mod.clone();
         self.enums
             .iter()
-            .any(|(n, d)| *n == name && self.mod_of(d.node.span(self.ast)) != here)
+            .any(|(n, d)| *n == name && self.mod_of(d.node.module_file_span(self.ast)) != here)
             || self
                 .datas
                 .iter()
-                .any(|(n, d)| *n == name && self.mod_of(d.node.span(self.ast)) != here)
+                .any(|(n, d)| *n == name && self.mod_of(d.node.module_file_span(self.ast)) != here)
             || self
                 .iface_decls
                 .iter()
-                .any(|(n, d)| *n == name && self.mod_of(d.node.span(self.ast)) != here)
-            || self
-                .aliases
-                .iter()
-                .any(|a| a.name.id == name && self.mod_of(a.node.span(self.ast)) != here)
+                .any(|(n, d)| *n == name && self.mod_of(d.node.module_file_span(self.ast)) != here)
+            || self.aliases.iter().any(|a| {
+                a.name.id == name && self.mod_of(a.node.module_file_span(self.ast)) != here
+            })
     }
 
     /// The conservative cross-module type-duplicate message (the
@@ -1441,7 +1441,7 @@ impl<'a> Ctx<'a> {
     pub(crate) fn member_vis_err(
         &self,
         owner: &str,
-        decl_sp: Span,
+        decl_sp: ModuleFileSpan,
         name: &str,
         mvis: Option<Vis>,
     ) -> Option<String> {
@@ -1500,7 +1500,7 @@ impl<'a> Ctx<'a> {
                     })
                     .flatten();
                 let owner = d.name.text.as_ref();
-                return self.member_vis_err(owner, d.node.span(self.ast), label, fvis);
+                return self.member_vis_err(owner, d.node.module_file_span(self.ast), label, fvis);
             }
             // `inst_data` names a FOREIGN decl (a mirror instantiation):
             // no body in this unit — the carried dial answers below
@@ -1639,8 +1639,18 @@ impl<'a> Ctx<'a> {
             .is_some_and(|b| b.seed)
     }
 
-    pub(crate) fn err(&mut self, span: Span, msg: impl Into<String>) {
-        self.diags.push(Diag::new(span, msg));
+    /// A diagnostic row at a position — born with its module file's key;
+    /// the "no position" sentinel stays bare.
+    pub(crate) fn diag(&self, at: ModuleFileSpan, msg: impl Into<String>) -> Diag {
+        if at.is_none() {
+            Diag::new(at.span(), msg)
+        } else {
+            self.files.diag(at, msg)
+        }
+    }
+
+    pub(crate) fn err(&mut self, at: ModuleFileSpan, msg: impl Into<String>) {
+        self.diags.push(self.diag(at, msg));
     }
 
     /// The poisoned-binding check: `true` when `name` names a binding
@@ -1679,11 +1689,11 @@ impl<'a> Ctx<'a> {
         // this one's "duplicate `offer fn` `main`". It becomes the
         // sole refusal for the shape exactly when that boundary
         // opens (the fn keys carry their module).
-        let mut seen: std::collections::HashMap<IdentId, (String, Span)> =
+        let mut seen: std::collections::HashMap<IdentId, (String, ModuleFileSpan)> =
             std::collections::HashMap::new();
         let offers: Vec<(rut_ir::Name, Handle<FnNode>)> = self.offer_nodes.clone();
         for (name, node) in offers {
-            let sp = node.span(self.ast);
+            let sp = node.module_file_span(self.ast);
             let home = self.mod_of(sp).to_string();
             match seen.get(&name.id).cloned() {
                 Some((first_mod, _)) => self.err(
@@ -1707,12 +1717,12 @@ impl<'a> Ctx<'a> {
                 continue;
             };
             // the offer's signature resolves in its own module
-            self.cur_mod = self.mod_of(node.span(self.ast)).to_string();
+            self.cur_mod = self.mod_of(node.module_file_span(self.ast)).to_string();
             let fd = node.get(self.ast).clone();
             let fname = name.text.to_string();
             if !fd.generics.is_empty() {
                 self.err(
-                    node.span(self.ast),
+                    node.module_file_span(self.ast),
                     format!(
                         "`offer fn {fname}` cannot be generic — the offered signature is one concrete shape"
                     ),
@@ -1744,7 +1754,7 @@ impl<'a> Ctx<'a> {
                 }
                 if !self.crosses_boundary(ty) {
                     self.err(
-                        p.span(self.ast),
+                        p.module_file_span(self.ast),
                         format!(
                             "`offer fn {fname}`: parameter `{}` is `{}` — only primitives, `str`, `nil`, `bytes`, `?T` over those, anonymous tuples of crossable types, and `opaque` cross the host boundary",
                             self.spelling(pd.get(self.ast).name),
@@ -1762,7 +1772,7 @@ impl<'a> Ctx<'a> {
                 }
                 if !self.crosses_boundary(ty) {
                     self.err(
-                        r.span(self.ast),
+                        r.module_file_span(self.ast),
                         format!(
                             "`offer fn {fname}` returns `{}` — only primitives, `str`, `nil`, `bytes`, `?T` over those, anonymous tuples of crossable types, and `opaque` cross the host boundary",
                             self.type_name(ty)
@@ -1774,16 +1784,16 @@ impl<'a> Ctx<'a> {
     }
 
     /// The source door: an AST name's own spelling, sliced from the
-    /// file it was written in (`name.span` — the span×src join over the
-    /// unit's doc). This is where a row's label comes from when the
-    /// source `rut_ast::Name` is in hand.
+    /// module file it was written in. This is where a row's label
+    /// comes from when the source `rut_ast::Name` is in hand.
     pub(crate) fn spelling(&self, n: rut_ast::Name) -> &str {
-        self.text(n.span)
+        self.text(n.module_file_span())
     }
 
-    /// A span's text — the unit's doc sliced at the span.
-    pub(crate) fn text(&self, span: rut_ast::lexer::span::Span) -> &str {
-        self.doc.text(span)
+    /// A position's text — the module file it belongs to, sliced at its
+    /// range.
+    pub(crate) fn text(&self, at: ModuleFileSpan) -> &str {
+        self.files.text(at)
     }
 
     /// A source name paired with its spelling as an IR row label.
@@ -2627,7 +2637,7 @@ impl<'a> Ctx<'a> {
         };
         match self.aliases[idx].resolved {
             Some(AliasTarget::Pending) => {
-                let sp = self.aliases[idx].node.span(self.ast);
+                let sp = self.aliases[idx].node.module_file_span(self.ast);
                 let n = self.aliases[idx].name.text.clone();
                 self.err(
                     sp,

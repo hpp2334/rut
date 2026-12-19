@@ -1,11 +1,11 @@
 //! The compile lane's collection (the mod law's consumer half): every
 //! mounted file's declarations are collected with its mod path
-//! attached — read off the package's MOUNTED doc (the mount paid the
-//! parse once; the mounted-doc law).
+//! attached — read off the package's `ModuleFiles` map (the mount paid
+//! the parse once; the mounted-doc law).
 
 use std::collections::{BTreeMap, HashSet};
 
-use rut_ast::{Doc, ItemRef, Linkage, Vis};
+use rut_ast::{ItemRef, Linkage, ModuleFiles, Vis};
 
 use crate::session::Pkg;
 
@@ -60,7 +60,7 @@ pub(crate) struct ModuleUnit {
     pub(crate) decls: Vec<DeclRow>,
 }
 
-/// A package's mounted module set, read off its doc — the phase-2
+/// A package's mounted module set, read off its module-file map — the phase-2
 /// plumbing the compile lanes see; phase 3 gates resolution and
 /// visibility on it.
 #[derive(Default)]
@@ -69,9 +69,9 @@ pub(crate) struct ModuleSet {
     pub(crate) units: Vec<ModuleUnit>,
 }
 
-/// Collect a pkg's module set off its MOUNTED doc — no parse here. One
-/// unit per file in file order (the root, then the children in
-/// mod-path order), each carrying its own file's declarations. Answers
+/// Collect a pkg's module set off its `ModuleFiles` map — no parse here.
+/// One unit per module file in mount order (the root, then the children
+/// in mod-path order), each carrying its own file's declarations. Answers
 /// the set PLUS the loud problems (a declared child with no mounted
 /// module, a mounted module nothing declares, a child that fails to
 /// parse) — the caller folds each into its diagnostics. A pkg with no
@@ -82,22 +82,22 @@ pub(crate) struct ModuleSet {
 /// path-carrying tree. A file that did not parse contributes its own
 /// diags as problems and an empty unit — its rows would be a guess.
 pub(crate) fn collect_module_set(spec: &str, pkg: &Pkg) -> (ModuleSet, Vec<String>) {
-    let doc = &pkg.doc;
+    let files = &pkg.files;
     let layout = &pkg.layout;
-    let broken: HashSet<&str> = doc.broken_files().collect();
+    let broken: HashSet<&str> = files.broken_files().collect();
     let mut problems: Vec<String> = Vec::new();
     let mut set = ModuleSet::default();
-    // the units, in file order — a broken file's own diags are problems
+    // the units, in mount order — a broken file's own diags are problems
     // (the file's record names it: the root speaks `mod.rut`, each
     // child its own root-relative path), and its decls stay empty
-    for key in doc.files() {
+    for key in files.keys() {
         let display = layout.display(key);
         if broken.contains(key) {
-            for d in doc
+            for d in files
                 .ast()
                 .errors()
                 .iter()
-                .filter(|d| doc.file_of(d.span.lo) == key)
+                .filter(|d| d.file.as_deref() == Some(key))
             {
                 problems.push(format!("`{spec}` ({display}): {}", d.msg));
             }
@@ -109,7 +109,7 @@ pub(crate) fn collect_module_set(spec: &str, pkg: &Pkg) -> (ModuleSet, Vec<Strin
         }
         set.units.push(ModuleUnit {
             path: key.to_string(),
-            decls: decl_rows(doc, key),
+            decls: decl_rows(files, key),
         });
     }
     // the `mod NAME;` edges each cleanly read file declares: name → vis
@@ -173,19 +173,22 @@ pub(crate) fn collect_module_set(spec: &str, pkg: &Pkg) -> (ModuleSet, Vec<Strin
     (set, problems)
 }
 
-/// The declaration rows off one file of a doc — the items whose span
-/// sits in the file keyed `key` (`Doc::file_of`). `pub(crate)`: the
-/// graph compiler's dep tables run it per module — a module's rows are
-/// the qualified-use leaf gate's reads. A `pub use`'s imported names ride
-/// as [`DeclKind::Use`] re-export rows — the use's declared vis and
-/// the full re-exported path on each, so the row is an EDGE and law
-/// 5's walk can land it on the declaring module; a private `use`
-/// contributes nothing.
-pub(crate) fn decl_rows(doc: &Doc, key: &str) -> Vec<DeclRow> {
-    let ast = doc.ast();
+/// The declaration rows off one module file of a package — the items
+/// whose module file is the row keyed `key` (`ModuleFiles::id`).
+/// `pub(crate)`: the graph compiler's dep tables run it per module — a
+/// module's rows are the qualified-use leaf gate's reads. A `pub use`'s
+/// imported names ride as [`DeclKind::Use`] re-export rows — the use's
+/// declared vis and the full re-exported path on each, so the row is an
+/// EDGE and law 5's walk can land it on the declaring module; a private
+/// `use` contributes nothing.
+pub(crate) fn decl_rows(files: &ModuleFiles, key: &str) -> Vec<DeclRow> {
+    let Some(id) = files.id(key) else {
+        return Vec::new();
+    };
+    let ast = files.ast();
     let mut out = Vec::new();
     for it in ast.root().items(ast) {
-        if doc.file_of(it.span(ast).lo) != key {
+        if it.module_file_span(ast).module_file != id {
             continue;
         }
         // a `pub use` re-export EDGE, not a private import: the
@@ -200,10 +203,10 @@ pub(crate) fn decl_rows(doc: &Doc, key: &str) -> Vec<DeclRow> {
                 let path: Vec<String> = d
                     .path
                     .iter()
-                    .map(|n| doc.text(n.span).to_string())
+                    .map(|n| files.text(n.module_file_span()).to_string())
                     .collect();
                 for n in &d.names {
-                    let name = doc.text(n.span).to_string();
+                    let name = files.text(n.module_file_span()).to_string();
                     let mut row_path = path.clone();
                     row_path.push(name.clone());
                     out.push(DeclRow {
@@ -258,7 +261,7 @@ pub(crate) fn decl_rows(doc: &Doc, key: &str) -> Vec<DeclRow> {
             _ => continue,
         };
         out.push(DeclRow {
-            name: doc.text(name.span).to_string(),
+            name: files.text(name.module_file_span()).to_string(),
             vis,
             kind,
             is_async,

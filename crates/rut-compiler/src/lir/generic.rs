@@ -95,7 +95,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         arg_ty: TypeId,
         decl_generics: &[rut_ir::Name],
         subst: &mut Vec<(rut_ir::Name, TypeId)>,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<()> {
         self.unify_generic_val(param_node, None, arg_ty, decl_generics, subst, sp)
     }
@@ -110,7 +110,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         arg_ty: TypeId,
         decl_generics: &[rut_ir::Name],
         subst: &mut Vec<(rut_ir::Name, TypeId)>,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<()> {
         let bind = |name: rut_ir::Name, ty: TypeId, subst: &mut Vec<(rut_ir::Name, TypeId)>| {
             if let Some(e) = subst.iter_mut().find(|(n, _)| n.id == name.id) {

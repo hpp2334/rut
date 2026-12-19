@@ -340,6 +340,7 @@ fn name_targets(w: &World, file: FileId, c: &Cursor) -> Vec<Def> {
     let n = rut_ast::Name {
         ident: *id,
         span: *span,
+        module_file: rut_ast::ModuleFileId::ROOT,
     };
     if let Some(lit) = field_of {
         return match member::field_init(w, file, span.lo, *lit, n) {

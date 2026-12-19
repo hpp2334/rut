@@ -21,14 +21,14 @@ impl<'a> Ctx<'a> {
         if d.linkage == Linkage::Intrinsic {
             if !d.impl_nodes.is_empty() {
                 self.err(
-                    d.node.span(self.ast),
+                    d.node.module_file_span(self.ast),
                     "an intrinsic struct carries no user contract",
                 );
             }
             for (_, mh) in &mths {
                 if mh.get(self.ast).marker().is_some() {
                     self.err(
-                        mh.span(self.ast),
+                        mh.module_file_span(self.ast),
                         "an intrinsic struct carries no user contract",
                     );
                 }
@@ -42,14 +42,14 @@ impl<'a> Ctx<'a> {
             .collect();
         let sp = mths
             .first()
-            .map(|(_, m)| m.span(self.ast))
-            .unwrap_or(self.ast.root().span(self.ast));
+            .map(|(_, m)| m.module_file_span(self.ast))
+            .unwrap_or(self.files.module_file_span(ModuleFileId::ROOT));
         self.validate_markers(d, &mths, &param_env, sp);
         // duplicate method names within the one body
         for (i, (n, mnode)) in mths.iter().enumerate() {
             if mths[..i].iter().any(|(pn, _)| pn == n) {
                 self.err(
-                    mnode.span(self.ast),
+                    mnode.module_file_span(self.ast),
                     format!("duplicate method `{}` on `{}`", n.text, d.name.text),
                 );
             }
@@ -91,7 +91,7 @@ impl<'a> Ctx<'a> {
         if d.impl_nodes.is_empty() {
             return;
         }
-        let sp = d.node.span(self.ast);
+        let sp = d.node.module_file_span(self.ast);
         let self_ty = if d.generics.is_empty() {
             d.ty
         } else {
@@ -110,7 +110,7 @@ impl<'a> Ctx<'a> {
         };
         let mut resolved: Vec<TypeId> = Vec::new();
         for &node in &d.impl_nodes {
-            let nsp = node.span(self.ast);
+            let nsp = node.module_file_span(self.ast);
             if self.impl_node_is_self(node) {
                 self.err(
                     nsp,
@@ -347,7 +347,7 @@ impl<'a> Ctx<'a> {
         d: &DataDecl,
         mths: &[(rut_ir::Name, Handle<MethodDeclNode>)],
         param_env: &[(rut_ir::Name, TypeId)],
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) {
         let disposal = sym::DISPOSAL_MARKER;
         for (i, (n, mnode)) in mths.iter().enumerate() {
@@ -357,7 +357,7 @@ impl<'a> Ctx<'a> {
             let word_text = self.spelling(word).to_string();
             if word_id != disposal {
                 self.err(
-                    mnode.span(self.ast),
+                    mnode.module_file_span(self.ast),
                     format!(
                         "`[{word_text}]` is not a designated surface — the only marker is `[disposal]`"
                     ),
@@ -366,7 +366,7 @@ impl<'a> Ctx<'a> {
             }
             if md.is_async() {
                 self.err(
-                    mnode.span(self.ast),
+                    mnode.module_file_span(self.ast),
                     format!(
                         "`[{word_text}]` marks a synchronous contract — `async` is not allowed here"
                     ),
@@ -381,7 +381,7 @@ impl<'a> Ctx<'a> {
             });
             if already {
                 self.err(
-                    mnode.span(self.ast),
+                    mnode.module_file_span(self.ast),
                     format!(
                         "`{}` already carries a `[{}]` member — at most one per contract per struct (the engine's slot is singular)",
                         d.name.text,
@@ -416,7 +416,7 @@ impl<'a> Ctx<'a> {
                     let takes_self = params.next().is_some_and(|p| self.is_self_param(*p));
                     if !takes_self {
                         self.err(
-                            mnode.span(self.ast),
+                            mnode.module_file_span(self.ast),
                             "a `[disposal]` member takes `self` first — the engine calls it on the pinned cell",
                         );
                     }
@@ -429,13 +429,13 @@ impl<'a> Ctx<'a> {
                     };
                     if !cx_ok {
                         self.err(
-                            mnode.span(self.ast),
+                            mnode.module_file_span(self.ast),
                             "a `[disposal]` member's second parameter is `cx: DisposalContext` — the engine mints it per call",
                         );
                     }
                     if params.next().is_some() {
                         self.err(
-                            mnode.span(self.ast),
+                            mnode.module_file_span(self.ast),
                             "a `[disposal]` member takes exactly `(self, cx: DisposalContext)`",
                         );
                     }
@@ -446,7 +446,7 @@ impl<'a> Ctx<'a> {
                         != TY_NIL
                     {
                         self.err(
-                            mnode.span(self.ast),
+                            mnode.module_file_span(self.ast),
                             "a `[disposal]` member returns nil — the engine ignores any answer",
                         );
                     }

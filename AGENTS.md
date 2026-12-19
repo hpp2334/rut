@@ -80,26 +80,39 @@ pipeline lives in the `Doc`.
   a sealed `mod` (the same privacy wall as rut-lsp's `doc`), so the
   tree vocabulary is reachable ONLY through the flat crate-root
   re-exports.
-- **The AST artifact law (v4)**: `Ast` stores PURE STRUCTURE — the
-  typed nodes, their spans/verdicts, the derived `TreeIndex`. NO src,
-  no text, no tokens, NO interner (the session's name table rides the
-  parse entry by `&mut` — the store keeps structure only; a tree name
-  is `Name { ident, span }` and its text is `Doc::text(name.span)`).
-  The artifact is the
-  `Doc { src, toks, ast }` — `src` is the doc's FILES, one segment each
-  (a doc ADDRESSES its files, it never joins them: `Doc::parse_files`
-  moves each file's buffer in, un-copied, under one address space, with
-  a one-byte seam after every file so a file's end-of-file position
-  stays its own), every span indexes a segment's NORMALIZED text (never
-  the caller's raw input), and `Doc::text(span)` is the join (text
-  queries are span×src joins over the doc's own text; nothing else
-  stores text). A file's KEY is its address — `Doc::file_of(byte)` /
-  `file_span(key)` / `files()` / `broken_files()`; the LSP's docs are
-  one file each (key `""`), a package's doc keys every child by its
-  mod path. The leaf layer lives IN the doc: one deterministic linear
-  pass (`rut_ast::lexer::lexer::lex_normalized`) per file derives it
-  cold, the splice maintains it edited (an editor edits a FILE — a
-  multi-file doc is a cold artifact, and the one-file doors refuse it).
+- **The AST artifact law (v5)**: `Ast` stores PURE STRUCTURE — the
+  typed nodes, their spans/verdicts (each node tagged with the module
+  file it was minted in), the derived `TreeIndex`. NO src, no text, no
+  tokens, NO interner (the session's name table rides the parse entry by
+  `&mut` — the store keeps structure only; a tree name is
+  `Name { ident, span, module_file }` and its text is
+  `ModuleFiles::text(name.module_file_span())`). The artifact is the
+  `Doc { src, toks, ast }` — ONE file: `src` is the file's own
+  single-file `Source` (the lexer knows one file; the doc is one file),
+  every span indexes its NORMALIZED text (never the caller's raw input),
+  and `Doc::text(span)` is the join (text queries are span×src joins
+  over the doc's own text; nothing else stores text). The leaf layer
+  lives IN the doc: one deterministic linear pass
+  (`rut_ast::lexer::lexer::lex_normalized`) per file derives it cold, the
+  splice maintains it edited. A PACKAGE is a `ModuleFiles` map —
+  `<module file key → the module file's own Source>` under one `Ast`, row
+  `i` addressed as `ModuleFileId(i)`, row 0 the root module file
+  (`mod.rut`, key `""`), built only by `rut_ast::ModuleFiles::parse`;
+  cold — read doors only, no edit lane, no token stream. Its lanes'
+  positions are `ModuleFileSpan`s.
+- **The positioned-span law**: a position carries its module file. A
+  `Span` is a bare range inside ONE file's text; the lexer, the grammar
+  and `Doc` never lay files out — no base, no seam, no lift. What
+  crosses files is a `ModuleFileSpan { module_file, lo, hi }`: a node's
+  own range is `h.module_file_span(ast)`, a range read out of it
+  `h.at(ast, span)`, a name's `n.module_file_span()`; the compiler's
+  doors take `ModuleFileSpan`, its op table is `(pc, module_file, lo)`,
+  and `ModuleFiles::line_of` / `line_start_of` answer in the module
+  file's own numbering — a stack frame in a child file reports that
+  file's line. A diagnostic is BORN with its module file key
+  (`ModuleFiles::diag`; the map keys the parse rows) and
+  `attribute_diags` only spells it. `ModuleFileSpan::NONE` is the one
+  "no position".
 - **The capsule law (v4)**: nodes are POD; mutation is MODELED — parse
   constructs, `Doc::edit` repairs; no field pokes anywhere. `Ast`'s
   mut doors (`new`/`alloc`/`set_root`/`set_errors` + the edit
@@ -124,10 +137,13 @@ pipeline lives in the `Doc`.
   (pub(crate)) — a token window in, root-level items out; a cold parse
   is just the window that covers everything. `Doc::parse` rides it,
   the edit lane rides it with the dirty tail into FRESH slots of the
-  live store — no second parser to drift. A multi-file doc runs ONE
-  WINDOW PER FILE into the one store: the file is the parse unit
-  (recovery, the BOM skip, and the once-per-parse nesting verdicts end
-  at the file boundary), and no window reads across the seam.
+  live store, and a package's `ModuleFiles::parse` rides it once per
+  module file — no second parser to drift. One window is one module
+  file's tokens over that module file's OWN line table; the entry is
+  told only which `ModuleFileId` to stamp on the names it mints. The
+  module file is the parse unit (recovery, the BOM skip, and the
+  once-per-parse nesting verdicts end at the file boundary), and no
+  window reads across a module-file boundary.
 - **One mutator**: `Doc::edit(Edit)` is the only way a document
   changes. Inside (all private): `src.edit` → the token splice
   (`splice_tokens` → `TokenChange`) → the lex-fence prefix rebuilt →
@@ -282,22 +298,26 @@ pipeline lives in the `Doc`.
   in internal implementation files.
 - **The mounted-doc law**: a file is parsed ONCE, where it mounts.
   `Compiler::mount` consumes each staged `Mounted` into a crate-private
-  `Pkg` whose `doc` IS the package — every file moved in as its own
-  segment (`Doc::parse_files`, keyed by mod path, `""` the root), the
-  layout laid from the same rows — and every lane (the closure check,
-  the walk, the replay, the decl rows, the host rows) READS that doc.
-  The session owns ONE name table (`Compiler::compile` lends it to the
-  walk and takes it back); file geometry has one home, the doc —
-  `ModuleTree` keeps only the mod-path laws. No lane joins, copies, or
-  re-parses a file's text: in `rut-compiler/src` the only parse entries
-  are the mount (`Doc::parse_files` in `session/mount.rs`) and the
-  loader's pre-session edge discovery (`mods/edges.rs`); the gate
+  `Pkg` whose `files` IS the package — every file moved in as its own
+  single-file `Source` (`ModuleFiles::parse`, keyed by mod path, `""`
+  the root), the layout laid from the same rows — and every lane (the
+  closure check, the walk, the replay, the decl rows, the host rows)
+  READS that map. The session owns ONE name table (`Compiler::compile`
+  lends it to the walk and takes it back); file geometry lives in each
+  module file's own `Source` — `ModuleTree` keeps only the mod-path
+  laws. No lane joins, copies, or re-parses a file's text: in
+  `rut-compiler/src` the only parse entries are the mount
+  (`ModuleFiles::parse` is the mount's parse entry, in
+  `session/mount.rs`) and the loader's pre-session edge discovery
+  (`mods/edges.rs`); the gate
   `crates/rut-compiler/tests/parse_once_gate.rs` names a drift.
-  Diagnostics render off the session the same way — a diag's file
-  string is `spec` for a root file and `spec/<mod path>` for a child
-  (`diag_file`, its one spelling), and `Compiler::render_diags` /
-  `Compiled::render_diags` borrow the mounted texts, so no caller keeps
-  a source map to label a diag. The compose door moves what it mounts
+  Diagnostics render off the session the same way — a diag is born
+  keyed (`ModuleFiles::diag`; the map keys the parse rows) and
+  `diag_file` spells its file string: `spec` for a root file,
+  `spec/<mod path>` for a child — no rebase; and
+  `Compiler::render_diags` / `Compiled::render_diags` borrow the
+  mounted texts, so no caller keeps a source map to label a diag. The
+  compose door moves what it mounts
   (`Session::builder().bundle(bundle)` takes the program by value —
   `Bundle::into_walk`), and `Compiled` carries the session: a run is
   composed, never assembled.

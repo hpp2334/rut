@@ -149,7 +149,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         params: Vec<TypeId>,
         ret: TypeId,
         args: &[u16],
-        sp: Span,
+        sp: ModuleFileSpan,
     ) -> u16 {
         let fid = self.intrinsic_host_row(host, params, ret);
         let dst = self.new_reg(ret);
@@ -161,15 +161,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 argc,
                 dst,
             },
-            sp.lo,
+            sp,
         );
         dst
     }
 
     /// Wrap an `opaque` payload in the intrinsic type's hidden slot 0.
-    fn intrinsic_mint(&mut self, ty: TypeId, payload: u16, sp: Span) -> u16 {
+    fn intrinsic_mint(&mut self, ty: TypeId, payload: u16, sp: ModuleFileSpan) -> u16 {
         let dst = self.new_reg(ty);
-        self.emit(Op::NewCell { dst, ty }, sp.lo);
+        self.emit(Op::NewCell { dst, ty }, sp);
         self.emit(
             Op::SetF {
                 obj: dst,
@@ -177,13 +177,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 val: payload,
                 repr: Repr::Ref,
             },
-            sp.lo,
+            sp,
         );
         dst
     }
 
     /// Read an intrinsic receiver's hidden slot 0.
-    fn intrinsic_slot(&mut self, recv: u16, sp: Span) -> u16 {
+    fn intrinsic_slot(&mut self, recv: u16, sp: ModuleFileSpan) -> u16 {
         let dst = self.new_reg(TY_OPAQUE);
         self.emit(
             Op::GetF {
@@ -192,7 +192,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 field: 0,
                 repr: self.ctx.types.repr_of(TY_OPAQUE),
             },
-            sp.lo,
+            sp,
         );
         dst
     }
@@ -211,7 +211,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         aregs: &[u16],
         ptys: &[TypeId],
         ret_ty: TypeId,
-        sp: Span,
+        sp: ModuleFileSpan,
     ) -> Option<TcResult<TypeId>> {
         let e = entry(Some(owner), name)?;
         Some(self.run_intrinsic_entry(e, recv, aregs, ptys, ret_ty, sp))
@@ -225,7 +225,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         aregs: &[u16],
         ptys: &[TypeId],
         ret_ty: TypeId,
-        sp: Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         match e.shape {
             Shape::SlotHost => {
@@ -254,7 +254,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         val: src,
                         ty: ptys.first().copied().unwrap_or(TY_OPAQUE),
                     },
-                    sp.lo,
+                    sp,
                 );
                 let payload =
                     self.intrinsic_host_call(e.host, vec![TY_OPAQUE], TY_OPAQUE, &[boxed], sp);
@@ -264,20 +264,20 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // temporary and the erasure box that carried it, so a
                 // weak never keeps its referent alive. The caller's OWN
                 // binding (a copy into `src`) keeps its reference.
-                let null = self.emit_null(sp.lo);
+                let null = self.emit_null(sp);
                 self.emit(
                     Op::MovRef {
                         dst: src,
                         src: null,
                     },
-                    sp.lo,
+                    sp,
                 );
                 self.emit(
                     Op::MovRef {
                         dst: boxed,
                         src: null,
                     },
-                    sp.lo,
+                    sp,
                 );
                 self.last_reg = dst;
                 Ok(ret_ty)
@@ -295,7 +295,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let l_some = self.new_label();
                 let l_none = self.new_label();
                 let l_end = self.new_label();
-                let nul = self.emit_null(sp.lo);
+                let nul = self.emit_null(sp);
                 let some = self.new_reg(TY_BOOL);
                 self.emit(
                     Op::RefEq {
@@ -304,7 +304,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         a: opt,
                         b: nul,
                     },
-                    sp.lo,
+                    sp,
                 );
                 self.br(some, l_some, l_none);
                 self.bind(l_some);
@@ -316,7 +316,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         field: 0,
                         repr: self.ctx.types.repr_of(TY_OPAQUE),
                     },
-                    sp.lo,
+                    sp,
                 );
                 self.emit_opaque_downcast(elem, boxed, sp)?;
                 let recovered = self.last_reg;
@@ -325,7 +325,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         dst: result,
                         src: recovered,
                     },
-                    sp.lo,
+                    sp,
                 );
                 self.jmp(l_end);
                 self.bind(l_none);
@@ -334,7 +334,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         dst: result,
                         bits: 0,
                     },
-                    sp.lo,
+                    sp,
                 );
                 self.bind(l_end);
                 self.last_reg = result;
@@ -350,7 +350,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         name: IdentId,
         args: &[ExprRef],
-        sp: Span,
+        sp: ModuleFileSpan,
     ) -> Option<TcResult<TypeId>> {
         let name_text = self.ctx.fn_text(name);
         if let Some(e) = entry(None, name) {
@@ -374,7 +374,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if fd.linkage() != rut_ast::Linkage::Intrinsic || !fd.generics.is_empty() {
             return None;
         }
-        let callee_mod = self.ctx.mod_of(fnode.span(self.ctx.ast)).to_string();
+        let callee_mod = self
+            .ctx
+            .mod_of(fnode.module_file_span(self.ctx.ast))
+            .to_string();
         let saved = std::mem::replace(&mut self.ctx.cur_mod, callee_mod);
         let mut params = Vec::with_capacity(fd.params.len());
         for p in &fd.params {
@@ -396,7 +399,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         host: &str,
         (params, ret): (Vec<TypeId>, TypeId),
         args: &[ExprRef],
-        sp: Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         if args.len() != params.len() {
             self.ctx.err(
@@ -414,7 +417,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let t = self.compile_expr(*a, Some(*p))?;
             if !self.widens(t, *p) {
                 self.ctx.err(
-                    a.span(self.ctx.ast),
+                    a.module_file_span(self.ctx.ast),
                     format!(
                         "argument is `{}`, `{}` expected",
                         self.ctx.type_name(t),
@@ -433,7 +436,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         e: &'static Entry,
         args: &[ExprRef],
-        sp: Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         match e.name {
             id if id == sym::PANIC => {
@@ -445,7 +448,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 if t != TY_STR {
                     self.ctx.err(sp, "panic takes a `str`");
                 }
-                self.emit(Op::Panic { msg: self.last_reg }, sp.lo);
+                self.emit(Op::Panic { msg: self.last_reg }, sp);
                 Ok(TY_NIL)
             }
             id if id == sym::ENCODE_UTF8 => {
@@ -467,7 +470,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     return Err(());
                 }
                 let src = self.last_reg;
-                let dst = self.emit_string_encode(src, sp.lo);
+                let dst = self.emit_string_encode(src, sp);
                 self.last_reg = dst;
                 Ok(TY_BYTES)
             }
@@ -494,7 +497,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let os = self.ctx.mk_opt(TY_STR);
                 let tty = self.ctx.mk_tuple(vec![os, os]);
                 let dst = self.new_reg(tty);
-                self.emit(Op::DecodeUtf8 { dst, src, ty: tty }, sp.lo);
+                self.emit(Op::DecodeUtf8 { dst, src, ty: tty }, sp);
                 self.last_reg = dst;
                 Ok(tty)
             }
@@ -528,7 +531,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             argc,
                             dst,
                         },
-                        sp.lo,
+                        sp,
                     );
                 }
                 Ok(TY_STR)

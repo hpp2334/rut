@@ -21,7 +21,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         h: Handle<BlockNode>,
         expected: Option<TypeId>,
     ) -> TcResult<Option<TypeId>> {
-        self.span = h.span(self.ctx.ast).lo;
+        self.span = h.module_file_span(self.ctx.ast);
         let (stmts, tail) = {
             let n = h.get(self.ctx.ast);
             (n.stmts.clone(), n.tail)
@@ -117,7 +117,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             self.compile_stmt(node)?;
             return Ok(None);
         };
-        let sp = node.span(self.ctx.ast);
+        let sp = node.module_file_span(self.ctx.ast);
         // definite-return: the if terminates iff BOTH arms do (the
         // statement form's law, per-arm snapshot/clear)
         let saved = self.terminated;
@@ -163,7 +163,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let out = match t1 {
             Some(t) if t != TY_NIL => {
                 let o = self.new_reg(t);
-                self.mov_slot(o, r1, t, sp.lo);
+                self.mov_slot(o, r1, t, sp);
                 Some(o)
             }
             _ => None,
@@ -191,8 +191,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // against `<err>` would read as a false second error
                 if a != b && !self.ctx.ty_is_err(a) && !self.ctx.ty_is_err(b) {
                     let sp = match els {
-                        ElseBranch::Block(b) => b.span(self.ctx.ast),
-                        ElseBranch::If(h) => h.span(self.ctx.ast),
+                        ElseBranch::Block(b) => b.module_file_span(self.ctx.ast),
+                        ElseBranch::If(h) => h.module_file_span(self.ctx.ast),
                     };
                     self.ctx.err(
                         sp,
@@ -206,7 +206,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 if a != TY_NIL {
                     if let Some(o) = out {
                         if a == b {
-                            self.mov_slot(o, r2, b, sp.lo);
+                            self.mov_slot(o, r2, b, sp);
                         }
                         // the if's value is the shared out slot
                         // (compile_when's "value in last_reg" convention)
@@ -229,7 +229,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // the then arm diverges — the else-value is the merge's
                 if b != TY_NIL {
                     let o = self.new_reg(b);
-                    self.mov_slot(o, r2, b, sp.lo);
+                    self.mov_slot(o, r2, b, sp);
                     self.last_reg = o;
                 }
                 value = Some(b);
@@ -263,7 +263,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         then: Handle<BlockNode>,
         els: Option<ElseBranch>,
         expected: Option<TypeId>,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<Option<TypeId>> {
         self.compile_expr(cond, Some(TY_BOOL))?;
         let cond_reg = self.last_reg;
@@ -320,7 +320,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let out = match t1 {
             Some(t) if t != TY_NIL => {
                 let o = self.new_reg(t);
-                self.mov_slot(o, r1, t, sp.lo);
+                self.mov_slot(o, r1, t, sp);
                 Some(o)
             }
             _ => None,
@@ -341,7 +341,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // its own all-arms-terminated verdict IS the contribution
             // (None — the chain's `return`s are the answers)
             Some(ElseBranch::If(h)) => {
-                let sp2 = h.span(self.ctx.ast);
+                let sp2 = h.module_file_span(self.ctx.ast);
                 let n = h.get(self.ctx.ast);
                 self.compile_if_expr(n.cond, n.then, n.els, expected, sp2)?
             }
@@ -360,8 +360,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // arm type skips the agreement verdict
                 if a != b && !self.ctx.ty_is_err(a) && !self.ctx.ty_is_err(b) {
                     let esp = match els {
-                        Some(ElseBranch::Block(b)) => b.span(self.ctx.ast),
-                        Some(ElseBranch::If(h)) => h.span(self.ctx.ast),
+                        Some(ElseBranch::Block(b)) => b.module_file_span(self.ctx.ast),
+                        Some(ElseBranch::If(h)) => h.module_file_span(self.ctx.ast),
                         None => sp,
                     };
                     self.ctx.err(
@@ -376,7 +376,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 if a != TY_NIL {
                     if let Some(o) = out {
                         if a == b {
-                            self.mov_slot(o, r2, b, sp.lo);
+                            self.mov_slot(o, r2, b, sp);
                         }
                         // the if's value is the shared out slot
                         // (compile_when's "value in last_reg" convention)
@@ -399,7 +399,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // the then arm diverges — the else-value is the merge's
                 if b != TY_NIL {
                     let o = self.new_reg(b);
-                    self.mov_slot(o, r2, b, sp.lo);
+                    self.mov_slot(o, r2, b, sp);
                     self.last_reg = o;
                 }
                 Some(b)
@@ -413,7 +413,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             Some(t) if t != TY_NIL => {
                 let rr = self.last_reg;
                 let fresh = self.new_reg(t);
-                self.mov_slot(fresh, rr, t, sp.lo);
+                self.mov_slot(fresh, rr, t, sp);
                 Ok(value)
             }
             _ => Ok(value),
@@ -499,7 +499,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         fields: &[FieldInfo],
         names: &[rut_ast::Name],
         is_const: bool,
-        sp_lo: u32,
+        sp_lo: ModuleFileSpan,
     ) {
         for (i, n) in names.iter().enumerate() {
             let fty = fields[i].ty;
@@ -541,10 +541,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // tail-position `if` statement
         let n = body.get(self.ctx.ast);
         let (value, sp_lo) = match n.tail {
-            Some(e) => (Some(e), e.span(self.ctx.ast).lo),
+            Some(e) => (Some(e), e.module_file_span(self.ctx.ast)),
             None => match n.stmts.last() {
-                Some(s) => (None, s.span(self.ctx.ast).lo),
-                None => (None, body.span(self.ctx.ast).lo),
+                Some(s) => (None, s.module_file_span(self.ctx.ast)),
+                None => (None, body.module_file_span(self.ctx.ast)),
             },
         };
         if tail_ty == TY_NIL {
@@ -553,7 +553,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // diagnosed at its resolution — the nil-tail verdict
                 // against `<err>` would read as a false second error
                 self.ctx.err(
-                    rut_ast::lexer::span::Span::new(sp_lo, sp_lo),
+                    sp_lo.range(sp_lo.lo, sp_lo.lo),
                     format!(
                         "tail type mismatch: `{}` expected, `nil` is the body's tail",
                         self.ctx.type_name(ret_ty)
@@ -569,7 +569,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         };
         if !ok {
             self.ctx.err(
-                rut_ast::lexer::span::Span::new(sp_lo, sp_lo),
+                sp_lo.range(sp_lo.lo, sp_lo.lo),
                 format!(
                     "tail type mismatch: `{}` expected, `{}` is the body's tail",
                     self.ctx.type_name(ret_ty),
@@ -588,8 +588,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     }
 
     pub(crate) fn compile_stmt(&mut self, node: StmtRef) -> TcResult<()> {
-        let sp = node.span(self.ctx.ast);
-        self.span = sp.lo;
+        let sp = node.module_file_span(self.ctx.ast);
+        self.span = sp;
         match node {
             StmtRef::Let(h) => {
                 let LetStmtNode {
@@ -619,7 +619,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     }
                     // concrete → slot widening boxes scalars (the slot
                     // ABI): the binding always holds a cell
-                    self.widen_to_slot(t, e, sp.lo);
+                    self.widen_to_slot(t, e, sp);
                 }
                 let mut ty = expected.unwrap_or(t);
                 // origin counting: a trait-typed binding
@@ -649,14 +649,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         // the sharing law: the binding takes the
                         // initializer's cell handle — a share, never a copy
                         let reg = self.last_reg;
-                        self.bind_local(
-                            self.ctx.ir_name(name_sp),
-                            reg,
-                            ty,
-                            is_const,
-                            origins,
-                            sp.lo,
-                        );
+                        self.bind_local(self.ctx.ir_name(name_sp), reg, ty, is_const, origins, sp);
                         // union provenance (native-fastpath
                         // phase 1): an annotation spelling a union-bounded
                         // generic carries it; a copy takes its
@@ -716,7 +709,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             return Err(());
                         }
                         let tuple_reg = self.last_reg;
-                        self.bind_tuple_fields(tuple_reg, &fields, &names, is_const, sp.lo);
+                        self.bind_tuple_fields(tuple_reg, &fields, &names, is_const, sp);
                     }
                 }
                 Ok(())
@@ -798,7 +791,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let l_body = self.new_label();
                 let l_end = self.new_label();
                 self.bind(l_head);
-                self.emit(Op::LoopHead, sp.lo);
+                self.emit(Op::LoopHead, sp);
                 self.compile_expr(cond, Some(TY_BOOL))?;
                 let cond_reg = self.last_reg;
                 self.br(cond_reg, l_body, l_end);
@@ -847,12 +840,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // update/body assignment to the var is an error
                 let t = self.compile_expr(init, None)?;
                 let reg = self.last_reg;
-                self.bind_local(self.ctx.ir_name(var_sp), reg, t, false, Vec::new(), sp.lo);
+                self.bind_local(self.ctx.ir_name(var_sp), reg, t, false, Vec::new(), sp);
                 let l_head = self.new_label();
                 let l_body = self.new_label();
                 let l_end = self.new_label();
                 self.bind(l_head);
-                self.emit(Op::LoopHead, sp.lo);
+                self.emit(Op::LoopHead, sp);
                 self.compile_expr(cond, Some(TY_BOOL))?;
                 let cond_reg = self.last_reg;
                 self.br(cond_reg, l_body, l_end);
@@ -884,12 +877,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 self.ctx.type_name(self.ret_ty), self.ret_ty, self.ctx.type_name(t), t
                             ));
                         }
-                        self.widen_to_slot(t, self.ret_ty, sp.lo);
+                        self.widen_to_slot(t, self.ret_ty, sp);
                         let src = self.last_reg;
                         if self.ctx.types.is_ref(self.ret_ty) {
-                            self.emit(Op::MovRef { dst, src }, sp.lo);
+                            self.emit(Op::MovRef { dst, src }, sp);
                         } else {
-                            self.emit(Op::Mov { dst, src }, sp.lo);
+                            self.emit(Op::Mov { dst, src }, sp);
                         }
                     }
                     self.jmp(l_end);
@@ -927,7 +920,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                     ),
                                 );
                             }
-                            self.widen_to_slot(t, ans_ty, sp.lo);
+                            self.widen_to_slot(t, ans_ty, sp);
                             let src = self.last_reg;
                             let repr = self.ctx.types.repr_of(ans_ty);
                             self.emit(
@@ -937,12 +930,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                     val: src,
                                     repr,
                                 },
-                                sp.lo,
+                                sp,
                             );
                         }
                         None => {
                             if self.ctx.types.is_ref(ans_ty) {
-                                let null = self.emit_null(sp.lo);
+                                let null = self.emit_null(sp);
                                 let repr = self.ctx.types.repr_of(ans_ty);
                                 self.emit(
                                     Op::SetF {
@@ -951,12 +944,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                         val: null,
                                         repr,
                                     },
-                                    sp.lo,
+                                    sp,
                                 );
                             }
                         }
                     }
-                    let null = self.emit_null(sp.lo);
+                    let null = self.emit_null(sp);
                     self.emit(
                         Op::SetF {
                             obj: f.frame_reg,
@@ -964,9 +957,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             val: null,
                             repr: Repr::Ref,
                         },
-                        sp.lo,
+                        sp,
                     );
-                    self.emit(Op::Ret { val: None }, sp.lo);
+                    self.emit(Op::Ret { val: None }, sp);
                     return Ok(());
                 }
                 match value {
@@ -980,12 +973,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 self.ctx.type_name(self.ret_ty), self.ret_ty, self.ctx.type_name(t), t
                             ));
                         }
-                        self.widen_to_slot(t, self.ret_ty, sp.lo);
+                        self.widen_to_slot(t, self.ret_ty, sp);
                         self.emit(
                             Op::Ret {
                                 val: Some(self.last_reg),
                             },
-                            sp.lo,
+                            sp,
                         );
                     }
                     None => {
@@ -996,7 +989,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         if self.ret_ty != TY_NIL && !self.ctx.ty_is_err(self.ret_ty) {
                             self.ctx.err(sp, "missing return value");
                         }
-                        self.emit(Op::Ret { val: None }, sp.lo);
+                        self.emit(Op::Ret { val: None }, sp);
                     }
                 }
                 Ok(())
@@ -1163,7 +1156,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         destructure: Option<&[rut_ast::Name]>,
         elem: TypeId,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<()> {
         let Some(names) = destructure else {
             return Ok(());
@@ -1199,7 +1192,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         destructure: Option<Vec<rut_ast::Name>>,
         iter: ExprRef,
         body: Handle<BlockNode>,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<()> {
         let var_sp = var;
         let var = var.ident;
@@ -1230,7 +1223,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     map: iter_reg,
                     ty: elem,
                 },
-                sp.lo,
+                sp,
             );
             it = entries_ty;
             iter_reg = entries;
@@ -1258,7 +1251,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // element itself (for a map, the `(K, V)` pair)
         self.check_for_of_destructure(destructure.as_deref(), elem_ty, sp)?;
         let idx = self.new_reg(TY_I32);
-        self.emit(Op::ConstRaw { dst: idx, bits: 0 }, sp.lo);
+        self.emit(Op::ConstRaw { dst: idx, bits: 0 }, sp);
         // the sugar law: the loop var is ONE variable reassigned per
         // iteration. When a closure site captures it, the binding is
         // cell-backed: the hidden cell mints ONCE here (null-seeded —
@@ -1289,7 +1282,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             });
             let crec = self.new_reg(cty);
             let null = self.new_reg(elem_ty);
-            self.emit(Op::ConstRaw { dst: null, bits: 0 }, sp.lo);
+            self.emit(Op::ConstRaw { dst: null, bits: 0 }, sp);
             {
                 let (argv_off, argc) = self.pool_args(&[null]);
                 self.emit(
@@ -1299,7 +1292,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         argv_off,
                         argc,
                     },
-                    sp.lo,
+                    sp,
                 );
             }
             var_cell = Some(cty);
@@ -1310,7 +1303,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // extend the walk (`str`/`bytes` are immutable). An `impl Iter`
         // accessor stays inside the loop
         let hoisted_len = if info.snapshot_len() {
-            Some(self.emit_slice_len(iter_reg, &info, sp.lo)?)
+            Some(self.emit_slice_len(iter_reg, &info, sp)?)
         } else {
             None
         };
@@ -1319,13 +1312,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let l_end = self.new_label();
         let l_cont = self.new_label();
         self.bind(l_head);
-        self.emit(Op::LoopHead, sp.lo);
+        self.emit(Op::LoopHead, sp);
         let len_reg = match hoisted_len {
             Some(r) => r,
-            None => self.emit_slice_len(iter_reg, &info, sp.lo)?,
+            None => self.emit_slice_len(iter_reg, &info, sp)?,
         };
         let cond_reg = self.new_reg(TY_BOOL);
-        self.emit(cmpop(CmpOp::Lt, PrimTy::I32, cond_reg, idx, len_reg), sp.lo);
+        self.emit(cmpop(CmpOp::Lt, PrimTy::I32, cond_reg, idx, len_reg), sp);
         self.br(cond_reg, l_body, l_end);
         self.bind(l_body);
         // var = iter[idx]; the dst register is the loop variable (one reg
@@ -1333,13 +1326,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // The shared element yields as-is: a `?T` element
         // (`[?T]` arrays) binds its handle and
         // every use auto-derefs; scalars copy their slot.
-        let var_reg = self.emit_slice_get(iter_reg, idx, &info, sp.lo)?;
+        let var_reg = self.emit_slice_get(iter_reg, idx, &info, sp)?;
         let bound = match destructure.as_deref() {
             Some(names) => {
                 let TyKind::Struct { fields } = self.ctx.types.kind(elem_ty).clone() else {
                     unreachable!("check_for_of_destructure admitted the tuple")
                 };
-                self.bind_tuple_fields(var_reg, &fields, names, is_const, sp.lo);
+                self.bind_tuple_fields(var_reg, &fields, names, is_const, sp);
                 names.len()
             }
             None => {
@@ -1357,7 +1350,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 val: var_reg,
                                 repr,
                             },
-                            sp.lo,
+                            sp,
                         );
                         self.locals.push(Local {
                             name: self.ctx.ir_name(var_sp),
@@ -1392,15 +1385,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
         self.bind(l_cont);
         let one = self.new_reg(TY_I32);
-        self.emit(Op::ConstRaw { dst: one, bits: 1 }, sp.lo);
+        self.emit(Op::ConstRaw { dst: one, bits: 1 }, sp);
         let next = self.new_reg(TY_I32);
-        self.emit(arith(ArithOp::Add, PrimTy::I32, next, idx, one), sp.lo);
+        self.emit(arith(ArithOp::Add, PrimTy::I32, next, idx, one), sp);
         self.emit(
             Op::Mov {
                 dst: idx,
                 src: next,
             },
-            sp.lo,
+            sp,
         );
         self.jmp(l_head);
         self.bind(l_end);
@@ -1414,7 +1407,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         scrut: ExprRef,
         arms: &[Handle<WhenArmNode>],
         expected: Option<TypeId>,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
         // the statement form: the all-arms-terminate verdict is written
         // into the definite-return flag when this call returns (the
         // expression form never touches the flag)
@@ -1494,7 +1487,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // verdict against `<err>` stays silent
                 if bt != result_ty && !self.ctx.ty_is_err(bt) && !self.ctx.ty_is_err(result_ty) {
                     self.ctx.err(
-                        body.span(self.ctx.ast),
+                        body.module_file_span(self.ctx.ast),
                         format!(
                             "`when` arms must agree: `{}` vs `{}`",
                             self.ctx.type_name(result_ty),
@@ -1509,7 +1502,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             dst: rr,
                             src: self.last_reg,
                         },
-                        sp.lo,
+                        sp,
                     );
                 } else {
                     self.emit(
@@ -1517,7 +1510,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             dst: rr,
                             src: self.last_reg,
                         },
-                        sp.lo,
+                        sp,
                     );
                 }
             }
@@ -1535,9 +1528,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // last_reg" convention holds for the ENCLOSING expression
             let out = self.new_reg(result_ty);
             if self.ctx.types.is_ref(result_ty) {
-                self.emit(Op::MovRef { dst: out, src: rr }, sp.lo);
+                self.emit(Op::MovRef { dst: out, src: rr }, sp);
             } else {
-                self.emit(Op::Mov { dst: out, src: rr }, sp.lo);
+                self.emit(Op::Mov { dst: out, src: rr }, sp);
             }
             Ok(result_ty)
         } else {
@@ -1578,7 +1571,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         scrut_ty: TypeId,
         arms: &[Handle<WhenArmNode>],
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<()> {
         #[derive(PartialEq)]
         enum PatKey {
@@ -1615,7 +1608,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         PatKey::Wild => "_".to_string(),
                     };
                     self.ctx.err(
-                        p.span(self.ctx.ast),
+                        p.module_file_span(self.ctx.ast),
                         format!("duplicate pattern `{key_text}`"),
                     );
                 }
@@ -1678,7 +1671,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         p: PatRef,
         scrut_ty: TypeId,
         scrut_reg: u16,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<u16> {
         // the quiet-audit law: a poison scrutinee already diagnosed at
         // its own failure — every pattern arm below consults the
@@ -1690,7 +1683,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         match p {
             PatRef::Else(_) | PatRef::Wild(_) => {
                 let r = self.new_reg(TY_BOOL);
-                self.emit(Op::ConstRaw { dst: r, bits: 1 }, sp.lo);
+                self.emit(Op::ConstRaw { dst: r, bits: 1 }, sp);
                 Ok(r)
             }
             PatRef::Lit(lh) => {
@@ -1706,7 +1699,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let r = self.new_reg(TY_BOOL);
                 match self.ctx.types.kind(scrut_ty).clone() {
                     TyKind::Prim(p) => {
-                        self.emit(cmpop(CmpOp::Eq, p, r, scrut_reg, lreg), sp.lo);
+                        self.emit(cmpop(CmpOp::Eq, p, r, scrut_reg, lreg), sp);
                     }
                     TyKind::Str => {
                         self.emit(
@@ -1716,7 +1709,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 a: scrut_reg,
                                 b: lreg,
                             },
-                            sp.lo,
+                            sp,
                         );
                     }
                     _ => {
@@ -1796,7 +1789,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                             ty: scrut_ty,
                                             member: i as u32,
                                         },
-                                        sp.lo,
+                                        sp,
                                     );
                                     let r = self.new_reg(TY_BOOL);
                                     self.emit(
@@ -1806,7 +1799,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                             a: scrut_reg,
                                             b: mreg,
                                         },
-                                        sp.lo,
+                                        sp,
                                     );
                                     return Ok(r);
                                 }
@@ -1845,7 +1838,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                     ty: scrut_ty,
                                     member: i as u32,
                                 },
-                                sp.lo,
+                                sp,
                             );
                             let r = self.new_reg(TY_BOOL);
                             self.emit(
@@ -1855,7 +1848,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                     a: scrut_reg,
                                     b: mreg,
                                 },
-                                sp.lo,
+                                sp,
                             );
                             return Ok(r);
                         }

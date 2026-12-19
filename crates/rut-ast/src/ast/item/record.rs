@@ -11,7 +11,7 @@ use crate::ast::expr::{BlockNode, ExprRef};
 use crate::ast::handle::{AnyHandle, Handle};
 use crate::ast::item::{ItemRef, Vis};
 use crate::ast::ty::TyRef;
-use crate::lexer::span::Span;
+use crate::lexer::span::{ModuleFileSpan, Span};
 use crate::slot_alloc;
 use crate::Name;
 
@@ -261,6 +261,10 @@ impl FieldRef {
             FieldRef::Error(h) => h.span(ctx),
         }
     }
+    /// the slot's node's span WITH its module file
+    pub fn module_file_span(self, ctx: &crate::Ast) -> ModuleFileSpan {
+        self.any().module_file_span(ctx)
+    }
     pub fn is_error(self) -> bool {
         matches!(self, FieldRef::Error(_))
     }
@@ -289,6 +293,10 @@ impl MethodRef {
             MethodRef::Method(h) => h.span(ctx),
             MethodRef::Error(h) => h.span(ctx),
         }
+    }
+    /// the slot's node's span WITH its module file
+    pub fn module_file_span(self, ctx: &crate::Ast) -> ModuleFileSpan {
+        self.any().module_file_span(ctx)
     }
     pub fn is_error(self) -> bool {
         matches!(self, MethodRef::Error(_))

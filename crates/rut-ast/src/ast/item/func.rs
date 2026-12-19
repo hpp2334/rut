@@ -12,7 +12,7 @@ use crate::ast::item::record::{
 };
 use crate::ast::item::{ItemRef, Vis};
 use crate::ast::ty::TyRef;
-use crate::lexer::span::Span;
+use crate::lexer::span::{ModuleFileSpan, Span};
 use crate::slot_alloc;
 use crate::Name;
 
@@ -103,6 +103,10 @@ impl ParamRef {
             ParamRef::SelfParam(h) => h.span(ctx),
             ParamRef::Error(h) => h.span(ctx),
         }
+    }
+    /// the slot's node's span WITH its module file
+    pub fn module_file_span(self, ctx: &crate::Ast) -> ModuleFileSpan {
+        self.any().module_file_span(ctx)
     }
     pub fn is_error(self) -> bool {
         matches!(self, ParamRef::Error(_))

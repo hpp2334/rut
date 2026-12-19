@@ -54,6 +54,7 @@ use std::collections::BTreeMap;
 
 use rut_ast::lexer::diag::Diag;
 use rut_ast::lexer::span::Span;
+use rut_ast::ModuleFileId;
 use rut_ir::Interner;
 
 use crate::identity::valid_mount_key;
@@ -86,8 +87,8 @@ impl ClosureError {
 ///
 /// The mounted-doc law: a file is parsed once, where it mounts. Each
 /// [`Mounted`] is consumed at [`Compiler::mount`] into a `Pkg` that
-/// owns the package's doc, and every lane reads that doc. The session
-/// owns ONE name table — every mount interns into it, and
+/// owns the package's module-file map, and every lane reads that map.
+/// The session owns ONE name table — every mount interns into it, and
 /// [`Compiler::compile`] lends it to the walk for the walk's duration.
 #[derive(Default)]
 pub struct Compiler {
@@ -105,7 +106,8 @@ impl Compiler {
     /// Mount a pkg. Its `spec` is a mount key — a bare package name or
     /// a content identity (`name@fp16`, a `deps/` group's key). This is
     /// the ONE place a package's source is parsed: the staged texts
-    /// move into the session's doc, never to be copied or re-read.
+    /// move into the package's module-file map, never to be copied or
+    /// re-read.
     pub fn mount(&mut self, pkg: Mounted) -> Result<(), ManifestError> {
         if !valid_mount_key(&pkg.spec) {
             return Err(ManifestError::new(format!(
@@ -162,26 +164,30 @@ impl Compiler {
 
     /// One mounted package's derived host rows (the demand side's
     /// door): the `host fn` decls of the package the compile reads —
-    /// its doc — lowered through the one row-lowering. A file that did
-    /// not parse contributes no rows (the compile reports the syntax).
+    /// its module-file map — lowered through the one row-lowering. A
+    /// file that did not parse contributes no rows (the compile reports
+    /// the syntax).
     pub fn host_rows(&self, spec: &str) -> Vec<HostRow> {
         self.resolve(spec)
-            .map(|pkg| crate::host::rows_of(&pkg.doc))
+            .map(|pkg| crate::host::rows_of(&pkg.files))
             .unwrap_or_default()
     }
 
     /// Render diagnostics against the SESSION's own files: every
-    /// mounted file's text is its package doc's segment (borrowed here,
-    /// never copied), keyed by the diag's file string — the one spelling
-    /// `diag_file` lays (`spec` for a root, `spec/<mod path>` for a
-    /// child). A diag whose file nothing mounted here renders
+    /// mounted file's text is its module file's own `Source` (borrowed
+    /// here, never copied), keyed by the diag's file string — the one
+    /// spelling `diag_file` lays (`spec` for a root, `spec/<mod path>`
+    /// for a child). A diag whose file nothing mounted here renders
     /// position-only (the renderer's own rule).
     pub fn render_diags(&self, diags: &[Diag]) -> String {
         let mut sources: BTreeMap<String, &str> = BTreeMap::new();
         for pkg in self.modules.values() {
-            for key in pkg.doc.files() {
-                let span = pkg.doc.file_span(key).expect("a listed file has a span");
-                sources.insert(crate::graph::diag_file(&pkg.spec, key), pkg.doc.text(span));
+            for (i, key) in pkg.files.keys().enumerate() {
+                let whole = pkg.files.module_file_span(ModuleFileId(i as u32));
+                sources.insert(
+                    crate::graph::diag_file(&pkg.spec, key),
+                    pkg.files.text(whole),
+                );
             }
         }
         rut_ast::lexer::diag::render_diags_grouped(diags, &sources, None)
@@ -196,12 +202,12 @@ impl Compiler {
                 "entrypoint `{root_spec}` is not offered — .pkg(..)/.mount(..) it (or offer the walk's root) before .compile()"
             )));
         }
-        // every mounted pkg's `use` heads, read off the mounted docs —
-        // no parse here: a file that did not parse contributes no heads
-        // (the compile reports the syntax), and a head's miss names the
-        // file it was written in
+        // every mounted pkg's `use` heads, read off the mounted module
+        // files — no parse here: a file that did not parse contributes
+        // no heads (the compile reports the syntax), and a head's miss
+        // names the file it was written in
         for (spec, pkg) in self.modules() {
-            for (head, key) in crate::graph::dep_use_heads(self, spec, root_spec, &pkg.doc) {
+            for (head, key) in crate::graph::dep_use_heads(self, spec, root_spec, &pkg.files) {
                 if let Err(e) = self.resolve_use(spec, &head, root_spec) {
                     return Err(ClosureError::new(if key.is_empty() {
                         e.to_string()

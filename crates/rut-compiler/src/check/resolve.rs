@@ -233,7 +233,7 @@ impl<'a> Ctx<'a> {
     /// Resolve a type AST node into the type table. `env` binds generic
     /// params of the enclosing instantiation.
     pub(crate) fn resolve_type(&mut self, node: TyRef, env: &[(rut_ir::Name, TypeId)]) -> TypeId {
-        let sp = node.span(self.ast);
+        let sp = node.module_file_span(self.ast);
         match node {
             TyRef::Fn(h) => {
                 let (params, ret) = {
@@ -654,7 +654,7 @@ impl<'a> Ctx<'a> {
     fn resolve_qualified_ty(
         &mut self,
         segs: &[PathSeg],
-        sp: Span,
+        sp: ModuleFileSpan,
         env: &[(rut_ir::Name, TypeId)],
     ) -> TypeId {
         let head_sp = segs[0].name;
@@ -722,7 +722,7 @@ impl<'a> Ctx<'a> {
         from: &str,
         m: &str,
         leaf: &PathSeg,
-        sp: Span,
+        sp: ModuleFileSpan,
         env: &[(rut_ir::Name, TypeId)],
     ) -> TypeId {
         let name = leaf.name.ident;

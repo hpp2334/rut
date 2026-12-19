@@ -33,7 +33,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         parts: Vec<FPartAst>,
         _expected: Option<TypeId>,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         let part_regs = self.compile_fstr_parts(&parts, sp)?;
         // An f-string with a single part needs no concatenation — the part
@@ -53,7 +53,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     argc,
                     dst,
                 },
-                sp.lo,
+                sp,
             );
         }
         Ok(TY_STR)
@@ -73,7 +73,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         skip: usize,
         acc: u16,
         _expected: Option<TypeId>,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         let mut part_regs = vec![acc];
         part_regs.extend(self.compile_fstr_parts(&parts[skip..], sp)?);
@@ -87,7 +87,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     argc,
                     dst: acc,
                 },
-                sp.lo,
+                sp,
             );
         }
         Ok(TY_STR)
@@ -103,7 +103,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         value: ExprRef,
         name: IdentId,
         acc: u16,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<bool> {
         let ExprRef::FStr(fsh) = value else {
             return Ok(false);
@@ -138,11 +138,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// Compile f-string parts into registers: a literal becomes a `str`
     /// constant, a hole its value (converted through `Nat::Str` unless it is
     /// already a `str`).
-    fn compile_fstr_parts(
-        &mut self,
-        parts: &[FPartAst],
-        sp: rut_ast::lexer::span::Span,
-    ) -> TcResult<Vec<u16>> {
+    fn compile_fstr_parts(&mut self, parts: &[FPartAst], sp: ModuleFileSpan) -> TcResult<Vec<u16>> {
         let mut part_regs: Vec<u16> = Vec::new();
         for p in parts {
             match p {
@@ -154,7 +150,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             dst: reg,
                             k: k as u32,
                         },
-                        sp.lo,
+                        sp,
                     );
                     part_regs.push(reg);
                 }
@@ -164,8 +160,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     // payload; the nil trap lands at the hole's own
                     // `!`, not inside the format)
                     let t = self.compile_expr(*e, None)?;
-                    self.demand_assert(t, e.span(self.ctx.ast))?;
-                    self.check_formattable(t, e.span(self.ctx.ast))?;
+                    self.demand_assert(t, e.module_file_span(self.ctx.ast))?;
+                    self.check_formattable(t, e.module_file_span(self.ctx.ast))?;
                     let src = self.last_reg;
                     if t == TY_STR {
                         // already a string: `Str` is a pure alias
@@ -183,7 +179,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                     argc,
                                     dst: sreg,
                                 },
-                                sp.lo,
+                                sp,
                             );
                         }
                         part_regs.push(sreg);
@@ -201,7 +197,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         ty: TyRef,
         fields: Vec<FieldInit>,
         expected: Option<TypeId>,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         // `Self` binds inside struct bodies. A generic head
         // spelled WITHOUT its arguments (`M { .. }` where `M` is generic)
@@ -273,7 +269,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     self.self_ty = Some(sty);
                     // the field types resolve in the DECL's module (phase 3)
                     let saved_mod = self.ctx.cur_mod.clone();
-                    self.ctx.cur_mod = self.ctx.mod_of(d.node.span(self.ctx.ast)).to_string();
+                    self.ctx.cur_mod = self
+                        .ctx
+                        .mod_of(d.node.module_file_span(self.ctx.ast))
+                        .to_string();
                     let mut list = Vec::new();
                     for f in &field_nodes {
                         let FieldRef::Field(fh) = *f else {
@@ -380,7 +379,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         for fi in &fields {
             let Some(field) = fi.field else {
                 self.ctx.err(
-                    fi.key.span(self.ctx.ast),
+                    fi.key.module_file_span(self.ctx.ast),
                     "a struct literal's field name must be an identifier",
                 );
                 return Err(());
@@ -388,14 +387,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let (fname, v) = (field, &fi.value);
             let Some(fidx) = field_list.iter().position(|(n, _, _)| n.id == fname.ident) else {
                 self.ctx.err(
-                    v.span(self.ctx.ast),
+                    v.module_file_span(self.ctx.ast),
                     format!("`{}` has no field `{}`", ty_name, self.ctx.spelling(fname)),
                 );
                 return Err(());
             };
             if set[fidx] {
                 self.ctx.err(
-                    v.span(self.ctx.ast),
+                    v.module_file_span(self.ctx.ast),
                     format!(
                         "duplicate field `{}` in the `{}` literal",
                         self.ctx.spelling(fname),
@@ -410,7 +409,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // skips the verdict
             if t != fty && !self.ctx.ty_is_err(t) && !self.ctx.ty_is_err(fty) {
                 self.ctx.err(
-                    v.span(self.ctx.ast),
+                    v.module_file_span(self.ctx.ast),
                     format!(
                         "field `{}` is `{}`, found `{}`",
                         self.ctx.spelling(fname),
@@ -459,8 +458,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 .find(|(n, _)| *n == dn)
                                 .map(|(_, d)| d.clone())
                             {
-                                self.ctx.cur_mod =
-                                    self.ctx.mod_of(d.node.span(self.ctx.ast)).to_string();
+                                self.ctx.cur_mod = self
+                                    .ctx
+                                    .mod_of(d.node.module_file_span(self.ctx.ast))
+                                    .to_string();
                             }
                         }
                         self.self_ty = Some(sty);
@@ -472,8 +473,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         // the quiet-audit law: a poison field (or a
                         // poison initializer) skips the verdict
                         if t != *fty && !self.ctx.ty_is_err(t) && !self.ctx.ty_is_err(*fty) {
-                            self.ctx
-                                .err(init.span(self.ctx.ast), "field initializer type mismatch");
+                            self.ctx.err(
+                                init.module_file_span(self.ctx.ast),
+                                "field initializer type mismatch",
+                            );
                         }
                         val_regs[fidx] = Some(self.last_reg);
                     }
@@ -494,7 +497,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     argv_off,
                     argc,
                 },
-                sp.lo,
+                sp,
             );
         }
         Ok(sty)
@@ -513,7 +516,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         key: TypeId,
         val: TypeId,
         fields: Vec<FieldInit>,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         // a poison key/value already diagnosed at its own spelling —
         // quiet audit: no construction row is minted over `<err>`
@@ -527,7 +530,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 dst: cap,
                 bits: fields.len() as u64,
             },
-            sp.lo,
+            sp,
         );
         let map_reg = self.new_reg(sty);
         self.emit(
@@ -536,19 +539,21 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 ty: sty,
                 cap,
             },
-            sp.lo,
+            sp,
         );
         for fi in &fields {
             if !fi.colon {
-                self.ctx
-                    .err(fi.key.span(self.ctx.ast), "map entries spell `key: value`");
+                self.ctx.err(
+                    fi.key.module_file_span(self.ctx.ast),
+                    "map entries spell `key: value`",
+                );
                 return Err(());
             }
             let kt = self.compile_expr(fi.key, Some(key))?;
             if !self.ctx.spells_same(kt, key) && !self.ctx.ty_is_err(kt) && !self.ctx.ty_is_err(key)
             {
                 self.ctx.err(
-                    fi.key.span(self.ctx.ast),
+                    fi.key.module_file_span(self.ctx.ast),
                     format!(
                         "map key is `{}`, found `{}`",
                         self.ctx.type_name(key),
@@ -561,7 +566,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             if !self.ctx.spells_same(vt, val) && !self.ctx.ty_is_err(vt) && !self.ctx.ty_is_err(val)
             {
                 self.ctx.err(
-                    fi.value.span(self.ctx.ast),
+                    fi.value.module_file_span(self.ctx.ast),
                     format!(
                         "map value is `{}`, found `{}`",
                         self.ctx.type_name(val),
@@ -580,7 +585,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         src: vreg,
                         ty: opt,
                     },
-                    sp.lo,
+                    sp,
                 );
                 argv.push(box_reg);
             }
@@ -595,7 +600,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     argc,
                     dst: NOREG,
                 },
-                sp.lo,
+                sp,
             );
         }
         // the literal's value is the map register itself
@@ -607,7 +612,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         elems: Vec<ExprRef>,
         expected: Option<TypeId>,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         // `[e1, .., en] : [T]`; T from expected or the
         // first element; uncontextualized int elements default to i32
@@ -631,7 +636,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     ety = Some(t);
                 } else if !self.widens(t, u) {
                     self.ctx.err(
-                        e.span(self.ctx.ast),
+                        e.module_file_span(self.ctx.ast),
                         "array literal elements must agree on one type",
                     );
                 }
@@ -650,7 +655,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     argv_off,
                     argc,
                 },
-                sp.lo,
+                sp,
             );
         }
         Ok(aty)
@@ -665,7 +670,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         value: ExprRef,
         count: ExprRef,
         expected: Option<TypeId>,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         let elem_hint = match expected.map(|e| self.ctx.types.kind(e).clone()) {
             Some(TyKind::Array { elem }) => Some(elem),
@@ -692,7 +697,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let len = self.last_reg;
         let aty = self.ctx.mk_array(elem);
         let dst = self.new_reg(aty);
-        self.emit(Op::ArrNew { dst, ty: aty, len }, sp.lo);
+        self.emit(Op::ArrNew { dst, ty: aty, len }, sp);
         // a `nil` fill IS the zero-fill — ArrNew alone is the memset. Any
         // all-zero literal is too (0, 0u64, 0u8, false, 0.0): the block
         // arrives zeroed, so the fill loop would rewrite zero with zero
@@ -702,24 +707,24 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
         // fill: `for i in 0..len { dst[i] = val }`
         let zero = self.new_reg(TY_I32);
-        self.emit(Op::ConstRaw { dst: zero, bits: 0 }, sp.lo);
+        self.emit(Op::ConstRaw { dst: zero, bits: 0 }, sp);
         let idx = self.new_reg(TY_I32);
         self.emit(
             Op::Mov {
                 dst: idx,
                 src: zero,
             },
-            sp.lo,
+            sp,
         );
         let one = self.new_reg(TY_I32);
-        self.emit(Op::ConstRaw { dst: one, bits: 1 }, sp.lo);
+        self.emit(Op::ConstRaw { dst: one, bits: 1 }, sp);
         let l_head = self.new_label();
         let l_body = self.new_label();
         let l_end = self.new_label();
         self.bind(l_head);
-        self.emit(Op::LoopHead, sp.lo);
+        self.emit(Op::LoopHead, sp);
         let more = self.new_reg(TY_BOOL);
-        self.emit(cmpop(CmpOp::Lt, PrimTy::I32, more, idx, len), sp.lo);
+        self.emit(cmpop(CmpOp::Lt, PrimTy::I32, more, idx, len), sp);
         self.br(more, l_body, l_end);
         self.bind(l_body);
         let repr = self.ctx.types.elem_of(elem);
@@ -730,16 +735,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 val,
                 repr,
             },
-            sp.lo,
+            sp,
         );
         let next = self.new_reg(TY_I32);
-        self.emit(arith(ArithOp::Add, PrimTy::I32, next, idx, one), sp.lo);
+        self.emit(arith(ArithOp::Add, PrimTy::I32, next, idx, one), sp);
         self.emit(
             Op::Mov {
                 dst: idx,
                 src: next,
             },
-            sp.lo,
+            sp,
         );
         self.jmp(l_head);
         self.bind(l_end);
@@ -756,7 +761,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         ret: Option<TyRef>,
         body: ExprRef,
         expected: Option<TypeId>,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         let (eptys, eret) = match expected.map(|e| self.ctx.types.kind(e).clone()) {
             Some(TyKind::Fn { params, ret }) => (params, ret),
@@ -773,7 +778,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             t
                         } else {
                             self.ctx.err(
-                                p.span(self.ctx.ast),
+                                p.module_file_span(self.ctx.ast),
                                 "lambda parameter needs a type annotation (or an expected fn type)",
                             );
                             TY_I32
@@ -781,7 +786,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     }
                 },
                 _ => {
-                    self.ctx.err(p.span(self.ctx.ast), "lambdas take no `self`");
+                    self.ctx
+                        .err(p.module_file_span(self.ctx.ast), "lambdas take no `self`");
                     TY_I32
                 }
             };
@@ -824,7 +830,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     // their slot, ref-headed values cross as handles
                     // (the capture inherits the binding's mutability so
                     // writes through a captured `let mut` stay legal)
-                    let cap_reg = self.read_local(&l, sp.lo);
+                    let cap_reg = self.read_local(&l, sp);
                     caps.push(Capture {
                         name: l.name.clone(),
                         ty: l.ty,
@@ -837,7 +843,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
         }
         // register the synthetic fn: params = declared ++ captures
-        let node_id = body.span(self.ctx.ast).lo; // not unique per node —use the node handle instead
+        let node_id = body.module_file_span(self.ctx.ast).lo; // not unique per node —use the node handle instead
         let _ = node_id;
         // the Lambda node id: find it by body —the caller passes parts; the
         // lambda node is the PARENT of body. Store captures keyed by the
@@ -876,7 +882,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     argv_off,
                     argc,
                 },
-                sp.lo,
+                sp,
             );
         }
         Ok(fty)

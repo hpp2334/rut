@@ -9,9 +9,11 @@ pub struct Diag {
     pub msg: String,
     /// The file the span indexes, as the producer's module name — a pkg
     /// spec, `spec/mod-path`, or a formatter's real path; never a
-    /// filesystem path (loaded pkgs deliberately carry none). `None` =
-    /// no position to show (a graph-level structural refusal) or the
-    /// producer did not label: the renderer falls back to `line/column`.
+    /// filesystem path (loaded pkgs deliberately carry none). Between
+    /// birth and the compiler's unit-append boundary a compile diag's
+    /// `file` carries the raw module file key. `None` = no position to
+    /// show (a graph-level structural refusal) or the producer did not
+    /// label: the renderer falls back to `line/column`.
     pub file: Option<String>,
 }
 

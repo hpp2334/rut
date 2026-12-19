@@ -150,7 +150,7 @@ offer fn main() -> i32 {{\n\
     let mut getfs: Vec<u32> = Vec::new();
     for (pc, op) in main_fn.code.iter().enumerate() {
         if let rut_ir::ops::Op::GetF { field: 0, .. } = op {
-            getfs.push(main_fn.spans[pc].1);
+            getfs.push(main_fn.spans[pc].2);
         }
     }
     assert_eq!(getfs.len(), 1, "the assert is the ONE payload peel");

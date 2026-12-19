@@ -1,36 +1,44 @@
-//! The multi-file doc's pins — THE MOUNTED-DOC LAW's rut-ast half: a
-//! doc ADDRESSES its files, it never joins them. `Doc::parse_files`
-//! builds one store over one address space with one segment per file;
-//! each file is lexed on its own buffer and parsed as its own window.
-//! The pins: the one-file case is exactly `Doc::parse`; every file keeps
-//! its own normalized text (the input buffer, moved not copied); the
-//! one-byte seam keeps a file's end-of-file position clear of the next
-//! file's first token; recovery, the BOM skip, and line numbering are
-//! per file; and the edit lane refuses a multi-file doc.
+//! The module-file map's pins — THE MOUNTED-DOC LAW's rut-ast half: a
+//! package is a `ModuleFiles` map — `<module file key → its own Source>`
+//! under one tree, never one joined text. `ModuleFiles::parse` builds one
+//! store with one row per module file; each file is lexed on its own
+//! buffer and parsed as its own window, and every span is file-local —
+//! counted from its own module file's byte 0. The pins: the one-file
+//! case is exactly `Doc::parse`; every file keeps its own normalized text
+//! (the input buffer, moved not copied); an end-of-file position stays
+//! in its own file; recovery, the BOM skip, and line numbering are per
+//! file; a file's items are byte-for-byte its single-file parse; and the
+//! map is a cold artifact (no edit door exists — the type says it).
 
-use rut_ast::lexer::source::{Edit, FileSrc};
 use rut_ast::lexer::span::Span;
-use rut_ast::{AstPrinter, Doc, Interner, ItemRef};
+use rut_ast::{Doc, Interner, ItemRef, ModuleFileId, ModuleFileSpan, ModuleFileSrc, ModuleFiles};
 
-fn file(key: &str, src: &str) -> FileSrc {
-    FileSrc {
+fn module_file(key: &str, src: &str) -> ModuleFileSrc {
+    ModuleFileSrc {
         key: key.to_string(),
         src: src.to_string(),
     }
 }
 
-fn parse(files: Vec<FileSrc>) -> Doc {
-    Doc::parse_files(files, &mut Interner::new())
+fn parse(files: Vec<ModuleFileSrc>) -> ModuleFiles {
+    ModuleFiles::parse(files, &mut Interner::new())
 }
 
-/// the items of one file, by their own text
-fn item_texts(doc: &Doc, key: &str) -> Vec<String> {
-    let ast = doc.ast();
+/// a file-local range as a position
+fn at(files: &ModuleFiles, key: &str, lo: u32, hi: u32) -> ModuleFileSpan {
+    let id = files.id(key).expect("a mounted key");
+    ModuleFileSpan::new(id, lo, hi)
+}
+
+/// the items of one module file, by their own text
+fn item_texts(files: &ModuleFiles, key: &str) -> Vec<String> {
+    let ast = files.ast();
+    let id = files.id(key).expect("a mounted key");
     ast.root()
         .items(ast)
         .iter()
-        .filter(|it| doc.file_of(it.span(ast).lo) == key)
-        .map(|it| doc.text(it.span(ast)).to_string())
+        .filter(|it| it.module_file_span(ast).module_file == id)
+        .map(|it| files.text(it.module_file_span(ast)).to_string())
         .collect()
 }
 
@@ -45,76 +53,109 @@ fn one_file_is_parse() {
         "let = ;".to_string(),
     ];
     for src in srcs {
-        let one = parse(vec![file("", &src)]);
+        let one = parse(vec![module_file("", &src)]);
         let cold = Doc::parse(src, &mut Interner::new());
+        let (oa, ca) = (one.ast(), cold.ast());
+        // the same flat panel (a map's rows are keyed, a doc's are not)
+        let panel = |ast: &rut_ast::Ast| {
+            ast.errors()
+                .iter()
+                .map(|d| (d.span, d.msg.clone()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(panel(oa), panel(ca), "flat panel");
         assert_eq!(
-            AstPrinter::json_of(&one),
-            AstPrinter::json_of(&cold),
-            "tree"
+            one.text(one.module_file_span(ModuleFileId::ROOT)),
+            cold.text(cold.span()),
+            "text"
         );
-        assert_eq!(one.ast().errors(), cold.ast().errors(), "flat panel");
-        assert_eq!(one.text(one.span()), cold.text(cold.span()), "text");
+        assert_eq!(item_texts(&one, ""), {
+            cold.ast()
+                .root()
+                .items(ca)
+                .iter()
+                .map(|it| cold.text(it.span(ca)).to_string())
+                .collect::<Vec<_>>()
+        });
+        // byte by byte, the same deepest node — kind and span
+        for i in 0..=cold.len() {
+            assert_eq!(
+                oa.node_at(i).map(|h| (h.kind, h.span(oa))),
+                ca.node_at(i).map(|h| (h.kind, h.span(ca))),
+                "the node at byte {i}"
+            );
+        }
         assert_eq!(
-            one.tokens_in(one.span()),
-            cold.tokens_in(cold.span()),
-            "tokens"
-        );
-        assert_eq!(one.len(), cold.len(), "length");
-        assert_eq!(
-            one.files().collect::<Vec<_>>(),
+            one.keys().collect::<Vec<_>>(),
             vec![""],
             "one file, keyed \"\""
         );
-        assert_eq!(one.file_of(one.len()), "", "every byte is the one file's");
     }
 }
 
 #[test]
 fn an_empty_file_list_is_one_empty_file() {
-    let doc = parse(Vec::new());
-    assert!(doc.ast().is_clean());
-    assert_eq!(doc.files().collect::<Vec<_>>(), vec![""]);
-    assert_eq!(doc.len(), 0);
+    let files = parse(Vec::new());
+    assert!(files.ast().is_clean());
+    assert_eq!(files.keys().collect::<Vec<_>>(), vec![""]);
+    assert_eq!(
+        files.module_file_span(ModuleFileId::ROOT),
+        ModuleFileSpan::new(ModuleFileId::ROOT, 0, 0)
+    );
+    assert_eq!(files.text(files.module_file_span(ModuleFileId::ROOT)), "");
 }
 
 #[test]
 fn each_file_keeps_its_own_normalized_text() {
-    let doc = parse(vec![
-        file("a", "fn a() {}\r\nfn c() {}\r\n"),
-        file("b", "fn b() {}\n"),
+    let files = parse(vec![
+        module_file("a", "fn a() {}\r\nfn c() {}\r\n"),
+        module_file("b", "fn b() {}\n"),
     ]);
     assert_eq!(
-        doc.text(doc.file_span("a").unwrap()),
+        files.text(files.module_file_span(files.id("a").unwrap())),
         "fn a() {}\nfn c() {}\n"
     );
-    assert_eq!(doc.text(doc.file_span("b").unwrap()), "fn b() {}\n");
-    assert!(doc.ast().is_clean());
+    assert_eq!(
+        files.text(files.module_file_span(files.id("b").unwrap())),
+        "fn b() {}\n"
+    );
+    assert!(files.ast().is_clean());
     // every item reads its own file's spelling
-    assert_eq!(item_texts(&doc, "a"), vec!["fn a() {}", "fn c() {}"]);
-    assert_eq!(item_texts(&doc, "b"), vec!["fn b() {}"]);
+    assert_eq!(item_texts(&files, "a"), vec!["fn a() {}", "fn c() {}"]);
+    assert_eq!(item_texts(&files, "b"), vec!["fn b() {}"]);
 }
 
 #[test]
-fn bytes_move_into_the_doc_uncopied() {
-    // LF-clean inputs move through the lex untouched: the doc's segment
-    // IS the caller's buffer (same allocation), for the one-file door
-    // and for every file of a multi-file doc alike
+fn bytes_move_into_the_map_uncopied() {
+    // LF-clean inputs move through the lex untouched: the map's row IS
+    // the caller's buffer (same allocation), for the one-file door and
+    // for every file of a package alike
     let a = "fn a() {}\nfn more() {}\n".to_string();
     let b = "// a comment too\npub fn b() -> i64 {\n    return 1;\n}\n".to_string();
     let (pa, pb) = (a.as_ptr(), b.as_ptr());
     assert_ne!(pa as usize, pb as usize, "the fixture buffers are distinct");
-    let doc = parse(vec![
-        FileSrc {
+    let files = parse(vec![
+        ModuleFileSrc {
             key: "a".to_string(),
             src: a,
         },
-        FileSrc {
+        ModuleFileSrc {
             key: "b".to_string(),
             src: b,
         },
     ]);
-    assert_eq!(doc.text(doc.file_span("a").unwrap()).as_ptr(), pa);
-    assert_eq!(doc.text(doc.file_span("b").unwrap()).as_ptr(), pb);
+    assert_eq!(
+        files
+            .text(files.module_file_span(files.id("a").unwrap()))
+            .as_ptr(),
+        pa
+    );
+    assert_eq!(
+        files
+            .text(files.module_file_span(files.id("b").unwrap()))
+            .as_ptr(),
+        pb
+    );
     // the one-file door moves its buffer the same way
     let own = "fn alone() {}\n".to_string();
     let po = own.as_ptr();
@@ -123,38 +164,44 @@ fn bytes_move_into_the_doc_uncopied() {
 }
 
 #[test]
-fn the_seam_keeps_an_eof_diag_in_its_own_file() {
+fn an_eof_diag_is_its_own_files() {
     // `return` with nothing after it: the diag sits ON the file's
-    // end-of-file position `[len, len)` — the same offset the next
-    // file's first token would have without the seam
+    // end-of-file position `[len, len)` — the same offset the next file's
+    // first token has in ITS file
     let a = "pub fn f() { return";
-    let doc = parse(vec![file("a", a), file("b", "pub fn g() {}\n")]);
-    let errors = doc.ast().errors();
+    let files = parse(vec![
+        module_file("a", a),
+        module_file("b", "pub fn g() {}\n"),
+    ]);
+    let errors = files.ast().errors();
     assert!(
         errors.iter().all(|e| e.span.lo == a.len() as u32),
         "the diags sit at EOF"
     );
-    assert_eq!(
-        doc.file_of(a.len() as u32),
-        "a",
-        "the EOF byte is still `a`'s"
+    assert!(
+        errors.iter().all(|e| e.file.as_deref() == Some("a")),
+        "and are `a`'s"
     );
-    assert_eq!(doc.broken_files().collect::<Vec<_>>(), vec!["a"]);
-    assert_eq!(doc.file_of(doc.file_span("b").unwrap().lo), "b");
     assert_eq!(
-        doc.file_start(doc.file_span("b").unwrap().lo),
-        doc.file_span("a").unwrap().hi + 1
+        files.module_file_span(ModuleFileId(0)),
+        ModuleFileSpan::new(ModuleFileId(0), 0, a.len() as u32)
     );
+    assert_eq!(
+        files.module_file_span(ModuleFileId(1)),
+        ModuleFileSpan::new(ModuleFileId(1), 0, 14),
+        "`b` counts from its own 0"
+    );
+    assert_eq!(files.broken_files().collect::<Vec<_>>(), vec!["a"]);
 }
 
 #[test]
 fn a_trailing_line_comment_stays_in_its_file() {
-    let doc = parse(vec![
-        file("a", "fn a() {}\n// tail"),
-        file("b", "pub fn b() {}\n"),
+    let files = parse(vec![
+        module_file("a", "fn a() {}\n// tail"),
+        module_file("b", "pub fn b() {}\n"),
     ]);
-    assert!(doc.ast().is_clean(), "{:?}", doc.ast().errors());
-    assert_eq!(item_texts(&doc, "b"), vec!["pub fn b() {}"]);
+    assert!(files.ast().is_clean(), "{:?}", files.ast().errors());
+    assert_eq!(item_texts(&files, "b"), vec!["pub fn b() {}"]);
 }
 
 #[test]
@@ -163,23 +210,23 @@ fn an_open_body_at_a_file_end_stays_in_its_file() {
     // INCOMPLETE, no diag (exactly what a one-file parse answers). One
     // window would swallow the next files' items into it and diagnose
     // THEM; per file, `b` and `c` are parsed alone and intact
-    let doc = parse(vec![
-        file("a", "pub fn broken() {"),
-        file("b", "pub fn ok() {}\npub fn also() {}\n"),
-        file("c", "pub fn c() {}\n"),
+    let files = parse(vec![
+        module_file("a", "pub fn broken() {"),
+        module_file("b", "pub fn ok() {}\npub fn also() {}\n"),
+        module_file("c", "pub fn c() {}\n"),
     ]);
-    assert!(doc.ast().is_clean(), "{:?}", doc.ast().errors());
+    assert!(files.ast().is_clean(), "{:?}", files.ast().errors());
     assert_eq!(
-        item_texts(&doc, "b"),
+        item_texts(&files, "b"),
         vec!["pub fn ok() {}", "pub fn also() {}"]
     );
-    assert_eq!(item_texts(&doc, "c"), vec!["pub fn c() {}"]);
-    let ast = doc.ast();
+    assert_eq!(item_texts(&files, "c"), vec!["pub fn c() {}"]);
+    let ast = files.ast();
     let ItemRef::Fn(open) = ast.root().items(ast)[0] else {
         panic!("`a`'s item is the open fn")
     };
     assert!(ast.is_incomplete(open.any()), "the open item says so");
-    assert_eq!(doc.broken_files().collect::<Vec<_>>(), Vec::<&str>::new());
+    assert_eq!(files.broken_files().collect::<Vec<_>>(), Vec::<&str>::new());
 }
 
 #[test]
@@ -188,43 +235,49 @@ fn recovery_ends_at_the_file_boundary() {
     // and never reads a byte of `b` — every diag is `a`'s, and they are
     // exactly the one-file parse's
     let a = "pub fn broken() { let = ;";
-    let doc = parse(vec![
-        file("a", a),
-        file("b", "pub fn ok() {}\npub fn also() {}\n"),
+    let files = parse(vec![
+        module_file("a", a),
+        module_file("b", "pub fn ok() {}\npub fn also() {}\n"),
     ]);
     let alone = Doc::parse(a.to_string(), &mut Interner::new());
+    let panel = |ast: &rut_ast::Ast| {
+        ast.errors()
+            .iter()
+            .map(|d| (d.span, d.msg.clone()))
+            .collect::<Vec<_>>()
+    };
     assert_eq!(
-        doc.ast().errors(),
-        alone.ast().errors(),
+        panel(files.ast()),
+        panel(alone.ast()),
         "a's diags are a's alone"
     );
-    assert_eq!(doc.broken_files().collect::<Vec<_>>(), vec!["a"]);
+    assert_eq!(files.broken_files().collect::<Vec<_>>(), vec!["a"]);
     assert_eq!(
-        item_texts(&doc, "b"),
+        item_texts(&files, "b"),
         vec!["pub fn ok() {}", "pub fn also() {}"]
     );
 }
 
 #[test]
 fn a_leading_bom_is_a_document_marker_in_every_file() {
-    let doc = parse(vec![
-        file("a", "fn a() {}\n"),
-        file("b", "\u{FEFF}pub fn b() {}\n"),
+    let files = parse(vec![
+        module_file("a", "fn a() {}\n"),
+        module_file("b", "\u{FEFF}pub fn b() {}\n"),
     ]);
-    assert!(doc.ast().is_clean(), "{:?}", doc.ast().errors());
-    assert_eq!(item_texts(&doc, "b"), vec!["pub fn b() {}"]);
+    assert!(files.ast().is_clean(), "{:?}", files.ast().errors());
+    assert_eq!(item_texts(&files, "b"), vec!["pub fn b() {}"]);
 }
 
 #[test]
 fn a_dangling_doc_comment_attaches_to_nothing_across_the_seam() {
     // `a` ends with a doc comment no decl follows IN THAT FILE; the
     // next file's first decl must not inherit it
-    let doc = parse(vec![
-        file("a", "fn a() {}\n/// dangling\n"),
-        file("b", "pub fn b() {}\n"),
+    let files = parse(vec![
+        module_file("a", "fn a() {}\n/// dangling\n"),
+        module_file("b", "pub fn b() {}\n"),
     ]);
-    assert!(doc.ast().is_clean());
-    let ast = doc.ast();
+    assert!(files.ast().is_clean());
+    let ast = files.ast();
     let ItemRef::Fn(h) = ast.root().items(ast)[1] else {
         panic!("the second item is `b`'s fn")
     };
@@ -233,77 +286,117 @@ fn a_dangling_doc_comment_attaches_to_nothing_across_the_seam() {
 }
 
 #[test]
-fn lines_number_across_files() {
+fn lines_number_within_each_file() {
     let a = "fn a() {\n}\n";
     let b = "fn b() {}\nfn bb() {}\n";
-    let doc = parse(vec![file("a", a), file("b", b)]);
-    let (sa, sb) = (doc.file_span("a").unwrap(), doc.file_span("b").unwrap());
-    // `a` has three line starts (the trailing newline opens an empty
-    // last line) — `b`'s first line is doc line 3
-    assert_eq!(doc.line_of(sb.lo), 3);
-    assert_eq!(doc.line_of(sa.lo), 0);
-    for (text, s) in [(a, sa), (b, sb)] {
+    let files = parse(vec![module_file("a", a), module_file("b", b)]);
+    let (fa, fb) = (
+        at(&files, "a", 0, a.len() as u32),
+        at(&files, "b", 0, b.len() as u32),
+    );
+    // each file counts from its own line 0 — `a`'s three lines do not move `b`
+    assert_eq!(files.line_of(fb), 0);
+    assert_eq!(files.line_of(fa), 0);
+    for (text, f) in [(a, fa), (b, fb)] {
         for (i, _) in text.char_indices() {
-            let byte = s.lo + i as u32;
-            let line = doc.line_span(doc.line_of(byte));
+            let byte = f.range(i as u32, i as u32);
             assert!(
-                line.lo <= byte && byte <= line.hi,
-                "line {line:?} holds byte {byte}"
+                files.line_start_of(byte) <= byte.lo,
+                "the line holding byte {} starts before it",
+                byte.lo
             );
         }
     }
-    // `a`'s last (empty) line ends at `a`'s own end — never over the seam
-    assert_eq!(doc.line_span(2), Span::new(sa.hi, sa.hi));
+    // `a`'s last (empty) line begins at `a`'s own end
+    assert_eq!(files.line_start_of(fa.range(11, 11)), 11);
 }
 
 #[test]
 fn a_crlf_file_does_not_shift_the_next_file() {
     // two CRLF pairs shrink by two bytes under normalization — the next
-    // file's base is the NORMALIZED length + the seam
-    let doc = parse(vec![
-        file("a", "fn a() {}\r\nfn c() {}\r\n"),
-        file("b", "pub fn b() {}\n"),
+    // file counts from its own byte 0
+    let files = parse(vec![
+        module_file("a", "fn a() {}\r\nfn c() {}\r\n"),
+        module_file("b", "pub fn b() {}\n"),
     ]);
-    assert_eq!(doc.file_span("a").unwrap(), Span::new(0, 20));
-    assert_eq!(doc.file_span("b").unwrap(), Span::new(21, 35));
-    assert_eq!(item_texts(&doc, "b"), vec!["pub fn b() {}"]);
+    assert_eq!(
+        files.module_file_span(ModuleFileId(0)),
+        ModuleFileSpan::new(ModuleFileId(0), 0, 20)
+    );
+    assert_eq!(
+        files.module_file_span(ModuleFileId(1)),
+        ModuleFileSpan::new(ModuleFileId(1), 0, 14)
+    );
+    assert_eq!(item_texts(&files, "b"), vec!["pub fn b() {}"]);
 }
 
 #[test]
-fn files_lists_every_key_in_address_order() {
-    let doc = parse(vec![
-        file("", "fn a() {}\n"),
-        file("b", "fn b() {}\n"),
-        file("c/d", "fn d() {}\n"),
+fn each_file_is_exactly_its_single_file_parse() {
+    let files = [
+        module_file("", "mod a;\n\noffer fn main() {\n    a::ok();\n}\n"),
+        module_file("a", "pub fn ok() {}\n"),
+        module_file("b", "pub fn broken() { let = ;"),
+    ];
+    let map = parse(files.iter().map(|f| module_file(&f.key, &f.src)).collect());
+    for (i, f) in files.iter().enumerate() {
+        let id = ModuleFileId(i as u32);
+        assert_eq!(map.id(&f.key), Some(id));
+        let solo = Doc::parse(f.src.to_string(), &mut Interner::new());
+        // the same items, at the same file-local spans
+        let (ma, sa) = (map.ast(), solo.ast());
+        let got: Vec<(String, Span)> = ma
+            .root()
+            .items(ma)
+            .iter()
+            .filter(|it| it.module_file_span(ma).module_file == id)
+            .map(|it| (map.text(it.module_file_span(ma)).to_string(), it.span(ma)))
+            .collect();
+        let want: Vec<(String, Span)> = sa
+            .root()
+            .items(sa)
+            .iter()
+            .map(|it| (solo.text(it.span(sa)).to_string(), it.span(sa)))
+            .collect();
+        assert_eq!(got, want, "{}", f.key);
+        // and the same diagnostics
+        let got: Vec<(Span, String)> = map
+            .ast()
+            .errors()
+            .iter()
+            .filter(|d| d.file.as_deref() == Some(f.key.as_str()))
+            .map(|d| (d.span, d.msg.clone()))
+            .collect();
+        let want: Vec<(Span, String)> = solo
+            .ast()
+            .errors()
+            .iter()
+            .map(|d| (d.span, d.msg.clone()))
+            .collect();
+        assert_eq!(got, want, "{}", f.key);
+    }
+}
+
+#[test]
+fn files_lists_every_key_in_mount_order() {
+    let files = parse(vec![
+        module_file("", "fn a() {}\n"),
+        module_file("b", "fn b() {}\n"),
+        module_file("c/d", "fn d() {}\n"),
     ]);
-    assert_eq!(doc.files().collect::<Vec<_>>(), vec!["", "b", "c/d"]);
-    assert_eq!(doc.broken_files().collect::<Vec<_>>(), Vec::<&str>::new());
-    assert!(doc.file_span("nope").is_none());
+    assert_eq!(files.keys().collect::<Vec<_>>(), vec!["", "b", "c/d"]);
+    assert_eq!(files.broken_files().collect::<Vec<_>>(), Vec::<&str>::new());
+    assert!(files.id("nope").is_none());
 }
 
 #[test]
 fn broken_files_names_each_dirty_file_once() {
-    let doc = parse(vec![
-        file("a", "pub const"),
-        file("b", "fn ok() {}"),
-        file("c", "}}}"),
-        file("d", "fn fine() {}"),
+    let files = parse(vec![
+        module_file("a", "pub const"),
+        module_file("b", "fn ok() {}"),
+        module_file("c", "}}}"),
+        module_file("d", "fn fine() {}"),
     ]);
-    let broken = doc.broken_files().collect::<Vec<_>>();
+    let broken = files.broken_files().collect::<Vec<_>>();
     assert_eq!(broken, vec!["a", "c"]);
-    assert_eq!(item_texts(&doc, "d"), vec!["fn fine() {}"]);
-}
-
-#[test]
-#[should_panic(expected = "a multi-file doc is a cold artifact")]
-fn editing_a_multi_file_doc_refuses() {
-    let mut doc = parse(vec![file("a", "fn a() {}\n"), file("b", "fn b() {}\n")]);
-    doc.edit(
-        Edit {
-            start: 0,
-            old_end: 0,
-            text: "x".to_string(),
-        },
-        &mut Interner::new(),
-    );
+    assert_eq!(item_texts(&files, "d"), vec!["fn fine() {}"]);
 }

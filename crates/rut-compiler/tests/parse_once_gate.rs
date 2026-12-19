@@ -1,10 +1,11 @@
 //! The mounted-doc law's mechanical gate: a file is parsed ONCE, where
 //! it mounts. In `rut-compiler/src` the only parse entries are the
-//! mount (`Doc::parse_files` in `session/mount.rs` — a staged package's
-//! texts move into its doc there) and the loader's edge discovery
-//! (`parse_with_recover` in `mods/edges.rs` — the `mod NAME;` walk
-//! that runs before any session exists, a different lane). Every other
-//! lane reads the mounted doc. The gate walks `src/` at test time,
+//! mount (`ModuleFiles::parse` in `session/mount.rs` — a staged
+//! package's texts move into its module-file map there) and the
+//! loader's edge discovery (`parse_with_recover` in `mods/edges.rs` —
+//! the `mod NAME;` walk that runs before any session exists, a
+//! different lane). Every other lane reads the mounted map. The gate
+//! walks `src/` at test time,
 //! strips comments and blanks string literals (the same scanner stance
 //! as `purity_gate.rs`), and asserts each parse token appears only
 //! where it is allowed, and that no lane clones a staged body — the
@@ -14,10 +15,10 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// Each parse token and the files allowed to spell it (crate-relative,
-/// `/`-separated). A new lane that needs a tree READS a mounted doc;
-/// adding a row here is a law change, not a fix.
+/// `/`-separated). A new lane that needs a tree READS the mounted
+/// module-file map; adding a row here is a law change, not a fix.
 const ALLOWED: [(&str, &[&str]); 3] = [
-    ("Doc::parse_files(", &["session/mount.rs"]),
+    ("ModuleFiles::parse(", &["session/mount.rs"]),
     ("parse_with_recover(", &["mods/edges.rs"]),
     ("Doc::parse(", &[]),
 ];
@@ -134,7 +135,7 @@ fn a_file_is_parsed_once_where_it_mounts() {
         want.sort();
         assert_eq!(
             found, want,
-            "`{token}` is spelled outside its home — a lane that needs a tree reads the mounted doc"
+            "`{token}` is spelled outside its home — a lane that needs a tree reads the mounted map"
         );
     }
     assert!(

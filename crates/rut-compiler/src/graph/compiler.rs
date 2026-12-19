@@ -23,7 +23,7 @@ type IfaceRespell = (
 );
 use rut_ast::lexer::span::Span;
 
-use rut_ast::{Doc, ItemRef, Vis};
+use rut_ast::{ItemRef, ModuleFiles, Vis};
 
 use crate::compile::Seeds;
 use crate::session::{Compiler, Pkg};
@@ -190,26 +190,26 @@ impl<'a> GraphCompiler<'a> {
     }
 
     /// The compile path: resolve the package's uses, compile the unit,
-    /// link it. The unit's text is the package's DOC — the one the
-    /// mount parsed; every decl's origin IS this package, so no origin
+    /// link it. The unit's text is the package's module-file map — the
+    /// one the mount parsed; every decl's origin IS this package, so no origin
     /// map exists. `scope` was assigned by the dispatcher before the
     /// deps ensured. One body shape: every package compiles this way,
     /// host rows included (the rows ride the unit's own compile — the
     /// compile law).
     fn ensure_source(&mut self, spec: &str, module: &Pkg, scope: rut_ir::ScopeId) -> Option<Unit> {
-        // THE MOUNTED-DOC LAW: every mounted file is a segment of the
-        // package doc's address space (the root file first, then the
+        // THE MOUNTED-DOC LAW: every mounted file is a row of the
+        // package's `ModuleFiles` map (the root file first, then the
         // children in mod-path order, one byte apart) — parsed ONCE,
         // at mount, into the session's table (the one-way interner law:
         // every source id resolves, and ids compare across units). A
-        // decl's module is the file its span sits in (`Doc::file_of`);
-        // the layout beside it is the scope tree. Nothing here joins,
-        // copies, or re-parses a file's text.
-        let doc = &module.doc;
+        // decl's module is the module file its position names
+        // (`ModuleFiles::key`); the layout beside it is the scope tree.
+        // Nothing here joins, copies, or re-parses a file's text.
+        let files = &module.files;
         let layout = &module.layout;
-        if !doc.ast().is_clean() {
+        if !files.ast().is_clean() {
             self.diags
-                .extend(attribute_diags(doc.ast().errors().to_vec(), spec, doc));
+                .extend(attribute_diags(files.ast().errors().to_vec(), spec));
             return None;
         }
         // phase-2 plumbing: collect the pkg's mounted module set —
@@ -236,7 +236,7 @@ impl<'a> GraphCompiler<'a> {
         // gates its leaves under the crossing predicate. The validated
         // dep heads ensure; the own bindings ride the compile.
         let (uses, own_uses, foreign_reexports) =
-            self.validate_qualified_uses(spec, doc, layout)?;
+            self.validate_qualified_uses(spec, files, layout)?;
         // the pkg-rooted module path (`calc::math::sqrt(x)`) spells NO
         // use — the fully-qualified form is self-sufficient — so a
         // DECLARED dep that mounts a mod tree ensures beside the used
@@ -332,12 +332,12 @@ impl<'a> GraphCompiler<'a> {
             .filter_map(|h| self.dep_mod_table(h).cloned().map(|t| (h.clone(), t)))
             .collect();
 
-        // the mounted doc hands straight to the compile — it IS the
-        // parse (the artifact carries the tree and the text its spans
-        // indexes, one segment per file)
+        // the module-file map hands straight to the compile — it IS the
+        // parse (the artifact carries the tree and each module file's
+        // own text)
         let declared_keys = module.manifest.builtin.declared_keys();
         let out = crate::compile::UnitCompiler::new(
-            doc,
+            files,
             &mut self.names,
             spec,
             scope,
@@ -363,7 +363,7 @@ impl<'a> GraphCompiler<'a> {
             self.requests.push((spec.to_string(), r.clone()));
         }
         if !out.diags.is_empty() || out.program.is_none() {
-            self.diags.extend(attribute_diags(out.diags, spec, doc));
+            self.diags.extend(attribute_diags(out.diags, spec));
             if out.program.is_none() && self.diags.is_empty() {
                 self.diags.push(Diag::new(
                     Span::new(0, 0),
@@ -479,15 +479,15 @@ impl<'a> GraphCompiler<'a> {
 /// package to ensure or declare; the compile binds it through the
 /// layout. A file that did not parse contributes nothing (the compile's
 /// validation owns the diagnostics). Silent: this is the ensure-list /
-/// closure-check split. Reads the mounted doc — no parse.
+/// closure-check split. Reads the module-file map — no parse.
 pub(crate) fn dep_use_heads(
     session: &Compiler,
     spec: &str,
     root: &str,
-    doc: &Doc,
+    files: &ModuleFiles,
 ) -> Vec<(String, String)> {
-    let ast = doc.ast();
-    let broken: HashSet<&str> = doc.broken_files().collect();
+    let ast = files.ast();
+    let broken: HashSet<&str> = files.broken_files().collect();
     // the `mod NAME;` edges each file DECLARES, by the file's key: a
     // declared edge whose module did not mount is the intra-package
     // lane's miss — the compile names it, never the package-closure
@@ -496,11 +496,11 @@ pub(crate) fn dep_use_heads(
     let mut mod_decls: HashMap<&str, Vec<&str>> = HashMap::new();
     for it in ast.root().items(ast) {
         if let ItemRef::ModDecl(h) = it {
-            let key = doc.file_of(it.span(ast).lo);
+            let key = files.key(it.module_file_span(ast).module_file);
             mod_decls
                 .entry(key)
                 .or_default()
-                .push(doc.text(h.get(ast).name.span));
+                .push(files.text(h.get(ast).name.module_file_span()));
         }
     }
     let mut out: Vec<(String, String)> = Vec::new();
@@ -509,11 +509,11 @@ pub(crate) fn dep_use_heads(
             continue;
         };
         let u = uh.get(ast);
-        let from = doc.file_of(it.span(ast).lo);
+        let from = files.key(it.module_file_span(ast).module_file);
         if broken.contains(from) {
             continue; // a file beside syntax diags stays out of the check
         }
-        let head = doc.text(u.path[0].span);
+        let head = files.text(u.path[0].module_file_span());
         if session.resolve_use(spec, head, root).is_err()
             && (session.own_use_head(spec, head, from).is_some()
                 || mod_decls
@@ -551,31 +551,18 @@ fn cycle_spelling(chain: &[String]) -> String {
     rotated.join(" -> ")
 }
 
-/// Tag + rebase a compile's diags at the unit-append boundary: the
-/// spans index the package DOC — every mounted file a segment of one
-/// address space — so each diag reads its file's key off the doc
-/// (`Doc::file_of`: the root file → the spec, a child → `spec/path`)
-/// and rebases its span to that file's own bytes. A span-0 diag has no
-/// position to show and stays unattributed (the graph-level refusals'
-/// shape).
-pub(super) fn attribute_diags(
-    diags: impl IntoIterator<Item = Diag>,
-    spec: &str,
-    doc: &Doc,
-) -> Vec<Diag> {
+/// Tag a compile's diags at the unit-append boundary. A positioned diag
+/// arrives keyed with its module file's KEY (born there —
+/// `ModuleFiles::diag`, or the map's own tagging of the parse rows); the
+/// key is spelled into the user-facing file string (`diag_file`: the
+/// root module file → the spec, a child → `spec/<mod path>`). A diag
+/// with no key has no position to show and stays unattributed.
+pub(super) fn attribute_diags(diags: impl IntoIterator<Item = Diag>, spec: &str) -> Vec<Diag> {
     diags
         .into_iter()
-        .map(|mut d| {
-            if d.span.lo == 0 && d.span.hi == 0 {
-                return d;
-            }
-            let key = doc.file_of(d.span.lo);
-            let start = doc.file_start(d.span.lo);
-            d.span = Span::new(
-                d.span.lo.saturating_sub(start),
-                d.span.hi.saturating_sub(start),
-            );
-            d.in_file(diag_file(spec, key))
+        .map(|d| match d.file.clone() {
+            Some(key) => d.in_file(diag_file(spec, &key)),
+            None => d,
         })
         .collect()
 }
@@ -620,11 +607,11 @@ impl GraphCompiler<'_> {
     fn validate_qualified_uses(
         &mut self,
         spec: &str,
-        doc: &Doc,
+        files: &ModuleFiles,
         layout: &crate::module_tree::ModuleTree,
     ) -> Option<IfaceRespell> {
-        let ast = doc.ast();
-        let mut dep_heads: Vec<String> = dep_use_heads(self.session, spec, &self.root, doc)
+        let ast = files.ast();
+        let mut dep_heads: Vec<String> = dep_use_heads(self.session, spec, &self.root, files)
             .into_iter()
             .map(|(head, _)| head)
             .collect();
@@ -648,11 +635,11 @@ impl GraphCompiler<'_> {
             };
             let un = uh.get(ast);
             let (path, names) = (&un.path, &un.names);
-            let head_text = doc.text(path[0].span).to_string();
-            let span = it.span(ast);
+            let head_text = files.text(path[0].module_file_span()).to_string();
+            let span = it.module_file_span(ast);
             // the importing file's key (its mod path) — the own walk
             // starts here
-            let from = doc.file_of(span.lo).to_string();
+            let from = files.key(span.module_file).to_string();
             // the head's two namespaces: the mounted+declared dep
             // (today's law) and the own package. Neither answers →
             // today's resolve shapes; both → the loud ambiguity.
@@ -664,11 +651,8 @@ impl GraphCompiler<'_> {
                     .unwrap_err();
                 // the use's own span: the refusal is written at the
                 // line it was spelled (the ambiguity branch's shape)
-                self.diags.extend(attribute_diags(
-                    vec![Diag::new(span, e.to_string())],
-                    spec,
-                    doc,
-                ));
+                self.diags
+                    .extend(attribute_diags(vec![files.diag(span, e.to_string())], spec));
                 ok = false;
                 continue;
             }
@@ -681,17 +665,17 @@ impl GraphCompiler<'_> {
                         layout.display(target),
                     )
                 };
-                // the use statement's span indexes the package doc —
-                // attribute it like every compile diag
+                // the use statement's span indexes the module-file map
+                // — attribute it like every compile diag
                 self.diags.extend(attribute_diags(
-                    vec![Diag::new(
+                    vec![files.diag(
                         span,
                         format!(
                             "`{head_text}` names both the declared dependency `{head_text}` and {what} — \
                              the use path is ambiguous; rename one of the two",
                         ),
                     )],
-                    spec, doc,
+                    spec,
                 ));
                 ok = false;
                 continue;
@@ -702,14 +686,17 @@ impl GraphCompiler<'_> {
                 // the compiler's own qualified walk; edges are
                 // intra-package namespaces, the LEAF visibility-gates)
                 let start = own_head.expect("own lane checked above");
-                let segs_txt: Vec<&str> = path[1..].iter().map(|seg| doc.text(seg.span)).collect();
+                let segs_txt: Vec<&str> = path[1..]
+                    .iter()
+                    .map(|seg| files.text(seg.module_file_span()))
+                    .collect();
                 let at = match layout.walk(&start, &segs_txt) {
                     Ok(at) => at,
                     Err((i, cur)) => {
                         // attributed like every compile diag: the
                         // arrow names the use line
                         self.diags.extend(attribute_diags(
-                            vec![Diag::new(
+                            vec![files.diag(
                                 span,
                                 format!(
                                     "`{}` is not a module under `{}` — only `mod` children \
@@ -723,7 +710,6 @@ impl GraphCompiler<'_> {
                                 ),
                             )],
                             spec,
-                            doc,
                         ));
                         ok = false;
                         continue;
@@ -750,7 +736,7 @@ impl GraphCompiler<'_> {
                     };
                     let Some(rows) = table.get(&at) else { continue };
                     for n in names {
-                        let text = doc.text(n.span);
+                        let text = files.text(n.module_file_span());
                         match rows.iter().find(|d| d.name == text) {
                             None => {
                                 // the name may still live in a sibling
@@ -765,7 +751,7 @@ impl GraphCompiler<'_> {
                                     Some(h) => format!(" (declared in module `{h}`)"),
                                     None => String::new(),
                                 };
-                                bad.push(Diag::new(
+                                bad.push(files.diag(
                                     span,
                                     format!(
                                         "`{}` has no `{text}` — unknown import{hint}",
@@ -776,10 +762,10 @@ impl GraphCompiler<'_> {
                             Some(d) if d.kind == crate::mods::DeclKind::Mod => {
                                 let mut fix = String::new();
                                 for seg in path {
-                                    fix.push_str(doc.text(seg.span));
+                                    fix.push_str(files.text(seg.module_file_span()));
                                     fix.push_str("::");
                                 }
-                                bad.push(Diag::new(
+                                bad.push(files.diag(
                                     span,
                                     format!(
                                         "`{text}` is a module of this package — a module is not \
@@ -788,7 +774,7 @@ impl GraphCompiler<'_> {
                                 ));
                             }
                             Some(d) if !crate::ModuleTree::vis_crosses(&from, &at, d.vis) => {
-                                bad.push(Diag::new(
+                                bad.push(files.diag(
                                     span,
                                     format!(
                                         "`{text}` is not visible from `{}` — mark it `pub` \
@@ -844,7 +830,7 @@ impl GraphCompiler<'_> {
                                                 .map(|m| format!("`{m}`"))
                                                 .collect::<Vec<_>>()
                                                 .join(" -> ");
-                                            bad.push(Diag::new(
+                                            bad.push(files.diag(
                                                 span,
                                                 format!(
                                                     "cyclic `pub use` — `{text}` re-exports \
@@ -862,10 +848,10 @@ impl GraphCompiler<'_> {
                     }
                 }
                 if !bad.is_empty() {
-                    // the use statement's span indexes the package doc
-                    // — attribute it like every compile diag (the
+                    // the use statement's span indexes the module-file
+                    // map — attribute it like every compile diag (the
                     // renderer spells `--> file:line:col` off it)
-                    self.diags.extend(attribute_diags(bad, spec, doc));
+                    self.diags.extend(attribute_diags(bad, spec));
                     ok = false;
                 }
                 continue;
@@ -890,15 +876,17 @@ impl GraphCompiler<'_> {
                     };
                     let Some(rows) = table.get("") else { continue };
                     for n in names {
-                        let text = doc.text(n.span);
+                        let text = files.text(n.module_file_span());
                         match rows.iter().find(|d| d.name == text) {
                             None if dep_name == sym::ENGINE_PKG => {
-                                bad.push(Diag::new(
-                                    span,
-                                    format!("`{text}` is not exported by `builtin`"),
-                                ));
+                                bad.push(
+                                    files.diag(
+                                        span,
+                                        format!("`{text}` is not exported by `builtin`"),
+                                    ),
+                                );
                             }
-                            None => bad.push(Diag::new(
+                            None => bad.push(files.diag(
                                 span,
                                 format!("`{dep_name}` has no `{text}` — unknown import"),
                             )),
@@ -910,10 +898,10 @@ impl GraphCompiler<'_> {
                     }
                 }
                 if !bad.is_empty() {
-                    // the use statement's span indexes the package doc
-                    // — attribute it like every compile diag (the
+                    // the use statement's span indexes the module-file
+                    // map — attribute it like every compile diag (the
                     // renderer spells `--> file:line:col` off it)
-                    self.diags.extend(attribute_diags(bad, spec, doc));
+                    self.diags.extend(attribute_diags(bad, spec));
                     ok = false;
                 }
                 continue;
@@ -928,7 +916,10 @@ impl GraphCompiler<'_> {
             // the segments before it)
             // the dep's mounted scope tree — laid once at its mount
             let dep_tree = &pkg.layout;
-            let segs_txt: Vec<&str> = path[1..].iter().map(|seg| doc.text(seg.span)).collect();
+            let segs_txt: Vec<&str> = path[1..]
+                .iter()
+                .map(|seg| files.text(seg.module_file_span()))
+                .collect();
             let at = match dep_tree.walk_pub_detail("", &segs_txt) {
                 Ok(at) => at,
                 Err((i, miss)) => {
@@ -979,7 +970,7 @@ impl GraphCompiler<'_> {
                 };
                 let Some(rows) = table.get(&at) else { continue };
                 for n in names {
-                    let text = doc.text(n.span);
+                    let text = files.text(n.module_file_span());
                     match rows.iter().find(|d| d.name == text) {
                         None => verdicts.push(Some(format!(
                             "`{text}` is not declared in `{dep_name}`'s module `{at}` ({})",

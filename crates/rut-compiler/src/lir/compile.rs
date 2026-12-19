@@ -17,12 +17,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // node names the file, the span names the module. Bare names
         // and qualified heads from here on walk that module's scope.
         match &inst.key {
-            FnKey::Lambda(n) => ctx.cur_mod = ctx.mod_of(n.span(ctx.ast)).to_string(),
-            FnKey::AsyncBlock(n) => ctx.cur_mod = ctx.mod_of(n.span(ctx.ast)).to_string(),
+            FnKey::Lambda(n) => ctx.cur_mod = ctx.mod_of(n.module_file_span(ctx.ast)).to_string(),
+            FnKey::AsyncBlock(n) => {
+                ctx.cur_mod = ctx.mod_of(n.module_file_span(ctx.ast)).to_string()
+            }
             FnKey::HostThunk(_) => {}
             FnKey::Free(name) => {
                 if let Some((_, node)) = ctx.fn_nodes.iter().find(|(n, _)| n.id == name.id) {
-                    ctx.cur_mod = ctx.mod_of(node.span(ctx.ast)).to_string();
+                    ctx.cur_mod = ctx.mod_of(node.module_file_span(ctx.ast)).to_string();
                 }
             }
             FnKey::Method { data, .. } => {
@@ -32,12 +34,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     .datas
                     .iter()
                     .find(|(n, _)| *n == data.id)
-                    .map(|(_, d)| d.node.span(ctx.ast))
+                    .map(|(_, d)| d.node.module_file_span(ctx.ast))
                     .or_else(|| {
                         ctx.enums
                             .iter()
                             .find(|(n, _)| *n == data.id)
-                            .map(|(_, e)| e.node.span(ctx.ast))
+                            .map(|(_, e)| e.node.module_file_span(ctx.ast))
                     });
                 if let Some(dn) = dn {
                     ctx.cur_mod = ctx.mod_of(dn).to_string();
@@ -70,7 +72,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 else {
                     return Ok(()); // unknown fn —already diagnosed
                 };
-                (FoundDecl::Fn(fh), None, None, fh.span(ctx.ast))
+                (FoundDecl::Fn(fh), None, None, fh.module_file_span(ctx.ast))
             }
             FnKey::Method { data, name } => {
                 let found = if let Some((_, d)) = ctx.datas.iter().find(|(n, _)| *n == data.id) {
@@ -98,7 +100,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                         .unwrap_or(TY_I32)
                                 })
                                 .collect();
-                            ctx.mk_data_inst(data.id, args, m.span(ctx.ast))
+                            ctx.mk_data_inst(data.id, args, m.module_file_span(ctx.ast))
                         };
                         (m, Some(self_ty), Some(data.id))
                     })
@@ -108,7 +110,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let Some((mh, self_ty, cname)) = found else {
                     return Ok(());
                 };
-                (FoundDecl::Method(mh), self_ty, cname, mh.span(ctx.ast))
+                (
+                    FoundDecl::Method(mh),
+                    self_ty,
+                    cname,
+                    mh.module_file_span(ctx.ast),
+                )
             }
             FnKey::Lambda(_) | FnKey::AsyncBlock(_) => unreachable!(),
             FnKey::HostThunk(_) => unreachable!(),
@@ -299,7 +306,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             loops: Vec::new(),
             labels: Vec::new(),
             fixups: Vec::new(),
-            span: 0,
+            span: fn_sp.range(0, 0),
             last_reg: 0,
             inline_self: None,
             inline_ret: None,
@@ -329,7 +336,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     Some(t) => c.resolve_type_now(t),
                     None => {
                         c.ctx.err(
-                            p.span(c.ctx.ast),
+                            p.module_file_span(c.ctx.ast),
                             format!(
                                 "parameter `{}` needs a type annotation here",
                                 c.ctx.spelling(ph.get(c.ctx.ast).name)
@@ -410,7 +417,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the capture law: params promote too (a captured param
         // reassigned anywhere in the fn shares its slot).
         for li in 0..c.locals.len() {
-            c.promote_param(li, 0);
+            c.promote_param(li, fn_sp.range(0, 0));
         }
         let _ = generics; // user generic methods unsupported (diag at call)
                           // body: the block's TAIL (an explicit tail expression, or a
@@ -440,7 +447,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // the AST carries no ident span — anchor at the `-> T` the
             // message quotes (the fn node otherwise)
             let sp = match ret {
-                Some(r) => r.span(c.ctx.ast),
+                Some(r) => r.module_file_span(c.ctx.ast),
                 None => fn_sp,
             };
             c.ctx.err(
@@ -454,7 +461,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
         // implicit `return` for nil fns; non-nil fns diagnosed above —
         // this fallback Ret is the dead tail the diagnostics reject
-        c.emit(Op::Ret { val: None }, 0);
+        c.emit(Op::Ret { val: None }, fn_sp.range(0, 0));
         c.resolve_labels();
         let (code, spans) = sroa::run(c.code, c.spans, &mut c.pools, &c.ctx.disposal_set());
         let (code, spans, pools) = peephole::run(code, spans, c.pools, &c.ctx.types, &c.regs);
@@ -495,6 +502,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             (n.params.clone(), n.ret, n.body)
         };
         let caps = ctx.lambda_info.get(&fid).cloned().unwrap_or_default();
+        let lambda_sp = lambda_node.module_file_span(ctx.ast);
         let mut c = FnCompiler {
             ctx,
             regs: Vec::new(),
@@ -510,7 +518,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             loops: Vec::new(),
             labels: Vec::new(),
             fixups: Vec::new(),
-            span: 0,
+            span: lambda_sp.range(0, 0),
             last_reg: 0,
             inline_self: None,
             inline_ret: None,
@@ -626,21 +634,21 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // return type already diagnosed at its resolution.
             if !c.terminated && ret_ty != TY_NIL && !c.ctx.ty_is_err(ret_ty) {
                 c.ctx.err(
-                    block.span(c.ctx.ast),
+                    block.module_file_span(c.ctx.ast),
                     format!(
                     "missing return: `lambda` is `-> {}` but a path reaches the end of the body",
                     c.ctx.type_name(ret_ty)
                 ),
                 );
             }
-            c.emit(Op::Ret { val: None }, 0);
+            c.emit(Op::Ret { val: None }, lambda_sp.range(0, 0));
         } else {
             let t = c.compile_expr(body, Some(ret_ty))?;
             // the quiet-audit law: a poison body or return type skips
             // the verdict
             if t != ret_ty && !c.ctx.ty_is_err(t) && !c.ctx.ty_is_err(ret_ty) {
                 c.ctx.err(
-                    body.span(c.ctx.ast),
+                    body.module_file_span(c.ctx.ast),
                     format!(
                         "lambda returns `{}` but is typed `{}`",
                         c.ctx.type_name(t),
@@ -652,7 +660,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 Op::Ret {
                     val: Some(c.last_reg),
                 },
-                0,
+                lambda_sp.range(0, 0),
             );
         }
         c.resolve_labels();

@@ -19,7 +19,7 @@
 //! in-crate.
 
 use crate::lexer::diag::Diag;
-use crate::lexer::span::Span;
+use crate::lexer::span::{ModuleFileId, Span};
 use once_cell::sync::OnceCell;
 
 use crate::ast::handle::{AnyHandle, Arena, Handle, HasSpan, NodeKind, NodeStore};
@@ -82,6 +82,9 @@ macro_rules! arenas_munch {
             /// POSITIONAL view is the `ErrorNode`s in the streams; the
             /// same rows, two shapes. Parse-lane-written only.
             errors: Vec<Diag>,
+            /// the module file new nodes are minted in — the parse lane
+            /// sets it per window; `alloc` stamps it on every node
+            module_file: ModuleFileId,
             /// the derived tree index (parents + cursor rows) — plain
             /// data, built lazily on first read (cold parses pay on
             /// demand); the edit lane maintains it from Phase 3 on
@@ -98,6 +101,7 @@ macro_rules! arenas_munch {
                     $( $field: Arena::empty(), )*
                     root: None,
                     errors: Vec::new(),
+                    module_file: ModuleFileId::ROOT,
                     index: OnceCell::new(),
                 }
             }
@@ -105,7 +109,13 @@ macro_rules! arenas_munch {
             /// arena — the one allocation door behind every
             /// `XNode { .. }.allocate(ctx)`
             pub(crate) fn alloc<T: NodeStore>(&mut self, node: T) -> Handle<T> {
-                Handle::new(T::arena_mut(self).insert(node))
+                let module_file = self.module_file;
+                Handle::new(T::arena_mut(self).insert(node, module_file))
+            }
+            /// construction (parse lane): the module file the next nodes
+            /// are minted in — one call per window
+            pub(crate) fn set_module_file(&mut self, module_file: ModuleFileId) {
+                self.module_file = module_file;
             }
             /// construction (parse lane): seal the root
             pub(crate) fn set_root(&mut self, root: Handle<crate::ast::item::ModuleNode>) {
@@ -156,6 +166,16 @@ macro_rules! arenas_munch {
             match h.kind {
                 $(
                     NodeKindId::$variant => ast.$field.get(h.idx).map(|n| n.span()),
+                )*
+            }
+        }
+
+        /// the module-file dispatch — a node's tag by kind. `None` =
+        /// dead slot.
+        pub(crate) fn module_file_of_any(ast: &Ast, h: AnyHandle) -> Option<ModuleFileId> {
+            match h.kind {
+                $(
+                    NodeKindId::$variant => ast.$field.module_file_of(h.idx),
                 )*
             }
         }
@@ -332,6 +352,11 @@ impl Ast {
     /// `span_of_any` first and prints the explicit `dead` row instead.
     pub fn span_of(&self, h: AnyHandle) -> Span {
         span_of_any(self, h).expect("stale AnyHandle — the slot is dead")
+    }
+    /// the module file a node was minted in — the kind dispatch over the
+    /// arenas' tags. A stale (dead-slot) address is a caller bug, as in `span_of`.
+    pub fn module_file_of(&self, h: AnyHandle) -> ModuleFileId {
+        module_file_of_any(self, h).expect("stale AnyHandle — the slot is dead")
     }
     /// the ancestor chain, the node itself first — the generic walk's
     /// spine (`node_at` → `ancestors` → `downcast`)

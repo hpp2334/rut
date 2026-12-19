@@ -32,12 +32,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn compile_bytes_alloc(
         &mut self,
         args: Vec<ExprRef>,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         let len_reg = match args.len() {
             0 => {
                 let z = self.new_reg(TY_I32);
-                self.emit(Op::ConstRaw { dst: z, bits: 0 }, sp.lo);
+                self.emit(Op::ConstRaw { dst: z, bits: 0 }, sp);
                 z
             }
             1 => {
@@ -65,7 +65,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 ty: TY_BYTES,
                 len: len_reg,
             },
-            sp.lo,
+            sp,
         );
         Ok(TY_BYTES)
     }
@@ -84,7 +84,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         want: TypeId,
         orecv: u16,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         // refval-round2: downcast yields `?T` — nil on a mismatch (RFC
         // 0014 amended); the zero-value-on-false `(T, bool)` is gone
@@ -95,7 +95,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 dst: tid_reg,
                 obj: orecv,
             },
-            sp.lo,
+            sp,
         );
         let want_reg = self.new_reg(TY_U32);
         let wk = self.konst(ConstVal::TypeId(want));
@@ -104,10 +104,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 dst: want_reg,
                 k: wk as u32,
             },
-            sp.lo,
+            sp,
         );
         let eq = self.new_reg(TY_BOOL);
-        self.emit(cmpop(CmpOp::Eq, PrimTy::U32, eq, tid_reg, want_reg), sp.lo);
+        self.emit(cmpop(CmpOp::Eq, PrimTy::U32, eq, tid_reg, want_reg), sp);
         let dst = self.new_reg(nty);
         let l_some = self.new_label();
         let l_none = self.new_label();
@@ -117,11 +117,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the ALIAS handoff: the result register takes the box's handle
         // (MovRef = one retain). The box is the `?T` — its payload slot
         // IS field 0 to every nullable use (deref, nil check).
-        self.emit(Op::MovRef { dst, src: orecv }, sp.lo);
+        self.emit(Op::MovRef { dst, src: orecv }, sp);
         self.jmp(l_end);
         self.bind(l_none);
         // the mismatch: the null slot — no cell, no zero value
-        self.emit(Op::ConstRaw { dst, bits: 0 }, sp.lo);
+        self.emit(Op::ConstRaw { dst, bits: 0 }, sp);
         self.bind(l_end);
         Ok(nty)
     }
@@ -137,9 +137,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         member_generics: Vec<TyRef>,
         args: Vec<ExprRef>,
         expected: Option<TypeId>,
-        sp: rut_ast::lexer::span::Span,
-        head_span: rut_ast::lexer::span::Span,
-        member_span: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
+        head_span: ModuleFileSpan,
+        member_span: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         let btext = self.ctx.spelling(base_name).to_string();
         let mtext = self.ctx.spelling(member_name).to_string();
@@ -202,7 +202,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 return Err(());
                             }
                             let dst = self.new_reg(TY_I32);
-                            self.emit(Op::ConstRaw { dst, bits: 0 }, sp.lo);
+                            self.emit(Op::ConstRaw { dst, bits: 0 }, sp);
                             dst
                         }
                         sym::WITH_CAPACITY => {
@@ -216,7 +216,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             let t = self.compile_expr(args[0], Some(TY_I32))?;
                             if t != TY_I32 && !self.ctx.ty_is_err(t) {
                                 self.ctx.err(
-                                    args[0].span(self.ctx.ast),
+                                    args[0].module_file_span(self.ctx.ast),
                                     format!(
                                         "`with_capacity(n)` takes an `i32`, found `{}`",
                                         self.ctx.type_name(t)
@@ -243,7 +243,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             ty: map_ty,
                             cap,
                         },
-                        sp.lo,
+                        sp,
                     );
                     return Ok(map_ty);
                 }
@@ -281,7 +281,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 src,
                                 ty: TY_BYTES,
                             },
-                            sp.lo,
+                            sp,
                         );
                         return Ok(TY_BYTES);
                     }
@@ -303,7 +303,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 ty: TY_BYTES,
                                 len: len_reg,
                             },
-                            sp.lo,
+                            sp,
                         );
                         return Ok(TY_BYTES);
                     }
@@ -318,7 +318,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         let at = self.compile_expr(args[0], Some(TY_BYTES))?;
                         if !matches!(self.ctx.types.kind(at), TyKind::Bytes) {
                             self.ctx.err(
-                                args[0].span(self.ctx.ast),
+                                args[0].module_file_span(self.ctx.ast),
                                 format!(
                                     "bytes.concat expects `bytes` — found `{}`",
                                     self.ctx.type_name(at)
@@ -330,7 +330,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         let bt = self.compile_expr(args[1], Some(TY_BYTES))?;
                         if !matches!(self.ctx.types.kind(bt), TyKind::Bytes) {
                             self.ctx.err(
-                                args[1].span(self.ctx.ast),
+                                args[1].module_file_span(self.ctx.ast),
                                 format!(
                                     "bytes.concat expects `bytes` — found `{}`",
                                     self.ctx.type_name(bt)
@@ -350,7 +350,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                     argc,
                                     dst,
                                 },
-                                sp.lo,
+                                sp,
                             );
                         }
                         return Ok(TY_BYTES);
@@ -392,7 +392,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                     argc,
                                     dst,
                                 },
-                                sp.lo,
+                                sp,
                             );
                         }
                         return Ok(TY_STR);
@@ -408,7 +408,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         let t = self.compile_expr(args[0], Some(TY_U32))?;
                         if t != TY_U32 {
                             self.ctx.err(
-                                args[0].span(self.ctx.ast),
+                                args[0].module_file_span(self.ctx.ast),
                                 format!(
                                     "str.from_code takes a `u32`, found `{}`",
                                     self.ctx.type_name(t)
@@ -427,7 +427,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                     argc,
                                     dst,
                                 },
-                                sp.lo,
+                                sp,
                             );
                         }
                         return Ok(TY_STR);
@@ -498,7 +498,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     let mvis = fmnode.get(self.ctx.ast).vis();
                     if let Some(msg) = self.ctx.member_vis_err(
                         &self.ctx.type_text(dname),
-                        fmnode.span(self.ctx.ast),
+                        fmnode.module_file_span(self.ctx.ast),
                         &mtext,
                         mvis,
                     ) {

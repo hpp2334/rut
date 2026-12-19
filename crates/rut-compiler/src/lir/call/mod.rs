@@ -34,7 +34,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         callee: ExprRef,
         args: Vec<ExprRef>,
         expected: Option<TypeId>,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         let _ = node;
         // fn-typed local call: `f(x)` where f is a param/local of fn type
@@ -172,7 +172,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         name: IdentId,
         generics: &[TyRef],
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) -> Option<TcResult<TypeId>> {
         if name != sym::IS_SAME_TYPE {
             return None;
@@ -194,7 +194,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 dst,
                 bits: bits as u64,
             },
-            sp.lo,
+            sp,
         );
         self.mark_cond_fold(dst, bits);
         Some(Ok(TY_BOOL))
@@ -205,7 +205,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         freg: u16,
         args: Vec<ExprRef>,
         _expected: Option<TypeId>,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         let (ptys, ret) = match self.ctx.types.kind(self.regs[freg as usize]).clone() {
             TyKind::Fn { params, ret } => (params, ret),
@@ -232,7 +232,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let t = self.compile_expr(*a, Some(ptys[i]))?;
             if !self.widens_val(*a, t, ptys[i]) {
                 self.ctx.err(
-                    a.span(self.ctx.ast),
+                    a.module_file_span(self.ctx.ast),
                     format!(
                         "argument {} is `{}`, `{}` expected",
                         i + 1,
@@ -257,7 +257,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     argc,
                     dst: opt_reg(dst),
                 },
-                sp.lo,
+                sp,
             );
         }
         Ok(ret)
@@ -268,7 +268,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         segs: Vec<PathSeg>,
         args: Vec<ExprRef>,
         expected: Option<TypeId>,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         if segs.len() == 2 {
             // the qualified call (`layout::mk(..)`) rides FIRST: the
@@ -283,7 +283,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 &args,
                 expected,
                 sp,
-                segs[1].name.span,
+                segs[1].name.module_file_span(),
             ) {
                 return r;
             }
@@ -359,8 +359,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 expected,
                 sp,
                 // each stage's miss at its own segment's name span
-                segs[0].name.span,
-                segs[1].name.span,
+                segs[0].name.module_file_span(),
+                segs[1].name.module_file_span(),
             );
         }
         if segs.len() >= 3 {
@@ -374,7 +374,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 &args,
                 expected,
                 sp,
-                segs[segs.len() - 1].name.span,
+                segs[segs.len() - 1].name.module_file_span(),
             ) {
                 return r;
             }
@@ -450,7 +450,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         val: src,
                         ty: t,
                     },
-                    sp.lo,
+                    sp,
                 );
                 return Ok(TY_OPAQUE);
             }
@@ -495,7 +495,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         box_: o,
                         ty: want,
                     },
-                    sp.lo,
+                    sp,
                 );
                 return Ok(want);
             }
@@ -505,7 +505,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     return Err(());
                 }
                 let t = self.compile_expr(args[0], None)?;
-                self.check_formattable(t, args[0].span(self.ctx.ast))?;
+                self.check_formattable(t, args[0].module_file_span(self.ctx.ast))?;
                 let src = self.last_reg;
                 let dst = self.new_reg(TY_STR);
                 {
@@ -518,7 +518,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             argc,
                             dst,
                         },
-                        sp.lo,
+                        sp,
                     );
                 }
                 return Ok(TY_STR);
@@ -633,7 +633,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         generics: Vec<TyRef>,
         args: Vec<ExprRef>,
         expected: Option<TypeId>,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         // the v36 linkage flag: a used intrinsic free fn lowers from
         // the compiler's one-home table
@@ -794,7 +794,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         dst: r,
                         k: k as u32,
                     },
-                    sp.lo,
+                    sp,
                 );
                 aregs.push(r);
             }
@@ -803,7 +803,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let t = self.compile_expr(*a, Some(ef.params[i]))?;
             if !self.widens_val(*a, t, ef.params[i]) {
                 self.ctx.err(
-                    a.span(self.ctx.ast),
+                    a.module_file_span(self.ctx.ast),
                     format!(
                         "argument {} is `{}`, `{}` expected",
                         i + 1,
@@ -828,7 +828,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     argc,
                     dst: opt_reg(dst),
                 },
-                sp.lo,
+                sp,
             );
         }
         Ok(ef.ret)
@@ -848,13 +848,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         name: IdentId,
         node: Handle<FnNode>,
-        _sp: rut_ast::lexer::span::Span,
+        _sp: ModuleFileSpan,
     ) -> TcResult<crate::check::ExternFn> {
         // the row's path is the declaring module's — `mod_of`'s answer
         // for the item span, `""` at the root (the unit lay's same
         // attribution)
-        let path = self.ctx.mod_of(node.span(self.ctx.ast)).to_string();
-        let row = match crate::host::row_of(self.ctx.doc, self.ctx.ast, &path, node) {
+        let path = self
+            .ctx
+            .mod_of(node.module_file_span(self.ctx.ast))
+            .to_string();
+        let row = match crate::host::row_of(self.ctx.files, self.ctx.ast, &path, node) {
             Ok(r) => r,
             Err((rsp, msg)) => {
                 self.ctx.err(rsp, msg);
@@ -908,7 +911,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         segs: &[PathSeg],
         leaf: rut_ast::Name,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) {
         let mut fix = String::new();
         for s in segs {
@@ -947,8 +950,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         generics: &[TyRef],
         args: &[ExprRef],
         expected: Option<TypeId>,
-        sp: rut_ast::lexer::span::Span,
-        member_span: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
+        member_span: ModuleFileSpan,
     ) -> Option<TcResult<TypeId>> {
         if segs.is_empty() || !segs[0].generics.is_empty() {
             return None; // generics on a non-module segment: not a mod path
@@ -1018,7 +1021,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 expected,
                 sp,
                 // the walked type's segment, and the trailing member's
-                seg.name.span,
+                seg.name.module_file_span(),
                 member_span,
             ));
         }
@@ -1125,7 +1128,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         generics: &[TyRef],
         args: &[ExprRef],
         expected: Option<TypeId>,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) -> Option<TcResult<TypeId>> {
         let mut m = self.ctx.extern_mod(segs[0].name.ident)?;
         // the qualified spelling folds exactly like the bare one
@@ -1208,7 +1211,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 };
                 if !self.widens(t, ef.params[i]) {
                     self.ctx.err(
-                        a.span(self.ctx.ast),
+                        a.module_file_span(self.ctx.ast),
                         format!(
                             "argument {} is `{}`, `{}` expected",
                             i + 1,
@@ -1233,7 +1236,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         argc,
                         dst: opt_reg(dst),
                     },
-                    sp.lo,
+                    sp,
                 );
             }
             return Some(Ok(ef.ret));
@@ -1337,7 +1340,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             let msg = self.ctx.impl_refusal(from, iface_id);
             self.ctx
-                .err(rut_ast::lexer::span::Span::new(self.span, self.span), msg);
+                .err(self.span.range(self.span.lo, self.span.lo), msg);
             return false;
         }
         false
@@ -1452,7 +1455,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// The boxed pass behind [`Self::widens_val`].
     fn widen_boxed(&mut self, node: ExprRef, from: TypeId, to_if: u32) -> bool {
         let origins = self.origins_of_expr(node);
-        let sp = rut_ast::lexer::span::Span::new(self.span, self.span);
+        let sp = self.span.range(self.span.lo, self.span.lo);
         if origins.is_empty() {
             self.ctx.err(sp, format!(
                 "`{}` does not implement `{}` — the value's concrete origin is untracked (the origin law)",

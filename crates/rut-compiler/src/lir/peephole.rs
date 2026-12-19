@@ -21,16 +21,16 @@ use std::collections::HashMap;
 
 /// A pass-step's outcome: the reworked code plus its span/pos maps and
 /// whether anything changed.
-type StepOut = (Vec<Op>, Vec<(u32, u32)>, Vec<(u32, u32)>, bool);
+type StepOut = (Vec<Op>, Vec<(u32, u32, u32)>, Vec<(u32, u32)>, bool);
 
 /// Run the peephole to a fixed point on one function.
 pub(crate) fn run(
     mut code: Vec<Op>,
-    mut spans: Vec<(u32, u32)>,
+    mut spans: Vec<(u32, u32, u32)>,
     mut pools: Pools,
     types: &rut_ir::types::TypeTable,
     regs: &[rut_ir::types::TypeId],
-) -> (Vec<Op>, Vec<(u32, u32)>, Pools) {
+) -> (Vec<Op>, Vec<(u32, u32, u32)>, Pools) {
     // a handful of rounds catches chains (a copy feeding a copy)
     for _ in 0..6 {
         let (c, s, changed) = one_round(code, spans, &mut pools);
@@ -58,9 +58,9 @@ pub(crate) fn run(
 /// for `x = <op>(...)` (the op writes a temp, then a copy lands it in `x`).
 fn forward_once(
     code: Vec<Op>,
-    spans: Vec<(u32, u32)>,
+    spans: Vec<(u32, u32, u32)>,
     pools: &mut Pools,
-) -> (Vec<Op>, Vec<(u32, u32)>, bool) {
+) -> (Vec<Op>, Vec<(u32, u32, u32)>, bool) {
     let n = code.len();
     if n == 0 {
         return (code, spans, false);
@@ -222,10 +222,10 @@ fn forward_once(
         }
     }
     let mut new_spans = Vec::with_capacity(spans.len());
-    for (pc, lo) in spans {
+    for (pc, module_file, lo) in spans {
         let pc = pc as usize;
         if pc < n && kept[pc] {
-            new_spans.push((old_to_new[pc], lo));
+            new_spans.push((old_to_new[pc], module_file, lo));
         }
     }
     (new_code, new_spans, true)
@@ -238,11 +238,11 @@ fn forward_once(
 /// op per element, not a field read plus an RC pair.
 fn fuse_once(
     code: Vec<Op>,
-    spans: Vec<(u32, u32)>,
+    spans: Vec<(u32, u32, u32)>,
     pools: &mut Pools,
     types: &rut_ir::types::TypeTable,
     regs: &[rut_ir::types::TypeId],
-) -> (Vec<Op>, Vec<(u32, u32)>, bool) {
+) -> (Vec<Op>, Vec<(u32, u32, u32)>, bool) {
     let n = code.len();
     if n < 2 {
         return (code, spans, false);
@@ -400,10 +400,10 @@ fn fuse_once(
         }
     }
     let mut new_spans = Vec::with_capacity(spans.len());
-    for (pc, lo) in spans {
+    for (pc, module_file, lo) in spans {
         let pc = pc as usize;
         if pc < n && kept[pc] {
-            new_spans.push((old_to_new[pc], lo));
+            new_spans.push((old_to_new[pc], module_file, lo));
         }
     }
     (new_code, new_spans, true)
@@ -431,7 +431,7 @@ fn fuse_once(
 ///    minted.
 fn opt_prim_once(
     mut code: Vec<Op>,
-    spans: Vec<(u32, u32)>,
+    spans: Vec<(u32, u32, u32)>,
     pos: Vec<(u32, u32)>,
     pools: &mut Pools,
 ) -> StepOut {
@@ -620,10 +620,10 @@ fn opt_prim_once(
         }
     }
     let mut new_spans = Vec::with_capacity(spans.len());
-    for (pc, lo) in spans {
+    for (pc, module_file, lo) in spans {
         let pc = pc as usize;
         if pc < n && kept[pc] {
-            new_spans.push((old_to_new[pc], lo));
+            new_spans.push((old_to_new[pc], module_file, lo));
         }
     }
     // `pos` is parallel to `spans` (v8) — the same kept mask filters it
@@ -638,9 +638,9 @@ fn opt_prim_once(
 
 fn one_round(
     code: Vec<Op>,
-    spans: Vec<(u32, u32)>,
+    spans: Vec<(u32, u32, u32)>,
     pools: &mut Pools,
-) -> (Vec<Op>, Vec<(u32, u32)>, bool) {
+) -> (Vec<Op>, Vec<(u32, u32, u32)>, bool) {
     let n = code.len();
     if n == 0 {
         return (code, spans, false);
@@ -810,10 +810,10 @@ fn one_round(
     }
 
     let mut new_spans = Vec::with_capacity(spans.len());
-    for (pc, lo) in spans {
+    for (pc, module_file, lo) in spans {
         let pc = pc as usize;
         if pc < n && kept[pc] {
-            new_spans.push((old_to_new[pc], lo));
+            new_spans.push((old_to_new[pc], module_file, lo));
         }
     }
 

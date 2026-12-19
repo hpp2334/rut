@@ -1,12 +1,12 @@
 //! The mounted-doc law's behavior pins, through the public door: a
-//! staged package is parsed ONCE at its mount — every file a segment of
-//! the package doc's address space — and every lane reads that doc. What
-//! that buys the user: each file is its own parse unit, so nothing
-//! recovers across a file boundary (a real error in one child is
-//! reported in THAT child, never in the next), a child may open with a
-//! BOM (a document marker at its own byte 0), a CRLF child no longer
-//! shifts the files after it, and the closure check's miss still names
-//! the file the `use` was written in.
+//! staged package is parsed ONCE at its mount — every module file its
+//! own `Source` in the package's `ModuleFiles` map, under one tree —
+//! and every lane reads that map. What that buys the user: each file is
+//! its own parse unit, so nothing recovers across a file boundary (a
+//! real error in one child is reported in THAT child, never in the
+//! next), a child may open with a BOM (a document marker at its own
+//! byte 0), a CRLF child no longer shifts the files after it, and the
+//! closure check's miss still names the file the `use` was written in.
 
 use rut_ast::Vis;
 use rut_compiler::{Compiler, Manifest, ModSource, Mounted};
@@ -201,7 +201,7 @@ fn a_second_compile_rides_the_same_table() {
     }
 }
 
-/// The closure check reads the same doc: a `use` in a child naming an
+/// The closure check reads the same module-file map: a `use` in a child naming an
 /// unmounted head refuses with the child-file message shape.
 #[test]
 fn closure_check_names_the_importing_file() {
@@ -230,4 +230,80 @@ fn closure_check_names_the_importing_file() {
         !err.starts_with("`app` ("),
         "the root's miss carries no file prefix: {err}"
     );
+}
+
+/// 25 padded statements, so a fn stays a REAL frame (the inliner's
+/// size gate keeps bodies of this shape).
+fn pad(n: usize) -> String {
+    (0..n)
+        .map(|i| format!("    let p{i} = {i} as i64;\n"))
+        .collect()
+}
+
+/// The op table's row is module-file-qualified: every op of a fn compiled
+/// in a child module file carries that module file's row; the root's
+/// fns carry row 0.
+#[test]
+fn an_ops_row_carries_its_fn_module_file() {
+    let ok = format!("pub fn ok() -> i64 {{\n{}    return p24;\n}}\n", pad(25));
+    let mut compiler = Compiler::new();
+    compiler
+        .mount(pkg(
+            "app",
+            "mod b;\noffer fn main() -> i64 {\n    return b::ok();\n}\n",
+            &[("b", Vis::Pub, &ok)],
+        ))
+        .expect("a legal mount");
+    let out = compiler.compile("app");
+    assert!(out.diags.is_empty(), "{:?}", out.diags);
+    let program = out.program.expect("the package links");
+    for (name, want) in [("main", 0), ("ok", 1)] {
+        let f = program
+            .funcs
+            .iter()
+            .find(|f| f.name.as_ref() == name)
+            .unwrap_or_else(|| panic!("{name} is compiled"));
+        assert!(!f.spans.is_empty(), "{name} has ops");
+        for &(pc, module_file, _) in &f.spans {
+            assert_eq!(module_file, want, "{name}'s op {pc}");
+        }
+    }
+}
+
+/// A frame's line is ITS OWN FILE's line. The root file carries forty
+/// comment lines; the child's fn sits on `b`'s lines 2..27 — and so do
+/// its ops. (On the number line they read 47..72: the root's line starts
+/// added.)
+#[test]
+fn a_child_fn_positions_are_its_own_files_lines() {
+    let root = format!(
+        "{}mod b;\noffer fn main() -> i64 {{\n    return b::zz_child_probe();\n}}\n",
+        (0..40)
+            .map(|i| format!("// filler {i}\n"))
+            .collect::<String>()
+    );
+    let b = format!(
+        "pub fn zz_child_probe() -> i64 {{\n{}    return p24;\n}}\n",
+        pad(25)
+    );
+    let mut compiler = Compiler::new();
+    compiler
+        .mount(pkg("app", &root, &[("b", Vis::Pub, &b)]))
+        .expect("a legal mount");
+    let out = compiler.compile("app");
+    assert!(out.diags.is_empty(), "{:?}", out.diags);
+    let program = out.program.expect("the package links");
+    let probe = program
+        .funcs
+        .iter()
+        .find(|f| f.name.as_ref() == "zz_child_probe")
+        .expect("the child fn is compiled");
+    assert!(!probe.pos.is_empty());
+    let b_lines = b.matches('\n').count() as u32 + 1;
+    for &(line, _) in &probe.pos {
+        assert!(
+            line >= 1 && line <= b_lines,
+            "got {line}, `b` has {b_lines} lines"
+        );
+    }
 }

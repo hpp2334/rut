@@ -15,7 +15,7 @@
 //! printer speak — with a kind-checked `downcast` back to a typed
 //! handle (never a handle into the wrong arena).
 
-use crate::lexer::span::Span;
+use crate::lexer::span::{ModuleFileId, ModuleFileSpan, Span};
 use std::marker::PhantomData;
 
 // the arena kind — the CLOSED enum the `arenas!` macro stamps (one
@@ -93,6 +93,8 @@ impl<T> std::fmt::Debug for Handle<T> {
 pub struct Arena<T> {
     slots: Vec<Slot<T>>,
     free: Vec<u32>,
+    /// the module file each slot was minted in — parallel to `slots`
+    module_file: Vec<ModuleFileId>,
 }
 
 enum Slot<T> {
@@ -105,23 +107,30 @@ impl<T> Arena<T> {
         Arena {
             slots: Vec::new(),
             free: Vec::new(),
+            module_file: Vec::new(),
         }
     }
     /// land a node — the oldest hole's index when one exists, else the
     /// next fresh slot (the index IS the handle: stable for the
-    /// tree's lifetime)
-    pub(crate) fn insert(&mut self, node: T) -> u32 {
+    /// tree's lifetime) — and stamp the module file it was minted in
+    pub(crate) fn insert(&mut self, node: T, module_file: ModuleFileId) -> u32 {
         match self.free.pop() {
             Some(idx) => {
                 self.slots[idx as usize] = Slot::Full(node);
+                self.module_file[idx as usize] = module_file;
                 idx
             }
             None => {
                 let idx = self.slots.len() as u32;
                 self.slots.push(Slot::Full(node));
+                self.module_file.push(module_file);
                 idx
             }
         }
+    }
+    /// the module file the live slot `idx` was minted in (`None` = dead hole)
+    pub(crate) fn module_file_of(&self, idx: u32) -> Option<ModuleFileId> {
+        self.get(idx).map(|_| self.module_file[idx as usize])
     }
     /// the node at `idx`, mut — the edit lane's repair door (splicing
     /// the surviving parent's child list). `None` = dead hole.
@@ -222,6 +231,20 @@ impl AnyHandle {
     pub fn span(self, ast: &crate::Ast) -> Span {
         ast.span_of(self)
     }
+    /// the node's module file — stamped at its allocation (panics on a
+    /// stale address, like `span`)
+    pub fn module_file(self, ast: &crate::Ast) -> ModuleFileId {
+        ast.module_file_of(self)
+    }
+    /// the node's own span WITH its module file
+    pub fn module_file_span(self, ast: &crate::Ast) -> ModuleFileSpan {
+        let sp = self.span(ast);
+        ModuleFileSpan::new(self.module_file(ast), sp.lo, sp.hi)
+    }
+    /// a range read out of the node — its module file, the given bytes
+    pub fn at(self, ast: &crate::Ast, span: Span) -> ModuleFileSpan {
+        ModuleFileSpan::new(self.module_file(ast), span.lo, span.hi)
+    }
     /// the kind's printable name — the `arenas!` macro's single
     /// inventory (the same table the printer's labels read)
     pub fn kind_name(&self) -> &'static str {
@@ -254,7 +277,7 @@ pub trait HasSpan {
 
 /// Maps a node kind to its arena on the store — the one trait every
 /// node implements, wiring `allocate`/`get`.
-pub trait NodeStore: HasSpan + Sized {
+pub trait NodeStore: HasSpan + NodeKind + Sized {
     fn arena(ast: &crate::Ast) -> &Arena<Self>;
     fn arena_mut(ast: &mut crate::Ast) -> &mut Arena<Self>;
 }
@@ -275,6 +298,18 @@ impl<T: NodeStore> Handle<T> {
     /// the node's own span (spans live IN the node — D6)
     pub fn span(self, ctx: &crate::Ast) -> Span {
         self.get(ctx).span()
+    }
+    /// the node's module file
+    pub fn module_file(self, ctx: &crate::Ast) -> ModuleFileId {
+        self.any().module_file(ctx)
+    }
+    /// the node's own span WITH its module file
+    pub fn module_file_span(self, ctx: &crate::Ast) -> ModuleFileSpan {
+        self.any().module_file_span(ctx)
+    }
+    /// a range read out of the node — its module file, the given bytes
+    pub fn at(self, ctx: &crate::Ast, span: Span) -> ModuleFileSpan {
+        self.any().at(ctx, span)
     }
 }
 

@@ -21,7 +21,7 @@ impl<'a> Ctx<'a> {
             };
             let d = uh.get(self.ast);
             let (path, names) = (d.path.clone(), d.names.clone());
-            self.cur_mod = self.mod_of(it.span(self.ast)).to_string();
+            self.cur_mod = self.mod_of(it.module_file_span(self.ast)).to_string();
             // THE ONE-NAME LAW: the use leaf claims its file-scope
             // name in the one registry — a SECOND spelling of the
             // same name in the SAME file (a decl of any kind, or
@@ -29,7 +29,7 @@ impl<'a> Ctx<'a> {
             // including twice within one list) errors at the second
             // registration, citing the first. `use a::{x}; use
             // a::{y}` is fine: the NAME is the rule, not the package.
-            let sp = it.span(self.ast);
+            let sp = it.module_file_span(self.ast);
             let head = path
                 .first()
                 .map(|h| self.spelling(*h).to_string())
@@ -71,14 +71,14 @@ impl<'a> Ctx<'a> {
         for it in &items {
             // each file's decls resolve in THEIR module (phase 3): the
             // item's span names its file
-            self.cur_mod = self.mod_of(it.span(self.ast)).to_string();
+            self.cur_mod = self.mod_of(it.module_file_span(self.ast)).to_string();
             match *it {
                 ItemRef::ModDecl(h) => {
                     // the `mod NAME;` file edge binds a file-scope name
                     // like any decl (the loader mounts the body; the
                     // name is the edge's)
                     let d = h.get(self.ast);
-                    self.claim_one_name(d.name, NameKind::Mod, it.span(self.ast), None);
+                    self.claim_one_name(d.name, NameKind::Mod, it.module_file_span(self.ast), None);
                 }
                 ItemRef::Enum(h) => {
                     let d = h.get(self.ast);
@@ -97,7 +97,7 @@ impl<'a> Ctx<'a> {
                     // THE INTRINSIC PACKAGE GATE — a struct the engine
                     // implements is legal only in the engine package.
                     if d.linkage() == Linkage::Intrinsic {
-                        self.gate_intrinsic_pkg(it.span(self.ast));
+                        self.gate_intrinsic_pkg(it.module_file_span(self.ast));
                     }
                     self.declare_data(
                         *it,
@@ -121,10 +121,10 @@ impl<'a> Ctx<'a> {
                     // THE INTRINSIC PACKAGE GATE — a boot primitive is
                     // the engine's; the grammar's one spelling is
                     // `intrinsic primitive`.
-                    if self.gate_intrinsic_pkg(it.span(self.ast)) {
+                    if self.gate_intrinsic_pkg(it.module_file_span(self.ast)) {
                         if !rut_ir::primitives::is_boot_primitive(pname) {
                             self.err(
-                                d.name.span,
+                                d.name.module_file_span(),
                                 format!(
                                     "`{plabel}` is not a boot primitive — the primitive set is `str`/`bytes`/`opaque`/`map` and the numeric widths"
                                 ),
@@ -137,13 +137,13 @@ impl<'a> Ctx<'a> {
                             if pname == sym::MAP {
                                 if d.generics.len() != 2 {
                                     self.err(
-                                        it.span(self.ast),
+                                        it.module_file_span(self.ast),
                                         "`map` takes exactly two type parameters (`map<K, V>`)",
                                     );
                                 }
                             } else if !d.generics.is_empty() {
                                 self.err(
-                                    it.span(self.ast),
+                                    it.module_file_span(self.ast),
                                     format!("`{plabel}` takes no type parameters"),
                                 );
                             }
@@ -154,7 +154,7 @@ impl<'a> Ctx<'a> {
                                 let mname = mh.get(self.ast).name;
                                 if !rut_ir::primitives::is_lowered_prim_member(pname, mname.ident) {
                                     self.err(
-                                        mh.span(self.ast),
+                                        mh.module_file_span(self.ast),
                                         format!(
                                             "`{plabel}::{}(..)` has no lowering — a primitive member must be one the compiler implements",
                                             self.spelling(mname)
@@ -175,12 +175,12 @@ impl<'a> Ctx<'a> {
         // shapes)
         for it in &items {
             if let ItemRef::Alias(h) = *it {
-                self.cur_mod = self.mod_of(it.span(self.ast)).to_string();
+                self.cur_mod = self.mod_of(it.module_file_span(self.ast)).to_string();
                 self.validate_alias(h.get(self.ast).name.ident);
             }
         }
         for it in &items {
-            self.cur_mod = self.mod_of(it.span(self.ast)).to_string();
+            self.cur_mod = self.mod_of(it.module_file_span(self.ast)).to_string();
             let data_decl: Option<(rut_ast::Name, Vec<FieldRef>)> = match *it {
                 ItemRef::Struct(h) => {
                     let d = h.get(self.ast);
@@ -217,11 +217,11 @@ impl<'a> Ctx<'a> {
         // member signatures resolve in ITS module (same as the
         // pre-member-home per-item impl walk)
         for (name, d) in self.datas.clone() {
-            self.cur_mod = self.mod_of(d.node.span(self.ast)).to_string();
+            self.cur_mod = self.mod_of(d.node.module_file_span(self.ast)).to_string();
             self.validate_data_members(name, &d);
         }
         for it in &items {
-            self.cur_mod = self.mod_of(it.span(self.ast)).to_string();
+            self.cur_mod = self.mod_of(it.module_file_span(self.ast)).to_string();
             match *it {
                 ItemRef::Fn(fh) => {
                     let f = fh.get(self.ast).clone();
@@ -234,12 +234,12 @@ impl<'a> Ctx<'a> {
                     // implicit "bodyless in core" lane is gone.
                     match f.linkage() {
                         Linkage::Intrinsic => {
-                            self.gate_intrinsic_pkg(fh.span(self.ast));
+                            self.gate_intrinsic_pkg(fh.module_file_span(self.ast));
                         }
                         Linkage::Host => {}
                         Linkage::Plain if f.body.is_none() => {
                             self.err(
-                                fh.span(self.ast),
+                                fh.module_file_span(self.ast),
                                 "a bodyless fn is the engine's — declare it `intrinsic`, or spell a body",
                             );
                         }
@@ -252,14 +252,19 @@ impl<'a> Ctx<'a> {
                     // weave's one-refusal-per-fn order is kept.
                     if f.is_async() && !f.generics.is_empty() {
                         self.err(
-                            fh.span(self.ast),
+                            fh.module_file_span(self.ast),
                             "generic async fns are not woven in this build (v1: monomorphic async fns)",
                         );
                     }
                     // THE ONE-NAME LAW, same file: the fn claims its
                     // file-scope name (the flat fn↔fn duplicate law's
                     // same-file half is the registry now).
-                    if self.claim_one_name(f.name, NameKind::Fn, it.span(self.ast), None) {
+                    if self.claim_one_name(
+                        f.name,
+                        NameKind::Fn,
+                        it.module_file_span(self.ast),
+                        None,
+                    ) {
                         // THE CONSERVATIVE CROSS-MODULE GATE: two fns
                         // of one name in DIFFERENT modules still
                         // refuse — the compile keys (`FnKey::Free`,
@@ -273,9 +278,11 @@ impl<'a> Ctx<'a> {
                             let msg = match self.fn_nodes.iter().find(|(n, _)| n.id == f.name.ident)
                             {
                                 Some((_, node))
-                                    if self.mod_of(node.span(self.ast)) != self.cur_mod =>
+                                    if self.mod_of(node.module_file_span(self.ast))
+                                        != self.cur_mod =>
                                 {
-                                    let home = self.mod_of(node.span(self.ast)).to_string();
+                                    let home =
+                                        self.mod_of(node.module_file_span(self.ast)).to_string();
                                     format!(
                                         "duplicate fn `{}` — already declared in module `{}` ({})",
                                         self.spelling(f.name),
@@ -287,7 +294,7 @@ impl<'a> Ctx<'a> {
                                     format!("duplicate fn `{}`", self.spelling(f.name))
                                 }
                             };
-                            self.err(it.span(self.ast), msg);
+                            self.err(it.module_file_span(self.ast), msg);
                         }
                     }
                     let fname = self.ir_name(f.name);
@@ -314,7 +321,12 @@ impl<'a> Ctx<'a> {
                     // THE ONE-NAME LAW: the module const claims its
                     // file-scope name. Cross-module const↔let needs no
                     // gate: the const lane resolves per file (`const_in`).
-                    self.claim_one_name(d.name, NameKind::ModuleConst, it.span(self.ast), None);
+                    self.claim_one_name(
+                        d.name,
+                        NameKind::ModuleConst,
+                        it.module_file_span(self.ast),
+                        None,
+                    );
                     self.module_consts
                         .push((self.ir_name(d.name), d.ty, d.init, d.vis()));
                 }
@@ -327,7 +339,7 @@ impl<'a> Ctx<'a> {
     /// linkage — only [`sym::ENGINE_PKG`] may spell it. The message uses
     /// the constant, so it reads `core` until Phase 5 flips the value.
     /// `true` = the spelling is legal here.
-    fn gate_intrinsic_pkg(&mut self, sp: Span) -> bool {
+    fn gate_intrinsic_pkg(&mut self, sp: ModuleFileSpan) -> bool {
         if self.own_spec == sym::ENGINE_PKG {
             return true;
         }
@@ -355,7 +367,7 @@ impl<'a> Ctx<'a> {
         &mut self,
         src: rut_ast::Name,
         kind: NameKind,
-        sp: Span,
+        sp: ModuleFileSpan,
         head: Option<String>,
     ) -> bool {
         let name = src.ident;
@@ -400,7 +412,7 @@ impl<'a> Ctx<'a> {
     /// refused decl never claims the name (a later same-file spelling
     /// cites what actually exists). `false` = the caller skips its
     /// decl.
-    fn claim_type_name(&mut self, src: rut_ast::Name, kind: NameKind, sp: Span) -> bool {
+    fn claim_type_name(&mut self, src: rut_ast::Name, kind: NameKind, sp: ModuleFileSpan) -> bool {
         let name = src.ident;
         let key = (self.cur_mod.clone(), name);
         if self.one_name.contains_key(&key) {
@@ -423,7 +435,7 @@ impl<'a> Ctx<'a> {
     ) {
         let src = name;
         let name = name.ident;
-        let sp = node.span(self.ast);
+        let sp = node.module_file_span(self.ast);
         if !self.claim_type_name(src, NameKind::Enum, sp) {
             return;
         }
@@ -469,7 +481,7 @@ impl<'a> Ctx<'a> {
     ) {
         let src = name;
         let name = name.ident;
-        let sp = node.span(self.ast);
+        let sp = node.module_file_span(self.ast);
         if !self.claim_type_name(src, NameKind::Struct, sp) {
             return;
         }
@@ -632,7 +644,7 @@ impl<'a> Ctx<'a> {
             let fd = fh.get(self.ast);
             if fd.is_static() {
                 self.err(
-                    fh.span(self.ast),
+                    fh.module_file_span(self.ast),
                     "`static` fields do not exist — there is no mutable module state; thread state explicitly or hold it in an `opaque` container the host passes back",
                 );
             }
@@ -683,7 +695,7 @@ impl<'a> Ctx<'a> {
     /// references are legal.
     pub(crate) fn declare_alias(&mut self, node: ItemRef, h: &AliasNode) {
         let d = h;
-        let sp = node.span(self.ast);
+        let sp = node.module_file_span(self.ast);
         if !self.claim_type_name(d.name, NameKind::Alias, sp) {
             return;
         }
@@ -708,7 +720,7 @@ impl<'a> Ctx<'a> {
     ) {
         let src = name;
         let name = name.ident;
-        let sp = node.span(self.ast);
+        let sp = node.module_file_span(self.ast);
         if !self.claim_type_name(src, NameKind::Interface, sp) {
             return;
         }
@@ -766,7 +778,10 @@ impl<'a> Ctx<'a> {
                         ptys.push(self.mk_iface_obj(id));
                     }
                     ParamRef::SelfParam(_) => {
-                        self.err(p.span(self.ast), "`self` must be the first parameter");
+                        self.err(
+                            p.module_file_span(self.ast),
+                            "`self` must be the first parameter",
+                        );
                     }
                     ParamRef::Param(ph) if ph.get(self.ast).ty.is_some() => {
                         ptys.push(self.resolve_iface_sig_ty(
@@ -776,7 +791,10 @@ impl<'a> Ctx<'a> {
                         ));
                     }
                     ParamRef::Param(_) => {
-                        self.err(p.span(self.ast), "interface method parameters need types");
+                        self.err(
+                            p.module_file_span(self.ast),
+                            "interface method parameters need types",
+                        );
                         ptys.push(TY_I32);
                     }
                     ParamRef::Error(_) => ptys.push(TY_I32),
@@ -955,7 +973,12 @@ impl<'a> Ctx<'a> {
     /// so recursive shapes (`Node<T> { next: Option<Node<T>> }`) terminate.
     /// The struct's inline bounds gate the substitution here (admission-only) — once per concrete argument list, at the spelling
     /// that created it.
-    pub(crate) fn mk_data_inst(&mut self, data: IdentId, args: Vec<TypeId>, sp: Span) -> TypeId {
+    pub(crate) fn mk_data_inst(
+        &mut self,
+        data: IdentId,
+        args: Vec<TypeId>,
+        sp: ModuleFileSpan,
+    ) -> TypeId {
         if let Some(&t) = self.type_inst.get(&(data, args.clone())) {
             return t;
         }
@@ -1023,7 +1046,9 @@ impl<'a> Ctx<'a> {
         // resolve in the DECL's module (phase 3) — a call site in any
         // other module substitutes into the declaration's own scope.
         let saved_mod = self.cur_mod.clone();
-        self.cur_mod = self.mod_of(decl.node.span(self.ast)).to_string();
+        self.cur_mod = self
+            .mod_of(decl.node.module_file_span(self.ast))
+            .to_string();
         self.admit_bounds(&decl.requires, &env, sp);
         let field_nodes: Vec<FieldRef> = match decl.node {
             ItemRef::Struct(h) => h.get(self.ast).fields.clone(),
@@ -1042,7 +1067,7 @@ impl<'a> Ctx<'a> {
             let fd = fh.get(self.ast);
             if fd.is_static() {
                 self.err(
-                    fh.span(self.ast),
+                    fh.module_file_span(self.ast),
                     "`static` fields do not exist — there is no mutable module state; thread state explicitly or hold it in an `opaque` container the host passes back",
                 );
             }
@@ -1160,7 +1185,7 @@ impl<'a> Ctx<'a> {
     /// The template-substitution lane has no per-field span, so a
     /// concrete `Bag<f64>` reports at the spelling that created it. A
     /// placeholder key passes [`Ctx::map_key_ok`] silently.
-    fn check_map_field_keys(&mut self, fields: &[FieldInfo], sp: Span) {
+    fn check_map_field_keys(&mut self, fields: &[FieldInfo], sp: ModuleFileSpan) {
         let mut seen = std::collections::HashSet::new();
         for f in fields {
             self.check_map_key_in(f.ty, sp, 0, &mut seen);
@@ -1173,7 +1198,7 @@ impl<'a> Ctx<'a> {
     fn check_map_key_in(
         &mut self,
         t: TypeId,
-        sp: Span,
+        sp: ModuleFileSpan,
         depth: u32,
         seen: &mut std::collections::HashSet<TypeId>,
     ) {
@@ -1347,7 +1372,7 @@ impl<'a> Ctx<'a> {
                 }
                 if let Some(d) = self.find_data(base_id).cloned() {
                     if !d.generics.is_empty() && d.generics.len() == new_args.len() {
-                        let sp = self.ast.root().span(self.ast);
+                        let sp = self.files.module_file_span(ModuleFileId::ROOT);
                         return self.mk_data_inst(base_id, new_args, sp);
                     }
                 }

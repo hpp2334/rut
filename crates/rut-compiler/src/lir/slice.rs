@@ -66,7 +66,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
     /// Emit `ty`'s sequence length: the element count (`[T]`'s
     /// `s.len()`, `str`'s, `bytes`'s).
-    pub(crate) fn emit_slice_len(&mut self, recv: u16, info: &SliceInfo, sp: u32) -> TcResult<u16> {
+    pub(crate) fn emit_slice_len(
+        &mut self,
+        recv: u16,
+        info: &SliceInfo,
+        sp: ModuleFileSpan,
+    ) -> TcResult<u16> {
         match &info.source {
             SliceSource::Array => {
                 let dst = self.new_reg(TY_I32);
@@ -133,7 +138,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         recv: u16,
         idx: u16,
         info: &SliceInfo,
-        sp: u32,
+        sp: ModuleFileSpan,
     ) -> TcResult<u16> {
         match &info.source {
             SliceSource::Array => {
@@ -205,7 +210,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         idx: u16,
         val: u16,
         info: &SliceInfo,
-        sp: u32,
+        sp: ModuleFileSpan,
     ) -> TcResult<()> {
         match &info.source {
             SliceSource::Array => {
@@ -223,7 +228,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             SliceSource::Str | SliceSource::Bytes => {
                 self.ctx.err(
-                    Span::new(sp, sp + 1),
+                    sp.range(sp.lo, sp.lo + 1),
                     "`str`/`bytes` are immutable — element assignment is not allowed",
                 );
                 Err(())

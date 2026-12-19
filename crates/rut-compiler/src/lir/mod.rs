@@ -4,7 +4,6 @@
 //! register bytecode per function, monomorphized.
 
 use crate::check::{Capture, Ctx, FnKey, Inst, TcResult};
-use rut_ast::lexer::span::Span;
 use rut_ast::*;
 use rut_ir::ops::*;
 use rut_ir::program::ConstVal;
@@ -150,7 +149,7 @@ pub(crate) struct FnCompiler<'a, 'b> {
     regs: Vec<TypeId>,
     code: Vec<Op>,
     pools: Pools,
-    spans: Vec<(u32, u32)>,
+    spans: Vec<(u32, u32, u32)>,
     locals: Vec<Local>,
     ret_ty: TypeId,
     self_ty: Option<TypeId>,
@@ -160,7 +159,7 @@ pub(crate) struct FnCompiler<'a, 'b> {
     loops: Vec<(u32, u32)>, // (continue label, break label)
     labels: Vec<Option<u32>>,
     fixups: Vec<(usize, u32, bool)>, // (op index, label id, is_else_target)
-    span: u32,
+    span: ModuleFileSpan,
     /// the register holding the value produced by the last compile_expr
     last_reg: u16,
     /// The capture law's fn-level pre-pass (names only; types resolve
@@ -252,7 +251,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// Coerce a computed register into a slot's type: a `?T`
     /// slot takes the boxed handle — the mirror of the read-side deref.
     /// The register is returned unchanged when no coercion applies.
-    pub(crate) fn coerce_to(&mut self, t: TypeId, to: TypeId, reg: u16, sp_lo: u32) -> u16 {
+    pub(crate) fn coerce_to(
+        &mut self,
+        t: TypeId,
+        to: TypeId,
+        reg: u16,
+        sp_lo: ModuleFileSpan,
+    ) -> u16 {
         if t != to {
             if let TyKind::Opt { elem } = self.ctx.types.kind(to).clone() {
                 if elem == t {
@@ -277,7 +282,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// primitives and `fn` values copy their immediate slot (Mov).
     /// Binding is O(1) for records, arrays, `str`, `?T` — a share, never
     /// a copy.
-    pub(crate) fn mov_slot(&mut self, dst: u16, src: u16, ty: TypeId, sp_lo: u32) {
+    pub(crate) fn mov_slot(&mut self, dst: u16, src: u16, ty: TypeId, sp_lo: ModuleFileSpan) {
         if self.ctx.types.is_ref(ty) {
             self.emit(Op::MovRef { dst, src }, sp_lo);
         } else {
@@ -292,7 +297,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// and the vtable dispatch reads the cell's own type. The mirror is
     /// the prim-target body method's prologue unbox (the slot ABI). A
     /// no-op for slot-typed and ref-typed values.
-    pub(crate) fn widen_to_slot(&mut self, _t: TypeId, to: TypeId, _sp_lo: u32) {
+    pub(crate) fn widen_to_slot(&mut self, _t: TypeId, to: TypeId, _sp_lo: ModuleFileSpan) {
         // The slot always holds a cell handle: only ref-repr values
         // (structs/enums — the types that can carry inherent members)
         // satisfy an interface, so no box is ever minted at an
@@ -310,11 +315,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// passes too — the cause already diagnosed at its own failure.
     /// This is the only door a `?T → T` peel may demand through: the
     /// assert (`e!`) is the ONE spelling, `deref_one` its ONE emission.
-    pub(crate) fn demand_assert(
-        &mut self,
-        ty: TypeId,
-        sp: rut_ast::lexer::span::Span,
-    ) -> TcResult<()> {
+    pub(crate) fn demand_assert(&mut self, ty: TypeId, sp: ModuleFileSpan) -> TcResult<()> {
         if let TyKind::Opt { .. } = self.ctx.types.kind(ty) {
             self.ctx.err(
                 sp,
@@ -341,7 +342,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         ty: TypeId,
         reg: u16,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<(TypeId, u16)> {
         match self.ctx.types.kind(ty).clone() {
             TyKind::Opt { elem } => {
@@ -354,7 +355,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         field: 0,
                         repr,
                     },
-                    sp.lo,
+                    sp,
                 );
                 Ok((elem, d))
             }
@@ -383,8 +384,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self.pools.recv_args(recv, a)
     }
 
-    pub(crate) fn emit(&mut self, op: Op, span_lo: u32) {
-        self.spans.push((self.code.len() as u32, span_lo));
+    pub(crate) fn emit(&mut self, op: Op, at: ModuleFileSpan) {
+        self.spans
+            .push((self.code.len() as u32, at.module_file.0, at.lo));
         // any op ends both tails: the typeid Const and the comparison
         // fold's ConstRaw must each be the code's DEFINING op for the
         // fold detection and the pruning to fire
@@ -433,7 +435,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         ty: TypeId,
         is_const: bool,
         origins: Vec<TypeId>,
-        sp_lo: u32,
+        sp_lo: ModuleFileSpan,
     ) {
         let (mut field, mut frame_reg) = (NO_FIELD, 0);
         if let Some(f) = &self.async_frame {
@@ -550,7 +552,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// incoming value in, and re-bind the register to the cell. Async
     /// fn params keep the frame-field law (their frame IS the storage;
     /// a reassigned-and-captured async param is not promoted in v1).
-    pub(crate) fn promote_param(&mut self, idx: usize, sp_lo: u32) {
+    pub(crate) fn promote_param(&mut self, idx: usize, sp_lo: ModuleFileSpan) {
         let (name, ty) = {
             let l = &self.locals[idx];
             (l.name.clone(), l.ty)
@@ -606,7 +608,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// a stashed closure can run between any two accesses, so the cell
     /// is the only truth). An ordinary binding copies its register
     /// (ref handle share / primitive slot copy — the old law, unchanged).
-    pub(crate) fn read_local(&mut self, l: &Local, sp_lo: u32) -> u16 {
+    pub(crate) fn read_local(&mut self, l: &Local, sp_lo: ModuleFileSpan) -> u16 {
         if let Some(cty) = l.cell {
             let d = self.new_reg(l.ty);
             let _ = cty;
@@ -631,7 +633,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// cell (`SetF`); an ordinary binding moves into its register.
     /// Callers still run `mirror_local` after (a promoted binding's
     /// cell handle never changes, so the mirror is a harmless re-write).
-    pub(crate) fn write_local(&mut self, name: IdentId, val: u16, sp_lo: u32) {
+    pub(crate) fn write_local(&mut self, name: IdentId, val: u16, sp_lo: ModuleFileSpan) {
         let Some(l) = self.locals.iter().rev().find(|l| l.name.id == name) else {
             return;
         };
@@ -654,7 +656,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// The park-spill law, the other half of cell-backing: after a
     /// write to an async local lands in its register, mirror it into
     /// the frame field (assignments; bindings go through `bind_local`).
-    pub(crate) fn mirror_local(&mut self, name: IdentId, sp_lo: u32) {
+    pub(crate) fn mirror_local(&mut self, name: IdentId, sp_lo: ModuleFileSpan) {
         let (reg, field, ty) = match self.locals.iter().rev().find(|l| l.name.id == name) {
             Some(l) if l.field != NO_FIELD => (l.reg, l.field, l.ty),
             _ => return,
@@ -674,7 +676,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
     /// A null-slot constant in a fresh register (the DONE sentinel and
     /// the drop path's releases).
-    pub(crate) fn emit_null(&mut self, sp_lo: u32) -> u16 {
+    pub(crate) fn emit_null(&mut self, sp_lo: ModuleFileSpan) -> u16 {
         let dst = self.new_reg(TY_OPAQUE);
         self.emit(Op::ConstRaw { dst, bits: 0 }, sp_lo);
         dst
@@ -779,7 +781,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self.depth += 1;
         if self.depth > NEST_MAX {
             self.ctx.err(
-                Span::new(self.span, self.span + 1),
+                self.span.range(self.span.lo, self.span.lo + 1),
                 "expression nesting too deep",
             );
             return false;

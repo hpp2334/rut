@@ -174,7 +174,7 @@ impl<'a> Ctx<'a> {
             guard += 1;
             if guard > 100_000 {
                 self.err(
-                    self.ast.root().span(self.ast),
+                    self.files.module_file_span(ModuleFileId::ROOT),
                     "monomorphization queue exploded (>100k instantiations)",
                 );
                 return Err(());
@@ -378,7 +378,7 @@ impl<'a> Ctx<'a> {
     pub(crate) fn compile_module_consts(&mut self) {
         let entries: Vec<ModuleConstRow> = self.module_consts.clone();
         for (_, ty, init, _) in entries {
-            let sp = init.span(self.ast);
+            let sp = init.module_file_span(self.ast);
             // the load-time law is the exports fold's (`const_lit_bits`):
             // a literal, or its exact bit-level negation (the sign flip
             // — `-inf` and `-0.0` included)

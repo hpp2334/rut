@@ -46,8 +46,9 @@ pub struct FuncCode {
     /// branch-table pool: `BrTable` arms, addressed by `(off, count)`
     pub labels: Vec<Label>,
     pub code: Vec<Op>,
-    /// pc → source byte offset (symbolication data)
-    pub spans: Vec<(u32, u32)>,
+    /// pc → (pc, module_file, lo) — the op's byte offset INSIDE its
+    /// module file, and that module file's row (symbolication data)
+    pub spans: Vec<(u32, u32, u32)>,
     /// pc → (line, col) — the symbolication positions, PARALLEL
     /// to `spans` entry-for-entry (emit order = pc order; the passes
     /// preserve the pairing, and `pos` is filled AFTER them, at the

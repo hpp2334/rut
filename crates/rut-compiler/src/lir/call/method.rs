@@ -20,7 +20,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         generics: Vec<TyRef>,
         args: Vec<ExprRef>,
         expected: Option<TypeId>,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         let name_text = self.ctx.spelling(name_sp).to_string();
         // `Method` is VALUE access now: `::` builds name-resolution paths
@@ -50,7 +50,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     .cloned();
                 l.map(|l| {
                     let reg = if l.cell.is_some() {
-                        self.read_local(&l, sp.lo)
+                        self.read_local(&l, sp)
                     } else {
                         l.reg
                     };
@@ -155,7 +155,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         && !this.ctx.ty_is_err(key)
                     {
                         this.ctx.err(
-                            a.span(this.ctx.ast),
+                            a.module_file_span(this.ctx.ast),
                             format!(
                                 "map key is `{}`, found `{}`",
                                 this.ctx.type_name(key),
@@ -179,7 +179,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             let vt = self.compile_expr(args[1], Some(TY_NIL))?;
                             if vt != TY_NIL && !self.ctx.ty_is_err(vt) {
                                 self.ctx.err(
-                                    args[1].span(self.ctx.ast),
+                                    args[1].module_file_span(self.ctx.ast),
                                     format!(
                                         "map value is `nil`, found `{}`",
                                         self.ctx.type_name(vt)
@@ -193,7 +193,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 && !self.ctx.ty_is_err(val)
                             {
                                 self.ctx.err(
-                                    args[1].span(self.ctx.ast),
+                                    args[1].module_file_span(self.ctx.ast),
                                     format!(
                                         "map value is `{}`, found `{}`",
                                         self.ctx.type_name(val),
@@ -210,7 +210,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                     src: vreg,
                                     ty: opt,
                                 },
-                                sp.lo,
+                                sp,
                             );
                             argv.push(box_reg);
                         }
@@ -225,7 +225,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                     argc,
                                     dst,
                                 },
-                                sp.lo,
+                                sp,
                             );
                         }
                         return Ok(TY_BOOL);
@@ -248,7 +248,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                     argc,
                                     dst,
                                 },
-                                sp.lo,
+                                sp,
                             );
                         }
                         return Ok(answer);
@@ -276,7 +276,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                     argc,
                                     dst,
                                 },
-                                sp.lo,
+                                sp,
                             );
                         }
                         return Ok(TY_BOOL);
@@ -297,7 +297,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                     argc,
                                     dst,
                                 },
-                                sp.lo,
+                                sp,
                             );
                         }
                         return Ok(TY_I32);
@@ -340,14 +340,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 argc,
                                 dst,
                             },
-                            sp.lo,
+                            sp,
                         );
                     }
                     return Ok(TY_STR);
                 }
                 if name == sym::LEN && args.is_empty() {
                     if let Some(info) = self.slice_info(rt) {
-                        self.emit_slice_len(rreg, &info, sp.lo)?;
+                        self.emit_slice_len(rreg, &info, sp)?;
                         return Ok(TY_I32);
                     }
                 }
@@ -370,7 +370,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             s: rreg,
                             idx: ir,
                         },
-                        sp.lo,
+                        sp,
                     );
                     self.last_reg = dst;
                     return Ok(TY_U32);
@@ -398,7 +398,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 argc,
                                 dst,
                             },
-                            sp.lo,
+                            sp,
                         );
                     }
                     return Ok(TY_BOOL);
@@ -418,7 +418,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             TyKind::Bytes => {
                 if name == sym::LEN && args.is_empty() {
                     if let Some(info) = self.slice_info(rt) {
-                        self.emit_slice_len(rreg, &info, sp.lo)?;
+                        self.emit_slice_len(rreg, &info, sp)?;
                         return Ok(TY_I32);
                     }
                 }
@@ -453,7 +453,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 argc,
                                 dst: live,
                             },
-                            sp.lo,
+                            sp,
                         );
                     }
                     let dst = self.new_reg(TY_BYTES);
@@ -467,7 +467,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 argc,
                                 dst,
                             },
-                            sp.lo,
+                            sp,
                         );
                     }
                     self.last_reg = dst;
@@ -530,7 +530,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         let s = if want == 1 { "" } else { "s" };
                         let count = if want == 1 { "one " } else { "two " };
                         self.ctx.err(
-                            a.span(self.ctx.ast),
+                            a.module_file_span(self.ctx.ast),
                             format!(
                                 "`{call}` takes {count}`{}` argument{s} — the receiver's width",
                                 self.ctx.type_name(rt)
@@ -550,7 +550,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             argc,
                             dst,
                         },
-                        sp.lo,
+                        sp,
                     );
                 }
                 return Ok(rt);
@@ -571,7 +571,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             if let Some(info) = self.slice_info(rt) {
                 // the fused member declares no binders — the arity gate
                 self.check_method_generics(&name_text, 0, &generics)?;
-                self.emit_slice_len(rreg, &info, sp.lo)?;
+                self.emit_slice_len(rreg, &info, sp)?;
                 return Ok(TY_I32);
             }
         }
@@ -609,7 +609,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                     argc,
                                     dst: live,
                                 },
-                                sp.lo,
+                                sp,
                             );
                         }
                         let dst = self.new_reg(rt);
@@ -623,7 +623,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                     argc,
                                     dst,
                                 },
-                                sp.lo,
+                                sp,
                             );
                         }
                         return Ok(rt);
@@ -657,7 +657,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     let arg = self.last_reg;
                     if !self.widens_val(args[0], at, info.elem) {
                         self.ctx.err(
-                            args[0].span(self.ctx.ast),
+                            args[0].module_file_span(self.ctx.ast),
                             format!(
                                 "argument 1 is `{}`, `{}` expected",
                                 self.ctx.type_name(at),
@@ -676,7 +676,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 argc,
                                 dst,
                             },
-                            sp.lo,
+                            sp,
                         );
                     }
                     return Ok(TY_NIL);
@@ -699,7 +699,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 argc,
                                 dst,
                             },
-                            sp.lo,
+                            sp,
                         );
                     }
                     self.last_reg = dst;
@@ -753,7 +753,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let mvis = mnode.get(self.ctx.ast).vis();
                 if let Some(msg) = self.ctx.member_vis_err(
                     &self.ctx.type_text(dname),
-                    mnode.span(self.ctx.ast),
+                    mnode.module_file_span(self.ctx.ast),
                     &name_text,
                     mvis,
                 ) {
@@ -817,7 +817,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         let t = self.compile_expr(*a, Some(want))?;
                         if !self.widens_val(*a, t, want) {
                             self.ctx.err(
-                                a.span(self.ctx.ast),
+                                a.module_file_span(self.ctx.ast),
                                 format!(
                                     "argument {} is `{}`, `{}` expected",
                                     i + 1,
@@ -844,7 +844,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 argc,
                                 dst: opt_reg(dst),
                             },
-                            sp.lo,
+                            sp,
                         );
                     }
                     return Ok(ret_ty);
@@ -892,7 +892,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     let t = self.compile_expr(*a, Some(want))?;
                     if !self.widens_val(*a, t, want) {
                         self.ctx.err(
-                            a.span(self.ctx.ast),
+                            a.module_file_span(self.ctx.ast),
                             format!(
                                 "argument {} is `{}`, `{}` expected",
                                 i + 1,
@@ -924,7 +924,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             argc,
                             dst: opt_reg(dst),
                         },
-                        sp.lo,
+                        sp,
                     );
                 }
                 return Ok(ret_ty);
@@ -991,7 +991,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                             let mvis = node.get(self.ctx.ast).vis();
                                             if let Some(msg) = self.ctx.member_vis_err(
                                                 &self.ctx.type_text(data.id),
-                                                node.span(self.ctx.ast),
+                                                node.module_file_span(self.ctx.ast),
                                                 &name_text,
                                                 mvis,
                                             ) {
@@ -1075,10 +1075,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         generics: &[TyRef],
     ) -> TcResult<Vec<TypeId>> {
         if generics.len() > declared {
-            let lo = generics[0].span(self.ctx.ast).lo;
-            let hi = generics[generics.len() - 1].span(self.ctx.ast).hi;
+            let last_sp = generics[generics.len() - 1].module_file_span(self.ctx.ast);
+            let lo = generics[0].module_file_span(self.ctx.ast).lo;
+            let hi = last_sp.hi;
             self.ctx.err(
-                rut_ast::lexer::span::Span::new(lo, hi),
+                last_sp.range(lo, hi),
                 format!(
                     "`{name}` takes {} type argument(s), {} given",
                     declared,
@@ -1094,12 +1095,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// conformance declared (the head's impl list), satisfaction
     /// failures speak at their boundary (the instantiation's
     /// `admit_bounds`, the widening site's check) — this is the residue.
-    pub(crate) fn no_method_error(
-        &mut self,
-        rt: TypeId,
-        name: &str,
-        sp: rut_ast::lexer::span::Span,
-    ) {
+    pub(crate) fn no_method_error(&mut self, rt: TypeId, name: &str, sp: ModuleFileSpan) {
         // the quiet-audit law (receiver silence): the poison row never
         // reaches the residue — every caller lane is guarded upstream;
         // this is the belt to the suspenders

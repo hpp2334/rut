@@ -181,7 +181,10 @@ pub(crate) fn compile_async_fn(ctx: &mut Ctx, inst: &Inst, fid: u32) -> TcResult
     let mut origin_iter = inst.iface_origins.iter();
     for p in &f.params {
         let ParamRef::Param(ph) = *p else {
-            ctx.err(p.span(ctx.ast), "parameter needs a type annotation");
+            ctx.err(
+                p.module_file_span(ctx.ast),
+                "parameter needs a type annotation",
+            );
             return Err(());
         };
         let (name, t) = {
@@ -200,7 +203,10 @@ pub(crate) fn compile_async_fn(ctx: &mut Ctx, inst: &Inst, fid: u32) -> TcResult
                 param_fields.push((name, ty));
             }
             None => {
-                ctx.err(p.span(ctx.ast), "parameter needs a type annotation");
+                ctx.err(
+                    p.module_file_span(ctx.ast),
+                    "parameter needs a type annotation",
+                );
                 return Err(());
             }
         }
@@ -237,7 +243,7 @@ fn weave_async_body_infer(
     infer: bool,
 ) -> TcResult<()> {
     let frame_local = rut_ir::Name::new(ctx.intern("#frame"), "#frame");
-    let body_lo = body.span(ctx.ast).lo;
+    let body_lo = body.module_file_span(ctx.ast);
     let ret_ty = match ctx.types.kind(layout.frame_ty) {
         // the frame is a record cell — Struct | AsyncFrame share the
         // read (the mint above guarantees the row is an AsyncFrame)
@@ -267,7 +273,7 @@ fn weave_async_body_infer(
         loops: Vec::new(),
         labels: Vec::new(),
         fixups: Vec::new(),
-        span: 0,
+        span: body_lo.range(0, 0),
         last_reg: 0,
         inline_self: None,
         inline_ret: None,
@@ -352,7 +358,7 @@ fn weave_async_body_infer(
     c.bind(l_drop0);
     emit_drop_path(&mut c, body_lo);
     c.bind(l_retire);
-    c.emit(Op::Ret { val: None }, 0);
+    c.emit(Op::Ret { val: None }, body_lo.range(0, 0));
 
     // dispatch — the resume law: the state field names the arm
     c.bind(l_dispatch);
@@ -363,7 +369,7 @@ fn weave_async_body_infer(
             field: af::STATE_FIELD,
             repr: c.ctx.types.repr_of(layout.ckpt_ty),
         },
-        0,
+        body_lo.range(0, 0),
     );
     let mut table_labels = vec![l_s0];
     let arm_labels = c
@@ -383,12 +389,12 @@ fn weave_async_body_infer(
                 count,
                 default: 0,
             },
-            0,
+            body_lo.range(0, 0),
         );
     }
     // well-formedness: the fn ends in Ret — the dispatch
     // always jumps, this is the unreachable tail
-    c.emit(Op::Ret { val: None }, 0);
+    c.emit(Op::Ret { val: None }, body_lo.range(0, 0));
 
     c.resolve_labels();
     // the brtable's arms: fill the table pool directly (the fixup
@@ -439,7 +445,7 @@ fn answer_ty_of_layout(ctx: &Ctx, layout: &Layout) -> TypeId {
 /// The cancelled probe at an arm: the frame's flag (read directly off
 /// the frame record — the only reader) branches to the drop path or
 /// the live continuation.
-fn emit_cancelled_probe(c: &mut FnCompiler, sp_lo: u32, l_drop: u32, l_live: u32) {
+fn emit_cancelled_probe(c: &mut FnCompiler, sp_lo: ModuleFileSpan, l_drop: u32, l_live: u32) {
     let frame_reg = c.async_frame.as_ref().map(|f| f.frame_reg).unwrap_or(0);
     let flag = c.new_reg(TY_BOOL);
     c.emit(
@@ -456,7 +462,7 @@ fn emit_cancelled_probe(c: &mut FnCompiler, sp_lo: u32, l_drop: u32, l_live: u32
 
 /// Restore every cell-backed local in scope from the frame cell — the
 /// uniform law: no liveness analysis, the fields ARE the storage.
-fn emit_restore(c: &mut FnCompiler, sp_lo: u32) {
+fn emit_restore(c: &mut FnCompiler, sp_lo: ModuleFileSpan) {
     let frame_reg = c.async_frame.as_ref().map(|f| f.frame_reg).unwrap_or(0);
     let backs: Vec<(u16, u32, TypeId)> = c
         .locals
@@ -484,7 +490,7 @@ fn emit_restore(c: &mut FnCompiler, sp_lo: u32) {
 /// a plain Ret — a well-formed exit the driving loop reads off the
 /// state. The order is the awaiter contract: the answer must be in
 /// place BEFORE the state retires, or the woken awaiter reads a null.
-fn emit_completion(c: &mut FnCompiler, sp_lo: u32) {
+fn emit_completion(c: &mut FnCompiler, sp_lo: ModuleFileSpan) {
     let frame_reg = c.async_frame.as_ref().map(|f| f.frame_reg).unwrap_or(0);
     let frame_ty = c.async_frame.as_ref().map(|f| f.frame_ty);
     let ans_ty = frame_ty.and_then(|ty| match c.ctx.types.kind(ty) {
@@ -528,7 +534,7 @@ fn emit_completion(c: &mut FnCompiler, sp_lo: u32) {
 /// every ref-typed cell-backed local — `SetF null` drops the refcount;
 /// the interpreter's disposal drain then runs `dispose` on the released
 /// cells LIFO, in reverse declaration order — and a plain Ret.
-fn emit_drop_path(c: &mut FnCompiler, sp_lo: u32) {
+fn emit_drop_path(c: &mut FnCompiler, sp_lo: ModuleFileSpan) {
     let frame_reg = c.async_frame.as_ref().map(|f| f.frame_reg).unwrap_or(0);
     let null = c.emit_null(sp_lo);
     c.emit(
@@ -615,7 +621,7 @@ fn emit_drop_path(c: &mut FnCompiler, sp_lo: u32) {
 pub(crate) fn compile_await(
     c: &mut FnCompiler,
     expr: ExprRef,
-    sp: rut_ast::lexer::span::Span,
+    sp: ModuleFileSpan,
 ) -> TcResult<TypeId> {
     let Some(frame) = c.async_frame.as_ref().map(|f| AsyncFrameView {
         frame_reg: f.frame_reg,
@@ -671,7 +677,7 @@ pub(crate) fn compile_await(
             field: af::FUTURE_H_FIELD,
             repr: Repr::Ref,
         },
-        sp.lo,
+        sp,
     );
     let fr = c.new_reg(shell_ty);
     c.emit(
@@ -681,7 +687,7 @@ pub(crate) fn compile_await(
             field: 0,
             repr: Repr::Ref,
         },
-        sp.lo,
+        sp,
     );
     // the CallI aims at the `Future<elem>` struct's designated yield slot
     // (the struct layout binding — every engine frame over this elem
@@ -699,7 +705,7 @@ pub(crate) fn compile_await(
         f.next_state = k + 1;
         f.arm_labels.push(l_sresume);
     }
-    let sp_lo = sp.lo;
+    let sp_lo = sp;
     // THE ANSWER: the awaited frame's element — the `Future<T>` struct's
     // T (the await expression's value, the rut-http
     // face's whole point: `let r = await http_send(..)`).
@@ -880,9 +886,9 @@ pub(crate) fn compile_async_call(
     fd: &FnNode,
     args: &[ExprRef],
     _expected: Option<TypeId>,
-    sp: rut_ast::lexer::span::Span,
+    sp: ModuleFileSpan,
 ) -> TcResult<TypeId> {
-    let sp_lo = sp.lo;
+    let sp_lo = sp;
     if !fd.generics.is_empty() {
         c.ctx
             .err(sp, "generic async fns are not woven in this build");
@@ -916,7 +922,7 @@ pub(crate) fn compile_async_call(
         let t = c.compile_expr(*a, Some(pt))?;
         if !c.widens_val(*a, t, pt) {
             c.ctx.err(
-                a.span(c.ctx.ast),
+                a.module_file_span(c.ctx.ast),
                 format!(
                     "argument {} is `{}`, `{}` expected",
                     i + 1,
@@ -977,7 +983,7 @@ pub(crate) fn compile_async_block(
     c: &mut FnCompiler,
     node: Handle<AsyncBlockNode>,
     expected: Option<TypeId>,
-    sp: rut_ast::lexer::span::Span,
+    sp: ModuleFileSpan,
 ) -> TcResult<TypeId> {
     let body = node.get(c.ctx.ast).body;
     // expected flow-in: a `Future<elem>` context names the answer
@@ -996,7 +1002,7 @@ pub(crate) fn compile_async_block(
         }
         if let Some(l) = c.lookup(n).cloned() {
             caps.push((l.name.clone(), l.ty));
-            cap_regs.push(c.read_local(&l, sp.lo));
+            cap_regs.push(c.read_local(&l, sp));
         }
     }
     // the two-pass weave: pass 1 records the returns' found types
@@ -1078,7 +1084,7 @@ pub(crate) fn compile_async_block(
         layout,
         &cap_regs,
         &caps.iter().map(|(_, t)| *t).collect::<Vec<_>>(),
-        sp.lo,
+        sp,
     );
     Ok(c.ctx.mk_future(elem))
 }
@@ -1113,7 +1119,13 @@ pub(crate) fn compile_async_block_fn(
 /// LOCALS_BASE fields, the s0 state armed — the call's value IS the
 /// frame (the register keeps the frame's own type; the expression's
 /// type is the `Future<T>` the caller sees).
-fn mint_frame(c: &mut FnCompiler, layout: Layout, vals: &[u16], tys: &[TypeId], sp_lo: u32) {
+fn mint_frame(
+    c: &mut FnCompiler,
+    layout: Layout,
+    vals: &[u16],
+    tys: &[TypeId],
+    sp_lo: ModuleFileSpan,
+) {
     let frame = c.new_reg(layout.frame_ty);
     c.emit(
         Op::NewCell {
@@ -1394,7 +1406,7 @@ pub(crate) fn ensure_select_future(
     host: &str,
     a_ans: TypeId,
     b_ans: TypeId,
-    sp: rut_ast::lexer::span::Span,
+    sp: ModuleFileSpan,
 ) -> TcResult<()> {
     if ctx.select_minted.contains_key(&(a_ans, b_ans)) {
         return Ok(());
@@ -1448,7 +1460,7 @@ pub(crate) fn ensure_select_all_future(
     ctx: &mut Ctx,
     host: &str,
     t_ans: TypeId,
-    _sp: rut_ast::lexer::span::Span,
+    _sp: ModuleFileSpan,
 ) -> TcResult<()> {
     if ctx.select_all_minted.contains_key(&t_ans) {
         return Ok(());
@@ -1672,7 +1684,7 @@ pub(crate) fn ensure_host_async(
     if let Some(l) = ctx.host_async.get(&key) {
         return Ok(*l);
     }
-    let sp = ctx.ast.root().span(ctx.ast);
+    let sp = ctx.files.module_file_span(ModuleFileId::ROOT);
     let ret_ty = ef.ret;
     // the registration name is the row family's ONE source of truth —
     // it rides the decl surface (`ExportedFn::host`)
@@ -1879,9 +1891,9 @@ pub(crate) fn compile_host_async_call(
     ef: &crate::check::ExternFn,
     args: &[ExprRef],
     _expected: Option<TypeId>,
-    sp: rut_ast::lexer::span::Span,
+    sp: ModuleFileSpan,
 ) -> TcResult<TypeId> {
-    let sp_lo = sp.lo;
+    let sp_lo = sp;
     let layout = ensure_host_async(c.ctx, name, ef)?;
     if args.len() != ef.params.len() {
         c.ctx.err(
@@ -1899,7 +1911,7 @@ pub(crate) fn compile_host_async_call(
         let t = c.compile_expr(*a, Some(ef.params[i]))?;
         if !c.widens(t, ef.params[i]) {
             c.ctx.err(
-                a.span(c.ctx.ast),
+                a.module_file_span(c.ctx.ast),
                 format!(
                     "argument {} is `{}`, `{}` expected",
                     i + 1,
@@ -1960,7 +1972,7 @@ fn wrap_frame(
     frame: u16,
     frame_ty: TypeId,
     elem: TypeId,
-    sp_lo: u32,
+    sp_lo: ModuleFileSpan,
 ) -> TypeId {
     let future_ty = c.ctx.mk_future(elem);
     c.emit(
@@ -2183,9 +2195,9 @@ pub(crate) fn compile_crossed_async_call(
     ef: &crate::check::ExternFn,
     args: &[ExprRef],
     _expected: Option<TypeId>,
-    sp: rut_ast::lexer::span::Span,
+    sp: ModuleFileSpan,
 ) -> TcResult<TypeId> {
-    let sp_lo = sp.lo;
+    let sp_lo = sp;
     if args.len() != ef.params.len() {
         c.ctx.err(
             sp,
@@ -2202,7 +2214,7 @@ pub(crate) fn compile_crossed_async_call(
         let t = c.compile_expr(*a, Some(ef.params[i]))?;
         if !c.widens(t, ef.params[i]) {
             c.ctx.err(
-                a.span(c.ctx.ast),
+                a.module_file_span(c.ctx.ast),
                 format!(
                     "argument {} is `{}`, `{}` expected",
                     i + 1,

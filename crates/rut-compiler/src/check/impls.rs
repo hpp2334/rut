@@ -708,7 +708,7 @@ impl<'a> Ctx<'a> {
         &mut self,
         bounds: &[(rut_ir::Name, TyRef)],
         subst: &[(rut_ir::Name, TypeId)],
-        sp: Span,
+        sp: ModuleFileSpan,
     ) {
         if bounds.is_empty() {
             return;

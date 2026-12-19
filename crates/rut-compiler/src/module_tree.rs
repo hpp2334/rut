@@ -27,10 +27,10 @@ struct Scope {
 /// root-relative path, answering the pure mod-path, display, and
 /// visibility laws. Construction and mutation live on
 /// [`ModuleTreeBuilder`]; this type only reads. It holds no byte
-/// geometry: which file a declaration belongs to is the package DOC's
-/// question (`Doc::file_of` over its file segments), and the tree is
-/// laid ONCE at a package's mount (`Pkg::mount`). The Ctx reads it for
-/// every mod-aware lookup.
+/// geometry: which file a declaration belongs to is the package's
+/// module-file map's question (`ModuleFiles::key` over the position's
+/// `ModuleFileId`), and the tree is laid ONCE at a package's mount
+/// (`Pkg::mount`). The Ctx reads it for every mod-aware lookup.
 #[derive(Clone, Debug)]
 pub struct ModuleTree {
     /// one scope per mounted file, keyed by mod path (the root's `""`

@@ -23,7 +23,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         name_sp: rut_ast::Name,
         args: Vec<ExprRef>,
         expected: Option<TypeId>,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         // the carried-member law first: a REQUESTER-CARRIED concrete
         // type (an owner-anchored mirror body over a consumer's type)
@@ -68,7 +68,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let t = self.compile_expr(*a, Some(ptys[i]))?;
                 if !self.widens_val(*a, t, ptys[i]) {
                     self.ctx.err(
-                        a.span(self.ctx.ast),
+                        a.module_file_span(self.ctx.ast),
                         format!(
                             "argument {} is `{}`, `{}` expected",
                             i + 1,
@@ -104,7 +104,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         argc,
                         dst: opt_reg(dst),
                     },
-                    sp.lo,
+                    sp,
                 );
             }
             return Ok(ret_ty);
@@ -148,7 +148,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     let t = self.compile_expr(*a, Some(ptys[i]))?;
                     if !self.widens_val(*a, t, ptys[i]) {
                         self.ctx.err(
-                            a.span(self.ctx.ast),
+                            a.module_file_span(self.ctx.ast),
                             format!(
                                 "argument {} is `{}`, `{}` expected",
                                 i + 1,
@@ -183,7 +183,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             argc,
                             dst: opt_reg(dst),
                         },
-                        sp.lo,
+                        sp,
                     );
                 }
                 Ok(ret_ty)
@@ -222,7 +222,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     let t = self.compile_expr(*a, Some(ptys[i]))?;
                     if !self.widens_val(*a, t, ptys[i]) {
                         self.ctx.err(
-                            a.span(self.ctx.ast),
+                            a.module_file_span(self.ctx.ast),
                             format!(
                                 "argument {} is `{}`, `{}` expected",
                                 i + 1,
@@ -247,7 +247,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             argc,
                             dst: opt_reg(dst),
                         },
-                        sp.lo,
+                        sp,
                     );
                 }
                 Ok(ret_ty)
@@ -263,7 +263,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         ifaces: &[u32],
         name: IdentId,
         name_sp: rut_ast::Name,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<(Vec<TypeId>, TypeId, u32)> {
         // the bound spells the capabilities; the member picks its own
         // descriptor (spelled, finite — never a search)
@@ -439,7 +439,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         rreg: u16,
         args: Vec<ExprRef>,
         _expected: Option<TypeId>,
-        sp: rut_ast::lexer::span::Span,
+        sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         // the receiver IS params[0] (the one-signature law): an
         // interface member's receiver is its own object type; a static
@@ -465,7 +465,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let t = self.compile_expr(*a, Some(want))?;
             if !self.widens_val(*a, t, want) {
                 self.ctx.err(
-                    a.span(self.ctx.ast),
+                    a.module_file_span(self.ctx.ast),
                     format!(
                         "argument {} is `{}`, `{}` expected",
                         i + 1,
@@ -490,7 +490,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     argc,
                     dst: opt_reg(dst),
                 },
-                sp.lo,
+                sp,
             );
         }
         Ok(ret_ty)

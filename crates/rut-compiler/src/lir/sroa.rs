@@ -54,10 +54,10 @@ use std::collections::{HashMap, VecDeque};
 /// starves.
 pub(crate) fn run(
     mut code: Vec<Op>,
-    mut spans: Vec<(u32, u32)>,
+    mut spans: Vec<(u32, u32, u32)>,
     pools: &mut Pools,
     disposal: &std::collections::HashSet<TypeId>,
-) -> (Vec<Op>, Vec<(u32, u32)>) {
+) -> (Vec<Op>, Vec<(u32, u32, u32)>) {
     for _ in 0..4 {
         let (c1, s1, sroa_changed) = one_round(code, spans, pools, disposal);
         let (c2, s2, ret_changed) = ret_round(c1, s1, pools, disposal);
@@ -72,10 +72,10 @@ pub(crate) fn run(
 
 fn one_round(
     code: Vec<Op>,
-    spans: Vec<(u32, u32)>,
+    spans: Vec<(u32, u32, u32)>,
     pools: &mut Pools,
     disposal: &std::collections::HashSet<TypeId>,
-) -> (Vec<Op>, Vec<(u32, u32)>, bool) {
+) -> (Vec<Op>, Vec<(u32, u32, u32)>, bool) {
     let n = code.len();
     if n == 0 {
         return (code, spans, false);
@@ -261,10 +261,10 @@ fn one_round(
     }
 
     let mut new_spans = Vec::with_capacity(spans.len());
-    for (pc, lo) in spans {
+    for (pc, module_file, lo) in spans {
         let pc = pc as usize;
         if pc < n && kept[pc] {
-            new_spans.push((old_to_new[pc], lo));
+            new_spans.push((old_to_new[pc], module_file, lo));
         }
     }
 
@@ -293,10 +293,10 @@ fn one_round(
 ///   declines the whole thing.
 fn ret_round(
     code: Vec<Op>,
-    spans: Vec<(u32, u32)>,
+    spans: Vec<(u32, u32, u32)>,
     pools: &mut Pools,
     disposal: &std::collections::HashSet<TypeId>,
-) -> (Vec<Op>, Vec<(u32, u32)>, bool) {
+) -> (Vec<Op>, Vec<(u32, u32, u32)>, bool) {
     let n = code.len();
     if n == 0 {
         return (code, spans, false);
@@ -544,10 +544,10 @@ fn ret_round(
     }
 
     let mut new_spans = Vec::with_capacity(spans.len());
-    for (pc, lo) in spans {
+    for (pc, module_file, lo) in spans {
         let pc = pc as usize;
         if pc < n && kept[pc] {
-            new_spans.push((old_to_new[pc], lo));
+            new_spans.push((old_to_new[pc], module_file, lo));
         }
     }
 

@@ -132,6 +132,7 @@ impl ExprFrame {
                         name: crate::Name {
                             ident: p.names.intern(&name),
                             span: sp,
+                            module_file: p.module_file,
                         },
                         ty: None,
                     }
@@ -629,7 +630,14 @@ impl AtomFrame {
                 if matches!(p.peek(1).tok, Tok::LBrace) && !is_reserved_kw(&name) {
                     let ident = p.names.intern(&name);
                     p.bump(); // the type ident
-                    return self.record_enter(p, crate::Name { ident, span: sp });
+                    return self.record_enter(
+                        p,
+                        crate::Name {
+                            ident,
+                            span: sp,
+                            module_file: p.module_file,
+                        },
+                    );
                 }
                 // `async { .. }` — the async block primitive
                 if name == "async" && matches!(p.peek(1).tok, Tok::LBrace) {
@@ -661,6 +669,7 @@ impl AtomFrame {
                     name: crate::Name {
                         ident: p.names.intern(&name),
                         span: sp,
+                        module_file: p.module_file,
                     },
                     generics: Vec::new(),
                 };
@@ -736,6 +745,7 @@ impl AtomFrame {
                                 Some(crate::Name {
                                     ident: p.names.intern(&v.to_string()),
                                     span: sp,
+                                    module_file: p.module_file,
                                 })
                             }
                             _ => p.expect_ident("a member name"),

@@ -72,8 +72,8 @@ pub(crate) struct Units {
 /// Compile (or mount) every module in `root_spec`'s use closure — the
 /// packer's view of [`crate::Compiler::compile`]. The walk BORROWS the
 /// session's name table (`names` moves in and rides back out on the
-/// [`Units`]): the mounted docs' ids are its ids, so nothing bridges
-/// two tables by text.
+/// [`Units`]): the mounted module-file maps' ids are its ids, so nothing
+/// bridges two tables by text.
 pub(crate) fn compile_units(session: &Compiler, root_spec: &str, names: Interner) -> Units {
     let mut c = GraphCompiler {
         session,

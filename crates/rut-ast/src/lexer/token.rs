@@ -102,6 +102,23 @@ pub struct Token {
     pub span: Span,
 }
 
+/// Move a token — and the hole tokens riding an `FStr` interior — by `by`
+/// bytes (a suffix shift by an edit's length delta; the splice's one
+/// use, recursing the same way).
+pub(crate) fn shift_token(t: &mut Token, by: i64) {
+    t.span.lo = (t.span.lo as i64 + by) as u32;
+    t.span.hi = (t.span.hi as i64 + by) as u32;
+    if let Tok::FStr(f) = &mut t.tok {
+        for part in &mut f.parts {
+            if let FPart::Hole(hole) = part {
+                for h in hole {
+                    shift_token(h, by);
+                }
+            }
+        }
+    }
+}
+
 /// One comment, collected when the caller opts in (`lex_collect`).
 /// A SIDE TABLE over the token stream — the parser never sees comments,
 /// and a comment inside an f-string HOLE interior is not collected (the
