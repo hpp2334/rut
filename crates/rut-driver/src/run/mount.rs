@@ -184,7 +184,7 @@ fn stage_package(
         mods,
         manifest: crate::bundle::Manifest::default(),
         mounted_by: None,
-        engine_core: false,
+        engine_builtin: false,
     };
     // the embedded groups the manifest's rewritten rows name — the
     // `deps` closure, PLUS the root's own `dev-deps` (a dev-dep's rows

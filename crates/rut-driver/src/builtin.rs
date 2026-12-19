@@ -56,28 +56,28 @@ pub const BUILTIN_FILES: &[(&str, &str)] = &[
 /// the engine-only exemptions. Computed over the src files (the root
 /// body + every declared child), sorted.
 pub(crate) fn source_fp(files: &[(&str, &str)]) -> String {
-    crate::bundle::identity::fp16_of_tree(
-        &files
-            .iter()
-            .map(|(p, t)| ((*p).to_string(), (*t).as_bytes().to_vec()))
-            .collect::<Vec<_>>(),
-    )
+    crate::bundle::identity::tree_fp(files.iter().copied())
 }
 
 /// A mounted pkg's source-tree fingerprint — the mount law's identity
 /// key: the root body (`src/mod.rut`) plus every declared child's
 /// file. Files are length-framed and sorted by the identity hasher's
-/// `fp16_of_tree`. The manifest is not part of the identity (its
-/// parsed form is what rides; the gate's own flag reads it). (Was a
-/// method on the staged row; it hashes bytes, so it lives beside the
-/// embedded tree — the pure compiler cannot spell sha256.)
+/// arithmetic, over the SAME store-relative paths the embedded list
+/// carries. The manifest is not part of the identity (its parsed form
+/// is what rides; the gate's own flag reads it). The texts are
+/// BORROWED into the hash — a staged pkg's bytes are read here, never
+/// copied. (Was a method on the staged row; it hashes bytes, so it
+/// lives beside the embedded tree — the pure compiler cannot spell
+/// sha256.)
 fn source_fingerprint(pkg: &Mounted, root: &str) -> String {
-    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
-    files.push((root.to_string(), pkg.body.clone().into_bytes()));
+    // the store-relative spelling: the root is `src/mod.rut`, every
+    // child `src/<file>` — exactly the embedded list's paths
+    let mut files: Vec<(String, &[u8])> = Vec::new();
+    files.push((root.to_string(), pkg.body.as_bytes()));
     for m in pkg.mods.values() {
-        files.push((format!("src/{}", m.file), m.text.clone().into_bytes()));
+        files.push((format!("src/{}", m.file), m.text.as_bytes()));
     }
-    crate::bundle::identity::fp16_of_tree(&files)
+    crate::bundle::identity::tree_fp(files)
 }
 
 /// Is this pkg byte-identical to the engine's embedded tree of its
@@ -103,8 +103,8 @@ fn is_engine_tree(pkg: &Mounted) -> bool {
 /// engine's table (the marker is SET data there — the compiler cannot
 /// see the embedded bytes).
 pub(crate) fn adopt_engine_marker(pkg: &mut Mounted) {
-    if !pkg.engine_core && (pkg.spec == BUILTIN_PKG) && is_engine_tree(pkg) {
-        pkg.engine_core = true;
+    if !pkg.engine_builtin && (pkg.spec == BUILTIN_PKG) && is_engine_tree(pkg) {
+        pkg.engine_builtin = true;
     }
 }
 
@@ -162,7 +162,7 @@ pub(crate) fn builtin_pkg() -> Mounted {
         body: BUILTIN_MOD.to_string(),
         mods,
         manifest,
-        engine_core: true,
+        engine_builtin: true,
         ..Default::default()
     }
 }

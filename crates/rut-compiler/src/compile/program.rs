@@ -6,6 +6,7 @@
 //! snapshot and the seed attach.
 use rut_ast::lexer::diag::Diag;
 use rut_ast::lexer::span::Span;
+use rut_ast::Doc;
 use rut_ir::async_frame as af;
 use rut_ir::ops::Op;
 use rut_ir::program::{canon, AsyncKind, AsyncRow, Program};
@@ -117,14 +118,15 @@ pub(crate) struct ProgramOutput {
     pub(crate) requests: Vec<crate::check::InstRequest>,
 }
 
-/// The pre lane's one entry: the caller hands a pre-parsed module (the
-/// graph walk's validation parse — the Doc carries the tree AND the
-/// normalized text its spans index). `Seeds` carries the owner side of
-/// consumer instantiation requests: the requesters' type descriptors
-/// (one sparse block per requester scope) and the instantiations to
-/// materialize before the compile roots. `mods` carries the
-/// file-module inputs (phase 3): the concatenated text's file layout
-/// and the scope tree — flat for single-file packages. `own_uses`
+/// The pre lane's one entry: the caller hands the package's MOUNTED
+/// doc by reference (the mount parsed it once — the Doc carries the
+/// tree AND the text its spans index, one segment per file). `Seeds`
+/// carries the owner side of consumer instantiation requests: the
+/// requesters' type descriptors (one sparse block per requester scope)
+/// and the instantiations to materialize before the compile roots.
+/// `mods` carries the package's scope tree (its layout — flat for
+/// single-file packages); which file a decl belongs to is the doc's own
+/// question. `own_uses`
 /// carries the own-package use bindings the graph validation recorded:
 /// `(importing file mod path, bound name, target module)` — the
 /// bare-name ladder resolves these through the target module's decls,
@@ -133,7 +135,7 @@ pub(crate) struct ProgramOutput {
 /// the visibility/kind row that spells the use-line fix) — a head with
 /// no entry (a compiled dep's binary) classifies generically.
 pub(crate) struct UnitCompiler<'a> {
-    parsed: rut_ast::Doc,
+    parsed: &'a Doc,
     names: &'a mut Interner,
     module_name: &'a str,
     scope: rut_ir::ScopeId,
@@ -154,13 +156,13 @@ pub(crate) struct UnitCompiler<'a> {
     )],
     builtin_reflect: bool,
     declared_keys: &'a [&'static str],
-    engine_core: bool,
+    engine_builtin: bool,
 }
 
 impl<'a> UnitCompiler<'a> {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
-        parsed: rut_ast::Doc,
+        parsed: &'a Doc,
         names: &'a mut Interner,
         module_name: &'a str,
         scope: rut_ir::ScopeId,
@@ -181,7 +183,7 @@ impl<'a> UnitCompiler<'a> {
         )],
         builtin_reflect: bool,
         declared_keys: &'a [&'static str],
-        engine_core: bool,
+        engine_builtin: bool,
     ) -> UnitCompiler<'a> {
         UnitCompiler {
             parsed,
@@ -197,7 +199,7 @@ impl<'a> UnitCompiler<'a> {
             dep_decls,
             builtin_reflect,
             declared_keys,
-            engine_core,
+            engine_builtin,
         }
     }
 
@@ -217,7 +219,7 @@ impl<'a> UnitCompiler<'a> {
             dep_decls,
             builtin_reflect,
             declared_keys,
-            engine_core,
+            engine_builtin,
         } = self;
         compile_program_inner(
             parsed,
@@ -233,7 +235,7 @@ impl<'a> UnitCompiler<'a> {
             dep_decls,
             builtin_reflect,
             declared_keys,
-            engine_core,
+            engine_builtin,
         )
     }
 }
@@ -272,7 +274,7 @@ fn export_text(module: &str, leaf: &str) -> String {
 
 #[allow(clippy::too_many_arguments)]
 fn compile_program_inner(
-    pre: rut_ast::Doc,
+    pre: &Doc,
     names: &mut Interner,
     module_name: &str,
     scope: rut_ir::ScopeId,
@@ -293,17 +295,15 @@ fn compile_program_inner(
     )],
     builtin_reflect: bool,
     declared_keys: &[&'static str],
-    engine_core: bool,
+    engine_builtin: bool,
 ) -> ProgramOutput {
     let fail = |diags: Vec<Diag>| ProgramOutput {
         diags,
         program: None,
         requests: Vec::new(),
     };
-    // the Doc IS the unit's artifact: `text` is the NORMALIZED text
-    // every span indexes (the line/col table slices it — never a
-    // caller's raw input)
-    let text = pre.text(pre.span());
+    // the mounted Doc IS the unit's artifact — every span indexes the
+    // file it was written in (read, never owned or copied)
     let ast = pre.ast();
     let mut diags: Vec<Diag> = Vec::new();
     if !ast.is_clean() {
@@ -315,7 +315,7 @@ fn compile_program_inner(
     // texts still feed `dep_export_leaf_texts`: the terminal-miss hint's
     // "a use statement could name it" table keys the LEAF spellings
     // (a mod-qualified row's leaf, not its composed id).
-    let mut ctx = Ctx::new_scoped(ast, text, names, scope);
+    let mut ctx = Ctx::new_scoped(pre, names, scope);
     let mut dep_export_leaf_ids: Vec<IdentId> = Vec::new();
     for (_, exports, ..) in uses {
         for f in &exports.funcs {
@@ -342,10 +342,10 @@ fn compile_program_inner(
     // THIS unit's own manifest declares — the declaring side reads
     // them at the export lay (the gated origin)
     ctx.declared_keys = declared_keys.to_vec();
-    // the core-only exemptions' identity key: THIS unit is the
-    // engine-mounted core tree (the marker the embedded constructors
+    // the engine-only exemptions' identity key: THIS unit is the
+    // engine's `builtin` tree (the marker the embedded constructors
     // set — never the user-controlled spec string)
-    ctx.engine_core = engine_core;
+    ctx.engine_builtin = engine_builtin;
     // the file-module inputs (phase 3): the file layout + scope tree
     // this unit resolves against (flat for single-file packages)
     ctx.mods = mods.clone();
@@ -390,7 +390,7 @@ fn compile_program_inner(
     }
     // ---- T1: the per-file binding index. One walk over the AST's use
     // items (the `dep_use_heads` walk's shape), each leaf keyed by the
-    // importing file's mod path (`layout.file_of`; `""` = the root).
+    // importing file's mod path (`ctx.doc.file_of`; `""` = the root).
     // This is the single source of truth for "which file bound what
     // from which head": the binding loops below insert every dep row
     // per (file, leaf) row instead of unit-globally.
@@ -406,7 +406,7 @@ fn compile_program_inner(
             let u = uh.get(ast);
             let (path, names) = (&u.path, &u.names);
             let head = ctx.spelling(path[0]).to_string();
-            let file = ctx.mods.file_of(it.span(ast).lo).to_string();
+            let file = ctx.doc.file_of(it.span(ast).lo).to_string();
             let span = it.span(ast);
             let prefix = path[1..]
                 .iter()
@@ -548,7 +548,7 @@ fn compile_program_inner(
     // `full_name`, the scope the bare half of the mount key spells. A
     // non-crossing signature refuses at the row's own span; the pub
     // rows' export rows lay beside the ordinary export loop below.
-    let (host_rows, host_diags) = crate::host::collect(pre.ast(), text, mods);
+    let (host_rows, host_diags) = crate::host::collect(pre.ast(), pre);
     if !host_diags.is_empty() {
         diags.extend(host_diags);
         return fail(diags);
@@ -1540,7 +1540,7 @@ fn compile_program_inner(
                     host: None,
                     type_params: 0,
                     // the gated origin, laid by the declaring side: the
-                    // engine core's own rows of a module its manifest
+                    // the engine `builtin` tree's own rows of a module its manifest
                     // declares a key for (the gated surface)
                     gated_origin,
                     linkage,
@@ -2767,28 +2767,17 @@ fn compile_program_inner(
         ctx.member_stubs.clear();
     }
     let mut funcs = std::mem::take(&mut ctx.funcs);
-    // resolve pc → (line, col) beside the byte-offset span
-    // table, HERE while this module's source is in hand (the compiler's
-    // lowering carries byte offsets only). 1-based both; parallel to
-    // `spans` entry-for-entry, consumed lazily by the StackTrace members.
-    // `text` is the NORMALIZED source the spans index (the pair
-    // artifact's) — never a caller's raw input.
-    let line_starts: Vec<u32> = {
-        let mut ls = vec![0u32];
-        for (i, b) in text.bytes().enumerate() {
-            if b == b'\n' {
-                ls.push(i as u32 + 1);
-            }
-        }
-        ls
-    };
+    // resolve pc → (line, col) beside the byte-offset span table, HERE
+    // while the package's doc is in hand (the compiler's lowering
+    // carries byte offsets only). 1-based both; parallel to `spans`
+    // entry-for-entry, consumed lazily by the StackTrace members. The
+    // doc's own line table answers — one line space over every file (a
+    // file's lines follow the previous file's), over the normalized
+    // text the spans index; never a caller's raw input, and never a
+    // scan of a joined text (there is none).
     let line_col = |off: u32| -> (u32, u32) {
-        let line = line_starts.partition_point(|&s| s <= off);
-        if line == 0 {
-            return (0, 0);
-        }
-        let lo = line_starts[line - 1];
-        (line as u32, off - lo + 1)
+        let line = pre.line_of(off);
+        (line + 1, off - pre.line_span(line).lo + 1)
     };
     for f in funcs.iter_mut() {
         f.pos = f.spans.iter().map(|(_, lo)| line_col(*lo)).collect();
@@ -2849,7 +2838,7 @@ fn compile_program_inner(
             if u.vis() != rut_ast::Vis::Pub {
                 return None;
             }
-            let file = ctx.mods.file_of(it.span(ctx.ast).lo).to_string();
+            let file = ctx.doc.file_of(it.span(ctx.ast).lo).to_string();
             Some(
                 u.names
                     .iter()

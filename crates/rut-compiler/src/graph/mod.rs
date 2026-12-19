@@ -25,7 +25,7 @@ pub(crate) mod compiler;
 mod instantiate;
 mod seeds;
 
-pub(crate) use compiler::{dep_use_heads, mod_inputs_of};
+pub(crate) use compiler::{dep_use_heads, diag_file};
 
 use compiler::GraphCompiler;
 use seeds::build_seed_groups;
@@ -64,15 +64,21 @@ pub(crate) struct Units {
     pub(crate) programs: Vec<Program>,
     /// `true` when the root produced a program (the walk succeeded)
     pub(crate) ok: bool,
+    /// the session's name table, handed back: every mount interned
+    /// into it and the walk borrowed it for its duration
+    pub(crate) names: Interner,
 }
 
 /// Compile (or mount) every module in `root_spec`'s use closure — the
-/// packer's view of [`crate::Compiler::compile`].
-pub(crate) fn compile_units(session: &Compiler, root_spec: &str) -> Units {
+/// packer's view of [`crate::Compiler::compile`]. The walk BORROWS the
+/// session's name table (`names` moves in and rides back out on the
+/// [`Units`]): the mounted docs' ids are its ids, so nothing bridges
+/// two tables by text.
+pub(crate) fn compile_units(session: &Compiler, root_spec: &str, names: Interner) -> Units {
     let mut c = GraphCompiler {
         session,
         next_scope: 1,
-        names: Interner::new(),
+        names,
         programs: Vec::new(),
         done: HashMap::new(),
         visiting: HashSet::new(),
@@ -91,10 +97,11 @@ pub(crate) fn compile_units(session: &Compiler, root_spec: &str) -> Units {
     // the source owner's reseed — before the programs reach the link
     // merge
     c.resolve_requests();
-    let (diags, programs) = c.finish();
+    let (diags, programs, names) = c.finish();
     Units {
         diags,
         programs,
         ok,
+        names,
     }
 }

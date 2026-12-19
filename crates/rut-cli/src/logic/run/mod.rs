@@ -141,17 +141,14 @@ pub fn execute(
 
 /// The one program lane: a decoded source program compiles through the
 /// host chain — a compile with diagnostics dies here (the rustc-style
-/// render over the program's own sources) — then the offer fn runs.
+/// render over the session's own mounted files) — then the offer fn
+/// runs.
 fn run_program(
     archive: rut_driver::Bundle,
     offer: Option<String>,
     fuel: Option<u64>,
     log: impl FnMut(&str) + 'static,
 ) -> Result<(), RunError> {
-    // the program's own source pkgs back the diag renderer's file
-    // labels (source bodies carry text) — read before the program moves
-    // into the chain
-    let sources = program_sources(&archive);
     let mut chain = rut_driver::Session::builder().bundle(archive);
     for pkg in [
         rut_std::futures::pkg(),
@@ -166,15 +163,7 @@ fn run_program(
         .compile()
         .map_err(|e| RunError::Compile(e.to_string()))?;
     if !compiled.graph.diags.is_empty() {
-        let borrowed: std::collections::BTreeMap<String, &str> = sources
-            .iter()
-            .map(|(k, v)| (k.clone(), v.as_str()))
-            .collect();
-        return Err(RunError::Diags(rut_ast::lexer::diag::render_diags_grouped(
-            &compiled.graph.diags,
-            &borrowed,
-            None,
-        )));
+        return Err(RunError::Diags(compiled.render_diags()));
     }
     if compiled.graph.program.is_none() {
         return Err(RunError::NoProgram);
@@ -186,20 +175,4 @@ fn run_program(
         .expect("a verified run carries its program");
     let offer_name = offer::designate(offer, &prog)?;
     drive::run_offer(compiled, &offer_name, fuel)
-}
-
-/// The diag renderer's file → text map over a program's source pkgs —
-/// the root body plus every mod-tree file.
-fn program_sources(program: &rut_driver::Bundle) -> std::collections::BTreeMap<String, String> {
-    let mut out = std::collections::BTreeMap::new();
-    for pkg in program.pkgs() {
-        let src = pkg.src();
-        if !src.is_empty() {
-            out.insert(pkg.name().to_string(), src.to_string());
-        }
-        for (path, m) in pkg.children() {
-            out.insert(format!("{}/{}", pkg.name(), path), m.text.clone());
-        }
-    }
-    out
 }

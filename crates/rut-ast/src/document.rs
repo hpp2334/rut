@@ -9,10 +9,20 @@
 //!   [`parser::parse_item_window`]; the cold parse is just the window
 //!   that covers everything. `parse`/`parse_with_recover` are wrappers
 //!   over [`Doc::parse`].
+//! - **a doc addresses its files, it never joins them** — the cold
+//!   entry is [`Doc::parse_files`]: one store, one address space, one
+//!   segment per file. Each file is lexed on its own buffer, its
+//!   tokens lifted onto the address space by the byte where its text
+//!   starts, and parsed as its own window — recovery, the BOM skip, and
+//!   the once-per-parse nesting verdicts are per FILE. Consecutive
+//!   files are one byte apart (the seam, [`Source::push_file`]'s one
+//!   home): a file's end-of-file position never shares an offset with
+//!   the next file's first token. No byte is composed or copied.
 //! - **one mutator** — [`Doc::edit`] is the only way a document
-//!   changes. Inside: `src.edit` → token splice (`TokenChange` onward)
-//!   → the dirty reuse unit (v1 granularity: the root item) → the
-//!   window reparse into fresh slots → splice under the surviving
+//!   changes, and it is a ONE-file door (a multi-file doc is a cold
+//!   artifact). Inside: `src.edit` → token splice (`TokenChange`
+//!   onward) → the dirty reuse unit (v1 granularity: the root item) →
+//!   the window reparse into fresh slots → splice under the surviving
 //!   parent → the flat panel rebuilt → the tree index invalidated.
 //!   Everything between is private: nothing outside `edit` maintains
 //!   anything.
@@ -22,16 +32,17 @@
 //!   sequences on the corpus (`tests/doc_edit_props.rs`).
 //!
 //! Doors are questions, not storage handouts: `text(span)` joins, the
-//! line doors answer line questions, `tokens_in` is the classifier's
-//! window, `name_at` the fence residue. No raw
+//! line doors answer line questions, `file_of`/`file_span`/`files`
+//! answer which file a byte or a key belongs to, `tokens_in` is the
+//! classifier's window, `name_at` the fence residue. No raw
 //! `src()`/`toks()`/`line_starts()` — the pipeline's own lanes read the
 //! `Source` directly, nothing above this crate touches the storage.
 
 use crate::lexer::diag::Diag;
 use crate::lexer::lexer::{lex_canonical, lex_normalized};
-use crate::lexer::source::{Edit, Source};
+use crate::lexer::source::{Edit, FileSrc, Source};
 use crate::lexer::span::Span;
-use crate::lexer::splice::{splice_tokens, TokenChange};
+use crate::lexer::splice::{lift_lex, splice_tokens, TokenChange};
 use crate::lexer::token::{Tok, Token};
 use once_cell::sync::OnceCell;
 use rut_ir::Interner;
@@ -46,10 +57,12 @@ use crate::{children_of, remove_any, Ast, ErrorNode, ItemRef, ModuleNode};
 const DEEP_MSG: &str = "nesting too deep";
 
 /// The document: the pipeline's owner and the only mutable artifact
-/// above the lexer. Constructed by [`Doc::parse`], repaired by
-/// [`Doc::edit`], read through the doors below.
+/// above the lexer. Constructed by [`Doc::parse_files`] ([`Doc::parse`]
+/// is the one-file case), repaired by [`Doc::edit`], read through the
+/// doors below.
 pub struct Doc {
-    /// the normalized text every span indexes + its line geometry
+    /// the normalized text every span indexes + its line geometry —
+    /// one file per segment of the address space
     src: Source,
     /// the token stream over `src` — the cold lex, maintained by the
     /// splice (the edit lane's storage; `tokens_in` is the read face)
@@ -68,52 +81,98 @@ pub struct Doc {
 }
 
 impl Doc {
-    /// The cold open: one lex (`lex_canonical` — line starts ride the
-    /// same byte scan), then the window-reparse engine over the full
-    /// range. Lex rows with no grammar home pre-seed as root-level
-    /// `ErrorNode`s (the recovery ladder's LEX tier); docs graft at
-    /// allocation; the flat panel is `[lex rows…, parse rows…]`. Takes
-    /// the session's name table by `&mut` (the one-way interner law:
-    /// the parse interns into the session's table — the store keeps
-    /// structure only).
+    /// The cold open of ONE file — [`Doc::parse_files`] with a single
+    /// source (the whole window, keyed `""`): the editor's and the
+    /// formatter's document. Takes the source BY VALUE (it moves into
+    /// the artifact) and the session's name table by `&mut`.
     pub fn parse(src: String, names: &mut Interner) -> Doc {
-        let (normalized, mut toks, lex_diags, comments, line_starts) = lex_canonical(src, true);
-        let source = Source::new(normalized, line_starts);
-        let mut ast = Ast::new();
-        let n_lex_items = lex_diags.len();
-        let mut pre_items = Vec::with_capacity(n_lex_items);
-        for d in &lex_diags {
-            let h = ErrorNode {
-                span: d.span,
-                diags: vec![d.clone()],
-            }
-            .alloc_plain(&mut ast);
-            pre_items.push(ItemRef::Error(h));
-        }
-        let grafts = graft_table(source.text(), comments);
-        let (items, parse_diags) = parse_item_window(
-            &mut toks,
-            source.line_starts(),
-            &mut ast,
+        Doc::parse_files(
+            vec![FileSrc {
+                key: String::new(),
+                src,
+            }],
             names,
-            grafts,
-            pre_items,
-            0,
-            false,
-        );
-        let eof_hi = toks.last().map(|t| t.span.hi).unwrap_or(0);
+        )
+    }
+
+    /// THE COLD ENTRY — any number of files, one store, one address
+    /// space, one segment per file. For each file in order: one lex
+    /// (`lex_canonical` — the text moves into the doc's `Source`
+    /// segment and the line starts ride the same byte scan), the tokens
+    /// and lex rows lifted onto the address space by the file's base,
+    /// then the window-reparse engine over that file's whole range,
+    /// into the ONE store. Lex rows with no grammar home pre-seed as
+    /// root-level `ErrorNode`s (the recovery ladder's LEX tier) — every
+    /// file's fences ride the module's leading prefix, a cold parse's
+    /// shape; docs graft at allocation; the flat panel is `[lex rows…,
+    /// parse rows…]` across all files. Each file is its own parse
+    /// window: nothing recovers across a file boundary, and a file may
+    /// open with a BOM (a document marker at ITS byte 0). An empty file
+    /// list is one empty file. Takes the session's name table by `&mut`
+    /// (the one-way interner law: the parse interns into the session's
+    /// table — the store keeps structure only).
+    pub fn parse_files(files: Vec<FileSrc>, names: &mut Interner) -> Doc {
+        let mut src = Source::empty();
+        let mut ast = Ast::new();
+        let mut toks: Vec<Token> = Vec::new();
+        let mut fences: Vec<ItemRef> = Vec::new();
+        let mut items: Vec<ItemRef> = Vec::new();
+        let mut lex_diags: Vec<Diag> = Vec::new();
+        let mut parse_diags: Vec<Diag> = Vec::new();
+        for f in files {
+            let (text, mut file_toks, mut file_lex_diags, comments, lines) =
+                lex_canonical(f.src, true);
+            // the text IS the segment (an LF-clean file moves through
+            // untouched); the base is where the file starts, and every
+            // position the lexer produced moves up to it
+            let base = src.push_file(f.key, text, lines);
+            lift_lex(&mut file_toks, &mut file_lex_diags, base);
+            let grafts = graft_table(src.last_text(), comments, base);
+            // the file's lex fences — pre-seeded ahead of the doc's
+            // parsed items (the throwaway module frame seeds none: the
+            // fences of EVERY file lead the one root)
+            for d in &file_lex_diags {
+                let h = ErrorNode {
+                    span: d.span,
+                    diags: vec![d.clone()],
+                }
+                .alloc_plain(&mut ast);
+                fences.push(ItemRef::Error(h));
+            }
+            let (file_items, file_parse_diags) = parse_item_window(
+                &mut file_toks,
+                src.last_line_starts(),
+                &mut ast,
+                names,
+                grafts,
+                Vec::new(),
+                // the window opens at the file: a degenerate fence must
+                // not reach back before it, into the previous file
+                base,
+                false,
+            );
+            toks.extend(file_toks);
+            lex_diags.extend(file_lex_diags);
+            parse_diags.extend(file_parse_diags);
+            items.extend(file_items);
+        }
+        if src.keys().next().is_none() {
+            src.push_file(String::new(), String::new(), vec![0]);
+        }
+        items.splice(0..0, fences);
         let root = ModuleNode {
-            span: Span::new(0, eof_hi),
+            span: Span::new(0, src.len()),
             items,
         }
         .alloc_plain(&mut ast);
         ast.set_root(root);
+        let n_lex_items = lex_diags.len();
         let parse_from = lex_diags.len();
         let mut all = lex_diags;
         all.extend(parse_diags);
         ast.set_errors(all);
         Doc {
-            src: source,
+            src,
             toks,
             ast,
             n_lex_items,
@@ -159,7 +218,16 @@ impl Doc {
     /// plan defers). Takes the session's name table by `&mut` — an
     /// edit must intern into the SAME table its document was parsed
     /// with (the world's, for an editor session).
+    ///
+    /// A ONE-file door: a multi-file doc (a package's cold artifact)
+    /// has no edit lane — its address space is a layout of whole files,
+    /// and a splice inside one of them would move every later file.
+    /// The refusal is loud.
     pub fn edit(&mut self, e: Edit, names: &mut Interner) {
+        assert!(
+            self.src.keys().count() == 1,
+            "a multi-file doc is a cold artifact — the editor edits a file"
+        );
         // 1. text + line geometry
         self.src.edit(&e);
         // 2. the token splice — the dirty range's start is the window's
@@ -168,9 +236,10 @@ impl Doc {
         //    in bounds even for the whitespace-at-EOF corners, which
         //    ride the append branch below)
         let change = splice_tokens(&mut self.toks, &self.src, &e);
-        // 3. the lex tier + the doc-graft table, re-derived
+        // 3. the lex tier + the doc-graft table, re-derived (the one
+        //    file sits at 0 — no base)
         let (_, lex_diags, comments, _) = lex_normalized(self.src.text(), true);
-        let grafts = graft_table(self.src.text(), comments);
+        let grafts = graft_table(self.src.text(), comments, 0);
         // 4. the lex-fence prefix: yesterday's fences die, fresh ones
         //    pre-seed in the same order a cold parse seeds them
         let n_old_fences = self.n_lex_items;
@@ -247,42 +316,89 @@ impl Doc {
     // ---- text — questions, not storage ----
 
     /// the text `span` indexes — the verbatim join (the ONE text door;
-    /// every span in the tree indexes this document's own text)
+    /// every span in the tree indexes this document's own text, in the
+    /// file it was written in: a span never crosses a seam)
     pub fn text(&self, span: Span) -> &str {
-        &self.src.text()[span.lo as usize..span.hi as usize]
+        self.src.slice(span)
     }
 
     /// the whole-document span — `[0, len)`, the range every full-text
-    /// view joins over (a formatter's comment scan, a shell's views)
+    /// view joins over (a formatter's comment scan, a shell's views). A
+    /// ONE-file door: a multi-file doc's text is not one range (seams
+    /// separate the files) — its files answer through `file_span`.
     pub fn span(&self) -> Span {
+        assert!(
+            self.src.keys().count() == 1,
+            "a multi-file doc is a cold artifact — a whole-text view reads one file"
+        );
         Span::new(0, self.len())
     }
 
-    /// the text's byte length
+    /// the text's byte length — the last file's end (no trailing seam)
     pub fn len(&self) -> u32 {
-        self.src.text().len() as u32
+        self.src.len()
     }
 
-    /// an empty document?
+    /// an empty document? (every file empty)
     pub fn is_empty(&self) -> bool {
-        self.src.text().is_empty()
+        self.src.is_empty()
     }
 
-    /// the line `byte` sits on — 0-based, the newline closing a line
-    /// counts as its own end (the `Source` table's convention)
+    // ---- files — which file a byte or a key belongs to ----
+
+    /// every file's key, address order (a one-file doc answers `""`)
+    pub fn files(&self) -> impl Iterator<Item = &str> + '_ {
+        self.src.keys()
+    }
+
+    /// the key of the file `byte` belongs to — the last file whose text
+    /// starts at or before it, so a byte in a seam stays with the file
+    /// it follows. `""` answers for a one-file doc.
+    pub fn file_of(&self, byte: u32) -> &str {
+        self.src.file_of(byte)
+    }
+
+    /// the byte where the file containing `byte` starts (0 for the
+    /// first file) — the diagnostic span rebase's left cut
+    pub fn file_start(&self, byte: u32) -> u32 {
+        self.src.file_start(byte)
+    }
+
+    /// the whole span of the file keyed `key` — `[base, base + len)`,
+    /// the range whose `text(..)` is that file's normalized source
+    pub fn file_span(&self, key: &str) -> Option<Span> {
+        self.src.file_span(key)
+    }
+
+    /// the keys of the files carrying at least one diag (`ast.errors()`
+    /// — the flat panel), each once, in panel order. A file named here
+    /// did not parse: the lanes that read a package's rows skip it and
+    /// let the compile report the syntax.
+    pub fn broken_files(&self) -> impl Iterator<Item = &str> + '_ {
+        let mut keys: Vec<&str> = Vec::new();
+        for d in self.ast.errors() {
+            let key = self.file_of(d.span.lo);
+            if !keys.contains(&key) {
+                keys.push(key);
+            }
+        }
+        keys.into_iter()
+    }
+
+    /// the line `byte` sits on — 0-based over the whole address space
+    /// (a multi-file doc numbers each file's lines after the previous
+    /// file's), the newline closing a line counting as its own end (the
+    /// `Source` table's convention)
     pub fn line_of(&self, byte: u32) -> u32 {
-        let starts = self.src.line_starts();
-        (starts.partition_point(|&p| p <= byte) - 1) as u32
+        self.src.line_of(byte)
     }
 
     /// the span of line `line` — from its first byte to the next
-    /// line's first byte (the trailing newline included); the last
-    /// line ends at the text's length
+    /// line's first byte (the trailing newline included); a file's last
+    /// line ends at that file's own end, the last line of all at the
+    /// text's length
     pub fn line_span(&self, line: u32) -> Span {
-        let starts = self.src.line_starts();
-        let lo = starts[line as usize];
-        let hi = starts.get(line as usize + 1).copied().unwrap_or(self.len());
-        Span::new(lo, hi)
+        self.src.line_span(line)
     }
 
     // ---- tokens ----

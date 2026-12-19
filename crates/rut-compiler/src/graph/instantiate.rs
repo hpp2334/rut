@@ -12,7 +12,6 @@
 
 use rut_ast::lexer::diag::Diag;
 use rut_ast::lexer::span::Span;
-use rut_ast::parser::parse_with_recover;
 
 use super::build_seed_groups;
 use super::compiler::{attribute_diags, GraphCompiler};
@@ -119,41 +118,45 @@ impl<'a> GraphCompiler<'a> {
         let Some(src) = self.unit_src.get(owner) else {
             return;
         };
-        let (text, bound) = (src.text.clone(), src.bound.clone());
-        let layout = src.layout.clone();
-        let own_uses = src.own_uses.clone();
-        let foreign_uses = src.foreign_uses.clone();
-        let builtin_reflect = src.builtin_reflect;
-        let declared_keys = src.declared_keys.clone();
-        let engine_core = src.engine_core;
+        // the bindings the walk recorded — the only replay inputs the
+        // mount cannot answer
+        let (bound, own_uses, foreign_uses) = (
+            src.bound.clone(),
+            src.own_uses.clone(),
+            src.foreign_uses.clone(),
+        );
+        // everything else is the MOUNT's (the mounted-doc law): the doc
+        // — the same parse, its ids the session's and never moved — the
+        // layout, the manifest's gate keys, the engine marker. Nothing
+        // is copied or parsed again.
+        let Some(module) = self.session.resolve(owner).ok() else {
+            return;
+        };
+        let declared_keys = module.manifest.builtin.declared_keys();
         let groups = build_seed_groups(&self.programs, &self.done, owner, seeds);
-        // BOTH the parse and the compile ride the session's table — the
-        // replay re-derives the same ids from the same text because the
-        // ids never moved (one session, one interner)
-        let doc = parse_with_recover(text, &mut self.names);
         let out = crate::compile::UnitCompiler::new(
-            doc,
+            &module.doc,
             &mut self.names,
             owner,
             scope,
             &bound,
             true,
             &Seeds { groups: &groups },
-            &layout,
+            &module.layout,
             &own_uses,
             &foreign_uses,
             // the replay of a unit that already passed the must-bind
             // gate (same text, same bindings) — no classification input
             // to carry
             &[],
-            builtin_reflect,
+            module.manifest.builtin.reflect,
             &declared_keys,
-            engine_core,
+            module.engine_builtin,
         )
         .compile();
         if !out.diags.is_empty() || out.program.is_none() {
             self.diags
-                .extend(attribute_diags(out.diags, owner, &layout));
+                .extend(attribute_diags(out.diags, owner, &module.doc));
             return;
         }
         self.programs[idx] = out.program.expect("checked above");

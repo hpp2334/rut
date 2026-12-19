@@ -1,14 +1,13 @@
 //! The compile lane's collection (the mod law's consumer half): every
-//! mounted file parses to its own module root and its declarations
-//! are collected with the mod path attached.
+//! mounted file's declarations are collected with its mod path
+//! attached — read off the package's MOUNTED doc (the mount paid the
+//! parse once; the mounted-doc law).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
-use rut_ast::parser::parse_with_recover;
 use rut_ast::{Doc, ItemRef, Linkage, Vis};
-use rut_ir::Interner;
 
-use crate::session::Mounted;
+use crate::session::Pkg;
 
 /// One collected declaration: the name, the visibility it was declared
 /// with, the kind, the fn async marker, and — for a `pub use`
@@ -53,15 +52,15 @@ pub(crate) enum DeclKind {
     HostFn,
 }
 
-/// One mounted file, parsed: its mod path (`""` = the pkg root) and
-/// the declarations collected off its own root (the module is never
+/// One mounted file: its mod path (`""` = the pkg root) and the
+/// declarations collected off its own items (the module is never
 /// spliced into the parent's).
 pub(crate) struct ModuleUnit {
     pub(crate) path: String,
     pub(crate) decls: Vec<DeclRow>,
 }
 
-/// A package's mounted module set, parsed per file — the phase-2
+/// A package's mounted module set, read off its doc — the phase-2
 /// plumbing the compile lanes see; phase 3 gates resolution and
 /// visibility on it.
 #[derive(Default)]
@@ -70,161 +69,125 @@ pub(crate) struct ModuleSet {
     pub(crate) units: Vec<ModuleUnit>,
 }
 
-/// Collect a pkg's module set: every mounted file parses to its own
-/// root with its mod path attached, and the declarations are gathered.
-/// Answers the set PLUS the loud problems (a declared child with no
-/// mounted module, a mounted module nothing declares, a child that
-/// fails to parse) — the caller folds each into its diagnostics. A
-/// pkg with no mod children collects to the root unit alone.
+/// Collect a pkg's module set off its MOUNTED doc — no parse here. One
+/// unit per file in file order (the root, then the children in
+/// mod-path order), each carrying its own file's declarations. Answers
+/// the set PLUS the loud problems (a declared child with no mounted
+/// module, a mounted module nothing declares, a child that fails to
+/// parse) — the caller folds each into its diagnostics. A pkg with no
+/// mod children collects to the root unit alone.
 ///
-/// ONE flavor: every pkg is source. The root unit is the pkg's body
-/// text (`src/mod.rut`), each child its own parse — a `host fn` row
-/// rides as [`DeclKind::HostFn`], so a qualified use validates against
-/// the path-carrying tree. The parses intern into `names` — the
-/// SESSION's table (the rows carry text; the ids stay comparable
-/// across units).
-pub(crate) fn collect_module_set(
-    spec: &str,
-    pkg: &Mounted,
-    names: &mut Interner,
-) -> (ModuleSet, Vec<String>) {
+/// ONE flavor: every pkg is source. A `host fn` row rides as
+/// [`DeclKind::HostFn`], so a qualified use validates against the
+/// path-carrying tree. A file that did not parse contributes its own
+/// diags as problems and an empty unit — its rows would be a guess.
+pub(crate) fn collect_module_set(spec: &str, pkg: &Pkg) -> (ModuleSet, Vec<String>) {
+    let doc = &pkg.doc;
+    let layout = &pkg.layout;
+    let broken: HashSet<&str> = doc.broken_files().collect();
     let mut problems: Vec<String> = Vec::new();
     let mut set = ModuleSet::default();
-    let child_file = "mod.rut";
-    // the root unit: the body text — every package's root module
-    let root_declares: BTreeMap<String, Vis> = {
-        // the body stays owned by the pkg (the field read borrows) —
-        // clone to move into the parse
-        let p = parse_with_recover(pkg.body.clone(), names);
-        if !p.ast().is_clean() {
-            problems.extend(
-                p.ast()
-                    .errors()
-                    .iter()
-                    .map(|d| format!("`{spec}` ({child_file}): {}", d.msg)),
-            );
-            BTreeMap::new()
-        } else {
-            let decls = decl_rows(&p);
-            let declared: BTreeMap<String, Vis> = decls
+    // the units, in file order — a broken file's own diags are problems
+    // (the file's record names it: the root speaks `mod.rut`, each
+    // child its own root-relative path), and its decls stay empty
+    for key in doc.files() {
+        let display = layout.display(key);
+        if broken.contains(key) {
+            for d in doc
+                .ast()
+                .errors()
                 .iter()
-                .filter(|d| d.kind == DeclKind::Mod)
-                .map(|d| (d.name.clone(), d.vis))
-                .collect();
+                .filter(|d| doc.file_of(d.span.lo) == key)
+            {
+                problems.push(format!("`{spec}` ({display}): {}", d.msg));
+            }
             set.units.push(ModuleUnit {
-                path: String::new(),
-                decls,
-            });
-            declared
-        }
-    };
-    // the children, mod-path order — each its own module root
-    let mut child_decls: BTreeMap<String, BTreeMap<String, Vis>> = BTreeMap::new();
-    for (path, m) in &pkg.mods {
-        // the child file's text stays mounted (the map borrows) — clone
-        // to move into the child parse
-        let p = parse_with_recover(m.text.clone(), names);
-        if !p.ast().is_clean() {
-            problems.extend(
-                p.ast()
-                    .errors()
-                    .iter()
-                    .map(|d| format!("`{spec}` ({}): {}", m.file, d.msg)),
-            );
-            child_decls.insert(path.clone(), BTreeMap::new());
-            set.units.push(ModuleUnit {
-                path: path.clone(),
+                path: key.to_string(),
                 decls: vec![],
             });
             continue;
         }
-        let decls = decl_rows(&p);
-        let declared: BTreeMap<String, Vis> = decls
-            .iter()
-            .filter(|d| d.kind == DeclKind::Mod)
-            .map(|d| (d.name.clone(), d.vis))
-            .collect();
-        child_decls.insert(path.clone(), declared);
         set.units.push(ModuleUnit {
-            path: path.clone(),
-            decls,
+            path: key.to_string(),
+            decls: decl_rows(doc, key),
         });
     }
-    // every DECLARED child must be mounted (the loader's law; a
-    // hand-offered pkg that disagrees is named, never guessed around)
-    // the declaring file's record: the mounted child's own path, the
-    // root's flavor spelling
-    let file_of = |path: &str| -> Option<&str> {
-        pkg.mods
-            .get(path)
-            .map(|m| m.file.as_str())
-            .or(if path.is_empty() {
-                Some(child_file)
-            } else {
-                None
+    // the `mod NAME;` edges each cleanly read file declares: name → vis
+    let declared_of = |file: &str| -> Option<BTreeMap<String, Vis>> {
+        set.units
+            .iter()
+            .find(|u| u.path == file && !broken.contains(u.path.as_str()))
+            .map(|u| {
+                u.decls
+                    .iter()
+                    .filter(|d| d.kind == DeclKind::Mod)
+                    .map(|d| (d.name.clone(), d.vis))
+                    .collect()
             })
     };
-    let mut check_declared = |parent: &str, declared: &BTreeMap<String, Vis>| {
-        for name in declared.keys() {
-            let child = if parent.is_empty() {
-                name.clone()
-            } else {
-                format!("{parent}/{name}")
-            };
-            if !pkg.mods.contains_key(&child) {
-                let file = crate::ModuleTree::display_path(parent, file_of(parent));
+    let child_file = "mod.rut";
+    // every DECLARED child must be mounted (the loader's law; a
+    // hand-offered pkg that disagrees is named, never guessed around) —
+    // the declaring file's record spells the refusal
+    for unit in &set.units {
+        let parent = unit.path.as_str();
+        if broken.contains(parent) {
+            continue;
+        }
+        for name in unit
+            .decls
+            .iter()
+            .filter(|d| d.kind == DeclKind::Mod)
+            .map(|d| &d.name)
+        {
+            let child = crate::ModuleTree::child_path(parent, name);
+            if !layout.has_scope(&child) {
                 problems.push(format!(
-                    "`mod {name};` in `{spec}`'s {file} — no `{child}` module is mounted \
-                     (the loader mounts `{child}/{child_file}` beside it)"
+                    "`mod {name};` in `{spec}`'s {} — no `{child}` module is mounted \
+                     (the loader mounts `{child}/{child_file}` beside it)",
+                    layout.display(parent),
                 ));
             }
         }
-    };
-    check_declared("", &root_declares);
-    for (path, declared) in &child_decls {
-        check_declared(path, declared);
     }
     // and every MOUNTED child must be declared — declarations are the
-    // graph, never a directory listing
-    for path in pkg.mods.keys() {
+    // graph, never a directory listing (a parent that did not parse
+    // has its own problem already reported above)
+    for path in layout.mounted() {
         let (parent, name) = match path.rsplit_once('/') {
-            Some((p, n)) => (p.to_string(), n.to_string()),
-            None => (String::new(), path.clone()),
+            Some((p, n)) => (p, n),
+            None => ("", path),
         };
-        let declared = if parent.is_empty() {
-            &root_declares
-        } else {
-            match child_decls.get(&parent) {
-                Some(d) => d,
-                // the parent itself failed to parse / is missing — its
-                // own problem is already reported above
-                None => continue,
-            }
+        let Some(declared) = declared_of(parent) else {
+            continue;
         };
-        if !declared.contains_key(&name) {
-            let mounted = pkg.mods.get(path).map(|m| m.file.as_str());
+        if !declared.contains_key(name) {
             problems.push(format!(
                 "`{spec}`'s `{}` is mounted but no `mod {name};` declares it — \
                  declarations are the graph: spell `mod {name};` in {}",
-                crate::ModuleTree::display_path(path, mounted),
-                crate::ModuleTree::display_path(&parent, file_of(&parent)),
+                layout.display(path),
+                layout.display(parent),
             ));
         }
     }
     (set, problems)
 }
 
-/// The declaration rows off one parsed file. `pub(crate)`: the graph
-/// compiler's dep tables run it per module — a module's rows are the
-/// qualified-use leaf gate's reads. A `pub use`'s imported names ride
+/// The declaration rows off one file of a doc — the items whose span
+/// sits in the file keyed `key` (`Doc::file_of`). `pub(crate)`: the
+/// graph compiler's dep tables run it per module — a module's rows are
+/// the qualified-use leaf gate's reads. A `pub use`'s imported names ride
 /// as [`DeclKind::Use`] re-export rows — the use's declared vis and
 /// the full re-exported path on each, so the row is an EDGE and law
 /// 5's walk can land it on the declaring module; a private `use`
 /// contributes nothing.
-pub(crate) fn decl_rows(doc: &Doc) -> Vec<DeclRow> {
+pub(crate) fn decl_rows(doc: &Doc, key: &str) -> Vec<DeclRow> {
     let ast = doc.ast();
     let mut out = Vec::new();
     for it in ast.root().items(ast) {
+        if doc.file_of(it.span(ast).lo) != key {
+            continue;
+        }
         // a `pub use` re-export EDGE, not a private import: the
         // imported names join the module's surface as rows carrying
         // the use's declared vis — the leaf gates read them like any

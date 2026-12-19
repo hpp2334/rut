@@ -1,44 +1,34 @@
 use rut_cli::logic::run::{run_offer, RunError};
-use rut_ir::program::{FuncCode, Program};
-use rut_ir::types::{TypeTable, TY_NIL};
 
-/// The builder's gate refusal keeps the CLI's own class — the
-/// verifier's message surfaces under `verify:`.
+/// The builder's gate refusal keeps the CLI's own class: a host row the
+/// program declares and nothing binds is the boot join's refusal — the
+/// VM is never constructed over it, and the failure surfaces under
+/// `boot:`, never as a trap or a panic. (The image verifier's refusals
+/// share the arm; a source program cannot reach them — the compiler
+/// only emits shapes the gate admits.)
 #[test]
-fn a_gate_refusal_is_the_verify_class() {
-    let types = TypeTable::boot();
-    // the probe: an id whose scope the boot-only table never
-    // mounted — the unmounted-scope falsifier (the load gate
-    // refuses it by name)
-    let unmounted = rut_ir::types::TypeId::pack(9, 0);
-    let prog = Program {
-        types,
-        funcs: vec![FuncCode {
-            name: "main".into(),
-            params: Vec::new(),
-            ret: TY_NIL,
-            n_captures: 0,
-            regs: vec![unmounted],
-            argv: Vec::new(),
-            labels: Vec::new(),
-            code: Vec::new(),
-            spans: Vec::new(),
-            pos: Vec::new(),
-            host: None,
-        }],
-        ..Program::default()
-    };
-    let compiled = rut_driver::Compiled {
-        graph: rut_compiler::GraphOutput {
-            diags: Vec::new(),
-            program: Some(prog),
-        },
-        hosts: rut_vm::interp::HostRegistry::new(),
-    };
+fn a_gate_refusal_is_the_boot_class() {
+    // the real door: a composed world whose root declares a host row
+    // and no `.host(..)` binds it
+    let prog = rut_driver::BundleBuilder::module(
+        "m",
+        "pub host fn f() -> i64;\noffer fn main() -> i64 {\n    return f();\n}\n",
+    )
+    .build();
+    let compiled = rut_driver::Session::builder()
+        .bundle(prog)
+        .build()
+        .compile()
+        .expect("the world composes");
+    assert!(
+        compiled.graph.diags.is_empty(),
+        "{}",
+        compiled.render_diags()
+    );
     match run_offer(compiled, "main", None) {
-        Err(RunError::Verify(msg)) => {
-            assert!(msg.contains("names no mounted row"), "{msg}")
+        Err(RunError::Boot(msg)) => {
+            assert!(msg.contains("never bound"), "{msg}")
         }
-        other => panic!("a gate refusal must be RunError::Verify, got {other:?}"),
+        other => panic!("a gate refusal must be RunError::Boot, got {other:?}"),
     }
 }

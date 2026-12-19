@@ -12,6 +12,7 @@
 //! text — the `splice ≡ cold lex` law, property-tested over the
 //! corpus (`tests/splice_props.rs`).
 
+use super::diag::Diag;
 use super::lexer::{comment_at, lex_normalized, lex_window, CommentScan};
 use super::source::{Edit, Source};
 use super::token::{FPart, Tok, Token};
@@ -176,7 +177,7 @@ pub fn splice_tokens(toks: &mut Vec<Token>, src: &Source, e: &Edit) -> TokenChan
 /// Move a token — and the hole tokens riding an `FStr` interior — by
 /// `by` bytes (a suffix shift by the edit's length delta, or a window
 /// lift onto absolute positions; both recurse the same way).
-fn shift_token(t: &mut Token, by: i64) {
+pub(in crate::lexer) fn shift_token(t: &mut Token, by: i64) {
     t.span.lo = (t.span.lo as i64 + by) as u32;
     t.span.hi = (t.span.hi as i64 + by) as u32;
     if let Tok::FStr(f) = &mut t.tok {
@@ -187,6 +188,21 @@ fn shift_token(t: &mut Token, by: i64) {
                 }
             }
         }
+    }
+}
+
+/// Lift one file's COLD lex onto the doc's address space: every token
+/// (f-string hole tokens included) and every diag span moves by `base`,
+/// the byte where the file's text starts. The multi-file cold parse's
+/// per-file step — the lexer always lexes a file on its own buffer
+/// (slice-relative), and the doc lays the files out afterward.
+pub(crate) fn lift_lex(toks: &mut [Token], diags: &mut [Diag], base: u32) {
+    for t in toks {
+        shift_token(t, base as i64);
+    }
+    for d in diags {
+        d.span.lo += base;
+        d.span.hi += base;
     }
 }
 

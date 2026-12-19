@@ -13,14 +13,16 @@ fn mounted(spec: &str, body: &str) -> Mounted {
     }
 }
 
-/// The rows re-derive from the mounted body: the crossing row's
+/// The rows re-derive from the mounted doc: the crossing row's
 /// relative name, signature, and async flag answer through
-/// `Compiler::host_rows`; the export gate and type-parameter count
-/// answer through the compiled program.
+/// `Compiler::host_rows` (the session's door — the mount parsed the
+/// package once); the export gate and type-parameter count answer
+/// through the compiled program.
 #[test]
 fn host_rows_lower_the_mounted_rows() {
-    let pkg = mounted("pkg", SRC);
-    let rows = Compiler::host_rows(&pkg);
+    let mut compiler = Compiler::new();
+    compiler.mount(mounted("pkg", SRC)).expect("a legal mount");
+    let rows = compiler.host_rows("pkg");
     assert_eq!(rows.len(), 1, "one declared row: {rows:?}");
     let row = &rows[0];
     assert_eq!(row.rel_name(), "f");
@@ -28,8 +30,6 @@ fn host_rows_lower_the_mounted_rows() {
     assert_eq!(row.params(), &[rut_ir::types::TY_I64][..]);
     assert_eq!(row.ret(), rut_ir::types::TY_I64);
 
-    let mut compiler = Compiler::new();
-    compiler.mount(pkg).expect("a legal mount");
     let out = compiler.compile("pkg");
     assert!(
         out.diags.is_empty(),
@@ -55,8 +55,7 @@ fn host_rows_lower_the_mounted_rows() {
 fn a_non_crossing_signature_is_a_spanned_diag() {
     let src = "pub host fn bad(x: widget) -> i64;\n";
     let mut compiler = Compiler::new();
-    let pkg = mounted("pkg", src);
-    compiler.mount(pkg.clone()).expect("a legal mount");
+    compiler.mount(mounted("pkg", src)).expect("a legal mount");
     let out = compiler.compile("pkg");
     assert!(out.program.is_none(), "no program lands: {:?}", out.diags);
     let diag = out
@@ -79,11 +78,8 @@ fn a_non_crossing_signature_is_a_spanned_diag() {
         diag.span.hi > diag.span.lo,
         "the refusal names the row's region"
     );
-    assert!(
-        Compiler::host_rows(&pkg).is_empty(),
-        "no row lands: {:?}",
-        Compiler::host_rows(&pkg)
-    );
+    let rows = compiler.host_rows("pkg");
+    assert!(rows.is_empty(), "no row lands: {rows:?}");
 }
 
 /// The acceptance compile: the scratch pkg compiles; the export

@@ -854,7 +854,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // for the item span, `""` at the root (the unit lay's same
         // attribution)
         let path = self.ctx.mod_of(node.span(self.ctx.ast)).to_string();
-        let row = match crate::host::row_of(self.ctx.text, self.ctx.ast, &path, node) {
+        let row = match crate::host::row_of(self.ctx.doc, self.ctx.ast, &path, node) {
             Ok(r) => r,
             Err((rsp, msg)) => {
                 self.ctx.err(rsp, msg);

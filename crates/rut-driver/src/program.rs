@@ -187,15 +187,18 @@ impl Bundle {
     /// to; [`Bundle::expected_host_fns`] is its flat twin.
     pub fn host_pkg_ctx(&self) -> rut_vm::interp::HostPkgContext {
         let inners: Vec<Mounted> = self.pkgs.iter().map(|p| p.inner.clone()).collect();
-        crate::run::host_pkg_ctx(&inners)
+        crate::run::host_pkg_ctx(inners)
     }
 
-    /// The staged yield behind the compose door — `Session::builder()
-    /// .bundle(..)` folds it; crate-internal machinery.
-    pub(crate) fn walk(&self) -> Walk {
+    /// The staged yield behind the compose door, the program CONSUMED —
+    /// `Session::builder().bundle(..)` folds it: every pkg's staged row
+    /// moves into the walk (a bundle is offered by value; nothing copies
+    /// a package's text). Crate-internal machinery.
+    pub(crate) fn into_walk(self) -> Walk {
+        let Bundle { pkg_name, pkgs, .. } = self;
         Walk {
-            pkgs: self.pkgs.iter().map(|p| p.inner.clone()).collect(),
-            pkg_name: self.pkg_name.clone(),
+            pkgs: pkgs.into_iter().map(|p| p.inner).collect(),
+            pkg_name,
         }
     }
 }

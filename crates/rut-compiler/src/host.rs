@@ -5,8 +5,9 @@
 //! (`pkg::path::name`). The rows are NOT lowered at load time — the
 //! pkg's own compile collects them (`collect`) beside its ordinary
 //! source, and the demand side (the embedder's expected-fns table)
-//! re-derives them from the same source through
-//! [`Compiler::host_rows`](crate::Compiler::host_rows). The
+//! re-reads them off the same mounted doc through
+//! [`Compiler::host_rows`](crate::Compiler::host_rows) — the mount paid
+//! the parse once (the mounted-doc law). The
 //! compiler-limitation rule holds at the row: every signature must be
 //! concrete over the crossing set, or the row refuses at its own span.
 //!
@@ -17,13 +18,10 @@
 
 use rut_ast::lexer::diag::Diag;
 use rut_ast::lexer::span::Span;
-use rut_ast::parser::parse_with_recover;
-use rut_ast::{Ast, Handle, ItemRef, Linkage, ParamRef, TyRef, Vis};
+use rut_ast::{Ast, Doc, Handle, ItemRef, Linkage, ParamRef, TyRef, Vis};
 use rut_ir::types::{TypeId, TY_NIL, TY_OPAQUE, TY_OPT_BYTES, TY_OPT_OPAQUE, TY_OPT_STR, TY_U32};
-use rut_ir::Interner;
 
-use crate::module_tree::ModuleTree;
-use crate::session::{HostRow, Mounted};
+use crate::session::HostRow;
 
 /// A crossing-set type annotation's resolved id → its boot `TypeId`:
 /// the primitives, `str`/`bytes`, and `opaque`. Everything else a host
@@ -76,30 +74,24 @@ fn annotation_crossing_ret(ast: &Ast, t: TyRef) -> Option<TypeId> {
     }
 }
 
-/// the span×src join over the unit's text — a host row's name is its
-/// span's slice (the source door), never an interner read-back
-fn span_text(text: &str, sp: Span) -> &str {
-    &text[sp.lo as usize..sp.hi as usize]
-}
-
 /// Render a host signature's type node as text for diagnostics — a
 /// host signature is bare names over the crossing set; a nested shape
 /// reports as such. `?T` renders as `?` + its inner's text (the answer
 /// optionals are the one legal nesting).
-fn ty_text(text: &str, ast: &Ast, t: TyRef) -> String {
+fn ty_text(doc: &Doc, ast: &Ast, t: TyRef) -> String {
     match t {
         TyRef::Path(h) => {
             let segs = &h.get(ast).segs;
             if segs.len() == 1 && segs[0].generics.is_empty() {
-                span_text(text, segs[0].name.span).to_string()
+                doc.text(segs[0].name.span).to_string()
             } else {
                 segs.iter()
-                    .map(|s| span_text(text, s.name.span))
+                    .map(|s| doc.text(s.name.span))
                     .collect::<Vec<_>>()
                     .join("::")
             }
         }
-        TyRef::Opt(h) => format!("?{}", ty_text(text, ast, h.get(ast).inner)),
+        TyRef::Opt(h) => format!("?{}", ty_text(doc, ast, h.get(ast).inner)),
         _ => "<a nested type>".to_string(),
     }
 }
@@ -111,14 +103,17 @@ fn ty_text(text: &str, ast: &Ast, t: TyRef) -> String {
 /// `(span, message)` refusal; the row is the compile's diagnostic,
 /// never a silent guess.
 pub(crate) fn row_of(
-    text: &str,
+    doc: &Doc,
     ast: &Ast,
     path: &str,
     fh: Handle<rut_ast::FnNode>,
 ) -> Result<HostRow, (Span, String)> {
     let sf = fh.get(ast);
     let sp = fh.span(ast);
-    let fname = span_text(text, sf.name.span).to_string();
+    // a host row's name is its span's slice (the source door — the
+    // span×src join over the file it was written in), never an
+    // interner read-back
+    let fname = doc.text(sf.name.span).to_string();
     let mut ptys_value = Vec::new();
     for &p in &sf.params {
         let ParamRef::Param(pd) = p else {
@@ -135,7 +130,7 @@ pub(crate) fn row_of(
                 ),
             ));
         };
-        let tyname = ty_text(text, ast, th);
+        let tyname = ty_text(doc, ast, th);
         let Some(t) = annotation_crossing(ast, th) else {
             return Err((
                 sp,
@@ -149,7 +144,7 @@ pub(crate) fn row_of(
     }
     let rty = match sf.ret {
         Some(r) => {
-            let tyname = ty_text(text, ast, r);
+            let tyname = ty_text(doc, ast, r);
             annotation_crossing_ret(ast, r).ok_or_else(|| {
                 (
                     sp,
@@ -183,13 +178,13 @@ pub(crate) fn row_of(
     })
 }
 
-/// One unit's host rows: every `Linkage::Host` `FnNode` of the root
-/// plus the concatenated children — the row's `path` is
-/// [`ModuleTree::file_of`]'s answer for the item span (`""` at the
-/// root), the same attribution the whole compile's diagnostics carry.
-/// Answers the rows beside their spanned diagnostics (a non-crossing
-/// signature is the row's own refusal, never a guess-around).
-pub(crate) fn collect(ast: &Ast, text: &str, mods: &ModuleTree) -> (Vec<HostRow>, Vec<Diag>) {
+/// One package's host rows: every `Linkage::Host` `FnNode` among the
+/// mounted doc's root items — the row's `path` is the key of the file
+/// its span sits in (`Doc::file_of`; `""` at the root), the same
+/// attribution the whole compile's diagnostics carry. Answers the rows
+/// beside their spanned diagnostics (a non-crossing signature is the
+/// row's own refusal, never a guess-around). The compile lane's read.
+pub(crate) fn collect(ast: &Ast, doc: &Doc) -> (Vec<HostRow>, Vec<Diag>) {
     let mut rows = Vec::new();
     let mut diags = Vec::new();
     for it in ast.root().items(ast) {
@@ -201,8 +196,8 @@ pub(crate) fn collect(ast: &Ast, text: &str, mods: &ModuleTree) -> (Vec<HostRow>
         if !matches!(fh.get(ast).linkage(), Linkage::Host) {
             continue;
         }
-        let path = mods.file_of(it.span(ast).lo).to_string();
-        match row_of(text, ast, &path, *fh) {
+        let path = doc.file_of(it.span(ast).lo).to_string();
+        match row_of(doc, ast, &path, *fh) {
             Ok(row) => rows.push(row),
             Err((sp, msg)) => diags.push(Diag::new(sp, msg)),
         }
@@ -210,47 +205,18 @@ pub(crate) fn collect(ast: &Ast, text: &str, mods: &ModuleTree) -> (Vec<HostRow>
     (rows, diags)
 }
 
-/// The demand side's helper: the host rows of a MOUNTED pkg — the
-/// root module's source and the mounted children, parsed and lowered
-/// through `row_of` (the one row-lowering); [`crate::Compiler::host_rows`]
-/// is the public door. The expected-fns table spells its registrations
-/// through it; a file that fails to parse contributes no rows (the
-/// compile's diagnostics are the loud half), and a non-crossing row is
-/// skipped for the same reason.
-pub(crate) fn rows_of_pkg(pkg: &Mounted) -> Vec<HostRow> {
-    // the demand side's ids never compare with a unit's (the rows
-    // carry text names; the signatures resolve to the well-known
-    // primitive rows), so one local table rides the whole pkg walk
-    let mut names = Interner::new();
-    let mut rows = Vec::new();
-    rows_of_file(&pkg.body, "", &mut rows, &mut names);
-    for (path, m) in &pkg.mods {
-        rows_of_file(&m.text, path, &mut rows, &mut names);
-    }
-    rows
-}
-
-/// One file's rows, appended to `rows` — the `row_of` walk over one
-/// parsed module root. The parse interns into `names` (the caller's
-/// table — the session's when the compile lane calls).
-fn rows_of_file(src: &str, path: &str, rows: &mut Vec<HostRow>, names: &mut Interner) {
-    let p = parse_with_recover(src.to_string(), names);
-    if !p.ast().is_clean() {
-        return; // a broken file's rows are the compile's diagnostics
-    }
-    let ast = p.ast();
-    let text = p.text(p.span());
-    for it in ast.root().items(ast) {
-        let ItemRef::Fn(fh) = it else {
-            continue;
-        };
-        if !matches!(fh.get(ast).linkage(), Linkage::Host) {
-            continue;
-        }
-        if let Ok(row) = row_of(text, ast, path, *fh) {
-            rows.push(row);
-        }
-    }
+/// The demand side's read: the host rows of a MOUNTED pkg, off its doc
+/// and through the one row-lowering (`row_of`) —
+/// [`crate::Compiler::host_rows`]'s body. A file that did not parse
+/// contributes no rows (the compile's diagnostics are the loud half),
+/// and a non-crossing row is skipped for the same reason.
+pub(crate) fn rows_of(doc: &Doc) -> Vec<HostRow> {
+    let broken: std::collections::HashSet<&str> = doc.broken_files().collect();
+    collect(doc.ast(), doc)
+        .0
+        .into_iter()
+        .filter(|row| !broken.contains(row.path.as_str()))
+        .collect()
 }
 
 /// One const row as the fold reads it: the f64 bits of a float

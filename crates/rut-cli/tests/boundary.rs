@@ -37,24 +37,14 @@ fn compile(src: &str, module: &str) -> rut_driver::Compiled {
             .build(),
     );
     program = program.root(module);
-    match rut_driver::Session::builder()
+    // a world that does not compose is the test's own failure, and the
+    // error is the panic's text (a run is composed, never assembled)
+    rut_driver::Session::builder()
         .bundle(program.build())
         .host(rut_std::ink::pkg(|_msg| {}))
         .build()
         .compile()
-    {
-        Ok(c) => c,
-        Err(e) => rut_driver::Compiled {
-            graph: rut_compiler::GraphOutput {
-                diags: vec![rut_ast::lexer::diag::Diag::new(
-                    rut_ast::lexer::span::Span::new(0, 0),
-                    e.msg,
-                )],
-                program: None,
-            },
-            hosts: rut_vm::interp::HostRegistry::new(),
-        },
-    }
+        .unwrap_or_else(|e| panic!("the boundary world did not compose: {e}"))
 }
 
 fn offer_vm(src: &str) -> rut_vm::interp::Vm {

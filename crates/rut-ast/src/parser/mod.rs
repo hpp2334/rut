@@ -165,11 +165,17 @@ pub(crate) struct Graft {
     nl_after: u32,
 }
 
-/// Enrich the lex lane's comment table against the NORMALIZED text —
-/// the one place the doc-graft touches text. Called at the parse
-/// lane's entry (cold: `Doc::parse`; edit: the refreshed window
-/// table), so the grammar-side [`Parser::doc_above`] rides pure rows.
-pub(crate) fn graft_table(src: &str, comments: Vec<Comment>) -> Vec<Graft> {
+/// Enrich the lex lane's comment table against the file's NORMALIZED
+/// text — the one place the doc-graft touches text. `src` is the ONE
+/// file's own text and the comments carry their file-relative spans (as
+/// the lexer produced them); every row offset the grammar reads
+/// (`span`, `next_code`) is emitted at `base`, the byte where that
+/// file's text starts in the doc — the cold multi-file parse passes
+/// each file's base, the edit lane (one file at 0) passes `0`. Called at
+/// the parse lane's entry (cold: `Doc::parse_files`; edit: the refreshed
+/// window table), so the grammar-side [`Parser::doc_above`] rides pure
+/// rows.
+pub(crate) fn graft_table(src: &str, comments: Vec<Comment>, base: u32) -> Vec<Graft> {
     let mut out = Vec::with_capacity(comments.len());
     // the newline frontier — the lowest byte whose '\n' status is not
     // yet recorded (comments arrive in source order, so one forward
@@ -187,17 +193,19 @@ pub(crate) fn graft_table(src: &str, comments: Vec<Comment>) -> Vec<Graft> {
         }
         let line_start = last_nl.map(|i| i + 1).unwrap_or(0);
         let line_initial = src[line_start..lo].trim().is_empty();
+        // the EOF sentinel stays the sentinel: nothing follows the
+        // comment in THIS file, whatever the next file holds
         let (next_code, nl_after) =
             match src[hi..].char_indices().find(|(_, ch)| !ch.is_whitespace()) {
                 Some((i, _)) => {
                     let at = hi + i;
                     let nls = src[hi..at].matches('\n').count() as u32;
-                    (at as u32, nls)
+                    (at as u32 + base, nls)
                 }
                 None => (u32::MAX, 0),
             };
         out.push(Graft {
-            span: c.span,
+            span: Span::new(c.span.lo + base, c.span.hi + base),
             doc: c.doc,
             line: src[lo..].starts_with("//"),
             line_initial,

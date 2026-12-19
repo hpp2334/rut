@@ -14,18 +14,21 @@
 //!   CAPSULE whose mut doors are `pub(crate)` — only the in-crate
 //!   pipeline may build or repair a tree; every other consumer reads.
 //!   The artifact is the [`Doc`] (law v4): the tree holds no text,
-//!   `Doc` owns the normalized text every span indexes, and
-//!   `Doc::text(span)` is the join.
+//!   `Doc` owns the normalized text every span indexes — one segment
+//!   per source file, never joined — and `Doc::text(span)` is the join.
 //! - [`parser`] — the grammar: the explicit-frame machine that
 //!   turns text into that tree. Its public face is the entry pair
 //!   (`parse` fail-fast / `parse_with_recover` always a tree), both
 //!   wrappers over [`Doc::parse`]; the ONE engine entry
 //!   (`parse_item_window`) is crate-internal — the `Doc` edit lane
-//!   rides it with the dirty tail.
+//!   rides it with the dirty tail, the multi-file cold parse rides it
+//!   once per file.
 //! - [`Doc`] — THE document pipeline: text + tokens + tree + the one
 //!   mutator (`Doc::edit`). Cold parse = window reparse of
-//!   everything; an edit = token splice → dirty root item → window
-//!   reparse into fresh slots. Edit ≡ cold, property-tested.
+//!   everything, one window per file (`Doc::parse_files` — a doc
+//!   addresses its files, it never joins their bytes); an edit =
+//!   token splice → dirty root item → window reparse into fresh slots.
+//!   Edit ≡ cold, property-tested.
 //!
 //! The tree vocabulary is re-exported FLAT at the crate root —
 //! consumers never spell a module path; file layout stays free to

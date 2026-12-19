@@ -22,17 +22,14 @@ struct Scope {
     children: BTreeMap<String, (String, Vis)>,
 }
 
-/// The module tree one compilation resolves against: the concatenated
-/// text's file layout (byte range → mod path), the scope tree the
-/// loader mounted, and each mounted file's recorded root-relative path.
-/// The driver assembles it from the pkg's mounted module set; the Ctx
-/// reads it for every mod-aware lookup.
+/// The module tree one compilation resolves against: the scope tree the
+/// loader mounted and each mounted file's recorded root-relative path —
+/// the pure mod-path laws. It holds no byte geometry: which file a
+/// declaration belongs to is the package DOC's question (`Doc::file_of`
+/// over its file segments), and the tree is laid ONCE at a package's
+/// mount (`Pkg::mount`). The Ctx reads it for every mod-aware lookup.
 #[derive(Clone, Debug, Default)]
 pub struct ModuleTree {
-    /// `(byte offset where the file's text starts, its mod path)` —
-    /// ascending; the root starts at 0. A declaration's module is read
-    /// off its span: the offset falls in exactly one file's range.
-    files: Vec<(u32, String)>,
     /// one scope per mounted file, keyed by mod path (the root's `""`
     /// row is present only when children exist)
     scopes: BTreeMap<String, Scope>,
@@ -151,33 +148,14 @@ impl ModuleTree {
         self.scopes.is_empty()
     }
 
-    /// The compiler lane's file ranges: `(offset where the file's text
-    /// starts, mod path)`.
-    pub(crate) fn set_files(&mut self, files: Vec<(u32, String)>) {
-        self.files = files;
-    }
-
-    /// The file module a byte offset belongs to: the last file whose
-    /// range contains it (an offset past the last mod row
-    /// attributes to the root — the driver lays a `""` sentinel row
-    /// there). No layout = the flat root.
-    pub(crate) fn file_of(&self, offset: u32) -> &str {
-        match self.files.binary_search_by_key(&offset, |(s, _)| *s) {
-            Ok(i) => self.files[i].1.as_str(),
-            Err(0) => "",
-            Err(i) => self.files[i - 1].1.as_str(),
-        }
-    }
-
-    /// The byte offset where the file containing `offset` starts (0 for
-    /// the root / no layout) — the diagnostic span rebase's left cut.
-    pub(crate) fn file_start(&self, offset: u32) -> u32 {
-        self.files
-            .iter()
-            .rev()
-            .find(|(s, _)| *s <= offset)
-            .map(|(s, _)| *s)
-            .unwrap_or(0)
+    /// Every mounted child's mod path, ascending — the non-empty
+    /// scope keys (a flat package mounts none). "Is this child
+    /// mounted" is [`ModuleTree::has_scope`].
+    pub fn mounted(&self) -> impl Iterator<Item = &str> + '_ {
+        self.scopes
+            .range(String::new()..)
+            .filter(|(path, _)| !path.is_empty())
+            .map(|(path, _)| path.as_str())
     }
 
     /// The declared child mod path for `name` in module `path`.

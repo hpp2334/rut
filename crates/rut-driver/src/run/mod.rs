@@ -61,46 +61,13 @@ pub(crate) mod mount;
 pub(crate) use mount::stage_srczip;
 
 /// A walk's yield: the pkgs in the closure (root included) and the
-/// root package's name — mount them to a run through [`RutRun::mount`], one
-/// pkg at a time (or offer a whole [`Bundle`] with [`RutRun::pkg`]).
-#[derive(Clone, Debug)]
+/// root package's name — [`Bundle::into_walk`] moves a program's rows
+/// into it, and [`SessionBuilder::bundle`] mounts them into a run, one
+/// pkg at a time. Moved, never cloned: the rows ARE the program's texts.
+#[derive(Debug)]
 pub(crate) struct Walk {
     pub pkgs: Vec<Mounted>,
     pub pkg_name: String,
-}
-
-/// What one offer IS — a whole program (`Offer::Lib`, the frozen
-/// [`Bundle`]) or the embedding Rust's own host bodies
-/// (`Offer::Host`, a `rut_vm::HostPkg`). Kinds as variants, not
-/// methods. Crate-internal: the public door is
-/// `SessionBuilder::bundle(..)` (a whole program) + `.host(..)` (the
-/// bodies).
-#[allow(clippy::large_enum_variant)]
-// the payloads ARE the enum: whole program values move as values
-// through the graph — boxing would churn every construction/match
-// for a size win the graph never sees
-pub(crate) enum Offer<'a> {
-    /// A rut package: a parsed source program (`Bundle::parse` — the
-    /// packed source zip) or an in-memory source member
-    /// (`Bundle::builder()` — assembled, never compiled; the run
-    /// compiles it when offered).
-    Lib(&'a Bundle),
-    /// Host bodies — the embedding Rust's own rows
-    /// (`rut_vm::HostPkg`), installed against the rows snapshot at
-    /// `.compile()`.
-    Host(rut_vm::HostPkg),
-}
-
-impl<'a> From<&'a Bundle> for Offer<'a> {
-    fn from(bundle: &'a Bundle) -> Offer<'a> {
-        Offer::Lib(bundle)
-    }
-}
-
-impl<'a> From<rut_vm::HostPkg> for Offer<'a> {
-    fn from(pkg: rut_vm::HostPkg) -> Offer<'a> {
-        Offer::Host(pkg)
-    }
 }
 
 /// Why a run refused to compose or compile: a shape failure (a bad
@@ -130,11 +97,17 @@ impl std::error::Error for RunError {}
 
 /// A composed, compiled run: the linked graph (diags inside — check
 /// [`GraphOutput::diags`] before trusting [`GraphOutput::program`]) and
-/// the host registry every `.host(..)` pkg installed. Feeds the VM:
+/// the host registry every `.host(..)` pkg installed — plus the session
+/// the run compiled over, whose mounted files the diagnostics render
+/// against ([`Compiled::render_diags`]; they live as long as the run
+/// and die with it). Feeds the VM:
 /// `Vm::new_from_compiled(compiled)?.build()`.
 pub struct Compiled {
     pub graph: GraphOutput,
     pub hosts: rut_vm::interp::HostRegistry,
+    /// the session the run compiled over — its docs are the diag
+    /// renderer's texts (private: a run is composed, never assembled)
+    session: Compiler,
 }
 
 impl std::fmt::Debug for Compiled {
@@ -145,11 +118,20 @@ impl std::fmt::Debug for Compiled {
             .field("diags", &self.graph.diags.len())
             .field("program", &self.graph.program.is_some())
             .field("hosts", &true)
+            .field("pkgs", &self.session.specs().count())
             .finish()
     }
 }
 
 impl Compiled {
+    /// The compile's diagnostics rendered against the session's own
+    /// mounted files — the block a caller prints when
+    /// [`GraphOutput::diags`] is non-empty (empty for none). No caller
+    /// keeps a copy of the sources to label a diag.
+    pub fn render_diags(&self) -> String {
+        self.session.render_diags(&self.graph.diags)
+    }
+
     /// The IR dump — the record's own door (callers reached into
     /// `graph.program` themselves). Empty when the compile produced no
     /// linked program (the diags say why).
@@ -191,7 +173,9 @@ pub(crate) struct RutRun {
 /// the vm-side value `HostRegistry::install_host_pkg`
 /// checks against. (Was the engine-side mount table's method; the VM
 /// vocabulary cannot cross into the pure compiler, so the walk lives
-/// beside its only callers.) One walk replaces the whole helper family:
+/// beside its only callers.) The rows are READ off the session's
+/// mounted docs — each pkg's source parsed once, at its mount. One walk
+/// replaces the whole helper family:
 /// scope = spec (the registration naming has no override), each row
 /// carries its `(params, ret)` keyed by its scope-relative name
 /// (`name` at the root, `path::name` under a module — the full
@@ -201,16 +185,14 @@ pub(crate) struct RutRun {
 /// onto that same qualified name, exactly as
 /// `register_async!`'s emitter spells them. Snapshot semantics:
 /// build once per boot lane; rebuild if mounts change after.
-pub(crate) fn host_pkg_context<'a>(
-    modules: impl Iterator<Item = (&'a str, &'a Mounted)>,
-) -> rut_vm::interp::HostPkgContext {
+pub(crate) fn host_pkg_context(session: &Compiler) -> rut_vm::interp::HostPkgContext {
     use rut_ir::types::{TY_I32, TY_NIL, TY_OPAQUE};
     let mut ctx = rut_vm::interp::HostPkgContext::default();
-    for (spec, m) in modules {
-        // the rows are DERIVED, not stored: each mounted pkg's source
-        // parses and lowers through the one row-lowering (`Compiler::host_rows`)
+    for spec in session.specs() {
+        // the rows are DERIVED, not stored: each mounted pkg's doc
+        // lowers through the one row-lowering (`Compiler::host_rows`)
         // at this door
-        let rows = Compiler::host_rows(m);
+        let rows = session.host_rows(spec);
         if rows.is_empty() {
             continue;
         }
@@ -247,22 +229,21 @@ pub(crate) fn host_pkg_context<'a>(
 /// `Bundle::expected_host_fns` lane): dedup last-wins by mount key
 /// over the engine's mount table, the builtin filter applied, then
 /// the same walk.
-pub(crate) fn host_pkg_ctx(pkgs: &[Mounted]) -> rut_vm::interp::HostPkgContext {
+pub(crate) fn host_pkg_ctx(pkgs: Vec<Mounted>) -> rut_vm::interp::HostPkgContext {
     let mut compiler = Compiler::new();
-    for pkg in pkgs {
+    for mut pkg in pkgs {
         // the toolchain's own names are the engine's: the identity law
         // (the mount lane's) applies at the distillation door too — the
         // engine's own bytes ADOPT the marker; a forged variant (its
         // fingerprint diverges) never distills, so its rows can never
         // install themselves as the pre-bound core_host family
-        let mut pkg = pkg.clone();
         crate::builtin::adopt_engine_marker(&mut pkg);
-        if !pkg.engine_core && (pkg.spec == crate::builtin::BUILTIN_PKG) {
+        if !pkg.engine_builtin && (pkg.spec == crate::builtin::BUILTIN_PKG) {
             continue;
         }
         let _ = compiler.mount(pkg);
     }
-    host_pkg_context(compiler.packages())
+    host_pkg_context(&compiler)
 }
 
 impl RutRun {
@@ -271,35 +252,23 @@ impl RutRun {
         RutRun::default()
     }
 
-    /// Offer a pkg — the ONE offering verb, over the [`Offer`]
-    /// classification: `&Bundle` (a parsed source program, or a source
-    /// member from `Bundle::builder()`) coerces to [`Offer::Lib`], a
-    /// `rut_vm::HostPkg` to [`Offer::Host`]. Walked pkg data rides the
+    /// Offer the embedding Rust's own host bodies — the one non-bundle
+    /// offer, because functions are not program data: a wire-parsed
+    /// [`Bundle`] cannot carry them. A whole program rides
+    /// [`SessionBuilder::bundle`], which moves its pkgs in through the
     /// data door, [`RutRun::mount`].
-    ///
-    /// FIRST OFFER WINS: a pkg whose name is already offered is
-    /// ignored — the embedder's (or the chain's) earlier mount
-    /// outranks the later one, exactly the walk's law.
-    pub(crate) fn pkg<'a>(mut self, pkg: impl Into<Offer<'a>>) -> Self {
-        match pkg.into() {
-            Offer::Lib(bundle) => {
-                let walk = bundle.walk();
-                for p in walk.pkgs {
-                    self.pkgs.entry(p.spec.clone()).or_insert(p);
-                }
-            }
-            Offer::Host(hp) => self.host_pkgs.push(hp),
-        }
+    pub(crate) fn host(mut self, pkg: rut_vm::HostPkg) -> Self {
+        self.host_pkgs.push(pkg);
         self
     }
 
-    /// Mount one walked pkg — the DATA door beside the [`Offer`]
-    /// classification: the walks' yield (the pack flow's discovery
-    /// engine, [`crate::run::Walk`]) and the hand mounts' builder shape
-    /// ([`rut_compiler::Mounted`] over `Pkg::builder(..)`) enter the
-    /// run here — whole program values (a parsed [`Bundle`], an
-    /// assembled source member) offer through [`RutRun::pkg`]
-    /// instead. First offer wins, exactly like the classification.
+    /// Mount one walked pkg — the DATA door: the walks' yield (the pack
+    /// flow's discovery engine, [`crate::run::Walk`]) and the hand
+    /// mounts' builder shape ([`rut_compiler::Mounted`] over
+    /// `Pkg::builder(..)`) enter the run here — whole program values
+    /// (a parsed [`Bundle`], an assembled source member) ride
+    /// [`SessionBuilder::bundle`] instead, which folds into this door.
+    /// First offer wins, exactly like the compose lane.
     pub(crate) fn mount(mut self, pkg: Mounted) -> Self {
         self.pkgs.entry(pkg.spec.clone()).or_insert(pkg);
         self
@@ -343,7 +312,7 @@ impl RutRun {
         }
         // 3. HostRegistry + install every `.host(..)` pkg against the rows
         //    snapshot (a wiring drift panics — the contract, unchanged)
-        let ctx = host_pkg_context(compiler.packages());
+        let ctx = host_pkg_context(&compiler);
         let mut hosts = rut_vm::interp::HostRegistry::new();
         for hp in host_pkgs {
             hosts.install_host_pkg(&ctx, hp);
@@ -363,8 +332,14 @@ impl RutRun {
             .map_err(|e| RunError::law(e.to_string()))?;
         // 6. parse → check → LIR → instantiate → link (verify is the
         //    load gate's final pass AFTER link)
+        // the session rides the run: its mounted docs are the texts the
+        // diagnostics render against (Compiled::render_diags)
         let graph = compiler.compile(&root);
-        Ok(Compiled { graph, hosts })
+        Ok(Compiled {
+            graph,
+            hosts,
+            session: compiler,
+        })
     }
 }
 
@@ -402,9 +377,11 @@ impl SessionBuilder {
     /// Mount a whole program's pkgs (first-mount wins; a rooted
     /// bundle's root claims the entrypoint — with several, the last
     /// rooted bundle wins). An unrooted compose (rows-only worlds the
-    /// embedder inspects) mounts without claiming an entrypoint.
+    /// embedder inspects) mounts without claiming an entrypoint. The
+    /// bundle is consumed: its pkgs MOVE into the run (the
+    /// mounted-doc law — a file's text is never copied to be mounted).
     pub fn bundle(mut self, bundle: Bundle) -> SessionBuilder {
-        let walk = bundle.walk();
+        let walk = bundle.into_walk();
         for p in walk.pkgs {
             self.run = self.run.mount(p);
         }
@@ -418,7 +395,7 @@ impl SessionBuilder {
     /// ONE non-bundle door, because functions are not program data: a
     /// wire-parsed [`Bundle`] cannot carry them.
     pub fn host(mut self, pkg: rut_vm::HostPkg) -> SessionBuilder {
-        self.run = self.run.pkg(pkg);
+        self.run = self.run.host(pkg);
         self
     }
 

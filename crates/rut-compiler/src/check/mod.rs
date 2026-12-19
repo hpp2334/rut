@@ -303,11 +303,14 @@ impl NameKind {
 }
 
 pub(crate) struct Ctx<'a> {
+    /// the unit's tree — the one store (every `h.get(ctx.ast)` reads it)
     pub(crate) ast: &'a Ast,
-    /// the unit's NORMALIZED text — every span in `ast` indexes it (the
-    /// span×src join's right operand; a host row's name is its span's
-    /// slice, never an interner read-back)
-    pub(crate) text: &'a str,
+    /// the unit's DOC — the package the mount parsed: every file a
+    /// segment of one address space. Every span in `ast` is a span×src
+    /// join over it (`Ctx::text`), and every decl's module is the file
+    /// its span sits in (`Ctx::mod_of` — `Doc::file_of`). A host row's
+    /// name is its span's slice, never an interner read-back.
+    pub(crate) doc: &'a Doc,
     /// the session's interner — ONE table per compilation, borrowed
     /// `&mut`: the parse interned here, every dep's ids already resolve,
     /// and synthesized names intern alongside. An id compares across
@@ -580,7 +583,7 @@ pub(crate) struct Ctx<'a> {
     /// constructors' marker, carried from the mount) — the core-only
     /// exemptions' identity key: a pkg merely NAMED `core`/`core_host`
     /// carries no marker and never gains the exemptions.
-    pub(crate) engine_core: bool,
+    pub(crate) engine_builtin: bool,
     /// The module tree (phase 3): the file layout + scope tree this
     /// compilation resolves against. Flat by default — a single-file
     /// package resolves exactly as before.
@@ -856,26 +859,22 @@ pub(crate) fn bound_ty_str(ctx: &Ctx, node: TyRef) -> String {
 pub(crate) type TcResult<T> = Result<T, ()>;
 
 impl<'a> Ctx<'a> {
-    #[allow(dead_code)] // retained seam for the in-crate check lane after sealing
-    pub(crate) fn new(ast: &'a Ast, text: &'a str, names: &'a mut Interner) -> Ctx<'a> {
-        Ctx::new_scoped(ast, text, names, 1)
-    }
-
-    /// A module compiled under its own scope. Borrows the SESSION's
-    /// interner — the one table the whole compilation shares (Phase 3:
-    /// the parse interned here, every dep's exports already carry ids
-    /// from it, so nothing bridges two tables by text). Synthesized
-    /// names intern here; the emitted `Program` carries a clone (the
-    /// transitional stamp the VM reads until the label law lands).
+    /// A module compiled under its own scope, over its MOUNTED doc (the
+    /// tree and the text its spans index — one artifact, read not
+    /// owned). Borrows the SESSION's interner — the one table the whole
+    /// compilation shares (the mount interned the doc's names here,
+    /// every dep's exports already carry ids from it, so nothing bridges
+    /// two tables by text). Synthesized names intern here; the emitted
+    /// `Program` carries a clone (the transitional stamp the VM reads
+    /// until the label law lands).
     pub(crate) fn new_scoped(
-        ast: &'a Ast,
-        text: &'a str,
+        doc: &'a Doc,
         names: &'a mut Interner,
         scope: rut_ir::ScopeId,
     ) -> Ctx<'a> {
         Ctx {
-            ast,
-            text,
+            ast: doc.ast(),
+            doc,
             names,
             used: std::collections::HashSet::new(),
             diags: Vec::new(),
@@ -942,7 +941,7 @@ impl<'a> Ctx<'a> {
             own_spec: String::new(),
             builtin_reflect: false,
             declared_keys: Vec::new(),
-            engine_core: false,
+            engine_builtin: false,
             mods: ModuleTree::new(),
             cur_mod: String::new(),
             use_sites: std::collections::HashMap::new(),
@@ -994,10 +993,10 @@ impl<'a> Ctx<'a> {
     /// in place of its ordinary miss diagnostic (the keyword's own
     /// lowering and every name terminal check it the same way).
     pub(crate) fn builtin_spelling_err(&self, name: rut_ast::Name) -> Option<String> {
-        // the exemption follows the engine-mounted core tree's
+        // the exemption follows the engine's `builtin` tree's
         // identity (see core_host_reflect_spelling_err) — never the
         // spec string
-        if self.engine_core {
+        if self.engine_builtin {
             return None;
         }
         self.spelling(name).starts_with("__builtin_").then(|| {
@@ -1008,7 +1007,7 @@ impl<'a> Ctx<'a> {
     /// The keyword form (`__builtin_typeof`) has no source `Name`
     /// token in the tree; its fixed well-known id answers the same law.
     pub(crate) fn builtin_spelling_err_id(&self, n: IdentId) -> Option<String> {
-        if self.engine_core {
+        if self.engine_builtin {
             return None;
         }
         (n == sym::BUILTIN_TYPEOF).then(|| {
@@ -1018,21 +1017,21 @@ impl<'a> Ctx<'a> {
 
     // ---- file-module resolution helpers (phase 3) ----
 
-    /// The file module a declaration belongs to: its span's byte start
-    /// falls in exactly one mounted file's range (flat inputs answer
-    /// `""`).
+    /// The file module a declaration belongs to: the KEY of the file
+    /// its span's byte start sits in (`Doc::file_of` — a one-file doc
+    /// answers `""`, the root).
     pub(crate) fn mod_of(&self, sp: Span) -> &str {
-        self.mods.file_of(sp.lo)
+        self.doc.file_of(sp.lo)
     }
 
     /// The gated-origin row law, at the declaring side: an own-export
-    /// row is gated-origin iff THIS unit is the engine core AND the
-    /// declaring module's path names a capability key the engine's own
-    /// manifest declares. The bit is provenance — which surface the
+    /// row is gated-origin iff THIS unit is the engine's `builtin` tree
+    /// AND the declaring module's path names a capability key the
+    /// engine's own manifest declares. The bit is provenance — which surface the
     /// row belongs to — laid once by the declaring side; consumers
     /// read the flag off the row, never off path spellings.
     pub(crate) fn gated_origin(&self, mod_path: &str) -> bool {
-        self.engine_core && self.declared_keys.contains(&mod_path)
+        self.engine_builtin && self.declared_keys.contains(&mod_path)
     }
 
     /// The visibility predicate (the flat `is_pub = vis == Vis::Pub`
@@ -1775,16 +1774,16 @@ impl<'a> Ctx<'a> {
     }
 
     /// The source door: an AST name's own spelling, sliced from the
-    /// unit's NORMALIZED text (`name.span` indexes `text` — the span×src
-    /// join). This is where a row's label comes from when the source
-    /// `rut_ast::Name` is in hand.
+    /// file it was written in (`name.span` — the span×src join over the
+    /// unit's doc). This is where a row's label comes from when the
+    /// source `rut_ast::Name` is in hand.
     pub(crate) fn spelling(&self, n: rut_ast::Name) -> &str {
         self.text(n.span)
     }
 
-    /// A span's text — the unit's NORMALIZED text sliced at the span.
+    /// A span's text — the unit's doc sliced at the span.
     pub(crate) fn text(&self, span: rut_ast::lexer::span::Span) -> &str {
-        span.text(self.text)
+        self.doc.text(span)
     }
 
     /// A source name paired with its spelling as an IR row label.

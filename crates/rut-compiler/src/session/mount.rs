@@ -1,17 +1,24 @@
 //! The package value: one shape. A `Mounted` is pure data — a named
 //! package. The driver's load lane (the pack flow's discovery engine
-//! and the source-zip staging) yields them; the run chain mounts them;
-//! the compile-time mount table ([`crate::Compiler`]) holds
-//! them. Walker-found metadata (the pkg's own manifest — dep tables
-//! included) is pub data on it; the walk's own bookkeeping (where the
-//! pkg's files live) never rides — it died with the walk's move to
+//! and the source-zip staging) yields them; the run chain hands them to
+//! [`crate::Compiler::mount`], which CONSUMES each one into a [`Pkg`]
+//! — the parsed form the compile-time mount table holds. Walker-found
+//! metadata (the pkg's own manifest — dep tables included) is pub data
+//! on the staged value; the walk's own bookkeeping (where the pkg's
+//! files live) never rides — it died with the walk's move to
 //! rut-native.
 //!
 //! The body is ONE shape: the root module's source text (`src/mod.rut`
 //! — every package's root). A `host fn` row is an ordinary decl of
 //! that source: the pkg's own compile collects the rows and lays the
-//! bodyless thunks; the demand side re-derives them through
+//! bodyless thunks; the demand side re-reads them through
 //! [`crate::Compiler::host_rows`]. No kind, no second body shape.
+//!
+//! THE MOUNTED-DOC LAW lives here: a file is parsed once, where it
+//! mounts. `Pkg::mount` moves every staged text into the package's
+//! doc and parses it into the session's one name table; every lane
+//! reads that doc — no lane joins, copies, or re-parses a file's text
+//! (the gate: `tests/parse_once_gate.rs`).
 //!
 //! This module is the row vocabulary ONLY — the compiler's public
 //! input face. The Bundle-reading staging (the srczip halves that turn
@@ -20,8 +27,13 @@
 
 use std::collections::BTreeMap;
 
+use rut_ast::lexer::source::FileSrc;
+use rut_ast::{Doc, Vis};
+use rut_ir::Interner;
+
 use crate::manifest::Manifest;
 use crate::mods::ModSource;
+use crate::module_tree::ModuleTree;
 
 /// One declared host row: the mod path it lives under (`""` = the
 /// pkg root's own surface, `"net"`, `"net/tls"`), its own name, the
@@ -101,10 +113,12 @@ impl HostRow {
     }
 }
 
-/// One package: the bare name it answers to, its root module's source
-/// (the body), its mounted mod tree, and the walker-found metadata.
-/// Pure data — the run chain mounts it (the driver's load lane stages
-/// it).
+/// One package as the loader yields it: the bare name it answers to,
+/// its root module's source (the body), its mounted mod tree, and the
+/// walker-found metadata. Pure data — the driver's load lane stages it
+/// and `Compiler::mount` CONSUMES it: the texts move into the session's
+/// doc (the mounted-doc law — a file is parsed once, where it mounts;
+/// no lane joins, copies, or re-parses a file's text).
 #[derive(Clone, Debug, Default)]
 pub struct Mounted {
     /// the exact package name — bare `[a-zA-Z0-9_]+`
@@ -139,14 +153,14 @@ pub struct Mounted {
     /// or the walk's own root). Pure diagnostic data: the uses
     /// diagnostic's later "pulled by `a`" clause reads it.
     pub mounted_by: Option<String>,
-    /// This pkg IS the engine-mounted builtin tree — set by the
-    /// driver's embedded constructor and its mount-lane adoption (the
+    /// This pkg IS the engine's `builtin` tree — set by the driver's
+    /// embedded constructor and its mount-lane adoption (the
     /// byte-identity check lives beside the embedded tree in
-    /// rut-driver). The
-    /// engine-only exemptions' identity key: a pkg merely NAMED
-    /// `builtin` carries no marker, the mount law refuses the claim, and
-    /// the gates read the marker — never the user-controlled spec string.
-    pub engine_core: bool,
+    /// rut-driver). The engine-only exemptions' identity key: a pkg
+    /// merely NAMED `builtin` carries no marker, the mount law refuses
+    /// the claim, and the gates read the marker — never the
+    /// user-controlled spec string.
+    pub engine_builtin: bool,
 }
 
 impl Mounted {
@@ -156,5 +170,88 @@ impl Mounted {
     pub fn named(mut self, spec: &str) -> Mounted {
         self.spec = spec.to_string();
         self
+    }
+}
+
+/// A package as the session's table holds it — PARSED ONCE, at mount.
+/// The one home of a package's text: every file moved out of the
+/// staged [`Mounted`] into `doc` (the root file first, keyed `""`, then
+/// the children in mod-path order, keyed by their mod path — the key a
+/// byte's file is answered by through `Doc::file_of`), and the layout
+/// (the scope tree, each file's display record) laid from the same
+/// rows. Every lane — the closure check, the walk, the replay, the
+/// decl rows, the host rows — READS this; none parses or copies.
+pub(crate) struct Pkg {
+    pub(crate) spec: String,
+    pub(crate) doc: Doc,
+    pub(crate) layout: ModuleTree,
+    pub(crate) manifest: Manifest,
+    pub(crate) mounted_by: Option<String>,
+    pub(crate) engine_builtin: bool,
+}
+
+/// The shape, never the bytes: a package's identity and its files.
+impl std::fmt::Debug for Pkg {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Pkg")
+            .field("spec", &self.spec)
+            .field("files", &self.doc.files().collect::<Vec<_>>())
+            .field("engine_builtin", &self.engine_builtin)
+            .finish()
+    }
+}
+
+impl Pkg {
+    /// Mount a staged package: its texts move into one doc (nothing is
+    /// cloned — a file's buffer is the doc's segment), parsed into the
+    /// session's ONE name table, and the layout is laid once from the
+    /// same rows. The root's display record is the convention's own
+    /// spelling: every package's root is `mod.rut`.
+    pub(crate) fn mount(pkg: Mounted, names: &mut Interner) -> Pkg {
+        let Mounted {
+            spec,
+            body,
+            mods,
+            manifest,
+            mounted_by,
+            engine_builtin,
+        } = pkg;
+        // the root file first, then the children in mod-path order (the
+        // map's) — the doc's file order IS the layout's child order
+        let mut files = Vec::with_capacity(1 + mods.len());
+        files.push(FileSrc {
+            key: String::new(),
+            src: body,
+        });
+        // each child's edge visibility and display record, read off its
+        // row before the text moves (same order as the doc's files)
+        let mut rows: Vec<(Vis, String)> = Vec::with_capacity(mods.len());
+        for (_, m) in mods {
+            rows.push((m.vis, m.file));
+            files.push(FileSrc {
+                key: m.path,
+                src: m.text,
+            });
+        }
+        let doc = Doc::parse_files(files, names);
+        // the layout, laid ONCE: each child's parent segment implies its
+        // edge (`mod` vs `pub mod` rides the edge's vis), its record is
+        // the display law's — and the ROOT names its own file: every
+        // package's root is `mod.rut`, the convention's own spelling
+        let children = || doc.files().skip(1);
+        let mut layout =
+            ModuleTree::from_children(children().zip(&rows).map(|(path, (vis, _))| (path, *vis)));
+        for (path, (_, file)) in children().zip(&rows) {
+            layout.set_mod_file(path, Some(file.clone()));
+        }
+        layout.ensure_mod_file("", Some("mod.rut".to_string()));
+        Pkg {
+            spec,
+            doc,
+            layout,
+            manifest,
+            mounted_by,
+            engine_builtin,
+        }
     }
 }

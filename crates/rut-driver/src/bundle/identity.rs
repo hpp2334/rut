@@ -52,11 +52,26 @@ pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
 /// only the hashing half, and re-exports the strings so the crate's
 /// `bundle::identity::…` spellings hold.
 pub fn fp16_of_tree(files: &[(String, Vec<u8>)]) -> String {
+    tree_fp(
+        files
+            .iter()
+            .map(|(rel, bytes)| (rel.as_str(), bytes.as_slice())),
+    )
+}
+
+/// The fingerprint's arithmetic over BORROWED rows — the one body
+/// [`fp16_of_tree`] delegates to. The lanes that hash a text they only
+/// READ (a staged pkg's identity check against the embedded tree)
+/// never copy it into `Vec<u8>` rows just to hash.
+pub(crate) fn tree_fp<P: AsRef<str>, B: AsRef<[u8]>>(
+    files: impl IntoIterator<Item = (P, B)>,
+) -> String {
     use sha2::{Digest, Sha256};
-    let mut sorted: Vec<&(String, Vec<u8>)> = files.iter().collect();
-    sorted.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut sorted: Vec<(P, B)> = files.into_iter().collect();
+    sorted.sort_by(|a, b| a.0.as_ref().cmp(b.0.as_ref()));
     let mut digest = Sha256::new();
     for (rel, bytes) in sorted {
+        let (rel, bytes) = (rel.as_ref(), bytes.as_ref());
         digest.update((rel.len() as u64).to_le_bytes());
         digest.update(rel.as_bytes());
         digest.update((bytes.len() as u64).to_le_bytes());
