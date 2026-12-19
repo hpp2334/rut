@@ -39,7 +39,7 @@ use crate::doc::Diag;
 use crate::world::World;
 use ls_types::Diagnostic;
 use rut_ast::{ItemRef, Vis};
-use rut_compiler::{ModSource, ModuleTree};
+use rut_compiler::{ModSource, ModuleTree, ModuleTreeBuilder};
 use rut_driver::{Manifest, Pkg};
 
 /// One assembled package's file modules, keyed by mod path (`""` = the
@@ -329,7 +329,8 @@ fn blank_dangling_heads(text: &str, group: &PkgFiles, path: &str) -> String {
         };
         let head = doc.text(head.span);
         if head == rut_ir::sym::ENGINE_PKG
-            || ModuleTree::from_children(group.files.keys().map(|p| (p.as_str(), Vis::Pub)))
+            || ModuleTreeBuilder::from_children(group.files.keys().map(|p| (p.as_str(), Vis::Pub)))
+                .build()
                 .head(&group.module, path, head)
                 .is_some()
         {

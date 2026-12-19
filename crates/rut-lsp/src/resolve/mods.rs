@@ -28,7 +28,7 @@
 //!   ([`use_walk`]).
 
 use rut_ast::Vis;
-use rut_compiler::ModuleTree;
+use rut_compiler::{ModuleTree, ModuleTreeBuilder};
 
 use crate::world::{File, FileId, World};
 
@@ -113,7 +113,8 @@ fn mod_edges(f: &File, path: &str) -> std::collections::BTreeMap<String, (String
 }
 
 /// The mod tree the world's stamped files spell for `pkg` — the
-/// [`ModuleTree`] rut-compiler's pure laws walk. One scope row per file
+/// [`ModuleTree`] rut-compiler's pure laws walk, assembled through
+/// [`ModuleTreeBuilder`] and frozen with `build`. One scope row per file
 /// module: a stamped file keys its `stamp.mod_path`, a flat named
 /// file (`mod_path` `None`) speaks for the package's root
 /// ([`matches_mod`]'s law). The store order answers everywhere —
@@ -129,7 +130,7 @@ fn mod_edges(f: &File, path: &str) -> std::collections::BTreeMap<String, (String
 /// `ModuleTree::head`'s own-spec arm refuses its own name (the
 /// compiler's flat law).
 pub(crate) fn mod_tree(w: &World, pkg: Option<&str>, prefer: FileId) -> ModuleTree {
-    let mut tree = ModuleTree::new();
+    let mut tree = ModuleTreeBuilder::new();
     let mine = |f: &File| f.stamp.module.as_deref() == pkg;
     // the package root — the display carrier's base: every record is a
     // mounted file's origin minus this file's directory, and the root
@@ -197,7 +198,7 @@ pub(crate) fn mod_tree(w: &World, pkg: Option<&str>, prefer: FileId) -> ModuleTr
             tree.set_mod_file(p, record_of(root, doc));
         }
     }
-    tree
+    tree.build()
 }
 
 /// The own-package head resolution — `head` must be a `mod` child of

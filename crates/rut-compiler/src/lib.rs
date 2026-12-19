@@ -42,8 +42,8 @@ mod session;
 mod host;
 mod mods;
 
-// the module-tree class — the pure mod-path/visibility laws and tree
-// builder every lane shares
+// the module-tree class — the frozen tree's pure mod-path/visibility
+// laws and the builder that is its only constructor
 mod module_tree;
 
 // the mechanical link pass (relocation and merge, arithmetic only)
@@ -75,9 +75,10 @@ pub use manifest::{
 /// The mod-tree law's mounted child record (the driver, the lsp, and
 /// the wasm spell it here — one home) and the pure mount core.
 pub use mods::{Child, ChildLookup, Edge, MidMiss, ModSource, ModuleMount, Refusal};
-/// The module-tree class — the pure mod-path/visibility laws and the
-/// re-export edge walk's result.
-pub use module_tree::{ModuleTree, ReexportEdge};
+/// The module-tree class — the frozen [`ModuleTree`] value (its pure
+/// mod-path/visibility laws), the only constructor [`ModuleTreeBuilder`],
+/// and the re-export edge walk's result.
+pub use module_tree::{ModuleTree, ModuleTreeBuilder, ReexportEdge};
 /// The staged row vocabulary and the compiler's capability class — the
 /// public input face the driver's load lane constructs and mounts.
 pub use session::{ClosureError, Compiler, HostRow, Mounted};

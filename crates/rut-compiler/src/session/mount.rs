@@ -33,7 +33,7 @@ use rut_ir::Interner;
 
 use crate::manifest::Manifest;
 use crate::mods::ModSource;
-use crate::module_tree::ModuleTree;
+use crate::module_tree::{ModuleTree, ModuleTreeBuilder};
 
 /// One declared host row: the mod path it lives under (`""` = the
 /// pkg root's own surface, `"net"`, `"net/tls"`), its own name, the
@@ -239,12 +239,14 @@ impl Pkg {
         // the display law's — and the ROOT names its own file: every
         // package's root is `mod.rut`, the convention's own spelling
         let children = || doc.files().skip(1);
-        let mut layout =
-            ModuleTree::from_children(children().zip(&rows).map(|(path, (vis, _))| (path, *vis)));
+        let mut builder = ModuleTreeBuilder::from_children(
+            children().zip(&rows).map(|(path, (vis, _))| (path, *vis)),
+        );
         for (path, (_, file)) in children().zip(&rows) {
-            layout.set_mod_file(path, Some(file.clone()));
+            builder.set_mod_file(path, Some(file.clone()));
         }
-        layout.ensure_mod_file("", Some("mod.rut".to_string()));
+        builder.ensure_mod_file("", Some("mod.rut".to_string()));
+        let layout = builder.build();
         Pkg {
             spec,
             doc,

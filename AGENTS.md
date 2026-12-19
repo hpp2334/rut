@@ -273,10 +273,10 @@ pipeline lives in the `Doc`.
   re-spell a law beside it.
 - **The compiler class face**: `rut-compiler`'s modules are all
   private; its one public face at crate root is the capability classes
-  (`Compiler`, `Linker`, `ModuleTree`, `ModuleMount`) plus the data and
-  result records they speak. Inside private modules every item is
-  `pub(crate)`/private unless it is on that root face — least
-  visibility, and no test-only public doors; the source gate
+  (`Compiler`, `Linker`, `ModuleTree`, `ModuleTreeBuilder`, `ModuleMount`)
+  plus the data and result records they speak. Inside private modules
+  every item is `pub(crate)`/private unless it is on that root face —
+  least visibility, and no test-only public doors; the source gate
   `crates/rut-compiler/tests/public_face.rs` pins the exact root
   `pub use` set, the absence of `pub mod`, and the no-bare-`pub` rule
   in internal implementation files.

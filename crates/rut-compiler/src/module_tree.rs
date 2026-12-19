@@ -22,13 +22,16 @@ struct Scope {
     children: BTreeMap<String, (String, Vis)>,
 }
 
-/// The module tree one compilation resolves against: the scope tree the
-/// loader mounted and each mounted file's recorded root-relative path —
-/// the pure mod-path laws. It holds no byte geometry: which file a
-/// declaration belongs to is the package DOC's question (`Doc::file_of`
-/// over its file segments), and the tree is laid ONCE at a package's
-/// mount (`Pkg::mount`). The Ctx reads it for every mod-aware lookup.
-#[derive(Clone, Debug, Default)]
+/// The module tree one compilation resolves against — a FROZEN value:
+/// the scope tree the loader mounted and each mounted file's recorded
+/// root-relative path, answering the pure mod-path, display, and
+/// visibility laws. Construction and mutation live on
+/// [`ModuleTreeBuilder`]; this type only reads. It holds no byte
+/// geometry: which file a declaration belongs to is the package DOC's
+/// question (`Doc::file_of` over its file segments), and the tree is
+/// laid ONCE at a package's mount (`Pkg::mount`). The Ctx reads it for
+/// every mod-aware lookup.
+#[derive(Clone, Debug)]
 pub struct ModuleTree {
     /// one scope per mounted file, keyed by mod path (the root's `""`
     /// row is present only when children exist)
@@ -62,11 +65,24 @@ pub enum ReexportEdge {
     Cycle(Vec<String>),
 }
 
-impl ModuleTree {
-    /// An empty tree — a flat package: no files, no scopes, every
-    /// module-aware lookup answers the root module `""`.
-    pub fn new() -> ModuleTree {
-        ModuleTree::default()
+/// The ONLY constructor of [`ModuleTree`]: assembly, first-wins rows,
+/// overwrites, and freeze. The state is the tree under construction; the
+/// two maps live in `ModuleTree` once.
+pub struct ModuleTreeBuilder {
+    tree: ModuleTree,
+}
+
+impl ModuleTreeBuilder {
+    /// An empty builder — finishes as a flat tree: no files, no scopes,
+    /// every module-aware lookup answers the root module `""`.
+    #[allow(clippy::new_without_default)] // the builder is the one constructor; a Default would be a second door
+    pub fn new() -> ModuleTreeBuilder {
+        ModuleTreeBuilder {
+            tree: ModuleTree {
+                scopes: BTreeMap::new(),
+                mod_files: BTreeMap::new(),
+            },
+        }
     }
 
     /// One scope row per mounted child path, each edge implied by its
@@ -74,8 +90,8 @@ impl ModuleTree {
     /// spells. The root path `""` contributes no edge (a root has no
     /// parent segment to hang one on); an empty iterator is the flat
     /// tree, where every module-aware lookup answers the root module.
-    pub fn from_children<'a>(children: impl Iterator<Item = (&'a str, Vis)>) -> ModuleTree {
-        let mut tree = ModuleTree::default();
+    pub fn from_children<'a>(children: impl Iterator<Item = (&'a str, Vis)>) -> ModuleTreeBuilder {
+        let mut builder = ModuleTreeBuilder::new();
         for (path, vis) in children {
             if path.is_empty() {
                 continue; // the root's own row — no edge implies it
@@ -84,14 +100,21 @@ impl ModuleTree {
                 Some((p, n)) => (p.to_string(), n.to_string()),
                 None => (String::new(), path.to_string()),
             };
-            tree.scopes
+            builder
+                .tree
+                .scopes
                 .entry(parent.clone())
                 .or_default()
                 .children
                 .insert(name, (path.to_string(), vis));
-            tree.scopes.entry(path.to_string()).or_default().parent = parent;
+            builder
+                .tree
+                .scopes
+                .entry(path.to_string())
+                .or_default()
+                .parent = parent;
         }
-        tree
+        builder
     }
 
     /// Insert a scope row only when the path has none yet (the editor's
@@ -102,7 +125,8 @@ impl ModuleTree {
         parent: &str,
         children: BTreeMap<String, (String, Vis)>,
     ) {
-        self.scopes
+        self.tree
+            .scopes
             .entry(path.to_string())
             .or_insert_with(|| Scope {
                 parent: parent.to_string(),
@@ -117,7 +141,7 @@ impl ModuleTree {
         parent: &str,
         children: BTreeMap<String, (String, Vis)>,
     ) {
-        self.scopes.insert(
+        self.tree.scopes.insert(
             path.to_string(),
             Scope {
                 parent: parent.to_string(),
@@ -126,20 +150,33 @@ impl ModuleTree {
         );
     }
 
-    /// Whether a scope row exists for `path`.
+    /// Whether a scope row exists for `path` — delegates to
+    /// [`ModuleTree::has_scope`] (one law home).
     pub fn has_scope(&self, path: &str) -> bool {
-        self.scopes.contains_key(path)
+        self.tree.has_scope(path)
     }
 
     /// Record a mounted file's root-relative path only when the path has
     /// no record yet.
     pub fn ensure_mod_file(&mut self, path: &str, file: Option<String>) {
-        self.mod_files.entry(path.to_string()).or_insert(file);
+        self.tree.mod_files.entry(path.to_string()).or_insert(file);
     }
 
     /// Insert or overwrite a mounted file's root-relative path record.
     pub fn set_mod_file(&mut self, path: &str, file: Option<String>) {
-        self.mod_files.insert(path.to_string(), file);
+        self.tree.mod_files.insert(path.to_string(), file);
+    }
+
+    /// Freeze — move the laid tree out; the builder is consumed.
+    pub fn build(self) -> ModuleTree {
+        self.tree
+    }
+}
+
+impl ModuleTree {
+    /// Whether a scope row exists for `path`.
+    pub fn has_scope(&self, path: &str) -> bool {
+        self.scopes.contains_key(path)
     }
 
     /// True when the compilation has no module structure — every decl

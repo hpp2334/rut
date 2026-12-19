@@ -12,7 +12,7 @@ use rut_ir::program::{canon, Canon, ConstVal, FuncCode, IfaceDesc, InstKey};
 use rut_ir::types::*;
 use rut_ir::{sym, Interner};
 
-use crate::module_tree::{ModuleTree, ReexportEdge};
+use crate::module_tree::{ModuleTree, ModuleTreeBuilder, ReexportEdge};
 
 pub(crate) mod collect;
 mod externs;
@@ -942,7 +942,7 @@ impl<'a> Ctx<'a> {
             builtin_reflect: false,
             declared_keys: Vec::new(),
             engine_builtin: false,
-            mods: ModuleTree::new(),
+            mods: ModuleTreeBuilder::new().build(),
             cur_mod: String::new(),
             use_sites: std::collections::HashMap::new(),
             one_name: std::collections::HashMap::new(),
