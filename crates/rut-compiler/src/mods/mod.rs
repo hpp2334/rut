@@ -113,4 +113,4 @@ impl ModuleMount {
 
 pub use edges::{Child, ChildLookup, Edge, MidMiss, Refusal};
 
-pub(crate) use collect::{collect_module_set, DeclKind, DeclRow};
+pub(crate) use collect::{collect_module_set, use_rows, DeclKind, DeclRow};

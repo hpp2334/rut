@@ -125,7 +125,7 @@ fn edge_vis(w: &World, module: &str, path: &str) -> Vis {
     for id in w.files() {
         let f = w.file(id);
         if f.stamp.module.as_deref() == Some(module)
-            && crate::resolve::mods::mod_path_of(f) == parent
+            && f.stamp.mod_path.as_deref().unwrap_or("") == parent
         {
             if let Some(e) = f.mods().into_iter().find(|m| m.name() == name) {
                 return e.vis();
@@ -331,13 +331,18 @@ fn blank_dangling_heads(text: &str, group: &PkgFiles, path: &str) -> String {
             continue; // the incomplete shape — no head to dangle
         };
         let head = doc.text(head.span);
-        if head == rut_ir::sym::ENGINE_PKG
-            || ModuleTreeBuilder::from_children(group.files.keys().map(|p| (p.as_str(), Vis::Pub)))
-                .own_name(&group.module)
-                .build()
-                .head(path, head)
-                .is_some()
-        {
+        let tree = {
+            let mut b = ModuleTreeBuilder::new().own_name(&group.module);
+            for p in group.files.keys() {
+                if !p.is_empty() {
+                    b.mount_row(p, Vis::Pub, None);
+                }
+            }
+            b.build()
+        };
+        let segs: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
+        let from = tree.walk(tree.root(), &segs).unwrap_or(tree.root());
+        if head == rut_ir::sym::ENGINE_PKG || tree.head(from, head).is_some() {
             continue; // the degraded world offers it — the statement stands
         }
         let (lo, hi) = (u.span.lo as usize, u.span.hi as usize);

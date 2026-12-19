@@ -78,7 +78,7 @@ pub use mods::{Child, ChildLookup, Edge, MidMiss, ModSource, ModuleMount, Refusa
 /// The module-tree class — the frozen [`ModuleTree`] value (its pure
 /// mod-path/visibility laws), the only constructor [`ModuleTreeBuilder`],
 /// and the re-export edge walk's result.
-pub use module_tree::{ModuleTree, ModuleTreeBuilder, ReexportEdge};
+pub use module_tree::{ModId, ModuleTree, ModuleTreeBuilder, PubMiss, ReexportEdge};
 /// The staged row vocabulary and the compiler's capability class — the
 /// public input face the driver's load lane constructs and mounts.
 pub use session::{ClosureError, Compiler, HostRow, Mounted};

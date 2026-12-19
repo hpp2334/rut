@@ -8,7 +8,6 @@
 use std::collections::HashSet;
 
 use rut_ast::{AnyHandle, Binding, ExprRef, IdentId, Lit, RecordLitNode, UseNode, Vis};
-use rut_compiler::ModuleTree;
 
 use crate::doc::Span;
 use crate::resolve::cursor::Recv;
@@ -246,11 +245,13 @@ pub(crate) fn member_dial_allows(w: &World, site: FileId, decl_file: &File, vis:
             return vis == Vis::Pub;
         }
     }
-    ModuleTree::vis_crosses(
-        w.file(site).stamp.mod_path.as_deref().unwrap_or(""),
-        crate::resolve::mods::mod_path_of(decl_file),
-        vis,
-    )
+    let tree = crate::resolve::mods::PkgTree::of(w, decl_file.stamp.module.as_deref(), site);
+    let from = tree.module_of(site);
+    let def = tree.module_of(w.id_of(decl_file));
+    match (from, def) {
+        (Some(f), Some(d)) => tree.vis_crosses(f, d, vis),
+        _ => false,
+    }
 }
 
 /// the receiver's type — the node-derived answer: the receiver value

@@ -2,11 +2,11 @@
 //! boundary, the `::` member lists whose head is a type, and the
 //! position-path tier (the intra-package walk + the dep-module lane).
 
-use rut_compiler::ModuleTree;
+use rut_compiler::ModId;
 
 use super::rows::{push_item, CompletionOut};
 use super::CompletionKind;
-use crate::resolve::mods;
+use crate::resolve::mods::PkgTree;
 use crate::resolve::{self, FileScope};
 use crate::world::ty::TyForm;
 use crate::world::{FileId, World};
@@ -174,51 +174,47 @@ pub(super) fn type_head_completions(
     Some(out)
 }
 
-/// the leaf scope for a resolved mod path — the queried file itself
-/// when the path IS its own module (the pkg head resolving to the
-/// root from the root), else the world file stamped for it
-fn scope_index(w: &World, file: FileId, pkg: Option<&str>, path: &str) -> Option<FileId> {
-    if w.file(file).stamp.mod_path.as_deref() == Some(path) {
-        return Some(file);
-    }
-    mods::find_mod(w, pkg, path)
-}
-
 /// A use of the DOC that bound `head` as a member of a NAMED dep
-/// (`use calc::{ math }`): answers the dep's pkg name and the walked
-/// mod path (the use's own path minus the pkg head — `math`, or
-/// `math/grid` for a deep binding). The dep must be a mounted, named
-/// index (a module-leaf binding the engine resolves through the
-/// dep-module lane); a use that bound a plain name answers nothing
-/// here — its module resolution never lands.
-fn use_bound_dep_module(w: &World, file: FileId, head: &rut_ast::Name) -> Option<(String, String)> {
+/// (`use calc::{ math }`): answers the dep's package tree and the
+/// walked module node. The dep must be a mounted, named index; a use
+/// that bound a plain name answers nothing here.
+fn use_bound_dep_module<'a>(
+    w: &'a World,
+    file: FileId,
+    head: &rut_ast::Name,
+) -> Option<(PkgTree<'a>, ModId)> {
     let doc_file = w.file(file);
     for u in doc_file.uses() {
         if u.ident() != head.ident || u.path().is_empty() {
             continue;
         }
+        let pkg = u.pkg();
         // the dep must be mounted and named (a named file answers for it)
         if !w
             .chain(file)
-            .any(|id| w.file(id).stamp.module.as_deref() == Some(u.pkg()))
+            .any(|id| w.file(id).stamp.module.as_deref() == Some(pkg))
         {
             continue;
         }
-        // the walked module: a FLAT use's leaf IS the module
+        // the walked module: a flat use's leaf IS the module
         // (`use calc::{ math }` → `math`); a qualified use's deeper
-        // path spells it (`use calc::math::{ grid }` → `math/grid`
-        // when the leaf itself names a module)
-        let path = if u.path().len() == 1 {
-            u.name().to_string()
+        // segments walk the dep's tree
+        let tree = PkgTree::of(w, Some(pkg), file);
+        let segs_owned: Vec<String> = if u.path().len() == 1 {
+            vec![u.name().to_string()]
         } else {
-            u.path()[1..].join("/")
+            u.path()[1..].to_vec()
+        };
+        let segs: Vec<&str> = segs_owned.iter().map(String::as_str).collect();
+        let Some(m) = tree.walk(tree.root(), &segs) else {
+            continue;
         };
         // the binding must land on a MODULE of the dep (a fn/const
         // leaf heads no path)
-        if mods::find_mod(w, Some(u.pkg()), &path).is_none() {
+        if tree.file_of(m).is_none() {
             continue;
         }
-        return Some((u.pkg().to_string(), path));
+        return Some((tree, m));
     }
     None
 }
@@ -243,39 +239,47 @@ pub(super) fn position_path_completions(
     let (head, rest) = segs.split_first()?;
     let doc_file = w.file(file);
     let head_text = doc_file.doc.text(head.span);
-    let (pkg, start) = match mods::position_head(w, file, head_text) {
-        Some(start) => (doc_file.stamp.module.clone().unwrap_or_default(), start),
+    let own = PkgTree::of(w, doc_file.stamp.module.as_deref(), file);
+    let (tree, start) = match own.head(file, head_text) {
+        Some(m) => (own, m),
         None => use_bound_dep_module(w, file, head)?,
     };
-    let pkg = pkg.as_str();
     // the interior walk's texts — the segments' own spans on the
-    // queried document (the mod-tree domain)
+    // queried document
     let rest_texts: Vec<String> = rest
         .iter()
         .map(|s| doc_file.doc.text(s.span).to_string())
         .collect();
-    let path = mods::position_walk(w, Some(pkg), file, &start, &rest_texts)?;
-    let from = doc_file.stamp.mod_path.as_deref().unwrap_or("");
-    let Some(scope) = scope_index(w, file, Some(pkg), &path) else {
+    let rest_segs: Vec<&str> = rest_texts.iter().map(String::as_str).collect();
+    let walked = tree.walk(start, &rest_segs)?;
+    let scope = if tree.module_of(file) == Some(walked) {
+        Some(file)
+    } else {
+        tree.file_of(walked)
+    };
+    let Some(scope) = scope else {
         return Some(Vec::new());
     };
+    let from = tree.module_of(file).unwrap_or_else(|| tree.root());
     let scope_file = w.file(scope);
     let mut out: Vec<CompletionOut> = Vec::new();
     // the walkable children — any declared edge (intra-package)
     for m in scope_file.mods() {
-        let child = ModuleTree::child_path(&path, m.name());
+        let Some((child, _)) = tree.tree().child(walked, m.name()) else {
+            continue;
+        };
         push_item(
             &mut out,
             CompletionOut::plain(
                 m.name().to_string(),
-                format!("file module — {}", mods::display_of(w, Some(pkg), &child)),
+                format!("file module — {}", tree.display(child)),
                 m.doc_lines(),
                 CompletionKind::Module,
             ),
         );
     }
     for t in scope_file.types() {
-        if !ModuleTree::vis_crosses(from, &path, t.vis()) {
+        if !tree.vis_crosses(from, walked, t.vis()) {
             continue;
         }
         push_item(
@@ -292,7 +296,7 @@ pub(super) fn position_path_completions(
         );
     }
     for f in scope_file.fns() {
-        if f.owner().is_some() || !ModuleTree::vis_crosses(from, &path, f.vis()) {
+        if f.owner().is_some() || !tree.vis_crosses(from, walked, f.vis()) {
             continue;
         }
         push_item(
@@ -306,7 +310,7 @@ pub(super) fn position_path_completions(
         );
     }
     for l in scope_file.consts() {
-        if !ModuleTree::vis_crosses(from, &path, l.vis()) {
+        if !tree.vis_crosses(from, walked, l.vis()) {
             continue;
         }
         push_item(
@@ -322,10 +326,8 @@ pub(super) fn position_path_completions(
     // a `pub use` re-export: the imported name joined the module's
     // surface — the same tier the use-path exports ride, gated by the
     // use's declared vis (the engine's leaf gate reads the same row).
-    // The cap law picks the icon until real resolution (same as the
-    // use classifier)
     for u in scope_file.uses() {
-        if !ModuleTree::vis_crosses(from, &path, u.vis()) {
+        if !tree.vis_crosses(from, walked, u.vis()) {
             continue;
         }
         let src = u.path().join("::");

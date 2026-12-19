@@ -27,13 +27,13 @@
 
 use std::collections::BTreeMap;
 
-use rut_ast::{ModuleFileSrc, ModuleFiles, Vis};
+use rut_ast::{ModuleFileId, ModuleFileSrc, ModuleFiles, Vis};
 use rut_ir::Interner;
 
 use crate::identity::Spec;
 use crate::manifest::Manifest;
 use crate::mods::ModSource;
-use crate::module_tree::{ModuleTree, ModuleTreeBuilder};
+use crate::module_tree::{ModId, ModuleTree, ModuleTreeBuilder};
 
 /// One declared host row: the mod path it lives under (`""` = the
 /// pkg root's own surface, `"net"`, `"net/tls"`), its own name, the
@@ -43,10 +43,10 @@ use crate::module_tree::{ModuleTree, ModuleTreeBuilder};
 /// vis is intra-package only; the row is an ordinary decl).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HostRow {
-    /// the module path relative to the pkg root — `""` for a row on
-    /// the root surface (flat pkgs), `"net"` / `"net/tls"` under a
-    /// `mod` tree
-    pub(crate) path: String,
+    /// the module's segments relative to the pkg root, root first (empty
+    /// for a row on the root surface; `["net"]` / `["net", "tls"]` under
+    /// a `mod` tree)
+    pub(crate) module: Box<[Box<str>]>,
     /// the row's own name (`connect`) — never path-qualified
     pub(crate) name: String,
     pub(crate) params: Vec<rut_ir::types::TypeId>,
@@ -67,14 +67,14 @@ pub struct HostRow {
 
 impl HostRow {
     /// The scope-relative registration spelling: `name` at the root,
-    /// `path::name` under a module (each mod path segment a `::`
-    /// component — `net/tls` + `handshake` spells `net::tls::handshake`)
-    /// — what the VM's `rut_vm::HostPkg` builder accepts and the mount
-    /// table's per-scope keys carry (the pkg scope prefixes at the
-    /// install).
+    /// `module::…::name` under a module (each module segment a `::`
+    /// component — `["net", "tls"]` + `handshake` spells
+    /// `net::tls::handshake`) — what the VM's `rut_vm::HostPkg` builder
+    /// accepts and the mount table's per-scope keys carry (the pkg scope
+    /// prefixes at the install).
     pub fn rel_name(&self) -> String {
         let mut out = String::new();
-        for seg in self.path.split('/') {
+        for seg in self.module.iter() {
             if !out.is_empty() {
                 out.push_str("::");
             }
@@ -106,7 +106,7 @@ impl HostRow {
     /// The FULL registration name — `pkg::path::name` (`myhost::net::connect`).
     /// The one source for the registration string: the export rows'
     /// host ids and the expected-fns table both spell it
-    /// through here; flat rows are the `path = ""` case — they spell
+    /// through here; flat rows are the empty-module case — they spell
     /// `pkg::name` (`myhost::name`).
     pub(crate) fn full_name(&self, pkg: &str) -> String {
         format!("{pkg}::{}", self.rel_name())
@@ -214,30 +214,39 @@ impl Pkg {
             key: String::new(),
             src: body,
         });
-        // each child's edge visibility and display record, read off its
-        // row before the text moves (same order as the map's files)
-        let mut rows: Vec<(Vis, String)> = Vec::with_capacity(mods.len());
+        // each child's mod path, edge visibility and display record, read
+        // off its row before the text moves (same order as the map's files)
+        let mut rows: Vec<(String, Vis, String)> = Vec::with_capacity(mods.len());
         for (_, m) in mods {
-            rows.push((m.vis, m.file));
+            let ModSource {
+                path,
+                vis,
+                text,
+                file,
+            } = m;
+            rows.push((path.clone(), vis, file));
             sources.push(ModuleFileSrc {
-                key: m.path,
-                src: m.text,
+                key: path,
+                src: text,
             });
         }
         let files = ModuleFiles::parse(sources, names);
-        // the layout, laid ONCE: each child's parent segment implies its
-        // edge (`mod` vs `pub mod` rides the edge's vis), its record is
-        // the display law's — and the ROOT names its own file: every
-        // package's root is `mod.rut`, the convention's own spelling
-        let children = || files.keys().skip(1);
-        let mut builder = ModuleTreeBuilder::from_children(
-            children().zip(&rows).map(|(path, (vis, _))| (path, *vis)),
-        );
-        for (path, (_, file)) in children().zip(&rows) {
-            builder.set_mod_file(path, Some(file.clone()));
+        // the layout, laid ONCE: the doc's rows are bound to the tree's
+        // nodes by their ordinals (the root row is row 0), each child's
+        // node is parsed from its loader row, its display record is the
+        // row's, and the re-export rows are read off the same file's
+        // non-private `use` items.
+        let mut builder = ModuleTreeBuilder::new().own_name(spec.pkg());
+        builder.bind_file(ModuleFileId(0), ModId::ROOT);
+        builder.set_file(ModId::ROOT, Some("mod.rut"));
+        set_use_rows(&mut builder, &files, ModId::ROOT, ModuleFileId(0));
+        for (i, (path, vis, file)) in rows.iter().enumerate() {
+            let id = builder.mount_row(path, *vis, Some(file));
+            let at = ModuleFileId(i as u32 + 1);
+            builder.bind_file(at, id);
+            set_use_rows(&mut builder, &files, id, at);
         }
-        builder.ensure_mod_file("", Some("mod.rut".to_string()));
-        let layout = builder.own_name(spec.pkg()).build();
+        let layout = builder.build();
         Pkg {
             spec,
             files,
@@ -247,4 +256,18 @@ impl Pkg {
             engine_builtin,
         }
     }
+}
+
+/// Feed one module file's non-private `use` rows into its tree node.
+fn set_use_rows(builder: &mut ModuleTreeBuilder, files: &ModuleFiles, id: ModId, at: ModuleFileId) {
+    let rows = crate::mods::use_rows(files, files.key(at));
+    builder.set_reexports(
+        id,
+        rows.iter().map(|(name, path)| {
+            (
+                name.as_str(),
+                path.iter().map(String::as_str).collect::<Vec<_>>(),
+            )
+        }),
+    );
 }

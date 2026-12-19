@@ -8,7 +8,6 @@ use super::rows::{filtered, push_item, BindRow, CompletionOut, Row};
 use super::CompletionKind;
 use crate::env::Io;
 use crate::resolve;
-use crate::resolve::mods;
 use crate::world::{FileId, World};
 use rut_ast::AnyHandle;
 
@@ -146,7 +145,7 @@ pub(super) fn mod_name_tier_out(
 /// node); this maps its view rows to the wire items and applies the
 /// typed prefix (presentation, at the call site).
 pub(super) fn use_tier_out(
-    w: &World,
+    _w: &World,
     ux: Option<crate::resolve::UseExports>,
     prefix: &str,
 ) -> Vec<CompletionOut> {
@@ -163,19 +162,17 @@ pub(super) fn use_tier_out(
                 );
             }
         }
-        crate::resolve::UseExports::Exports { pkg, path, rows } => {
+        crate::resolve::UseExports::Exports { tree, walked, rows } => {
+            let _ = walked;
             for r in rows {
                 match r {
                     // the walkable children — the detail renders the
-                    // mounted display from the child's mod path
+                    // module node's display path
                     crate::resolve::ExportRow::Mod(m, child) => push_item(
                         &mut out,
                         CompletionOut::plain(
                             m.name().to_string(),
-                            format!(
-                                "file module — {}",
-                                mods::display_of(w, Some(pkg.as_str()), &child)
-                            ),
+                            format!("file module — {}", tree.display(child)),
                             m.doc_lines(),
                             CompletionKind::Module,
                         ),
@@ -210,7 +207,6 @@ pub(super) fn use_tier_out(
                     }
                 }
             }
-            let _ = path;
         }
     }
     filtered(out, prefix)

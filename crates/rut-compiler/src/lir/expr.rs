@@ -5,6 +5,7 @@
 use super::*;
 use crate::check::{float_suffix_ty, int_suffix_ty, numeric_prim, TcResult};
 use crate::lir::call::ResolvedHead;
+use crate::module_tree::ModId;
 use rut_ir::program::ConstVal;
 use rut_ir::sym;
 
@@ -754,21 +755,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // rung rides ABOVE the module-const arm: `find_module_const` reads the
             // whole unit and would refuse with the qualify error first)
             if let Some(target) = self.ctx.own_use_target(name) {
-                if let Some((_, ty_node, init, lvis)) = self.ctx.const_in(&target, name) {
-                    let from = self.ctx.cur_mod.clone();
-                    if !self.ctx.vis_crosses(&from, &target, lvis) {
+                if let Some((_, ty_node, init, lvis)) = self.ctx.const_in(target, name) {
+                    let from = self.ctx.cur_mod;
+                    if !self.ctx.vis_crosses(from, target, lvis) {
                         self.ctx.err(
                             sp,
                             format!(
                                 "`{}::{}` — {}",
-                                target,
+                                self.ctx.mods.key(target),
                                 self.ctx.spelling(src_name),
-                                self.ctx.vis_hint(
-                                    self.ctx.spelling(src_name),
-                                    &from,
-                                    &target,
-                                    lvis
-                                )
+                                self.ctx
+                                    .vis_hint(self.ctx.spelling(src_name), from, target, lvis)
                             ),
                         );
                         return Err(());
@@ -785,15 +782,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // the use fix first (the law's spelling for a legal
                 // sibling name), the qualified spelling second
                 if self.ctx.mod_of(init.module_file_span(self.ctx.ast)) != self.ctx.cur_mod {
-                    let home = self
-                        .ctx
-                        .mod_of(init.module_file_span(self.ctx.ast))
-                        .to_string();
-                    let q = home.replace('/', "::");
+                    let home = self.ctx.mod_of(init.module_file_span(self.ctx.ast));
+                    let home_key = self.ctx.mods.key(home);
+                    let q = home_key.replace('/', "::");
                     self.ctx.err(
                         sp,
                         format!(
-                            "`{}` is declared in module `{home}` — bind it with `use {q}::{{ {} }}` (or qualify: `{q}::{}`)",
+                            "`{}` is declared in module `{home_key}` — bind it with `use {q}::{{ {} }}` (or qualify: `{q}::{}`)",
                             self.ctx.spelling(src_name),
                             self.ctx.spelling(src_name),
                             self.ctx.spelling(src_name)
@@ -919,20 +914,20 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 if let Some(e) = self.ctx.enum_here(base) {
                     Some((e.ty, e.members.iter().map(|m| (m.id, 0)).collect()))
                 } else if let Some(target) = self.ctx.own_use_target(base) {
-                    match self.ctx.enum_in(&target, base) {
+                    match self.ctx.enum_in(target, base) {
                         Some(e) => {
-                            let from = self.ctx.cur_mod.clone();
-                            if !self.ctx.vis_crosses(&from, &target, e.vis) {
+                            let from = self.ctx.cur_mod;
+                            if !self.ctx.vis_crosses(from, target, e.vis) {
                                 self.ctx.err(
                                     sp,
                                     format!(
                                         "`{}::{}` — {}",
-                                        target,
+                                        self.ctx.mods.key(target),
                                         self.ctx.spelling(segs[0].name),
                                         self.ctx.vis_hint(
                                             self.ctx.spelling(segs[0].name),
-                                            &from,
-                                            &target,
+                                            from,
+                                            target,
                                             e.vis
                                         )
                                     ),
@@ -978,7 +973,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // module, another module's type names its qualified spelling.
             if let Some(home) = self.ctx.type_home(head.name.ident) {
                 if home != self.ctx.cur_mod {
-                    let q = home.replace('/', "::");
+                    let home_key = self.ctx.mods.key(home);
+                    let q = home_key.replace('/', "::");
                     let prefix = if q.is_empty() {
                         String::new()
                     } else {
@@ -987,9 +983,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     self.ctx.err(
                         sp,
                         format!(
-                            "`{}` is declared in module `{home}` ({}) — bind it with `use {q}::{{ {} }}` (or qualify: `{}{}::{}`)",
+                            "`{}` is declared in module `{home_key}` ({}) — bind it with `use {q}::{{ {} }}` (or qualify: `{}{}::{}`)",
                             self.ctx.spelling(head.name),
-                            self.ctx.mods.display(&home),
+                            self.ctx.mods.display(home),
                             self.ctx.spelling(head.name),
                             prefix,
                             self.ctx.spelling(head.name),
@@ -1021,8 +1017,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     | ResolvedHead::ExternData(_)
                     | ResolvedHead::ExternGeneric(_)
             ) {
-                let home = self.ctx.cur_mod.clone();
-                let proj = self.project_path(head, member, &home, expected, sp)?;
+                let home = self.ctx.cur_mod;
+                let proj = self.project_path(head, member, home, expected, sp)?;
                 let fid = proj.mint(self.ctx, vec![]);
                 return self.make_fn_value(fid, proj.ptys, proj.ret, sp);
             }
@@ -1071,16 +1067,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if segs.len() < 2 || !segs[0].generics.is_empty() {
             return None;
         }
-        let from = self.ctx.cur_mod.clone();
-        let Some(mut m) = self.ctx.resolve_mod_head(&from, segs[0].name) else {
+        let from = self.ctx.cur_mod;
+        let Some(mut m) = self.ctx.resolve_mod_head(from, segs[0].name) else {
             // the dep-module lane (`math::PI` after `use calc::{ math }`,
             // or `calc::math::PI` off the pkg-name root)
             return self.compile_dep_mod_value(segs, sp);
         };
         for (i, seg) in segs.iter().enumerate().skip(1) {
             // a child mod extends the walk
-            if let Some(path) = self.ctx.mods.child(&m, self.ctx.spelling(seg.name)) {
-                m = path.to_string();
+            if let Some((child, _)) = self.ctx.mods.child(m, self.ctx.spelling(seg.name)) {
+                m = child;
                 continue;
             }
             // a non-mod segment: the trailing `Enum.Member` pair, or
@@ -1091,19 +1087,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     // the enum variant namespace keeps precedence: a
                     // variant is the enum's value; a miss falls through
                     // to the member lane below (`m::Color::red`).
-                    if let Some(e) = self.ctx.enum_in(&m, seg.name.ident) {
-                        if !self.ctx.vis_crosses(&from, &m, e.vis) {
+                    if let Some(e) = self.ctx.enum_in(m, seg.name.ident) {
+                        if !self.ctx.vis_crosses(from, m, e.vis) {
                             self.ctx.err(
                                 sp,
                                 format!(
-                                    "`{m}::{}` — {}",
+                                    "`{}::{}` — {}",
+                                    self.ctx.mods.key(m),
                                     self.ctx.spelling(seg.name),
-                                    self.ctx.vis_hint(
-                                        self.ctx.spelling(seg.name),
-                                        &from,
-                                        &m,
-                                        e.vis
-                                    )
+                                    self.ctx
+                                        .vis_hint(self.ctx.spelling(seg.name), from, m, e.vis)
                                 ),
                             );
                             return Some(Err(()));
@@ -1127,30 +1120,27 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     // a type + member pair: `m::Bar::g` — the member value.
                     // The type's visibility gates the member exactly as on
                     // the call lane (an enum's was checked above).
-                    if let Some(d) = self.ctx.data_in(&m, seg.name.ident) {
-                        if !self.ctx.vis_crosses(&from, &m, d.vis) {
+                    if let Some(d) = self.ctx.data_in(m, seg.name.ident) {
+                        if !self.ctx.vis_crosses(from, m, d.vis) {
                             self.ctx.err(
                                 sp,
                                 format!(
-                                    "`{m}::{}` — {}",
+                                    "`{}::{}` — {}",
+                                    self.ctx.mods.key(m),
                                     self.ctx.spelling(seg.name),
-                                    self.ctx.vis_hint(
-                                        self.ctx.spelling(seg.name),
-                                        &from,
-                                        &m,
-                                        d.vis
-                                    )
+                                    self.ctx
+                                        .vis_hint(self.ctx.spelling(seg.name), from, m, d.vis)
                                 ),
                             );
                             return Some(Err(()));
                         }
                     }
                     if seg.generics.is_empty()
-                        && (self.ctx.data_in(&m, seg.name.ident).is_some()
-                            || self.ctx.enum_in(&m, seg.name.ident).is_some())
+                        && (self.ctx.data_in(m, seg.name.ident).is_some()
+                            || self.ctx.enum_in(m, seg.name.ident).is_some())
                     {
                         let proj =
-                            match self.project_path(seg, &segs[segs.len() - 1], &m, expected, sp) {
+                            match self.project_path(seg, &segs[segs.len() - 1], m, expected, sp) {
                                 Ok(p) => p,
                                 Err(()) => return Some(Err(())),
                             };
@@ -1163,7 +1153,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     format!(
                         "`{}` is not a module under `{}` — only `mod` children extend a qualified path",
                         self.ctx.spelling(seg.name),
-                        m
+                        self.ctx.mods.key(m)
                     ),
                 );
                 return Some(Err(()));
@@ -1175,31 +1165,32 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     .err(sp, "type arguments are not valid in a value path");
                 return Some(Err(()));
             }
-            if let Some(fnode) = self.ctx.fn_in(&m, name) {
+            if let Some(fnode) = self.ctx.fn_in(m, name) {
                 let vis = fnode.get(self.ctx.ast).vis();
-                if !self.ctx.vis_crosses(&from, &m, vis) {
+                if !self.ctx.vis_crosses(from, m, vis) {
                     self.ctx.err(
                         sp,
                         format!(
-                            "`{m}::{}` — {}",
+                            "`{}::{}` — {}",
+                            self.ctx.mods.key(m),
                             self.ctx.spelling(seg.name),
-                            self.ctx
-                                .vis_hint(self.ctx.spelling(seg.name), &from, &m, vis)
+                            self.ctx.vis_hint(self.ctx.spelling(seg.name), from, m, vis)
                         ),
                     );
                     return Some(Err(()));
                 }
                 return Some(self.fn_value_of_node(name, fnode, sp));
             }
-            if let Some((_, ty_node, init, lvis)) = self.ctx.const_in(&m, name) {
-                if !self.ctx.vis_crosses(&from, &m, lvis) {
+            if let Some((_, ty_node, init, lvis)) = self.ctx.const_in(m, name) {
+                if !self.ctx.vis_crosses(from, m, lvis) {
                     self.ctx.err(
                         sp,
                         format!(
-                            "`{m}::{}` — {}",
+                            "`{}::{}` — {}",
+                            self.ctx.mods.key(m),
                             self.ctx.spelling(seg.name),
                             self.ctx
-                                .vis_hint(self.ctx.spelling(seg.name), &from, &m, lvis)
+                                .vis_hint(self.ctx.spelling(seg.name), from, m, lvis)
                         ),
                     );
                     return Some(Err(()));
@@ -1210,15 +1201,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     Err(()) => return Some(Err(())),
                 }
             }
-            if let Some(e) = self.ctx.enum_in(&m, name) {
-                if !self.ctx.vis_crosses(&from, &m, e.vis) {
+            if let Some(e) = self.ctx.enum_in(m, name) {
+                if !self.ctx.vis_crosses(from, m, e.vis) {
                     self.ctx.err(
                         sp,
                         format!(
-                            "`{m}::{}` — {}",
+                            "`{}::{}` — {}",
+                            self.ctx.mods.key(m),
                             self.ctx.spelling(seg.name),
                             self.ctx
-                                .vis_hint(self.ctx.spelling(seg.name), &from, &m, e.vis)
+                                .vis_hint(self.ctx.spelling(seg.name), from, m, e.vis)
                         ),
                     );
                     return Some(Err(()));
@@ -1233,7 +1225,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 );
                 return Some(Err(()));
             }
-            if self.ctx.data_in(&m, name).is_some() {
+            if self.ctx.data_in(m, name).is_some() {
                 self.ctx.err(sp, format!(
                     "`{}` is a type — construct it (a record literal or a struct method call), never name it bare",
                     self.ctx.spelling(seg.name)
@@ -1243,9 +1235,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             self.ctx.err(
                 sp,
                 format!(
-                    "`{}` is not declared in module `{m}` ({})",
+                    "`{}` is not declared in module `{}` ({})",
                     self.ctx.spelling(seg.name),
-                    self.ctx.mods.display(&m),
+                    self.ctx.mods.key(m),
+                    self.ctx.mods.display(m),
                 ),
             );
             return Some(Err(()));
@@ -1363,18 +1356,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // crossing predicate gates, the same value mints (names are
         // package-unique, so the instantiation key is the name either way)
         if let Some(target) = self.ctx.own_use_target(name) {
-            if let Some(fnode) = self.ctx.fn_in(&target, name) {
-                let from = self.ctx.cur_mod.clone();
+            if let Some(fnode) = self.ctx.fn_in(target, name) {
+                let from = self.ctx.cur_mod;
                 let vis = fnode.get(self.ctx.ast).vis();
-                if !self.ctx.vis_crosses(&from, &target, vis) {
+                if !self.ctx.vis_crosses(from, target, vis) {
                     self.ctx.err(
                         sp,
                         format!(
                             "`{}::{}` — {}",
-                            target,
+                            self.ctx.mods.key(target),
                             self.ctx.fn_text(name),
                             self.ctx
-                                .vis_hint(&self.ctx.fn_text(name), &from, &target, vis)
+                                .vis_hint(&self.ctx.fn_text(name), from, target, vis)
                         ),
                     );
                     return Some(Err(()));
@@ -1546,7 +1539,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self_ty: TypeId,
         mnode: Handle<MethodDeclNode>,
         method_generics: &[TyRef],
-        head_mod: &str,
+        head_mod: ModId,
         sp: ModuleFileSpan,
         member_span: ModuleFileSpan,
         as_value: bool,
@@ -1604,10 +1597,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 .zip(site_args),
         );
         // the callee's module and instantiation own the signature
-        let saved_mod = self.ctx.cur_mod.clone();
+        let saved_mod = self.ctx.cur_mod;
         let saved_self = self.self_ty;
         let saved_subst = std::mem::replace(&mut self.subst, subst.clone());
-        self.ctx.cur_mod = head_mod.to_string();
+        self.ctx.cur_mod = head_mod;
         self.self_ty = Some(self_ty);
         let mbounds: Vec<(rut_ir::Name, TyRef)> = md
             .bounds
@@ -1650,7 +1643,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         head: &PathSeg,
         member: &PathSeg,
-        head_mod: &str,
+        head_mod: ModId,
         expected: Option<TypeId>,
         sp: ModuleFileSpan,
     ) -> TcResult<MemberProj> {
@@ -1685,17 +1678,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     d.generics.iter().cloned().zip(args).collect();
                 // the callee's module owns the signature (the placement
                 // law puts the impl in the type's module).
-                let decl_mod = self
-                    .ctx
-                    .mod_of(mnode.module_file_span(self.ctx.ast))
-                    .to_string();
+                let decl_mod = self.ctx.mod_of(mnode.module_file_span(self.ctx.ast));
                 self.project_member(
                     n,
                     &subst,
                     self_ty,
                     mnode,
                     &member.generics,
-                    &decl_mod,
+                    decl_mod,
                     sp,
                     member.name.module_file_span(),
                     true,
@@ -1840,7 +1830,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// The member lane's head door at a scope: the current module uses
     /// the call lane's full ladder; a walked module answers its own
     /// types (`m::T::m`).
-    fn resolve_member_head(&self, base: IdentId, head_mod: &str) -> ResolvedHead {
+    fn resolve_member_head(&self, base: IdentId, head_mod: ModId) -> ResolvedHead {
         if head_mod == self.ctx.cur_mod {
             return self.resolve_static_head(base);
         }

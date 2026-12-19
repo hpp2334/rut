@@ -336,7 +336,7 @@ fn speller(name: &str, scope: rut_ir::ScopeId, names: &mut Interner) -> (Program
     let plain = Linkage::Plain;
     p.exports.funcs.push(ExportedFn {
         name: rut_ir::Name::new(names.intern("get"), "get"),
-        module: "".into(),
+        module: Box::default(),
         params: vec![mir],
         ret: mir,
         local: 1,
@@ -349,7 +349,7 @@ fn speller(name: &str, scope: rut_ir::ScopeId, names: &mut Interner) -> (Program
     });
     p.exports.consts.push(ExportedConst {
         name: rut_ir::Name::new(names.intern("K"), "K"),
-        module: "".into(),
+        module: Box::default(),
         ty: mir,
         bits: 0,
     });
@@ -373,7 +373,7 @@ fn speller(name: &str, scope: rut_ir::ScopeId, names: &mut Interner) -> (Program
     ));
     p.exports.type_exports.push(ExportedType {
         name: rut_ir::Name::new(names.intern("Pair"), "Pair"),
-        module: "".into(),
+        module: Box::default(),
         local: mir.local_id(),
         is_generic: false,
         params: vec![],
@@ -385,7 +385,7 @@ fn speller(name: &str, scope: rut_ir::ScopeId, names: &mut Interner) -> (Program
     });
     p.exports.fn_generics.push(ExportedGenericFn {
         name: rut_ir::Name::new(names.intern("id"), "id"),
-        module: "".into(),
+        module: Box::default(),
         params: vec![],
         args: vec![mir],
         ret: mir,

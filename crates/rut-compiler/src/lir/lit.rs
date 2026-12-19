@@ -268,11 +268,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     let saved_self = self.self_ty;
                     self.self_ty = Some(sty);
                     // the field types resolve in the DECL's module (phase 3)
-                    let saved_mod = self.ctx.cur_mod.clone();
-                    self.ctx.cur_mod = self
-                        .ctx
-                        .mod_of(d.node.module_file_span(self.ctx.ast))
-                        .to_string();
+                    let saved_mod = self.ctx.cur_mod;
+                    self.ctx.cur_mod = self.ctx.mod_of(d.node.module_file_span(self.ctx.ast));
                     let mut list = Vec::new();
                     for f in &field_nodes {
                         let FieldRef::Field(fh) = *f else {
@@ -449,7 +446,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         // in the decl's module (phase 3)
                         let saved_subst = std::mem::replace(&mut self.subst, struct_subst.clone());
                         let saved_self = self.self_ty;
-                        let saved_mod = self.ctx.cur_mod.clone();
+                        let saved_mod = self.ctx.cur_mod;
                         if let Some(dn) = decl_name {
                             if let Some(d) = self
                                 .ctx
@@ -458,10 +455,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 .find(|(n, _)| *n == dn)
                                 .map(|(_, d)| d.clone())
                             {
-                                self.ctx.cur_mod = self
-                                    .ctx
-                                    .mod_of(d.node.module_file_span(self.ctx.ast))
-                                    .to_string();
+                                self.ctx.cur_mod =
+                                    self.ctx.mod_of(d.node.module_file_span(self.ctx.ast));
                             }
                         }
                         self.self_ty = Some(sty);
@@ -924,9 +919,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // type, so the ordinary lane would diagnose its missing
         // arguments here
         let own_use_data = self.ctx.own_use_target(name).is_some_and(|m| {
-            self.ctx.data_in(&m, name).is_some()
-                || self.ctx.enum_in(&m, name).is_some()
-                || self.ctx.iface_in(&m, name).is_some()
+            self.ctx.data_in(m, name).is_some()
+                || self.ctx.enum_in(m, name).is_some()
+                || self.ctx.iface_in(m, name).is_some()
         });
         if segs.len() == 1
             && (self.ctx.data_here(name).is_some()

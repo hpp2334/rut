@@ -59,6 +59,7 @@ use rut_ast::ModuleFileId;
 use rut_ir::Interner;
 
 use crate::identity::Spec;
+use crate::module_tree::ModId;
 use crate::GraphOutput;
 
 /// A closure-check failure — the resolver's error text with the
@@ -168,7 +169,7 @@ impl Compiler {
     /// the syntax).
     pub fn host_rows(&self, spec: &Spec) -> Vec<HostRow> {
         self.resolve(spec)
-            .map(|pkg| crate::host::rows_of(&pkg.files))
+            .map(|pkg| crate::host::rows_of(&pkg.files, &pkg.layout))
             .unwrap_or_default()
     }
 
@@ -206,7 +207,9 @@ impl Compiler {
         // names the file it was written in
         for (spec, pkg) in self.modules() {
             let label = self.label(spec);
-            for (head, key) in crate::graph::dep_use_heads(self, spec, root, &pkg.files) {
+            for (head, key) in
+                crate::graph::dep_use_heads(self, spec, root, &pkg.files, &pkg.layout)
+            {
                 if let Err(e) = self.resolve_use(spec, &head, root) {
                     return Err(ClosureError::new(if key.is_empty() {
                         e.to_string()
@@ -316,7 +319,7 @@ impl Compiler {
     /// own name was never a legal use head there. The shared law
     /// [`crate::ModuleTree::head`] is the one home: the pkg's scope
     /// tree rides in, the package's own name lives IN the tree.
-    pub(crate) fn own_use_head(&self, consumer: &Spec, head: &str, from: &str) -> Option<String> {
+    pub(crate) fn own_use_head(&self, consumer: &Spec, head: &str, from: ModId) -> Option<ModId> {
         let pkg = self.resolve(consumer).ok()?;
         pkg.layout.head(from, head)
     }

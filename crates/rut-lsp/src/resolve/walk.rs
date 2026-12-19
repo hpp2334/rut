@@ -6,11 +6,12 @@
 //! silence law).
 
 use rut_ast::{ModDeclNode, UseNode, Vis};
-use rut_compiler::ModuleTree;
+use rut_compiler::ModId;
 
 use super::cursor::{member_span, path_seg, Cursor, UseAt};
 use super::def::Def;
 use crate::doc::is_cap;
+use crate::resolve::mods::PkgTree;
 use crate::resolve::pkg::{import_map, matches_pkg};
 use crate::resolve::{
     ambiguous_scope, file_scope, member, prefer_mounted, qualified_module, qualified_scope,
@@ -35,6 +36,14 @@ pub(crate) fn resolve(w: &World, file: FileId, c: &Cursor) -> Vec<Def> {
     }
 }
 
+/// a module node as a [`Def`] — its file and its label rendered at mint
+fn module_def(tree: &PkgTree<'_>, id: ModId, file: FileId) -> Def {
+    Def::Module {
+        file,
+        label: tree.label(id),
+    }
+}
+
 /// the decl-site arm: a `mod` edge resolves to its mounted child (the
 /// child's file top — [`Def::Module`]); unmounted, the walk continues
 /// into the name lanes on the edge's name, which answers nothing for a
@@ -42,30 +51,30 @@ pub(crate) fn resolve(w: &World, file: FileId, c: &Cursor) -> Vec<Def> {
 fn decl_targets(w: &World, file: FileId, d: &Def) -> Vec<Def> {
     let Def::Node { node, .. } = d else {
         // a binding row IS the declaration (the self-jump)
-        return vec![*d];
+        return vec![d.clone()];
     };
     if let Some(m) = node.downcast::<ModDeclNode>() {
         let doc = w.file(file);
         let ast = doc.doc.ast();
         let md = m.get(ast);
         let name = doc.doc.text(md.name.span);
-        // the child's mod path is `child_path(doc's mod path, NAME)`;
-        // the `(pkg, mod_path)` pair keys the match — another
-        // package's same-path child never leaks in. An unstamped doc
-        // answers nothing here and falls through.
-        if let Some(from) = w.file(file).stamp.mod_path.as_deref() {
-            let child = ModuleTree::child_path(from, name);
-            if let Some(mounted) =
-                crate::resolve::mods::find_mod(w, w.file(file).stamp.module.as_deref(), &child)
-            {
-                return vec![Def::Module { file: mounted }];
+        // the child is the stamp tree's declared child; an unstamped
+        // doc answers nothing here and falls through
+        if doc.stamp.mod_path.is_some() {
+            let tree = PkgTree::of(w, doc.stamp.module.as_deref(), file);
+            if let Some(from) = tree.module_of(file) {
+                if let Some((child, _)) = tree.tree().child(from, name) {
+                    if let Some(mounted) = tree.file_of(child) {
+                        return vec![module_def(&tree, child, mounted)];
+                    }
+                }
             }
         }
         // unmounted: the name lanes on the edge's name (today's
         // fall-through)
         return name_lane(w, file, md.name);
     }
-    vec![*d]
+    vec![d.clone()]
 }
 
 /// the use-edge arm — today's use-site lanes: the leaf (own lane's
@@ -94,96 +103,102 @@ fn use_targets(w: &World, file: FileId, c: &Cursor) -> Vec<Def> {
                 return rows;
             }
             let pkg = seg_text(0);
-            // the OWN lane — the walk is the intra-package one (any
-            // declared edge; the doc's own rows read for its own
-            // scope), the leaf visibility-gates at the door
-            if let Some(start) = crate::resolve::mods::position_head(w, file, &pkg) {
+            // the OWN lane — the tree's own head and walk (any declared
+            // edge; the leaf visibility-gates at the door)
+            let own = PkgTree::of(w, w.file(file).stamp.module.as_deref(), file);
+            if let Some(start) = own.head(file, &pkg) {
                 let interior: Vec<String> = (1..ud.path.len()).map(seg_text).collect();
-                return match crate::resolve::mods::position_walk(
-                    w,
-                    w.file(file).stamp.module.as_deref(),
-                    file,
-                    &start,
-                    &interior,
-                ) {
-                    Some(p) => own_leaf_defs(w, file, &p, leaf),
+                let segs: Vec<&str> = interior.iter().map(String::as_str).collect();
+                return match own.walk(start, &segs) {
+                    Some(m) => own_leaf_defs(w, file, &own, m, leaf),
                     None => Vec::new(),
                 };
             }
-            let walked = if ud.path.len() == 1 {
-                Some(String::new())
+            let foreign = PkgTree::of(w, Some(&pkg), file);
+            let walked_mod = if ud.path.len() == 1 {
+                Some(foreign.root())
             } else {
                 let interior: Vec<String> = (1..ud.path.len()).map(seg_text).collect();
-                crate::resolve::mods::use_walk(w, &pkg, file, &interior)
+                let segs: Vec<&str> = interior.iter().map(String::as_str).collect();
+                foreign.walk_pub(&segs)
             };
-            let defs = use_graph_defs(w, file, &pkg, walked.as_deref(), leaf.ident);
+            let defs = use_graph_defs(w, file, &foreign, &pkg, walked_mod, leaf.ident);
             if !defs.is_empty() {
                 return defs;
             }
             // a MODULE leaf (`use calc::{ math }`): the walked module's
             // `pub` child opens at its file top — the pkg-head
             // convention
-            if let Some(p) = walked {
-                if let Some((child, _)) =
-                    crate::resolve::mods::use_module_leaf(w, &pkg, &p, leaf.ident)
-                {
-                    return vec![Def::Module { file: child }];
+            if let Some(m) = walked_mod {
+                let parent_file = foreign.file_of(m);
+                if let Some(pf) = parent_file {
+                    let edge = w
+                        .file(pf)
+                        .mods()
+                        .into_iter()
+                        .find(|e| e.ident() == leaf.ident && e.vis() == Vis::Pub);
+                    if let Some(edge) = edge {
+                        let name = edge.name().to_string();
+                        if let Some((child, _)) = foreign.tree().child(m, &name) {
+                            if let Some(f) = foreign.file_of(child) {
+                                return vec![module_def(&foreign, child, f)];
+                            }
+                        }
+                    }
                 }
             }
             Vec::new()
         }
         UseAt::Head => {
             let pkg = seg_text(0);
+            let own = PkgTree::of(w, w.file(file).stamp.module.as_deref(), file);
             // the OWN lane — the package's own name starts at the root
-            // module, an own mod edge at the edge's child (the
-            // compiler's bare-head law)
-            if let Some(start) = crate::resolve::mods::position_head(w, file, &pkg) {
-                return match own_scope(w, file, &start) {
-                    Some(f) => vec![Def::Module { file: f }],
+            // module, an own mod edge at the edge's child
+            if let Some(m) = own.head(file, &pkg) {
+                return match own.file_of(m) {
+                    Some(f) => vec![module_def(&own, m, f)],
                     None => Vec::new(),
                 };
             }
             // the own lane missed: a head naming the asking file's own
-            // package in a flat package is refused outright (the
-            // compiler refuses the whole use line) — the walk answers
-            // nothing, never the generic root lane
+            // package in a flat package is refused outright
             if head_refused(w, file, &pkg) {
                 return Vec::new();
             }
             // the pkg's ROOT file, picked once for every consumer
             pkg_root_index(w, file, &pkg)
-                .map(|f| vec![Def::Module { file: f }])
+                .map(|f| {
+                    let tree = PkgTree::of(w, Some(&pkg), file);
+                    vec![module_def(&tree, tree.root(), f)]
+                })
                 .unwrap_or_default()
         }
         UseAt::Segment(k) => {
             let pkg = seg_text(0);
+            let own = PkgTree::of(w, w.file(file).stamp.module.as_deref(), file);
             // the OWN lane — deeper segments walk intra-package, the
             // mounting edge in the parent module answers
-            if let Some(start) = crate::resolve::mods::position_head(w, file, &pkg) {
+            if let Some(start) = own.head(file, &pkg) {
                 let interior: Vec<String> = (1..=*k).map(seg_text).collect();
-                return match crate::resolve::mods::position_walk(
-                    w,
-                    w.file(file).stamp.module.as_deref(),
-                    file,
-                    &start,
-                    &interior,
-                ) {
-                    Some(p) => own_edge_defs(w, file, &p),
+                let segs: Vec<&str> = interior.iter().map(String::as_str).collect();
+                return match own.walk(start, &segs) {
+                    Some(m) => own_edge_defs(w, file, &own, m),
                     None => Vec::new(),
                 };
             }
             // the pub-walk's edge in the parent module
+            let foreign = PkgTree::of(w, Some(&pkg), file);
             let interior: Vec<String> = (1..=*k).map(seg_text).collect();
-            let Some(walked) = crate::resolve::mods::use_walk(w, &pkg, file, &interior) else {
+            let segs: Vec<&str> = interior.iter().map(String::as_str).collect();
+            let Some(walked) = foreign.walk_pub(&segs) else {
                 return Vec::new();
             };
-            let Some(parent) =
-                crate::resolve::mods::find_mod(w, Some(&pkg), ModuleTree::parent_of(&walked))
-            else {
+            let Some(parent_mod) = foreign.tree().parent(walked) else {
                 return Vec::new();
             };
-            // the mounting edge — the id compares (the same spelling
-            // in any file is one id)
+            let Some(parent) = foreign.file_of(parent_mod) else {
+                return Vec::new();
+            };
             let Some(edge) = w
                 .file(parent)
                 .mods()
@@ -214,36 +229,31 @@ fn module_segment_defs(
     segs: &[rut_ast::IdentId],
     is_ty: bool,
 ) -> Option<Vec<Def>> {
-    let target = qualified_module(w, file, segs, is_ty)?;
-    let path = crate::resolve::mods::mod_path_of(w.file(target));
-    if path.is_empty() {
+    let (tree, target_mod) = qualified_module(w, file, segs, is_ty)?;
+    let target = tree.file_of(target_mod)?;
+    if target_mod == tree.root() {
         // the package's own name — the root module, at its file top
         // (the pkg-head convention)
-        return Some(vec![Def::Module { file: target }]);
+        return Some(vec![module_def(&tree, target_mod, target)]);
     }
-    // a `mod NAME;` edge in the parent module's file — inside the
-    // TARGET's own package (the queried file's own entry when the
-    // parent is the open document)
-    let name = path.rsplit('/').next();
-    let parent_path = ModuleTree::parent_of(path);
-    let parent = if w.file(file).stamp.module.as_deref() == w.file(target).stamp.module.as_deref()
-        && w.file(file).stamp.mod_path.as_deref() == Some(parent_path)
-    {
-        Some(file)
-    } else {
-        crate::resolve::mods::find_mod(w, w.file(target).stamp.module.as_deref(), parent_path)
-    };
-    let edge = parent.and_then(|p| {
-        w.file(p)
-            .mods()
-            .into_iter()
-            .find(|m| Some(m.name()) == name)
-            .map(|m| Def::Node { file: p, node: m.h })
-    });
+    // a `mod NAME;` edge in the parent module's file — the edge's name
+    // is the node's own segment
+    let name = tree.tree().name(target_mod).to_string();
+    let edge = tree
+        .tree()
+        .parent(target_mod)
+        .and_then(|p| tree.file_of(p))
+        .and_then(|p| {
+            w.file(p)
+                .mods()
+                .into_iter()
+                .find(|m| m.name() == name)
+                .map(|m| Def::Node { file: p, node: m.h })
+        });
     Some(match edge {
         Some(def) => vec![def],
         // the module stands, its edge unresolvable — the file top
-        None => vec![Def::Module { file: target }],
+        None => vec![module_def(&tree, target_mod, target)],
     })
 }
 
@@ -453,47 +463,54 @@ fn target_defs(w: &World, target: &MemberTarget) -> Vec<Def> {
     vec![def]
 }
 
-/// the own-lane leaf: the walked mod path's scope answers the
-/// declaring type / module-const / free-fn defs — each row VISIBLE from
-/// the importing file (`ModuleTree::vis_crosses`: "import is no
-/// visibility bypass" — a leaf the use line refuses jumps nowhere),
-/// a `pub use` row followed to its DECLARING module (law 5's one
-/// walk — the scope doors' `reexport_declaring`). `leaf` is the
-/// tree's own `Name` — the id keys every row compare, the span
-/// renders the spelling the module-leaf lane needs.
-fn own_leaf_defs(w: &World, file: FileId, walked: &str, leaf: rut_ast::Name) -> Vec<Def> {
+/// the own-lane leaf: the walked module's scope answers the declaring
+/// type / module-const / free-fn defs — each row VISIBLE from the
+/// importing file (the tree's crossing law: "import is no visibility
+/// bypass"), a `pub use` row followed to its DECLARING module (law 5's
+/// one walk). `leaf` is the tree's own `Name` — the id keys every row
+/// compare, the span renders the spelling the module-leaf lane needs.
+fn own_leaf_defs(
+    w: &World,
+    file: FileId,
+    tree: &PkgTree<'_>,
+    walked: ModId,
+    leaf: rut_ast::Name,
+) -> Vec<Def> {
     // a re-export row NAMES its target: an own-package leaf resolves
-    // through law 5's one walk (the scope doors' `reexport_declaring`)
-    // to the DECLARING module; a direct leaf stays where it is
-    let walked = super::scope::reexport_declaring(
-        w,
-        w.file(file).stamp.module.as_deref(),
-        file,
-        walked,
-        leaf.ident,
-    )
-    .unwrap_or_else(|| walked.to_string());
-    let Some(f) = own_scope(w, file, &walked) else {
-        return Vec::new();
+    // through law 5's one walk to the DECLARING module; a direct leaf
+    // stays where it is
+    let mut walked_mod = walked;
+    let mut f = match tree.file_of(walked_mod) {
+        Some(f) => f,
+        None => return Vec::new(),
     };
-    let from = w.file(file).stamp.mod_path.as_deref().unwrap_or("");
-    let allows = |vis: Vis| ModuleTree::vis_crosses(from, &walked, vis);
+    if let Some(d) = tree.reexport_declaring(file, walked_mod, leaf.ident) {
+        match tree.file_of(d) {
+            Some(df) => {
+                walked_mod = d;
+                f = df;
+            }
+            None => return Vec::new(),
+        }
+    }
+    let from = tree.module_of(file).unwrap_or_else(|| tree.root());
+    let gate = |vis: Vis| tree.vis_crosses(from, walked_mod, vis);
     let scope = w.file(f);
     let mut defs: Vec<Def> = Vec::new();
-    if let Some(t) = scope.ty(leaf.ident).filter(|t| allows(t.vis())) {
+    if let Some(t) = scope.ty(leaf.ident).filter(|t| gate(t.vis())) {
         defs.push(Def::Node { file: f, node: t.h });
     }
     if let Some(l) = scope
         .consts()
         .into_iter()
-        .find(|l| l.ident() == leaf.ident && allows(l.vis()))
+        .find(|l| l.ident() == leaf.ident && gate(l.vis()))
     {
         defs.push(Def::Node { file: f, node: l.h });
     }
     for fv in scope
         .fns()
         .into_iter()
-        .filter(|f| f.ident() == leaf.ident && f.owner().is_none() && allows(f.vis()))
+        .filter(|f| f.ident() == leaf.ident && f.owner().is_none() && gate(f.vis()))
     {
         defs.push(Def::Node {
             file: f,
@@ -528,15 +545,14 @@ fn own_leaf_defs(w: &World, file: FileId, walked: &str, leaf: rut_ast::Name) -> 
     defs
 }
 
-/// the own-lane interior segment: the walked path's mounting `mod
-/// NAME;` edge in the parent module's file — the foreign lane's
-/// target law, keyed on the own package
-fn own_edge_defs(w: &World, file: FileId, walked: &str) -> Vec<Def> {
-    let parent_path = ModuleTree::parent_of(walked);
-    let Some(name) = walked.rsplit('/').next() else {
+/// the own-lane interior segment: the walked module's mounting
+/// `mod NAME;` edge in the parent module's file
+fn own_edge_defs(w: &World, _file: FileId, tree: &PkgTree<'_>, walked: ModId) -> Vec<Def> {
+    let Some(parent_mod) = tree.tree().parent(walked) else {
         return Vec::new();
     };
-    let Some(parent) = own_scope(w, file, parent_path) else {
+    let name = tree.tree().name(walked).to_string();
+    let Some(parent) = tree.file_of(parent_mod) else {
         return Vec::new();
     };
     let Some(edge) = w.file(parent).mods().into_iter().find(|m| m.name() == name) else {
@@ -548,26 +564,16 @@ fn own_edge_defs(w: &World, file: FileId, walked: &str) -> Vec<Def> {
     }]
 }
 
-/// the scope file for a resolved own mod path — the queried file's
-/// own entry when the path IS its own module, else the world file
-/// stamped for the `(pkg, path)` pair. `None` = nothing speaks for
-/// the path (an unmounted module — the callers answer empty).
-fn own_scope(w: &World, file: FileId, walked: &str) -> Option<FileId> {
-    if w.file(file).stamp.mod_path.as_deref() == Some(walked) {
-        return Some(file);
-    }
-    crate::resolve::mods::find_mod(w, w.file(file).stamp.module.as_deref(), walked)
-}
-
 /// does the walk REFUSE this use head? The compiler's flat law: the
 /// head names the asking file's own package, but the package has no
-/// child module (`ModuleTree::head`'s own-spec arm refuses a flat tree), so
-/// the whole use line is refused and nothing may answer for it. The
-/// ONE predicate — the Head arm answers through it and the
-/// completion tier reads it to stay silent.
+/// child module (the tree's own-name arm refuses a flat tree), so the
+/// whole use line is refused and nothing may answer for it. The ONE
+/// predicate — the Head arm answers through it and the completion tier
+/// reads it to stay silent.
 pub(crate) fn head_refused(w: &World, file: FileId, pkg: &str) -> bool {
-    crate::resolve::mods::position_head(w, file, pkg).is_none()
-        && w.file(file).stamp.module.as_deref() == Some(pkg)
+    let doc = w.file(file);
+    let tree = PkgTree::of(w, doc.stamp.module.as_deref(), file);
+    tree.head(file, pkg).is_none() && doc.stamp.module.as_deref() == Some(pkg)
 }
 
 /// the pkg's ROOT file — where a pkg-head click lands. Among the
@@ -589,7 +595,11 @@ pub(crate) fn pkg_root_index(w: &World, file: FileId, pkg: &str) -> Option<FileI
         .filter(|id| {
             *id != file
                 && matches_pkg(w.file(*id), pkg)
-                && crate::resolve::mods::mod_path_of(w.file(*id)).is_empty()
+                && w.file(*id)
+                    .stamp
+                    .mod_path
+                    .as_deref()
+                    .is_none_or(|p| p.is_empty())
         })
         .collect();
     roots.sort_by_key(|id| {
@@ -610,18 +620,16 @@ pub(crate) fn pkg_root_index(w: &World, file: FileId, pkg: &str) -> Option<FileI
 fn use_graph_defs(
     w: &World,
     file: FileId,
+    tree: &PkgTree<'_>,
     pkg: &str,
-    mod_path: Option<&str>,
+    walked: Option<ModId>,
     id: rut_ast::IdentId,
 ) -> Vec<Def> {
-    let in_scope: Vec<FileId> = match mod_path {
-        Some(p) => {
+    let in_scope: Vec<FileId> = match walked {
+        Some(m) => {
             let scoped: Vec<FileId> = w
                 .chain(file)
-                .filter(|id| {
-                    matches_pkg(w.file(*id), pkg)
-                        && crate::resolve::mods::mod_path_of(w.file(*id)) == p
-                })
+                .filter(|id| matches_pkg(w.file(*id), pkg) && tree.module_of(*id) == Some(m))
                 .collect();
             if scoped.is_empty() {
                 w.chain(file)

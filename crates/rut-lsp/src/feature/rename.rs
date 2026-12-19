@@ -75,14 +75,14 @@ pub(crate) fn edits(
     let targets = distinct(walk::resolve(w, file, &c));
     let target = match targets.as_slice() {
         [] => return Err("rut: nothing to rename here".to_string()),
-        [one] => *one,
+        [one] => one.clone(),
         _ => return Err("rut: the name is ambiguous — no single declaration".to_string()),
     };
     let old_name = target.name(w).to_string();
     if new_name == old_name {
         return Err("rut: the name is unchanged".to_string());
     }
-    legal_target(w, file, target, &old_name)?;
+    legal_target(w, file, &target, &old_name)?;
 
     let Scan { sites, .. } = scan(w, file, pos, true);
     let mut out: Vec<DefLocation> = Vec::new();
@@ -127,7 +127,7 @@ fn validate_name(new_name: &str) -> Result<(), String> {
 
 /// ownership is the legality test: the target must be a spelling the
 /// one walk owns and may edit (D2/D3).
-fn legal_target(w: &World, query: FileId, target: Def, name: &str) -> Result<(), String> {
+fn legal_target(w: &World, query: FileId, target: &Def, name: &str) -> Result<(), String> {
     match w.file(target.file()).stamp.lane {
         Lane::Prelude => {
             return Err(format!(
@@ -149,7 +149,7 @@ fn legal_target(w: &World, query: FileId, target: Def, name: &str) -> Result<(),
                 "rut: '{name}' names a file — rename the file instead"
             ));
         }
-        Def::Node { file, node } => (file, node),
+        Def::Node { file, node } => (*file, *node),
     };
     if node.is::<ModDeclNode>() {
         return Err(format!(

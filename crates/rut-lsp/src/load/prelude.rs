@@ -55,7 +55,7 @@ pub(crate) fn mirror_ok(io: Option<&dyn env::Io>) -> bool {
 /// the file-module path a source file sits at: `src/mod.rut` is the
 /// package root (`""`), `src/NAME.rut` is the child module `NAME`. A
 /// non-source row (the manifest) is not a package file.
-fn mod_path_of(rel: &str) -> Option<String> {
+fn prelude_mod_path(rel: &str) -> Option<String> {
     let name = rel.strip_prefix("src/")?.strip_suffix(".rut")?;
     Some(if name == "mod" {
         String::new()
@@ -103,7 +103,7 @@ pub fn index(names: &mut Interner) -> Vec<File> {
                 BUILTIN_PKG,
                 rel,
                 src,
-                mod_path_of(rel),
+                prelude_mod_path(rel),
             )
         })
         .collect();

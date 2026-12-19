@@ -4,9 +4,9 @@ use super::*;
 
 impl<'a> Ctx<'a> {
     /// Bind a used function before body compilation. `site` is the
-    /// importing file's mod path (`""` = the root) — the per-file
-    /// binding law: the row resolves only in files whose own `use`
-    /// wrote the name (ambient prelude rows pass [`AMBIENT_SITE`]).
+    /// importing module (or the ambient layer) — the per-file binding
+    /// law: the row resolves only in files whose own `use` wrote the
+    /// name (ambient prelude rows pass [`Site::Ambient`]).
     /// `is_async` marks the host future lane (`host async fn`);
     /// `host` carries the row's registration name (`<scope>::<name>`)
     /// when the exporter is a decl/native module — the minted row
@@ -16,7 +16,7 @@ impl<'a> Ctx<'a> {
     #[allow(clippy::too_many_arguments)] // the arity IS the pass's shape — plumbing, not an API to nest
     pub(crate) fn add_extern_fn(
         &mut self,
-        site: &str,
+        site: Site,
         name: rut_ir::Name,
         func: u32,
         params: Vec<TypeId>,
@@ -27,7 +27,7 @@ impl<'a> Ctx<'a> {
         is_intrinsic: bool,
     ) {
         self.extern_fns.insert(
-            (site.to_string(), name.id),
+            (site, name.id),
             ExternFn {
                 name: name.clone(),
                 func,
@@ -74,20 +74,19 @@ impl<'a> Ctx<'a> {
     }
 
     /// The used fn bound in the CURRENT file (the per-file binding
-    /// law), with the AMBIENT_SITE rows as the fallback: an ambient row
+    /// law), with the ambient rows as the fallback: an ambient row
     /// resolves in every file, a use-bound row only where its `use` was
     /// written. Core's fns are all use-gated, so a fn miss falls through
     /// to the ordinary unknown-name diagnostic.
     pub(crate) fn extern_fn(&self, name: IdentId) -> Option<&ExternFn> {
         self.extern_fns
-            .get(&(self.cur_mod.clone(), name))
-            .or_else(|| self.extern_fns.get(&(AMBIENT_SITE.to_string(), name)))
+            .get(&(Site::Module(self.cur_mod), name))
+            .or_else(|| self.extern_fns.get(&(Site::Ambient, name)))
     }
 
     /// Bind a used constant (native modules: `calc::PI`) in `site`.
-    pub(crate) fn add_extern_const(&mut self, site: &str, name: IdentId, ty: TypeId, bits: u64) {
-        self.extern_consts
-            .insert((site.to_string(), name), (ty, bits));
+    pub(crate) fn add_extern_const(&mut self, site: Site, name: IdentId, ty: TypeId, bits: u64) {
+        self.extern_consts.insert((site, name), (ty, bits));
     }
 
     /// The used constant bound in the CURRENT file (ambient fallback
@@ -95,23 +94,23 @@ impl<'a> Ctx<'a> {
     /// shape is the one law).
     pub(crate) fn extern_const(&self, name: IdentId) -> Option<(TypeId, u64)> {
         self.extern_consts
-            .get(&(self.cur_mod.clone(), name))
-            .or_else(|| self.extern_consts.get(&(AMBIENT_SITE.to_string(), name)))
+            .get(&(Site::Module(self.cur_mod), name))
+            .or_else(|| self.extern_consts.get(&(Site::Ambient, name)))
             .copied()
     }
 
     /// Bind a used type name to the exporter's scope-qualified id, in
     /// `site` (the per-file binding law).
-    pub(crate) fn add_extern_type(&mut self, site: &str, name: IdentId, ty: TypeId) {
-        self.extern_types.insert((site.to_string(), name), ty);
+    pub(crate) fn add_extern_type(&mut self, site: Site, name: IdentId, ty: TypeId) {
+        self.extern_types.insert((site, name), ty);
     }
 
     /// The used type bound in the CURRENT file — the bare-name type
     /// ladder's per-file answer.
     pub(crate) fn extern_type(&self, name: IdentId) -> Option<TypeId> {
         self.extern_types
-            .get(&(self.cur_mod.clone(), name))
-            .or_else(|| self.extern_types.get(&(AMBIENT_SITE.to_string(), name)))
+            .get(&(Site::Module(self.cur_mod), name))
+            .or_else(|| self.extern_types.get(&(Site::Ambient, name)))
             .copied()
     }
 
@@ -143,7 +142,7 @@ impl<'a> Ctx<'a> {
     /// Bind a used core builtin container (`Array`/`Option`/
     /// `Result`/`Opaque`): the type constructor is the
     /// compiler's own; the binding gates the NAME. `site` is the
-    /// importing file — or [`AMBIENT_SITE`] for the prelude's ambient
+    /// importing file — or the ambient site for the prelude's ambient
     /// rows (they bind in every unit).
     /// Bind a trait from a used module's exports: the
     /// descriptor joins THIS module's trait table (so slot numbering,
@@ -279,19 +278,18 @@ impl<'a> Ctx<'a> {
     /// registry; the descriptor row itself rides the carried type block.
     pub(crate) fn add_extern_enum(
         &mut self,
-        site: &str,
+        site: Site,
         name: IdentId,
         ty: TypeId,
         members: Vec<(rut_ir::Name, i64)>,
     ) {
-        self.extern_enums
-            .insert((site.to_string(), name), (ty, members));
+        self.extern_enums.insert((site, name), (ty, members));
     }
 
     /// The used enum bound in the CURRENT file (the per-file law).
     pub(crate) fn extern_enum(&self, name: IdentId) -> Option<(TypeId, Vec<(IdentId, i64)>)> {
         self.extern_enums
-            .get(&(self.cur_mod.clone(), name))
+            .get(&(Site::Module(self.cur_mod), name))
             .map(|(ty, members)| (*ty, members.iter().map(|(n, v)| (n.id, *v)).collect()))
     }
 
@@ -480,7 +478,7 @@ impl<'a> Ctx<'a> {
     /// checks against, and the declaring pkg the body requests route to.
     pub(crate) fn add_extern_generic_fn(
         &mut self,
-        site: &str,
+        site: Site,
         name: rut_ir::Name,
         owner: Spec,
         params: Vec<rut_ir::Name>,
@@ -488,7 +486,7 @@ impl<'a> Ctx<'a> {
         ret: TypeId,
     ) {
         self.extern_generic_fns.insert(
-            (site.to_string(), name.id),
+            (site, name.id),
             ExternGenericFn {
                 name: name.clone(),
                 owner,
@@ -502,11 +500,8 @@ impl<'a> Ctx<'a> {
     /// The used generic fn bound in the CURRENT file (the per-file law).
     pub(crate) fn extern_generic_fn(&self, name: IdentId) -> Option<&ExternGenericFn> {
         self.extern_generic_fns
-            .get(&(self.cur_mod.clone(), name))
-            .or_else(|| {
-                self.extern_generic_fns
-                    .get(&(AMBIENT_SITE.to_string(), name))
-            })
+            .get(&(Site::Module(self.cur_mod), name))
+            .or_else(|| self.extern_generic_fns.get(&(Site::Ambient, name)))
     }
 
     /// The used struct whose inherent surface answers `name` on
@@ -569,8 +564,8 @@ impl<'a> Ctx<'a> {
 
     /// Bind a dep module (`use calc::{ math }`) in `site`: the
     /// module's member rows, composed off the dep's exports.
-    pub(crate) fn add_extern_mod(&mut self, site: &str, name: IdentId, module: DepMod) {
-        self.extern_mods.insert((site.to_string(), name), module);
+    pub(crate) fn add_extern_mod(&mut self, site: Site, name: IdentId, module: DepMod) {
+        self.extern_mods.insert((site, name), module);
     }
 
     /// The dep module `name` resolves against in the CURRENT file: a
@@ -581,8 +576,8 @@ impl<'a> Ctx<'a> {
     /// ladder carries on).
     pub(crate) fn extern_mod(&self, name: IdentId) -> Option<DepMod> {
         self.extern_mods
-            .get(&(self.cur_mod.clone(), name))
-            .or_else(|| self.extern_mods.get(&(AMBIENT_SITE.to_string(), name)))
+            .get(&(Site::Module(self.cur_mod), name))
+            .or_else(|| self.extern_mods.get(&(Site::Ambient, name)))
             .cloned()
     }
 }

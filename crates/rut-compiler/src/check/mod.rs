@@ -12,7 +12,7 @@ use rut_ir::types::*;
 use rut_ir::{sym, Interner};
 
 use crate::identity::Spec;
-use crate::module_tree::{ModuleTree, ModuleTreeBuilder, ReexportEdge};
+use crate::module_tree::{ModId, ModuleTree, ModuleTreeBuilder, ReexportEdge};
 
 pub(crate) mod collect;
 mod externs;
@@ -47,18 +47,19 @@ pub(crate) type SigKey = (
     rut_ast::AnyHandle,
     Vec<(rut_ir::Name, TypeId)>,
     Option<TypeId>,
-    String,
+    ModId,
 );
 
 // ---- the per-file binding law ----
 
-/// The ambient site key: the wildcard "file" the name prelude's
-/// ambient rows bind under (the prelude is exactly the primitive
-/// items by kind). Every module resolves through it — the accessors fall back
-/// to it after the per-file key misses — while a use binding never
-/// collides with it (a real mod path is never this text). Crate-visible
-/// so the compiler's binding passes spell it at the ambient inserts.
-pub(crate) const AMBIENT_SITE: &str = "\0ambient";
+/// One binding site: a module of the unit's tree, or the ambient layer
+/// every module resolves through (the prelude's primitive rows by kind).
+/// The eight per-file binding tables key on `(Site, name)`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Site {
+    Module(ModId),
+    Ambient,
+}
 
 // ---- decl indices ----
 
@@ -414,29 +415,29 @@ pub(crate) struct Ctx<'a> {
     /// offers share one IdentId)
     pub(crate) offer_nodes: Vec<(rut_ir::Name, Handle<FnNode>)>,
     /// used functions, bound before body compilation:
-    /// `(binding file mod path, name)` -> signature + the exporter's
+    /// `(binding site, name)` -> signature + the exporter's
     /// scope-qualified function id. Per-file (the per-file binding
     /// law): a `use` binds ITS OWN file — file A's `use pkga::{dup}`
     /// and file B's `use pkgb::{dup}` are two live bindings. Ambient
-    /// primitive rows bind under [`AMBIENT_SITE`], the wildcard site
+    /// primitive rows bind under [`Site::Ambient`], the wildcard site
     /// every module resolves through; core's `pub` fns are use-gated.
-    pub(crate) extern_fns: std::collections::HashMap<(String, IdentId), ExternFn>,
+    pub(crate) extern_fns: std::collections::HashMap<(Site, IdentId), ExternFn>,
     /// The host future lane's minted machinery, one per async host fn
-    /// this unit calls (phase 4): `(binding file, extern fn name)` ->
+    /// this unit calls (phase 4): `(binding site, extern fn name)` ->
     /// layout (the hidden `#hframe@` frame type, the `__start` thunk,
-    /// the Future inst). Idempotent per (file, fn) — the mint runs at
+    /// the Future inst). Idempotent per (site, fn) — the mint runs at
     /// the first call site of that file's binding.
-    pub(crate) host_async: std::collections::HashMap<(String, IdentId), HostAsyncLayout>,
+    pub(crate) host_async: std::collections::HashMap<(Site, IdentId), HostAsyncLayout>,
     /// core's primitive numeric methods: method
     /// name → `(receiver prim, lowering id)` — ambient on primitives
     pub(crate) builtin_impls:
         std::collections::HashMap<IdentId, Vec<(TypeId, rut_ir::ops::Intrinsic)>>,
     /// used constants (native modules: `calc::PI`):
-    /// `(binding file, name)` -> (type, bits) — per-file
-    pub(crate) extern_consts: std::collections::HashMap<(String, IdentId), (TypeId, u64)>,
-    /// used types: `(binding file, name)` -> the exporter's
+    /// `(binding site, name)` -> (type, bits) — per-file
+    pub(crate) extern_consts: std::collections::HashMap<(Site, IdentId), (TypeId, u64)>,
+    /// used types: `(binding site, name)` -> the exporter's
     /// scope-qualified type id — per-file (the binding law)
-    pub(crate) extern_types: std::collections::HashMap<(String, IdentId), TypeId>,
+    pub(crate) extern_types: std::collections::HashMap<(Site, IdentId), TypeId>,
     /// intrinsic types bound from used modules' exports (the v36
     /// linkage flag): the literal ban and the hidden-slot law read this
     /// set (a local intrinsic decl is answered by [`DataDecl::linkage`]).
@@ -447,21 +448,21 @@ pub(crate) struct Ctx<'a> {
     /// name binds only when the module used it — the use-both gate.
     pub(crate) extern_iface_decls: std::collections::HashMap<IdentId, ExternIface>,
     /// trait impls registered by used modules' exports
-    /// used enums (the linkable-structs phase): `(binding file, name)`
+    /// used enums (the linkable-structs phase): `(binding site, name)`
     /// → (the enum's type id, its members as bound) — a used enum's
     /// member paths (`EncodeErrorKind.Depth`) resolve through this
     /// registry; the descriptor row itself rides the carried type
     /// block. Per-file (the binding law).
-    pub(crate) extern_enums: std::collections::HashMap<(String, IdentId), ExternEnumRow>,
+    pub(crate) extern_enums: std::collections::HashMap<(Site, IdentId), ExternEnumRow>,
     /// inherent-method rows bound from used modules' exports (the
     /// linkable-structs phase): the struct-method rows a consumer's
     /// `b.append(..)` / `Logger.new(..)` resolve through
     pub(crate) extern_inherents: Vec<ExternInherent>,
     /// generic fns bound from used modules' exports:
-    /// `(binding file, name)` → the placeholder signature + parameter
+    /// `(binding site, name)` → the placeholder signature + parameter
     /// names. The call mints the mirror instantiation and requests the
     /// body from the owner. Per-file (the binding law).
-    pub(crate) extern_generic_fns: std::collections::HashMap<(String, IdentId), ExternGenericFn>,
+    pub(crate) extern_generic_fns: std::collections::HashMap<(Site, IdentId), ExternGenericFn>,
     /// The intrinsic table's native host rows (v36): registration KEY →
     /// `(params, ret)` — `compile_host_thunk` mints the bodyless
     /// `FuncCode` with `host` naming the engine's pre-bound row.
@@ -476,11 +477,10 @@ pub(crate) struct Ctx<'a> {
     /// Dep modules bound by a use (`use calc::{ math }`) — the
     /// module-qualified access forms (`math::sqrt(x)`, `math::PI`, and
     /// the pkg-rooted `calc::math::sqrt(x)`) resolve through these
-    /// rows. Keyed `(binding file, module name)`; the pkg-name root
-    /// binds under [`AMBIENT_SITE`] (a declared dep's tree is the
-    /// whole unit's naming, like the trait lane). Per-file for the
-    /// module spellings (the binding law).
-    pub(crate) extern_mods: std::collections::HashMap<(String, IdentId), DepMod>,
+    /// rows. Keyed `(binding site, module name)`; the pkg-name root
+    /// binds ambient (a declared dep's tree is the whole unit's naming,
+    /// like the trait lane). Per-file for the module spellings.
+    pub(crate) extern_mods: std::collections::HashMap<(Site, IdentId), DepMod>,
     /// instantiated generic types: id -> (decl, type args)
     pub(crate) inst_data: std::collections::HashMap<TypeId, (IdentId, Vec<TypeId>)>,
     /// monomorphization cache: (decl, type args) -> id
@@ -542,7 +542,7 @@ pub(crate) struct Ctx<'a> {
     /// runtime cell is the exporter's (minted by its start wrapper);
     /// the await's field ops verify against these rows' fixed prefix.
     /// Idempotent per (file, fn) — the host lane's mint law.
-    pub(crate) crossed_async: std::collections::HashMap<(String, IdentId), AsyncLayout>,
+    pub(crate) crossed_async: std::collections::HashMap<(Site, IdentId), AsyncLayout>,
     /// the `async { }` blocks' mint plans (v20): block node → captures
     /// (the frame's value fields, first-reference order) + the answer
     /// type + the infer-pass flag. Recorded by the block's call site
@@ -592,33 +592,33 @@ pub(crate) struct Ctx<'a> {
     /// The module currently being resolved/compiled: set per collected
     /// item (its declaring file), per compiled fn/method body (its
     /// decl's file), and around every on-behalf-of-a-decl resolution
-    /// (fields, signatures, surfaces). `""` = the pkg root.
-    pub(crate) cur_mod: String,
-    /// Every `use`-bound name → the mod paths whose files bound it
+    /// (fields, signatures, surfaces). `ModId::ROOT` = the pkg root.
+    pub(crate) cur_mod: ModId,
+    /// Every `use`-bound name → the modules whose files bound it
     /// (uses are per file: the binding gate for exports used from
     /// other packages). Empty = flat (the unit's own uses gate
     /// everything, exactly as before).
-    pub(crate) use_sites: std::collections::HashMap<IdentId, Vec<String>>,
+    pub(crate) use_sites: std::collections::HashMap<IdentId, Vec<ModId>>,
     /// The FIRST spelling of every file-scope name — the one-name
-    /// registry (the per-file one-name law): `(mod path, name)` →
+    /// registry (the per-file one-name law): `(module, name)` →
     /// (the binding kind, the item's span, the use head when the
     /// binder is a `use` leaf). Keyed per FILE (module ↔ file is 1:1),
     /// so sibling modules never meet. Every collect pass writes it in
     /// order (uses → types/`mod` edges → fns/consts); the SECOND
     /// registration errors, citing the first.
     pub(crate) one_name:
-        std::collections::HashMap<(String, IdentId), (NameKind, ModuleFileSpan, Option<String>)>,
+        std::collections::HashMap<(ModId, IdentId), (NameKind, ModuleFileSpan, Option<String>)>,
     /// The packages this unit's `use` statements name — a qualified
     /// head that names one of these is the cross-package spelling the
     /// position grammar refuses, and the diagnostic names the use fix.
     pub(crate) used_pkgs: std::collections::HashSet<String>,
     /// The own-package `use` bindings (the intra-package import):
-    /// `(binding mod path, name)` → the target module, recorded by the
-    /// graph compiler's validated own lane. A bare name bound by
+    /// `(binding module, name)` → the target module node, recorded by
+    /// the graph compiler's validated own lane. A bare name bound by
     /// `use imp::{ X }` resolves through the TARGET module's decls in
     /// the file whose `use` wrote it — the dep exports' per-file law,
     /// pointed inside the package.
-    pub(crate) own_uses: std::collections::HashMap<(String, IdentId), String>,
+    pub(crate) own_uses: std::collections::HashMap<(ModId, IdentId), ModId>,
     /// the origin pkg of every bound (used) name: a used
     /// type's or trait's DECLARING pkg, recorded beside the binding —
     /// the origin map covers only spliced text, a linked dep contributes
@@ -728,7 +728,7 @@ pub(crate) struct ExternFn {
 /// qualified: `math::sqrt`, the host rows' `net::connect` convention).
 /// The qualified forms resolve through it: `math::sqrt(x)` and
 /// `math::PI` after `use calc::{ math }`, and the pkg-rooted
-/// `calc::math::sqrt(x)` through the [`crate::check::AMBIENT_SITE`]
+/// `calc::math::sqrt(x)` through the ambient site
 /// binding of the dep's name.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct DepMod {
@@ -945,7 +945,7 @@ impl<'a> Ctx<'a> {
             declared_keys: Vec::new(),
             engine_builtin: false,
             mods: ModuleTreeBuilder::new().build(),
-            cur_mod: String::new(),
+            cur_mod: ModId::ROOT,
             use_sites: std::collections::HashMap::new(),
             one_name: std::collections::HashMap::new(),
             used_pkgs: std::collections::HashSet::new(),
@@ -1019,10 +1019,12 @@ impl<'a> Ctx<'a> {
 
     // ---- file-module resolution helpers (phase 3) ----
 
-    /// The module file a declaration belongs to: the KEY of the module file
-    /// its position names.
-    pub(crate) fn mod_of(&self, at: ModuleFileSpan) -> &str {
-        self.files.key(at.module_file)
+    /// The module node a declaration belongs to — the tree bridge's
+    /// read for the module file its position names.
+    pub(crate) fn mod_of(&self, at: ModuleFileSpan) -> ModId {
+        self.mods
+            .at_file(at.module_file)
+            .expect("every module file of the unit's package is a mounted row of its tree")
     }
 
     /// The gated-origin row law, at the declaring side: an own-export
@@ -1031,41 +1033,41 @@ impl<'a> Ctx<'a> {
     /// engine's own manifest declares. The bit is provenance — which surface the
     /// row belongs to — laid once by the declaring side; consumers
     /// read the flag off the row, never off path spellings.
-    pub(crate) fn gated_origin(&self, mod_path: &str) -> bool {
-        self.engine_builtin && self.declared_keys.contains(&mod_path)
+    pub(crate) fn gated_origin(&self, id: ModId) -> bool {
+        let key = self.mods.key(id);
+        self.engine_builtin && self.declared_keys.contains(&key.as_str())
     }
 
     /// The visibility predicate (the flat `is_pub = vis == Vis::Pub`
     /// grown up): may `from` see a decl declared in `def_mod` with
-    /// visibility `vis`? Paths are pkg-relative, `""` is the root —
-    /// [`ModuleTree::vis_crosses`] is the one law.
-    pub(crate) fn vis_crosses(&self, from: &str, def_mod: &str, vis: Vis) -> bool {
-        ModuleTree::vis_crosses(from, def_mod, vis)
+    /// visibility `vis`? [`ModuleTree::vis_crosses`] is the one law.
+    pub(crate) fn vis_crosses(&self, from: ModId, def_mod: ModId, vis: Vis) -> bool {
+        self.mods.vis_crosses(from, def_mod, vis)
     }
 
     /// The qualified-head walk: `name` must be a `mod` child of the
     /// current module or of one of its ancestors, nearest scope wins.
-    /// Answers the child's mod path. One extra law: the unit's OWN pkg
-    /// name names the root module (the only spelling that reaches the
-    /// root's decls from a child — `pkg::helper` from `pkg/grid`).
-    /// The shared law [`ModuleTree::head`] is the one home; this reads
-    /// the ctx's tree and spec into it.
-    pub(crate) fn resolve_mod_head(&self, from: &str, name: rut_ast::Name) -> Option<String> {
+    /// Answers the child node. One extra law: the unit's OWN pkg name
+    /// names the root module (the only spelling that reaches the root's
+    /// decls from a child — `pkg::helper` from `pkg/grid`). The shared
+    /// law [`ModuleTree::head`] is the one home; this reads the ctx's
+    /// tree and spec into it.
+    pub(crate) fn resolve_mod_head(&self, from: ModId, name: rut_ast::Name) -> Option<ModId> {
         self.mods.head(from, self.spelling(name))
     }
 
     /// Walk a qualified path's INTERIOR segments as child mods: each
     /// must be a `mod` child of the module the previous segment
     /// resolved to. Answers the final module; `Err` names the first
-    /// segment that is not a module there, with the path walked so far
-    /// (the error's "under" spelling). The shared law [`ModuleTree::walk`]
-    /// is the one home; this reads the ctx's tree into it and maps the
-    /// failing index back to its identifier.
+    /// segment that is not a module there, with the node walked so far.
+    /// The shared law [`ModuleTree::walk`] is the one home; this reads
+    /// the ctx's tree into it and maps the failing index back to its
+    /// identifier.
     pub(crate) fn walk_mod_path(
         &self,
-        start: &str,
+        start: ModId,
         segs: &[PathSeg],
-    ) -> Result<String, (rut_ast::Name, String)> {
+    ) -> Result<ModId, (rut_ast::Name, ModId)> {
         let segs_txt: Vec<&str> = segs.iter().map(|s| self.spelling(s.name)).collect();
         self.mods
             .walk(start, &segs_txt)
@@ -1073,16 +1075,15 @@ impl<'a> Ctx<'a> {
     }
 
     /// Is the name use-bound by the CURRENT file? The STRICT per-file
-    /// gate — the `None => true` ambient arm is gone (the per-file
-    /// binding law): a name no `use` wrote is bound nowhere. Serves
-    /// the lanes whose tables stay unit-global by law (iface
-    /// descriptors, generic templates — impls may live in a different
-    /// module than their trait); every re-keyed value-lane table
-    /// answers per-file through its `(site, name)` key instead. An
-    /// own-package binding claims the name for its file: the dep
-    /// lanes must not bind it there.
+    /// gate — the ambient arm is gone (the per-file binding law): a
+    /// name no `use` wrote is bound nowhere. Serves the lanes whose
+    /// tables stay unit-global by law (iface descriptors, generic
+    /// templates — impls may live in a different module than their
+    /// trait); every re-keyed value-lane table answers per-file through
+    /// its `(site, name)` key instead. An own-package binding claims
+    /// the name for its file: the dep lanes must not bind it there.
     pub(crate) fn use_bound_in_file(&self, name: IdentId) -> bool {
-        if self.own_uses.contains_key(&(self.cur_mod.clone(), name)) {
+        if self.own_uses.contains_key(&(self.cur_mod, name)) {
             return false;
         }
         self.use_sites
@@ -1091,11 +1092,10 @@ impl<'a> Ctx<'a> {
     }
 
     /// The module an own-package `use` binding in the CURRENT file
-    /// targets — `use imp::{ X }` in the root targets `imp`. Owned:
-    /// the ladder arms hold it across mutations. `None` = the name is
-    /// not own-bound here (the dep lanes carry on).
-    pub(crate) fn own_use_target(&self, name: IdentId) -> Option<String> {
-        self.own_uses.get(&(self.cur_mod.clone(), name)).cloned()
+    /// targets — `use imp::{ X }` in the root targets `imp`. `None` =
+    /// the name is not own-bound here (the dep lanes carry on).
+    pub(crate) fn own_use_target(&self, name: IdentId) -> Option<ModId> {
+        self.own_uses.get(&(self.cur_mod, name)).copied()
     }
 
     /// A free fn declared in the CURRENT module (single-seg call /
@@ -1111,34 +1111,34 @@ impl<'a> Ctx<'a> {
     /// An enum declared in module `m` (the mod-gated lookup family the
     /// resolution ladders read — `m` is the module a qualified path
     /// resolved to, or the current module for single-seg names).
-    pub(crate) fn enum_in(&self, m: &str, name: IdentId) -> Option<EnumDecl> {
-        let find = |m: &str| {
+    pub(crate) fn enum_in(&self, m: ModId, name: IdentId) -> Option<EnumDecl> {
+        let find = |m: ModId| {
             self.enums
                 .iter()
                 .find(|(n, d)| *n == name && self.mod_of(d.node.module_file_span(self.ast)) == m)
                 .map(|(_, d)| d.clone())
         };
-        find(m).or_else(|| find(&self.reexport_declaring(m, name)?))
+        find(m).or_else(|| find(self.reexport_declaring(m, name)?))
     }
 
     /// The current module's enum (single-seg resolution).
     pub(crate) fn enum_here(&self, name: IdentId) -> Option<EnumDecl> {
-        self.enum_in(&self.cur_mod.clone(), name)
+        self.enum_in(self.cur_mod, name)
     }
 
     /// The current module's struct (single-seg resolution).
     pub(crate) fn data_here(&self, name: IdentId) -> Option<DataDecl> {
-        self.data_in(&self.cur_mod.clone(), name)
+        self.data_in(self.cur_mod, name)
     }
 
     /// The current module's interface (single-seg resolution).
     pub(crate) fn iface_here(&self, name: IdentId) -> Option<IfaceDeclInfo> {
-        self.iface_in(&self.cur_mod.clone(), name)
+        self.iface_in(self.cur_mod, name)
     }
 
     /// The current module's type alias (single-seg resolution).
     pub(crate) fn alias_here(&self, name: IdentId) -> Option<AliasDecl> {
-        self.alias_in(&self.cur_mod.clone(), name)
+        self.alias_in(self.cur_mod, name)
     }
 
     /// The "declared elsewhere" hint for a bare name that missed the
@@ -1151,20 +1151,21 @@ impl<'a> Ctx<'a> {
             return None;
         }
         let n = self.spelling(name);
-        if home.is_empty() {
+        if home == ModId::ROOT {
             // the ROOT module: the use head is the package's own name
             // (the only spelling that reaches the root — a scoped
             // package is the only place this hint can fire)
             let head = format!("`use {}::{{ {n} }}`", self.own_spec.pkg());
             return Some(format!(
                 "`{n}` is declared in the root module ({}) — bind it with {head}",
-                self.mods.display(&home),
+                self.mods.display(home),
             ));
         }
-        let q = home.replace('/', "::");
+        let home_key = self.mods.key(home);
+        let q = home_key.replace('/', "::");
         Some(format!(
-            "`{n}` is declared in module `{home}` ({}) — bind it with `use {q}::{{ {n} }}` (or qualify: `{q}::{n}`)",
-            self.mods.display(&home),
+            "`{n}` is declared in module `{home_key}` ({}) — bind it with `use {q}::{{ {n} }}` (or qualify: `{q}::{n}`)",
+            self.mods.display(home),
         ))
     }
 
@@ -1173,14 +1174,14 @@ impl<'a> Ctx<'a> {
     /// says where the name comes from (imported there from module X).
     pub(crate) fn use_elsewhere_hint(&self, name: rut_ast::Name) -> Option<String> {
         let sites = self.use_sites.get(&name.ident)?;
-        let other = sites.iter().find(|m| **m != self.cur_mod)?;
-        let where_ = if other.is_empty() {
+        let other = *sites.iter().find(|m| **m != self.cur_mod)?;
+        let where_ = if other == ModId::ROOT {
             "the root module".to_string()
         } else {
-            format!("module `{other}`")
+            format!("module `{}`", self.mods.key(other))
         };
-        let note = match self.own_uses.get(&(other.clone(), name.ident)) {
-            Some(target) => format!(" (imported there from module `{target}`)"),
+        let note = match self.own_uses.get(&(other, name.ident)) {
+            Some(target) => format!(" (imported there from module `{}`)", self.mods.key(*target)),
             None => String::new(),
         };
         Some(format!(
@@ -1204,94 +1205,65 @@ impl<'a> Ctx<'a> {
         })
     }
 
-    /// A `pub use` row's full path in module `m` — the AST is the
-    /// compiler's row source (the driver's `DeclRow` table is the
-    /// graph's copy of the same rows). `None` = `m` has no re-export
-    /// row for `name`.
-    fn reexport_row(&self, m: &str, name: IdentId) -> Option<Vec<String>> {
-        for it in self.ast.root().items(self.ast) {
-            let ItemRef::Use(h) = it else { continue };
-            let d = h.get(self.ast);
-            if d.vis() == Vis::Self_ || self.mod_of(it.module_file_span(self.ast)) != m {
-                continue;
-            }
-            let Some(leaf) = d.names.iter().find(|n| n.ident == name) else {
-                continue;
-            };
-            let mut path: Vec<String> = d
-                .path
-                .iter()
-                .map(|n| self.spelling(*n).to_string())
-                .collect();
-            path.push(self.spelling(*leaf).to_string());
-            return Some(path);
-        }
-        None
-    }
-
     /// The DECLARING module when `m` re-exports `name` — law 5's one
-    /// walk, the rows read off the AST. `None` = `m` has no row for the
-    /// name (it is the module's own business) or the edge cycles /
+    /// walk, the rows are the tree's own. `None` = `m` has no row for
+    /// the name (it is the module's own business) or the edge cycles /
     /// leaves the package.
-    fn reexport_declaring(&self, m: &str, name: IdentId) -> Option<String> {
-        let path = self.reexport_row(m, name)?;
-        let n = path.last()?.clone();
-        match self
-            .mods
-            .reexport_edge(|mm, _n| self.reexport_row(mm, name), m, &n)
-        {
+    fn reexport_declaring(&self, m: ModId, name: IdentId) -> Option<ModId> {
+        let name_text = self.any_text(name);
+        match self.mods.reexport_edge(m, &name_text) {
             ReexportEdge::Declaring(d) if d != m => Some(d),
             _ => None,
         }
     }
 
     /// A struct declared in module `m`.
-    pub(crate) fn data_in(&self, m: &str, name: IdentId) -> Option<DataDecl> {
-        let find = |m: &str| {
+    pub(crate) fn data_in(&self, m: ModId, name: IdentId) -> Option<DataDecl> {
+        let find = |m: ModId| {
             self.datas
                 .iter()
                 .find(|(n, d)| *n == name && self.mod_of(d.node.module_file_span(self.ast)) == m)
                 .map(|(_, d)| d.clone())
         };
-        find(m).or_else(|| find(&self.reexport_declaring(m, name)?))
+        find(m).or_else(|| find(self.reexport_declaring(m, name)?))
     }
 
     /// An interface declared in module `m`.
-    pub(crate) fn iface_in(&self, m: &str, name: IdentId) -> Option<IfaceDeclInfo> {
-        let find = |m: &str| {
+    pub(crate) fn iface_in(&self, m: ModId, name: IdentId) -> Option<IfaceDeclInfo> {
+        let find = |m: ModId| {
             self.iface_decls
                 .iter()
                 .find(|(n, d)| *n == name && self.mod_of(d.node.module_file_span(self.ast)) == m)
                 .map(|(_, d)| d.clone())
         };
-        find(m).or_else(|| find(&self.reexport_declaring(m, name)?))
+        find(m).or_else(|| find(self.reexport_declaring(m, name)?))
     }
 
     /// A type alias declared in module `m`.
-    pub(crate) fn alias_in(&self, m: &str, name: IdentId) -> Option<AliasDecl> {
-        let find = |m: &str| {
+    pub(crate) fn alias_in(&self, m: ModId, name: IdentId) -> Option<AliasDecl> {
+        let find = |m: ModId| {
             self.aliases
                 .iter()
                 .find(|a| a.name.id == name && self.mod_of(a.node.module_file_span(self.ast)) == m)
                 .cloned()
         };
-        find(m).or_else(|| find(&self.reexport_declaring(m, name)?))
+        find(m).or_else(|| find(self.reexport_declaring(m, name)?))
     }
 
     /// A free fn declared in module `m`.
-    pub(crate) fn fn_in(&self, m: &str, name: IdentId) -> Option<Handle<FnNode>> {
-        let find = |m: &str| {
+    pub(crate) fn fn_in(&self, m: ModId, name: IdentId) -> Option<Handle<FnNode>> {
+        let find = |m: ModId| {
             self.fn_nodes
                 .iter()
                 .find(|(n, node)| n.id == name && self.mod_of(node.module_file_span(self.ast)) == m)
                 .map(|(_, node)| *node)
         };
-        find(m).or_else(|| find(&self.reexport_declaring(m, name)?))
+        find(m).or_else(|| find(self.reexport_declaring(m, name)?))
     }
 
     /// A module `let` declared in module `m`.
-    pub(crate) fn const_in(&self, m: &str, name: IdentId) -> Option<ModuleConstRow> {
-        let find = |m: &str| {
+    pub(crate) fn const_in(&self, m: ModId, name: IdentId) -> Option<ModuleConstRow> {
+        let find = |m: ModId| {
             self.module_consts
                 .iter()
                 .find(|(n, _, init, _)| {
@@ -1299,49 +1271,49 @@ impl<'a> Ctx<'a> {
                 })
                 .cloned()
         };
-        find(m).or_else(|| find(&self.reexport_declaring(m, name)?))
+        find(m).or_else(|| find(self.reexport_declaring(m, name)?))
     }
 
     /// Where does `name` live, if anywhere? The "declared elsewhere"
     /// hint's lookup: the first module whose tables declare it. `None`
     /// when the name is genuinely unknown (the caller keeps its plain
     /// unknown-name diagnostic).
-    pub(crate) fn decl_home(&self, name: IdentId) -> Option<String> {
+    pub(crate) fn decl_home(&self, name: IdentId) -> Option<ModId> {
         if let Some((_, d)) = self.datas.iter().find(|(n, _)| *n == name) {
-            return Some(self.mod_of(d.node.module_file_span(self.ast)).to_string());
+            return Some(self.mod_of(d.node.module_file_span(self.ast)));
         }
         if let Some((_, d)) = self.enums.iter().find(|(n, _)| *n == name) {
-            return Some(self.mod_of(d.node.module_file_span(self.ast)).to_string());
+            return Some(self.mod_of(d.node.module_file_span(self.ast)));
         }
         if let Some((_, d)) = self.iface_decls.iter().find(|(n, _)| *n == name) {
-            return Some(self.mod_of(d.node.module_file_span(self.ast)).to_string());
+            return Some(self.mod_of(d.node.module_file_span(self.ast)));
         }
         if let Some(a) = self.aliases.iter().find(|a| a.name.id == name) {
-            return Some(self.mod_of(a.node.module_file_span(self.ast)).to_string());
+            return Some(self.mod_of(a.node.module_file_span(self.ast)));
         }
         if let Some((_, node)) = self.fn_nodes.iter().find(|(n, _)| n.id == name) {
-            return Some(self.mod_of(node.module_file_span(self.ast)).to_string());
+            return Some(self.mod_of(node.module_file_span(self.ast)));
         }
         if let Some((_, _, init, _)) = self.module_consts.iter().find(|(n, ..)| n.id == name) {
-            return Some(self.mod_of(init.module_file_span(self.ast)).to_string());
+            return Some(self.mod_of(init.module_file_span(self.ast)));
         }
         None
     }
     /// The type-table home (enum/data/iface/alias only) — the
     /// conservative cross-module duplicate message's lookup, and the
     /// qualified-leaf miss hint's "it lives in module X" clause.
-    pub(crate) fn type_home(&self, name: IdentId) -> Option<String> {
+    pub(crate) fn type_home(&self, name: IdentId) -> Option<ModId> {
         if let Some((_, d)) = self.datas.iter().find(|(n, _)| *n == name) {
-            return Some(self.mod_of(d.node.module_file_span(self.ast)).to_string());
+            return Some(self.mod_of(d.node.module_file_span(self.ast)));
         }
         if let Some((_, d)) = self.enums.iter().find(|(n, _)| *n == name) {
-            return Some(self.mod_of(d.node.module_file_span(self.ast)).to_string());
+            return Some(self.mod_of(d.node.module_file_span(self.ast)));
         }
         if let Some((_, d)) = self.iface_decls.iter().find(|(n, _)| *n == name) {
-            return Some(self.mod_of(d.node.module_file_span(self.ast)).to_string());
+            return Some(self.mod_of(d.node.module_file_span(self.ast)));
         }
         if let Some(a) = self.aliases.iter().find(|a| a.name.id == name) {
-            return Some(self.mod_of(a.node.module_file_span(self.ast)).to_string());
+            return Some(self.mod_of(a.node.module_file_span(self.ast)));
         }
         None
     }
@@ -1356,7 +1328,7 @@ impl<'a> Ctx<'a> {
     /// retired program-wide refusal until the type rows carry their
     /// module.
     pub(crate) fn type_declared_elsewhere(&self, name: IdentId) -> bool {
-        let here = self.cur_mod.clone();
+        let here = self.cur_mod;
         self.enums
             .iter()
             .any(|(n, d)| *n == name && self.mod_of(d.node.module_file_span(self.ast)) != here)
@@ -1404,8 +1376,9 @@ impl<'a> Ctx<'a> {
             .unwrap_or_default();
         match self.type_home(name) {
             Some(home) => format!(
-                "duplicate type name `{label}` — already declared in module `{home}` ({})",
-                self.mods.display(&home)
+                "duplicate type name `{label}` — already declared in module `{}` ({})",
+                self.mods.key(home),
+                self.mods.display(home)
             ),
             None => format!("duplicate type name `{label}`"),
         }
@@ -1414,15 +1387,20 @@ impl<'a> Ctx<'a> {
     /// The visibility-fix hint for a decl in `def_mod` with `vis`,
     /// seen from `from`. The loud half of the crossing gate: each tier
     /// names what would widen it.
-    pub(crate) fn vis_hint(&self, n: &str, from: &str, def_mod: &str, vis: Vis) -> String {
+    pub(crate) fn vis_hint(&self, n: &str, from: ModId, def_mod: ModId, vis: Vis) -> String {
         match vis {
             Vis::Super => format!(
-                "`{n}` is `pub(super)` — visible only in `{}`'s subtree, and `{from}` is outside it",
-                ModuleTree::parent_of(def_mod)
+                "`{n}` is `pub(super)` — visible only in `{}`'s subtree, and `{}` is outside it",
+                self.mods
+                    .parent(def_mod)
+                    .map(|p| self.mods.key(p))
+                    .unwrap_or_default(),
+                self.mods.key(from)
             ),
             _ => format!(
-                "`{n}` is private to module `{def_mod}` — visible only inside it and its submodules; \
-                 declare it `pub` (or `pub(pkg)`) to widen"
+                "`{n}` is private to module `{}` — visible only inside it and its submodules; \
+                 declare it `pub` (or `pub(pkg)`) to widen",
+                self.mods.key(def_mod)
             ),
         }
     }
@@ -1445,13 +1423,13 @@ impl<'a> Ctx<'a> {
     ) -> Option<String> {
         let def_mod = self.mod_of(decl_sp);
         let vis = mvis.unwrap_or(Vis::Self_);
-        let from = self.cur_mod.clone();
-        if self.vis_crosses(&from, def_mod, vis) {
+        let from = self.cur_mod;
+        if self.vis_crosses(from, def_mod, vis) {
             return None;
         }
         Some(format!(
             "`{owner}.{name}` — {}",
-            self.vis_hint(name, &from, def_mod, vis)
+            self.vis_hint(name, from, def_mod, vis)
         ))
     }
 
@@ -1683,20 +1661,20 @@ impl<'a> Ctx<'a> {
         // this one's "duplicate `offer fn` `main`". It becomes the
         // sole refusal for the shape exactly when that boundary
         // opens (the fn keys carry their module).
-        let mut seen: std::collections::HashMap<IdentId, (String, ModuleFileSpan)> =
+        let mut seen: std::collections::HashMap<IdentId, (ModId, ModuleFileSpan)> =
             std::collections::HashMap::new();
         let offers: Vec<(rut_ir::Name, Handle<FnNode>)> = self.offer_nodes.clone();
         for (name, node) in offers {
             let sp = node.module_file_span(self.ast);
-            let home = self.mod_of(sp).to_string();
+            let home = self.mod_of(sp);
             match seen.get(&name.id).cloned() {
                 Some((first_mod, _)) => self.err(
                     sp,
                     format!(
                         "duplicate `offer fn` `{}` — the offer fn in module `{}` ({}) already spells it; the host calls offer fns by name",
                         name.text,
-                        first_mod,
-                        self.mods.display(&first_mod),
+                        self.mods.key(first_mod),
+                        self.mods.display(first_mod),
                     ),
                 ),
                 None => {
@@ -1711,7 +1689,7 @@ impl<'a> Ctx<'a> {
                 continue;
             };
             // the offer's signature resolves in its own module
-            self.cur_mod = self.mod_of(node.module_file_span(self.ast)).to_string();
+            self.cur_mod = self.mod_of(node.module_file_span(self.ast));
             let fd = node.get(self.ast).clone();
             let fname = name.text.to_string();
             if !fd.generics.is_empty() {
@@ -2728,7 +2706,7 @@ impl<'a> Ctx<'a> {
         } else {
             Vec::new()
         };
-        let key = (node.any(), key_env, self_ty, self.cur_mod.clone());
+        let key = (node.any(), key_env, self_ty, self.cur_mod);
         if let Some(&t) = self.sig_memo.get(&key) {
             return t;
         }

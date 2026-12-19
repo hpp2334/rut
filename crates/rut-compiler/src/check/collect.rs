@@ -21,7 +21,7 @@ impl<'a> Ctx<'a> {
             };
             let d = uh.get(self.ast);
             let (path, names) = (d.path.clone(), d.names.clone());
-            self.cur_mod = self.mod_of(it.module_file_span(self.ast)).to_string();
+            self.cur_mod = self.mod_of(it.module_file_span(self.ast));
             // THE ONE-NAME LAW: the use leaf claims its file-scope
             // name in the one registry — a SECOND spelling of the
             // same name in the SAME file (a decl of any kind, or
@@ -46,7 +46,7 @@ impl<'a> Ctx<'a> {
                 self.used.insert(n.ident);
                 let sites = self.use_sites.entry(n.ident).or_default();
                 if !sites.contains(&self.cur_mod) {
-                    sites.push(self.cur_mod.clone());
+                    sites.push(self.cur_mod);
                 }
             }
             // module loading is resolved by the driver before body
@@ -71,7 +71,7 @@ impl<'a> Ctx<'a> {
         for it in &items {
             // each file's decls resolve in THEIR module (phase 3): the
             // item's span names its file
-            self.cur_mod = self.mod_of(it.module_file_span(self.ast)).to_string();
+            self.cur_mod = self.mod_of(it.module_file_span(self.ast));
             match *it {
                 ItemRef::ModDecl(h) => {
                     // the `mod NAME;` file edge binds a file-scope name
@@ -175,12 +175,12 @@ impl<'a> Ctx<'a> {
         // shapes)
         for it in &items {
             if let ItemRef::Alias(h) = *it {
-                self.cur_mod = self.mod_of(it.module_file_span(self.ast)).to_string();
+                self.cur_mod = self.mod_of(it.module_file_span(self.ast));
                 self.validate_alias(h.get(self.ast).name.ident);
             }
         }
         for it in &items {
-            self.cur_mod = self.mod_of(it.module_file_span(self.ast)).to_string();
+            self.cur_mod = self.mod_of(it.module_file_span(self.ast));
             let data_decl: Option<(rut_ast::Name, Vec<FieldRef>)> = match *it {
                 ItemRef::Struct(h) => {
                     let d = h.get(self.ast);
@@ -217,11 +217,11 @@ impl<'a> Ctx<'a> {
         // member signatures resolve in ITS module (same as the
         // pre-member-home per-item impl walk)
         for (name, d) in self.datas.clone() {
-            self.cur_mod = self.mod_of(d.node.module_file_span(self.ast)).to_string();
+            self.cur_mod = self.mod_of(d.node.module_file_span(self.ast));
             self.validate_data_members(name, &d);
         }
         for it in &items {
-            self.cur_mod = self.mod_of(it.module_file_span(self.ast)).to_string();
+            self.cur_mod = self.mod_of(it.module_file_span(self.ast));
             match *it {
                 ItemRef::Fn(fh) => {
                     let f = fh.get(self.ast).clone();
@@ -281,13 +281,12 @@ impl<'a> Ctx<'a> {
                                     if self.mod_of(node.module_file_span(self.ast))
                                         != self.cur_mod =>
                                 {
-                                    let home =
-                                        self.mod_of(node.module_file_span(self.ast)).to_string();
+                                    let home = self.mod_of(node.module_file_span(self.ast));
                                     format!(
                                         "duplicate fn `{}` — already declared in module `{}` ({})",
                                         self.spelling(f.name),
-                                        home,
-                                        self.mods.display(&home)
+                                        self.mods.key(home),
+                                        self.mods.display(home)
                                     )
                                 }
                                 _ => {
@@ -377,7 +376,7 @@ impl<'a> Ctx<'a> {
             self.err(sp, msg);
             return false;
         }
-        let key = (self.cur_mod.clone(), name);
+        let key = (self.cur_mod, name);
         if let Some((prev_kind, _, prev_head)) = self.one_name.get(&key).cloned() {
             let msg = match prev_kind {
                 NameKind::Use => {
@@ -387,7 +386,7 @@ impl<'a> Ctx<'a> {
                         self.spelling(src),
                         head,
                         self.spelling(src),
-                        self.mods.display(&self.cur_mod),
+                        self.mods.display(self.cur_mod),
                     )
                 }
                 prev => format!(
@@ -414,7 +413,7 @@ impl<'a> Ctx<'a> {
     /// decl.
     fn claim_type_name(&mut self, src: rut_ast::Name, kind: NameKind, sp: ModuleFileSpan) -> bool {
         let name = src.ident;
-        let key = (self.cur_mod.clone(), name);
+        let key = (self.cur_mod, name);
         if self.one_name.contains_key(&key) {
             self.claim_one_name(src, kind, sp, None);
             return false;
@@ -1045,10 +1044,8 @@ impl<'a> Ctx<'a> {
         // the same record from recursing. The decl's fields and bounds
         // resolve in the DECL's module (phase 3) — a call site in any
         // other module substitutes into the declaration's own scope.
-        let saved_mod = self.cur_mod.clone();
-        self.cur_mod = self
-            .mod_of(decl.node.module_file_span(self.ast))
-            .to_string();
+        let saved_mod = self.cur_mod;
+        self.cur_mod = self.mod_of(decl.node.module_file_span(self.ast));
         self.admit_bounds(&decl.requires, &env, sp);
         let field_nodes: Vec<FieldRef> = match decl.node {
             ItemRef::Struct(h) => h.get(self.ast).fields.clone(),

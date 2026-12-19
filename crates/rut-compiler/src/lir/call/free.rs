@@ -83,11 +83,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // The callee's param ANNOTATIONS resolve in the CALLEE's module
         // (phase 3); the argument expressions are the caller's code and
         // stay under the caller's module.
-        let saved_mod = self.ctx.cur_mod.clone();
-        let callee_mod = self
-            .ctx
-            .mod_of(fnode.module_file_span(self.ctx.ast))
-            .to_string();
+        let saved_mod = self.ctx.cur_mod;
+        let callee_mod = self.ctx.mod_of(fnode.module_file_span(self.ctx.ast));
         let param_nodes: Vec<Option<TyRef>> =
             params.iter().map(|p| self.ctx.param_ty(*p)).collect();
         if args.len() != params.len() {
@@ -106,8 +103,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         for (i, a) in args.iter().enumerate() {
             let expected = match param_nodes[i] {
                 Some(tn) if self.free_generics(tn, &decl_generics, &subst).is_empty() => {
-                    let saved = self.ctx.cur_mod.clone();
-                    self.ctx.cur_mod = callee_mod.clone();
+                    let saved = self.ctx.cur_mod;
+                    self.ctx.cur_mod = callee_mod;
                     let t = self.ctx.resolve_sig_ty(tn, &subst, None);
                     self.ctx.cur_mod = saved;
                     Some(t)
@@ -119,8 +116,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // annotations from the BOUND part (`ctx: DeriveCtx`);
                 // unification below binds the real values
                 Some(tn) => {
-                    let saved = self.ctx.cur_mod.clone();
-                    self.ctx.cur_mod = callee_mod.clone();
+                    let saved = self.ctx.cur_mod;
+                    self.ctx.cur_mod = callee_mod;
                     let t = self.hint_with_placeholders(tn, &decl_generics, &subst);
                     self.ctx.cur_mod = saved;
                     Some(t)
@@ -136,7 +133,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
         // the unification re-reads the callee's annotations — under the
         // callee's module (phase 3)
-        self.ctx.cur_mod = callee_mod.clone();
+        self.ctx.cur_mod = callee_mod;
         for (i, _) in args.iter().enumerate() {
             if let Some(tn) = param_nodes[i] {
                 self.unify_generic_val(
@@ -149,7 +146,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 )?;
             }
         }
-        self.ctx.cur_mod = saved_mod.clone();
+        self.ctx.cur_mod = saved_mod;
         for g in &decl_generics {
             if !subst.iter().any(|(n, _)| n == g) {
                 self.ctx.err(
@@ -166,7 +163,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // inline bounds gate the completed substitution (admission-only).
         // The callee's bounds (and its final signature) resolve in the
         // CALLEE's module (phase 3) — the declaration's own scope.
-        self.ctx.cur_mod = callee_mod.clone();
+        self.ctx.cur_mod = callee_mod;
         self.ctx.admit_bounds(&bounds, &subst, sp);
         // final param types under the completed substitution
         let ptys: Vec<TypeId> = params
@@ -288,17 +285,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 .collect(),
             None => vec![],
         };
-        let head_mod = self
-            .ctx
-            .mod_of(mnode.module_file_span(self.ctx.ast))
-            .to_string();
+        let head_mod = self.ctx.mod_of(mnode.module_file_span(self.ctx.ast));
         let proj = self.project_member(
             dname,
             &struct_subst,
             self_ty,
             mnode,
             member_generics,
-            &head_mod,
+            head_mod,
             sp,
             mnode.module_file_span(self.ctx.ast),
             false,

@@ -236,7 +236,7 @@ fn the_walk_visits_every_type_id_a_program_carries() {
         exports: ModuleExports {
             funcs: vec![ExportedFn {
                 name: nm(&mut names, "get"),
-                module: "".into(),
+                module: Box::default(),
                 params: vec![reg(&mut planted, 13)],
                 ret: reg(&mut planted, 14),
                 local: 0,
@@ -249,7 +249,7 @@ fn the_walk_visits_every_type_id_a_program_carries() {
             }],
             consts: vec![ExportedConst {
                 name: nm(&mut names, "K"),
-                module: "".into(),
+                module: Box::default(),
                 ty: reg(&mut planted, 15),
                 bits: 0,
             }],
@@ -279,7 +279,7 @@ fn the_walk_visits_every_type_id_a_program_carries() {
             )],
             type_exports: vec![ExportedType {
                 name: nm(&mut names, "Pair"),
-                module: "".into(),
+                module: Box::default(),
                 // the row's own packed pair is itself a planted sentinel
                 local: 99,
                 is_generic: false,
@@ -292,7 +292,7 @@ fn the_walk_visits_every_type_id_a_program_carries() {
             }],
             fn_generics: vec![ExportedGenericFn {
                 name: nm(&mut names, "id"),
-                module: "".into(),
+                module: Box::default(),
                 params: vec![nm(&mut names, "T")],
                 args: vec![reg(&mut planted, 17)],
                 ret: reg(&mut planted, 18),

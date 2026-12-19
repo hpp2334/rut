@@ -8,6 +8,7 @@
 use crate::doc::is_cap;
 use crate::resolve::cursor::{self, Cursor, UseAt};
 use crate::resolve::def::{Def, View};
+use crate::resolve::mods::PkgTree;
 use crate::resolve::{ambiguous_scope, binding_ty, CandRow, Candidate};
 use crate::world::ty::{Ty, TyForm};
 use crate::world::views::{ConstView, FnView, MemberView, ModView, TyView};
@@ -16,7 +17,7 @@ use rut_ast::{
     AnyHandle, BindKind, Binding, EnumMemberNode, FieldDeclNode, ModDeclNode, ModuleConstNode,
     UseNode,
 };
-use rut_compiler::ModuleTree;
+use rut_compiler::{ModId, ModuleTree};
 
 use super::lookup::HoverOut;
 
@@ -295,8 +296,8 @@ pub(crate) fn render_const(w: &World, l: &ConstView) -> String {
 /// any resolved module): the mounted file as the subject (its
 /// root-relative path — the display law's fact), the child count,
 /// provenance
-pub(crate) fn render_module_target(w: &World, f: &File, path: &str) -> String {
-    let file = crate::resolve::mods::display_of_single(w, f, path);
+pub(crate) fn render_module_target(tree: &PkgTree<'_>, id: ModId, f: &File) -> String {
+    let file = tree.display(id);
     let mut out = code_block(&file);
     out.push_str("\nfile module");
     match f.mods().len() {
@@ -308,6 +309,15 @@ pub(crate) fn render_module_target(w: &World, f: &File, path: &str) -> String {
         out.push_str(&format!("\n{}", provenance(&f.stamp.origin, 1)));
     }
     out
+}
+
+/// the module a resolved module file stands for, rendered through its
+/// package tree — the file's own node (or the root for a flat file)
+fn render_file_module(w: &World, file: FileId) -> String {
+    let f = w.file(file);
+    let tree = PkgTree::of(w, f.stamp.module.as_deref(), file);
+    let id = tree.module_of(file).unwrap_or_else(|| tree.root());
+    render_module_target(&tree, id, f)
 }
 
 /// the `pub? mod NAME;` decl render — the edge as spelled (the
@@ -436,15 +446,19 @@ fn render_decl(w: &World, file: FileId, d: &Def) -> Option<String> {
     if let Some(mh) = node.downcast::<ModDeclNode>() {
         let md_node = mh.get(ast);
         let m = ModView { file: di, h: *node };
-        let child = ModuleTree::child_path(
-            crate::resolve::mods::mod_path_of(di),
-            di.doc.text(md_node.name.span),
-        );
-        let mounted = mounted_child(w, file, &child);
+        let name = di.doc.text(md_node.name.span);
+        let tree = PkgTree::of(w, di.stamp.module.as_deref(), file);
+        let from = tree.module_of(file).unwrap_or_else(|| tree.root());
+        let child = tree.tree().child(from, name).map(|(id, _)| id);
+        let display = match child {
+            Some(c) => tree.display(c),
+            None => ModuleTree::display_path(name, None),
+        };
+        let mounted = child.and_then(|c| tree.file_of(c));
         return Some(render_mod(
             di,
             &m,
-            &crate::resolve::mods::display_of(w, di.stamp.module.as_deref(), &child),
+            &display,
             mounted.map(|c| w.file(c).mods().len()),
         ));
     }
@@ -475,13 +489,9 @@ fn render_use(w: &World, file: FileId, pos: u32, c: &Cursor, defs: &[Def]) -> Op
         // the head and an interior segment render the module they walk
         // to — the head's answer is the walk's, never a private gate
         UseAt::Head | UseAt::Segment(_) => match defs {
-            [Def::Module { file: m }] => Some(render_module_target(
-                w,
-                w.file(*m),
-                crate::resolve::mods::mod_path_of(w.file(*m)),
-            )),
+            [Def::Module { file: m, .. }] => Some(render_file_module(w, *m)),
             [Def::Node { file: pf, node }] => module_of_edge(w, file, *pf, *node)
-                .map(|(target, path)| render_module_target(w, w.file(target), &path)),
+                .map(|(tree, child, target)| render_module_target(&tree, child, w.file(target))),
             // a use the chain cannot walk: no hover, never wrong text
             _ => None,
         },
@@ -491,12 +501,8 @@ fn render_use(w: &World, file: FileId, pos: u32, c: &Cursor, defs: &[Def]) -> Op
                 .expect("a use cursor rides a use node");
             let ud = uh.get(ast);
             let n = ud.names[*i];
-            if let [Def::Module { file: m }] = defs {
-                return Some(render_module_target(
-                    w,
-                    w.file(*m),
-                    crate::resolve::mods::mod_path_of(w.file(*m)),
-                ));
+            if let [Def::Module { file: m, .. }] = defs {
+                return Some(render_file_module(w, *m));
             }
             // the bare lanes' answer for the leaf's name (today's
             // fall-through: a use leaf resolves through the name
@@ -507,40 +513,28 @@ fn render_use(w: &World, file: FileId, pos: u32, c: &Cursor, defs: &[Def]) -> Op
     }
 }
 
-/// the module a `use` path's mounting edge resolves to — the edge's
-/// child path, the queried file's own entry when it IS that module
-/// (the own-scope law), else the world file stamped for it
-fn module_of_edge(
-    w: &World,
+/// the module a `use` path's mounting edge resolves to — the child
+/// node in the edge owner's package tree, its file preferring the
+/// asking file's own entry when the asker IS that module
+fn module_of_edge<'a>(
+    w: &'a World,
     asker: FileId,
     parent: FileId,
     edge: AnyHandle,
-) -> Option<(FileId, String)> {
+) -> Option<(PkgTree<'a>, ModId, FileId)> {
     let f = w.file(parent);
     let ast = f.doc.ast();
     let mh = edge.downcast::<ModDeclNode>()?;
-    let name = f.doc.text(mh.get(ast).name.span);
-    let child = ModuleTree::child_path(crate::resolve::mods::mod_path_of(w.file(parent)), name);
-    let target = if w.file(asker).stamp.mod_path.as_deref() == Some(child.as_str()) {
+    let name = f.doc.text(mh.get(ast).name.span).to_string();
+    let tree = PkgTree::of(w, f.stamp.module.as_deref(), asker);
+    let parent_mod = tree.module_of(parent).unwrap_or_else(|| tree.root());
+    let (child, _) = tree.tree().child(parent_mod, &name)?;
+    let target = if tree.module_of(asker) == Some(child) {
         asker
     } else {
-        crate::resolve::mods::find_mod(w, w.file(parent).stamp.module.as_deref(), &child)?
+        tree.file_of(child)?
     };
-    Some((target, child))
-}
-
-/// the world file a mod edge's child resolves to — the (module,
-/// mod_path) pair when the owner is named; an unnamed owner (an open
-/// workspace file) answers any file stamped at the child's mod path
-/// (the dep walk's stamps — display only: the child count)
-fn mounted_child(w: &World, owner: FileId, child: &str) -> Option<FileId> {
-    match crate::resolve::mods::find_mod(w, w.file(owner).stamp.module.as_deref(), child) {
-        Some(c) => Some(c),
-        None if w.file(owner).stamp.module.is_none() => w
-            .chain(owner)
-            .find(|id| crate::resolve::mods::mod_path_of(w.file(*id)) == child),
-        None => None,
-    }
+    Some((tree, child, target))
 }
 
 /// the qualified-path rendering — a mid-segment cursor renders the
@@ -565,18 +559,14 @@ fn render_path(w: &World, file: FileId, pos: u32, c: &Cursor, defs: &[Def]) -> O
     let ast = w.file(file).doc.ast();
     if at + 1 != segs.len() {
         // a mid-segment cursor — the module the walk lands at
-        if let [Def::Module { file: m }] = defs {
-            return Some(render_module_target(
-                w,
-                w.file(*m),
-                crate::resolve::mods::mod_path_of(w.file(*m)),
-            ));
+        if let [Def::Module { file: m, .. }] = defs {
+            return Some(render_file_module(w, *m));
         }
         if let [Def::Node { file: pf, node }] = defs {
             // the mounting edge renders through the module it mounts
             // (the pinned "file module" block)
             return module_of_edge(w, file, *pf, *node)
-                .map(|(target, path)| render_module_target(w, w.file(target), &path));
+                .map(|(tree, child, target)| render_module_target(&tree, child, w.file(target)));
         }
         // the walk failed: the bare lanes' answer renders like a name
         // position (today's fall-through)

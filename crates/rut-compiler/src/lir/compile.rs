@@ -17,14 +17,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // node names the file, the span names the module. Bare names
         // and qualified heads from here on walk that module's scope.
         match &inst.key {
-            FnKey::Lambda(n) => ctx.cur_mod = ctx.mod_of(n.module_file_span(ctx.ast)).to_string(),
-            FnKey::AsyncBlock(n) => {
-                ctx.cur_mod = ctx.mod_of(n.module_file_span(ctx.ast)).to_string()
-            }
+            FnKey::Lambda(n) => ctx.cur_mod = ctx.mod_of(n.module_file_span(ctx.ast)),
+            FnKey::AsyncBlock(n) => ctx.cur_mod = ctx.mod_of(n.module_file_span(ctx.ast)),
             FnKey::HostThunk(_) => {}
             FnKey::Free(name) => {
                 if let Some((_, node)) = ctx.fn_nodes.iter().find(|(n, _)| n.id == name.id) {
-                    ctx.cur_mod = ctx.mod_of(node.module_file_span(ctx.ast)).to_string();
+                    ctx.cur_mod = ctx.mod_of(node.module_file_span(ctx.ast));
                 }
             }
             FnKey::Method { data, .. } => {
@@ -42,7 +40,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             .map(|(_, e)| e.node.module_file_span(ctx.ast))
                     });
                 if let Some(dn) = dn {
-                    ctx.cur_mod = ctx.mod_of(dn).to_string();
+                    ctx.cur_mod = ctx.mod_of(dn);
                 }
             }
         }

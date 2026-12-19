@@ -374,10 +374,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if fd.linkage() != rut_ast::Linkage::Intrinsic || !fd.generics.is_empty() {
             return None;
         }
-        let callee_mod = self
-            .ctx
-            .mod_of(fnode.module_file_span(self.ctx.ast))
-            .to_string();
+        let callee_mod = self.ctx.mod_of(fnode.module_file_span(self.ctx.ast));
         let saved = std::mem::replace(&mut self.ctx.cur_mod, callee_mod);
         let mut params = Vec::with_capacity(fd.params.len());
         for p in &fd.params {

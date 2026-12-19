@@ -144,11 +144,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // (the swap above) — and the shape hint (the phase-2 placeholder
         // env) rides fresh placeholder types for the unbound rest.
         // The annotations resolve in the TYPE's module (phase 3).
-        let saved_hint_mod = self.ctx.cur_mod.clone();
-        self.ctx.cur_mod = self
-            .ctx
-            .mod_of(mnode.module_file_span(self.ctx.ast))
-            .to_string();
+        let saved_hint_mod = self.ctx.cur_mod;
+        self.ctx.cur_mod = self.ctx.mod_of(mnode.module_file_span(self.ctx.ast));
         let hints: Vec<Option<TypeId>> = param_nodes
             .iter()
             .map(|tn| match tn {
@@ -183,11 +180,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self.subst = subst.clone();
         // structural unification binds the method's remaining generics —
         // the annotations read in the TYPE's module (phase 3)
-        let saved_unify_mod = self.ctx.cur_mod.clone();
-        self.ctx.cur_mod = self
-            .ctx
-            .mod_of(mnode.module_file_span(self.ctx.ast))
-            .to_string();
+        let saved_unify_mod = self.ctx.cur_mod;
+        self.ctx.cur_mod = self.ctx.mod_of(mnode.module_file_span(self.ctx.ast));
         for (i, tn) in param_nodes.iter().enumerate() {
             if let Some(tn) = tn {
                 self.unify_generic_val(
@@ -213,11 +207,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // inline bounds gate the completed substitution. The callee
         // method's bounds and signature resolve in the TYPE's module
         // (the member-home law puts it there).
-        let saved_mod = self.ctx.cur_mod.clone();
-        self.ctx.cur_mod = self
-            .ctx
-            .mod_of(mnode.module_file_span(self.ctx.ast))
-            .to_string();
+        let saved_mod = self.ctx.cur_mod;
+        self.ctx.cur_mod = self.ctx.mod_of(mnode.module_file_span(self.ctx.ast));
         self.ctx.admit_bounds(&mbounds, &subst, sp);
         // final param/ret types under the completed substitution —
         // through the FnCompiler resolver, so `Self` in the method's

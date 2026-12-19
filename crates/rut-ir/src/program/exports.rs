@@ -22,8 +22,9 @@ pub enum Linkage {
 pub struct ExportedFn {
     /// the usable leaf name
     pub name: Name,
-    /// the module path the row lives under (`""` = the package root)
-    pub module: Box<str>,
+    /// the module's segments the row lives under, root first (empty = the
+    /// package root)
+    pub module: Box<[Box<str>]>,
     pub params: Vec<TypeId>,
     pub ret: TypeId,
     /// module-local function id (the exporter's)
@@ -68,8 +69,9 @@ pub struct ExportedFn {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ExportedConst {
     pub name: Name,
-    /// the module path the row lives under (`""` = the package root)
-    pub module: Box<str>,
+    /// the module's segments the row lives under, root first (empty = the
+    /// package root)
+    pub module: Box<[Box<str>]>,
     pub ty: TypeId,
     pub bits: u64,
 }
@@ -78,8 +80,9 @@ pub struct ExportedConst {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ExportedType {
     pub name: Name,
-    /// the module path the row lives under (`""` = the package root)
-    pub module: Box<str>,
+    /// the module's segments the row lives under, root first (empty = the
+    /// package root)
+    pub module: Box<[Box<str>]>,
     /// local id within the exporter's own type block
     pub local: u32,
     /// a generic template (`Box<T>`): the consumer does not monomorphize
@@ -200,8 +203,9 @@ pub const MARKER_DISPOSAL: u8 = 1;
 #[derive(Clone, Debug, PartialEq)]
 pub struct ExportedGenericFn {
     pub name: Name,
-    /// the module path the row lives under (`""` = the package root)
-    pub module: Box<str>,
+    /// the module's segments the row lives under, root first (empty = the
+    /// package root)
+    pub module: Box<[Box<str>]>,
     /// the generic parameters, in declaration order
     pub params: Vec<Name>,
     /// argument types, placeholder rows spelled

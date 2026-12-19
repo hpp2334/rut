@@ -1680,7 +1680,7 @@ pub(crate) fn ensure_host_async(
 ) -> TcResult<crate::check::HostAsyncLayout> {
     // the mint is per (file, fn): two files' same-named bindings are
     // two rows (the per-file law) — each mints its own machinery
-    let key = (ctx.cur_mod.clone(), name);
+    let key = (crate::check::Site::Module(ctx.cur_mod), name);
     if let Some(l) = ctx.host_async.get(&key) {
         return Ok(*l);
     }
@@ -2126,7 +2126,7 @@ impl<'a> Ctx<'a> {
 /// dispatches by the cell's dynamic type. Idempotent per (file, fn) —
 /// the host lane's mint law.
 fn ensure_crossed_async(ctx: &mut Ctx, name: IdentId, ef: &crate::check::ExternFn) -> Layout {
-    let key = (ctx.cur_mod.clone(), name);
+    let key = (crate::check::Site::Module(ctx.cur_mod), name);
     if let Some(&l) = ctx.crossed_async.get(&key) {
         return l;
     }

@@ -449,8 +449,8 @@ impl<'a> Ctx<'a> {
                             name: seg.name,
                             generics: seg.generics.clone(),
                         };
-                        let from = self.cur_mod.clone();
-                        return self.resolve_qualified_leaf_ty(&from, &target, &leaf, sp, env);
+                        let from = self.cur_mod;
+                        return self.resolve_qualified_leaf_ty(from, target, &leaf, sp, env);
                     }
                     // the removed engine-contract names (v20): a spelled
                     // `Disposal` in type position names its marker; a
@@ -665,17 +665,17 @@ impl<'a> Ctx<'a> {
             self.err(sp, "type arguments are not valid on a module segment");
             return TY_ERR;
         }
-        let from = self.cur_mod.clone();
-        if let Some(head_mod) = self.resolve_mod_head(&from, head_sp) {
+        let from = self.cur_mod;
+        if let Some(head_mod) = self.resolve_mod_head(from, head_sp) {
             let leaf = segs.last().expect("path has segments");
             let interior = &segs[1..segs.len() - 1];
-            match self.walk_mod_path(&head_mod, interior) {
-                Ok(m) => return self.resolve_qualified_leaf_ty(&from, &m, leaf, sp, env),
+            match self.walk_mod_path(head_mod, interior) {
+                Ok(m) => return self.resolve_qualified_leaf_ty(from, m, leaf, sp, env),
                 Err((bad, walked)) => {
-                    let at = if walked.is_empty() {
+                    let at = if walked == ModId::ROOT {
                         self.spelling(head_sp).to_string()
                     } else {
-                        walked
+                        self.mods.key(walked)
                     };
                     let bad_label = self.spelling(bad).to_string();
                     self.err(
@@ -719,8 +719,8 @@ impl<'a> Ctx<'a> {
     /// bare in its own module — generics and aliases included.
     fn resolve_qualified_leaf_ty(
         &mut self,
-        from: &str,
-        m: &str,
+        from: ModId,
+        m: ModId,
         leaf: &PathSeg,
         sp: ModuleFileSpan,
         env: &[(rut_ir::Name, TypeId)],
@@ -728,6 +728,7 @@ impl<'a> Ctx<'a> {
         let name = leaf.name.ident;
         let name_sp = leaf.name;
         let generics = &leaf.generics;
+        let m_key = self.mods.key(m);
         // the decl must live in `m` — else the leaf-not-found error
         // naming the module (and where the name does live, if anywhere)
         let found = self.enum_in(m, name).is_some()
@@ -737,20 +738,21 @@ impl<'a> Ctx<'a> {
         if !found {
             let msg = match self.type_home(name) {
                 Some(home) => {
-                    let q = home.replace('/', "::");
+                    let home_key = self.mods.key(home);
+                    let q = home_key.replace('/', "::");
                     format!(
                         "`{}` is not declared in module `{}` ({}) — it lives in module `{}` — bind it with `use {q}::{{ {} }}`",
                         self.spelling(name_sp),
-                        m,
+                        m_key,
                         self.mods.display(m),
-                        home,
+                        home_key,
                         self.spelling(name_sp)
                     )
                 }
                 None => format!(
                     "`{}` is not declared in module `{}` ({})",
                     self.spelling(name_sp),
-                    m,
+                    m_key,
                     self.mods.display(m)
                 ),
             };
@@ -759,21 +761,18 @@ impl<'a> Ctx<'a> {
         }
         // the crossing predicate: the decl's tier vs the requester
         let (vis, home) = if let Some(e) = self.enum_in(m, name) {
-            (e.vis, m.to_string())
+            (e.vis, m)
         } else if let Some(d) = self.data_in(m, name) {
-            (d.vis, m.to_string())
+            (d.vis, m)
         } else if let Some(i) = self.iface_in(m, name) {
-            (i.vis, m.to_string())
+            (i.vis, m)
         } else {
-            (
-                self.alias_in(m, name).expect("found above").vis,
-                m.to_string(),
-            )
+            (self.alias_in(m, name).expect("found above").vis, m)
         };
-        if !self.vis_crosses(from, &home, vis) {
+        if !self.vis_crosses(from, home, vis) {
             let n = self.spelling(name_sp);
-            let hint = self.vis_hint(n, from, &home, vis);
-            self.err(sp, format!("`{m}::{n}` — {hint}"));
+            let hint = self.vis_hint(n, from, home, vis);
+            self.err(sp, format!("`{m_key}::{n}` — {hint}"));
             return TY_ERR;
         }
         // resolve per kind — the same arms the bare ladder runs
@@ -847,8 +846,8 @@ impl<'a> Ctx<'a> {
                 .map(|g| self.resolve_type(*g, env))
                 .collect();
             // the trait's signatures re-resolve from ITS module's AST
-            let saved_mod = self.cur_mod.clone();
-            self.cur_mod = m.to_string();
+            let saved_mod = self.cur_mod;
+            self.cur_mod = m;
             let id = self.mk_iface_inst(name, args);
             self.cur_mod = saved_mod;
             return self.mk_iface_obj(id);

@@ -18,8 +18,8 @@ type GraphOut = (Vec<Diag>, Vec<Program>, Interner);
 /// foreign edge to the dependency's exports lane).
 type IfaceRespell = (
     Vec<String>,
-    Vec<(String, String, String)>,
-    Vec<(String, String, Vec<String>)>,
+    Vec<(ModId, String, ModId)>,
+    Vec<(ModId, String, Vec<String>)>,
 );
 use rut_ast::lexer::span::Span;
 
@@ -27,6 +27,7 @@ use rut_ast::{ItemRef, ModuleFiles, Vis};
 
 use crate::compile::Seeds;
 use crate::identity::Spec;
+use crate::module_tree::{ModId, ModuleTree, PubMiss, ReexportEdge};
 use crate::session::{Compiler, Pkg};
 
 /// A resolved module: the claim ticket into the walk's tables — the
@@ -38,6 +39,13 @@ pub(super) struct Unit {
     pub(super) idx: usize,
     pub(super) scope: rut_ir::ScopeId,
 }
+
+/// One dep's decl-row table beside its tree.
+type DepTableRow<'a> = (
+    String,
+    &'a ModuleTree,
+    std::collections::BTreeMap<ModId, Vec<crate::mods::DeclRow>>,
+);
 
 pub(super) struct GraphCompiler<'a> {
     pub(super) session: &'a Compiler,
@@ -73,7 +81,7 @@ pub(super) struct GraphCompiler<'a> {
     /// deps' per-module decl rows (phase 3): the use validation's
     /// table, parsed once per spec and shared across consumers
     pub(super) dep_decls:
-        HashMap<Spec, std::collections::BTreeMap<String, Vec<crate::mods::DeclRow>>>,
+        HashMap<Spec, std::collections::BTreeMap<ModId, Vec<crate::mods::DeclRow>>>,
     /// the same collection's LOUD half (mount/coherence problems), per
     /// spec — rides the dep-rows cache so `ensure_source` and the use
     /// validation share ONE parse of the pkg
@@ -103,10 +111,10 @@ pub(super) struct UnitSrc {
     )>,
     /// the own-package use bindings the unit validated with — the
     /// replay re-binds the same bare names to their target modules
-    pub(super) own_uses: Vec<(String, String, String)>,
+    pub(super) own_uses: Vec<(ModId, String, ModId)>,
     /// the cross-package re-export hand-offs (`(file, leaf, row path)`)
     /// — the replay binds the same dependency export rows
-    pub(super) foreign_uses: Vec<(String, String, Vec<String>)>,
+    pub(super) foreign_uses: Vec<(ModId, String, Vec<String>)>,
 }
 
 impl<'a> GraphCompiler<'a> {
@@ -330,18 +338,16 @@ impl<'a> GraphCompiler<'a> {
         // its `pub`, a `pub async fn` the async gap. The tables ride the
         // shared cache (validate filled them); a compiled dep's decls
         // ride its binary and classify generically.
-        let mut dep_tables: Vec<(
-            String,
-            std::collections::BTreeMap<String, Vec<crate::mods::DeclRow>>,
-        )> = Vec::new();
+        let mut dep_tables: Vec<DepTableRow<'_>> = Vec::new();
         for h in &uses {
             let session = self.session;
             let Ok(m) = session.resolve_use(spec, h, &self.root) else {
                 continue;
             };
             let dep_spec = m.spec.clone();
+            let dep_layout = &m.layout;
             if let Some(t) = self.dep_mod_table(&dep_spec).cloned() {
-                dep_tables.push((h.clone(), t));
+                dep_tables.push((h.clone(), dep_layout, t));
             }
         }
 
@@ -498,20 +504,23 @@ pub(crate) fn dep_use_heads(
     spec: &Spec,
     root: &Spec,
     files: &ModuleFiles,
+    layout: &ModuleTree,
 ) -> Vec<(String, String)> {
     let ast = files.ast();
     let broken: HashSet<&str> = files.broken_files().collect();
-    // the `mod NAME;` edges each file DECLARES, by the file's key: a
-    // declared edge whose module did not mount is the intra-package
-    // lane's miss — the compile names it, never the package-closure
-    // check (the source zip's child-miss policy: the unbound use is the
-    // normal NoModule diag)
-    let mut mod_decls: HashMap<&str, Vec<&str>> = HashMap::new();
+    // the `mod NAME;` edges each file DECLARES, by the file's module
+    // node: a declared edge whose module did not mount is the
+    // intra-package lane's miss — the compile names it, never the
+    // package-closure check (the source zip's child-miss policy: the
+    // unbound use is the normal NoModule diag)
+    let mut mod_decls: HashMap<ModId, Vec<&str>> = HashMap::new();
     for it in ast.root().items(ast) {
         if let ItemRef::ModDecl(h) = it {
-            let key = files.key(it.module_file_span(ast).module_file);
+            let from = layout
+                .at_file(it.module_file_span(ast).module_file)
+                .expect("every file of the package is a mounted row of its tree");
             mod_decls
-                .entry(key)
+                .entry(from)
                 .or_default()
                 .push(files.text(h.get(ast).name.module_file_span()));
         }
@@ -522,15 +531,19 @@ pub(crate) fn dep_use_heads(
             continue;
         };
         let u = uh.get(ast);
-        let from = files.key(it.module_file_span(ast).module_file);
+        let span = it.module_file_span(ast);
+        let from = files.key(span.module_file);
         if broken.contains(from) {
             continue; // a file beside syntax diags stays out of the check
         }
+        let from_mod = layout
+            .at_file(span.module_file)
+            .expect("every file of the package is a mounted row of its tree");
         let head = files.text(u.path[0].module_file_span());
         if session.resolve_use(spec, head, root).is_err()
-            && (session.own_use_head(spec, head, from).is_some()
+            && (session.own_use_head(spec, head, from_mod).is_some()
                 || mod_decls
-                    .get(from)
+                    .get(&from_mod)
                     .is_some_and(|names| names.contains(&head)))
         {
             continue; // the intra-package lane — no package behind it
@@ -552,7 +565,7 @@ fn cycle_spelling(chain: &[String]) -> String {
     let Some(start) = body
         .iter()
         .enumerate()
-        .min_by_key(|(_, m)| m.as_str())
+        .min_by(|(_, a), (_, b)| a.as_str().cmp(b.as_str()))
         .map(|(i, _)| i)
     else {
         return chain.join(" -> ");
@@ -621,23 +634,23 @@ impl GraphCompiler<'_> {
         &mut self,
         spec: &Spec,
         files: &ModuleFiles,
-        layout: &crate::module_tree::ModuleTree,
+        layout: &ModuleTree,
     ) -> Option<IfaceRespell> {
         let ast = files.ast();
         let session = self.session;
         let label = session.label(spec).into_owned();
-        let mut dep_heads: Vec<String> = dep_use_heads(session, spec, &self.root, files)
+        let mut dep_heads: Vec<String> = dep_use_heads(session, spec, &self.root, files, layout)
             .into_iter()
             .map(|(head, _)| head)
             .collect();
         let mut ok = true;
-        let mut own_uses: Vec<(String, String, String)> = Vec::new();
+        let mut own_uses: Vec<(ModId, String, ModId)> = Vec::new();
         // law 3's cross-package hand-off: an own module's `pub use` of a
         // DEPENDENCY name is an export row of the re-exporter; a
         // consumer in the same package binds it from the dependency's
         // exports (the row's path names the target's exporting spelling,
         // never a path to chase across the boundary)
-        let mut foreign_reexports: Vec<(String, String, Vec<String>)> = Vec::new();
+        let mut foreign_reexports: Vec<(ModId, String, Vec<String>)> = Vec::new();
         // a cycle is one fact of the re-export graph, not one per use
         // line that walks into it — the first use line reports it; the
         // set keys by the walked SPELLING, so every independent cycle
@@ -651,14 +664,15 @@ impl GraphCompiler<'_> {
             let (path, names) = (&un.path, &un.names);
             let head_text = files.text(path[0].module_file_span()).to_string();
             let span = it.module_file_span(ast);
-            // the importing file's key (its mod path) — the own walk
-            // starts here
-            let from = files.key(span.module_file).to_string();
+            // the importing file's module node — the own walk starts here
+            let from = layout
+                .at_file(span.module_file)
+                .expect("every file of the package is a mounted row of its tree");
             // the head's two namespaces: the mounted+declared dep
             // (today's law) and the own package. Neither answers →
             // today's resolve shapes; both → the loud ambiguity.
             let dep = session.resolve_use(spec, &head_text, &self.root).ok();
-            let own_head = session.own_use_head(spec, &head_text, &from);
+            let own_head = session.own_use_head(spec, &head_text, from);
             if dep.is_none() && own_head.is_none() {
                 let e = session
                     .resolve_use(spec, &head_text, &self.root)
@@ -673,12 +687,12 @@ impl GraphCompiler<'_> {
                 continue;
             }
             if let (Some(_), Some(target)) = (&dep, &own_head) {
-                let what = if target.is_empty() {
+                let what = if *target == ModId::ROOT {
                     "this package's own name (the root module)".to_string()
                 } else {
                     format!(
                         "this package's own module `{head_text}` ({})",
-                        layout.display(target),
+                        layout.display(*target),
                     )
                 };
                 // the use statement's span indexes the module-file map
@@ -706,23 +720,23 @@ impl GraphCompiler<'_> {
                     .iter()
                     .map(|seg| files.text(seg.module_file_span()))
                     .collect();
-                let at = match layout.walk(&start, &segs_txt) {
+                let at = match layout.walk(start, &segs_txt) {
                     Ok(at) => at,
                     Err((i, cur)) => {
                         // attributed like every compile diag: the
                         // arrow names the use line
+                        let cur_label = if cur == ModId::ROOT {
+                            head_text.clone()
+                        } else {
+                            layout.key(cur)
+                        };
                         self.diags.extend(attribute_diags(
                             vec![files.diag(
                                 span,
                                 format!(
                                     "`{}` is not a module under `{}` — only `mod` children \
                                      extend a qualified path",
-                                    segs_txt[i],
-                                    if cur.is_empty() {
-                                        head_text.as_str()
-                                    } else {
-                                        cur.as_str()
-                                    },
+                                    segs_txt[i], cur_label,
                                 ),
                             )],
                             &label,
@@ -738,11 +752,11 @@ impl GraphCompiler<'_> {
                 // live, when it lives in this package); a visibility
                 // refusal names the importing file and the declaring
                 // file's recorded path; a module name names the walk.
-                let walked_name = |at: &str| -> String {
-                    if at.is_empty() {
+                let walked_name = |at: ModId| -> String {
+                    if at == ModId::ROOT {
                         session.label(spec).into_owned()
                     } else {
-                        at.replace('/', "::")
+                        layout.key(at).replace('/', "::")
                     }
                 };
                 let mut bad: Vec<Diag> = Vec::new();
@@ -760,9 +774,9 @@ impl GraphCompiler<'_> {
                                 // names it (first hit, mod-path order)
                                 let home = table
                                     .iter()
-                                    .filter(|(m, _)| m.as_str() != at.as_str())
+                                    .filter(|(m, _)| **m != at)
                                     .find(|(_, rows)| rows.iter().any(|d| d.name == text))
-                                    .map(|(m, _)| walked_name(m));
+                                    .map(|(m, _)| walked_name(*m));
                                 let hint = match home {
                                     Some(h) => format!(" (declared in module `{h}`)"),
                                     None => String::new(),
@@ -771,7 +785,7 @@ impl GraphCompiler<'_> {
                                     span,
                                     format!(
                                         "`{}` has no `{text}` — unknown import{hint}",
-                                        walked_name(&at),
+                                        walked_name(at),
                                     ),
                                 ));
                             }
@@ -789,14 +803,14 @@ impl GraphCompiler<'_> {
                                     ),
                                 ));
                             }
-                            Some(d) if !crate::ModuleTree::vis_crosses(&from, &at, d.vis) => {
+                            Some(d) if !layout.vis_crosses(from, at, d.vis) => {
                                 bad.push(files.diag(
                                     span,
                                     format!(
                                         "`{text}` is not visible from `{}` — mark it `pub` \
                                          (or `pub(pkg)`) in `{}`",
-                                        layout.display(&from),
-                                        layout.display(&at),
+                                        layout.display(from),
+                                        layout.display(at),
                                     ),
                                 ));
                             }
@@ -808,20 +822,11 @@ impl GraphCompiler<'_> {
                             // that leaves the package is the exports'
                             // (law 3: the dep's exports bind it).
                             Some(d) if d.kind == crate::mods::DeclKind::Use => {
-                                let row = |m: &str, n: &str| -> Option<Vec<String>> {
-                                    table
-                                        .get(m)?
-                                        .iter()
-                                        .find(|r| {
-                                            r.name == n && r.kind == crate::mods::DeclKind::Use
-                                        })
-                                        .and_then(|r| r.path.clone())
-                                };
-                                match layout.reexport_edge(row, &at, text) {
-                                    crate::module_tree::ReexportEdge::Declaring(target) => {
-                                        own_uses.push((from.clone(), text.to_string(), target));
+                                match layout.reexport_edge(at, text) {
+                                    ReexportEdge::Declaring(target) => {
+                                        own_uses.push((from, text.to_string(), target));
                                     }
-                                    crate::module_tree::ReexportEdge::Foreign(head) => {
+                                    ReexportEdge::Foreign(head) => {
                                         // the row's full path is the target's
                                         // exporting spelling: its head is the
                                         // dependency, its interior the walked
@@ -832,16 +837,14 @@ impl GraphCompiler<'_> {
                                         if !dep_heads.contains(&head) {
                                             dep_heads.push(head);
                                         }
-                                        foreign_reexports.push((
-                                            from.clone(),
-                                            text.to_string(),
-                                            path,
-                                        ));
+                                        foreign_reexports.push((from, text.to_string(), path));
                                     }
-                                    crate::module_tree::ReexportEdge::Cycle(chain) => {
-                                        let spelling = cycle_spelling(&chain);
+                                    ReexportEdge::Cycle(chain) => {
+                                        let chain_keys: Vec<String> =
+                                            chain.iter().map(|m| layout.key(*m)).collect();
+                                        let spelling = cycle_spelling(&chain_keys);
                                         if cycle_reported.insert(spelling) {
-                                            let through = chain
+                                            let through = chain_keys
                                                 .iter()
                                                 .map(|m| format!("`{m}`"))
                                                 .collect::<Vec<_>>()
@@ -858,7 +861,7 @@ impl GraphCompiler<'_> {
                                 }
                             }
                             Some(_) => {
-                                own_uses.push((from.clone(), text.to_string(), at.clone()));
+                                own_uses.push((from, text.to_string(), at));
                             }
                         }
                     }
@@ -891,7 +894,9 @@ impl GraphCompiler<'_> {
                     let Some(table) = self.dep_mod_table(&dep_spec) else {
                         continue;
                     };
-                    let Some(rows) = table.get("") else { continue };
+                    let Some(rows) = table.get(&ModId::ROOT) else {
+                        continue;
+                    };
                     for n in names {
                         let text = files.text(n.module_file_span());
                         match rows.iter().find(|d| d.name == text) {
@@ -927,7 +932,7 @@ impl GraphCompiler<'_> {
             // declared dep the head resolved to. Mod-path validation
             // walks only declared heads.
             // walk the mod path, one `pub mod` edge per segment — the
-            // shared law [`crate::ModuleTree::walk_pub_detail`] is the one
+            // shared law [`crate::ModuleTree::walk_pub`] is the one
             // home (the dep's scope tree rides in; `Err` names the
             // failing index and WHY, the walked path rebuilding from
             // the segments before it)
@@ -937,13 +942,15 @@ impl GraphCompiler<'_> {
                 .iter()
                 .map(|seg| files.text(seg.module_file_span()))
                 .collect();
-            let at = match dep_tree.walk_pub_detail("", &segs_txt) {
+            let at = match dep_tree.walk_pub(dep_tree.root(), &segs_txt) {
                 Ok(at) => at,
                 Err((i, miss)) => {
                     let seg_text = segs_txt[i];
-                    let walked = segs_txt[..i].join("/");
+                    let walked = dep_tree
+                        .walk(dep_tree.root(), &segs_txt[..i])
+                        .expect("the prefix before the failing edge walks");
                     match miss {
-                        crate::module_tree::PubMiss::NotModule if dep_tree.is_flat() => {
+                        PubMiss::NotModule if dep_tree.is_flat() => {
                             self.diags.push(Diag::new(
                                 Span::new(0, 0),
                                 format!(
@@ -952,23 +959,23 @@ impl GraphCompiler<'_> {
                                 ),
                             ));
                         }
-                        crate::module_tree::PubMiss::NotModule => {
+                        PubMiss::NotModule => {
                             self.diags.push(Diag::new(
                                 Span::new(0, 0),
                                 format!(
                                     "`{seg_text}` is not a module of `{dep_name}` — no `mod {seg_text};` under {} \
                                      (`use {dep_name}::..` walks the dep's mounted `mod` tree)",
-                                    dep_tree.display(&walked),
+                                    dep_tree.display(walked),
                                 ),
                             ));
                         }
-                        crate::module_tree::PubMiss::NotPub => {
+                        PubMiss::NotPub => {
                             self.diags.push(Diag::new(
                                 Span::new(0, 0),
                                 format!(
                                     "`{seg_text}` is not visible from outside the package (`mod`, not `pub mod`) — \
                                      spell `pub mod {seg_text};` in `{dep_name}`'s {} to widen it",
-                                    dep_tree.display(&walked),
+                                    dep_tree.display(walked),
                                 ),
                             ));
                         }
@@ -977,6 +984,7 @@ impl GraphCompiler<'_> {
                     continue;
                 }
             };
+            let at_key = dep_tree.key(at);
             // the leaf names: each must be a `pub` decl of the walked
             // module — every body is source, every dep's rows are
             // readable, the leaf gate always runs
@@ -990,12 +998,12 @@ impl GraphCompiler<'_> {
                     let text = files.text(n.module_file_span());
                     match rows.iter().find(|d| d.name == text) {
                         None => verdicts.push(Some(format!(
-                            "`{text}` is not declared in `{dep_name}`'s module `{at}` ({})",
-                            dep_tree.display(&at),
+                            "`{text}` is not declared in `{dep_name}`'s module `{at_key}` ({})",
+                            dep_tree.display(at),
                         ))),
                         Some(d) if d.vis != Vis::Pub => verdicts.push(Some(format!(
                             "`{text}` in `{dep_name}::{}` is not `pub` — only `pub` names cross packages",
-                            at.replace('/', "::"),
+                            at_key.replace('/', "::"),
                         ))),
                         // a re-export row's origin is the row's own
                         // `gated_origin` flag — the bind gate reads it
@@ -1023,14 +1031,14 @@ impl GraphCompiler<'_> {
     fn dep_mod_table(
         &mut self,
         spec: &Spec,
-    ) -> Option<&std::collections::BTreeMap<String, Vec<crate::mods::DeclRow>>> {
+    ) -> Option<&std::collections::BTreeMap<ModId, Vec<crate::mods::DeclRow>>> {
         if !self.dep_decls.contains_key(spec) {
             let session = self.session;
             let pkg = session.resolve(spec).ok()?;
             let label = session.label(spec);
             let (set, problems) = crate::mods::collect_module_set(&label, pkg);
-            let table: std::collections::BTreeMap<String, Vec<crate::mods::DeclRow>> =
-                set.units.into_iter().map(|u| (u.path, u.decls)).collect();
+            let table: std::collections::BTreeMap<ModId, Vec<crate::mods::DeclRow>> =
+                set.units.into_iter().map(|u| (u.module, u.decls)).collect();
             self.dep_problems.insert(spec.clone(), problems);
             self.dep_decls.insert(spec.clone(), table);
         }
@@ -1051,8 +1059,8 @@ impl GraphCompiler<'_> {
         let pkg = session.resolve(spec).ok()?;
         let label = session.label(spec);
         let (set, problems) = crate::mods::collect_module_set(&label, pkg);
-        let table: std::collections::BTreeMap<String, Vec<crate::mods::DeclRow>> =
-            set.units.into_iter().map(|u| (u.path, u.decls)).collect();
+        let table: std::collections::BTreeMap<ModId, Vec<crate::mods::DeclRow>> =
+            set.units.into_iter().map(|u| (u.module, u.decls)).collect();
         self.dep_problems.insert(spec.clone(), problems.clone());
         self.dep_decls.insert(spec.clone(), table);
         Some(problems)

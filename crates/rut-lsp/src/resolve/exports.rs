@@ -14,9 +14,10 @@
 use std::collections::HashSet;
 
 use rut_ast::{AnyHandle, UseNode, Vis};
-use rut_compiler::ModuleTree;
+use rut_compiler::ModId;
 
 use super::member::used_ifaces;
+use super::mods::PkgTree;
 use super::scope::{bound_has, type_decl, type_via_imports, use_bound_scope};
 use crate::resolve::cursor::Recv;
 use crate::world::ty::TyForm;
@@ -30,11 +31,11 @@ pub(crate) enum MemberRow<'a> {
     Method(MemberView<'a>),
 }
 
-/// one use-tier export row — `Mod` carries the child's mod path (the
-/// detail renders the mounted display from it)
+/// one use-tier export row — `Mod` carries the child's module node (the
+/// detail renders its display from the package tree)
 #[derive(Clone)]
 pub(crate) enum ExportRow<'a> {
-    Mod(ModView<'a>, String),
+    Mod(ModView<'a>, ModId),
     Ty(TyView<'a>),
     Fn(FnView<'a>),
     Const(ConstView<'a>),
@@ -47,8 +48,8 @@ pub(crate) enum ExportRow<'a> {
 pub(crate) enum UseExports<'a> {
     Modules(Vec<(String, String)>),
     Exports {
-        pkg: String,
-        path: String,
+        tree: PkgTree<'a>,
+        walked: ModId,
         rows: Vec<ExportRow<'a>>,
     },
 }
@@ -235,18 +236,16 @@ pub(crate) fn use_exports<'a>(
     // own package in a flat package is refused by the compiler, so
     // the tier offers nothing — never the package's surface
     if crate::resolve::walk::head_refused(w, file, pkg) {
+        let tree = PkgTree::of(w, Some(pkg), file);
+        let walked = tree.root();
         return Some(UseExports::Exports {
-            pkg: pkg.clone(),
-            path: String::new(),
+            tree,
+            walked,
             rows: Vec::new(),
         });
     }
-    let (path, rows) = walked_exports(w, file, pkg, &before[1..]);
-    Some(UseExports::Exports {
-        pkg: pkg.clone(),
-        path,
-        rows,
-    })
+    let (tree, walked, rows) = walked_exports(w, file, pkg, &before[1..]);
+    Some(UseExports::Exports { tree, walked, rows })
 }
 
 /// the walked (pkg, interior mod path)'s export rows beside the
@@ -259,7 +258,8 @@ pub(crate) fn walked_exports<'a>(
     file: FileId,
     pkg: &str,
     interior: &[String],
-) -> (String, Vec<ExportRow<'a>>) {
+) -> (PkgTree<'a>, ModId, Vec<ExportRow<'a>>) {
+    let tree = PkgTree::of(w, Some(pkg), file);
     // the import is the gate-opener, so the builtin `pub` gate does not
     // bind here (this IS the use that names them)
     let scoped: Vec<FileId> = w
@@ -267,48 +267,46 @@ pub(crate) fn walked_exports<'a>(
         .filter(|id| crate::resolve::pkg::matches_pkg(w.file(*id), pkg))
         .collect();
     if scoped.is_empty() {
-        return (String::new(), Vec::new());
+        let walked = tree.root();
+        return (tree, walked, Vec::new());
     }
     // resolve the walked module: the flat spelling answers the
-    // root — for a mod-carrying package that is the ROOT file only
-    // (members live under their module path), for a flat package
-    // the whole world; deeper segments walk the pub edges (the
-    // trailing PARTIAL ident is not a walk segment — `use
-    // pkg::layout::Co⏐` walks `layout` only)
+    // root — for a mod-carrying package that is the ROOT file only,
+    // for a flat package the whole world; deeper segments walk the pub
+    // edges (the trailing PARTIAL ident is not a walk segment)
     let carrying = scoped.iter().any(|id| w.file(*id).stamp.mod_path.is_some());
     let walked = if interior.is_empty() {
-        Some(String::new())
+        Some(tree.root())
     } else {
-        crate::resolve::mods::use_walk(w, pkg, file, interior)
+        let segs: Vec<&str> = interior.iter().map(String::as_str).collect();
+        tree.walk_pub(&segs)
     };
-    let Some(path) = walked else {
-        return (String::new(), Vec::new());
+    let Some(walked_mod) = walked else {
+        let walked = tree.root();
+        return (tree, walked, Vec::new());
     };
-    // the queried file speaks only through its STAMP (it
-    // IS the walked module when its stamp says so) — never because
-    // a path segment names the package; an UNSTAMPED document
-    // joins an unnamed flat package only (the legacy shape, where
-    // no lane named anything)
+    // the queried file speaks only through its STAMP (it IS the walked
+    // module when its stamp says so) — never because a path segment
+    // names the package; an UNSTAMPED document joins an unnamed flat
+    // package only
     let head = w.file(file);
     let named = scoped.iter().any(|id| w.file(*id).stamp.module.is_some());
     let member = |id: FileId| {
         id != file
             || match head.stamp.module.as_deref() {
-                Some(p) => p == pkg && head.stamp.mod_path.as_deref().is_none_or(|mp| mp == path),
+                Some(_) => tree.module_of(file) == Some(walked_mod),
                 None => !named,
             }
     };
     let scope: Vec<FileId> = if carrying {
         scoped
             .into_iter()
-            .filter(|id| member(*id) && crate::resolve::mods::mod_path_of(w.file(*id)) == path)
+            .filter(|id| member(*id) && tree.module_of(*id) == Some(walked_mod))
             .collect()
     } else {
         scoped.into_iter().filter(|id| member(*id)).collect()
     };
     let mut rows: Vec<ExportRow<'a>> = Vec::new();
-    // the asking file's own package — the let gate's stamp comparison
-    // ([`crate::resolve::pkg::same_pkg`], the gate's one home)
     let asking = w.file(file).stamp.module.as_deref();
     for id in &scope {
         let f = w.file(*id);
@@ -317,8 +315,9 @@ pub(crate) fn walked_exports<'a>(
             if m.vis() != Vis::Pub {
                 continue;
             }
-            let child = ModuleTree::child_path(&path, m.name());
-            rows.push(ExportRow::Mod(m, child));
+            if let Some((child, _)) = tree.tree().child(walked_mod, m.name()) {
+                rows.push(ExportRow::Mod(m, child));
+            }
         }
         for t in f.types() {
             if t.is_pub() {
@@ -326,35 +325,22 @@ pub(crate) fn walked_exports<'a>(
             }
         }
         for fv in f.fns() {
-            // the walked path binds through the compiler's
-            // qualified-use gate: only `pub` names cross — on
-            // walked AND flat spellings alike (one gate, no
-            // ungated legacy shape)
             if fv.owner().is_none() && fv.vis() == Vis::Pub {
                 rows.push(ExportRow::Fn(fv));
             }
         }
         for l in f.consts() {
-            // the compiler's own law: a module const crosses no package
-            // surface (`program.rs`) — a foreign let is no use-tier
-            // row (the gate's one home is `pkg::same_pkg`; a host
-            // surface carries no consts — the lane died with
-            // calc_host)
             if l.vis() == Vis::Pub && crate::resolve::pkg::same_pkg(asking, f) {
                 rows.push(ExportRow::Const(l));
             }
         }
-        // a `pub use` re-export: the imported name joined the
-        // module's surface — the tier's gate mirrors the fns/consts
-        // above (a walked path binds only `pub` edges across
-        // packages, flat spellings included)
         for u in f.uses() {
             if u.vis() == Vis::Pub {
                 rows.push(ExportRow::ReExport(u));
             }
         }
     }
-    (path, rows)
+    (tree, walked_mod, rows)
 }
 
 /// completion's BARE tier — the visible decls under the compiler's

@@ -1743,20 +1743,20 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         };
                         Some((e.ty, members))
                     } else if let Some(target) = self.ctx.own_use_target(ename) {
-                        match self.ctx.enum_in(&target, ename) {
+                        match self.ctx.enum_in(target, ename) {
                             Some(e) => {
-                                let from = self.ctx.cur_mod.clone();
-                                if !self.ctx.vis_crosses(&from, &target, e.vis) {
+                                let from = self.ctx.cur_mod;
+                                if !self.ctx.vis_crosses(from, target, e.vis) {
                                     self.ctx.err(
                                         sp,
                                         format!(
                                             "`{}::{}` — {}",
-                                            target,
+                                            self.ctx.mods.key(target),
                                             self.ctx.spelling(ename_sp),
                                             self.ctx.vis_hint(
                                                 self.ctx.spelling(ename_sp),
-                                                &from,
-                                                &target,
+                                                from,
+                                                target,
                                                 e.vis
                                             )
                                         ),

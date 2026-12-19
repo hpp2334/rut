@@ -28,7 +28,7 @@ pub struct DefLocation {
 
 /// one resolved declaration — the walk's answer to "what does the
 /// caret name"
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) enum Def {
     /// a declaration node: type, alias, fn, method, field, enum member,
     /// module const, `mod` edge
@@ -36,8 +36,8 @@ pub(crate) enum Def {
     /// a fn-local binding: param, `let`, loop variable — a row of
     /// `doc.bindings()`
     Binding { file: FileId, row: usize },
-    /// a package root or a file module
-    Module { file: FileId },
+    /// a package root or a file module — its label rendered at mint
+    Module { file: FileId, label: Box<str> },
 }
 
 /// the view a [`Def`] addresses, for rendering
@@ -118,7 +118,7 @@ impl Def {
     /// the file the def declares in
     pub(crate) fn file(&self) -> FileId {
         match self {
-            Def::Node { file, .. } | Def::Binding { file, .. } | Def::Module { file } => *file,
+            Def::Node { file, .. } | Def::Binding { file, .. } | Def::Module { file, .. } => *file,
         }
     }
 
@@ -127,7 +127,7 @@ impl Def {
     /// pre-filter on it). The source names are span reads on the
     /// OWNING file's document — the interner is never read backwards
     /// (the one-way interner law)
-    pub(crate) fn name<'w>(&self, w: &'w World) -> &'w str {
+    pub(crate) fn name<'a>(&'a self, w: &'a World) -> &'a str {
         match self {
             Def::Node { file, node } => {
                 let f = w.file(*file);
@@ -139,16 +139,9 @@ impl Def {
                 let d = w.file(*file);
                 d.doc.text(d.doc.bindings()[*row].name.span)
             }
-            // the mounted file's own name — the package's own name for
-            // a root, the mod path's last segment for a child
-            Def::Module { file } => {
-                let f = w.file(*file);
-                let path = crate::resolve::mods::mod_path_of(f);
-                match f.stamp.module.as_deref() {
-                    Some(p) if path.is_empty() => p,
-                    _ => path.rsplit('/').next().unwrap_or(path),
-                }
-            }
+            // the module's label rendered at mint — the package's own
+            // name for a root, the node's segment for a child
+            Def::Module { label, .. } => label,
         }
     }
 
@@ -169,7 +162,7 @@ impl Def {
                 )
             }
             Def::Binding { file, row } => Some(w.file(*file).doc.bindings()[*row].name.ident),
-            Def::Module { .. } => w.names.lookup(self.name(w)),
+            Def::Module { label, .. } => w.names.lookup(label),
         }
     }
 

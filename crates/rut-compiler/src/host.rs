@@ -21,6 +21,7 @@ use rut_ast::ModuleFileSpan;
 use rut_ast::{Ast, Handle, ItemRef, Linkage, ModuleFiles, ParamRef, TyRef, Vis};
 use rut_ir::types::{TypeId, TY_NIL, TY_OPAQUE, TY_OPT_BYTES, TY_OPT_OPAQUE, TY_OPT_STR, TY_U32};
 
+use crate::module_tree::{ModId, ModuleTree};
 use crate::session::HostRow;
 
 /// A crossing-set type annotation's resolved id → its boot `TypeId`:
@@ -97,15 +98,15 @@ fn ty_text(files: &ModuleFiles, ast: &Ast, t: TyRef) -> String {
 }
 
 /// One module's `host fn` rows, off the module's OWN items — the
-/// row-lowering every lane shares. `path` is the mod path the row
-/// lives under (`""` = the root surface — `Ctx::mod_of`'s answer for
-/// the item span). A non-crossing signature is the spanned
+/// row-lowering every lane shares. `module` is the mod segment chain the
+/// row lives under (empty = the root surface — `ModuleTree::segments`'s
+/// answer for the item's node). A non-crossing signature is the spanned
 /// `(span, message)` refusal; the row is the compile's diagnostic,
 /// never a silent guess.
 pub(crate) fn row_of(
     files: &ModuleFiles,
     ast: &Ast,
-    path: &str,
+    module: &[&str],
     fh: Handle<rut_ast::FnNode>,
 ) -> Result<HostRow, (ModuleFileSpan, String)> {
     let sf = fh.get(ast);
@@ -168,7 +169,7 @@ pub(crate) fn row_of(
     let mut ptys = vec![TY_U32; type_params];
     ptys.extend(ptys_value);
     Ok(HostRow {
-        path: path.to_string(),
+        module: module.iter().map(|s| Box::from(*s)).collect(),
         name: fname,
         params: ptys,
         ret: rty,
@@ -179,13 +180,17 @@ pub(crate) fn row_of(
 }
 
 /// One package's host rows: every `Linkage::Host` `FnNode` among the
-/// module-file map's root items — the row's `path` is the key of the
-/// module file its position names (`ModuleFiles::key`; `""` at the
-/// root), the same attribution the whole compile's diagnostics carry.
-/// Answers the rows beside their spanned diagnostics (a non-crossing
+/// module-file map's root items — the row's `module` is the item's
+/// module node's segments (`ModuleTree::segments`; empty at the root),
+/// the same attribution the whole compile's diagnostics carry. Answers
+/// the rows beside their nodes and spanned diagnostics (a non-crossing
 /// signature is the row's own refusal, never a guess-around). The
 /// compile lane's read.
-pub(crate) fn collect(ast: &Ast, files: &ModuleFiles) -> (Vec<HostRow>, Vec<Diag>) {
+pub(crate) fn collect(
+    ast: &Ast,
+    files: &ModuleFiles,
+    layout: &ModuleTree,
+) -> (Vec<(HostRow, ModId)>, Vec<Diag>) {
     let mut rows = Vec::new();
     let mut diags = Vec::new();
     for it in ast.root().items(ast) {
@@ -197,9 +202,12 @@ pub(crate) fn collect(ast: &Ast, files: &ModuleFiles) -> (Vec<HostRow>, Vec<Diag
         if !matches!(fh.get(ast).linkage(), Linkage::Host) {
             continue;
         }
-        let path = files.key(it.module_file_span(ast).module_file).to_string();
-        match row_of(files, ast, &path, *fh) {
-            Ok(row) => rows.push(row),
+        let module = layout
+            .at_file(it.module_file_span(ast).module_file)
+            .expect("every module file of the package is a mounted row of its tree");
+        let segments = layout.segments(module);
+        match row_of(files, ast, &segments, *fh) {
+            Ok(row) => rows.push((row, module)),
             Err((sp, msg)) => diags.push(files.diag(sp, msg)),
         }
     }
@@ -211,12 +219,15 @@ pub(crate) fn collect(ast: &Ast, files: &ModuleFiles) -> (Vec<HostRow>, Vec<Diag
 /// [`crate::Compiler::host_rows`]'s body. A file that did not parse
 /// contributes no rows (the compile's diagnostics are the loud half),
 /// and a non-crossing row is skipped for the same reason.
-pub(crate) fn rows_of(files: &ModuleFiles) -> Vec<HostRow> {
+pub(crate) fn rows_of(files: &ModuleFiles, layout: &ModuleTree) -> Vec<HostRow> {
     let broken: std::collections::HashSet<&str> = files.broken_files().collect();
-    collect(files.ast(), files)
+    collect(files.ast(), files, layout)
         .0
         .into_iter()
-        .filter(|row| !broken.contains(row.path.as_str()))
+        .filter_map(|(row, module)| {
+            let key = layout.key(module);
+            (!broken.contains(key.as_str())).then_some(row)
+        })
         .collect()
 }
 
