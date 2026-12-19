@@ -367,7 +367,7 @@ SUMMARY: <final assistant text, max ~30 lines>
 NEW FINDINGS: <the worker's NEW FINDINGS lines, verbatim; or "none">
 ```
 
-#### d. Plan-alignment review loop (review subagent — YOUR model)
+#### d. Plan-alignment review loop (review subagent — main.balance)
 
 Once the watcher reports DONE and the mechanical gates hold (commit, pushed,
 clean tree), dispatch a **review subagent** (subagent tool, `general` agent,
