@@ -2,10 +2,11 @@
 // oc = OpenCode Go (the batch's pair while the zai plan's limit is out).
 // One pair, no peak window: complex = orchestrator/workers/reviews,
 // balance = watch subagents + the monitor session.
+// main.balance rides oc's model (zai plan limit out).
 {
   "main": {
     "complex": "zai-coding-plan/glm-5.3",
-    "balance": "zai-coding-plan/glm-5.3-flash"
+    "balance": "opencode-go/deepseek-v4.1-flash"
   },
   "oc": {
     "main": "opencode-go/deepseek-v4.1-flash",
