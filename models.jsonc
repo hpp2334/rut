@@ -1,10 +1,9 @@
 // Model references (providerID/modelID) — main = Z.AI Coding Plan;
 // oc = OpenCode Go (the batch's pair while the zai plan's limit is out).
-// main.balance rides oc's model (zai plan limit out).
 {
   "main": {
     "complex": "zai-coding-plan/glm-5.4",
-    "balance": "opencode-go/deepseek-v4.1-flash"
+    "balance": "zai-coding-plan/glm-5.3-flash"
   },
   "oc": {
     "main": "opencode-go/deepseek-v4.1-flash",
