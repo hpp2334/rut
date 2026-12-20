@@ -92,20 +92,24 @@ fn is_engine_tree(pkg: &Mounted) -> bool {
     source_fingerprint(pkg, "src/mod.rut") == source_fp(&BUILTIN_FILES[1..])
 }
 
-/// The core-only exemptions' identity law, at the mount lane: a pkg
-/// claiming `builtin` gains the engine marker only by carrying the
-/// ENGINE tree's own bytes (the std cut and the store mirror do; a
-/// forged variant's fingerprint diverges and the variant mounts
-/// non-exempt — the gates treat it as what it is). The claim itself is
-/// never refused: the lanes are legitimate (the cut, the CDN artifact,
-/// a path dep), the forgery just never gains the raw rows. The run
-/// chain calls this on every pkg just before it mounts into the
-/// engine's table (the marker is SET data there — the compiler cannot
-/// see the embedded bytes).
-pub(crate) fn adopt_engine_marker(pkg: &mut Mounted) {
-    if !pkg.engine_builtin && pkg.spec.pkg() == BUILTIN_PKG && is_engine_tree(pkg) {
-        pkg.engine_builtin = true;
+/// The reserved name's door at the compose lane. A pkg named `builtin`
+/// is admitted only as the engine's own bytes: it ADOPTS the marker
+/// when its fingerprint is the embedded tree's, and is REFUSED
+/// otherwise — the name is the engine's, so a tree of that name that
+/// is not the engine is never a prelude. Every other pkg passes
+/// through untouched. (The byte-identity check lives here: the pure
+/// compiler cannot see the embedded bytes.)
+pub(crate) fn admit(pkg: &mut Mounted) -> Result<(), String> {
+    if pkg.engine_builtin || pkg.spec.pkg() != BUILTIN_PKG {
+        return Ok(());
     }
+    if is_engine_tree(pkg) {
+        pkg.engine_builtin = true;
+        return Ok(());
+    }
+    Err(format!(
+        "`{BUILTIN_PKG}` is the engine's reserved name — the offered tree is not the engine's own bytes; offer it under another name"
+    ))
 }
 
 /// The mounted `builtin` lib: its root body, its declared child modules,

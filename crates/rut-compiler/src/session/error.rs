@@ -13,6 +13,9 @@ pub(crate) enum ResolveError {
     BadSpec { spec: String },
     /// no module with that exact name is mounted
     NoModule { spec: String },
+    /// the reserved head found no engine tree: none is mounted, or the
+    /// package of that name is not the engine's own bytes
+    NoPrelude { spec: String, mounted: bool },
     /// several identities of one bare name are mounted (coexistence) —
     /// a bare `use` head cannot name one; a source consumer arrives
     /// through its own dep row
@@ -48,6 +51,20 @@ impl std::fmt::Display for ResolveError {
             ResolveError::NoModule { spec } => write!(
                 f,
                 "cannot resolve `{spec}` — no module with that name is mounted; declare it in your `rut.jsonc` `deps`"
+            ),
+            ResolveError::NoPrelude {
+                spec,
+                mounted: true,
+            } => write!(
+                f,
+                "cannot resolve `{spec}` — a package of that name is mounted, but it is not the engine's own tree; the reserved name admits only the engine's bytes"
+            ),
+            ResolveError::NoPrelude {
+                spec,
+                mounted: false,
+            } => write!(
+                f,
+                "cannot resolve `{spec}` — no engine tree is mounted; the prelude rides the toolchain (every composed world auto-offers it), never a manifest row"
             ),
             ResolveError::Ambiguous { spec, n, list } => write!(
                 f,

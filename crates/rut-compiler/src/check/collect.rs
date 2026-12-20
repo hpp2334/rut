@@ -217,7 +217,7 @@ impl<'a> Ctx<'a> {
                     // fn` row is the other bodiless decl (any package's
                     // source spells the row; its body the embedder
                     // binds). A plain bodyless fn is neither — the old
-                    // implicit "bodyless in core" lane is gone.
+                    // implicit "bodyless in the prelude" lane is gone.
                     match f.linkage() {
                         Linkage::Intrinsic => {
                             self.gate_intrinsic_pkg(fh.module_file_span(self.ast));
@@ -321,11 +321,12 @@ impl<'a> Ctx<'a> {
     }
 
     /// THE INTRINSIC PACKAGE GATE: `intrinsic` is the engine package's
-    /// linkage — only [`sym::ENGINE_PKG`] may spell it. The message uses
-    /// the constant, so it reads `core` until Phase 5 flips the value.
+    /// linkage — only the engine's own tree may spell it. THE MARKER
+    /// GRANTS THE PRIVILEGE: the gate reads `engine_builtin`, never the
+    /// spec string. The message keeps the name users know (`builtin`).
     /// `true` = the spelling is legal here.
     fn gate_intrinsic_pkg(&mut self, sp: ModuleFileSpan) -> bool {
-        if self.own_spec.pkg() == sym::ENGINE_PKG {
+        if self.engine_builtin {
             return true;
         }
         self.err(
@@ -357,7 +358,7 @@ impl<'a> Ctx<'a> {
     ) -> bool {
         let name = src.ident;
         // the `__builtin_*` namespace law first: a compiler-internal
-        // word never claims a surface name outside core/core_host
+        // word never claims a surface name outside the engine tree
         if let Some(msg) = self.builtin_spelling_err(src) {
             self.err(sp, msg);
             return false;

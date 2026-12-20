@@ -9,7 +9,8 @@ The standard library splits in two:
   intrinsic fns, `NAN`, and the math constants. The compiler is their
   implementer; there is no second signature table and no second host
   package. A user manifest may not name or depend on `builtin` — the
-  package name is reserved.
+  package name is reserved, and a package staged under the
+  name is admitted only as the engine's own bytes.
 - **the swappable packages** — in-tree rut/host packages that a module
   declares in its manifest `deps`
   ([project structure](project-structure.md)). The community may replace

@@ -429,7 +429,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             ExprRef::Typeid(th) => {
                 // the `__builtin_*` namespace law: the raw type-id word
-                // is compiler-internal — only core/core_host spell it
+                // is compiler-internal — only the engine's own tree
+                // spells it
                 if let Some(msg) = self.ctx.builtin_spelling_err_id(sym::BUILTIN_TYPEOF) {
                     self.ctx.err(sp, msg);
                     return Err(());
@@ -822,7 +823,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let msg = self
                 .ctx
                 .builtin_spelling_err(src_name)
-                .or_else(|| self.ctx.not_in_core_scope(src_name))
+                .or_else(|| self.ctx.not_in_prelude_scope(src_name))
                 .or_else(|| self.ctx.use_elsewhere_hint(src_name))
                 .or_else(|| self.ctx.unbound_hint(src_name))
                 .unwrap_or_else(|| format!("unknown name `{}`", self.ctx.spelling(src_name)));
@@ -1279,9 +1280,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             match m.children.get(&seg.name.ident).cloned() {
                 Some(child) => {
                     // the gated tombstone (the call lane's twin): the
-                    // row flags answer, with the one gate message
-                    if child.gated {
-                        self.ctx.err(sp, crate::compile::REFLECT_GATE_MSG);
+                    // row names its capability, the gate message
+                    // renders from the key
+                    if let Some(key) = child.gated {
+                        self.ctx.err(sp, crate::compile::gate_msg(key));
                         return Some(Err(()));
                     }
                     m = child;

@@ -404,7 +404,8 @@ pub(crate) struct Ctx<'a> {
     /// law): a `use` binds ITS OWN file — file A's `use pkga::{dup}`
     /// and file B's `use pkgb::{dup}` are two live bindings. Ambient
     /// primitive rows bind under [`Site::Ambient`], the wildcard site
-    /// every module resolves through; core's `pub` fns are use-gated.
+    /// every module resolves through; the prelude's `pub` fns are
+    /// use-gated.
     pub(crate) extern_fns: std::collections::HashMap<(Site, IdentId), ExternFn>,
     /// The async weave's mint registry — the first `Ctx` capsule (the
     /// stage-capsule law): the minted machinery's ONE home, its fields
@@ -412,7 +413,7 @@ pub(crate) struct Ctx<'a> {
     /// module answers outside questions through its three doors
     /// (`drain`, `vtable_fills`, `frame_of_fut`).
     pub(crate) mint: AsyncMint,
-    /// core's primitive numeric methods: method
+    /// the prelude's primitive numeric methods: method
     /// name → `(receiver prim, lowering id)` — ambient on primitives
     pub(crate) builtin_impls:
         std::collections::HashMap<IdentId, Vec<(TypeId, rut_ir::ops::Intrinsic)>>,
@@ -426,7 +427,7 @@ pub(crate) struct Ctx<'a> {
     /// linkage flag): the literal ban and the hidden-slot law read this
     /// set (a local intrinsic decl is answered by [`DataDecl::linkage`]).
     pub(crate) intrinsic_types: std::collections::HashSet<TypeId>,
-    /// used core builtin ifaces: name -> contract
+    /// used prelude builtin ifaces: name -> contract
     /// ifaces a used module's exports carry:
     /// name -> the descriptor registered in this module's table. The
     /// name binds only when the module used it — the use-both gate.
@@ -471,13 +472,14 @@ pub(crate) struct Ctx<'a> {
     pub(crate) type_inst: std::collections::HashMap<(IdentId, Vec<TypeId>), TypeId>,
     /// generic-trait instantiation cache: (trait, type args) -> trait id
     pub(crate) iface_inst: std::collections::HashMap<(IdentId, Vec<TypeId>), u32>,
-    /// the async handle's closed vocabulary: the core `Future<T>` struct
+    /// the async handle's closed vocabulary: the prelude's `Future<T>`
+    /// struct
     /// instantiation → its element (the `h` box erases the frame, so the
     /// element has no structural home in the struct row).
     pub(crate) future_elems: std::collections::HashMap<TypeId, TypeId>,
-    /// core's `Future<T>` generic template, recorded from the compiled
-    /// core exports whether or not this file spelled the name — the
-    /// weave mints struct instances without a source `use`.
+    /// the prelude's `Future<T>` generic template, recorded from the
+    /// compiled prelude exports whether or not this file spelled the
+    /// name — the weave mints struct instances without a source `use`.
     pub(crate) future_generic: Option<ExternGeneric>,
     /// the await shell: a canonical five-field frame view keyed by the
     /// answer element. `await` unwraps the struct's `h` box and types the
@@ -491,16 +493,15 @@ pub(crate) struct Ctx<'a> {
     /// ([`Ctx::extern_origins`]).
     pub(crate) own_spec: Spec,
     /// The capability keys THIS unit's own manifest declares
-    /// (`Builtin::declared_keys()` — the participation contract's
-    /// taker half). The declaring side reads them at the export lay:
-    /// an own-export row of a module whose path names a declared key
-    /// lays `gated_origin` (the origin is a ROW property, laid once
-    /// by the declaring side; consumers read the flag).
+    /// (`Builtin::declared_keys()`) — the declaring side's half of the
+    /// capability contract: an own-export row of a module whose path
+    /// names a declared key carries that key (the row property is laid
+    /// once by the declaring side; the importing unit asks its OWN
+    /// manifest at the bind).
     pub(crate) declared_keys: Vec<&'static str>,
-    /// THIS unit is the engine-mounted core tree (the embedded
-    /// constructors' marker, carried from the mount) — the core-only
-    /// exemptions' identity key: a pkg merely NAMED `core`/`core_host`
-    /// carries no marker and never gains the exemptions.
+    /// THIS unit is the engine's own tree (the marker, set by the
+    /// embedded constructor and adopted for byte-identical trees) — the
+    /// one key of every engine privilege.
     pub(crate) engine_builtin: bool,
     /// The module tree: the file layout + scope tree this compilation
     /// resolves against — the package's own layout, borrowed (flat for
@@ -541,10 +542,10 @@ pub(crate) struct Ctx<'a> {
     /// the origin map covers only spliced text, a linked dep contributes
     /// no text, so its names carry their exporter's spec here
     pub(crate) extern_origins: std::collections::HashMap<IdentId, Spec>,
-    /// core's import-gated `pub` names, keyed by IdentId — a
+    /// the prelude's import-gated `pub` names, keyed by IdentId — a
     /// resolution miss that hits it names the fix: `use builtin::{ Name }`.
-    /// Filled from the compiled core exports' rows.
-    pub(crate) pub_core: std::collections::HashSet<IdentId>,
+    /// Filled from the compiled prelude exports' rows.
+    pub(crate) pub_prelude: std::collections::HashSet<IdentId>,
     /// every value-lane name the mounted dep exports carry (fns,
     /// generic fns, consts, types) — the terminal-miss hint's input:
     /// a name in here that no `use` bound in this file spells the
@@ -649,12 +650,13 @@ pub(crate) struct DepMod {
     pub(crate) consts: std::collections::HashMap<IdentId, (TypeId, u64)>,
     /// the `pub mod` children, for deeper walks (`calc::math::deep::f()`)
     pub(crate) children: std::collections::HashMap<IdentId, DepMod>,
-    /// the GATED TOMBSTONE: the module is a gated-origin surface
-    /// (`builtin::reflect`) and this unit never declared the capability,
-    /// so its member rows never composed — the child answers the
-    /// module-leaf binding and the qualified-head walks with the gate
-    /// message instead of a walk miss
-    pub(crate) gated: bool,
+    /// the GATED TOMBSTONE: the module is a capability surface
+    /// (`builtin::reflect`) whose key this unit's own manifest never
+    /// declared, so its member rows never composed — the child carries
+    /// that key and answers the module-leaf binding and the
+    /// qualified-head walks with the gate message (rendered from it)
+    /// instead of a walk miss
+    pub(crate) gated: Option<&'static str>,
 }
 
 /// The minted machinery of one async host fn (the host future lane,
@@ -848,7 +850,7 @@ impl<'a> Ctx<'a> {
             used_pkgs: std::collections::HashSet::new(),
             own_uses: std::collections::HashMap::new(),
             extern_origins: std::collections::HashMap::new(),
-            pub_core: std::collections::HashSet::new(),
+            pub_prelude: std::collections::HashSet::new(),
             dep_exports: std::collections::HashSet::new(),
             inst_map: std::collections::HashMap::new(),
             queue: Vec::new(),
@@ -868,17 +870,17 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    /// The `core` not-in-scope diagnostic: an import-gated core `pub`
-    /// name names the fix exactly —
-    /// `` `Disposal` is not in scope — `use builtin::{ Disposal }` ``.
+    /// The prelude's not-in-scope diagnostic: an import-gated prelude
+    /// `pub` name names the fix exactly —
+    /// `` `DisposalContext` is not in scope — `use builtin::{ DisposalContext }` ``.
     /// `None` when `n` is not one — the caller keeps its ordinary
     /// message (retired names are ordinary identifiers: they fall to
-    /// the caller's plain unknown-name diagnostic). Every core name
+    /// the caller's plain unknown-name diagnostic). Every prelude name
     /// that can MISS is gated under the ambient-vocabulary law — the
-    /// one ambient core name (`opaque`) resolves as a type head, so no
-    /// ambient lane reaches this door.
-    pub(crate) fn not_in_core_scope(&self, n: rut_ast::Name) -> Option<String> {
-        self.pub_core.contains(&n.ident).then(|| {
+    /// one ambient prelude name (`opaque`) resolves as a type head, so
+    /// no ambient lane reaches this door.
+    pub(crate) fn not_in_prelude_scope(&self, n: rut_ast::Name) -> Option<String> {
+        self.pub_prelude.contains(&n.ident).then(|| {
             let name = self.spelling(n);
             format!("`{name}` is not in scope — `use builtin::{{ {name} }}`")
         })
@@ -890,9 +892,8 @@ impl<'a> Ctx<'a> {
     /// in place of its ordinary miss diagnostic (the keyword's own
     /// lowering and every name terminal check it the same way).
     pub(crate) fn builtin_spelling_err(&self, name: rut_ast::Name) -> Option<String> {
-        // the exemption follows the engine's `builtin` tree's
-        // identity (see core_host_reflect_spelling_err) — never the
-        // spec string
+        // the exemption follows the engine's own tree's identity (the
+        // marker) — never the spec string
         if self.engine_builtin {
             return None;
         }
@@ -922,15 +923,17 @@ impl<'a> Ctx<'a> {
             .expect("every module file of the unit's package is a mounted row of its tree")
     }
 
-    /// The gated-origin row law, at the declaring side: an own-export
-    /// row is gated-origin iff THIS unit is the engine's `builtin` tree
-    /// AND the declaring module's path names a capability key the
-    /// engine's own manifest declares. The bit is provenance — which surface the
-    /// row belongs to — laid once by the declaring side; consumers
-    /// read the flag off the row, never off path spellings.
-    pub(crate) fn gated_origin(&self, id: ModId) -> bool {
+    /// The capability a row of module `id` belongs to: `Some(key)` iff THIS unit is the engine's own
+    /// tree AND the module's path names a key its own manifest declares.
+    pub(crate) fn capability(&self, id: ModId) -> Option<&'static str> {
+        if !self.engine_builtin {
+            return None;
+        }
         let key = self.mods.key(id);
-        self.engine_builtin && self.declared_keys.contains(&key.as_str())
+        self.declared_keys
+            .iter()
+            .copied()
+            .find(|k| *k == key.as_str())
     }
 
     /// The visibility predicate (the flat `is_pub = vis == Vis::Pub`

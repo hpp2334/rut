@@ -31,7 +31,10 @@
 //! 2. auto-offer the toolchain's builtin tree (`builtin`) UNLESS a pkg of that
 //!    name was offered (first-pkg-wins override; the §0.14 law made
 //!    literal);
-//! 3. close the world, mount rows — the offered pkgs mount into the
+//! 3. close the world, mount rows — the reserved name is verified
+//!    here: a pkg named `builtin` adopts the engine marker when its
+//!    bytes are the embedded tree's, and any other tree of that name
+//!    is refused ([`RunError`]) — then the offered pkgs mount into the
 //!    engine's compiler (`rut_compiler::Compiler`);
 //! 3. the host registry: every `.host(..)` pkg installs against the
 //!    rows snapshot (the context is internal now — a wiring drift is
@@ -227,20 +230,13 @@ pub(crate) fn host_pkg_context(session: &Compiler) -> rut_vm::interp::HostPkgCon
 
 /// The distillation over a staged pkg list (the
 /// `Bundle::expected_host_fns` lane): dedup last-wins by mount key
-/// over the engine's mount table, the builtin filter applied, then
-/// the same walk.
+/// over the engine's mount table, then the same walk. A staged
+/// `builtin`'s rows are expected like any other pkg's — the reserved
+/// name hides nothing at this door (the compose door refuses the
+/// non-engine trees).
 pub(crate) fn host_pkg_ctx(pkgs: Vec<Mounted>) -> rut_vm::interp::HostPkgContext {
     let mut compiler = Compiler::new();
-    for mut pkg in pkgs {
-        // the toolchain's own names are the engine's: the identity law
-        // (the mount lane's) applies at the distillation door too — the
-        // engine's own bytes ADOPT the marker; a forged variant (its
-        // fingerprint diverges) never distills, so its rows can never
-        // install themselves as the pre-bound core_host family
-        crate::builtin::adopt_engine_marker(&mut pkg);
-        if !pkg.engine_builtin && pkg.spec.pkg() == crate::builtin::BUILTIN_PKG {
-            continue;
-        }
+    for pkg in pkgs {
         compiler.mount(pkg);
     }
     host_pkg_context(&compiler)
@@ -299,13 +295,14 @@ impl RutRun {
                 crate::builtin::builtin_pkg(),
             );
         }
-        // 2. close the world, mount rows — the engine marker adopts
-        //    at the mount lane (the byte-identity law lives beside the
-        //    embedded tree), then the engine's table holds the rows
+        // 2. close the world, mount rows — the reserved name's door
+        //    runs at this lane (the byte-identity law lives beside the
+        //    embedded tree: a pkg named `builtin` adopts the engine
+        //    marker or is refused), then the engine's table holds the rows
         let mut compiler = Compiler::new();
         for (_name, pkg) in pkgs {
             let mut pkg = pkg;
-            crate::builtin::adopt_engine_marker(&mut pkg);
+            crate::builtin::admit(&mut pkg).map_err(RunError::law)?;
             compiler.mount(pkg);
         }
         // 3. HostRegistry + install every `.host(..)` pkg against the rows

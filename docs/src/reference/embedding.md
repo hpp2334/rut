@@ -122,7 +122,12 @@ the graph, the registration strings must spell the same tree.
    every unit is offered the engine's compiled exports;
 2. **close the world** — every offered pkg mounts into the run's
    internal table; the program value already carried its packages, and
-   every module links — nothing appends after the mount;
+   every module links — nothing appends after the mount. The reserved
+   name is verified here: a pkg named `builtin` adopts the engine
+   marker when its bytes are the embedded tree's, and any other tree
+   of that name is refused — `Err(RunError)`:
+   `` `builtin` is the engine's reserved name — the offered tree is
+   not the engine's own bytes; offer it under another name ``;
 3. **the host registry** — every `.host(..)` pkg installs against the
    mounted rows snapshot. A mounted scope whose declared rows the
    installer does not bind is the loud panic (the rut-decl ↔ host-impl
@@ -182,7 +187,10 @@ rows; the composed program rides the run through
 the LAST rooted bundle claims the entrypoint).
 
 `builtin` is never offered by the embedder — every compile mounts the
-embedded tree. The async pair and the other tree packages are ordinary
+embedded tree; a pkg staged under that reserved name is admitted only
+when its bytes are the engine's own, and refused otherwise (the
+`.compile()` law above). The async pair and the other tree packages are
+ordinary
 tree packages: the host offers `rut_native::tree_pkg(..)` (a
 dep-free pkg) or the `dir_pkgs` closure when the program's surface
 needs them, and binds the matching `rut_std` builders on the chain
@@ -429,6 +437,13 @@ The VM boots with internal native calls in the same dispatch family — the
 length/slice, and stack-trace capture. They are call slots
 fixed at boot, never IR-level special forms; hosts see them exactly like
 their own registered modules.
+
+The intrinsic table's host half is seeded by the VM itself: at
+`HostRegistry::new()` the engine's rows are registered under the
+`builtin` scope — pre-bound, never installed by an embedder. The scope
+is the engine's: no other package registers a row under it (the
+compose door admits a pkg of that name only as the engine's own
+bytes — see [the `.compile()` law](#the-compile-law)).
 
 ## Host-side helpers (`rut-std`)
 

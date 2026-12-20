@@ -802,7 +802,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             ResolvedHead::Nothing => {
                 let msg = self
                     .ctx
-                    .not_in_core_scope(base_name)
+                    .not_in_prelude_scope(base_name)
                     .or_else(|| self.ctx.use_elsewhere_hint(base_name))
                     .or_else(|| self.ctx.elsewhere_hint(base_name))
                     .unwrap_or_else(|| format!("unknown type `{}`", btext));
@@ -813,11 +813,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     }
 
     /// The static head's resolution — stage 1 (`Type::member`'s
-    /// `Type`). The head sources try in today's arm order — core
-    /// natives, own data, extern generics (a generic struct rides
-    /// `extern_types` too: the template row answers first), plain
-    /// extern types, enums — first hit wins; order preservation is
-    /// behavior preservation.
+    /// `Type`). The head sources try in today's arm order — the
+    /// prelude's natives, own data, extern generics (a generic struct
+    /// rides `extern_types` too: the template row answers first),
+    /// plain extern types, enums — first hit wins; order preservation
+    /// is behavior preservation.
     pub(crate) fn resolve_static_head(&self, base: IdentId) -> ResolvedHead {
         // the boot keyed-table head — the language's vocabulary, like
         // `str`/`bytes` (never shadowable).

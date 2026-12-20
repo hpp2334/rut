@@ -521,9 +521,9 @@ fn reexport_control_dep_without_the_flag_refuses_at_the_dep() {
 
 /// The re-export chain through a declaring helper lib, pinned at ONE
 /// leaf: the app's `use probe_dep::{ Value };` refuses exactly once —
-/// the gate message at the use line. The row's `gated_origin` chained
-/// from builtin's declaring row through probe_dep's re-export lay; the
-/// bind gate reads the flag, the spelling is irrelevant.
+/// the gate message at the use line. The row's `gated` capability
+/// chained from builtin's declaring row through probe_dep's re-export
+/// lay; the bind gate reads the key, the spelling is irrelevant.
 #[test]
 fn the_chained_reexport_refuses_once_at_the_use_line() {
     let root_src = "use probe_dep::{ Value };\n\noffer fn main() -> i32 { return 0; }\n";

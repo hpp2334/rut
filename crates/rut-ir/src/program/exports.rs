@@ -52,12 +52,12 @@ pub struct ExportedFn {
     /// so the wire `params` stay concrete (the crossing set). Zero on
     /// every value-only row.
     pub type_params: u32,
-    /// the re-export's ORIGIN is the declaring pkg's manifest-gated
-    /// surface (`core::reflect`): the importing unit binds the row
-    /// only when its OWN manifest declares the capability (the
-    /// `builtin` gate's origin law — a re-export is the declared door,
-    /// whatever spelling imports it). False on every other row.
-    pub gated_origin: bool,
+    /// the row's CAPABILITY — the manifest-gated surface it belongs to
+    /// (`"reflect"`), laid by the declaring side; the importing unit
+    /// binds the row only when its OWN manifest declares it (a
+    /// re-export is the declared door, whatever spelling imports it).
+    /// `None` on every ordinary row.
+    pub gated: Option<&'static str>,
     /// the declaration's linkage (v39) — `Intrinsic` marks the engine's
     /// bodyless export rows; the consumer lowers them from the table.
     pub linkage: Linkage,
@@ -110,11 +110,12 @@ pub struct ExportedType {
     /// the head's crossable declared impl rows: interface-object TypeIds
     /// (the stated contract — the consumer proves nothing structurally)
     pub impls: Vec<TypeId>,
-    /// the re-export's ORIGIN is the declaring pkg's manifest-gated
-    /// surface (`core::reflect`) — the same origin law [`ExportedFn`]'s
-    /// `gated_origin` spells; the importing unit binds the row only
-    /// when its OWN manifest declares the capability.
-    pub gated_origin: bool,
+    /// the row's CAPABILITY — the manifest-gated surface it belongs to
+    /// (`"reflect"`), laid by the declaring side; the importing unit
+    /// binds the row only when its OWN manifest declares it. (The same
+    /// law [`ExportedFn`]'s `gated` spells.) `None` on every ordinary
+    /// row.
+    pub gated: Option<&'static str>,
     /// the declaration's linkage (v39) — a type's members inherit it;
     /// `Intrinsic` types carry the engine's private hidden slot.
     pub linkage: Linkage,
@@ -216,11 +217,12 @@ pub struct ExportedGenericFn {
     /// exporter owns the body (ordinary rows); `Some(spec)` — the
     /// re-exporter names the unit that compiled the template.
     pub owner: Option<Box<str>>,
-    /// the re-export's ORIGIN is the declaring pkg's manifest-gated
-    /// surface (`core::reflect`) — the same origin law [`ExportedFn`]'s
-    /// `gated_origin` spells; the importing unit binds the row only
-    /// when its OWN manifest declares the capability.
-    pub gated_origin: bool,
+    /// the row's CAPABILITY — the manifest-gated surface it belongs to
+    /// (`"reflect"`), laid by the declaring side; the importing unit
+    /// binds the row only when its OWN manifest declares it. (The same
+    /// law [`ExportedFn`]'s `gated` spells.) `None` on every ordinary
+    /// row.
+    pub gated: Option<&'static str>,
 }
 
 /// The exports a module publishes — its export record: the exported

@@ -244,7 +244,7 @@ fn the_walk_visits_every_type_id_a_program_carries() {
                 is_async: false,
                 host: None,
                 type_params: 0,
-                gated_origin: false,
+                gated: None,
                 linkage: Linkage::Plain,
             }],
             consts: vec![ExportedConst {
@@ -287,7 +287,7 @@ fn the_walk_visits_every_type_id_a_program_carries() {
                 scope: Some(2048),
                 owner: None,
                 impls: vec![reg(&mut planted, 16)],
-                gated_origin: false,
+                gated: None,
                 linkage: Linkage::Plain,
             }],
             fn_generics: vec![ExportedGenericFn {
@@ -297,7 +297,7 @@ fn the_walk_visits_every_type_id_a_program_carries() {
                 args: vec![reg(&mut planted, 17)],
                 ret: reg(&mut planted, 18),
                 owner: None,
-                gated_origin: false,
+                gated: None,
             }],
             ifaces: vec![ExportedIface {
                 local: 0,

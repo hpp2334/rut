@@ -204,10 +204,13 @@ manifest: a package may `use` exactly the heads it declares itself,
 deps ∪ (dev-deps, only when the package is the program root) ∪ builtin
 ```
 
-— and there is no ambient tier. `builtin` rides unconditionally (the
-graph threads the engine's compiled exports into every unit, and the
-resolver passes the `builtin` head without a row); every other head
-must be the consumer's own declaration. Over-declaring stays legal — the law bounds uses by
+— and there is no ambient tier. `builtin` is a **virtual dep** — a
+reserved `use` head: every package references it and no row declares
+it. The head names the engine's own tree (the toolchain's embedded
+`builtin`, or a byte-identical copy); a package staged under that name
+whose bytes differ is refused when the world composes, and — mounted
+straight into the compiler — is not the prelude: the head refuses it;
+every other head must be the consumer's own declaration. Over-declaring stays legal — the law bounds uses by
 declarations, never declarations by uses — so a row naming a head the
 source never spells is inert.
 

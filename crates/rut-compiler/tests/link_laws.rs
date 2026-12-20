@@ -344,7 +344,7 @@ fn speller(name: &str, scope: rut_ir::ScopeId, names: &mut Interner) -> (Program
         is_async: false,
         host: None,
         type_params: 0,
-        gated_origin: false,
+        gated: None,
         linkage: plain,
     });
     p.exports.consts.push(ExportedConst {
@@ -380,7 +380,7 @@ fn speller(name: &str, scope: rut_ir::ScopeId, names: &mut Interner) -> (Program
         scope: None,
         owner: None,
         impls: vec![mir],
-        gated_origin: false,
+        gated: None,
         linkage: plain,
     });
     p.exports.fn_generics.push(ExportedGenericFn {
@@ -390,7 +390,7 @@ fn speller(name: &str, scope: rut_ir::ScopeId, names: &mut Interner) -> (Program
         args: vec![mir],
         ret: mir,
         owner: None,
-        gated_origin: false,
+        gated: None,
     });
     p.exports.ifaces.push(ExportedIface {
         local: 0,

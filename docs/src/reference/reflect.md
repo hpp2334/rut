@@ -33,9 +33,9 @@ line: builtin (the engine core) declares the capability in its own
 `rut.jsonc`, which is what makes `reflect` the gated module at all.
 For the provider, the line names the gated surface; for a taker, the
 same spelling grants the import right. The capability is reviewable as
-a manifest diff on both ends, and every consumer reads the gated flag
-off the export rows themselves — no lane re-derives it from the path
-spelling.
+a manifest diff on both ends, and every export row of the gated module
+names its capability — the importing package's own manifest answers
+whether it takes it; no lane re-derives it from the path spelling.
 
 The declaration lives at the import, and it does not travel: json
 declares the capability because its walker imports `builtin::reflect`,

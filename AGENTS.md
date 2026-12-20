@@ -319,6 +319,23 @@ pipeline lives in the `Doc`.
   `ensure_*`, `reseed_*`). Plain input/output records stay open. The
   mint registry is the first `Ctx` capsule (`lir::asyncfn::AsyncMint`).
   The gate `crates/rut-compiler/tests/capsule_gate.rs` names a drift.
+- **The reserved-head law** — `builtin` is a reserved `use` head, the
+  prelude, a VIRTUAL dep (every unit references it, no manifest row
+  declares it). The spelling is compared in ONE home, `rut-compiler`'s
+  `session` (`MountTable::resolve_use`, plus `is_reserved` for the
+  engine-scope gate), which answers every head once with a typed
+  `DepRef { pkg, kind }` recorded on the `BoundDep` the walk already
+  builds; every later lane asks the `kind`, never a string. The
+  prelude is the MARKED engine tree (`MountTable::prelude`, a derived
+  question — no index beside the mount map), never "whatever is
+  mounted under the name"; the marker alone grants engine privilege
+  (`intrinsic`, `__builtin_*`, gated-origin rows, the weave's
+  `Future<T>` template, rows under the `builtin::` registration
+  scope); the reserved NAME is verified only where bytes are visible —
+  the driver's compose door adopts or refuses. A gated export row
+  names its capability (`gated: Some(key)`); the importing unit's own
+  manifest answers (`Builtin::declares`) and the message renders from
+  the key.
 - **The mounted-doc law**: a file is parsed ONCE, where it mounts.
   `Compiler::mount` consumes each staged `Mounted` into a crate-private
   `Pkg` whose `files` IS the package — every file moved in as its own

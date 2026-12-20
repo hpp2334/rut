@@ -24,9 +24,13 @@
 //!
 //! Two doors share that resolution: the raw mount lookup (`resolve`)
 //! and the USE door (`resolve_use`), which adds the nameability law on
-//! top: a mounted head passes only when the consumer DECLARES it (its
-//! manifest's `deps`, plus the program root's `dev-deps`; `builtin`
-//! rides unconditionally). The mounted-but-undeclared miss is D5, the
+//! top and answers each head ONCE with a typed [`DepRef`] — the package
+//! beside [`DepKind`]. A mounted head passes only when the consumer
+//! DECLARES it (its manifest's `deps`, plus the program root's
+//! `dev-deps`); the reserved head names the prelude — the MARKED
+//! engine tree, a VIRTUAL dep every unit references and no row
+//! declares. The mounted-but-undeclared miss
+//! is D5, the
 //! dedicated diagnostic. The sibling `own_use_head` answers the
 //! own-package lane: a use head that is no declared dep may name the
 //! consumer's OWN package — its spec (the root module) or a `mod` edge
@@ -56,6 +60,7 @@ use std::collections::BTreeMap;
 use rut_ast::lexer::diag::Diag;
 use rut_ast::lexer::span::Span;
 use rut_ast::ModuleFileId;
+use rut_ir::sym;
 use rut_ir::Interner;
 
 use crate::identity::Spec;
@@ -105,6 +110,31 @@ pub(crate) struct MountTable {
     modules: BTreeMap<Spec, Pkg>,
     /// the name index: every mounted key of one name, in key order
     by_name: BTreeMap<Box<str>, Vec<Spec>>,
+}
+
+/// How a unit references the package a `use` head names — the use-door's
+/// answer, spelled once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DepKind {
+    /// a manifest row of the consumer names it (`deps`, or the program
+    /// root's `dev-deps`)
+    Declared,
+    /// the prelude — the reserved head, a VIRTUAL dep: every unit
+    /// references it, no row declares it
+    Prelude,
+}
+
+/// THE USE-DOOR's answer: the package a head names, and how THIS unit may
+/// reference it.
+#[derive(Clone, Copy)]
+pub(crate) struct DepRef<'a> {
+    pub(crate) pkg: &'a Pkg,
+    pub(crate) kind: DepKind,
+}
+
+/// The reserved spelling — the ONE place `sym::ENGINE_PKG` is compared.
+pub(crate) fn is_reserved(name: &str) -> bool {
+    name == sym::ENGINE_PKG
 }
 
 impl MountTable {
@@ -174,37 +204,58 @@ impl MountTable {
         }
     }
 
-    /// The single use-door: resolve `head` FOR `consumer` under the
-    /// nameability law. The order: a malformed name is
-    /// [`ResolveError::BadSpec`]; an UNMOUNTED head keeps the
-    /// [`ResolveError::NoModule`] shape; a MOUNTED head passes
-    /// only when `consumer` DECLARES it — `declares`'s
-    /// allowlist — otherwise D5, the dedicated
-    /// mounted-but-undeclared diagnostic. `builtin` passes
-    /// unconditionally: the graph already rides the prelude into every
-    /// unit. `root` is the program root's mount key — the one consumer
-    /// whose `dev-deps` are nameable (dev tables mount only for a
-    /// self-build).
+    /// The prelude door: the mounted package the virtual dep names —
+    /// THE MARKED ENGINE TREE (`engine_builtin`), never "whatever is
+    /// mounted under the reserved name". A derived question over the
+    /// mount map — no field beside it; by byte identity at most one
+    /// tree carries the marker, and the first in spec order answers.
+    pub(crate) fn prelude(&self) -> Option<&Pkg> {
+        self.modules.values().find(|p| p.engine_builtin)
+    }
+
+    /// The single use-door: resolve `head` FOR `consumer` and answer
+    /// HOW the unit may reference it — a [`DepRef`] carrying the package
+    /// beside the [`DepKind`]. The reserved head names the prelude — the
+    /// MARKED engine tree, a VIRTUAL dep: every unit references it, no
+    /// manifest row declares it, so it passes the nameability law
+    /// without one; no marked tree mounted is [`ResolveError::NoPrelude`]
+    /// — the head refuses, it never falls through to a `deps` row (the
+    /// grammar refuses one for this name). Every other head passes only
+    /// when `consumer` DECLARES it — `declares`'s allowlist — otherwise
+    /// D5, the dedicated mounted-but-undeclared diagnostic. `root` is
+    /// the program root's mount key — the one consumer whose `dev-deps`
+    /// are nameable (dev tables mount only for a self-build).
     pub(crate) fn resolve_use(
         &self,
         consumer: &Spec,
         head: &str,
         root: &Spec,
-    ) -> Result<&Pkg, ResolveError> {
+    ) -> Result<DepRef<'_>, ResolveError> {
+        if is_reserved(head) {
+            let kind = DepKind::Prelude;
+            return match self.prelude() {
+                Some(pkg) => Ok(DepRef { pkg, kind }),
+                None => Err(ResolveError::NoPrelude {
+                    spec: head.to_string(),
+                    mounted: self.resolve_head(head).is_ok(),
+                }),
+            };
+        }
         let pkg = self.resolve_head(head)?;
-        if head == rut_ir::sym::ENGINE_PKG || self.declares(consumer, head, root) {
-            Ok(pkg)
+        let kind = if self.declares(consumer, head, root) {
+            DepKind::Declared
         } else {
             // the diagnostic spells packages by their labels (the
             // mount edge included)
             let consumer_label = self.label(consumer);
             let via_label = pkg.mounted_by.as_ref().map(|m| self.label(m));
-            Err(ResolveError::not_declared(
+            return Err(ResolveError::not_declared(
                 head,
                 consumer_label.as_ref(),
                 via_label.as_deref(),
-            ))
-        }
+            ));
+        };
+        Ok(DepRef { pkg, kind })
     }
 
     /// The own-package answer for a use head — the sibling the use

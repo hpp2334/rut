@@ -10,11 +10,18 @@ pub(crate) mod dump;
 pub(crate) mod program;
 pub(crate) mod seeds;
 
-/// The manifest gate's one message — the use-line gate, the checker's
-/// qualified-head gate, and the re-export origin gates (the leaf gates
-/// and the binding gates) all spell it.
-pub(crate) const REFLECT_GATE_MSG: &str =
-    "`builtin::reflect` is not in scope — declare `builtin: { reflect: true }` in rut.jsonc";
+/// The manifest gate's one message, rendered from the row's capability
+/// key — the use-line gate, the checker's qualified-head gate, and the
+/// re-export gates (the leaf gates and the binding gates) all spell it.
+pub(crate) fn gate_msg(key: &str) -> String {
+    format!("`builtin::{key}` is not in scope — declare `builtin: {{ {key}: true }}` in rut.jsonc")
+}
+
+/// The engine-scope gate's message — a unit bearing the reserved name
+/// but no marker lays no host row under it (the registration scope is
+/// the engine's).
+pub(crate) const ENGINE_SCOPE_MSG: &str =
+    "`builtin` is the engine's registration scope — only the engine's own tree registers host rows under it";
 
 pub(crate) use program::UnitCompiler;
 pub(crate) use seeds::{BoundDep, DepDecls, LinkInputs, SeedGroup, Seeds};

@@ -2,8 +2,13 @@
 //! table, proven on a small engine surface.
 //!
 //! `tests/data/intrinsic_core/src/mod.rut` is a hand-built `builtin`
-//! package offered to a test `Session` (a package record, never a user
-//! manifest — the reserved name refuses manifests). It declares
+//! package mounted straight into the pure compiler
+//! (`rut_compiler::Compiler`) with the engine marker asserted by the
+//! host (`Mounted::engine_builtin` — the pure compiler cannot see
+//! bytes, so the marker is the host's assertion there). It is NOT the
+//! embedded tree: the driver's compose door verifies the reserved
+//! name's bytes and would refuse this fixture, so the driver
+//! `Session` is not its door. It declares
 //! `pub intrinsic struct StackTrace { pub fn len(self) -> i32; }`.
 //! The pins:
 //!
@@ -14,6 +19,9 @@
 //! - a source literal of the intrinsic type is refused everywhere;
 //! - the export row carries the `Intrinsic` linkage (v36);
 
+use std::collections::BTreeMap;
+
+use rut_compiler::{Compiler, Manifest, Mounted, Spec};
 use rut_ir::ops::Op;
 use rut_ir::types::{FieldVis, TyKind, TY_OPAQUE};
 
@@ -24,51 +32,49 @@ fn probe(t: StackTrace) -> i32 {\n\
 }\n\
 offer fn main() -> i32 { return 0; }\n";
 
-/// The fixture `builtin` pkg (the small engine surface) — a hand-built
-/// package: `builtin` is reserved against user manifests, so the fixture
-/// rides the compose lane, never the walk.
-fn builtin_pkg() -> rut_driver::Pkg {
-    rut_driver::Pkg::builder("builtin", include_str!("data/intrinsic_core/src/mod.rut")).build()
-}
-
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compiler::GraphOutput {
-    match c {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
-            program: None,
-        },
+/// The fixture engine tree (the small engine surface) — the prelude by
+/// the host's assertion, never a user manifest: `builtin` is the
+/// reserved name, and the pure compiler's door is where a host may
+/// assert the marker (the compose door verifies bytes, and this
+/// fixture is not the embedded tree).
+fn engine() -> Mounted {
+    Mounted {
+        spec: Spec::of("builtin", 7).expect("a package name"),
+        body: include_str!("data/intrinsic_core/src/mod.rut").to_string(),
+        mods: BTreeMap::new(),
+        manifest: Manifest::lib("builtin", &[]),
+        mounted_by: None,
+        engine_builtin: true,
     }
 }
 
-/// Compile the consumer over the fixture builtin.
-fn compiled(src: &str) -> rut_compiler::GraphOutput {
-    let bundle = rut_driver::BundleBuilder::module("app", src)
-        .pkg(builtin_pkg())
-        .build();
-    graph_of(
-        rut_driver::Session::builder()
-            .bundle(bundle)
-            .build()
-            .compile(),
-    )
+/// The consumer app — an ordinary package beside the fixture engine
+/// tree (the prelude rides it as the virtual dep; its `use builtin`
+/// head needs no row).
+fn app(src: &str) -> Mounted {
+    Mounted {
+        spec: Spec::of("app", 7).expect("a package name"),
+        body: src.to_string(),
+        mods: BTreeMap::new(),
+        manifest: Manifest::lib("app", &[]),
+        mounted_by: None,
+        engine_builtin: false,
+    }
 }
 
-/// Compile the fixture builtin alone — the linkage-flag source.
+/// Compile the consumer over the fixture engine tree.
+fn compiled(src: &str) -> rut_compiler::GraphOutput {
+    let mut compiler = Compiler::new();
+    compiler.mount(engine());
+    compiler.mount(app(src));
+    compiler.compile(&Spec::of("app", 7).expect("a package name"))
+}
+
+/// Compile the fixture engine tree alone — the linkage-flag source.
 fn builtin_program() -> rut_ir::program::Program {
-    let bundle = rut_driver::Bundle::builder()
-        .pkg(builtin_pkg())
-        .root("builtin")
-        .build();
-    let out = graph_of(
-        rut_driver::Session::builder()
-            .bundle(bundle)
-            .build()
-            .compile(),
-    );
+    let mut compiler = Compiler::new();
+    compiler.mount(engine());
+    let out = compiler.compile(&Spec::of("builtin", 7).expect("a package name"));
     assert!(
         out.diags.is_empty(),
         "the fixture builtin compiles clean: {:?}",

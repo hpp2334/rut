@@ -159,7 +159,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
     }
 
-    /// The static type question's call-site fold (`core::ty::is_same_type`):
+    /// The static type question's call-site fold (`builtin::ty::is_same_type`):
     /// both type arguments concrete → the call IS the answer — one
     /// `ConstRaw` of `same_ty`, the pruning tail re-marked (the if
     /// lowerings drop the dead arm per instantiation, exactly like the
@@ -609,7 +609,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let msg = self
             .ctx
             .builtin_spelling_err(src_name)
-            .or_else(|| self.ctx.not_in_core_scope(src_name))
+            .or_else(|| self.ctx.not_in_prelude_scope(src_name))
             .or_else(|| self.ctx.use_elsewhere_hint(src_name))
             .or_else(|| self.ctx.unbound_hint(src_name))
             .or_else(|| self.ctx.elsewhere_hint(src_name))
@@ -1134,7 +1134,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     ) -> Option<TcResult<TypeId>> {
         let mut m = self.ctx.extern_mod(segs[0].name.ident)?;
         // the qualified spelling folds exactly like the bare one
-        // (`core::ty::is_same_type<T, U>(..)`)
+        // (`builtin::ty::is_same_type<T, U>(..)`)
         if let Some(r) = self.fold_is_same_type(name, generics, sp) {
             return Some(r);
         }
@@ -1148,11 +1148,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         for (i, seg) in segs.iter().enumerate().skip(1) {
             match m.children.get(&seg.name.ident).cloned() {
                 Some(child) => {
-                    // the gated tombstone: the child is a gated-origin
-                    // surface this unit never declared — the row flags
-                    // answer here, with the one gate message
-                    if child.gated {
-                        self.ctx.err(sp, crate::compile::REFLECT_GATE_MSG);
+                    // the gated tombstone: the child is a capability
+                    // surface this unit never declared — the row names
+                    // its key here, and the gate message renders from it
+                    if let Some(key) = child.gated {
+                        self.ctx.err(sp, crate::compile::gate_msg(key));
                         return Some(Err(()));
                     }
                     m = child;

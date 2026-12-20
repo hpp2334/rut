@@ -58,11 +58,13 @@ impl<'a> Seeds<'a> {
 }
 
 /// One bound dependency: the exporter's scope beside the exports that
-/// bind into the unit. Each bound record rides BOTH names: `origin`
-/// the exporter's mount key (the owner-anchor spelling — a bundle
-/// group's content identity), `head` the head text the consumer's
-/// `use` spelled (the per-file binding key — the use row that binds a
-/// row of these exports).
+/// bind into the unit, and THE USE-DOOR's answer for THIS unit — how
+/// the consumer may reference the head (`kind`; the prelude is the
+/// reserved head's virtual dep, every other head a declared row). Each
+/// bound record rides BOTH names: `origin` the exporter's mount key
+/// (the owner-anchor spelling — a bundle group's content identity),
+/// `head` the head text the consumer's `use` spelled (the per-file
+/// binding key — the use row that binds a row of these exports).
 #[derive(Clone)]
 pub(crate) struct BoundDep {
     pub(crate) scope: rut_ir::ScopeId,
@@ -71,6 +73,9 @@ pub(crate) struct BoundDep {
     pub(crate) origin: Spec,
     /// the head text the consumer's `use` spelled — the per-file binding key
     pub(crate) head: String,
+    /// the use-door's answer for THIS unit — how the consumer may
+    /// reference the head (no lane re-resolves it)
+    pub(crate) kind: crate::session::DepKind,
 }
 
 /// A linked unit's compile inputs that the MOUNT cannot answer —

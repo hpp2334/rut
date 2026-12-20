@@ -135,7 +135,7 @@ impl<'a> Ctx<'a> {
     }
 
     /// The canonical engine-frame view an `await` reads after unwrapping
-    /// the core `Future` struct's hidden slot box. Its fields are the
+    /// the prelude `Future` struct's hidden slot box. Its fields are the
     /// frame's fixed prefix, in the engine's order; the answer lane
     /// carries the element (`state` is the fn's checkpoint enum at
     /// runtime — both are ref cells, so the repr law agrees).
@@ -174,7 +174,8 @@ impl<'a> Ctx<'a> {
 
     /// The `Future<T>` handle: the ONE surface spelling of every async
     /// producer's answer (`async fn` calls, `async { }` blocks, `sleep`,
-    /// the select/completer mints). It is core's intrinsic generic struct
+    /// the select/completer mints). It is the prelude's intrinsic
+    /// generic struct
     /// instantiated at `elem` — the struct cell carries the engine's
     /// frame in its hidden slot 0. The internal `Future<elem>` vtable row
     /// (the frame ABI) is minted FIRST so every frame's yield slot
@@ -184,7 +185,7 @@ impl<'a> Ctx<'a> {
         let ty = match self.future_generic.clone() {
             Some(g) => self.mk_extern_data_inst(sym::FUTURE, &g, vec![elem]),
             None => {
-                // no core exports bound (a bare lir unit test): the
+                // no prelude exports bound (a bare lir unit test): the
                 // shape is still the struct's one private field
                 let name = format!("Future<{}>", self.type_name(elem));
                 let row_name = rut_ir::Name::new(sym::FUTURE, name);
@@ -213,7 +214,7 @@ impl<'a> Ctx<'a> {
     /// The impl-head / naming-position diagnostic for a spelled engine
     /// contract: the old trait row kind is gone, and each of the two
     /// gated names has exactly one replacement. `Future` and
-    /// `DisposalContext` are ordinary `core` source structs, not
+    /// `DisposalContext` are ordinary prelude source structs, not
     /// traits — an unbound spelling of either falls to the ordinary
     /// use-gate.
     pub(crate) fn engine_contract_head_error(&self, name: IdentId) -> Option<String> {
@@ -346,14 +347,14 @@ impl<'a> Ctx<'a> {
                     }
                     return p;
                 }
-                // `Weak<T>` resolves like every core struct now —
+                // `Weak<T>` resolves like every prelude struct now —
                 // the pre-weak M5 stub ("not supported in this build") that
-                // pre-reserved the name is gone; the gated core structs
+                // pre-reserved the name is gone; the gated prelude structs
                 // (`Weak`, `StackTrace`, `DisposalContext`, …) bind under
                 // the ordinary used-exports path: only once the unit's
                 // `use` bound the name (the primitives — `opaque`, `[T]`'s
                 // `TyArray` — bind in every unit without it).
-                // A used core struct is action, never ambient: it binds in
+                // A used prelude struct is action, never ambient: it binds in
                 // the module whose file used it (the per-file binding law),
                 // while the name prelude (the primitive items) binds
                 // everywhere.
@@ -370,7 +371,8 @@ impl<'a> Ctx<'a> {
                     }
                     return TY_OPAQUE;
                 }
-                // `Future<T>` is core's intrinsic struct for the engine's
+                // `Future<T>` is the prelude's intrinsic struct for the
+                // engine's
                 // async handle: bound through `use builtin::{ Future }`, the
                 // resolver instantiates the struct at the element (the
                 // weave's ABI). Exactly one parameter.
@@ -628,7 +630,7 @@ impl<'a> Ctx<'a> {
                     }
                     let msg = self
                         .builtin_spelling_err(seg.name)
-                        .or_else(|| self.not_in_core_scope(seg.name))
+                        .or_else(|| self.not_in_prelude_scope(seg.name))
                         .or_else(|| self.use_elsewhere_hint(seg.name))
                         .or_else(|| self.elsewhere_hint(seg.name))
                         .unwrap_or_else(|| format!("unknown type `{}`", self.spelling(seg.name)));

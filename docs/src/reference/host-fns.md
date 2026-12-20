@@ -120,7 +120,9 @@ Rules:
   stateful members are the intrinsic structs' bodiless methods
   (`StackTrace::capture`, `Weak::upgrade`) —
   the compiler-owned lowering table implements them; no host row is
-  declared for the language's own surface.
+  declared for the language's own surface. (their bodies are the VM's,
+  registered under the pre-bound `builtin` scope — see
+  [Embedding and native modules](embedding.md)).
 - **`opaque` wraps native state; wrapper structs are the one
   native-record shape.** Native state crosses as an `opaque` handle,
   and rut wraps the handle in a struct of its own — the wrapper-struct

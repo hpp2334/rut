@@ -13,21 +13,17 @@ use rut_ir::{sym, IdentId, Interner};
 
 use crate::identity::Spec;
 
-/// One use-binding's trait map: `(owning scope, its exports, member
-/// remap, dep spec, trait head)` — the cross-module trait plumbing.
-type TraitMapRow<'a> = (
-    rut_ir::id::ScopeId,
-    &'a rut_ir::program::ModuleExports,
-    std::collections::HashMap<u32, u32>,
-    Spec,
-    String,
-);
+/// One use-binding's trait map: the dep record (the use-door's answer
+/// riding it) beside its member remap — the cross-module trait
+/// plumbing. The record IS the binding's inputs; no lane re-derives the
+/// dep's identity from the head text.
+type TraitMapRow<'a> = (&'a BoundDep, std::collections::HashMap<u32, u32>);
 use crate::check::{Ctx, FnKey, Inst, Site};
 use crate::module_tree::ModId;
-use crate::session::Pkg;
+use crate::session::{DepKind, Pkg};
 
-use super::seeds::{DepDecls, LinkInputs, Seeds};
-use super::REFLECT_GATE_MSG;
+use super::gate_msg;
+use super::seeds::{BoundDep, DepDecls, LinkInputs, Seeds};
 
 /// The marker's wire code (v20; the closed set shrank to `[disposal]`
 /// at v31): the checker validates the set at collect, so an unknown
@@ -244,9 +240,10 @@ fn compile_program(
     // copied)
     let ast = pkg.files.ast();
     let mut diags: Vec<Diag> = Vec::new();
-    // the manifest gate's per-pkg key: read off THIS unit's own
-    // manifest — the binding gates below read the local
-    let builtin_reflect = pkg.manifest.builtin.reflect;
+    // the manifest gate's taking side: THIS unit's own manifest table —
+    // the binding gates below ask it per row (the row names its key,
+    // the table answers)
+    let builtin = pkg.manifest.builtin;
     // The dep exports' names ride ids now (R3: one session interner —
     // the ids they carry ARE this table's), so nothing re-interns. The
     // texts still feed `dep_export_leaf_texts`: the terminal-miss hint's
@@ -486,6 +483,20 @@ fn compile_program(
         diags.extend(host_diags);
         return fail(diags);
     }
+    // THE ENGINE SCOPE IS THE ENGINE'S: a unit registers its host rows under its own name, and the
+    // reserved name is the engine's registration scope — an unmarked unit bearing it lays no row
+    // there. (The compose door refuses such a tree before any compile; this is the pure compiler's
+    // own half of the law — its marker is the host's assertion.)
+    if !ctx.engine_builtin
+        && !host_rows.is_empty()
+        && crate::session::is_reserved(ctx.own_spec.pkg())
+    {
+        diags.push(pkg.files.diag(
+            pkg.files.module_file_span(rut_ast::ModuleFileId::ROOT),
+            crate::compile::ENGINE_SCOPE_MSG,
+        ));
+        return fail(diags);
+    }
     let host_scope = ctx.own_spec.pkg().to_string();
     let mut laid_host_rows: Vec<(crate::session::HostRow, ModId, rut_ir::IdentId, u32)> =
         Vec::new();
@@ -512,8 +523,7 @@ fn compile_program(
     // different module than the trait it implements)
     let mut trait_maps: Vec<TraitMapRow<'_>> = Vec::new();
     for bound in &inputs.deps {
-        let (dep_scope, exports, origin, head) =
-            (bound.scope, &bound.exports, &bound.origin, &bound.head);
+        let (exports, origin) = (&bound.exports, &bound.origin);
         // ---- pass 1: interface declarations from every dep's exports. A
         // descriptor registers when its name was used (the use-both
         // gate's binding); inst-descriptor rows ride nameless. A
@@ -566,13 +576,13 @@ fn compile_program(
             }
             tmap.insert(t.local, cid);
         }
-        trait_maps.push((dep_scope, exports, tmap, origin.clone(), head.clone()));
+        trait_maps.push((bound, tmap));
     }
     // ---- pass 2: type descriptors (types first: descriptors must be in
     // the table before any own type is interned — TypeTable::use_block;
     // the rows mount with their ids)
-    for (_, exports, tmap, _, _) in &trait_maps {
-        ctx.use_types(exports.type_blocks.clone(), tmap);
+    for (dep, tmap) in &trait_maps {
+        ctx.use_types(dep.exports.type_blocks.clone(), tmap);
     }
     // the seeds' requester rows join AFTER the roots (see the seed
     // half below the drain): the owner's own block must intern at the
@@ -646,33 +656,36 @@ fn compile_program(
         ambient_names.insert(n);
         ctx.add_builtin_impl(n, prim, i);
     }
-    for (dep_scope, exports, _tmap, origin, head) in trait_maps.iter() {
-        let dep_scope = *dep_scope;
-        // the `use builtin::{ X }` miss hint derives from the compiled builtin
-        // exports' gated `pub` names
-        if *head == sym::ENGINE_PKG {
+    for (dep, _tmap) in trait_maps.iter() {
+        let (dep_scope, exports, origin, head) =
+            (dep.scope, &dep.exports, &dep.origin, dep.head.as_str());
+        // the prelude's `pub` names feed the not-in-scope hint: the
+        // `use builtin::{ X }` miss derives from the prelude exports'
+        // names (the virtual dep rides every unit, the name prelude
+        // binds by kind)
+        if dep.kind == DepKind::Prelude {
             for f in &exports.funcs {
                 if f.module.is_empty() {
-                    ctx.pub_core.insert(f.name.id);
+                    ctx.pub_prelude.insert(f.name.id);
                 }
             }
             for g in &exports.fn_generics {
                 if g.module.is_empty() {
-                    ctx.pub_core.insert(g.name.id);
+                    ctx.pub_prelude.insert(g.name.id);
                 }
             }
             for c in &exports.consts {
                 if c.module.is_empty() {
-                    ctx.pub_core.insert(c.name.id);
+                    ctx.pub_prelude.insert(c.name.id);
                 }
             }
             for t in &exports.type_exports {
                 if t.module.is_empty() {
-                    ctx.pub_core.insert(t.name.id);
+                    ctx.pub_prelude.insert(t.name.id);
                 }
             }
             for t in &exports.ifaces {
-                ctx.pub_core.insert(t.name.id);
+                ctx.pub_prelude.insert(t.name.id);
             }
         }
         for f in &exports.funcs {
@@ -698,14 +711,16 @@ fn compile_program(
             let row_scope = f.scope.unwrap_or(dep_scope);
             for (site, id) in sites {
                 bound_sites.insert((site, id));
-                // the manifest gate's origin law: a row re-laid from
-                // builtin's reflect module IS the capability — the
-                // importing unit binds it only when its OWN manifest
-                // declares it (whatever spelling brought the row in)
-                if f.gated_origin && !builtin_reflect {
-                    diags.push(ctx.diag(bind_span(site, id), REFLECT_GATE_MSG));
-                    gated_refused = true;
-                    continue;
+                // the manifest gate's law: a row naming a capability IS
+                // the capability — the importing unit binds it only when
+                // its OWN manifest declares it (whatever spelling
+                // brought the row in)
+                if let Some(key) = f.gated {
+                    if !builtin.declares(key) {
+                        diags.push(ctx.diag(bind_span(site, id), gate_msg(key)));
+                        gated_refused = true;
+                        continue;
+                    }
                 }
                 ctx.add_extern_fn(
                     Site::Module(site),
@@ -719,11 +734,11 @@ fn compile_program(
                     f.linkage == rut_ir::program::Linkage::Intrinsic,
                 );
                 if let Some(file) = reexport_site(head, id) {
-                    // the gated-origin row law: the flag CHAINS — a
-                    // re-export row copies its origin row's flag, so a
+                    // the capability row law: the key CHAINS — a
+                    // re-export row copies its origin row's key, so a
                     // chain of re-exports carries the declaring
-                    // surface's bit to every spelling downstream
-                    let gated_origin = f.gated_origin;
+                    // surface's capability to every spelling downstream
+                    let gated = f.gated;
                     reexport_fns.push((
                         file,
                         id,
@@ -739,7 +754,7 @@ fn compile_program(
                             scope: Some(row_scope),
                             is_async: f.is_async,
                             type_params: f.type_params,
-                            gated_origin,
+                            gated,
                             // the host registration key rides verbatim
                             // (only a host row carries one)
                             host: f.host.clone(),
@@ -766,12 +781,14 @@ fn compile_program(
             let text = export_text(&g.module, &g.name.text);
             for (site, id) in binding_sites(head, g.name.id, &g.module, text.as_str()) {
                 bound_sites.insert((site, id));
-                // the manifest gate's origin law (the fns loop's twin):
-                // a reflect-origin row binds only for a declaring unit
-                if g.gated_origin && !builtin_reflect {
-                    diags.push(ctx.diag(bind_span(site, id), REFLECT_GATE_MSG));
-                    gated_refused = true;
-                    continue;
+                // the manifest gate's law (the fns loop's twin): a
+                // capability row binds only for a declaring unit
+                if let Some(key) = g.gated {
+                    if !builtin.declares(key) {
+                        diags.push(ctx.diag(bind_span(site, id), gate_msg(key)));
+                        gated_refused = true;
+                        continue;
+                    }
                 }
                 // the owner anchor: the DECLARING package (a re-export
                 // row's carried owner wins; an ordinary row is this
@@ -790,9 +807,9 @@ fn compile_program(
                     // carried owner wins; a bare row anchors at this
                     // unit's mount key — a synthesized name, interned)
                     let owner = g.owner.clone().unwrap_or_else(|| origin.to_string().into());
-                    // the gated-origin row law (the fns lay's twin): the
-                    // flag chains from the declaring row
-                    let gated_origin = g.gated_origin;
+                    // the capability row law (the fns lay's twin): the
+                    // key chains from the declaring row
+                    let gated = g.gated;
                     reexport_generic_fns.push((
                         file,
                         id,
@@ -803,7 +820,7 @@ fn compile_program(
                             args: g.args.clone(),
                             ret: g.ret,
                             owner: Some(owner),
-                            gated_origin,
+                            gated,
                         },
                     ));
                 }
@@ -830,7 +847,7 @@ fn compile_program(
             }
             for b in use_bindings
                 .iter()
-                .filter(|b| b.head == *head.as_str() && b.leaf == id && b.pub_use)
+                .filter(|b| b.head == head && b.leaf == id && b.pub_use)
             {
                 reexport_consts.push((b.file, c.name.clone(), c.ty, c.bits));
             }
@@ -861,10 +878,10 @@ fn compile_program(
             if !t.is_generic {
                 ctx.add_extern_impls(ty_id, &t.impls);
             }
-            // builtin's `Future<T>` template: the weave mints struct
+            // the prelude's `Future<T>` template: the weave mints struct
             // instances without a source `use`, so the template is
             // recorded whether or not this file spelled the name
-            if *head == sym::ENGINE_PKG && id == sym::FUTURE && t.is_generic {
+            if dep.kind == DepKind::Prelude && id == sym::FUTURE && t.is_generic {
                 let params = t.params.clone();
                 let owner = carried_owner(t.owner.as_deref(), origin);
                 ctx.future_generic = Some(crate::check::ExternGeneric {
@@ -875,12 +892,14 @@ fn compile_program(
             }
             for (site, id) in binding_sites(head, id, &t.module, &text) {
                 bound_sites.insert((site, id));
-                // the manifest gate's origin law (the fns loop's twin):
-                // a reflect-origin row binds only for a declaring unit
-                if t.gated_origin && !builtin_reflect {
-                    diags.push(ctx.diag(bind_span(site, id), REFLECT_GATE_MSG));
-                    gated_refused = true;
-                    continue;
+                // the manifest gate's law (the fns loop's twin): a
+                // capability row binds only for a declaring unit
+                if let Some(key) = t.gated {
+                    if !builtin.declares(key) {
+                        diags.push(ctx.diag(bind_span(site, id), gate_msg(key)));
+                        gated_refused = true;
+                        continue;
+                    }
                 }
                 // the DECLARING package (a re-export row's owner anchor
                 // wins; an ordinary row is this exporter's)
@@ -913,10 +932,11 @@ fn compile_program(
                     ctx.add_extern_generic(id, owner.clone(), t.params.clone(), template_row);
                 }
                 if let Some(file) = reexport_site(head, id) {
-                    // the gated-origin row law for TYPE rows (the fns
-                    // lay's twin): the flag chains from the declaring
-                    // row — core's type rows lay the origin themselves
-                    let gated_origin = t.gated_origin;
+                    // the capability row law for TYPE rows (the fns
+                    // lay's twin): the key chains from the declaring
+                    // row — the prelude's type rows lay the capability
+                    // themselves
+                    let gated = t.gated;
                     reexport_types.push((
                         file,
                         id,
@@ -935,7 +955,7 @@ fn compile_program(
                                 t.owner.clone().unwrap_or_else(|| origin.to_string().into()),
                             ),
                             impls: t.impls.clone(),
-                            gated_origin,
+                            gated,
                             linkage: t.linkage,
                         },
                     ));
@@ -1068,8 +1088,9 @@ fn compile_program(
             }
             lay(m);
         }
-        for (dep_scope, exports, _tmap, origin, head) in trait_maps.iter() {
-            let dep_scope = *dep_scope;
+        for (dep, _tmap) in trait_maps.iter() {
+            let (dep_scope, exports, origin, head) =
+                (dep.scope, &dep.exports, &dep.origin, dep.head.as_str());
             let mut tree = crate::check::DepMod::default();
             let mut has_rows = false;
             for f in &exports.funcs {
@@ -1077,17 +1098,19 @@ fn compile_program(
                     continue; // a root row — the flat lane's own
                 }
                 let path: Vec<&str> = f.module.iter().map(|s| &**s).collect();
-                // the gated-origin row law (the ambient half): a gated
-                // row never composes for an undeclared unit — its
-                // module path child tombstones instead, and the
-                // module-leaf binding and the qualified-head walks
-                // answer the gate message off the tree's fact. The
-                // tombstone needs only the path the unit spells, never
-                // the member name.
-                if f.gated_origin && !builtin_reflect {
-                    has_rows = true;
-                    insert(&ctx, &mut tree, &path, |m| m.gated = true);
-                    continue;
+                // the capability row law (the ambient half): a row's
+                // capability never composes for an undeclared unit —
+                // its module path child tombstones instead (carrying
+                // the key), and the module-leaf binding and the
+                // qualified-head walks answer the gate message rendered
+                // from it. The tombstone needs only the path the unit
+                // spells, never the member name.
+                if let Some(key) = f.gated {
+                    if !builtin.declares(key) {
+                        has_rows = true;
+                        insert(&ctx, &mut tree, &path, |m| m.gated = Some(key));
+                        continue;
+                    }
                 }
                 let id = f.name.id;
                 has_rows = true;
@@ -1121,11 +1144,13 @@ fn compile_program(
                     continue;
                 }
                 let path: Vec<&str> = g.module.iter().map(|s| &**s).collect();
-                // the gated-origin row law (the fns loop's twin)
-                if g.gated_origin && !builtin_reflect {
-                    has_rows = true;
-                    insert(&ctx, &mut tree, &path, |m| m.gated = true);
-                    continue;
+                // the capability row law (the fns loop's twin)
+                if let Some(key) = g.gated {
+                    if !builtin.declares(key) {
+                        has_rows = true;
+                        insert(&ctx, &mut tree, &path, |m| m.gated = Some(key));
+                        continue;
+                    }
                 }
                 let id = g.name.id;
                 has_rows = true;
@@ -1158,7 +1183,7 @@ fn compile_program(
             // the pkg-name root binds AMBIENT: the fully-qualified
             // path (`calc::math::sqrt(x)`) is the manifest's own
             // naming, never a use's
-            if let Some(head_id) = ctx.lookup_name(head.as_str()) {
+            if let Some(head_id) = ctx.lookup_name(head) {
                 ctx.add_extern_mod(Site::Ambient, head_id, tree.clone());
             }
             // a flat use leaf naming a `pub mod` row of the dep's root
@@ -1169,16 +1194,16 @@ fn compile_program(
             // never the decl-row classification
             let root_rows = dep_decls
                 .iter()
-                .find(|d| d.head == head.as_str())
+                .find(|d| d.head == head)
                 .and_then(|d| d.rows.get(&ModId::ROOT));
             for b in &use_bindings {
-                if b.head != *head.as_str() || b.qualified {
+                if b.head != head || b.qualified {
                     continue;
                 }
                 if let Some(child) = tree.children.get(&b.leaf) {
-                    if child.gated {
+                    if let Some(key) = child.gated {
                         bound_sites.insert((b.file, b.leaf));
-                        diags.push(ctx.diag(b.span, REFLECT_GATE_MSG));
+                        diags.push(ctx.diag(b.span, gate_msg(key)));
                         gated_refused = true;
                         continue;
                     }
@@ -1454,7 +1479,7 @@ fn compile_program(
                 let linkage = node
                     .map(|n| ir_linkage(n.get(ctx.ast).linkage()))
                     .unwrap_or(rut_ir::program::Linkage::Plain);
-                let gated_origin = ctx.gated_origin(mod_id);
+                let gated = ctx.capability(mod_id);
                 exports.funcs.push(rut_ir::program::ExportedFn {
                     name: row_name,
                     module: ctx
@@ -1470,10 +1495,10 @@ fn compile_program(
                     is_async,
                     host: None,
                     type_params: 0,
-                    // the gated origin, laid by the declaring side: the
-                    // the engine `builtin` tree's own rows of a module its manifest
+                    // the capability, laid by the declaring side: the
+                    // engine tree's own rows of a module its manifest
                     // declares a key for (the gated surface)
-                    gated_origin,
+                    gated,
                     linkage,
                 });
             }
@@ -1499,7 +1524,7 @@ fn compile_program(
             .unwrap_or_else(|| ctx.intern(&row.name));
         let leaf_name = ctx.any_label(leaf_id);
         let reg_name = row.full_name(ctx.own_spec.pkg());
-        let gated_origin = ctx.gated_origin(*module);
+        let gated = ctx.capability(*module);
         exports.funcs.push(rut_ir::program::ExportedFn {
             name: leaf_name,
             module: ctx
@@ -1514,7 +1539,7 @@ fn compile_program(
             scope: None,
             is_async: row.is_async,
             type_params: row.type_params as u32,
-            gated_origin,
+            gated,
             host: Some(reg_name.into_boxed_str()),
             linkage: rut_ir::program::Linkage::Host,
         });
@@ -1732,7 +1757,7 @@ fn compile_program(
             .map(|r| ctx.resolve_sig_ty(r, &env, None))
             .unwrap_or(TY_NIL);
         let row_name = name.clone();
-        let gated_origin = ctx.gated_origin(mod_id);
+        let gated = ctx.capability(mod_id);
         exports
             .fn_generics
             .push(rut_ir::program::ExportedGenericFn {
@@ -1751,9 +1776,9 @@ fn compile_program(
                 args,
                 ret,
                 owner: None,
-                // the fns lay's twin: the gated origin, laid by the
+                // the fns lay's twin: the capability, laid by the
                 // declaring side
-                gated_origin,
+                gated,
             });
         ctx.cur_mod = saved_mod;
     }
@@ -1887,9 +1912,9 @@ fn compile_program(
                 scope: None,
                 owner: None,
                 impls: d.impls_cross.clone(),
-                // the gated origin, laid by the declaring side (the
+                // the capability, laid by the declaring side (the
                 // struct's own module)
-                gated_origin: ctx.gated_origin(ctx.mod_of(d.node.module_file_span(ctx.ast))),
+                gated: ctx.capability(ctx.mod_of(d.node.module_file_span(ctx.ast))),
                 linkage: ir_linkage(d.linkage),
             });
         }
@@ -1904,7 +1929,7 @@ fn compile_program(
                 owner: None,
                 impls: Vec::new(),
                 // the struct lay's twin (the enum's own module)
-                gated_origin: ctx.gated_origin(ctx.mod_of(e.node.module_file_span(ctx.ast))),
+                gated: ctx.capability(ctx.mod_of(e.node.module_file_span(ctx.ast))),
                 linkage: rut_ir::program::Linkage::Plain,
             });
         }
@@ -1932,7 +1957,7 @@ fn compile_program(
                 owner: None,
                 impls: Vec::new(),
                 // the struct lay's twin (the alias decl's own module)
-                gated_origin: ctx.gated_origin(mod_id),
+                gated: ctx.capability(mod_id),
                 linkage: rut_ir::program::Linkage::Plain,
             });
         }

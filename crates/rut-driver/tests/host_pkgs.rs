@@ -184,6 +184,23 @@ fn ordinary_rows_ride_beside_host_rows() {
     assert!(rows.contains_key("ping"), "{rows:?}");
 }
 
+#[test]
+fn a_staged_builtin_rows_are_expected_never_skipped() {
+    // the distillation hides nothing under the reserved name: a staged
+    // `builtin`'s rows are expected like any other pkg's, so a host's
+    // `verify_against` names them — the drift is no longer hidden (the
+    // compose door refuses the non-engine trees; this door distills
+    // exactly what was staged)
+    let program = rut_driver::Bundle::builder()
+        .pkg(rut_driver::Pkg::builder("builtin", "pub host fn probe() -> i64;\n").build())
+        .build();
+    let expected = program.expected_host_fns();
+    assert!(
+        expected.contains_key("builtin::probe"),
+        "the staged builtin's rows are expected, never skipped: {expected:?}"
+    );
+}
+
 // ---- the load-time binding contract: host rows ↔ host impl ----
 // Registration is PRE-VM now: the registry is built, checked against the
 // session's declared surface, and handed to `Vm::new`, which joins it

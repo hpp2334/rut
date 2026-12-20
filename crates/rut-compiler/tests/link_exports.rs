@@ -75,7 +75,7 @@ fn unit(
         is_async: false,
         host: None,
         type_params: 0,
-        gated_origin: false,
+        gated: None,
         linkage: rut_ir::program::Linkage::Plain,
     });
     p.exports.consts.push(ExportedConst {
@@ -96,7 +96,7 @@ fn unit(
         scope: None,
         owner: None,
         impls: Vec::new(),
-        gated_origin: false,
+        gated: None,
         linkage: rut_ir::program::Linkage::Plain,
     });
     p
@@ -128,7 +128,7 @@ fn the_merged_exports_are_the_union_of_the_units_rebased_rows() {
         is_async: false,
         host: None,
         type_params: 0,
-        gated_origin: false,
+        gated: None,
         linkage: rut_ir::program::Linkage::Plain,
     });
 

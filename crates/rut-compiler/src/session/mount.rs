@@ -159,7 +159,9 @@ pub struct Mounted {
     /// rut-driver). The engine-only exemptions' identity key: a pkg
     /// merely NAMED `builtin` carries no marker, the mount law refuses
     /// the claim, and the gates read the marker — never the
-    /// user-controlled spec string.
+    /// user-controlled spec string. THE MARKED TREE IS THE PRELUDE:
+    /// `MountTable::prelude` answers it, so the reserved `use` head
+    /// names it and it rides every other unit as the virtual dep.
     pub engine_builtin: bool,
 }
 

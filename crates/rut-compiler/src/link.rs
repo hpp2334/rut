@@ -885,7 +885,7 @@ impl Linker {
                     is_async: f.is_async,
                     host: f.host.clone(),
                     type_params: f.type_params,
-                    gated_origin: f.gated_origin,
+                    gated: f.gated,
                     linkage: f.linkage,
                 });
             }
@@ -913,7 +913,7 @@ impl Linker {
                     scope: Some(pair.scope_id()),
                     owner: t.owner.clone(),
                     impls: t.impls.iter().map(|&i| redirect(i)).collect(),
-                    gated_origin: t.gated_origin,
+                    gated: t.gated,
                     linkage: t.linkage,
                 });
             }
@@ -925,7 +925,7 @@ impl Linker {
                     args: g.args.iter().map(|&t| redirect(t)).collect(),
                     ret: redirect(g.ret),
                     owner: g.owner.clone(),
-                    gated_origin: g.gated_origin,
+                    gated: g.gated,
                 });
             }
             for t in &m.exports.ifaces {

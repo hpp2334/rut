@@ -8,14 +8,13 @@ use rut_ast::lexer::diag::Diag;
 use rut_ast::lexer::span::Span;
 use rut_ast::{ItemRef, ModuleFiles, Vis};
 use rut_ir::program::Program;
-use rut_ir::sym;
 use rut_ir::Interner;
 
 use super::{Graph, Request, Unit};
 use crate::compile::{BoundDep, DepDecls, LinkInputs, Seeds};
 use crate::identity::Spec;
 use crate::module_tree::{ModId, ModuleTree, PubMiss, ReexportEdge};
-use crate::session::{MountTable, Pkg};
+use crate::session::{DepKind, DepRef, MountTable, Pkg};
 
 /// `validate_uses`'s ok-result: the dep heads to compile, the validated
 /// own-uses triples, and the cross-package re-export bindings
@@ -120,17 +119,17 @@ impl<'a> GraphWalk<'a> {
     }
 
     /// The declaration-gated compile — the use law at the graph (D5's
-    /// compile-side half). Consumer `consumer` may compile and bind only
-    /// the heads its manifest declares (`deps` plus the
-    /// program root's `dev-deps`; `builtin` rides unconditionally): a
-    /// mounted-but-undeclared head is D5, diagnosed in place, the unit
-    /// fails; an unmounted one is `compiled_unit`'s own resolve error
-    /// (NoModule — the same resolver text either way, so the miss
-    /// diagnoses exactly once).
+    /// compile-side half). The use-door answers the head ONCE with the
+    /// typed [`DepRef`]: a declared head (the consumer's manifest names
+    /// it) and the reserved head — the prelude, the virtual dep — both
+    /// compile here; a mounted-but-undeclared head is D5, diagnosed in
+    /// place, the unit fails; an unmounted one is `compiled_unit`'s own
+    /// resolve error (NoModule — the same resolver text either way, so
+    /// the miss diagnoses exactly once).
     fn compiled_dep(&mut self, consumer: &Spec, head: &str) -> Option<Unit> {
         let table = self.table;
         let spec = match table.resolve_use(consumer, head, &self.root) {
-            Ok(pkg) => pkg.spec.clone(),
+            Ok(r) => r.pkg.spec.clone(),
             Err(e) => {
                 self.diags.push(Diag::new(Span::new(0, 0), e.to_string()));
                 return None;
@@ -240,7 +239,7 @@ impl<'a> GraphWalk<'a> {
                     // has no exports to offer yet; the real worlds
                     // are DAGs and never trip this
                     match table.resolve_use(spec, d, &self.root) {
-                        Ok(m) => !self.visiting.contains(&m.spec) && !m.layout.is_flat(),
+                        Ok(r) => !self.visiting.contains(&r.pkg.spec) && !r.pkg.layout.is_flat(),
                         Err(_) => false,
                     }
                 })
@@ -252,42 +251,42 @@ impl<'a> GraphWalk<'a> {
             self.compiled_dep(spec, &dep)?;
             uses.push(dep);
         }
-        // the mounted builtin tree rides every compilation unit: the name
-        // prelude is exactly the primitive items, so primitive names
-        // need no `use` (a `use builtin::{ .. }` statement stays legal but
-        // redundant for them), while builtin's `pub` names bind only when
-        // the module's use named them — the binding loops read each
-        // row's ambient bit.
-        if spec.pkg() != rut_ir::sym::ENGINE_PKG
-            && table.resolve_head(rut_ir::sym::ENGINE_PKG).is_ok()
-            && !uses.iter().any(|u| u == rut_ir::sym::ENGINE_PKG)
-        {
-            uses.push(rut_ir::sym::ENGINE_PKG.to_string());
+        // THE VIRTUAL DEP: the prelude rides every unit but itself — the weave mints its `Future<T>`
+        // with no source `use` and its `pub` names feed the not-in-scope hints; its names still bind
+        // only where a `use` spelled them (the binding loops read each file's use rows).
+        if let Some(prelude) = table.prelude() {
+            if prelude.spec != *spec && !uses.iter().any(|u| u == prelude.spec.pkg()) {
+                uses.push(prelude.spec.pkg().to_string());
+            }
         }
 
-        // every dep links; its exports bind into this unit — the use
-        // law gates each head first (declared, not merely mounted).
-        // Each bound record rides its mount key (`origin`, the owner
-        // anchor) AND the spelled head (the per-file binding key).
+        // every dep links; its exports bind into this unit — the
+        // use-door answered each head ONCE (the typed answer rides the
+        // record below), never re-resolved. Each bound record rides its
+        // mount key (`origin`, the owner anchor), the spelled head (the
+        // per-file binding key), and the answer itself (`kind`).
         let mut bound: Vec<BoundDep> = Vec::new();
         let mut bound_scopes = HashSet::new();
         for dep in &uses {
-            let dep_unit = self.compiled_dep(spec, dep)?;
-            // the binding's origin IS the resolved package's own mount key
-            let origin = {
-                let table = self.table;
-                table
-                    .resolve_use(spec, dep, &self.root)
-                    .map(|m| m.spec.clone())
-                    .expect("compiled_dep resolved the head")
+            let table = self.table;
+            let r = match table.resolve_use(spec, dep, &self.root) {
+                Ok(r) => r,
+                Err(e) => {
+                    self.diags.push(Diag::new(Span::new(0, 0), e.to_string()));
+                    return None;
+                }
             };
+            let dep_spec = r.pkg.spec.clone();
+            let kind = r.kind;
+            let dep_unit = self.compiled_unit(&dep_spec)?;
             if bound_scopes.insert(dep_unit.scope) {
                 // the exporter's spec rides the binding
                 bound.push(BoundDep {
                     scope: dep_unit.scope,
                     exports: self.programs[dep_unit.idx].exports.clone(),
-                    origin,
+                    origin: dep_spec,
                     head: dep.clone(),
+                    kind,
                 });
             }
         }
@@ -301,11 +300,11 @@ impl<'a> GraphWalk<'a> {
         let mut dep_tables: Vec<DepDecls<'_>> = Vec::new();
         for h in &uses {
             let table = self.table;
-            let Ok(m) = table.resolve_use(spec, h, &self.root) else {
+            let Ok(r) = table.resolve_use(spec, h, &self.root) else {
                 continue;
             };
-            let dep_spec = m.spec.clone();
-            let dep_layout = &m.layout;
+            let dep_spec = r.pkg.spec.clone();
+            let dep_layout = &r.pkg.layout;
             if let Some(t) = self.decl_rows_of(&dep_spec).map(|d| d.table.clone()) {
                 dep_tables.push(DepDecls {
                     head: h.clone(),
@@ -429,10 +428,12 @@ impl GraphWalk<'_> {
             // the head's two namespaces: the mounted+declared dep
             // (today's law) and the own package. Neither answers →
             // today's resolve shapes; both → the loud ambiguity.
-            let dep = table.resolve_use(spec, &head_text, &self.root).ok();
+            let dep: Option<DepRef> = table.resolve_use(spec, &head_text, &self.root).ok();
             let own_head = table.own_use_head(spec, &head_text, from);
             if dep.is_none() && own_head.is_none() {
-                let e = table.resolve_use(spec, &head_text, &self.root).unwrap_err();
+                let Err(e) = table.resolve_use(spec, &head_text, &self.root) else {
+                    unreachable!("the head missed above");
+                };
                 // the use's own span: the refusal is written at the
                 // line it was spelled (the ambiguity branch's shape)
                 self.diags
@@ -464,7 +465,7 @@ impl GraphWalk<'_> {
                 ok = false;
                 continue;
             }
-            let Some(pkg) = dep else {
+            let Some(r) = dep else {
                 // ---- the own-package lane ----
                 // the interior segments walk child mods (`ModuleTree::walk` —
                 // the compiler's own qualified walk; edges are
@@ -635,7 +636,7 @@ impl GraphWalk<'_> {
             // the dep lane: the head is a mounted, declared dep — the
             // nameability gate already answered above
             let dep_name = head_text;
-            let dep_spec = pkg.spec.clone();
+            let dep_spec = r.pkg.spec.clone();
             if path.len() < 2 {
                 // the flat spelling — each leaf must be a decl of the
                 // dep's root module: a fn/const/type/struct row binds
@@ -648,16 +649,16 @@ impl GraphWalk<'_> {
                 // use site.
                 let mut bad: Vec<Diag> = Vec::new();
                 {
-                    let Some(dep) = self.decl_rows_of(&dep_spec) else {
+                    let Some(collected) = self.decl_rows_of(&dep_spec) else {
                         continue;
                     };
-                    let Some(rows) = dep.table.get(&ModId::ROOT) else {
+                    let Some(rows) = collected.table.get(&ModId::ROOT) else {
                         continue;
                     };
                     for n in names {
                         let text = files.text(n.module_file_span());
                         match rows.iter().find(|d| d.name == text) {
-                            None if dep_name == sym::ENGINE_PKG => {
+                            None if dep.as_ref().is_some_and(|r| r.kind == DepKind::Prelude) => {
                                 bad.push(
                                     files.diag(
                                         span,
@@ -670,7 +671,7 @@ impl GraphWalk<'_> {
                                 format!("`{dep_name}` has no `{text}` — unknown import"),
                             )),
                             // a re-export row's origin is the row's own
-                            // `gated_origin` flag — the bind gate reads
+                            // `gated` capability — the bind gate reads
                             // it at the binding, never the spelling
                             Some(_) => {}
                         }
@@ -694,7 +695,7 @@ impl GraphWalk<'_> {
             // failing index and WHY, the walked path rebuilding from
             // the segments before it)
             // the dep's mounted scope tree — laid once at its mount
-            let dep_tree = &pkg.layout;
+            let dep_tree = &r.pkg.layout;
             let segs_txt: Vec<&str> = path[1..]
                 .iter()
                 .map(|seg| files.text(seg.module_file_span()))
@@ -765,7 +766,7 @@ impl GraphWalk<'_> {
                             at_key.replace('/', "::"),
                         ))),
                         // a re-export row's origin is the row's own
-                        // `gated_origin` flag — the bind gate reads it
+                        // `gated` capability — the bind gate reads it
                         // at the binding, never the spelling (same as
                         // the flat lane's)
                         Some(_) => verdicts.push(None),
