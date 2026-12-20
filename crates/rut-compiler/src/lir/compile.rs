@@ -54,7 +54,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return super::asyncfn::compile_host_thunk(ctx, fid, thunk_name.clone());
         }
         // an `async { }` block: the weave reads its mint plan (captures +
-        // answer type) from ctx.async_block_sigs
+        // answer type) from ctx.mint.async_block_sigs
         if let FnKey::AsyncBlock(node) = inst.key {
             return super::asyncfn::compile_async_block_fn(ctx, fid, node);
         }

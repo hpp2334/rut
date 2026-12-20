@@ -5,10 +5,9 @@
 //! too much live state to split without a borrow fight; the module owns
 //! the exports snapshot and the seed attach.
 use rut_ast::lexer::diag::Diag;
-use rut_ast::{ModuleFileId, ModuleFileSpan, ModuleFiles};
-use rut_ir::async_frame as af;
+use rut_ast::{ModuleFileId, ModuleFileSpan};
 use rut_ir::ops::Op;
-use rut_ir::program::{canon, AsyncKind, AsyncRow, Program};
+use rut_ir::program::{canon, Program};
 use rut_ir::types::{TyKind, TypeId, TY_F64, TY_I32, TY_NIL};
 use rut_ir::{sym, IdentId, Interner};
 
@@ -24,16 +23,10 @@ type TraitMapRow<'a> = (
     String,
 );
 use crate::check::{Ctx, FnKey, Inst, Site};
-use crate::module_tree::{ModId, ModuleTree};
+use crate::module_tree::ModId;
+use crate::session::Pkg;
 
-/// A dep's per-module declaration rows beside its tree.
-type DepDecls<'a> = &'a [(
-    String,
-    &'a ModuleTree,
-    std::collections::BTreeMap<ModId, Vec<crate::mods::DeclRow>>,
-)];
-
-use super::seeds::Seeds;
+use super::seeds::{DepDecls, LinkInputs, Seeds};
 use super::REFLECT_GATE_MSG;
 
 /// The marker's wire code (v20; the closed set shrank to `[disposal]`
@@ -127,119 +120,52 @@ pub(crate) struct ProgramOutput {
     pub(crate) requests: Vec<crate::check::InstRequest>,
 }
 
-/// The pre lane's one entry: the caller hands the package's
-/// `ModuleFiles` map by reference (the mount parsed it once — the map
-/// carries the tree AND each module file's own text). `Seeds`
+/// The pre lane's one entry: the caller hands the mounted package
+/// (`pkg` — the mount parsed its `ModuleFiles` map once; the map
+/// carries the tree AND each module file's own text, and which module
+/// file a decl belongs to is the map's own question) and the unit's
+/// link inputs as records: `inputs` carries the bound deps beside
+/// `own_uses`, the own-package use bindings the graph validation
+/// recorded — `(importing module, bound name, target module)`, the
+/// bare-name ladder resolves these through the target module's decls,
+/// per file — and `foreign_uses`, the cross-package re-export
+/// hand-offs. `dep_decls` carries the deps' per-module decl rows keyed
+/// by the spelled head (the validated-must-bind classification input:
+/// the visibility/kind row that spells the use-line fix) — a head with
+/// no entry (a compiled dep's binary) classifies generically. `Seeds`
 /// carries the owner side of consumer instantiation requests: the
 /// requesters' type descriptors (one sparse block per requester scope)
 /// and the instantiations to materialize before the compile roots.
-/// `mods` carries the package's scope tree (its layout — flat for
-/// single-file packages); which module file a decl belongs to is the
-/// map's own question. `own_uses`
-/// carries the own-package use bindings the graph validation recorded:
-/// `(importing file mod path, bound name, target module)` — the
-/// bare-name ladder resolves these through the target module's decls,
-/// per file. `dep_decls` carries the deps' per-module decl rows keyed
-/// by the spelled head (the validated-must-bind classification input:
-/// the visibility/kind row that spells the use-line fix) — a head with
-/// no entry (a compiled dep's binary) classifies generically.
-pub(crate) struct UnitCompiler<'a> {
-    parsed: &'a ModuleFiles,
-    names: &'a mut Interner,
-    spec: &'a Spec,
-    scope: rut_ir::ScopeId,
-    uses: &'a [(
-        rut_ir::ScopeId,
-        rut_ir::program::ModuleExports,
-        Spec,
-        String,
-    )],
-    allow_uses: bool,
-    seeds: &'a Seeds<'a>,
-    mods: &'a crate::module_tree::ModuleTree,
-    own_uses: &'a [(ModId, String, ModId)],
-    foreign_uses: &'a [(ModId, String, Vec<String>)],
-    dep_decls: DepDecls<'a>,
-    builtin_reflect: bool,
-    declared_keys: &'a [&'static str],
-    engine_builtin: bool,
-}
+pub(crate) struct UnitCompiler;
 
-impl<'a> UnitCompiler<'a> {
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn new(
-        parsed: &'a ModuleFiles,
-        names: &'a mut Interner,
-        spec: &'a Spec,
+impl UnitCompiler {
+    /// Compile one unit into its program output. The prologue — the
+    /// fail shape, the artifact's clean check, the checker's
+    /// construction — runs here; the body is [`compile_program`].
+    pub(crate) fn compile<'a>(
+        pkg: &'a Pkg,
         scope: rut_ir::ScopeId,
-        uses: &'a [(
-            rut_ir::ScopeId,
-            rut_ir::program::ModuleExports,
-            Spec,
-            String,
-        )],
-        allow_uses: bool,
-        seeds: &'a Seeds<'a>,
-        mods: &'a crate::module_tree::ModuleTree,
-        own_uses: &'a [(ModId, String, ModId)],
-        foreign_uses: &'a [(ModId, String, Vec<String>)],
-        dep_decls: DepDecls<'a>,
-        builtin_reflect: bool,
-        declared_keys: &'a [&'static str],
-        engine_builtin: bool,
-    ) -> UnitCompiler<'a> {
-        UnitCompiler {
-            parsed,
-            names,
-            spec,
-            scope,
-            uses,
-            allow_uses,
-            seeds,
-            mods,
-            own_uses,
-            foreign_uses,
-            dep_decls,
-            builtin_reflect,
-            declared_keys,
-            engine_builtin,
+        names: &'a mut Interner,
+        inputs: &LinkInputs,
+        seeds: &Seeds<'_>,
+        dep_decls: &[DepDecls<'_>],
+    ) -> ProgramOutput {
+        let fail = |diags: Vec<Diag>| ProgramOutput {
+            diags,
+            program: None,
+            requests: Vec::new(),
+        };
+        // the module-file map IS the unit's artifact — every position
+        // names the module file it was written in (read, never owned or
+        // copied)
+        let ast = pkg.files.ast();
+        let mut diags: Vec<Diag> = Vec::new();
+        if !ast.is_clean() {
+            diags.extend(ast.errors().iter().cloned());
+            return fail(diags);
         }
-    }
-
-    /// Compile one unit into its program output.
-    pub(crate) fn compile(self) -> ProgramOutput {
-        let UnitCompiler {
-            parsed,
-            names,
-            spec,
-            scope,
-            uses,
-            allow_uses,
-            seeds,
-            mods,
-            own_uses,
-            foreign_uses,
-            dep_decls,
-            builtin_reflect,
-            declared_keys,
-            engine_builtin,
-        } = self;
-        compile_program_inner(
-            parsed,
-            names,
-            spec,
-            scope,
-            uses,
-            allow_uses,
-            seeds,
-            mods,
-            own_uses,
-            foreign_uses,
-            dep_decls,
-            builtin_reflect,
-            declared_keys,
-            engine_builtin,
-        )
+        let ctx = Ctx::new(pkg, scope, names);
+        compile_program(pkg, scope, ctx, inputs, seeds, dep_decls)
     }
 }
 
@@ -300,27 +226,13 @@ fn carried_owner(row: Option<&str>, origin: &Spec) -> Spec {
     )
 }
 
-#[allow(clippy::too_many_arguments)]
-fn compile_program_inner(
-    pre: &ModuleFiles,
-    names: &mut Interner,
-    spec: &Spec,
+fn compile_program(
+    pkg: &Pkg,
     scope: rut_ir::ScopeId,
-    uses: &[(
-        rut_ir::ScopeId,
-        rut_ir::program::ModuleExports,
-        Spec,
-        String,
-    )],
-    allow_uses: bool,
+    mut ctx: Ctx<'_>,
+    inputs: &LinkInputs,
     seeds: &Seeds<'_>,
-    mods: &ModuleTree,
-    own_uses: &[(ModId, String, ModId)],
-    foreign_uses: &[(ModId, String, Vec<String>)],
-    dep_decls: DepDecls<'_>,
-    builtin_reflect: bool,
-    declared_keys: &[&'static str],
-    engine_builtin: bool,
+    dep_decls: &[DepDecls<'_>],
 ) -> ProgramOutput {
     let fail = |diags: Vec<Diag>| ProgramOutput {
         diags,
@@ -330,20 +242,19 @@ fn compile_program_inner(
     // the module-file map IS the unit's artifact — every position
     // names the module file it was written in (read, never owned or
     // copied)
-    let ast = pre.ast();
+    let ast = pkg.files.ast();
     let mut diags: Vec<Diag> = Vec::new();
-    if !ast.is_clean() {
-        diags.extend(ast.errors().iter().cloned());
-        return fail(diags);
-    }
+    // the manifest gate's per-pkg key: read off THIS unit's own
+    // manifest — the binding gates below read the local
+    let builtin_reflect = pkg.manifest.builtin.reflect;
     // The dep exports' names ride ids now (R3: one session interner —
     // the ids they carry ARE this table's), so nothing re-interns. The
     // texts still feed `dep_export_leaf_texts`: the terminal-miss hint's
     // "a use statement could name it" table keys the LEAF spellings
     // (a mod-qualified row's leaf, not its composed id).
-    let mut ctx = Ctx::new_scoped(pre, names, scope, spec.clone());
     let mut dep_export_leaf_ids: Vec<IdentId> = Vec::new();
-    for (_, exports, ..) in uses {
+    for dep in &inputs.deps {
+        let exports = &dep.exports;
         for f in &exports.funcs {
             dep_export_leaf_ids.push(f.name.id);
         }
@@ -357,30 +268,12 @@ fn compile_program_inner(
             dep_export_leaf_ids.push(t.name.id);
         }
     }
-    ctx.allow_uses = allow_uses;
-    // the participation contract's taker half: the import right THIS
-    // unit's own manifest grants (`builtin.reflect`). The bind gates
-    // read it against the rows' `gated_origin` flag, and the ambient
-    // tree composes gated rows only for a declaring unit (an
-    // undeclared unit's view tombstones the module child instead)
-    ctx.builtin_reflect = builtin_reflect;
-    // the participation contract's taker half: the capability keys
-    // THIS unit's own manifest declares — the declaring side reads
-    // them at the export lay (the gated origin)
-    ctx.declared_keys = declared_keys.to_vec();
-    // the engine-only exemptions' identity key: THIS unit is the
-    // engine's `builtin` tree (the marker the embedded constructors
-    // set — never the user-controlled spec string)
-    ctx.engine_builtin = engine_builtin;
-    // the file-module inputs (phase 3): the file layout + scope tree
-    // this unit resolves against (flat for single-file packages)
-    ctx.mods = mods.clone();
     // the own-package use bindings (the intra-package import): the
     // graph validation's rows — a bare name bound by `use imp::{ X }`
     // resolves through the TARGET module's decls, in the file whose
     // `use` wrote it. (Read off the session table — the parse interned
     // it; the id is stable across every recompile of the same text.)
-    for (site, name, target) in own_uses {
+    for (site, name, target) in &inputs.own_uses {
         if let Some(id) = ctx.lookup_name(name) {
             ctx.own_uses.insert((*site, id), *target);
         }
@@ -418,14 +311,15 @@ fn compile_program_inner(
         }
     }
     // ---- T1: the per-file binding index. One walk over the AST's use
-    // items (the `dep_use_heads` walk's shape), each leaf keyed by the
+    // items (the `used_dep_heads` walk's shape), each leaf keyed by the
     // importing file's mod path (`ctx.files.key`; `""` = the root).
     // This is the single source of truth for "which file bound what
     // from which head": the binding loops below insert every dep row
     // per (file, leaf) row instead of unit-globally.
     // the own-package claims: the graph validation's rows — a leaf
     // these claim is the intra-package import, no dep head behind it
-    let own_claims: std::collections::HashSet<(ModId, rut_ir::IdentId)> = own_uses
+    let own_claims: std::collections::HashSet<(ModId, rut_ir::IdentId)> = inputs
+        .own_uses
         .iter()
         .filter_map(|(site, name, _)| ctx.lookup_name(name).map(|id| (*site, id)))
         .collect();
@@ -442,8 +336,8 @@ fn compile_program_inner(
             let dep_module = if path.len() >= 2 {
                 dep_decls
                     .iter()
-                    .find(|(h, _, _)| h == &head)
-                    .and_then(|(_, tree, _)| tree.walk(tree.root(), &prefix_segs).ok())
+                    .find(|d| d.head == head)
+                    .and_then(|d| d.tree.walk(d.tree.root(), &prefix_segs).ok())
             } else {
                 None
             };
@@ -482,7 +376,7 @@ fn compile_program_inner(
     // boundary). The synthetic row shares the consumer's own
     // `(file, leaf)` site: the must-bind ledger already covers it, and a
     // `pub use` here re-exports the dependency's row in turn.
-    for (file, leaf, path) in foreign_uses {
+    for (file, leaf, path) in &inputs.foreign_uses {
         if path.len() < 2 {
             continue;
         }
@@ -508,8 +402,8 @@ fn compile_program_inner(
         } else {
             dep_decls
                 .iter()
-                .find(|(h, _, _)| h == head)
-                .and_then(|(_, tree, _)| tree.walk(tree.root(), &segs).ok())
+                .find(|d| d.head == *head)
+                .and_then(|d| d.tree.walk(d.tree.root(), &segs).ok())
         };
         if use_bindings
             .iter()
@@ -587,16 +481,16 @@ fn compile_program_inner(
     // `full_name`, the scope the bare half of the mount key spells. A
     // non-crossing signature refuses at the row's own span; the pub
     // rows' export rows lay beside the ordinary export loop below.
-    let (host_rows, host_diags) = crate::host::collect(pre.ast(), pre, mods);
+    let (host_rows, host_diags) = crate::host::collect(pkg.files.ast(), &pkg.files, ctx.mods);
     if !host_diags.is_empty() {
         diags.extend(host_diags);
         return fail(diags);
     }
-    let host_scope = spec.pkg();
+    let host_scope = ctx.own_spec.pkg().to_string();
     let mut laid_host_rows: Vec<(crate::session::HostRow, ModId, rut_ir::IdentId, u32)> =
         Vec::new();
     for (row, module) in host_rows {
-        let reg_name: Box<str> = row.full_name(host_scope).into();
+        let reg_name: Box<str> = row.full_name(&host_scope).into();
         ctx.host_row_sigs
             .insert(reg_name.clone(), (row.params.clone(), row.ret));
         let id = ctx.intern(&reg_name);
@@ -617,7 +511,9 @@ fn compile_program_inner(
     // trait names resolve across ALL uses (an impl may live in a
     // different module than the trait it implements)
     let mut trait_maps: Vec<TraitMapRow<'_>> = Vec::new();
-    for (dep_scope, exports, origin, head) in uses {
+    for bound in &inputs.deps {
+        let (dep_scope, exports, origin, head) =
+            (bound.scope, &bound.exports, &bound.origin, &bound.head);
         // ---- pass 1: interface declarations from every dep's exports. A
         // descriptor registers when its name was used (the use-both
         // gate's binding); inst-descriptor rows ride nameless. A
@@ -670,7 +566,7 @@ fn compile_program_inner(
             }
             tmap.insert(t.local, cid);
         }
-        trait_maps.push((*dep_scope, exports, tmap, origin.clone(), head.clone()));
+        trait_maps.push((dep_scope, exports, tmap, origin.clone(), head.clone()));
     }
     // ---- pass 2: type descriptors (types first: descriptors must be in
     // the table before any own type is interned — TypeTable::use_block;
@@ -1273,8 +1169,8 @@ fn compile_program_inner(
             // never the decl-row classification
             let root_rows = dep_decls
                 .iter()
-                .find(|(h, _, _)| h == head.as_str())
-                .and_then(|(_, _, t)| t.get(&ModId::ROOT));
+                .find(|d| d.head == head.as_str())
+                .and_then(|d| d.rows.get(&ModId::ROOT));
             for b in &use_bindings {
                 if b.head != *head.as_str() || b.qualified {
                     continue;
@@ -1319,55 +1215,53 @@ fn compile_program_inner(
     // rows stay redundant-but-legal, and the trait lane binds
     // unit-globally (trait names resolve across ALL uses — the
     // use-both gate).
-    if ctx.allow_uses {
-        let mut bad: Vec<Diag> = Vec::new();
-        let mut reported: std::collections::HashSet<(ModId, rut_ir::IdentId)> =
-            std::collections::HashSet::new();
-        for b in &use_bindings {
-            if bound_sites.contains(&(b.file, b.leaf))
-                || ambient_names.contains(&b.leaf)
-                || ctx.extern_iface_decls.contains_key(&b.leaf)
-            {
-                continue;
-            }
-            // one error per (file, leaf): a leaf spelled twice that
-            // binds nothing reports once (the duplicate law owns the
-            // twice-spelled shape when the leaf does bind)
-            if !reported.insert((b.file, b.leaf)) {
-                continue;
-            }
-            let leaf_text = b.leaf_text.clone();
-            // the dep module the leaf validates against: a flat leaf
-            // reads the dep's root, a qualified leaf its walked module
-            // (the use's segments walked from the dep tree's root when
-            // the binding was built)
-            let (module, drow) = if b.qualified {
-                match b.dep_module {
-                    Some(m) => match dep_decls.iter().find(|(h, _, _)| h == &b.head) {
-                        Some((_, tree, table)) => (
-                            tree.key(m),
-                            table
-                                .get(&m)
-                                .and_then(|rows| rows.iter().find(|d| d.name == leaf_text)),
-                        ),
-                        None => (String::new(), None),
-                    },
+    let mut bad: Vec<Diag> = Vec::new();
+    let mut reported: std::collections::HashSet<(ModId, rut_ir::IdentId)> =
+        std::collections::HashSet::new();
+    for b in &use_bindings {
+        if bound_sites.contains(&(b.file, b.leaf))
+            || ambient_names.contains(&b.leaf)
+            || ctx.extern_iface_decls.contains_key(&b.leaf)
+        {
+            continue;
+        }
+        // one error per (file, leaf): a leaf spelled twice that
+        // binds nothing reports once (the duplicate law owns the
+        // twice-spelled shape when the leaf does bind)
+        if !reported.insert((b.file, b.leaf)) {
+            continue;
+        }
+        let leaf_text = b.leaf_text.clone();
+        // the dep module the leaf validates against: a flat leaf
+        // reads the dep's root, a qualified leaf its walked module
+        // (the use's segments walked from the dep tree's root when
+        // the binding was built)
+        let (module, drow) = if b.qualified {
+            match b.dep_module {
+                Some(m) => match dep_decls.iter().find(|d| d.head == b.head) {
+                    Some(dep) => (
+                        dep.tree.key(m),
+                        dep.rows
+                            .get(&m)
+                            .and_then(|rows| rows.iter().find(|d| d.name == leaf_text)),
+                    ),
                     None => (String::new(), None),
-                }
-            } else {
-                let drow = dep_decls
-                    .iter()
-                    .find(|(h, _, _)| h == &b.head)
-                    .and_then(|(_, _, t)| t.get(&ModId::ROOT))
-                    .and_then(|rows| rows.iter().find(|d| d.name == leaf_text));
-                (String::new(), drow)
-            };
-            bad.push(ctx.diag(b.span, unbound_use_msg(&leaf_text, &b.head, &module, drow)));
-        }
-        if !bad.is_empty() {
-            diags.append(&mut bad);
-            return fail(diags);
-        }
+                },
+                None => (String::new(), None),
+            }
+        } else {
+            let drow = dep_decls
+                .iter()
+                .find(|d| d.head == b.head)
+                .and_then(|d| d.rows.get(&ModId::ROOT))
+                .and_then(|rows| rows.iter().find(|d| d.name == leaf_text));
+            (String::new(), drow)
+        };
+        bad.push(ctx.diag(b.span, unbound_use_msg(&leaf_text, &b.head, &module, drow)));
+    }
+    if !bad.is_empty() {
+        diags.append(&mut bad);
+        return fail(diags);
     }
     // the carried mirror rows join the instantiation maps (see
     // `register_carried_insts`) — after the exports bind (the extern
@@ -1604,7 +1498,7 @@ fn compile_program_inner(
             .lookup_name(&row.name)
             .unwrap_or_else(|| ctx.intern(&row.name));
         let leaf_name = ctx.any_label(leaf_id);
-        let reg_name = row.full_name(spec.pkg());
+        let reg_name = row.full_name(ctx.own_spec.pkg());
         let gated_origin = ctx.gated_origin(*module);
         exports.funcs.push(rut_ir::program::ExportedFn {
             name: leaf_name,
@@ -2823,7 +2717,10 @@ fn compile_program_inner(
     // the normalized text the span indexes; never a caller's raw input,
     // and never a scan of a joined text (there is none).
     let line_col = |at: ModuleFileSpan| -> (u32, u32) {
-        (pre.line_of(at) + 1, at.lo - pre.line_start_of(at) + 1)
+        (
+            ctx.files.line_of(at) + 1,
+            at.lo - ctx.files.line_start_of(at) + 1,
+        )
     };
     for f in funcs.iter_mut() {
         f.pos = f
@@ -3018,9 +2915,9 @@ fn compile_program_inner(
     type_impls.dedup();
     // the registry drain runs while the minted rows are still in hand —
     // `ctx.types` moves into the program below
-    let (async_rows, frame_yield_slots) = drain_async_rows(&ctx);
+    let (async_rows, frame_yield_slots) = ctx.mint.drain(&ctx.types);
     let program = Program {
-        name: spec.to_string(),
+        name: ctx.own_spec.to_string(),
         scope,
         exports,
         types: ctx.types,
@@ -3046,77 +2943,6 @@ fn compile_program_inner(
         program: Some(program),
         requests,
     }
-}
-
-/// The async-row registry's drain (the registry law): one
-/// [`AsyncRow`] per minted weave, recorded while the rows are still in
-/// hand — the engine side looks a family up by `(kind, key)` ids and
-/// never re-derives a name. Deterministic: the mints drain in a fixed
-/// order (sleep first, then select2 by its answer pair, then select_all,
-/// then completer — the keyed ones by the packed TypeId bits), so the
-/// same source drains the same rows. The row's `fut_ty` is the mint's
-/// own recorded `Future<answer>` row (`frame_fut_ty`), read directly —
-/// never inverted off `future_elems`: the Future struct's `h` box
-/// erases the element, so same-spelling composite rows share one
-/// structurally-deduped Future row and an answer-keyed inversion is
-/// order-dependent (it drops rows). A frame with no recorded Future
-/// row (the surface never fully compiled) drains no row — the
-/// engine-side lookup then misses with today's "was not minted"
-/// failure shape.
-#[allow(clippy::unnecessary_sort_by)] // the plan's grep gate forbids the key-sorting method spelling here
-fn drain_async_rows(ctx: &Ctx) -> (Vec<AsyncRow>, Vec<(TypeId, u32)>) {
-    // a frame row's checkpoint lane — the mechanical field read
-    // `answer_ty_of` performs engine-side, ids never text
-    let ckpt_of = |frame_ty: TypeId| -> Option<TypeId> {
-        match ctx.types.kind(frame_ty) {
-            TyKind::AsyncFrame { fields, .. } => fields.get(af::STATE_FIELD as usize).map(|f| f.ty),
-            _ => None,
-        }
-    };
-    let row_of = |kind, key: Vec<TypeId>, frame_ty| -> Option<AsyncRow> {
-        let ckpt_ty = ckpt_of(frame_ty)?;
-        let fut_ty = ctx.frame_fut_ty.get(&frame_ty).copied()?;
-        Some(AsyncRow {
-            kind,
-            key,
-            frame_ty,
-            ckpt_ty,
-            fut_ty,
-        })
-    };
-    let mut rows = Vec::new();
-    if let Some(frame_ty) = ctx.sleep_frame_ty {
-        rows.extend(row_of(AsyncKind::Sleep, Vec::new(), frame_ty));
-    }
-    let mut select2: Vec<_> = ctx.select_minted.iter().collect();
-    select2.sort_unstable_by(|x, y| (x.0 .0, x.0 .1).cmp(&(y.0 .0, y.0 .1)));
-    rows.extend(
-        select2
-            .into_iter()
-            .filter_map(|(&(a, b), &frame_ty)| row_of(AsyncKind::Select2, vec![a, b], frame_ty)),
-    );
-    let mut select_all: Vec<_> = ctx.select_all_minted.iter().collect();
-    select_all.sort_unstable_by(|x, y| x.0.cmp(y.0));
-    rows.extend(
-        select_all
-            .into_iter()
-            .filter_map(|(&t, &frame_ty)| row_of(AsyncKind::SelectAll, vec![t], frame_ty)),
-    );
-    let mut completer: Vec<_> = ctx.completer_minted.iter().collect();
-    completer.sort_unstable_by(|x, y| x.0.cmp(y.0));
-    rows.extend(
-        completer
-            .into_iter()
-            .filter_map(|(&t, &frame_ty)| row_of(AsyncKind::Completer, vec![t], frame_ty)),
-    );
-    // the yield-slot table, drained by the packed bits — a map's keys
-    // are unique, so the TypeId dedup holds by construction and the
-    // link merge re-applies it first-writer-wins
-    let mut slots: Vec<(TypeId, u32)> =
-        ctx.frame_yield_slot.iter().map(|(&t, &s)| (t, s)).collect();
-    slots.sort_unstable_by(|a, b| a.0.cmp(&b.0));
-    slots.dedup_by(|a, b| a.0 == b.0);
-    (rows, slots)
 }
 
 /// The template stability law (v22): a template body's emission must

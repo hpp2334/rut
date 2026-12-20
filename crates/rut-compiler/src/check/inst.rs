@@ -305,15 +305,13 @@ impl<'a> Ctx<'a> {
         // frame's `Future::yield` row and the sleep future's engine-
         // backed row — no AST method nodes, so the walk above can't
         // see them; their (type, slot, fid) fills were recorded at mint.
-        // The fills RESTORE after applying: the rows are idempotent
-        // (same fid rewrites the same slot), and a later pass — the
-        // driver builds vtables twice around the fill-body drain — must
-        // see them again.
-        let pending = std::mem::take(&mut self.extra_vtable_fills);
-        for (ty, slot, fid) in &pending {
+        // A borrow, never a drain: the rows are idempotent (the same
+        // fid rewrites the same slot), and a later pass — the driver
+        // builds vtables twice around the fill-body drain — must see
+        // them again.
+        for (ty, slot, fid) in self.mint.vtable_fills() {
             vt[ty.scope_id() as usize][ty.local_id() as usize][*slot as usize] = Some(*fid);
         }
-        self.extra_vtable_fills = pending;
         Ok(vt)
     }
 

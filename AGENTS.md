@@ -111,7 +111,7 @@ pipeline lives in the `Doc`.
   file's own numbering — a stack frame in a child file reports that
   file's line. A diagnostic is BORN with its module file key
   (`ModuleFiles::diag`; the map keys the parse rows) and
-  `attribute_diags` only spells it. `ModuleFileSpan::NONE` is the one
+  `label_diags` only spells it. `ModuleFileSpan::NONE` is the one
   "no position".
 - **The capsule law (v4)**: nodes are POD; mutation is MODELED — parse
   constructs, `Doc::edit` repairs; no field pokes anywhere. `Ast`'s
@@ -301,14 +301,34 @@ pipeline lives in the `Doc`.
   `crates/rut-compiler/tests/public_face.rs` pins the exact root
   `pub use` set, the absence of `pub mod`, and the no-bare-`pub` rule
   in internal implementation files.
+- **The stage-capsule law**: state lives with the stage that touches
+  it. A stage is its own TYPE with private fields — the walk
+  (`graph::walk::GraphWalk`) and instantiate
+  (`graph::instantiate::Instantiate`) meet only through the record
+  `Graph`, handed by value (`GraphWalk::run` answers it,
+  `Instantiate::new` takes it); a capsule's initial state has one
+  home, its constructor (`GraphWalk::new`, `Instantiate::new`,
+  `Ctx::new`) — no outside struct literal, no input written after
+  construction; a loop's own state is a local; maps written in
+  lockstep are one map of one record; a stage boundary passes a named
+  record (`Graph`, `Request`, `LinkInputs`), and a borrowed resource
+  is a borrow, never an owned field taken and handed back; nothing is
+  write-only or constant and nothing carries `#[allow(dead_code)]`;
+  a door's name says what it does in plain words
+  (`compile_package`, `recompile_owner`, `seed_groups_for` — never
+  `ensure_*`, `reseed_*`). Plain input/output records stay open. The
+  mint registry is the first `Ctx` capsule (`lir::asyncfn::AsyncMint`).
+  The gate `crates/rut-compiler/tests/capsule_gate.rs` names a drift.
 - **The mounted-doc law**: a file is parsed ONCE, where it mounts.
   `Compiler::mount` consumes each staged `Mounted` into a crate-private
   `Pkg` whose `files` IS the package — every file moved in as its own
   single-file `Source` (`ModuleFiles::parse`, keyed by mod path, `""`
   the root), the layout laid from the same rows — and every lane (the
   closure check, the walk, the replay, the decl rows, the host rows)
-  READS that map. The session owns ONE name table (`Compiler::compile`
-  lends it to the walk and takes it back); file geometry lives in each
+  READS that map. The session owns ONE name table (`Compiler` is the
+  mount table plus the name table, so `Compiler::compile` lends the name
+  table to each stage as `&mut` — nothing is taken out and handed back);
+  file geometry lives in each
   module file's own `Source` — `ModuleTree` keeps only the mod-path
   laws. A mount key is `rut_compiler::Spec` — a package's name and the
   fingerprint of its files (`rut.jsonc` + `src/**`), computed by the

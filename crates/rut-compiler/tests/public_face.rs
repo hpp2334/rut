@@ -89,7 +89,7 @@ fn internal_files() -> Vec<PathBuf> {
         collect_rs(&src.join(dir), &mut files);
     }
     for rel in [
-        "graph/compiler.rs",
+        "graph/walk.rs",
         "graph/instantiate.rs",
         "graph/seeds.rs",
         "compile/program.rs",

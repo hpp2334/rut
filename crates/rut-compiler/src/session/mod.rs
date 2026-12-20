@@ -90,136 +90,36 @@ impl ClosureError {
 /// [`Mounted`] is consumed at [`Compiler::mount`] into a `Pkg` that
 /// owns the package's module-file map, and every lane reads that map.
 /// The session owns ONE name table — every mount interns into it, and
-/// [`Compiler::compile`] lends it to the walk for the walk's duration.
+/// [`Compiler::compile`] lends it to each graph stage as `&mut`.
 #[derive(Default)]
 pub struct Compiler {
-    modules: BTreeMap<Spec, Pkg>,
-    /// the name index: every mounted key of one name, in key order
-    by_name: BTreeMap<Box<str>, Vec<Spec>>,
+    table: MountTable,
     /// the session's ONE interner: the mounts' parses interned here,
-    /// the walk rides it, and ids compare across every unit
+    /// the stages ride it, and ids compare across every unit
     names: Interner,
 }
 
-impl Compiler {
-    pub fn new() -> Compiler {
-        Compiler::default()
-    }
+/// the mounted world a stage reads — every read door's only input
+#[derive(Default)]
+pub(crate) struct MountTable {
+    modules: BTreeMap<Spec, Pkg>,
+    /// the name index: every mounted key of one name, in key order
+    by_name: BTreeMap<Box<str>, Vec<Spec>>,
+}
 
+impl MountTable {
     /// Mount a pkg — infallible: a [`Spec`] is valid by construction.
     /// This is the ONE place a package's source is parsed: the staged
     /// texts move into the package's module-file map, never to be copied
     /// or re-read.
-    pub fn mount(&mut self, pkg: Mounted) {
+    pub(crate) fn mount(&mut self, pkg: Mounted, names: &mut Interner) {
         let spec = pkg.spec.clone();
-        let pkg = Pkg::mount(pkg, &mut self.names);
+        let pkg = Pkg::mount(pkg, names);
         if self.modules.insert(spec.clone(), pkg).is_none() {
             let keys = self.by_name.entry(spec.pkg().into()).or_default();
             keys.push(spec);
             keys.sort();
         }
-    }
-
-    /// The mounted pkgs' specs, in spec order. (The parsed packages
-    /// themselves are the session's — rows are asked of the session:
-    /// [`Compiler::host_rows`].)
-    pub fn specs(&self) -> impl Iterator<Item = &Spec> + '_ {
-        self.modules.keys()
-    }
-
-    /// Compile `root` and its transitive uses. The walk rides the
-    /// session's name table: it is lent out for the walk's duration and
-    /// taken back, so a later compile (or mount) sees every id.
-    pub fn compile(&mut self, root: &Spec) -> GraphOutput {
-        let names = std::mem::take(&mut self.names);
-        let units = crate::graph::compile_units(self, root, names);
-        self.names = units.names;
-        if !units.ok {
-            return GraphOutput {
-                diags: units.diags,
-                program: None,
-            };
-        }
-        match crate::link::Linker::link(units.programs) {
-            Ok(mut p) => {
-                // the rendered trace label is the USER's program (the entry
-                // package), never the first post-order dependency (which is
-                // the engine's `builtin` pkg in every world)
-                p.name = self.label(root).into_owned();
-                GraphOutput {
-                    diags: units.diags,
-                    program: Some(p),
-                }
-            }
-            Err(e) => {
-                let mut diags = units.diags;
-                diags.push(Diag::new(Span::new(0, 0), format!("link: {e}")));
-                GraphOutput {
-                    diags,
-                    program: None,
-                }
-            }
-        }
-    }
-
-    /// One mounted package's derived host rows (the demand side's
-    /// door): the `host fn` decls of the package the compile reads —
-    /// its module-file map — lowered through the one row-lowering. A
-    /// file that did not parse contributes no rows (the compile reports
-    /// the syntax).
-    pub fn host_rows(&self, spec: &Spec) -> Vec<HostRow> {
-        self.resolve(spec)
-            .map(|pkg| crate::host::rows_of(&pkg.files, &pkg.layout))
-            .unwrap_or_default()
-    }
-
-    /// Render diagnostics against the SESSION's own files: every
-    /// mounted file's text is its module file's own `Source` (borrowed
-    /// here, never copied), keyed by the diag's file string — the one
-    /// spelling `diag_file` lays (`label` for a root, `label/<mod path>`
-    /// for a child). A diag whose file nothing mounted here renders
-    /// position-only (the renderer's own rule).
-    pub fn render_diags(&self, diags: &[Diag]) -> String {
-        let mut sources: BTreeMap<String, &str> = BTreeMap::new();
-        for pkg in self.modules.values() {
-            let label = self.label(&pkg.spec);
-            for (i, key) in pkg.files.keys().enumerate() {
-                let whole = pkg.files.module_file_span(ModuleFileId(i as u32));
-                sources.insert(crate::graph::diag_file(&label, key), pkg.files.text(whole));
-            }
-        }
-        rut_ast::lexer::diag::render_diags_grouped(diags, &sources, None)
-    }
-
-    /// Runs the driver's closure check (root presence + every mounted
-    /// file's use-head resolution with the existing message shapes) and
-    /// returns the first failure as the error's Display text.
-    pub fn check_closure(&self, root: &Spec) -> Result<(), ClosureError> {
-        if self.resolve(root).is_err() {
-            return Err(ClosureError::new(format!(
-                "entrypoint `{}` is not offered — .pkg(..)/.mount(..) it (or offer the walk's root) before .compile()",
-                self.label(root)
-            )));
-        }
-        // every mounted pkg's `use` heads, read off the mounted module
-        // files — no parse here: a file that did not parse contributes
-        // no heads (the compile reports the syntax), and a head's miss
-        // names the file it was written in
-        for (spec, pkg) in self.modules() {
-            let label = self.label(spec);
-            for (head, key) in
-                crate::graph::dep_use_heads(self, spec, root, &pkg.files, &pkg.layout)
-            {
-                if let Err(e) = self.resolve_use(spec, &head, root) {
-                    return Err(ClosureError::new(if key.is_empty() {
-                        e.to_string()
-                    } else {
-                        format!("`{label}` ({key}): {e}")
-                    }));
-                }
-            }
-        }
-        Ok(())
     }
 
     /// The mounted pkgs, spec order (crate-private view with keys).
@@ -337,5 +237,124 @@ impl Compiler {
         };
         c.manifest.deps.contains_key(head)
             || (c.spec == *root && c.manifest.dev_deps.contains_key(head))
+    }
+}
+
+impl Compiler {
+    pub fn new() -> Compiler {
+        Compiler::default()
+    }
+
+    /// Mount a pkg — infallible: a [`Spec`] is valid by construction.
+    /// This is the ONE place a package's source is parsed: the staged
+    /// texts move into the package's module-file map, never to be copied
+    /// or re-read.
+    pub fn mount(&mut self, pkg: Mounted) {
+        let Self { table, names } = self;
+        table.mount(pkg, names);
+    }
+
+    /// The mounted pkgs' specs, in spec order. (The parsed packages
+    /// themselves are the session's — rows are asked of the session:
+    /// [`Compiler::host_rows`].)
+    pub fn specs(&self) -> impl Iterator<Item = &Spec> + '_ {
+        self.table.modules.keys()
+    }
+
+    /// Compile `root` and its transitive uses. The stages borrow the
+    /// session's name table: it is lent to each stage as `&mut`, so a
+    /// later compile (or mount) sees every id.
+    pub fn compile(&mut self, root: &Spec) -> GraphOutput {
+        let graph = {
+            let Self { table, names } = self;
+            crate::graph::compile_units(table, root, names)
+        };
+        if !graph.ok {
+            return GraphOutput {
+                diags: graph.diags,
+                program: None,
+            };
+        }
+        match crate::link::Linker::link(graph.programs) {
+            Ok(mut p) => {
+                // the rendered trace label is the USER's program (the entry
+                // package), never the first post-order dependency (which is
+                // the engine's `builtin` pkg in every world)
+                p.name = self.table.label(root).into_owned();
+                GraphOutput {
+                    diags: graph.diags,
+                    program: Some(p),
+                }
+            }
+            Err(e) => {
+                let mut diags = graph.diags;
+                diags.push(Diag::new(Span::new(0, 0), format!("link: {e}")));
+                GraphOutput {
+                    diags,
+                    program: None,
+                }
+            }
+        }
+    }
+
+    /// One mounted package's derived host rows (the demand side's
+    /// door): the `host fn` decls of the package the compile reads —
+    /// its module-file map — lowered through the one row-lowering. A
+    /// file that did not parse contributes no rows (the compile reports
+    /// the syntax).
+    pub fn host_rows(&self, spec: &Spec) -> Vec<HostRow> {
+        self.table
+            .resolve(spec)
+            .map(|pkg| crate::host::rows_of(&pkg.files, &pkg.layout))
+            .unwrap_or_default()
+    }
+
+    /// Render diagnostics against the SESSION's own files: every
+    /// mounted file's text is its module file's own `Source` (borrowed
+    /// here, never copied), keyed by the diag's file string — the one
+    /// spelling `diag_file` lays (`label` for a root, `label/<mod path>`
+    /// for a child). A diag whose file nothing mounted here renders
+    /// position-only (the renderer's own rule).
+    pub fn render_diags(&self, diags: &[Diag]) -> String {
+        let mut sources: BTreeMap<String, &str> = BTreeMap::new();
+        for pkg in self.table.modules.values() {
+            let label = self.table.label(&pkg.spec);
+            for (i, key) in pkg.files.keys().enumerate() {
+                let whole = pkg.files.module_file_span(ModuleFileId(i as u32));
+                sources.insert(crate::graph::diag_file(&label, key), pkg.files.text(whole));
+            }
+        }
+        rut_ast::lexer::diag::render_diags_grouped(diags, &sources, None)
+    }
+
+    /// Runs the driver's closure check (root presence + every mounted
+    /// file's use-head resolution with the existing message shapes) and
+    /// returns the first failure as the error's Display text.
+    pub fn check_closure(&self, root: &Spec) -> Result<(), ClosureError> {
+        if self.table.resolve(root).is_err() {
+            return Err(ClosureError::new(format!(
+                "entrypoint `{}` is not offered — .pkg(..)/.mount(..) it (or offer the walk's root) before .compile()",
+                self.table.label(root)
+            )));
+        }
+        // every mounted pkg's `use` heads, read off the mounted module
+        // files — no parse here: a file that did not parse contributes
+        // no heads (the compile reports the syntax), and a head's miss
+        // names the file it was written in
+        for (spec, pkg) in self.table.modules() {
+            let label = self.table.label(spec);
+            for (head, key) in
+                crate::graph::used_dep_heads(&self.table, spec, root, &pkg.files, &pkg.layout)
+            {
+                if let Err(e) = self.table.resolve_use(spec, &head, root) {
+                    return Err(ClosureError::new(if key.is_empty() {
+                        e.to_string()
+                    } else {
+                        format!("`{label}` ({key}): {e}")
+                    }));
+                }
+            }
+        }
+        Ok(())
     }
 }

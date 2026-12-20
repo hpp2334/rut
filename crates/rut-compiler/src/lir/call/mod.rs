@@ -137,8 +137,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         match self.ctx.types.kind(t) {
             TyKind::Array { elem } => self.future_answer_ty(*elem),
             _ => {
-                if let Some((frame, _)) = self.ctx.frame_fut_ty.iter().find(|(_, f)| **f == t) {
-                    if let Some(lane) = self.mint_answer_lane(*frame) {
+                if let Some(frame) = self.ctx.mint.frame_of_fut(t) {
+                    if let Some(lane) = self.mint_answer_lane(frame) {
                         return Some(lane);
                     }
                 }

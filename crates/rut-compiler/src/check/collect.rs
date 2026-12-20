@@ -49,20 +49,6 @@ impl<'a> Ctx<'a> {
                     sites.push(self.cur_mod);
                 }
             }
-            // module loading is resolved by the driver before body
-            // compilation; without it, use statements
-            // are a compile error only when the names are used
-            if !self.allow_uses {
-                for n in &names {
-                    self.err(
-                        sp,
-                        format!(
-                            "module loading is not available in this build — cannot use `{}`",
-                            self.spelling(*n)
-                        ),
-                    );
-                }
-            }
         }
         // pass 1a: declare types (enums, structs, ifaces,
         // aliases) and the `mod NAME;` file edges, so every name is in

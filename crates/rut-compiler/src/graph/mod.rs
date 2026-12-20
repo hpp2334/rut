@@ -13,31 +13,31 @@
 //! scope before a dependent references it.
 //!
 //! The post-compile chain is three stages: **instantiate**
-//! (`instantiate` — the consumer-side codegen: the source owner's
-//! reseed with the requesters' descriptors), **link**
+//! (`instantiate` — `Instantiate` compiles every requested
+//! instantiation in the package that DECLARED it, cascading until
+//! nothing is left; its owner-side recompile is `recompile_owner`),
+//! **link**
 //! ([`crate::Linker`] — scope resolution, relocation, merge;
 //! arithmetic only), and **verify** (the load gate, run by the VM's
 //! builder — `Vm::builder()…build()` — not an embedder call, after
 //! link).
 
-// crate-internal (never public — `GraphCompiler` is sealed)
-pub(crate) mod compiler;
+// crate-internal (never public — the graph stages are sealed)
 mod instantiate;
 mod seeds;
+mod walk;
 
-pub(crate) use compiler::{dep_use_heads, diag_file};
+pub(crate) use walk::{diag_file, used_dep_heads};
 
-use compiler::GraphCompiler;
-use seeds::build_seed_groups;
-
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use rut_ast::lexer::diag::Diag;
 use rut_ir::program::Program;
 use rut_ir::Interner;
 
+use crate::compile::LinkInputs;
 use crate::identity::Spec;
-use crate::session::Compiler;
+use crate::session::MountTable;
 
 /// A linked module graph.
 pub struct GraphOutput {
@@ -58,51 +58,43 @@ impl GraphOutput {
     }
 }
 
-/// Per-package compile results — the graph walk's output.
-pub(crate) struct Units {
-    pub(crate) diags: Vec<Diag>,
-    /// every pushed program, post-order (the compile links these)
+/// The module graph as the stages build it — the ONE record that crosses
+/// from the walk to instantiate and out to `Compiler::compile`.
+pub(crate) struct Graph {
+    /// post-order: dependencies precede their users
     pub(crate) programs: Vec<Program>,
-    /// `true` when the root produced a program (the walk succeeded)
+    /// every compiled package and its claim ticket into `programs`
+    pub(crate) units: HashMap<Spec, Unit>,
+    /// each unit's link inputs — what every recompile of the unit replays
+    pub(crate) inputs: HashMap<Spec, LinkInputs>,
+    /// instantiations consumers asked for that no owner has compiled yet
+    pub(crate) requests: Vec<Request>,
+    pub(crate) diags: Vec<Diag>,
+    /// whether the root produced a program
     pub(crate) ok: bool,
-    /// the session's name table, handed back: every mount interned
-    /// into it and the walk borrowed it for its duration
-    pub(crate) names: Interner,
+}
+
+/// one instantiation a consumer needs from the package that declared it
+#[derive(Clone)]
+pub(crate) struct Request {
+    pub(crate) requester: Spec,
+    pub(crate) instantiation: crate::check::InstRequest,
+}
+
+/// A resolved module: the claim ticket into the graph's tables — the
+/// pushed program's index and the unit's scope. One compilation model:
+/// every module links.
+#[derive(Clone)]
+pub(crate) struct Unit {
+    pub(crate) idx: usize,
+    pub(crate) scope: rut_ir::ScopeId,
 }
 
 /// Compile (or mount) every module in `root`'s use closure — the
-/// packer's view of [`crate::Compiler::compile`]. The walk BORROWS the
-/// session's name table (`names` moves in and rides back out on the
-/// [`Units`]): the mounted module-file maps' ids are its ids, so nothing
-/// bridges two tables by text.
-pub(crate) fn compile_units(session: &Compiler, root: &Spec, names: Interner) -> Units {
-    let mut c = GraphCompiler {
-        session,
-        next_scope: 1,
-        names,
-        programs: Vec::new(),
-        done: HashMap::new(),
-        visiting: HashSet::new(),
-        diags: Vec::new(),
-        unit_src: HashMap::new(),
-        requests: Vec::new(),
-        seed_pool: HashMap::new(),
-        seeded_keys: HashSet::new(),
-        fresh_owners: HashSet::new(),
-        dep_decls: HashMap::new(),
-        dep_problems: HashMap::new(),
-        root: root.clone(),
-    };
-    let ok = c.ensure(root).is_some();
-    // instantiate: resolve every consumer request against its owner —
-    // the source owner's reseed — before the programs reach the link
-    // merge
-    c.resolve_requests();
-    let (diags, programs, names) = c.finish();
-    Units {
-        diags,
-        programs,
-        ok,
-        names,
-    }
+/// packer's view of [`crate::Compiler::compile`]. The stages BORROW the
+/// session's name table (`names`): the mounted module-file maps' ids are
+/// its ids, so nothing bridges two tables by text.
+pub(crate) fn compile_units(table: &MountTable, root: &Spec, names: &mut Interner) -> Graph {
+    let graph = walk::GraphWalk::new(table, root, names).run();
+    instantiate::Instantiate::new(table, names, graph).run()
 }

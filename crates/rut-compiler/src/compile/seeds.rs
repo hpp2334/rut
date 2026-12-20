@@ -1,7 +1,9 @@
-//! The seed types — the owner side of consumer instantiation
-//! requests, handed to the pre lane (`UnitCompiler`).
+//! What the graph hands the pre lane (`UnitCompiler`): the link
+//! inputs a unit compiles and replays under, and the seed types —
+//! the owner side of consumer instantiation requests.
 
 use crate::identity::Spec;
+use crate::module_tree::{ModId, ModuleTree};
 
 /// The owner side of consumer requests, seeded into a recompiled unit.
 /// One group per requester: the requester's reachable type descriptors
@@ -53,4 +55,47 @@ impl<'a> Seeds<'a> {
     pub(crate) fn none() -> Seeds<'a> {
         Seeds { groups: &[] }
     }
+}
+
+/// One bound dependency: the exporter's scope beside the exports that
+/// bind into the unit. Each bound record rides BOTH names: `origin`
+/// the exporter's mount key (the owner-anchor spelling — a bundle
+/// group's content identity), `head` the head text the consumer's
+/// `use` spelled (the per-file binding key — the use row that binds a
+/// row of these exports).
+#[derive(Clone)]
+pub(crate) struct BoundDep {
+    pub(crate) scope: rut_ir::ScopeId,
+    pub(crate) exports: rut_ir::program::ModuleExports,
+    /// the exporter's mount key — the owner anchor
+    pub(crate) origin: Spec,
+    /// the head text the consumer's `use` spelled — the per-file binding key
+    pub(crate) head: String,
+}
+
+/// A linked unit's compile inputs that the MOUNT cannot answer —
+/// recorded by the walk's cold compile (`compile_package`); the
+/// owner-side replay (`Instantiate::recompile_owner`) runs them
+/// verbatim, seeds aside. Everything else the replay needs — the text,
+/// the layout, the manifest's gate keys, the engine marker — is read
+/// off the mounted package again (the mounted-doc law: one home).
+#[derive(Clone)]
+pub(crate) struct LinkInputs {
+    /// the dependencies bound into the unit
+    pub(crate) deps: Vec<BoundDep>,
+    /// the own-package use bindings the unit validated with — the
+    /// replay re-binds the same bare names to their target modules
+    pub(crate) own_uses: Vec<(ModId, String, ModId)>,
+    /// the cross-package re-export hand-offs (`(file, leaf, row path)`)
+    /// — the replay binds the same dependency export rows
+    pub(crate) foreign_uses: Vec<(ModId, String, Vec<String>)>,
+}
+
+/// one dep's per-module decl rows, keyed by the head the `use` spelled
+#[derive(Clone)]
+pub(crate) struct DepDecls<'a> {
+    pub(crate) head: String,
+    /// the dep's mounted scope tree — the qualified-use walk rides it
+    pub(crate) tree: &'a ModuleTree,
+    pub(crate) rows: std::collections::BTreeMap<ModId, Vec<crate::mods::DeclRow>>,
 }

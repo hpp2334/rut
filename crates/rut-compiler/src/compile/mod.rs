@@ -17,7 +17,7 @@ pub(crate) const REFLECT_GATE_MSG: &str =
     "`builtin::reflect` is not in scope — declare `builtin: { reflect: true }` in rut.jsonc";
 
 pub(crate) use program::UnitCompiler;
-pub(crate) use seeds::{SeedGroup, Seeds};
+pub(crate) use seeds::{BoundDep, DepDecls, LinkInputs, SeedGroup, Seeds};
 
 /// The IR pane renderer — [`crate::GraphOutput::ir_dump`] spells it
 /// over the linked program's funcs + interner.

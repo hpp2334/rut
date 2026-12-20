@@ -12,7 +12,9 @@ use rut_ir::types::*;
 use rut_ir::{sym, Interner};
 
 use crate::identity::Spec;
-use crate::module_tree::{ModId, ModuleTree, ModuleTreeBuilder, ReexportEdge};
+use crate::lir::asyncfn::AsyncMint;
+use crate::module_tree::{ModId, ModuleTree, ReexportEdge};
+use crate::session::Pkg;
 
 pub(crate) mod collect;
 mod externs;
@@ -33,8 +35,6 @@ pub(crate) type FieldRow = (rut_ir::Name, TypeId, Option<ExprRef>, Option<Vis>);
 pub(crate) type LambdaSig = (Vec<TypeId>, TypeId, Vec<(rut_ir::Name, TypeId)>);
 /// An extern enum row: the minted ty plus `(variant name, discriminant)`.
 pub(crate) type ExternEnumRow = (TypeId, Vec<(rut_ir::Name, i64)>);
-/// A seed impl row: `(trait text, target ty, method names, assoc-fn names)`.
-pub(crate) type SeedImplRow = (String, TypeId, Vec<(String, u32)>, Vec<(String, u32)>);
 /// An inherent-method lookup hit: `(fn row, param list offset, params)`.
 pub(crate) type InherentRow = (usize, usize, Vec<(rut_ir::Name, TypeId)>);
 /// A signature-resolution memo key: the annotation node, its
@@ -219,7 +219,7 @@ pub(crate) enum FnKey {
     /// so one instantiation per node)
     Lambda(Handle<LambdaNode>),
     /// one `async { }` block AST node (v20): the mint plan (captures +
-    /// answer type) rides `ctx.async_block_sigs`; unit-local like a
+    /// answer type) rides `ctx.mint.async_block_sigs`; unit-local like a
     /// lambda — no ledger row
     AsyncBlock(Handle<AsyncBlockNode>),
     /// An engine-backed thunk: a bodyless FuncCode whose
@@ -235,14 +235,6 @@ pub(crate) struct AsyncLayout {
     pub(crate) frame_ty: TypeId,
     /// the checkpoint enum (`s0` + one member per await)
     pub(crate) ckpt_ty: TypeId,
-    /// the `Future<ret>` instantiation the frame implements
-    #[allow(dead_code)]
-    // kept on the layout record after sealing — the weave reads the table directly
-    pub(crate) fut_inst: u32,
-    /// the yield's vtable slot under that instantiation
-    #[allow(dead_code)]
-    // kept on the layout record after sealing — the weave reads the table directly
-    pub(crate) yield_slot: u32,
 }
 
 /// An `async { }` block's mint plan (v20): the captures (the block
@@ -361,14 +353,6 @@ pub(crate) struct Ctx<'a> {
     pub(crate) extern_generic_templates: std::collections::HashMap<IdentId, TypeId>,
     /// the per-type memo behind [`Ctx::declared_impls`]
     decl_impls_cache: std::collections::HashMap<TypeId, Option<Vec<u32>>>,
-    /// the interface bounds in scope for THIS unit's generic items
-    /// (`fn f<T requires Shape>` / struct requires naming an interface):
-    /// generic param ident → interface id. The mirror-body law reads
-    /// these — a member call on a carried instantiation binds through
-    /// the bound's descriptor.
-    #[allow(dead_code)]
-    // kept on the ctx record after sealing — the compile lane carries its own bounds map
-    pub(crate) iface_bounds: std::collections::HashMap<IdentId, u32>,
     /// the carried rows' home spec (the mirror ledger's owner anchor),
     /// keyed by the row's canonical structural identity; the
     /// REQUESTER-CARRIED rows themselves are the table's seed blocks —
@@ -422,12 +406,12 @@ pub(crate) struct Ctx<'a> {
     /// primitive rows bind under [`Site::Ambient`], the wildcard site
     /// every module resolves through; core's `pub` fns are use-gated.
     pub(crate) extern_fns: std::collections::HashMap<(Site, IdentId), ExternFn>,
-    /// The host future lane's minted machinery, one per async host fn
-    /// this unit calls (phase 4): `(binding site, extern fn name)` ->
-    /// layout (the hidden `#hframe@` frame type, the `__start` thunk,
-    /// the Future inst). Idempotent per (site, fn) — the mint runs at
-    /// the first call site of that file's binding.
-    pub(crate) host_async: std::collections::HashMap<(Site, IdentId), HostAsyncLayout>,
+    /// The async weave's mint registry — the first `Ctx` capsule (the
+    /// stage-capsule law): the minted machinery's ONE home, its fields
+    /// private to [`AsyncMint`](crate::lir::asyncfn::AsyncMint); the
+    /// module answers outside questions through its three doors
+    /// (`drain`, `vtable_fills`, `frame_of_fut`).
+    pub(crate) mint: AsyncMint,
     /// core's primitive numeric methods: method
     /// name → `(receiver prim, lowering id)` — ambient on primitives
     pub(crate) builtin_impls:
@@ -500,79 +484,12 @@ pub(crate) struct Ctx<'a> {
     /// result with this row (the engine frame's fixed prefix; the
     /// verifier's field indexing needs the static shape).
     pub(crate) future_frames: std::collections::HashMap<TypeId, TypeId>,
-    /// engine-vtable fills the minted impls contribute: (target type,
-    /// trait slot, func id) — the frame's `Future::yield` row and the
-    /// sleep future's engine-backed row. `build_vtables` applies them
-    /// after the ordinary impl walk (the minted impls have no AST
-    /// method nodes for the ordinary path to walk).
-    pub(crate) extra_vtable_fills: Vec<(TypeId, u32, u32)>,
-    /// whether the engine-backed sleep future machinery is already minted
-    pub(crate) sleep_minted: bool,
-    /// the sleep future's minted frame type (the row
-    /// `ensure_sleep_future` interned) — the sealing wrapper's ABI
-    /// spells it; the mint tracks the id so no lane ever re-derives
-    /// the row by position (the 0-base trap this table's law deletes)
-    pub(crate) sleep_frame_ty: Option<TypeId>,
-    /// the engine-backed select/completer futures: composite answer (or
-    /// element answer) → the minted frame type — idempotent per answer
-    pub(crate) select_minted: std::collections::HashMap<(TypeId, TypeId), TypeId>,
-    pub(crate) completer_minted: std::collections::HashMap<TypeId, TypeId>,
-    pub(crate) select_all_minted: std::collections::HashMap<TypeId, TypeId>,
-    /// frame type → the `Future<answer>` struct row the mint
-    /// materialized (the registry law's record: the mint knows the
-    /// pair while the rows are in hand). Keyed by the FRAME, never the
-    /// answer — same-spelling composite rows (a seed-registered row vs
-    /// the unit's own mint) share ONE structurally-deduped Future row,
-    /// so an answer-keyed inversion over `future_elems` is
-    /// order-dependent and drops rows. Recorded at every mint
-    /// completion; the registry drain reads it directly.
-    pub(crate) frame_fut_ty: std::collections::HashMap<TypeId, TypeId>,
-    /// per compiled async fn: the minted frame type, checkpoint enum,
-    /// Future instantiation and its yield's vtable slot — minted by the
-    /// weave before the body compiles, read by every call site
-    pub(crate) async_layout: std::collections::HashMap<u32, AsyncLayout>,
-    /// the exported async fns' start wrappers (plan10 phase 3): woven
-    /// fid → the `#start@` wrapper's fid. The wrapper IS the crossing
-    /// ABI — declared params in, the armed frame cell out — and the
-    /// surface row's `local` names it. Idempotent per woven fid.
-    pub(crate) async_starts: std::collections::HashMap<u32, u32>,
-    /// the crossed async calls' annotation layouts (plan10 phase 3):
-    /// `(binding file, extern fn name)` → the frame/ckpt rows the
-    /// importing register statically spells. ANNOTATION only — the
-    /// runtime cell is the exporter's (minted by its start wrapper);
-    /// the await's field ops verify against these rows' fixed prefix.
-    /// Idempotent per (file, fn) — the host lane's mint law.
-    pub(crate) crossed_async: std::collections::HashMap<(Site, IdentId), AsyncLayout>,
-    /// the `async { }` blocks' mint plans (v20): block node → captures
-    /// (the frame's value fields, first-reference order) + the answer
-    /// type + the infer-pass flag. Recorded by the block's call site
-    /// BEFORE the weave queues; the weave reads it when the block
-    /// instantiation compiles. Fid-keyed: one block node may compile
-    /// under several enclosing generic substitutions (the reseeded
-    /// multi-seed shape) and each instantiation's plan is its own.
-    pub(crate) async_block_sigs: std::collections::HashMap<u32, AsyncBlockSig>,
-    /// the infer passes' harvest: block fid → each `return`'s found
-    /// type, in order. The call site unifies it into the answer type and
-    /// re-weaves when the first guess missed.
-    pub(crate) async_block_founds: std::collections::HashMap<u32, Vec<TypeId>>,
-    /// frame type → (yield's vtable slot) — the await expansion reads
-    /// this to aim its `CallI` at the awaited frame's woven yield
-    pub(crate) frame_yield_slot: std::collections::HashMap<TypeId, u32>,
-    /// whether `use` is resolved by the driver (module loading on)
-    pub(crate) allow_uses: bool,
     /// this unit's own pkg spec (= the module name). Every decl's
     /// origin IS its module — source crosses no boundary since the
     /// linkable-structs phase retired splicing, so the orphan rule's
     /// inputs are this spec and the bound names' exporters
     /// ([`Ctx::extern_origins`]).
     pub(crate) own_spec: Spec,
-    /// This unit's manifest declares `builtin: { reflect: true }` — the
-    /// participation contract's taker half: the import right. The bind
-    /// gates read it against the rows' `gated_origin` flag (the origin
-    /// laid once by the declaring side), and the ambient tree composes
-    /// gated rows only for a declaring unit (an undeclared unit's view
-    /// tombstones the module child instead).
-    pub(crate) builtin_reflect: bool,
     /// The capability keys THIS unit's own manifest declares
     /// (`Builtin::declared_keys()` — the participation contract's
     /// taker half). The declaring side reads them at the export lay:
@@ -585,10 +502,10 @@ pub(crate) struct Ctx<'a> {
     /// exemptions' identity key: a pkg merely NAMED `core`/`core_host`
     /// carries no marker and never gains the exemptions.
     pub(crate) engine_builtin: bool,
-    /// The module tree (phase 3): the file layout + scope tree this
-    /// compilation resolves against. Flat by default — a single-file
-    /// package resolves exactly as before.
-    pub(crate) mods: ModuleTree,
+    /// The module tree: the file layout + scope tree this compilation
+    /// resolves against — the package's own layout, borrowed (flat for
+    /// single-file packages).
+    pub(crate) mods: &'a ModuleTree,
     /// The module currently being resolved/compiled: set per collected
     /// item (its declaring file), per compiled fn/method body (its
     /// decl's file), and around every on-behalf-of-a-decl resolution
@@ -664,16 +581,6 @@ pub(crate) struct Ctx<'a> {
     /// the graph-seeded GENERIC FN bodies: `(fn id, type arguments)`
     /// — the owner side of a consumer's mirrored fn call
     pub(crate) seeded_fns: Vec<(IdentId, Vec<TypeId>)>,
-    /// the requesters' own impl registrations (trait text, target in
-    /// the requester's scope, method rows scope-qualified likewise) —
-    /// registered after `collect`, when the trait table exists
-    #[allow(dead_code)] // kept on the ctx record after sealing — the populated rows stay empty
-    pub(crate) seed_impls: Vec<SeedImplRow>,
-    /// the mirrored GENERIC-TARGET impl methods: `(trait text, target
-    /// row in the requester's space, method text)` — the owner mints
-    /// the template impl at the concrete target and compiles the body
-    #[allow(dead_code)] // kept on the ctx record after sealing — the populated rows stay empty
-    pub(crate) seeded_impl_methods: Vec<(String, TypeId, String)>,
     /// the instantiation ledger rows this unit minted (type + fn) —
     /// copied onto the Program for link's unification
     pub(crate) ledger_types: Vec<rut_ir::program::InstTy>,
@@ -752,15 +659,11 @@ pub(crate) struct DepMod {
 
 /// The minted machinery of one async host fn (the host future lane,
 /// phase 4): the hidden `#hframe@` frame type the call site
-/// instantiates, the `__start` thunk's fid the call dispatches to, and
-/// the `Future<ret>` instantiation the result widens through.
+/// instantiates and the `__start` thunk's fid the call dispatches to.
 #[derive(Clone, Copy)]
 pub(crate) struct HostAsyncLayout {
     pub(crate) frame_ty: TypeId,
     pub(crate) start_fid: u32,
-    #[allow(dead_code)]
-    // kept on the layout record after sealing — the weave reads the table directly
-    pub(crate) fut_inst: u32,
 }
 
 /// A trait exported by a used module's surface: the id of
@@ -860,23 +763,21 @@ pub(crate) fn bound_ty_str(ctx: &Ctx, node: TyRef) -> String {
 pub(crate) type TcResult<T> = Result<T, ()>;
 
 impl<'a> Ctx<'a> {
-    /// A module compiled under its own scope, over its package's
+    /// The checker, built whole over the package the mount parsed: the
     /// `ModuleFiles` map (the tree and each module file's own text —
-    /// one artifact, read not owned). Borrows the SESSION's interner —
-    /// the one table the whole compilation shares (the mount interned
-    /// the map's names here, every dep's exports already carry ids from
-    /// it, so nothing bridges two tables by text). Synthesized names
-    /// intern here; the emitted `Program` carries a clone (the
-    /// transitional stamp the VM reads until the label law lands).
-    pub(crate) fn new_scoped(
-        files: &'a ModuleFiles,
-        names: &'a mut Interner,
-        scope: rut_ir::ScopeId,
-        own_spec: Spec,
-    ) -> Ctx<'a> {
+    /// one artifact, read not owned), the package's own layout (the
+    /// scope tree the file-module laws read — borrowed, never owned),
+    /// the manifest's capability keys and the engine marker. Borrows
+    /// the SESSION's interner — the one table the whole compilation
+    /// shares (the mount interned the map's names here, every dep's
+    /// exports already carry ids from it, so nothing bridges two tables
+    /// by text). Synthesized names intern here; the emitted `Program`
+    /// carries a clone (the transitional stamp the VM reads until the
+    /// label law lands).
+    pub(crate) fn new(pkg: &'a Pkg, scope: rut_ir::ScopeId, names: &'a mut Interner) -> Ctx<'a> {
         Ctx {
-            ast: files.ast(),
-            files,
+            ast: pkg.files.ast(),
+            files: &pkg.files,
             names,
             used: std::collections::HashSet::new(),
             diags: Vec::new(),
@@ -898,7 +799,10 @@ impl<'a> Ctx<'a> {
             offers: Vec::new(),
             offer_nodes: Vec::new(),
             extern_fns: std::collections::HashMap::new(),
-            host_async: std::collections::HashMap::new(),
+            // the async weave's mint registry, built whole (the
+            // stage-capsule law: the capsule's constructor is the one
+            // way it comes to exist)
+            mint: AsyncMint::new(),
             builtin_impls: std::collections::HashMap::new(),
             extern_consts: std::collections::HashMap::new(),
             extern_types: std::collections::HashMap::new(),
@@ -910,7 +814,6 @@ impl<'a> Ctx<'a> {
             extern_generic_templates: std::collections::HashMap::new(),
             type_impls: Vec::new(),
             decl_impls_cache: std::collections::HashMap::new(),
-            iface_bounds: std::collections::HashMap::new(),
             carried_names: std::collections::HashMap::new(),
             carried_impls: std::collections::HashMap::new(),
             pending_mirror_owner: None,
@@ -926,25 +829,19 @@ impl<'a> Ctx<'a> {
             future_elems: std::collections::HashMap::new(),
             future_generic: None,
             future_frames: std::collections::HashMap::new(),
-            extra_vtable_fills: Vec::new(),
-            sleep_minted: false,
-            sleep_frame_ty: None,
-            select_minted: std::collections::HashMap::new(),
-            completer_minted: std::collections::HashMap::new(),
-            select_all_minted: std::collections::HashMap::new(),
-            frame_fut_ty: std::collections::HashMap::new(),
-            async_layout: std::collections::HashMap::new(),
-            async_starts: std::collections::HashMap::new(),
-            crossed_async: std::collections::HashMap::new(),
-            async_block_sigs: std::collections::HashMap::new(),
-            async_block_founds: std::collections::HashMap::new(),
-            frame_yield_slot: std::collections::HashMap::new(),
-            allow_uses: false,
-            own_spec,
-            builtin_reflect: false,
-            declared_keys: Vec::new(),
-            engine_builtin: false,
-            mods: ModuleTreeBuilder::new().build(),
+            own_spec: pkg.spec.clone(),
+            // the participation contract's taker half: the capability
+            // keys THIS unit's own manifest declares — the declaring
+            // side reads them at the export lay (the gated origin)
+            declared_keys: pkg.manifest.builtin.declared_keys(),
+            // the engine-only exemptions' identity key: THIS unit is the
+            // engine's `builtin` tree (the marker the embedded
+            // constructors set — never the user-controlled spec string)
+            engine_builtin: pkg.engine_builtin,
+            // the file-module inputs (phase 3): the file layout + scope
+            // tree this unit resolves against (flat for single-file
+            // packages) — the package's own layout, borrowed
+            mods: &pkg.layout,
             cur_mod: ModId::ROOT,
             use_sites: std::collections::HashMap::new(),
             one_name: std::collections::HashMap::new(),
@@ -962,8 +859,6 @@ impl<'a> Ctx<'a> {
             requests_seen: std::collections::HashSet::new(),
             seeded_insts: Vec::new(),
             seeded_fns: Vec::new(),
-            seeded_impl_methods: Vec::new(),
-            seed_impls: Vec::new(),
             ledger_types: Vec::new(),
             ledger_fns: Vec::new(),
             template_params: Vec::new(),
@@ -2962,9 +2857,6 @@ impl<'a> Ctx<'a> {
         })
     }
 }
-
-#[allow(dead_code)] // retained alias after sealing
-pub(crate) type NodeId2 = IdentId;
 
 pub(crate) fn seg_str(ctx: &Ctx, segs: &[PathSeg]) -> String {
     segs.iter()
