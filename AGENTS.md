@@ -319,6 +319,14 @@ pipeline lives in the `Doc`.
   `ensure_*`, `reseed_*`). Plain input/output records stay open. The
   mint registry is the first `Ctx` capsule (`lir::asyncfn::AsyncMint`).
   The gate `crates/rut-compiler/tests/capsule_gate.rs` names a drift.
+- **The stub-signature law**: a bodiless member's signature resolves
+  under its instantiation's substitution — the env a stub hands the
+  resolver is `inst.subst`, the same env a body hands it
+  (`lir/compile.rs`; the body's door is `FnCompiler`'s
+  `resolve_sig_ty(node, &self.subst, ..)`), never an empty env. A
+  well-formed intrinsic stub records no diagnostic and mints no row.
+  The gate `crates/rut-compiler/tests/intrinsic_stub_sigs.rs` names a
+  drift.
 - **The mounted-doc law**: a file is parsed ONCE, where it mounts.
   `Compiler::mount` consumes each staged `Mounted` into a crate-private
   `Pkg` whose `files` IS the package — every file moved in as its own
