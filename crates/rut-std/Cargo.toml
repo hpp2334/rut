@@ -2,7 +2,7 @@
 name = "rut-std"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 description = "host-side runtime helpers — implementations of native-module functions that embedders install"
 
 [lib]

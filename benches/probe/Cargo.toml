@@ -2,7 +2,7 @@
 name = "rut-bench-probe"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 description = "in-process benchmark probe for the rut VM — compile/verify/exec times, fuel and VM-heap high-water accounting"
 
 [[bin]]

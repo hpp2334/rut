@@ -2,7 +2,7 @@
 name = "rut-fmt"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 description = "the rut source formatter: `rut fmt`"
 
 [dependencies]

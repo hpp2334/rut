@@ -82,4 +82,8 @@ crates are not on crates.io
 
 ## License
 
-MIT OR Apache-2.0.
+MITNC-1.0 — the
+[MIT + NO CLAUDE License](https://github.com/the-shop/mitnc/blob/main/LICENSE): MIT-style
+terms for everyone except Anthropic, PBC. It is source-available, not OSI open source.
+The full text is the repository's root
+[`LICENSE`](https://github.com/hpp2334/rut/blob/main/LICENSE).

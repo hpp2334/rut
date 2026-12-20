@@ -2,7 +2,7 @@
 name = "rut-driver"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 description = "the run-chain door — `Session` stages the world (source zips, the packer, the builtin tree) and drives `rut-compiler`'s engine to a binary; the CLI and wasm entry point"
 
 [lib]

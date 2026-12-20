@@ -2,7 +2,7 @@
 name = "rut-lsp"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 description = "the rut language core for language servers — the queries, the actor event loop, and the session state behind the editor ABI (the wasm-bindgen face lives in rut-lsp-wasm)"
 
 [lib]

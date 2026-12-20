@@ -2,7 +2,7 @@
 name = "rut-wasm"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 description = "wasm shim exposing compile/run over wasm-bindgen — the playground + book engine class"
 
 # wasm-pack's optional wasm-opt pass downloads binaryen from GitHub at

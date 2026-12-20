@@ -2,7 +2,7 @@
 name = "rut-compiler"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 description = "the pure engine — multi ASTs in, one linked IR program out: check + LIR, the graph compiler, the mount table, the link pass"
 
 [lib]

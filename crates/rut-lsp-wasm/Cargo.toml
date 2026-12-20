@@ -2,7 +2,7 @@
 name = "rut-lsp-wasm"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 description = "the wasm-bindgen face over the rut language core (rut-lsp) — one async RutLsp class; the VS Code extension runs it in-process"
 
 # wasm-pack's optional wasm-opt pass downloads binaryen from GitHub at
