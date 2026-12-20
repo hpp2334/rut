@@ -151,9 +151,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         f.params.iter().filter_map(|p| ctx.param_ty(*p)).collect();
                     let params: Vec<TypeId> = param_nodes
                         .into_iter()
-                        .map(|t| ctx.resolve_type(t, &[]))
+                        .map(|t| ctx.resolve_type(t, &inst.subst))
                         .collect();
-                    let ret = f.ret.map(|r| ctx.resolve_type(r, &[])).unwrap_or(TY_NIL);
+                    let ret = f
+                        .ret
+                        .map(|r| ctx.resolve_type(r, &inst.subst))
+                        .unwrap_or(TY_NIL);
                     let fc = &mut ctx.funcs[fid as usize];
                     fc.params = params;
                     fc.ret = ret;
@@ -171,12 +174,19 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     // a bodyless method of the INTRINSIC surface
                     // (StackTrace::capture, …) is the engine's member
                     // row: keep the declared signature on the reserved
-                    // FuncCode (the export row reads it); the lowering
-                    // table intercepts every call through the export
-                    // row's linkage flag. Any OTHER bodyless method is a
-                    // mirror stub — link keys it by the EMPTY body and
-                    // binds the call to the owner's compiled copy, so it
-                    // must stay empty here.
+                    // FuncCode (the export row reads it). The
+                    // stub-signature law: the declared signature
+                    // resolves under THIS instantiation's substitution —
+                    // the `#<param>` placeholder rows in the template
+                    // window, the concrete rows at a seeded
+                    // instantiation — the same env the body hands
+                    // `resolve_sig_ty`; a generic struct's `T` is a
+                    // parameter of the instantiation, never an unknown
+                    // name. The lowering table intercepts every call
+                    // through the export row's linkage flag. Any OTHER
+                    // bodyless method is a mirror stub — link keys it by
+                    // the EMPTY body and binds the call to the owner's
+                    // compiled copy, so it must stay empty here.
                     if !self_ty.is_some_and(|t| ctx.type_is_intrinsic(t)) {
                         return Ok(());
                     }
@@ -185,12 +195,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         if ctx.is_self_param(p) {
                             params.push(self_ty.unwrap_or(TY_ERR));
                         } else if let Some(t) = ctx.param_ty(p) {
-                            params.push(ctx.resolve_sig_ty(t, &[], self_ty));
+                            params.push(ctx.resolve_sig_ty(t, &inst.subst, self_ty));
                         }
                     }
                     let ret = m
                         .ret
-                        .map(|r| ctx.resolve_sig_ty(r, &[], self_ty))
+                        .map(|r| ctx.resolve_sig_ty(r, &inst.subst, self_ty))
                         .unwrap_or(TY_NIL);
                     let fc = &mut ctx.funcs[fid as usize];
                     fc.params = params;

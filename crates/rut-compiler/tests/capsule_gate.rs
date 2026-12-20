@@ -6,18 +6,21 @@
 //!
 //! - any source file spells `allow(dead_code)` (nothing is dead, and
 //!   no lint silence hides it — the stage-capsule law);
-//! - a named capsule (`GraphWalk`, `Instantiate`, `AsyncMint`) gives a
-//!   field a visibility qualifier — a capsule's state is private to
-//!   its own file; a question gets a door, never a field.
+//! - a named capsule (`GraphWalk`, `Instantiate`, `AsyncMint`,
+//!   `UnitCompiler`, `UseIndex`) gives a field a visibility qualifier —
+//!   a capsule's state is private to its own file; a question gets a
+//!   door, never a field.
 
 use std::path::{Path, PathBuf};
 
 /// the capsules whose fields must stay private: (file under `src/`,
 /// the type's name)
-const CAPSULES: [(&str, &str); 3] = [
+const CAPSULES: [(&str, &str); 5] = [
     ("graph/walk.rs", "GraphWalk"),
     ("graph/instantiate.rs", "Instantiate"),
     ("lir/asyncfn.rs", "AsyncMint"),
+    ("compile/mod.rs", "UnitCompiler"),
+    ("check/uses.rs", "UseIndex"),
 ];
 
 /// Every `.rs` file under `crates/rut-compiler/src`.

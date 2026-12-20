@@ -8,20 +8,16 @@ use rut_ir::program::IfaceDesc;
 impl<'a> Ctx<'a> {
     // ---- collection ----
 
-    pub(crate) fn collect(&mut self) {
+    pub(crate) fn collect(&mut self, uses: &UseIndex) {
         let items = self.ast.root().items(self.ast).to_vec();
-        // pass 0: the use rows — `used`, `use_sites`, and the ONE-NAME
+        // pass 0: the use rows — `use_sites`, and the ONE-NAME
         // REGISTRY's use claims — recorded BEFORE anything resolves (a
         // pass-1b field type may name a used generic, and the per-file
         // gate reads these rows). Each row is keyed by the file whose
-        // `use` wrote it.
-        for it in &items {
-            let ItemRef::Use(uh) = *it else {
-                continue;
-            };
-            let d = uh.get(self.ast);
-            let (path, names) = (d.path.clone(), d.names.clone());
-            self.cur_mod = self.mod_of(it.module_file_span(self.ast));
+        // `use` wrote it — the SAME rows, in the same order, the use
+        // index bound from (`used` rides the index's own fill).
+        for row in uses.source_leaves() {
+            self.cur_mod = row.file;
             // THE ONE-NAME LAW: the use leaf claims its file-scope
             // name in the one registry — a SECOND spelling of the
             // same name in the SAME file (a decl of any kind, or
@@ -29,25 +25,15 @@ impl<'a> Ctx<'a> {
             // including twice within one list) errors at the second
             // registration, citing the first. `use a::{x}; use
             // a::{y}` is fine: the NAME is the rule, not the package.
-            let sp = it.module_file_span(self.ast);
-            let head = path
-                .first()
-                .map(|h| self.spelling(*h).to_string())
-                .unwrap_or_default();
-            for n in &names {
-                self.claim_one_name(*n, NameKind::Use, sp, Some(head.clone()));
-            }
+            self.claim_one_name(row.name, NameKind::Use, row.span, Some(row.head.clone()));
             // record what the module wrote — the binding gate for
             // used modules' exports (used, never ambient). The binding is per
             // FILE — each name records the module whose file bound it
             // (a flat package records one module, `""`, and gates
             // exactly as before).
-            for n in &names {
-                self.used.insert(n.ident);
-                let sites = self.use_sites.entry(n.ident).or_default();
-                if !sites.contains(&self.cur_mod) {
-                    sites.push(self.cur_mod);
-                }
+            let sites = self.use_sites.entry(row.name.ident).or_default();
+            if !sites.contains(&self.cur_mod) {
+                sites.push(self.cur_mod);
             }
         }
         // pass 1a: declare types (enums, structs, ifaces,

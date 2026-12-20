@@ -22,8 +22,10 @@ mod impls;
 mod inst;
 mod members;
 mod resolve;
+mod uses;
 
 pub(crate) use impls::MemberSrc;
+pub(crate) use uses::{UseIndex, UseLeaf};
 
 // ---- row aliases: the recurring ledger shapes, named once ----
 
@@ -262,6 +264,18 @@ pub(crate) struct Inst {
     pub(crate) subst: Vec<(rut_ir::Name, TypeId)>,
     /// concrete origins for the fn's trait-obj parameters, in order
     pub(crate) iface_origins: Vec<TypeId>,
+}
+
+impl Inst {
+    /// The plain instantiation: no substitution, no trait origins —
+    /// the shape an eager root or a table lookup keys.
+    pub(crate) fn plain(key: FnKey) -> Inst {
+        Inst {
+            key,
+            subst: vec![],
+            iface_origins: vec![],
+        }
+    }
 }
 
 /// The binder kinds the one-name registry distinguishes — the
@@ -934,6 +948,18 @@ impl<'a> Ctx<'a> {
             .iter()
             .copied()
             .find(|k| *k == key.as_str())
+    }
+
+    /// Run `f` with the checker resolving in `m`: the module a
+    /// signature resolves in, saved and restored around the call —
+    /// the pipeline's per-decl resolution sites share this one
+    /// window.
+    pub(crate) fn in_mod<T>(&mut self, m: ModId, f: impl FnOnce(&mut Self) -> T) -> T {
+        let saved = self.cur_mod;
+        self.cur_mod = m;
+        let out = f(self);
+        self.cur_mod = saved;
+        out
     }
 
     /// The visibility predicate (the flat `is_pub = vis == Vis::Pub`
