@@ -3,10 +3,12 @@
 use super::*;
 
 /// which declaration an `Inst` compiles (v2's typed-handle dispatch —
-/// the two body-bearing decl shapes share the compile driver)
+/// the two body-bearing decl shapes share the compile driver). The
+/// node is FILED: the dispatch enters its file, and the body reads
+/// through its own file's tree.
 enum FoundDecl {
-    Fn(Handle<FnNode>),
-    Method(Handle<MethodDeclNode>),
+    Fn(InFile<Handle<FnNode>>),
+    Method(InFile<Handle<MethodDeclNode>>),
 }
 
 impl<'a, 'b> FnCompiler<'a, 'b> {
@@ -14,15 +16,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     #[allow(clippy::result_unit_err)] // TcResult's unit marks "diag recorded"
     pub(crate) fn compile(ctx: &mut Ctx<'a>, inst: &Inst, fid: u32) -> TcResult<()> {
         // every body resolves in its DECL's module (phase 3): the key's
-        // node names the file, the span names the module. Bare names
-        // and qualified heads from here on walk that module's scope.
+        // FILED node names the file, the walk enters it. Bare
+        // names and qualified heads from here on walk that module's scope.
         match &inst.key {
-            FnKey::Lambda(n) => ctx.cur_mod = ctx.mod_of(n.module_file_span(ctx.ast)),
-            FnKey::AsyncBlock(n) => ctx.cur_mod = ctx.mod_of(n.module_file_span(ctx.ast)),
+            FnKey::Lambda(n) => ctx.enter(n.file),
+            FnKey::AsyncBlock(n) => ctx.enter(n.file),
             FnKey::HostThunk(_) => {}
             FnKey::Free(name) => {
                 if let Some((_, node)) = ctx.fn_nodes.iter().find(|(n, _)| n.id == name.id) {
-                    ctx.cur_mod = ctx.mod_of(node.module_file_span(ctx.ast));
+                    ctx.enter(node.file);
                 }
             }
             FnKey::Method { data, .. } => {
@@ -32,15 +34,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     .datas
                     .iter()
                     .find(|(n, _)| *n == data.id)
-                    .map(|(_, d)| d.node.module_file_span(ctx.ast))
+                    .map(|(_, d)| d.node.file)
                     .or_else(|| {
                         ctx.enums
                             .iter()
                             .find(|(n, _)| *n == data.id)
-                            .map(|(_, e)| e.node.module_file_span(ctx.ast))
+                            .map(|(_, e)| e.node.file)
                     });
                 if let Some(dn) = dn {
-                    ctx.cur_mod = ctx.mod_of(dn);
+                    ctx.enter(dn);
                 }
             }
         }
@@ -70,7 +72,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 else {
                     return Ok(()); // unknown fn —already diagnosed
                 };
-                (FoundDecl::Fn(fh), None, None, fh.module_file_span(ctx.ast))
+                (FoundDecl::Fn(fh), None, None, fh.span(ctx.files))
             }
             FnKey::Method { data, name } => {
                 let found = if let Some((_, d)) = ctx.datas.iter().find(|(n, _)| *n == data.id) {
@@ -98,7 +100,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                         .unwrap_or(TY_I32)
                                 })
                                 .collect();
-                            ctx.mk_data_inst(data.id, args, m.module_file_span(ctx.ast))
+                            ctx.mk_data_inst(data.id, args, m.span(ctx.files))
                         };
                         (m, Some(self_ty), Some(data.id))
                     })
@@ -108,19 +110,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let Some((mh, self_ty, cname)) = found else {
                     return Ok(());
                 };
-                (
-                    FoundDecl::Method(mh),
-                    self_ty,
-                    cname,
-                    mh.module_file_span(ctx.ast),
-                )
+                (FoundDecl::Method(mh), self_ty, cname, mh.span(ctx.files))
             }
             FnKey::Lambda(_) | FnKey::AsyncBlock(_) => unreachable!(),
             FnKey::HostThunk(_) => unreachable!(),
         };
         let is_async = match found {
-            FoundDecl::Fn(fh) => fh.get(ctx.ast).is_async(),
-            FoundDecl::Method(mh) => mh.get(ctx.ast).is_async(),
+            FoundDecl::Fn(fh) => fh.get(ctx.files).is_async(),
+            FoundDecl::Method(mh) => mh.get(ctx.files).is_async(),
         };
         if is_async {
             // the landing: free async fns weave into the
@@ -140,7 +137,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // intrinsic row; a host row never queues — its thunk is
             // the unit lay's `HostThunk` inst) is not queued
             FoundDecl::Fn(fh) => {
-                let f = fh.get(ctx.ast);
+                let f = fh.get(ctx.files);
                 let Some(b) = f.body else {
                     // a bodyless fn in the engine package is the
                     // intrinsic surface: keep the declared signature on
@@ -169,7 +166,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 (f.params.clone(), f.ret, f.generics.clone(), b, f.name)
             }
             FoundDecl::Method(mh) => {
-                let m = mh.get(ctx.ast);
+                let m = mh.get(ctx.files);
                 let Some(b) = m.body else {
                     // a bodyless method of the INTRINSIC surface
                     // (StackTrace::capture, …) is the engine's member
@@ -220,25 +217,25 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // bounds register: a trait bound stays admission-only, and its
         // method calls keep resolving per instantiation (the
         // single-trait `K requires Trait` law).
-        let mut union_bounds: std::collections::HashMap<IdentId, TyRef> =
+        let mut union_bounds: std::collections::HashMap<IdentId, InFile<TyRef>> =
             std::collections::HashMap::new();
         {
-            let bounds: Vec<(rut_ir::Name, TyRef)> = match found {
+            let bounds: Vec<(rut_ir::Name, InFile<TyRef>)> = match found {
                 FoundDecl::Fn(fh) => fh
-                    .get(ctx.ast)
+                    .get(ctx.files)
                     .bounds
                     .iter()
-                    .map(|(g, t)| (ctx.ir_name(*g), *t))
+                    .map(|(g, t)| (ctx.ir_name(*g), InFile::new(ctx.cur_file(), *t)))
                     .collect(),
                 FoundDecl::Method(mh) => mh
-                    .get(ctx.ast)
+                    .get(ctx.files)
                     .bounds
                     .iter()
-                    .map(|(g, t)| (ctx.ir_name(*g), *t))
+                    .map(|(g, t)| (ctx.ir_name(*g), InFile::new(ctx.cur_file(), *t)))
                     .collect(),
             };
             for (g, b) in bounds {
-                if ctx.bound_is_union(b) {
+                if ctx.bound_is_union(b.value) {
                     union_bounds.insert(g.id, b);
                 }
             }
@@ -249,7 +246,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let crequires = ctx.find_data(cn).map(|d| d.requires.clone());
             if let Some(rs) = crequires {
                 for (g, b) in rs {
-                    if ctx.bound_is_union(b) {
+                    if ctx.bound_is_union(b.value) {
                         union_bounds.insert(g.id, b);
                     }
                 }
@@ -262,18 +259,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let mut iface_bounds: std::collections::HashMap<IdentId, Vec<u32>> =
             std::collections::HashMap::new();
         {
-            let bounds: Vec<(rut_ir::Name, TyRef)> = match found {
+            let bounds: Vec<(rut_ir::Name, InFile<TyRef>)> = match found {
                 FoundDecl::Fn(fh) => fh
-                    .get(ctx.ast)
+                    .get(ctx.files)
                     .bounds
                     .iter()
-                    .map(|(g, t)| (ctx.ir_name(*g), *t))
+                    .map(|(g, t)| (ctx.ir_name(*g), InFile::new(ctx.cur_file(), *t)))
                     .collect(),
                 FoundDecl::Method(mh) => mh
-                    .get(ctx.ast)
+                    .get(ctx.files)
                     .bounds
                     .iter()
-                    .map(|(g, t)| (ctx.ir_name(*g), *t))
+                    .map(|(g, t)| (ctx.ir_name(*g), InFile::new(ctx.cur_file(), *t)))
                     .collect(),
             };
             for (g, b) in &bounds {
@@ -340,14 +337,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         for p in &params {
             let ty = match *p {
                 ParamRef::SelfParam(_) => self_ty.unwrap_or(TY_NIL),
-                ParamRef::Param(ph) => match ph.get(c.ctx.ast).ty {
+                ParamRef::Param(ph) => match ph.get(c.ctx.ast()).ty {
                     Some(t) => c.resolve_type_now(t),
                     None => {
                         c.ctx.err(
-                            p.module_file_span(c.ctx.ast),
+                            c.ctx.at_any(p.any()),
                             format!(
                                 "parameter `{}` needs a type annotation here",
-                                c.ctx.spelling(ph.get(c.ctx.ast).name)
+                                c.ctx.spelling(ph.get(c.ctx.ast()).name)
                             ),
                         );
                         TY_I32
@@ -385,7 +382,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
                 ParamRef::Param(ph) => {
                     let (name, ty_node) = {
-                        let n = ph.get(c.ctx.ast);
+                        let n = ph.get(c.ctx.ast());
                         (c.ctx.ir_name(n.name), n.ty)
                     };
                     let reg = c.new_reg(param_tys[i]);
@@ -455,7 +452,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // the AST carries no ident span — anchor at the `-> T` the
             // message quotes (the fn node otherwise)
             let sp = match ret {
-                Some(r) => r.module_file_span(c.ctx.ast),
+                Some(r) => c.ctx.at_any(r.any()),
                 None => fn_sp,
             };
             c.ctx.err(
@@ -501,16 +498,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         ctx: &mut Ctx<'a>,
         inst: &Inst,
         fid: u32,
-        lambda_node: Handle<LambdaNode>,
+        lambda_node: InFile<Handle<LambdaNode>>,
     ) -> TcResult<()> {
         // the capture list was recorded when the MakeClosure was emitted;
         // the node we keyed on is the lambda BODY
         let (params, ret, body) = {
-            let n = lambda_node.get(ctx.ast);
+            let n = lambda_node.get(ctx.files);
             (n.params.clone(), n.ret, n.body)
         };
         let caps = ctx.lambda_info.get(&fid).cloned().unwrap_or_default();
-        let lambda_sp = lambda_node.module_file_span(ctx.ast);
+        let lambda_sp = lambda_node.span(ctx.files);
         let mut c = FnCompiler {
             ctx,
             regs: Vec::new(),
@@ -587,7 +584,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // bind params then captures
         for (i, p) in params.iter().enumerate() {
             if let ParamRef::Param(ph) = *p {
-                let name = c.ctx.ir_name(ph.get(c.ctx.ast).name);
+                let name = c.ctx.ir_name(ph.get(c.ctx.ast()).name);
                 let reg = c.new_reg(param_tys[i]);
                 c.locals.push(Local {
                     name,
@@ -642,7 +639,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // return type already diagnosed at its resolution.
             if !c.terminated && ret_ty != TY_NIL && !c.ctx.ty_is_err(ret_ty) {
                 c.ctx.err(
-                    block.module_file_span(c.ctx.ast),
+                    c.ctx.at(block),
                     format!(
                     "missing return: `lambda` is `-> {}` but a path reaches the end of the body",
                     c.ctx.type_name(ret_ty)
@@ -656,7 +653,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // the verdict
             if t != ret_ty && !c.ctx.ty_is_err(t) && !c.ctx.ty_is_err(ret_ty) {
                 c.ctx.err(
-                    body.module_file_span(c.ctx.ast),
+                    c.ctx.at_any(body.any()),
                     format!(
                         "lambda returns `{}` but is typed `{}`",
                         c.ctx.type_name(t),
@@ -677,7 +674,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let Pools { argv, labels, .. } = pools;
         let regs = c.regs;
         let fc = rut_ir::program::FuncCode {
-            name: format!("lambda@{}", lambda_node.index()).into(),
+            name: format!("lambda@{}", lambda_node.value.index()).into(),
             params: param_tys,
             ret: ret_ty,
             n_captures: n_caps,

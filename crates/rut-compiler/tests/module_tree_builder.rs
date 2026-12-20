@@ -2,9 +2,8 @@
 //! constructor of the frozen `ModuleTree`; its row mount, first-mount-wins
 //! completion, re-export rows, and node walks answer the node law.
 
-use rut_ast::lexer::span::ModuleFileId;
 use rut_ast::Vis;
-use rut_compiler::{ModId, ModuleTreeBuilder, PubMiss, ReexportEdge};
+use rut_compiler::{ModId, ModuleFileId, ModuleTreeBuilder, PubMiss, ReexportEdge};
 
 #[test]
 fn mounted_rows_answer_the_walks() {

@@ -15,7 +15,7 @@
 
 use std::collections::BTreeMap;
 
-use rut_ast::lexer::span::ModuleFileId;
+use crate::ModuleFileId;
 use rut_ast::Vis;
 
 /// A module of one package — a node of its [`ModuleTree`].
@@ -263,6 +263,18 @@ impl ModuleTree {
             .get(file.0 as usize)
             .copied()
             .filter(|id| *id != ModId::UNBOUND)
+    }
+
+    /// The doc bridge's inverse: the module node → its module-file row.
+    /// A scan over as many entries as the package has files (the bridge
+    /// is a Vec, never a second table) — called once per `Ctx::ast()`,
+    /// never per node. `None` for a module no file is bound to (a
+    /// fileless ancestor, or a tree built with no files).
+    pub(crate) fn file_of(&self, id: ModId) -> Option<ModuleFileId> {
+        self.files
+            .iter()
+            .position(|&bound| bound == id)
+            .map(|i| ModuleFileId(i as u32))
     }
 
     /// The unit-boundary render door: the module's segments, root first;

@@ -99,9 +99,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // ALL its binders (none spelled rides inference below) —
             // the house text, now at the list's own span
             if generics.len() != mgen.len() {
-                let last_sp = generics[generics.len() - 1].module_file_span(self.ctx.ast);
-                let lo = generics[0].module_file_span(self.ctx.ast).lo;
-                let hi = last_sp.hi;
+                let last_sp = self.ctx.at_any(generics[generics.len() - 1].any());
+                let lo = self.ctx.at_any(generics[0].any()).span().lo;
+                let hi = last_sp.span().hi;
                 self.ctx.err(
                     last_sp.range(lo, hi),
                     format!(
@@ -156,7 +156,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     continue;
                 }
                 if let ExprRef::Lambda(lh) = *a {
-                    let ln = lh.get(self.ctx.ast);
+                    let ln = lh.get(self.ctx.ast());
                     let (lps, lret) = (ln.params.clone(), ln.ret);
                     let fully_unannotated =
                         lps.iter().all(|p| self.ctx.param_ty(*p).is_none()) && lret.is_none();
@@ -239,7 +239,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let t = self.compile_expr(*a, Some(want))?;
             if !self.widens_val(*a, t, want) {
                 self.ctx.err(
-                    a.module_file_span(self.ctx.ast),
+                    self.ctx.at_any(a.any()),
                     format!(
                         "argument {} is `{}`, `{}` expected",
                         i + 1,
@@ -422,7 +422,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         for (i, a) in args.iter().enumerate() {
             if !self.widens(arg_tys[i], ptys[i]) {
                 self.ctx.err(
-                    a.module_file_span(self.ctx.ast),
+                    self.ctx.at_any(a.any()),
                     format!(
                         "argument {} is `{}`, `{}` expected",
                         i + 1,

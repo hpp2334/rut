@@ -6,7 +6,7 @@ use crate::ast::error::ErrorNode;
 use crate::ast::expr::{BlockNode, ExprRef};
 use crate::ast::handle::{AnyHandle, Handle};
 use crate::ast::ty::TyRef;
-use crate::lexer::span::{ModuleFileSpan, Span};
+use crate::lexer::span::Span;
 use crate::slot_alloc;
 use crate::Name;
 
@@ -45,10 +45,6 @@ impl StmtRef {
             StmtRef::Expr,
         ) // the Expr arm binds an ExprRef — which has the same
           // `span(ctx)` shape, so one macro covers both
-    }
-    /// the slot's node's span WITH its module file
-    pub fn module_file_span(self, ctx: &crate::Ast) -> ModuleFileSpan {
-        self.any().module_file_span(ctx)
     }
     pub fn is_error(self) -> bool {
         matches!(self, StmtRef::Error(_) | StmtRef::Expr(ExprRef::Error(_)))

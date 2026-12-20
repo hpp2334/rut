@@ -20,10 +20,9 @@
 //!   cold `Doc::parse` of the same text: tokens, printed tree, spans,
 //!   flat errors, the tree index. Property-tested over random edit
 //!   sequences on the corpus (`tests/doc_edit_props.rs`).
-//! - Every node and every name is tagged with the module file it was
-//!   minted in (`ModuleFileId::ROOT`, here) — a package is a
-//!   [`ModuleFiles`] map over one tree. The map never lifts: every
-//!   position counts from its module file's own byte 0.
+//! - Every node and every name of a `Doc` is this file's — the
+//!   document IS one file, and a package is the compiler's concern.
+//!   No span ever lifts: every span indexes `Doc`'s own text.
 //!
 //! Doors are questions, not storage handouts: `text(span)` joins, the
 //! line doors answer line questions, `tokens_in` is the classifier's
@@ -34,7 +33,7 @@
 use crate::lexer::diag::Diag;
 use crate::lexer::lexer::{lex_canonical, lex_normalized};
 use crate::lexer::source::{Edit, Source};
-use crate::lexer::span::{ModuleFileId, ModuleFileSpan, Span};
+use crate::lexer::span::Span;
 use crate::lexer::splice::{splice_tokens, TokenChange};
 use crate::lexer::token::{Tok, Token};
 use once_cell::sync::OnceCell;
@@ -48,206 +47,6 @@ use crate::{children_of, remove_any, Ast, ErrorNode, ItemRef, ModuleNode};
 /// EXPR_MAX) emit exactly this message, once per parse. The edit lane
 /// greps the surviving rows with it to keep the flat panel ≡ cold.
 const DEEP_MSG: &str = "nesting too deep";
-
-/// One module file handed to [`ModuleFiles::parse`] — its module key
-/// (the mod path; `""` the root `mod.rut`) and its text.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ModuleFileSrc {
-    /// the module file's key in the map — what [`ModuleFiles::id`] and
-    /// [`ModuleFiles::key`] address
-    pub key: String,
-    /// the module file's text (either line ending; the lex lane
-    /// normalizes)
-    pub src: String,
-}
-
-/// One row of a package's module-file map: the module file's key and its
-/// OWN single-file [`Source`].
-struct ModuleFileRow {
-    /// the module file's key — the mod path
-    key: String,
-    /// the module file's own normalized text and line table
-    src: Source,
-}
-
-/// A package: the MODULE-FILE MAP — `<module file key → the module file's
-/// own Source>` under ONE tree. Row `i` is addressed as `ModuleFileId(i)`;
-/// row 0 is the root module file, `mod.rut` (key `""`), the children
-/// follow in mount order, keyed by their mod paths. [`ModuleFiles::parse`]
-/// is the only constructor: it hands every module file's window its
-/// `ModuleFileId`, so every node and every name in [`ModuleFiles::ast`]
-/// is tagged with the module file its bytes sit in. A cold artifact —
-/// read doors only: no edit lane, no token stream.
-pub struct ModuleFiles {
-    rows: Vec<ModuleFileRow>,
-    /// the one tree over every module file
-    ast: Ast,
-}
-
-impl ModuleFiles {
-    /// THE COLD ENTRY OF A PACKAGE — any number of module files, one store,
-    /// one row per module file. For each module file in order: one lex
-    /// (`lex_canonical` — the text moves into the module file's own
-    /// `Source` and the line starts ride the same byte scan), the store is
-    /// told the module file, then the window-reparse engine over that
-    /// module file's whole range, into the ONE store. Lex rows with no
-    /// grammar home pre-seed as root-level `ErrorNode`s (the recovery
-    /// ladder's LEX tier) — every module file's fences ride the one root's
-    /// leading prefix; docs graft at allocation; the flat panel is `[lex
-    /// rows…, parse rows…]` across all module files. Each module file is
-    /// its own parse window — nothing recovers across a module-file
-    /// boundary, a module file may open with a BOM, and every span counts
-    /// from the module file's own byte 0. An empty list is one empty root
-    /// module file. Takes the session's name table by `&mut` (the one-way
-    /// interner law).
-    pub fn parse(files: Vec<ModuleFileSrc>, names: &mut Interner) -> ModuleFiles {
-        let mut ast = Ast::new();
-        let mut rows: Vec<ModuleFileRow> = Vec::with_capacity(files.len());
-        let mut fences: Vec<ItemRef> = Vec::new();
-        let mut items: Vec<ItemRef> = Vec::new();
-        let mut lex_diags: Vec<Diag> = Vec::new();
-        let mut parse_diags: Vec<Diag> = Vec::new();
-        for f in files {
-            // ONE single-file lex: the text IS the file's source, its line
-            // table anchored at its own byte 0
-            let (text, mut file_toks, mut file_lex_diags, comments, lines) =
-                lex_canonical(f.src, true);
-            let src = Source::new(text, lines);
-            let module_file = ModuleFileId(rows.len() as u32);
-            // the map's one fact a bare parse row cannot carry
-            for d in &mut file_lex_diags {
-                d.file = Some(f.key.clone());
-            }
-            ast.set_module_file(module_file);
-            // the file's lex fences — pre-seeded ahead of the package's
-            // parsed items (the fences of EVERY file lead the one root)
-            for d in &file_lex_diags {
-                let h = ErrorNode {
-                    span: d.span,
-                    diags: vec![d.clone()],
-                }
-                .alloc_plain(&mut ast);
-                fences.push(ItemRef::Error(h));
-            }
-            let (file_items, mut file_parse_diags) = parse_item_window(
-                &mut file_toks,
-                src.line_starts(),
-                &mut ast,
-                names,
-                graft_table(src.text(), comments),
-                Vec::new(),
-                0,
-                false,
-                module_file,
-            );
-            for d in &mut file_parse_diags {
-                d.file = Some(f.key.clone());
-            }
-            lex_diags.extend(file_lex_diags);
-            parse_diags.extend(file_parse_diags);
-            items.extend(file_items);
-            rows.push(ModuleFileRow { key: f.key, src });
-        }
-        if rows.is_empty() {
-            rows.push(ModuleFileRow {
-                key: String::new(),
-                src: Source::new(String::new(), vec![0]),
-            });
-        }
-        items.splice(0..0, fences);
-        ast.set_module_file(ModuleFileId::ROOT);
-        // the root module is the root module file's: its span is the root
-        // module file's range, its item list every module file's
-        let root = ModuleNode {
-            span: Span::new(0, rows[0].src.text().len() as u32),
-            items,
-        }
-        .alloc_plain(&mut ast);
-        ast.set_root(root);
-        let mut all = lex_diags;
-        all.extend(parse_diags);
-        ast.set_errors(all);
-        ModuleFiles { rows, ast }
-    }
-
-    /// the tree — the capsule store (structure, errors, the
-    /// derived tree index)
-    pub fn ast(&self) -> &Ast {
-        &self.ast
-    }
-
-    /// every module file's key (its mod path), mount order (row 0 first)
-    pub fn keys(&self) -> impl Iterator<Item = &str> + '_ {
-        self.rows.iter().map(|r| r.key.as_str())
-    }
-
-    /// the row addressed by `key` (`""` is the root module file)
-    pub fn id(&self, key: &str) -> Option<ModuleFileId> {
-        self.rows
-            .iter()
-            .position(|r| r.key == key)
-            .map(|i| ModuleFileId(i as u32))
-    }
-
-    /// the module file's key — its mod path (`""` at the root).
-    pub fn key(&self, module_file: ModuleFileId) -> &str {
-        &self.rows[module_file.0 as usize].key
-    }
-
-    /// a module file's whole range as a position — `[0, len)` in its own
-    /// bytes
-    pub fn module_file_span(&self, module_file: ModuleFileId) -> ModuleFileSpan {
-        let r = &self.rows[module_file.0 as usize];
-        ModuleFileSpan::new(module_file, 0, r.src.text().len() as u32)
-    }
-
-    /// a position's text — the row it names, sliced at its range
-    pub fn text(&self, at: ModuleFileSpan) -> &str {
-        let r = &self.rows[at.module_file.0 as usize];
-        &r.src.text()[at.lo as usize..at.hi as usize]
-    }
-
-    /// a diagnostic row at a position — born with its module file's key;
-    /// the "no position" sentinel stays bare
-    pub fn diag(&self, at: ModuleFileSpan, msg: impl Into<String>) -> Diag {
-        if at.is_none() {
-            Diag::new(at.span(), msg)
-        } else {
-            Diag::new(at.span(), msg).in_file(self.key(at.module_file).to_string())
-        }
-    }
-
-    /// the keys of the module files carrying at least one diag
-    /// (`ast.errors()` — the flat panel), each once, in panel order —
-    /// read off the rows' own keys. A module file named here did not
-    /// parse: the lanes that read a package's rows skip it and let the
-    /// compile report the syntax.
-    pub fn broken_files(&self) -> impl Iterator<Item = &str> + '_ {
-        let mut keys: Vec<&str> = Vec::new();
-        for d in self.ast.errors() {
-            let Some(key) = d.file.as_deref() else {
-                continue;
-            };
-            if !keys.contains(&key) {
-                keys.push(key);
-            }
-        }
-        keys.into_iter()
-    }
-
-    /// the line `at` sits on — 0-based, in ITS OWN FILE
-    pub fn line_of(&self, at: ModuleFileSpan) -> u32 {
-        let starts = self.rows[at.module_file.0 as usize].src.line_starts();
-        (starts.partition_point(|&p| p <= at.lo) - 1) as u32
-    }
-
-    /// the byte where the line holding `at` begins — in its own file
-    pub fn line_start_of(&self, at: ModuleFileSpan) -> u32 {
-        self.rows[at.module_file.0 as usize]
-            .src
-            .line_start_of(at.lo)
-    }
-}
 
 /// The document: the pipeline's owner and the only mutable artifact
 /// above the lexer. Constructed by [`Doc::parse`], repaired by
@@ -304,7 +103,6 @@ impl Doc {
             pre_items,
             0,
             false,
-            ModuleFileId::ROOT,
         );
         let eof_hi = toks.last().map(|t| t.span.hi).unwrap_or(0);
         let root = ModuleNode {
@@ -426,7 +224,6 @@ impl Doc {
             Vec::new(),
             prev_end,
             deep_already,
-            ModuleFileId::ROOT,
         );
         // 7. the dropped subtrees die loudly
         let parsed_old = &old_items[n_old_fences..];

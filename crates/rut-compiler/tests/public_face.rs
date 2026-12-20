@@ -12,7 +12,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 /// The exact root `pub use` identifier set of the compiler class face.
-const EXPECTED_ROOT_PUB_USE: [&str; 35] = [
+const EXPECTED_ROOT_PUB_USE: [&str; 36] = [
     "CompileOutput",
     "GraphOutput",
     "BadSpec",
@@ -40,6 +40,7 @@ const EXPECTED_ROOT_PUB_USE: [&str; 35] = [
     "ModuleMount",
     "Refusal",
     "ModId",
+    "ModuleFileId",
     "ModuleTree",
     "ModuleTreeBuilder",
     "PubMiss",

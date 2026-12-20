@@ -108,7 +108,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let ExprRef::FStr(fsh) = value else {
             return Ok(false);
         };
-        let parts = fsh.get(self.ctx.ast).parts.clone();
+        let parts = fsh.get(self.ctx.ast()).parts.clone();
         if parts.len() < 2 {
             return Ok(false);
         }
@@ -118,7 +118,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let ExprRef::Path(ph0) = *e0 else {
             return Ok(false);
         };
-        let segs = ph0.get(self.ctx.ast).segs.clone();
+        let segs = ph0.get(self.ctx.ast()).segs.clone();
         if segs.len() != 1 || segs[0].name.ident != name || !segs[0].generics.is_empty() {
             return Ok(false);
         }
@@ -160,8 +160,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     // payload; the nil trap lands at the hole's own
                     // `!`, not inside the format)
                     let t = self.compile_expr(*e, None)?;
-                    self.demand_assert(t, e.module_file_span(self.ctx.ast))?;
-                    self.check_formattable(t, e.module_file_span(self.ctx.ast))?;
+                    self.demand_assert(t, self.ctx.at_any(e.any()))?;
+                    self.check_formattable(t, self.ctx.at_any(e.any()))?;
                     let src = self.last_reg;
                     if t == TY_STR {
                         // already a string: `Str` is a pure alias
@@ -204,8 +204,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // takes them from the expected instantiation — the literal types
         // against its annotation or return (`let m: M<i64, ?Item> = M { .. }`)
         let sty = match ty {
-            TyRef::Path(ph) if ph.get(self.ctx.ast).segs.len() == 1 => {
-                let seg = &ph.get(self.ctx.ast).segs[0];
+            TyRef::Path(ph) if ph.get(self.ctx.ast()).segs.len() == 1 => {
+                let seg = &ph.get(self.ctx.ast()).segs[0];
                 if seg.generics.is_empty() {
                     let arity = self
                         .ctx
@@ -247,10 +247,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             .iter()
             .find(|(_, d)| d.ty == sty)
             .map(|(n, d)| (*n, d.clone()));
-        let decl_name = inst
-            .as_ref()
-            .map(|(n, _)| *n)
-            .or_else(|| local.as_ref().map(|(n, _)| *n));
         let (field_list, struct_subst, cross_package) = if let Some((dname, cargs)) = inst.clone() {
             match self.ctx.find_data(dname).cloned() {
                 Some(d) => {
@@ -260,8 +256,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         .cloned()
                         .zip(cargs.iter().cloned())
                         .collect();
-                    let field_nodes: Vec<FieldRef> = match d.node {
-                        ItemRef::Struct(ch) => ch.get(self.ctx.ast).fields.clone(),
+                    // the field nodes are the DECL's file's — read through
+                    // that file's tree, wherever this lane's scope points
+                    let decl_ast = self.ctx.files.ast(d.node.file);
+                    let field_nodes: Vec<FieldRef> = match d.node.value {
+                        ItemRef::Struct(ch) => ch.get(decl_ast).fields.clone(),
                         _ => Vec::new(),
                     };
                     let saved_subst = std::mem::replace(&mut self.subst, struct_subst.clone());
@@ -269,15 +268,19 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     self.self_ty = Some(sty);
                     // the field types resolve in the DECL's module (phase 3)
                     let saved_mod = self.ctx.cur_mod;
-                    self.ctx.cur_mod = self.ctx.mod_of(d.node.module_file_span(self.ctx.ast));
-                    let mut list = Vec::new();
+                    self.ctx.enter(d.node.file);
+                    let mut list: Vec<(rut_ir::Name, TypeId, Option<InFile<ExprRef>>)> = Vec::new();
                     for f in &field_nodes {
                         let FieldRef::Field(fh) = *f else {
                             continue;
                         };
-                        let fd = fh.get(self.ctx.ast);
+                        let fd = fh.get(self.ctx.ast());
                         let fty = self.resolve_type_now(fd.ty);
-                        list.push((self.ctx.ir_name(fd.name), fty, fd.init));
+                        list.push((
+                            self.ctx.ir_name(fd.name),
+                            fty,
+                            fd.init.map(|e| InFile::new(d.node.file, e)),
+                        ));
                     }
                     self.ctx.cur_mod = saved_mod;
                     self.subst = saved_subst;
@@ -314,7 +317,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
             }
         } else if let Some((_, d)) = local {
-            let list = d
+            let list: Vec<(rut_ir::Name, TypeId, Option<InFile<ExprRef>>)> = d
                 .fields
                 .iter()
                 .map(|(n, t, i, _)| (n.clone(), *t, *i))
@@ -376,7 +379,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         for fi in &fields {
             let Some(field) = fi.field else {
                 self.ctx.err(
-                    fi.key.module_file_span(self.ctx.ast),
+                    self.ctx.at_any(fi.key.any()),
                     "a struct literal's field name must be an identifier",
                 );
                 return Err(());
@@ -384,14 +387,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let (fname, v) = (field, &fi.value);
             let Some(fidx) = field_list.iter().position(|(n, _, _)| n.id == fname.ident) else {
                 self.ctx.err(
-                    v.module_file_span(self.ctx.ast),
+                    self.ctx.at_any(v.any()),
                     format!("`{}` has no field `{}`", ty_name, self.ctx.spelling(fname)),
                 );
                 return Err(());
             };
             if set[fidx] {
                 self.ctx.err(
-                    v.module_file_span(self.ctx.ast),
+                    self.ctx.at_any(v.any()),
                     format!(
                         "duplicate field `{}` in the `{}` literal",
                         self.ctx.spelling(fname),
@@ -406,7 +409,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // skips the verdict
             if t != fty && !self.ctx.ty_is_err(t) && !self.ctx.ty_is_err(fty) {
                 self.ctx.err(
-                    v.module_file_span(self.ctx.ast),
+                    self.ctx.at_any(v.any()),
                     format!(
                         "field `{}` is `{}`, found `{}`",
                         self.ctx.spelling(fname),
@@ -443,24 +446,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     }
                     Some(init) => {
                         // initializers are struct code: resolve under the struct subst,
-                        // in the decl's module (phase 3)
+                        // in the initializer's own file (the filed row's — phase 3)
                         let saved_subst = std::mem::replace(&mut self.subst, struct_subst.clone());
                         let saved_self = self.self_ty;
                         let saved_mod = self.ctx.cur_mod;
-                        if let Some(dn) = decl_name {
-                            if let Some(d) = self
-                                .ctx
-                                .datas
-                                .iter()
-                                .find(|(n, _)| *n == dn)
-                                .map(|(_, d)| d.clone())
-                            {
-                                self.ctx.cur_mod =
-                                    self.ctx.mod_of(d.node.module_file_span(self.ctx.ast));
-                            }
-                        }
+                        self.ctx.enter(init.file);
                         self.self_ty = Some(sty);
-                        let t = self.compile_expr(*init, Some(*fty));
+                        let t = self.compile_expr(init.value, Some(*fty));
                         self.ctx.cur_mod = saved_mod;
                         self.subst = saved_subst;
                         self.self_ty = saved_self;
@@ -468,10 +460,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         // the quiet-audit law: a poison field (or a
                         // poison initializer) skips the verdict
                         if t != *fty && !self.ctx.ty_is_err(t) && !self.ctx.ty_is_err(*fty) {
-                            self.ctx.err(
-                                init.module_file_span(self.ctx.ast),
-                                "field initializer type mismatch",
-                            );
+                            self.ctx
+                                .err(init.span(self.ctx.files), "field initializer type mismatch");
                         }
                         val_regs[fidx] = Some(self.last_reg);
                     }
@@ -539,7 +529,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         for fi in &fields {
             if !fi.colon {
                 self.ctx.err(
-                    fi.key.module_file_span(self.ctx.ast),
+                    self.ctx.at_any(fi.key.any()),
                     "map entries spell `key: value`",
                 );
                 return Err(());
@@ -548,7 +538,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             if !self.ctx.spells_same(kt, key) && !self.ctx.ty_is_err(kt) && !self.ctx.ty_is_err(key)
             {
                 self.ctx.err(
-                    fi.key.module_file_span(self.ctx.ast),
+                    self.ctx.at_any(fi.key.any()),
                     format!(
                         "map key is `{}`, found `{}`",
                         self.ctx.type_name(key),
@@ -561,7 +551,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             if !self.ctx.spells_same(vt, val) && !self.ctx.ty_is_err(vt) && !self.ctx.ty_is_err(val)
             {
                 self.ctx.err(
-                    fi.value.module_file_span(self.ctx.ast),
+                    self.ctx.at_any(fi.value.any()),
                     format!(
                         "map value is `{}`, found `{}`",
                         self.ctx.type_name(val),
@@ -631,7 +621,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     ety = Some(t);
                 } else if !self.widens(t, u) {
                     self.ctx.err(
-                        e.module_file_span(self.ctx.ast),
+                        self.ctx.at_any(e.any()),
                         "array literal elements must agree on one type",
                     );
                 }
@@ -696,7 +686,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // a `nil` fill IS the zero-fill — ArrNew alone is the memset. Any
         // all-zero literal is too (0, 0u64, 0u8, false, 0.0): the block
         // arrives zeroed, so the fill loop would rewrite zero with zero
-        if is_zero_fill(self.ctx.ast, value) {
+        if is_zero_fill(self.ctx.ast(), value) {
             self.last_reg = dst;
             return Ok(aty);
         }
@@ -751,7 +741,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
     pub(crate) fn compile_lambda(
         &mut self,
-        lambda_node: Handle<LambdaNode>,
+        lambda_node: InFile<Handle<LambdaNode>>,
         params: Vec<ParamRef>,
         ret: Option<TyRef>,
         body: ExprRef,
@@ -766,14 +756,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let mut param_tys = Vec::new();
         for (i, p) in params.iter().enumerate() {
             let ty = match *p {
-                ParamRef::Param(ph) => match ph.get(self.ctx.ast).ty {
+                ParamRef::Param(ph) => match ph.get(self.ctx.ast()).ty {
                     Some(t) => self.resolve_type_now(t),
                     None => {
                         if let Some(&t) = eptys.get(i) {
                             t
                         } else {
                             self.ctx.err(
-                                p.module_file_span(self.ctx.ast),
+                                self.ctx.at_any(p.any()),
                                 "lambda parameter needs a type annotation (or an expected fn type)",
                             );
                             TY_I32
@@ -782,7 +772,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 },
                 _ => {
                     self.ctx
-                        .err(p.module_file_span(self.ctx.ast), "lambdas take no `self`");
+                        .err(self.ctx.at_any(p.any()), "lambdas take no `self`");
                     TY_I32
                 }
             };
@@ -796,7 +786,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let lambda_param_names: Vec<IdentId> = params
             .iter()
             .filter_map(|p| match p {
-                ParamRef::Param(ph) => Some(ph.get(self.ctx.ast).name.ident),
+                ParamRef::Param(ph) => Some(ph.get(self.ctx.ast()).name.ident),
                 _ => None,
             })
             .collect();
@@ -838,7 +828,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
         }
         // register the synthetic fn: params = declared ++ captures
-        let node_id = body.module_file_span(self.ctx.ast).lo; // not unique per node —use the node handle instead
+        let node_id = self.ctx.at_any(body.any()).span().lo; // not unique per node —use the node handle instead
         let _ = node_id;
         // the Lambda node id: find it by body —the caller passes parts; the
         // lambda node is the PARENT of body. Store captures keyed by the
@@ -903,7 +893,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let TyRef::Path(h) = ty else {
             return false;
         };
-        let segs = h.get(self.ctx.ast).segs.clone();
+        let segs = h.get(self.ctx.ast()).segs.clone();
         let Some(head) = segs.first() else {
             return false;
         };
@@ -944,9 +934,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
         match s {
             // patterns carry no value names
-            StmtRef::Let(h) => self.scan_names_expr(h.get(self.ctx.ast).init, out),
+            StmtRef::Let(h) => self.scan_names_expr(h.get(self.ctx.ast()).init, out),
             StmtRef::If(h) => {
-                let n = h.get(self.ctx.ast);
+                let n = h.get(self.ctx.ast());
                 self.scan_names_expr(n.cond, out);
                 self.scan_names_block(n.then, out);
                 if let Some(e) = n.els {
@@ -957,29 +947,29 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
             }
             StmtRef::While(h) => {
-                let n = h.get(self.ctx.ast);
+                let n = h.get(self.ctx.ast());
                 self.scan_names_expr(n.cond, out);
                 self.scan_names_block(n.body, out);
             }
             StmtRef::ForOf(h) => {
-                let n = h.get(self.ctx.ast);
+                let n = h.get(self.ctx.ast());
                 self.scan_names_expr(n.iter, out);
                 self.scan_names_block(n.body, out);
             }
             StmtRef::ForC(h) => {
-                let n = h.get(self.ctx.ast);
+                let n = h.get(self.ctx.ast());
                 self.scan_names_expr(n.init, out);
                 self.scan_names_expr(n.cond, out);
                 self.scan_names_expr(n.update, out);
                 self.scan_names_block(n.body, out);
             }
             StmtRef::Return(h) => {
-                if let Some(v) = h.get(self.ctx.ast).value {
+                if let Some(v) = h.get(self.ctx.ast()).value {
                     self.scan_names_expr(v, out);
                 }
             }
             StmtRef::When(h) => {
-                let n = h.get(self.ctx.ast);
+                let n = h.get(self.ctx.ast());
                 self.scan_names_expr(n.scrut, out);
                 for a in n.arms.clone() {
                     self.scan_names_arm(a, out);
@@ -1000,12 +990,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // reads the captured values there, so the enclosing scan
             // descends (an `async { }` inside a for-of body makes the
             // block's reads the emit closure's captures)
-            ExprRef::AsyncBlock(h) => self.scan_names_block(h.get(self.ctx.ast).body, out),
+            ExprRef::AsyncBlock(h) => self.scan_names_block(h.get(self.ctx.ast()).body, out),
             ExprRef::Path(ph) => {
                 // the HEAD of any path chain is a name candidate — a
                 // multi-seg chain (`acc.total`) names its head local just
                 // like a bare path does; lookup filters non-locals
-                let segs = &ph.get(self.ctx.ast).segs;
+                let segs = &ph.get(self.ctx.ast()).segs;
                 if !segs.is_empty() && out.len() < 4096 && !out.contains(&segs[0].name.ident) {
                     out.push(segs[0].name.ident);
                 }
@@ -1013,7 +1003,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             ExprRef::Self_(h) => {
                 // the receiver is a name candidate exactly as the `self`
                 // path head was (lookup filters the non-local `Self`)
-                let name = if h.get(self.ctx.ast).is_ty {
+                let name = if h.get(self.ctx.ast()).is_ty {
                     sym::SELF_TY
                 } else {
                     sym::SELF
@@ -1024,41 +1014,41 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             ExprRef::Lit(_) | ExprRef::Error(_) => {}
             ExprRef::Call(h) => {
-                let n = h.get(self.ctx.ast);
+                let n = h.get(self.ctx.ast());
                 self.scan_names_expr(n.callee, out);
                 for a in n.args.clone() {
                     self.scan_names_expr(a, out);
                 }
             }
             ExprRef::Method(h) => {
-                let n = h.get(self.ctx.ast);
+                let n = h.get(self.ctx.ast());
                 self.scan_names_expr(n.recv, out);
                 for a in n.args.clone() {
                     self.scan_names_expr(a, out);
                 }
             }
-            ExprRef::Field(h) => self.scan_names_expr(h.get(self.ctx.ast).recv, out),
+            ExprRef::Field(h) => self.scan_names_expr(h.get(self.ctx.ast()).recv, out),
             ExprRef::Index(h) => {
-                let n = h.get(self.ctx.ast);
+                let n = h.get(self.ctx.ast());
                 self.scan_names_expr(n.recv, out);
                 self.scan_names_expr(n.idx, out);
             }
-            ExprRef::Unary(h) => self.scan_names_expr(h.get(self.ctx.ast).expr, out),
+            ExprRef::Unary(h) => self.scan_names_expr(h.get(self.ctx.ast()).expr, out),
             ExprRef::Binary(h) => {
-                let n = h.get(self.ctx.ast);
+                let n = h.get(self.ctx.ast());
                 self.scan_names_expr(n.lhs, out);
                 self.scan_names_expr(n.rhs, out);
             }
             ExprRef::Assign(h) => {
-                let n = h.get(self.ctx.ast);
+                let n = h.get(self.ctx.ast());
                 self.scan_names_expr(n.target, out);
                 self.scan_names_expr(n.value, out);
             }
-            ExprRef::Lambda(h) => self.scan_names_expr(h.get(self.ctx.ast).body, out),
-            ExprRef::Await(h) => self.scan_names_expr(h.get(self.ctx.ast).expr, out),
-            ExprRef::Assert(h) => self.scan_names_expr(h.get(self.ctx.ast).expr, out),
+            ExprRef::Lambda(h) => self.scan_names_expr(h.get(self.ctx.ast()).body, out),
+            ExprRef::Await(h) => self.scan_names_expr(h.get(self.ctx.ast()).expr, out),
+            ExprRef::Assert(h) => self.scan_names_expr(h.get(self.ctx.ast()).expr, out),
             ExprRef::FStr(h) => {
-                for p in h.get(self.ctx.ast).parts.clone() {
+                for p in h.get(self.ctx.ast()).parts.clone() {
                     if let FPartAst::Hole(e) = p {
                         self.scan_names_expr(e, out);
                     }
@@ -1066,7 +1056,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             ExprRef::Record(h) => {
                 let (ty, fields) = {
-                    let n = h.get(self.ctx.ast);
+                    let n = h.get(self.ctx.ast());
                     (n.ty, n.fields.clone())
                 };
                 let key_is_value = self.record_lit_key_is_value(ty);
@@ -1078,22 +1068,22 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
             }
             ExprRef::ArrayLit(h) => {
-                for e in h.get(self.ctx.ast).elems.clone() {
+                for e in h.get(self.ctx.ast()).elems.clone() {
                     self.scan_names_expr(e, out);
                 }
             }
             ExprRef::ArrayRepeat(h) => {
-                let n = h.get(self.ctx.ast);
+                let n = h.get(self.ctx.ast());
                 self.scan_names_expr(n.value, out);
                 self.scan_names_expr(n.count, out);
             }
             ExprRef::Tuple(h) => {
-                for e in h.get(self.ctx.ast).elems.clone() {
+                for e in h.get(self.ctx.ast()).elems.clone() {
                     self.scan_names_expr(e, out);
                 }
             }
             ExprRef::WhenExpr(h) => {
-                let n = h.get(self.ctx.ast);
+                let n = h.get(self.ctx.ast());
                 self.scan_names_expr(n.scrut, out);
                 for a in n.arms.clone() {
                     self.scan_names_arm(a, out);
@@ -1102,7 +1092,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // the if ATOM: cond + branch blocks; an `else if` link is an
             // if STATEMENT — the statement walk resumes through it
             ExprRef::If(h) => {
-                let n = h.get(self.ctx.ast);
+                let n = h.get(self.ctx.ast());
                 self.scan_names_expr(n.cond, out);
                 self.scan_names_block(n.then, out);
                 if let Some(e) = n.els {
@@ -1112,14 +1102,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     }
                 }
             }
-            ExprRef::Cast(h) => self.scan_names_expr(h.get(self.ctx.ast).expr, out),
+            ExprRef::Cast(h) => self.scan_names_expr(h.get(self.ctx.ast()).expr, out),
             // the type operand names no value
             ExprRef::Typeid(_) => {}
         }
     }
 
     fn scan_names_block(&mut self, bh: Handle<BlockNode>, out: &mut Vec<IdentId>) {
-        let n = bh.get(self.ctx.ast);
+        let n = bh.get(self.ctx.ast());
         let (stmts, tail) = (n.stmts.clone(), n.tail);
         for s in stmts {
             self.scan_names_stmt(s, out);
@@ -1133,7 +1123,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
     fn scan_names_arm(&mut self, ah: Handle<WhenArmNode>, out: &mut Vec<IdentId>) {
         // patterns carry no value names
-        self.scan_names_expr(ah.get(self.ctx.ast).body, out);
+        self.scan_names_expr(ah.get(self.ctx.ast()).body, out);
     }
 }
 
@@ -1173,10 +1163,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
         match s {
             StmtRef::Let(h) => {
-                self.walk_capture_law_expr(h.get(self.ctx.ast).init, inside, assigned, captured)
+                self.walk_capture_law_expr(h.get(self.ctx.ast()).init, inside, assigned, captured)
             }
             StmtRef::If(h) => {
-                let n = h.get(self.ctx.ast);
+                let n = h.get(self.ctx.ast());
                 self.walk_capture_law_expr(n.cond, inside, assigned, captured);
                 self.walk_capture_law_block(n.then, inside, assigned, captured);
                 if let Some(e) = n.els {
@@ -1191,12 +1181,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
             }
             StmtRef::While(h) => {
-                let n = h.get(self.ctx.ast);
+                let n = h.get(self.ctx.ast());
                 self.walk_capture_law_expr(n.cond, inside, assigned, captured);
                 self.walk_capture_law_block(n.body, inside, assigned, captured);
             }
             StmtRef::ForOf(h) => {
-                let n = h.get(self.ctx.ast);
+                let n = h.get(self.ctx.ast());
                 // the loop var is ONE variable reassigned per iteration
                 // (the sugar law) — the element store counts as an
                 // assignment in BOTH frames
@@ -1205,19 +1195,19 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 self.walk_capture_law_block(n.body, true, assigned, captured);
             }
             StmtRef::ForC(h) => {
-                let n = h.get(self.ctx.ast);
+                let n = h.get(self.ctx.ast());
                 self.walk_capture_law_expr(n.init, inside, assigned, captured);
                 self.walk_capture_law_expr(n.cond, inside, assigned, captured);
                 self.walk_capture_law_expr(n.update, inside, assigned, captured);
                 self.walk_capture_law_block(n.body, inside, assigned, captured);
             }
             StmtRef::Return(h) => {
-                if let Some(v) = h.get(self.ctx.ast).value {
+                if let Some(v) = h.get(self.ctx.ast()).value {
                     self.walk_capture_law_expr(v, inside, assigned, captured);
                 }
             }
             StmtRef::When(h) => {
-                let n = h.get(self.ctx.ast);
+                let n = h.get(self.ctx.ast());
                 self.walk_capture_law_expr(n.scrut, inside, assigned, captured);
                 for a in n.arms.clone() {
                     self.walk_capture_law_arm(a, inside, assigned, captured);
@@ -1246,10 +1236,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // `true` arm and does not apply — the block frame is minted,
             // never deferred
             ExprRef::AsyncBlock(h) => {
-                self.walk_capture_law_block(h.get(self.ctx.ast).body, inside, assigned, captured)
+                self.walk_capture_law_block(h.get(self.ctx.ast()).body, inside, assigned, captured)
             }
             ExprRef::Path(ph) => {
-                let segs = &ph.get(self.ctx.ast).segs;
+                let segs = &ph.get(self.ctx.ast()).segs;
                 if inside && !segs.is_empty() {
                     captured.insert(segs[0].name.ident);
                 }
@@ -1257,7 +1247,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             ExprRef::Self_(h) => {
                 // the receiver captures exactly as the `self` path head did
                 if inside {
-                    captured.insert(if h.get(self.ctx.ast).is_ty {
+                    captured.insert(if h.get(self.ctx.ast()).is_ty {
                         sym::SELF_TY
                     } else {
                         sym::SELF
@@ -1266,66 +1256,66 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             ExprRef::Lit(_) | ExprRef::Error(_) => {}
             ExprRef::Call(h) => {
-                let n = h.get(self.ctx.ast);
+                let n = h.get(self.ctx.ast());
                 self.walk_capture_law_expr(n.callee, inside, assigned, captured);
                 for a in n.args.clone() {
                     self.walk_capture_law_expr(a, inside, assigned, captured);
                 }
             }
             ExprRef::Method(h) => {
-                let n = h.get(self.ctx.ast);
+                let n = h.get(self.ctx.ast());
                 self.walk_capture_law_expr(n.recv, inside, assigned, captured);
                 for a in n.args.clone() {
                     self.walk_capture_law_expr(a, inside, assigned, captured);
                 }
             }
             ExprRef::Field(h) => {
-                self.walk_capture_law_expr(h.get(self.ctx.ast).recv, inside, assigned, captured)
+                self.walk_capture_law_expr(h.get(self.ctx.ast()).recv, inside, assigned, captured)
             }
             ExprRef::Index(h) => {
-                let n = h.get(self.ctx.ast);
+                let n = h.get(self.ctx.ast());
                 self.walk_capture_law_expr(n.recv, inside, assigned, captured);
                 self.walk_capture_law_expr(n.idx, inside, assigned, captured);
             }
             ExprRef::Unary(h) => {
-                self.walk_capture_law_expr(h.get(self.ctx.ast).expr, inside, assigned, captured)
+                self.walk_capture_law_expr(h.get(self.ctx.ast()).expr, inside, assigned, captured)
             }
             ExprRef::Binary(h) => {
-                let n = h.get(self.ctx.ast);
+                let n = h.get(self.ctx.ast());
                 self.walk_capture_law_expr(n.lhs, inside, assigned, captured);
                 self.walk_capture_law_expr(n.rhs, inside, assigned, captured);
             }
             ExprRef::Assign(h) => {
-                let n = h.get(self.ctx.ast);
+                let n = h.get(self.ctx.ast());
                 // the single-segment LHS names an assignment; compound
                 // forms (`+=` and kin) count too. A multi-segment or
                 // field/index target mutates THROUGH the head — not an
                 // assignment OF the binding (the shared handle already
                 // crosses).
                 if let ExprRef::Path(ph) = n.target {
-                    if ph.get(self.ctx.ast).segs.len() == 1 {
-                        assigned.insert(ph.get(self.ctx.ast).segs[0].name.ident);
+                    if ph.get(self.ctx.ast()).segs.len() == 1 {
+                        assigned.insert(ph.get(self.ctx.ast()).segs[0].name.ident);
                     }
                 }
                 self.walk_capture_law_expr(n.target, inside, assigned, captured);
                 self.walk_capture_law_expr(n.value, inside, assigned, captured);
             }
             ExprRef::Lambda(h) => {
-                self.walk_capture_law_expr(h.get(self.ctx.ast).body, true, assigned, captured)
+                self.walk_capture_law_expr(h.get(self.ctx.ast()).body, true, assigned, captured)
             }
             ExprRef::Await(h) => {
-                self.walk_capture_law_expr(h.get(self.ctx.ast).expr, inside, assigned, captured)
+                self.walk_capture_law_expr(h.get(self.ctx.ast()).expr, inside, assigned, captured)
             }
             ExprRef::Assert(h) => {
-                self.walk_capture_law_expr(h.get(self.ctx.ast).expr, inside, assigned, captured)
+                self.walk_capture_law_expr(h.get(self.ctx.ast()).expr, inside, assigned, captured)
             }
             ExprRef::Cast(h) => {
-                self.walk_capture_law_expr(h.get(self.ctx.ast).expr, inside, assigned, captured)
+                self.walk_capture_law_expr(h.get(self.ctx.ast()).expr, inside, assigned, captured)
             }
             // the type operand names no value
             ExprRef::Typeid(_) => {}
             ExprRef::FStr(h) => {
-                for p in h.get(self.ctx.ast).parts.clone() {
+                for p in h.get(self.ctx.ast()).parts.clone() {
                     if let FPartAst::Hole(e) = p {
                         self.walk_capture_law_expr(e, inside, assigned, captured);
                     }
@@ -1333,7 +1323,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             ExprRef::Record(h) => {
                 let (ty, fields) = {
-                    let n = h.get(self.ctx.ast);
+                    let n = h.get(self.ctx.ast());
                     (n.ty, n.fields.clone())
                 };
                 let key_is_value = self.record_lit_key_is_value(ty);
@@ -1345,22 +1335,22 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
             }
             ExprRef::ArrayLit(h) => {
-                for e in h.get(self.ctx.ast).elems.clone() {
+                for e in h.get(self.ctx.ast()).elems.clone() {
                     self.walk_capture_law_expr(e, inside, assigned, captured);
                 }
             }
             ExprRef::ArrayRepeat(h) => {
-                let n = h.get(self.ctx.ast);
+                let n = h.get(self.ctx.ast());
                 self.walk_capture_law_expr(n.value, inside, assigned, captured);
                 self.walk_capture_law_expr(n.count, inside, assigned, captured);
             }
             ExprRef::Tuple(h) => {
-                for e in h.get(self.ctx.ast).elems.clone() {
+                for e in h.get(self.ctx.ast()).elems.clone() {
                     self.walk_capture_law_expr(e, inside, assigned, captured);
                 }
             }
             ExprRef::WhenExpr(h) => {
-                let n = h.get(self.ctx.ast);
+                let n = h.get(self.ctx.ast());
                 self.walk_capture_law_expr(n.scrut, inside, assigned, captured);
                 for a in n.arms.clone() {
                     self.walk_capture_law_arm(a, inside, assigned, captured);
@@ -1371,7 +1361,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // statement's); an `else if` link is an if STATEMENT — the
             // statement walk resumes through it
             ExprRef::If(h) => {
-                let n = h.get(self.ctx.ast);
+                let n = h.get(self.ctx.ast());
                 self.walk_capture_law_expr(n.cond, inside, assigned, captured);
                 self.walk_capture_law_block(n.then, inside, assigned, captured);
                 if let Some(e) = n.els {
@@ -1395,7 +1385,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         assigned: &mut std::collections::HashSet<IdentId>,
         captured: &mut std::collections::HashSet<IdentId>,
     ) {
-        let n = bh.get(self.ctx.ast);
+        let n = bh.get(self.ctx.ast());
         let (stmts, tail) = (n.stmts.clone(), n.tail);
         for s in stmts {
             self.walk_capture_law_stmt(s, inside, assigned, captured);
@@ -1415,6 +1405,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         captured: &mut std::collections::HashSet<IdentId>,
     ) {
         // patterns carry no value names
-        self.walk_capture_law_expr(ah.get(self.ctx.ast).body, inside, assigned, captured);
+        self.walk_capture_law_expr(ah.get(self.ctx.ast()).body, inside, assigned, captured);
     }
 }

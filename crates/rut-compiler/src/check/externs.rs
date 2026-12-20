@@ -359,7 +359,7 @@ impl<'a> Ctx<'a> {
             }
             if let Some(d) = self.find_data(base).cloned() {
                 if !d.generics.is_empty() && d.generics.len() == args.len() {
-                    let sp = self.files.module_file_span(ModuleFileId::ROOT);
+                    let sp = self.files.module_file_span(ModuleFileId(0));
                     return Some(self.mk_data_inst(base, args, sp));
                 }
             }

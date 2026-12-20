@@ -3,7 +3,8 @@
 //! the owner side of consumer instantiation requests. The seed
 //! attach lives here too: `attach_seeds` is the ONE reader of
 //! `Seeds`, below the snapshot.
-use rut_ast::ModuleFileSpan;
+use crate::filed::InFile;
+use crate::session::files::ModuleFileSpan;
 use rut_ir::program::canon;
 use rut_ir::sym;
 use rut_ir::types::TypeId;
@@ -256,10 +257,15 @@ impl<'a> UnitCompiler<'a> {
                             .iter()
                             .find(|(n, _)| n.id == mname)
                             .map(|(_, node)| {
-                                node.get(ctx.ast)
+                                node.get(ctx.files)
                                     .generics
                                     .iter()
-                                    .map(|g| ctx.ir_name(*g))
+                                    .map(|g| {
+                                        rut_ir::Name::new(
+                                            g.ident,
+                                            ctx.files.text(InFile::new(node.file, g.span)),
+                                        )
+                                    })
                                     .collect::<Vec<_>>()
                             })
                             .unwrap_or_default()
@@ -283,10 +289,15 @@ impl<'a> UnitCompiler<'a> {
                             .iter()
                             .find(|(n, _)| n.id == mname)
                             .map(|(_, node)| {
-                                node.get(self.ctx.ast)
+                                node.get(self.ctx.files)
                                     .generics
                                     .iter()
-                                    .map(|g| self.ctx.ir_name(*g))
+                                    .map(|g| {
+                                        rut_ir::Name::new(
+                                            g.ident,
+                                            self.ctx.files.text(InFile::new(node.file, g.span)),
+                                        )
+                                    })
                                     .collect::<Vec<_>>()
                             })
                             .unwrap_or_default();
@@ -395,11 +406,14 @@ impl<'a> UnitCompiler<'a> {
             else {
                 continue;
             };
+            // the fn's generic names spell against the FN's own file's text
             let generics: Vec<rut_ir::Name> = node
-                .get(self.ctx.ast)
+                .get(self.ctx.files)
                 .generics
                 .iter()
-                .map(|g| self.ctx.ir_name(*g))
+                .map(|g| {
+                    rut_ir::Name::new(g.ident, self.ctx.files.text(InFile::new(node.file, g.span)))
+                })
                 .collect();
             if generics.len() != args.len() {
                 continue;

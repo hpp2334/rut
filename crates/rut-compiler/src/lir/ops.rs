@@ -179,7 +179,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // stay) or would now demand there; the mixed verdict below
         // decides the paylee rhs honestly.
         let rhs_is_nil = match rhs {
-            ExprRef::Lit(lh) => matches!(lh.get(self.ctx.ast).lit, Lit::Nil),
+            ExprRef::Lit(lh) => matches!(lh.get(self.ctx.ast()).lit, Lit::Nil),
             _ => false,
         };
         let rhs_hint = match (op, self.ctx.types.kind(lt).clone()) {
@@ -495,7 +495,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         sp: ModuleFileSpan,
     ) -> TcResult<()> {
         let target_segs: Option<Vec<PathSeg>> = match target {
-            ExprRef::Path(h) => Some(h.get(self.ctx.ast).segs.clone()),
+            ExprRef::Path(h) => Some(h.get(self.ctx.ast()).segs.clone()),
             _ => None,
         };
         if let Some(segs) = target_segs {
@@ -785,7 +785,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
         } else if let ExprRef::Field(fh) = target {
             let (recv, name_sp) = {
-                let f = fh.get(self.ctx.ast);
+                let f = fh.get(self.ctx.ast());
                 (f.recv, f.name)
             };
             let name = name_sp.ident;
@@ -886,7 +886,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             Ok(())
         } else if let ExprRef::Index(ih) = target {
             let (recv, idx) = {
-                let f = ih.get(self.ctx.ast);
+                let f = ih.get(self.ctx.ast());
                 (f.recv, f.idx)
             };
             let rt = self.compile_expr(recv, None)?;

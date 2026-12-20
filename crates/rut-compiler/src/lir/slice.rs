@@ -228,7 +228,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             SliceSource::Str | SliceSource::Bytes => {
                 self.ctx.err(
-                    sp.range(sp.lo, sp.lo + 1),
+                    sp.range(sp.value.lo, sp.value.lo + 1),
                     "`str`/`bytes` are immutable — element assignment is not allowed",
                 );
                 Err(())

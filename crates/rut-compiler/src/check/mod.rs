@@ -11,9 +11,11 @@ use rut_ir::program::{canon, Canon, ConstVal, FuncCode, IfaceDesc, InstKey};
 use rut_ir::types::*;
 use rut_ir::{sym, Interner};
 
+use crate::filed::InFile;
 use crate::identity::Spec;
 use crate::lir::asyncfn::AsyncMint;
 use crate::module_tree::{ModId, ModuleTree, ReexportEdge};
+use crate::session::files::{ModuleFileId, ModuleFileSpan, ModuleFiles};
 use crate::session::Pkg;
 
 pub(crate) mod collect;
@@ -29,24 +31,27 @@ pub(crate) use uses::{UseIndex, UseLeaf};
 
 // ---- row aliases: the recurring ledger shapes, named once ----
 
-/// A let-decl ledger row: `(name, declared ty, init, visibility)`.
-pub(crate) type ModuleConstRow = (rut_ir::Name, Option<TyRef>, ExprRef, Vis);
-/// A data-decl field row: `(name, ty, default expr, visibility)`.
-pub(crate) type FieldRow = (rut_ir::Name, TypeId, Option<ExprRef>, Option<Vis>);
+/// A let-decl ledger row: `(name, declared ty, init, visibility)` —
+/// the declared ty and init are FILED (they ride their file's tree).
+pub(crate) type ModuleConstRow = (rut_ir::Name, Option<InFile<TyRef>>, InFile<ExprRef>, Vis);
+/// A data-decl field row: `(name, ty, default expr, visibility)` — the
+/// default expr is FILED (it rides its file's tree).
+pub(crate) type FieldRow = (rut_ir::Name, TypeId, Option<InFile<ExprRef>>, Option<Vis>);
 /// A lambda's resolved signature: `(generic params, ret, named params)`.
 pub(crate) type LambdaSig = (Vec<TypeId>, TypeId, Vec<(rut_ir::Name, TypeId)>);
 /// An extern enum row: the minted ty plus `(variant name, discriminant)`.
 pub(crate) type ExternEnumRow = (TypeId, Vec<(rut_ir::Name, i64)>);
 /// An inherent-method lookup hit: `(fn row, param list offset, params)`.
 pub(crate) type InherentRow = (usize, usize, Vec<(rut_ir::Name, TypeId)>);
-/// A signature-resolution memo key: the annotation node, its
+/// A signature-resolution memo key: the annotation node FILED under its
+/// module file (two files can mint the same arena index), its
 /// substitution env, the `Self` binding, and the module it resolves
 /// in. An annotation that names none of the env's idents is
 /// ENV-INDEPENDENT — its key carries the EMPTY env, so a read under a
 /// partial substitution and a read under the completed one are ONE
 /// question. See [`Ctx::resolve_sig_ty`].
 pub(crate) type SigKey = (
-    rut_ast::AnyHandle,
+    InFile<AnyHandle>,
     Vec<(rut_ir::Name, TypeId)>,
     Option<TypeId>,
     ModId,
@@ -71,9 +76,8 @@ pub(crate) struct EnumDecl {
     pub(crate) ty: TypeId,
     /// member name → index
     pub(crate) members: Vec<rut_ir::Name>,
-    /// the `enum` item's slot — the declaration's module is read off
-    /// its span (file modules, phase 3)
-    pub(crate) node: ItemRef,
+    /// the `enum` item's slot, FILED — read through its own file's tree
+    pub(crate) node: InFile<ItemRef>,
     /// the declared visibility — the crossing predicate's input
     pub(crate) vis: Vis,
 }
@@ -82,27 +86,29 @@ pub(crate) struct EnumDecl {
 pub(crate) struct DataDecl {
     pub(crate) name: rut_ir::Name,
     pub(crate) ty: TypeId,
-    /// the declaration's AST slot — re-read to instantiate generics
-    pub(crate) node: ItemRef,
+    /// the declaration's AST slot, FILED — re-read to instantiate
+    /// generics through its own file's tree
+    pub(crate) node: InFile<ItemRef>,
     /// (name, ty, initializer, member vis — None = the module-private
-    /// default; checked when modules load, M2) in decl order
+    /// default; checked when modules load, M2) in decl order. The
+    /// initializer is FILED.
     pub(crate) fields: Vec<FieldRow>,
-    /// body methods (name → MethodDecl node)
-    pub(crate) methods: Vec<(rut_ir::Name, Handle<MethodDeclNode>)>,
+    /// body methods (name → MethodDecl node, FILED)
+    pub(crate) methods: Vec<(rut_ir::Name, InFile<Handle<MethodDeclNode>>)>,
     pub(crate) generics: Vec<rut_ir::Name>,
     /// The type head's admission bounds
     /// (`struct Pair<K requires i8 | … | bytes, V>`); checked at every
-    /// `mk_data_inst`. Empty without bounds.
-    pub(crate) requires: Vec<(rut_ir::Name, TyRef)>,
+    /// `mk_data_inst`. Empty without bounds. Each bound is FILED.
+    pub(crate) requires: Vec<(rut_ir::Name, InFile<TyRef>)>,
     /// the head's declared interface-object rows, resolved (template rows
     /// carry `#<param>` leaves for a generic type)
     pub(crate) impls: Vec<TypeId>,
     /// the subset whose interface and required members are fully `pub`
     /// (the export-crossable rows)
     pub(crate) impls_cross: Vec<TypeId>,
-    /// the head's impl list as written — resolved in pass 2, when every
-    /// interface name and signature is in scope
-    pub(crate) impl_nodes: Vec<TyRef>,
+    /// the head's impl list as written, FILED — resolved in pass 2, when
+    /// every interface name and signature is in scope
+    pub(crate) impl_nodes: Vec<InFile<TyRef>>,
     /// the declared visibility — the crossing predicate's input
     pub(crate) vis: Vis,
     /// the declaration's linkage (`Plain`/`Host`/`Intrinsic`) — the
@@ -114,7 +120,8 @@ pub(crate) struct DataDecl {
 pub(crate) struct IfaceDeclInfo {
     pub(crate) name: rut_ir::Name,
     pub(crate) id: u32,
-    pub(crate) node: ItemRef,
+    /// the `interface` item's slot, FILED
+    pub(crate) node: InFile<ItemRef>,
     /// generic parameters (`trait Foo<T>`) — empty for non-generic ones
     pub(crate) generics: Vec<rut_ir::Name>,
     /// the declared visibility — the crossing predicate's input
@@ -139,9 +146,10 @@ pub(crate) enum AliasTarget {
 #[derive(Clone, Debug)]
 pub(crate) struct AliasDecl {
     pub(crate) name: rut_ir::Name,
-    pub(crate) node: ItemRef,
-    /// the target as written
-    pub(crate) target: TyRef,
+    /// the `type` item's slot, FILED
+    pub(crate) node: InFile<ItemRef>,
+    /// the target as written, FILED
+    pub(crate) target: InFile<TyRef>,
     pub(crate) resolved: Option<AliasTarget>,
     /// the declared visibility — the crossing predicate's input
     pub(crate) vis: Vis,
@@ -218,12 +226,13 @@ pub(crate) enum FnKey {
         name: rut_ir::Name,
     },
     /// one lambda AST node (its enclosing fn is non-generic in this build,
-    /// so one instantiation per node)
-    Lambda(Handle<LambdaNode>),
+    /// so one instantiation per node), FILED — the key carries the file
+    /// (two files mint the same arena index)
+    Lambda(InFile<Handle<LambdaNode>>),
     /// one `async { }` block AST node (v20): the mint plan (captures +
     /// answer type) rides `ctx.mint.async_block_sigs`; unit-local like a
-    /// lambda — no ledger row
-    AsyncBlock(Handle<AsyncBlockNode>),
+    /// lambda — no ledger row. FILED, like the lambda.
+    AsyncBlock(InFile<Handle<AsyncBlockNode>>),
     /// An engine-backed thunk: a bodyless FuncCode whose
     /// `host` names the embedder's registered body — the sleep
     /// future's `Future::yield`. The VM joins it like any host fn.
@@ -246,7 +255,9 @@ pub(crate) struct AsyncLayout {
 /// first weave's inference pass.
 #[derive(Clone, Debug)]
 pub(crate) struct AsyncBlockSig {
-    pub(crate) body: Handle<BlockNode>,
+    /// the block's body, FILED — the weave reads it through its own
+    /// file's tree
+    pub(crate) body: InFile<Handle<BlockNode>>,
     pub(crate) caps: Vec<(rut_ir::Name, TypeId)>,
     pub(crate) ret: TypeId,
     pub(crate) infer: bool,
@@ -310,14 +321,12 @@ impl NameKind {
 }
 
 pub(crate) struct Ctx<'a> {
-    /// the unit's tree — the one store (every `h.get(ctx.ast)` reads it)
-    pub(crate) ast: &'a Ast,
-    /// the unit's module-file map — the package the mount parsed: every
-    /// file its own `Source` under one tree. Every position in `ast`
-    /// joins its module file (`Ctx::text`), and every decl's module is
-    /// its position's module file (`Ctx::mod_of` — `ModuleFiles::key`).
-    /// A host row's name is its span's slice, never an interner
-    /// read-back.
+    /// the unit's module-file map — the package the mount parsed: one
+    /// `Doc` per module file, each its own text and tree. Every
+    /// position joins its module file (`Ctx::text`), and every decl's
+    /// module is the file its position names (`Ctx::mod_of` —
+    /// `ModuleFiles::key`). A host row's name is its span's slice,
+    /// never an interner read-back.
     pub(crate) files: &'a ModuleFiles,
     /// the session's interner — ONE table per compilation, borrowed
     /// `&mut`: the parse interned here, every dep's ids already resolve,
@@ -387,8 +396,9 @@ pub(crate) struct Ctx<'a> {
     pub(crate) module_consts: Vec<ModuleConstRow>,
     // name → index maps
     pub(crate) fn_index: Vec<rut_ir::Name>,
-    /// free fn decl nodes: (name, Fn node)
-    pub(crate) fn_nodes: Vec<(rut_ir::Name, Handle<FnNode>)>,
+    /// free fn decl nodes: (name, Fn node), the node FILED — read
+    /// through its own file's tree (the compile dispatch enters its file)
+    pub(crate) fn_nodes: Vec<(rut_ir::Name, InFile<Handle<FnNode>>)>,
     /// lambda capture lists, filled when the lambda is created:
     /// the instantiation's fid → one `Capture` per capture. `cell:
     /// Some` marks a promoted binding — the closure shares the
@@ -407,11 +417,11 @@ pub(crate) struct Ctx<'a> {
     pub(crate) lambda_sigs: std::collections::HashMap<u32, LambdaSig>,
     /// `offer fn` names: the host-callable surface
     pub(crate) offers: Vec<rut_ir::Name>,
-    /// the `offer fn` decl nodes (name, Fn node), index-aligned with
-    /// [`Ctx::offers`] — the uniqueness gate cites the first offer's
-    /// module from these (the name alone cannot: sibling same-name
-    /// offers share one IdentId)
-    pub(crate) offer_nodes: Vec<(rut_ir::Name, Handle<FnNode>)>,
+    /// the `offer fn` decl nodes (name, Fn node), the node FILED —
+    /// index-aligned with [`Ctx::offers`] — the uniqueness gate cites
+    /// the first offer's module from these (the name alone cannot:
+    /// sibling same-name offers share one IdentId)
+    pub(crate) offer_nodes: Vec<(rut_ir::Name, InFile<Handle<FnNode>>)>,
     /// used functions, bound before body compilation:
     /// `(binding site, name)` -> signature + the exporter's
     /// scope-qualified function id. Per-file (the per-file binding
@@ -738,7 +748,7 @@ pub(crate) enum BoundMember {
 pub(crate) fn bound_ty_str(ctx: &Ctx, node: TyRef) -> String {
     match node {
         TyRef::Path(h) => {
-            let segs = &h.get(ctx.ast).segs;
+            let segs = &h.get(ctx.ast()).segs;
             let mut s = segs
                 .iter()
                 .map(|sg| ctx.spelling(sg.name).to_string())
@@ -758,7 +768,7 @@ pub(crate) fn bound_ty_str(ctx: &Ctx, node: TyRef) -> String {
             s
         }
         TyRef::Union(h) => h
-            .get(ctx.ast)
+            .get(ctx.ast())
             .elems
             .iter()
             .map(|&e| bound_ty_str(ctx, e))
@@ -778,6 +788,14 @@ pub(crate) fn bound_ty_str(ctx: &Ctx, node: TyRef) -> String {
 /// the verdict lanes skip it).
 pub(crate) type TcResult<T> = Result<T, ()>;
 
+// ---- the pre-`Ctx` lanes' mints ----
+// The mount's use rows, the graph walk's dep tables, the closure check
+// and the demand-side host rows run BEFORE a `Ctx` exists: they hold
+// `&ModuleFiles` and answer positions off the map — the same joins
+// [`Ctx::name_at`] / [`Ctx::spelling`] spell inside a walk. A position
+// is minted FILED at the map's own doors; a file is entered only by a
+// walk, never here.
+
 impl<'a> Ctx<'a> {
     /// The checker, built whole over the package the mount parsed: the
     /// `ModuleFiles` map (the tree and each module file's own text —
@@ -792,7 +810,6 @@ impl<'a> Ctx<'a> {
     /// label law lands).
     pub(crate) fn new(pkg: &'a Pkg, scope: rut_ir::ScopeId, names: &'a mut Interner) -> Ctx<'a> {
         Ctx {
-            ast: pkg.files.ast(),
             files: &pkg.files,
             names,
             used: std::collections::HashSet::new(),
@@ -884,6 +901,50 @@ impl<'a> Ctx<'a> {
         }
     }
 
+    // ---- the tree's read doors ----
+
+    /// the file `cur_mod` names — every module a walk enters is a
+    /// mounted file's module (the mount binds each row 1:1)
+    pub(crate) fn cur_file(&self) -> ModuleFileId {
+        self.mods
+            .file_of(self.cur_mod)
+            .expect("cur_mod is a mounted file's module")
+    }
+
+    /// enter a file's scope: the one way a walk changes file — `cur_mod`
+    /// names it and [`Ctx::ast`] is its tree
+    pub(crate) fn enter(&mut self, file: ModuleFileId) {
+        self.cur_mod = self
+            .mods
+            .at_file(file)
+            .expect("every module file of the unit's package is a mounted row of its tree");
+    }
+
+    /// the tree of the file `cur_mod` names — THE read door for a bare
+    /// handle (a local of the walk in progress)
+    pub(crate) fn ast(&self) -> &'a Ast {
+        self.files.ast(self.cur_file())
+    }
+
+    /// a typed handle's own range, filed under the walk's file (a bare
+    /// handle is a local of the walk in progress)
+    pub(crate) fn at<T: NodeStore>(&self, h: Handle<T>) -> ModuleFileSpan {
+        let sp = h.span(self.ast());
+        InFile::new(self.cur_file(), sp)
+    }
+
+    /// a slot-enum value's own range, filed under the walk's file
+    /// (`ItemRef`/`ExprRef`/`TyRef`/… through `.any()`)
+    pub(crate) fn at_any(&self, h: AnyHandle) -> ModuleFileSpan {
+        let sp = h.span(self.ast());
+        InFile::new(self.cur_file(), sp)
+    }
+
+    /// a tree name's own range, filed under the walk's file
+    pub(crate) fn name_at(&self, n: rut_ast::Name) -> ModuleFileSpan {
+        InFile::new(self.cur_file(), n.span)
+    }
+
     /// The prelude's not-in-scope diagnostic: an import-gated prelude
     /// `pub` name names the fix exactly —
     /// `` `DisposalContext` is not in scope — `use builtin::{ DisposalContext }` ``.
@@ -933,7 +994,7 @@ impl<'a> Ctx<'a> {
     /// read for the module file its position names.
     pub(crate) fn mod_of(&self, at: ModuleFileSpan) -> ModId {
         self.mods
-            .at_file(at.module_file)
+            .at_file(at.file)
             .expect("every module file of the unit's package is a mounted row of its tree")
     }
 
@@ -1027,7 +1088,7 @@ impl<'a> Ctx<'a> {
     /// every fn answers.
     pub(crate) fn fn_is_here(&self, name: IdentId) -> bool {
         match self.fn_nodes.iter().find(|(n, _)| n.id == name) {
-            Some((_, node)) => self.mod_of(node.module_file_span(self.ast)) == self.cur_mod,
+            Some((_, node)) => self.mod_of(node.span(self.files)) == self.cur_mod,
             None => false,
         }
     }
@@ -1039,7 +1100,7 @@ impl<'a> Ctx<'a> {
         let find = |m: ModId| {
             self.enums
                 .iter()
-                .find(|(n, d)| *n == name && self.mod_of(d.node.module_file_span(self.ast)) == m)
+                .find(|(n, d)| *n == name && self.mod_of(d.node.span(self.files)) == m)
                 .map(|(_, d)| d.clone())
         };
         find(m).or_else(|| find(self.reexport_declaring(m, name)?))
@@ -1146,7 +1207,7 @@ impl<'a> Ctx<'a> {
         let find = |m: ModId| {
             self.datas
                 .iter()
-                .find(|(n, d)| *n == name && self.mod_of(d.node.module_file_span(self.ast)) == m)
+                .find(|(n, d)| *n == name && self.mod_of(d.node.span(self.files)) == m)
                 .map(|(_, d)| d.clone())
         };
         find(m).or_else(|| find(self.reexport_declaring(m, name)?))
@@ -1157,7 +1218,7 @@ impl<'a> Ctx<'a> {
         let find = |m: ModId| {
             self.iface_decls
                 .iter()
-                .find(|(n, d)| *n == name && self.mod_of(d.node.module_file_span(self.ast)) == m)
+                .find(|(n, d)| *n == name && self.mod_of(d.node.span(self.files)) == m)
                 .map(|(_, d)| d.clone())
         };
         find(m).or_else(|| find(self.reexport_declaring(m, name)?))
@@ -1168,18 +1229,18 @@ impl<'a> Ctx<'a> {
         let find = |m: ModId| {
             self.aliases
                 .iter()
-                .find(|a| a.name.id == name && self.mod_of(a.node.module_file_span(self.ast)) == m)
+                .find(|a| a.name.id == name && self.mod_of(a.node.span(self.files)) == m)
                 .cloned()
         };
         find(m).or_else(|| find(self.reexport_declaring(m, name)?))
     }
 
-    /// A free fn declared in module `m`.
-    pub(crate) fn fn_in(&self, m: ModId, name: IdentId) -> Option<Handle<FnNode>> {
+    /// A free fn declared in module `m` — the node FILED.
+    pub(crate) fn fn_in(&self, m: ModId, name: IdentId) -> Option<InFile<Handle<FnNode>>> {
         let find = |m: ModId| {
             self.fn_nodes
                 .iter()
-                .find(|(n, node)| n.id == name && self.mod_of(node.module_file_span(self.ast)) == m)
+                .find(|(n, node)| n.id == name && self.mod_of(node.span(self.files)) == m)
                 .map(|(_, node)| *node)
         };
         find(m).or_else(|| find(self.reexport_declaring(m, name)?))
@@ -1190,9 +1251,7 @@ impl<'a> Ctx<'a> {
         let find = |m: ModId| {
             self.module_consts
                 .iter()
-                .find(|(n, _, init, _)| {
-                    n.id == name && self.mod_of(init.module_file_span(self.ast)) == m
-                })
+                .find(|(n, _, init, _)| n.id == name && self.mod_of(init.span(self.files)) == m)
                 .cloned()
         };
         find(m).or_else(|| find(self.reexport_declaring(m, name)?))
@@ -1204,22 +1263,22 @@ impl<'a> Ctx<'a> {
     /// unknown-name diagnostic).
     pub(crate) fn decl_home(&self, name: IdentId) -> Option<ModId> {
         if let Some((_, d)) = self.datas.iter().find(|(n, _)| *n == name) {
-            return Some(self.mod_of(d.node.module_file_span(self.ast)));
+            return Some(self.mod_of(d.node.span(self.files)));
         }
         if let Some((_, d)) = self.enums.iter().find(|(n, _)| *n == name) {
-            return Some(self.mod_of(d.node.module_file_span(self.ast)));
+            return Some(self.mod_of(d.node.span(self.files)));
         }
         if let Some((_, d)) = self.iface_decls.iter().find(|(n, _)| *n == name) {
-            return Some(self.mod_of(d.node.module_file_span(self.ast)));
+            return Some(self.mod_of(d.node.span(self.files)));
         }
         if let Some(a) = self.aliases.iter().find(|a| a.name.id == name) {
-            return Some(self.mod_of(a.node.module_file_span(self.ast)));
+            return Some(self.mod_of(a.node.span(self.files)));
         }
         if let Some((_, node)) = self.fn_nodes.iter().find(|(n, _)| n.id == name) {
-            return Some(self.mod_of(node.module_file_span(self.ast)));
+            return Some(self.mod_of(node.span(self.files)));
         }
         if let Some((_, _, init, _)) = self.module_consts.iter().find(|(n, ..)| n.id == name) {
-            return Some(self.mod_of(init.module_file_span(self.ast)));
+            return Some(self.mod_of(init.span(self.files)));
         }
         None
     }
@@ -1228,16 +1287,16 @@ impl<'a> Ctx<'a> {
     /// qualified-leaf miss hint's "it lives in module X" clause.
     pub(crate) fn type_home(&self, name: IdentId) -> Option<ModId> {
         if let Some((_, d)) = self.datas.iter().find(|(n, _)| *n == name) {
-            return Some(self.mod_of(d.node.module_file_span(self.ast)));
+            return Some(self.mod_of(d.node.span(self.files)));
         }
         if let Some((_, d)) = self.enums.iter().find(|(n, _)| *n == name) {
-            return Some(self.mod_of(d.node.module_file_span(self.ast)));
+            return Some(self.mod_of(d.node.span(self.files)));
         }
         if let Some((_, d)) = self.iface_decls.iter().find(|(n, _)| *n == name) {
-            return Some(self.mod_of(d.node.module_file_span(self.ast)));
+            return Some(self.mod_of(d.node.span(self.files)));
         }
         if let Some(a) = self.aliases.iter().find(|a| a.name.id == name) {
-            return Some(self.mod_of(a.node.module_file_span(self.ast)));
+            return Some(self.mod_of(a.node.span(self.files)));
         }
         None
     }
@@ -1255,18 +1314,19 @@ impl<'a> Ctx<'a> {
         let here = self.cur_mod;
         self.enums
             .iter()
-            .any(|(n, d)| *n == name && self.mod_of(d.node.module_file_span(self.ast)) != here)
+            .any(|(n, d)| *n == name && self.mod_of(d.node.span(self.files)) != here)
             || self
                 .datas
                 .iter()
-                .any(|(n, d)| *n == name && self.mod_of(d.node.module_file_span(self.ast)) != here)
+                .any(|(n, d)| *n == name && self.mod_of(d.node.span(self.files)) != here)
             || self
                 .iface_decls
                 .iter()
-                .any(|(n, d)| *n == name && self.mod_of(d.node.module_file_span(self.ast)) != here)
-            || self.aliases.iter().any(|a| {
-                a.name.id == name && self.mod_of(a.node.module_file_span(self.ast)) != here
-            })
+                .any(|(n, d)| *n == name && self.mod_of(d.node.span(self.files)) != here)
+            || self
+                .aliases
+                .iter()
+                .any(|a| a.name.id == name && self.mod_of(a.node.span(self.files)) != here)
     }
 
     /// The conservative cross-module type-duplicate message (the
@@ -1385,8 +1445,11 @@ impl<'a> Ctx<'a> {
             .or_else(|| self.datas.iter().find(|(_, d)| d.ty == ty).map(|(n, _)| *n));
         if let Some(dname) = dname {
             if let Some(d) = self.find_data(dname).cloned() {
-                let members: Vec<FieldRef> = match d.node {
-                    ItemRef::Struct(h) => h.get(self.ast).fields.clone(),
+                // the field decls are the TYPE's file's nodes — read
+                // through that file's tree, wherever this walk points
+                let decl_ast = self.files.ast(d.node.file);
+                let members: Vec<FieldRef> = match d.node.value {
+                    ItemRef::Struct(h) => h.get(decl_ast).fields.clone(),
                     _ => Vec::new(),
                 };
                 let fvis = members
@@ -1395,12 +1458,12 @@ impl<'a> Ctx<'a> {
                         let FieldRef::Field(fh) = f else {
                             return None;
                         };
-                        let fd = fh.get(self.ast);
+                        let fd = fh.get(decl_ast);
                         (fd.name.ident == name).then_some(fd.vis())
                     })
                     .flatten();
                 let owner = d.name.text.as_ref();
-                return self.member_vis_err(owner, d.node.module_file_span(self.ast), label, fvis);
+                return self.member_vis_err(owner, d.node.span(self.files), label, fvis);
             }
             // `inst_data` names a FOREIGN decl (a mirror instantiation):
             // no body in this unit — the carried dial answers below
@@ -1587,9 +1650,9 @@ impl<'a> Ctx<'a> {
         // opens (the fn keys carry their module).
         let mut seen: std::collections::HashMap<IdentId, (ModId, ModuleFileSpan)> =
             std::collections::HashMap::new();
-        let offers: Vec<(rut_ir::Name, Handle<FnNode>)> = self.offer_nodes.clone();
+        let offers: Vec<(rut_ir::Name, InFile<Handle<FnNode>>)> = self.offer_nodes.clone();
         for (name, node) in offers {
-            let sp = node.module_file_span(self.ast);
+            let sp = node.span(self.files);
             let home = self.mod_of(sp);
             match seen.get(&name.id).cloned() {
                 Some((first_mod, _)) => self.err(
@@ -1612,13 +1675,14 @@ impl<'a> Ctx<'a> {
             else {
                 continue;
             };
-            // the offer's signature resolves in its own module
-            self.cur_mod = self.mod_of(node.module_file_span(self.ast));
-            let fd = node.get(self.ast).clone();
+            // the offer's signature resolves in its own module —
+            // the filed decl's own file
+            self.enter(node.file);
+            let fd = node.get(self.files).clone();
             let fname = name.text.to_string();
             if !fd.generics.is_empty() {
                 self.err(
-                    node.module_file_span(self.ast),
+                    node.span(self.files),
                     format!(
                         "`offer fn {fname}` cannot be generic — the offered signature is one concrete shape"
                     ),
@@ -1638,7 +1702,7 @@ impl<'a> Ctx<'a> {
                 let ParamRef::Param(pd) = *p else {
                     continue;
                 };
-                let Some(t) = pd.get(self.ast).ty else {
+                let Some(t) = pd.get(self.ast()).ty else {
                     continue;
                 };
                 let ty = self.resolve_sig_ty(t, &[], None);
@@ -1650,10 +1714,10 @@ impl<'a> Ctx<'a> {
                 }
                 if !self.crosses_boundary(ty) {
                     self.err(
-                        p.module_file_span(self.ast),
+                        self.at_any(p.any()),
                         format!(
                             "`offer fn {fname}`: parameter `{}` is `{}` — only primitives, `str`, `nil`, `bytes`, `?T` over those, anonymous tuples of crossable types, and `opaque` cross the host boundary",
-                            self.spelling(pd.get(self.ast).name),
+                            self.spelling(pd.get(self.ast()).name),
                             self.type_name(ty)
                         ),
                     );
@@ -1668,7 +1732,7 @@ impl<'a> Ctx<'a> {
                 }
                 if !self.crosses_boundary(ty) {
                     self.err(
-                        r.module_file_span(self.ast),
+                        self.at_any(r.any()),
                         format!(
                             "`offer fn {fname}` returns `{}` — only primitives, `str`, `nil`, `bytes`, `?T` over those, anonymous tuples of crossable types, and `opaque` cross the host boundary",
                             self.type_name(ty)
@@ -1683,7 +1747,7 @@ impl<'a> Ctx<'a> {
     /// module file it was written in. This is where a row's label
     /// comes from when the source `rut_ast::Name` is in hand.
     pub(crate) fn spelling(&self, n: rut_ast::Name) -> &str {
-        self.text(n.module_file_span())
+        self.text(self.name_at(n))
     }
 
     /// A position's text — the module file it belongs to, sliced at its
@@ -1710,10 +1774,20 @@ impl<'a> Ctx<'a> {
     // `MemberKind::SelfParam(..)` matches restated as two questions.
 
     /// A param slot's annotation node — `Some` only for a named
-    /// `Param` that spells a type.
+    /// `Param` that spells a type. `p` is a LOCAL of the walk in
+    /// progress (read through the walk's tree); a param of another
+    /// file's decl reads through that file's tree
+    /// ([`Ctx::param_ty_in`]).
     pub(crate) fn param_ty(&self, p: ParamRef) -> Option<TyRef> {
+        self.param_ty_in(self.ast(), p)
+    }
+
+    /// [`Ctx::param_ty`] against an EXPLICIT tree — the read door for a
+    /// param node of a file the walk has not entered (a callee's decl
+    /// read before its window opens).
+    pub(crate) fn param_ty_in(&self, ast: &Ast, p: ParamRef) -> Option<TyRef> {
         match p {
-            ParamRef::Param(h) => h.get(self.ast).ty,
+            ParamRef::Param(h) => h.get(ast).ty,
             _ => None,
         }
     }
@@ -2533,7 +2607,7 @@ impl<'a> Ctx<'a> {
         };
         match self.aliases[idx].resolved {
             Some(AliasTarget::Pending) => {
-                let sp = self.aliases[idx].node.module_file_span(self.ast);
+                let sp = self.aliases[idx].node.span(self.files);
                 let n = self.aliases[idx].name.text.clone();
                 self.err(
                     sp,
@@ -2547,11 +2621,16 @@ impl<'a> Ctx<'a> {
         }
         self.aliases[idx].resolved = Some(AliasTarget::Pending);
         let target = self.aliases[idx].target;
-        match target {
+        // the target resolves in the ALIAS's own file — the declaration's
+        // scope (a qualified leaf may validate an alias of another
+        // module; the filed target never rides the walk's tree)
+        let saved_mod = self.cur_mod;
+        self.enter(target.file);
+        match target.value {
             TyRef::Union(h) => {
                 // a union alias: every member must resolve (as a type or
                 // trait); the union itself never becomes a value type
-                for e in h.get(self.ast).elems.clone() {
+                for e in h.get(self.ast()).elems.clone() {
                     self.resolve_type(e, &[]);
                 }
                 if matches!(self.aliases[idx].resolved, Some(AliasTarget::Pending)) {
@@ -2559,12 +2638,13 @@ impl<'a> Ctx<'a> {
                 }
             }
             _ => {
-                let t = self.resolve_type(target, &[]);
+                let t = self.resolve_type(target.value, &[]);
                 if matches!(self.aliases[idx].resolved, Some(AliasTarget::Pending)) {
                     self.aliases[idx].resolved = Some(AliasTarget::Ty(t));
                 }
             }
         }
+        self.cur_mod = saved_mod;
     }
 
     /// Single-target aliases as export rows: the alias name
@@ -2630,7 +2710,15 @@ impl<'a> Ctx<'a> {
         } else {
             Vec::new()
         };
-        let key = (node.any(), key_env, self_ty, self.cur_mod);
+        // the memo key files the annotation node under the walk's file
+        // (two files can mint the same arena index — the key carries
+        // the file, like every stored shape)
+        let key = (
+            InFile::new(self.cur_file(), node).map(|t| t.any()),
+            key_env,
+            self_ty,
+            self.cur_mod,
+        );
         if let Some(&t) = self.sig_memo.get(&key) {
             return t;
         }
@@ -2647,25 +2735,25 @@ impl<'a> Ctx<'a> {
     /// arguments, and the structural containers.
     fn mentions_any(&self, node: TyRef, env: &[(rut_ir::Name, TypeId)]) -> bool {
         match node {
-            TyRef::Path(h) => h.get(self.ast).segs.iter().any(|seg| {
+            TyRef::Path(h) => h.get(self.ast()).segs.iter().any(|seg| {
                 env.iter().any(|(g, _)| g.id == seg.name.ident)
                     || seg.generics.iter().any(|g| self.mentions_any(*g, env))
             }),
             TyRef::Self_(_) | TyRef::Error(_) => false,
             TyRef::Fn(h) => {
-                let n = h.get(self.ast);
+                let n = h.get(self.ast());
                 n.params.iter().any(|p| self.mentions_any(*p, env))
                     || n.ret.is_some_and(|r| self.mentions_any(r, env))
             }
-            TyRef::Opt(h) => self.mentions_any(h.get(self.ast).inner, env),
-            TyRef::Array(h) => self.mentions_any(h.get(self.ast).elem, env),
+            TyRef::Opt(h) => self.mentions_any(h.get(self.ast()).inner, env),
+            TyRef::Array(h) => self.mentions_any(h.get(self.ast()).elem, env),
             TyRef::Tuple(h) => h
-                .get(self.ast)
+                .get(self.ast())
                 .elems
                 .iter()
                 .any(|e| self.mentions_any(*e, env)),
             TyRef::Union(h) => h
-                .get(self.ast)
+                .get(self.ast())
                 .elems
                 .iter()
                 .any(|e| self.mentions_any(*e, env)),
@@ -2692,16 +2780,16 @@ impl<'a> Ctx<'a> {
                     return t;
                 }
             }
-            TyRef::Path(h) if is_self(&h.get(self.ast).segs) => {
+            TyRef::Path(h) if is_self(&h.get(self.ast()).segs) => {
                 if let Some(t) = self_ty {
                     return t;
                 }
             }
             TyRef::Opt(h) => {
-                let inner = h.get(self.ast).inner;
+                let inner = h.get(self.ast()).inner;
                 let inner_self = match inner {
                     TyRef::Self_(_) => true,
-                    TyRef::Path(ih) => is_self(&ih.get(self.ast).segs),
+                    TyRef::Path(ih) => is_self(&ih.get(self.ast()).segs),
                     _ => false,
                 };
                 if inner_self {
@@ -2714,13 +2802,13 @@ impl<'a> Ctx<'a> {
             }
             TyRef::Tuple(h) => {
                 let mut etys = Vec::new();
-                for e in h.get(self.ast).elems.clone() {
+                for e in h.get(self.ast()).elems.clone() {
                     etys.push(self.resolve_sig_ty_deep(e, env, self_ty));
                 }
                 return self.mk_tuple(etys);
             }
             TyRef::Array(h) => {
-                let et = self.resolve_sig_ty_deep(h.get(self.ast).elem, env, self_ty);
+                let et = self.resolve_sig_ty_deep(h.get(self.ast()).elem, env, self_ty);
                 return self.mk_array(et);
             }
             _ => {}

@@ -2,7 +2,9 @@
 //! `use` item, as its importing file bound it, indexed once — the
 //! binder and `collect` pass 0 read the SAME rows.
 
-use rut_ast::{ModuleFileSpan, Name};
+use rut_ast::Name;
+
+use crate::session::files::ModuleFileSpan;
 use rut_ir::IdentId;
 
 use crate::module_tree::ModId;

@@ -4,9 +4,11 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+use crate::filed::InFile;
+use crate::session::files::{ModuleFileId, ModuleFiles};
 use rut_ast::lexer::diag::Diag;
 use rut_ast::lexer::span::Span;
-use rut_ast::{ItemRef, ModuleFiles, Vis};
+use rut_ast::{ItemRef, Vis};
 use rut_ir::program::Program;
 use rut_ir::Interner;
 
@@ -184,9 +186,10 @@ impl<'a> GraphWalk<'a> {
         let layout = &module.layout;
         let table = self.table;
         let label = table.label(spec).into_owned();
-        if !files.ast().is_clean() {
-            self.diags
-                .extend(label_diags(files.ast().errors().to_vec(), &label));
+        // the package's parse panel: its files' panels in file order
+        // (the map's own door)
+        if !files.is_clean() {
+            self.diags.extend(label_diags(files.errors(), &label));
             return None;
         }
         // phase-2 plumbing: collect the pkg's mounted module set —
@@ -393,7 +396,6 @@ impl GraphWalk<'_> {
         files: &ModuleFiles,
         layout: &ModuleTree,
     ) -> Option<ValidatedUses> {
-        let ast = files.ast();
         let table = self.table;
         let label = table.label(spec).into_owned();
         let mut dep_heads: Vec<String> = used_dep_heads(table, spec, &self.root, files, layout)
@@ -413,46 +415,55 @@ impl GraphWalk<'_> {
         // set keys by the walked SPELLING, so every independent cycle
         // is named once (one latch per unit would silence the second)
         let mut cycle_reported: BTreeSet<String> = BTreeSet::new();
-        for it in ast.root().items(ast).to_vec() {
-            let ItemRef::Use(uh) = it else {
-                continue;
-            };
-            let un = uh.get(ast);
-            let (path, names) = (&un.path, &un.names);
-            let head_text = files.text(path[0].module_file_span()).to_string();
-            let span = it.module_file_span(ast);
-            // the importing file's module node — the own walk starts here
-            let from = layout
-                .at_file(span.module_file)
-                .expect("every file of the package is a mounted row of its tree");
-            // the head's two namespaces: the mounted+declared dep
-            // (today's law) and the own package. Neither answers →
-            // today's resolve shapes; both → the loud ambiguity.
-            let dep: Option<DepRef> = table.resolve_use(spec, &head_text, &self.root).ok();
-            let own_head = table.own_use_head(spec, &head_text, from);
-            if dep.is_none() && own_head.is_none() {
-                let Err(e) = table.resolve_use(spec, &head_text, &self.root) else {
-                    unreachable!("the head missed above");
+        // one file at a time — each file's `use` rows validate in THEIR
+        // file (the importing file is the loop's)
+        for (i, _) in files.keys().enumerate() {
+            let file = ModuleFileId(i as u32);
+            let ast = files.ast(file);
+            // the name join: a name of THIS file's tree, sliced out of
+            // its own text (the span×src join)
+            let spell =
+                |n: rut_ast::Name| -> String { files.text(InFile::new(file, n.span)).to_string() };
+            for it in ast.root().items(ast).to_vec() {
+                let ItemRef::Use(uh) = it else {
+                    continue;
                 };
-                // the use's own span: the refusal is written at the
-                // line it was spelled (the ambiguity branch's shape)
-                self.diags
-                    .extend(label_diags(vec![files.diag(span, e.to_string())], &label));
-                ok = false;
-                continue;
-            }
-            if let (Some(_), Some(target)) = (&dep, &own_head) {
-                let what = if *target == ModId::ROOT {
-                    "this package's own name (the root module)".to_string()
-                } else {
-                    format!(
-                        "this package's own module `{head_text}` ({})",
-                        layout.display(*target),
-                    )
-                };
-                // the use statement's span indexes the module-file map
-                // — attribute it like every compile diag
-                self.diags.extend(label_diags(
+                let un = uh.get(ast);
+                let (path, names) = (&un.path, &un.names);
+                let head_text = spell(path[0]);
+                let span = InFile::new(file, it.span(ast));
+                // the importing file's module node — the own walk starts here
+                let from = layout
+                    .at_file(file)
+                    .expect("every file of the package is a mounted row of its tree");
+                // the head's two namespaces: the mounted+declared dep
+                // (today's law) and the own package. Neither answers →
+                // today's resolve shapes; both → the loud ambiguity.
+                let dep: Option<DepRef> = table.resolve_use(spec, &head_text, &self.root).ok();
+                let own_head = table.own_use_head(spec, &head_text, from);
+                if dep.is_none() && own_head.is_none() {
+                    let Err(e) = table.resolve_use(spec, &head_text, &self.root) else {
+                        unreachable!("the head missed above");
+                    };
+                    // the use's own span: the refusal is written at the
+                    // line it was spelled (the ambiguity branch's shape)
+                    self.diags
+                        .extend(label_diags(vec![files.diag(span, e.to_string())], &label));
+                    ok = false;
+                    continue;
+                }
+                if let (Some(_), Some(target)) = (&dep, &own_head) {
+                    let what = if *target == ModId::ROOT {
+                        "this package's own name (the root module)".to_string()
+                    } else {
+                        format!(
+                            "this package's own module `{head_text}` ({})",
+                            layout.display(*target),
+                        )
+                    };
+                    // the use statement's span indexes the module-file map
+                    // — attribute it like every compile diag
+                    self.diags.extend(label_diags(
                     vec![files.diag(
                         span,
                         format!(
@@ -462,263 +473,260 @@ impl GraphWalk<'_> {
                     )],
                     &label,
                 ));
-                ok = false;
-                continue;
-            }
-            let Some(r) = dep else {
-                // ---- the own-package lane ----
-                // the interior segments walk child mods (`ModuleTree::walk` —
-                // the compiler's own qualified walk; edges are
-                // intra-package namespaces, the LEAF visibility-gates)
-                let start = own_head.expect("own lane checked above");
-                let segs_txt: Vec<&str> = path[1..]
-                    .iter()
-                    .map(|seg| files.text(seg.module_file_span()))
-                    .collect();
-                let at = match layout.walk(start, &segs_txt) {
-                    Ok(at) => at,
-                    Err((i, cur)) => {
-                        // attributed like every compile diag: the
-                        // arrow names the use line
-                        let cur_label = if cur == ModId::ROOT {
-                            head_text.clone()
-                        } else {
-                            layout.key(cur)
-                        };
-                        self.diags.extend(label_diags(
-                            vec![files.diag(
-                                span,
-                                format!(
-                                    "`{}` is not a module under `{}` — only `mod` children \
+                    ok = false;
+                    continue;
+                }
+                let Some(r) = dep else {
+                    // ---- the own-package lane ----
+                    // the interior segments walk child mods (`ModuleTree::walk` —
+                    // the compiler's own qualified walk; edges are
+                    // intra-package namespaces, the LEAF visibility-gates)
+                    let start = own_head.expect("own lane checked above");
+                    let seg_texts: Vec<String> = path[1..].iter().map(|seg| spell(*seg)).collect();
+                    let segs_txt: Vec<&str> = seg_texts.iter().map(String::as_str).collect();
+                    let at = match layout.walk(start, &segs_txt) {
+                        Ok(at) => at,
+                        Err((i, cur)) => {
+                            // attributed like every compile diag: the
+                            // arrow names the use line
+                            let cur_label = if cur == ModId::ROOT {
+                                head_text.clone()
+                            } else {
+                                layout.key(cur)
+                            };
+                            self.diags.extend(label_diags(
+                                vec![files.diag(
+                                    span,
+                                    format!(
+                                        "`{}` is not a module under `{}` — only `mod` children \
                                      extend a qualified path",
-                                    segs_txt[i], cur_label,
-                                ),
-                            )],
-                            &label,
-                        ));
-                        ok = false;
-                        continue;
-                    }
-                };
-                // the leaves: decls of the walked module, visible from
-                // the importing file under the crossing predicate. The
-                // texts spell the fix: a miss reads the walked module
-                // the way the use spelled it (plus where the name does
-                // live, when it lives in this package); a visibility
-                // refusal names the importing file and the declaring
-                // file's recorded path; a module name names the walk.
-                let walked_name = |at: ModId| -> String {
-                    if at == ModId::ROOT {
-                        table.label(spec).into_owned()
-                    } else {
-                        layout.key(at).replace('/', "::")
-                    }
-                };
-                let mut bad: Vec<Diag> = Vec::new();
-                {
-                    let Some(dep) = self.decl_rows_of(spec) else {
-                        continue;
-                    };
-                    let Some(rows) = dep.table.get(&at) else {
-                        continue;
-                    };
-                    for n in names {
-                        let text = files.text(n.module_file_span());
-                        match rows.iter().find(|d| d.name == text) {
-                            None => {
-                                // the name may still live in a sibling
-                                // module of this package — the hint
-                                // names it (first hit, mod-path order)
-                                let home = dep
-                                    .table
-                                    .iter()
-                                    .filter(|(m, _)| **m != at)
-                                    .find(|(_, rows)| rows.iter().any(|d| d.name == text))
-                                    .map(|(m, _)| walked_name(*m));
-                                let hint = match home {
-                                    Some(h) => format!(" (declared in module `{h}`)"),
-                                    None => String::new(),
-                                };
-                                bad.push(files.diag(
-                                    span,
-                                    format!(
-                                        "`{}` has no `{text}` — unknown import{hint}",
-                                        walked_name(at),
+                                        segs_txt[i], cur_label,
                                     ),
-                                ));
-                            }
-                            Some(d) if d.kind == crate::mods::DeclKind::Mod => {
-                                let mut fix = String::new();
-                                for seg in path {
-                                    fix.push_str(files.text(seg.module_file_span()));
-                                    fix.push_str("::");
+                                )],
+                                &label,
+                            ));
+                            ok = false;
+                            continue;
+                        }
+                    };
+                    // the leaves: decls of the walked module, visible from
+                    // the importing file under the crossing predicate. The
+                    // texts spell the fix: a miss reads the walked module
+                    // the way the use spelled it (plus where the name does
+                    // live, when it lives in this package); a visibility
+                    // refusal names the importing file and the declaring
+                    // file's recorded path; a module name names the walk.
+                    let walked_name = |at: ModId| -> String {
+                        if at == ModId::ROOT {
+                            table.label(spec).into_owned()
+                        } else {
+                            layout.key(at).replace('/', "::")
+                        }
+                    };
+                    let mut bad: Vec<Diag> = Vec::new();
+                    {
+                        let Some(dep) = self.decl_rows_of(spec) else {
+                            continue;
+                        };
+                        let Some(rows) = dep.table.get(&at) else {
+                            continue;
+                        };
+                        for n in names {
+                            let text = spell(*n);
+                            match rows.iter().find(|d| d.name == text) {
+                                None => {
+                                    // the name may still live in a sibling
+                                    // module of this package — the hint
+                                    // names it (first hit, mod-path order)
+                                    let home = dep
+                                        .table
+                                        .iter()
+                                        .filter(|(m, _)| **m != at)
+                                        .find(|(_, rows)| rows.iter().any(|d| d.name == text))
+                                        .map(|(m, _)| walked_name(*m));
+                                    let hint = match home {
+                                        Some(h) => format!(" (declared in module `{h}`)"),
+                                        None => String::new(),
+                                    };
+                                    bad.push(files.diag(
+                                        span,
+                                        format!(
+                                            "`{}` has no `{text}` — unknown import{hint}",
+                                            walked_name(at),
+                                        ),
+                                    ));
                                 }
-                                bad.push(files.diag(
-                                    span,
-                                    format!(
+                                Some(d) if d.kind == crate::mods::DeclKind::Mod => {
+                                    let mut fix = String::new();
+                                    for seg in path {
+                                        fix.push_str(&spell(*seg));
+                                        fix.push_str("::");
+                                    }
+                                    bad.push(files.diag(
+                                        span,
+                                        format!(
                                         "`{text}` is a module of this package — a module is not \
                                          imported; walk it: `use {fix}{text}::{{ .. }}`"
                                     ),
-                                ));
-                            }
-                            Some(d) if !layout.vis_crosses(from, at, d.vis) => {
-                                bad.push(files.diag(
-                                    span,
-                                    format!(
-                                        "`{text}` is not visible from `{}` — mark it `pub` \
+                                    ));
+                                }
+                                Some(d) if !layout.vis_crosses(from, at, d.vis) => {
+                                    bad.push(files.diag(
+                                        span,
+                                        format!(
+                                            "`{text}` is not visible from `{}` — mark it `pub` \
                                          (or `pub(pkg)`) in `{}`",
-                                        layout.display(from),
-                                        layout.display(at),
-                                    ),
-                                ));
-                            }
-                            // a re-export row NAMES its target: follow
-                            // the edge (law 5's one walk) to the
-                            // DECLARING module — the six binding
-                            // consumers then resolve it exactly as a
-                            // direct leaf. A cycle refuses; an edge
-                            // that leaves the package is the exports'
-                            // (law 3: the dep's exports bind it).
-                            Some(d) if d.kind == crate::mods::DeclKind::Use => {
-                                match layout.reexport_edge(at, text) {
-                                    ReexportEdge::Declaring(target) => {
-                                        own_uses.push((from, text.to_string(), target));
-                                    }
-                                    ReexportEdge::Foreign(head) => {
-                                        // the row's full path is the target's
-                                        // exporting spelling: its head is the
-                                        // dependency, its interior the walked
-                                        // module — the exports lane binds it
-                                        let path = d.path.clone().unwrap_or_else(|| {
-                                            vec![head.clone(), text.to_string()]
-                                        });
-                                        if !dep_heads.contains(&head) {
-                                            dep_heads.push(head);
+                                            layout.display(from),
+                                            layout.display(at),
+                                        ),
+                                    ));
+                                }
+                                // a re-export row NAMES its target: follow
+                                // the edge (law 5's one walk) to the
+                                // DECLARING module — the six binding
+                                // consumers then resolve it exactly as a
+                                // direct leaf. A cycle refuses; an edge
+                                // that leaves the package is the exports'
+                                // (law 3: the dep's exports bind it).
+                                Some(d) if d.kind == crate::mods::DeclKind::Use => {
+                                    match layout.reexport_edge(at, &text) {
+                                        ReexportEdge::Declaring(target) => {
+                                            own_uses.push((from, text.to_string(), target));
                                         }
-                                        foreign_reexports.push((from, text.to_string(), path));
-                                    }
-                                    ReexportEdge::Cycle(chain) => {
-                                        let chain_keys: Vec<String> =
-                                            chain.iter().map(|m| layout.key(*m)).collect();
-                                        let spelling = cycle_spelling(&chain_keys);
-                                        if cycle_reported.insert(spelling) {
-                                            let through = chain_keys
-                                                .iter()
-                                                .map(|m| format!("`{m}`"))
-                                                .collect::<Vec<_>>()
-                                                .join(" -> ");
-                                            bad.push(files.diag(
-                                                span,
-                                                format!(
-                                                    "cyclic `pub use` — `{text}` re-exports \
+                                        ReexportEdge::Foreign(head) => {
+                                            // the row's full path is the target's
+                                            // exporting spelling: its head is the
+                                            // dependency, its interior the walked
+                                            // module — the exports lane binds it
+                                            let path = d.path.clone().unwrap_or_else(|| {
+                                                vec![head.clone(), text.to_string()]
+                                            });
+                                            if !dep_heads.contains(&head) {
+                                                dep_heads.push(head);
+                                            }
+                                            foreign_reexports.push((from, text.to_string(), path));
+                                        }
+                                        ReexportEdge::Cycle(chain) => {
+                                            let chain_keys: Vec<String> =
+                                                chain.iter().map(|m| layout.key(*m)).collect();
+                                            let spelling = cycle_spelling(&chain_keys);
+                                            if cycle_reported.insert(spelling) {
+                                                let through = chain_keys
+                                                    .iter()
+                                                    .map(|m| format!("`{m}`"))
+                                                    .collect::<Vec<_>>()
+                                                    .join(" -> ");
+                                                bad.push(files.diag(
+                                                    span,
+                                                    format!(
+                                                        "cyclic `pub use` — `{text}` re-exports \
                                                      itself through {through}"
-                                                ),
-                                            ));
+                                                    ),
+                                                ));
+                                            }
                                         }
                                     }
                                 }
-                            }
-                            Some(_) => {
-                                own_uses.push((from, text.to_string(), at));
+                                Some(_) => {
+                                    own_uses.push((from, text.to_string(), at));
+                                }
                             }
                         }
                     }
-                }
-                if !bad.is_empty() {
-                    // the use statement's span indexes the module-file
-                    // map — attribute it like every compile diag (the
-                    // renderer spells `--> file:line:col` off it)
-                    self.diags.extend(label_diags(bad, &label));
-                    ok = false;
-                }
-                continue;
-            };
-            // the dep lane: the head is a mounted, declared dep — the
-            // nameability gate already answered above
-            let dep_name = head_text;
-            let dep_spec = r.pkg.spec.clone();
-            if path.len() < 2 {
-                // the flat spelling — each leaf must be a decl of the
-                // dep's root module: a fn/const/type/struct row binds
-                // flat, a `mod` row binds the MODULE name (the
-                // qualified forms `math::sqrt(x)`/`math::PI` resolve
-                // through it). The gate names only what the dep never
-                // declared: visibility stays the binding's business
-                // exactly as today — a private row keeps importing, and
-                // what the exports never carried keeps failing at its
-                // use site.
-                let mut bad: Vec<Diag> = Vec::new();
-                {
-                    let Some(collected) = self.decl_rows_of(&dep_spec) else {
-                        continue;
-                    };
-                    let Some(rows) = collected.table.get(&ModId::ROOT) else {
-                        continue;
-                    };
-                    for n in names {
-                        let text = files.text(n.module_file_span());
-                        match rows.iter().find(|d| d.name == text) {
-                            None if dep.as_ref().is_some_and(|r| r.kind == DepKind::Prelude) => {
-                                bad.push(
-                                    files.diag(
+                    if !bad.is_empty() {
+                        // the use statement's span indexes the module-file
+                        // map — attribute it like every compile diag (the
+                        // renderer spells `--> file:line:col` off it)
+                        self.diags.extend(label_diags(bad, &label));
+                        ok = false;
+                    }
+                    continue;
+                };
+                // the dep lane: the head is a mounted, declared dep — the
+                // nameability gate already answered above
+                let dep_name = head_text;
+                let dep_spec = r.pkg.spec.clone();
+                if path.len() < 2 {
+                    // the flat spelling — each leaf must be a decl of the
+                    // dep's root module: a fn/const/type/struct row binds
+                    // flat, a `mod` row binds the MODULE name (the
+                    // qualified forms `math::sqrt(x)`/`math::PI` resolve
+                    // through it). The gate names only what the dep never
+                    // declared: visibility stays the binding's business
+                    // exactly as today — a private row keeps importing, and
+                    // what the exports never carried keeps failing at its
+                    // use site.
+                    let mut bad: Vec<Diag> = Vec::new();
+                    {
+                        let Some(collected) = self.decl_rows_of(&dep_spec) else {
+                            continue;
+                        };
+                        let Some(rows) = collected.table.get(&ModId::ROOT) else {
+                            continue;
+                        };
+                        for n in names {
+                            let text = spell(*n);
+                            match rows.iter().find(|d| d.name == text) {
+                                None if dep
+                                    .as_ref()
+                                    .is_some_and(|r| r.kind == DepKind::Prelude) =>
+                                {
+                                    bad.push(files.diag(
                                         span,
                                         format!("`{text}` is not exported by `builtin`"),
-                                    ),
-                                );
+                                    ));
+                                }
+                                None => bad.push(files.diag(
+                                    span,
+                                    format!("`{dep_name}` has no `{text}` — unknown import"),
+                                )),
+                                // a re-export row's origin is the row's own
+                                // `gated` capability — the bind gate reads
+                                // it at the binding, never the spelling
+                                Some(_) => {}
                             }
-                            None => bad.push(files.diag(
-                                span,
-                                format!("`{dep_name}` has no `{text}` — unknown import"),
-                            )),
-                            // a re-export row's origin is the row's own
-                            // `gated` capability — the bind gate reads
-                            // it at the binding, never the spelling
-                            Some(_) => {}
                         }
                     }
+                    if !bad.is_empty() {
+                        // the use statement's span indexes the module-file
+                        // map — attribute it like every compile diag (the
+                        // renderer spells `--> file:line:col` off it)
+                        self.diags.extend(label_diags(bad, &label));
+                        ok = false;
+                    }
+                    continue;
                 }
-                if !bad.is_empty() {
-                    // the use statement's span indexes the module-file
-                    // map — attribute it like every compile diag (the
-                    // renderer spells `--> file:line:col` off it)
-                    self.diags.extend(label_diags(bad, &label));
-                    ok = false;
-                }
-                continue;
-            }
-            // the nameability gate already answered: `pkg` is the
-            // declared dep the head resolved to. Mod-path validation
-            // walks only declared heads.
-            // walk the mod path, one `pub mod` edge per segment — the
-            // shared law [`crate::ModuleTree::walk_pub`] is the one
-            // home (the dep's scope tree rides in; `Err` names the
-            // failing index and WHY, the walked path rebuilding from
-            // the segments before it)
-            // the dep's mounted scope tree — laid once at its mount
-            let dep_tree = &r.pkg.layout;
-            let segs_txt: Vec<&str> = path[1..]
-                .iter()
-                .map(|seg| files.text(seg.module_file_span()))
-                .collect();
-            let at = match dep_tree.walk_pub(dep_tree.root(), &segs_txt) {
-                Ok(at) => at,
-                Err((i, miss)) => {
-                    let seg_text = segs_txt[i];
-                    let walked = dep_tree
-                        .walk(dep_tree.root(), &segs_txt[..i])
-                        .expect("the prefix before the failing edge walks");
-                    match miss {
-                        PubMiss::NotModule if dep_tree.is_flat() => {
-                            self.diags.push(Diag::new(
+                // the nameability gate already answered: `pkg` is the
+                // declared dep the head resolved to. Mod-path validation
+                // walks only declared heads.
+                // walk the mod path, one `pub mod` edge per segment — the
+                // shared law [`crate::ModuleTree::walk_pub`] is the one
+                // home (the dep's scope tree rides in; `Err` names the
+                // failing index and WHY, the walked path rebuilding from
+                // the segments before it)
+                // the dep's mounted scope tree — laid once at its mount
+                let dep_tree = &r.pkg.layout;
+                let seg_texts: Vec<String> = path[1..].iter().map(|seg| spell(*seg)).collect();
+                let segs_txt: Vec<&str> = seg_texts.iter().map(String::as_str).collect();
+                let at = match dep_tree.walk_pub(dep_tree.root(), &segs_txt) {
+                    Ok(at) => at,
+                    Err((i, miss)) => {
+                        let seg_text = segs_txt[i];
+                        let walked = dep_tree
+                            .walk(dep_tree.root(), &segs_txt[..i])
+                            .expect("the prefix before the failing edge walks");
+                        match miss {
+                            PubMiss::NotModule if dep_tree.is_flat() => {
+                                self.diags.push(Diag::new(
                                 Span::new(0, 0),
                                 format!(
                                     "`{seg_text}` is not a module of `{dep_name}` — `{dep_name}` is a flat package; \
                                      its names bind flat: `use {dep_name}::{{ .. }}`"
                                 ),
                             ));
-                        }
-                        PubMiss::NotModule => {
-                            self.diags.push(Diag::new(
+                            }
+                            PubMiss::NotModule => {
+                                self.diags.push(Diag::new(
                                 Span::new(0, 0),
                                 format!(
                                     "`{seg_text}` is not a module of `{dep_name}` — no `mod {seg_text};` under {} \
@@ -726,9 +734,9 @@ impl GraphWalk<'_> {
                                     dep_tree.display(walked),
                                 ),
                             ));
-                        }
-                        PubMiss::NotPub => {
-                            self.diags.push(Diag::new(
+                            }
+                            PubMiss::NotPub => {
+                                self.diags.push(Diag::new(
                                 Span::new(0, 0),
                                 format!(
                                     "`{seg_text}` is not visible from outside the package (`mod`, not `pub mod`) — \
@@ -736,27 +744,27 @@ impl GraphWalk<'_> {
                                     dep_tree.display(walked),
                                 ),
                             ));
+                            }
                         }
+                        ok = false;
+                        continue;
                     }
-                    ok = false;
-                    continue;
-                }
-            };
-            let at_key = dep_tree.key(at);
-            // the leaf names: each must be a `pub` decl of the walked
-            // module — every body is source, every dep's rows are
-            // readable, the leaf gate always runs
-            let mut verdicts: Vec<Option<String>> = Vec::new();
-            {
-                let Some(dep) = self.decl_rows_of(&dep_spec) else {
-                    continue;
                 };
-                let Some(rows) = dep.table.get(&at) else {
-                    continue;
-                };
-                for n in names {
-                    let text = files.text(n.module_file_span());
-                    match rows.iter().find(|d| d.name == text) {
+                let at_key = dep_tree.key(at);
+                // the leaf names: each must be a `pub` decl of the walked
+                // module — every body is source, every dep's rows are
+                // readable, the leaf gate always runs
+                let mut verdicts: Vec<Option<String>> = Vec::new();
+                {
+                    let Some(dep) = self.decl_rows_of(&dep_spec) else {
+                        continue;
+                    };
+                    let Some(rows) = dep.table.get(&at) else {
+                        continue;
+                    };
+                    for n in names {
+                        let text = spell(*n);
+                        match rows.iter().find(|d| d.name == text) {
                         None => verdicts.push(Some(format!(
                             "`{text}` is not declared in `{dep_name}`'s module `{at_key}` ({})",
                             dep_tree.display(at),
@@ -771,11 +779,12 @@ impl GraphWalk<'_> {
                         // the flat lane's)
                         Some(_) => verdicts.push(None),
                     }
+                    }
                 }
-            }
-            for msg in verdicts.into_iter().flatten() {
-                self.diags.push(Diag::new(Span::new(0, 0), msg));
-                ok = false;
+                for msg in verdicts.into_iter().flatten() {
+                    self.diags.push(Diag::new(Span::new(0, 0), msg));
+                    ok = false;
+                }
             }
         }
         if !ok {
@@ -830,50 +839,49 @@ pub(crate) fn used_dep_heads(
     files: &ModuleFiles,
     layout: &ModuleTree,
 ) -> Vec<(String, String)> {
-    let ast = files.ast();
     let broken: HashSet<&str> = files.broken_files().collect();
-    // the `mod NAME;` edges each file DECLARES, by the file's module
-    // node: a declared edge whose module did not mount is the
-    // intra-package lane's miss — the compile names it, never the
-    // package-closure check (the source zip's child-miss policy: the
-    // unbound use is the normal NoModule diag)
-    let mut mod_decls: HashMap<ModId, Vec<&str>> = HashMap::new();
-    for it in ast.root().items(ast) {
-        if let ItemRef::ModDecl(h) = it {
-            let from = layout
-                .at_file(it.module_file_span(ast).module_file)
-                .expect("every file of the package is a mounted row of its tree");
-            mod_decls
-                .entry(from)
-                .or_default()
-                .push(files.text(h.get(ast).name.module_file_span()));
-        }
-    }
+    // one file at a time — a file's `use` heads are its own, and the
+    // key beside each head is the file's
     let mut out: Vec<(String, String)> = Vec::new();
-    for it in ast.root().items(ast) {
-        let ItemRef::Use(uh) = it else {
-            continue;
-        };
-        let u = uh.get(ast);
-        let span = it.module_file_span(ast);
-        let from = files.key(span.module_file);
-        if broken.contains(from) {
+    for (i, key) in files.keys().enumerate() {
+        let file = ModuleFileId(i as u32);
+        let ast = files.ast(file);
+        // the name join: a name of THIS file's tree, sliced out of its
+        // own text (the span×src join)
+        let spell =
+            |n: rut_ast::Name| -> String { files.text(InFile::new(file, n.span)).to_string() };
+        // the `mod NAME;` edges this file DECLARES, by its module
+        // node: a declared edge whose module did not mount is the
+        // intra-package lane's miss — the compile names it, never the
+        // package-closure check (the source zip's child-miss policy: the
+        // unbound use is the normal NoModule diag)
+        let mut mod_decls: Vec<String> = Vec::new();
+        for it in ast.root().items(ast) {
+            if let ItemRef::ModDecl(h) = it {
+                mod_decls.push(spell(h.get(ast).name));
+            }
+        }
+        if broken.contains(key) {
             continue; // a file beside syntax diags stays out of the check
         }
         let from_mod = layout
-            .at_file(span.module_file)
+            .at_file(file)
             .expect("every file of the package is a mounted row of its tree");
-        let head = files.text(u.path[0].module_file_span());
-        if table.resolve_use(spec, head, root).is_err()
-            && (table.own_use_head(spec, head, from_mod).is_some()
-                || mod_decls
-                    .get(&from_mod)
-                    .is_some_and(|names| names.contains(&head)))
-        {
-            continue; // the intra-package lane — no package behind it
-        }
-        if !out.iter().any(|(h, _)| h == head) {
-            out.push((head.to_string(), from.to_string()));
+        for it in ast.root().items(ast) {
+            let ItemRef::Use(uh) = it else {
+                continue;
+            };
+            let u = uh.get(ast);
+            let head = spell(u.path[0]);
+            if table.resolve_use(spec, &head, root).is_err()
+                && (table.own_use_head(spec, &head, from_mod).is_some()
+                    || mod_decls.contains(&head))
+            {
+                continue; // the intra-package lane — no package behind it
+            }
+            if !out.iter().any(|(h, _)| *h == head) {
+                out.push((head, key.to_string()));
+            }
         }
     }
     out

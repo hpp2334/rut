@@ -5,7 +5,9 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use rut_ast::{ItemRef, Linkage, ModuleFiles, Vis};
+use crate::filed::InFile;
+use crate::session::files::ModuleFiles;
+use rut_ast::{ItemRef, Linkage, Vis};
 
 use crate::module_tree::ModId;
 use crate::session::Pkg;
@@ -91,17 +93,13 @@ pub(crate) fn collect_module_set(label: &str, pkg: &Pkg) -> (ModuleSet, Vec<Stri
     // (the file's record names it: the root speaks `mod.rut`, each
     // child its own root-relative path), and its decls stay empty
     for (i, key) in files.keys().enumerate() {
+        let file = crate::session::files::ModuleFileId(i as u32);
         let module = layout
-            .at_file(rut_ast::ModuleFileId(i as u32))
+            .at_file(file)
             .expect("every module file of the package is a mounted row of its tree");
         let display = layout.display(module);
         if broken.contains(key) {
-            for d in files
-                .ast()
-                .errors()
-                .iter()
-                .filter(|d| d.file.as_deref() == Some(key))
-            {
+            for d in files.doc(file).ast().errors() {
                 problems.push(format!("`{label}` ({display}): {}", d.msg));
             }
             set.units.push(ModuleUnit {
@@ -112,7 +110,7 @@ pub(crate) fn collect_module_set(label: &str, pkg: &Pkg) -> (ModuleSet, Vec<Stri
         }
         set.units.push(ModuleUnit {
             module,
-            decls: decl_rows(files, key),
+            decls: decl_rows(files, file),
         });
     }
     // the broken files' nodes: a file that did not parse has its own
@@ -121,7 +119,7 @@ pub(crate) fn collect_module_set(label: &str, pkg: &Pkg) -> (ModuleSet, Vec<Stri
         .keys()
         .enumerate()
         .filter(|(_, key)| broken.contains(key))
-        .filter_map(|(i, _)| layout.at_file(rut_ast::ModuleFileId(i as u32)))
+        .filter_map(|(i, _)| layout.at_file(crate::session::files::ModuleFileId(i as u32)))
         .collect();
     let declared_of = |module: ModId| -> Option<BTreeMap<String, Vis>> {
         set.units
@@ -187,24 +185,30 @@ pub(crate) fn collect_module_set(label: &str, pkg: &Pkg) -> (ModuleSet, Vec<Stri
     (set, problems)
 }
 
-/// The declaration rows off one module file of a package — the items
-/// whose module file is the row keyed `key` (`ModuleFiles::id`).
-/// `pub(crate)`: the graph compiler's dep tables run it per module — a
-/// module's rows are the qualified-use leaf gate's reads. A `pub use`'s
-/// imported names ride as [`DeclKind::Use`] re-export rows — the use's
-/// declared vis and the full re-exported path on each, so the row is an
-/// EDGE and law 5's walk can land it on the declaring module; a private
-/// `use` contributes nothing.
-pub(crate) fn decl_rows(files: &ModuleFiles, key: &str) -> Vec<DeclRow> {
-    let Some(id) = files.id(key) else {
-        return Vec::new();
-    };
-    let ast = files.ast();
+/// The declaration rows off one module file of a package — THAT file's
+/// own root items (`ModuleFiles::ast(file)`; the file IS the walk's
+/// scope). `pub(crate)`: the graph compiler's dep tables run it per
+/// module — a module's rows are the qualified-use leaf gate's reads. A
+/// `pub use`'s imported names ride as [`DeclKind::Use`] re-export rows —
+/// the use's declared vis and the full re-exported path on each, so the
+/// row is an EDGE and law 5's walk can land it on the declaring module;
+/// a private `use` contributes nothing.
+pub(crate) fn decl_rows(
+    files: &ModuleFiles,
+    file: crate::session::files::ModuleFileId,
+) -> Vec<DeclRow> {
+    let ast = files.ast(file);
+    // the name join: a name of THIS file's tree, sliced out of its own
+    // text (the span×src join; the walk's file is the loop's `file`)
+    fn spell(
+        files: &ModuleFiles,
+        file: crate::session::files::ModuleFileId,
+        n: rut_ast::Name,
+    ) -> &str {
+        files.text(InFile::new(file, n.span))
+    }
     let mut out = Vec::new();
     for it in ast.root().items(ast) {
-        if it.module_file_span(ast).module_file != id {
-            continue;
-        }
         // a `pub use` re-export EDGE, not a private import: the
         // imported names join the module's surface as rows carrying
         // the use's declared vis — the leaf gates read them like any
@@ -217,10 +221,10 @@ pub(crate) fn decl_rows(files: &ModuleFiles, key: &str) -> Vec<DeclRow> {
                 let path: Vec<String> = d
                     .path
                     .iter()
-                    .map(|n| files.text(n.module_file_span()).to_string())
+                    .map(|n| spell(files, file, *n).to_string())
                     .collect();
                 for n in &d.names {
-                    let name = files.text(n.module_file_span()).to_string();
+                    let name = spell(files, file, *n).to_string();
                     let mut row_path = path.clone();
                     row_path.push(name.clone());
                     out.push(DeclRow {
@@ -275,7 +279,7 @@ pub(crate) fn decl_rows(files: &ModuleFiles, key: &str) -> Vec<DeclRow> {
             _ => continue,
         };
         out.push(DeclRow {
-            name: files.text(name.module_file_span()).to_string(),
+            name: spell(files, file, name).to_string(),
             vis,
             kind,
             is_async,
@@ -288,8 +292,11 @@ pub(crate) fn decl_rows(files: &ModuleFiles, key: &str) -> Vec<DeclRow> {
 /// A module file's non-private `use` rows: `(the name the row binds, the
 /// path it spells)` — the tree's re-export rows read off the same
 /// collection. A private `use` imports only and has no row.
-pub(crate) fn use_rows(files: &ModuleFiles, key: &str) -> Vec<(String, Vec<String>)> {
-    decl_rows(files, key)
+pub(crate) fn use_rows(
+    files: &ModuleFiles,
+    file: crate::session::files::ModuleFileId,
+) -> Vec<(String, Vec<String>)> {
+    decl_rows(files, file)
         .into_iter()
         .filter(|d| d.kind == DeclKind::Use)
         .filter_map(|d| d.path.map(|path| (d.name, path)))

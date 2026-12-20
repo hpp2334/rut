@@ -3,8 +3,10 @@
 //! unit-pipeline law) — beside the unit's own plumbing: the parse
 //! gate and the drain stops, the host rows, the offer and slot
 //! tables, the position resolve, and the linked-program shell.
+use crate::filed::InFile;
+use crate::session::files::ModuleFileId;
 use rut_ast::lexer::diag::Diag;
-use rut_ast::{ModuleFileId, ModuleFileSpan};
+use rut_ast::lexer::span::Span;
 use rut_ir::program::{ModuleExports, Program};
 use rut_ir::IdentId;
 
@@ -86,10 +88,10 @@ impl<'a> UnitCompiler<'a> {
     fn require_clean_parse(&mut self) -> TcResult<()> {
         // the module-file map IS the unit's artifact — every position
         // names the module file it was written in (read, never owned or
-        // copied)
-        let ast = self.pkg.files.ast();
-        if !ast.is_clean() {
-            self.ctx.diags.extend(ast.errors().iter().cloned());
+        // copied). The package's parse panel: its files' panels in file
+        // order (the map's own door).
+        if !self.pkg.files.is_clean() {
+            self.ctx.diags.extend(self.pkg.files.errors());
             return Err(());
         }
         Ok(())
@@ -127,8 +129,7 @@ impl<'a> UnitCompiler<'a> {
     /// non-crossing signature refuses at the row's own span; the pub
     /// rows' export rows lay beside the ordinary export loop below.
     fn lay_host_rows(&mut self) -> TcResult<HostRows> {
-        let (host_rows, host_diags) =
-            crate::host::collect(self.pkg.files.ast(), &self.pkg.files, self.ctx.mods);
+        let (host_rows, host_diags) = crate::host::collect(&self.pkg.files, self.ctx.mods);
         // a host refusal extends the ONE list and stops the unit
         if !host_diags.is_empty() {
             self.ctx.diags.extend(host_diags);
@@ -143,7 +144,7 @@ impl<'a> UnitCompiler<'a> {
             && crate::session::is_reserved(self.ctx.own_spec.pkg())
         {
             self.ctx.diags.push(self.pkg.files.diag(
-                self.pkg.files.module_file_span(rut_ast::ModuleFileId::ROOT),
+                self.pkg.files.module_file_span(ModuleFileId(0)),
                 crate::compile::ENGINE_SCOPE_MSG,
             ));
             return Err(());
@@ -208,13 +209,10 @@ impl<'a> UnitCompiler<'a> {
                 .spans
                 .iter()
                 .map(|&(_, module_file, lo)| {
+                    let at = InFile::new(ModuleFileId(module_file), Span::new(lo, lo));
                     (
-                        files.line_of(ModuleFileSpan::new(ModuleFileId(module_file), lo, lo)) + 1,
-                        lo - files.line_start_of(ModuleFileSpan::new(
-                            ModuleFileId(module_file),
-                            lo,
-                            lo,
-                        )) + 1,
+                        files.line_of(at) + 1,
+                        at.value.lo - files.line_start_of(at) + 1,
                     )
                 })
                 .collect();

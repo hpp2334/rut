@@ -4,6 +4,8 @@
 //! register bytecode per function, monomorphized.
 
 use crate::check::{Capture, Ctx, FnKey, Inst, TcResult};
+use crate::filed::InFile;
+use crate::session::files::{ModuleFileId, ModuleFileSpan};
 use rut_ast::*;
 use rut_ir::ops::*;
 use rut_ir::program::ConstVal;
@@ -192,7 +194,7 @@ pub(crate) struct FnCompiler<'a, 'b> {
     /// generic struct — the struct's own `requires`, filtered to
     /// union-SPELLED bounds (trait bounds stay admission-only). Read by
     /// the method-call capability gate.
-    union_bounds: HashMap<IdentId, TyRef>,
+    union_bounds: HashMap<IdentId, InFile<TyRef>>,
     /// interface bounds in scope: generic param ident → the interfaces
     /// the bound spells (a union admits either; the carried-member law
     /// picks the descriptor declaring the member)
@@ -386,7 +388,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
     pub(crate) fn emit(&mut self, op: Op, at: ModuleFileSpan) {
         self.spans
-            .push((self.code.len() as u32, at.module_file.0, at.lo));
+            .push((self.code.len() as u32, at.file.0, at.value.lo));
         // any op ends both tails: the typeid Const and the comparison
         // fold's ConstRaw must each be the code's DEFINING op for the
         // fold detection and the pruning to fire
@@ -781,7 +783,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self.depth += 1;
         if self.depth > NEST_MAX {
             self.ctx.err(
-                self.span.range(self.span.lo, self.span.lo + 1),
+                self.span.range(self.span.value.lo, self.span.value.lo + 1),
                 "expression nesting too deep",
             );
             return false;

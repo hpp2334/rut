@@ -370,12 +370,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             .iter()
             .find(|(n, _)| n.id == name)
             .map(|(_, n)| *n)?;
-        let fd = fnode.get(self.ctx.ast).clone();
+        let fd = fnode.get(self.ctx.files).clone();
         if fd.linkage() != rut_ast::Linkage::Intrinsic || !fd.generics.is_empty() {
             return None;
         }
-        let callee_mod = self.ctx.mod_of(fnode.module_file_span(self.ctx.ast));
-        let saved = std::mem::replace(&mut self.ctx.cur_mod, callee_mod);
+        // the row's signature resolves in the CALLEE's file (the filed
+        // decl's own scope)
+        let saved = self.ctx.cur_mod;
+        self.ctx.enter(fnode.file);
         let mut params = Vec::with_capacity(fd.params.len());
         for p in &fd.params {
             let t = self.ctx.param_ty(*p)?;
@@ -414,7 +416,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let t = self.compile_expr(*a, Some(*p))?;
             if !self.widens(t, *p) {
                 self.ctx.err(
-                    a.module_file_span(self.ctx.ast),
+                    self.ctx.at_any(a.any()),
                     format!(
                         "argument is `{}`, `{}` expected",
                         self.ctx.type_name(t),

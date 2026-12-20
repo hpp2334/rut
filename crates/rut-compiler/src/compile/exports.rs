@@ -121,7 +121,7 @@ impl<'a> UnitCompiler<'a> {
                         .find(|(n, _)| n == name)
                         .map(|(_, n)| *n);
                     let is_async = node
-                        .map(|n| n.get(self.ctx.ast).is_async())
+                        .map(|n| n.get(self.ctx.files).is_async())
                         .unwrap_or(false);
                     // a module's fn rides the exports MOD-QUALIFIED
                     // (`math::sqrt`, the host rows' `net::connect`
@@ -129,17 +129,17 @@ impl<'a> UnitCompiler<'a> {
                     // dep-module paths match the composed spelling; a
                     // root fn stays bare (flat pkgs byte-identical)
                     let mod_id = node
-                        .map(|n| self.ctx.mod_of(n.module_file_span(self.ctx.ast)))
+                        .map(|n| self.ctx.mod_of(n.span(self.ctx.files)))
                         .unwrap_or(ModId::ROOT);
                     let row_name = name.clone();
                     let (params, ret, local) = if is_async {
                         let n = node.expect("an async export has its decl node");
-                        let fd = n.get(self.ctx.ast);
+                        let fd = n.get(self.ctx.files);
                         let (ps, r) = self.ctx.in_mod(mod_id, |ctx| {
                             let mut ps = Vec::new();
                             for &p in &fd.params {
                                 let t = match p {
-                                    rut_ast::ParamRef::Param(ph) => ph.get(ctx.ast).ty,
+                                    rut_ast::ParamRef::Param(ph) => ph.get(ctx.ast()).ty,
                                     _ => None,
                                 };
                                 match t {
@@ -156,7 +156,7 @@ impl<'a> UnitCompiler<'a> {
                         (f.params.clone(), f.ret, fid)
                     };
                     let linkage = node
-                        .map(|n| ir_linkage(n.get(self.ctx.ast).linkage()))
+                        .map(|n| ir_linkage(n.get(self.ctx.files).linkage()))
                         .unwrap_or(rut_ir::program::Linkage::Plain);
                     let gated = self.ctx.capability(mod_id);
                     exports.funcs.push(rut_ir::program::ExportedFn {
@@ -277,7 +277,7 @@ impl<'a> UnitCompiler<'a> {
             // kept for the byte law (a struct whose methods all stay
             // private leaves the window open)
             let saved_mod = self.ctx.cur_mod;
-            self.ctx.cur_mod = self.ctx.mod_of(d.node.module_file_span(self.ctx.ast));
+            self.ctx.enter(d.node.file);
             // the struct's template substitution: each generic parameter
             // spells its `#<param>` placeholder row, `Self` — for a
             // GENERIC struct — its own `#Self` placeholder (the
@@ -302,7 +302,7 @@ impl<'a> UnitCompiler<'a> {
                 .collect();
             let mut methods = Vec::new();
             for (mname, mnode) in &d.methods {
-                let md = mnode.get(self.ctx.ast);
+                let md = mnode.get(self.ctx.files);
                 let exported = md.vis() == Some(rut_ast::Vis::Pub);
                 // GENERIC methods cross too: the row carries the method's
                 // own generic parameters, the call site substitutes, and
@@ -331,7 +331,7 @@ impl<'a> UnitCompiler<'a> {
                 for &p in md.params.iter() {
                     match p {
                         rut_ast::ParamRef::SelfParam(_) => params.push(self_ty),
-                        rut_ast::ParamRef::Param(ph) => match ph.get(self.ctx.ast).ty {
+                        rut_ast::ParamRef::Param(ph) => match ph.get(self.ctx.ast()).ty {
                             Some(t) => {
                                 params.push(self.ctx.resolve_sig_ty(t, &menv, Some(self_ty)))
                             }
@@ -401,7 +401,7 @@ impl<'a> UnitCompiler<'a> {
             if !is_pub {
                 continue;
             }
-            let fd = node.get(self.ctx.ast);
+            let fd = node.get(self.ctx.files);
             // a host row crosses through its own export row (the host lay
             // above) — never this lane
             if matches!(fd.linkage(), rut_ast::Linkage::Host) {
@@ -411,7 +411,7 @@ impl<'a> UnitCompiler<'a> {
                 continue;
             }
             // the placeholder signature resolves in the fn's module
-            let mod_id = self.ctx.mod_of(node.module_file_span(self.ctx.ast));
+            let mod_id = self.ctx.mod_of(node.span(self.ctx.files));
             let module = self.module_path(mod_id);
             self.ctx.in_mod(mod_id, |ctx| {
                 // the placeholder substitution: each generic parameter spells
@@ -426,7 +426,7 @@ impl<'a> UnitCompiler<'a> {
                     .params
                     .iter()
                     .map(|&p| match p {
-                        rut_ast::ParamRef::Param(ph) => match ph.get(ctx.ast).ty {
+                        rut_ast::ParamRef::Param(ph) => match ph.get(ctx.ast()).ty {
                             Some(t) => ctx.resolve_sig_ty(t, &env, None),
                             None => TY_I32,
                         },
@@ -467,7 +467,12 @@ impl<'a> UnitCompiler<'a> {
     /// rows read these ids.
     fn lay_generic_traits(&mut self) -> Vec<(IdentId, u32, usize)> {
         let mut generic_trait_rows: Vec<(IdentId, u32, usize)> = Vec::new();
-        let decls: Vec<(IdentId, u32, Vec<rut_ir::Name>, rut_ast::ItemRef)> = self
+        let decls: Vec<(
+            IdentId,
+            u32,
+            Vec<rut_ir::Name>,
+            crate::filed::InFile<rut_ast::ItemRef>,
+        )> = self
             .ctx
             .iface_decls
             .iter()
@@ -478,7 +483,7 @@ impl<'a> UnitCompiler<'a> {
                 continue;
             }
             // the trait's signatures resolve in ITS module
-            let module = self.ctx.mod_of(inode.module_file_span(self.ctx.ast));
+            let module = self.ctx.mod_of(inode.span(self.ctx.files));
             let ph_id = self.ctx.in_mod(module, |ctx| {
                 let ph_args: Vec<TypeId> = generics
                     .iter()
@@ -614,7 +619,7 @@ impl<'a> UnitCompiler<'a> {
                 // struct's own module)
                 gated: self
                     .ctx
-                    .capability(self.ctx.mod_of(d.node.module_file_span(self.ctx.ast))),
+                    .capability(self.ctx.mod_of(d.node.span(self.ctx.files))),
                 linkage: ir_linkage(d.linkage),
             });
         }
@@ -631,7 +636,7 @@ impl<'a> UnitCompiler<'a> {
                 // the struct lay's twin (the enum's own module)
                 gated: self
                     .ctx
-                    .capability(self.ctx.mod_of(e.node.module_file_span(self.ctx.ast))),
+                    .capability(self.ctx.mod_of(e.node.span(self.ctx.files))),
                 linkage: rut_ir::program::Linkage::Plain,
             });
         }
@@ -642,7 +647,7 @@ impl<'a> UnitCompiler<'a> {
                 .aliases
                 .iter()
                 .find(|a| a.name.id == name)
-                .map(|a| self.ctx.mod_of(a.node.module_file_span(self.ctx.ast)))
+                .map(|a| self.ctx.mod_of(a.node.span(self.ctx.files)))
                 .unwrap_or(ModId::ROOT);
             exports.type_exports.push(rut_ir::program::ExportedType {
                 name: self.ctx.any_label(name),
@@ -816,16 +821,19 @@ impl<'a> UnitCompiler<'a> {
             if vis != rut_ast::Vis::Pub {
                 continue;
             }
-            let mod_id = self.ctx.mod_of(init.module_file_span(self.ctx.ast));
+            let mod_id = self.ctx.mod_of(init.span(self.ctx.files));
             let mod_module = self.module_path(mod_id);
             let ty_id = self.ctx.in_mod(mod_id, |ctx| {
-                ty.map(|t| ctx.resolve_sig_ty(t, &[], None))
+                ty.map(|t| ctx.resolve_sig_ty(t.value, &[], None))
                     .unwrap_or(TY_F64)
             });
             if ty_id != TY_F64 {
                 continue;
             }
-            let Some(bits) = crate::host::const_lit_bits(self.ctx.ast, init) else {
+            // the FILED read: the init rides its own file's tree, wherever
+            // this lane's cur_mod points
+            let Some(bits) = crate::host::const_lit_bits(self.ctx.files.ast(init.file), init.value)
+            else {
                 continue;
             };
             let row_name = name.clone();

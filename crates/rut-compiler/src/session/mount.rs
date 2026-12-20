@@ -27,7 +27,8 @@
 
 use std::collections::BTreeMap;
 
-use rut_ast::{ModuleFileId, ModuleFileSrc, ModuleFiles, Vis};
+use crate::session::files::{ModuleFileId, ModuleFileSrc, ModuleFiles};
+use rut_ast::Vis;
 use rut_ir::Interner;
 
 use crate::identity::Spec;
@@ -262,7 +263,7 @@ impl Pkg {
 
 /// Feed one module file's non-private `use` rows into its tree node.
 fn set_use_rows(builder: &mut ModuleTreeBuilder, files: &ModuleFiles, id: ModId, at: ModuleFileId) {
-    let rows = crate::mods::use_rows(files, files.key(at));
+    let rows = crate::mods::use_rows(files, at);
     builder.set_reexports(
         id,
         rows.iter().map(|(name, path)| {

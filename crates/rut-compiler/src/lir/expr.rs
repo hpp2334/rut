@@ -82,7 +82,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if let Ok(mut t) = r {
             if let Some(e) = expected {
                 if !self.ctx.spells_same(e, t) {
-                    let sp = node.module_file_span(self.ctx.ast);
+                    let sp = self.ctx.at_any(node.any());
                     while !self.ctx.spells_same(t, e) {
                         let step = match (
                             self.ctx.types.kind(t).clone(),
@@ -124,27 +124,26 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         node: ExprRef,
         expected: Option<TypeId>,
     ) -> TcResult<TypeId> {
-        let sp = node.module_file_span(self.ctx.ast);
+        let sp = self.ctx.at_any(node.any());
         self.span = sp;
         match node {
             ExprRef::Lit(lh) => {
-                let (ty, reg) = self.load_lit(lh.get(self.ctx.ast).lit.clone(), expected, sp)?;
+                let (ty, reg) = self.load_lit(lh.get(self.ctx.ast()).lit.clone(), expected, sp)?;
                 let _ = reg;
                 Ok(ty)
             }
             ExprRef::Path(ph) => {
-                self.compile_path(node, ph.get(self.ctx.ast).segs.clone(), expected, sp)
+                self.compile_path(node, ph.get(self.ctx.ast()).segs.clone(), expected, sp)
             }
             ExprRef::Self_(sh) => {
                 // the receiver reads through the same single-name lane a
                 // `self` path did (the synthesized binding; `Self` in
                 // value position keeps its old unknown-name diagnostic)
-                let is_ty = sh.get(self.ctx.ast).is_ty;
+                let is_ty = sh.get(self.ctx.ast()).is_ty;
                 let seg = PathSeg {
                     name: rut_ast::Name {
                         ident: if is_ty { sym::SELF_TY } else { sym::SELF },
                         span: sp.span(),
-                        module_file: sp.module_file,
                     },
                     generics: Vec::new(),
                 };
@@ -152,14 +151,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             ExprRef::Call(ch) => {
                 let (callee, args) = {
-                    let n = ch.get(self.ctx.ast);
+                    let n = ch.get(self.ctx.ast());
                     (n.callee, n.args.clone())
                 };
                 self.compile_call(node, callee, args, expected, sp)
             }
             ExprRef::Method(mh) => {
                 let (recv, name, generics, args) = {
-                    let n = mh.get(self.ctx.ast);
+                    let n = mh.get(self.ctx.ast());
                     let name = n
                         .member
                         .expect("a broken tree never lowers — is_clean gates first");
@@ -169,13 +168,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             ExprRef::Field(fh) => {
                 let (recv, name) = {
-                    let n = fh.get(self.ctx.ast);
+                    let n = fh.get(self.ctx.ast());
                     (n.recv, n.name)
                 };
                 self.compile_field(recv, name, sp)
             }
             ExprRef::Tuple(th) => {
-                let elems = th.get(self.ctx.ast).elems.clone();
+                let elems = th.get(self.ctx.ast()).elems.clone();
                 // `(a, b, ..)`: a record with numeric fields.
                 // `()` no longer reaches here — the parser rejects it and
                 // points at `nil` (v1.2).
@@ -219,7 +218,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             ExprRef::Index(ih) => {
                 let (recv, idx) = {
-                    let n = ih.get(self.ctx.ast);
+                    let n = ih.get(self.ctx.ast());
                     (n.recv, n.idx)
                 };
                 let rt = self.compile_expr(recv, None)?;
@@ -291,7 +290,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             ExprRef::Unary(uh) => {
                 let (op, expr) = {
-                    let n = uh.get(self.ctx.ast);
+                    let n = uh.get(self.ctx.ast());
                     (n.op, n.expr)
                 };
                 use rut_ast::UnOp::*;
@@ -343,14 +342,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             ExprRef::Binary(bh) => {
                 let (op, lhs, rhs) = {
-                    let n = bh.get(self.ctx.ast);
+                    let n = bh.get(self.ctx.ast());
                     (n.op, n.lhs, n.rhs)
                 };
                 self.compile_binary(node, op, lhs, rhs, expected, sp)
             }
             ExprRef::Assign(ah) => {
                 let (op, target, value) = {
-                    let n = ah.get(self.ctx.ast);
+                    let n = ah.get(self.ctx.ast());
                     (n.op, n.target, n.value)
                 };
                 self.compile_assign(node, op, target, value, sp)?;
@@ -358,15 +357,22 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             ExprRef::Lambda(lh) => {
                 let (params, ret, body) = {
-                    let n = lh.get(self.ctx.ast);
+                    let n = lh.get(self.ctx.ast());
                     (n.params.clone(), n.ret, n.body)
                 };
-                self.compile_lambda(lh, params, ret, body, expected, sp)
+                self.compile_lambda(
+                    InFile::new(self.ctx.cur_file(), lh),
+                    params,
+                    ret,
+                    body,
+                    expected,
+                    sp,
+                )
             }
             ExprRef::Await(ah) => {
                 // the landing: the await expansion runs inside
                 // an async body — elsewhere it diagnoses
-                let expr = ah.get(self.ctx.ast).expr;
+                let expr = ah.get(self.ctx.ast()).expr;
                 crate::lir::asyncfn::compile_await(self, expr, sp)
             }
             ExprRef::Assert(nh) => {
@@ -376,7 +382,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // `NilDeref` HERE (GetF-on-nil, the engine's law); a
                 // non-Opt operand diagnoses inside `deref_one`; the
                 // poison row answers poison, silent
-                let expr = nh.get(self.ctx.ast).expr;
+                let expr = nh.get(self.ctx.ast()).expr;
                 let t = self.compile_expr(expr, None)?;
                 let (t, _) = self.deref_one(t, self.last_reg, sp)?;
                 Ok(t)
@@ -385,33 +391,38 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // the async primitive (v20): mint the frame, answer
                 // `Future<T>`. Legal everywhere — minting is pure; only
                 // `await` needs an async body.
-                crate::lir::asyncfn::compile_async_block(self, ah, expected, sp)
+                crate::lir::asyncfn::compile_async_block(
+                    self,
+                    InFile::new(self.ctx.cur_file(), ah),
+                    expected,
+                    sp,
+                )
             }
             ExprRef::FStr(fsh) => {
-                self.compile_fstr(fsh.get(self.ctx.ast).parts.clone(), expected, sp)
+                self.compile_fstr(fsh.get(self.ctx.ast()).parts.clone(), expected, sp)
             }
             ExprRef::Record(sh) => {
                 let (ty, fields) = {
-                    let n = sh.get(self.ctx.ast);
+                    let n = sh.get(self.ctx.ast());
                     (n.ty, n.fields.clone())
                 };
                 self.compile_record_lit(ty, fields, expected, sp)
             }
             ExprRef::ArrayLit(ah) => {
-                let elems = ah.get(self.ctx.ast).elems.clone();
+                let elems = ah.get(self.ctx.ast()).elems.clone();
                 let arr_ty = self.compile_array_lit(elems, expected, sp)?;
                 Ok(arr_ty)
             }
             ExprRef::ArrayRepeat(ah) => {
                 let (value, count) = {
-                    let n = ah.get(self.ctx.ast);
+                    let n = ah.get(self.ctx.ast());
                     (n.value, n.count)
                 };
                 self.compile_array_repeat(value, count, expected, sp)
             }
             ExprRef::WhenExpr(wh) => {
                 let (scrut, arms) = {
-                    let n = wh.get(self.ctx.ast);
+                    let n = wh.get(self.ctx.ast());
                     (n.scrut, n.arms.clone())
                 };
                 self.compile_when(scrut, &arms, expected, sp, false)
@@ -421,7 +432,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // terminated) reads as the nil value here, the funnel's
                 // business
                 let (cond, then, els) = {
-                    let n = ih.get(self.ctx.ast);
+                    let n = ih.get(self.ctx.ast());
                     (n.cond, n.then, n.els)
                 };
                 self.compile_if_expr(cond, then, els, expected, sp)
@@ -445,7 +456,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // BOTH sides are marked folds to a constant and re-marks
                 // the pruning tail (the static type question's dispatch —
                 // see compile_binary).
-                let t = self.resolve_type_now(th.get(self.ctx.ast).ty);
+                let t = self.resolve_type_now(th.get(self.ctx.ast()).ty);
                 let dst = self.new_reg(TY_U32);
                 let k = self.konst(ConstVal::TypeId(t));
                 self.emit(Op::Const { dst, k: k as u32 }, sp);
@@ -454,7 +465,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             ExprRef::Cast(ch) => {
                 let (expr, ty) = {
-                    let n = ch.get(self.ctx.ast);
+                    let n = ch.get(self.ctx.ast());
                     (n.expr, n.ty)
                 };
                 // `expr as T`: the numeric cast — truncating,
@@ -771,8 +782,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         );
                         return Err(());
                     }
-                    let ty = ty_node.map(|t| self.resolve_type_now(t)).unwrap_or(TY_I32);
+                    // the const's annotation and initializer are the
+                    // DECLARING file's nodes — resolve and load under
+                    // that file's scope (the declaration's own scope)
+                    let saved_mod = self.ctx.cur_mod;
+                    self.ctx.enter(init.file);
+                    let ty = ty_node
+                        .map(|t| self.resolve_type_now(t.value))
+                        .unwrap_or(TY_I32);
                     let _reg = self.load_module_const(init, ty, expected, sp)?;
+                    self.ctx.cur_mod = saved_mod;
                     return Ok(ty);
                 }
             }
@@ -782,8 +801,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // (single names resolve in the current module only) —
                 // the use fix first (the law's spelling for a legal
                 // sibling name), the qualified spelling second
-                if self.ctx.mod_of(init.module_file_span(self.ctx.ast)) != self.ctx.cur_mod {
-                    let home = self.ctx.mod_of(init.module_file_span(self.ctx.ast));
+                if self.ctx.mod_of(init.span(self.ctx.files)) != self.ctx.cur_mod {
+                    let home = self.ctx.mod_of(init.span(self.ctx.files));
                     let home_key = self.ctx.mods.key(home);
                     let q = home_key.replace('/', "::");
                     self.ctx.err(
@@ -798,7 +817,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     return Err(());
                 }
                 let _ = lvis;
-                let ty = ty_node.map(|t| self.resolve_type_now(t)).unwrap_or(TY_I32);
+                let ty = ty_node
+                    .map(|t| self.resolve_type_now(t.value))
+                    .unwrap_or(TY_I32);
                 let _reg = self.load_module_const(init, ty, expected, sp)?;
                 return Ok(ty);
             }
@@ -1167,7 +1188,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 return Some(Err(()));
             }
             if let Some(fnode) = self.ctx.fn_in(m, name) {
-                let vis = fnode.get(self.ctx.ast).vis();
+                let vis = fnode.get(self.ctx.files).vis();
                 if !self.ctx.vis_crosses(from, m, vis) {
                     self.ctx.err(
                         sp,
@@ -1196,8 +1217,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     );
                     return Some(Err(()));
                 }
-                let ty = ty_node.map(|t| self.resolve_type_now(t)).unwrap_or(TY_I32);
-                match self.load_module_const(init, ty, expected, sp) {
+                // the const's annotation and initializer are the
+                // DECLARING file's nodes — resolve and load under that
+                // file's scope (the declaration's own scope)
+                let saved_mod = self.ctx.cur_mod;
+                self.ctx.enter(init.file);
+                let ty = ty_node
+                    .map(|t| self.resolve_type_now(t.value))
+                    .unwrap_or(TY_I32);
+                let loaded = self.load_module_const(init, ty, expected, sp);
+                self.ctx.cur_mod = saved_mod;
+                match loaded {
                     Ok(_) => return Some(Ok(ty)),
                     Err(()) => return Some(Err(())),
                 }
@@ -1360,7 +1390,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if let Some(target) = self.ctx.own_use_target(name) {
             if let Some(fnode) = self.ctx.fn_in(target, name) {
                 let from = self.ctx.cur_mod;
-                let vis = fnode.get(self.ctx.ast).vis();
+                let vis = fnode.get(self.ctx.files).vis();
                 if !self.ctx.vis_crosses(from, target, vis) {
                     self.ctx.err(
                         sp,
@@ -1429,10 +1459,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     fn fn_value_of_node(
         &mut self,
         name: IdentId,
-        fnode: Handle<FnNode>,
+        fnode: InFile<Handle<FnNode>>,
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
-        let fd = fnode.get(self.ctx.ast).clone();
+        let fd = fnode.get(self.ctx.files).clone();
         // the compile law: a host row used as a value mints the SAME
         // thunk the call lane aims at — the bodyless `FuncCode`'s fid
         // over the row's value signature (the same lowering
@@ -1480,7 +1510,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return Err(());
         }
         // the fn's own signature — a non-generic fn spells no free
-        // generics, so this env resolves it exactly
+        // generics, so this env resolves it exactly — under the FN's own
+        // file (the declaration's scope; the qualified path may reach a
+        // fn of another module)
+        let saved_mod = self.ctx.cur_mod;
+        self.ctx.enter(fnode.file);
         let param_tys: Vec<TyRef> = fd
             .params
             .iter()
@@ -1491,6 +1525,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             .map(|&t| self.resolve_type_now(t))
             .collect();
         let ret_ty = fd.ret.map(|r| self.resolve_type_now(r)).unwrap_or(TY_NIL);
+        self.ctx.cur_mod = saved_mod;
         let inst = crate::check::Inst {
             key: crate::check::FnKey::Free(
                 self.ctx
@@ -1533,30 +1568,33 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
     // ---- the member-value law's projection ----
 
-    #[allow(clippy::too_many_arguments)] // the law's one face: owner, subst, signature scope, span
+    #[allow(clippy::too_many_arguments)] // the law's one face: owner, subst, span
     pub(crate) fn project_member(
         &mut self,
         dname: IdentId,
         struct_subst: &[(rut_ir::Name, TypeId)],
         self_ty: TypeId,
-        mnode: Handle<MethodDeclNode>,
+        mnode: InFile<Handle<MethodDeclNode>>,
         method_generics: &[TyRef],
-        head_mod: ModId,
         sp: ModuleFileSpan,
         member_span: ModuleFileSpan,
         as_value: bool,
     ) -> TcResult<MemberProj> {
-        let md = mnode.get(self.ctx.ast).clone();
+        let md = mnode.get(self.ctx.files).clone();
         let mname = md.name.ident;
         let dtext = self.ctx.type_text(dname);
-        let mtext = self.ctx.spelling(md.name).to_string();
+        // the method's name spells against ITS file's text (the member
+        // may live in another module than this call)
+        let mtext = self
+            .ctx
+            .files
+            .text(InFile::new(mnode.file, md.name.span))
+            .to_string();
         // the member dial, exactly as on a call
-        if let Some(msg) = self.ctx.member_vis_err(
-            &dtext,
-            mnode.module_file_span(self.ctx.ast),
-            &mtext,
-            md.vis(),
-        ) {
+        if let Some(msg) =
+            self.ctx
+                .member_vis_err(&dtext, mnode.span(self.ctx.files), &mtext, md.vis())
+        {
             self.ctx.err(sp, msg);
             return Err(());
         }
@@ -1598,16 +1636,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 .map(|g| self.ctx.ir_name(*g))
                 .zip(site_args),
         );
-        // the callee's module and instantiation own the signature
+        // the callee's module and instantiation own the signature —
+        // the filed method node's own file
         let saved_mod = self.ctx.cur_mod;
         let saved_self = self.self_ty;
         let saved_subst = std::mem::replace(&mut self.subst, subst.clone());
-        self.ctx.cur_mod = head_mod;
+        self.ctx.enter(mnode.file);
         self.self_ty = Some(self_ty);
-        let mbounds: Vec<(rut_ir::Name, TyRef)> = md
+        let mbounds: Vec<(rut_ir::Name, InFile<TyRef>)> = md
             .bounds
             .iter()
-            .map(|(g, t)| (self.ctx.ir_name(*g), *t))
+            .map(|(g, t)| (self.ctx.ir_name(*g), InFile::new(mnode.file, *t)))
             .collect();
         self.ctx.admit_bounds(&mbounds, &subst, sp);
         let mut ptys = Vec::with_capacity(md.params.len());
@@ -1656,7 +1695,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let Some((_, mnode)) = d.methods.iter().find(|(m, _)| m.id == mname).cloned()
                 else {
                     self.ctx.err(
-                        member.name.module_file_span(),
+                        self.ctx.name_at(member.name),
                         format!(
                             "no member `{}` on struct `{}`",
                             self.ctx.spelling(member.name),
@@ -1666,7 +1705,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     return Err(());
                 };
                 let takes_self = mnode
-                    .get(self.ctx.ast)
+                    .get(self.ctx.files)
                     .params
                     .first()
                     .is_some_and(|p| self.ctx.is_self_param(*p));
@@ -1678,18 +1717,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 };
                 let subst: Vec<(rut_ir::Name, TypeId)> =
                     d.generics.iter().cloned().zip(args).collect();
-                // the callee's module owns the signature (the placement
-                // law puts the impl in the type's module).
-                let decl_mod = self.ctx.mod_of(mnode.module_file_span(self.ctx.ast));
                 self.project_member(
                     n,
                     &subst,
                     self_ty,
                     mnode,
                     &member.generics,
-                    decl_mod,
                     sp,
-                    member.name.module_file_span(),
+                    self.ctx.name_at(member.name),
                     true,
                 )
             }
@@ -1709,7 +1744,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     return Err(());
                 }
                 self.ctx.err(
-                    member.name.module_file_span(),
+                    self.ctx.name_at(member.name),
                     format!(
                         "no member `{}` on enum `{}`",
                         self.ctx.spelling(member.name),
@@ -1738,7 +1773,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     });
                 let Some((ih, midx)) = hit else {
                     self.ctx.err(
-                        member.name.module_file_span(),
+                        self.ctx.name_at(member.name),
                         format!(
                             "no member `{}` on {} `{}`",
                             self.ctx.spelling(member.name),
@@ -1762,7 +1797,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     &args,
                     t,
                     &member.generics,
-                    member.name.module_file_span(),
+                    self.ctx.name_at(member.name),
                     true,
                 )
             }
@@ -1781,7 +1816,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     });
                 let Some((ih, midx)) = hit else {
                     self.ctx.err(
-                        member.name.module_file_span(),
+                        self.ctx.name_at(member.name),
                         format!(
                             "no member `{}` on {} `{}`",
                             self.ctx.spelling(member.name),
@@ -1806,14 +1841,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     &args,
                     self_ty,
                     &member.generics,
-                    member.name.module_file_span(),
+                    self.ctx.name_at(member.name),
                     true,
                 )
             }
             ResolvedHead::Native => {
                 // `str::len`, `bytes::from` — compiler-lowered, no body
                 self.ctx.err(
-                    member.name.module_file_span(),
+                    self.ctx.name_at(member.name),
                     format!(
                         "no member `{}` on the builtin type `{}`",
                         self.ctx.spelling(member.name),
@@ -1864,7 +1899,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // the call lane's own text.
             if head.generics.len() != generics.len() {
                 self.ctx.err(
-                    head.name.module_file_span(),
+                    self.ctx.name_at(head.name),
                     format!(
                         "`{dtext}`<..> takes {} type argument(s), {} given",
                         generics.len(),
@@ -1897,7 +1932,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
         }
         self.ctx.err(
-            head.name.module_file_span(),
+            self.ctx.name_at(head.name),
             format!(
                 "cannot infer the type arguments for `{dtext}` — spell them (`{dtext}<..>::{}`)",
                 self.ctx.method_text(dname, mname)
@@ -1908,7 +1943,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
     pub(crate) fn load_module_const(
         &mut self,
-        init: ExprRef,
+        init: InFile<ExprRef>,
         ty: TypeId,
         _expected: Option<TypeId>,
         sp: ModuleFileSpan,
@@ -1918,17 +1953,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // that reached codegen. A float literal's exact bit-level negation
         // rides too (the exports fold's `const_lit_bits` law — `-inf`
         // and `-0.0` included; the sign flip, nothing computed).
-        let lit = match init {
-            ExprRef::Lit(lh) => lh.get(self.ctx.ast).lit.clone(),
+        let lit = match init.value {
+            ExprRef::Lit(lh) => lh.get(self.ctx.ast()).lit.clone(),
             ExprRef::Unary(h) => {
-                let n = h.get(self.ctx.ast);
+                let n = h.get(self.ctx.ast());
                 if n.op != UnOp::Neg {
                     return Err(());
                 }
                 let ExprRef::Lit(lh) = n.expr else {
                     return Err(());
                 };
-                match lh.get(self.ctx.ast).lit.clone() {
+                match lh.get(self.ctx.ast()).lit.clone() {
                     Lit::Float(b, sfx) => Lit::Float((-f64::from_bits(b)).to_bits(), sfx),
                     _ => return Err(()),
                 }

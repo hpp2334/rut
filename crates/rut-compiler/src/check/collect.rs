@@ -9,13 +9,14 @@ impl<'a> Ctx<'a> {
     // ---- collection ----
 
     pub(crate) fn collect(&mut self, uses: &UseIndex) {
-        let items = self.ast.root().items(self.ast).to_vec();
         // pass 0: the use rows — `use_sites`, and the ONE-NAME
         // REGISTRY's use claims — recorded BEFORE anything resolves (a
         // pass-1b field type may name a used generic, and the per-file
         // gate reads these rows). Each row is keyed by the file whose
         // `use` wrote it — the SAME rows, in the same order, the use
-        // index bound from (`used` rides the index's own fill).
+        // index bound from (`used` rides the index's own fill). The
+        // rows' positions and files were minted in the ONE per-file use
+        // walk (`index_uses`); collect reads the records.
         for row in uses.source_leaves() {
             self.cur_mod = row.file;
             // THE ONE-NAME LAW: the use leaf claims its file-scope
@@ -39,269 +40,282 @@ impl<'a> Ctx<'a> {
         // pass 1a: declare types (enums, structs, ifaces,
         // aliases) and the `mod NAME;` file edges, so every name is in
         // scope before any field/signature is resolved. Each arm
-        // claims its file-scope name in the one-name registry first.
-        for it in &items {
-            // each file's decls resolve in THEIR module (phase 3): the
-            // item's span names its file
-            self.cur_mod = self.mod_of(it.module_file_span(self.ast));
-            match *it {
-                ItemRef::ModDecl(h) => {
-                    // the `mod NAME;` file edge binds a file-scope name
-                    // like any decl (the loader mounts the body; the
-                    // name is the edge's)
-                    let d = h.get(self.ast);
-                    self.claim_one_name(d.name, NameKind::Mod, it.module_file_span(self.ast), None);
-                }
-                ItemRef::Enum(h) => {
-                    let d = h.get(self.ast);
-                    let members: Vec<rut_ast::Name> = d
-                        .members
-                        .iter()
-                        .filter_map(|m| match m {
-                            MemberRef::Member(mh) => Some(mh.get(self.ast).name),
-                            MemberRef::Error(_) => None,
-                        })
-                        .collect();
-                    self.collect_enum(*it, d.vis(), d.name, &members)
-                }
-                ItemRef::Struct(h) => {
-                    let d = h.get(self.ast).clone();
-                    // THE INTRINSIC PACKAGE GATE — a struct the engine
-                    // implements is legal only in the engine package.
-                    if d.linkage() == Linkage::Intrinsic {
-                        self.gate_intrinsic_pkg(it.module_file_span(self.ast));
+        // claims its file-scope name in the one-name registry first —
+        // and each file's decls resolve in THEIR module (the walk's).
+        for (i, _) in self.files.keys().enumerate() {
+            self.enter(ModuleFileId(i as u32));
+            let ast = self.ast();
+            for it in ast.root().items(ast).to_vec() {
+                match it {
+                    ItemRef::ModDecl(h) => {
+                        // the `mod NAME;` file edge binds a file-scope name
+                        // like any decl (the loader mounts the body; the
+                        // name is the edge's)
+                        let d = h.get(ast);
+                        self.claim_one_name(d.name, NameKind::Mod, self.at_any(it.any()), None);
                     }
-                    self.declare_data(
-                        *it,
-                        d.vis(),
-                        d.name,
-                        &d.generics,
-                        &d.requires,
-                        &d.impls,
-                        &d.methods,
-                    );
-                }
-                ItemRef::Interface(h) => {
-                    let d = h.get(self.ast).clone();
-                    self.declare_iface(*it, d.vis(), d.name, &d.generics, &d.methods)
-                }
-                ItemRef::Alias(h) => self.declare_alias(*it, h.get(self.ast)),
-                ItemRef::Primitive(h) => {
-                    let d = h.get(self.ast);
-                    let pname = d.name.ident;
-                    let plabel = self.spelling(d.name).to_string();
-                    // THE INTRINSIC PACKAGE GATE — a boot primitive is
-                    // the engine's; the grammar's one spelling is
-                    // `intrinsic primitive`.
-                    if self.gate_intrinsic_pkg(it.module_file_span(self.ast)) {
-                        if !rut_ir::primitives::is_boot_primitive(pname) {
-                            self.err(
-                                d.name.module_file_span(),
-                                format!(
-                                    "`{plabel}` is not a boot primitive — the primitive set is `str`/`bytes`/`opaque`/`map` and the numeric widths"
-                                ),
-                            );
-                        } else {
-                            // arity law: `map` takes exactly two type
-                            // parameters; every other boot primitive takes
-                            // none (a primitive's generics are language
-                            // vocabulary, never a user knob)
-                            if pname == sym::MAP {
-                                if d.generics.len() != 2 {
+                    ItemRef::Enum(h) => {
+                        let d = h.get(ast);
+                        let members: Vec<rut_ast::Name> = d
+                            .members
+                            .iter()
+                            .filter_map(|m| match m {
+                                MemberRef::Member(mh) => Some(mh.get(ast).name),
+                                MemberRef::Error(_) => None,
+                            })
+                            .collect();
+                        self.collect_enum(it, d.vis(), d.name, &members)
+                    }
+                    ItemRef::Struct(h) => {
+                        let d = h.get(ast).clone();
+                        // THE INTRINSIC PACKAGE GATE — a struct the engine
+                        // implements is legal only in the engine package.
+                        if d.linkage() == Linkage::Intrinsic {
+                            self.gate_intrinsic_pkg(self.at_any(it.any()));
+                        }
+                        self.declare_data(
+                            it,
+                            d.vis(),
+                            d.name,
+                            &d.generics,
+                            &d.requires,
+                            &d.impls,
+                            &d.methods,
+                        );
+                    }
+                    ItemRef::Interface(h) => {
+                        let d = h.get(ast).clone();
+                        self.declare_iface(it, d.vis(), d.name, &d.generics, &d.methods)
+                    }
+                    ItemRef::Alias(h) => self.declare_alias(it, h.get(ast)),
+                    ItemRef::Primitive(h) => {
+                        let d = h.get(ast);
+                        let pname = d.name.ident;
+                        let plabel = self.spelling(d.name).to_string();
+                        // THE INTRINSIC PACKAGE GATE — a boot primitive is
+                        // the engine's; the grammar's one spelling is
+                        // `intrinsic primitive`.
+                        if self.gate_intrinsic_pkg(self.at_any(it.any())) {
+                            if !rut_ir::primitives::is_boot_primitive(pname) {
+                                self.err(
+                                    self.name_at(d.name),
+                                    format!(
+                                        "`{plabel}` is not a boot primitive — the primitive set is `str`/`bytes`/`opaque`/`map` and the numeric widths"
+                                    ),
+                                );
+                            } else {
+                                // arity law: `map` takes exactly two type
+                                // parameters; every other boot primitive takes
+                                // none (a primitive's generics are language
+                                // vocabulary, never a user knob)
+                                if pname == sym::MAP {
+                                    if d.generics.len() != 2 {
+                                        self.err(
+                                            self.at_any(it.any()),
+                                            "`map` takes exactly two type parameters (`map<K, V>`)",
+                                        );
+                                    }
+                                } else if !d.generics.is_empty() {
                                     self.err(
-                                        it.module_file_span(self.ast),
-                                        "`map` takes exactly two type parameters (`map<K, V>`)",
+                                        self.at_any(it.any()),
+                                        format!("`{plabel}` takes no type parameters"),
                                     );
                                 }
-                            } else if !d.generics.is_empty() {
-                                self.err(
-                                    it.module_file_span(self.ast),
-                                    format!("`{plabel}` takes no type parameters"),
-                                );
-                            }
-                            for m in &d.members {
-                                let MethodRef::Method(mh) = *m else {
-                                    continue;
-                                };
-                                let mname = mh.get(self.ast).name;
-                                if !rut_ir::primitives::is_lowered_prim_member(pname, mname.ident) {
-                                    self.err(
-                                        mh.module_file_span(self.ast),
-                                        format!(
-                                            "`{plabel}::{}(..)` has no lowering — a primitive member must be one the compiler implements",
-                                            self.spelling(mname)
-                                        ),
-                                    );
+                                for m in &d.members {
+                                    let MethodRef::Method(mh) = *m else {
+                                        continue;
+                                    };
+                                    let mname = mh.get(ast).name;
+                                    if !rut_ir::primitives::is_lowered_prim_member(
+                                        pname,
+                                        mname.ident,
+                                    ) {
+                                        self.err(
+                                            self.at(mh),
+                                            format!(
+                                                "`{plabel}::{}(..)` has no lowering — a primitive member must be one the compiler implements",
+                                                self.spelling(mname)
+                                            ),
+                                        );
+                                    }
                                 }
                             }
                         }
                     }
+                    _ => {}
                 }
-                _ => {}
             }
         }
         // pass 1b: validate alias targets first (each member resolves as
         // type or trait — forward refs legal, cycles error), then resolve
         // field types & trait signatures — with the names declared,
         // self/forward/mutual references are legal (recursive
-        // shapes)
-        for it in &items {
-            if let ItemRef::Alias(h) = *it {
-                self.cur_mod = self.mod_of(it.module_file_span(self.ast));
-                self.validate_alias(h.get(self.ast).name.ident);
-            }
-        }
-        for it in &items {
-            self.cur_mod = self.mod_of(it.module_file_span(self.ast));
-            let data_decl: Option<(rut_ast::Name, Vec<FieldRef>)> = match *it {
-                ItemRef::Struct(h) => {
-                    let d = h.get(self.ast);
-                    Some((d.name, d.fields.clone()))
-                }
-                _ => None,
-            };
-            if let Some((name, fields)) = data_decl {
-                let nid = name.ident;
-                // generic records instantiate on use (mk_data_inst), so
-                // their field types resolve under the PARAMETER
-                // PLACEHOLDERS here — the template row arrives complete
-                // in the exports, and a consumer lays a concrete
-                // instantiation out by substituting the placeholders
-                let is_generic = self
-                    .find_data(nid)
-                    .map(|d| !d.generics.is_empty())
-                    .unwrap_or(false);
-                if is_generic {
-                    self.resolve_template_fields(nid, &fields);
-                } else {
-                    self.resolve_data_fields(nid, &fields);
+        // shapes). One file at a time.
+        for (i, _) in self.files.keys().enumerate() {
+            self.enter(ModuleFileId(i as u32));
+            let ast = self.ast();
+            for it in ast.root().items(ast).to_vec() {
+                if let ItemRef::Alias(h) = it {
+                    self.validate_alias(h.get(ast).name.ident);
                 }
             }
-            if let ItemRef::Interface(h) = *it {
-                let (name, methods) = {
-                    let d = h.get(self.ast);
-                    (d.name, d.methods.clone())
+            for it in ast.root().items(ast).to_vec() {
+                let data_decl: Option<(rut_ast::Name, Vec<FieldRef>)> = match it {
+                    ItemRef::Struct(h) => {
+                        let d = h.get(ast);
+                        Some((d.name, d.fields.clone()))
+                    }
+                    _ => None,
                 };
-                self.resolve_iface_sigs(*it, name, &methods)
+                if let Some((name, fields)) = data_decl {
+                    let nid = name.ident;
+                    // generic records instantiate on use (mk_data_inst), so
+                    // their field types resolve under the PARAMETER
+                    // PLACEHOLDERS here — the template row arrives complete
+                    // in the exports, and a consumer lays a concrete
+                    // instantiation out by substituting the placeholders
+                    let is_generic = self
+                        .find_data(nid)
+                        .map(|d| !d.generics.is_empty())
+                        .unwrap_or(false);
+                    if is_generic {
+                        self.resolve_template_fields(nid, &fields);
+                    } else {
+                        self.resolve_data_fields(nid, &fields);
+                    }
+                }
+                if let ItemRef::Interface(h) = it {
+                    let (name, methods) = {
+                        let d = h.get(ast);
+                        (d.name, d.methods.clone())
+                    };
+                    self.resolve_iface_sigs(it, name, &methods)
+                }
             }
         }
         // pass 2: data-body members, fns, consts — each decl's
-        // member signatures resolve in ITS module (same as the
-        // pre-member-home per-item impl walk)
+        // member signatures resolve in ITS module (the filed node's
+        // own file, entered here)
         for (name, d) in self.datas.clone() {
-            self.cur_mod = self.mod_of(d.node.module_file_span(self.ast));
+            self.enter(d.node.file);
             self.validate_data_members(name, &d);
         }
-        for it in &items {
-            self.cur_mod = self.mod_of(it.module_file_span(self.ast));
-            match *it {
-                ItemRef::Fn(fh) => {
-                    let f = fh.get(self.ast).clone();
-                    let is_pub = f.vis() == Vis::Pub;
-                    // THE EXPLICIT LANE: a bodyless fn is legal iff it
-                    // is the engine's `intrinsic` declaration. A `host
-                    // fn` row is the other bodiless decl (any package's
-                    // source spells the row; its body the embedder
-                    // binds). A plain bodyless fn is neither — the old
-                    // implicit "bodyless in the prelude" lane is gone.
-                    match f.linkage() {
-                        Linkage::Intrinsic => {
-                            self.gate_intrinsic_pkg(fh.module_file_span(self.ast));
-                        }
-                        Linkage::Host => {}
-                        Linkage::Plain if f.body.is_none() => {
-                            self.err(
-                                fh.module_file_span(self.ast),
+        for (i, _) in self.files.keys().enumerate() {
+            self.enter(ModuleFileId(i as u32));
+            let ast = self.ast();
+            for it in ast.root().items(ast).to_vec() {
+                match it {
+                    ItemRef::Fn(fh) => {
+                        let f = fh.get(ast).clone();
+                        let is_pub = f.vis() == Vis::Pub;
+                        // THE EXPLICIT LANE: a bodyless fn is legal iff it
+                        // is the engine's `intrinsic` declaration. A `host
+                        // fn` row is the other bodiless decl (any package's
+                        // source spells the row; its body the embedder
+                        // binds). A plain bodyless fn is neither — the old
+                        // implicit "bodyless in the prelude" lane is gone.
+                        match f.linkage() {
+                            Linkage::Intrinsic => {
+                                self.gate_intrinsic_pkg(self.at(fh));
+                            }
+                            Linkage::Host => {}
+                            Linkage::Plain if f.body.is_none() => {
+                                self.err(
+                                self.at(fh),
                                 "a bodyless fn is the engine's — declare it `intrinsic`, or spell a body",
                             );
+                            }
+                            Linkage::Plain => {}
                         }
-                        Linkage::Plain => {}
-                    }
-                    // THE DECLARATION-LEVEL REFUSALS (the weave carried
-                    // them; a dead fn never reached it): an async fn's
-                    // generic-legality law fires at the declaration,
-                    // call or no call — the marker refusal's shape. The
-                    // weave's one-refusal-per-fn order is kept.
-                    if f.is_async() && !f.generics.is_empty() {
-                        self.err(
-                            fh.module_file_span(self.ast),
+                        // THE DECLARATION-LEVEL REFUSALS (the weave carried
+                        // them; a dead fn never reached it): an async fn's
+                        // generic-legality law fires at the declaration,
+                        // call or no call — the marker refusal's shape. The
+                        // weave's one-refusal-per-fn order is kept.
+                        if f.is_async() && !f.generics.is_empty() {
+                            self.err(
+                            self.at(fh),
                             "generic async fns are not woven in this build (v1: monomorphic async fns)",
                         );
-                    }
-                    // THE ONE-NAME LAW, same file: the fn claims its
-                    // file-scope name (the flat fn↔fn duplicate law's
-                    // same-file half is the registry now).
-                    if self.claim_one_name(
-                        f.name,
-                        NameKind::Fn,
-                        it.module_file_span(self.ast),
-                        None,
-                    ) {
-                        // THE CONSERVATIVE CROSS-MODULE GATE: two fns
-                        // of one name in DIFFERENT modules still
-                        // refuse — the compile keys (`FnKey::Free`,
-                        // the instantiation map, the link ledger's
-                        // `Free { name }` row) are name-keyed within
-                        // the owner package; a same-named pair would
-                        // share one compiled body. Same-file pairs
-                        // never reach here (the claim above reported
-                        // them).
-                        if self.fn_index.iter().any(|n| n.id == f.name.ident) {
-                            let msg = match self.fn_nodes.iter().find(|(n, _)| n.id == f.name.ident)
-                            {
-                                Some((_, node))
-                                    if self.mod_of(node.module_file_span(self.ast))
-                                        != self.cur_mod =>
+                        }
+                        // THE ONE-NAME LAW, same file: the fn claims its
+                        // file-scope name (the flat fn↔fn duplicate law's
+                        // same-file half is the registry now).
+                        if self.claim_one_name(f.name, NameKind::Fn, self.at_any(it.any()), None) {
+                            // THE CONSERVATIVE CROSS-MODULE GATE: two fns
+                            // of one name in DIFFERENT modules still
+                            // refuse — the compile keys (`FnKey::Free`,
+                            // the instantiation map, the link ledger's
+                            // `Free { name }` row) are name-keyed within
+                            // the owner package; a same-named pair would
+                            // share one compiled body. Same-file pairs
+                            // never reach here (the claim above reported
+                            // them).
+                            if self.fn_index.iter().any(|n| n.id == f.name.ident) {
+                                let msg = match self
+                                    .fn_nodes
+                                    .iter()
+                                    .find(|(n, _)| n.id == f.name.ident)
                                 {
-                                    let home = self.mod_of(node.module_file_span(self.ast));
-                                    format!(
+                                    Some((_, node))
+                                        if self.mod_of(node.span(self.files)) != self.cur_mod =>
+                                    {
+                                        let home = self.mod_of(node.span(self.files));
+                                        format!(
                                         "duplicate fn `{}` — already declared in module `{}` ({})",
                                         self.spelling(f.name),
                                         self.mods.key(home),
                                         self.mods.display(home)
                                     )
-                                }
-                                _ => {
-                                    format!("duplicate fn `{}`", self.spelling(f.name))
-                                }
-                            };
-                            self.err(it.module_file_span(self.ast), msg);
+                                    }
+                                    _ => {
+                                        format!("duplicate fn `{}`", self.spelling(f.name))
+                                    }
+                                };
+                                self.err(self.at_any(it.any()), msg);
+                            }
+                        }
+                        let fname = self.ir_name(f.name);
+                        self.fn_index.push(fname.clone());
+                        self.fn_nodes
+                            .push((fname.clone(), InFile::new(self.cur_file(), fh)));
+                        // `offer fn` — the host-callable surface;
+                        // signature checked against the crossing rule below
+                        if f.is_offer() {
+                            self.offers.push(fname.clone());
+                            self.offer_nodes
+                                .push((fname, InFile::new(self.cur_file(), fh)));
+                        }
+                        // a host row is an ordinary DECL but never this
+                        // lane's export: its own compile lays the row's
+                        // export row (the compile law's host loop — `host`
+                        // + `linkage: Host` + the row's registration name),
+                        // so `exports` carries none
+                        if is_pub && f.linkage() != Linkage::Host {
+                            // name recorded; the func id binds at finalize
+                            self.exports.push((self.ir_name(f.name), u32::MAX));
                         }
                     }
-                    let fname = self.ir_name(f.name);
-                    self.fn_index.push(fname.clone());
-                    self.fn_nodes.push((fname.clone(), fh));
-                    // `offer fn` — the host-callable surface;
-                    // signature checked against the crossing rule below
-                    if f.is_offer() {
-                        self.offers.push(fname.clone());
-                        self.offer_nodes.push((fname, fh));
+                    ItemRef::ModuleConst(h) => {
+                        let d = h.get(ast);
+                        // THE ONE-NAME LAW: the module const claims its
+                        // file-scope name. Cross-module const↔let needs no
+                        // gate: the const lane resolves per file (`const_in`).
+                        self.claim_one_name(
+                            d.name,
+                            NameKind::ModuleConst,
+                            self.at_any(it.any()),
+                            None,
+                        );
+                        self.module_consts.push((
+                            self.ir_name(d.name),
+                            d.ty.map(|t| InFile::new(self.cur_file(), t)),
+                            InFile::new(self.cur_file(), d.init),
+                            d.vis(),
+                        ));
                     }
-                    // a host row is an ordinary DECL but never this
-                    // lane's export: its own compile lays the row's
-                    // export row (the compile law's host loop — `host`
-                    // + `linkage: Host` + the row's registration name),
-                    // so `exports` carries none
-                    if is_pub && f.linkage() != Linkage::Host {
-                        // name recorded; the func id binds at finalize
-                        self.exports.push((self.ir_name(f.name), u32::MAX));
-                    }
+                    _ => {}
                 }
-                ItemRef::ModuleConst(h) => {
-                    let d = h.get(self.ast);
-                    // THE ONE-NAME LAW: the module const claims its
-                    // file-scope name. Cross-module const↔let needs no
-                    // gate: the const lane resolves per file (`const_in`).
-                    self.claim_one_name(
-                        d.name,
-                        NameKind::ModuleConst,
-                        it.module_file_span(self.ast),
-                        None,
-                    );
-                    self.module_consts
-                        .push((self.ir_name(d.name), d.ty, d.init, d.vis()));
-                }
-                _ => {}
             }
         }
     }
@@ -407,7 +421,7 @@ impl<'a> Ctx<'a> {
     ) {
         let src = name;
         let name = name.ident;
-        let sp = node.module_file_span(self.ast);
+        let sp = self.at_any(node.any());
         if !self.claim_type_name(src, NameKind::Enum, sp) {
             return;
         }
@@ -431,7 +445,7 @@ impl<'a> Ctx<'a> {
                 name: self.ir_name(src),
                 ty,
                 members: member_names,
-                node,
+                node: InFile::new(self.cur_file(), node),
                 vis: _vis,
             },
         ));
@@ -453,7 +467,7 @@ impl<'a> Ctx<'a> {
     ) {
         let src = name;
         let name = name.ident;
-        let sp = node.module_file_span(self.ast);
+        let sp = self.at_any(node.any());
         if !self.claim_type_name(src, NameKind::Struct, sp) {
             return;
         }
@@ -468,13 +482,17 @@ impl<'a> Ctx<'a> {
             inst: None,
             kind: TyKind::Struct { fields: vec![] },
         });
-        let mut mths: Vec<(rut_ir::Name, Handle<MethodDeclNode>)> = Vec::new();
+        let mut mths: Vec<(rut_ir::Name, InFile<Handle<MethodDeclNode>>)> = Vec::new();
         for m in methods {
             let MethodRef::Method(mh) = *m else {
                 continue;
             };
-            mths.push((self.ir_name(mh.get(self.ast).name), mh));
+            mths.push((
+                self.ir_name(mh.get(self.ast()).name),
+                InFile::new(self.cur_file(), mh),
+            ));
         }
+        let node = InFile::new(self.cur_file(), node);
         let linkage = self.data_linkage(node);
         self.datas.push((
             name,
@@ -487,11 +505,14 @@ impl<'a> Ctx<'a> {
                 generics: generics.iter().map(|g| self.ir_name(*g)).collect(),
                 requires: requires
                     .iter()
-                    .map(|(g, t)| (self.ir_name(*g), *t))
+                    .map(|(g, t)| (self.ir_name(*g), InFile::new(self.cur_file(), *t)))
                     .collect(),
                 impls: Vec::new(),
                 impls_cross: Vec::new(),
-                impl_nodes: impls.to_vec(),
+                impl_nodes: impls
+                    .iter()
+                    .map(|t| InFile::new(self.cur_file(), *t))
+                    .collect(),
                 vis: _vis,
                 linkage,
             },
@@ -499,10 +520,11 @@ impl<'a> Ctx<'a> {
     }
 
     /// The declaration's linkage, read off its AST slot — an
-    /// `intrinsic` struct carries the engine's hidden-slot law.
-    fn data_linkage(&self, node: ItemRef) -> Linkage {
-        match node {
-            ItemRef::Struct(h) => h.get(self.ast).linkage(),
+    /// `intrinsic` struct carries the engine's hidden-slot law. The
+    /// slot is FILED; the read goes through its own file's tree.
+    fn data_linkage(&self, node: InFile<ItemRef>) -> Linkage {
+        match node.value {
+            ItemRef::Struct(h) => h.get(self.ast()).linkage(),
             _ => Linkage::Plain,
         }
     }
@@ -585,7 +607,7 @@ impl<'a> Ctx<'a> {
             let FieldRef::Field(fh) = *f else {
                 continue;
             };
-            let fd = fh.get(self.ast);
+            let fd = fh.get(self.ast());
             let fty = self.resolve_sig_ty(fd.ty, &env, Some(ty));
             resolved.push(FieldInfo {
                 name: rut_ir::Name::new(fd.name.ident, self.spelling(fd.name)),
@@ -613,10 +635,10 @@ impl<'a> Ctx<'a> {
             let FieldRef::Field(fh) = *f else {
                 continue;
             };
-            let fd = fh.get(self.ast);
+            let fd = fh.get(self.ast());
             if fd.is_static() {
                 self.err(
-                    fh.module_file_span(self.ast),
+                    self.at(fh),
                     "`static` fields do not exist — there is no mutable module state; thread state explicitly or hold it in an `opaque` container the host passes back",
                 );
             }
@@ -643,13 +665,18 @@ impl<'a> Ctx<'a> {
             let FieldRef::Field(fh) = *f else {
                 continue;
             };
-            let fd = fh.get(self.ast);
+            let fd = fh.get(self.ast());
             let fty = resolved
                 .iter()
                 .find(|x| x.name.id == fd.name.ident)
                 .map(|x| x.ty)
                 .unwrap_or(TY_I32);
-            flds.push((self.ir_name(fd.name), fty, fd.init, fd.vis()));
+            flds.push((
+                self.ir_name(fd.name),
+                fty,
+                fd.init.map(|e| InFile::new(self.cur_file(), e)),
+                fd.vis(),
+            ));
         }
         if linkage == Linkage::Intrinsic {
             flds.push((self.mint("h"), TY_OPAQUE, None, None));
@@ -667,14 +694,14 @@ impl<'a> Ctx<'a> {
     /// references are legal.
     pub(crate) fn declare_alias(&mut self, node: ItemRef, h: &AliasNode) {
         let d = h;
-        let sp = node.module_file_span(self.ast);
+        let sp = self.at_any(node.any());
         if !self.claim_type_name(d.name, NameKind::Alias, sp) {
             return;
         }
         self.aliases.push(AliasDecl {
             name: self.ir_name(d.name),
-            node,
-            target: d.target,
+            node: InFile::new(self.cur_file(), node),
+            target: InFile::new(self.cur_file(), d.target),
             resolved: None,
             vis: d.vis(),
         });
@@ -692,7 +719,7 @@ impl<'a> Ctx<'a> {
     ) {
         let src = name;
         let name = name.ident;
-        let sp = node.module_file_span(self.ast);
+        let sp = self.at_any(node.any());
         if !self.claim_type_name(src, NameKind::Interface, sp) {
             return;
         }
@@ -716,7 +743,7 @@ impl<'a> Ctx<'a> {
             IfaceDeclInfo {
                 name: self.ir_name(src),
                 id,
-                node,
+                node: InFile::new(self.cur_file(), node),
                 generics: generics.iter().map(|g| self.ir_name(*g)).collect(),
                 vis,
             },
@@ -739,7 +766,7 @@ impl<'a> Ctx<'a> {
             let MethodRef::Method(mh) = *m else {
                 continue;
             };
-            let md = mh.get(self.ast);
+            let md = mh.get(self.ast());
             let mut ptys = Vec::new();
             for (i, p) in md.params.iter().enumerate() {
                 match *p {
@@ -750,21 +777,18 @@ impl<'a> Ctx<'a> {
                         ptys.push(self.mk_iface_obj(id));
                     }
                     ParamRef::SelfParam(_) => {
-                        self.err(
-                            p.module_file_span(self.ast),
-                            "`self` must be the first parameter",
-                        );
+                        self.err(self.at_any(p.any()), "`self` must be the first parameter");
                     }
-                    ParamRef::Param(ph) if ph.get(self.ast).ty.is_some() => {
+                    ParamRef::Param(ph) if ph.get(self.ast()).ty.is_some() => {
                         ptys.push(self.resolve_iface_sig_ty(
-                            ph.get(self.ast).ty.expect("checked"),
+                            ph.get(self.ast()).ty.expect("checked"),
                             id,
                             &[],
                         ));
                     }
                     ParamRef::Param(_) => {
                         self.err(
-                            p.module_file_span(self.ast),
+                            self.at_any(p.any()),
                             "interface method parameters need types",
                         );
                         ptys.push(TY_I32);
@@ -867,8 +891,8 @@ impl<'a> Ctx<'a> {
             .cloned()
             .zip(args.iter().cloned())
             .collect();
-        let methods: Vec<MethodRef> = match info.node {
-            ItemRef::Interface(h) => h.get(self.ast).methods.clone(),
+        let methods: Vec<MethodRef> = match info.node.value {
+            ItemRef::Interface(h) => h.get(self.ast()).methods.clone(),
             _ => Vec::new(),
         };
         let mut desc = IfaceDesc {
@@ -882,7 +906,7 @@ impl<'a> Ctx<'a> {
             let MethodRef::Method(mh) = *m else {
                 continue;
             };
-            let md = mh.get(self.ast);
+            let md = mh.get(self.ast());
             let mut ptys = Vec::new();
             for (i, p) in md.params.iter().enumerate() {
                 match *p {
@@ -891,7 +915,7 @@ impl<'a> Ctx<'a> {
                     }
                     ParamRef::SelfParam(_) => {}
                     ParamRef::Param(ph) => {
-                        if let Some(t) = ph.get(self.ast).ty {
+                        if let Some(t) = ph.get(self.ast()).ty {
                             ptys.push(self.resolve_iface_sig_ty(t, id, &subst));
                         }
                     }
@@ -1018,10 +1042,10 @@ impl<'a> Ctx<'a> {
         // resolve in the DECL's module (phase 3) — a call site in any
         // other module substitutes into the declaration's own scope.
         let saved_mod = self.cur_mod;
-        self.cur_mod = self.mod_of(decl.node.module_file_span(self.ast));
+        self.enter(decl.node.file);
         self.admit_bounds(&decl.requires, &env, sp);
-        let field_nodes: Vec<FieldRef> = match decl.node {
-            ItemRef::Struct(h) => h.get(self.ast).fields.clone(),
+        let field_nodes: Vec<FieldRef> = match decl.node.value {
+            ItemRef::Struct(h) => h.get(self.ast()).fields.clone(),
             _ => Vec::new(),
         };
 
@@ -1034,10 +1058,10 @@ impl<'a> Ctx<'a> {
             let FieldRef::Field(fh) = *f else {
                 continue;
             };
-            let fd = fh.get(self.ast);
+            let fd = fh.get(self.ast());
             if fd.is_static() {
                 self.err(
-                    fh.module_file_span(self.ast),
+                    self.at(fh),
                     "`static` fields do not exist — there is no mutable module state; thread state explicitly or hold it in an `opaque` container the host passes back",
                 );
             }
@@ -1342,7 +1366,7 @@ impl<'a> Ctx<'a> {
                 }
                 if let Some(d) = self.find_data(base_id).cloned() {
                     if !d.generics.is_empty() && d.generics.len() == new_args.len() {
-                        let sp = self.files.module_file_span(ModuleFileId::ROOT);
+                        let sp = self.files.module_file_span(ModuleFileId(0));
                         return self.mk_data_inst(base_id, new_args, sp);
                     }
                 }

@@ -382,7 +382,6 @@ pub(crate) fn hover(
             rut_ast::Name {
                 ident: *id,
                 span: *span,
-                module_file: rut_ast::ModuleFileId::ROOT,
             },
             defs,
         ),

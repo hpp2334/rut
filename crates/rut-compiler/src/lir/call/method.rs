@@ -42,11 +42,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // default, and the const law gates only direct reassignment.
         let recv_raw = match recv {
             ExprRef::Path(ph)
-                if ph.get(self.ctx.ast).segs.len() == 1
-                    && ph.get(self.ctx.ast).segs[0].generics.is_empty() =>
+                if ph.get(self.ctx.ast()).segs.len() == 1
+                    && ph.get(self.ctx.ast()).segs[0].generics.is_empty() =>
             {
                 let l = self
-                    .lookup(ph.get(self.ctx.ast).segs[0].name.ident)
+                    .lookup(ph.get(self.ctx.ast()).segs[0].name.ident)
                     .cloned();
                 l.map(|l| {
                     let reg = if l.cell.is_some() {
@@ -155,7 +155,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         && !this.ctx.ty_is_err(key)
                     {
                         this.ctx.err(
-                            a.module_file_span(this.ctx.ast),
+                            this.ctx.at_any(a.any()),
                             format!(
                                 "map key is `{}`, found `{}`",
                                 this.ctx.type_name(key),
@@ -179,7 +179,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             let vt = self.compile_expr(args[1], Some(TY_NIL))?;
                             if vt != TY_NIL && !self.ctx.ty_is_err(vt) {
                                 self.ctx.err(
-                                    args[1].module_file_span(self.ctx.ast),
+                                    self.ctx.at_any(args[1].any()),
                                     format!(
                                         "map value is `nil`, found `{}`",
                                         self.ctx.type_name(vt)
@@ -193,7 +193,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 && !self.ctx.ty_is_err(val)
                             {
                                 self.ctx.err(
-                                    args[1].module_file_span(self.ctx.ast),
+                                    self.ctx.at_any(args[1].any()),
                                     format!(
                                         "map value is `{}`, found `{}`",
                                         self.ctx.type_name(val),
@@ -530,7 +530,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         let s = if want == 1 { "" } else { "s" };
                         let count = if want == 1 { "one " } else { "two " };
                         self.ctx.err(
-                            a.module_file_span(self.ctx.ast),
+                            self.ctx.at_any(a.any()),
                             format!(
                                 "`{call}` takes {count}`{}` argument{s} — the receiver's width",
                                 self.ctx.type_name(rt)
@@ -657,7 +657,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     let arg = self.last_reg;
                     if !self.widens_val(args[0], at, info.elem) {
                         self.ctx.err(
-                            args[0].module_file_span(self.ctx.ast),
+                            self.ctx.at_any(args[0].any()),
                             format!(
                                 "argument 1 is `{}`, `{}` expected",
                                 self.ctx.type_name(at),
@@ -750,10 +750,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // the member-visibility law: a plain method is
                 // module-private — the call site's module must see the
                 // declaring module through the dial
-                let mvis = mnode.get(self.ctx.ast).vis();
+                let mvis = mnode.get(self.ctx.files).vis();
                 if let Some(msg) = self.ctx.member_vis_err(
                     &self.ctx.type_text(dname),
-                    mnode.module_file_span(self.ctx.ast),
+                    mnode.span(self.ctx.files),
                     &name_text,
                     mvis,
                 ) {
@@ -817,7 +817,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         let t = self.compile_expr(*a, Some(want))?;
                         if !self.widens_val(*a, t, want) {
                             self.ctx.err(
-                                a.module_file_span(self.ctx.ast),
+                                self.ctx.at_any(a.any()),
                                 format!(
                                     "argument {} is `{}`, `{}` expected",
                                     i + 1,
@@ -892,7 +892,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     let t = self.compile_expr(*a, Some(want))?;
                     if !self.widens_val(*a, t, want) {
                         self.ctx.err(
-                            a.module_file_span(self.ctx.ast),
+                            self.ctx.at_any(a.any()),
                             format!(
                                 "argument {} is `{}`, `{}` expected",
                                 i + 1,
@@ -949,7 +949,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let tdesc = self.ctx.iface_by_id(iface_id).clone();
             if let Some(midx) = tdesc.methods.iter().position(|m| m.name.id == name) {
                 if let ExprRef::Path(ph) = recv {
-                    let segs = &ph.get(self.ctx.ast).segs;
+                    let segs = &ph.get(self.ctx.ast()).segs;
                     if segs.len() == 1 {
                         let origins = self.origins_of(segs[0].name.ident);
                         if origins.len() == 1 {
@@ -988,10 +988,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                             // the single-origin static bind IS
                                             // a member call — the visibility
                                             // law rides it
-                                            let mvis = node.get(self.ctx.ast).vis();
+                                            let mvis = node.get(self.ctx.files).vis();
                                             if let Some(msg) = self.ctx.member_vis_err(
                                                 &self.ctx.type_text(data.id),
-                                                node.module_file_span(self.ctx.ast),
+                                                node.span(self.ctx.files),
                                                 &name_text,
                                                 mvis,
                                             ) {
@@ -1075,9 +1075,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         generics: &[TyRef],
     ) -> TcResult<Vec<TypeId>> {
         if generics.len() > declared {
-            let last_sp = generics[generics.len() - 1].module_file_span(self.ctx.ast);
-            let lo = generics[0].module_file_span(self.ctx.ast).lo;
-            let hi = last_sp.hi;
+            let last_sp = self.ctx.at_any(generics[generics.len() - 1].any());
+            let lo = self.ctx.at_any(generics[0].any()).span().lo;
+            let hi = last_sp.span().hi;
             self.ctx.err(
                 last_sp.range(lo, hi),
                 format!(
@@ -1156,7 +1156,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 fn recv_name(ctx: &crate::check::Ctx, recv: ExprRef) -> String {
     match recv {
         ExprRef::Path(ph) => ph
-            .get(ctx.ast)
+            .get(ctx.ast())
             .segs
             .iter()
             .map(|s| ctx.spelling(s.name).to_string())

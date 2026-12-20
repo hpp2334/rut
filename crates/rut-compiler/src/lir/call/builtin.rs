@@ -216,7 +216,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             let t = self.compile_expr(args[0], Some(TY_I32))?;
                             if t != TY_I32 && !self.ctx.ty_is_err(t) {
                                 self.ctx.err(
-                                    args[0].module_file_span(self.ctx.ast),
+                                    self.ctx.at_any(args[0].any()),
                                     format!(
                                         "`with_capacity(n)` takes an `i32`, found `{}`",
                                         self.ctx.type_name(t)
@@ -318,7 +318,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         let at = self.compile_expr(args[0], Some(TY_BYTES))?;
                         if !matches!(self.ctx.types.kind(at), TyKind::Bytes) {
                             self.ctx.err(
-                                args[0].module_file_span(self.ctx.ast),
+                                self.ctx.at_any(args[0].any()),
                                 format!(
                                     "bytes.concat expects `bytes` — found `{}`",
                                     self.ctx.type_name(at)
@@ -330,7 +330,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         let bt = self.compile_expr(args[1], Some(TY_BYTES))?;
                         if !matches!(self.ctx.types.kind(bt), TyKind::Bytes) {
                             self.ctx.err(
-                                args[1].module_file_span(self.ctx.ast),
+                                self.ctx.at_any(args[1].any()),
                                 format!(
                                     "bytes.concat expects `bytes` — found `{}`",
                                     self.ctx.type_name(bt)
@@ -408,7 +408,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         let t = self.compile_expr(args[0], Some(TY_U32))?;
                         if t != TY_U32 {
                             self.ctx.err(
-                                args[0].module_file_span(self.ctx.ast),
+                                self.ctx.at_any(args[0].any()),
                                 format!(
                                     "str.from_code takes a `u32`, found `{}`",
                                     self.ctx.type_name(t)
@@ -495,10 +495,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     // the member-visibility law: a static takes the `pub`
                     // dial like any member — the construction seal rides
                     // the member's `pub` too
-                    let mvis = fmnode.get(self.ctx.ast).vis();
+                    let mvis = fmnode.get(self.ctx.files).vis();
                     if let Some(msg) = self.ctx.member_vis_err(
                         &self.ctx.type_text(dname),
-                        fmnode.module_file_span(self.ctx.ast),
+                        fmnode.span(self.ctx.files),
                         &mtext,
                         mvis,
                     ) {
@@ -512,52 +512,54 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     // is repealed), so the explicit-arguments arm instanti-
                     // ates it directly and the inference arm follows the
                     // expected type's own instantiation.
-                    let mint: (IdentId, DataDecl, Handle<MethodDeclNode>, Vec<TypeId>) =
-                        if !base_generics.is_empty() {
-                            let args: Vec<TypeId> = base_generics
-                                .iter()
-                                .map(|g| self.resolve_type_now(*g))
-                                .collect();
-                            (dname, d.clone(), fmnode, args)
-                        } else if !d.generics.is_empty() {
-                            // infer from the expected type first: a method whose
-                            // return elem DIFFERS from the struct's (`enumerate ->
-                            // Flow<(i32, E)>` on a `Flow<i32>` receiver)
-                            // constructs at the RETURN's arguments — the
-                            // enclosing method's struct args would mint the wrong
-                            // instantiation. `Self`-shaped returns carry the
-                            // same args, so the ordinary `Flow.new` shape mints
-                            // identically; the `Self`-ish arm stays as the
-                            // fallback (`new` with no expected in sight).
-                            match expected.and_then(|e| self.ctx.inst_data.get(&e).cloned()) {
-                                Some((ed, eargs)) if ed == dname => {
-                                    (dname, d.clone(), fmnode, eargs)
-                                }
-                                _ if self.current_struct == Some(dname) => {
-                                    let args: Vec<TypeId> = d
-                                        .generics
-                                        .iter()
-                                        .map(|g| {
-                                            self.subst
-                                                .iter()
-                                                .find(|(n, _)| n == g)
-                                                .map(|(_, t)| *t)
-                                                .unwrap_or(TY_I32)
-                                        })
-                                        .collect();
-                                    (dname, d.clone(), fmnode, args)
-                                }
-                                _ => {
-                                    self.ctx.err(sp, format!(
+                    let mint: (
+                        IdentId,
+                        DataDecl,
+                        InFile<Handle<MethodDeclNode>>,
+                        Vec<TypeId>,
+                    ) = if !base_generics.is_empty() {
+                        let args: Vec<TypeId> = base_generics
+                            .iter()
+                            .map(|g| self.resolve_type_now(*g))
+                            .collect();
+                        (dname, d.clone(), fmnode, args)
+                    } else if !d.generics.is_empty() {
+                        // infer from the expected type first: a method whose
+                        // return elem DIFFERS from the struct's (`enumerate ->
+                        // Flow<(i32, E)>` on a `Flow<i32>` receiver)
+                        // constructs at the RETURN's arguments — the
+                        // enclosing method's struct args would mint the wrong
+                        // instantiation. `Self`-shaped returns carry the
+                        // same args, so the ordinary `Flow.new` shape mints
+                        // identically; the `Self`-ish arm stays as the
+                        // fallback (`new` with no expected in sight).
+                        match expected.and_then(|e| self.ctx.inst_data.get(&e).cloned()) {
+                            Some((ed, eargs)) if ed == dname => (dname, d.clone(), fmnode, eargs),
+                            _ if self.current_struct == Some(dname) => {
+                                let args: Vec<TypeId> = d
+                                    .generics
+                                    .iter()
+                                    .map(|g| {
+                                        self.subst
+                                            .iter()
+                                            .find(|(n, _)| n == g)
+                                            .map(|(_, t)| *t)
+                                            .unwrap_or(TY_I32)
+                                    })
+                                    .collect();
+                                (dname, d.clone(), fmnode, args)
+                            }
+                            _ => {
+                                self.ctx.err(sp, format!(
                                 "cannot infer the type arguments for `{b}` — annotate the binding (`let c: {b}<T> = {b}::{m}(..)`)",
                                 b = btext, m = mtext
                             ));
-                                    return Err(());
-                                }
+                                return Err(());
                             }
-                        } else {
-                            (dname, d.clone(), fmnode, vec![])
-                        };
+                        }
+                    } else {
+                        (dname, d.clone(), fmnode, vec![])
+                    };
                     let (dname, d, mnode, struct_args) = mint;
                     if !d.generics.is_empty() && struct_args.len() != d.generics.len() {
                         self.ctx.err(

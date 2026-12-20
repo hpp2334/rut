@@ -224,7 +224,6 @@ fn cursor_name(w: &World, file: FileId, c: &Cursor) -> Option<rut_ast::Name> {
                 .map(|(id, sp)| rut_ast::Name {
                     ident: id,
                     span: sp,
-                    module_file: rut_ast::ModuleFileId::ROOT,
                 }),
             crate::resolve::Def::Binding { file: bf, row } => {
                 let b = &w.file(*bf).doc.bindings()[*row];
@@ -235,7 +234,6 @@ fn cursor_name(w: &World, file: FileId, c: &Cursor) -> Option<rut_ast::Name> {
         Cursor::Name { id, span, .. } => Some(rut_ast::Name {
             ident: *id,
             span: *span,
-            module_file: rut_ast::ModuleFileId::ROOT,
         }),
         Cursor::Path { node, at, .. } => Some(crate::resolve::cursor::path_seg(ast, *node, *at)),
         Cursor::Member { .. } | Cursor::Use { .. } | Cursor::Selfy { .. } | Cursor::Nothing => None,

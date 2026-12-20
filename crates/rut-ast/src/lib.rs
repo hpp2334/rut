@@ -13,24 +13,21 @@
 //!   root and `parser::`, never an `ast::` module path. `Ast` is a
 //!   CAPSULE whose mut doors are `pub(crate)` — only the in-crate
 //!   pipeline may build or repair a tree; every other consumer reads.
-//!   The artifact is the [`Doc`] (law v4): the tree holds no text,
+//!   The artifact is the [`Doc`] (law v6): the tree holds no text,
 //!   `Doc` owns ONE file's normalized text every span indexes — its
-//!   own single-file `Source` — and `Doc::text(span)` is the join. A
-//!   package is a [`ModuleFiles`] map (one `Source` per module file
-//!   under one tree).
+//!   own single-file `Source` — and `Doc::text(span)` is the join.
+//!   A package is the compiler's concern: one `Doc` per module file.
 //! - [`parser`] — the grammar: the explicit-frame machine that
 //!   turns text into that tree. Its public face is the entry pair
 //!   (`parse` fail-fast / `parse_with_recover` always a tree), both
 //!   wrappers over [`Doc::parse`]; the ONE engine entry
 //!   (`parse_item_window`) is crate-internal — the `Doc` edit lane
-//!   rides it with the dirty tail, a package's module-file window
-//!   rides it once per module file.
+//!   rides it with the dirty tail.
 //! - [`Doc`] — THE document pipeline: text + tokens + tree + the one
 //!   mutator (`Doc::edit`). Cold parse = window reparse of
 //!   everything; an edit = token splice → dirty root item → window
-//!   reparse into fresh slots. Edit ≡ cold, property-tested. A
-//!   package is [`ModuleFiles`] — one module-file window per file into
-//!   one tree, cold and read-only.
+//!   reparse into fresh slots. Edit ≡ cold, property-tested. ONE
+//!   file — text, tokens, tree.
 //!
 //! The tree vocabulary is re-exported FLAT at the crate root —
 //! consumers never spell a module path; file layout stays free to
@@ -52,7 +49,7 @@ pub mod parser;
 
 pub use ast::*;
 pub use bindings::{expr_children, resolve as resolve_binding, BindKind, Binding};
-pub use document::{Doc, ModuleFileSrc, ModuleFiles};
+pub use document::Doc;
 pub use names::name_positions;
 
 // the parse lane's construction macros, crate-root reachable for the

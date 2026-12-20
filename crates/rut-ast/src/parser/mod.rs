@@ -22,7 +22,7 @@
 //! tail; `parse`/`parse_with_recover` are wrappers over `Doc::parse`.
 
 use crate::lexer::diag::Diag;
-use crate::lexer::span::{ModuleFileId, Span, NEST_MAX};
+use crate::lexer::span::{Span, NEST_MAX};
 use crate::lexer::token::{Comment, Tok, Token};
 use crate::{CommentData, DocData, ErrorNode, Handle, ItemRef, ModuleNode};
 use rut_ir::Interner;
@@ -91,9 +91,6 @@ pub fn parse_with_recover(src: String, names: &mut Interner) -> crate::Doc {
 /// surviving subtrees already carry a "nesting too deep" row — the
 /// fresh parse then stays ≡ cold (the flat panel reports the
 /// global-first site, which survives the edit).
-/// `module_file` is the one fact the entry is told about where it
-/// is — stamped on every name the window mints; the entry never lays
-/// files out, lifts, or compares them.
 ///
 /// Returns the root-level ITEM LIST (the throwaway module frame's
 /// payload — its slot is punched back) and the window's parse diags.
@@ -107,7 +104,6 @@ pub(crate) fn parse_item_window(
     pre_items: Vec<ItemRef>,
     prev_end: u32,
     deep_already: bool,
-    module_file: ModuleFileId,
 ) -> (Vec<ItemRef>, Vec<Diag>) {
     let window = std::mem::take(toks);
     let store = std::mem::replace(ast, crate::Ast::new());
@@ -131,7 +127,6 @@ pub(crate) fn parse_item_window(
         names,
         comments: grafts,
         prev_end,
-        module_file,
     };
     let root = p.run(pre_items);
     // the item list is the payload: take the throwaway module node out
@@ -177,7 +172,7 @@ pub(crate) struct Graft {
 /// `next_code`) is emitted in the file's own coordinates. The EOF
 /// sentinel stays `(u32::MAX, 0)`: nothing follows the comment in THIS
 /// file. Called at the parse lane's entry (cold: `Doc::parse` /
-/// `ModuleFiles::parse`; edit: the refreshed window table), so the
+/// `Doc::parse`; edit: the refreshed window table), so the
 /// grammar-side [`Parser::doc_above`] rides pure rows.
 pub(crate) fn graft_table(src: &str, comments: Vec<Comment>) -> Vec<Graft> {
     let mut out = Vec::with_capacity(comments.len());
@@ -256,8 +251,6 @@ pub(crate) struct Parser<'a> {
     pub(crate) comments: Vec<Graft>,
     /// hi of the last consumed token — exact item spans end here
     pub(crate) prev_end: u32,
-    /// the module file this window parses — stamped on every name it mints
-    pub(crate) module_file: ModuleFileId,
 }
 
 // ---- span/cursor helpers (C4: cursor only ever moves forward) ----
@@ -360,7 +353,6 @@ impl Parser<'_> {
             return Some(Name {
                 ident: self.names.intern(&name),
                 span: sp,
-                module_file: self.module_file,
             });
         }
         let found = self.peek(0).describe();

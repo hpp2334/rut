@@ -150,8 +150,8 @@ impl<'a> Ctx<'a> {
         match &inst.key {
             FnKey::Free(n) => n.text.to_string(),
             FnKey::Method { data, name } => format!("{}${}", data.text, name.text),
-            FnKey::Lambda(node) => format!("lambda@{}", node.index()),
-            FnKey::AsyncBlock(node) => format!("async@{}", node.index()),
+            FnKey::Lambda(node) => format!("lambda@{}", node.value.index()),
+            FnKey::AsyncBlock(node) => format!("async@{}", node.value.index()),
             FnKey::HostThunk(name) => format!("host@{}", name.text),
         }
     }
@@ -174,7 +174,7 @@ impl<'a> Ctx<'a> {
             guard += 1;
             if guard > 100_000 {
                 self.err(
-                    self.files.module_file_span(ModuleFileId::ROOT),
+                    self.files.module_file_span(ModuleFileId(0)),
                     "monomorphization queue exploded (>100k instantiations)",
                 );
                 return Err(());
@@ -336,7 +336,7 @@ impl<'a> Ctx<'a> {
         let datas = self.datas.clone();
         for (_dname, d) in datas {
             for (n, mnode) in &d.methods {
-                if mnode.get(self.ast).marker().map(|w| w.ident) != Some(disposal) {
+                if mnode.get(self.files).marker().map(|w| w.ident) != Some(disposal) {
                     continue;
                 }
                 let key = Inst {
@@ -367,7 +367,7 @@ impl<'a> Ctx<'a> {
         for (_, d) in &self.datas {
             if d.methods
                 .iter()
-                .any(|(_, m)| m.get(self.ast).marker().map(|w| w.ident) == Some(disposal))
+                .any(|(_, m)| m.get(self.files).marker().map(|w| w.ident) == Some(disposal))
             {
                 set.insert(d.ty);
             }
@@ -378,21 +378,24 @@ impl<'a> Ctx<'a> {
     pub(crate) fn compile_module_consts(&mut self) {
         let entries: Vec<ModuleConstRow> = self.module_consts.clone();
         for (_, ty, init, _) in entries {
-            let sp = init.module_file_span(self.ast);
+            let sp = init.span(self.files);
+            // the initializer is the DECL's file's node — read through
+            // its own file's tree, wherever this walk's scope points
+            let decl_ast = self.files.ast(init.file);
             // the load-time law is the exports fold's (`const_lit_bits`):
             // a literal, or its exact bit-level negation (the sign flip
             // — `-inf` and `-0.0` included)
-            let lit_is_load_time = match init {
+            let lit_is_load_time = match init.value {
                 ExprRef::Lit(lh) => matches!(
-                    lh.get(self.ast).lit,
+                    lh.get(decl_ast).lit,
                     Lit::Int(..) | Lit::Float(..) | Lit::Str(_) | Lit::Bool(_)
                 ),
                 ExprRef::Unary(h) => {
-                    let n = h.get(self.ast);
+                    let n = h.get(decl_ast);
                     n.op == UnOp::Neg
                         && matches!(
                             n.expr,
-                            ExprRef::Lit(lh) if matches!(lh.get(self.ast).lit, Lit::Float(..))
+                            ExprRef::Lit(lh) if matches!(lh.get(decl_ast).lit, Lit::Float(..))
                         )
                 }
                 _ => false,

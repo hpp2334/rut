@@ -1,10 +1,11 @@
 //! The unit's `use` statements, indexed once, and the deps' export rows
 //! bound into the checker per `(file, leaf)`.
-use rut_ast::ModuleFileSpan;
+use crate::session::files::{ModuleFileId, ModuleFileSpan};
 use rut_ir::types::{TyKind, TypeId};
 use rut_ir::{sym, IdentId};
 
 use crate::check::{Ctx, Site, TcResult, UseIndex, UseLeaf};
+use crate::filed::InFile;
 use crate::identity::Spec;
 use crate::module_tree::ModId;
 use crate::session::DepKind;
@@ -196,13 +197,29 @@ impl<'d> LinkedDep<'d> {
 }
 
 impl<'a> UnitCompiler<'a> {
+    /// The leaf's spelling: the name joins ITS importing file's text —
+    /// the row was minted in that file's walk, and the binding lanes
+    /// run outside it (the walk's file is not the row's).
+    fn leaf_text(&self, b: &UseLeaf) -> String {
+        let file = self
+            .ctx
+            .mods
+            .file_of(b.file)
+            .expect("the importing file is a mounted file's module");
+        self.ctx
+            .files
+            .text(InFile::new(file, b.name.span))
+            .to_string()
+    }
+
     /// The unit's `use` statements, indexed once — the ONE walk of the
     /// use items.
     pub(super) fn index_uses(&mut self) -> UseIndex {
         // the module-file map IS the unit's artifact — every position
         // names the module file it was written in (read, never owned or
-        // copied)
-        let ast = self.pkg.files.ast();
+        // copied). One file at a time: the walk enters the file,
+        // `ctx.spelling` answers ITS names, and `ctx.at_any` files the
+        // row's span under the walk's file.
         // The dep exports' names ride ids now (R3: one session interner —
         // the ids they carry ARE this table's), so nothing re-interns. The
         // texts still feed `dep_export_leaf_texts`: the terminal-miss hint's
@@ -246,59 +263,65 @@ impl<'a> UnitCompiler<'a> {
             .collect();
         let mut rows: Vec<UseLeaf> = Vec::new();
         let mut hand_offs: Vec<UseLeaf> = Vec::new();
-        // ONE walk over the AST's use items: the pkg names this unit's
-        // use statements name — a qualified head spelling one of these
-        // is the cross-package door the position grammar refuses; the
-        // diagnostic names the use fix — and, beside it, the per-file
-        // binding rows. This is the single source of truth for "which
-        // file bound what from which head": the binding loops insert
-        // every dep row per (file, leaf) row instead of unit-globally.
-        for it in ast.root().items(ast) {
-            if let rut_ast::ItemRef::Use(uh) = it {
-                let u = uh.get(ast);
-                if let Some(head) = u.path.first() {
-                    self.ctx
-                        .used_pkgs
-                        .insert(self.ctx.spelling(*head).to_string());
-                }
-                let (path, names) = (&u.path, &u.names);
-                let head = self.ctx.spelling(path[0]).to_string();
-                let span = it.module_file_span(ast);
-                let file = self.ctx.mod_of(span);
-                let prefix_segs: Vec<&str> =
-                    path[1..].iter().map(|s| self.ctx.spelling(*s)).collect();
-                let prefix = prefix_segs.join("::");
-                let dep_module = if path.len() >= 2 {
-                    self.dep_decls
-                        .iter()
-                        .find(|d| d.head == head)
-                        .and_then(|d| d.tree.walk(d.tree.root(), &prefix_segs).ok())
-                } else {
-                    None
-                };
-                for n in names {
-                    // the intra-package lane: the graph validation
-                    // recorded these leaves in `own_uses` — they bind
-                    // through the target module, never through a dep
-                    // head (the row rides the index with its target;
-                    // no binding loop reads it)
-                    let own_target = own_claims.get(&(file, n.ident)).copied();
-                    let (qualified, composed) = if path.len() >= 2 {
-                        (true, format!("{prefix}::{}", self.ctx.spelling(*n)))
+        // ONE walk over the AST's use items — one file at a time (the
+        // walk enters the file, no tag recovers one): the pkg names
+        // this unit's use statements name — a qualified head spelling
+        // one of these is the cross-package door the position grammar
+        // refuses; the diagnostic names the use fix — and, beside it,
+        // the per-file binding rows. This is the single source of truth
+        // for "which file bound what from which head": the binding
+        // loops insert every dep row per (file, leaf) row instead of
+        // unit-globally.
+        for (i, _) in self.pkg.files.keys().enumerate() {
+            self.ctx.enter(ModuleFileId(i as u32));
+            let ast = self.ctx.ast();
+            for it in ast.root().items(ast) {
+                if let rut_ast::ItemRef::Use(uh) = it {
+                    let u = uh.get(ast);
+                    if let Some(head) = u.path.first() {
+                        self.ctx
+                            .used_pkgs
+                            .insert(self.ctx.spelling(*head).to_string());
+                    }
+                    let (path, names) = (&u.path, &u.names);
+                    let head = self.ctx.spelling(path[0]).to_string();
+                    let span = self.ctx.at_any(it.any());
+                    let file = self.ctx.mod_of(span);
+                    let prefix_segs: Vec<&str> =
+                        path[1..].iter().map(|s| self.ctx.spelling(*s)).collect();
+                    let prefix = prefix_segs.join("::");
+                    let dep_module = if path.len() >= 2 {
+                        self.dep_decls
+                            .iter()
+                            .find(|d| d.head == head)
+                            .and_then(|d| d.tree.walk(d.tree.root(), &prefix_segs).ok())
                     } else {
-                        (false, String::new())
+                        None
                     };
-                    rows.push(UseLeaf {
-                        name: *n,
-                        file,
-                        head: head.clone(),
-                        qualified,
-                        composed,
-                        dep_module,
-                        pub_use: u.vis() == rut_ast::Vis::Pub,
-                        span,
-                        own_target,
-                    });
+                    for n in names {
+                        // the intra-package lane: the graph validation
+                        // recorded these leaves in `own_uses` — they bind
+                        // through the target module, never through a dep
+                        // head (the row rides the index with its target;
+                        // no binding loop reads it)
+                        let own_target = own_claims.get(&(file, n.ident)).copied();
+                        let (qualified, composed) = if path.len() >= 2 {
+                            (true, format!("{prefix}::{}", self.ctx.spelling(*n)))
+                        } else {
+                            (false, String::new())
+                        };
+                        rows.push(UseLeaf {
+                            name: *n,
+                            file,
+                            head: head.clone(),
+                            qualified,
+                            composed,
+                            dep_module,
+                            pub_use: u.vis() == rut_ast::Vis::Pub,
+                            span,
+                            own_target,
+                        });
+                    }
                 }
             }
         }
@@ -1088,7 +1111,7 @@ impl<'a> UnitCompiler<'a> {
                     }
                 }
                 if let Some(rows) = root_rows {
-                    let leaf_text = self.ctx.spelling(b.name);
+                    let leaf_text = self.leaf_text(b);
                     if rows
                         .iter()
                         .any(|d| d.name == leaf_text && d.kind == crate::mods::DeclKind::Mod)
@@ -1140,7 +1163,7 @@ impl<'a> UnitCompiler<'a> {
             if !reported.insert((b.file, b.name.ident)) {
                 continue;
             }
-            let leaf_text = self.ctx.spelling(b.name).to_string();
+            let leaf_text = self.leaf_text(b);
             // the dep module the leaf validates against: a flat leaf
             // reads the dep's root, a qualified leaf its walked module
             // (the use's segments walked from the dep tree's root when

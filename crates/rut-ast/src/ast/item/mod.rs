@@ -23,7 +23,7 @@ pub use type_alias::AliasNode;
 
 use crate::ast::error::ErrorNode;
 use crate::ast::handle::{AnyHandle, Handle};
-use crate::lexer::span::{ModuleFileSpan, Span};
+use crate::lexer::span::Span;
 
 /// the item walk surface — a tagged handle per kind + the recovery
 /// slot. Dispatch once, then hold a typed handle.
@@ -59,10 +59,6 @@ impl ItemRef {
             ItemRef::Primitive,
             ItemRef::Error,
         )
-    }
-    /// the slot's node's span WITH its module file
-    pub fn module_file_span(self, ctx: &crate::Ast) -> ModuleFileSpan {
-        self.any().module_file_span(ctx)
     }
     pub fn is_error(self) -> bool {
         matches!(self, ItemRef::Error(_))

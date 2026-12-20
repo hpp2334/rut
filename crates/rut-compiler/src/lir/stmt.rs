@@ -21,15 +21,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         h: Handle<BlockNode>,
         expected: Option<TypeId>,
     ) -> TcResult<Option<TypeId>> {
-        self.span = h.module_file_span(self.ctx.ast);
+        self.span = self.ctx.at(h);
         let (stmts, tail) = {
-            let n = h.get(self.ctx.ast);
+            let n = h.get(self.ctx.ast());
             (n.stmts.clone(), n.tail)
         };
         // a trailing `if` STATEMENT with an else is tail position too
         let if_tail = tail.is_none()
             && stmts.last().is_some_and(
-                |s| matches!(s, StmtRef::If(ih) if ih.get(self.ctx.ast).els.is_some()),
+                |s| matches!(s, StmtRef::If(ih) if ih.get(self.ctx.ast()).els.is_some()),
             );
         let split = if if_tail {
             stmts.len() - 1
@@ -72,7 +72,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let StmtRef::If(ih) = stmts[stmts.len() - 1] else {
                 unreachable!("the tail-if shape was checked")
             };
-            let n = ih.get(self.ctx.ast);
+            let n = ih.get(self.ctx.ast());
             let t = self.compile_if_value(StmtRef::If(ih), n.cond, n.then, n.els, expected)?;
             Some((t, self.last_reg))
         } else {
@@ -117,7 +117,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             self.compile_stmt(node)?;
             return Ok(None);
         };
-        let sp = node.module_file_span(self.ctx.ast);
+        let sp = self.ctx.at_any(node.any());
         // definite-return: the if terminates iff BOTH arms do (the
         // statement form's law, per-arm snapshot/clear)
         let saved = self.terminated;
@@ -138,7 +138,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         (t, self.terminated)
                     }
                     ElseBranch::If(h) => {
-                        let n = h.get(self.ctx.ast);
+                        let n = h.get(self.ctx.ast());
                         let t =
                             self.compile_if_value(StmtRef::If(h), n.cond, n.then, n.els, expected)?;
                         (t, self.terminated)
@@ -174,7 +174,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             ElseBranch::Block(b) => (self.compile_block_value(b, expected)?, self.last_reg),
             // an else-if chain: the nested if STATEMENT is the value
             ElseBranch::If(h) => {
-                let n = h.get(self.ctx.ast);
+                let n = h.get(self.ctx.ast());
                 let t = self.compile_if_value(StmtRef::If(h), n.cond, n.then, n.els, expected)?;
                 (t, self.last_reg)
             }
@@ -191,8 +191,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // against `<err>` would read as a false second error
                 if a != b && !self.ctx.ty_is_err(a) && !self.ctx.ty_is_err(b) {
                     let sp = match els {
-                        ElseBranch::Block(b) => b.module_file_span(self.ctx.ast),
-                        ElseBranch::If(h) => h.module_file_span(self.ctx.ast),
+                        ElseBranch::Block(b) => self.ctx.at(b),
+                        ElseBranch::If(h) => self.ctx.at(h),
                     };
                     self.ctx.err(
                         sp,
@@ -292,7 +292,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         }
                     }
                     Some(ElseBranch::If(h)) => {
-                        let n = h.get(self.ctx.ast);
+                        let n = h.get(self.ctx.ast());
                         self.compile_if_expr(n.cond, n.then, n.els, expected, sp)?
                     }
                     None => None,
@@ -341,8 +341,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // its own all-arms-terminated verdict IS the contribution
             // (None — the chain's `return`s are the answers)
             Some(ElseBranch::If(h)) => {
-                let sp2 = h.module_file_span(self.ctx.ast);
-                let n = h.get(self.ctx.ast);
+                let sp2 = self.ctx.at(h);
+                let n = h.get(self.ctx.ast());
                 self.compile_if_expr(n.cond, n.then, n.els, expected, sp2)?
             }
             // no `else`: the implicit else arm is the nil value
@@ -360,8 +360,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // arm type skips the agreement verdict
                 if a != b && !self.ctx.ty_is_err(a) && !self.ctx.ty_is_err(b) {
                     let esp = match els {
-                        Some(ElseBranch::Block(b)) => b.module_file_span(self.ctx.ast),
-                        Some(ElseBranch::If(h)) => h.module_file_span(self.ctx.ast),
+                        Some(ElseBranch::Block(b)) => self.ctx.at(b),
+                        Some(ElseBranch::If(h)) => self.ctx.at(h),
                         None => sp,
                     };
                     self.ctx.err(
@@ -426,7 +426,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// as the plain statement form here (its value, if any, is nobody's).
     pub(crate) fn compile_block(&mut self, h: Handle<BlockNode>) -> TcResult<()> {
         let (stmts, tail) = {
-            let n = h.get(self.ctx.ast);
+            let n = h.get(self.ctx.ast());
             (n.stmts.clone(), n.tail)
         };
         let base = self.locals.len();
@@ -467,7 +467,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     fn poison_let_names(&mut self, s: StmtRef, out: &mut Vec<rut_ir::IdentId>) {
         let (name, destructure) = match s {
             StmtRef::Let(h) => {
-                let n = h.get(self.ctx.ast);
+                let n = h.get(self.ctx.ast());
                 (n.name.ident, n.destructure.clone())
             }
             _ => return,
@@ -539,12 +539,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the tail's spelling (the widening law's origin probe and the
         // diagnostic anchor): the explicit tail expr, else the
         // tail-position `if` statement
-        let n = body.get(self.ctx.ast);
+        let n = body.get(self.ctx.ast());
         let (value, sp_lo) = match n.tail {
-            Some(e) => (Some(e), e.module_file_span(self.ctx.ast)),
+            Some(e) => (Some(e), self.ctx.at_any(e.any())),
             None => match n.stmts.last() {
-                Some(s) => (None, s.module_file_span(self.ctx.ast)),
-                None => (None, body.module_file_span(self.ctx.ast)),
+                Some(s) => (None, self.ctx.at_any(s.any())),
+                None => (None, self.ctx.at(body)),
             },
         };
         if tail_ty == TY_NIL {
@@ -553,7 +553,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // diagnosed at its resolution — the nil-tail verdict
                 // against `<err>` would read as a false second error
                 self.ctx.err(
-                    sp_lo.range(sp_lo.lo, sp_lo.lo),
+                    sp_lo.range(sp_lo.value.lo, sp_lo.value.lo),
                     format!(
                         "tail type mismatch: `{}` expected, `nil` is the body's tail",
                         self.ctx.type_name(ret_ty)
@@ -569,7 +569,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         };
         if !ok {
             self.ctx.err(
-                sp_lo.range(sp_lo.lo, sp_lo.lo),
+                sp_lo.range(sp_lo.value.lo, sp_lo.value.lo),
                 format!(
                     "tail type mismatch: `{}` expected, `{}` is the body's tail",
                     self.ctx.type_name(ret_ty),
@@ -588,7 +588,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     }
 
     pub(crate) fn compile_stmt(&mut self, node: StmtRef) -> TcResult<()> {
-        let sp = node.module_file_span(self.ctx.ast);
+        let sp = self.ctx.at_any(node.any());
         self.span = sp;
         match node {
             StmtRef::Let(h) => {
@@ -599,7 +599,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     ty,
                     init,
                     ..
-                } = h.get(self.ctx.ast).clone();
+                } = h.get(self.ctx.ast()).clone();
                 let name_sp = name;
                 let name = name.ident;
                 let ty_node = ty; // the annotation node (shadowed below)
@@ -634,7 +634,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             // is the single origin
                             vec![t]
                         } else if let ExprRef::Path(ph) = init {
-                            let segs = &ph.get(self.ctx.ast).segs;
+                            let segs = &ph.get(self.ctx.ast()).segs;
                             if segs.len() == 1 {
                                 self.origins_of(segs[0].name.ident)
                             } else {
@@ -658,9 +658,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             self.note_union_binding(name, Some(tn));
                         } else {
                             let copied = match init {
-                                ExprRef::Path(ph) if ph.get(self.ctx.ast).segs.len() == 1 => self
+                                ExprRef::Path(ph) if ph.get(self.ctx.ast()).segs.len() == 1 => self
                                     .union_syms
-                                    .get(&ph.get(self.ctx.ast).segs[0].name.ident)
+                                    .get(&ph.get(self.ctx.ast()).segs[0].name.ident)
                                     .copied(),
                                 _ => self.union_provenance(init).map(|(g, _)| g),
                             };
@@ -717,7 +717,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             StmtRef::If(h) => {
                 let IfNode {
                     cond, then, els, ..
-                } = h.get(self.ctx.ast).clone();
+                } = h.get(self.ctx.ast()).clone();
                 // definite-return: the if terminates iff BOTH arms do —
                 // a missing `else` leaves the condition-false path open.
                 // Per-arm snapshot/clear: each arm's verdict is read off
@@ -775,7 +775,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 Ok(())
             }
             StmtRef::While(h) => {
-                let WhileNode { cond, body, .. } = h.get(self.ctx.ast).clone();
+                let WhileNode { cond, body, .. } = h.get(self.ctx.ast()).clone();
                 // Loops keep the conservative rule — the condition can
                 // be false on the first test, so the body's returns
                 // stay inside it — EXCEPT the `while (true)` scan-loop:
@@ -812,7 +812,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     iter,
                     body,
                     ..
-                } = h.get(self.ctx.ast).clone();
+                } = h.get(self.ctx.ast()).clone();
                 let var_sp = var;
                 // loops never terminate (see `While`)
                 let saved = self.terminated;
@@ -829,7 +829,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     update,
                     body,
                     ..
-                } = h.get(self.ctx.ast).clone();
+                } = h.get(self.ctx.ast()).clone();
                 let var_sp = var;
                 // loops never terminate (see `While`)
                 let saved = self.terminated;
@@ -862,7 +862,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 Ok(())
             }
             StmtRef::Return(h) => {
-                let value = h.get(self.ctx.ast).value;
+                let value = h.get(self.ctx.ast()).value;
                 // every return shape below ends this statement — the
                 // inlined-method jump, the async frame's retire, the
                 // plain ABI ret
@@ -996,7 +996,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             StmtRef::When(h) => {
                 let (scrut, arms) = {
-                    let n = h.get(self.ctx.ast);
+                    let n = h.get(self.ctx.ast());
                     (n.scrut, n.arms.clone())
                 };
                 // definite-return: an exhaustive `when` (exhaustiveness
@@ -1055,7 +1055,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// answer their own fn) — so the walk stops at their edges.
     fn while_never_falls_through(&self, cond: ExprRef, body: Handle<BlockNode>) -> bool {
         let cond_is_true = match cond {
-            ExprRef::Lit(lh) => matches!(lh.get(self.ctx.ast).lit, Lit::Bool(true)),
+            ExprRef::Lit(lh) => matches!(lh.get(self.ctx.ast()).lit, Lit::Bool(true)),
             _ => false,
         };
         if !cond_is_true {
@@ -1073,16 +1073,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             StmtRef::Break(_) => depth == 0,
             // loops deepen: their breaks bind to them
             StmtRef::While(h) => {
-                self.binds_break_in_expr(ExprRef::Block(h.get(self.ctx.ast).body), depth + 1)
+                self.binds_break_in_expr(ExprRef::Block(h.get(self.ctx.ast()).body), depth + 1)
             }
             StmtRef::ForOf(h) => {
-                self.binds_break_in_expr(ExprRef::Block(h.get(self.ctx.ast).body), depth + 1)
+                self.binds_break_in_expr(ExprRef::Block(h.get(self.ctx.ast()).body), depth + 1)
             }
             StmtRef::ForC(h) => {
-                self.binds_break_in_expr(ExprRef::Block(h.get(self.ctx.ast).body), depth + 1)
+                self.binds_break_in_expr(ExprRef::Block(h.get(self.ctx.ast()).body), depth + 1)
             }
             StmtRef::If(h) => {
-                let n = h.get(self.ctx.ast);
+                let n = h.get(self.ctx.ast());
                 if self.binds_break_in_expr(ExprRef::Block(n.then), depth) {
                     return true;
                 }
@@ -1095,11 +1095,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
             }
             StmtRef::When(h) => h
-                .get(self.ctx.ast)
+                .get(self.ctx.ast())
                 .arms
                 .iter()
                 .any(|a| self.binds_break_in_arm(*a, depth)),
-            StmtRef::Let(h) => self.binds_break_in_expr(h.get(self.ctx.ast).init, depth),
+            StmtRef::Let(h) => self.binds_break_in_expr(h.get(self.ctx.ast()).init, depth),
             StmtRef::Expr(e) => self.binds_break_in_expr(e, depth),
             _ => false,
         }
@@ -1114,12 +1114,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     fn binds_break_in_expr(&self, node: ExprRef, depth: u32) -> bool {
         match node {
             ExprRef::Block(bh) => {
-                let n = bh.get(self.ctx.ast);
+                let n = bh.get(self.ctx.ast());
                 n.stmts.iter().any(|s| self.binds_break_stmt(*s, depth))
                     || n.tail.is_some_and(|t| self.binds_break_in_expr(t, depth))
             }
             ExprRef::WhenExpr(h) => h
-                .get(self.ctx.ast)
+                .get(self.ctx.ast())
                 .arms
                 .iter()
                 .any(|a| self.binds_break_in_arm(*a, depth)),
@@ -1128,7 +1128,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // blocks). `else if` links are if STATEMENTS — the statement
             // walk resumes through them
             ExprRef::If(h) => {
-                let n = h.get(self.ctx.ast);
+                let n = h.get(self.ctx.ast());
                 if self.binds_break_in_expr(ExprRef::Block(n.then), depth) {
                     return true;
                 }
@@ -1145,7 +1145,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     }
 
     fn binds_break_in_arm(&self, arm: Handle<WhenArmNode>, depth: u32) -> bool {
-        self.binds_break_in_expr(arm.get(self.ctx.ast).body, depth)
+        self.binds_break_in_expr(arm.get(self.ctx.ast()).body, depth)
     }
 
     /// The for-of header's destructure pattern: the element must be a
@@ -1424,7 +1424,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         } else {
             let mut t = TY_NIL;
             for a in arms {
-                t = self.expr_type_hint(a.get(self.ctx.ast).body);
+                t = self.expr_type_hint(a.get(self.ctx.ast()).body);
                 if t != TY_NIL {
                     break;
                 }
@@ -1446,7 +1446,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         for arm in arms {
             let arm = *arm;
             let (pats, body) = {
-                let n = arm.get(self.ctx.ast);
+                let n = arm.get(self.ctx.ast());
                 (n.pats.clone(), n.body)
             };
             let l_arm = self.new_label();
@@ -1487,7 +1487,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // verdict against `<err>` stays silent
                 if bt != result_ty && !self.ctx.ty_is_err(bt) && !self.ctx.ty_is_err(result_ty) {
                     self.ctx.err(
-                        body.module_file_span(self.ctx.ast),
+                        self.ctx.at_any(body.any()),
                         format!(
                             "`when` arms must agree: `{}` vs `{}`",
                             self.ctx.type_name(result_ty),
@@ -1542,7 +1542,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // best-effort type for when-arm unification without full inference:
         // literals only; otherwise first arm decides later via compile
         match node {
-            ExprRef::Lit(lh) => match &lh.get(self.ctx.ast).lit {
+            ExprRef::Lit(lh) => match &lh.get(self.ctx.ast()).lit {
                 Lit::Int(_, s) => s.map(int_suffix_ty).unwrap_or(TY_I32),
                 Lit::Float(_, s) => s.map(float_suffix_ty).unwrap_or(TY_F32),
                 Lit::Str(_) | Lit::RawStr(_) => TY_STR,
@@ -1551,18 +1551,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             },
             // a block hints at its tail (the block value law)
             ExprRef::Block(bh) => bh
-                .get(self.ctx.ast)
+                .get(self.ctx.ast())
                 .tail
                 .map_or(TY_NIL, |t| self.expr_type_hint(t)),
             // an if ATOM hints at its then arm's tail (the completing-arm
             // law; the compile-time agreement check does the rest)
             ExprRef::If(ih) => ih
-                .get(self.ctx.ast)
+                .get(self.ctx.ast())
                 .then
-                .get(self.ctx.ast)
+                .get(self.ctx.ast())
                 .tail
                 .map_or(TY_NIL, |t| self.expr_type_hint(t)),
-            ExprRef::Record(sh) => self.resolve_type_now(sh.get(self.ctx.ast).ty),
+            ExprRef::Record(sh) => self.resolve_type_now(sh.get(self.ctx.ast()).ty),
             _ => TY_NIL,
         }
     }
@@ -1583,15 +1583,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let mut has_else = false;
         let mut seen: Vec<PatKey> = Vec::new();
         for a in arms {
-            for p in a.get(self.ctx.ast).pats.clone() {
+            for p in a.get(self.ctx.ast()).pats.clone() {
                 let key = match p {
                     PatRef::Else(_) => {
                         has_else = true;
                         PatKey::Else
                     }
-                    PatRef::Lit(lh) => PatKey::Lit(format!("{:?}", lh.get(self.ctx.ast).expr)),
+                    PatRef::Lit(lh) => PatKey::Lit(format!("{:?}", lh.get(self.ctx.ast()).expr)),
                     PatRef::Path(ph) => {
-                        PatKey::Path(ph.get(self.ctx.ast).segs.iter().map(|s| s.name).collect())
+                        PatKey::Path(ph.get(self.ctx.ast()).segs.iter().map(|s| s.name).collect())
                     }
                     PatRef::Wild(_) => PatKey::Wild,
                     PatRef::Error(_) => continue,
@@ -1608,7 +1608,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         PatKey::Wild => "_".to_string(),
                     };
                     self.ctx.err(
-                        p.module_file_span(self.ctx.ast),
+                        self.ctx.at_any(p.any()),
                         format!("duplicate pattern `{key_text}`"),
                     );
                 }
@@ -1688,8 +1688,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             PatRef::Lit(lh) => {
                 // the pattern holds a literal expression node
-                let lit = match lh.get(self.ctx.ast).expr {
-                    ExprRef::Lit(eh) => eh.get(self.ctx.ast).lit.clone(),
+                let lit = match lh.get(self.ctx.ast()).expr {
+                    ExprRef::Lit(eh) => eh.get(self.ctx.ast()).lit.clone(),
                     _ => {
                         self.ctx.err(sp, "pattern literal expected");
                         return Err(());
@@ -1720,7 +1720,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 Ok(r)
             }
             PatRef::Path(ph) => {
-                let segs = &ph.get(self.ctx.ast).segs;
+                let segs = &ph.get(self.ctx.ast()).segs;
                 // enum member
                 if segs.len() == 2 {
                     let ename_sp = segs[0].name;

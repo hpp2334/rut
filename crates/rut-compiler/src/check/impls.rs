@@ -6,12 +6,12 @@
 use super::*;
 
 /// Where a concrete type's inherent member was found: a local decl
-/// (its AST node resolves under the struct substitution) or a used
-/// struct's export row (its types arrive carried, substituted per
+/// (its AST node, FILED, resolves under the struct substitution) or a
+/// used struct's export row (its types arrive carried, substituted per
 /// instantiation).
 pub(crate) enum MemberSrc {
     Local {
-        node: Handle<MethodDeclNode>,
+        node: InFile<Handle<MethodDeclNode>>,
         env: Vec<(rut_ir::Name, TypeId)>,
         /// the decl name the member's Inst keys under (`Box` for a
         /// `Box<i64>` member)
@@ -542,9 +542,10 @@ impl<'a> Ctx<'a> {
 
     /// Resolve one bound member — a `TyUnion` fans out; an alias expands
     /// (validated in pass 1b) before interface-vs-concrete detection.
+    /// The bound node is FILED (a stored requires row's node).
     pub(crate) fn resolve_bound_members(
         &mut self,
-        node: TyRef,
+        node: InFile<TyRef>,
         subst: &[(rut_ir::Name, TypeId)],
     ) -> Vec<BoundMember> {
         self.resolve_bound_members_in(node, subst, false)
@@ -555,7 +556,7 @@ impl<'a> Ctx<'a> {
     /// member is an interface (infinitely many satisfiers). The
     /// closed-union export enumeration's question (the driver's pack
     /// pass): which instantiations of this generic fn exist?
-    pub(crate) fn bound_concrete_members(&mut self, node: TyRef) -> Option<Vec<TypeId>> {
+    pub(crate) fn bound_concrete_members(&mut self, node: InFile<TyRef>) -> Option<Vec<TypeId>> {
         let mut out: Vec<TypeId> = Vec::new();
         for m in self.resolve_bound_members(node, &[]) {
             match m {
@@ -579,15 +580,21 @@ impl<'a> Ctx<'a> {
     /// inside a union it would quietly turn capability
     /// resolution ("every named member has the method") into an
     /// any-member-suffices fact.
+    ///
+    /// ENTRY CONTRACT (law 5): the walk stands in `node`'s own file's
+    /// scope when this is called — every caller enters the filed
+    /// bound's file first (`admit_bounds`' callers, the closed-union
+    /// enumeration). The alias arm enters the TARGET's file itself for
+    /// its recursion and restores, so the contract holds through it.
     fn resolve_bound_members_in(
         &mut self,
-        node: TyRef,
+        node: InFile<TyRef>,
         subst: &[(rut_ir::Name, TypeId)],
         in_union: bool,
     ) -> Vec<BoundMember> {
-        let alias_head = match node {
+        let alias_head = match node.value {
             TyRef::Path(h) => {
-                let segs = &h.get(self.ast).segs;
+                let segs = &h.get(self.ast()).segs;
                 if segs.len() == 1 && segs[0].generics.is_empty() {
                     Some(segs[0].name.ident)
                 } else {
@@ -596,11 +603,17 @@ impl<'a> Ctx<'a> {
             }
             _ => None,
         };
-        match node {
+        match node.value {
             TyRef::Union(h) => {
                 let mut out = Vec::new();
-                for e in h.get(self.ast).elems.clone() {
-                    out.extend(self.resolve_bound_members_in(e, subst, true));
+                for e in h.get(self.ast()).elems.clone() {
+                    // the union's elements are the bound's own nodes —
+                    // the same file as the bound
+                    out.extend(self.resolve_bound_members_in(
+                        InFile::new(node.file, e),
+                        subst,
+                        true,
+                    ));
                 }
                 out
             }
@@ -611,7 +624,15 @@ impl<'a> Ctx<'a> {
                 match self.aliases[idx].resolved {
                     Some(AliasTarget::Union) => {
                         let target = self.aliases[idx].target;
-                        self.resolve_bound_members_in(target, subst, true)
+                        // the alias's target is the ALIAS's file's node —
+                        // the recursion reads it in that file's scope
+                        // (validate_alias above entered and restored; the
+                        // walk is back in the requiring decl's file here)
+                        let saved_mod = self.cur_mod;
+                        self.enter(target.file);
+                        let members = self.resolve_bound_members_in(target, subst, true);
+                        self.cur_mod = saved_mod;
+                        members
                     }
                     _ => self.one_bound_member(node, subst, in_union),
                 }
@@ -627,11 +648,11 @@ impl<'a> Ctx<'a> {
     /// descriptor that declares it.
     fn one_bound_member(
         &mut self,
-        node: TyRef,
+        node: InFile<TyRef>,
         subst: &[(rut_ir::Name, TypeId)],
         _in_union: bool,
     ) -> Vec<BoundMember> {
-        let t = self.resolve_type(node, subst);
+        let t = self.resolve_type(node.value, subst);
         vec![self.bound_member_of(t)]
     }
 
@@ -649,7 +670,7 @@ impl<'a> Ctx<'a> {
         match node {
             TyRef::Union(_) => true,
             TyRef::Path(h) => {
-                let segs = &h.get(self.ast).segs;
+                let segs = &h.get(self.ast()).segs;
                 if segs.len() == 1 && segs[0].generics.is_empty() {
                     self.find_alias(segs[0].name.ident)
                         .is_some_and(|a| matches!(a.resolved, Some(AliasTarget::Union)))
@@ -706,7 +727,7 @@ impl<'a> Ctx<'a> {
     /// Admission-only: no IR, no dispatch change.
     pub(crate) fn admit_bounds(
         &mut self,
-        bounds: &[(rut_ir::Name, TyRef)],
+        bounds: &[(rut_ir::Name, InFile<TyRef>)],
         subst: &[(rut_ir::Name, TypeId)],
         sp: ModuleFileSpan,
     ) {
@@ -758,7 +779,7 @@ impl<'a> Ctx<'a> {
                         "`{}` does not satisfy `{}` requires `{}` — no matching type in the bound",
                         self.type_name(concrete),
                         g.text,
-                        bound_ty_str(self, *bnode),
+                        bound_ty_str(self, bnode.value),
                     ),
                 };
                 self.err(sp, msg);

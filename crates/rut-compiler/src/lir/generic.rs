@@ -7,20 +7,41 @@
 use super::*;
 
 impl<'a, 'b> FnCompiler<'a, 'b> {
-    /// generic params in a type node that are not yet bound
+    /// generic params in a type node that are not yet bound — the node
+    /// is a LOCAL of the walk in progress (read through the walk's
+    /// tree); a node of another file's decl reads through that file's
+    /// tree ([`Self::free_generics_in`])
     pub(crate) fn free_generics(
         &self,
         node: TyRef,
         decl_generics: &[rut_ir::Name],
         subst: &[(rut_ir::Name, TypeId)],
     ) -> Vec<rut_ir::Name> {
+        let file = self.ctx.cur_file();
+        self.free_generics_in(self.ctx.ast(), file, node, decl_generics, subst)
+    }
+
+    /// [`Self::free_generics`] against an EXPLICIT tree — the read door
+    /// for a node of a file the walk has not entered (a callee's
+    /// annotation read before its window opens). `ast`/`file` name the
+    /// node's own file: the name spellings join THAT file's text.
+    pub(crate) fn free_generics_in(
+        &self,
+        ast: &Ast,
+        file: crate::session::files::ModuleFileId,
+        node: TyRef,
+        decl_generics: &[rut_ir::Name],
+        subst: &[(rut_ir::Name, TypeId)],
+    ) -> Vec<rut_ir::Name> {
         let mut out = Vec::new();
-        self.collect_free(node, decl_generics, subst, &mut out);
+        self.collect_free(ast, file, node, decl_generics, subst, &mut out);
         out
     }
 
     pub(crate) fn collect_free(
         &self,
+        ast: &Ast,
+        file: crate::session::files::ModuleFileId,
         node: TyRef,
         decl_generics: &[rut_ir::Name],
         subst: &[(rut_ir::Name, TypeId)],
@@ -28,9 +49,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     ) {
         match node {
             TyRef::Path(h) => {
-                let segs = h.get(self.ctx.ast).segs.clone();
+                let segs = h.get(ast).segs.clone();
                 for seg in &segs {
-                    let n = self.ctx.ir_name(seg.name);
+                    // the name spells against ITS file's text (the
+                    // annotation's own file — not the walk's)
+                    let n = rut_ir::Name::new(
+                        seg.name.ident,
+                        self.ctx.files.text(InFile::new(file, seg.name.span)),
+                    );
                     if decl_generics.iter().any(|g| g.id == n.id)
                         && !subst.iter().any(|(x, _)| x.id == n.id)
                         && !out.iter().any(|x| x.id == n.id)
@@ -38,22 +64,22 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         out.push(n);
                     }
                     for g in &seg.generics {
-                        self.collect_free(*g, decl_generics, subst, out);
+                        self.collect_free(ast, file, *g, decl_generics, subst, out);
                     }
                 }
             }
             TyRef::Fn(h) => {
-                let n = h.get(self.ctx.ast);
+                let n = h.get(ast);
                 let (params, ret) = (n.params.clone(), n.ret);
                 for p in params {
-                    self.collect_free(p, decl_generics, subst, out);
+                    self.collect_free(ast, file, p, decl_generics, subst, out);
                 }
                 if let Some(r) = ret {
-                    self.collect_free(r, decl_generics, subst, out);
+                    self.collect_free(ast, file, r, decl_generics, subst, out);
                 }
             }
             TyRef::Array(h) => {
-                self.collect_free(h.get(self.ctx.ast).elem, decl_generics, subst, out);
+                self.collect_free(ast, file, h.get(ast).elem, decl_generics, subst, out);
             }
             _ => {}
         }
@@ -100,13 +126,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self.unify_generic_val(param_node, None, arg_ty, decl_generics, subst, sp)
     }
 
-    /// [`Self::unify_generic`] with the argument's expression: the
-    /// value position reads the boxed passes (a boxed value whose
-    /// tracked origin names the compared concrete type answers there).
+    /// [`Self::unify_generic`] with the value position's verdict: the
+    /// boxed passes read the argument's tracked origins. The origins are
+    /// PRE-READ — `Some(set)` in the value position (computed in the
+    /// ARGUMENT's own file's scope at the call site: a unify window may
+    /// run under the callee's file, and a caller node never rides the
+    /// walk's tree there — law 5), `None` for the type-only verdict.
     pub(crate) fn unify_generic_val(
         &mut self,
         param_node: TyRef,
-        arg_node: Option<ExprRef>,
+        arg_origins: Option<Vec<TypeId>>,
         arg_ty: TypeId,
         decl_generics: &[rut_ir::Name],
         subst: &mut Vec<(rut_ir::Name, TypeId)>,
@@ -122,7 +151,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the TyPath arms' guard inputs, pre-read once (the slot match
         // cannot re-borrow the node in its guards)
         let path_segs: Option<Vec<PathSeg>> = match param_node {
-            TyRef::Path(h) => Some(h.get(self.ctx.ast).segs.clone()),
+            TyRef::Path(h) => Some(h.get(self.ctx.ast()).segs.clone()),
             _ => None,
         };
         match param_node {
@@ -164,8 +193,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // non-generic: resolve and compare — a registered impl
                 // (nominal widening) counts as a match
                 let want = self.ctx.resolve_sig_ty(param_node, subst, self.self_ty);
-                let ok = match arg_node {
-                    Some(n) => self.widens_val(n, arg_ty, want),
+                let ok = match arg_origins.clone() {
+                    Some(origins) => self.widens_val_origins(arg_ty, want, origins),
                     None => self.widens(arg_ty, want),
                 };
                 if !ok {
@@ -187,7 +216,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // argument spells no shape — the array verdict stays
                 // silent (the call fails, the failure propagates
                 // quietly)
-                let elem = ah.get(self.ctx.ast).elem;
+                let elem = ah.get(self.ctx.ast()).elem;
                 if self.ctx.ty_is_err(arg_ty) {
                     return Err(());
                 }
@@ -375,7 +404,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // quiet-audit law: a poison argument spells no shape —
                 // the fn-type verdict stays silent
                 let (params, ret) = {
-                    let n = fh.get(self.ctx.ast);
+                    let n = fh.get(self.ctx.ast());
                     (n.params.clone(), n.ret)
                 };
                 if self.ctx.ty_is_err(arg_ty) {

@@ -48,6 +48,7 @@
 //! up (the pack lane lives there too).
 
 mod error;
+pub(crate) mod files;
 mod mount;
 
 pub(crate) use error::ResolveError;
@@ -57,9 +58,9 @@ pub use mount::{HostRow, Mounted};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
+use crate::session::files::ModuleFileId;
 use rut_ast::lexer::diag::Diag;
 use rut_ast::lexer::span::Span;
-use rut_ast::ModuleFileId;
 use rut_ir::sym;
 use rut_ir::Interner;
 

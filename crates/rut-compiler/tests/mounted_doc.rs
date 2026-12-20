@@ -1,12 +1,14 @@
 //! The mounted-doc law's behavior pins, through the public door: a
 //! staged package is parsed ONCE at its mount — every module file its
-//! own `Source` in the package's `ModuleFiles` map, under one tree —
-//! and every lane reads that map. What that buys the user: each file is
-//! its own parse unit, so nothing recovers across a file boundary (a
-//! real error in one child is reported in THAT child, never in the
-//! next), a child may open with a BOM (a document marker at its own
-//! byte 0), a CRLF child no longer shifts the files after it, and the
-//! closure check's miss still names the file the `use` was written in.
+//! own `Doc` in the compiler's `ModuleFiles` map (one `Doc::parse` per
+//! row, row `i` = `ModuleFileId(i)`) — and every lane reads that map.
+//! What that buys the user: each file is its own parse unit, so nothing
+//! recovers across a file boundary (a real error in one child is
+//! reported in THAT child, never in the next), a child may open with a
+//! BOM (a document marker at its own byte 0), a CRLF child no longer
+//! shifts the files after it, the package's error panel is its files'
+//! panels in file order, and the closure check's miss still names the
+//! file the `use` was written in.
 
 use rut_ast::Vis;
 use rut_compiler::{Compiler, Manifest, ModSource, Mounted, Spec};
@@ -219,6 +221,125 @@ fn closure_check_names_the_importing_file() {
     assert!(
         !err.starts_with("`app` ("),
         "the root's miss carries no file prefix: {err}"
+    );
+}
+
+/// A package's error panel is its files' panels in FILE ORDER: child
+/// `x` carries a parse-tier error and child `y` a lex-tier error (an
+/// unterminated string literal). Every lex row of the package once
+/// preceded every parse row — so the lex child's row led the panel no
+/// matter which file was mounted first. Per file, the panel is row
+/// order: `x`'s rows (file 1) precede `y`'s (file 2), each file's own
+/// `[lex…, parse…]` kept whole.
+#[test]
+fn a_packages_panel_is_its_files_panels_in_file_order() {
+    let mut compiler = Compiler::new();
+    compiler.mount(pkg(
+        "app",
+        "mod x;\nmod y;\n\npub fn root_fn() {\n    x::ok();\n    y::ok();\n}\n",
+        &[
+            ("x", Vis::Pub, "pub fn ok() { let = ;\n"),
+            ("y", Vis::Pub, "pub fn ok() {}\nlet s = \"unterminated;\n"),
+        ],
+    ));
+    let out = compiler.compile(&key("app"));
+    assert!(out.program.is_none(), "the syntax errors refuse the unit");
+    // the raw panel: every `x` row precedes every `y` row (file order)
+    let mut seen_y = false;
+    for d in &out.diags {
+        match d.file.as_deref() {
+            Some("app/x") => assert!(!seen_y, "`x`'s rows lead the panel: {:?}", out.diags),
+            Some("app/y") => seen_y = true,
+            other => panic!("unexpected file {other:?}: {}", d.msg),
+        }
+    }
+    assert!(seen_y, "`y`'s lex row is on the panel: {:?}", out.diags);
+    // the user-facing panel: `x`'s display names before `y`'s
+    let rendered = compiler.render_diags(&out.diags);
+    let x_at = rendered.find("app/x").expect("x's row renders");
+    let y_at = rendered.find("app/y").expect("y's row renders");
+    assert!(
+        x_at < y_at,
+        "x's group leads the rendered panel:\n{rendered}"
+    );
+}
+
+/// A call site's argument refusal names the CALLER's file. The check
+/// runs inside the callee's window (its annotations resolve in its own
+/// file) — but the argument is the caller's code, and its refusal is
+/// born filed under the caller's file: the root's label, never the
+/// child's.
+#[test]
+fn a_call_site_argument_diag_names_the_callers_file() {
+    let mut compiler = Compiler::new();
+    compiler.mount(pkg(
+        "app",
+        "mod b;\noffer fn main() {\n    b::take(1);\n}\n",
+        &[("b", Vis::Pub, "pub fn take(s: str) {}\n")],
+    ));
+    let out = compiler.compile(&key("app"));
+    assert!(
+        out.program.is_none(),
+        "the argument mismatch refuses the unit"
+    );
+    assert!(!out.diags.is_empty());
+    for d in &out.diags {
+        assert!(
+            d.msg.contains("argument") && d.msg.contains("expected"),
+            "the argument-mismatch row: {}",
+            d.msg
+        );
+        assert_eq!(
+            d.file.as_deref(),
+            Some("app"),
+            "the row names the ROOT's label: {}",
+            d.msg
+        );
+    }
+}
+
+/// A generic's inline bound naming a union ALIAS declared in another
+/// module file: the bound's admission walks the alias's filed target —
+/// the ALIAS's file's nodes — never the requiring decl's. (The audit
+/// gap this pins: after `validate_alias` restored the walk's file, the
+/// recursion re-read the target through the requiring file's tree and
+/// the arena read panicked "stale handle" — a program that compiled
+/// before the per-file flip.) The same-file control runs beside it.
+#[test]
+fn a_union_alias_bound_resolves_in_the_alias_own_file() {
+    // the cross-file shape: the alias lives in `num`, the bound in `b`
+    let mut compiler = Compiler::new();
+    compiler.mount(pkg(
+        "app",
+        "mod num;\nmod b;\noffer fn main() {\n    let r = b::f(1);\n}\n",
+        &[
+            ("num", Vis::Pub, "pub type Numeric = i32 | f64;\n"),
+            (
+                "b",
+                Vis::Pub,
+                "use num::{ Numeric };\n\npub fn f<K requires Numeric>(k: K) -> K {\n    return k;\n}\n",
+            ),
+        ],
+    ));
+    let out = compiler.compile(&key("app"));
+    assert!(
+        out.program.is_some(),
+        "the cross-file bound compiles: {:?}",
+        out.diags
+    );
+
+    // the control: alias, bound, and call in ONE file
+    let mut same = Compiler::new();
+    same.mount(pkg(
+        "app",
+        "type Numeric = i32 | f64;\n\nfn f<K requires Numeric>(k: K) -> K {\n    return k;\n}\n\noffer fn main() -> i32 {\n    return f(1);\n}\n",
+        &[],
+    ));
+    let out = same.compile(&key("app"));
+    assert!(
+        out.program.is_some(),
+        "the same-file control compiles: {:?}",
+        out.diags
     );
 }
 

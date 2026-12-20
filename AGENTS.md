@@ -80,38 +80,39 @@ pipeline lives in the `Doc`.
   a sealed `mod` (the same privacy wall as rut-lsp's `doc`), so the
   tree vocabulary is reachable ONLY through the flat crate-root
   re-exports.
-- **The AST artifact law (v5)**: `Ast` stores PURE STRUCTURE — the
-  typed nodes, their spans/verdicts (each node tagged with the module
-  file it was minted in), the derived `TreeIndex`. NO src, no text, no
-  tokens, NO interner (the session's name table rides the parse entry by
-  `&mut` — the store keeps structure only; a tree name is
-  `Name { ident, span, module_file }` and its text is
-  `ModuleFiles::text(name.module_file_span())`). The artifact is the
-  `Doc { src, toks, ast }` — ONE file: `src` is the file's own
-  single-file `Source` (the lexer knows one file; the doc is one file),
-  every span indexes its NORMALIZED text (never the caller's raw input),
-  and `Doc::text(span)` is the join (text queries are span×src joins
-  over the doc's own text; nothing else stores text). The leaf layer
-  lives IN the doc: one deterministic linear pass
-  (`rut_ast::lexer::lexer::lex_normalized`) per file derives it cold, the
-  splice maintains it edited. A PACKAGE is a `ModuleFiles` map —
-  `<module file key → the module file's own Source>` under one `Ast`, row
-  `i` addressed as `ModuleFileId(i)`, row 0 the root module file
-  (`mod.rut`, key `""`), built only by `rut_ast::ModuleFiles::parse`;
-  cold — read doors only, no edit lane, no token stream. Its lanes'
-  positions are `ModuleFileSpan`s.
-- **The positioned-span law**: a position carries its module file. A
-  `Span` is a bare range inside ONE file's text; the lexer, the grammar
-  and `Doc` never lay files out — no base, no seam, no lift. What
-  crosses files is a `ModuleFileSpan { module_file, lo, hi }`: a node's
-  own range is `h.module_file_span(ast)`, a range read out of it
-  `h.at(ast, span)`, a name's `n.module_file_span()`; the compiler's
-  doors take `ModuleFileSpan`, its op table is `(pc, module_file, lo)`,
-  and `ModuleFiles::line_of` / `line_start_of` answer in the module
-  file's own numbering — a stack frame in a child file reports that
-  file's line. A diagnostic is BORN with its module file key
-  (`ModuleFiles::diag`; the map keys the parse rows) and
-  `label_diags` only spells it. `ModuleFileSpan::NONE` is the one
+- **The AST artifact law (v6)**: `Ast` stores PURE STRUCTURE — the
+  typed nodes, their spans/verdicts, the derived `TreeIndex`. NO src,
+  no text, no tokens, NO interner (the session's name table rides the
+  parse entry by `&mut` — the store keeps structure only; a tree name
+  is `Name { ident, span }` and its text is `Doc::text(name.span)`).
+  The artifact is the `Doc { src, toks, ast }` — ONE file: `src` is the
+  file's own single-file `Source` (the lexer knows one file; the doc is
+  one file), every span indexes its NORMALIZED text (never the caller's
+  raw input), and `Doc::text(span)` is the join (text queries are
+  span×src joins over the doc's own text; nothing else stores text).
+  The leaf layer lives IN the doc: one deterministic linear pass
+  (`rut_ast::lexer::lexer::lex_normalized`) per file derives it cold,
+  the splice maintains it edited. A PACKAGE is the compiler's:
+  `rut_compiler`'s `ModuleFiles` — one `Doc` per module file, row `i`
+  addressed as `ModuleFileId(i)`, row 0 the root module file
+  (`mod.rut`, key `""`), built only at the mount (`Doc::parse` once per
+  row, in `session/files.rs`); cold — read doors only, no edit lane.
+- **The filed-node law**: `rut-ast` knows one file — a `Span` is a bare
+  range in one file's text and no type under `rut-ast` names a second
+  file; the lexer, the grammar and `Doc` never lay files out — no base,
+  no seam, no lift. The compiler walks one file at a time
+  (`Ctx::cur_mod` names it, `Ctx::ast()` is its tree, `Ctx::enter(file)`
+  the one way a walk changes file); a handle, range or row kept past
+  that walk is `InFile<T>` (a position is `ModuleFileSpan = InFile<Span>`
+  in `filed.rs`), read through ITS file's tree (`InFile::get(files)` /
+  `.span(files)`); a bare handle is a local of the walk in progress,
+  filed under the current file by `Ctx::at` / `Ctx::at_any` /
+  `Ctx::name_at` at its mint. The compiler's op table is
+  `(pc, module_file, lo)`; a diagnostic is BORN with its module file
+  key (`ModuleFiles::diag`; the map keys the parse rows) and
+  `label_diags` only spells it; lines are a module file's own
+  (`ModuleFiles::line_of` / `line_start_of`) — a stack frame in a child
+  file reports that file's line. `ModuleFileSpan::NONE` is the one
   "no position".
 - **The capsule law (v4)**: nodes are POD; mutation is MODELED — parse
   constructs, `Doc::edit` repairs; no field pokes anywhere. `Ast`'s
@@ -137,13 +138,12 @@ pipeline lives in the `Doc`.
   (pub(crate)) — a token window in, root-level items out; a cold parse
   is just the window that covers everything. `Doc::parse` rides it,
   the edit lane rides it with the dirty tail into FRESH slots of the
-  live store, and a package's `ModuleFiles::parse` rides it once per
-  module file — no second parser to drift. One window is one module
-  file's tokens over that module file's OWN line table; the entry is
-  told only which `ModuleFileId` to stamp on the names it mints. The
-  module file is the parse unit (recovery, the BOM skip, and the
-  once-per-parse nesting verdicts end at the file boundary), and no
-  window reads across a module-file boundary.
+  live store, and a package's mount rides it once per module file over
+  that file's own tokens — no second parser to drift. One window is one
+  file's tokens over that file's OWN line table; the entry is told
+  NOTHING about files. The file is the parse unit (recovery, the BOM
+  skip, and the once-per-parse nesting verdicts end at the file
+  boundary), and no window reads across a file boundary.
 - **One mutator**: `Doc::edit(Edit)` is the only way a document
   changes. Inside (all private): `src.edit` → the token splice
   (`splice_tokens` → `TokenChange`) → the lex-fence prefix rebuilt →
@@ -347,14 +347,15 @@ pipeline lives in the `Doc`.
 - **The mounted-doc law**: a file is parsed ONCE, where it mounts.
   `Compiler::mount` consumes each staged `Mounted` into a crate-private
   `Pkg` whose `files` IS the package — every file moved in as its own
-  single-file `Source` (`ModuleFiles::parse`, keyed by mod path, `""`
-  the root), the layout laid from the same rows — and every lane (the
-  closure check, the walk, the replay, the decl rows, the host rows)
-  READS that map. The session owns ONE name table (`Compiler` is the
+  `Doc` (`Doc::parse` at the mount, in `session/files.rs`, keyed by mod
+  path, `""` the root), the layout laid from the same rows — and every
+  lane (the closure check, the walk, the replay, the decl rows, the
+  host rows) READS that map. The package's error panel is its files'
+  panels in file order. The session owns ONE name table (`Compiler` is the
   mount table plus the name table, so `Compiler::compile` lends the name
   table to each stage as `&mut` — nothing is taken out and handed back);
   file geometry lives in each
-  module file's own `Source` — `ModuleTree` keeps only the mod-path
+  module file's own `Doc` — `ModuleTree` keeps only the mod-path
   laws. A mount key is `rut_compiler::Spec` — a package's name and the
   fingerprint of its files (`rut.jsonc` + `src/**`), computed by the
   driver at every mount lane, carried typed through the session, the
@@ -362,8 +363,8 @@ pipeline lives in the `Doc`.
   content claims it; the IR's owner fields stay text (the key's spelling).
   No lane joins, copies, or re-parses a file's text: in
   `rut-compiler/src` the only parse entries are the mount
-  (`ModuleFiles::parse` is the mount's parse entry, in
-  `session/mount.rs`) and the loader's pre-session edge discovery
+  (`Doc::parse` is the mount's parse entry, one per module file, in
+  `session/files.rs`) and the loader's pre-session edge discovery
   (`mods/edges.rs`); the gate
   `crates/rut-compiler/tests/parse_once_gate.rs` names a drift.
   Diagnostics render off the session the same way — a diag is born

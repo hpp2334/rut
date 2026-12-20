@@ -369,7 +369,7 @@ pub(crate) fn compile_async_fn(ctx: &mut Ctx, inst: &Inst, fid: u32) -> TcResult
     let Some((fname, node)) = ctx.fn_nodes.iter().find(|(n, _)| n.id == name.id).cloned() else {
         return Ok(()); // unknown fn — already diagnosed
     };
-    let f = node.get(ctx.ast).clone();
+    let f = node.get(ctx.files).clone();
     let ret_ty = f.ret.map(|r| ctx.resolve_type(r, &[])).unwrap_or(TY_NIL);
     // the fn's parameters become the frame's first cell fields; the
     // yield's argv carries only the frame — the call site writes the
@@ -383,14 +383,11 @@ pub(crate) fn compile_async_fn(ctx: &mut Ctx, inst: &Inst, fid: u32) -> TcResult
     let mut origin_iter = inst.iface_origins.iter();
     for p in &f.params {
         let ParamRef::Param(ph) = *p else {
-            ctx.err(
-                p.module_file_span(ctx.ast),
-                "parameter needs a type annotation",
-            );
+            ctx.err(ctx.at_any(p.any()), "parameter needs a type annotation");
             return Err(());
         };
         let (name, t) = {
-            let n = ph.get(ctx.ast);
+            let n = ph.get(ctx.ast());
             (ctx.ir_name(n.name), n.ty)
         };
         match t {
@@ -405,10 +402,7 @@ pub(crate) fn compile_async_fn(ctx: &mut Ctx, inst: &Inst, fid: u32) -> TcResult
                 param_fields.push((name, ty));
             }
             None => {
-                ctx.err(
-                    p.module_file_span(ctx.ast),
-                    "parameter needs a type annotation",
-                );
+                ctx.err(ctx.at_any(p.any()), "parameter needs a type annotation");
                 return Err(());
             }
         }
@@ -422,7 +416,7 @@ pub(crate) fn compile_async_fn(ctx: &mut Ctx, inst: &Inst, fid: u32) -> TcResult
         fid,
         fname,
         layout,
-        body,
+        InFile::new(node.file, body),
         param_fields,
         param_origins,
         false,
@@ -439,13 +433,13 @@ fn weave_async_body_infer(
     fid: u32,
     name: rut_ir::Name,
     layout: Layout,
-    body: Handle<BlockNode>,
+    body: InFile<Handle<BlockNode>>,
     param_fields: Vec<(rut_ir::Name, TypeId)>,
     param_origins: Vec<Vec<TypeId>>,
     infer: bool,
 ) -> TcResult<()> {
     let frame_local = rut_ir::Name::new(ctx.intern("#frame"), "#frame");
-    let body_lo = body.module_file_span(ctx.ast);
+    let body_lo = body.span(ctx.files);
     let ret_ty = match ctx.types.kind(layout.frame_ty) {
         // the frame is a record cell — Struct | AsyncFrame share the
         // read (the mint above guarantees the row is an AsyncFrame)
@@ -549,8 +543,8 @@ fn weave_async_body_infer(
     emit_restore(&mut c, body_lo);
     // the capture law's pre-pass: an async body's locals promote like
     // any frame's (the hidden cell rides the frame field)
-    c.capture_pre_pass(ExprRef::Block(body));
-    if c.compile_block(body).is_err() {
+    c.capture_pre_pass(ExprRef::Block(body.value));
+    if c.compile_block(body.value).is_err() {
         return Err(());
     }
     // completion — the value is discarded (no handle can receive it in v1)
@@ -1085,11 +1079,12 @@ struct AsyncFrameView {
 pub(crate) fn compile_async_call(
     c: &mut FnCompiler,
     name: rut_ast::Name,
-    fd: &FnNode,
+    fnode: InFile<Handle<FnNode>>,
     args: &[ExprRef],
     _expected: Option<TypeId>,
     sp: ModuleFileSpan,
 ) -> TcResult<TypeId> {
+    let fd = fnode.get(c.ctx.files).clone();
     let sp_lo = sp;
     if !fd.generics.is_empty() {
         c.ctx
@@ -1112,19 +1107,27 @@ pub(crate) fn compile_async_call(
     // param bindings read them (origin counting), so a boxed argument
     // with a single tracked origin re-binds statically inside the body;
     // untracked boxes stay vtable-dispatched (their fills were proved
-    // at their boxing sites).
+    // at their boxing sites). The CALLEE's annotations resolve under
+    // ITS file's scope (this runs before the callee's window opens;
+    // the args themselves are the caller's nodes and compile in its
+    // scope).
+    let saved_mod = c.ctx.cur_mod;
+    c.ctx.enter(fnode.file);
+    let param_tys: Vec<TypeId> = fd
+        .params
+        .iter()
+        .map(|&p| c.ctx.param_ty(p).map_or(TY_I32, |t| c.resolve_type_now(t)))
+        .collect();
+    c.ctx.cur_mod = saved_mod;
     let mut aregs = Vec::new();
     let mut atys = Vec::new();
     let mut origins = Vec::new();
     for (i, a) in args.iter().enumerate() {
-        let pt = c
-            .ctx
-            .param_ty(fd.params[i])
-            .map_or(TY_I32, |t| c.resolve_type_now(t));
+        let pt = param_tys[i];
         let t = c.compile_expr(*a, Some(pt))?;
         if !c.widens_val(*a, t, pt) {
             c.ctx.err(
-                a.module_file_span(c.ctx.ast),
+                c.ctx.at_any(a.any()),
                 format!(
                     "argument {} is `{}`, `{}` expected",
                     i + 1,
@@ -1141,8 +1144,8 @@ pub(crate) fn compile_async_call(
                 origins.push(t);
             } else {
                 let tracked = match a {
-                    ExprRef::Path(ph) if ph.get(c.ctx.ast).segs.len() == 1 => {
-                        c.origins_of(ph.get(c.ctx.ast).segs[0].name.ident)
+                    ExprRef::Path(ph) if ph.get(c.ctx.ast()).segs.len() == 1 => {
+                        c.origins_of(ph.get(c.ctx.ast()).segs[0].name.ident)
                     }
                     _ => Vec::new(),
                 };
@@ -1183,11 +1186,11 @@ pub(crate) fn compile_async_call(
 /// the block is the FUTURE's answer, not any enclosing fn's.
 pub(crate) fn compile_async_block(
     c: &mut FnCompiler,
-    node: Handle<AsyncBlockNode>,
+    node: InFile<Handle<AsyncBlockNode>>,
     expected: Option<TypeId>,
     sp: ModuleFileSpan,
 ) -> TcResult<TypeId> {
-    let body = node.get(c.ctx.ast).body;
+    let body = node.get(c.ctx.files).body;
     // expected flow-in: a `Future<elem>` context names the answer
     let expected_elem = expected.and_then(|e| c.ctx.future_elem(e));
     // capture analysis: names in the block that resolve to ENCLOSING
@@ -1222,6 +1225,7 @@ pub(crate) fn compile_async_block(
     let fid = c.ctx.ensure_inst(inst.clone());
     let diags_before = c.ctx.diags.len();
     let guess = expected_elem.unwrap_or(TY_NIL);
+    let body = InFile::new(node.file, body);
     let plan = |ret: TypeId, infer: bool| crate::check::AsyncBlockSig {
         body,
         caps: caps.clone(),
@@ -1302,12 +1306,12 @@ pub(crate) fn compile_async_block(
 pub(crate) fn compile_async_block_fn(
     ctx: &mut Ctx,
     fid: u32,
-    node: Handle<AsyncBlockNode>,
+    node: InFile<Handle<AsyncBlockNode>>,
 ) -> TcResult<()> {
     let Some(sig) = ctx.mint.async_block_sigs.get(&fid).cloned() else {
         return Ok(()); // no plan — the block was never a call site
     };
-    let label = format!("#async@{}", node.index());
+    let label = format!("#async@{}", node.value.index());
     let id = ctx.intern(&label);
     let name = rut_ir::Name::new(id, label);
     let layout = ensure_layout(ctx, fid, name.clone(), sig.ret, sig.caps.clone());
@@ -1892,7 +1896,7 @@ pub(crate) fn ensure_host_async(
     if let Some(l) = ctx.mint.host_async.get(&key) {
         return Ok(*l);
     }
-    let sp = ctx.files.module_file_span(ModuleFileId::ROOT);
+    let sp = ctx.files.module_file_span(ModuleFileId(0));
     let ret_ty = ef.ret;
     // the registration name is the row family's ONE source of truth —
     // it rides the decl surface (`ExportedFn::host`)
@@ -2118,7 +2122,7 @@ pub(crate) fn compile_host_async_call(
         let t = c.compile_expr(*a, Some(ef.params[i]))?;
         if !c.widens(t, ef.params[i]) {
             c.ctx.err(
-                a.module_file_span(c.ctx.ast),
+                c.ctx.at_any(a.any()),
                 format!(
                     "argument {} is `{}`, `{}` expected",
                     i + 1,
@@ -2414,7 +2418,7 @@ pub(crate) fn compile_crossed_async_call(
         let t = c.compile_expr(*a, Some(ef.params[i]))?;
         if !c.widens(t, ef.params[i]) {
             c.ctx.err(
-                a.module_file_span(c.ctx.ast),
+                c.ctx.at_any(a.any()),
                 format!(
                     "argument {} is `{}`, `{}` expected",
                     i + 1,

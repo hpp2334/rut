@@ -36,13 +36,14 @@ fn resolve_local_fn<'a>(
     ctx: &Ctx<'a>,
     leaf: IdentId,
     module: &[Box<str>],
-) -> Option<(rut_ir::Name, rut_ast::Handle<rut_ast::FnNode>)> {
+) -> Option<(
+    rut_ir::Name,
+    crate::filed::InFile<rut_ast::Handle<rut_ast::FnNode>>,
+)> {
     ctx.fn_nodes
         .iter()
         .find(|(n, node)| {
-            let segs = ctx
-                .mods
-                .segments(ctx.mod_of(node.module_file_span(ctx.ast)));
+            let segs = ctx.mods.segments(ctx.mod_of(node.span(ctx.files)));
             n.id == leaf
                 && segs.len() == module.len()
                 && segs
@@ -75,7 +76,7 @@ impl<'a> UnitCompiler<'a> {
             if !is_pub {
                 continue;
             }
-            if !node.get(self.ctx.ast).generics.is_empty() {
+            if !node.get(self.ctx.files).generics.is_empty() {
                 continue;
             }
             // a `pub async fn` roots too (plan10 phase 3): the export
@@ -101,7 +102,7 @@ impl<'a> UnitCompiler<'a> {
                 continue;
             }
             for (mname, mnode) in &d.methods {
-                let md = mnode.get(self.ctx.ast);
+                let md = mnode.get(self.ctx.files);
                 let exported = md.vis() == Some(rut_ast::Vis::Pub);
                 if !exported || !md.generics.is_empty() {
                     continue;
@@ -150,7 +151,7 @@ impl<'a> UnitCompiler<'a> {
             if is_pub {
                 continue;
             }
-            let fd = node.get(self.ctx.ast);
+            let fd = node.get(self.ctx.files);
             // a host row's thunk is the unit lay's `HostThunk` inst —
             // the row never roots as a body (there is no body)
             if matches!(fd.linkage(), rut_ast::Linkage::Host) {
@@ -160,10 +161,10 @@ impl<'a> UnitCompiler<'a> {
                 continue;
             }
             // the signature resolves in the fn's module
-            let module = self.ctx.mod_of(node.module_file_span(self.ctx.ast));
+            let module = self.ctx.mod_of(node.span(self.ctx.files));
             let boxed = self.ctx.in_mod(module, |ctx| {
                 fd.params.iter().any(|&p| match p {
-                    rut_ast::ParamRef::Param(ph) => match ph.get(ctx.ast).ty {
+                    rut_ast::ParamRef::Param(ph) => match ph.get(ctx.ast()).ty {
                         Some(t) => {
                             let ty = ctx.resolve_sig_ty(t, &[], None);
                             matches!(ctx.types.kind(ty), TyKind::IfaceObj { .. })
@@ -183,7 +184,7 @@ impl<'a> UnitCompiler<'a> {
                 continue;
             }
             for (mname, mnode) in &d.methods {
-                let md = mnode.get(self.ctx.ast);
+                let md = mnode.get(self.ctx.files);
                 let exported = md.vis() == Some(rut_ast::Vis::Pub);
                 if exported || !md.generics.is_empty() {
                     continue;
@@ -224,16 +225,20 @@ impl<'a> UnitCompiler<'a> {
         let mut enumerated: std::collections::HashSet<IdentId> = std::collections::HashSet::new();
         if !exports.fn_generics.is_empty() {
             let mut seeds: Vec<crate::check::Inst> = Vec::new();
+            let saved_mod = self.ctx.cur_mod;
             for g in &exports.fn_generics {
                 let Some((local_name, node)) = resolve_local_fn(&self.ctx, g.name.id, &g.module)
                 else {
                     continue;
                 };
-                let bounds: Vec<(rut_ir::IdentId, rut_ast::TyRef)> = node
-                    .get(self.ctx.ast)
+                // the fn's bounds resolve in the FN's file (the declaration's
+                // own scope — the same law a substitution admits under)
+                self.ctx.enter(node.file);
+                let bounds: Vec<(rut_ir::IdentId, crate::filed::InFile<rut_ast::TyRef>)> = node
+                    .get(self.ctx.files)
                     .bounds
                     .iter()
-                    .map(|(g, t)| (g.ident, *t))
+                    .map(|(g, t)| (g.ident, crate::filed::InFile::new(node.file, *t)))
                     .collect();
                 // every parameter must carry a bound whose members are ALL
                 // concrete (a trait member admits infinitely many
@@ -287,6 +292,7 @@ impl<'a> UnitCompiler<'a> {
                 }
                 enumerated.insert(g.name.id);
             }
+            self.ctx.cur_mod = saved_mod;
             if !seeds.is_empty() {
                 for inst in seeds {
                     let _ = self.ctx.ensure_inst(inst.clone());
@@ -376,7 +382,7 @@ impl<'a> UnitCompiler<'a> {
                     .unwrap_or((g.name.clone(), None));
                 let bounds: Vec<IdentId> = node
                     .map(|node| {
-                        node.get(self.ctx.ast)
+                        node.get(self.ctx.files)
                             .bounds
                             .iter()
                             .map(|(g, _)| g.ident)
@@ -391,7 +397,7 @@ impl<'a> UnitCompiler<'a> {
             }
             for (_dname, d) in self.ctx.datas.clone() {
                 for (mname, mnode) in &d.methods {
-                    let md = mnode.get(self.ctx.ast);
+                    let md = mnode.get(self.ctx.files);
                     if md.vis() != Some(rut_ast::Vis::Pub) || md.is_async() {
                         continue;
                     }

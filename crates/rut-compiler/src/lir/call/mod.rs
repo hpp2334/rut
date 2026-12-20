@@ -39,7 +39,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let _ = node;
         // fn-typed local call: `f(x)` where f is a param/local of fn type
         if let ExprRef::Path(cph) = callee {
-            let segs = cph.get(self.ctx.ast).segs.clone();
+            let segs = cph.get(self.ctx.ast()).segs.clone();
             if segs.len() == 1 && self.lookup(segs[0].name.ident).is_some() {
                 let ft = self.compile_expr(callee, None)?;
                 // the callee never peels: `f(x)` on a `?fn` demands
@@ -99,7 +99,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return None;
         };
         let (callee, args) = {
-            let n = ch.get(self.ctx.ast);
+            let n = ch.get(self.ctx.ast());
             (n.callee, n.args.clone())
         };
         if args.len() != 1 {
@@ -108,14 +108,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let ExprRef::Path(ph) = callee else {
             return None;
         };
-        let segs = ph.get(self.ctx.ast).segs.clone();
+        let segs = ph.get(self.ctx.ast()).segs.clone();
         if segs.len() != 1 || segs[0].name.ident != sym::OPAQUE {
             return None;
         }
         let ExprRef::Path(ih) = args[0] else {
             return None;
         };
-        let isegs = ih.get(self.ctx.ast).segs.clone();
+        let isegs = ih.get(self.ctx.ast()).segs.clone();
         if isegs.len() != 1 || !isegs[0].generics.is_empty() {
             return None;
         }
@@ -232,7 +232,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let t = self.compile_expr(*a, Some(ptys[i]))?;
             if !self.widens_val(*a, t, ptys[i]) {
                 self.ctx.err(
-                    a.module_file_span(self.ctx.ast),
+                    self.ctx.at_any(a.any()),
                     format!(
                         "argument {} is `{}`, `{}` expected",
                         i + 1,
@@ -283,7 +283,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 &args,
                 expected,
                 sp,
-                segs[1].name.module_file_span(),
+                self.ctx.name_at(segs[1].name),
             ) {
                 return r;
             }
@@ -360,8 +360,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 expected,
                 sp,
                 // each stage's miss at its own segment's name span
-                segs[0].name.module_file_span(),
-                segs[1].name.module_file_span(),
+                self.ctx.name_at(segs[0].name),
+                self.ctx.name_at(segs[1].name),
             );
         }
         if segs.len() >= 3 {
@@ -375,7 +375,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 &args,
                 expected,
                 sp,
-                segs[segs.len() - 1].name.module_file_span(),
+                self.ctx.name_at(segs[segs.len() - 1].name),
             ) {
                 return r;
             }
@@ -410,7 +410,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // source calling its engine rows, e.g. `builtin::reflect`)
             // lowers from the table/host lane — never the bodyless stub.
             let local_intrinsic = self.ctx.fn_nodes.iter().any(|(n, h)| {
-                n.id == name && h.get(self.ctx.ast).linkage() == rut_ast::Linkage::Intrinsic
+                n.id == name && h.get(self.ctx.files).linkage() == rut_ast::Linkage::Intrinsic
             });
             if local_intrinsic {
                 if let Some(r) = self.lower_intrinsic_free(name, &args, sp) {
@@ -506,7 +506,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     return Err(());
                 }
                 let t = self.compile_expr(args[0], None)?;
-                self.check_formattable(t, args[0].module_file_span(self.ctx.ast))?;
+                self.check_formattable(t, self.ctx.at_any(args[0].any()))?;
                 let src = self.last_reg;
                 let dst = self.new_reg(TY_STR);
                 {
@@ -533,7 +533,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if let Some(target) = self.ctx.own_use_target(name) {
             if let Some(fnode) = self.ctx.fn_in(target, name) {
                 let from = self.ctx.cur_mod;
-                let vis = fnode.get(self.ctx.ast).vis();
+                let vis = fnode.get(self.ctx.files).vis();
                 if !self.ctx.vis_crosses(from, target, vis) {
                     self.ctx.err(
                         sp,
@@ -804,7 +804,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let t = self.compile_expr(*a, Some(ef.params[i]))?;
             if !self.widens_val(*a, t, ef.params[i]) {
                 self.ctx.err(
-                    a.module_file_span(self.ctx.ast),
+                    self.ctx.at_any(a.any()),
                     format!(
                         "argument {} is `{}`, `{}` expected",
                         i + 1,
@@ -848,15 +848,21 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn local_host_extern(
         &mut self,
         name: IdentId,
-        node: Handle<FnNode>,
+        node: InFile<Handle<FnNode>>,
         _sp: ModuleFileSpan,
     ) -> TcResult<crate::check::ExternFn> {
         // the row's module is the declaring item's node's segments
         // (`ModuleTree::segments` — empty at the root, the unit lay's
         // same attribution)
-        let module = self.ctx.mod_of(node.module_file_span(self.ctx.ast));
+        let module = self.ctx.mod_of(node.span(self.ctx.files));
         let segments = self.ctx.mods.segments(module);
-        let row = match crate::host::row_of(self.ctx.files, self.ctx.ast, &segments, node) {
+        let row = match crate::host::row_of(
+            self.ctx.files,
+            node.file,
+            self.ctx.files.ast(node.file),
+            &segments,
+            node.value,
+        ) {
             Ok(r) => r,
             Err((rsp, msg)) => {
                 self.ctx.err(rsp, msg);
@@ -865,9 +871,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         };
         // the routed node IS the called name (the caller found it by
         // name) — the row's own name answers it
-        let node_name = node.get(self.ctx.ast).name;
+        let node_name = node.get(self.ctx.files).name;
         debug_assert_eq!(node_name.ident, name, "the routed node names the call");
-        debug_assert_eq!(row.name, self.ctx.spelling(node_name));
+        debug_assert_eq!(
+            row.name,
+            // the row's own name, spelled against ITS file's text
+            self.ctx.files.text(InFile::new(node.file, node_name.span))
+        );
         // the registration spelling: the bare half of this unit's
         // mount key prefixes the row's own path-qualified name
         let full = row.full_name(self.ctx.own_spec.pkg());
@@ -881,7 +891,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             iface_origins: vec![],
         });
         Ok(crate::check::ExternFn {
-            name: self.ctx.ir_name(node_name),
+            // the row's own name, spelled against ITS file's text (the
+            // decl may live in another module than this call)
+            name: rut_ir::Name::new(
+                node_name.ident,
+                self.ctx.files.text(InFile::new(node.file, node_name.span)),
+            ),
             func: fid,
             // the checker-facing signature is the VALUE parameters:
             // the leading `u32` per declared type parameter is the
@@ -1021,7 +1036,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 expected,
                 sp,
                 // the walked type's segment, and the trailing member's
-                seg.name.module_file_span(),
+                self.ctx.name_at(seg.name),
                 member_span,
             ));
         }
@@ -1060,7 +1075,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
         };
         if let Some(fnode) = self.ctx.fn_in(m, name) {
-            if let Some(msg) = vis_gate(self.ctx, &mtext, fnode.get(self.ctx.ast).vis()) {
+            if let Some(msg) = vis_gate(self.ctx, &mtext, fnode.get(self.ctx.files).vis()) {
                 self.ctx.err(sp, msg);
                 return Some(Err(()));
             }
@@ -1213,7 +1228,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 };
                 if !self.widens(t, ef.params[i]) {
                     self.ctx.err(
-                        a.module_file_span(self.ctx.ast),
+                        self.ctx.at_any(a.any()),
                         format!(
                             "argument {} is `{}`, `{}` expected",
                             i + 1,
@@ -1342,7 +1357,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             let msg = self.ctx.impl_refusal(from, iface_id);
             self.ctx
-                .err(self.span.range(self.span.lo, self.span.lo), msg);
+                .err(self.span.range(self.span.value.lo, self.span.value.lo), msg);
             return false;
         }
         false
@@ -1402,8 +1417,23 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// land on the dispatch's row. A value with no tracked origin (a
     /// merge of boxes, an untracked arrival) proves nothing: the honest
     /// structural refusal. `node` names the value expression; the bare
-    /// path carries its binding's origins.
+    /// path carries its binding's origins — a LOCAL of the walk in
+    /// progress (read through the walk's own tree at the mint).
     pub(crate) fn widens_val(&mut self, node: ExprRef, from: TypeId, to: TypeId) -> bool {
+        let origins = self.origins_of_expr(node);
+        self.widens_val_origins(from, to, origins)
+    }
+
+    /// [`Self::widens_val`]'s read half with the value's origin set
+    /// PRE-READ: the caller computes them in the ARGUMENT's own file's
+    /// scope (a call's unify window runs under the callee's, so the
+    /// caller-node read must not ride the walk's tree there — law 5).
+    pub(crate) fn widens_val_origins(
+        &mut self,
+        from: TypeId,
+        to: TypeId,
+        origins: Vec<TypeId>,
+    ) -> bool {
         if from == to {
             return true;
         }
@@ -1432,7 +1462,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     } = self.ctx.types.kind(to).clone()
                     {
                         if from_if != to_if {
-                            return self.widen_boxed(node, from, to_if);
+                            return self.widen_boxed(from, to_if, origins);
                         }
                         // same base, different rows: the member sets are
                         // spelled per instantiation — the plain check's
@@ -1445,7 +1475,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // carries that row's cell (a box is representational),
                 // so the static bind through the origin answers. A
                 // merged origin set pins no single row: refuse.
-                let origins = self.origins_of_expr(node);
                 if origins.len() == 1 && origins[0] == to {
                     return true;
                 }
@@ -1454,10 +1483,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self.widens(from, to)
     }
 
-    /// The boxed pass behind [`Self::widens_val`].
-    fn widen_boxed(&mut self, node: ExprRef, from: TypeId, to_if: u32) -> bool {
-        let origins = self.origins_of_expr(node);
-        let sp = self.span.range(self.span.lo, self.span.lo);
+    /// The boxed pass behind [`Self::widens_val`]: the value's origin
+    /// set, pre-read in its own file's scope.
+    fn widen_boxed(&mut self, from: TypeId, to_if: u32, origins: Vec<TypeId>) -> bool {
+        let sp = self.span.range(self.span.value.lo, self.span.value.lo);
         if origins.is_empty() {
             self.ctx.err(sp, format!(
                 "`{}` does not implement `{}` — the value's concrete origin is untracked (the origin law)",
@@ -1486,8 +1515,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// path carries its binding's origins; anything else is untracked.
     fn origins_of_expr(&self, node: ExprRef) -> Vec<TypeId> {
         match node {
-            ExprRef::Path(ph) if ph.get(self.ctx.ast).segs.len() == 1 => {
-                self.origins_of(ph.get(self.ctx.ast).segs[0].name.ident)
+            ExprRef::Path(ph) if ph.get(self.ctx.ast()).segs.len() == 1 => {
+                self.origins_of(ph.get(self.ctx.ast()).segs[0].name.ident)
             }
             _ => Vec::new(),
         }

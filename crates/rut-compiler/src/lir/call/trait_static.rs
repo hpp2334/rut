@@ -68,7 +68,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let t = self.compile_expr(*a, Some(ptys[i]))?;
                 if !self.widens_val(*a, t, ptys[i]) {
                     self.ctx.err(
-                        a.module_file_span(self.ctx.ast),
+                        self.ctx.at_any(a.any()),
                         format!(
                             "argument {} is `{}`, `{}` expected",
                             i + 1,
@@ -125,7 +125,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let saved_subst = std::mem::replace(&mut self.subst, env.clone());
                 let saved_self = self.self_ty;
                 self.self_ty = Some(concrete);
-                let md = node.get(self.ctx.ast).clone();
+                let md = node.get(self.ctx.files).clone();
+                // the method's signature resolves in ITS own file (the
+                // impl's decl scope — this lane may reach a member of
+                // another module)
+                let saved_mod = self.ctx.cur_mod;
+                self.ctx.enter(node.file);
                 let mut ptys = Vec::new();
                 for p in md.params.iter() {
                     match self.ctx.param_ty(*p) {
@@ -134,6 +139,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     }
                 }
                 let ret_ty = md.ret.map(|r| self.resolve_type_now(r)).unwrap_or(TY_NIL);
+                self.ctx.cur_mod = saved_mod;
                 self.subst = saved_subst;
                 self.self_ty = saved_self;
                 if args.len() != ptys.len() {
@@ -148,7 +154,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     let t = self.compile_expr(*a, Some(ptys[i]))?;
                     if !self.widens_val(*a, t, ptys[i]) {
                         self.ctx.err(
-                            a.module_file_span(self.ctx.ast),
+                            self.ctx.at_any(a.any()),
                             format!(
                                 "argument {} is `{}`, `{}` expected",
                                 i + 1,
@@ -222,7 +228,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     let t = self.compile_expr(*a, Some(ptys[i]))?;
                     if !self.widens_val(*a, t, ptys[i]) {
                         self.ctx.err(
-                            a.module_file_span(self.ctx.ast),
+                            self.ctx.at_any(a.any()),
                             format!(
                                 "argument {} is `{}`, `{}` expected",
                                 i + 1,
@@ -465,7 +471,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let t = self.compile_expr(*a, Some(want))?;
             if !self.widens_val(*a, t, want) {
                 self.ctx.err(
-                    a.module_file_span(self.ctx.ast),
+                    self.ctx.at_any(a.any()),
                     format!(
                         "argument {} is `{}`, `{}` expected",
                         i + 1,

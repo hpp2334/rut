@@ -103,40 +103,40 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// either), or a direct data field whose declared type node spells
     /// the generic (`self.k` in a struct body). Pure AST + declared-shape
     /// question — the receiver does not need compiling twice.
-    pub(crate) fn union_provenance(&mut self, recv: ExprRef) -> Option<(IdentId, TyRef)> {
+    pub(crate) fn union_provenance(&mut self, recv: ExprRef) -> Option<(IdentId, InFile<TyRef>)> {
         match recv {
-            ExprRef::Path(ph) if ph.get(self.ctx.ast).segs.len() == 1 => {
+            ExprRef::Path(ph) if ph.get(self.ctx.ast()).segs.len() == 1 => {
                 let g = *self
                     .union_syms
-                    .get(&ph.get(self.ctx.ast).segs[0].name.ident)?;
+                    .get(&ph.get(self.ctx.ast()).segs[0].name.ident)?;
                 self.union_bounds.get(&g).map(|&b| (g, b))
             }
             ExprRef::Field(fh) => {
                 let (base, name) = {
-                    let n = fh.get(self.ctx.ast);
+                    let n = fh.get(self.ctx.ast());
                     (n.recv, n.name.ident)
                 };
                 // the chain head: a single-seg path — or the receiver
                 // itself (`self.k`: the `Self_` node, bound as `self`)
                 let head = match base {
                     ExprRef::Path(ph) => {
-                        let segs = &ph.get(self.ctx.ast).segs;
+                        let segs = &ph.get(self.ctx.ast()).segs;
                         if segs.len() != 1 || !segs[0].generics.is_empty() {
                             return None;
                         }
                         segs[0].name.ident
                     }
-                    ExprRef::Self_(h) if !h.get(self.ctx.ast).is_ty => sym::SELF,
+                    ExprRef::Self_(h) if !h.get(self.ctx.ast()).is_ty => sym::SELF,
                     _ => return None,
                 };
                 let base_ty = self.lookup(head)?.ty;
                 let field_ty_node = self.declared_field_ty_node(base_ty, name)?;
                 match field_ty_node {
                     TyRef::Path(th)
-                        if th.get(self.ctx.ast).segs.len() == 1
-                            && th.get(self.ctx.ast).segs[0].generics.is_empty() =>
+                        if th.get(self.ctx.ast()).segs.len() == 1
+                            && th.get(self.ctx.ast()).segs[0].generics.is_empty() =>
                     {
-                        let g = th.get(self.ctx.ast).segs[0].name.ident;
+                        let g = th.get(self.ctx.ast()).segs[0].name.ident;
                         self.union_bounds.get(&g).map(|&b| (g, b))
                     }
                     _ => None,
@@ -150,19 +150,22 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// the instantiation's substitute types are concrete, but the
     /// capability gate spells the GENERIC through the original decl.
     fn declared_field_ty_node(&self, base_ty: TypeId, name: IdentId) -> Option<TyRef> {
-        let decl_node: ItemRef = match self.ctx.inst_data.get(&base_ty).cloned() {
+        let decl_node: InFile<ItemRef> = match self.ctx.inst_data.get(&base_ty).cloned() {
             Some((dname, _)) => self.ctx.find_data(dname)?.node,
             None => self.ctx.datas.iter().find(|(_, d)| d.ty == base_ty)?.1.node,
         };
-        let fields = match decl_node {
-            ItemRef::Struct(h) => h.get(self.ctx.ast).fields.clone(),
+        // the field decls are the TYPE's file's nodes — read through
+        // that file's tree, wherever this walk's scope points
+        let decl_ast = self.ctx.files.ast(decl_node.file);
+        let fields = match decl_node.value {
+            ItemRef::Struct(h) => h.get(decl_ast).fields.clone(),
             _ => return None,
         };
         fields.iter().find_map(|&f| {
             let FieldRef::Field(fh) = f else {
                 return None;
             };
-            let fd = fh.get(self.ctx.ast);
+            let fd = fh.get(decl_ast);
             (fd.name.ident == name).then_some(fd.ty)
         })
     }
@@ -174,14 +177,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         match ty {
             Some(tn) => match tn {
                 TyRef::Path(th)
-                    if th.get(self.ctx.ast).segs.len() == 1
-                        && th.get(self.ctx.ast).segs[0].generics.is_empty()
+                    if th.get(self.ctx.ast()).segs.len() == 1
+                        && th.get(self.ctx.ast()).segs[0].generics.is_empty()
                         && self
                             .union_bounds
-                            .contains_key(&th.get(self.ctx.ast).segs[0].name.ident) =>
+                            .contains_key(&th.get(self.ctx.ast()).segs[0].name.ident) =>
                 {
                     self.union_syms
-                        .insert(name, th.get(self.ctx.ast).segs[0].name.ident);
+                        .insert(name, th.get(self.ctx.ast()).segs[0].name.ident);
                 }
                 _ => {
                     self.union_syms.remove(&name);
@@ -200,11 +203,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// union law.
     pub(crate) fn arm_union_bounds(
         &mut self,
-        bounds: &[(rut_ir::Name, TyRef)],
+        bounds: &[(rut_ir::Name, InFile<TyRef>)],
         struct_name: Option<IdentId>,
     ) {
         for (g, b) in bounds {
-            if self.ctx.bound_is_union(*b) {
+            if self.ctx.bound_is_union(b.value) {
                 self.union_bounds.insert(g.id, *b);
             }
         }
@@ -212,7 +215,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             if let Some(d) = self.ctx.find_data(cn) {
                 let rs = d.requires.clone();
                 for (g, b) in rs {
-                    if self.ctx.bound_is_union(b) {
+                    if self.ctx.bound_is_union(b.value) {
                         self.union_bounds.insert(g.id, b);
                     }
                 }
@@ -246,7 +249,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             };
             if !self.ctx.member_has_method(c, nid) {
                 let ty = self.ctx.type_name(c).to_string();
-                let union = crate::check::bound_ty_str(self.ctx, bnode);
+                let union = crate::check::bound_ty_str(self.ctx, bnode.value);
                 let gtext = self
                     .subst
                     .iter()

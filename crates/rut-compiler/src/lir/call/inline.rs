@@ -22,7 +22,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         dname: IdentId,
         struct_args: Vec<TypeId>,
         self_ty: TypeId,
-        mnode: Handle<MethodDeclNode>,
+        mnode: InFile<Handle<MethodDeclNode>>,
         rreg: u16,
         generics: Vec<TyRef>,
         args: Vec<ExprRef>,
@@ -40,11 +40,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 .collect(),
             None => vec![],
         };
-        let md = mnode.get(self.ctx.ast).clone();
+        let md = mnode.get(self.ctx.files).clone();
         let (params, ret) = (md.params, md.ret);
         let mname = md.name.ident;
         let dtext = self.ctx.type_text(dname);
-        let mtext = self.ctx.spelling(md.name).to_string();
+        // the method's name spells against ITS file's text (the member
+        // may live in another module than this call)
+        let mtext = self
+            .ctx
+            .files
+            .text(InFile::new(mnode.file, md.name.span))
+            .to_string();
         // a receiver call resolves a SELF-BEARING method: a self-less
         // method is a static — addressed by its owner, never through a
         // receiver. `params.len() - 1` below is safe only under this
@@ -65,10 +71,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the checker's env keys by id; the tree's spans die here
         let decl_generics: Vec<rut_ir::Name> =
             md.generics.iter().map(|g| self.ctx.ir_name(*g)).collect();
-        let mbounds: Vec<(rut_ir::Name, TyRef)> = md
+        let mbounds: Vec<(rut_ir::Name, InFile<TyRef>)> = md
             .bounds
             .iter()
-            .map(|(g, t)| (self.ctx.ir_name(*g), *t))
+            .map(|(g, t)| (self.ctx.ir_name(*g), InFile::new(mnode.file, *t)))
             .collect();
         let site_args = self.check_method_generics(&mtext, decl_generics.len(), &generics)?;
         let mut subst = struct_subst.clone();
@@ -93,24 +99,33 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let saved_self = self.self_ty;
         let saved_subst = std::mem::replace(&mut self.subst, subst.clone());
         self.self_ty = Some(self_ty);
+        // the callee's param annotations are ITS file's nodes — read
+        // under that file's scope (this runs before the type's window
+        // opens below); the shape walks below ride the bound tree
+        let callee_ast = self.ctx.files.ast(mnode.file);
+        let saved_sig_mod = self.ctx.cur_mod;
+        self.ctx.enter(mnode.file);
         let param_nodes: Vec<Option<TyRef>> = params
             .iter()
             .skip(1)
             .map(|p| self.ctx.param_ty(*p))
             .collect();
+        self.ctx.cur_mod = saved_sig_mod;
         // the unannotated-lambda diagnosis (v1): a lambda whose
         // parameters spell no types cannot drive the method's inference
         // — its body types never reach unification (the shape hint's
         // placeholders would leak into the result). Diagnose with the
-        // fix instead of cascading mismatch errors.
+        // fix instead of cascading mismatch errors. The callee's
+        // annotation walks through ITS file's tree; the lambda
+        // arguments are the caller's nodes and read through the walk's.
         for (i, a) in args.iter().enumerate() {
             let Some(tn) = param_nodes[i] else { continue };
-            let free = self.free_generics(tn, &decl_generics, &subst);
+            let free = self.free_generics_in(callee_ast, mnode.file, tn, &decl_generics, &subst);
             if free.is_empty() {
                 continue;
             }
             if let ExprRef::Lambda(lh) = *a {
-                let ln = lh.get(self.ctx.ast);
+                let ln = lh.get(self.ctx.ast());
                 let (lps, lret) = (ln.params.clone(), ln.ret);
                 // FULLY unannotated: no parameter types and no return
                 // type — nothing in the lambda's shape can bind the
@@ -145,7 +160,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // env) rides fresh placeholder types for the unbound rest.
         // The annotations resolve in the TYPE's module (phase 3).
         let saved_hint_mod = self.ctx.cur_mod;
-        self.ctx.cur_mod = self.ctx.mod_of(mnode.module_file_span(self.ctx.ast));
+        self.ctx.enter(mnode.file);
         let hints: Vec<Option<TypeId>> = param_nodes
             .iter()
             .map(|tn| match tn {
@@ -179,14 +194,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // signature resolution below
         self.subst = subst.clone();
         // structural unification binds the method's remaining generics —
-        // the annotations read in the TYPE's module (phase 3)
+        // the annotations read in the TYPE's module (phase 3). The
+        // arguments' origin sets are PRE-READ in the caller's file's
+        // scope (the args are its nodes — law 5)
+        let arg_origins: Vec<Vec<TypeId>> = args.iter().map(|a| self.origins_of_expr(*a)).collect();
         let saved_unify_mod = self.ctx.cur_mod;
-        self.ctx.cur_mod = self.ctx.mod_of(mnode.module_file_span(self.ctx.ast));
+        self.ctx.enter(mnode.file);
         for (i, tn) in param_nodes.iter().enumerate() {
             if let Some(tn) = tn {
                 self.unify_generic_val(
                     *tn,
-                    Some(args[i]),
+                    Some(arg_origins[i].clone()),
                     arg_tys[i],
                     &decl_generics,
                     &mut subst,
@@ -208,7 +226,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // method's bounds and signature resolve in the TYPE's module
         // (the member-home law puts it there).
         let saved_mod = self.ctx.cur_mod;
-        self.ctx.cur_mod = self.ctx.mod_of(mnode.module_file_span(self.ctx.ast));
+        self.ctx.enter(mnode.file);
         self.ctx.admit_bounds(&mbounds, &subst, sp);
         // final param/ret types under the completed substitution —
         // through the FnCompiler resolver, so `Self` in the method's
@@ -226,9 +244,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self.subst = saved_subst;
         self.ctx.cur_mod = saved_mod;
         for (i, _) in args.iter().enumerate() {
-            if !self.widens_val(args[i], arg_tys[i], ptys[i]) {
+            // the argument verdict rides its PRE-READ origin set (the
+            // args are the caller's nodes — law 5); the walk is back in
+            // the caller's file here, so the refusal files under it
+            if !self.widens_val_origins(arg_tys[i], ptys[i], arg_origins[i].clone()) {
                 self.ctx.err(
-                    args[i].module_file_span(self.ctx.ast),
+                    self.ctx.at_any(args[i].any()),
                     format!(
                         "argument {} is `{}`, `{}` expected",
                         i + 1,
@@ -318,7 +339,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         dname: IdentId,
         struct_subst: &[(rut_ir::Name, TypeId)],
         self_ty: TypeId,
-        mnode: Handle<MethodDeclNode>,
+        mnode: InFile<Handle<MethodDeclNode>>,
         mname: IdentId,
         recv: u16,
         aregs: &[u16],
@@ -352,7 +373,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn try_inline_free_fn(
         &mut self,
         name: IdentId,
-        fnode: Handle<FnNode>,
+        fnode: InFile<Handle<FnNode>>,
         subst: &[(rut_ir::Name, TypeId)],
         aregs: &[u16],
         ptys: &[TypeId],
@@ -375,7 +396,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         {
             return false;
         }
-        let fd = fnode.get(self.ctx.ast).clone();
+        let fd = fnode.get(self.ctx.files).clone();
         if fd.is_async() {
             return false; // `async` is diagnosed when the body is compiled
         }
@@ -385,7 +406,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let Some(body) = fd.body else {
             return false;
         };
-        let stmts = body.get(self.ctx.ast).stmts.clone();
+        let stmts = body.get(self.ctx.ast()).stmts.clone();
         if stmts.len() > MAX_STMTS {
             return false;
         }
@@ -399,10 +420,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let saved_us = std::mem::take(&mut self.union_syms);
         // the callee's union-spelled bounds gate the spliced body (RFC
         // 0043 §3) — a free fn has no struct
-        let fbounds: Vec<(rut_ir::Name, TyRef)> = fd
+        let fbounds: Vec<(rut_ir::Name, InFile<TyRef>)> = fd
             .bounds
             .iter()
-            .map(|(g, t)| (self.ctx.ir_name(*g), *t))
+            .map(|(g, t)| (self.ctx.ir_name(*g), InFile::new(fnode.file, *t)))
             .collect();
         self.arm_union_bounds(&fbounds, None);
         self.self_ty = None;
@@ -416,7 +437,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 continue;
             };
             let (pname, ty) = {
-                let n = ph.get(self.ctx.ast);
+                let n = ph.get(self.ctx.ast());
                 (self.ctx.ir_name(n.name), n.ty)
             };
             self.locals.push(Local {

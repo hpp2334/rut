@@ -7,7 +7,7 @@ use crate::ast::error::ErrorNode;
 use crate::ast::handle::{AnyHandle, Handle};
 use crate::ast::item::record::{item_vis, ModifierNode};
 use crate::ast::item::ItemRef;
-use crate::lexer::span::{ModuleFileSpan, Span};
+use crate::lexer::span::Span;
 use crate::slot_alloc;
 use crate::Name;
 
@@ -63,10 +63,6 @@ impl MemberRef {
             MemberRef::Member(h) => h.span(ctx),
             MemberRef::Error(h) => h.span(ctx),
         }
-    }
-    /// the slot's node's span WITH its module file
-    pub fn module_file_span(self, ctx: &crate::Ast) -> ModuleFileSpan {
-        self.any().module_file_span(ctx)
     }
     pub fn is_error(self) -> bool {
         matches!(self, MemberRef::Error(_))

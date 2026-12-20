@@ -26,6 +26,9 @@
 mod check;
 mod lir;
 
+// the filed-node law's wrapper — every stored node rides `InFile`
+mod filed;
+
 // the graph compiler — the orchestration (per-pkg scopes, post-order
 // link order, owner-anchored generics)
 mod graph;
@@ -82,3 +85,8 @@ pub use module_tree::{ModId, ModuleTree, ModuleTreeBuilder, PubMiss, ReexportEdg
 /// The staged row vocabulary and the compiler's capability class — the
 /// public input face the driver's load lane constructs and mounts.
 pub use session::{ClosureError, Compiler, HostRow, Mounted};
+
+/// A module file of a package — the row of its `ModuleFiles` map; row
+/// `0` the root module file. [`crate::ModuleTreeBuilder::bind_file`]
+/// and [`crate::ModuleTree::at_file`] speak it.
+pub use session::files::ModuleFileId;

@@ -5,7 +5,7 @@
 //! grafted at allocation, exact spans), and every member list fences
 //! its broken regions as ErrorNodes beside the survivors.
 
-use crate::lexer::span::{ModuleFileId, Span};
+use crate::lexer::span::Span;
 use crate::lexer::token::Tok;
 use crate::{
     AliasNode, BlockNode, DocData, EnumNode, FieldDeclNode, FieldRef, FnNode, Handle, IdentId,
@@ -398,7 +398,6 @@ impl ModDeclFrame {
             name: Name {
                 ident: IdentId(0),
                 span: Span::new(0, 0),
-                module_file: ModuleFileId::ROOT,
             },
         }
     }
@@ -418,8 +417,7 @@ impl ModDeclFrame {
                 modifiers: std::mem::take(&mut self.modifiers),
                 name: crate::Name {
                     ident: self.name.ident,
-                    span: self.name.span,
-                    module_file: p.module_file,
+                    span: self.name.span
                 },
                 doc: DocData::default(),
             }
@@ -451,7 +449,6 @@ impl TypeAliasFrame {
             name: Name {
                 ident: IdentId(0),
                 span: Span::new(0, 0),
-                module_file: ModuleFileId::ROOT,
             },
         }
     }
@@ -478,8 +475,7 @@ impl TypeAliasFrame {
                         modifiers: std::mem::take(&mut self.modifiers),
                         name: crate::Name {
                             ident: self.name.ident,
-                            span: self.name.span,
-                            module_file: p.module_file,
+                            span: self.name.span
                         },
                         target: ty,
                         doc: DocData::default(),
@@ -518,7 +514,6 @@ impl ModuleConstFrame {
             name: Name {
                 ident: IdentId(0),
                 span: Span::new(0, 0),
-                module_file: ModuleFileId::ROOT,
             },
             ty: None,
         }
@@ -558,8 +553,7 @@ impl ModuleConstFrame {
                         modifiers: std::mem::take(&mut self.modifiers),
                         name: crate::Name {
                             ident: self.name.ident,
-                            span: self.name.span,
-                            module_file: p.module_file,
+                            span: self.name.span
                         },
                         ty: self.ty.take(),
                         init,
@@ -596,7 +590,6 @@ impl EnumFrame {
             name: Name {
                 ident: IdentId(0),
                 span: Span::new(0, 0),
-                module_file: ModuleFileId::ROOT,
             },
             body_lo: 0,
             members: Vec::new(),
@@ -681,8 +674,7 @@ impl EnumFrame {
                 modifiers: std::mem::take(&mut self.modifiers),
                 name: crate::Name {
                     ident: self.name.ident,
-                    span: self.name.span,
-                    module_file: p.module_file,
+                    span: self.name.span
                 },
                 members: std::mem::take(&mut self.members),
                 doc: DocData::default(),
@@ -782,7 +774,6 @@ impl TyDeclFrame {
             name: Name {
                 ident: IdentId(0),
                 span: Span::new(0, 0),
-                module_file: ModuleFileId::ROOT,
             },
             generics: Vec::new(),
             requires: Vec::new(),
@@ -928,8 +919,7 @@ impl TyDeclFrame {
                         modifiers: std::mem::take(&mut self.modifiers),
                         name: crate::Name {
                             ident: self.name.ident,
-                            span: self.name.span,
-                            module_file: p.module_file,
+                            span: self.name.span
                         },
                         generics: std::mem::take(&mut self.generics),
                         requires: std::mem::take(&mut self.requires),
@@ -965,7 +955,6 @@ impl InterfaceFrame {
             name: Name {
                 ident: IdentId(0),
                 span: Span::new(0, 0),
-                module_file: ModuleFileId::ROOT,
             },
             generics: Vec::new(),
         }
@@ -998,8 +987,7 @@ impl InterfaceFrame {
                         modifiers: std::mem::take(&mut self.modifiers),
                         name: crate::Name {
                             ident: self.name.ident,
-                            span: self.name.span,
-                            module_file: p.module_file,
+                            span: self.name.span
                         },
                         generics: std::mem::take(&mut self.generics),
                         methods,
@@ -1068,7 +1056,6 @@ impl TypeBodyFrame {
             f_name: Name {
                 ident: IdentId(0),
                 span: Span::new(0, 0),
-                module_file: ModuleFileId::ROOT,
             },
             f_ty: None,
             before: 0,
@@ -1120,7 +1107,6 @@ impl TypeBodyFrame {
             .unwrap_or(crate::Name {
                 ident: IdentId(0),
                 span: Span::new(lo, lo),
-                module_file: p.module_file,
             });
         if p.expect(Tok::RBracket).is_none() {
             p.err(br, "unterminated marker — `[disposal]`");
@@ -1346,7 +1332,6 @@ impl TypeBodyFrame {
                             let name = p.expect_ident("a field name").unwrap_or(Name {
                                 ident: IdentId(0),
                                 span: lo,
-                                module_file: p.module_file,
                             });
                             p.expect(Tok::Colon);
                             self.stage = TbStage::FieldTy;
@@ -1462,8 +1447,7 @@ impl TypeBodyFrame {
                 modifiers: std::mem::take(&mut self.f_mods),
                 name: crate::Name {
                     ident: self.f_name.ident,
-                    span: self.f_name.span,
-                    module_file: p.module_file,
+                    span: self.f_name.span
                 },
                 ty: self.f_ty.take().expect("field without a type"),
                 init,
@@ -1530,7 +1514,6 @@ impl MethodFrame {
             name: Name {
                 ident: IdentId(0),
                 span: Span::new(0, 0),
-                module_file: ModuleFileId::ROOT,
             },
             generics: Vec::new(),
             pending: None,
@@ -1623,8 +1606,7 @@ impl MethodFrame {
                 modifiers: std::mem::take(&mut self.modifiers),
                 name: crate::Name {
                     ident: self.name.ident,
-                    span: self.name.span,
-                    module_file: p.module_file,
+                    span: self.name.span
                 },
                 generics: std::mem::take(&mut self.generics),
                 bounds: std::mem::take(&mut self.bounds),
@@ -1711,7 +1693,6 @@ impl FnFrame {
             name: Name {
                 ident: IdentId(0),
                 span: Span::new(0, 0),
-                module_file: ModuleFileId::ROOT,
             },
             generics: Vec::new(),
             pending: None,
@@ -1771,8 +1752,7 @@ impl FnFrame {
                 modifiers: std::mem::take(&mut self.modifiers),
                 name: crate::Name {
                     ident: self.name.ident,
-                    span: self.name.span,
-                    module_file: p.module_file,
+                    span: self.name.span
                 },
                 generics: std::mem::take(&mut self.generics),
                 params: self.params.take().expect("fn without params"),
@@ -1822,8 +1802,7 @@ impl FnFrame {
                         modifiers: std::mem::take(&mut self.modifiers),
                         name: crate::Name {
                             ident: self.name.ident,
-                            span: self.name.span,
-                            module_file: p.module_file,
+                            span: self.name.span
                         },
                         generics: std::mem::take(&mut self.generics),
                         params: self.params.take().expect("fn without params"),
@@ -1884,7 +1863,6 @@ impl SurfaceFrame {
             name: Name {
                 ident: IdentId(0),
                 span: Span::new(0, 0),
-                module_file: ModuleFileId::ROOT,
             },
             generics: Vec::new(),
             params: None,
@@ -2070,8 +2048,7 @@ impl SurfaceFrame {
                         modifiers: std::mem::take(&mut self.modifiers),
                         name: crate::Name {
                             ident: self.name.ident,
-                            span: self.name.span,
-                            module_file: p.module_file,
+                            span: self.name.span
                         },
                         generics: std::mem::take(&mut self.generics),
                         requires: Vec::new(),
@@ -2107,8 +2084,7 @@ impl SurfaceFrame {
                 modifiers: std::mem::take(&mut self.modifiers),
                 name: crate::Name {
                     ident: self.name.ident,
-                    span: self.name.span,
-                    module_file: p.module_file,
+                    span: self.name.span
                 },
                 generics: std::mem::take(&mut self.generics),
                 bounds: Vec::new(),
@@ -2148,7 +2124,6 @@ impl PrimitiveFrame {
             name: Name {
                 ident: IdentId(0),
                 span: Span::new(0, 0),
-                module_file: ModuleFileId::ROOT,
             },
             generics: Vec::new(),
             members: Vec::new(),
@@ -2182,8 +2157,7 @@ impl PrimitiveFrame {
                         closed,
                         name: crate::Name {
                             ident: self.name.ident,
-                            span: self.name.span,
-                            module_file: p.module_file,
+                            span: self.name.span
                         },
                         generics: std::mem::take(&mut self.generics),
                         members: std::mem::take(&mut self.members),
@@ -2256,7 +2230,6 @@ impl ParamsFrame {
             p_name: Name {
                 ident: IdentId(0),
                 span: Span::new(0, 0),
-                module_file: ModuleFileId::ROOT,
             },
             before: 0,
             dmark: 0,

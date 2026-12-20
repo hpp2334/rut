@@ -234,11 +234,11 @@ impl<'a> Ctx<'a> {
     /// Resolve a type AST node into the type table. `env` binds generic
     /// params of the enclosing instantiation.
     pub(crate) fn resolve_type(&mut self, node: TyRef, env: &[(rut_ir::Name, TypeId)]) -> TypeId {
-        let sp = node.module_file_span(self.ast);
+        let sp = self.at_any(node.any());
         match node {
             TyRef::Fn(h) => {
                 let (params, ret) = {
-                    let n = h.get(self.ast);
+                    let n = h.get(self.ast());
                     (n.params.clone(), n.ret)
                 };
                 let mut ptys = Vec::new();
@@ -254,18 +254,18 @@ impl<'a> Ctx<'a> {
                 self.mk_fn_ty(ptys, rty)
             }
             TyRef::Opt(h) => {
-                let elem = self.resolve_type(h.get(self.ast).inner, env);
+                let elem = self.resolve_type(h.get(self.ast()).inner, env);
                 self.mk_opt(elem)
             }
             TyRef::Array(h) => {
                 // `[T]` — the array type: grammar-spelled,
                 // resolved directly, no export row behind it
-                let elem = self.resolve_type(h.get(self.ast).elem, env);
+                let elem = self.resolve_type(h.get(self.ast()).elem, env);
                 self.mk_array(elem)
             }
             TyRef::Tuple(h) => {
                 let mut etys = Vec::new();
-                for e in h.get(self.ast).elems.clone() {
+                for e in h.get(self.ast()).elems.clone() {
                     etys.push(self.resolve_type(e, env));
                 }
                 self.mk_tuple(etys)
@@ -295,7 +295,7 @@ impl<'a> Ctx<'a> {
                 TY_ERR
             }
             TyRef::Path(h) => {
-                let segs = h.get(self.ast).segs.clone();
+                let segs = h.get(self.ast()).segs.clone();
                 if segs.len() > 1 {
                     return self.resolve_qualified_ty(&segs, sp, env);
                 }
@@ -847,9 +847,12 @@ impl<'a> Ctx<'a> {
                 .iter()
                 .map(|g| self.resolve_type(*g, env))
                 .collect();
-            // the trait's signatures re-resolve from ITS module's AST
+            // the trait's signatures re-resolve from ITS module's AST —
+            // the filed decl's own file (the find's predicate keys the
+            // module the node's file names; a re-export row lands on the
+            // DECLARING module)
             let saved_mod = self.cur_mod;
-            self.cur_mod = m;
+            self.enter(t.node.file);
             let id = self.mk_iface_inst(name, args);
             self.cur_mod = saved_mod;
             return self.mk_iface_obj(id);

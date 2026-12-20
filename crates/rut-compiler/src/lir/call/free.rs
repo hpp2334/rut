@@ -26,7 +26,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             );
             return Err(());
         };
-        let fd = fnode.get(self.ctx.ast).clone();
+        let fd = fnode.get(self.ctx.files).clone();
         // THE ONE CALL LANE (the compile law): a local `host fn` row
         // lowers exactly like a used one — the row's wire signature,
         // the bodyless thunk inst, one call shape. A local host row
@@ -48,17 +48,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 return Err(());
             }
             return crate::lir::asyncfn::compile_async_call(
-                self, fd.name, &fd, &args, expected, sp,
+                self, fd.name, fnode, &args, expected, sp,
             );
         }
         // the checker's env keys by id; the tree's spans die at this
         // boundary (Phase 7 carries the Name through)
         let decl_generics: Vec<rut_ir::Name> =
             fd.generics.iter().map(|g| self.ctx.ir_name(*g)).collect();
-        let bounds: Vec<(rut_ir::Name, TyRef)> = fd
+        let bounds: Vec<(rut_ir::Name, InFile<TyRef>)> = fd
             .bounds
             .iter()
-            .map(|(g, t)| (self.ctx.ir_name(*g), *t))
+            .map(|(g, t)| (self.ctx.ir_name(*g), InFile::new(fnode.file, *t)))
             .collect();
         let (params, ret) = (fd.params, fd.ret);
         if generics.len() > decl_generics.len() {
@@ -84,9 +84,20 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // (phase 3); the argument expressions are the caller's code and
         // stay under the caller's module.
         let saved_mod = self.ctx.cur_mod;
-        let callee_mod = self.ctx.mod_of(fnode.module_file_span(self.ctx.ast));
-        let param_nodes: Vec<Option<TyRef>> =
-            params.iter().map(|p| self.ctx.param_ty(*p)).collect();
+        // the CALLER's file and tree: the args are its nodes — their
+        // origin sets and reads are filed/read under this file even
+        // inside the callee's windows below (law 5)
+        let caller_file = self.ctx.cur_file();
+        let outer_ast = self.ctx.ast();
+        let callee_file = fnode.file;
+        // the callee's param annotations are ITS file's nodes — read
+        // through that file's tree (this runs before the callee's
+        // window opens below)
+        let callee_ast = self.ctx.files.ast(callee_file);
+        let param_nodes: Vec<Option<TyRef>> = params
+            .iter()
+            .map(|p| self.ctx.param_ty_in(callee_ast, *p))
+            .collect();
         if args.len() != params.len() {
             self.ctx.err(
                 sp,
@@ -102,9 +113,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let mut aregs: Vec<u16> = Vec::new();
         for (i, a) in args.iter().enumerate() {
             let expected = match param_nodes[i] {
-                Some(tn) if self.free_generics(tn, &decl_generics, &subst).is_empty() => {
+                Some(tn)
+                    if self
+                        .free_generics_in(callee_ast, callee_file, tn, &decl_generics, &subst)
+                        .is_empty() =>
+                {
                     let saved = self.ctx.cur_mod;
-                    self.ctx.cur_mod = callee_mod;
+                    self.ctx.enter(callee_file);
                     let t = self.ctx.resolve_sig_ty(tn, &subst, None);
                     self.ctx.cur_mod = saved;
                     Some(t)
@@ -117,7 +132,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // unification below binds the real values
                 Some(tn) => {
                     let saved = self.ctx.cur_mod;
-                    self.ctx.cur_mod = callee_mod;
+                    self.ctx.enter(callee_file);
                     let t = self.hint_with_placeholders(tn, &decl_generics, &subst);
                     self.ctx.cur_mod = saved;
                     Some(t)
@@ -131,14 +146,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             arg_tys.push(t);
             aregs.push(self.last_reg);
         }
+        // the arguments' tracked origin sets, PRE-READ in the caller's
+        // file's scope — the unification's boxed verdicts ride them
+        let arg_origins: Vec<Vec<TypeId>> = args.iter().map(|a| self.origins_of_expr(*a)).collect();
         // the unification re-reads the callee's annotations — under the
         // callee's module (phase 3)
-        self.ctx.cur_mod = callee_mod;
+        self.ctx.enter(callee_file);
         for (i, _) in args.iter().enumerate() {
             if let Some(tn) = param_nodes[i] {
                 self.unify_generic_val(
                     tn,
-                    Some(args[i]),
+                    Some(arg_origins[i].clone()),
                     arg_tys[i],
                     &decl_generics,
                     &mut subst,
@@ -163,7 +181,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // inline bounds gate the completed substitution (admission-only).
         // The callee's bounds (and its final signature) resolve in the
         // CALLEE's module (phase 3) — the declaration's own scope.
-        self.ctx.cur_mod = callee_mod;
+        self.ctx.enter(callee_file);
         self.ctx.admit_bounds(&bounds, &subst, sp);
         // final param types under the completed substitution
         let ptys: Vec<TypeId> = params
@@ -174,9 +192,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             })
             .collect();
         for (i, a) in args.iter().enumerate() {
-            if !self.widens_val(*a, arg_tys[i], ptys[i]) {
+            // the argument verdict rides its PRE-READ origin set (the
+            // args are the CALLER's nodes — read through the caller's
+            // tree, filed under the caller's file, even inside this
+            // callee's window: law 5)
+            if !self.widens_val_origins(arg_tys[i], ptys[i], arg_origins[i].clone()) {
                 self.ctx.err(
-                    a.module_file_span(self.ctx.ast),
+                    InFile::new(caller_file, a.span(outer_ast)),
                     format!(
                         "argument {} is `{}`, `{}` expected",
                         i + 1,
@@ -208,9 +230,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 if !matches!(self.ctx.types.kind(arg_tys[i]), TyKind::IfaceObj { .. }) {
                     iface_origins.push(arg_tys[i]);
                 } else {
+                    // the caller's node, read through the CALLER's tree
                     let origins = match args[i] {
-                        ExprRef::Path(ph) if ph.get(self.ctx.ast).segs.len() == 1 => {
-                            self.origins_of(ph.get(self.ctx.ast).segs[0].name.ident)
+                        ExprRef::Path(ph) if ph.get(outer_ast).segs.len() == 1 => {
+                            self.origins_of(ph.get(outer_ast).segs[0].name.ident)
                         }
                         _ => Vec::new(),
                     };
@@ -269,7 +292,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         dname: IdentId,
         struct_args: Vec<TypeId>,
         self_ty: TypeId,
-        mnode: Handle<MethodDeclNode>,
+        mnode: InFile<Handle<MethodDeclNode>>,
         member_generics: &[TyRef],
         args: Vec<ExprRef>,
         sp: ModuleFileSpan,
@@ -285,16 +308,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 .collect(),
             None => vec![],
         };
-        let head_mod = self.ctx.mod_of(mnode.module_file_span(self.ctx.ast));
         let proj = self.project_member(
             dname,
             &struct_subst,
             self_ty,
             mnode,
             member_generics,
-            head_mod,
             sp,
-            mnode.module_file_span(self.ctx.ast),
+            mnode.span(self.ctx.files),
             false,
         )?;
         if args.len() != proj.ptys.len() {
@@ -309,7 +330,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return Err(());
         }
         let takes_self = mnode
-            .get(self.ctx.ast)
+            .get(self.ctx.files)
             .params
             .first()
             .is_some_and(|p| self.ctx.is_self_param(*p));
@@ -319,7 +340,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let t = self.compile_expr(*a, Some(proj.ptys[i]))?;
             if !self.widens_val(*a, t, proj.ptys[i]) {
                 self.ctx.err(
-                    a.module_file_span(self.ctx.ast),
+                    self.ctx.at_any(a.any()),
                     format!(
                         "argument {} is `{}`, `{}` expected",
                         i + 1,
@@ -342,8 +363,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     iface_origins.push(arg_tys[i]);
                 } else {
                     let origins = match args[i] {
-                        ExprRef::Path(ph) if ph.get(self.ctx.ast).segs.len() == 1 => {
-                            self.origins_of(ph.get(self.ctx.ast).segs[0].name.ident)
+                        ExprRef::Path(ph) if ph.get(self.ctx.ast()).segs.len() == 1 => {
+                            self.origins_of(ph.get(self.ctx.ast()).segs[0].name.ident)
                         }
                         _ => Vec::new(),
                     };
