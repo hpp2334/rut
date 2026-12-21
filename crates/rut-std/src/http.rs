@@ -105,10 +105,8 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, Weak};
 
-use rut_ir::types::{TypeId, TY_OPAQUE};
-use rut_vm::interp::Ret;
 use rut_vm::interp::{HostPkg, Vm};
-use rut_vm::{HostPayload, Opaque, OpaqueRef, Slot, Trap, TrapKind};
+use rut_vm::{HostPayload, Hosted, Opaque, OpaqueRef, Trap};
 
 // ------------------------------------------------------- the cancel ---
 //
@@ -295,9 +293,10 @@ impl HostPayload for HttpResponse {}
 impl HttpResponse {
     /// Mint a response at HEADERS time plus the writer that drives
     /// its body: a backend completes the send completer with the
-    /// response half, then pumps the body through the writer half
-    /// (from any thread). The body stays UNREAD until a taker comes —
-    /// the one-shot law starts here.
+    /// response half (wrapped `Hosted::new` — the box mints ON the VM
+    /// thread, at the take), then pumps the body through the writer
+    /// half (from any thread). The body stays UNREAD until a taker
+    /// comes — the one-shot law starts here.
     pub fn streaming(status: u16) -> (HttpResponse, HttpBodyWriter) {
         let src: Shared = Source::fresh();
         (
@@ -319,26 +318,6 @@ impl HttpResponse {
             err: Some(msg),
             read: Source::dead(),
         }
-    }
-}
-
-/// The response crosses OUT only — `http_send`'s take marshal. The box
-/// is allocated here, on the VM thread (the mint law); it never binds
-/// as a param (the face wraps the handle in the `Response` struct).
-impl Ret for HttpResponse {
-    const TY: TypeId = TY_OPAQUE;
-    fn rust_name() -> &'static str {
-        "HttpResponse"
-    }
-    fn from_slot(_vm: &rut_vm::interp::Vm, _slot: Slot, _declared: TypeId) -> Result<Self, Trap> {
-        Err(Trap::new(
-            TrapKind::Invalid,
-            "http: the response handle crosses OUT only — it is never a host-fn parameter",
-        ))
-    }
-    fn into_slot(self, vm: &mut Vm) -> Result<Slot, Trap> {
-        let boxed = Opaque::alloc_hosted(vm, self)?;
-        boxed.handle().clone().into_slot(vm)
     }
 }
 
@@ -478,7 +457,7 @@ impl HttpBodyWriter {
 /// never taken). The seam suite pins exactly that; "exactly once"
 /// above is the discipline, not an enforced invariant.
 pub trait HttpBackend: Send + Sync + 'static {
-    fn send(&self, req: &HttpRequest, out: rut_vm::Completer<HttpResponse>);
+    fn send(&self, req: &HttpRequest, out: rut_vm::Completer<Hosted<HttpResponse>>);
 }
 
 // ------------------------------------------------ the chunk wakeups ---
@@ -772,18 +751,18 @@ fn install_read_rows(pkg: &mut HostPkg, reg: &CancelReg) {
 /// best-effort law for its lane.
 pub(crate) fn pkg_send_with_reg<S>(send: S, reg: CancelReg) -> HostPkg
 where
-    S: Fn(&HttpRequest, rut_vm::Completer<HttpResponse>) + 'static,
+    S: Fn(&HttpRequest, rut_vm::Completer<Hosted<HttpResponse>>) + 'static,
 {
     let mut pkg = HostPkg::new("http");
     let abort_send = {
         let reg = reg.clone();
-        move |c: CompleterOf<HttpResponse>| abort_parked(&reg, c.id())
+        move |c: CompleterOf<Hosted<HttpResponse>>| abort_parked(&reg, c.id())
     };
     rut_vm::pkg_async_fn!(
         pkg,
         "net::http_send",
-        (OpaqueRef, String, String, String, Vec<u8>) -> HttpResponse,
-        move |comp: CompleterOf<HttpResponse>,
+        (OpaqueRef, String, String, String, Vec<u8>) -> Hosted<HttpResponse>,
+        move |comp: CompleterOf<Hosted<HttpResponse>>,
               _cx: OpaqueRef,
               method: String,
               url: String,
@@ -883,7 +862,7 @@ impl FixtureReply {
 enum Due {
     Send {
         reply: Result<FixtureReply, String>,
-        comp: CompleterOf<HttpResponse>,
+        comp: CompleterOf<Hosted<HttpResponse>>,
         src: Shared,
     },
     Chunk {
@@ -934,17 +913,17 @@ impl HttpFixture {
                 fired = true;
                 match due {
                     Due::Send { reply, comp, src } => match reply {
-                        Err(msg) => comp.complete(HttpResponse::failed(msg)),
+                        Err(msg) => comp.complete(Hosted::new(HttpResponse::failed(msg))),
                         Ok(r) => {
                             // the send future's cancel slot, registered
                             // BEFORE the completion (a loser-cancel in
                             // the resolve window must find it)
                             self.0.reg.insert(comp.id(), &src);
-                            comp.complete(HttpResponse {
+                            comp.complete(Hosted::new(HttpResponse {
                                 status: r.status,
                                 err: None,
                                 read: Arc::clone(&src),
-                            });
+                            }));
                         }
                     },
                     Due::Chunk { src, chunk } => push_chunk(&src, chunk),
@@ -968,7 +947,7 @@ impl HttpFixture {
     /// arm a request's schedule: the send at 0 (answering the GIVEN
     /// completer — the seam's `send` contract), chunk i at i+1, the
     /// terminal one tick after the last released chunk
-    fn arm(&self, reply: Result<FixtureReply, String>, comp: CompleterOf<HttpResponse>) {
+    fn arm(&self, reply: Result<FixtureReply, String>, comp: CompleterOf<Hosted<HttpResponse>>) {
         let src: Shared = Source::fresh();
         let mut dues = self.0.dues.borrow_mut();
         // the body schedule is built from a borrow; the send due moves
@@ -1029,7 +1008,7 @@ where
     let fixture = HttpFixture::with_reg(reg.clone());
     let fx = fixture.clone();
     let pkg = pkg_send_with_reg(
-        move |req: &HttpRequest, out: CompleterOf<HttpResponse>| {
+        move |req: &HttpRequest, out: CompleterOf<Hosted<HttpResponse>>| {
             let reply = f(&req.method, &req.url, &req.headers, &req.body);
             fx.arm(reply, out);
         },
@@ -1055,7 +1034,7 @@ struct ReqwestBackend {
 
 #[cfg(feature = "http")]
 impl HttpBackend for ReqwestBackend {
-    fn send(&self, req: &HttpRequest, out: rut_vm::Completer<HttpResponse>) {
+    fn send(&self, req: &HttpRequest, out: rut_vm::Completer<Hosted<HttpResponse>>) {
         let client = Arc::clone(&self.client);
         let req = req.clone();
         let reg = self.reg.clone();
@@ -1110,7 +1089,7 @@ pub fn pkg() -> HostPkg {
 fn send_once(
     client: &reqwest::blocking::Client,
     req: &HttpRequest,
-    w: &rut_vm::Completer<HttpResponse>,
+    w: &rut_vm::Completer<Hosted<HttpResponse>>,
     reg: &CancelReg,
 ) {
     use std::io::Read as _;
@@ -1134,7 +1113,7 @@ fn send_once(
     })();
     let mut resp = match send {
         Err(msg) => {
-            w.complete(HttpResponse::failed(msg));
+            w.complete(Hosted::new(HttpResponse::failed(msg)));
             return;
         }
         Ok(resp) => resp,
@@ -1142,7 +1121,7 @@ fn send_once(
     // HEADERS — the send resolves here; the body stays unread
     let (answer, body) = HttpResponse::streaming(resp.status().as_u16());
     reg.insert(w.id(), &body.src);
-    w.complete(answer);
+    w.complete(Hosted::new(answer));
     // the pump: this thread keeps reading the wire into the writer. A
     // fixed 16 KiB buffer — bounded memory end to end, and each read
     // lands as one stream chunk. The writer's BUDGET gate backs the

@@ -43,10 +43,12 @@ offer fn wrap_get(c: opaque, k: str) -> i64 {
 }
 offer fn erase_laws(c: opaque) -> bool {
     // on a host payload box: nothing recovers from it — the recovery
-    // answers `nil` for every T, never a trap
+    // answers `nil` for every T (opaque included: rut cannot know a
+    // host payload's type), never a trap
     let i64_hit = opaque::downcast<i64>(c) != nil;
     let str_hit = opaque::downcast<str>(c) != nil;
-    return !i64_hit && !str_hit;
+    let opaque_hit = opaque::downcast<opaque>(c) != nil;
+    return !i64_hit && !str_hit && !opaque_hit;
 }
 offer fn share(c: opaque) -> opaque {
     // a host box IS a handle — returning it shares identity (v1.1)

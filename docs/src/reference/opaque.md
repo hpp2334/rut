@@ -159,9 +159,10 @@ offer fn main() {
   [Reified types and layout](reified-types.md)).
 - The host side of the same surface: an embedder can mint the box over
   host data with no static rut shape. rut sees only the box —
-  `opaque::downcast<T>` answers `nil` for every `T` (the miss is checked,
-  never a trap). The host borrows the payload back typed, call-scoped
-  and borrow-guarded.
+  `opaque::downcast<T>` answers `nil` for every `T`, `opaque` included:
+  rut cannot know a host payload's type (the miss is checked, never a
+  trap). The host borrows the payload back typed, call-scoped and
+  borrow-guarded.
 - An `opaque` box can do nothing until it is recovered — no methods, no
   fields, no format-string rendering. That is the difference from
   gradual typing: the erased-storage type for a hot loop is a smell;

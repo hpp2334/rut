@@ -70,16 +70,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         Ok(TY_BYTES)
     }
 
-    /// The `?T` erasure-box recovery (refval-round2): tidof +
-    /// icmp + br (the reified-type-id check) + the ALIAS
-    /// handoff. No allocation on EITHER branch — the `(T, bool)` tuple's
-    /// `MakeRecord` mint (a record cell + field copy + bool + rc per
-    /// call, ~175 ns/get in the round-1 attribution) is gone: a match
-    /// hands the box ITSELF back as the `?T` (one `MovRef` retain — the
-    /// box shares its inner cell, the one-cell law; a prim payload's
-    /// bits were copied at `opaque(v)` construction, so the handoff is
-    /// value semantics for free), a mismatch is the null slot (nil).
-    /// The `?T` auto-deref (`GetF` field 0) reads through the box.
+    /// The `?T` erasure-box recovery (refval-round2): `Holds` + br
+    /// (the typed box check) + the ALIAS handoff. No allocation on
+    /// EITHER branch — the `(T, bool)` tuple's `MakeRecord` mint (a
+    /// record cell + field copy + bool + rc per call, ~175 ns/get in the
+    /// round-1 attribution) is gone: a match hands the box ITSELF back
+    /// as the `?T` (one `MovRef` retain — the box shares its inner cell,
+    /// the one-cell law; a prim payload's bits were copied at
+    /// `opaque(v)` construction, so the handoff is value semantics for
+    /// free), a mismatch is the null slot (nil). The `?T` auto-deref
+    /// (`GetF` field 0) reads through the box.
     pub(crate) fn emit_opaque_downcast(
         &mut self,
         want: TypeId,
@@ -89,25 +89,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // refval-round2: downcast yields `?T` — nil on a mismatch (RFC
         // 0014 amended); the zero-value-on-false `(T, bool)` is gone
         let nty = self.ctx.mk_opt(want);
-        let tid_reg = self.new_reg(TY_U32);
-        self.emit(
-            Op::TidOf {
-                dst: tid_reg,
-                obj: orecv,
-            },
-            sp,
-        );
-        let want_reg = self.new_reg(TY_U32);
-        let wk = self.konst(ConstVal::TypeId(want));
-        self.emit(
-            Op::Const {
-                dst: want_reg,
-                k: wk as u32,
-            },
-            sp,
-        );
         let eq = self.new_reg(TY_BOOL);
-        self.emit(cmpop(CmpOp::Eq, PrimTy::U32, eq, tid_reg, want_reg), sp);
+        self.emit(
+            Op::Holds {
+                dst: eq,
+                obj: orecv,
+                ty: want,
+            },
+            sp,
+        );
         let dst = self.new_reg(nty);
         let l_some = self.new_label();
         let l_none = self.new_label();

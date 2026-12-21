@@ -189,7 +189,7 @@ pub(crate) struct RutRun {
 /// `register_async!`'s emitter spells them. Snapshot semantics:
 /// build once per boot lane; rebuild if mounts change after.
 pub(crate) fn host_pkg_context(session: &Compiler) -> rut_vm::interp::HostPkgContext {
-    use rut_ir::types::{TY_I32, TY_NIL, TY_OPAQUE};
+    use rut_ir::types::{Shape, TY_I32, TY_NIL, TY_OPAQUE};
     let mut ctx = rut_vm::interp::HostPkgContext::default();
     for spec in session.specs() {
         // the rows are DERIVED, not stored: each mounted pkg's doc
@@ -212,17 +212,33 @@ pub(crate) fn host_pkg_context(session: &Compiler) -> rut_vm::interp::HostPkgCon
             // the row family (the weave's wire, phase 4): start
             // answers the state cell (the Completer box, `opaque`),
             // yield is the resumption probe, take marshals the
-            // answer through the decl's own return type, cancel is
-            // the best-effort abort arm
+            // answer through the decl's own return shape, cancel is
+            // the best-effort abort arm — the shapes are the
+            // family's wire (the shaped host contract, L5)
             ctx.declare(
                 scope,
                 &format!("{rel}__start"),
                 row.params().to_vec(),
-                TY_OPAQUE,
+                Shape::elem(TY_OPAQUE),
             );
-            ctx.declare(scope, &format!("{rel}__yield"), vec![TY_OPAQUE], TY_I32);
-            ctx.declare(scope, &format!("{rel}__take"), vec![TY_OPAQUE], row.ret());
-            ctx.declare(scope, &format!("{rel}__cancel"), vec![TY_OPAQUE], TY_NIL);
+            ctx.declare(
+                scope,
+                &format!("{rel}__yield"),
+                vec![Shape::elem(TY_OPAQUE)],
+                Shape::elem(TY_I32),
+            );
+            ctx.declare(
+                scope,
+                &format!("{rel}__take"),
+                vec![Shape::elem(TY_OPAQUE)],
+                row.ret(),
+            );
+            ctx.declare(
+                scope,
+                &format!("{rel}__cancel"),
+                vec![Shape::elem(TY_OPAQUE)],
+                Shape::elem(TY_NIL),
+            );
         }
     }
     ctx

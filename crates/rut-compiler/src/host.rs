@@ -20,14 +20,15 @@ use crate::filed::InFile;
 use crate::session::files::{ModuleFileSpan, ModuleFiles};
 use rut_ast::lexer::diag::Diag;
 use rut_ast::{Ast, Handle, ItemRef, Linkage, ParamRef, TyRef, Vis};
-use rut_ir::types::{TypeId, TY_NIL, TY_OPAQUE, TY_OPT_BYTES, TY_OPT_OPAQUE, TY_OPT_STR, TY_U32};
+use rut_ir::types::{Shape, TypeId, TY_NIL, TY_OPAQUE, TY_U32};
 
 use crate::module_tree::{ModId, ModuleTree};
 use crate::session::HostRow;
 
 /// A crossing-set type annotation's resolved id → its boot `TypeId`:
-/// the primitives, `str`/`bytes`, and `opaque`. Everything else a host
-/// signature may spell is a row error.
+/// the primitives, `str`/`bytes`, and `opaque`. A qualified/generic
+/// name is `None` — everything else a host signature may spell as a
+/// leaf is a row error.
 fn crossing_ty_id(id: rut_ir::sym::IdentId) -> Option<TypeId> {
     if id == rut_ir::sym::OPAQUE {
         Some(TY_OPAQUE)
@@ -36,44 +37,112 @@ fn crossing_ty_id(id: rut_ir::sym::IdentId) -> Option<TypeId> {
     }
 }
 
-fn annotation_crossing(ast: &Ast, t: TyRef) -> Option<TypeId> {
+/// The spelled type's node count — a path is 1, `?inner` 1 + inner, a
+/// tuple 1 + the sum of its elements (L5b's budget, counted before any
+/// [`Shape`] constructor runs). A leaf the crossing rule refuses
+/// counts as its one node; the flat refusal fires first either way.
+fn shape_nodes(ast: &Ast, t: TyRef) -> usize {
+    match t {
+        TyRef::Opt(h) => 1 + shape_nodes(ast, h.get(ast).inner),
+        TyRef::Tuple(h) => {
+            1 + h
+                .get(ast)
+                .elems
+                .iter()
+                .map(|&e| shape_nodes(ast, e))
+                .sum::<usize>()
+        }
+        _ => 1,
+    }
+}
+
+/// A host signature's type node → its [`Shape`] (the shaped host
+/// contract, L5): a bare crossing path is `Shape::elem`; `?T` is
+/// `Shape::opt` of its inner (one level deep, never over `nil`); a
+/// tuple is `Shape::tuple` of its elements' shapes (1..=8 elements).
+/// A `nil` leaf crosses as `Shape::elem` (the plain `-> nil` row) —
+/// `opt`'s const panic never sees it, because a `nil` inner refuses
+/// here at its span first. Anything else refuses with the offending
+/// type's text.
+fn annotation_shape(fname: &str, tyname: &str, ast: &Ast, t: TyRef) -> Result<Shape, String> {
+    let flat = || crossing_refusal(fname, tyname);
+    // the node budget is a REFUSAL, not a const-eval abort: the spelled
+    // type is counted before any `Shape` constructor runs (L5b — the
+    // rut-side half of the cap, the same reason the one-level law is
+    // checked below; `Shape::opt`/`tuple`'s const panics are the
+    // binding-side mirror). Nested tuples are spellable, so the cap is
+    // reachable from source.
+    if shape_nodes(ast, t) > rut_ir::types::SHAPE_CAP {
+        return Err(format!(
+            "host fn `{fname}`: `{tyname}` — a host signature's shape is at most 16 nodes"
+        ));
+    }
     match t {
         TyRef::Path(h) => {
             let segs = &h.get(ast).segs;
             if segs.len() == 1 && segs[0].generics.is_empty() {
                 crossing_ty_id(segs[0].name.ident)
+                    .map(Shape::elem)
+                    .ok_or_else(flat)
             } else {
-                None
+                Err(flat())
             }
         }
-        _ => None,
+        TyRef::Opt(h) => {
+            let inner = h.get(ast).inner;
+            // the one-level law is checked HERE as well as in
+            // `Shape::opt`'s const panic: a `?` over a `?` (or over
+            // `nil`) is the spanned refusal, never a const-eval abort
+            // mid-compile
+            if matches!(inner, TyRef::Opt(_)) {
+                return Err(format!(
+                    "host fn `{fname}`: `{tyname}` — the `?` in a host signature is one level deep"
+                ));
+            }
+            if let TyRef::Path(ph) = inner {
+                let segs = &ph.get(ast).segs;
+                if segs.len() == 1
+                    && segs[0].generics.is_empty()
+                    && segs[0].name.ident == rut_ir::sym::NIL
+                {
+                    return Err(format!(
+                        "host fn `{fname}`: `{tyname}` — `?nil` has no lane; a host \
+                         signature never options nil"
+                    ));
+                }
+            }
+            let s = annotation_shape(fname, tyname, ast, inner)?;
+            Ok(Shape::opt(s))
+        }
+        TyRef::Tuple(h) => {
+            let elems = h.get(ast).elems.clone();
+            if elems.len() > 8 {
+                return Err(format!(
+                    "host fn `{fname}`: `{tyname}` — a tuple in a host signature has at most 8 elements"
+                ));
+            }
+            let mut parts = Vec::with_capacity(elems.len());
+            for e in elems {
+                parts.push(annotation_shape(fname, tyname, ast, e)?);
+            }
+            if parts.is_empty() {
+                // `()` spells `nil` in rut's grammar — not a tuple; a
+                // host signature never says it
+                return Err(flat());
+            }
+            Ok(Shape::tuple(&parts))
+        }
+        _ => Err(flat()),
     }
 }
 
-fn annotation_crossing_ret(ast: &Ast, t: TyRef) -> Option<TypeId> {
-    match t {
-        TyRef::Opt(h) => match h.get(ast).inner {
-            TyRef::Path(ph) => {
-                let segs = &ph.get(ast).segs;
-                if segs.len() == 1 && segs[0].generics.is_empty() {
-                    let id = segs[0].name.ident;
-                    if id == rut_ir::sym::STR {
-                        Some(TY_OPT_STR)
-                    } else if id == rut_ir::sym::BYTES {
-                        Some(TY_OPT_BYTES)
-                    } else if id == rut_ir::sym::OPAQUE {
-                        Some(TY_OPT_OPAQUE)
-                    } else {
-                        None
-                    }
-                } else {
-                    None
-                }
-            }
-            _ => None,
-        },
-        _ => annotation_crossing(ast, t),
-    }
+/// The one crossing refusal, both positions — the row's spanned
+/// message names the offending type's text.
+fn crossing_refusal(fname: &str, tyname: &str) -> String {
+    format!(
+        "host fn `{fname}`: `{tyname}` is not a crossing type — host signatures are concrete \
+         over primitives, `str`, `bytes`, `opaque`, `?T` over those, and tuples of them"
+    )
 }
 
 /// Render a host signature's type node as text for diagnostics — a
@@ -101,6 +170,15 @@ fn ty_text(
             }
         }
         TyRef::Opt(h) => format!("?{}", ty_text(files, file, ast, h.get(ast).inner)),
+        TyRef::Tuple(h) => format!(
+            "({})",
+            h.get(ast)
+                .elems
+                .iter()
+                .map(|&e| ty_text(files, file, ast, e))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
         _ => "<a nested type>".to_string(),
     }
 }
@@ -143,32 +221,15 @@ pub(crate) fn row_of(
             ));
         };
         let tyname = ty_text(files, file, ast, th);
-        let Some(t) = annotation_crossing(ast, th) else {
-            return Err((
-                sp,
-                format!(
-                    "host fn `{fname}`: `{tyname}` is not a crossing type — host signatures are \
-                     concrete over primitives, `str`, `bytes`, and `opaque`"
-                ),
-            ));
-        };
+        let t = annotation_shape(&fname, &tyname, ast, th).map_err(|m| (sp, m))?;
         ptys_value.push(t);
     }
     let rty = match sf.ret {
         Some(r) => {
             let tyname = ty_text(files, file, ast, r);
-            annotation_crossing_ret(ast, r).ok_or_else(|| {
-                (
-                    sp,
-                    format!(
-                        "host fn `{fname}`: return `{tyname}` is not a crossing type — returns \
-                         cross over primitives, `str`, `bytes`, `opaque`, and the answer \
-                         optionals `?str`/`?bytes`/`?opaque`"
-                    ),
-                )
-            })?
+            annotation_shape(&fname, &tyname, ast, r).map_err(|m| (sp, m))?
         }
-        None => TY_NIL,
+        None => Shape::elem(TY_NIL),
     };
     // the type parameters are the compiler's own lane: each one
     // crosses as its linked type id, PREPENDED to the argv — the
@@ -177,7 +238,7 @@ pub(crate) fn row_of(
     // unchanged). A type parameter named in the value signature is
     // the ordinary non-crossing refusal above.
     let type_params = sf.generics.len();
-    let mut ptys = vec![TY_U32; type_params];
+    let mut ptys = vec![Shape::elem(TY_U32); type_params];
     ptys.extend(ptys_value);
     Ok(HostRow {
         module: module.iter().map(|s| Box::from(*s)).collect(),

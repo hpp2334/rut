@@ -22,7 +22,7 @@ use std::path::Path;
 
 use common::{empty, load_path, pack_zip, pkg_named};
 use rut_driver::bundle::Spec;
-use rut_ir::types::{TY_BOOL, TY_OPAQUE, TY_STR};
+use rut_ir::types::{Shape, TY_BOOL, TY_OPAQUE, TY_STR};
 
 const MYHOST_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut/myhost");
 
@@ -104,11 +104,14 @@ fn the_target_shape_loads_with_path_carrying_rows() {
         .expect("myhost partitioned")
         .clone();
     let mut want = std::collections::BTreeMap::new();
-    want.insert("legacy_ping".to_string(), (vec![], TY_BOOL));
-    want.insert("net::connect".to_string(), (vec![TY_STR], TY_OPAQUE));
+    want.insert("legacy_ping".to_string(), (vec![], Shape::elem(TY_BOOL)));
+    want.insert(
+        "net::connect".to_string(),
+        (vec![Shape::elem(TY_STR)], Shape::elem(TY_OPAQUE)),
+    );
     want.insert(
         "net::tls::handshake".to_string(),
-        (vec![TY_OPAQUE], TY_OPAQUE),
+        (vec![Shape::elem(TY_OPAQUE)], Shape::elem(TY_OPAQUE)),
     );
     assert_eq!(rows, want, "the rows come back path-qualified: {rows:?}");
     // the registration strings: flat at the root, path-qualified under
@@ -432,7 +435,7 @@ fn flat_host_pkgs_pack_byte_identically() {
     let ctx = host_ctx(&one_pkg_program(m));
     let rows = ctx.rows_of("flat_host").expect("flat_host partitioned");
     let mut want = std::collections::BTreeMap::new();
-    want.insert("ping".to_string(), (vec![], TY_BOOL));
+    want.insert("ping".to_string(), (vec![], Shape::elem(TY_BOOL)));
     assert_eq!(rows, &want, "one flat row: {rows:?}");
 }
 
@@ -486,11 +489,14 @@ fn a_host_tree_packs_as_source_files_and_loads_back() {
     let ctx = host_ctx(&one_pkg_program(m));
     let mounted = ctx.rows_of("myhost").expect("myhost partitioned");
     let mut want = std::collections::BTreeMap::new();
-    want.insert("legacy_ping".to_string(), (vec![], TY_BOOL));
-    want.insert("net::connect".to_string(), (vec![TY_STR], TY_OPAQUE));
+    want.insert("legacy_ping".to_string(), (vec![], Shape::elem(TY_BOOL)));
+    want.insert(
+        "net::connect".to_string(),
+        (vec![Shape::elem(TY_STR)], Shape::elem(TY_OPAQUE)),
+    );
     want.insert(
         "net::tls::handshake".to_string(),
-        (vec![TY_OPAQUE], TY_OPAQUE),
+        (vec![Shape::elem(TY_OPAQUE)], Shape::elem(TY_OPAQUE)),
     );
     assert_eq!(mounted, &want, "the rows come back path-qualified");
     // and the pack is deterministic
@@ -525,10 +531,19 @@ fn the_same_leaf_name_in_two_mods_is_the_duplicate_law() {
         rows.contains_key("a::probe") && rows.contains_key("b::probe"),
         "the derivation is per-file — the paths disambiguate: {rows:?}"
     );
-    assert_eq!(rows["a::probe"], (vec![TY_STR], rut_ir::types::TY_I64));
+    assert_eq!(
+        rows["a::probe"],
+        (
+            vec![Shape::elem(TY_STR)],
+            Shape::elem(rut_ir::types::TY_I64)
+        )
+    );
     assert_eq!(
         rows["b::probe"],
-        (vec![rut_ir::types::TY_I64], rut_ir::types::TY_I64)
+        (
+            vec![Shape::elem(rut_ir::types::TY_I64)],
+            Shape::elem(rut_ir::types::TY_I64)
+        )
     );
     // the compile refuses the pair — the ordinary duplicate law
     let mut program = rut_driver::Bundle::builder();

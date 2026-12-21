@@ -5,7 +5,7 @@
 
 use crate::id::ScopeId;
 use crate::ops::tag_of;
-use crate::types::{Block, TyKind, TypeId, HOST_BOX_TID};
+use crate::types::{Block, TyKind, TypeId};
 
 use super::Program;
 
@@ -69,12 +69,11 @@ impl Program {
             .collect();
     }
 
-    /// A type is reference-represented unless it is the untyped sentinel
-    /// or its baked representation is scalar. Indexes the baked table —
-    /// the compiler guarantees the id names a mounted row.
+    /// A type is reference-represented unless its baked representation
+    /// is scalar. Indexes the baked table — the compiler guarantees the
+    /// id names a mounted row.
     pub fn is_ref(&self, ty: TypeId) -> bool {
-        ty != HOST_BOX_TID
-            && self.type_repr[ty.scope_id() as usize][ty.local_id() as usize].is_ref()
+        self.type_repr[ty.scope_id() as usize][ty.local_id() as usize].is_ref()
     }
 }
 

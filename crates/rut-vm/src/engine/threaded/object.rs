@@ -24,16 +24,13 @@ impl Vm {
         }
         // the downcast ALIAS handoff (refval-round2): the `?T`
         // result IS the opaque box — the nullable deref (field 0) reads
-        // its payload slot (mirror of the step-dispatch op_getf). A store
+        // its payload through the ONE reader (`opt_payload`, L4b; the
+        // Rut entry answers its held slot — the alias). A store
         // slot at P2 — the tag routes BEFORE any cell deref.
         if crate::heap::store::is_entry(s) {
-            let entry = crate::heap::store::store_entry(s).unwrap();
-            let v = match (&entry.e, field) {
-                (crate::heap::store::OpaqueEntry::Rut(r), 0) => r.slot,
-                _ => unreachable!(
-                    "field access on a pointer must be the payload slot (compiler-guaranteed)"
-                ),
-            };
+            // the compiler guarantees the field is the payload slot (0);
+            // the ONE reader answers a Rut entry's held slot
+            let v = opt_payload(s)?;
             let old = unsafe { *regs.add(*dst as usize) };
             unsafe { *regs.add(*dst as usize) = v };
             if repr.is_ref() {
@@ -369,18 +366,26 @@ impl Vm {
         Ok(Flow::Next(pc + 1))
     }
 
-    pub(super) unsafe fn t_tidof(
+    pub(super) unsafe fn t_holds(
         &mut self,
         op: &Op,
         regs: *mut Slot,
         pc: u32,
     ) -> Result<Flow<RootRet>, Trap> {
-        let Op::TidOf { dst, obj } = op else {
-            unreachable_op!("op_tidof: unexpected op")
+        let Op::Holds { dst, obj, ty } = op else {
+            unreachable_op!("op_holds: unexpected op")
         };
-        // host payload boxes report the sentinel — see the TidOf law
-        let ty = self.tid_ty(unsafe { *regs.add(*obj as usize) });
-        unsafe { *regs.add(*dst as usize) = Slot::int(ty.as_bits() as i64) };
+        let s = unsafe { *regs.add(*obj as usize) };
+        let holds = match crate::heap::store::store_entry(s) {
+            None if unsafe { s.r.is_null() } => false, // a nil box holds nothing
+            None => unreachable!("Holds: the register holds a box (compiler-guaranteed)"),
+            Some(e) => match &e.e {
+                crate::heap::store::OpaqueEntry::Rut(r) => r.val_ty == *ty,
+                // rut cannot know a host payload's type — the box holds no rut value
+                crate::heap::store::OpaqueEntry::Host(_) => false,
+            },
+        };
+        unsafe { *regs.add(*dst as usize) = Slot::bool(holds) };
         Ok(Flow::Next(pc + 1))
     }
 

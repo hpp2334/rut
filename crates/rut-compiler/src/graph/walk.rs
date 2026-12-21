@@ -140,11 +140,11 @@ impl<'a> GraphWalk<'a> {
         self.compiled_unit(&spec)
     }
 
-    /// Allocate the next module scope — the sentinel-scope guard (the
-    /// id law): scope `MAX_SCOPE` (4095) is the RESERVED sentinel scope
-    /// (`HOST_BOX_TID`'s unreachable home), never mounted, so the
-    /// allocator refuses there. A graph that deep is a diagnostic, not
-    /// a silent collision with the sentinel.
+    /// Allocate the next module scope — the scope-budget guard (the
+    /// id law): `MAX_SCOPE` (4095) is the id pack's budget (twelve
+    /// scope bits), one past the largest allocatable scope and never
+    /// mounted, so the allocator refuses there. A graph that deep is a
+    /// diagnostic, not a silent overrun of the pack's scope bits.
     fn reserve_scope(&mut self, label: &str) -> Option<rut_ir::ScopeId> {
         if u32::from(self.next_scope) >= rut_ir::id::MAX_SCOPE {
             self.diags.push(Diag::new(

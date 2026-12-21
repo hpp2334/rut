@@ -24,6 +24,7 @@
 use rut_std::http::{pkg_over, HttpBackend, HttpBodyWriter, HttpRequest, HttpResponse};
 use rut_std::{futures, ink, strbuild};
 use rut_vm::interp::Vm;
+use rut_vm::Hosted;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -359,7 +360,7 @@ struct FakeBackend {
 }
 
 impl HttpBackend for FakeBackend {
-    fn send(&self, req: &HttpRequest, out: rut_vm::Completer<HttpResponse>) {
+    fn send(&self, req: &HttpRequest, out: rut_vm::Completer<Hosted<HttpResponse>>) {
         self.seen.lock().expect("seen").push(format!(
             "{} {} headers=[{}] body={}",
             req.method,
@@ -372,7 +373,7 @@ impl HttpBackend for FakeBackend {
                 // HEADERS — the send resolves here; the writer then
                 // crosses to a worker thread (any thread is the law)
                 let (resp, w) = HttpResponse::streaming(*status);
-                out.complete(resp);
+                out.complete(Hosted::new(resp));
                 let chunks: Vec<Vec<u8>> = chunks.iter().map(|c| c.as_bytes().to_vec()).collect();
                 std::thread::spawn(move || {
                     for c in chunks {
@@ -387,7 +388,7 @@ impl HttpBackend for FakeBackend {
                 gap_ms,
             } => {
                 let (resp, w) = HttpResponse::streaming(*status);
-                out.complete(resp);
+                out.complete(Hosted::new(resp));
                 let chunks: Vec<Vec<u8>> = chunks.iter().map(|c| c.as_bytes().to_vec()).collect();
                 let gap = std::time::Duration::from_millis(*gap_ms);
                 let stopped = Arc::clone(&self.stopped_early);
@@ -413,7 +414,7 @@ impl HttpBackend for FakeBackend {
                 std::thread::spawn(move || {
                     std::thread::sleep(delay);
                     let (resp, w) = HttpResponse::streaming(200);
-                    out.complete(resp);
+                    out.complete(Hosted::new(resp));
                     w.push_chunk(b"late".to_vec());
                     w.end();
                 });
@@ -427,7 +428,7 @@ impl HttpBackend for FakeBackend {
                 // accepts (the beat paces it when nonzero) — past the
                 // budget the gate paces the pump
                 let (resp, w) = HttpResponse::streaming(200);
-                out.complete(resp);
+                out.complete(Hosted::new(resp));
                 let pushed = Arc::clone(&self.pushed);
                 let stopped = Arc::clone(&self.stopped_early);
                 let (chunk_bytes, chunks, beat_ms) = (*chunk_bytes, *chunks, *beat_ms);
@@ -450,14 +451,14 @@ impl HttpBackend for FakeBackend {
                 });
             }
             Script::Dead(msg) => {
-                out.complete(HttpResponse::failed(msg.clone()));
+                out.complete(Hosted::new(HttpResponse::failed(msg.clone())));
             }
             Script::DoubleComplete => {
                 let (first, w) = HttpResponse::streaming(200);
                 // the FIRST answer (a failed response) lands, then the
                 // SECOND overwrites it — the pinned contract
-                out.complete(HttpResponse::failed("first".to_string()));
-                out.complete(first);
+                out.complete(Hosted::new(HttpResponse::failed("first".to_string())));
+                out.complete(Hosted::new(first));
                 w.push_chunk(b"ok".to_vec());
                 w.end();
             }

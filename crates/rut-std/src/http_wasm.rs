@@ -57,7 +57,7 @@ use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 
 use rut_vm::interp::HostPkg;
-use rut_vm::Completer;
+use rut_vm::{Completer, Hosted};
 
 use crate::http::{
     pkg_send_with_reg, CancelReg, HttpBackend, HttpBodyWriter, HttpRequest, HttpResponse,
@@ -75,14 +75,14 @@ pub struct FetchBackend {
 }
 
 impl HttpBackend for FetchBackend {
-    fn send(&self, req: &HttpRequest, out: Completer<HttpResponse>) {
+    fn send(&self, req: &HttpRequest, out: Completer<Hosted<HttpResponse>>) {
         let Some(window) = web_sys::window() else {
             // the no-DOM host (node, the smoke): the immediate
             // status-0 transport failure — the kept law, no JS call,
             // no panic
-            out.complete(HttpResponse::failed(
+            out.complete(Hosted::new(HttpResponse::failed(
                 "fetch: no window on this host (the network is unavailable)".to_string(),
-            ));
+            )));
             return;
         };
         let reg = self.reg.clone();
@@ -103,7 +103,7 @@ pub fn pkg_fetch() -> HostPkg {
     let reg = CancelReg::default();
     let backend = Arc::new(FetchBackend { reg: reg.clone() });
     pkg_send_with_reg(
-        move |req: &HttpRequest, out: Completer<HttpResponse>| backend.send(req, out),
+        move |req: &HttpRequest, out: Completer<Hosted<HttpResponse>>| backend.send(req, out),
         reg,
     )
 }
@@ -117,7 +117,7 @@ pub fn pkg_fetch() -> HostPkg {
 async fn send_fetch(
     window: web_sys::Window,
     req: HttpRequest,
-    out: Completer<HttpResponse>,
+    out: Completer<Hosted<HttpResponse>>,
     reg: CancelReg,
 ) {
     // the request: canonical verb, the "\n"-joined `Name: value` block,
@@ -127,7 +127,9 @@ async fn send_fetch(
     let headers = match web_sys::Headers::new() {
         Ok(h) => h,
         Err(e) => {
-            out.complete(HttpResponse::failed(format!("fetch headers: {e:?}")));
+            out.complete(Hosted::new(HttpResponse::failed(format!(
+                "fetch headers: {e:?}"
+            ))));
             return;
         }
     };
@@ -136,15 +138,15 @@ async fn send_fetch(
             continue;
         }
         let Some((name, value)) = line.split_once(':') else {
-            out.complete(HttpResponse::failed(format!(
+            out.complete(Hosted::new(HttpResponse::failed(format!(
                 "bad header line `{line}` (want `Name: value`)"
-            )));
+            ))));
             return;
         };
         if headers.append(name.trim(), value.trim()).is_err() {
-            out.complete(HttpResponse::failed(format!(
+            out.complete(Hosted::new(HttpResponse::failed(format!(
                 "bad header `{name}` (the browser refused it)"
-            )));
+            ))));
             return;
         }
     }
@@ -156,16 +158,18 @@ async fn send_fetch(
     let answered = match JsFuture::from(sent).await {
         Ok(v) => v,
         Err(e) => {
-            out.complete(HttpResponse::failed(format!("fetch failed: {e:?}")));
+            out.complete(Hosted::new(HttpResponse::failed(format!(
+                "fetch failed: {e:?}"
+            ))));
             return;
         }
     };
     let resp: web_sys::Response = match answered.dyn_into() {
         Ok(r) => r,
         Err(_) => {
-            out.complete(HttpResponse::failed(
+            out.complete(Hosted::new(HttpResponse::failed(
                 "fetch answered something that is not a Response".to_string(),
-            ));
+            )));
             return;
         }
     };
@@ -175,7 +179,7 @@ async fn send_fetch(
     // (a loser-cancel in the resolve window must find it — the reqwest
     // lane's order)
     reg.insert(out.id(), writer.source());
-    out.complete(answer);
+    out.complete(Hosted::new(answer));
     let body = match resp.body() {
         Some(stream) => match web_sys::ReadableStreamDefaultReader::new(&stream) {
             Ok(reader) => reader,

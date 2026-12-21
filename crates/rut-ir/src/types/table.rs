@@ -3,9 +3,9 @@ use super::prim::{ElemRepr, Repr, TypeId};
 use crate::id::ScopeId;
 use crate::sym::{self, IdentId};
 
-/// The boot block's row count: the shared boot ids are `TypeId(0..=18)`,
-/// the `Err` poison row appended last (see `boot`).
-pub const BOOT_LEN: u32 = 19;
+/// The boot block's row count: the shared boot ids are positional and
+/// rows append (see `boot`).
+pub const BOOT_LEN: u32 = 30;
 
 /// One scope's type block: the rows one unit mounted, in local order —
 /// `TypeId::pack(scope, local)` indexes `rows[local]`. A block is a
@@ -136,8 +136,9 @@ impl TypeTable {
     /// spelling
     /// `TypeId::pack(scope, local)`; seed blocks are skipped — their
     /// rows are the requester's (a recompile request's staged rows),
-    /// and the link claim unifies equal rows the way it already unifies
-    /// every mirror. A miss appends to the OWN block: rows always land
+    /// and an anonymous family's equal rows ACROSS units are unified
+    /// by the link — the family-claim law, the same claim table the
+    /// mirrors feed. A miss appends to the OWN block: rows always land
     /// in a block.
     pub fn intern(&mut self, ty: RutType) -> TypeId {
         for (s, block) in self.blocks.iter().enumerate() {

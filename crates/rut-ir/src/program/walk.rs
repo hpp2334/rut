@@ -228,6 +228,11 @@ impl Op {
                 val,
                 ty: f(ty),
             },
+            Op::Holds { dst, obj, ty } => Op::Holds {
+                dst,
+                obj,
+                ty: f(ty),
+            },
             op @ (Op::Mov { .. }
             | Op::MovRef { .. }
             | Op::Const { .. }
@@ -284,7 +289,6 @@ impl Op {
             | Op::ArrSet { .. }
             | Op::ArrGetF { .. }
             | Op::ArrSetF { .. }
-            | Op::TidOf { .. }
             | Op::MakeClosure { .. }
             | Op::Panic { .. }
             | Op::Conv { .. }

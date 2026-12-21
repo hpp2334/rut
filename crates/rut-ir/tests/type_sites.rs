@@ -7,7 +7,7 @@
 //! accidental visit. The literals name every field of every record,
 //! so a field added anywhere breaks this file until a sentinel is
 //! planted — and then the walk must visit it or the set equality
-//! fails. The op-table test pins the TEN carriers and that
+//! fails. The op-table test pins the carriers and that
 //! `Op::map_type_ids` is the one exhaustive answer.
 
 use std::collections::BTreeSet;
@@ -172,7 +172,7 @@ fn the_walk_visits_every_type_id_a_program_carries() {
         },
     ];
 
-    // the function: params/ret/regs + all TEN carrier ops (each its
+    // the function: params/ret/regs + all carrier ops (each its
     // own sentinel) and one id-free op
     let code = vec![
         Op::NewCell {
@@ -225,6 +225,11 @@ fn the_walk_visits_every_type_id_a_program_carries() {
             dst: 0,
             val: 1,
             ty: reg(&mut planted, 49),
+        },
+        Op::Holds {
+            dst: 0,
+            obj: 1,
+            ty: reg(&mut planted, 58),
         },
         Op::Mov { dst: 0, src: 1 },
     ];
@@ -503,6 +508,11 @@ fn the_op_table_is_the_one_answer() {
         Op::Box {
             dst: 0,
             val: 1,
+            ty: tid(1),
+        },
+        Op::Holds {
+            dst: 0,
+            obj: 1,
             ty: tid(1),
         },
     ];

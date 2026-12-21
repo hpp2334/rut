@@ -188,11 +188,12 @@ impl<'a> UnitCompiler<'a> {
     /// parameter — the host-row convention). A narrower vis stays
     /// intra-package: the thunk exists, the export row does not.
     fn lay_host_export_rows(&mut self, hosts: &HostRows, exports: &mut ModuleExports) {
-        for (row, module, _id, fid) in &hosts.rows {
+        for (row, sig, module, _id, fid) in &hosts.rows {
             if !row.is_pub {
                 continue;
             }
-            let value_params = row.params[row.type_params..].to_vec();
+            let (params, ret) = sig;
+            let value_params = params[row.type_params..].to_vec();
             // the usable NAME is the leaf; `module` is the row's path and
             // `host` is the FULL registration key (`pkg::path::name`) —
             // the embedder's binding name
@@ -207,7 +208,7 @@ impl<'a> UnitCompiler<'a> {
                 name: leaf_name,
                 module: self.module_path(*module),
                 params: value_params,
-                ret: row.ret,
+                ret: *ret,
                 local: *fid,
                 scope: None,
                 is_async: row.is_async,

@@ -1,7 +1,10 @@
 use rut_compiler::Linker;
 use rut_ir::ops::Op;
 use rut_ir::program::{ConstVal, FuncCode, IfaceDesc, IfaceMethod, Program};
-use rut_ir::types::{FieldInfo, FieldVis, RutType, TyKind, TypeId, TypeTable, TY_I32};
+use rut_ir::sym;
+use rut_ir::types::{
+    FieldInfo, FieldVis, RutType, TyKind, TypeId, TypeTable, TY_I32, TY_I64, TY_NIL,
+};
 use rut_ir::Interner;
 
 /// One module on the SHARED session table (`names`) — the R3
@@ -534,4 +537,230 @@ fn every_row_family_rides_the_claim_whichever_unit_wins() {
                     .all(|m| m.params == vec![live] && m.ret != dead)
         }));
     }
+}
+
+// ---------------------------------------------------------------------------
+// the family-claim law: an anonymous type is one row per program
+// ---------------------------------------------------------------------------
+
+/// The five anonymous structural family rows — the ledger pin's list
+/// (a tuple, `?T`, `[T]`, `map<K, V>`, `fn(..)`) — interned through the
+/// unit's own table in one fixed order, one `ConstVal::TypeId` const
+/// per row so every row's pair rides the program.
+fn family_rows(p: &mut Program) {
+    let tuple = p.types.intern(RutType {
+        name: rut_ir::Name::new(sym::TUPLE, "(i32, i32)"),
+        inst: None,
+        kind: TyKind::Struct {
+            fields: vec![
+                FieldInfo {
+                    name: rut_ir::Name::new(sym::TUPLE, "0"),
+                    ty: TY_I32,
+                    vis: FieldVis::Pub,
+                    is_const: false,
+                },
+                FieldInfo {
+                    name: rut_ir::Name::new(sym::TUPLE, "1"),
+                    ty: TY_I32,
+                    vis: FieldVis::Pub,
+                    is_const: false,
+                },
+            ],
+        },
+    });
+    p.consts.push(ConstVal::TypeId(tuple));
+    let opt = p.types.intern(RutType {
+        name: rut_ir::Name::new(sym::OPT, "?i32"),
+        inst: None,
+        kind: TyKind::Opt { elem: TY_I32 },
+    });
+    p.consts.push(ConstVal::TypeId(opt));
+    let array = p.types.intern(RutType {
+        name: rut_ir::Name::new(sym::ARRAY, "Array<i32>"),
+        inst: None,
+        kind: TyKind::Array { elem: TY_I32 },
+    });
+    p.consts.push(ConstVal::TypeId(array));
+    let map = p.types.intern(RutType {
+        name: rut_ir::Name::new(sym::MAP, "map<i32, i32>"),
+        inst: None,
+        kind: TyKind::Map {
+            key: TY_I32,
+            val: TY_I32,
+        },
+    });
+    p.consts.push(ConstVal::TypeId(map));
+    let fnty = p.types.intern(RutType {
+        name: rut_ir::Name::new(sym::FN, "fn(i32) -> nil"),
+        inst: None,
+        kind: TyKind::Fn {
+            params: vec![TY_I32],
+            ret: TY_NIL,
+        },
+    });
+    p.consts.push(ConstVal::TypeId(fnty));
+}
+
+/// Two units intern the same five family rows: every copy after the
+/// first module in link order dies into the claim — every const pair
+/// lands on `a`'s row — and nothing moves (the dead copy stays in its
+/// own block, unreferenced; the totality walk found no survivor).
+#[test]
+fn anonymous_families_are_one_row_per_program() {
+    let mut names = Interner::new();
+    let mut a = module("a", 1, false, &mut names);
+    let mut b = module("b", 2, false, &mut names);
+    family_rows(&mut a);
+    family_rows(&mut b);
+    let out = Linker::link(vec![a, b]).expect("link");
+
+    for l in 0..5u32 {
+        assert_eq!(
+            out.consts[l as usize],
+            ConstVal::TypeId(TypeId::pack(1, l)),
+            "a's own pair, the first module in link order"
+        );
+        assert_eq!(
+            out.consts[5 + l as usize],
+            ConstVal::TypeId(TypeId::pack(1, l)),
+            "b's copy lands on the claim"
+        );
+        // nothing moves: b's dead copy stays in its block
+        assert!(
+            out.types.try_type_at(TypeId::pack(2, l)).is_some(),
+            "b's row {l} still answers"
+        );
+    }
+}
+
+/// A nested family row follows its parts through the mount's remap:
+/// `b`'s surviving `?(i64, i64)` reads `a`'s claimed `(i64, i64)` as
+/// its element after link.
+#[test]
+fn a_nested_anonymous_row_follows_its_parts() {
+    let mut names = Interner::new();
+    let mut a = module("a", 1, false, &mut names);
+    let mut b = module("b", 2, false, &mut names);
+    let tuple = |p: &mut Program| {
+        p.types.intern(RutType {
+            name: rut_ir::Name::new(sym::TUPLE, "(i64, i64)"),
+            inst: None,
+            kind: TyKind::Struct {
+                fields: vec![
+                    FieldInfo {
+                        name: rut_ir::Name::new(sym::TUPLE, "0"),
+                        ty: TY_I64,
+                        vis: FieldVis::Pub,
+                        is_const: false,
+                    },
+                    FieldInfo {
+                        name: rut_ir::Name::new(sym::TUPLE, "1"),
+                        ty: TY_I64,
+                        vis: FieldVis::Pub,
+                        is_const: false,
+                    },
+                ],
+            },
+        })
+    };
+    let a_tuple = tuple(&mut a);
+    a.consts.push(ConstVal::TypeId(a_tuple));
+    let b_tuple = tuple(&mut b);
+    b.consts.push(ConstVal::TypeId(b_tuple));
+    let b_opt = b.types.intern(RutType {
+        name: rut_ir::Name::new(sym::OPT, "?(i64, i64)"),
+        inst: None,
+        kind: TyKind::Opt { elem: b_tuple },
+    });
+    b.consts.push(ConstVal::TypeId(b_opt));
+
+    let out = Linker::link(vec![a, b]).expect("link");
+    // b's tuple const lands on a's claimed row (a's const is consts[0])
+    assert_eq!(out.consts[1], ConstVal::TypeId(a_tuple), "the tuple claim");
+    // b's opt row SURVIVES — a spells no opt — and its const keeps
+    // b's own pair
+    assert_eq!(out.consts[2], ConstVal::TypeId(b_opt), "the opt survives");
+    assert!(
+        matches!(out.types.kind(b_opt), TyKind::Opt { elem } if *elem == a_tuple),
+        "the surviving row's element reads the claim after link"
+    );
+}
+
+/// The never-competitors: two units' `Point` (declared), two units'
+/// frame-shaped rows (the identity-bearing engine family) and two
+/// units' `(#T, i32)` rows (a template's family over a placeholder)
+/// all stay distinct after link.
+#[test]
+fn declared_identity_bearing_and_template_rows_stay_nominal() {
+    let mut names = Interner::new();
+    let nominal = |p: &mut Program, names: &mut Interner| {
+        // a declared row: `Point` in two packages is two types
+        let point = p.types.intern_own(RutType {
+            name: rut_ir::Name::new(names.intern("Point"), "Point"),
+            inst: None,
+            kind: TyKind::Struct { fields: vec![] },
+        });
+        p.consts.push(ConstVal::TypeId(point));
+        // an identity-bearing engine row: the frame is a per-site
+        // singleton minted through `push`
+        let frame = p.types.push(RutType {
+            name: rut_ir::Name::new(sym::FRAME, "#frame@main"),
+            inst: None,
+            kind: TyKind::AsyncFrame {
+                fields: vec![],
+                host: false,
+            },
+        });
+        p.consts.push(ConstVal::TypeId(frame));
+        // a template's row: the placeholder itself, then a family over it
+        let param = p.types.intern(RutType {
+            name: rut_ir::Name::new(names.intern("T"), "#T"),
+            inst: None,
+            kind: TyKind::Param {
+                name: rut_ir::Name::new(names.intern("T"), "T"),
+            },
+        });
+        p.consts.push(ConstVal::TypeId(param));
+        let tpl = p.types.intern(RutType {
+            name: rut_ir::Name::new(sym::TUPLE, "(#T, i32)"),
+            inst: None,
+            kind: TyKind::Struct {
+                fields: vec![
+                    FieldInfo {
+                        name: rut_ir::Name::new(sym::TUPLE, "0"),
+                        ty: param,
+                        vis: FieldVis::Pub,
+                        is_const: false,
+                    },
+                    FieldInfo {
+                        name: rut_ir::Name::new(sym::TUPLE, "1"),
+                        ty: TY_I32,
+                        vis: FieldVis::Pub,
+                        is_const: false,
+                    },
+                ],
+            },
+        });
+        p.consts.push(ConstVal::TypeId(tpl));
+        (point, frame, tpl)
+    };
+    let (mut a, mut b) = (
+        module("a", 1, false, &mut names),
+        module("b", 2, false, &mut names),
+    );
+    let (pa, fa, ta) = nominal(&mut a, &mut names);
+    let (pb, fb, tb) = nominal(&mut b, &mut names);
+    let out = Linker::link(vec![a, b]).expect("link");
+
+    // a's consts land at [0..4], b's at [4..8]; every pair keeps its
+    // own row's pair (nothing claimed, nothing redirected)
+    assert_eq!(out.consts[0], ConstVal::TypeId(pa));
+    assert_eq!(out.consts[1], ConstVal::TypeId(fa));
+    assert_eq!(out.consts[3], ConstVal::TypeId(ta));
+    assert_eq!(out.consts[4], ConstVal::TypeId(pb));
+    assert_eq!(out.consts[5], ConstVal::TypeId(fb));
+    assert_eq!(out.consts[7], ConstVal::TypeId(tb));
+    assert_ne!(pa, pb, "two Points stay two types");
+    assert_ne!(fa, fb, "two frames stay two singletons");
+    assert_ne!(ta, tb, "a template's family never competes");
 }

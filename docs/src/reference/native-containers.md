@@ -120,8 +120,9 @@ Guards live on the store entry and clear on return; to keep data, copy
 - **Containers do not cross**: `[T]` stays inside the VM. Iterate via
   per-element fns, keep the index rut-side, or pack into `bytes`.
 - **Builtin answers flow back natively**: a fn may return an optional
-  built host-side (`?str`/`?bytes`/`?opaque` answer lanes); rut cannot
-  tell it was not written in rut.
+  built host-side (any `?T` over a crossing element — `?str`,
+  `?bytes`, `?opaque`, `?i32`, `?(i32, str)`, …); rut cannot tell it
+  was not written in rut.
 - **Memory**: the instance lives in the box; at rc-0 the payload's
   `finalize` hook runs first, then Rust `Drop` — dropping the container
   releases every stored handle deterministically, with no collector

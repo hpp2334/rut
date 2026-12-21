@@ -40,8 +40,8 @@ pub enum ArrKind {
 }
 
 impl ArrKind {
-    /// Pick the storage kind for `elem`; ids naming no type row (e.g. the
-    /// absence sentinel `TY_ABSENT`) fall back to slots.
+    /// Pick the storage kind for `elem`; ids naming no type row fall
+    /// back to slots.
     pub fn of(elem: TypeId, table: &TypeTable) -> ArrKind {
         if table.try_type_at(elem).is_none() {
             return ArrKind::Slots;

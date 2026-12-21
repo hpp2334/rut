@@ -77,7 +77,13 @@ let answer: i64 = vm.call("compute", (41,))?;
 
 A hand-rolled pkg for your own host rows rides the same chain step
 (the raw `register!` escape hatch on the bare registry — same
-machinery, flat names — stays for hosts that bind outside the chain):
+machinery, flat names — stays for hosts that bind outside the chain).
+`Ret` and `Answer` — the read and write halves of the typed boundary —
+are **sealed**: they are implemented inside rut-vm only, and an
+embedder's own value crosses as `OpaqueRef` (the handle, minted inline
+in a sync row's body) or as `Hosted<T>` (a payload born off the VM
+thread, boxed at the take of an async one — [host
+futures](host-futures.md)):
 
 ```rust
 let mut server = rut_vm::HostPkg::new("server");

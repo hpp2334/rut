@@ -12,7 +12,10 @@ use crate::heap::Slot;
 use std::any::Any;
 
 pub type Ctx = *const ();
-pub type HostCode = fn(&mut Vm, &[Slot], Ctx) -> Slot;
+/// A host entry's code: the machine hands the adapter the arg snapshot,
+/// the binding's state word, and the DECLARED return row (L5d) — the
+/// answer writes under it (`Answer::into_slot(vm, ret)`).
+pub type HostCode = fn(&mut Vm, &[Slot], Ctx, TypeId) -> Slot;
 
 /// The dispatch-table row, dense by func idx after the join. Copy: the hot
 /// path copies one entry out and dispatches.
@@ -20,34 +23,39 @@ pub type HostCode = fn(&mut Vm, &[Slot], Ctx) -> Slot;
 pub(crate) struct HostSlot {
     pub(crate) code: HostCode,
     pub(crate) ctx: Ctx,
+    /// the thunk's declared return row — the adapter writes the answer
+    /// under it (the typed boundary's encode half, `Answer::into_slot`).
+    pub(crate) ret_ty: TypeId,
     /// the join's verdict on `ret` — the `Vm::is_ref` predicate frozen once
     /// per binding: the write-back refcount law in `call_host` reads this bit
     /// instead of doing a per-call `type_repr` lookup. The bool packs into
     /// the struct's existing padding hole, so the entry stays small and
     /// `Copy`.
-    pub(crate) ret_is_ref: bool,
+    pub(crate) ret_ref: bool,
 }
 
 impl HostSlot {
     /// Build one row from the join's resolved binding.
-    pub(crate) fn new(code: HostCode, ctx: Ctx, ret_is_ref: bool) -> HostSlot {
+    pub(crate) fn new(code: HostCode, ctx: Ctx, ret_ty: TypeId, ret_ref: bool) -> HostSlot {
         HostSlot {
             code,
             ctx,
-            ret_is_ref,
+            ret_ty,
+            ret_ref,
         }
     }
 
     /// filler for non-host funcs — never dispatched (the `host`
     /// discriminant in the `FuncCode` routes, as in `hotpath(2)`)
-    fn never(_vm: &mut Vm, _slots: &[Slot], _ctx: Ctx) -> Slot {
+    fn never(_vm: &mut Vm, _slots: &[Slot], _ctx: Ctx, _ret: TypeId) -> Slot {
         debug_assert!(false, "non-host funcs never dispatch through the host lane");
         Slot::int(0)
     }
     pub const NEVER: HostSlot = HostSlot {
         code: Self::never,
         ctx: std::ptr::null(),
-        ret_is_ref: false,
+        ret_ty: rut_ir::types::TY_NIL,
+        ret_ref: false,
     };
 }
 
@@ -122,7 +130,7 @@ impl Vm {
         dst: Reg,
     ) -> Result<(), Trap> {
         // the join resolved the binding; the entry is a code pointer, a
-        // word, a TypeId, and the ret-is-ref bit — copied out in one
+        // word, a TypeId, and the ret-ref bit — copied out in one
         // move, no Rc traffic
         let slot = self.domains().hosts.slot(func);
         // the operand span, sliced from the program's argv table, and the
@@ -157,8 +165,8 @@ impl Vm {
         };
         // ONE indirect call — the same unit an op dispatch pays. The
         // adapter converts, invokes the body, and reports traps through
-        // the channel.
-        let out = (slot.code)(self, snapshot, slot.ctx);
+        // the channel; the DECLARED return rides in (L5d).
+        let out = (slot.code)(self, snapshot, slot.ctx, slot.ret_ty);
         {
             let d = self.domains();
             d.stack.pop_host(func);
@@ -170,10 +178,10 @@ impl Vm {
             }
             // the returned slot's reference count IS the register's —
             // transfer, not borrow (crossing-ownership law).
-            // The is-ref verdict is the join's bit (phase 2) — no
+            // The is-ref verdict is the join's bit — no
             // `type_repr` lookup on the hot path.
             if let Some(dst) = reg_opt(dst) {
-                if slot.ret_is_ref {
+                if slot.ret_ref {
                     let old = d.stack.swap_reg(dst, out);
                     d.heap.release(old);
                 } else {
@@ -192,7 +200,7 @@ impl Vm {
     /// channel. The crossing's `Frame::Host` pushes for the body's
     /// duration (the same law `call_host` keeps), so a nested rut call
     /// stacks above it and the trace sees the crossing. The answer is
-    /// the raw out slot plus the join's frozen ret-is-ref bit — the
+    /// the raw out slot plus the join's frozen ret-ref bit — the
     /// caller owns the reference.
     pub(crate) fn call_host_entry(
         &mut self,
@@ -201,13 +209,13 @@ impl Vm {
     ) -> Result<(Slot, bool), Trap> {
         let slot = self.domains().hosts.slot(func);
         self.domains().stack.push_host(func);
-        let out = (slot.code)(self, args, slot.ctx);
+        let out = (slot.code)(self, args, slot.ctx, slot.ret_ty);
         let d = self.domains();
         d.stack.pop_host(func);
         if let Some(t) = d.hosts.take_trap() {
             return Err(t);
         }
-        Ok((out, slot.ret_is_ref))
+        Ok((out, slot.ret_ref))
     }
 
     pub(crate) fn trap_taken(&mut self, t: Trap) -> Slot {

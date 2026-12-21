@@ -21,5 +21,5 @@ pub(crate) mod registry;
 pub(crate) mod ret;
 mod value;
 
-pub use opaque::Opaque;
+pub use opaque::{Hosted, Opaque};
 pub use value::Value;

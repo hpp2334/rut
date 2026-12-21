@@ -1,6 +1,6 @@
 use crate::id::{ScopeId, BOOT_SCOPE};
 use crate::sym::{self, IdentId, Name};
-use crate::types::{TyKind, TypeId, TypeTable, HOST_BOX_TID};
+use crate::types::{TyKind, TypeId, TypeTable};
 
 /// One exported GENERIC body's template row (v22): the placeholder
 /// compilation a generic-owning package ships with its program, so a
@@ -142,9 +142,6 @@ pub enum Canon {
 
 /// THE ledger canon: one structural key per type row.
 pub fn canon(types: &TypeTable, t: TypeId) -> Canon {
-    if t == HOST_BOX_TID {
-        return Canon::Boot(u32::MAX);
-    }
     if t.scope_id() == BOOT_SCOPE {
         return Canon::Boot(t.local_id());
     }
@@ -221,5 +218,33 @@ pub fn canon(types: &TypeTable, t: TypeId) -> Canon {
             )],
         ),
         _ => Canon::Decl(t.scope_id(), row.name.id),
+    }
+}
+
+/// The anonymous structural families — exactly the rows the checker's
+/// `mk_*` doors mint through `TypeTable::intern`: no declaration stands
+/// behind them, so equal structure IS one type program-wide (the
+/// family-claim law).
+pub(crate) const fn is_anonymous_family_tag(tag: IdentId) -> bool {
+    matches!(tag, sym::TUPLE | sym::OPT | sym::ARRAY | sym::MAP | sym::FN)
+}
+
+impl Canon {
+    /// `Canon::Fam(tag, ..)` over an anonymous family tag.
+    pub fn is_anonymous_family(&self) -> bool {
+        matches!(self, Canon::Fam(tag, _) if is_anonymous_family_tag(*tag))
+    }
+
+    /// Names a `#param` placeholder at any depth (`Fam` and `Inst` parts
+    /// walked) — a template's row, unit-local by construction: it never
+    /// competes.
+    pub fn names_placeholder(&self) -> bool {
+        match self {
+            Canon::Param(_) => true,
+            Canon::Boot(_) | Canon::Decl(..) => false,
+            Canon::Inst(_, _, parts) | Canon::Fam(_, parts) => {
+                parts.iter().any(|p| p.names_placeholder())
+            }
+        }
     }
 }

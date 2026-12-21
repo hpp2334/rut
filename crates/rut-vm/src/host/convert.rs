@@ -9,10 +9,10 @@
 //! only fires when the EMBEDDER passes the wrong shape).
 
 use super::Value;
-use crate::engine::{fits, Vm};
+use crate::engine::{fits, opt_payload, Vm};
 use crate::heap::{cell_of, CellData, Heap, Slot};
 use rut_ir::program::Program;
-use rut_ir::types::{PrimTy, TyKind, TypeId, HOST_BOX_TID};
+use rut_ir::types::{PrimTy, TyKind, TypeId};
 
 pub fn slot_to_value(v: Slot, ty: TypeId, prog: &Program, heap: &Heap) -> Value {
     match prog.types.kind(ty) {
@@ -33,21 +33,23 @@ pub fn slot_to_value(v: Slot, ty: TypeId, prog: &Program, heap: &Heap) -> Value 
         // `?T` crosses NIL-FLATTENED:
         // the null slot IS absence (`Value::Nil` — nil is the one absence,
         // the zero value for a nullable is `ConstRaw 0`), and a
-        // some-slot is the MakeOpt box: decode its payload as T. A
+        // some-slot decodes its payload as T through the ONE reader
+        // (`opt_payload`, L4b — the downcast alias answers its held
+        // slot, a one-field record its field 0). A
         // legitimately-absent value and a soft failure are told apart by
         // the err channel beside them, never by a second nil.
         TyKind::Opt { elem } => {
             if unsafe { v.r.is_null() } {
                 Value::Nil
             } else {
-                let cell = cell_of(v);
-                if let CellData::Record { fields } = &cell.data {
-                    if let Some(inner) = fields.borrow().get(0) {
-                        return slot_to_value(inner, *elem, prog, heap);
-                    }
-                }
-                debug_assert!(false, "opt slot without a payload box");
-                Value::Nil
+                slot_to_value(
+                    opt_payload(v).unwrap_or_else(|_| {
+                        unreachable!("opt slot without a payload box (verifier)")
+                    }),
+                    *elem,
+                    prog,
+                    heap,
+                )
             }
         }
         // tuples cross field-by-field
@@ -80,13 +82,10 @@ fn value_kind_name(v: &Value) -> &'static str {
     v.kind_name()
 }
 
-/// Host [`Value`] → slot under the callee's declared param type.
+/// Host [`Value`] → slot under the callee's declared param type —
+/// always a declared row (`Vm::call` reads the offer's own param rows;
+/// there is no untyped parameter left).
 pub fn value_in(vm: &mut Vm, v: &Value, ty: TypeId) -> Result<Slot, String> {
-    let ty = if ty != HOST_BOX_TID {
-        ty
-    } else {
-        return Err("internal: untyped parameter".to_string());
-    };
     Ok(match (v, vm.program().types.kind(ty).clone()) {
         (Value::Nil, TyKind::Nil)
         | (Value::I64(0), TyKind::Nil) // `return;` crosses as a zero word

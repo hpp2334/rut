@@ -8,6 +8,7 @@ use crate::session::files::ModuleFileId;
 use rut_ast::lexer::diag::Diag;
 use rut_ast::lexer::span::Span;
 use rut_ir::program::{ModuleExports, Program};
+use rut_ir::types::TypeId;
 use rut_ir::IdentId;
 
 use crate::check::{FnKey, Inst, TcResult};
@@ -28,10 +29,21 @@ pub(crate) struct ProgramOutput {
     pub(crate) requests: Vec<crate::check::InstRequest>,
 }
 
-/// The unit's own host rows, laid: (row, its module, the registration
-/// name's id, the thunk's fid).
+/// One laid host row: the row, its RESOLVED `(params, ret)` type ids
+/// (the shapes answered through `Ctx::shape_ty` once per row — L5c),
+/// its module, the registration name's id, the thunk's fid.
+pub(crate) type HostRowEntry = (
+    crate::session::HostRow,
+    (Vec<TypeId>, TypeId),
+    ModId,
+    IdentId,
+    u32,
+);
+
+/// The unit's own host rows, laid. The stages below read the ids and
+/// never a shape.
 pub(crate) struct HostRows {
-    pub(crate) rows: Vec<(crate::session::HostRow, ModId, IdentId, u32)>,
+    pub(crate) rows: Vec<HostRowEntry>,
 }
 
 impl<'a> UnitCompiler<'a> {
@@ -150,19 +162,25 @@ impl<'a> UnitCompiler<'a> {
             return Err(());
         }
         let host_scope = self.ctx.own_spec.pkg().to_string();
-        let mut rows: Vec<(crate::session::HostRow, ModId, rut_ir::IdentId, u32)> = Vec::new();
+        let mut rows: Vec<HostRowEntry> = Vec::new();
         for (row, module) in host_rows {
             let reg_name: Box<str> = row.full_name(&host_scope).into();
-            self.ctx
-                .host_row_sigs
-                .insert(reg_name.clone(), (row.params.clone(), row.ret));
+            // the row resolves ONCE (L5c): the shapes answer their type
+            // ids here — idempotent interning, so the call lane's
+            // second resolve lands on the same rows — and the ids are
+            // what `host_row_sigs` and every stage below hold
+            let sig = (
+                row.params.iter().map(|s| self.ctx.shape_ty(s)).collect(),
+                self.ctx.shape_ty(&row.ret),
+            );
+            self.ctx.host_row_sigs.insert(reg_name.clone(), sig.clone());
             let id = self.ctx.intern(&reg_name);
             let fid = self
                 .ctx
                 .ensure_inst(Inst::plain(FnKey::HostThunk(rut_ir::Name::new(
                     id, reg_name,
                 ))));
-            rows.push((row, module, id, fid));
+            rows.push((row, sig, module, id, fid));
         }
         Ok(HostRows { rows })
     }

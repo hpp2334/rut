@@ -1,14 +1,18 @@
 //! The host's typed view over a store entry: [`Opaque<T>`] owns one
 //! arena reference and reaches the payload through the entry's borrow
 //! guard. It flows the machine only where the store lives behind it
-//! (`alloc`, `with_mut`, `alloc_hosted`).
+//! (`alloc`, `with_mut`, `alloc_hosted`) — and the worker-born answer
+//! ([`Hosted<T>`], the async twin of the hosted mint) lives beside it.
 use std::any::Any;
 use std::cell::Cell;
 use std::marker::PhantomData;
 
+use rut_ir::types::{Shape, TypeId, TY_OPAQUE};
+
 use crate::engine::Vm;
 use crate::heap::store::{OpaqueEntry, BORROW_MUT};
-use crate::heap::{Heap, HostPayload, OpaqueRef, Trap, TrapKind};
+use crate::heap::{Heap, HostPayload, OpaqueRef, Slot, Trap, TrapKind};
+use crate::host::ret::{sealed, Answer};
 
 /// The host's typed view over a store entry: `alloc`
 /// news any `'static` Rust value into the store (no finalize hook —
@@ -184,5 +188,40 @@ impl<T: HostPayload> Opaque<T> {
             handle,
             _marker: PhantomData,
         })
+    }
+}
+
+/// A host `opaque` in transit (L4c — the worker-born answer): a Rust
+/// payload the HOST holds before any box exists. It crosses as
+/// `opaque` and is boxed on the VM thread when the answer is taken —
+/// the async twin of [`Opaque::alloc_hosted`], for a value born off
+/// the VM thread (a worker's `Completer::complete`). `Send` when `T`
+/// is: the payload moves to the VM thread only at the take, so no
+/// arena pointer ever leaves it.
+pub struct Hosted<T: HostPayload + 'static>(T);
+
+impl<T: HostPayload + 'static> Hosted<T> {
+    /// Wrap a payload born off the VM thread — the completer's answer.
+    pub fn new(val: T) -> Hosted<T> {
+        Hosted(val)
+    }
+
+    /// Take the payload back unwrapped (a lane that answers by hand).
+    pub fn into_inner(self) -> T {
+        self.0
+    }
+}
+
+impl<T: HostPayload + 'static> sealed::Sealed for Hosted<T> {}
+impl<T: HostPayload + 'static> Answer for Hosted<T> {
+    const SHAPE: Shape = Shape::elem(TY_OPAQUE);
+    fn into_slot(self, vm: &mut Vm, declared: TypeId) -> Result<Slot, Trap> {
+        // THE TAKE: the box mints ON the VM thread (the mint law) —
+        // the worker held only the payload, the arena pointer never
+        // crossed. The finalize hook rides along (`alloc_hosted`).
+        Opaque::alloc_hosted(vm, self.0)?
+            .handle()
+            .clone()
+            .into_slot(vm, declared)
     }
 }

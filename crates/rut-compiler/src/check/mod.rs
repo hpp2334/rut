@@ -2103,7 +2103,7 @@ impl<'a> Ctx<'a> {
         if a == b {
             return true;
         }
-        if depth == 0 || a == HOST_BOX_TID || b == HOST_BOX_TID {
+        if depth == 0 {
             return false;
         }
         let (Some(ra), Some(rb)) = (self.types.try_type_at(a), self.types.try_type_at(b)) else {
@@ -2910,19 +2910,17 @@ impl<'a> Ctx<'a> {
         })
     }
     /// `?T` — a nil-able cell (the `mk_array`
-    /// shape). The three crossing elems answer their BOOT rows (the
-    /// legal-host-returns phase): a source-spelled `?str`/`?bytes`/
-    /// `?opaque` and a host row's `-> ?T` are ONE type — the boot
+    /// shape). A crossing elem answers its BOOT row through
+    /// `rut_ir::types::opt_row` (the one-lane table): a source- or
+    /// host-spelled `?T` over a crossing elem is ONE type — the boot
     /// id — so a wrapper fn returning a host row's optional widens by
     /// identity, never by shape (the nominal law). The boot rows ARE
-    /// `Opt { elem }` of exactly these elems, and every program's table
-    /// carries them (boot_len).
+    /// `Opt { elem }` of exactly the crossing elems, and every
+    /// program's table carries them (boot_len). Anything else interns
+    /// into the own block.
     pub(crate) fn mk_opt(&mut self, elem: TypeId) -> TypeId {
-        match elem {
-            TY_STR => return TY_OPT_STR,
-            TY_BYTES => return TY_OPT_BYTES,
-            TY_OPAQUE => return TY_OPT_OPAQUE,
-            _ => {}
+        if let Some(row) = rut_ir::types::opt_row(elem) {
+            return row;
         }
         let name = rut_ir::Name::new(sym::OPT, format!("?{}", self.type_name(elem)));
         self.types.intern(RutType {
@@ -2957,6 +2955,38 @@ impl<'a> Ctx<'a> {
             inst: None,
             kind: TyKind::Struct { fields },
         })
+    }
+    /// A host row's SHAPES → the type ids the program carries (L5c):
+    /// the compile lane resolves each row's shape ONCE through here —
+    /// `Elem(ty)` is its boot id, `Opt` the elem's row through
+    /// `mk_opt` (the one-lane table), `Tuple(n)` the next *n* nodes
+    /// through `mk_tuple`. The row lowering already refused every
+    /// non-crossing shape, so a walk that cannot read its node is a
+    /// miscompile, never a diagnostic.
+    pub(crate) fn shape_ty(&mut self, s: &Shape) -> TypeId {
+        self.shape_at(s, &mut 0)
+    }
+    /// The recursive half of [`Ctx::shape_ty`] — `i` walks the prefix
+    /// array.
+    fn shape_at(&mut self, s: &Shape, i: &mut usize) -> TypeId {
+        let node = *s.nodes().get(*i).unwrap_or_else(|| {
+            unreachable!("a host row shape ends mid-node (the lowering refused malformed shapes)")
+        });
+        *i += 1;
+        match node {
+            Node::Elem(ty) => ty,
+            Node::Opt => {
+                let child = self.shape_at(s, i);
+                self.mk_opt(child)
+            }
+            Node::Tuple(n) => {
+                let mut elems = Vec::with_capacity(n as usize);
+                for _ in 0..n {
+                    elems.push(self.shape_at(s, i));
+                }
+                self.mk_tuple(elems)
+            }
+        }
     }
     pub(crate) fn mk_fn_ty(&mut self, params: Vec<TypeId>, ret: TypeId) -> TypeId {
         let ps: Vec<String> = params

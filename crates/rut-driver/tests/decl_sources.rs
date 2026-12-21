@@ -10,7 +10,7 @@ mod common;
 use common::{empty, load, pack_zip, pkg_named, write_lock};
 use rut_driver::bundle::Spec;
 
-use rut_ir::types::{TY_NIL, TY_OPAQUE, TY_STR};
+use rut_ir::types::{Shape, TY_NIL, TY_OPAQUE, TY_STR};
 
 /// The demand-side context of one loaded pkg — the read the host-row
 /// pins go through (`rows_of(scope)` / `is_mounted(scope)`).
@@ -93,8 +93,14 @@ fn host_row_pkg_packs_and_loads_back() {
         .expect("the root's rows derive")
         .clone();
     let mut want = BTreeMap::new();
-    want.insert("make_logger".to_string(), (vec![TY_STR], TY_OPAQUE));
-    want.insert("log".to_string(), (vec![TY_STR], TY_NIL));
+    want.insert(
+        "make_logger".to_string(),
+        (vec![Shape::elem(TY_STR)], Shape::elem(TY_OPAQUE)),
+    );
+    want.insert(
+        "log".to_string(),
+        (vec![Shape::elem(TY_STR)], Shape::elem(TY_NIL)),
+    );
     assert_eq!(rows, want, "the rows derive path-flat: {rows:?}");
 }
 

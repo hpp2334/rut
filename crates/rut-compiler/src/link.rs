@@ -41,7 +41,7 @@ use rut_ir::program::{
     InstFnKind, InstKey, InstTy, Program,
 };
 use rut_ir::sym;
-use rut_ir::types::{Block, RutType, TyKind, TypeId, TypeTable, BOOT_LEN, HOST_BOX_TID};
+use rut_ir::types::{Block, RutType, TyKind, TypeId, TypeTable, BOOT_LEN};
 
 /// A link failure — a load error, never a runtime trap.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -213,6 +213,14 @@ impl Linker {
         // family that leaves a module rides `redirect`, the table's one
         // lookup; the link's tail walk proves nothing it retired survived.
         let mut dead: std::collections::HashMap<TypeId, TypeId> = std::collections::HashMap::new();
+        // the family-claim law's second claim table, beside the mirrors':
+        // an anonymous structural row (a tuple, `?T`, `[T]`, `map<K, V>`,
+        // `fn(..)`) has no owner, so its key is the ledger CANON alone —
+        // equal structure is the whole identity. The same `dead` the
+        // mirrors feed serves every reference (`redirect` needs no
+        // second door).
+        let mut claim_fam: std::collections::HashMap<Canon, TypeId> =
+            std::collections::HashMap::new();
         let mut claim_fn: std::collections::HashMap<InstKey, u32> =
             std::collections::HashMap::new();
         let mut func_off_plan: u32 = 0;
@@ -263,6 +271,7 @@ impl Linker {
                     }
                 }
             }
+            claim_anonymous_rows(m, &mut claim_fam, &mut dead);
             for r in &m.inst_fns {
                 let key = inst_fn_key(&m.types, r);
                 let bodyless = m
@@ -340,8 +349,7 @@ impl Linker {
         // (the claim-is-total law) — a losing mirror's pair lands on its
         // claim. The table is flat by construction (a row competes only
         // under its own canon key, the first claimer wins it, so a loser
-        // points directly at the winner) and the sentinel scope is never
-        // a key, so `HOST_BOX_TID` answers itself without a special case.
+        // points directly at the winner).
         let redirect = |id: TypeId| -> TypeId { dead.get(&id).copied().unwrap_or(id) };
 
         // Every scope's final linked FUNCTION base, from the settled plans
@@ -790,10 +798,10 @@ impl Linker {
                 // the template window's rows (v22) die here too: their
                 // arguments spell `#<param>` placeholder rows — inert keys
                 // that would otherwise ride the merged ledger
-                if m.templates.iter().any(|t| {
-                    t.param_rows
-                        .contains(&r.args.first().copied().unwrap_or(HOST_BOX_TID))
-                }) {
+                if m.templates
+                    .iter()
+                    .any(|t| r.args.first().is_some_and(|&a| t.param_rows.contains(&a)))
+                {
                     continue;
                 }
                 out_types_ledger.push(InstTy {
@@ -1078,6 +1086,40 @@ impl Linker {
         // at the merge's end (the machine's tables, computed once)
         out.finish();
         Ok(out)
+    }
+}
+
+/// The family-claim law: every anonymous structural row of the module competes
+/// under its ledger canon — the first module in link order claims, a later copy
+/// dies into the SAME `dead` the mirrors feed (`redirect` needs no second door).
+/// A declared row, an identity-bearing engine row and a template's row never compete.
+fn claim_anonymous_rows(
+    m: &Program,
+    claim: &mut std::collections::HashMap<Canon, TypeId>,
+    dead: &mut std::collections::HashMap<TypeId, TypeId>,
+) {
+    for (s, block) in m.types.blocks.iter().enumerate() {
+        let Some(block) = block else { continue };
+        if s == rut_ir::id::BOOT_SCOPE as usize {
+            continue;
+        }
+        for l in 0..block.rows.len() as u32 {
+            let id = TypeId::pack(s as rut_ir::ScopeId, l);
+            let key = canon(&m.types, id);
+            if !key.is_anonymous_family() || key.names_placeholder() {
+                continue;
+            }
+            match claim.get(&key) {
+                Some(&g) => {
+                    if g != id {
+                        dead.insert(id, g);
+                    }
+                }
+                None => {
+                    claim.insert(key, id);
+                }
+            }
+        }
     }
 }
 

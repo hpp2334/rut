@@ -70,10 +70,11 @@ and must bind them.
 What may cross is a **compile-time property of the surface**, not a
 runtime negotiation:
 
-- **Parameters**: the primitives, `str`, `bytes`, and `opaque`.
-- **Returns**: the same set *plus* the answer optionals `?str`,
-  `?bytes`, `?opaque` — `Option<String>`, `Option<Vec<u8>>`, and the
-  opaque handles mint the nullable box, with `None` as the flat `nil`.
+- **Parameters and returns**: every leaf a crossing element — the
+  primitives, `str`, `bytes`, and `opaque` — with `?` one level deep
+  over an element or a whole tuple, and tuples of 1..=8 elements.
+  `Option<i32>`, `Option<String>`, `Option<(i32, str)>`, `(f64, f64)`
+  — the Rust shape IS the contract, both directions.
 - **Tuples** cross field by field, which makes the error convention —
   `(value, err)` — a first-struct offer answer. The two channels stay
   distinct by law: a *returned* `err` is data the host reads and acts

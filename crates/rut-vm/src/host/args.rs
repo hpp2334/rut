@@ -98,6 +98,45 @@ impl<T: 'static> CallArg for Opaque<T> {
     }
 }
 
+/// A crossing `?T` ARGUMENT (the typed `call`'s mirror of the answer
+/// lanes): `None` is `Value::Nil` (the flat nil — `value_in` binds it
+/// as the null slot), `Some(v)` re-enters through `v`'s own argument
+/// shape and boxes under the declared `?T` row.
+impl<T: CallArg> CallArg for Option<T> {
+    const NAME: &'static str = "Option";
+    fn into_value(self) -> Value {
+        match self {
+            None => Value::Nil,
+            Some(v) => v.into_value(),
+        }
+    }
+}
+
+/// A tuple argument — `Value::Tuple(vec![..])`, bound field by field
+/// under the declared record's own field types (`value_in`'s tuple
+/// arm).
+macro_rules! call_arg_tuple {
+    ($($n:ident),+) => {
+        impl<$($n: CallArg),+> CallArg for ($($n,)+) {
+            const NAME: &'static str = "tuple";
+            fn into_value(self) -> Value {
+                #[allow(non_snake_case)]
+                let ($($n,)+) = self;
+                Value::Tuple(vec![$($n.into_value()),+])
+            }
+        }
+    };
+}
+
+call_arg_tuple!(A1);
+call_arg_tuple!(A1, A2);
+call_arg_tuple!(A1, A2, A3);
+call_arg_tuple!(A1, A2, A3, A4);
+call_arg_tuple!(A1, A2, A3, A4, A5);
+call_arg_tuple!(A1, A2, A3, A4, A5, A6);
+call_arg_tuple!(A1, A2, A3, A4, A5, A6, A7);
+call_arg_tuple!(A1, A2, A3, A4, A5, A6, A7, A8);
+
 /// the argument bundle of a typed `call` — tuples up to arity 8
 pub trait CallArgs {
     fn into_values(self) -> Vec<Value>;

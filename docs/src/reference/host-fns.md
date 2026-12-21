@@ -86,13 +86,21 @@ intrinsic primitive str {             // a top-level item; no visibility, and
 
 Rules:
 
-- **The crossing set** — `host fn` signatures are concrete over: nil, the
-  primitives, `str`, `bytes`, and `opaque`. Returns may additionally use
-  the answer optionals `?str` / `?bytes` / `?opaque`. Named records never
-  cross, and the anonymous-tuple lane belongs to the `offer fn` surface
-  ([value boundary](value-boundary.md)). Everything else (user structs,
-  `[T]`, interface-typed values, closures) is a compile error on the
-  declaration.
+- **The crossing set** — a host signature crosses iff **every leaf is
+  a crossing element**: one of the primitives, `str`, `bytes`, or
+  `opaque`. `?` may wrap an element or a whole tuple, one level deep,
+  in either position (`-> ?i32`, `p: ?str`, `-> ?(i32, str)`), and a
+  tuple has 1..=8 elements — `(i32, i64)` and `p: (f64, f64)` are
+  host-row spellings ([value boundary](value-boundary.md)). The whole
+  shape is at most 16 nodes — a longer one (deeply nested tuples can
+  spell it) refuses on the declaration —, `?` is never over `nil` (no
+  `?nil` lane), and named records, `[T]`, interface-typed values, and
+  closures are compile errors on the declaration.
+- **Shapes, not ids** — the row's annotation lowers to a *shape* (an
+  element, `?` of a shape, a tuple of shapes), and the Rust binding's
+  own shape derives the same structure; the boot join compares
+  shapes. No host signature ever names an anonymous type by its
+  runtime id — a tuple's id is one row per program, not a constant.
 - **No consts on a host row** — a host row is a fn row; constants
   live beside it as ordinary module consts. builtin's `NAN` and the
   `math` family are the shape — declared `pub const` in a module, bound

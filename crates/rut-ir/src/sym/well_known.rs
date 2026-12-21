@@ -207,6 +207,22 @@ pub(crate) const WELL_KNOWN: &[&str] = &[
     "fn",          // FN
     "capture",     // CAPTURE
     "to_int",      // TO_INT
+    // the crossing optionals' row names (the one-lane-table law): the
+    // boot `?T` lane of every crossing elem, the `?` part of the
+    // spelling like the three answer rows above. Appended at the END
+    // (interner ids are wire vocabulary — append-only, never
+    // renumbered).
+    "?u8",   // OPT_U8
+    "?u16",  // OPT_U16
+    "?u32",  // OPT_U32
+    "?u64",  // OPT_U64
+    "?i8",   // OPT_I8
+    "?i16",  // OPT_I16
+    "?i32",  // OPT_I32
+    "?i64",  // OPT_I64
+    "?f32",  // OPT_F32
+    "?f64",  // OPT_F64
+    "?bool", // OPT_BOOL
 ];
 
 /// The well-known symbols — ids into `WELL_KNOWN`, meaningful in every
@@ -369,6 +385,20 @@ pub const FN: IdentId = IdentId(133);
 // appended: the intrinsic table spellings + the legacy enum helper name
 pub const CAPTURE: IdentId = IdentId(134);
 pub const TO_INT: IdentId = IdentId(135);
+// the crossing optionals' row names (the one-lane-table law): the boot
+// `?T` lane of every crossing elem — appended at the END (ids are wire
+// vocabulary)
+pub(crate) const OPT_U8: IdentId = IdentId(136);
+pub(crate) const OPT_U16: IdentId = IdentId(137);
+pub(crate) const OPT_U32: IdentId = IdentId(138);
+pub(crate) const OPT_U64: IdentId = IdentId(139);
+pub(crate) const OPT_I8: IdentId = IdentId(140);
+pub(crate) const OPT_I16: IdentId = IdentId(141);
+pub(crate) const OPT_I32: IdentId = IdentId(142);
+pub(crate) const OPT_I64: IdentId = IdentId(143);
+pub(crate) const OPT_F32: IdentId = IdentId(144);
+pub(crate) const OPT_F64: IdentId = IdentId(145);
+pub(crate) const OPT_BOOL: IdentId = IdentId(146);
 // existing rows surfaced as symbolic ids for the intrinsic table / VM
 pub const STACK_TRACE: IdentId = IdentId(47);
 pub const NAME: IdentId = IdentId(48);

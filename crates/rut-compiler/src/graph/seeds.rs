@@ -25,9 +25,6 @@ fn descriptor_closure(
     let mut out = std::collections::BTreeMap::new();
     let mut stack: Vec<rut_ir::types::TypeId> = args.to_vec();
     while let Some(id) = stack.pop() {
-        if id == rut_ir::types::HOST_BOX_TID {
-            continue;
-        }
         let s = id.scope_id();
         if s == owner_scope {
             continue;

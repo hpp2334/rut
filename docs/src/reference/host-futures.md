@@ -41,8 +41,12 @@ The completion cell — the one helper a host async fn's body needs:
 | `.poll() -> i32` | any | the driving loop's probe: `PENDING` (0) / `READY` (1) / `FAILED` (2) |
 | `.take_result() -> Result<T, Trap>` | VM thread | drain the answer — one take; a second take traps; taking while pending traps |
 
-`T` must be a crossing type (`Ret`). The completer itself crosses boxed
-under `opaque` — it is what the woven frame holds in its state field
+`T: Answer` — the encode half of the typed boundary, sealed like `Ret`
+(the read half): the answer types are rut-vm's own vocabulary. An
+answer born off the VM thread is `Hosted<T>` — the payload the worker
+completes with, boxed ON the VM thread at the take. The completer
+itself crosses boxed under `opaque` — it is what the woven frame holds
+in its state field
 ([opaque — erasure and downcast](opaque.md)). The handle the caller
 sees is builtin's `intrinsic struct` `Future<T>`; the frame it seals is
 engine representation.
@@ -86,7 +90,7 @@ rut_vm::pkg_async_fn!(pkg, "fetch", (String,) -> Vec<u8>,
 | `mypkg::fetch` | `(args) -> T` | the decl row — a teaching trap, never dispatched |
 | `mypkg::fetch__start` | `(args) -> opaque` | calls the closure, boxes the `Completer` — the state cell |
 | `mypkg::fetch__yield` | `(state) -> i32` | the resumption probe: 0 pending / 1 ready / 2 failed |
-| `mypkg::fetch__take` | `(state) -> T` | marshals the answer onto the heap **on the VM thread**; a failure traps here |
+| `mypkg::fetch__take` | `(state) -> T` | marshals the answer onto the heap **on the VM thread** — a `Hosted<T>` answer is boxed here, at the take; a failure traps here |
 | `mypkg::fetch__cancel` | `(state)` | the abort closure when one is given; otherwise the disclosed no-op |
 
 The abort-closure form receives a `Completer<T>` clone (safe to move

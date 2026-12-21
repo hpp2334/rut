@@ -82,23 +82,25 @@ fn opt_lookup<'a>(
     Ok((d, i as usize))
 }
 
-/// The payload of a PRESENT `?U` value: field 0 of its box — the record
-/// cell `MakeOpt` or an element read mints, or the downcast alias (a
-/// store entry whose held slot IS the payload — the handoff `op_getf`
-/// performs for field 0). A borrow: nothing is retained or released.
-pub(super) fn opt_payload(raw: Slot) -> Result<Slot, Trap> {
+/// The payload of a PRESENT `?T` slot (L4b — the ONE reader; every
+/// other door goes through here): a `Rut` store entry answers its held
+/// slot (the `downcast` alias), a one-field record its field 0 (the
+/// `MakeOpt` box, the answer lane's mint); a `Host` entry never sits
+/// behind a `?T` (`Holds` answers false), so that arm is a
+/// violated-fact trap. A borrow: nothing is retained or released.
+pub(crate) fn opt_payload(raw: Slot) -> Result<Slot, Trap> {
     if let Some(e) = crate::heap::store::store_entry(raw) {
         return match &e.e {
             crate::heap::store::OpaqueEntry::Rut(r) => Ok(r.slot),
-            // unreachable for a `?U` (a host-payload box never downcasts
-            // to a rut type) — the defensive trap `op_getf` raises
+            // unreachable for a `?T` (a host-payload box never downcasts
+            // to a rut type) — the violated-fact trap
             crate::heap::store::OpaqueEntry::Host(_) => Err(Trap::new(
                 TrapKind::Invalid,
                 "optional payload on a host box",
             )),
         };
     }
-    // the `?U` box is the one-field record `MakeOpt` mints (the mint
+    // the `?T` box is the one-field record `MakeOpt` mints (the mint
     // law) — the read is total
     Ok(cell_of(raw).record_get(0))
 }

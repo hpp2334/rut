@@ -154,10 +154,11 @@ pub(crate) fn resolve_hosts(
                 if let Some(k) = b.keep {
                     host_keep.push(k);
                 }
-                // the exact `is_ref` predicate, evaluated once here;
+                // the DECLARED return rides the entry (L5d): the adapter
+                // writes the answer under the thunk's own return row;
+                // the exact `is_ref` predicate, evaluated once here —
                 // the compiler guarantees the ret id names a mounted row
-                let ret_is_ref = prog.is_ref(fc.ret);
-                host_slots.push(HostSlot::new(b.code, b.ctx, ret_is_ref));
+                host_slots.push(HostSlot::new(b.code, b.ctx, fc.ret, prog.is_ref(fc.ret)));
             }
             None => host_slots.push(HostSlot::NEVER),
         }

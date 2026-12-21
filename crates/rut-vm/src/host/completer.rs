@@ -6,7 +6,7 @@
 //! The arrangement (the host lane): calling a host
 //! async fn mints a COLD engine-woven Future frame whose state field
 //! holds a HOST cell — the opaque box `<name>__start` answers, a
-//! [`Completer`] sealed by [`Ret`]'s into_slot. The frame's
+//! [`Completer`] sealed by [`Answer`]'s into_slot. The frame's
 //! `Future::yield` vtable fill is the compiler-minted wrapper; it reads
 //! the frame's cancelled flag and maps it to the `__cancel` arm and
 //! drives the `__yield` resumption probe (0 pending / 1 ready / 2
@@ -29,12 +29,12 @@
 
 use std::sync::{Arc, Mutex};
 
-use rut_ir::types::{TypeId, TY_OPAQUE};
+use rut_ir::types::{Shape, TypeId, TY_OPAQUE};
 
 use crate::engine::HostWakesHandle;
 use crate::engine::Vm;
 use crate::heap::{Slot, Trap, TrapKind};
-use crate::host::ret::{expect_kind, Ret};
+use crate::host::ret::{expect_kind, sealed, Answer, Ret};
 use crate::host::Opaque;
 
 /// The probe's wire values — `<name>__yield`'s answer and the
@@ -105,7 +105,7 @@ impl<T> Completer<T> {
     }
 }
 
-impl<T: Ret> Completer<T> {
+impl<T: Answer> Completer<T> {
     /// Settle the future with its answer — from any thread. A late
     /// answer after a cancel is the DISCLOSED best-effort law: the
     /// thread runs to its blocking completion, the result is simply
@@ -182,14 +182,14 @@ impl<T: Ret> Completer<T> {
 }
 
 /// The state cell's crossing: a host async fn's `__start` answers a
-/// `Completer` and it crosses boxed under `opaque` — the same boot id
-/// every host box carries, so the minted `__start` thunk's ret and the
-/// registered body's SIG join by identity. `into_slot` news
-/// the host box ON THE VM THREAD (the mint law); the rows recover it
-/// through `Opaque<Completer<T>>`'s typed read (the payload token
+/// `Completer` and it crosses boxed under `opaque` — the shape the
+/// minted `__start` thunk's row carries, so the boot join verifies the
+/// pair structurally. `into_slot` news the host box ON THE VM THREAD
+/// (the mint law); the rows recover it through
+/// `Opaque<Completer<T>>`'s typed read (the payload token
 /// checks the answer type).
-impl<T: Ret + 'static> Ret for Completer<T> {
-    const TY: TypeId = TY_OPAQUE;
+impl<T: Answer + 'static> sealed::Sealed for Completer<T> {}
+impl<T: Answer + 'static> Ret for Completer<T> {
     fn rust_name() -> &'static str {
         "Completer"
     }
@@ -200,9 +200,12 @@ impl<T: Ret + 'static> Ret for Completer<T> {
         // never a copy of the state
         b.with(|c| c.clone())
     }
-    fn into_slot(self, vm: &mut Vm) -> Result<Slot, Trap> {
+}
+impl<T: Answer + 'static> Answer for Completer<T> {
+    const SHAPE: Shape = Shape::elem(TY_OPAQUE);
+    fn into_slot(self, vm: &mut Vm, declared: TypeId) -> Result<Slot, Trap> {
         let boxed = Opaque::alloc(vm, self)?;
-        boxed.handle().clone().into_slot(vm)
+        boxed.handle().clone().into_slot(vm, declared)
     }
 }
 /// The registration sugar for the host future lane — the mirror of
@@ -223,8 +226,8 @@ impl<T: Ret + 'static> Ret for Completer<T> {
 /// cell) and hands it in; the body clones it for its worker and never
 /// mints. The closure takes NO vm parameter (the
 /// work leaves the VM; the virtual clock and the queues need none of
-/// it). `T: Ret` — the compiler enforces "async
-/// answers are crossing types". The macro emits all five bindings the
+/// it). `T: Answer` — the compiler enforces "async answers are
+/// crossing types". The macro emits all five bindings the
 /// program can join:
 ///
 /// - `<name>` — the decl row itself; the weave never dispatches it
@@ -291,7 +294,7 @@ macro_rules! __register_async_rows {
             |_vm: &mut $crate::interp::Vm,
              state: $crate::Opaque<$crate::Completer<$ret>>| {
                 // the answer crosses through the adapter's own
-                // `Ret::into_slot` — the marshal happens ON the VM
+                // `Answer::into_slot` — the marshal happens ON the VM
                 // thread; a failed completer's message IS the trap
                 state.with(|c| c.take_result())?
             },

@@ -8,7 +8,7 @@ mod common;
 
 use common::{empty, load_path, pkg_named};
 use rut_driver::bundle::Spec;
-use rut_ir::types::{TY_I32, TY_NIL, TY_OPAQUE, TY_STR};
+use rut_ir::types::{Shape, TY_I32, TY_NIL, TY_OPAQUE, TY_STR};
 use rut_vm::OpaqueRef;
 use std::collections::BTreeMap;
 
@@ -38,10 +38,20 @@ fn ink_loads_from_disk_with_its_name_scope() {
         .expect("ink partitioned")
         .clone();
     let mut want = BTreeMap::new();
-    want.insert("create_logger".to_string(), (vec![TY_STR], TY_OPAQUE));
+    want.insert(
+        "create_logger".to_string(),
+        (vec![Shape::elem(TY_STR)], Shape::elem(TY_OPAQUE)),
+    );
     want.insert(
         "logger_log".to_string(),
-        (vec![TY_OPAQUE, TY_I32, TY_STR], TY_NIL),
+        (
+            vec![
+                Shape::elem(TY_OPAQUE),
+                Shape::elem(TY_I32),
+                Shape::elem(TY_STR),
+            ],
+            Shape::elem(TY_NIL),
+        ),
     );
     assert_eq!(rows, want, "the two root rows, flat: {rows:?}");
 }
@@ -59,11 +69,25 @@ fn server_loads_from_disk() {
     let mut want = BTreeMap::new();
     want.insert(
         "subscribe".to_string(),
-        (vec![TY_OPAQUE, TY_STR, TY_STR], TY_NIL),
+        (
+            vec![
+                Shape::elem(TY_OPAQUE),
+                Shape::elem(TY_STR),
+                Shape::elem(TY_STR),
+            ],
+            Shape::elem(TY_NIL),
+        ),
     );
     want.insert(
         "emit".to_string(),
-        (vec![TY_OPAQUE, TY_STR, TY_STR], TY_NIL),
+        (
+            vec![
+                Shape::elem(TY_OPAQUE),
+                Shape::elem(TY_STR),
+                Shape::elem(TY_STR),
+            ],
+            Shape::elem(TY_NIL),
+        ),
     );
     assert_eq!(rows, want, "the two root rows, flat: {rows:?}");
 }
@@ -146,11 +170,18 @@ fn non_crossing_signatures_refuse_at_compile() {
         "the diag names the offender: {diags:?}"
     );
 
+    // the `?` lane is one level deep over a crossing elem: `?i32`
+    // crosses, a nested `?` still refuses
     let pkg = rut_driver::Pkg::builder("test", "pub host fn takes_ptr(p: ?i32);\n").build();
+    assert!(
+        compile_diags(pkg).is_empty(),
+        "a ?i32 param crosses: the one-lane table answers its boot row"
+    );
+    let pkg = rut_driver::Pkg::builder("test", "pub host fn takes_ptr(p: ??i32);\n").build();
     let diags = compile_diags(pkg);
     assert!(
         diags.iter().any(|d| d.contains("takes_ptr")),
-        "pointer params refuse: {diags:?}"
+        "a nested optional refuses: {diags:?}"
     );
 
     // a `self` receiver cannot cross

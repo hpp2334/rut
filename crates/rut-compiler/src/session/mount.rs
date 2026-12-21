@@ -50,8 +50,13 @@ pub struct HostRow {
     pub(crate) module: Box<[Box<str>]>,
     /// the row's own name (`connect`) — never path-qualified
     pub(crate) name: String,
-    pub(crate) params: Vec<rut_ir::types::TypeId>,
-    pub(crate) ret: rut_ir::types::TypeId,
+    /// The signature as SHAPES (the shaped host contract, L5) — the
+    /// structural spelling both sides of the boundary compare. The
+    /// compile lane resolves them to type ids ONCE per row through
+    /// `Ctx::shape_ty`; the demand side carries them verbatim to the
+    /// embedder's contract check.
+    pub(crate) params: Vec<rut_ir::types::Shape>,
+    pub(crate) ret: rut_ir::types::Shape,
     pub(crate) is_async: bool,
     /// the row's declared TYPE parameters (`pub host fn f<T>()`) —
     /// the compiler's own lane. The wire `params` lead with one `u32`
@@ -88,14 +93,14 @@ impl HostRow {
         out
     }
 
-    /// The row's value-signature parameter types (the type-parameter
+    /// The row's value-signature parameter shapes (the type-parameter
     /// prefixes included).
-    pub fn params(&self) -> &[rut_ir::types::TypeId] {
+    pub fn params(&self) -> &[rut_ir::types::Shape] {
         &self.params
     }
 
-    /// The row's return type.
-    pub fn ret(&self) -> rut_ir::types::TypeId {
+    /// The row's return shape.
+    pub fn ret(&self) -> rut_ir::types::Shape {
         self.ret
     }
 

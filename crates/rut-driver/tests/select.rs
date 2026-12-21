@@ -602,13 +602,16 @@ offer fn main() -> nil {
         // the rows name LIVE ids: a minting unit's Future<answer> row
         // is an instantiation, and link's claim may retire its pair
         // for another unit's. The id the compiled wrapper's
-        // `downcast<Future<..>>` compares against rides a `typeid`
-        // const — it must be the row's `fut_ty`, or the engine mints
-        // a cell whose pair the comparison never matches (F6's
+        // `downcast<Future<..>>` compares against rides the `Holds`
+        // op's `ty` — it must be the row's `fut_ty`, or the engine
+        // mints a cell whose pair the question never answers (F6's
         // NilDeref).
         assert!(
-            prog.consts
-                .contains(&rut_ir::program::ConstVal::TypeId(row.fut_ty)),
+            prog.funcs.iter().any(|f| {
+                f.code
+                    .iter()
+                    .any(|op| matches!(op, rut_ir::ops::Op::Holds { ty, .. } if *ty == row.fut_ty))
+            }),
             "the wrapper's downcast names the row's fut_ty: {row:?}"
         );
     }

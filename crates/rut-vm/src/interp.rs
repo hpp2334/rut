@@ -17,4 +17,4 @@ pub use crate::host::boot::{IntoVmParts, VmBuilder, VmError, VmParts};
 pub use crate::host::completer::{Completer, FAILED, PENDING, READY};
 pub use crate::host::pkg::{HostPkg, HostPkgContext};
 pub use crate::host::registry::{ExpectedHostFns, HostRegistry};
-pub use crate::host::ret::Ret;
+pub use crate::host::ret::{Answer, Ret};

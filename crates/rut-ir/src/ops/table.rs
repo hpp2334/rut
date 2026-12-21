@@ -88,7 +88,7 @@ macro_rules! op_table {
             (T_ARRNEW, 63, op_arrnew, t_arrnew, Op::ArrNew { .. }),
             (T_ARRLIT, 64, op_arrlit, t_arrlit, Op::ArrLit { .. }),
             (T_ENUMNEW, 65, op_enumnew, t_enumnew, Op::EnumNew { .. }),
-            (T_TIDOF, 74, op_tidof, t_tidof, Op::TidOf { .. }),
+            (T_HOLDS, 74, op_holds, t_holds, Op::Holds { .. }),
             (T_UNBOX, 77, op_unbox, t_unbox, Op::Unbox { .. }),
             (T_BOX, 78, op_box, t_box, Op::Box { .. }),
             (T_MAKECLOSURE, 79, op_makeclosure, t_makeclosure, Op::MakeClosure { .. }),

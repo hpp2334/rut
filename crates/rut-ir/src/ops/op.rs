@@ -439,10 +439,13 @@ pub enum Op {
         member: u32,
     },
 
-    /// read a handle's runtime TypeId → u32 (pure load)
-    TidOf {
+    /// does the box hold a rut value whose runtime type is `ty` → bool
+    /// (pure load); a host payload box holds no rut value — false for
+    /// every `ty`
+    Holds {
         dst: Reg,
         obj: Reg,
+        ty: TypeId,
     },
     /// extract an Opaque box's payload as the statically known T — traps
     /// on TypeId mismatch; the compiler guards

@@ -22,6 +22,15 @@
 //!    sit at that index in the consumer's table — the import-shape
 //!    sensitive mistyping (a generic fn's return reading as a DIFFERENT
 //!    interface).
+//!
+//! 3. **The family-claim law**: an anonymous structural type is one row
+//!    per program. A tuple, `?T`, `[T]`, `map<K, V>` or `fn(..)` spelled
+//!    in several units is several rows at compile — each unit interns
+//!    its own — and the link's planning pass claims every such row by
+//!    its ledger canon: the first module in link order keeps its row,
+//!    every later copy dies, and every reference lands on the claim.
+//!    Without the claim a box typed in one package and downcast in
+//!    another compares two ids for one structure and answers `nil`.
 
 fn graph(modules: &[(&str, &str)]) -> rut_compiler::GraphOutput {
     let mut program = rut_driver::Bundle::builder();
@@ -240,4 +249,58 @@ fn a_transitive_only_consumer_decodes_the_reshipped_rows() {
         1,
         "the interface dispatch through the re-shipped row binds the member"
     );
+}
+
+// ---------------------------------------------------------------------------
+// 3 — the family-claim law: an anonymous type is one row per program
+// ---------------------------------------------------------------------------
+
+/// `a` boxes a `(i64, i64)`; `z` merely names the type. The root `use`s
+/// z BEFORE a, so its own checker picks z's row for the downcast's
+/// `want` — two ids for one type until the link's claim makes them one
+/// row.
+#[test]
+fn anonymous_families_share_one_id_across_packages() {
+    let v = run_main(&[
+        (
+            "a",
+            "pub fn mk() -> opaque {\n  let t: (i64, i64) = (1, 2);\n  return opaque(t);\n}\n",
+        ),
+        (
+            "z",
+            "pub fn first(p: (i64, i64)) -> i64 {\n  return p.0;\n}\n",
+        ),
+        (
+            "app",
+            "use z::{ first };\nuse a::{ mk };\noffer fn main() -> i32 {\n  \
+             let q: (i64, i64) = (7, 8);\n  let n = first(q);\n  \
+             let p = opaque::downcast<(i64, i64)>(mk());\n  \
+             if (p == nil) { return 1; }\n  return (n - 7) as i32;\n}\n",
+        ),
+    ]);
+    assert_eq!(
+        v, 0,
+        "the box's (i64, i64) and the root's (i64, i64) are one type"
+    );
+
+    // The same shape once more over `[i64]`: `a` boxes an array, `z`
+    // names the array type, and the root downcasts `<[i64]>` — z's row
+    // again mounted first. The nested and singleton families are
+    // covered structurally by the link_laws pins; they need no further
+    // end-to-end program.
+    let v = run_main(&[
+        (
+            "a",
+            "pub fn mk() -> opaque {\n  let v: [i64] = [1, 2];\n  return opaque(v);\n}\n",
+        ),
+        ("z", "pub fn head(p: [i64]) -> i64 {\n  return p[0];\n}\n"),
+        (
+            "app",
+            "use z::{ head };\nuse a::{ mk };\noffer fn main() -> i32 {\n  \
+             let q: [i64] = [9, 8];\n  let n = head(q);\n  \
+             let p = opaque::downcast<[i64]>(mk());\n  \
+             if (p == nil) { return 1; }\n  return (n - 9) as i32;\n}\n",
+        ),
+    ]);
+    assert_eq!(v, 0, "the box's [i64] and the root's [i64] are one type");
 }

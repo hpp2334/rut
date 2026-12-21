@@ -261,7 +261,7 @@ fn op_str(op: &Op, f: &rut_ir::program::FuncCode) -> String {
             repr,
         } => format!("arrsetf r{obj}, f{field}, r{idx}, r{val} :{repr}"),
         Op::EnumNew { dst, ty, member } => format!("enumnew r{dst}, t{ty}, m{member}"),
-        Op::TidOf { dst, obj } => format!("tidof r{dst}, r{obj}"),
+        Op::Holds { dst, obj, .. } => format!("holds r{dst}, r{obj}"),
         Op::Unbox { dst, box_, ty } => format!("unbox r{dst}, r{box_}, t{ty}"),
         Op::Box { dst, val, ty } => format!("box r{dst}, r{val}, t{ty}"),
         Op::MakeClosure {

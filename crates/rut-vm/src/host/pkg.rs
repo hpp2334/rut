@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 
-use rut_ir::types::TypeId;
+use rut_ir::types::Shape;
 
 use crate::engine::Ctx;
 use crate::host::handler::HostHandler;
@@ -132,8 +132,10 @@ macro_rules! pkg_async_fn {
 #[derive(Clone, Debug, Default)]
 pub struct HostPkgContext {
     /// scope ("ink_host", "demo_host", "mathy") → row name → sig;
-    /// async rows pre-expanded into their family
-    scopes: BTreeMap<String, BTreeMap<String, (Vec<TypeId>, TypeId)>>,
+    /// async rows pre-expanded into their family. The sigs carry
+    /// SHAPES (the shaped host contract, L5) — the demand side never
+    /// resolves: it hands the shape to the embedder's contract check.
+    scopes: BTreeMap<String, BTreeMap<String, (Vec<Shape>, Shape)>>,
 }
 
 impl HostPkgContext {
@@ -143,7 +145,7 @@ impl HostPkgContext {
     /// the row's mod-path qualification (`"net::connect"`). Async rows
     /// are declared pre-expanded by the caller (the family rides the
     /// same qualified name).
-    pub fn declare(&mut self, scope: &str, name: &str, params: Vec<TypeId>, ret: TypeId) {
+    pub fn declare(&mut self, scope: &str, name: &str, params: Vec<Shape>, ret: Shape) {
         self.scopes
             .entry(scope.to_string())
             .or_default()
@@ -152,7 +154,7 @@ impl HostPkgContext {
 
     /// The declared rows of the pkg mounted under `scope` — `None`
     /// when the scope is not mounted (an install over it merges inert).
-    pub fn rows_of(&self, scope: &str) -> Option<&BTreeMap<String, (Vec<TypeId>, TypeId)>> {
+    pub fn rows_of(&self, scope: &str) -> Option<&BTreeMap<String, (Vec<Shape>, Shape)>> {
         self.scopes.get(scope)
     }
 

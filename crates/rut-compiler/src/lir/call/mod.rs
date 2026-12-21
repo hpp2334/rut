@@ -882,9 +882,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // mount key prefixes the row's own path-qualified name
         let full = row.full_name(self.ctx.own_spec.pkg());
         let id = self.ctx.intern(&full);
+        // the row resolves ONCE per lane here too — idempotent
+        // interning (L5c): the unit lay resolved the same shapes
+        // already, so these land on the same rows
+        let sig = (
+            row.params.iter().map(|s| self.ctx.shape_ty(s)).collect(),
+            self.ctx.shape_ty(&row.ret),
+        );
         self.ctx
             .host_row_sigs
-            .insert(full.clone().into_boxed_str(), (row.params.clone(), row.ret));
+            .insert(full.clone().into_boxed_str(), sig.clone());
         let fid = self.ctx.ensure_inst(crate::check::Inst {
             key: crate::check::FnKey::HostThunk(rut_ir::Name::new(id, full.clone())),
             subst: vec![],
@@ -901,8 +908,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // the checker-facing signature is the VALUE parameters:
             // the leading `u32` per declared type parameter is the
             // compiler's own lane (the call site prepends the ids)
-            params: row.params[row.type_params..].to_vec(),
-            ret: row.ret,
+            params: sig.0[row.type_params..].to_vec(),
+            ret: sig.1,
             is_async: row.is_async,
             host: Some(full),
             type_params: row.type_params as u32,

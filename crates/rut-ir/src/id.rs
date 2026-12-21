@@ -12,14 +12,15 @@
 //! compiler emits `(scope, local)` references and the linked program
 //! mounts each unit's block under its scope — a module's ids ARE the
 //! linked program's ids, with no rebase anywhere, save ONE: an
-//! instantiation compiled in several units is several rows, link's
-//! claim keeps the first unit's, and every reference to another
-//! unit's copy of it lands on the claim (`rut_compiler::Linker` — the
-//! claim-is-total law).
+//! instantiation compiled in several units is several rows, and so is
+//! an anonymous structural type (a tuple, `?T`, `[T]`, `map<K, V>`,
+//! `fn(..)`) spelled in several units; link's claim keeps the first
+//! unit's, and every reference to another unit's copy lands on the
+//! claim (`rut_compiler::Linker` — the claim-is-total law).
 //!
-//! [`MAX_SCOPE`] is the RESERVED sentinel scope (never mounted; the
-//! compiler guards allocation at this budget), which is what keeps the
-//! `u32::MAX` sentinels (`HOST_BOX_TID`) unreachable.
+//! [`MAX_SCOPE`] is the id pack's budget (twelve scope bits), one past
+//! the largest allocatable scope and never mounted; the compiler guards
+//! scope allocation at that budget.
 
 /// Bits reserved for the local index; the rest are the scope.
 pub const LOCAL_BITS: u32 = 20;
@@ -27,9 +28,8 @@ pub const LOCAL_BITS: u32 = 20;
 pub const LOCAL_MASK: u32 = (1 << LOCAL_BITS) - 1;
 /// The reserved scope of the boot/prelude table.
 pub const BOOT_SCOPE: ScopeId = 0;
-/// Largest representable scope — the RESERVED sentinel scope, never
-/// mounted (`HOST_BOX_TID` spells its last id; the compiler guards
-/// allocation at this budget).
+/// Largest representable scope — the id pack's budget (twelve scope
+/// bits), one past the largest allocatable scope, never mounted.
 pub const MAX_SCOPE: u32 = u32::MAX >> LOCAL_BITS;
 
 /// A module (or the boot table) identifier.

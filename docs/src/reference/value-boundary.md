@@ -13,10 +13,9 @@ as the one untyped read in the map below.
 What may cross is a **compile-time property of the surface**. A violation is
 a compile error on the declaration or binding — never a call-time failure.
 
-- **Parameters** cross over: the primitives (`i8`–`i64`, `u8`–`u64`,
-  `f32`, `f64`, `bool`), `str`, `bytes`, and `opaque`.
-- **Returns** cross over the same set **plus** the answer optionals
-  `?str`, `?bytes`, `?opaque`.
+- **Parameters and returns** cross over: the primitives (`i8`–`i64`,
+  `u8`–`u64`, `f32`, `f64`, `bool`), `str`, `bytes`, and `opaque` — and
+  `?T` over any of those, one level deep.
 - Tuples cross field-by-field; each field must itself cross.
 - Offer fns follow the same rule in both directions: `?T` crosses iff `T`
   crosses, decoded nil-flattened.
@@ -39,12 +38,19 @@ a compile error on the declaration or binding — never a call-time failure.
 | `Vec<u8>` | `bytes` | both | owned copy |
 | `OpaqueRef` | `opaque` | both | the handle; the rc **transfers** across |
 | `Opaque<T>` | `opaque` | both | typed payload view; a wrong `T` traps naming both sides |
-| `Option<String>` | `?str` | return (answer lane) | `Some` mints the opt box; `None` is the flat nil |
-| `Option<Vec<u8>>` | `?bytes` | return (answer lane) | as above |
-| `Option<OpaqueRef>` / `Option<Opaque<T>>` | `?opaque` | return (answer lane) | as above |
-| `Option<T>` (other `T`) | — | — | **no lane**: traps naming `?str`/`?bytes`/`?opaque` |
+| `Option<T>` | `?T` | both | nil-flattened both ways: `None` is the flat nil, a `Some` re-enters (or reads) the box's payload |
+| `Option<(A, B)>` | `?(A, B)` | both | the box over the record, field by field |
 | `(A, B, …)` up to 8 | tuple | both | field-by-field under the record's own field types |
+| `Hosted<T>` | `opaque` | answer only | a payload born off the VM thread — boxed **at the take**, on the VM thread |
 | `Value` | whatever's declared | return only | positional decode for generic tooling |
+
+`T` in every row is a crossing element (a primitive, `str`, `bytes`,
+`opaque`) — the same list in both directions, for host-fn params,
+answers, and `Vm::call` arguments and results. **A shape with no rut
+row does not compile**: a shape whose leaves are not crossing elements
+(a named struct, `[T]`, a nested `?`) refuses at the declaration; a
+binding whose Rust shape spells a row the `.d.rut` does not — or vice
+versa — panics at the boot join naming both shapes.
 
 The optional read is **nil-flattening**: the null slot is `None`, a
 some-slot decodes its payload as `T`. There is no separate optional

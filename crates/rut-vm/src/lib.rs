@@ -10,7 +10,7 @@ mod host;
 pub mod interp;
 
 pub use heap::{HostPayload, OpaqueRef, Slot, Trap, TrapKind};
-pub use host::{Opaque, Value};
+pub use host::{Hosted, Opaque, Value};
 pub use interp::{
     Completer, HostPkg, HostPkgContext, HostWakes, HostWakesHandle, IntoVmParts, VmBuilder,
     VmError, VmParts, FAILED, PENDING, READY,

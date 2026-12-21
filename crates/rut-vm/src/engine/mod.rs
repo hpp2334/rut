@@ -44,7 +44,12 @@ pub(crate) use boot::BootParts;
 pub use call::RootRet;
 pub(crate) use host_abi::{Ctx, HostCode, HostSlot};
 
-// the const-generic op codes and the absence sentinel
+// the ONE payload reader for a present `?T` slot (L4b) — the host ring
+// (the typed boundary's decode) goes through this door like the engine's
+// own opt arms do
+pub(crate) use util::opt_payload;
+
+// the const-generic op codes
 use consts::*;
 
 // free helpers live in the submodules; pull them into the engine root so

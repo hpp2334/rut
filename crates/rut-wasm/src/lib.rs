@@ -447,14 +447,14 @@ impl rut_std::http::HttpBackend for NoFetchBackend {
     fn send(
         &self,
         req: &rut_std::http::HttpRequest,
-        out: rut_vm::Completer<rut_std::http::HttpResponse>,
+        out: rut_vm::Completer<rut_vm::Hosted<rut_std::http::HttpResponse>>,
     ) {
         if req.url.starts_with("park:") {
             return; // the net-park vehicle: nothing completes this send
         }
-        out.complete(rut_std::http::HttpResponse::failed(
+        out.complete(rut_vm::Hosted::new(rut_std::http::HttpResponse::failed(
             "no fetch on this host (the fetch lane ships on wasm32)".to_string(),
-        ));
+        )));
     }
 }
 

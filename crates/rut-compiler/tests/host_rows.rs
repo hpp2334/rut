@@ -33,8 +33,11 @@ fn host_rows_lower_the_mounted_rows() {
     let row = &rows[0];
     assert_eq!(row.rel_name(), "f");
     assert!(!row.is_async());
-    assert_eq!(row.params(), &[rut_ir::types::TY_I64][..]);
-    assert_eq!(row.ret(), rut_ir::types::TY_I64);
+    assert_eq!(
+        row.params(),
+        &[rut_ir::types::Shape::elem(rut_ir::types::TY_I64)][..]
+    );
+    assert_eq!(row.ret(), rut_ir::types::Shape::elem(rut_ir::types::TY_I64));
 
     let out = compiler.compile(&key("pkg"));
     assert!(

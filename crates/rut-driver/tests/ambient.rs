@@ -193,6 +193,27 @@ fn opaque_downcast_member_carries_the_nullable_contract() {
 }
 
 #[test]
+fn a_rut_box_holding_an_opaque_recovers_as_the_opaque() {
+    // the P0-a erasure chain: a rut box holding an opaque answers the
+    // opaque ask (the box question is the typed `Holds` op), the
+    // recovered alias derefs to the inner box, whose payload is the 1 —
+    // and a plain i32 box answers nil for the opaque ask
+    let v = run_main(
+        "offer fn main() -> i32 {\n\
+             let v = opaque(opaque(1));\n\
+             let inner = opaque::downcast<opaque>(v);\n\
+             if (inner == nil) { return 1; }\n\
+             let n = opaque::downcast<i32>(inner!);\n\
+             if (n == nil) { return 2; }\n\
+             let plain = opaque(1);\n\
+             if (opaque::downcast<opaque>(plain) != nil) { return 3; }\n\
+             return n!;\n\
+         }\n",
+    );
+    assert_eq!(v, 1);
+}
+
+#[test]
 fn the_old_spellings_are_gone() {
     // builtin-surface phase 2: the free `downcast<T>` fn is deleted (the
     // engine alias too) and the boot name IS `opaque` — the old call

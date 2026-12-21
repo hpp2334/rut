@@ -12,7 +12,7 @@
 use std::any::Any;
 use std::collections::{BTreeMap, HashMap};
 
-use rut_ir::types::TypeId;
+use rut_ir::types::{Shape, TypeId};
 
 use crate::engine::{Ctx, HostCode};
 use crate::engine::{HostWakes, HostWakesHandle};
@@ -21,33 +21,36 @@ use crate::host::pkg::{HostPkg, HostPkgContext};
 
 /// A binding's signature — a fixed array, no heap: max host arity 8 is
 /// the boundary's own law (tuples cap at arity 8). DERIVED from the
-/// callable's Rust shape (`HostHandler::SIG`), never written. Public
+/// callable's Rust shape (`HostHandler::SIG`), never written. The sig
+/// carries SHAPES (the shaped host contract, L5) — the structural
+/// spelling the boot join compares against the rut row, never a type
+/// id (no host signature names an anonymous type by id). Public
 /// because `HostHandler` is (the exported registration macros expand
 /// to bounds and consts that mention it).
 #[derive(Clone, Copy)]
 pub struct HostSig {
-    pub tys: [TypeId; 8],
-    pub ret: TypeId,
+    pub params: [Shape; 8],
+    pub ret: Shape,
     pub n: u8,
 }
 
 impl HostSig {
-    pub const fn new(tys: &[TypeId], ret: TypeId) -> HostSig {
-        let mut a = [TypeId::from_bits(0); 8];
+    pub const fn new(params: &[Shape], ret: Shape) -> HostSig {
+        let mut a = [Shape::elem(TypeId::from_bits(0)); 8];
         let mut i = 0;
-        while i < tys.len() && i < 8 {
-            a[i] = tys[i];
+        while i < params.len() && i < 8 {
+            a[i] = params[i];
             i += 1;
         }
         HostSig {
-            tys: a,
+            params: a,
             ret,
-            n: tys.len() as u8,
+            n: params.len() as u8,
         }
     }
 
-    pub fn slice(&self) -> &[TypeId] {
-        &self.tys[..self.n as usize]
+    pub fn slice(&self) -> &[Shape] {
+        &self.params[..self.n as usize]
     }
 }
 /// What [`HostRegistry::register`] produced: the table entry plus the
@@ -64,9 +67,10 @@ pub(crate) struct HostBinding {
 /// The dispatch-table row, dense by func idx after the join. Copy: the
 /// hot path copies one entry out and dispatches.
 /// A host pkg's expected binding table: `<scope>::<name>` →
-/// `(params, ret)` — the `.d.rut` declarations a mounting session holds,
-/// checked against a registry by [`HostRegistry::verify_against`].
-pub type ExpectedHostFns = BTreeMap<String, (Vec<TypeId>, TypeId)>;
+/// `(params, ret)` shapes — the `.d.rut` declarations a mounting
+/// session holds, checked against a registry by
+/// [`HostRegistry::verify_against`].
+pub type ExpectedHostFns = BTreeMap<String, (Vec<Shape>, Shape)>;
 
 /// The embedder's binding table, handed to `Vm::new` (third argument).
 pub struct HostRegistry {
@@ -167,8 +171,8 @@ impl HostRegistry {
                     if b.sigs.slice() != params.as_slice() || b.sigs.ret != *ret {
                         panic!(
                             "host fn `{name}` signature drift: the pkg declares {}, the binding is {}",
-                            host_sig_str(params, *ret),
-                            host_sig_str(b.sigs.slice(), b.sigs.ret)
+                            host_sig_str(params, ret),
+                            host_sig_str(b.sigs.slice(), &b.sigs.ret)
                         );
                     }
                 }
@@ -226,8 +230,8 @@ impl HostRegistry {
                         panic!(
                             "host fn `{}::{name}` signature drift: the pkg declares {}, the binding is {}",
                             pkg.scope,
-                            host_sig_str(params, *ret),
-                            host_sig_str(b.sigs.slice(), b.sigs.ret)
+                            host_sig_str(params, ret),
+                            host_sig_str(b.sigs.slice(), &b.sigs.ret)
                         );
                     }
                 } // undeclared rows ride — inert extras
@@ -259,7 +263,9 @@ impl HostRegistry {
         })
     }
 }
-/// Name a boot-table type id for a panic message (ids are stable).
+/// Name a boot-table type id for a panic message (ids are stable) —
+/// the ELEMENT arms only: a shape's `?` and tuple structure is named
+/// by [`host_shape_str`], which walks to this door per leaf.
 fn host_ty_name(t: TypeId) -> String {
     use rut_ir::types::*;
     match t {
@@ -278,26 +284,46 @@ fn host_ty_name(t: TypeId) -> String {
         TY_U32 => "u32",
         TY_U64 => "u64",
         TY_OPAQUE => "opaque",
-        // the answer optionals (the legal-host-returns phase): the
-        // boot rows carry their elem's shell name, the
-        // `?` shape is named from the CONST
-        rut_ir::types::TY_OPT_STR => "?str",
-        rut_ir::types::TY_OPT_BYTES => "?bytes",
-        rut_ir::types::TY_OPT_OPAQUE => "?opaque",
         _ => return format!("#{t:?}"),
     }
     .to_string()
 }
 
+/// Spell a [`Shape`] for a panic message — `Elem` through
+/// [`host_ty_name`], `Opt` as `?` + the inner shape, a tuple as
+/// `(a, b, ..)` (the shaped host contract's drift text, L5).
+fn host_shape_str(s: &Shape) -> String {
+    host_shape_at(s.nodes(), &mut 0)
+}
+
+/// The prefix walk under [`host_shape_str`]: a `Tuple(n)` node claims
+/// the next *n* COMPLETE sub-shapes, so the reader recurses with one
+/// shared cursor.
+fn host_shape_at(nodes: &[rut_ir::types::Node], i: &mut usize) -> String {
+    use rut_ir::types::Node;
+    let Some(node) = nodes.get(*i) else {
+        return "#truncated".to_string();
+    };
+    *i += 1;
+    match node {
+        Node::Elem(t) => host_ty_name(*t),
+        Node::Opt => format!("?{}", host_shape_at(nodes, i)),
+        Node::Tuple(n) => {
+            let parts: Vec<String> = (0..*n).map(|_| host_shape_at(nodes, i)).collect();
+            format!("({})", parts.join(", "))
+        }
+    }
+}
+
 /// Spell a `(params) -> ret` signature for a panic message.
-fn host_sig_str(params: &[TypeId], ret: TypeId) -> String {
+fn host_sig_str(params: &[Shape], ret: &Shape) -> String {
     format!(
         "({}) -> {}",
         params
             .iter()
-            .map(|&t| host_ty_name(t))
+            .map(host_shape_str)
             .collect::<Vec<_>>()
             .join(", "),
-        host_ty_name(ret)
+        host_shape_str(ret)
     )
 }

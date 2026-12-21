@@ -29,22 +29,30 @@ pub const TY_OPT_BYTES: TypeId = TypeId(16);
 /// the `?opaque` answer lane (the legal-host-returns phase): `Opt { elem: TY_OPAQUE }`.
 pub const TY_OPT_OPAQUE: TypeId = TypeId(17);
 /// the poison type — the row an unresolvable type annotation mints
-/// (the tykind-err lane). Next free boot id, after the answer rows.
+/// (the tykind-err lane). Boot ids are positional: rows append, and
+/// the crossing `?T` lanes append right after it.
 pub const TY_ERR: TypeId = TypeId(18);
-/// A host payload box's runtime type as `TidOf` reports it:
-/// the payload is Rust, so no rut type describes it. The bits are
-/// `pack(MAX_SCOPE, LOCAL_MASK)` — scope 4095 (`MAX_SCOPE`) is the
-/// RESERVED sentinel scope, never mounted: the graph compiler guards
-/// its scope allocation at that budget, so no block and no row can ever
-/// sit there and every other id is unreachable from this one.
-/// `downcast<T>` therefore compares false for every `T` and yields
-/// `nil`, never a trap.
-pub const HOST_BOX_TID: TypeId = TypeId(u32::MAX);
+/// The crossing `?T` lanes (the one-lane-table law): the boot row
+/// `Opt { elem: TY_<PRIM> }` that a source- or host-spelled `?T` over
+/// a crossing elem answers — appended after the poison row, in the
+/// primitive order (`CROSSING_ELEMS`'s first eleven).
+pub const TY_OPT_U8: TypeId = TypeId(19);
+pub const TY_OPT_U16: TypeId = TypeId(20);
+pub const TY_OPT_U32: TypeId = TypeId(21);
+pub const TY_OPT_U64: TypeId = TypeId(22);
+pub const TY_OPT_I8: TypeId = TypeId(23);
+pub const TY_OPT_I16: TypeId = TypeId(24);
+pub const TY_OPT_I32: TypeId = TypeId(25);
+pub const TY_OPT_I64: TypeId = TypeId(26);
+pub const TY_OPT_F32: TypeId = TypeId(27);
+pub const TY_OPT_F64: TypeId = TypeId(28);
+pub const TY_OPT_BOOL: TypeId = TypeId(29);
 
 impl TypeTable {
-    /// The boot table: block 0 (the shared boot rows, fixed ids
-    /// `TypeId(0..=18)`), scope BOOT_SCOPE, no own block — a
-    /// host/bootstrap lane that never interns module rows.
+    /// The boot table: block 0 (the shared boot rows, positional ids
+    /// — rows append, `BOOT_LEN` is the count), scope BOOT_SCOPE, no
+    /// own block — a host/bootstrap lane that never interns module
+    /// rows.
     pub fn boot() -> TypeTable {
         TypeTable {
             blocks: vec![Some(Block {
@@ -75,9 +83,9 @@ impl TypeTable {
     }
 }
 
-/// The shared boot rows, in id order — the Err poison row appended
-/// LAST (ids are positional here: every earlier boot id must stay
-/// where it is).
+/// The shared boot rows, in id order — ids are positional, rows
+/// append (the crossing `?T` lanes follow the Err poison row; every
+/// earlier boot id stays where it is).
 fn boot_rows() -> Vec<RutType> {
     let mut rows = Vec::with_capacity(BOOT_LEN as usize);
     // boot names are well-known symbols — fixed ids, the row's label is
@@ -115,8 +123,64 @@ fn boot_rows() -> Vec<RutType> {
     push(sym::OPT_STR, "?str", TyKind::Opt { elem: TY_STR });
     push(sym::OPT_BYTES, "?bytes", TyKind::Opt { elem: TY_BYTES });
     push(sym::OPT_OPAQUE, "?opaque", TyKind::Opt { elem: TY_OPAQUE });
-    // the poison type (the tykind-err lane): APPENDED LAST — boot ids
-    // are positional, every earlier id must stay where it is
+    // the poison type (the tykind-err lane) — boot ids are positional,
+    // rows append: the crossing `?T` lanes follow it
     push(sym::ERR, "<err>", TyKind::Err);
+    // the crossing `?T` lanes (the one-lane-table law): `?T` over a
+    // crossing elem answers its boot row — appended in the primitive
+    // order (`CROSSING_ELEMS`'s first eleven). The three answer rows
+    // above are the same law's str/bytes/opaque lanes; the row names
+    // are the elem's own symbol with the `?` spelling.
+    push(sym::OPT_U8, "?u8", TyKind::Opt { elem: TY_U8 });
+    push(sym::OPT_U16, "?u16", TyKind::Opt { elem: TY_U16 });
+    push(sym::OPT_U32, "?u32", TyKind::Opt { elem: TY_U32 });
+    push(sym::OPT_U64, "?u64", TyKind::Opt { elem: TY_U64 });
+    push(sym::OPT_I8, "?i8", TyKind::Opt { elem: TY_I8 });
+    push(sym::OPT_I16, "?i16", TyKind::Opt { elem: TY_I16 });
+    push(sym::OPT_I32, "?i32", TyKind::Opt { elem: TY_I32 });
+    push(sym::OPT_I64, "?i64", TyKind::Opt { elem: TY_I64 });
+    push(sym::OPT_F32, "?f32", TyKind::Opt { elem: TY_F32 });
+    push(sym::OPT_F64, "?f64", TyKind::Opt { elem: TY_F64 });
+    push(sym::OPT_BOOL, "?bool", TyKind::Opt { elem: TY_BOOL });
     rows
+}
+
+/// The crossing elements — the ONE list `?T` has a lane for. `nil` has
+/// no `?nil` row.
+pub const CROSSING_ELEMS: [TypeId; 14] = [
+    TY_U8, TY_U16, TY_U32, TY_U64, TY_I8, TY_I16, TY_I32, TY_I64, TY_F32, TY_F64, TY_BOOL, TY_STR,
+    TY_BYTES, TY_OPAQUE,
+];
+/// `OPT_ROWS[i]` is `?CROSSING_ELEMS[i]`'s boot row.
+pub const OPT_ROWS: [TypeId; 14] = [
+    TY_OPT_U8,
+    TY_OPT_U16,
+    TY_OPT_U32,
+    TY_OPT_U64,
+    TY_OPT_I8,
+    TY_OPT_I16,
+    TY_OPT_I32,
+    TY_OPT_I64,
+    TY_OPT_F32,
+    TY_OPT_F64,
+    TY_OPT_BOOL,
+    TY_OPT_STR,
+    TY_OPT_BYTES,
+    TY_OPT_OPAQUE,
+];
+
+/// The boot row of `?elem` for a crossing `elem`; `None` for every
+/// other id (`nil`, an opt itself, a non-crossing row). The ONE home
+/// of "`?elem`'s boot row" — the checker's `mk_opt` reads it, nothing
+/// else re-spells a row.
+pub const fn opt_row(elem: TypeId) -> Option<TypeId> {
+    let bits = elem.as_bits();
+    let mut i = 0;
+    while i < CROSSING_ELEMS.len() {
+        if CROSSING_ELEMS[i].as_bits() == bits {
+            return Some(OPT_ROWS[i]);
+        }
+        i += 1;
+    }
+    None
 }

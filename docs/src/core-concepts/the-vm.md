@@ -60,7 +60,7 @@ calli          slot, recv    ; interface itable call (dynamic dispatch)
 callnat        nat, args     ; internal natives (string concat, ...)
 newcell / getf / setf        ; mint a record, read/write a field
 arrget / arrset              ; indexing — bounds checked, trap on miss
-tidof          rD, rO        ; read a value's runtime type id
+holds          rD, rO, T     ; does the box hold a rut value of type T
 brtable        rIdx, arms    ; enum matching, resume dispatch
 ```
 
@@ -72,10 +72,11 @@ The type system also decides what is *not* an op:
 - **Nothing polymorphic and nothing named.** An interface-typed receiver has
   exactly one op (the itable call); string concatenation is a native
   call, not an opcode.
-- **Concrete memory, control flow, and two readbacks.** Ops touch
+- **Concrete memory, control flow, and the box question.** Ops touch
   memory only through compile-time-known layouts, plus the two reads
-  reification needs: "what is it" (`tidof`) and the guarded payload
-  extract behind a downcast.
+  reification needs: the box question (`holds` — "does the box hold a
+  rut value of type T") and the guarded payload extract behind a
+  downcast.
 
 ## The compiled program
 
@@ -95,7 +96,10 @@ merged exports. Its properties matter more than its layout:
   See the reference on [diagnostics](../reference/diagnostics.md).
 - **Link-time identity.** Type ids are module-local per compile and
   rebased into the VM's global table at link, where the interface tables
-  merge by name. Cross-module interface-typed calls specialize per
+  merge by name. An anonymous structural type — a tuple, `?T`, `[T]`,
+  `map<K, V>`, `fn(..)` — spelled in several modules is several rows at
+  compile and one row at link; a declared type stays its module's own.
+  Cross-module interface-typed calls specialize per
   concrete argument here too — the static-dispatch rule of
   [interfaces and dispatch](interfaces-and-dispatch.md) holds across module
   boundaries.

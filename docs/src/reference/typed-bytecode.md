@@ -96,7 +96,7 @@ machine):
 | arrays | `ArrNew` (zeroed), `ArrLit` (fixed), `ArrGet`/`ArrSet`, `ArrGetF`/`ArrSetF` (fused field+index) | bounds trap; `ArrGet`/`ArrSet`/`ArrGetF`/`ArrSetF` bake an `ElemRepr` — how the op's register meets one backing element: `Plain(Repr)`, or `OptValue(p)`/`OptRaw(p)` over a `[?p]` backing (the raw payload + nil-tag store); `ArrNew` bakes none — it is the zero-fill |
 | maps | `MapNew` (with capacity), `MapEntries` (the `for..of` snapshot) | the map's type is an operand: an op carries its type, a native carries values |
 | enums | `EnumNew` | immortal singleton cell per member |
-| type machine | `TidOf`, `Unbox`, `Box` | the two readbacks + their guards |
+| type machine | `Holds`, `Unbox`, `Box` | the box question, the guarded payload readback, the mint |
 | closures | `MakeClosure` | `{ func, captures }`, captures in the pool |
 | panics | `Panic`, `Assert` | |
 | conversion | `Conv` | `i32(x)` etc.; narrowing traps when the value does not fit |
@@ -151,17 +151,19 @@ An op exists for exactly one of three reasons:
    (below) — and both
    are ambient: no `use` gates them ([opaque — erasure and
    downcast](opaque.md)).
-3. **Concrete memory + control + the type machine's two readbacks.** Ops
+3. **Concrete memory + control + the type machine's box question.** Ops
    touch memory only through compile-time-known layouts (inline blocks,
-   cells with known headers), plus control flow and calls — and the two
-   readbacks reification needs: `TidOf` (what is it?) and `Unbox` (the
-   payload, guarded).
+   cells with known headers), plus control flow and calls — and the box
+   question reification needs: `Holds` (does this box hold a `T`?) and
+   `Unbox` (the payload, guarded).
 
 **An op carries its type.** When the engine needs a type to execute an
 operation, the type is an operand: `MapNew { ty }`, `MakeRecord { ty }`,
-`Unbox { ty }`. A native never reads a type from a register. A type the
-*script* compares is a value — `TidOf` and the folded ids, below — and
-stays one.
+`Unbox { ty }`, `Holds { ty }`. A native never reads a type from a
+register. The script never compares a runtime type id — the runtime
+readback is the typed `Holds` question, and the type identity the script
+sees is compile-time: `__builtin_typeof T` is a constant (the folded
+ids, below).
 
 ### The type question's lowering
 
@@ -173,13 +175,17 @@ stays one.
   enumerated per member at pack time, where the fold is honest per
   member — the closed-union dispatch's shape (each member's body asks
   `is_same_type<T, U>()` for its own union arm).
-- `opaque::downcast<T>(o)` (yielding `?T`): `TidOf`; branch on the
-  compare against `T`'s id; `Unbox` on the hit arm, a nil box on the
-  miss. The check is visible dataflow — the compiler CSEs repeated checks,
-  hoists invariant ones, and folds a downcast chain over one cell into a
-  single `TidOf` + `BrTable`. The compiler always guards `Unbox` with the
-  branch; an unguarded one still verifies but traps on mismatch — the
-  safety net, like a bounds check.
+- `opaque::downcast<T>(o)` (yielding `?T`): `Holds { ty: T }`; branch on
+  the answer; the hit arm aliases the box itself as the `?T` — one
+  `MovRef` retain, the box shares its inner cell and the `?T` auto-deref
+  reads through it — and the miss arm is the null slot (nil). Nothing
+  allocates on either branch, and no `Unbox` runs on the hit arm: the
+  alias IS the recovery. The check is visible dataflow — the compiler
+  CSEs repeated checks, hoists invariant ones, and folds a downcast
+  chain over one cell into a single `Holds` + `BrTable`. The compiler
+  always guards `Unbox` with the branch where it emits one; an unguarded
+  one still verifies but traps on mismatch — the safety net, like a
+  bounds check.
 
 Statically-answered type questions never emit an op — the checker folded
 them ([The compiler pipeline](compiler.md)).
