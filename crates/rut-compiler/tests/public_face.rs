@@ -82,23 +82,25 @@ fn src_files() -> Vec<PathBuf> {
 }
 
 /// The internal implementation files that must carry no bare `pub`
-/// declaration: the sealed middle-end trees plus the listed leaf files.
+/// declaration: the package's directories plus the listed leaf files.
 fn internal_files() -> Vec<PathBuf> {
     let src = src_root();
     let mut files = Vec::new();
-    for dir in ["check", "lir"] {
+    for dir in ["pkg/state", "pkg/declare", "pkg/resolve", "pkg/body"] {
         collect_rs(&src.join(dir), &mut files);
     }
     for rel in [
         "graph/walk.rs",
         "graph/instantiate.rs",
         "graph/seeds.rs",
-        "compile/unit.rs",
-        "compile/exports.rs",
-        "compile/bodies.rs",
-        "compile/imports.rs",
-        "compile/seeds.rs",
-        "compile/dump.rs",
+        "pkg/pipeline.rs",
+        "pkg/imports.rs",
+        "pkg/exports.rs",
+        "pkg/seeds.rs",
+        "pkg/bodies.rs",
+        "pkg/uses.rs",
+        "pkg/mono.rs",
+        "dump.rs",
         "host.rs",
         "mods/collect.rs",
         "session/error.rs",

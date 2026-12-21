@@ -25,8 +25,8 @@ path = "src/lib.rs"
 # spells the parser lane only inside doc/doc.rs; the corpus tests
 # pin the same grammar through the public door, tests/corpus.rs).
 # rut-driver carries the manifest/source-zip bytes; rut-ir the checker's
-# run chain. rut-compiler is the mod laws' one home (`check::{mod_head,
-# mod_walk, mod_walk_pub, vis_crosses, mod_tree_from}`) — the resolve
+# run chain. rut-compiler is the mod laws' one home (`module_tree.rs` —
+# `ModuleTree::{head, walk, walk_pub, vis_crosses}`) — the resolve
 # adapters call the shared laws, no walk is spelled twice here.
 rut-ast = { path = "../rut-ast" }
 rut-ir = { path = "../rut-ir" }

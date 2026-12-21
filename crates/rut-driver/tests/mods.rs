@@ -699,7 +699,7 @@ fn a_mod_dep_group_packs_its_src_tree_and_mounts_as_a_dep() {
 }
 
 // =====================================================================
-// phase 3 — lir/resolution: visibility tiers, qualified positions,
+// phase 3 — visibility tiers, qualified positions,
 // use-through-mods
 //
 // Spelling note: positions qualify with `.` (`a.Pair`, `layout::mk(3)`,

@@ -7,7 +7,8 @@
 //! - any source file spells `allow(dead_code)` (nothing is dead, and
 //!   no lint silence hides it — the stage-capsule law);
 //! - a named capsule (`GraphWalk`, `Instantiate`, `AsyncMint`,
-//!   `UnitCompiler`, `UseIndex`) gives a field a visibility qualifier —
+//!   `PkgCompiler`, `UseIndex`, `Code`, `Scope`, `Captures`, `TyEnv`,
+//!   `Splice`, `Weave`, `Flow`) gives a field a visibility qualifier —
 //!   a capsule's state is private to its own file; a question gets a
 //!   door, never a field.
 
@@ -15,12 +16,19 @@ use std::path::{Path, PathBuf};
 
 /// the capsules whose fields must stay private: (file under `src/`,
 /// the type's name)
-const CAPSULES: [(&str, &str); 5] = [
+const CAPSULES: [(&str, &str); 12] = [
     ("graph/walk.rs", "GraphWalk"),
     ("graph/instantiate.rs", "Instantiate"),
-    ("lir/asyncfn.rs", "AsyncMint"),
-    ("compile/mod.rs", "UnitCompiler"),
-    ("check/uses.rs", "UseIndex"),
+    ("pkg/body/asyncfn/mint.rs", "AsyncMint"),
+    ("pkg/mod.rs", "PkgCompiler"),
+    ("pkg/uses.rs", "UseIndex"),
+    ("pkg/body/code.rs", "Code"),
+    ("pkg/body/scope.rs", "Scope"),
+    ("pkg/body/capture.rs", "Captures"),
+    ("pkg/body/tyenv.rs", "TyEnv"),
+    ("pkg/body/call/inline.rs", "Splice"),
+    ("pkg/body/asyncfn/weave.rs", "Weave"),
+    ("pkg/body/flow.rs", "Flow"),
 ];
 
 /// Every `.rs` file under `crates/rut-compiler/src`.
@@ -282,6 +290,57 @@ fn the_named_capsules_expose_no_field() {
     assert!(
         failures.is_empty(),
         "a capsule's state is private to its own file; a question gets a door:\n{}",
+        failures.join("\n")
+    );
+}
+
+/// The body compiler's whole field list, in order (the body-home law, BH3).
+const FN_COMPILER_FIELDS: [&str; 8] = [
+    "ctx", "code", "scope", "captures", "env", "splice", "weave", "flow",
+];
+
+#[test]
+fn fn_compiler_carries_only_its_capsules() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/pkg/body/mod.rs");
+    let text = std::fs::read_to_string(&path).expect("read pkg/body/mod.rs");
+    let code = code_only(&text);
+    let Some((_, body)) = struct_body(&code, "FnCompiler") else {
+        panic!(
+            "{}: no `struct FnCompiler` definition — the surface moved or died",
+            path.display()
+        );
+    };
+    // a field is `^\s*([a-z_]+)\s*:` at a line of the body (comments and
+    // string contents are already stripped)
+    let mut fields: Vec<&str> = Vec::new();
+    for line in body.lines() {
+        let Some(colon) = line.find(':') else {
+            continue;
+        };
+        let name = line[..colon].trim();
+        if !name.is_empty() && name.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') {
+            fields.push(name);
+        }
+    }
+    // the names, in order, == FN_COMPILER_FIELDS — else name the extra or
+    // missing one
+    let mut failures = Vec::new();
+    for f in &fields {
+        if !FN_COMPILER_FIELDS.contains(f) {
+            failures.push(format!("an extra field `{f}`"));
+        }
+    }
+    for f in FN_COMPILER_FIELDS {
+        if !fields.contains(&f) {
+            failures.push(format!("a missing field `{f}`"));
+        }
+    }
+    if failures.is_empty() && fields != FN_COMPILER_FIELDS {
+        failures.push(format!("the order drifted: {fields:?}"));
+    }
+    assert!(
+        fields == FN_COMPILER_FIELDS,
+        "a field on `FnCompiler` is a concern without a home — give it a capsule's file, or a door:\n{}\nfound (in order): {fields:?}",
         failures.join("\n")
     );
 }

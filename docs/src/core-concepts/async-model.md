@@ -78,7 +78,9 @@ frame:  [0]=state      the checkpoint enum's member — the pc
         [1]=cancelled  the frame's abort flag
         [2]=awaiter    the frame awaiting THIS one
         [3]=pending    the future THIS one parks on
-        [4..]=locals   every binding, mirrored into the frame
+        [4]=answer     the completion's value lane
+        [5..]=locals   every binding, mirrored into the frame
+        [..]=park run  one slot per register in use at a park
 
 entry:      dispatch on state
 per await:  probe the parked future's state
@@ -89,9 +91,11 @@ resume arm: cancelled-probe -> drop path | restore locals -> continue
 
 The state field *is* the program counter: resume dispatch is a jump
 table over the checkpoint enum. Because locals are mirrored into the
-frame cell, parking releases only staging registers and no liveness
-analysis decides which locals survive a suspension. The whole weave
-rides existing bytecode — no new opcodes, no new runtime machinery.
+frame cell and every other register in use is spilled by the park into
+the frame's park-spill run, parking releases nothing the body still
+needs, and no liveness analysis decides what survives a suspension. The
+whole weave rides existing bytecode — no new opcodes, no new runtime
+machinery.
 
 ## Cancellation is drop
 

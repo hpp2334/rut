@@ -1,16 +1,15 @@
-//! rut-compiler — the pure engine: multi ASTs in, ONE linked IR
-//! program out. The fused middle-end (`check/` — resolve + typecheck —
-//! and `lir/` — body compilation producing `rut-ir`'s `FuncCode`
-//! bytecode), the graph compiler (`graph/` — every mounted package
-//! compiles under its own scope, post-order), the pipeline front
-//! (`compile/` — parse → check → LIR per unit, the seed types, the IR
-//! dump), the compile-time mount table (`session/`), the mod-tree law
-//! (`mods/`), the host-row lowering (`host.rs` — the one row-lowering
-//! every lane shares), and the mechanical link pass (`link.rs` —
-//! relocation and merge). The fusion of `check/` and `lir/` is the M1
-//! design, not an accident: the typechecker's monomorphization queue
-//! (`check/inst.rs`) drives the body compiler (`lir::FnCompiler`) and
-//! the body compiler reports back through `check::Ctx`.
+//! rut-compiler — the pure engine: mounted packages in, ONE linked IR
+//! program out. The tree is the pipeline (the stage-tree law):
+//! `session/` is the mount table; `graph/` compiles the package graph
+//! (every package under its own scope, post-order, then the owner-side
+//! instantiation); `pkg/` compiles ONE package — `pipeline` is the
+//! schedule, `imports`/`exports`/`seeds`/`bodies` its stages, `uses` the
+//! use index, `mono` the instantiation-queue driver and the dispatch
+//! tables, `declare/` and `resolve/` its declaration and resolution
+//! stages, `state/` the checker's tables, `body/` the per-function
+//! compiler (fused typecheck + emission — the M1 design); `link.rs`
+//! merges; `dump.rs` renders the linked program's IR pane; `mods/` is
+//! the mod-tree law; `host.rs` the one host-row lowering.
 //!
 //! PROVABLY PURE, and the dependency line IS the proof: this crate's
 //! `[dependencies]` are exactly `rut-ast` + `rut-ir` — no fs, no
@@ -22,9 +21,11 @@
 //! row vocabulary the driver stages ([`Mounted`], the manifest data in
 //! [`Manifest`]) is this crate's public input face.
 
-// the fused middle-end — resolve + typecheck with body compilation
-mod check;
-mod lir;
+// the stage-tree law — the source tree IS the pipeline: `pkg/` compiles
+// ONE package (every stage of that compile under one tree) and `dump.rs`
+// renders the linked program's IR pane
+mod dump;
+mod pkg;
 
 // the filed-node law's wrapper — every stored node rides `InFile`
 mod filed;
@@ -32,10 +33,6 @@ mod filed;
 // the graph compiler — the orchestration (per-pkg scopes, post-order
 // link order, owner-anchored generics)
 mod graph;
-
-// the pipeline — the engine room: per-unit pre lane, the seed types,
-// the IR dump
-mod compile;
 
 // the mount table + its resolve laws; the staged row vocabulary
 mod session;
@@ -58,9 +55,6 @@ mod link;
 mod identity;
 mod manifest;
 
-/// The wasm envelope's compile record — `ir_dump` rides
-/// [`CompileOutput::ir_dump`]-shaped reads on the driver's `Compiled`.
-pub use compile::CompileOutput;
 /// A linked module graph.
 pub use graph::GraphOutput;
 /// The identity string laws — the `name@fp16` shape, the typed mount
@@ -82,6 +76,9 @@ pub use mods::{Child, ChildLookup, Edge, MidMiss, ModSource, ModuleMount, Refusa
 /// mod-path/visibility laws), the only constructor [`ModuleTreeBuilder`],
 /// and the re-export edge walk's result.
 pub use module_tree::{ModId, ModuleTree, ModuleTreeBuilder, PubMiss, ReexportEdge};
+/// The wasm envelope's compile record — `ir_dump` rides
+/// [`CompileOutput::ir_dump`]-shaped reads on the driver's `Compiled`.
+pub use pkg::CompileOutput;
 /// The staged row vocabulary and the compiler's capability class — the
 /// public input face the driver's load lane constructs and mounts.
 pub use session::{ClosureError, Compiler, HostRow, Mounted};

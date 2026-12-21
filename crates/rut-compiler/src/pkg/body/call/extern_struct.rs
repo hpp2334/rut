@@ -1,0 +1,500 @@
+//! Used-struct calls (the linkable-structs phase): a consumer's `Logger.new(..)` / `b.append(..)` against a struct that compiled in another package — the plain-struct direct binding and the generic struct's mirror instantiation.
+
+use crate::pkg::body::*;
+use crate::pkg::state::TcResult;
+use std::collections::HashMap;
+
+impl<'a, 'b> FnCompiler<'a, 'b> {
+    /// The signature of an extern inherent method under the receiver's
+    /// instantiation: the row's carried types spell the exporter's
+    /// table — placeholder leaves (`#<param>`, and `#Self` for a
+    /// generic struct's `Self`) substitute through the struct's concrete
+    /// arguments (the instantiated self row for `#Self`), everything
+    /// else resolves as carried (the `use_types` blocks registered the
+    /// exporter's rows here).
+    pub(super) fn extern_sig(
+        &mut self,
+        ih: usize,
+        midx: usize,
+        subst: &[(rut_ir::Name, TypeId)],
+        self_ty: Option<TypeId>,
+    ) -> (Vec<TypeId>, TypeId) {
+        let mut env: HashMap<TypeId, TypeId> = self.ctx.subst_env(subst);
+        if let Some(s) = self_ty {
+            if let Some(ph) = self.ctx.find_param_row(rut_ir::sym::SELF_TY) {
+                env.insert(ph, s);
+            }
+        }
+        let m = self.ctx.extern_inherents[ih].methods[midx].clone();
+        let (params, ret) = (m.params, m.ret);
+        let ptys = params
+            .iter()
+            .map(|&p| self.ctx.subst_template_ty(p, &env))
+            .collect();
+        let ret = self.ctx.subst_template_ty(ret, &env);
+        (ptys, ret)
+    }
+
+    /// Instance-method call into a used struct: the receiver register is
+    /// compiled and bare; `subst` pairs the struct's generic parameters
+    /// with the receiver's concrete arguments. A plain struct calls the
+    /// exporter's fn; a generic struct mints the mirror.
+    #[allow(clippy::too_many_arguments)] // the arity IS the pass's shape — plumbing, not an API to nest
+    pub(crate) fn compile_extern_method_call(
+        &mut self,
+        ih: usize,
+        midx: usize,
+        subst: &[(rut_ir::Name, TypeId)],
+        dname: Option<IdentId>,
+        rt: TypeId,
+        rreg: u16,
+        generics: Vec<TyRef>,
+        args: Vec<ExprRef>,
+        _expected: Option<TypeId>,
+        sp: ModuleFileSpan,
+    ) -> TcResult<TypeId> {
+        let m = self.ctx.extern_inherents[ih].methods[midx].clone();
+        let (name, func, mgen) = (m.name, m.local, m.generics);
+        // the method's own binder ids (the subst vec's key half)
+        // a receiver call resolves a SELF-BEARING method: the receiver
+        // IS the signature's params[0] (the one-signature law) — spelled
+        // as the struct's self row. A self-less method is a static —
+        // addressed by its owner, never through a receiver.
+        // `find_extern_inherent` matches by NAME only, so a used
+        // struct's struct method reaches this arm; the local lane's
+        // gate (inline.rs) spells the same diagnostic.
+        let takes_self = self.ctx.exported_method_takes_self(
+            self.ctx.extern_inherents[ih].target,
+            &self.ctx.extern_inherents[ih].methods[midx],
+        );
+        if !takes_self {
+            let owner = dname
+                .map(|d| self.ctx.type_text(d))
+                .unwrap_or_else(|| self.ctx.type_name(rt).to_string());
+            self.ctx.err(
+                sp,
+                format!(
+                    "`{}` takes no `self` — call it as `{}::{}`, \
+                     or spell `self` as its first parameter",
+                    name.text, owner, name.text,
+                ),
+            );
+            return Err(());
+        }
+        // a generic METHOD's own parameters join the struct's
+        // substitution: explicit site arguments first (`source<i64>`),
+        // else structural unification against the placeholder signature
+        let mut full_subst = subst.to_vec();
+        if !mgen.is_empty() && !generics.is_empty() {
+            // the lane's law stands: an extern generic method spells
+            // ALL its binders (none spelled rides inference below) —
+            // the house text, now at the list's own span
+            if generics.len() != mgen.len() {
+                let last_sp = self.ctx.at_any(generics[generics.len() - 1].any());
+                let lo = self.ctx.at_any(generics[0].any()).span().lo;
+                let hi = last_sp.span().hi;
+                self.ctx.err(
+                    last_sp.range(lo, hi),
+                    format!(
+                        "`{}` takes {} type argument(s), {} given",
+                        name.text,
+                        mgen.len(),
+                        generics.len()
+                    ),
+                );
+                return Err(());
+            }
+            for (g, node) in mgen.iter().zip(generics.iter()) {
+                full_subst.push((g.clone(), self.resolve_type_now(*node)));
+            }
+        } else if !generics.is_empty() {
+            // the closing lane: a non-generic extern method (the
+            // `log.warn<T>("..")` family) declares no binders — the
+            // spelled list is the arity error, and each arg still
+            // resolves as a type at its own span
+            self.check_method_generics(&name.text, mgen.len(), &generics)?;
+        }
+        // arity is proven BEFORE any positional consumption: the lambda
+        // and inference lanes below index the method's parameter list by
+        // the call's argument index — the proof has one home, ahead of
+        // both (free.rs and inline.rs already sit in this shape). The
+        // receiver IS params[0] (the one-signature law): the site's args
+        // exclude it.
+        let mparams_len = self.ctx.extern_inherents[ih].methods[midx].params.len();
+        if args.len() + 1 != mparams_len {
+            self.ctx.err(
+                sp,
+                format!(
+                    "call arity: {} args for {} params",
+                    args.len(),
+                    mparams_len - 1
+                ),
+            );
+            return Err(());
+        }
+        if !mgen.is_empty() && generics.is_empty() {
+            // the unannotated-lambda diagnosis (v1): a fully unannotated
+            // lambda cannot drive the placeholder signature's unification
+            // (its shape hint's `#leaf` placeholders would leak into the
+            // checks) — diagnose with the fix, mirroring the local inline
+            // path's gate
+            let mparams = self.ctx.extern_inherents[ih].methods[midx].params.clone();
+            for (i, a) in args.iter().enumerate() {
+                let mentions_leaf = mparams
+                    .get(i + 1)
+                    .is_some_and(|&p| self.ctx.type_has_placeholder(p));
+                if !mentions_leaf {
+                    continue;
+                }
+                if let ExprRef::Lambda(lh) = *a {
+                    let ln = lh.get(self.ctx.ast());
+                    let (lps, lret) = (ln.params.clone(), ln.ret);
+                    let fully_unannotated =
+                        lps.iter().all(|p| self.ctx.param_ty(*p).is_none()) && lret.is_none();
+                    if fully_unannotated {
+                        let free_names = mgen
+                            .iter()
+                            .map(|g| g.text.to_string())
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        let recv = dname
+                            .map(|d| self.ctx.type_text(d))
+                            .unwrap_or_else(|| self.ctx.type_name(rt).to_string());
+                        self.ctx.err(sp, format!(
+                            "cannot infer `{}` of `{}::{}` from an unannotated lambda — annotate its parameters (`fn(x: T) ..`) or spell the type argument (`::{}<{}>(..)`)",
+                            free_names, recv, name.text, name.text, free_names,
+                        ));
+                        return Err(());
+                    }
+                }
+            }
+            // inference: compile args against the placeholder signature
+            // (the receiver's own position excluded — the site's args
+            // start at params[1]), binding the method's generics from
+            // the arguments
+            let env0: HashMap<TypeId, TypeId> = self.ctx.subst_env(&full_subst);
+            let mparams = self.ctx.extern_inherents[ih].methods[midx].params.clone();
+            let ptys0: Vec<TypeId> = mparams
+                .iter()
+                .skip(1)
+                .map(|&p| self.ctx.subst_template_ty(p, &env0))
+                .collect();
+            let mut arg_tys = Vec::new();
+            for (i, a) in args.iter().enumerate() {
+                let hint = match self.ctx.types.kind(ptys0[i]) {
+                    TyKind::Param { name } if mgen.iter().any(|g| g.id == name.id) => None,
+                    _ => Some(ptys0[i]),
+                };
+                let t = self.compile_expr(*a, hint)?;
+                arg_tys.push(t);
+            }
+            for (i, _a) in args.iter().enumerate() {
+                let mut env: HashMap<TypeId, TypeId> = self.ctx.subst_env(&full_subst);
+                self.infer_named_placeholders(ptys0[i], arg_tys[i], &mgen, &mut env, sp)?;
+                // the merge walks the METHOD's parameter list, not the
+                // env's hash order — the subst vec's argument ORDER is
+                // positional downstream (a mirror request's args read
+                // it index-for-index), so it must be deterministic
+                for g in &mgen {
+                    if let Some(t) = self.ctx.env_arg(&env, g.id) {
+                        if !full_subst.iter().any(|(n, _)| n.id == g.id) {
+                            full_subst.push((g.clone(), t));
+                        }
+                    }
+                }
+            }
+            for g in &mgen {
+                if !full_subst.iter().any(|(n, _)| n.id == g.id) {
+                    self.ctx.err(
+                        sp,
+                        format!(
+                            "cannot infer generic parameter `{}` of `{}` — annotate the call",
+                            g.text, name.text
+                        ),
+                    );
+                    return Err(());
+                }
+            }
+        }
+        // the receiver IS the instantiation: `#Self` substitutes to it;
+        // the method's own generics substitute through the same env
+        let (ptys, ret_ty) = self.extern_sig(ih, midx, &full_subst, Some(rt));
+        // the method's own generics are in scope for nested calls
+        // (`Vec.new()` inside `source<Vec<Todo>>(Vec.new())` sees
+        // T → Vec<Todo> through the frame's substitution) — the env
+        // swaps in WHOLE, the arguments compile under it (BC5)
+        let saved = self.env.see_as(full_subst.clone(), self.env.self_ty());
+        let mut aregs = Vec::new();
+        for (i, a) in args.iter().enumerate() {
+            // the receiver IS params[0]: the site's args start at [1]
+            let want = ptys[i + 1];
+            let t = self.compile_expr(*a, Some(want))?;
+            if !self.widens_val(*a, t, want) {
+                self.ctx.err(
+                    self.ctx.at_any(a.any()),
+                    format!(
+                        "argument {} is `{}`, `{}` expected",
+                        i + 1,
+                        self.ctx.type_name(t),
+                        self.ctx.type_name(want)
+                    ),
+                );
+            }
+            aregs.push(self.code.last_reg());
+        }
+        self.env.unsee(saved);
+        // the v36 intrinsic table: an engine-implemented member lowers at
+        // the call site from the export row's linkage (no body exists here)
+        if self.ctx.extern_inherents[ih].is_intrinsic {
+            let owner = dname.unwrap_or_else(|| self.ctx.types.type_at(rt).name.id);
+            match self.lower_intrinsic_method(
+                owner,
+                name.id,
+                Some(rreg),
+                &aregs,
+                &ptys[1..],
+                ret_ty,
+                sp,
+            ) {
+                Some(r) => return r,
+                None => {
+                    self.ctx.err(
+                        sp,
+                        format!(
+                            "`{}::{}` has no intrinsic lowering",
+                            self.ctx.type_text(owner),
+                            name.text
+                        ),
+                    );
+                    return Err(());
+                }
+            }
+        }
+        let dst = if ret_ty == TY_NIL {
+            None
+        } else {
+            Some(self.new_reg(ret_ty))
+        };
+        // the mirror request: a generic struct's method OR a generic
+        // method on a plain struct — the bodies live in the owner
+        let needs_mirror = dname.is_some() || !mgen.is_empty();
+        let fid = if needs_mirror {
+            let data = dname.unwrap_or_else(|| self.ctx.types.type_at(rt).name.id);
+            let inst = crate::pkg::state::Inst {
+                key: crate::pkg::state::FnKey::Method {
+                    data: self.ctx.any_label(data),
+                    name: name.clone(),
+                },
+                subst: full_subst.iter().map(|(g, t)| (g.clone(), *t)).collect(),
+                iface_origins: vec![],
+            };
+            self.ctx.mirror_inst(inst)
+        } else {
+            func
+        };
+        {
+            let (argv_off, argc) = self.pool_recv_args(rreg, &(aregs));
+            self.emit(
+                Op::Call {
+                    func: fid,
+                    argv_off,
+                    argc,
+                    dst: opt_reg(dst),
+                },
+                sp,
+            );
+        }
+        Ok(ret_ty)
+    }
+
+    /// The struct's substitution: a used generic struct pairs its template
+    /// parameters with the site's arguments, in the row's own order.
+    pub(super) fn extern_struct_subst(
+        &self,
+        dname: Option<IdentId>,
+        struct_args: &[TypeId],
+    ) -> Vec<(rut_ir::Name, TypeId)> {
+        match dname.and_then(|d| self.ctx.extern_generics.get(&d)) {
+            Some(g) => g
+                .params
+                .iter()
+                .cloned()
+                .zip(struct_args.iter().cloned())
+                .collect(),
+            None => vec![],
+        }
+    }
+
+    /// Struct-method call through a used struct's name
+    /// (`Logger.new(..)`, `Box<T>.new()`): project the member once, then
+    /// emit the direct call — the pool span is the callee's whole
+    /// parameter list (a receiver-bearing member's first argument IS
+    /// the receiver). `struct_args` carries the generic struct's
+    /// resolved arguments (empty for a plain struct).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn compile_extern_struct_method_call(
+        &mut self,
+        ih: usize,
+        midx: usize,
+        dname: Option<IdentId>,
+        struct_args: Vec<TypeId>,
+        self_ty: Option<TypeId>,
+        member_generics: &[TyRef],
+        args: Vec<ExprRef>,
+        sp: ModuleFileSpan,
+    ) -> TcResult<TypeId> {
+        let proj = self.project_extern_member(
+            ih,
+            midx,
+            dname,
+            &struct_args,
+            self_ty.unwrap_or(TY_NIL),
+            member_generics,
+            sp,
+            false,
+        )?;
+        if args.len() != proj.ptys.len() {
+            self.ctx.err(
+                sp,
+                format!(
+                    "call arity: {} args for {} params",
+                    args.len(),
+                    proj.ptys.len()
+                ),
+            );
+            return Err(());
+        }
+        let mut aregs = Vec::new();
+        let mut arg_tys = Vec::new();
+        for (i, a) in args.iter().enumerate() {
+            let t = self.compile_expr(*a, Some(proj.ptys[i]))?;
+            arg_tys.push(t);
+            aregs.push(self.code.last_reg());
+        }
+        self.finish_extern_struct_method_call(
+            ih,
+            midx,
+            dname,
+            struct_args,
+            self_ty,
+            member_generics,
+            aregs,
+            arg_tys,
+            sp,
+        )
+    }
+
+    /// The call's tail over ALREADY-compiled arguments: the projection,
+    /// the widening checks, and the emission. The static generic-struct
+    /// arm compiles arguments once — it must infer the struct's type
+    /// arguments from them (`Weak::new(5)` binds `T := i32`) before the
+    /// projection can name the instantiation.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn finish_extern_struct_method_call(
+        &mut self,
+        ih: usize,
+        midx: usize,
+        dname: Option<IdentId>,
+        struct_args: Vec<TypeId>,
+        self_ty: Option<TypeId>,
+        member_generics: &[TyRef],
+        aregs: Vec<u16>,
+        arg_tys: Vec<TypeId>,
+        sp: ModuleFileSpan,
+    ) -> TcResult<TypeId> {
+        // the receiver IS params[0] (the one-signature law) — and the
+        // static spelling passes it as the first argument
+        let takes_self = self.ctx.exported_method_takes_self(
+            self.ctx.extern_inherents[ih].target,
+            &self.ctx.extern_inherents[ih].methods[midx],
+        );
+        let proj = self.project_extern_member(
+            ih,
+            midx,
+            dname,
+            &struct_args,
+            self_ty.unwrap_or(TY_NIL),
+            member_generics,
+            sp,
+            false,
+        )?;
+        if aregs.len() != proj.ptys.len() {
+            self.ctx.err(
+                sp,
+                format!(
+                    "call arity: {} args for {} params",
+                    aregs.len(),
+                    proj.ptys.len()
+                ),
+            );
+            return Err(());
+        }
+        for (i, t) in arg_tys.iter().enumerate() {
+            if !self.widens(*t, proj.ptys[i]) {
+                self.ctx.err(
+                    sp,
+                    format!(
+                        "argument {} is `{}`, `{}` expected",
+                        i + 1,
+                        self.ctx.type_name(*t),
+                        self.ctx.type_name(proj.ptys[i])
+                    ),
+                );
+            }
+        }
+        // the v36 intrinsic table: the static (type-qualified) member
+        // lowers from the export row's linkage; `Weak::new` and
+        // `StackTrace::capture` are the members that arrive here.
+        if self.ctx.extern_inherents[ih].is_intrinsic {
+            let mname = self.ctx.extern_inherents[ih].methods[midx].name.id;
+            let owner =
+                dname.unwrap_or_else(|| self.ctx.types.type_at(self_ty.unwrap_or(TY_NIL)).name.id);
+            let (recv, cargs, cptys) = if takes_self && aregs.len() == proj.ptys.len() {
+                (Some(aregs[0]), &aregs[1..], &proj.ptys[1..])
+            } else {
+                (None, aregs.as_slice(), proj.ptys.as_slice())
+            };
+            match self.lower_intrinsic_method(owner, mname, recv, cargs, cptys, proj.ret, sp) {
+                Some(r) => return r,
+                None => {
+                    self.ctx.err(
+                        sp,
+                        format!(
+                            "`{}::{}` has no intrinsic lowering",
+                            self.ctx.type_text(owner),
+                            self.ctx.method_text(owner, mname)
+                        ),
+                    );
+                    return Err(());
+                }
+            }
+        }
+        // the mirror request carries no interface origins: the owner-side
+        // body request never does (`compile_extern_method_call`'s rule),
+        // and link keys the ledger on them — minting with origins here
+        // would leave the stub unclaimed
+        let fid = proj.mint(self.ctx, vec![]);
+        let dst = if proj.ret == TY_NIL {
+            None
+        } else {
+            Some(self.new_reg(proj.ret))
+        };
+        // the pool span is the callee's whole parameter list: a
+        // receiver-bearing member's first argument IS the receiver
+        let (argv_off, argc) = if takes_self {
+            self.pool_recv_args(aregs[0], &aregs[1..])
+        } else {
+            self.pool_args(&(aregs))
+        };
+        self.emit(
+            Op::Call {
+                func: fid,
+                argv_off,
+                argc,
+                dst: opt_reg(dst),
+            },
+            sp,
+        );
+        Ok(proj.ret)
+    }
+}

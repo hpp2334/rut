@@ -539,9 +539,9 @@ fn a_tuple_does_not_forge_a_record() {
 fn the_widening_lane_carries_no_debug_probe() {
     let src = std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../rut-compiler/src/lir/call/mod.rs"
+        "/../rut-compiler/src/pkg/body/widen.rs"
     ))
-    .expect("the lir widening source is readable");
+    .expect("the body widening source is readable");
     assert!(
         !src.contains("TW-MISS"),
         "the widening lane must not print a debug probe"

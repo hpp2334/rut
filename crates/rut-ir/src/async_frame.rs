@@ -3,7 +3,8 @@
 //!
 //! An async fn compiles into a hidden `TyKind::AsyncFrame` frame row
 //! whose record cell carries the coroutine state in FIXED fields;
-//! every body local is cell-backed behind them. The kind IS the
+//! every body local is cell-backed behind them, and the parks' spill
+//! run — one slot per register in use — follows the bindings. The kind IS the
 //! family — no consumer classifies, excludes, or dispatches on the
 //! row's name: the `#`-names below are the engine's IDENTITY
 //! vocabulary only (minting, the link-time text join, and display),
@@ -51,7 +52,9 @@ pub const FUTURE_H_FIELD: u32 = 0;
 /// (including the host wrapper's `__take` marshal) write this field.
 pub const ANSWER_FIELD: u32 = 4;
 /// First body-local field. Parameters first (call-site written), then
-/// bindings in declaration order — every local is cell-backed uniformly.
+/// bindings in declaration order — every local is cell-backed uniformly
+/// — then the parks' spill run (`#park@r<n>`), placed by the weave after
+/// the body.
 pub const LOCALS_BASE: u32 = 5;
 
 /// The hidden frame type's name prefix (`#frame@<fn>`); `#` is

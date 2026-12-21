@@ -1,0 +1,129 @@
+//! The call dispatch: the fn-value call and its sealed-argument finish.
+
+use crate::pkg::body::*;
+use crate::pkg::state::TcResult;
+
+impl<'a, 'b> FnCompiler<'a, 'b> {
+    pub(crate) fn compile_call(
+        &mut self,
+        node: ExprRef,
+        callee: ExprRef,
+        args: Vec<ExprRef>,
+        expected: Option<TypeId>,
+        sp: ModuleFileSpan,
+    ) -> TcResult<TypeId> {
+        let _ = node;
+        // fn-typed local call: `f(x)` where f is a param/local of fn type
+        if let ExprRef::Path(cph) = callee {
+            let segs = cph.get(self.ctx.ast()).segs.clone();
+            if segs.len() == 1 && self.scope.lookup(segs[0].name.ident).is_some() {
+                let ft = self.compile_expr(callee, None)?;
+                // the callee never peels: `f(x)` on a `?fn` demands
+                // the assert (`f!(x)`) — the erased-program lane
+                // spells it at the call
+                self.demand_assert(ft, sp)?;
+                match self.ctx.types.kind(ft).clone() {
+                    TyKind::Fn { .. } => {
+                        let freg = self.code.last_reg();
+                        return self.finish_call_fn(freg, args, expected, sp);
+                    }
+                    _ if self.ctx.ty_is_err(ft) => {
+                        // the quiet-audit law: a poison-typed callee
+                        // calls nothing and diagnoses nothing — the
+                        // failed annotation already diagnosed
+                        return Err(());
+                    }
+                    _ => {
+                        self.ctx
+                            .err(sp, format!("`{}` is not callable", self.ctx.type_name(ft)));
+                        return Err(());
+                    }
+                }
+            }
+            return self.compile_path_call(segs, args, expected, sp);
+        }
+        // fn-typed value call: `f(x)` where f: fn(T) -> U — the same
+        // law: a `?fn` callee demands the assert (`f!(x)`)
+        let ft = self.compile_expr(callee, None)?;
+        self.demand_assert(ft, sp)?;
+        match self.ctx.types.kind(ft).clone() {
+            TyKind::Fn { .. } => {
+                let freg = self.code.last_reg();
+                self.finish_call_fn(freg, args, expected, sp)
+            }
+            _ if self.ctx.ty_is_err(ft) => {
+                // the quiet-audit law: a poison-typed callee is silent
+                // (see the local arm above)
+                Err(())
+            }
+            _ => {
+                self.ctx
+                    .err(sp, format!("`{}` is not callable", self.ctx.type_name(ft)));
+                Err(())
+            }
+        }
+    }
+
+    pub(crate) fn finish_call_fn(
+        &mut self,
+        freg: u16,
+        args: Vec<ExprRef>,
+        _expected: Option<TypeId>,
+        sp: ModuleFileSpan,
+    ) -> TcResult<TypeId> {
+        let (ptys, ret) = match self.ctx.types.kind(self.code.ty_of(freg)).clone() {
+            TyKind::Fn { params, ret } => (params, ret),
+            TyKind::Err => {
+                // the quiet-audit law: a poison-typed fn value is silent
+                return Err(());
+            }
+            _ => {
+                self.ctx.err(sp, "not a function value");
+                return Err(());
+            }
+        };
+        // trailing captures are not callable args
+        let declared = ptys.len();
+        if args.len() != declared {
+            self.ctx.err(
+                sp,
+                format!("call arity: {} args for {} params", args.len(), declared),
+            );
+            return Err(());
+        }
+        let mut aregs = Vec::new();
+        for (i, a) in args.iter().enumerate() {
+            let t = self.compile_expr(*a, Some(ptys[i]))?;
+            if !self.widens_val(*a, t, ptys[i]) {
+                self.ctx.err(
+                    self.ctx.at_any(a.any()),
+                    format!(
+                        "argument {} is `{}`, `{}` expected",
+                        i + 1,
+                        self.ctx.type_name(t),
+                        self.ctx.type_name(ptys[i])
+                    ),
+                );
+            }
+            aregs.push(self.code.last_reg());
+        }
+        let dst = if ret == TY_NIL {
+            None
+        } else {
+            Some(self.new_reg(ret))
+        };
+        {
+            let (argv_off, argc) = self.pool_args(&(aregs));
+            self.emit(
+                Op::CallFn {
+                    fval: freg,
+                    argv_off,
+                    argc,
+                    dst: opt_reg(dst),
+                },
+                sp,
+            );
+        }
+        Ok(ret)
+    }
+}

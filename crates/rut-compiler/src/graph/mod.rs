@@ -34,8 +34,8 @@ use rut_ast::lexer::diag::Diag;
 use rut_ir::program::Program;
 use rut_ir::Interner;
 
-use crate::compile::LinkInputs;
 use crate::identity::Spec;
+use crate::pkg::LinkInputs;
 use crate::session::MountTable;
 
 /// A linked module graph.
@@ -52,7 +52,7 @@ impl GraphOutput {
     pub fn ir_dump(&self) -> String {
         self.program
             .as_ref()
-            .map(|p| crate::compile::ir_dump_of(&p.funcs))
+            .map(|p| crate::dump::ir_dump_of(&p.funcs))
             .unwrap_or_default()
     }
 }
@@ -63,7 +63,7 @@ pub(crate) struct Graph {
     /// post-order: dependencies precede their users
     pub(crate) programs: Vec<Program>,
     /// every compiled package and its claim ticket into `programs`
-    pub(crate) units: HashMap<Spec, Unit>,
+    pub(crate) compiled: HashMap<Spec, Compiled>,
     /// each unit's link inputs — what every recompile of the unit replays
     pub(crate) inputs: HashMap<Spec, LinkInputs>,
     /// instantiations consumers asked for that no owner has compiled yet
@@ -77,14 +77,14 @@ pub(crate) struct Graph {
 #[derive(Clone)]
 pub(crate) struct Request {
     pub(crate) requester: Spec,
-    pub(crate) instantiation: crate::check::InstRequest,
+    pub(crate) instantiation: crate::pkg::state::InstRequest,
 }
 
 /// A resolved module: the claim ticket into the graph's tables — the
 /// pushed program's index and the unit's scope. One compilation model:
 /// every module links.
 #[derive(Clone)]
-pub(crate) struct Unit {
+pub(crate) struct Compiled {
     pub(crate) idx: usize,
     pub(crate) scope: rut_ir::ScopeId,
 }
@@ -93,7 +93,7 @@ pub(crate) struct Unit {
 /// packer's view of [`crate::Compiler::compile`]. The stages BORROW the
 /// session's name table (`names`): the mounted module-file maps' ids are
 /// its ids, so nothing bridges two tables by text.
-pub(crate) fn compile_units(table: &MountTable, root: &Spec, names: &mut Interner) -> Graph {
+pub(crate) fn compile_pkgs(table: &MountTable, root: &Spec, names: &mut Interner) -> Graph {
     let graph = walk::GraphWalk::new(table, root, names).run();
     instantiate::Instantiate::new(table, names, graph).run()
 }

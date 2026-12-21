@@ -2016,7 +2016,7 @@ sidecar)? Searched the RFCs and the compiler honestly:
   `Repr::OptPrim / OptPrimRaw / OptPrimLoad(PrimTy)` are chosen from the
   resolved element type at op-lowering (`rut-ir/src/types/prim.rs`), and
   generic-class methods monomorphize per instantiation
-  (`rut-compiler/src/lir/mod.rs`, "monomorphized per instantiation"). The
+  (`rut-compiler/src/pkg/body/compile.rs`, "monomorphized per instantiation"). The
   machinery that would execute a dual-mode design is real, but no surface
   syntax routes a user generic's prim-ness into a body branch.
 
@@ -2523,7 +2523,7 @@ menu.
 one copy escape of the sharing law — and the `zeroed(n)`/`from([u8])`
 type-methods; `bytes::from([u8])` mints). Element assignment is a
 **compile-time diagnostic** ("`str`/`bytes` are immutable — element
-assignment is not allowed", `rut-compiler/src/lir/slice.rs`), not a trap;
+assignment is not allowed", `rut-compiler/src/pkg/body/slice.rs`), not a trap;
 there is no push/set/truncate/resize anywhere on the type. **§0.3's
 gate is CLEARED in the strong direction: bytes views would be sound**
 by the same immutability argument str views lean on. The batch still

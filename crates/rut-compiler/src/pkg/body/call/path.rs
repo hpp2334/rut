@@ -1,0 +1,564 @@
+//! The bare-path call ladder: the local rung, the ambient constructors, the own-use and used-fn landings, and the static-question fold.
+
+use crate::pkg::body::*;
+use crate::pkg::state::TcResult;
+use rut_ir::sym;
+
+impl<'a, 'b> FnCompiler<'a, 'b> {
+    /// The static type question's call-site fold (`builtin::ty::is_same_type`):
+    /// both type arguments concrete → the call IS the answer — one
+    /// `ConstRaw` of `same_ty`, the pruning tail re-marked (the if
+    /// lowerings drop the dead arm per instantiation, exactly like the
+    /// `==` fold's). `None` when the name is not the question or an
+    /// argument is a template placeholder — an ordinary call rides the
+    /// generic lane into the body (the template law: the body's `==`
+    /// remaps its const rows per materialization, so the runtime
+    /// compare answers per instantiation).
+    pub(super) fn fold_is_same_type(
+        &mut self,
+        name: IdentId,
+        generics: &[TyRef],
+        sp: ModuleFileSpan,
+    ) -> Option<TcResult<TypeId>> {
+        if name != sym::IS_SAME_TYPE {
+            return None;
+        }
+        if generics.len() != 2 {
+            self.ctx
+                .err(sp, "`is_same_type<T, U>()` takes two type arguments");
+            return Some(Err(()));
+        }
+        let a = self.resolve_type_now(generics[0]);
+        let b = self.resolve_type_now(generics[1]);
+        if self.ctx.is_template_param(a) || self.ctx.is_template_param(b) {
+            return None;
+        }
+        let bits = self.same_ty(a, b);
+        let dst = self.new_reg(TY_BOOL);
+        self.emit(
+            Op::ConstRaw {
+                dst,
+                bits: bits as u64,
+            },
+            sp,
+        );
+        self.mark_cond_fold(dst, bits);
+        Some(Ok(TY_BOOL))
+    }
+
+    pub(crate) fn compile_path_call(
+        &mut self,
+        segs: Vec<PathSeg>,
+        args: Vec<ExprRef>,
+        expected: Option<TypeId>,
+        sp: ModuleFileSpan,
+    ) -> TcResult<TypeId> {
+        // the two-segment lane: the qualified call (`layout::mk(..)`)
+        // rides first, then the static head form (`Type::member(..)`)
+        if let Some(r) = self.compile_seged_path_call(&segs, &args, expected, sp)? {
+            return Ok(r);
+        }
+        if segs.len() >= 3 {
+            // `pkg::a::Type::member(..)` — the unified mod walk, then the
+            // leaf or the static form on the walked module's type
+            if let Some(r) = self.compile_qualified_call(
+                &segs[..segs.len() - 1],
+                segs[segs.len() - 1].name.ident,
+                segs[segs.len() - 1].name,
+                &segs[segs.len() - 1].generics,
+                &args,
+                expected,
+                sp,
+                self.ctx.name_at(segs[segs.len() - 1].name),
+            ) {
+                return r;
+            }
+            if self.ctx.used_pkgs.contains(self.ctx.spelling(segs[0].name)) {
+                self.package_head_error(&segs[..segs.len() - 1], segs[segs.len() - 1].name, sp);
+                return Err(());
+            }
+            self.ctx.err(
+                sp,
+                format!(
+                    "unknown call path `{}` — calls go through a module (`mod::fn(..)`) or a type (`Type::member(..)`)",
+                    segs.iter().map(|s| self.ctx.spelling(s.name).to_string()).collect::<Vec<_>>().join("::")
+                ),
+            );
+            return Err(());
+        }
+        let src_name = segs[0].name;
+        let name = src_name.ident;
+        let generics = segs[0].generics.clone();
+        // THE LOCAL RUNG comes first (the layer law: local → file
+        // scope → ambient, inner wins). The engine's prelude/native
+        // spellings below are the AMBIENT layer — the fallback a file
+        // scope shadows (`fn panic` binds its own, and the call is
+        // the user's). A name the file declares can never be
+        // use-bound here (the one-name law refuses that pairing), so
+        // this rung reorders nothing else. Retired prelude spellings
+        // (`assert`, `print`, `i32(x)`, …) are ordinary identifiers:
+        // they fall to the resolution miss at the bottom and
+        // diagnose as the unknown names they are.
+        if self.ctx.fn_is_here(name) {
+            // a local bodyless intrinsic fn (the engine package's own
+            // source calling its engine rows, e.g. `builtin::reflect`)
+            // lowers from the table/host lane — never the bodyless stub.
+            let local_intrinsic = self.ctx.fn_nodes.iter().any(|(n, h)| {
+                n.id == name && h.get(self.ctx.files).linkage() == rut_ast::Linkage::Intrinsic
+            });
+            if local_intrinsic {
+                if let Some(r) = self.lower_intrinsic_free(name, &args, sp) {
+                    return r;
+                }
+            }
+            return self.compile_free_fn_call(src_name, generics, args, expected, sp);
+        }
+        // the static type question's fold rides FIRST: the bare
+        // spelling answers at the site when both arguments are
+        // concrete; a placeholder falls through to the ordinary
+        // generic call into the body
+        if let Some(r) = self.fold_is_same_type(name, &generics, sp) {
+            return r;
+        }
+        // the ambient constructors: the engine's prelude/native
+        // spellings (`opaque`, `unopaque`, `str`) answered at the call
+        // site; `None` — an ordinary name rides the rungs below
+        if let Some(r) = self.compile_ambient_call(name, &generics, &args, sp)? {
+            return Ok(r);
+        }
+        // an own-package use binding (the intra-package import): the
+        // name resolves through the TARGET module's fn — names are
+        // package-unique, so the ordinary free-fn call lowers it, the
+        // crossing predicate gating at the use site
+        if let Some(target) = self.ctx.own_use_target(name) {
+            if let Some(fnode) = self.ctx.fn_in(target, name) {
+                let from = self.ctx.cur_mod;
+                let vis = fnode.get(self.ctx.files).vis();
+                if !self.ctx.vis_crosses(from, target, vis) {
+                    self.ctx.err(
+                        sp,
+                        format!(
+                            "`{}::{}` — {}",
+                            self.ctx.mods.key(target),
+                            self.ctx.spelling(src_name),
+                            self.ctx
+                                .vis_hint(self.ctx.spelling(src_name), from, target, vis)
+                        ),
+                    );
+                    return Err(());
+                }
+                return self.compile_free_fn_call(src_name, generics, args, expected, sp);
+            }
+        }
+        // used function: the ONE call lane (the compile law) — the
+        // row's `(params, ret)` from the exports, the bodyless thunk
+        // inst ensured, the args type-checked against the value
+        // signature, one linked type id per declared type parameter
+        // prepended, `Op::Call` at the thunk. A consumer call passes
+        // the packed `(row_scope, local)`; the boot join binds it
+        // through the thunk's `host`.
+        if let Some(ef) = self.ctx.extern_fn(name).cloned() {
+            return self.compile_extern_call(name, &ef, generics, args, expected, sp);
+        }
+        // a used GENERIC fn (the linkable-structs phase): the body
+        // lives per argument list in the owner — infer the type
+        // arguments against the placeholder signature, mint the mirror
+        // instantiation, and request the body. Per-file key = the gate.
+        if let Some(gf) = self.ctx.extern_generic_fn(name).cloned() {
+            return self.compile_extern_generic_fn_call(name, &gf, generics, args, expected, sp);
+        }
+        // builtin bytes type-call: `bytes(n)` zeroed
+        if name == sym::BYTES {
+            return self.compile_bytes_alloc(args, sp);
+        }
+        // the weak box's retired type-call spelling: construction is a
+        // struct method now — `Weak.new(v)` (the Weak arm in
+        // compile_static_call carries the semantics). The loud,
+        // actionable diagnostic names the fix.
+        if name == sym::WEAK {
+            self.ctx.err(
+                sp,
+                "`Weak(v)` is not a function — construction is a struct method: `Weak::new(v)`",
+            );
+            return Err(());
+        }
+        // the local type-call spelling (`JsonI64(64)`) — REFUSED in the
+        // CURRENT module: a struct has no call form (the newtype mint
+        // died with the positional grammar, the v31 marker cut retired
+        // `[constructor]`); construction is a struct method or a visible
+        // record literal.
+        if self.ctx.data_here(name).is_some() {
+            self.ctx.err(sp, format!(
+                "`{0}` is not callable — construct through a struct method (`{0}::new(..)`) or a record literal (`{0} {{ .. }}`) where every field is visible",
+                self.ctx.spelling(src_name)
+            ));
+            return Err(());
+        }
+        // a used type's miss — a known name, a known fix: a braced
+        // struct constructs through a struct method or a visible
+        // record literal (no call form). An unknown name keeps the
+        // ordinary miss below.
+        // Per-file key = the gate.
+        if self.ctx.extern_type(name).is_some() {
+            self.ctx.err(sp, format!(
+                "`{0}` is not callable — construct through a struct method (`{0}::new(..)`) or a record literal (`{0} {{ .. }}`) where every field is visible",
+                self.ctx.spelling(src_name)
+            ));
+            return Err(());
+        }
+        let msg = self
+            .ctx
+            .builtin_spelling_err(src_name)
+            .or_else(|| self.ctx.not_in_prelude_scope(src_name))
+            .or_else(|| self.ctx.use_elsewhere_hint(src_name))
+            .or_else(|| self.ctx.unbound_hint(src_name))
+            .or_else(|| self.ctx.elsewhere_hint(src_name))
+            .unwrap_or_else(|| format!("unknown function `{}`", self.ctx.spelling(src_name)));
+        self.ctx.err(sp, msg);
+        Err(())
+    }
+
+    /// The two-segment lane of the bare-path call ladder: the qualified
+    /// call (`layout::mk(..)`) rides first — the head names a child mod
+    /// of the current module or of an ancestor, and `None` from that
+    /// walk falls to the static-call form (`Type::member(..)`) — the
+    /// type/enum/namespace lane that always answers. `Ok(None)` — the
+    /// path is not two segments; the caller's rungs carry on.
+    fn compile_seged_path_call(
+        &mut self,
+        segs: &[PathSeg],
+        args: &[ExprRef],
+        expected: Option<TypeId>,
+        sp: ModuleFileSpan,
+    ) -> TcResult<Option<TypeId>> {
+        if segs.len() == 2 {
+            // the qualified call (`layout::mk(..)`) rides FIRST: the
+            // head names a child mod of the current module or of an
+            // ancestor. `None` falls to the static-call form
+            // (`Type::member(..)`) — the type/enum/namespace lane.
+            if let Some(r) = self.compile_qualified_call(
+                &segs[..1],
+                segs[1].name.ident,
+                segs[1].name,
+                &segs[1].generics,
+                args,
+                expected,
+                sp,
+                self.ctx.name_at(segs[1].name),
+            ) {
+                return r.map(Some);
+            }
+            let base = segs[0].name.ident;
+            let member = segs[1].name.ident;
+            // a used package's name as the head: uses are the only
+            // cross-package door — the diagnostic names the use fix
+            if self.ctx.used_pkgs.contains(self.ctx.spelling(segs[0].name)) {
+                self.package_head_error(&segs[..1], segs[1].name, sp);
+                return Err(());
+            }
+            // the static head is a bare type name: it resolves in the
+            // current module (phase 3). A type of another module names
+            // its qualified spelling.
+            if let Some(home) = self.ctx.type_home(base) {
+                if home != self.ctx.cur_mod {
+                    let home_key = self.ctx.mods.key(home);
+                    let q = home_key.replace('/', "::");
+                    let prefix = if q.is_empty() {
+                        String::new()
+                    } else {
+                        format!("{q}::")
+                    };
+                    self.ctx.err(
+                        sp,
+                        format!(
+                            "`{}` is declared in module `{home_key}` ({}) — bind it with `use {q}::{{ {} }}` (or qualify: `{}{}::{}`(..))",
+                            self.ctx.spelling(segs[0].name),
+                            self.ctx.mods.display(home),
+                            self.ctx.spelling(segs[0].name),
+                            prefix,
+                            self.ctx.spelling(segs[0].name),
+                            self.ctx.spelling(segs[1].name),
+                        ),
+                    );
+                    return Err(());
+                }
+            }
+            // an in-scope TYPE PARAMETER as the static head (the
+            // rut-json batch phase 1's sanctioned checker gap 2):
+            // `T::decode(r)` — the trait's Self param spelled by name
+            // (the no-self law). The body compiles per
+            // instantiation, so the parameter names its substituted
+            // concrete type here; the trait impl on THAT type answers.
+            if segs[0].generics.is_empty() {
+                if let Some(&concrete) = self
+                    .env
+                    .subst()
+                    .iter()
+                    .find(|(n, _)| n.id == base)
+                    .map(|(_, t)| t)
+                {
+                    let ifaces = self.env.ifaces_of(base).map(<[u32]>::to_vec);
+                    return self
+                        .compile_bound_param_static_call(
+                            concrete,
+                            ifaces,
+                            member,
+                            segs[1].name,
+                            args.to_vec(),
+                            expected,
+                            sp,
+                        )
+                        .map(Some);
+                }
+            }
+            let base_generics = segs[0].generics.clone();
+            let member_generics = segs[1].generics.clone();
+            return self
+                .compile_static_call(
+                    base,
+                    segs[0].name,
+                    base_generics,
+                    member,
+                    segs[1].name,
+                    member_generics,
+                    args.to_vec(),
+                    expected,
+                    sp,
+                    // each stage's miss at its own segment's name span
+                    self.ctx.name_at(segs[0].name),
+                    self.ctx.name_at(segs[1].name),
+                )
+                .map(Some);
+        }
+        Ok(None)
+    }
+
+    /// The ambient constructors of the bare-path call ladder: the
+    /// engine's prelude/native spellings answered at the call site —
+    /// `opaque(v)` the erasure box, `unopaque<T>(b)` the bad-cast
+    /// recovery, `str(x)` the formatting native. `Ok(None)` — the name
+    /// is none of the ambient spellings; the caller's rungs carry on.
+    fn compile_ambient_call(
+        &mut self,
+        name: IdentId,
+        generics: &[TyRef],
+        args: &[ExprRef],
+        sp: ModuleFileSpan,
+    ) -> TcResult<Option<TypeId>> {
+        match name {
+            sym::OPAQUE => {
+                // `opaque(v)`: the erasure box. The payload IS `v` —
+                // a record/str/bytes binding shares its cell, a primitive
+                // is copied, and a `?T` binding stores the nullable box
+                // (the old `&v`-then-box shape, one spelling shorter).
+                // An interface object seals too — the box records the
+                // object's spelling (the reflect plan's seal amendment:
+                // `Value::of(c: J)` rides this lane, and the typed
+                // readers resolve the seal to the payload cell's exact
+                // type; the old refusal died with the only exception it
+                // kept, the engine-woven Future).
+                if args.len() != 1 {
+                    self.ctx.err(sp, "opaque(v) takes one value");
+                    return Err(());
+                }
+                let t = self.compile_expr(args[0], None)?;
+                let src = self.code.last_reg();
+                let dst = self.new_reg(TY_OPAQUE);
+                self.emit(
+                    Op::Box {
+                        dst,
+                        val: src,
+                        ty: t,
+                    },
+                    sp,
+                );
+                Ok(Some(TY_OPAQUE))
+            }
+            sym::UNOPAQUE => {
+                // `unopaque<T>(b)`: the erasure box's inverse — the typed
+                // recovery. Where `downcast<T>` is the checked `?T` (a
+                // mismatch is `nil`), `unopaque<T>` is the bad-cast lane:
+                // a box whose runtime type is not `T` traps `BadUnbox`
+                // naming both types (`Op::Unbox` is the runtime half; the
+                // compiler guards what it can know). The recovery is the
+                // seal's EXACT inversion: a box sealed as an interface
+                // object recovers by its own spelling (`unopaque<Shape>`
+                // on a `Shape`-sealed box matches; the typed readers'
+                // effective-type resolution is `get<T>`'s, not this
+                // lane's). Every other mismatch is a runtime fact — the
+                // box's content is erased statically.
+                let (want_node, args) = match generics {
+                    [g] => (*g, args),
+                    _ => {
+                        self.ctx.err(sp, "unopaque<T>(b) takes one explicit type argument and one `opaque` value");
+                        return Err(());
+                    }
+                };
+                if args.len() != 1 {
+                    self.ctx.err(
+                        sp,
+                        "unopaque<T>(b) takes one explicit type argument and one `opaque` value",
+                    );
+                    return Err(());
+                }
+                let want = self.resolve_type_now(want_node);
+                let t = self.compile_expr(args[0], Some(TY_OPAQUE))?;
+                if t != TY_OPAQUE {
+                    self.ctx.err(sp, "unopaque takes an `opaque` box");
+                    return Err(());
+                }
+                let o = self.code.last_reg();
+                let dst = self.new_reg(want);
+                self.emit(
+                    Op::Unbox {
+                        dst,
+                        box_: o,
+                        ty: want,
+                    },
+                    sp,
+                );
+                Ok(Some(want))
+            }
+            sym::STR => {
+                if args.len() != 1 {
+                    self.ctx.err(sp, "str(x) takes one argument");
+                    return Err(());
+                }
+                let t = self.compile_expr(args[0], None)?;
+                self.check_formattable(t, self.ctx.at_any(args[0].any()))?;
+                let src = self.code.last_reg();
+                let dst = self.new_reg(TY_STR);
+                {
+                    let (argv_off, argc) = self.pool_args(&[src]);
+                    self.emit(
+                        Op::CallNat {
+                            nat: Nat::Str,
+                            recv: NOREG,
+                            argv_off,
+                            argc,
+                            dst,
+                        },
+                        sp,
+                    );
+                }
+                Ok(Some(TY_STR))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// The LOCAL host row as the extern-call row (the compile law's
+    /// own-package arm): the row lowers through
+    /// [`crate::host::row_of`] — the one row-lowering every lane
+    /// shares — the wire signature registers in `ctx.host_row_sigs`
+    /// (idempotent beside the unit lay), the bodyless thunk inst
+    /// ensures (the SAME key the lay used — one fid), and the
+    /// `ExternFn` carries the local fid so the call emits `Op::Call`
+    /// at the unit-local thunk. A call from another module of the
+    /// owning package rides this lane through the own-use free-fn
+    /// route.
+    pub(crate) fn local_host_extern(
+        &mut self,
+        name: IdentId,
+        node: InFile<Handle<FnNode>>,
+        _sp: ModuleFileSpan,
+    ) -> TcResult<crate::pkg::state::ExternFn> {
+        // the row's module is the declaring item's node's segments
+        // (`ModuleTree::segments` — empty at the root, the unit lay's
+        // same attribution)
+        let module = self.ctx.mod_of(node.span(self.ctx.files));
+        let segments = self.ctx.mods.segments(module);
+        let row = match crate::host::row_of(
+            self.ctx.files,
+            node.file,
+            self.ctx.files.ast(node.file),
+            &segments,
+            node.value,
+        ) {
+            Ok(r) => r,
+            Err((rsp, msg)) => {
+                self.ctx.err(rsp, msg);
+                return Err(());
+            }
+        };
+        // the routed node IS the called name (the caller found it by
+        // name) — the row's own name answers it
+        let node_name = node.get(self.ctx.files).name;
+        debug_assert_eq!(node_name.ident, name, "the routed node names the call");
+        debug_assert_eq!(
+            row.name,
+            // the row's own name, spelled against ITS file's text
+            self.ctx.files.text(InFile::new(node.file, node_name.span))
+        );
+        // the registration spelling: the bare half of this unit's
+        // mount key prefixes the row's own path-qualified name
+        let full = row.full_name(self.ctx.own_spec.pkg());
+        let id = self.ctx.intern(&full);
+        // the row resolves ONCE per lane here too — idempotent
+        // interning (L5c): the unit lay resolved the same shapes
+        // already, so these land on the same rows
+        let sig = (
+            row.params.iter().map(|s| self.ctx.shape_ty(s)).collect(),
+            self.ctx.shape_ty(&row.ret),
+        );
+        self.ctx
+            .host_row_sigs
+            .insert(full.clone().into_boxed_str(), sig.clone());
+        let fid = self.ctx.ensure_inst(crate::pkg::state::Inst {
+            key: crate::pkg::state::FnKey::HostThunk(rut_ir::Name::new(id, full.clone())),
+            subst: vec![],
+            iface_origins: vec![],
+        });
+        Ok(crate::pkg::state::ExternFn {
+            // the row's own name, spelled against ITS file's text (the
+            // decl may live in another module than this call)
+            name: rut_ir::Name::new(
+                node_name.ident,
+                self.ctx.files.text(InFile::new(node.file, node_name.span)),
+            ),
+            func: fid,
+            // the checker-facing signature is the VALUE parameters:
+            // the leading `u32` per declared type parameter is the
+            // compiler's own lane (the call site prepends the ids)
+            params: sig.0[row.type_params..].to_vec(),
+            ret: sig.1,
+            is_async: row.is_async,
+            host: Some(full),
+            type_params: row.type_params as u32,
+            is_intrinsic: false,
+        })
+    }
+
+    /// The qualified CALL (`layout::column(..)`, two segments): the
+    /// head names a child `mod` of the current module or of an
+    /// ancestor; the leaf is that module's fn (the ordinary free-fn
+    /// call),
+    /// gated by the crossing predicate. `None` = the head is not a
+    /// module — the caller's static-call form carries on.
+    /// The cross-package head's refusal (positions, phase 3): a used
+    /// package's name may head neither a value nor a type position —
+    /// uses are the only cross-package door, and the diagnostic spells
+    /// the exact `use` that opens it. `segs` is the receiver chain,
+    /// `leaf` the trailing name (the method's, or the path's last).
+    pub(crate) fn package_head_error(
+        &mut self,
+        segs: &[PathSeg],
+        leaf: rut_ast::Name,
+        sp: ModuleFileSpan,
+    ) {
+        let mut fix = String::new();
+        for s in segs {
+            fix.push_str(self.ctx.spelling(s.name));
+            fix.push_str("::");
+        }
+        self.ctx.err(
+            sp,
+            format!(
+                "`{}` is a package, not a module — uses are the only cross-package door: `use {}{{ {} }}` first",
+                self.ctx.spelling(segs[0].name),
+                fix,
+                self.ctx.spelling(leaf)
+            ),
+        );
+    }
+}

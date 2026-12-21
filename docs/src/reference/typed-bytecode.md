@@ -197,8 +197,9 @@ them ([The compiler pipeline](compiler.md)).
 - Each `await` is a checkpoint state — one enum-member-style singleton per
   suspension point, stored in the hidden frame's state field.
 - Resume dispatch is the existing `BrTable` over that state.
-- Locals live across suspension as cell-backed frame fields
-  (`GetF`/`SetF`).
+- Locals live across suspension as cell-backed frame fields (`GetF`/`SetF`),
+  and every other register in use at the park through the frame's park-spill
+  run (the same two ops).
 - The driven half is an ordinary `CallI` through the `Future<T>`
   struct's designated yield slot (the engine ABI — the vtable row is
   keyed by the hidden frame type, never spelled in source);

@@ -733,3 +733,216 @@ offer fn main() -> nil {
     assert_eq!(*sink.borrow(), vec!["fetched 42"]);
     assert_eq!(vm.now_ms(), 3, "the kit's own await advanced the clock");
 }
+
+// ---- the total park-spill law: every register in use rides the frame ----
+
+#[test]
+fn staging_temp_survives_the_park() {
+    let src = r#"
+use ink::{ create_logger, logger_log };
+use futures::{ launch_future, sleep };
+
+async fn one() -> i32 {
+    await sleep(10);
+    return 1;
+}
+
+async fn walk(log: opaque) -> nil {
+    let a = 10;
+    let b = 20;
+    let p = a * b;
+    await sleep(10);
+    logger_log(log, 2, f"p={p}");
+    let q = a * b + await one();
+    logger_log(log, 2, f"q={q}");
+}
+
+offer fn main() -> nil {
+    let log = create_logger("t");
+    launch_future(walk(log));
+}
+"#;
+    let (mut vm, sink) = setup(src);
+    vm.call::<_, ()>("main", ()).expect("main");
+    run_loop(&mut vm, 200);
+    assert_eq!(*sink.borrow(), vec!["p=200", "q=201"]);
+}
+
+#[test]
+fn staged_arguments_survive_the_park() {
+    let src = r#"
+use ink::{ create_logger, logger_log };
+use futures::{ launch_future, sleep };
+
+async fn one() -> i32 {
+    await sleep(10);
+    return 1;
+}
+
+fn pair(log: opaque, x: i32, y: i32) -> nil {
+    logger_log(log, 2, f"x={x} y={y}");
+}
+
+async fn walk(log: opaque) -> nil {
+    let a = 10;
+    let b = 20;
+    pair(log, a * b, await one());
+}
+
+offer fn main() -> nil {
+    let log = create_logger("t");
+    launch_future(walk(log));
+}
+"#;
+    let (mut vm, sink) = setup(src);
+    vm.call::<_, ()>("main", ()).expect("main");
+    run_loop(&mut vm, 200);
+    assert_eq!(*sink.borrow(), vec!["x=200 y=1"]);
+}
+
+#[test]
+fn for_of_runs_every_iteration_across_the_park() {
+    let src = r#"
+use ink::{ create_logger, logger_log };
+use futures::{ launch_future, sleep };
+
+async fn walk(log: opaque) -> nil {
+    for (let x of [10, 20, 30]) {
+        logger_log(log, 2, f"before x={x}");
+        await sleep(10);
+        logger_log(log, 2, f"after  x={x}");
+    }
+    logger_log(log, 2, "done");
+}
+
+offer fn main() -> nil {
+    let log = create_logger("t");
+    launch_future(walk(log));
+}
+"#;
+    let (mut vm, sink) = setup(src);
+    vm.call::<_, ()>("main", ()).expect("main");
+    run_loop(&mut vm, 200);
+    assert_eq!(
+        *sink.borrow(),
+        vec![
+            "before x=10",
+            "after  x=10",
+            "before x=20",
+            "after  x=20",
+            "before x=30",
+            "after  x=30",
+            "done",
+        ]
+    );
+    assert_eq!(vm.now_ms(), 30);
+}
+
+#[test]
+fn for_of_variable_keeps_its_value_after_the_park() {
+    let src = r#"
+use ink::{ create_logger, logger_log };
+use futures::{ launch_future, sleep };
+
+async fn walk(log: opaque) -> nil {
+    let sum = 0;
+    for (let x of [10, 20, 30]) {
+        await sleep(10);
+        sum += x;
+    }
+    logger_log(log, 2, f"sum={sum}");
+}
+
+offer fn main() -> nil {
+    let log = create_logger("t");
+    launch_future(walk(log));
+}
+"#;
+    let (mut vm, sink) = setup(src);
+    vm.call::<_, ()>("main", ()).expect("main");
+    run_loop(&mut vm, 200);
+    assert_eq!(*sink.borrow(), vec!["sum=60"]);
+}
+
+#[test]
+fn nested_awaits_stage_the_outer_registers() {
+    let src = r#"
+use ink::{ create_logger, logger_log };
+use futures::{ launch_future, sleep };
+
+async fn one() -> i32 {
+    await sleep(10);
+    return 1;
+}
+
+async fn add(x: i32, y: i32) -> i32 {
+    await sleep(10);
+    return x + y;
+}
+
+async fn walk(log: opaque) -> nil {
+    let a = 10;
+    let b = 20;
+    let r = a * b + await add(await one(), await one());
+    logger_log(log, 2, f"r={r}");
+}
+
+offer fn main() -> nil {
+    let log = create_logger("t");
+    launch_future(walk(log));
+}
+"#;
+    let (mut vm, sink) = setup(src);
+    vm.call::<_, ()>("main", ()).expect("main");
+    run_loop(&mut vm, 200);
+    assert_eq!(*sink.borrow(), vec!["r=202"]);
+}
+
+#[test]
+fn cancelled_run_releases_the_park_spill_at_the_drop() {
+    let src = format!(
+        r#"{DROPLOG}
+use builtin::{{ DisposalContext }};
+use ink::{{ create_logger, logger_log }};
+use futures::{{ launch_future, sleep, LaunchedFutureHandle }};
+
+fn take(log: opaque, d: DropTag, v: nil) -> nil {{
+    logger_log(log, 2, "take");
+}}
+
+async fn victim(log: opaque) -> nil {{
+    logger_log(log, 2, "victim:park");
+    take(log, DropTag::new(log, "dropped:tmp"), await sleep(60));
+    logger_log(log, 2, "victim:unreachable");
+}}
+
+async fn killer(log: opaque, h: LaunchedFutureHandle<nil>) -> nil {{
+    await sleep(10);
+    let ok = h.abort();
+    if (ok) {{ logger_log(log, 2, "killer:aborted"); }}
+    await sleep(5);
+    let ok2 = h.abort();
+    if (ok2) {{ logger_log(log, 2, "killer:twice"); }} else {{ logger_log(log, 2, "killer:second-false"); }}
+}}
+
+offer fn main() -> nil {{
+    let log = create_logger("t");
+    let v = launch_future(victim(log));
+    launch_future(killer(log, v));
+}}
+"#
+    );
+    let (mut vm, sink) = setup(&src);
+    vm.call::<_, ()>("main", ()).expect("main");
+    run_loop(&mut vm, 200);
+    assert_eq!(
+        *sink.borrow(),
+        vec![
+            "victim:park",
+            "killer:aborted",
+            "dropped:tmp",
+            "killer:second-false",
+        ]
+    );
+    assert_eq!(vm.now_ms(), 65);
+}

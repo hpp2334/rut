@@ -308,7 +308,7 @@ pub(crate) fn rows_of(files: &ModuleFiles, layout: &ModuleTree) -> Vec<HostRow> 
 
 /// One const row as the fold reads it: the f64 bits of a float
 /// literal (or its negation) — `None` when the shape is not one. The
-/// LIB module-const lane's read side (`compile/exports.rs`'s surface
+/// LIB module-const lane's read side (`pkg/exports.rs`'s surface
 /// fold): a float literal — or its negation, `inf`/`-inf` included —
 /// is the one shape that rides; anything else computes something and
 /// stays off the wire.

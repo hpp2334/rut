@@ -378,7 +378,7 @@ fn bundle_group_with_the_row_stripped_is_d5() {
 #[test]
 fn the_compile_door_refuses_through_the_same_resolver() {
     // the source pack stages, it does not compile — the run chain's
-    // closure is `compile_units`, whose use loops gate on the same
+    // closure is `compile_pkgs`, whose use loops gate on the same
     // `resolve_use`: an undeclared transitive use is the D5 refusal at
     // the compile door
     let root = world("pack-d5", &[("a", "../a")], &[("b", "../b")], &[]);

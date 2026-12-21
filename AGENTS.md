@@ -317,12 +317,30 @@ pipeline lives in the `Doc`.
   a door's name says what it does in plain words
   (`compile_package`, `recompile_owner`, `seed_groups_for` — never
   `ensure_*`, `reseed_*`). Plain input/output records stay open. The
-  mint registry is the first `Ctx` capsule (`lir::asyncfn::AsyncMint`).
+  mint registry is the first `Ctx` capsule (`pkg::body::asyncfn::AsyncMint`).
+  The body compiler is the same law as a composite: `FnCompiler`
+  is `ctx` plus seven state capsules, each sealed in its own leaf file —
+  `Code` (`pkg/body/code.rs`), `Scope` (`scope.rs`), `Captures`
+  (`capture.rs`), `TyEnv` (`tyenv.rs`), `Splice` (`call/inline.rs`), `Weave`
+  (`asyncfn/weave.rs`), `Flow` (`flow.rs`); a sibling reaches state through a
+  door, never a field, and `capsule_gate.rs` pins `FnCompiler`'s field list.
   The gate `crates/rut-compiler/tests/capsule_gate.rs` names a drift.
+- **The body-home law**: under `pkg/body/` every concern has one home. A
+  file is one concern and is named for it; a `mod.rs` is a surface; a
+  dispatcher holds only its dispatch (each lane is a function in the file of
+  its concern); no function exceeds 300 lines and no file 800; a concern's
+  state is a capsule sealed in its own leaf file.
+  `crates/rut-compiler/tests/body_home_gate.rs` names a drift.
+- **The park-spill law:** a park preserves every register in use — a
+  mirrored binding through its field, every other register through the
+  frame's park-spill run (`Weave::place_spill_run`; the emitter resolves the
+  slot ops before `finish`). A new long-lived register needs nothing. The
+  `staging_*`/`for_of_*`/`cancelled_run_*` tests of
+  `crates/rut-driver/tests/async_basics.rs` name a drift.
 - **The stub-signature law**: a bodiless member's signature resolves
   under its instantiation's substitution — the env a stub hands the
   resolver is `inst.subst`, the same env a body hands it
-  (`lir/compile.rs`; the body's door is `FnCompiler`'s
+  (`pkg/body/compile.rs`; the body's door is `FnCompiler`'s
   `resolve_sig_ty(node, &self.subst, ..)`), never an empty env. A
   well-formed intrinsic stub records no diagnostic and mints no row.
   The gate `crates/rut-compiler/tests/intrinsic_stub_sigs.rs` names a
@@ -379,31 +397,55 @@ pipeline lives in the `Doc`.
   (`Session::builder().bundle(bundle)` takes the program by value —
   `Bundle::into_walk`), and `Compiled` carries the session: a run is
   composed, never assembled.
-- **The unit-pipeline law**: a unit compiles as ONE ordered list of
-  named stages — `UnitCompiler::run` (`compile/unit.rs`) is the only
-  place the order lives; no stage calls another. A stage reads only
-  what earlier stages handed it as a named record (`UseIndex`,
+- **The package-pipeline law**: a package's compile is ONE ordered
+  list of named stages — `PkgCompiler::run` (`pkg/pipeline.rs`) is the
+  only place the order lives; no stage calls another. A stage reads
+  only what earlier stages handed it as a named record (`UseIndex`,
   `HostRows`, `Bound`, `ModuleExports`, the seeded bodies,
   `TemplateWindow`) and answers what later stages read; its working
-  state dies with it. The unit is the graph's third stage type:
-  `UnitCompiler` lives on the surface `compile/mod.rs` with private
+  state dies with it. The package is the graph's third stage type:
+  `PkgCompiler` lives on the surface `pkg/mod.rs` with private
   fields — the directory is the capsule — and its stages are methods
-  split by concern across the pipeline's files (`imports`, `exports`,
-  `seeds`, `bodies`, `unit`); the checker gains no field for them.
+  split by concern across the pipeline's files (`pipeline`, `imports`,
+  `exports`, `seeds`, `bodies`); the checker gains no field for them.
   The list has one seam that is law: `lay_exports` is the SNAPSHOT —
   every stage above it is seed-independent and interns the positional
-  ids other units bind (`TypeTable::intern` appends, `ensure_inst`
+  ids other packages bind (`TypeTable::intern` appends, `ensure_inst`
   reserves), every stage below it mints only what this compile alone
   knows; `seeds` has exactly one reader, `attach_seeds`, below the
   seam. Bodies compile in bands — published, private,
   seeded/templates — each band one method answering its `Inst` list
-  in fid order, never sorted. The unit's diagnostics are ONE list
+  in fid order, never sorted. The package's diagnostics are ONE list
   (`ctx.diags`): a stage answers `TcResult`, the list stops the
   pipeline, and a program leaves only with the list empty — and a
-  TRIAL is not the unit: the template window is a trial compilation
-  whose dropped window takes its own diagnostics with it. No function
-  under `compile/` exceeds 300 lines. The gate
-  `crates/rut-compiler/tests/unit_pipeline_gate.rs` names a drift.
+  TRIAL is not the package: the template window is a trial
+  compilation whose dropped window takes its own diagnostics with
+  it. No function in the pipeline's stage files exceeds 300 lines.
+  The gate `crates/rut-compiler/tests/pkg_pipeline_gate.rs` names a
+  drift.
+- **The stage-tree law**: the source tree IS the pipeline. A directory
+  is one stage or one state owner, named for what it does today — never
+  for a retired phase; `mod.rs` is a surface (module decls, re-exports,
+  the primary type); a record or a message lives with the stage that
+  produces it and its consumers import it. One package's compile is one
+  tree, `pkg/`: `pipeline` is the schedule; `imports`, `exports`,
+  `seeds`, `bodies` the stages; `uses` the use index; `mono` the
+  instantiation-queue driver and the dispatch tables; `declare/` and
+  `resolve/` the declaration and resolution stages; `state/` the
+  checker's tables, one owner per file; `body/` the per-function
+  compiler (its files, functions and capsules are the body-home law's;
+  `body_home_gate.rs` owns its inventory). `graph/` compiles many
+  packages, `session/` mounts them,
+  `link.rs` merges, `dump.rs` renders the linked program. Nothing under
+  `state/` imports a stage module or names a stage function — the body
+  compiler lives in `body/`, the queue driver in `mono.rs`, and the
+  queue is reached through three doors, never a field: a move changes
+  no field's visibility (a private field's users stay descendants of
+  the module that defines the struct). Three state doors still call
+  resolver doors (`resolve_sig_ty_deep`, `respell_elem_ty`,
+  `subst_impl_rows`); sealing them is the type-owner capsule's named
+  work. The gate `crates/rut-compiler/tests/stage_tree_gate.rs` names a
+  drift.
 - **One caret, one answer**: the editor classifies a caret exactly
   once — `resolve::cursor` derives the `Cursor`; `resolve::walk::resolve`
   walks it to declarations answering the typed `resolve::Def`; a

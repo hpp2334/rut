@@ -319,7 +319,7 @@ impl Compiler {
     pub fn compile(&mut self, root: &Spec) -> GraphOutput {
         let graph = {
             let Self { table, names } = self;
-            crate::graph::compile_units(table, root, names)
+            crate::graph::compile_pkgs(table, root, names)
         };
         if !graph.ok {
             return GraphOutput {

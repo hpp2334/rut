@@ -12,10 +12,10 @@ use rut_ast::{ItemRef, Vis};
 use rut_ir::program::Program;
 use rut_ir::Interner;
 
-use super::{Graph, Request, Unit};
-use crate::compile::{BoundDep, DepDecls, LinkInputs, Seeds};
+use super::{Compiled, Graph, Request};
 use crate::identity::Spec;
 use crate::module_tree::{ModId, ModuleTree, PubMiss, ReexportEdge};
+use crate::pkg::{BoundDep, DepDecls, LinkInputs, Seeds};
 use crate::session::{DepKind, DepRef, MountTable, Pkg};
 
 /// `validate_uses`'s ok-result: the dep heads to compile, the validated
@@ -47,7 +47,7 @@ pub(super) struct GraphWalk<'a> {
     decls: HashMap<Spec, DepRows>,
     // the graph under construction — it leaves through `run`
     programs: Vec<Program>,
-    units: HashMap<Spec, Unit>,
+    compiled: HashMap<Spec, Compiled>,
     inputs: HashMap<Spec, LinkInputs>,
     requests: Vec<Request>,
     diags: Vec<Diag>,
@@ -67,7 +67,7 @@ impl<'a> GraphWalk<'a> {
             visiting: HashSet::new(),
             decls: HashMap::new(),
             programs: Vec::new(),
-            units: HashMap::new(),
+            compiled: HashMap::new(),
             inputs: HashMap::new(),
             requests: Vec::new(),
             diags: Vec::new(),
@@ -76,10 +76,10 @@ impl<'a> GraphWalk<'a> {
 
     /// Walk the root's use closure; answer the graph as the walk left it.
     pub(super) fn run(mut self) -> Graph {
-        let ok = self.compiled_unit(&self.root.clone()).is_some();
+        let ok = self.compiled_pkg(&self.root.clone()).is_some();
         Graph {
             programs: self.programs,
-            units: self.units,
+            compiled: self.compiled,
             inputs: self.inputs,
             requests: self.requests,
             diags: self.diags,
@@ -92,7 +92,7 @@ impl<'a> GraphWalk<'a> {
     /// registration name): a bare use head bridging to an
     /// identity-keyed group and a ledger row spelling that identity
     /// converge on one unit, never two compilations of one pkg.
-    fn compiled_unit(&mut self, spec: &Spec) -> Option<Unit> {
+    fn compiled_pkg(&mut self, spec: &Spec) -> Option<Compiled> {
         let table = self.table;
         let module = match table.resolve(spec) {
             Ok(m) => m,
@@ -103,7 +103,7 @@ impl<'a> GraphWalk<'a> {
         };
         let spec = module.spec.clone();
         let label = table.label(&spec).into_owned();
-        if let Some(u) = self.units.get(&spec) {
+        if let Some(u) = self.compiled.get(&spec) {
             return Some(u.clone());
         }
         if !self.visiting.insert(spec.clone()) {
@@ -125,10 +125,10 @@ impl<'a> GraphWalk<'a> {
     /// typed [`DepRef`]: a declared head (the consumer's manifest names
     /// it) and the reserved head — the prelude, the virtual dep — both
     /// compile here; a mounted-but-undeclared head is D5, diagnosed in
-    /// place, the unit fails; an unmounted one is `compiled_unit`'s own
+    /// place, the unit fails; an unmounted one is `compiled_pkg`'s own
     /// resolve error (NoModule — the same resolver text either way, so
     /// the miss diagnoses exactly once).
-    fn compiled_dep(&mut self, consumer: &Spec, head: &str) -> Option<Unit> {
+    fn compiled_dep(&mut self, consumer: &Spec, head: &str) -> Option<Compiled> {
         let table = self.table;
         let spec = match table.resolve_use(consumer, head, &self.root) {
             Ok(r) => r.pkg.spec.clone(),
@@ -137,7 +137,7 @@ impl<'a> GraphWalk<'a> {
                 return None;
             }
         };
-        self.compiled_unit(&spec)
+        self.compiled_pkg(&spec)
     }
 
     /// Allocate the next module scope — the scope-budget guard (the
@@ -173,7 +173,7 @@ impl<'a> GraphWalk<'a> {
         spec: &Spec,
         module: &Pkg,
         scope: rut_ir::ScopeId,
-    ) -> Option<Unit> {
+    ) -> Option<Compiled> {
         // THE MOUNTED-DOC LAW: every mounted file is a row of the
         // package's `ModuleFiles` map (the root file first, then the
         // children in mod-path order, one byte apart) — parsed ONCE,
@@ -281,7 +281,7 @@ impl<'a> GraphWalk<'a> {
             };
             let dep_spec = r.pkg.spec.clone();
             let kind = r.kind;
-            let dep_unit = self.compiled_unit(&dep_spec)?;
+            let dep_unit = self.compiled_pkg(&dep_spec)?;
             if bound_scopes.insert(dep_unit.scope) {
                 // the exporter's spec rides the binding
                 bound.push(BoundDep {
@@ -326,7 +326,7 @@ impl<'a> GraphWalk<'a> {
             own_uses,
             foreign_uses: foreign_reexports,
         };
-        let out = crate::compile::UnitCompiler::compile(
+        let out = crate::pkg::PkgCompiler::compile(
             module,
             scope,
             self.names,
@@ -358,9 +358,9 @@ impl<'a> GraphWalk<'a> {
         self.inputs.insert(spec.clone(), inputs);
         let idx = self.programs.len();
         self.programs.push(program);
-        let unit = Unit { idx, scope };
-        self.units.insert(spec.clone(), unit.clone());
-        Some(unit)
+        let compiled = Compiled { idx, scope };
+        self.compiled.insert(spec.clone(), compiled.clone());
+        Some(compiled)
     }
 }
 

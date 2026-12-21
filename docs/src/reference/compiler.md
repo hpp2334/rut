@@ -8,8 +8,8 @@ deterministic reference, instantiation, and link — is
 
 ```
 source ─► lex/parse (rut-ast)                            [The frontend](frontend.md)
-      ─► resolve + typecheck (rut-compiler/check)
-      ─► monomorphize + compile bodies (rut-compiler/lir)
+      ─► resolve + typecheck (rut-compiler/pkg/declare, pkg/resolve, pkg/state)
+      ─► monomorphize + compile bodies (rut-compiler/pkg/mono, pkg/body)
       ─► optimize (fold, inline, CSE/LICM, peephole, SROA)
       ─► FuncCode — typed register bytecode       [Typed bytecode](typed-bytecode.md)
       ─► link + flatten (rut-compiler/link)             [Loading](loading.md)
@@ -27,12 +27,12 @@ exports like any other decl.
 | stage | crate | in → out | notes |
 |---|---|---|---|
 | lex + parse | `rut-ast` | source → AST + diags | flat arena, no recursion |
-| collect | `rut-compiler/check/collect` | AST → types, interfaces | per-module symbol tables |
-| resolve | `rut-compiler/check/resolve` | paths → symbols | imports, `Self`, visibility, use-path routing |
-| typecheck | `rut-compiler/check` (`Ctx`) | expressions → `TyId`s | bidirectional inference, fused with body compilation |
-| monomorphize | `rut-compiler/check/inst` | generic calls → instantiations | a work queue; HIR contains no generic code |
-| compile bodies | `rut-compiler/lir` (`FnCompiler`) | instantiations → `FuncCode` | one function at a time |
-| optimize | `rut-compiler/lir` (`peephole`, `sroa`, …) | `FuncCode` → `FuncCode` | fixed pipeline, no flags |
+| collect | `rut-compiler/pkg/declare/collect` | AST → types, interfaces | per-module symbol tables |
+| resolve | `rut-compiler/pkg/resolve` | paths → symbols | imports, `Self`, visibility, use-path routing |
+| typecheck | `rut-compiler/pkg/state` (`Ctx`) | expressions → `TyId`s | bidirectional inference, fused with body compilation |
+| monomorphize | `rut-compiler/pkg/mono` | generic calls → instantiations | a work queue; HIR contains no generic code |
+| compile bodies | `rut-compiler/pkg/body` (`FnCompiler`) | instantiations → `FuncCode` | one function at a time |
+| optimize | `rut-compiler/pkg/body/opt` (`peephole`, `sroa`, …) | `FuncCode` → `FuncCode` | fixed pipeline, no flags |
 | link + flatten | `rut-compiler/link` | modules → one `Program` | type-id rebase, interface-table merge |
 
 The middle stages are deliberately **one crate**: the checker's

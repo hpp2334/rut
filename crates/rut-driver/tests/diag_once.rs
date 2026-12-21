@@ -4,8 +4,8 @@
 //!
 //! The lanes: the dead-code roots ask the trait-object question of each
 //! parameter type (`program.rs`), the body compile binds the parameter
-//! row (`lir/compile.rs`), and a call site reads the callee's
-//! annotations as expected types (`lir/call/free.rs`). Every one of
+//! row (`pkg/body/compile.rs`), and a call site reads the callee's
+//! annotations as expected types (`pkg/body/call/free.rs`). Every one of
 //! them used to re-resolve the same `TyRef` and re-mint the same
 //! `unknown type` diag at the same span — twice for a dead fn, three
 //! times for a called one.

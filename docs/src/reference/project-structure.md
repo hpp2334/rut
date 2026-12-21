@@ -189,10 +189,10 @@ rut/
 │   │                     #   the lexer, diagnostics, the splice), the
 │   │                     #   flat arena AST + dumper, and the frame
 │   │                     #   machine (src/parser — one grammar)
-│   ├── rut-compiler/     # the compiler: check/ (resolve, typecheck,
-│   │                     #   monomorphize) + lir/ (bodies, peephole,
-│   │                     #   SROA, async lowering), then link (the
-│   │                     #   terminal pass); the dep graph, mods, host
+│   ├── rut-compiler/     # the compiler: pkg/ (declare, resolve, state,
+│   │                     #   mono, body with its capsules and passes),
+│   │                     #   then link (the terminal pass); the dep graph,
+│   │                     #   mods, host
 │   ├── rut-ir/           # the IR: sym, types, ops + the op table,
 │   │                     #   the machine's tables, binary,
 │   │                     #   async_frame, id — what a program IS

@@ -18,8 +18,8 @@ use rut_ir::Interner;
 use super::seeds::seed_groups_for;
 use super::walk::label_diags;
 use super::{Graph, Request};
-use crate::compile::Seeds;
 use crate::identity::Spec;
+use crate::pkg::Seeds;
 use crate::session::MountTable;
 
 /// Stage 2: every requested instantiation compiles in the package that
@@ -114,7 +114,7 @@ impl<'a> Instantiate<'a> {
         let r = &request.instantiation;
         let args = match self
             .graph
-            .units
+            .compiled
             .get(&request.requester)
             .and_then(|u| self.graph.programs.get(u.idx))
         {
@@ -136,7 +136,7 @@ impl<'a> Instantiate<'a> {
 
     /// recompile the DECLARING package with its seeds
     fn recompile_owner(&mut self, owner: &Spec, seeds: &[Request]) {
-        let Some((idx, scope)) = self.graph.units.get(owner).map(|u| (u.idx, u.scope)) else {
+        let Some((idx, scope)) = self.graph.compiled.get(owner).map(|u| (u.idx, u.scope)) else {
             return;
         };
         // the link inputs the walk recorded — replayed as they are
@@ -147,9 +147,9 @@ impl<'a> Instantiate<'a> {
             return;
         };
 
-        let groups = seed_groups_for(&self.graph.programs, &self.graph.units, owner, seeds);
+        let groups = seed_groups_for(&self.graph.programs, &self.graph.compiled, owner, seeds);
         // the replay already passed the must-bind gate: no classification input
-        let out = crate::compile::UnitCompiler::compile(
+        let out = crate::pkg::PkgCompiler::compile(
             module,
             scope,
             self.names,

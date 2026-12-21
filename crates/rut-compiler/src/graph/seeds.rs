@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use rut_ir::program::Program;
 
-use super::{Request, Unit};
+use super::{Compiled, Request};
 use crate::identity::Spec;
 
 /// The reachable descriptor closure of `args` in `prog`'s table, as
@@ -86,10 +86,10 @@ fn descriptor_closure(
 /// source-riding compiled owner alike).
 pub(super) fn seed_groups_for<'a>(
     programs: &'a [Program],
-    units: &HashMap<Spec, Unit>,
+    compiled: &HashMap<Spec, Compiled>,
     owner: &Spec,
     seeds: &'a [Request],
-) -> Vec<crate::compile::SeedGroup> {
+) -> Vec<crate::pkg::SeedGroup> {
     // one seed group per requester: the descriptor closure of every
     // request's arguments, sparse at the requester's locals
     let mut per_requester: std::collections::BTreeMap<
@@ -97,20 +97,21 @@ pub(super) fn seed_groups_for<'a>(
         std::collections::BTreeMap<(rut_ir::ScopeId, u32), rut_ir::types::RutType>,
     > = std::collections::BTreeMap::new();
     for request in seeds {
-        let Some((ridx, _)) = units.get(&request.requester).map(|u| (u.idx, ())) else {
+        let Some((ridx, _)) = compiled.get(&request.requester).map(|u| (u.idx, ())) else {
             continue;
         };
         let r = &request.instantiation;
         let entry = per_requester.entry(request.requester.clone()).or_default();
-        let owner_scope = units.get(owner).map(|u| u.scope).unwrap_or(0);
+        let owner_scope = compiled.get(owner).map(|u| u.scope).unwrap_or(0);
         let closure = descriptor_closure(&programs[ridx], &r.args, owner_scope);
         for ((s, l), row) in closure {
             entry.insert((s, l), row);
         }
     }
-    let mut groups: Vec<crate::compile::SeedGroup> = Vec::new();
+    let mut groups: Vec<crate::pkg::SeedGroup> = Vec::new();
     for (requester, rows) in &per_requester {
-        let Some((ridx, _requester_scope)) = units.get(requester).map(|u| (u.idx, u.scope)) else {
+        let Some((ridx, _requester_scope)) = compiled.get(requester).map(|u| (u.idx, u.scope))
+        else {
             continue;
         };
         let prog = &programs[ridx];
@@ -156,7 +157,7 @@ pub(super) fn seed_groups_for<'a>(
                 ))
             })
             .collect();
-        groups.push(crate::compile::SeedGroup {
+        groups.push(crate::pkg::SeedGroup {
             rows,
             requester: requester.clone(),
             insts,
