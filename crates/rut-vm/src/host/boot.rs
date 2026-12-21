@@ -1,10 +1,10 @@
 //! The boot door: [`VmBuilder`], its three parts ([`VmParts`] /
-//! [`IntoVmParts`]), the load-gate error ([`VmError`] / [`VmErrorKind`]),
-//! and the host join ([`resolve_hosts`]). Ring 3 owns the whole
-//! construction lane: the image is built (ring 1) first, so the gate runs
-//! before any machine exists, then every declared host thunk resolves
-//! against the registry, and only then does ring 2 materialize the
-//! machine.
+//! [`IntoVmParts`]), the boot error ([`VmError`]), and the host join
+//! ([`resolve_hosts`]). Ring 3 owns the whole construction lane: the
+//! builder expects a FINISHED program (the compiler's `Linker::link`
+//! ends by finishing it; a hand-built fixture calls `finish()` itself),
+//! joins every declared host thunk against the registry, and only then
+//! does ring 2 materialize the machine.
 //!
 //! ```ignore
 //! let vm = Vm::builder()
@@ -30,42 +30,18 @@ use rut_ir::program::Program;
 use crate::engine::{BootParts, HostSlot, Limits, Vm};
 use crate::heap::{Trap, TrapKind};
 use crate::host::registry::HostRegistry;
-use crate::image::{Image, ImageError};
 
-/// Why a [`VmBuilder::build`] refused: the load gate (the verifier
-/// refused the program) or boot (a declared host fn never bound, a
-/// const that cannot materialize) or a shape failure (no program was
-/// ever given).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum VmErrorKind {
-    Verify,
-    Boot,
-}
-
-/// Why a [`VmBuilder::build`] refused: a gate refusal, a boot failure,
-/// or a shape failure. `.msg` is the text; boot-time traps carry their
-/// message verbatim.
+/// Why a [`VmBuilder::build`] refused: boot (a declared host fn never
+/// bound, a const that cannot materialize) or a shape failure (no
+/// program was ever given).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VmError {
     pub msg: String,
-    pub kind: VmErrorKind,
 }
 
 impl VmError {
     pub fn new(msg: impl Into<String>) -> VmError {
-        VmError {
-            msg: msg.into(),
-            kind: VmErrorKind::Boot,
-        }
-    }
-
-    /// The load gate's refusal — the program the builder was handed
-    /// does not verify.
-    pub(crate) fn verify(msg: impl Into<String>) -> VmError {
-        VmError {
-            msg: msg.into(),
-            kind: VmErrorKind::Verify,
-        }
+        VmError { msg: msg.into() }
     }
 }
 
@@ -122,17 +98,15 @@ impl VmBuilder {
         self
     }
 
-    /// Boot. The image's load gate runs first — no `Image` and no `Vm`
-    /// exists over an unverified program — then the join: every host
-    /// thunk the program declares must resolve against the registry, so
-    /// a declared-but-unbound fn is a construction error, never a
-    /// mid-run trap.
+    /// Boot. The builder expects a finished program — the compiler's
+    /// `Linker::link` ends by finishing it, and a hand-built fixture
+    /// calls `finish()` itself — then the join: every host thunk the
+    /// program declares must resolve against the registry, so a
+    /// declared-but-unbound fn is a construction error, never a mid-run
+    /// trap.
     pub fn build(self) -> Result<Vm, VmError> {
         let program = self.program.ok_or_else(|| {
             VmError::new("no program — the builder needs .program(..) or .new_from_compiled(..)")
-        })?;
-        let image = Image::build(&program).map_err(|e| match e {
-            ImageError::Verify(m) => VmError::verify(m),
         })?;
         let mut registry = self.hosts.unwrap_or_default();
         // the machine's ONE wake cell — the registry mints it, the
@@ -140,11 +114,10 @@ impl VmBuilder {
         // registry's Arc and the Vm's are the same object)
         let wakes = registry.wakes();
         let (host_slots, host_keep) =
-            resolve_hosts(&program, &image, &mut registry).map_err(|t| VmError::new(t.msg))?;
+            resolve_hosts(&program, &mut registry).map_err(|t| VmError::new(t.msg))?;
         Vm::boot(BootParts {
             program,
             limits: self.limits.unwrap_or_default(),
-            image,
             host_slots,
             host_keep,
             host_wakes: wakes,
@@ -162,7 +135,6 @@ impl VmBuilder {
 #[allow(clippy::type_complexity)]
 pub(crate) fn resolve_hosts(
     prog: &Program,
-    image: &Image,
     registry: &mut HostRegistry,
 ) -> Result<(Vec<HostSlot>, Vec<Box<dyn Any>>), Trap> {
     let mut host_slots: Vec<HostSlot> = Vec::with_capacity(prog.funcs.len());
@@ -182,11 +154,9 @@ pub(crate) fn resolve_hosts(
                 if let Some(k) = b.keep {
                     host_keep.push(k);
                 }
-                // the exact `is_ref` predicate, evaluated once here; a
-                // degenerate program (ret id missing from the table — the
-                // unbound-thunk check above is the error that matters)
-                // reads Any, never a panic
-                let ret_is_ref = image.ret_is_ref(fc.ret);
+                // the exact `is_ref` predicate, evaluated once here;
+                // the compiler guarantees the ret id names a mounted row
+                let ret_is_ref = prog.is_ref(fc.ret);
                 host_slots.push(HostSlot::new(b.code, b.ctx, ret_is_ref));
             }
             None => host_slots.push(HostSlot::NEVER),
@@ -198,8 +168,8 @@ pub(crate) fn resolve_hosts(
 impl Vm {
     /// The construction door — `Vm::builder().program(..)..build()` for
     /// the raw shape, `Vm::new_from_compiled(..)` for a compiled value.
-    /// The builder is the ONE load door: it runs the image's gate and
-    /// joins the hosts.
+    /// The builder is the ONE load door: it expects a finished program
+    /// and joins the hosts.
     pub fn builder() -> VmBuilder {
         VmBuilder::default()
     }

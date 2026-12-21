@@ -11,43 +11,15 @@
 //! the shape the reference tail-call interpreters use (and what the
 //! `dispatch_bench` here measures as ~25% faster than a match loop).
 //!
-//! Every real `Op` has one row in [`crate::op_table!`]; the tag constants,
-//! [`tag_of`], and the [`Machine`] op methods below are all generated from
-//! that single list. There is no slow/bail tag: a handler answers
-//! `Result<Flow<_>, _>` directly and both backends return
-//! `Result<M::Out, M::Err>`.
+//! Every real `Op` has one row in [`rut_ir::op_table!`]; the tag constants
+//! ([`rut_ir::ops::tags`]), [`rut_ir::ops::tag_of`], and the [`Machine`] op
+//! methods below are all generated from that single list. There is no
+//! slow/bail tag: a handler answers `Result<Flow<_>, _>` directly and both
+//! backends return `Result<M::Out, M::Err>`.
 
 use rut_ir::ops::Op;
-
-// ---- op tags ----
-
-macro_rules! op_tags {
-    ($(($tag:ident, $num:literal, $op:ident, $t:ident, $pat:pat)),* $(,)?) => {
-        $(
-            pub const $tag: u8 = $num;
-        )*
-    };
-}
-crate::op_table!(op_tags);
-
-/// The number of op tag slots (including withdrawn gaps).
-pub const NTAGS: usize = 89;
-
-macro_rules! op_tag_of {
-    ($(($tag:ident, $num:literal, $op:ident, $t:ident, $pat:pat)),* $(,)?) => {
-        /// The tag for a real op. Exhaustive over every `Op` variant; the
-        /// layout pin is never constructed and panics loudly if it is.
-        pub fn tag_of(op: &Op) -> u8 {
-            match op {
-                $($pat => $tag,)*
-                Op::Pad { .. } => {
-                    unreachable!("Op::Pad is the layout pin and is never constructed")
-                }
-            }
-        }
-    };
-}
-crate::op_table!(op_tag_of);
+#[cfg(rut_threaded)]
+use rut_ir::ops::NTAGS;
 
 /// The next step of a threaded op in the current frame.
 pub enum Flow<O> {
@@ -103,7 +75,7 @@ macro_rules! machine_ops {
 ///   matches the method (implementations keep the runtime `unreachable_op!`
 ///   check as the clean-panic backstop).
 /// - `regs` points to the current frame's register file, long enough for
-///   every register index embedded in `op` (the verifier guarantees
+///   every register index embedded in `op` (the compiler guarantees
 ///   register indices stay in range).
 /// - `regs` points into the machine's own storage and is valid only across
 ///   code that cannot move it. A body that runs anything able to grow that
@@ -137,7 +109,7 @@ pub trait Machine {
         unimplemented!("frame_ptrs: not threaded by this Machine")
     }
 
-    crate::op_table!(machine_ops);
+    rut_ir::op_table!(machine_ops);
 }
 
 /// A threaded handler: same ABI, arguments, and return type for every op (a

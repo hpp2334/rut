@@ -19,7 +19,7 @@ impl Vm {
             unreachable_op!("op_mapnew: unexpected op")
         };
         let TyKind::Map { key, val } = self.code().program().types.kind(*ty) else {
-            unreachable!("MapNew: ty is a map (verifier)")
+            unreachable!("MapNew: ty is a map (compiler-guaranteed)")
         };
         let cap = unsafe { (*regs.add(*cap as usize)).i }.clamp(0, i32::MAX as i64) as i32;
         let val_ty = (*val != rut_ir::types::TY_NIL).then_some(*val);

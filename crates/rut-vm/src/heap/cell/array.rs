@@ -431,7 +431,7 @@ impl CellVal {
             (CellData::Array { items: a, .. }, CellData::Array { items: b, .. }) => {
                 (a.borrow(), b.borrow())
             }
-            _ => unreachable!("ArrayCmp over non-sequence cells (verifier)"),
+            _ => unreachable!("ArrayCmp over non-sequence cells (compiler-guaranteed)"),
         };
         if a.len() != b.len() || a.kind != b.kind {
             return false;
@@ -458,7 +458,7 @@ impl CellVal {
     pub fn seq_items_copy(&self) -> Vec<Slot> {
         match &self.data {
             CellData::Array { items, .. } => items.borrow().to_slots(),
-            _ => unreachable!("seq_items_copy on a non-array cell (verifier)"),
+            _ => unreachable!("seq_items_copy on a non-array cell (compiler-guaranteed)"),
         }
     }
     /// Copy a `Vec<u8>`/`Array<u8>` cell's packed payload to a flat byte
@@ -478,7 +478,7 @@ impl CellVal {
                         .collect(),
                 }
             }
-            _ => unreachable!("bytes copy on a non-array cell (verifier)"),
+            _ => unreachable!("bytes copy on a non-array cell (compiler-guaranteed)"),
         }
     }
 }

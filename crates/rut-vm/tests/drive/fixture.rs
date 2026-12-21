@@ -420,7 +420,7 @@ impl HostMachine {
             },
         ];
 
-        let prog = Program {
+        let mut prog = Program {
             name: "idle_fixture".into(),
             scope: 0,
             exports: Default::default(),
@@ -456,11 +456,28 @@ impl HostMachine {
             },
             disposal_impls: Vec::new(),
             async_rows: Vec::new(),
-            // the registry rows the drive lane reads (the registry law):
-            // each frame type's `Future::yield` slot — `iface_slots`
+            // the frame-yield table the drive lane reads: each frame
+            // type's `Future::yield` slot — `iface_slots`
             // spells ONE slot (the `Future<i64>` iface's `yield`), and
             // both vtable rows carry their fill at it
-            frame_yield_slots: vec![(frame_ty, 0), (sleep_ty, 0)],
+            yield_slot: {
+                let mut y: Vec<Vec<Option<u32>>> = vec![Vec::new(); n_types];
+                let rows = &mut y[1];
+                for ty in [frame_ty, sleep_ty] {
+                    let l = ty.local_id() as usize;
+                    if rows.len() <= l {
+                        rows.resize(l + 1, None);
+                    }
+                    rows[l] = Some(0);
+                }
+                y
+            },
+            // a unit is not executable — `Linker::link` finishes the
+            // merged program; this fixture finishes itself
+            type_repr: vec![],
+            ref_regs: vec![],
+            data_ref_fields: vec![],
+            op_tags: vec![],
             consts: vec![],
             funcs,
             offers: vec![
@@ -531,12 +548,12 @@ impl HostMachine {
             }
         );
 
+        prog.finish();
         let mut vm = Vm::builder()
             .program(Rc::new(prog))
             .hosts(hosts)
             .build()
             .expect("test fixture boots");
-
         // ---- the frame mint (the call site's shape): `__start`
         // answers the state cell; the cold frame arms it ----
         let state: OpaqueRef = vm.call("probe__start", ()).expect("the start row");

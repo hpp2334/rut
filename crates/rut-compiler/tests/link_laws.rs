@@ -59,6 +59,20 @@ fn module(name: &str, scope: rut_ir::ScopeId, with_point: bool, names: &mut Inte
     p
 }
 
+/// Plant a frame-yield row the way a unit's table carries it: the
+/// scope's rows grow to the type's local with `None`, the frame's
+/// own row takes the slot.
+fn set_yield(p: &mut Program, ty: TypeId, slot: u32) {
+    let (s, l) = (ty.scope_id() as usize, ty.local_id() as usize);
+    while p.yield_slot.len() <= s {
+        p.yield_slot.push(Vec::new());
+    }
+    while p.yield_slot[s].len() <= l {
+        p.yield_slot[s].push(None);
+    }
+    p.yield_slot[s][l] = Some(slot);
+}
+
 #[test]
 fn links_and_mounts_types_and_funcs() {
     let mut names = Interner::new();
@@ -238,12 +252,13 @@ fn async_rows_merge_first_writer_wins() {
         frame_ty: TypeId::pack(2, 3),
         ..row.clone()
     });
-    // the dedup entry: two rows for one frame type, first wins
-    b.frame_yield_slots.push((TypeId::pack(1, 3), 2));
-    b.frame_yield_slots.push((TypeId::pack(1, 3), 7));
+    // the dedup entry: one row per module for one frame type — the
+    // first writer wins (link order is `a`, `b`)
+    set_yield(&mut a, TypeId::pack(1, 3), 2);
+    set_yield(&mut b, TypeId::pack(1, 3), 7);
     // the re-lay entry: b's local slot 0 aims at its own iface —
     // global slot 1 after the enumeration
-    b.frame_yield_slots.push((TypeId::pack(2, 9), 0));
+    set_yield(&mut b, TypeId::pack(2, 9), 0);
     let out = Linker::link(vec![a, b]).expect("link");
     assert_eq!(
         out.async_rows.len(),
@@ -252,10 +267,14 @@ fn async_rows_merge_first_writer_wins() {
     );
     assert_eq!(out.async_rows[0], row, "the first writer's row");
     assert_eq!(
-        out.frame_yield_slots,
-        vec![(TypeId::pack(1, 3), 2), (TypeId::pack(2, 9), 1)],
-        "the slots dedup by frame type (first writer wins) and re-lay \
-             through the global iface enumeration"
+        out.yield_slot[1][3],
+        Some(2),
+        "the first writer's slot wins"
+    );
+    assert_eq!(
+        out.yield_slot[2][9],
+        Some(1),
+        "the slot re-lays through the global iface enumeration"
     );
 }
 
@@ -332,7 +351,7 @@ fn speller(name: &str, scope: rut_ir::ScopeId, names: &mut Interner) -> (Program
         ckpt_ty: ckpt,
         fut_ty: mir,
     });
-    p.frame_yield_slots.push((mir, 0));
+    set_yield(&mut p, mir, 0);
     let plain = Linkage::Plain;
     p.exports.funcs.push(ExportedFn {
         name: rut_ir::Name::new(names.intern("get"), "get"),
@@ -451,7 +470,21 @@ fn every_row_family_rides_the_claim_whichever_unit_wins() {
         assert_eq!(out.async_rows.len(), 1, "one weave once the keys are live");
         assert_eq!(out.async_rows[0].key, vec![live]);
         assert_eq!(out.async_rows[0].fut_ty, live);
-        assert_eq!(out.frame_yield_slots, vec![(live, 0)]);
+        assert_eq!(
+            out.yield_slot[live.scope_id() as usize][live.local_id() as usize],
+            Some(0),
+            "the yield row rides the claim like every other family"
+        );
+        assert_eq!(
+            out.yield_slot
+                .iter()
+                .flat_map(|rows| rows.iter())
+                .filter(|slot| slot.is_some())
+                .count(),
+            1,
+            "exactly one Some row in the whole table (the dead pair still \
+             dies)"
+        );
         assert!(out.consts.contains(&ConstVal::TypeId(live)));
         assert!(out.funcs.iter().all(|f| f.ret != dead));
         assert!(out.inst_types.iter().all(|r| r.ty == live));

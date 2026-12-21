@@ -46,10 +46,10 @@
 //! 5. parse → check → LIR → instantiate → link. The graph walk
 //!    instantiates every consumer request against its owner (template
 //!    monomorphization, ledger lookups, repr refolds), then the merge
-//!    links — scope resolution, relocation, arithmetic only. Verify is
-//!    the load gate: the final pass AFTER link, run by the VM's builder
-//!    (`Vm::builder()…build()`) — no embedder call. Shape/closure
-//!    failures are `Err(RunError)`; compile diagnostics ride INSIDE
+//!    links — scope resolution, relocation, arithmetic only — and
+//!    finishes the program: its machine's tables are computed once; the
+//!    VM's builder is the load door. Shape/closure failures are
+//!    `Err(RunError)`; compile diagnostics ride INSIDE
 //!    [`Compiled::graph`] exactly as they always did.
 
 use std::collections::BTreeMap;
@@ -325,8 +325,8 @@ impl RutRun {
         compiler
             .check_closure(&root)
             .map_err(|e| RunError::law(e.to_string()))?;
-        // 6. parse → check → LIR → instantiate → link (verify is the
-        //    load gate's final pass AFTER link)
+        // 6. parse → check → LIR → instantiate → link (link ends by
+        //    finishing the program — the machine's tables, once)
         // the session rides the run: its mounted docs are the texts the
         // diagnostics render against (Compiled::render_diags)
         let graph = compiler.compile(&root);

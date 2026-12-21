@@ -2,9 +2,9 @@
 
 The compiler's output — and the VM's input — is **LIR**: a flat op stream
 per function over typed registers. Every register has a static type
-recorded in the function's signature, and the load-time verifier re-checks
-all of it ([Loading and the embed loop](loading.md#the-load-verifier)).
-The op
+recorded in the function's signature, and the compiler is trusted to
+keep every op inside its function
+([Loading and the embed loop](loading.md#the-finished-program)). The op
 definitions live in `rut-ir/src/ops/op.rs`; the VM that executes them in
 [VM core](vm-core.md).
 
@@ -64,8 +64,8 @@ span into its own function's pool. Consequences:
   transfers a frame — no special-cased slot zero. The one-signature
   law says the same on the wire: every signature spells the receiver
   as its first parameter, and there is one direct-call op.
-- The binary format serializes the pools ahead of the code; the verifier
-  bounds-checks every span before execution.
+- The pools are plain vectors addressed by `(off, argc)` spans; the
+  compiler is trusted to keep every span inside its pool.
 
 Scalar ops are one opcode per operation — the kind (int vs float) is in
 the opcode and the width in a `prim` operand, resolved by the compiler.

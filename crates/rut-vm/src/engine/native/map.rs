@@ -138,11 +138,11 @@ pub(crate) fn key_ref(key_ty: TypeId, slot: Slot) -> KeyRef<'static> {
         KeyKind::Str => KeyRef::Str(cell_of(slot).as_str()),
         KeyKind::Bytes => {
             let Some(b) = cell_of(slot).bytes_ref() else {
-                unreachable!("map: bytes key on a non-bytes value (verifier)")
+                unreachable!("map: bytes key on a non-bytes value (compiler-guaranteed)")
             };
             KeyRef::Bytes(b)
         }
         // `of_ty` is total over the closed key set — never Unset
-        KeyKind::Unset => unreachable!("map: key type has no flavor (verifier)"),
+        KeyKind::Unset => unreachable!("map: key type has no flavor (compiler-guaranteed)"),
     }
 }

@@ -8,7 +8,7 @@ destruction — no JIT, no garbage-collection pass, no background threads.
 
 ```rust
 pub struct Vm {
-    code: Code,                   // linked program + image + consts + threaded table
+    code: Code,                   // linked program + consts + threaded table
     heap: Heap,                   // the RC heap — refcounted, self-managed
     stack: CallStack,             // the ONE call stack: frame records + register windows
     budget: Budget,               // fuel: the per-op countdown + the ops-spent counter
@@ -57,8 +57,8 @@ path and no separate match interpreter.
   nothing preempts a running program between fuel ticks.
 - The engine never re-checks an operand's shape — a register holding
   its declared type, a field index against the record's layout — the
-  load verifier established all of it once, before any op ran
-  ([the load verifier](loading.md#the-load-verifier)); the loop only
+  compiler established all of it when it emitted the ops ([the
+  finished program](loading.md#the-finished-program)); the loop only
   re-establishes what a script's data can violate at run time (nil,
   bounds, erased types).
 

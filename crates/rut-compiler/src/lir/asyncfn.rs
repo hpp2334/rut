@@ -156,7 +156,7 @@ impl AsyncMint {
     pub(crate) fn drain(
         &self,
         types: &rut_ir::types::TypeTable,
-    ) -> (Vec<AsyncRow>, Vec<(TypeId, u32)>) {
+    ) -> (Vec<AsyncRow>, Vec<Vec<Option<u32>>>) {
         // the drain reads its own tables — pulled out once, by ref (the
         // capsule's fields never leak; the drain runs inside it)
         let AsyncMint {
@@ -214,14 +214,23 @@ impl AsyncMint {
                 .into_iter()
                 .filter_map(|(&t, &frame_ty)| row_of(AsyncKind::Completer, vec![t], frame_ty)),
         );
-        // the yield-slot table, drained by the packed bits — a map's keys
-        // are unique, so the TypeId dedup holds by construction and the
+        // the yield-slot table: one `None` per mounted type row (the
+        // shape `disposal_impls` takes), then each frame row aimed at
+        // its woven yield slot — array indexing is the dedup, and the
         // link merge re-applies it first-writer-wins
-        let mut slots: Vec<(TypeId, u32)> =
-            frame_yield_slot.iter().map(|(&t, &s)| (t, s)).collect();
-        slots.sort_unstable_by(|a, b| a.0.cmp(&b.0));
-        slots.dedup_by(|a, b| a.0 == b.0);
-        (rows, slots)
+        let mut yield_slot: Vec<Vec<Option<u32>>> = types
+            .blocks
+            .iter()
+            .map(|b| {
+                b.as_ref()
+                    .map(|block| vec![None; block.rows.len()])
+                    .unwrap_or_default()
+            })
+            .collect();
+        for (&t, &s) in frame_yield_slot {
+            yield_slot[t.scope_id() as usize][t.local_id() as usize] = Some(s);
+        }
+        (rows, yield_slot)
     }
 
     /// The engine-vtable fills the minted impls contributed, in mint

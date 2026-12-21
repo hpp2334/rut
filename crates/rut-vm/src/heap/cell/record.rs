@@ -21,7 +21,7 @@ impl CellVal {
     /// answering a neutral slot.
     pub fn record_get(&self, field: u32) -> Slot {
         let CellData::Record { fields } = &self.data else {
-            unreachable!("record_get on a non-record cell (verifier)");
+            unreachable!("record_get on a non-record cell (compiler-guaranteed)");
         };
         fields.borrow().as_slice()[field as usize]
     }

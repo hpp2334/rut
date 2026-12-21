@@ -9,7 +9,7 @@ host rows are declared in rut source ([host fns](host-fns.md)), and the boot joi
 member has a bound, signature-equal implementation before the first
 instruction runs.
 
-There is no load-time execution: composing and compiling verify and
+There is no load-time execution: composing and compiling check and
 link; the host runs offer fns explicitly.
 
 ## Getting the crates

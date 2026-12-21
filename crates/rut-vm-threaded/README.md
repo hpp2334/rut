@@ -13,7 +13,6 @@ the same op methods through a portable loop instead.
 ```
 build.rs          emits cfg(rut_threaded) = not wasm && (x86_64 || aarch64)
 src/api.rs        Machine trait, Flow/ThreadState, Table, direct Result return
-src/ops.rs        the one op table: tags, Machine methods, handlers, wasm arms
 src/native/mod.rs become-threaded handlers (cfg rut_threaded)
 src/wasm/mod.rs   portable loop over the same Machine methods (otherwise)
 src/dispatch_bench.rs  isolated match-vs-threaded microbenchmark
@@ -28,12 +27,12 @@ handler executes one op through a shared `Machine::op_*` method, then
 tail-call-interpreter shape; `dispatch_bench` measures it ~25% faster than an
 equivalent `match` loop.
 
-Every real `Op` variant has one row in the single op table (`src/ops.rs`),
-which derives its tag, `Machine` method, native handler, wasm match arm, and
-`Vm` delegate together; adding an op without a row fails compilation. Both
-backends call the same threaded handler methods and return
-`Result<M::Out, M::Err>` directly — there is no bail path and no separate
-match interpreter. Calls and `ret` change frames and return
+Every real `Op` variant has one row in the single op table
+(`rut_ir::ops::table`), which derives its tag, `Machine` method, native
+handler, wasm match arm, and `Vm` delegate together; adding an op without a
+row fails compilation. Both backends call the same threaded handler methods
+and return `Result<M::Out, M::Err>` directly — there is no bail path and no
+separate match interpreter. Calls and `ret` change frames and return
 `Flow::Redispatch`; the engine re-reads the new frame's code/tags/regs/pc
 through `Machine::frame_ptrs` (fuel stays in the threaded arguments, so
 redispatch is a handful of loads). Host and native crossings answer

@@ -5,7 +5,7 @@ use crate::types::{ElemRepr, OptLaw, PrimTy, Repr, TypeId};
 #[derive(Clone, Debug, PartialEq)]
 
 pub enum Op {
-    /// untyped move (verifier: non-ref type)
+    /// untyped move (compiler-guaranteed: non-ref type)
     Mov {
         dst: Reg,
         src: Reg,
@@ -402,8 +402,8 @@ pub enum Op {
         arr: Reg,
         idx: Reg,
         /// `repr` is the element repr — how this op's register meets one
-        /// backing element (see `ElemRepr`); the verifier checks it against
-        /// `TypeTable::elem_of` of the element type.
+        /// backing element (see `ElemRepr`); the compiler guarantees it
+        /// against `TypeTable::elem_of` of the element type.
         repr: ElemRepr,
     }, // bounds trap
     ArrSet {
@@ -540,17 +540,6 @@ impl Op {
             | Op::MakeClosure { argv_off, argc, .. } => (argv_off, argc),
             _ => return None,
         })
-    }
-
-    /// The `(off, count)` span this op reads from its function's `labels`
-    /// pool (`BrTable` only).
-    pub fn label_span(&self) -> Option<(u32, u16)> {
-        match self {
-            Op::BrTable {
-                table_off, count, ..
-            } => Some((*table_off, *count)),
-            _ => None,
-        }
     }
 }
 

@@ -35,7 +35,7 @@ impl Vm {
     /// host type) or validate it first (the reflect rows).
     pub fn record_field(&self, cell: Slot, i: usize) -> Slot {
         let CellData::Record { fields } = &self.record_cell(cell, "record_field").data else {
-            unreachable!("record_field on a non-record cell (verifier)");
+            unreachable!("record_field on a non-record cell (compiler-guaranteed)");
         };
         fields.borrow().as_slice()[i]
     }
@@ -47,12 +47,12 @@ impl Vm {
     pub fn set_record_field(&self, cell: Slot, i: usize, v: Slot) {
         let cell = self.record_cell(cell, "set_record_field");
         let CellData::Record { fields } = &cell.data else {
-            unreachable!("set_record_field on a non-record cell (verifier)");
+            unreachable!("set_record_field on a non-record cell (compiler-guaranteed)");
         };
         let old = fields
             .borrow_mut()
             .set(i, v)
-            .expect("set_record_field: the field index is in range (verifier)");
+            .expect("set_record_field: the field index is in range (compiler-guaranteed)");
         let is_ref = match self.code().program().types.kind(cell.ty) {
             // record cells (SetF/GetF field repr): a frame's field ops
             // ride the same repr law; the field index is in range (the

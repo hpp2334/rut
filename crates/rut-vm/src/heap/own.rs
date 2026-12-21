@@ -32,7 +32,7 @@ impl Heap {
                     table,
                 } = &cell.data
                 else {
-                    unreachable!("own: the register holds a map (verifier)")
+                    unreachable!("own: the register holds a map (compiler-guaranteed)")
                 };
                 let table = table.borrow().clone_retaining(self);
                 self.mint_map(ty, *key_ty, *val_ty, table)
@@ -44,7 +44,7 @@ impl Heap {
             TyKind::Bytes => {
                 let cell = cell_of(s);
                 let CellData::Array { items, .. } = &cell.data else {
-                    unreachable!("own: the register holds bytes (verifier)")
+                    unreachable!("own: the register holds bytes (compiler-guaranteed)")
                 };
                 let len = items.borrow().len() as u32;
                 self.alloc_arr_slice(s, 0, len)
@@ -52,7 +52,7 @@ impl Heap {
             TyKind::Array { .. } => {
                 let cell = cell_of(s);
                 let CellData::Array { items, .. } = &cell.data else {
-                    unreachable!("own: the register holds an array (verifier)")
+                    unreachable!("own: the register holds an array (compiler-guaranteed)")
                 };
                 let len = items.borrow().len() as u32;
                 self.alloc_arr_slice(s, 0, len)
@@ -60,7 +60,7 @@ impl Heap {
             TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => {
                 let cell = cell_of(s);
                 let CellData::Record { fields: src } = &cell.data else {
-                    unreachable!("own: the register holds a record (verifier)")
+                    unreachable!("own: the register holds a record (compiler-guaranteed)")
                 };
                 let srcb = src.borrow();
                 let mut out = Vec::with_capacity(srcb.len());
@@ -81,7 +81,7 @@ impl Heap {
                 // NEW entry — value semantics for the box identity, the
                 // old anchor-cell law verbatim.
                 let Some(entry) = store::store_entry(s) else {
-                    unreachable!("own: the register holds a box (verifier)")
+                    unreachable!("own: the register holds a box (compiler-guaranteed)")
                 };
                 match &entry.e {
                     store::OpaqueEntry::Host(_) => {

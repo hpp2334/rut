@@ -1,6 +1,7 @@
-//! The boot-frozen code capsule: the linked program, its verified image,
-//! the materialized const slots, and the threaded handler table. Boot
-//! builds it once; every later read crosses its doors.
+//! The boot-frozen code capsule: the linked program (finished — its
+//! machine tables are fields), the materialized const slots, and the
+//! threaded handler table. Boot builds it once; every later read
+//! crosses its doors.
 
 use std::rc::Rc;
 
@@ -8,13 +9,11 @@ use rut_ir::program::{ConstVal, Program};
 use rut_ir::types::TypeId;
 
 use crate::heap::{Heap, Slot, Trap, TrapKind};
-use crate::image::Image;
 
 use super::Vm;
 
 pub(in crate::engine) struct Code {
     prog: Rc<Program>,
-    image: Image,
     const_slots: Vec<Slot>,
     thread_table: rut_vm_threaded::Table<Vm>,
 }
@@ -34,11 +33,7 @@ fn const_to_slot(c: &ConstVal, heap: &Heap) -> Result<Slot, String> {
 }
 
 impl Code {
-    pub(in crate::engine) fn new(
-        program: Rc<Program>,
-        image: Image,
-        heap: &Heap,
-    ) -> Result<Code, Trap> {
+    pub(in crate::engine) fn new(program: Rc<Program>, heap: &Heap) -> Result<Code, Trap> {
         let mut const_slots = Vec::with_capacity(program.consts.len());
         for c in &program.consts {
             let s = const_to_slot(c, heap).map_err(|m| Trap::new(TrapKind::Invalid, m))?;
@@ -47,7 +42,6 @@ impl Code {
         let thread_table = rut_vm_threaded::build_table::<Vm>();
         Ok(Code {
             prog: program,
-            image,
             const_slots,
             thread_table,
         })
@@ -84,23 +78,28 @@ impl Code {
     }
 
     pub(in crate::engine) fn is_ref(&self, ty: TypeId) -> bool {
-        self.image.is_ref(ty)
+        self.prog.is_ref(ty)
     }
 
     pub(in crate::engine) fn ref_regs(&self, func: u32) -> &[u16] {
-        self.image.ref_regs(func)
+        &self.prog.ref_regs[func as usize]
     }
 
     pub(in crate::engine) fn data_ref_fields(&self, ty: TypeId) -> &[u16] {
-        self.image.data_ref_fields(ty)
+        &self.prog.data_ref_fields[ty.scope_id() as usize][ty.local_id() as usize]
     }
 
     pub(in crate::engine) fn op_tags(&self, func: u32) -> *const u8 {
-        self.image.op_tags(func).as_ptr()
+        self.prog.op_tags[func as usize].as_ptr()
     }
 
     pub(in crate::engine) fn yield_slot(&self, ty: TypeId) -> Option<u32> {
-        self.image.yield_slot(ty)
+        self.prog
+            .yield_slot
+            .get(ty.scope_id() as usize)
+            .and_then(|rows| rows.get(ty.local_id() as usize))
+            .copied()
+            .flatten()
     }
 
     pub(in crate::engine) fn thread_table(&self) -> rut_vm_threaded::Table<Vm> {

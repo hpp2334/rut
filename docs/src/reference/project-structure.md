@@ -193,9 +193,10 @@ rut/
 │   │                     #   monomorphize) + lir/ (bodies, peephole,
 │   │                     #   SROA, async lowering), then link (the
 │   │                     #   terminal pass); the dep graph, mods, host
-│   ├── rut-ir/           # the IR: sym, types, ops, binary,
+│   ├── rut-ir/           # the IR: sym, types, ops + the op table,
+│   │                     #   the machine's tables, binary,
 │   │                     #   async_frame, id — what a program IS
-│   ├── rut-vm/           # heap, interpreter, verifier, driving loop
+│   ├── rut-vm/           # heap, interpreter, driving loop
 │   ├── rut-vm-threaded/  # tail-call threaded dispatch (nightly `become`)
 │   ├── rut-driver/       # the run chain: Bundle, Session, Compiled; bundles, pack, the store
 │   ├── rut-native/       # the host half: Disk, MemDepot, HttpRemote, dir_pkgs, rut_home

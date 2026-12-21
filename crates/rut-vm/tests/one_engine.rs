@@ -57,6 +57,7 @@ fn vm_with_null_setf() -> Vm {
         host: None,
     });
     prog.offers.push(("main".into(), 0));
+    prog.finish();
     Vm::builder()
         .program(Rc::new(prog))
         .hosts(HostRegistry::new())

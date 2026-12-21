@@ -5,6 +5,7 @@
 mod async_rows;
 mod code;
 mod exports;
+mod finish;
 mod inst;
 mod walk;
 
@@ -19,7 +20,7 @@ pub use inst::{
 };
 pub use walk::TypeSite;
 
-use crate::types::{TypeId, TypeTable};
+use crate::types::{Repr, TypeId, TypeTable};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Program {
@@ -56,11 +57,28 @@ pub struct Program {
     /// losing instantiation mirrors onto their claims, like every
     /// other row.
     pub async_rows: Vec<AsyncRow>,
-    /// the per-frame-type Future::yield slot (the drain of the
-    /// compiler's `frame_yield_slot` map): `(frame row, slot)` —
-    /// drive's table, precomputed by the image. The pairs are the
-    /// LINKED program's (see [`Self::async_rows`]).
-    pub frame_yield_slots: Vec<(TypeId, u32)>,
+    /// per-scope Future::yield slots (the v41 id law): scope → type
+    /// local → `Some(slot)` for a drivable frame type, `None` for
+    /// every other mounted type row — drive's table. Born at the unit
+    /// (the unit's own iface-slot index), merged at link
+    /// first-writer-wins (the slot re-lays to the global iface
+    /// enumeration; see [`Self::async_rows`]).
+    pub yield_slot: Vec<Vec<Option<u32>>>,
+    /// `type_repr[scope][local]` — the baked representation of the type
+    /// `TypeId::pack(scope, local)` names (the id law: the machine nests
+    /// by scope). Filled by [`Self::finish`]; empty on a unit's program.
+    pub type_repr: Vec<Vec<Repr>>,
+    /// per-function indices of reference-typed registers — the release
+    /// path skips the type-table lookup per slot. Filled by
+    /// [`Self::finish`]; empty on a unit's program.
+    pub ref_regs: Vec<Vec<u16>>,
+    /// per-type indices of reference-typed fields, for fused
+    /// construction — nested like `type_repr`: scope → local → field
+    /// indices. Filled by [`Self::finish`]; empty on a unit's program.
+    pub data_ref_fields: Vec<Vec<Vec<u16>>>,
+    /// per-function dispatch tags for `rut-vm-threaded` (one per op).
+    /// Filled by [`Self::finish`]; empty on a unit's program.
+    pub op_tags: Vec<Vec<u8>>,
     pub consts: Vec<ConstVal>,
     pub funcs: Vec<FuncCode>,
     /// the offers: the `offer fn`s, as `(name, fn id)` — the

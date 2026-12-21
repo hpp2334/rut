@@ -7,6 +7,7 @@
 mod boot;
 mod eq;
 mod kind;
+mod layout;
 mod prim;
 mod table;
 pub use boot::{

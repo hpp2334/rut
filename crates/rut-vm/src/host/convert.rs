@@ -65,7 +65,7 @@ pub fn slot_to_value(v: Slot, ty: TypeId, prog: &Program, heap: &Heap) -> Value 
             Value::Tuple(out)
         }
         // an async frame is engine machinery, never host surface — the
-        // crossing rule refuses it at the join, so no verified image
+        // crossing rule refuses it at the join, so the engine never
         // decodes one here (the conservative fallback, never a tuple
         // decode of engine state)
         TyKind::AsyncFrame { .. } => {

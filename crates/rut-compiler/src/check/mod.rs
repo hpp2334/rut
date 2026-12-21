@@ -508,7 +508,7 @@ pub(crate) struct Ctx<'a> {
     /// the await shell: a canonical five-field frame view keyed by the
     /// answer element. `await` unwraps the struct's `h` box and types the
     /// result with this row (the engine frame's fixed prefix; the
-    /// verifier's field indexing needs the static shape).
+    /// engine's field indexing needs the static shape).
     pub(crate) future_frames: std::collections::HashMap<TypeId, TypeId>,
     /// this unit's own pkg spec (= the module name). Every decl's
     /// origin IS its module — source crosses no boundary since the

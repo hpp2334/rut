@@ -19,8 +19,7 @@ check:       resolve + typecheck; every use resolves against the offered world
 LIR:         bodies compile (monomorphize), optimize, emit typed bytecode
 instantiate: only consumer-spelled generic shapes materialize — at their
              declaring package, from that package's source
-link:        rebase + merge into one program — arithmetic only
-verify:      re-check every function before any code executes
+link:        rebase + merge into one program — arithmetic only — and finishes it
 run:         boot the VM and drive the offer fn
 ```
 
@@ -31,7 +30,6 @@ run:         boot the VM and drive the offer fn
 | LIR | bodies compile one at a time; generic instantiations are queued and compiled; the fixed optimizer runs; typed bytecode comes out | [The compiler pipeline](compiler.md) |
 | instantiate | the only consumer-side codegen: a consumer's spelling picks the concrete shape, and the body compiles where the declaration lives — one row program-wide | [The compiler pipeline](compiler.md) |
 | link | scope resolution + relocation + merge into one `Program` — arithmetic only, never type-aware, never code-generating | [Loading and the embed loop](loading.md) |
-| verify | the load verifier re-establishes every structural invariant before the first instruction | [Loading and the embed loop](loading.md#the-load-verifier) |
 | run | mount, install host rows, boot, drive | [Loading and the embed loop](loading.md) |
 
 The stages are the model's wiring, not the API's surface: a consumer
@@ -88,4 +86,4 @@ and a source zip carries it.
 - [Source packages and the source zip](source-zip.md) — the one
   artifact: layout, identities, the store, the CDN lane.
 - [Loading and the embed loop](loading.md) — the consume tail: offer,
-  link, verify, boot.
+  link, boot.

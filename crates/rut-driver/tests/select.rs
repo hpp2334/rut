@@ -595,9 +595,8 @@ offer fn main() -> nil {
             "the Future struct is its own row"
         );
         assert!(
-            prog.frame_yield_slots
-                .iter()
-                .any(|&(t, _)| t == row.frame_ty),
+            prog.yield_slot[row.frame_ty.scope_id() as usize][row.frame_ty.local_id() as usize]
+                .is_some(),
             "the frame's yield slot drained"
         );
         // the rows name LIVE ids: a minting unit's Future<answer> row
@@ -616,22 +615,26 @@ offer fn main() -> nil {
     // the merged table aims at the merged vtable: a recorded slot
     // indexes a fill on its frame's row (the re-lay's law — the rows
     // with no fill at all are the template window's placeholder frames)
-    for &(t, s) in &prog.frame_yield_slots {
-        let fills: Vec<usize> = prog
-            .vtables
-            .get(t.scope_id() as usize)
-            .and_then(|r| r.get(t.local_id() as usize))
-            .map(|r| {
-                r.iter()
-                    .enumerate()
-                    .filter_map(|(i, f)| f.is_some().then_some(i))
-                    .collect()
-            })
-            .unwrap_or_default();
-        assert!(
-            fills.is_empty() || fills.contains(&(s as usize)),
-            "{} records slot {s}, its fills are at {fills:?}",
-            prog.type_name(t)
-        );
+    for (scope, rows) in prog.yield_slot.iter().enumerate() {
+        for (local, slot) in rows.iter().enumerate() {
+            let Some(s) = slot else { continue };
+            let t = rut_ir::TypeId::pack(scope as rut_ir::ScopeId, local as u32);
+            let fills: Vec<usize> = prog
+                .vtables
+                .get(t.scope_id() as usize)
+                .and_then(|r| r.get(t.local_id() as usize))
+                .map(|r| {
+                    r.iter()
+                        .enumerate()
+                        .filter_map(|(i, f)| f.is_some().then_some(i))
+                        .collect()
+                })
+                .unwrap_or_default();
+            assert!(
+                fills.is_empty() || fills.contains(&(*s as usize)),
+                "{} records slot {s}, its fills are at {fills:?}",
+                prog.type_name(t)
+            );
+        }
     }
 }

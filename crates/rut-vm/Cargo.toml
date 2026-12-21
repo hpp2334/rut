@@ -3,7 +3,7 @@ name = "rut-vm"
 version.workspace = true
 edition.workspace = true
 license-file.workspace = true
-description = "the rut VM — self-managed RC heap, load-time verifier, interpreter with fuel+heap budgets"
+description = "the rut VM — self-managed RC heap, interpreter with fuel+heap budgets"
 
 [lib]
 name = "rut_vm"

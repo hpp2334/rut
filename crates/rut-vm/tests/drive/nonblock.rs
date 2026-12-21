@@ -37,10 +37,11 @@ fn run_until_idle_nonblock_answers_wouldblock_and_drains() {
         "a settle inside the call drains without parking"
     );
 
-    let prog = Program {
+    let mut prog = Program {
         types: TypeTable::boot(),
         ..Program::default()
     };
+    prog.finish();
     let mut vm = Vm::builder()
         .program(Rc::new(prog))
         .hosts(HostRegistry::new())

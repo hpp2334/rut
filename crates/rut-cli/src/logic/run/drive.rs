@@ -16,15 +16,12 @@ pub fn run_offer(
     };
     // the installs rode the chain (`.pkg(..)`); the compiled run
     // carries the joined registry — the builder door takes it whole and
-    // gates the program before any `Vm` exists
+    // joins the hosts before any `Vm` exists
     let mut vm = rut_vm::interp::Vm::new_from_compiled(compiled)
         .map_err(|e| RunError::Boot(e.msg))?
         .limits(limits)
         .build()
-        .map_err(|e| match e.kind {
-            rut_vm::VmErrorKind::Verify => RunError::Verify(e.msg),
-            rut_vm::VmErrorKind::Boot => RunError::Boot(e.msg),
-        })?;
+        .map_err(|e| RunError::Boot(e.msg))?;
     // (the host bindings were installed against the rows snapshot at
     // `.compile()`; the registry came back on `Compiled`)
     vm.call::<_, ()>(offer, ()).map_err(|t| RunError::Trap {

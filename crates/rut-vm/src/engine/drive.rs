@@ -333,9 +333,9 @@ impl Vm {
             return Err(Trap::new(TrapKind::NilDeref, "drive on nil"));
         }
         let ty = cell_of(fut).ty;
-        // the frame's yield slot: the image's per-type table (the
-        // compiler's `frame_yield_slots` rows, precomputed per scope —
-        // one O(1) read), then the vtable row's fill at it
+        // the frame's yield slot: the program's per-scope table, filled
+        // at the unit and merged at link (one O(1) read), then the
+        // vtable row's fill at it
         let fid = self
             .code()
             .yield_slot(ty)
@@ -399,7 +399,7 @@ impl Vm {
         // the outcome is the state field
         let cell = cell_of(fut);
         let CellData::Record { fields } = &cell.data else {
-            unreachable!("drive: the future is a frame record (verifier)")
+            unreachable!("drive: the future is a frame record (compiler-guaranteed)")
         };
         let state = fields
             .borrow()

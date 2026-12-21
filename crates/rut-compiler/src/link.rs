@@ -31,8 +31,8 @@
 //! no codegen). The semantic work — template monomorphization, the
 //! instantiation-ledger lookups, the repr-dependent refolds — is the
 //! `instantiate` stage's (the driver's consumer-side codegen, the
-//! graph lane's `instantiate`), and the final sanity pass after link
-//! is the `verify` stage (the load gate, `rut-vm`'s `verify`).
+//! graph lane's `instantiate`), and the merge ends by finishing the
+//! program (`Program::finish` — the machine's tables, computed once).
 
 use rut_ir::ops::Op;
 use rut_ir::program::{
@@ -187,6 +187,7 @@ impl Linker {
             types: TypeTable::boot(),
             vtables: vec![vec![Vec::new(); boot]],
             disposal_impls: vec![vec![None; boot]],
+            yield_slot: vec![vec![None; boot]],
             ..Default::default()
         };
         out.name = modules.first().map(|m| m.name.clone()).unwrap_or_default();
@@ -524,17 +525,31 @@ impl Linker {
             }
         }
         // the dispatch tables grow to the mounted shape: one vtable row and
-        // one disposal row per mounted type
+        // one disposal row per mounted type. The yield table grows the same
+        // way, and also to what the units bring (a unit sizes its table to
+        // its own mounted rows, so for a real compile the max IS the
+        // mounted shape): the merge below aims each carried row at its
+        // global spot, dropping what no mounted row receives.
         out.vtables.resize(out.types.blocks.len(), Vec::new());
         out.disposal_impls
             .resize(out.types.blocks.len(), Vec::new());
+        out.yield_slot.resize(out.types.blocks.len(), Vec::new());
         for s in 0..out.types.blocks.len() {
             let n = out.types.blocks[s].as_ref().map_or(0, |b| b.rows.len());
+            let yield_n = modules
+                .iter()
+                .filter_map(|m| m.yield_slot.get(s).map(Vec::len))
+                .max()
+                .unwrap_or(0)
+                .max(n);
             if out.vtables[s].len() < n {
                 out.vtables[s].resize(n, Vec::new());
             }
             if out.disposal_impls[s].len() < n {
                 out.disposal_impls[s].resize(n, None);
+            }
+            if out.yield_slot[s].len() < yield_n {
+                out.yield_slot[s].resize(yield_n, None);
             }
         }
 
@@ -700,16 +715,24 @@ impl Linker {
                     out.async_rows.push(mapped);
                 }
             }
-            for &(ty, slot) in &m.frame_yield_slots {
-                // the slot is NOT a type id — it indexes the module's OWN
-                // iface enumeration, the vocabulary link re-lays everywhere
-                // else (the vtable fills above, the CallI operands): aim it
-                // at the global slot, or the merged table disagrees with
-                // the merged vtable rows
-                let slot = sm(slot);
-                let ty = map(ty);
-                if !out.frame_yield_slots.iter().any(|&(t, _)| t == ty) {
-                    out.frame_yield_slots.push((ty, slot));
+            // per-type yield slots — the same per-scope merge the disposal rows take
+            // (first writer wins). The slot is NOT a type id — it indexes the module's
+            // OWN iface enumeration, the vocabulary link re-lays everywhere else (the
+            // vtable fills above, the CallI operands): `sm` aims it at the global
+            // slot; the frame type moves through `map`.
+            for (s, per_ty) in m.yield_slot.iter().enumerate() {
+                for (l, &slot) in per_ty.iter().enumerate() {
+                    let Some(slot) = slot else { continue };
+                    let ty = map(rut_ir::TypeId::pack(s as rut_ir::ScopeId, l as u32));
+                    if let Some(row) = out
+                        .yield_slot
+                        .get_mut(ty.scope_id() as usize)
+                        .and_then(|rows| rows.get_mut(ty.local_id() as usize))
+                    {
+                        if row.is_none() {
+                            *row = Some(sm(slot));
+                        }
+                    }
                 }
             }
 
@@ -1051,6 +1074,9 @@ impl Linker {
         // check's shape, one law later).
         claim_is_total(&out, &dead)?;
 
+        // the linked program is the executable artifact — finish it here,
+        // at the merge's end (the machine's tables, computed once)
+        out.finish();
         Ok(out)
     }
 }

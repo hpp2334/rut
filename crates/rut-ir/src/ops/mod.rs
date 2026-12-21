@@ -1,6 +1,6 @@
 //! Typed bytecode ops. Registers are u16 indices into a
 //! per-frame `Vec<Slot>`; every register has a static type in the function
-//! signature; the verifier re-checks at load.
+//! signature; the compiler keeps every op inside its signature.
 //!
 //! ## Operand pools
 //!
@@ -29,8 +29,8 @@ pub type Label = u32;
 /// Sentinel for "no register" in optional operands (call `dst`, native
 /// `recv`): a function's register file can never reach index u16::MAX
 /// (the emitter caps it), so the value is unambiguous. Mandatory
-/// operands never carry it — the load verifier rejects any register
-/// index ≥ the file size, which `NOREG` always is.
+/// operands never carry it — the compiler guarantees every mandatory
+/// register index names a real register (`NOREG` names none).
 pub const NOREG: Reg = u16::MAX;
 
 /// `Option<Reg>` → sentinel (for building ops).
@@ -101,6 +101,8 @@ pub enum Intrinsic {
 mod nat;
 mod op;
 mod scalar;
+mod table;
 pub use nat::Nat;
 pub use op::Op;
 pub use scalar::{arith, bitop, cmpop, negop, wrap_arith};
+pub use table::*;

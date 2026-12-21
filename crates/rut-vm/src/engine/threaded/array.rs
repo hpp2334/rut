@@ -232,7 +232,7 @@ impl Vm {
         let prog = self.code().program_rc();
         let elems = self.cur_argv(&prog, *argv_off, *argc);
         let TyKind::Array { elem } = self.code().program().types.kind(*ty) else {
-            unreachable!("ArrLit over a non-array type (verifier)")
+            unreachable!("ArrLit over a non-array type (compiler-guaranteed)")
         };
         let elem = *elem;
         // Ref-valued elements transfer OWNERSHIP to the array: the block

@@ -2,7 +2,7 @@
 //! loop, disposal, stack traces — and the raw root answer ([`RootRet`]).
 //!
 //! The engine speaks `Slot` only: it names the heap below it and the
-//! image's precomputed tables, never a host type. Its domain capsules
+//! program's machine tables, never a host type. Its domain capsules
 //! are private behind named doors (the capsule law); the host ring
 //! reaches the machine only through the `pub(crate)` doors re-exported
 //! here.

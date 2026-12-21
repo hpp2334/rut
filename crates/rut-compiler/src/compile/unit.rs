@@ -244,7 +244,7 @@ impl<'a> UnitCompiler<'a> {
         type_impls.dedup();
         // the registry drain runs while the minted rows are still in hand —
         // `ctx.types` moves into the program below
-        let (async_rows, frame_yield_slots) = self.ctx.mint.drain(&self.ctx.types);
+        let (async_rows, yield_slot) = self.ctx.mint.drain(&self.ctx.types);
         Program {
             name: self.ctx.own_spec.to_string(),
             scope: self.scope,
@@ -259,7 +259,13 @@ impl<'a> UnitCompiler<'a> {
             // module→link beside the vtables
             disposal_impls: disposal,
             async_rows,
-            frame_yield_slots,
+            yield_slot,
+            // a unit is not executable — `Linker::link` finishes the
+            // merged program
+            type_repr: Vec::new(),
+            ref_regs: Vec::new(),
+            data_ref_fields: Vec::new(),
+            op_tags: Vec::new(),
             consts: std::mem::take(&mut self.ctx.consts),
             funcs: std::mem::take(&mut self.ctx.funcs),
             offers,

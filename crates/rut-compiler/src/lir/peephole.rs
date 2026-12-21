@@ -306,13 +306,13 @@ fn fuse_once(
         if reads.get(&f).is_none_or(|r| r.len() != 1 || r[0] != pc + 1) {
             continue;
         }
-        // the fused field-array op's verifier shape is a positive
+        // the fused field-array op's shape is a positive
         // `TyKind::Array` field on a record cell (`TyKind::Struct` |
         // `TyKind::AsyncFrame` — a frame's array local restored after
         // an await rides the same fusion). An optional unwrap
         // (`?[T]`'s `GetF` on the opt box) is NOT a record field —
         // fusing it would emit a field-array op over a non-record
-        // register, which the verifier rejects.
+        // register, a shape the compiler never emits.
         let field_is_array = match regs.get(obj as usize).map(|&t| types.kind(t)) {
             Some(rut_ir::types::TyKind::Struct { fields })
             | Some(rut_ir::types::TyKind::AsyncFrame { fields, .. }) => fields

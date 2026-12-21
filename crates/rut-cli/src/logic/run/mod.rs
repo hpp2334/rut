@@ -46,9 +46,6 @@ pub enum RunError {
     /// the compile emitted no binary
     #[error("no program emitted")]
     NoProgram,
-    /// the verifier refused the linked program
-    #[error("verify: {0}")]
-    Verify(String),
     /// `--offer` named a fn the program does not declare (no offer fns)
     #[error("run: no `offer fn {name}` — this program declares no offer fns at all")]
     NoSuchOfferEmpty { name: String },

@@ -241,7 +241,9 @@ impl Heap {
         unsafe {
             let cell = &mut *p;
             let CellData::Array { items, .. } = &mut cell.data else {
-                unreachable!("array_reserve: the receiver is a growable array (verifier)")
+                unreachable!(
+                    "array_reserve: the receiver is a growable array (compiler-guaranteed)"
+                )
             };
             let d = items.get_mut();
             let w = d.kind.width();

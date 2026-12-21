@@ -101,18 +101,17 @@ impl Vm {
             | Nat::F32Signum => self.call_float_nat(nat, recv, args, dst),
             // The trace family moved behind the engine's `builtin` rows:
             // the compiler emits the host call, never a native — the
-            // native gate refuses the vocabulary at load
-            // (`verify/shape/native.rs`), so no verified program
-            // dispatches here. The variants stay in the enum only
-            // because nat tags are positional (`as u8` is the wire
-            // encoding; v19's shift law).
+            // compiler's native gate refuses the vocabulary, so no
+            // compiled program dispatches here. The variants stay in the
+            // enum only because nat tags are positional (`as u8` is the
+            // wire encoding; v19's shift law).
             Nat::CaptureTrace
             | Nat::TraceLen
             | Nat::TraceName
             | Nat::TraceLine
             | Nat::TraceCol
             | Nat::TraceRender => unreachable!(
-                "the trace natives are `builtin` rows — the native gate refuses them (verifier)"
+                "the trace natives are `builtin` rows — the native gate refuses them (compiler-guaranteed)"
             ),
         }
     }

@@ -6,12 +6,12 @@
 //! callee's, so a long scalar stretch never grows the stack and touches no
 //! shared `self` memory.
 //!
-//! There is one `op_handler!` function per row of [`crate::op_table!`] and
+//! There is one `op_handler!` function per row of [`rut_ir::op_table!`] and
 //! one dense table over [`NTAGS`]; withdrawn tag gaps carry the cold
 //! `h_unreachable` function.
 
 use crate::api::*;
-use rut_ir::ops::Op;
+use rut_ir::ops::{tags::*, Op, NTAGS};
 
 macro_rules! op_handler {
     ($method:ident) => {
@@ -76,7 +76,7 @@ macro_rules! emit_handlers {
         $( op_handler!($method); )*
     };
 }
-crate::op_table!(emit_handlers);
+rut_ir::op_table!(emit_handlers);
 
 fn table<M: Machine>() -> Table<M> {
     let mut t: [Handler<M>; NTAGS] = [h_unreachable::<M>; NTAGS];
@@ -87,7 +87,7 @@ fn table<M: Machine>() -> Table<M> {
             )*
         };
     }
-    crate::op_table!(emit_table);
+    rut_ir::op_table!(emit_table);
     Table { entries: t }
 }
 

@@ -31,7 +31,7 @@ impl Slot {
         unsafe { self.i != 0 }
     }
     /// Safe float read: sound whenever the slot holds an f64 — the
-    /// verifier guarantees registers hold their declared types, the same trust the float ops run on.
+    /// compiler guarantees registers hold their declared types, the same trust the float ops run on.
     pub fn as_f64(&self) -> f64 {
         unsafe { self.f }
     }
@@ -47,7 +47,7 @@ impl Slot {
     }
     /// # Safety
     ///
-    /// The caller guarantees the slot is a ref slot (verifier-checked).
+    /// The caller guarantees the slot is a ref slot (compiler-guaranteed).
     pub unsafe fn get_ref(&self) -> Option<*const CellVal> {
         let r = unsafe { self.r };
         if r.is_null() {

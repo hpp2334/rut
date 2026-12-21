@@ -14,7 +14,7 @@ fn value_pair_ty(vm: &Vm) -> Result<TypeId, Trap> {
     let value_ty = types
         .id_of_name(rut_ir::sym::VALUE)
         .filter(|&t| matches!(types.kind(t), rut_ir::types::TyKind::Struct { .. }));
-    crate::image::find_row(types, |t| {
+    types.find_row(|t| {
         matches!(&t.kind, rut_ir::types::TyKind::Struct { fields }
             if t.name.id == rut_ir::sym::TUPLE
                 && fields.len() == 2
@@ -343,7 +343,7 @@ pub(super) fn reflect_value_entries_row(
 /// The `[(Value, Value)]` array row over `elem` — found by its SHAPE
 /// (one array row per element type in the linked table).
 fn find_array_of(vm: &Vm, elem: TypeId) -> Result<TypeId, Trap> {
-    crate::image::find_row(&vm.program().types, |t| {
+    vm.program().types.find_row(|t| {
         matches!(&t.kind, rut_ir::types::TyKind::Array { elem: e } if *e == elem)
     })
     .ok_or_else(|| {
@@ -395,9 +395,10 @@ pub(super) fn reflect_value_get_row(
             let hit = if exact {
                 true
             } else {
-                vm.program().type_impls.iter().any(|&(r, i)| {
-                    i == iface_id && crate::image::spelling_same(&vm.program().types, eff, r)
-                })
+                vm.program()
+                    .type_impls
+                    .iter()
+                    .any(|&(r, i)| i == iface_id && vm.program().types.spelling_same(eff, r))
             };
             hit
         }
@@ -405,7 +406,7 @@ pub(super) fn reflect_value_get_row(
         // payload may spell the home's carried copy while `T` spells the
         // requester's own declaration row — the same two-spelling shape.
         // The layout law decides.
-        _ => eff == want || crate::image::spelling_same(&vm.program().types, eff, want),
+        _ => eff == want || vm.program().types.spelling_same(eff, want),
     };
     if !hit {
         return Ok(None);

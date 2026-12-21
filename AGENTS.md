@@ -426,38 +426,42 @@ pipeline lives in the `Doc`.
   └── doc/                  Document, classifier, symbols, line index
   ```
 
-## rut-vm rings: heap ← image ← engine ← host
+## rut-vm rings: heap ← engine ← host
 
-`crates/rut-vm` is four rings behind two public faces (`heap` — the
+`crates/rut-vm` is three rings behind two public faces (`heap` — the
 value vocabulary, `interp` — the machine API); the heap face is the
-ring-0 vocabulary, the other three rings are private:
+ring-0 vocabulary, the other two rings are private:
 
 - `heap/` (ring 0) owns bytes and death: `Slot`, `Trap`, cells, the
   arena, blocks, the keyed table, the opaque store, the `Heap`
-  manager. It never names `Program`, `Image`, `Vm`, or a host type.
-- `image/` (ring 1) turns a `Program` into the precomputed executable
-  image. It owns the load gate: `Image::build` verifies first, then
-  precomputes (`type_repr`, `ref_regs`, `data_ref_fields`, `op_tags`,
-  the async scans). It never names `Vm`.
-- `engine/` (ring 2) is the machine: `Vm`, frames, op bodies,
+  manager. It never names `Program`, `Vm`, or a host type.
+- `engine/` (ring 1) is the machine: `Vm`, frames, op bodies,
   natives, the async driving loop, disposal, traces, and the raw
   `RootRet`. It speaks `Slot` only — never `Value`, `Ret`,
   `HostRegistry`, `HostPkg`, `Completer`, or `Opaque<T>`.
-- `host/` (ring 3) is the embedder ABI: `Value`, the typed boundary,
+- `host/` (ring 2) is the embedder ABI: `Value`, the typed boundary,
   the registry/pkg/completer, the engine-owned rows, the boot join,
   and the builder.
 
-Dependencies point one way: `heap` ← `image` ← `engine` ← `host`.
+Dependencies point one way: `heap` ← `engine` ← `host`.
 `interp.rs` is the machine face (`pub use` only, never a ring).
 `engine`/`host` are private modules; `heap` exposes only the value
 vocabulary.
 
-**The load gate law:** no `Image` and no `Vm` exists over an
-unverified `Program`. `Image::build` runs the `pub(crate)` verifier
-first; `Vm::boot` only takes an `Image`; the builder is the only load
-door. There is no public `verify` function — an embedder calls
-`Vm::builder()…build()` and cannot forget the gate. A refusal carries
-`VmErrorKind::Verify`, a boot failure `VmErrorKind::Boot`.
+**The finished-program law:** the linked `Program` is the executable
+artifact and the compiler is trusted to produce it well-formed — the
+machine boots it as-is, with no `Image` and no boot-time re-check
+(the source-only law removed the wire a re-check would guard; a
+miscompile is out-of-bounds access in a native host or a wasm trap,
+by decision). The machine's tables are fields of `rut_ir::Program`:
+`yield_slot` is born at the unit and merged at link like
+`disposal_impls`; `type_repr`, `ref_regs`, `data_ref_fields` and
+`op_tags` are filled by `Program::finish()`, whose one production
+caller is the end of `Linker::link`. The VM reads them through `Code`
+and derives nothing at boot. The one op table (`op_table!`, the
+`T_*` tags, `tag_of`, `NTAGS`) lives in `rut-ir`; the compiler and
+`rut-vm-threaded` both expand it. A hand-built `Program` (a fixture)
+calls `finish()` itself before `Vm::builder().program(rc)`.
 
 **The public-face law:** a `pub` item on the machine exists for an
 embedder path (the tables in `docs/src/reference/embedding.md`); a test

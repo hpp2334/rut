@@ -19,7 +19,7 @@
 //! the grow is `HashTable`'s.
 //!
 //! The key set is CLOSED (i8..i64, u8..u64, bool, str, bytes), fixed by
-//! the map's static `K`: the load gate's closed-key-set row admits a
+//! the map's static `K`: the compiler's closed-key-set rule admits a
 //! `map<K, V>` type only over this set, so a probe outside it is a
 //! miscompile and panics, never a silent absent.
 //!
@@ -59,7 +59,7 @@ pub enum KeyKind {
 impl KeyKind {
     /// The closed key set's flavor for a static key type. The boot ids
     /// are fixed in every linked table (the dense prefix), so no
-    /// `TypeTable` is needed here. The load gate's closed-key-set row
+    /// `TypeTable` is needed here. The compiler's closed-key-set rule
     /// admits a key type only over this set — anything outside it
     /// (floats, records, user types) is a miscompile.
     pub(crate) fn of_ty(ty: TypeId) -> KeyKind {
@@ -70,7 +70,7 @@ impl KeyKind {
             TY_STR => KeyKind::Str,
             TY_BYTES => KeyKind::Bytes,
             _ => unreachable!(
-                "map: key type #{ty} outside the closed key set — the integer primitives, `bool`, `str`, `bytes` (verifier)"
+                "map: key type #{ty} outside the closed key set — the integer primitives, `bool`, `str`, `bytes` (compiler-guaranteed)"
             ),
         }
     }

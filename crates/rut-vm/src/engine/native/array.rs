@@ -8,7 +8,7 @@ impl Vm {
         let cell = cell_of(self.reg(recv.unwrap()));
         let n = match &cell.data {
             crate::heap::CellData::Array { items, .. } => items.borrow().len() as i64,
-            _ => unreachable!("ArrLen on a non-sequence receiver (verifier)"),
+            _ => unreachable!("ArrLen on a non-sequence receiver (compiler-guaranteed)"),
         };
         if let Some(d) = dst {
             self.set_reg(d, Slot::int(n));
@@ -61,7 +61,7 @@ impl Vm {
                 let d = items.borrow();
                 (*elem, d.kind, d.len())
             }
-            _ => unreachable!("ArrPush on a non-array receiver (verifier)"),
+            _ => unreachable!("ArrPush on a non-array receiver (compiler-guaranteed)"),
         };
         let val = self.reg(args[0]);
         let retain = !matches!(kind, crate::heap::ArrKind::Opt(_))
@@ -98,7 +98,7 @@ impl Vm {
                 let d = items.borrow();
                 (*elem, d.kind, items)
             }
-            _ => unreachable!("ArrPop on a non-array receiver (verifier)"),
+            _ => unreachable!("ArrPop on a non-array receiver (compiler-guaranteed)"),
         };
         let len = items.borrow().len();
         if len == 0 {

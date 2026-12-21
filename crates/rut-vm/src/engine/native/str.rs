@@ -168,7 +168,7 @@ impl Vm {
                 // passes.
                 let arr = self.reg(args[0]);
                 let CellData::Array { items, .. } = &cell_of(arr).data else {
-                    unreachable!("StrJoin on a non-array-of-str receiver (verifier)")
+                    unreachable!("StrJoin on a non-array-of-str receiver (compiler-guaranteed)")
                 };
                 let items = items.borrow();
                 let mut total = 0usize;
@@ -192,8 +192,8 @@ impl Vm {
     }
 
     /// Per-type formatting — the table. The register's static
-    /// type says how to read the slot (the gate's `Str` row: a
-    /// primitive, `str`, or an enum — the shape is the verifier's,
+    /// type says how to read the slot (the compiler's `Str` row: a
+    /// primitive, `str`, or an enum — the shape is the compiler's,
     /// the engine only reads it).
     pub(super) fn render(&self, v: Slot, reg: Reg) -> String {
         let ty = self.regs_ty(reg);
@@ -219,14 +219,16 @@ impl Vm {
             TyKind::Str => cell_of(v).as_str().to_string(),
             TyKind::Enum { members } => {
                 let Some(member) = cell_of(v).as_enum_member() else {
-                    unreachable!("render: the cell is the register's enum member (verifier)")
+                    unreachable!(
+                        "render: the cell is the register's enum member (compiler-guaranteed)"
+                    )
                 };
                 members[member as usize].0.text.to_string()
             }
-            // the gate's `Str` row admits a primitive, `str`, or an enum
+            // the compiler's `Str` row admits a primitive, `str`, or an enum
             // — every kind is an arm above (the `str` identity aliases
             // before render runs)
-            _ => unreachable!("Str: the argument is formattable (verifier)"),
+            _ => unreachable!("Str: the argument is formattable (compiler-guaranteed)"),
         }
     }
 }

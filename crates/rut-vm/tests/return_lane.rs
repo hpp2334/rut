@@ -60,6 +60,7 @@ fn vm_with_ret(registry: HostRegistry, ret: TypeId) -> Vm {
         ..Program::default()
     };
     prog.offers.push(("main".into(), 0));
+    prog.finish();
     Vm::builder()
         .program(Rc::new(prog))
         .hosts(registry)
@@ -89,6 +90,7 @@ fn vm_with_null_bytes_ret() -> Vm {
         ..Program::default()
     };
     prog.offers.push(("main".into(), 0));
+    prog.finish();
     Vm::builder()
         .program(Rc::new(prog))
         .hosts(HostRegistry::new())
@@ -300,6 +302,7 @@ fn an_opaque_argument_crosses_as_a_typed_call_arg() {
         ..Program::default()
     };
     prog.offers.push(("main".into(), 0));
+    prog.finish();
     let mut vm = Vm::builder()
         .program(Rc::new(prog))
         .hosts(hosts)

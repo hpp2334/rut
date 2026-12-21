@@ -28,8 +28,8 @@ const ARENA_CHUNK: usize = 1024;
 pub(crate) struct ReleasePlan {
     /// per type id: is a value of the type a cell handle — nested by
     /// scope (the id law): `is_ref[scope][local]`; a hole or an
-    /// out-of-block local reads false (the load gate refuses ids into
-    /// holes, so a clean run never relies on that false)
+    /// out-of-block local reads false (the compiler never mints an id
+    /// into a hole, so a clean run never relies on that false)
     is_ref: Vec<Vec<bool>>,
     /// per Data type: indices of ref-typed fields — nested like
     /// `is_ref`: scope → local → field indices
@@ -102,8 +102,8 @@ impl ReleasePlan {
     }
 
     /// The per-type `is_ref` answer — nested by scope, direct-indexed:
-    /// the load gate refuses ids into holes, so a violated id panics
-    /// (there is no `false` to read past a hole).
+    /// the compiler never mints an id into a hole, so a violated id
+    /// panics (there is no `false` to read past a hole).
     pub(crate) fn is_ref(&self, ty: TypeId) -> bool {
         self.is_ref[ty.scope_id() as usize][ty.local_id() as usize]
     }

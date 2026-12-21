@@ -2,9 +2,9 @@
 //! instantiation requests routed to their OWNING package, and the
 //! repr-dependent refolds the source owner's recompile re-runs.
 //!
-//! This is the first half of the post-compile chain — instantiate, then
-//! the merge (`crate::link`, arithmetic only), then the load gate's
-//! final verify pass. Everything here serves a consumer's instantiation
+//! This is the first half of the post-compile chain — instantiate,
+//! then the merge (`crate::link`, arithmetic only), which ends by
+//! finishing the program. Everything here serves a consumer's instantiation
 //! requests against the OWNING package: a source owner recompiles with
 //! the requesters' descriptors as seeds (`recompile_owner`). It owns the
 //! graph the walk handed it and hands it back from `run`.

@@ -12,15 +12,14 @@
 //! Programs are pushed in post-order, so the link order registers every
 //! scope before a dependent references it.
 //!
-//! The post-compile chain is three stages: **instantiate**
+//! The post-compile chain is two stages: **instantiate**
 //! (`instantiate` — `Instantiate` compiles every requested
 //! instantiation in the package that DECLARED it, cascading until
-//! nothing is left; its owner-side recompile is `recompile_owner`),
+//! nothing is left; its owner-side recompile is `recompile_owner`) and
 //! **link**
 //! ([`crate::Linker`] — scope resolution, relocation, merge;
-//! arithmetic only), and **verify** (the load gate, run by the VM's
-//! builder — `Vm::builder()…build()` — not an embedder call, after
-//! link).
+//! arithmetic only — which finishes the program, the machine's tables
+//! computed once).
 
 // crate-internal (never public — the graph stages are sealed)
 mod instantiate;

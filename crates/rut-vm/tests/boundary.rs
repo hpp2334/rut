@@ -56,6 +56,7 @@ fn vm_with_host_call(param: TypeId, registry: HostRegistry) -> Vm {
         ..Program::default()
     };
     prog.offers.push(("main".into(), 0));
+    prog.finish();
     Vm::builder()
         .program(Rc::new(prog))
         .hosts(registry)
@@ -177,6 +178,7 @@ fn vm_with_payload_call(registry: HostRegistry) -> Vm {
         ..Program::default()
     };
     prog.offers.push(("main".into(), 0));
+    prog.finish();
     Vm::builder()
         .program(Rc::new(prog))
         .hosts(registry)

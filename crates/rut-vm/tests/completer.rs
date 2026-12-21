@@ -18,10 +18,11 @@ use rut_vm::Completer;
 fn one_cell_per_machine_the_registry_and_the_vm_share_it() {
     let hosts = HostRegistry::new();
     let registry_wakes = hosts.wakes();
-    let prog = rut_ir::program::Program {
+    let mut prog = rut_ir::program::Program {
         types: rut_ir::types::TypeTable::boot(),
         ..rut_ir::program::Program::default()
     };
+    prog.finish();
     let vm = Vm::builder()
         .program(Rc::new(prog))
         .hosts(hosts)
@@ -44,10 +45,11 @@ fn one_cell_per_machine_the_registry_and_the_vm_share_it() {
 fn a_sugar_minted_completer_bumps_the_machines_cell() {
     let hosts = HostRegistry::new();
     let machine_wakes = hosts.wakes();
-    let prog = Program {
+    let mut prog = Program {
         types: rut_ir::types::TypeTable::boot(),
         ..Program::default()
     };
+    prog.finish();
     let vm = Vm::builder()
         .program(Rc::new(prog))
         .hosts(hosts)

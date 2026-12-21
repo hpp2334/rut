@@ -3,7 +3,7 @@
 //! The bodies are inherent `t_*` methods in the family modules (`scalar`,
 //! `object`, `array`, `call`, `map`); this file is the machine's ABI
 //! surface: the hot-state hooks plus one inlined delegate per op, generated
-//! from the single `rut_vm_threaded::op_table!` list.
+//! from the single `rut_ir::op_table!` list.
 //!
 //! These methods are the **single and only source of truth** for the op
 //! behavior, called by both the native `become` handlers and the portable
@@ -80,7 +80,7 @@ impl Machine for Vm {
         (code, tags, regs, pc)
     }
 
-    rut_vm_threaded::op_table!(op_delegates);
+    rut_ir::op_table!(op_delegates);
 }
 
 impl Vm {

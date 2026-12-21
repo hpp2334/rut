@@ -342,7 +342,7 @@ pub(super) fn reflect_dispatch_row(
                     if id == t {
                         continue;
                     }
-                    if !crate::image::spelling_same(&vm.program().types, id, t) {
+                    if !vm.program().types.spelling_same(id, t) {
                         continue;
                     }
                     if let Some(f) = row.get(slot as usize).and_then(|f| *f) {
@@ -387,9 +387,7 @@ pub(super) fn reflect_dispatch_row(
         // identical spellings — the call is sound when the spellings
         // agree, and the raw-id equality alone would refuse the
         // toolchain's own carried copies
-        if payload_ty != params[i]
-            && !crate::image::spelling_same(&vm.program().types, payload_ty, params[i])
-        {
+        if payload_ty != params[i] && !vm.program().types.spelling_same(payload_ty, params[i]) {
             return Err(Trap::new(
                 TrapKind::Invalid,
                 format!(

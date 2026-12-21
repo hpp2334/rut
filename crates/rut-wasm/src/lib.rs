@@ -54,7 +54,7 @@
 //! `Program` is an in-process value, it never becomes bytes; `run`
 //! boots from the stash (LAST-WINS — a new compile replaces it
 //! exactly as it replaces the ctx) through `Vm::builder().program(..)`
-//! (the load gate), and parks its Vm on the instance for `resume` to
+//! (the builder door), and parks its Vm on the instance for `resume` to
 //! continue. A fresh `run` supersedes any parked frame.
 //! Single-threaded JS, one `RefCell` borrow per call: trivially safe,
 //! structurally.
@@ -84,7 +84,7 @@ pub struct RutEngine {
     /// (the engine-carries-the-program law): `compile` /
     /// `compile_manifest` stamp it — LAST-WINS, a new compile replaces
     /// the stash exactly as it replaces the ctx — and `run` boots from
-    /// it through `Vm::builder().program(..)` (the load gate). The
+    /// it through `Vm::builder().program(..)` (the builder door). The
     /// `Program` is an in-process value: it never becomes bytes.
     program: RefCell<Option<Rc<rut_ir::program::Program>>>,
     /// The one parked frame (survey D5). `run` parks its `Vm` here when
@@ -225,7 +225,7 @@ impl RutEngine {
             rut_std::http::pkg_over(std::sync::Arc::new(NoFetchBackend)),
         );
         let mut vm = match rut_vm::interp::Vm::builder()
-            .program(prog) // the Rc clone — zero copy, the load gate
+            .program(prog) // the Rc clone — zero copy, the builder door
             .limits(limits)
             .hosts(hosts)
             .build()

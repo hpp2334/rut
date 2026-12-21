@@ -19,7 +19,7 @@ pub(crate) fn seq_get(cell: &crate::heap::CellVal, i: i64) -> Result<Slot, Trap>
             format!("array index {i} out of bounds (len {})", d.blk.len),
         ));
     }
-    unreachable!("array op on a non-sequence register (verifier)")
+    unreachable!("array op on a non-sequence register (compiler-guaranteed)")
 }
 
 pub(super) fn seq_set(
@@ -29,7 +29,7 @@ pub(super) fn seq_set(
     v: Slot,
 ) -> Result<Slot, Trap> {
     let CellData::Array { items, .. } = &cell.data else {
-        unreachable!("array op on a non-sequence register (verifier)")
+        unreachable!("array op on a non-sequence register (compiler-guaranteed)")
     };
     let len = items.borrow().blk.len;
     if (i as u64) >= len as u64 {
@@ -40,7 +40,7 @@ pub(super) fn seq_set(
     }
     heap.arr_unshare(cell)?;
     let CellData::Array { items, .. } = &cell.data else {
-        unreachable!("array op on a non-sequence register (verifier)")
+        unreachable!("array op on a non-sequence register (compiler-guaranteed)")
     };
     let mut d = items.borrow_mut();
     Ok(unsafe { d.write_unchecked(i as usize, v) })
@@ -70,7 +70,7 @@ fn opt_lookup<'a>(
     i: i64,
 ) -> Result<(std::cell::Ref<'a, crate::heap::ArrData>, usize), Trap> {
     let CellData::Array { items, .. } = &cell.data else {
-        unreachable!("array op on a non-sequence register (verifier)")
+        unreachable!("array op on a non-sequence register (compiler-guaranteed)")
     };
     let d = items.borrow();
     if i as u64 >= d.blk.len as u64 {
@@ -163,7 +163,7 @@ fn opt_lookup_mut<'a>(
     i: i64,
 ) -> Result<(std::cell::RefMut<'a, crate::heap::ArrData>, usize), Trap> {
     let CellData::Array { items, .. } = &cell.data else {
-        unreachable!("array op on a non-sequence register (verifier)")
+        unreachable!("array op on a non-sequence register (compiler-guaranteed)")
     };
     let d = items.borrow_mut();
     if i as u64 >= d.blk.len as u64 {
@@ -179,7 +179,7 @@ fn opt_lookup_mut<'a>(
 /// mint needs the `?p` type id to build the fresh opt value.
 pub(super) fn opt_elem_ty(cell: &CellVal) -> TypeId {
     let CellData::Array { elem, .. } = &cell.data else {
-        unreachable!("array op on a non-sequence register (verifier)")
+        unreachable!("array op on a non-sequence register (compiler-guaranteed)")
     };
     *elem
 }
@@ -189,7 +189,7 @@ pub(super) fn opt_elem_ty(cell: &CellVal) -> TypeId {
 /// register's record kind).
 pub(super) fn f_arr_cell(obj_cell: &CellVal, field: u32) -> &CellVal {
     let CellData::Record { fields } = &obj_cell.data else {
-        unreachable!("field-array op on a non-record register (verifier)")
+        unreachable!("field-array op on a non-record register (compiler-guaranteed)")
     };
     cell_of(fields.borrow().as_slice()[field as usize])
 }
@@ -214,7 +214,7 @@ pub(super) fn map_parts(slot: Slot) -> Result<MapParts, Trap> {
         table,
     } = &cell_of(slot).data
     else {
-        unreachable!("map operation on a non-map receiver (verifier)")
+        unreachable!("map operation on a non-map receiver (compiler-guaranteed)")
     };
     Ok((key_ty, val_ty, table))
 }

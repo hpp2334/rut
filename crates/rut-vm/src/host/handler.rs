@@ -44,7 +44,7 @@ use crate::host::Opaque;
 ///   Rust shape derived);
 /// - the checker typed every rut call site against that same row, so
 ///   each argument slot holds the declared repr — the same trust
-///   `Slot::as_f64` runs on ("the verifier guarantees
+///   `Slot::as_f64` runs on ("the compiler guarantees
 ///   registers hold their declared types");
 /// - embedder-shaped input never reaches the slots unchecked: `Vm::call`
 ///   runs `value_in` (kind + range) before the slots exist.

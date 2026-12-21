@@ -12,10 +12,11 @@ use rut_vm::interp::{HostRegistry, Vm};
 use rut_vm::Opaque;
 
 fn bare_vm() -> Vm {
-    let prog = Program {
+    let mut prog = Program {
         types: TypeTable::boot(),
         ..Program::default()
     };
+    prog.finish();
     Vm::builder()
         .program(Rc::new(prog))
         .hosts(HostRegistry::new())

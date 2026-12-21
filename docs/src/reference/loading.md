@@ -1,6 +1,6 @@
 # Loading and the embed loop
 
-Loading verifies, links, and mounts a program — it **executes nothing**.
+Loading links, finishes, and mounts a program — it **executes nothing**.
 The host owns time, I/O, and lifetime: the VM never reads the filesystem
 or a clock on its own, and the host decides when (and whether) any rut
 code runs.
@@ -21,32 +21,18 @@ five steps:
 | 1. the walk | A **directory is one module**: its `rut.jsonc` names the package (`name`), its body is the `src/mod.rut` module tree, and its `deps`/`dev-deps` ride the manifest ([Project structure and rut.jsonc](project-structure.md)). There is one package kind: a package that declares `pub host fn` rows compiles them as part of its own units — a root row registers as `myhost::legacy_ping`, a row under a `mod` tree path-qualified (`myhost::net::connect`). The walk packs the whole closure: `rut_driver::Packer::builder(&fs, &depot).build().pack(dir)` stages `[deps]` recursively — cycle guard, first-mount-wins, name-mismatch is an error — gating every url dep against the root's `rut.lock` (an unpinned url refuses, naming `rut install`) and verifying the fetched bytes against the lock's pin at the depot door, staging the root's `[dev-deps]` with it ([Dependency kinds](dependency-kinds.md)). A url dep is a SOURCE zip — unzipped (CRC verified in-read, DEFLATE accepted, zip64 refused), mounted as the store's extracted tree (`<deps>/<name>@<sha16>/unpack/` — the address `rut install` published; a missing or gutted tree — the root module's files gone — unpacks once into a run-scoped temp dir instead, never beside the project) as an ordinary directory package — its rewritten dep rows resolve inside the tree. The pack never follows a packed artifact's own url rows. The yield is `Packed` (the bytes); `rut_driver::Bundle::parse(&bytes)` answers the program value — or the one-call helper `rut_native::dir_pkgs(dir)`. |
 | 2. the program value | The world mounts as ONE value: `Session::builder().bundle(program)` (first mount wins per pkg name; the bundle's root package names the entrypoint). Host bodies ride the ONE non-bundle door, `.host(hp)` — functions are not program data. `builtin` is mounted into every compile (the engine package, reserved against user packages); the closure check refuses a `use` name nothing offered resolves — and a head that IS mounted but undeclared by its consumer (nameability is declaration-scoped: `deps` ∪ root `dev-deps` ∪ `builtin`; [Dependency kinds](dependency-kinds.md)). |
 | 3. compile the graph | `.compile()` mounts the offered world into the run's internal table, then compiles each module (sources, in dependency post-order) — every module links; there is no splice lane and nothing appends after the mount. Every use path resolves through the run's one resolver door, so a mounted-but-undeclared head is the dedicated D5 diagnostic naming the mount edge and the fix; a package's own compile lays its host rows as bodyless thunks (each row's `host` key is its path-qualified registration name); a bundle's compiled packages push their decoded binaries at fresh, rebased scopes ([The compiler pipeline](compiler.md)). |
-| 4. link + flatten | Module-local type/function/const-pool ids rebase into the global tables; the shared boot prefix passes through; name tables merge; interface declarations merge by name and duplicate module names are link errors. Cyclic use is a compile-graph error, never a runtime event. |
-| 5. verify + boot | The load verifier re-checks every function ([the load verifier](#the-load-verifier)); `Vm::new_from_compiled(compiled)?.build()` joins the program's host thunks against the `Compiled`'s `HostRegistry` — a declared-but-unbound host fn is a boot error. |
+| 4. link + flatten | Module-local type/function/const-pool ids rebase into the global tables; the shared boot prefix passes through; name tables merge; interface declarations merge by name and duplicate module names are link errors. Cyclic use is a compile-graph error, never a runtime event. Link ends by finishing the program — the machine's tables are computed once (`Program::finish`). |
+| 5. boot | `Vm::new_from_compiled(compiled)?.build()` joins the program's host thunks against the `Compiled`'s `HostRegistry` — a declared-but-unbound host fn is a boot error. |
 
-## The load verifier
+## The finished program
 
-Before any code executes, the verifier re-checks every function in the
-`Program`:
-
-| check | rule |
-|---|---|
-| register range | every register operand < the function's register-file size; `NOREG` legal only where an optional operand is defined |
-| pool spans | every `(off, argc)` span lands inside its function's `argv` / `labels` pool |
-| type operands | every type id names a row of the type table |
-| jump targets | every `jmp`/`br`/`brtable` target is in range |
-| call arity | call argument counts match the callee's declared signature |
-| enum members | `EnumNew` member indices in range, target actually an enum |
-| interface slots | `CallI` slot ids name a row of the global iface-slot table |
-| op shapes | every op with a precondition has it restated per family: a `NewCell`/`GetF` type names a record, an `ArrLit` type an array, a `MakeOpt` type an opt, `BrTable`'s register is its checkpoint enum, both `StrCmp` operands are `str` — ops with no precondition join one explicit no-shape arm |
-| native signatures | every `CallNat` states its receiver register's static type, argument count, and argument types: `ArrLen` on a sequence, `Concat` all `str`, `TablePut`'s key typed the map's `K` over the closed key set, the float members on their own width |
-| host thunks | a function with a `host_id` is skipped (nothing to verify) |
-| body | every other function has a body whose last op is `Ret`; an empty body is a load error naming the function |
-
-A failed verification is a **load error** naming the module and function —
-`function name (#i): op @pc: message`. Verification is structural: it
-re-establishes what the compiler enforced at emit time, so a stale or
-inconsistent program fails here instead of misbehaving at runtime.
+The linked `Program` is the executable artifact. `link` ends by
+calling `Program::finish()`, which fills the machine's tables once:
+the baked representation of every type, each function's
+reference-typed registers, each record's reference-typed fields, and
+each function's dispatch tags. The compiler is trusted — nothing
+re-checks the program, so a hand-built program (a test fixture) calls
+`finish()` before `Vm::builder().program(rc)`.
 
 ## What the host can call
 

@@ -1,10 +1,10 @@
 //! The single op table: one row per real `Op` variant.
 //!
 //! Every derived view of the op vocabulary — the tag constants, the
-//! exhaustive `tag_of`, the [`Machine`](crate::Machine) trait's op methods,
-//! the native handler functions and table, the portable wasm match, and
-//! `rut-vm`'s `Machine` delegates — is generated from this one list through
-//! the callback mechanism below.
+//! exhaustive `tag_of`, the `Machine` trait's op methods, the native
+//! handler functions and table, the portable wasm match, and `rut-vm`'s
+//! `Machine` delegates — is generated from this one list through the
+//! callback mechanism below.
 //!
 //! A row is `(TAG_IDENT, number, op_method_ident, t_body_ident, Op-pattern)`.
 //! Adding an `Op` variant without a row fails compilation in `tag_of`
@@ -19,8 +19,8 @@
 /// The callback receives the rows as
 /// `(TAG_IDENT, number, op_method_ident, t_body_ident, Op-pattern)` tuples
 /// and emits whatever view it owns. The macro is exported at the crate root
-/// so downstream crates (`rut-vm`) can generate their own views from the
-/// same list.
+/// so downstream crates (`rut-vm-threaded`, `rut-vm`) can generate their own
+/// views from the same list.
 #[macro_export]
 macro_rules! op_table {
     ($cb:ident) => {
@@ -102,3 +102,33 @@ macro_rules! op_table {
         }
     };
 }
+
+use super::Op; // the rows' `Op::…` patterns resolve here, at the defining site
+
+/// The number of op tag slots (including withdrawn gaps).
+pub const NTAGS: usize = 89;
+
+macro_rules! op_tags {
+    ($(($tag:ident, $num:literal, $op:ident, $t:ident, $pat:pat)),* $(,)?) => {
+        /// The dispatch tag of every real op — the numbers the rows spell.
+        pub mod tags { $(pub const $tag: u8 = $num;)* }
+    };
+}
+crate::op_table!(op_tags);
+pub use tags::*;
+
+macro_rules! op_tag_of {
+    ($(($tag:ident, $num:literal, $op:ident, $t:ident, $pat:pat)),* $(,)?) => {
+        /// The tag for a real op. Exhaustive over every `Op` variant; the
+        /// layout pin is never constructed and panics loudly if it is.
+        pub fn tag_of(op: &Op) -> u8 {
+            match op {
+                $($pat => $tag,)*
+                Op::Pad { .. } => {
+                    unreachable!("Op::Pad is the layout pin and is never constructed")
+                }
+            }
+        }
+    };
+}
+crate::op_table!(op_tag_of);

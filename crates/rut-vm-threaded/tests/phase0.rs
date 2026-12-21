@@ -6,7 +6,8 @@
 //! real tail calls, it overflows and the test aborts.
 
 use rut_ir::ops::Op;
-use rut_vm_threaded::{Flow, Machine, ThreadState, T_MOV};
+use rut_ir::ops::T_MOV;
+use rut_vm_threaded::{Flow, Machine, ThreadState};
 
 const N: i64 = 5_000_000;
 

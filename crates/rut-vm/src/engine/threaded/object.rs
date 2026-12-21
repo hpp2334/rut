@@ -30,7 +30,9 @@ impl Vm {
             let entry = crate::heap::store::store_entry(s).unwrap();
             let v = match (&entry.e, field) {
                 (crate::heap::store::OpaqueEntry::Rut(r), 0) => r.slot,
-                _ => unreachable!("field access on a pointer must be the payload slot (verifier)"),
+                _ => unreachable!(
+                    "field access on a pointer must be the payload slot (compiler-guaranteed)"
+                ),
             };
             let old = unsafe { *regs.add(*dst as usize) };
             unsafe { *regs.add(*dst as usize) = v };
@@ -42,7 +44,7 @@ impl Vm {
         }
         let cell = cell_of(s);
         let CellData::Record { fields } = &cell.data else {
-            unreachable!("GetF: obj is a record (verifier)")
+            unreachable!("GetF: obj is a record (compiler-guaranteed)")
         };
         let v = fields
             .borrow()
@@ -79,7 +81,7 @@ impl Vm {
         let cell = cell_of(raw);
         let v = unsafe { *regs.add(*val as usize) };
         let CellData::Record { fields } = &cell.data else {
-            unreachable!("SetF: obj is a record (verifier)")
+            unreachable!("SetF: obj is a record (compiler-guaranteed)")
         };
         let old = fields
             .borrow_mut()
@@ -149,7 +151,7 @@ impl Vm {
             *default
         } else {
             let Some(member) = cell_of(raw).as_enum_member() else {
-                unreachable!("BrTable: the register is the checkpoint enum (verifier)")
+                unreachable!("BrTable: the register is the checkpoint enum (compiler-guaranteed)")
             };
             table[member as usize]
         }))
@@ -168,7 +170,7 @@ impl Vm {
         let (TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. }) =
             self.code().program().types.kind(*ty)
         else {
-            unreachable!("NewCell over a non-record type (verifier)")
+            unreachable!("NewCell over a non-record type (compiler-guaranteed)")
         };
         let c = self.heap().alloc_record_zeroed(*ty, fields.len())?;
         let old = unsafe { *regs.add(*dst as usize) };
@@ -281,7 +283,7 @@ impl Vm {
         // the two legs' `?str` ids — the tuple's own field types
         let (leg0, leg1) = match self.code().program().types.kind(*ty) {
             TyKind::Struct { fields } if fields.len() == 2 => (fields[0].ty, fields[1].ty),
-            _ => unreachable!("decode on a non-pair type (verifier)"),
+            _ => unreachable!("decode on a non-pair type (compiler-guaranteed)"),
         };
         let (str_leg, err_leg) = match String::from_utf8(bytes) {
             Ok(s) => {

@@ -53,8 +53,6 @@ pub enum TypeSite {
     TypeImpls,
     /// `async_rows` — the registry's keys and row ids
     AsyncRows,
-    /// `frame_yield_slots` — the pairs' type half
-    FrameYieldSlots,
     /// `consts` — `ConstVal::TypeId`
     Consts,
     /// `funcs` — the functions' `params`/`ret`/`regs`
@@ -85,7 +83,6 @@ impl std::fmt::Display for TypeSite {
             TypeSite::Ifaces => "ifaces",
             TypeSite::TypeImpls => "type_impls",
             TypeSite::AsyncRows => "async_rows",
-            TypeSite::FrameYieldSlots => "frame_yield_slots",
             TypeSite::Consts => "consts",
             TypeSite::Funcs => "funcs",
             TypeSite::FuncsCode => "funcs.code",
@@ -327,7 +324,11 @@ impl Program {
             vtables: _,
             disposal_impls: _,
             async_rows,
-            frame_yield_slots,
+            yield_slot: _,
+            type_repr: _,
+            ref_regs: _,
+            data_ref_fields: _,
+            op_tags: _,
             consts,
             funcs,
             offers: _,
@@ -480,9 +481,6 @@ impl Program {
             visit(TypeSite::AsyncRows, r.frame_ty);
             visit(TypeSite::AsyncRows, r.ckpt_ty);
             visit(TypeSite::AsyncRows, r.fut_ty);
-        }
-        for &(t, _) in frame_yield_slots {
-            visit(TypeSite::FrameYieldSlots, t);
         }
         for c in consts {
             if let ConstVal::TypeId(t) = c {

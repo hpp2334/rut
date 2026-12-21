@@ -157,9 +157,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     let fc = &mut ctx.funcs[fid as usize];
                     fc.params = params;
                     fc.ret = ret;
-                    // the verifier's well-formedness law wants a
-                    // terminator; every call is lowered before it can
-                    // reach this stub
+                    // a body always ends in its terminator (the
+                    // compiler's well-formedness law); every call is
+                    // lowered before it can reach this stub
                     fc.code = vec![Op::Ret { val: None }];
                     return Ok(());
                 };
@@ -202,9 +202,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     let fc = &mut ctx.funcs[fid as usize];
                     fc.params = params;
                     fc.ret = ret;
-                    // the verifier's well-formedness law wants a
-                    // terminator; every call is lowered before it can
-                    // reach this stub
+                    // a body always ends in its terminator (the
+                    // compiler's well-formedness law); every call is
+                    // lowered before it can reach this stub
                     fc.code = vec![Op::Ret { val: None }];
                     return Ok(());
                 };
@@ -439,7 +439,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // fall-through used to land in the fallback Ret below and the
         // caller read a never-written ABI answer register (debug:
         // "null reference produced", release: SIGSEGV). The fallback
-        // Ret STILL emits — the IR stays verifier-well-formed ("must
+        // Ret STILL emits — the IR stays well-formed ("must
         // end in Ret") — and the diagnostic aborts the run before
         // anything executes. `-> nil` fns keep the implicit return;
         // offer fns ride this same path and are covered.

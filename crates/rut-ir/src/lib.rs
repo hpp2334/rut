@@ -2,8 +2,8 @@
 //! [`types`] table, typed bytecode [`ops`], the program IR
 //! ([`program`]), the primitive-member lowering tables
 //! ([`primitives`]), the async frame convention, scope ids.
-//! rut-compiler / rut-driver emit these; rut-vm loads, verifies, and
-//! runs them; names are the one vocabulary every stage shares.
+//! rut-compiler / rut-driver emit these; rut-vm runs them; names are
+//! the one vocabulary every stage shares.
 
 pub mod async_frame;
 pub mod id;

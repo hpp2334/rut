@@ -74,6 +74,7 @@ fn vm_with_hop(registry: HostRegistry) -> Vm {
     });
     prog.offers.push(("t".into(), 0));
     prog.offers.push(("run_hop".into(), 2));
+    prog.finish();
     Vm::builder()
         .program(Rc::new(prog))
         .hosts(registry)
@@ -176,6 +177,7 @@ fn vm_with_loop(fuel: Option<u64>) -> Vm {
         host: None,
     });
     prog.offers.push(("t".into(), 0));
+    prog.finish();
     Vm::builder()
         .program(Rc::new(prog))
         .limits(Limits {
@@ -271,6 +273,7 @@ fn vm_with_relocation(registry: HostRegistry) -> Vm {
     });
     prog.offers.push(("t".into(), 0));
     prog.offers.push(("wide".into(), 2));
+    prog.finish();
     Vm::builder()
         .program(Rc::new(prog))
         .hosts(registry)

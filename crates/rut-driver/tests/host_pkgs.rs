@@ -325,6 +325,7 @@ fn the_vm_new_join_refuses_an_unbound_thunk() {
         pos: vec![],
         host: Some("server::probe".into()),
     });
+    prog.finish();
     let limits = rut_vm::interp::Limits::default();
     let err = match rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(prog.clone()))

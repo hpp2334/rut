@@ -25,8 +25,8 @@ pub struct Block {
 /// `blocks[id.scope_id()][id.local_id()]`: `blocks[0]` is the shared
 /// boot block, each unit's rows sit in the block mounted under its
 /// scope, and `None` is a scope this table never mounted — a read
-/// through it fails loudly (the load gate bounds-checks every id the
-/// bytes carry before execution, so a clean run never trips a hole).
+/// through it fails loudly (the compiler mints every id against these
+/// very blocks, so a clean run never trips a hole).
 /// There is no flat view and no translation: a unit's ids ARE this
 /// table's ids.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -42,9 +42,7 @@ impl TypeTable {
     /// The descriptor at `id` — `blocks[id.scope_id()][id.local_id()]`.
     /// A hole (a scope this table never mounted) or an out-of-block
     /// local PANICS loudly: ids are spellings the producers minted
-    /// against these very blocks, and the load gate bounds-checks every
-    /// id the bytes carry before execution — a clean run never trips
-    /// either arm.
+    /// against these very blocks — a clean run never trips either arm.
     #[inline]
     pub fn type_at(&self, id: TypeId) -> &RutType {
         let (s, l) = (id.scope_id() as usize, id.local_id() as usize);
@@ -261,6 +259,21 @@ impl TypeTable {
                 .position(|t| t.name.id == name)
                 .map(|l| TypeId::pack(s as ScopeId, l as u32))
         })
+    }
+
+    /// The first mounted row matching `pred` — scope order, then local
+    /// order (the boot block first) — spelled as the packed id. The row
+    /// finder the machine mints from spellings (the core class rows —
+    /// `DisposalContext`, `Value` — and the reflect pair) without a flat
+    /// view.
+    pub fn find_row(&self, pred: impl Fn(&RutType) -> bool) -> Option<TypeId> {
+        for (s, b) in self.blocks.iter().enumerate() {
+            let Some(b) = b else { continue };
+            if let Some(l) = b.rows.iter().position(&pred) {
+                return Some(TypeId::pack(s as ScopeId, l as u32));
+            }
+        }
+        None
     }
 
     /// The crossing rule: the value shapes a

@@ -14,7 +14,7 @@ use super::host_abi::HostLane;
 use super::*;
 
 pub struct Vm {
-    /// the boot-frozen code capsule: linked program + image + consts +
+    /// the boot-frozen code capsule: linked program + consts +
     /// threaded table
     code: Code,
     /// the RC heap — refcounted, self-managed
@@ -241,7 +241,7 @@ impl Vm {
     }
 
     /// A register's declared static type. The index is a register operand
-    /// — the load gate range-checks every operand against the signature.
+    /// — the compiler keeps every operand inside the signature.
     pub(in crate::engine) fn regs_ty(&self, r: Reg) -> TypeId {
         self.code().reg_ty(self.top_rut().func, r)
     }
@@ -249,7 +249,7 @@ impl Vm {
     /// A scalar-repr vtable receiver's static type, if it is one.
     /// A primitive trait-impl target widens as a raw
     /// word — the slot names no cell, so the static register type (the
-    /// verifier enforces registers hold their declared types) is the dispatch key. `None` = a ref-repr register: the cell
+    /// compiler guarantees registers hold their declared types) is the dispatch key. `None` = a ref-repr register: the cell
     /// handle's own type reaches the vtable.
     pub(in crate::engine) fn scalar_recv_ty(&self, recv: Reg) -> Option<TypeId> {
         let rty = self.regs_ty(recv);

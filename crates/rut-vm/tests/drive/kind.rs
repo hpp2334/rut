@@ -75,7 +75,7 @@ fn parked_machine(
         pos: vec![],
         host: None,
     };
-    let prog = Program {
+    let mut prog = Program {
         name: "kind_pin".into(),
         scope: 0,
         exports: Default::default(),
@@ -106,14 +106,27 @@ fn parked_machine(
         },
         disposal_impls: Vec::new(),
         async_rows: Vec::new(),
-        // the registry rows the drive lane reads (the registry law):
-        // the one minted row's `Future::yield` slot — `iface_slots`
+        // the frame-yield table the drive lane reads: the one minted
+        // row's `Future::yield` slot — `iface_slots`
         // spells ONE slot (the `Future<i64>` iface's `yield`), and the
         // vtable row carries its fill at it. BOTH pins' frames drive
         // through this entry — the poll-set pin is the KIND law
         // (`note_host_park` reads `TyKind::AsyncFrame { host }`), so
         // the decoy's Struct row still never joins the poll set.
-        frame_yield_slots: vec![(frame_ty, 0)],
+        yield_slot: {
+            let mut y: Vec<Vec<Option<u32>>> = vec![Vec::new(); n_types];
+            let l = frame_ty.local_id() as usize;
+            let rows = &mut y[1];
+            rows.resize(l + 1, None);
+            rows[l] = Some(0);
+            y
+        },
+        // a unit is not executable — `Linker::link` finishes the merged
+        // program; this fixture finishes itself
+        type_repr: vec![],
+        ref_regs: vec![],
+        data_ref_fields: vec![],
+        op_tags: vec![],
         consts: vec![],
         funcs: vec![wrap],
         offers: vec![],
@@ -124,6 +137,7 @@ fn parked_machine(
         template_first_fid: 0,
         template_end_fid: 0,
     };
+    prog.finish();
     let mut vm = Vm::builder()
         .program(Rc::new(prog))
         .hosts(HostRegistry::new())

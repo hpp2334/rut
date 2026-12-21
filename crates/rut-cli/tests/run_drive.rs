@@ -1,11 +1,11 @@
 use rut_cli::logic::run::{run_offer, RunError};
 
-/// The builder's gate refusal keeps the CLI's own class: a host row the
+/// The builder's boot refusal keeps the CLI's own class: a host row the
 /// program declares and nothing binds is the boot join's refusal — the
 /// VM is never constructed over it, and the failure surfaces under
-/// `boot:`, never as a trap or a panic. (The image verifier's refusals
-/// share the arm; a source program cannot reach them — the compiler
-/// only emits shapes the gate admits.)
+/// `boot:`, never as a trap or a panic. (The boot class covers every
+/// builder refusal; the program itself arrives finished — the compiler's
+/// link ends by finishing it.)
 #[test]
 fn a_gate_refusal_is_the_boot_class() {
     // the real door: a composed world whose root declares a host row

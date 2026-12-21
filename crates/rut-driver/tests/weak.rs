@@ -577,7 +577,7 @@ offer fn main() -> i32 {{
 
 #[test]
 fn upgrade_on_a_non_weak_traps() {
-    // a verifier-shaped lie cannot reach the engine (the register is
+    // a miscompile-shaped lie cannot reach the engine (the register is
     // checker-typed), so this pins the ENGINE guard directly: run the
     // op through a hand-built program is overkill — the type system
     // makes it unreachable from rut; the trap text is the contract.

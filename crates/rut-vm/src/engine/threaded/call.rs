@@ -208,7 +208,7 @@ impl Vm {
         let args = self.cur_argv(&prog, argv_off, argc);
         let cell = cell_of(self.reg(fval));
         let CellData::Closure { func, captures } = &cell.data else {
-            unreachable!("CallFn on a non-fn register (verifier)")
+            unreachable!("CallFn on a non-fn register (compiler-guaranteed)")
         };
         let (fid, captures): (u32, &[Slot]) = (*func, captures.as_slice());
         let nparams = self.code().program().funcs[fid as usize].params.len();

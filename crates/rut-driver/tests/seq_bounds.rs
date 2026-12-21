@@ -306,7 +306,7 @@ offer fn main() -> i32 {
 
 /// `?[T]` indexing works: the `!` unwrap is a `GetF` on the option box,
 /// NOT a record field — the field-array peephole must skip it (the
-/// verifier rejects a field-array op over a non-record register).
+/// compiler never emits a field-array op over a non-record register).
 #[test]
 fn nullable_array_index_read_write_and_for() {
     let src = "\

@@ -75,10 +75,11 @@ fn future_vm() -> (Vm, TypeId, TypeId) {
             }],
         },
     });
-    let prog = Program {
+    let mut prog = Program {
         types,
         ..Program::default()
     };
+    prog.finish();
     let vm = Vm::builder()
         .program(Rc::new(prog))
         .hosts(HostRegistry::new())

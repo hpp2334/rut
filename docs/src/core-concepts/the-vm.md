@@ -4,14 +4,14 @@ Everything a rut program becomes is a **typed bytecode** executed by a
 register VM. There is no JIT, no interpreter tiering, no runtime
 speculation: the compiler does all optimization ahead of time, and what
 runs is exactly what was compiled. This chapter is the tour of that
-artifact — the instruction set, the compiled `Program`, the load-time
-verification, and the interpreter's execution and budgeting model.
+artifact — the instruction set, the compiled `Program` and its
+finished tables, and the interpreter's execution and budgeting model.
 
 ## One VM, one thread, one heap
 
 ```rust
 pub struct Vm {
-    code: Code,                   // linked program + image + consts + threaded table
+    code: Code,                   // linked program + consts + threaded table
     heap: Heap,                   // the RC heap — refcounted, self-managed
     stack: CallStack,             // the ONE call stack: frame records + register windows
     budget: Budget,               // fuel: the per-op countdown + the ops-spent counter
@@ -100,15 +100,16 @@ merged exports. Its properties matter more than its layout:
   [interfaces and dispatch](interfaces-and-dispatch.md) holds across module
   boundaries.
 
-## Verification at load
+## The finished program
 
-Loading re-checks each function before anything executes: register
-operands against the signature, operand pools and jump targets in
-range, type operands present in the type table, native slots declared,
-and async state tables closed. A failed verification is a load error
-naming the module and function — **nothing unverified ever executes**.
-This is also where crossing rules are enforced for host-facing
-signatures, so a non-crossing shape is rejected before any script runs.
+The linked `Program` is the executable artifact. `link` ends by
+calling `Program::finish()`, which fills the machine's tables once:
+the baked representation of every type, each function's
+reference-typed registers, each record's reference-typed fields, and
+each function's dispatch tags. The compiler is trusted — nothing
+re-checks the program, so a hand-built program (a test fixture) calls
+`finish()` before `Vm::builder().program(rc)`. Loading still executes
+nothing.
 
 Module-level `const` initialization is folded at compile time: an `Int`,
 `Float`, `Str`, or `Bool` literal becomes a constant-pool entry in the
@@ -181,7 +182,7 @@ asymmetries, and per-op costs you can reason about from the bytecode
 alone.
 
 The full tables and laws live in the reference: [typed
-bytecode](../reference/typed-bytecode.md), [loading and the load
-verifier](../reference/loading.md#the-load-verifier), [VM
+bytecode](../reference/typed-bytecode.md), [loading and the finished
+program](../reference/loading.md#the-finished-program), [VM
 core](../reference/vm-core.md), and [resource limits and
 fuel](../reference/resource-limits.md).

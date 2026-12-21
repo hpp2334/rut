@@ -51,7 +51,7 @@ pub struct TypeId(pub(crate) u32);
 
 impl TypeId {
     /// The id for raw bits (the decode direction — wire, fixtures). No
-    /// validation: the load gate bounds-checks the ids bytes carry.
+    /// validation: the compiler mints every id against its own table.
     #[inline]
     pub const fn from_bits(bits: u32) -> TypeId {
         TypeId(bits)
