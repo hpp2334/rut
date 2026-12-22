@@ -180,6 +180,27 @@ pub(crate) fn classify_pub(p: &mut Parser, mods: Vec<ModifierNode>) -> Option<Fr
 const STAR_MSG: &str =
     "there is no `*` in a `use` — a `use` names its leaves (`use pkg::{ A, B }`)";
 
+/// The top-level use law's two sentences. A `use` — the import, and
+/// its `pub use` re-export — declares at module scope: the statement
+/// grammar refuses the head inside any body (stmt.rs), and a struct
+/// body refuses the clause at member position (`TypeBodyFrame`). One
+/// voice per head, wherever a non-module list would otherwise misread
+/// it — a body reads a path, a struct body a field.
+pub(crate) const USE_SCOPE_MSG: &str =
+    "`use` is a top-level declaration — imports and re-exports live at the top of a file, not inside a body";
+pub(crate) const PUB_SCOPE_MSG: &str =
+    "`pub` marks a top-level declaration — exports and re-exports live at the top of a file, not inside a body";
+
+/// the law's voice — ONE diag at the head keyword's own span
+pub(crate) fn refuse_use_head(p: &mut Parser, head: &str) {
+    let msg = if head == "use" {
+        USE_SCOPE_MSG
+    } else {
+        PUB_SCOPE_MSG
+    };
+    p.err(p.span(), msg);
+}
+
 /// `pub? use pkg::A::B::{C, D};` / `use pkg::A::B::C;` — the path walks
 /// `ident (:: ident)*` (`path[0]` is the package, the middle segments
 /// name modules), then the leaf is a brace list or a single name (the
@@ -1326,6 +1347,19 @@ impl TypeBodyFrame {
                             lo,
                             "fields come first — a type body declares its fields before its methods",
                         );
+                    }
+                    // the top-level use law at member position: a use
+                    // CLAUSE — `use` and the package name after it — is
+                    // refused once and fenced in the field list; a field
+                    // merely NAMED `use` (`use: i32`) is no clause and
+                    // stays a field
+                    if p.at_kw("use") && matches!(p.peek(1).tok, Tok::Ident(_)) {
+                        refuse_use_head(p, "use");
+                        p.sync_stmt();
+                        p.eat_punct(Tok::Semi);
+                        let (before, mark) = (self.before, self.dmark);
+                        self.fields.push(FieldRef::Error(p.fence(before, mark)));
+                        continue;
                     }
                     match p.tok().clone() {
                         Tok::Ident(_) => {

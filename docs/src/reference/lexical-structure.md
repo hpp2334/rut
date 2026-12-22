@@ -93,7 +93,11 @@ identifier too (name your pet snake `trait` if you like). The
 parser-table words above (`const` included —
 it heads a binding) keep their meaning only in the positions that
 expect one; `const` in expression position degrades to an
-unresolved-name error at resolution, not a parse diag.
+unresolved-name error at resolution, not a parse diag. The heads the
+statement grammar refuses by name are misplaced declarations: `use` or
+`pub` at a statement head is a top-level declaration spelled inside a
+body — one parse diag, the
+[top-level use law](modules-and-visibility.md#uses).
 
 ## Punctuation: `::` and `.`
 

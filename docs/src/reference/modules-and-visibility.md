@@ -10,7 +10,7 @@ Allowed at module scope:
 
 | Declaration | Spelling |
 |---|---|
-| import | `use pkg::{ A, B };` / `use pkg::A;` / `use pkg::a::b::{ C };` — `pub`-prefixed to re-export (see below) |
+| import | `use pkg::{ A, B };` / `use pkg::A;` / `use pkg::a::b::{ C };` — `pub`-prefixed to re-export (see below); a **top-level** declaration (see [Uses](#uses)) |
 | child module | `mod name;` / `pub mod name;` — declares a **file module** |
 | binding | `const name: T = expr;` (also under `pub`) |
 | enum / struct / interface | `enum E { .. }`, `struct C { .. }`, `interface I { .. }` — a struct body declares its own fields and methods |
@@ -106,6 +106,25 @@ declare is rejected at the use line itself —
 `` `ink` has no `Nope` — unknown import `` — not later, at a call site
 that might never be written. An unreferenced use name is a lint, not
 an error.
+
+**A `use` is a top-level declaration.** Imports, exports and re-exports
+happen at the top level of a file only — a `use` (private import, or
+`pub use` re-export) inside a function body is refused by the grammar
+with **one** diagnostic at the keyword, and the body's other statements
+parse whole:
+
+```text
+`use` is a top-level declaration — imports and re-exports live at the top of a file, not inside a body
+```
+
+"Inside a body" is any block: a function or method body, a loop or
+`if` body, a lambda, an `async { .. }`. A bare `pub` at a statement head
+gets its own sentence — `` `pub` marks a top-level declaration —
+exports and re-exports live at the top of a file, not inside a body ``
+— and a use clause spelled inside a struct body is refused with the
+`use` sentence (a struct body declares fields and methods). There is no
+local import: a name a function needs is bound at the file's top level,
+where every other name of the file binds.
 
 **Every leaf must bind — at the use line.** Validation is total and
 it happens where the `use` was written, before any body compiles: a

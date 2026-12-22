@@ -870,3 +870,30 @@ fn a_package_private_re_export_stays_inside_the_package() {
     assert!(g.diags.is_empty(), "inside midx it binds: {:?}", msgs(&g));
     assert_eq!(run_main_i32(&g), 7);
 }
+
+#[test]
+fn a_use_inside_a_body_is_refused_once_at_its_head() {
+    // the top-level use law, through the driver: the statement grammar
+    // refuses the head with ONE diagnostic — the body's other statements
+    // parse whole (the `half(4)` call is never reported), the package
+    // panel is that one row, and nothing compiles
+    let src = "use util::{ half };\n\
+               offer fn main() -> i32 { use util::{ half }; return half(4); }\n";
+    let g = graph_of(src);
+    assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
+    assert_eq!(
+        g.diags[0].msg,
+        "`use` is a top-level declaration — imports and re-exports live at the top of a file, not inside a body"
+    );
+    assert!(g.program.is_none(), "a refused use compiles nothing");
+    assert_eq!(
+        g.diags[0].file.as_deref(),
+        Some("app"),
+        "the row names its file"
+    );
+    assert!(
+        rendered(src, &g).contains("--> app:2:26"),
+        "the arrow names the head inside the body:\n{}",
+        rendered(src, &g)
+    );
+}

@@ -186,6 +186,10 @@ in [Host fns](host-fns.md).
 
 Declarations-only module scope is enforced by the parser itself: a
 statement at module top level is a syntax error, not a semantic one. The
+mirror holds with the same force — a `use` is a top-level declaration:
+the statement grammar refuses the `use` (or `pub`) head inside any body
+with one diagnostic and fences the line in its block, so the body's
+other statements still parse whole. The
 grammar itself is specified in [Lexical structure](lexical-structure.md)
 and [Modules and visibility](modules-and-visibility.md).
 

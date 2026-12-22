@@ -270,3 +270,37 @@ fn a_star_on_a_use_line_is_one_parse_diag() {
         );
     }
 }
+
+#[test]
+fn a_use_inside_a_body_is_one_parse_diag() {
+    // the top-level use law reaches the editor as ONE parse diag on the
+    // line that spelled it — the old cascade killed the fn's block and
+    // reported the body's tail at module scope (eight rows, none naming
+    // the law); the body's other statements raise nothing
+    let mut s = S::boot();
+    let uri = "file:///t/nested-use.rut";
+    let a = s.analyze(
+        uri,
+        "use json::{ parse };\n\nfn f() {\n    use json::{ parse };\n    let x = 1;\n}\n",
+    );
+    assert_eq!(
+        diag_rows(&a),
+        vec![(
+            "`use` is a top-level declaration — imports and re-exports live at the top of a file, not inside a body"
+                .to_string(),
+            3
+        )],
+        "{a}"
+    );
+    // the `pub` form — the re-export head
+    let b = s.analyze(uri, "fn f() {\n    pub use json::{ parse };\n}\n");
+    assert_eq!(
+        diag_rows(&b),
+        vec![(
+            "`pub` marks a top-level declaration — exports and re-exports live at the top of a file, not inside a body"
+                .to_string(),
+            1
+        )],
+        "{b}"
+    );
+}

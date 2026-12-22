@@ -14,6 +14,7 @@ use crate::{
 
 use crate::parser::expr::{AtomFrame, AtomMode, ExprFrame, ExprMode};
 use crate::parser::frame::{Done, Frame, Step};
+use crate::parser::item::refuse_use_head;
 use crate::parser::ty::TypeFrame;
 use crate::parser::{is_reserved_kw, Name, Parser};
 
@@ -333,6 +334,19 @@ impl StmtFrame {
                         }
                         .allocate(&mut p.ast),
                     ))
+                }
+                // the top-level use law: `use` (and its `pub` form)
+                // declares at module scope. The head is refused ONCE at
+                // its own span, the line resyncs through its `;`, and
+                // the frame hands the fence up itself — the block's
+                // Failed recovery would sync a second time and swallow
+                // the next statement
+                "use" | "pub" => {
+                    refuse_use_head(p, kw.as_str());
+                    p.sync_stmt();
+                    p.eat_punct(Tok::Semi);
+                    let (before, mark) = (self.before, self.dmark);
+                    Step::Pop(Done::Stmt(StmtRef::Error(p.fence(before, mark))))
                 }
                 _ => self.expr_stmt(p),
             },

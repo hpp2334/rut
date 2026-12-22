@@ -264,6 +264,15 @@ fn use_leaves_round_trip_and_a_star_is_refused() {
         err[0].msg,
         "there is no `*` in a `use` — a `use` names its leaves (`use pkg::{ A, B }`)"
     );
+    // the top-level use law reaches the formatter the same way: a use
+    // inside a body is one refusal, never a guess
+    let err = rut_fmt::format("fn f() { use pkg::A; }\n", &rut_fmt::Style::default())
+        .expect_err("a use inside a body is refused");
+    assert_eq!(err.len(), 1, "exactly one diag: {err:?}");
+    assert_eq!(
+        err[0].msg,
+        "`use` is a top-level declaration — imports and re-exports live at the top of a file, not inside a body"
+    );
     let p = |src: &str| {
         let parsed = parse_with_recover(src.to_string(), &mut Interner::new());
         assert!(

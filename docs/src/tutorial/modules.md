@@ -71,6 +71,15 @@ use ink::{ Logger };
 use json::{ decode_json_bytes };
 ```
 
+A `use` is written at the **top level of the file** — never inside a
+function. There is no local import: a name a function needs is bound at
+the file's top level, where every other name of the file binds. A
+`use` inside a body is an error that says so:
+
+```text
+`use` is a top-level declaration — imports and re-exports live at the top of a file, not inside a body
+```
+
 The name prelude — the primitives and their members (the
 `str`/`bytes` member contracts), the array grammar `[T]`, `opaque` —
 is **ambient**: no `use` needed. Everything a program *calls* —

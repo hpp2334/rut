@@ -14,9 +14,9 @@
 
 mod common;
 
-use common::parse;
+use common::{first_fn_body, parse};
 
-use rut_ast::{ItemRef, ParamRef, TyRef, Vis};
+use rut_ast::{FieldRef, ItemRef, MethodRef, ParamRef, StmtRef, TyRef, Vis};
 
 fn corpus() -> Vec<std::path::PathBuf> {
     let mut out = Vec::new();
@@ -674,6 +674,242 @@ fn a_star_at_the_use_leaf_is_refused_at_the_star() {
     assert!(
         !items.iter().any(|i| matches!(i, ItemRef::Error(_))),
         "no fence: {items:?}"
+    );
+}
+
+/// The top-level use law's two sentences — the parser's `USE_SCOPE_MSG`
+/// and `PUB_SCOPE_MSG`, byte for byte: a `use` (the import, and its
+/// `pub use` re-export) declares at module scope.
+const USE_SCOPE_MSG: &str =
+    "`use` is a top-level declaration — imports and re-exports live at the top of a file, not inside a body";
+const PUB_SCOPE_MSG: &str =
+    "`pub` marks a top-level declaration — exports and re-exports live at the top of a file, not inside a body";
+
+#[test]
+fn a_use_at_a_statement_head_is_refused_once_and_the_body_survives() {
+    // the statement grammar refuses the head: ONE diag at the keyword's
+    // own span, the line fenced IN the block, and the body's other
+    // statements parse whole — the module scope never sees the line
+    for (src, head, msg, want) in [
+        (
+            "fn f() {\n    use pkg::{ A };\n    let x = 1;\n    return;\n}\n",
+            "use",
+            USE_SCOPE_MSG,
+            vec!["Error", "Let", "Return"],
+        ),
+        (
+            "fn f() {\n    pub use pkg::A;\n    let x = 1;\n    return;\n}\n",
+            "pub",
+            PUB_SCOPE_MSG,
+            vec!["Error", "Let", "Return"],
+        ),
+        // the flat leaf, no brace group — the resync lands past the `;`
+        (
+            "fn f() {\n    use pkg::A;\n    let x = 1;\n}\n",
+            "use",
+            USE_SCOPE_MSG,
+            vec!["Error", "Let"],
+        ),
+        // a `pub`-led declaration that is no use at all: the export
+        // head is refused the same way
+        (
+            "fn f() {\n    pub const y: i32 = 1;\n    let x = 1;\n}\n",
+            "pub",
+            PUB_SCOPE_MSG,
+            vec!["Error", "Let"],
+        ),
+        // the bare heads — nothing follows the keyword yet
+        ("fn f() { use; }\n", "use", USE_SCOPE_MSG, vec!["Error"]),
+        ("fn f() { use }\n", "use", USE_SCOPE_MSG, vec!["Error"]),
+        ("fn f() { pub; }\n", "pub", PUB_SCOPE_MSG, vec!["Error"]),
+        ("fn f() { pub }\n", "pub", PUB_SCOPE_MSG, vec!["Error"]),
+        // the unterminated line — the brace group never closes
+        ("fn f() { use pkg::{\n", "use", USE_SCOPE_MSG, vec!["Error"]),
+    ] {
+        let (doc, diags) = parse(src);
+        let ast = doc.ast();
+        assert_eq!(diags.len(), 1, "{src:?}: one diag, no cascade: {diags:?}");
+        assert_eq!(diags[0].msg, msg, "{src:?}: the law's sentence");
+        let at = src.rfind(head).unwrap() as u32;
+        assert_eq!(diags[0].span.lo, at, "{src:?}: the diag sits at the head");
+        assert_eq!(diags[0].span.hi, at + 3, "{src:?}: the keyword's own span");
+        let items = ast.root().items(ast);
+        assert!(
+            items.len() == 1 && matches!(items[0], ItemRef::Fn(_)),
+            "{src:?}: the module scope stays clean: {items:?}"
+        );
+        let stmts = &first_fn_body(ast).get(ast).stmts;
+        let kinds: Vec<&str> = stmts.iter().map(|s| kind(s)).collect();
+        assert_eq!(kinds, want, "{src:?}: the body's statements");
+    }
+}
+
+/// a statement's kind word — the test's own Debug-free spelling
+fn kind(s: &StmtRef) -> &'static str {
+    match s {
+        StmtRef::Error(_) => "Error",
+        StmtRef::Let(_) => "Let",
+        StmtRef::Return(_) => "Return",
+        StmtRef::If(_) => "If",
+        StmtRef::Expr(_) => "Expr",
+        _ => "other",
+    }
+}
+
+#[test]
+fn two_refused_heads_in_one_body_are_two_diags() {
+    // one refusal PER head — the law is keyed by site, never latched
+    let src = "fn f() {\n    use pkg::A;\n    pub use pkg::B;\n    let x = 1;\n}\n";
+    let (doc, diags) = parse(src);
+    let ast = doc.ast();
+    let msgs: Vec<&str> = diags.iter().map(|d| d.msg.as_str()).collect();
+    assert_eq!(msgs, vec![USE_SCOPE_MSG, PUB_SCOPE_MSG]);
+    let stmts = &first_fn_body(ast).get(ast).stmts;
+    assert_eq!(stmts.len(), 3, "{stmts:?}");
+    assert!(matches!(stmts[0], StmtRef::Error(_)), "{stmts:?}");
+    assert!(matches!(stmts[1], StmtRef::Error(_)), "{stmts:?}");
+    assert!(matches!(stmts[2], StmtRef::Let(_)), "{stmts:?}");
+}
+
+#[test]
+fn a_use_in_a_nested_block_is_fenced_in_that_block() {
+    // every block is a statement list of its own: the fence lands in
+    // the block that spelled the head, and the outer body keeps its
+    // statements whole
+    let src =
+        "fn f() {\n    if (true) { use pkg::A; }\n    let g = fn () { pub use pkg::B; };\n    \
+               while (false) { use pkg::C; }\n    async { pub use pkg::D; };\n}\n";
+    let (doc, diags) = parse(src);
+    let ast = doc.ast();
+    let msgs: Vec<&str> = diags.iter().map(|d| d.msg.as_str()).collect();
+    assert_eq!(
+        msgs,
+        vec![USE_SCOPE_MSG, PUB_SCOPE_MSG, USE_SCOPE_MSG, PUB_SCOPE_MSG],
+        "one per head, in source order"
+    );
+    let stmts = &first_fn_body(ast).get(ast).stmts;
+    assert_eq!(
+        stmts.len(),
+        4,
+        "the outer body's four statements: {stmts:?}"
+    );
+    assert!(
+        !stmts.iter().any(|s| matches!(s, StmtRef::Error(_))),
+        "no fence at the outer level: {stmts:?}"
+    );
+}
+
+#[test]
+fn a_use_in_a_method_body_is_refused_once_and_the_method_survives() {
+    // a body method's block is a statement list like any other
+    let src = "struct S {\n    a: i32,\n    fn m(self) {\n        use pkg::A;\n \
+                   let x = 1;\n    }\n}\n";
+    let (doc, diags) = parse(src);
+    let ast = doc.ast();
+    assert_eq!(diags.len(), 1, "one diag, no cascade: {diags:?}");
+    assert_eq!(diags[0].msg, USE_SCOPE_MSG);
+    assert_eq!(diags[0].span.lo, src.rfind("use").unwrap() as u32);
+    let ItemRef::Struct(s) = ast.root().items(ast)[0] else {
+        panic!("the struct survives");
+    };
+    let d = s.get(ast);
+    assert_eq!(d.fields.len(), 1, "{:?}", d.fields);
+    let MethodRef::Method(m) = d.methods[0] else {
+        panic!("the method survives: {:?}", d.methods);
+    };
+    let stmts = &m.get(ast).body.expect("the method's body").get(ast).stmts;
+    assert_eq!(stmts.len(), 2, "{stmts:?}");
+    assert!(matches!(stmts[0], StmtRef::Error(_)), "{stmts:?}");
+    assert!(matches!(stmts[1], StmtRef::Let(_)), "{stmts:?}");
+}
+
+#[test]
+fn the_items_around_a_refused_use_survive() {
+    // the old cascade killed the fn's block and swallowed the file's
+    // tail at module scope (the next fn parsed as a fence, silently);
+    // now the line is the fn's own fence and nothing else moves
+    let src = "use pkg::A;\nfn f() { use pkg::A; }\nfn g() { return 1; }\nuse pkg::B;\n";
+    let (doc, diags) = parse(src);
+    let ast = doc.ast();
+    assert_eq!(diags.len(), 1, "{diags:?}");
+    assert_eq!(diags[0].msg, USE_SCOPE_MSG);
+    let items = ast.root().items(ast);
+    assert_eq!(items.len(), 4, "{items:?}");
+    assert!(matches!(items[0], ItemRef::Use(_)), "{items:?}");
+    assert!(matches!(items[1], ItemRef::Fn(_)), "{items:?}");
+    assert!(matches!(items[2], ItemRef::Fn(_)), "{items:?}");
+    assert!(matches!(items[3], ItemRef::Use(_)), "{items:?}");
+}
+
+#[test]
+fn a_use_clause_in_a_struct_body_is_refused_once_and_the_members_survive() {
+    // the struct body's field grammar would misread the clause as a
+    // field named `use` (four diags, none naming the law); the clause
+    // — `use` and its package name — is refused ONCE at the keyword and
+    // fenced in the field list; the members around it parse whole
+    for src in [
+        "struct S {\n    use pkg::{ A };\n    a: i32,\n    fn m(self) { }\n}\n",
+        // the `pub` is consumed as the member modifier; the clause's
+        // head is the `use`
+        "struct S {\n    pub use pkg::A;\n    a: i32,\n}\n",
+        "struct S {\n    a: i32,\n    use pkg::A;\n    fn m(self) { }\n}\n",
+        "struct S {\n    use pkg::{\n",
+        "struct S { use pkg; }\n",
+    ] {
+        let (_, diags) = parse(src);
+        assert_eq!(diags.len(), 1, "{src:?}: one diag, no cascade: {diags:?}");
+        assert_eq!(diags[0].msg, USE_SCOPE_MSG, "{src:?}: the law's sentence");
+        assert_eq!(
+            diags[0].span.lo,
+            src.rfind("use").unwrap() as u32,
+            "{src:?}: the diag sits at the head"
+        );
+    }
+    // two clauses, two refusals
+    let (doc, diags) = parse("struct S {\n    use pkg::A;\n    use pkg::B;\n    a: i32,\n}\n");
+    assert_eq!(diags.len(), 2, "{diags:?}");
+    // the field list: the fence, then the surviving field
+    let ast = doc.ast();
+    let ItemRef::Struct(s) = ast.root().items(ast)[0] else {
+        panic!("the struct survives");
+    };
+    let d = s.get(ast);
+    assert_eq!(d.fields.len(), 3, "{:?}", d.fields);
+    assert!(matches!(d.fields[0], FieldRef::Error(_)), "{:?}", d.fields);
+    assert!(matches!(d.fields[1], FieldRef::Error(_)), "{:?}", d.fields);
+    assert!(matches!(d.fields[2], FieldRef::Field(_)), "{:?}", d.fields);
+}
+
+#[test]
+fn a_field_named_use_is_no_clause() {
+    // the refusal reads a use CLAUSE (`use` and the package name after
+    // it) — a field merely NAMED `use` stays a field, and a bare `use`
+    // missing its type is the ordinary field error
+    for src in ["struct S { use: i32 }\n", "struct S { pub use: i32 }\n"] {
+        let (_, diags) = parse(src);
+        assert!(diags.is_empty(), "{src:?}: {diags:?}");
+    }
+    let (_, diags) = parse("struct S { use; }\n");
+    assert!(
+        diags.iter().all(|d| d.msg != USE_SCOPE_MSG),
+        "no law diag without a clause: {diags:?}"
+    );
+}
+
+#[test]
+fn a_use_in_expression_position_is_still_a_name() {
+    // the law refuses the STATEMENT HEAD only — `use` in expression
+    // position stays the ordinary path the checker resolves (and
+    // refuses); the binding-name and member laws are untouched
+    for src in ["fn f() { let x = use; }\n", "fn f() { return use; }\n"] {
+        let (_, diags) = parse(src);
+        assert!(diags.is_empty(), "{src:?}: {diags:?}");
+    }
+    let (_, diags) = parse("fn f() { let use = 1; }\n");
+    assert_eq!(diags.len(), 1, "{diags:?}");
+    assert!(
+        diags[0].msg.contains("expected a binding name"),
+        "{diags:?}"
     );
 }
 
