@@ -17,16 +17,16 @@
 use std::collections::BTreeMap;
 
 use rut_ast::Vis;
-use rut_compiler::ModSource;
+use rut_compiler::ModuleSource;
 
-fn mod_source(path: &str, vis: Vis, text: &str) -> rut_compiler::ModSource {
+fn mod_source(path: &str, vis: Vis, text: &str) -> rut_compiler::ModuleSource {
     mod_file_source(path, vis, text, "mod.rut")
 }
 
 /// The single-file flavor: the loader mounted `NAME.rut`, and the
 /// diagnostics spell that physical name. The directory form records
 /// the lane's root-relative path (`<path>/mod.rut`).
-fn mod_file_source(path: &str, vis: Vis, text: &str, file: &str) -> rut_compiler::ModSource {
+fn mod_file_source(path: &str, vis: Vis, text: &str, file: &str) -> rut_compiler::ModuleSource {
     let record = if file == "mod.rut" {
         if path.is_empty() {
             file.to_string()
@@ -36,7 +36,7 @@ fn mod_file_source(path: &str, vis: Vis, text: &str, file: &str) -> rut_compiler
     } else {
         file.to_string()
     };
-    rut_compiler::ModSource {
+    rut_compiler::ModuleSource {
         path: path.to_string(),
         vis,
         text: text.to_string(),
@@ -100,7 +100,7 @@ pub struct TodoList {
 struct PkgComp {
     name: Option<String>,
     src: Option<String>,
-    mods: BTreeMap<String, ModSource>,
+    mods: BTreeMap<String, ModuleSource>,
     manifest: Option<rut_driver::Manifest>,
 }
 

@@ -6,7 +6,7 @@ use rut_ir::{sym, IdentId};
 
 use crate::filed::InFile;
 use crate::identity::Spec;
-use crate::module_tree::ModId;
+use crate::module_tree::ModuleId;
 use crate::pkg::state::{Ctx, Site, TcResult};
 use crate::pkg::uses::{UseIndex, UseLeaf};
 use crate::session::DepKind;
@@ -120,7 +120,7 @@ fn carried_owner(row: Option<&str>, origin: &Spec) -> Spec {
 /// What binding the deps produced, besides the checker's own tables.
 pub(crate) struct Bound {
     /// every `(file, leaf)` a binding loop inserted — the must-bind ledger
-    pub(crate) sites: std::collections::HashSet<(ModId, IdentId)>,
+    pub(crate) sites: std::collections::HashSet<(ModuleId, IdentId)>,
     /// the `pub use` re-export rows by kind (sorted and deduped at the lay)
     pub(crate) reexports: Reexports,
 }
@@ -137,16 +137,16 @@ pub(crate) struct Reexports {
     /// (importing file's mod path, the bound name, ty, bits) — laid
     /// onto the unit's own exports after the binding passes (spelled
     /// mod-qualified, like every module row)
-    pub(crate) consts: Vec<(ModId, rut_ir::Name, TypeId, u64)>,
-    pub(crate) fns: Vec<(ModId, IdentId, rut_ir::program::ExportedFn)>,
-    pub(crate) generic_fns: Vec<(ModId, IdentId, rut_ir::program::ExportedGenericFn)>,
-    pub(crate) types: Vec<(ModId, IdentId, rut_ir::program::ExportedType)>,
+    pub(crate) consts: Vec<(ModuleId, rut_ir::Name, TypeId, u64)>,
+    pub(crate) fns: Vec<(ModuleId, IdentId, rut_ir::program::ExportedFn)>,
+    pub(crate) generic_fns: Vec<(ModuleId, IdentId, rut_ir::program::ExportedGenericFn)>,
+    pub(crate) types: Vec<(ModuleId, IdentId, rut_ir::program::ExportedType)>,
     /// a re-exported struct carries its DECLARING unit's inherent rows
     /// too — the methods are part of the type's usable surface (a
     /// consumer's declared conformance and method calls read them),
     /// and their `local`s name the declaring unit's fns exactly like
     /// the type row
-    pub(crate) inherents: Vec<(ModId, IdentId, rut_ir::program::ExportedInherent)>,
+    pub(crate) inherents: Vec<(ModuleId, IdentId, rut_ir::program::ExportedInherent)>,
 }
 
 /// One dep beside what the binder derived from it once.
@@ -254,7 +254,7 @@ impl<'a> PkgCompiler<'a> {
         }
         // the own-package claims: the graph validation's rows — a leaf
         // these claim is the intra-package import, no dep head behind it
-        let own_claims: std::collections::HashMap<(ModId, IdentId), ModId> = self
+        let own_claims: std::collections::HashMap<(ModuleId, IdentId), ModuleId> = self
             .inputs
             .own_uses
             .iter()
@@ -1098,7 +1098,7 @@ impl<'a> PkgCompiler<'a> {
                 .dep_decls
                 .iter()
                 .find(|d| d.head == head)
-                .and_then(|d| d.rows.get(&ModId::ROOT));
+                .and_then(|d| d.rows.get(&ModuleId::ROOT));
             for b in uses.bindings() {
                 if b.head != head || b.qualified {
                     continue;
@@ -1151,7 +1151,7 @@ impl<'a> PkgCompiler<'a> {
             .map(|(_, n, _)| n)
             .collect();
         ambient.extend(self.ctx.extern_iface_decls.keys().copied());
-        let mut reported: std::collections::HashSet<(ModId, IdentId)> =
+        let mut reported: std::collections::HashSet<(ModuleId, IdentId)> =
             std::collections::HashSet::new();
         let mut unbound = false;
         for b in uses.bindings() {
@@ -1187,7 +1187,7 @@ impl<'a> PkgCompiler<'a> {
                     .dep_decls
                     .iter()
                     .find(|d| d.head == b.head)
-                    .and_then(|d| d.rows.get(&ModId::ROOT))
+                    .and_then(|d| d.rows.get(&ModuleId::ROOT))
                     .and_then(|rows| rows.iter().find(|d| d.name == leaf_text));
                 (String::new(), drow)
             };

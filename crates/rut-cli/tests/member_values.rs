@@ -26,7 +26,7 @@ fn bundle_with(src: &str, children: &[(&str, &str)]) -> rut_driver::Bundle {
     for (name, text) in children {
         map.insert(
             name.to_string(),
-            rut_compiler::ModSource {
+            rut_compiler::ModuleSource {
                 path: name.to_string(),
                 vis: rut_ast::Vis::Self_,
                 text: text.to_string(),

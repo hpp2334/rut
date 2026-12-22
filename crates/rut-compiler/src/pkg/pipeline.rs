@@ -11,7 +11,7 @@ use rut_ir::program::{ModuleExports, Program};
 use rut_ir::types::TypeId;
 use rut_ir::IdentId;
 
-use crate::module_tree::ModId;
+use crate::module_tree::ModuleId;
 use crate::pkg::state::{FnKey, Inst, TcResult};
 
 use super::bodies::TemplateWindow;
@@ -35,7 +35,7 @@ pub(crate) struct ProgramOutput {
 pub(crate) type HostRowEntry = (
     crate::session::HostRow,
     (Vec<TypeId>, TypeId),
-    ModId,
+    ModuleId,
     IdentId,
     u32,
 );

@@ -33,8 +33,8 @@ use rut_ir::Interner;
 
 use crate::identity::Spec;
 use crate::manifest::Manifest;
-use crate::mods::ModSource;
-use crate::module_tree::{ModId, ModuleTree, ModuleTreeBuilder};
+use crate::mods::ModuleSource;
+use crate::module_tree::{ModuleId, ModuleTree, ModuleTreeBuilder};
 
 /// One declared host row: the mod path it lives under (`""` = the
 /// pkg root's own surface, `"net"`, `"net/tls"`), its own name, the
@@ -141,7 +141,7 @@ pub struct Mounted {
     /// itself is the body's text, never a row here. Empty for flat
     /// packages: every manifest-spelled source set stays byte-stable,
     /// and a flat pkg's compile is untouched.
-    pub mods: BTreeMap<String, ModSource>,
+    pub mods: BTreeMap<String, ModuleSource>,
     /// The pkg's own parsed manifest — the STRUCTURAL form every
     /// producer stamps: the walk's `rut.jsonc` read, a bundle group's
     /// in-archive manifest, a hand pkg's builder stamp (the driver's
@@ -226,7 +226,7 @@ impl Pkg {
         // off its row before the text moves (same order as the map's files)
         let mut rows: Vec<(String, Vis, String)> = Vec::with_capacity(mods.len());
         for (_, m) in mods {
-            let ModSource {
+            let ModuleSource {
                 path,
                 vis,
                 text,
@@ -245,9 +245,9 @@ impl Pkg {
         // row's, and the re-export rows are read off the same file's
         // non-private `use` items.
         let mut builder = ModuleTreeBuilder::new().own_name(spec.pkg());
-        builder.bind_file(ModuleFileId(0), ModId::ROOT);
-        builder.set_file(ModId::ROOT, Some("mod.rut"));
-        set_use_rows(&mut builder, &files, ModId::ROOT, ModuleFileId(0));
+        builder.bind_file(ModuleFileId(0), ModuleId::ROOT);
+        builder.set_file(ModuleId::ROOT, Some("mod.rut"));
+        set_use_rows(&mut builder, &files, ModuleId::ROOT, ModuleFileId(0));
         for (i, (path, vis, file)) in rows.iter().enumerate() {
             let id = builder.mount_row(path, *vis, Some(file));
             let at = ModuleFileId(i as u32 + 1);
@@ -267,7 +267,12 @@ impl Pkg {
 }
 
 /// Feed one module file's non-private `use` rows into its tree node.
-fn set_use_rows(builder: &mut ModuleTreeBuilder, files: &ModuleFiles, id: ModId, at: ModuleFileId) {
+fn set_use_rows(
+    builder: &mut ModuleTreeBuilder,
+    files: &ModuleFiles,
+    id: ModuleId,
+    at: ModuleFileId,
+) {
     let rows = crate::mods::use_rows(files, at);
     builder.set_reexports(
         id,

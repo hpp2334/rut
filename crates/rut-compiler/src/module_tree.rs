@@ -4,7 +4,7 @@
 //! see that declaration?" — the compiler, the driver, and the editor
 //! carry their trees into the same methods.
 //!
-//! THE NODE LAW: inside the resolver a module is a [`ModId`] — a node of
+//! THE NODE LAW: inside the resolver a module is a [`ModuleId`] — a node of
 //! its package's [`ModuleTree`]. A module's path text lives in its node
 //! names alone and renders through [`ModuleTree::key`]; slash-joined
 //! paths exist only at the named boundaries (the loader's rows parsed by
@@ -20,13 +20,13 @@ use rut_ast::Vis;
 
 /// A module of one package — a node of its [`ModuleTree`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct ModId(u32);
+pub struct ModuleId(u32);
 
-impl ModId {
+impl ModuleId {
     /// the package root — node 0, present whether the package is flat or not
-    pub const ROOT: ModId = ModId(0);
+    pub const ROOT: ModuleId = ModuleId(0);
     /// internal placeholder for an unbound module-file row
-    const UNBOUND: ModId = ModId(u32::MAX);
+    const UNBOUND: ModuleId = ModuleId(u32::MAX);
 }
 
 /// One module node: its parent link, its own `mod NAME;` segment, the
@@ -36,13 +36,13 @@ impl ModId {
 #[derive(Clone, Debug)]
 struct Node {
     /// the parent node; `None` on the root only
-    parent: Option<ModId>,
+    parent: Option<ModuleId>,
     /// the `mod NAME;` segment; `""` on the root
     name: Box<str>,
     /// how this module was declared; `Vis::Self_` on the root
     edge: Vis,
     /// `mod NAME;` child edges
-    children: BTreeMap<Box<str>, ModId>,
+    children: BTreeMap<Box<str>, ModuleId>,
     /// this file's non-private `use` rows (`pub use imp::{ G };` → `G` →
     /// `[imp, G]`): the name the module re-exports → the path the row
     /// spells. A private `use` imports only and has no row. rut has no
@@ -67,7 +67,7 @@ pub struct ModuleTree {
     nodes: Vec<Node>,
     /// the doc bridge: the doc's module-file row → its node. Indexed by
     /// `ModuleFileId`; the keys are opaque ordinals, never module paths.
-    files: Vec<ModId>,
+    files: Vec<ModuleId>,
     /// the package's BARE name — the spelling a `use` head can write,
     /// laid once where the tree is built (the own-package arm of
     /// [`ModuleTree::head`]).
@@ -87,13 +87,13 @@ pub enum PubMiss {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ReexportEdge {
     /// the name is a declaration of this module — no further edge
-    Declaring(ModId),
+    Declaring(ModuleId),
     /// the path leaves the package at this head (a dependency's name):
     /// nothing follows a path across a package boundary
     Foreign(String),
     /// the walk revisited a `(module, name)` — the module chain it
     /// walked, start through the revisited module
-    Cycle(Vec<ModId>),
+    Cycle(Vec<ModuleId>),
 }
 
 /// The ONLY constructor of [`ModuleTree`]: assembly, first-wins rows,
@@ -102,7 +102,7 @@ pub enum ReexportEdge {
 pub struct ModuleTreeBuilder {
     tree: ModuleTree,
     /// row path → node, CONSTRUCTION ONLY — dropped by `build()`
-    rows: BTreeMap<Box<str>, ModId>,
+    rows: BTreeMap<Box<str>, ModuleId>,
 }
 
 impl ModuleTreeBuilder {
@@ -142,14 +142,14 @@ impl ModuleTreeBuilder {
     /// earlier as an ancestor or a declared child is completed in place;
     /// a path mounted before answers its node unchanged (first mount
     /// wins). `""` is the root.
-    pub fn mount_row(&mut self, path: &str, edge: Vis, file: Option<&str>) -> ModId {
+    pub fn mount_row(&mut self, path: &str, edge: Vis, file: Option<&str>) -> ModuleId {
         if path.is_empty() {
-            return ModId::ROOT;
+            return ModuleId::ROOT;
         }
         if let Some(&id) = self.rows.get(path) {
             return id;
         }
-        let mut cur = ModId::ROOT;
+        let mut cur = ModuleId::ROOT;
         for seg in path.split(['/']) {
             let next = match self.tree.nodes[cur.0 as usize].children.get(seg).copied() {
                 Some(id) => id,
@@ -165,10 +165,10 @@ impl ModuleTreeBuilder {
     }
 
     /// THE doc bridge's write: bind the doc's module-file row to its node.
-    pub fn bind_file(&mut self, file: ModuleFileId, id: ModId) {
+    pub fn bind_file(&mut self, file: ModuleFileId, id: ModuleId) {
         let i = file.0 as usize;
         if self.tree.files.len() <= i {
-            self.tree.files.resize(i + 1, ModId::UNBOUND);
+            self.tree.files.resize(i + 1, ModuleId::UNBOUND);
         }
         self.tree.files[i] = id;
     }
@@ -176,7 +176,7 @@ impl ModuleTreeBuilder {
     /// declare (or re-declare) one `mod NAME;` edge of the file `of`; the
     /// child node is created fileless when missing; its `edge` is
     /// overwritten.
-    pub fn add_child(&mut self, of: ModId, name: &str, edge: Vis) {
+    pub fn add_child(&mut self, of: ModuleId, name: &str, edge: Vis) {
         if let Some(&child) = self.tree.nodes[of.0 as usize].children.get(name) {
             self.tree.nodes[child.0 as usize].edge = edge;
             return;
@@ -185,9 +185,9 @@ impl ModuleTreeBuilder {
     }
 
     /// replace all of `of`'s edges — the open buffer is the truth.
-    pub fn set_children<'a>(&mut self, of: ModId, edges: impl Iterator<Item = (&'a str, Vis)>) {
+    pub fn set_children<'a>(&mut self, of: ModuleId, edges: impl Iterator<Item = (&'a str, Vis)>) {
         let edges: Vec<(Box<str>, Vis)> = edges.map(|(n, v)| (n.into(), v)).collect();
-        let old: Vec<(Box<str>, ModId)> =
+        let old: Vec<(Box<str>, ModuleId)> =
             std::mem::take(&mut self.tree.nodes[of.0 as usize].children)
                 .into_iter()
                 .collect();
@@ -209,7 +209,7 @@ impl ModuleTreeBuilder {
     /// path it spells)`; an empty iterator clears them.
     pub fn set_reexports<'a>(
         &mut self,
-        of: ModId,
+        of: ModuleId,
         rows: impl Iterator<Item = (&'a str, Vec<&'a str>)>,
     ) {
         let map = rows
@@ -223,7 +223,7 @@ impl ModuleTreeBuilder {
         self.tree.nodes[of.0 as usize].reexports = map;
     }
 
-    pub fn set_file(&mut self, id: ModId, file: Option<&str>) {
+    pub fn set_file(&mut self, id: ModuleId, file: Option<&str>) {
         self.tree.nodes[id.0 as usize].file = file.map(Box::from);
     }
 
@@ -234,8 +234,14 @@ impl ModuleTreeBuilder {
     }
 
     /// Create a child node under `parent`, link it, and answer its id.
-    fn new_child(&mut self, parent: ModId, name: &str, edge: Vis, file: Option<&str>) -> ModId {
-        let id = ModId(self.tree.nodes.len() as u32);
+    fn new_child(
+        &mut self,
+        parent: ModuleId,
+        name: &str,
+        edge: Vis,
+        file: Option<&str>,
+    ) -> ModuleId {
+        let id = ModuleId(self.tree.nodes.len() as u32);
         self.tree.nodes.push(Node {
             parent: Some(parent),
             name: name.into(),
@@ -253,16 +259,16 @@ impl ModuleTreeBuilder {
 
 impl ModuleTree {
     /// The package root node.
-    pub fn root(&self) -> ModId {
-        ModId::ROOT
+    pub fn root(&self) -> ModuleId {
+        ModuleId::ROOT
     }
 
     /// The doc bridge's read: the doc's module-file row → its node.
-    pub fn at_file(&self, file: ModuleFileId) -> Option<ModId> {
+    pub fn at_file(&self, file: ModuleFileId) -> Option<ModuleId> {
         self.files
             .get(file.0 as usize)
             .copied()
-            .filter(|id| *id != ModId::UNBOUND)
+            .filter(|id| *id != ModuleId::UNBOUND)
     }
 
     /// The doc bridge's inverse: the module node → its module-file row.
@@ -270,7 +276,7 @@ impl ModuleTree {
     /// is a Vec, never a second table) — called once per `Ctx::ast()`,
     /// never per node. `None` for a module no file is bound to (a
     /// fileless ancestor, or a tree built with no files).
-    pub(crate) fn file_of(&self, id: ModId) -> Option<ModuleFileId> {
+    pub(crate) fn file_of(&self, id: ModuleId) -> Option<ModuleFileId> {
         self.files
             .iter()
             .position(|&bound| bound == id)
@@ -279,7 +285,7 @@ impl ModuleTree {
 
     /// The unit-boundary render door: the module's segments, root first;
     /// the root itself contributes nothing.
-    pub fn segments(&self, id: ModId) -> Vec<&str> {
+    pub fn segments(&self, id: ModuleId) -> Vec<&str> {
         let mut segs: Vec<&str> = Vec::new();
         let mut cur = Some(id);
         while let Some(node_id) = cur {
@@ -294,29 +300,29 @@ impl ModuleTree {
     }
 
     /// THE render door: the segments joined with `/` (`""` on the root).
-    pub fn key(&self, id: ModId) -> String {
+    pub fn key(&self, id: ModuleId) -> String {
         self.segments(id).join("/")
     }
 
-    fn node(&self, id: ModId) -> &Node {
+    fn node(&self, id: ModuleId) -> &Node {
         &self.nodes[id.0 as usize]
     }
 
-    pub fn parent(&self, id: ModId) -> Option<ModId> {
+    pub fn parent(&self, id: ModuleId) -> Option<ModuleId> {
         self.node(id).parent
     }
 
-    pub fn name(&self, id: ModId) -> &str {
+    pub fn name(&self, id: ModuleId) -> &str {
         &self.node(id).name
     }
 
-    pub fn edge(&self, id: ModId) -> Vis {
+    pub fn edge(&self, id: ModuleId) -> Vis {
         self.node(id).edge
     }
 
     /// The declared child node for `name` in module `of`, with its edge
     /// visibility.
-    pub fn child(&self, of: ModId, name: &str) -> Option<(ModId, Vis)> {
+    pub fn child(&self, of: ModuleId, name: &str) -> Option<(ModuleId, Vis)> {
         self.node(of).children.get(name).map(|&id| {
             let edge = self.node(id).edge;
             (id, edge)
@@ -324,7 +330,7 @@ impl ModuleTree {
     }
 
     /// This file's `mod NAME;` edges, ascending by name.
-    pub fn children(&self, of: ModId) -> impl Iterator<Item = (&str, ModId, Vis)> + '_ {
+    pub fn children(&self, of: ModuleId) -> impl Iterator<Item = (&str, ModuleId, Vis)> + '_ {
         self.node(of).children.iter().map(move |(name, &id)| {
             let edge = self.nodes[id.0 as usize].edge;
             (name.as_ref(), id, edge)
@@ -333,11 +339,11 @@ impl ModuleTree {
 
     /// The files of the doc (module-file rows bound to a node), in row
     /// order; the root excluded.
-    pub fn mounted(&self) -> impl Iterator<Item = ModId> + '_ {
+    pub fn mounted(&self) -> impl Iterator<Item = ModuleId> + '_ {
         self.files
             .iter()
             .copied()
-            .filter(|id| *id != ModId::ROOT && *id != ModId::UNBOUND)
+            .filter(|id| *id != ModuleId::ROOT && *id != ModuleId::UNBOUND)
     }
 
     /// True when the compilation has no module structure — the root has
@@ -349,7 +355,7 @@ impl ModuleTree {
     /// `name` must be a `mod` child of the module `from` or of one of its
     /// ancestors, nearest scope first; else the package's own name names
     /// the root — never in a flat tree, never for an empty own name.
-    pub fn head(&self, from: ModId, name: &str) -> Option<ModId> {
+    pub fn head(&self, from: ModuleId, name: &str) -> Option<ModuleId> {
         let mut cur = Some(from);
         while let Some(id) = cur {
             if let Some((child, _)) = self.child(id, name) {
@@ -358,13 +364,13 @@ impl ModuleTree {
             cur = self.parent(id);
         }
         (!self.is_flat() && !self.own_name.is_empty() && name == &*self.own_name)
-            .then_some(ModId::ROOT)
+            .then_some(ModuleId::ROOT)
     }
 
     /// Each of `segs` must be a declared `mod` child of the module the
     /// previous segment resolved to. `Err` carries the first failing
     /// index and the node walked.
-    pub fn walk(&self, start: ModId, segs: &[&str]) -> Result<ModId, (usize, ModId)> {
+    pub fn walk(&self, start: ModuleId, segs: &[&str]) -> Result<ModuleId, (usize, ModuleId)> {
         let mut cur = start;
         for (i, seg) in segs.iter().enumerate() {
             match self.child(cur, seg) {
@@ -377,7 +383,7 @@ impl ModuleTree {
 
     /// The cross-package walk: as [`ModuleTree::walk`], and every edge
     /// must be `pub`. `Err` carries the first failing index and why.
-    pub fn walk_pub(&self, start: ModId, segs: &[&str]) -> Result<ModId, (usize, PubMiss)> {
+    pub fn walk_pub(&self, start: ModuleId, segs: &[&str]) -> Result<ModuleId, (usize, PubMiss)> {
         let mut cur = start;
         for (i, seg) in segs.iter().enumerate() {
             match self.child(cur, seg) {
@@ -390,7 +396,7 @@ impl ModuleTree {
     }
 
     /// is `from` `of` itself or one of its descendants?
-    pub fn within(&self, from: ModId, of: ModId) -> bool {
+    pub fn within(&self, from: ModuleId, of: ModuleId) -> bool {
         let mut cur = Some(from);
         while let Some(id) = cur {
             if id == of {
@@ -405,7 +411,7 @@ impl ModuleTree {
     /// `def_mod` with visibility `vis`? `Pub` and `Pkg` pass within the
     /// package by construction; `Super` reaches the parent module's
     /// subtree; `Self_` reaches the declaring module and its descendants.
-    pub fn vis_crosses(&self, from: ModId, def: ModId, vis: Vis) -> bool {
+    pub fn vis_crosses(&self, from: ModuleId, def: ModuleId, vis: Vis) -> bool {
         match vis {
             Vis::Pub | Vis::Pkg => true,
             Vis::Super => self.parent(def).is_none_or(|p| self.within(from, p)),
@@ -415,10 +421,10 @@ impl ModuleTree {
 
     /// follow `name`'s re-export rows to the DECLARING module — the rows
     /// are the nodes' own; no caller data rides in.
-    pub fn reexport_edge(&self, from: ModId, name: &str) -> ReexportEdge {
+    pub fn reexport_edge(&self, from: ModuleId, name: &str) -> ReexportEdge {
         let (mut cur, mut name) = (from, name);
-        let mut seen: Vec<(ModId, &str)> = Vec::new();
-        let mut chain: Vec<ModId> = Vec::new();
+        let mut seen: Vec<(ModuleId, &str)> = Vec::new();
+        let mut chain: Vec<ModuleId> = Vec::new();
         loop {
             if seen.contains(&(cur, name)) {
                 chain.push(cur);
@@ -450,7 +456,7 @@ impl ModuleTree {
 
     /// the file name a diagnostic prints: the node's record, else the
     /// bare law.
-    pub fn display(&self, id: ModId) -> String {
+    pub fn display(&self, id: ModuleId) -> String {
         match &self.node(id).file {
             Some(f) => f.to_string(),
             None => Self::display_path(&self.key(id), None),

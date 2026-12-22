@@ -5,8 +5,9 @@
 //! `test_home_gate.rs`), and asserts: `src/lib.rs` declares no `pub mod`;
 //! the internal implementation files declare no bare `pub` item or field
 //! (only `pub(crate)`/`pub(super)`/private); the retired
-//! `compile_program_pre` helper is gone; and the root `pub use`
-//! identifier set equals the contract exactly.
+//! `compile_program_pre` helper is gone; the root `pub use`
+//! identifier set equals the contract exactly; and no declared type
+//! abbreviates `Module` as `Mod`.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -36,10 +37,10 @@ const EXPECTED_ROOT_PUB_USE: [&str; 36] = [
     "ChildLookup",
     "Edge",
     "MidMiss",
-    "ModSource",
+    "ModuleSource",
     "ModuleMount",
     "Refusal",
-    "ModId",
+    "ModuleId",
     "ModuleFileId",
     "ModuleTree",
     "ModuleTreeBuilder",
@@ -402,5 +403,37 @@ fn root_public_face_is_exact() {
         "the root `pub use` identifier set drifted from the compiler class-face contract:\n\
          missing: {missing:?}\n\
          extra: {extra:?}"
+    );
+}
+
+/// The module vocabulary spells `Module` in full: no type declared under
+/// `src/` is named `Mod…`. Foreign spellings (`Op::ModI`, `ItemRef::ModDecl`)
+/// are uses, not declarations, and never trip this.
+#[test]
+fn declared_types_spell_module_in_full() {
+    let mut hits = Vec::new();
+    for file in src_files() {
+        let text = std::fs::read_to_string(&file).expect("read src file");
+        let code = code_only(&text);
+        let tokens = words(&code);
+        for pair in tokens.windows(2) {
+            let (keyword, start, _) = pair[0];
+            let (name, _, _) = pair[1];
+            if matches!(keyword, "struct" | "enum" | "type" | "trait")
+                && name.starts_with("Mod")
+                && !name.starts_with("Module")
+            {
+                hits.push(format!(
+                    "{}:{}: `{keyword} {name}`",
+                    file.display(),
+                    line_of(&code, start)
+                ));
+            }
+        }
+    }
+    assert!(
+        hits.is_empty(),
+        "the module vocabulary spells `Module` in full — abbreviated type names:\n{}",
+        hits.join("\n")
     );
 }

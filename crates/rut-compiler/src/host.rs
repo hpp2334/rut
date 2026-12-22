@@ -22,7 +22,7 @@ use rut_ast::lexer::diag::Diag;
 use rut_ast::{Ast, Handle, ItemRef, Linkage, ParamRef, TyRef, Vis};
 use rut_ir::types::{Shape, TypeId, TY_NIL, TY_OPAQUE, TY_U32};
 
-use crate::module_tree::{ModId, ModuleTree};
+use crate::module_tree::{ModuleId, ModuleTree};
 use crate::session::HostRow;
 
 /// A crossing-set type annotation's resolved id → its boot `TypeId`:
@@ -261,7 +261,7 @@ pub(crate) fn row_of(
 pub(crate) fn collect(
     files: &ModuleFiles,
     layout: &ModuleTree,
-) -> (Vec<(HostRow, ModId)>, Vec<Diag>) {
+) -> (Vec<(HostRow, ModuleId)>, Vec<Diag>) {
     let mut rows = Vec::new();
     let mut diags = Vec::new();
     for (i, _) in files.keys().enumerate() {

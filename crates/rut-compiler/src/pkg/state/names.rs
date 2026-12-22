@@ -81,7 +81,7 @@ impl<'a> Ctx<'a> {
 
     /// The module node a declaration belongs to — the tree bridge's
     /// read for the module file its position names.
-    pub(crate) fn mod_of(&self, at: ModuleFileSpan) -> ModId {
+    pub(crate) fn mod_of(&self, at: ModuleFileSpan) -> ModuleId {
         self.mods
             .at_file(at.file)
             .expect("every module file of the unit's package is a mounted row of its tree")
@@ -89,7 +89,7 @@ impl<'a> Ctx<'a> {
 
     /// The capability a row of module `id` belongs to: `Some(key)` iff THIS unit is the engine's own
     /// tree AND the module's path names a key its own manifest declares.
-    pub(crate) fn capability(&self, id: ModId) -> Option<&'static str> {
+    pub(crate) fn capability(&self, id: ModuleId) -> Option<&'static str> {
         if !self.engine_builtin {
             return None;
         }
@@ -103,7 +103,7 @@ impl<'a> Ctx<'a> {
     /// The visibility predicate (the flat `is_pub = vis == Vis::Pub`
     /// grown up): may `from` see a decl declared in `def_mod` with
     /// visibility `vis`? [`ModuleTree::vis_crosses`] is the one law.
-    pub(crate) fn vis_crosses(&self, from: ModId, def_mod: ModId, vis: Vis) -> bool {
+    pub(crate) fn vis_crosses(&self, from: ModuleId, def_mod: ModuleId, vis: Vis) -> bool {
         self.mods.vis_crosses(from, def_mod, vis)
     }
 
@@ -114,7 +114,7 @@ impl<'a> Ctx<'a> {
     /// decls from a child — `pkg::helper` from `pkg/grid`). The shared
     /// law [`ModuleTree::head`] is the one home; this reads the ctx's
     /// tree and spec into it.
-    pub(crate) fn resolve_mod_head(&self, from: ModId, name: rut_ast::Name) -> Option<ModId> {
+    pub(crate) fn resolve_mod_head(&self, from: ModuleId, name: rut_ast::Name) -> Option<ModuleId> {
         self.mods.head(from, self.spelling(name))
     }
 
@@ -127,9 +127,9 @@ impl<'a> Ctx<'a> {
     /// identifier.
     pub(crate) fn walk_mod_path(
         &self,
-        start: ModId,
+        start: ModuleId,
         segs: &[PathSeg],
-    ) -> Result<ModId, (rut_ast::Name, ModId)> {
+    ) -> Result<ModuleId, (rut_ast::Name, ModuleId)> {
         let segs_txt: Vec<&str> = segs.iter().map(|s| self.spelling(s.name)).collect();
         self.mods
             .walk(start, &segs_txt)
@@ -156,7 +156,7 @@ impl<'a> Ctx<'a> {
     /// The module an own-package `use` binding in the CURRENT file
     /// targets — `use imp::{ X }` in the root targets `imp`. `None` =
     /// the name is not own-bound here (the dep lanes carry on).
-    pub(crate) fn own_use_target(&self, name: IdentId) -> Option<ModId> {
+    pub(crate) fn own_use_target(&self, name: IdentId) -> Option<ModuleId> {
         self.own_uses.get(&(self.cur_mod, name)).copied()
     }
 
@@ -173,8 +173,8 @@ impl<'a> Ctx<'a> {
     /// An enum declared in module `m` (the mod-gated lookup family the
     /// resolution ladders read — `m` is the module a qualified path
     /// resolved to, or the current module for single-seg names).
-    pub(crate) fn enum_in(&self, m: ModId, name: IdentId) -> Option<EnumDecl> {
-        let find = |m: ModId| {
+    pub(crate) fn enum_in(&self, m: ModuleId, name: IdentId) -> Option<EnumDecl> {
+        let find = |m: ModuleId| {
             self.enums
                 .iter()
                 .find(|(n, d)| *n == name && self.mod_of(d.node.span(self.files)) == m)
@@ -213,7 +213,7 @@ impl<'a> Ctx<'a> {
             return None;
         }
         let n = self.spelling(name);
-        if home == ModId::ROOT {
+        if home == ModuleId::ROOT {
             // the ROOT module: the use head is the package's own name
             // (the only spelling that reaches the root — a scoped
             // package is the only place this hint can fire)
@@ -237,7 +237,7 @@ impl<'a> Ctx<'a> {
     pub(crate) fn use_elsewhere_hint(&self, name: rut_ast::Name) -> Option<String> {
         let sites = self.use_sites.get(&name.ident)?;
         let other = *sites.iter().find(|m| **m != self.cur_mod)?;
-        let where_ = if other == ModId::ROOT {
+        let where_ = if other == ModuleId::ROOT {
             "the root module".to_string()
         } else {
             format!("module `{}`", self.mods.key(other))
@@ -271,7 +271,7 @@ impl<'a> Ctx<'a> {
     /// walk, the rows are the tree's own. `None` = `m` has no row for
     /// the name (it is the module's own business) or the edge cycles /
     /// leaves the package.
-    fn reexport_declaring(&self, m: ModId, name: IdentId) -> Option<ModId> {
+    fn reexport_declaring(&self, m: ModuleId, name: IdentId) -> Option<ModuleId> {
         let name_text = self.any_text(name);
         match self.mods.reexport_edge(m, &name_text) {
             ReexportEdge::Declaring(d) if d != m => Some(d),
@@ -280,8 +280,8 @@ impl<'a> Ctx<'a> {
     }
 
     /// A struct declared in module `m`.
-    pub(crate) fn data_in(&self, m: ModId, name: IdentId) -> Option<DataDecl> {
-        let find = |m: ModId| {
+    pub(crate) fn data_in(&self, m: ModuleId, name: IdentId) -> Option<DataDecl> {
+        let find = |m: ModuleId| {
             self.datas
                 .iter()
                 .find(|(n, d)| *n == name && self.mod_of(d.node.span(self.files)) == m)
@@ -291,8 +291,8 @@ impl<'a> Ctx<'a> {
     }
 
     /// An interface declared in module `m`.
-    pub(crate) fn iface_in(&self, m: ModId, name: IdentId) -> Option<IfaceDeclInfo> {
-        let find = |m: ModId| {
+    pub(crate) fn iface_in(&self, m: ModuleId, name: IdentId) -> Option<IfaceDeclInfo> {
+        let find = |m: ModuleId| {
             self.iface_decls
                 .iter()
                 .find(|(n, d)| *n == name && self.mod_of(d.node.span(self.files)) == m)
@@ -302,8 +302,8 @@ impl<'a> Ctx<'a> {
     }
 
     /// A type alias declared in module `m`.
-    pub(crate) fn alias_in(&self, m: ModId, name: IdentId) -> Option<AliasDecl> {
-        let find = |m: ModId| {
+    pub(crate) fn alias_in(&self, m: ModuleId, name: IdentId) -> Option<AliasDecl> {
+        let find = |m: ModuleId| {
             self.aliases
                 .iter()
                 .find(|a| a.name.id == name && self.mod_of(a.node.span(self.files)) == m)
@@ -313,8 +313,8 @@ impl<'a> Ctx<'a> {
     }
 
     /// A free fn declared in module `m` — the node FILED.
-    pub(crate) fn fn_in(&self, m: ModId, name: IdentId) -> Option<InFile<Handle<FnNode>>> {
-        let find = |m: ModId| {
+    pub(crate) fn fn_in(&self, m: ModuleId, name: IdentId) -> Option<InFile<Handle<FnNode>>> {
+        let find = |m: ModuleId| {
             self.fn_nodes
                 .iter()
                 .find(|(n, node)| n.id == name && self.mod_of(node.span(self.files)) == m)
@@ -324,8 +324,8 @@ impl<'a> Ctx<'a> {
     }
 
     /// A module `let` declared in module `m`.
-    pub(crate) fn const_in(&self, m: ModId, name: IdentId) -> Option<ModuleConstRow> {
-        let find = |m: ModId| {
+    pub(crate) fn const_in(&self, m: ModuleId, name: IdentId) -> Option<ModuleConstRow> {
+        let find = |m: ModuleId| {
             self.module_consts
                 .iter()
                 .find(|(n, _, init, _)| n.id == name && self.mod_of(init.span(self.files)) == m)
@@ -338,7 +338,7 @@ impl<'a> Ctx<'a> {
     /// hint's lookup: the first module whose tables declare it. `None`
     /// when the name is genuinely unknown (the caller keeps its plain
     /// unknown-name diagnostic).
-    pub(crate) fn decl_home(&self, name: IdentId) -> Option<ModId> {
+    pub(crate) fn decl_home(&self, name: IdentId) -> Option<ModuleId> {
         if let Some((_, d)) = self.datas.iter().find(|(n, _)| *n == name) {
             return Some(self.mod_of(d.node.span(self.files)));
         }
@@ -363,7 +363,7 @@ impl<'a> Ctx<'a> {
     /// The type-table home (enum/data/iface/alias only) — the
     /// conservative cross-module duplicate message's lookup, and the
     /// qualified-leaf miss hint's "it lives in module X" clause.
-    pub(crate) fn type_home(&self, name: IdentId) -> Option<ModId> {
+    pub(crate) fn type_home(&self, name: IdentId) -> Option<ModuleId> {
         if let Some((_, d)) = self.datas.iter().find(|(n, _)| *n == name) {
             return Some(self.mod_of(d.node.span(self.files)));
         }
@@ -449,7 +449,7 @@ impl<'a> Ctx<'a> {
     /// The visibility-fix hint for a decl in `def_mod` with `vis`,
     /// seen from `from`. The loud half of the crossing gate: each tier
     /// names what would widen it.
-    pub(crate) fn vis_hint(&self, n: &str, from: ModId, def_mod: ModId, vis: Vis) -> String {
+    pub(crate) fn vis_hint(&self, n: &str, from: ModuleId, def_mod: ModuleId, vis: Vis) -> String {
         match vis {
             Vis::Super => format!(
                 "`{n}` is `pub(super)` — visible only in `{}`'s subtree, and `{}` is outside it",

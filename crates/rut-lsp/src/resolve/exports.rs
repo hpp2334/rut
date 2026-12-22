@@ -14,7 +14,7 @@
 use std::collections::HashSet;
 
 use rut_ast::{AnyHandle, UseNode, Vis};
-use rut_compiler::ModId;
+use rut_compiler::ModuleId;
 
 use super::member::used_ifaces;
 use super::mods::PkgTree;
@@ -35,7 +35,7 @@ pub(crate) enum MemberRow<'a> {
 /// detail renders its display from the package tree)
 #[derive(Clone)]
 pub(crate) enum ExportRow<'a> {
-    Mod(ModView<'a>, ModId),
+    Mod(ModView<'a>, ModuleId),
     Ty(TyView<'a>),
     Fn(FnView<'a>),
     Const(ConstView<'a>),
@@ -49,7 +49,7 @@ pub(crate) enum UseExports<'a> {
     Modules(Vec<(String, String)>),
     Exports {
         tree: PkgTree<'a>,
-        walked: ModId,
+        walked: ModuleId,
         rows: Vec<ExportRow<'a>>,
     },
 }
@@ -258,7 +258,7 @@ pub(crate) fn walked_exports<'a>(
     file: FileId,
     pkg: &str,
     interior: &[String],
-) -> (PkgTree<'a>, ModId, Vec<ExportRow<'a>>) {
+) -> (PkgTree<'a>, ModuleId, Vec<ExportRow<'a>>) {
     let tree = PkgTree::of(w, Some(pkg), file);
     // the import is the gate-opener, so the builtin `pub` gate does not
     // bind here (this IS the use that names them)

@@ -65,7 +65,7 @@ use rut_ir::sym;
 use rut_ir::Interner;
 
 use crate::identity::Spec;
-use crate::module_tree::ModId;
+use crate::module_tree::ModuleId;
 use crate::GraphOutput;
 
 /// A closure-check failure — the resolver's error text with the
@@ -271,7 +271,12 @@ impl MountTable {
     /// own name was never a legal use head there. The shared law
     /// [`crate::ModuleTree::head`] is the one home: the pkg's scope
     /// tree rides in, the package's own name lives IN the tree.
-    pub(crate) fn own_use_head(&self, consumer: &Spec, head: &str, from: ModId) -> Option<ModId> {
+    pub(crate) fn own_use_head(
+        &self,
+        consumer: &Spec,
+        head: &str,
+        from: ModuleId,
+    ) -> Option<ModuleId> {
         let pkg = self.resolve(consumer).ok()?;
         pkg.layout.head(from, head)
     }

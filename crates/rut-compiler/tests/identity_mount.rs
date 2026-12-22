@@ -4,7 +4,7 @@
 //! labelled by its name, and the root-module hint spells the bare name.
 
 use rut_ast::Vis;
-use rut_compiler::{Compiler, Manifest, ModSource, Mounted, Spec};
+use rut_compiler::{Compiler, Manifest, ModuleSource, Mounted, Spec};
 
 fn spec(name: &str, hash: u64) -> Spec {
     Spec::of(name, hash).expect("a package name")
@@ -19,7 +19,7 @@ fn mounted(name: &str, hash: u64, root: &str, children: &[(&str, Vis, &str)]) ->
             .map(|(path, vis, text)| {
                 (
                     path.to_string(),
-                    ModSource {
+                    ModuleSource {
                         path: path.to_string(),
                         vis: *vis,
                         text: text.to_string(),

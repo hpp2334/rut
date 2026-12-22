@@ -200,7 +200,7 @@ pipeline lives in the `Doc`.
   (`C::new(..)`) or a record literal where every field is visible —
   `[constructor]` and `[iterable]` are retired (v31), `[disposal]` is
   the one marker.
-- **The node law** — a module is a `ModId` of its package's `ModuleTree`;
+- **The node law** — a module is a `ModuleId` of its package's `ModuleTree`;
   ancestry is pointer-following; a module's path text lives in its node
   names alone and renders through `key`; slash-joined paths cross only
   the loader's rows (`mount_row`), the host ABI and the LSP stamp

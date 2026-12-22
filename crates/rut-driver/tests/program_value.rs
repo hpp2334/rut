@@ -127,7 +127,7 @@ fn hand_built_child_records_name_the_same_child_file() {
     let child = |file: &str| {
         BTreeMap::from([(
             "store".to_string(),
-            rut_compiler::ModSource {
+            rut_compiler::ModuleSource {
                 path: "store".to_string(),
                 vis: rut_ast::Vis::Pub,
                 text: "pub fn x() -> i64 { return 1; }\n".to_string(),

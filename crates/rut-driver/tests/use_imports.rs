@@ -28,7 +28,7 @@ fn dep_pkg() -> rut_driver::Pkg {
     )
     .children(BTreeMap::from([(
         "sub".to_string(),
-        rut_compiler::ModSource {
+        rut_compiler::ModuleSource {
             path: "sub".to_string(),
             vis: Vis::Pub,
             text: "pub fn one() -> i32 { return 1; }\n".to_string(),
@@ -287,7 +287,7 @@ fn a_qualified_leaf_reads_the_re_exported_row_of_the_walked_module() {
         .manifest(rut_driver::Manifest::lib("mid", &["util"]))
         .children(BTreeMap::from([(
             "sub".to_string(),
-            rut_compiler::ModSource {
+            rut_compiler::ModuleSource {
                 path: "sub".to_string(),
                 vis: rut_ast::Vis::Pub,
                 text: "pub use util::{ helper };\n".to_string(),
@@ -343,7 +343,7 @@ fn own_graph_of(root_src: &str, modules: &[(&str, String)]) -> rut_compiler::Gra
                 .map(|(path, text)| {
                     (
                         (*path).to_string(),
-                        rut_compiler::ModSource {
+                        rut_compiler::ModuleSource {
                             path: (*path).to_string(),
                             vis: Vis::Pub,
                             text: text.clone(),
@@ -542,7 +542,7 @@ fn a_pub_use_of_a_dependency_name_inside_the_own_lane_binds() {
         .manifest(rut_driver::Manifest::lib("app", &["somepkg"]))
         .children(BTreeMap::from([(
             "b".to_string(),
-            rut_compiler::ModSource {
+            rut_compiler::ModuleSource {
                 path: "b".to_string(),
                 vis: Vis::Pub,
                 text: "pub use somepkg::{ f };\n".to_string(),
@@ -665,7 +665,7 @@ fn cross_chain_graph(
                 .map(|(sub, text)| {
                     (
                         (*sub).to_string(),
-                        rut_compiler::ModSource {
+                        rut_compiler::ModuleSource {
                             path: (*sub).to_string(),
                             vis: Vis::Pub,
                             text: text.clone(),

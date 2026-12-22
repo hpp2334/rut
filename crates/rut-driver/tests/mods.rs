@@ -29,7 +29,7 @@
 use std::path::Path;
 
 use rut_ast::Vis;
-use rut_compiler::ModSource;
+use rut_compiler::ModuleSource;
 use rut_driver::Pkg;
 
 mod common;
@@ -428,7 +428,7 @@ fn a_mounted_module_nothing_declares_is_named_at_compile() {
     let mut children = pkg.children().clone();
     children.insert(
         "ghost".to_string(),
-        ModSource {
+        ModuleSource {
             path: "ghost".to_string(),
             vis: Vis::Self_,
             text: "pub fn boo() -> i32 { return 0; }\n".to_string(),
@@ -716,7 +716,7 @@ fn modpkg(spec: &str, root: &str, mods: Vec<(&str, Vis, &str)>) -> rut_driver::P
                 .map(|(p, v, t)| {
                     (
                         p.to_string(),
-                        ModSource {
+                        ModuleSource {
                             path: p.to_string(),
                             vis: v,
                             text: t.to_string(),

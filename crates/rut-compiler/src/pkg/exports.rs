@@ -7,7 +7,7 @@ use rut_ir::program::ModuleExports;
 use rut_ir::types::{TypeId, TY_F64, TY_I32, TY_NIL};
 use rut_ir::{sym, IdentId};
 
-use crate::module_tree::ModId;
+use crate::module_tree::ModuleId;
 use crate::pkg::state::{Ctx, FnKey, Inst};
 use crate::pkg::uses::UseIndex;
 
@@ -131,7 +131,7 @@ impl<'a> PkgCompiler<'a> {
                     // root fn stays bare (flat pkgs byte-identical)
                     let mod_id = node
                         .map(|n| self.ctx.mod_of(n.span(self.ctx.files)))
-                        .unwrap_or(ModId::ROOT);
+                        .unwrap_or(ModuleId::ROOT);
                     let row_name = name.clone();
                     let (params, ret, local) = if is_async {
                         let n = node.expect("an async export has its decl node");
@@ -227,7 +227,7 @@ impl<'a> PkgCompiler<'a> {
     /// the dep-module tree both read it).
     fn lay_reexport_consts(
         &mut self,
-        consts: Vec<(ModId, rut_ir::Name, TypeId, u64)>,
+        consts: Vec<(ModuleId, rut_ir::Name, TypeId, u64)>,
         exports: &mut ModuleExports,
     ) {
         for (file, row_name, ty, bits) in consts {
@@ -248,10 +248,10 @@ impl<'a> PkgCompiler<'a> {
     /// verbatim; `lay` spells the kind's row onto the exports.
     fn lay_reexport_rows<T, K: Ord>(
         &mut self,
-        mut rows: Vec<(ModId, IdentId, T)>,
-        mut key: impl FnMut(&Ctx<'a>, &(ModId, IdentId, T)) -> K,
-        mut dedup: impl FnMut(&(ModId, IdentId, T), &(ModId, IdentId, T)) -> bool,
-        mut lay: impl FnMut(&mut Self, (ModId, IdentId, T)),
+        mut rows: Vec<(ModuleId, IdentId, T)>,
+        mut key: impl FnMut(&Ctx<'a>, &(ModuleId, IdentId, T)) -> K,
+        mut dedup: impl FnMut(&(ModuleId, IdentId, T), &(ModuleId, IdentId, T)) -> bool,
+        mut lay: impl FnMut(&mut Self, (ModuleId, IdentId, T)),
     ) {
         let ctx: &Ctx<'a> = &self.ctx;
         rows.sort_by_cached_key(|row| key(ctx, row));
@@ -650,7 +650,7 @@ impl<'a> PkgCompiler<'a> {
                 .iter()
                 .find(|a| a.name.id == name)
                 .map(|a| self.ctx.mod_of(a.node.span(self.ctx.files)))
-                .unwrap_or(ModId::ROOT);
+                .unwrap_or(ModuleId::ROOT);
             exports.type_exports.push(rut_ir::program::ExportedType {
                 name: self.ctx.any_label(name),
                 module: Box::default(),
@@ -856,7 +856,7 @@ impl<'a> PkgCompiler<'a> {
     }
 
     /// A module's export path — the segments as the exports spell them.
-    fn module_path(&self, m: ModId) -> Box<[Box<str>]> {
+    fn module_path(&self, m: ModuleId) -> Box<[Box<str>]> {
         self.ctx
             .mods
             .segments(m)

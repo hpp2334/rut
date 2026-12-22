@@ -13,7 +13,7 @@ pub(crate) type InherentRow = (usize, usize, Vec<(rut_ir::Name, TypeId)>);
 /// The eight per-file binding tables key on `(Site, name)`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Site {
-    Module(ModId),
+    Module(ModuleId),
     Ambient,
 }
 /// A generic type bound from a used module's exports: the declaring

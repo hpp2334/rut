@@ -16,7 +16,7 @@
 use std::collections::BTreeMap;
 
 use rut_ast::Vis;
-use rut_compiler::ModSource;
+use rut_compiler::ModuleSource;
 use rut_driver::{Bundle, Manifest, Pkg, Session};
 
 #[test]
@@ -26,7 +26,7 @@ fn a_host_dep_collection_problem_surfaces_in_the_graph_diags() {
     let host = Pkg::builder("myhost", "pub host fn ping() -> bool;\n")
         .children(BTreeMap::from([(
             "net".to_string(),
-            ModSource {
+            ModuleSource {
                 path: "net".to_string(),
                 vis: Vis::Pub,
                 text: "pub host fn connect(url: str) -> opaque;\n".to_string(),
@@ -75,7 +75,7 @@ fn a_coherent_host_dep_stays_quiet() {
     let host = Pkg::builder("myhost", "pub mod net;\npub host fn ping() -> bool;\n")
         .children(BTreeMap::from([(
             "net".to_string(),
-            ModSource {
+            ModuleSource {
                 path: "net".to_string(),
                 vis: Vis::Pub,
                 text: "pub host fn connect(url: str) -> opaque;\n".to_string(),

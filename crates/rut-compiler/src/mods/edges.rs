@@ -9,7 +9,7 @@ use rut_ast::parser::parse_with_recover;
 use rut_ast::{Doc, ItemRef, Vis};
 use rut_ir::Interner;
 
-use super::ModSource;
+use super::ModuleSource;
 
 /// What the FS/archive lane answers for one `mod` declaration's child
 /// lookup. The four cases ARE the diagnostics: found (with the file's
@@ -265,7 +265,7 @@ pub(crate) fn mount_mod_children(
     names: &mut Interner,
     read: &mut dyn FnMut(&str, &str) -> Result<ChildLookup, String>,
     miss: &mut dyn FnMut(MidMiss),
-) -> Result<BTreeMap<String, ModSource>, String> {
+) -> Result<BTreeMap<String, ModuleSource>, String> {
     let p = parse_with_recover(root_text.to_string(), names);
     if !p.ast().is_clean() {
         return Ok(BTreeMap::new()); // the compile reports the syntax, loudly
@@ -315,7 +315,7 @@ pub(crate) fn mount_mod_children(
                 };
                 out.insert(
                     path.to_string(),
-                    ModSource {
+                    ModuleSource {
                         path: path.to_string(),
                         vis,
                         text,

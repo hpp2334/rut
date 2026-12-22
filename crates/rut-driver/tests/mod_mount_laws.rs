@@ -15,7 +15,7 @@
 use std::collections::BTreeMap;
 
 use rut_ast::Vis;
-use rut_compiler::ModSource;
+use rut_compiler::ModuleSource;
 use rut_driver::Pkg;
 
 /// The consumer compile: the dep world mounted beside an `app` that
@@ -53,12 +53,12 @@ fn compiled_with(deps: &[Pkg], consumer_src: &str) -> rut_compiler::GraphOutput 
 
 /// The mod map, directory-form records (`NAME/mod.rut`) — the one
 /// child spelling the mount core resolves.
-fn mod_map(children: &[(&str, Vis, &str)]) -> BTreeMap<String, ModSource> {
+fn mod_map(children: &[(&str, Vis, &str)]) -> BTreeMap<String, ModuleSource> {
     let mut mods = BTreeMap::new();
     for (path, vis, text) in children {
         mods.insert(
             path.to_string(),
-            ModSource {
+            ModuleSource {
                 path: path.to_string(),
                 vis: *vis,
                 text: text.to_string(),

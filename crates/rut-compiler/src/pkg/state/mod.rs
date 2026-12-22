@@ -14,7 +14,7 @@ use rut_ir::{sym, Interner};
 
 use crate::filed::InFile;
 use crate::identity::Spec;
-use crate::module_tree::{ModId, ModuleTree, ReexportEdge};
+use crate::module_tree::{ModuleId, ModuleTree, ReexportEdge};
 use crate::pkg::body::asyncfn::AsyncMint;
 use crate::pkg::body::{Capture, LambdaSig};
 use crate::session::files::{ModuleFileId, ModuleFileSpan, ModuleFiles};
@@ -255,13 +255,13 @@ pub(crate) struct Ctx<'a> {
     /// The module currently being resolved/compiled: set per collected
     /// item (its declaring file), per compiled fn/method body (its
     /// decl's file), and around every on-behalf-of-a-decl resolution
-    /// (fields, signatures, surfaces). `ModId::ROOT` = the pkg root.
-    pub(crate) cur_mod: ModId,
+    /// (fields, signatures, surfaces). `ModuleId::ROOT` = the pkg root.
+    pub(crate) cur_mod: ModuleId,
     /// Every `use`-bound name → the modules whose files bound it
     /// (uses are per file: the binding gate for exports used from
     /// other packages). Empty = flat (the unit's own uses gate
     /// everything, exactly as before).
-    pub(crate) use_sites: std::collections::HashMap<IdentId, Vec<ModId>>,
+    pub(crate) use_sites: std::collections::HashMap<IdentId, Vec<ModuleId>>,
     /// The FIRST spelling of every file-scope name — the one-name
     /// registry (the per-file one-name law): `(module, name)` →
     /// (the binding kind, the item's span, the use head when the
@@ -270,7 +270,7 @@ pub(crate) struct Ctx<'a> {
     /// order (uses → types/`mod` edges → fns/consts); the SECOND
     /// registration errors, citing the first.
     pub(crate) one_name:
-        std::collections::HashMap<(ModId, IdentId), (NameKind, ModuleFileSpan, Option<String>)>,
+        std::collections::HashMap<(ModuleId, IdentId), (NameKind, ModuleFileSpan, Option<String>)>,
     /// The packages this unit's `use` statements name — a qualified
     /// head that names one of these is the cross-package spelling the
     /// position grammar refuses, and the diagnostic names the use fix.
@@ -281,7 +281,7 @@ pub(crate) struct Ctx<'a> {
     /// `use imp::{ X }` resolves through the TARGET module's decls in
     /// the file whose `use` wrote it — the dep exports' per-file law,
     /// pointed inside the package.
-    pub(crate) own_uses: std::collections::HashMap<(ModId, IdentId), ModId>,
+    pub(crate) own_uses: std::collections::HashMap<(ModuleId, IdentId), ModuleId>,
     /// the origin pkg of every bound (used) name: a used
     /// type's or trait's DECLARING pkg, recorded beside the binding —
     /// the origin map covers only spliced text, a linked dep contributes
@@ -452,7 +452,7 @@ impl<'a> Ctx<'a> {
             // tree this unit resolves against (flat for single-file
             // packages) — the package's own layout, borrowed
             mods: &pkg.layout,
-            cur_mod: ModId::ROOT,
+            cur_mod: ModuleId::ROOT,
             use_sites: std::collections::HashMap::new(),
             one_name: std::collections::HashMap::new(),
             used_pkgs: std::collections::HashSet::new(),
@@ -526,7 +526,7 @@ impl<'a> Ctx<'a> {
     /// signature resolves in, saved and restored around the call —
     /// the pipeline's per-decl resolution sites share this one
     /// window.
-    pub(crate) fn in_mod<T>(&mut self, m: ModId, f: impl FnOnce(&mut Self) -> T) -> T {
+    pub(crate) fn in_mod<T>(&mut self, m: ModuleId, f: impl FnOnce(&mut Self) -> T) -> T {
         let saved = self.cur_mod;
         self.cur_mod = m;
         let out = f(self);

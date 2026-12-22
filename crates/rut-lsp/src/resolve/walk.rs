@@ -6,7 +6,7 @@
 //! silence law).
 
 use rut_ast::{ModDeclNode, UseNode, Vis};
-use rut_compiler::ModId;
+use rut_compiler::ModuleId;
 
 use super::cursor::{member_span, path_seg, Cursor, UseAt};
 use super::def::Def;
@@ -37,7 +37,7 @@ pub(crate) fn resolve(w: &World, file: FileId, c: &Cursor) -> Vec<Def> {
 }
 
 /// a module node as a [`Def`] — its file and its label rendered at mint
-fn module_def(tree: &PkgTree<'_>, id: ModId, file: FileId) -> Def {
+fn module_def(tree: &PkgTree<'_>, id: ModuleId, file: FileId) -> Def {
     Def::Module {
         file,
         label: tree.label(id),
@@ -472,7 +472,7 @@ fn own_leaf_defs(
     w: &World,
     file: FileId,
     tree: &PkgTree<'_>,
-    walked: ModId,
+    walked: ModuleId,
     leaf: rut_ast::Name,
 ) -> Vec<Def> {
     // a re-export row NAMES its target: an own-package leaf resolves
@@ -546,7 +546,7 @@ fn own_leaf_defs(
 
 /// the own-lane interior segment: the walked module's mounting
 /// `mod NAME;` edge in the parent module's file
-fn own_edge_defs(w: &World, _file: FileId, tree: &PkgTree<'_>, walked: ModId) -> Vec<Def> {
+fn own_edge_defs(w: &World, _file: FileId, tree: &PkgTree<'_>, walked: ModuleId) -> Vec<Def> {
     let Some(parent_mod) = tree.tree().parent(walked) else {
         return Vec::new();
     };
@@ -621,7 +621,7 @@ fn use_graph_defs(
     file: FileId,
     tree: &PkgTree<'_>,
     pkg: &str,
-    walked: Option<ModId>,
+    walked: Option<ModuleId>,
     id: rut_ast::IdentId,
 ) -> Vec<Def> {
     let in_scope: Vec<FileId> = match walked {

@@ -39,7 +39,7 @@ use crate::doc::Diag;
 use crate::world::World;
 use ls_types::Diagnostic;
 use rut_ast::{ItemRef, Vis};
-use rut_compiler::{valid_pkg_name, ModSource, ModuleTree, ModuleTreeBuilder};
+use rut_compiler::{valid_pkg_name, ModuleSource, ModuleTree, ModuleTreeBuilder};
 use rut_driver::{Manifest, Pkg};
 
 /// One assembled package's file modules, keyed by mod path (`""` = the
@@ -394,14 +394,14 @@ fn build_world(groups: &[PkgFiles]) -> Vec<Pkg> {
             .filter(|n| n.as_str() != g.module)
             .map(|n| n.as_str())
             .collect();
-        let mut children: BTreeMap<String, ModSource> = BTreeMap::new();
+        let mut children: BTreeMap<String, ModuleSource> = BTreeMap::new();
         for (path, f) in &g.files {
             if path.is_empty() {
                 continue;
             }
             children.insert(
                 path.clone(),
-                ModSource {
+                ModuleSource {
                     path: path.clone(),
                     vis: f.vis,
                     text: f.text.clone(),

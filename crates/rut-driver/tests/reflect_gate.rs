@@ -600,7 +600,7 @@ fn the_ambient_qualified_spelling_refuses_through_the_tombstone() {
         let mut children = std::collections::BTreeMap::new();
         children.insert(
             "gated".to_string(),
-            rut_compiler::ModSource {
+            rut_compiler::ModuleSource {
                 path: "gated".to_string(),
                 vis: rut_ast::Vis::Pub,
                 text: "pub use builtin::reflect::{ type_of };\n".to_string(),

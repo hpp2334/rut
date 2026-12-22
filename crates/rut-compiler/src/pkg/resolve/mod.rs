@@ -11,7 +11,7 @@ use rut_ir::program::IfaceDesc;
 use rut_ir::sym;
 use rut_ir::types::*;
 
-use crate::module_tree::ModId;
+use crate::module_tree::ModuleId;
 use crate::session::files::ModuleFileSpan;
 
 use crate::pkg::state::*;

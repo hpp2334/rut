@@ -1,7 +1,7 @@
 //! Member projection (the member-value law): `MemberProj` — the value and call lanes' one mint — the projection walkers, and the struct-argument inference.
 
 use super::*;
-use crate::module_tree::ModId;
+use crate::module_tree::ModuleId;
 use crate::pkg::body::call::ResolvedHead;
 
 /// The member-value law's one projection: a resolved member's concrete
@@ -163,7 +163,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         head: &PathSeg,
         member: &PathSeg,
-        head_mod: ModId,
+        head_mod: ModuleId,
         expected: Option<TypeId>,
         sp: ModuleFileSpan,
     ) -> TcResult<MemberProj> {
@@ -346,7 +346,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// The member lane's head door at a scope: the current module uses
     /// the call lane's full ladder; a walked module answers its own
     /// types (`m::T::m`).
-    fn resolve_member_head(&self, base: IdentId, head_mod: ModId) -> ResolvedHead {
+    fn resolve_member_head(&self, base: IdentId, head_mod: ModuleId) -> ResolvedHead {
         if head_mod == self.ctx.cur_mod {
             return self.resolve_static_head(base);
         }

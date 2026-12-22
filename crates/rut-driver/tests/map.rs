@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 
 use rut_ast::Vis;
-use rut_compiler::ModSource;
+use rut_compiler::ModuleSource;
 use rut_driver::Pkg;
 
 fn compile(src: &str) -> rut_compiler::GraphOutput {
@@ -49,7 +49,7 @@ fn assert_clean(src: &str) {
 /// A root source plus one child `kinds` module — the imported-alias
 /// fixture (`use kinds::{ Ages }`).
 fn compile_child(src: &str, kinds: &str) -> rut_compiler::GraphOutput {
-    let child = ModSource {
+    let child = ModuleSource {
         path: "kinds".to_string(),
         vis: Vis::Pub,
         text: kinds.to_string(),

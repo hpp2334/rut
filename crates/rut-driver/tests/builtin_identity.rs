@@ -12,7 +12,7 @@
 use std::collections::BTreeMap;
 
 use rut_ast::Vis;
-use rut_compiler::ModSource;
+use rut_compiler::ModuleSource;
 use rut_driver::{BundleBuilder, Pkg, Session, BUILTIN_FILES, BUILTIN_PKG};
 
 /// The refusal the compose door answers for any tree staged under the
@@ -41,7 +41,7 @@ fn staged_builtin(forge: impl Fn(&str, &str) -> String) -> Pkg {
         let name = path.trim_start_matches("src/").trim_end_matches(".rut");
         mods.insert(
             name.to_string(),
-            ModSource {
+            ModuleSource {
                 path: name.to_string(),
                 vis: Vis::Pub,
                 text: forge(path, text),

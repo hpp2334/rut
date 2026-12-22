@@ -5,7 +5,7 @@
 //! earlier sibling's CRLF endings no longer move it.
 
 use rut_ast::Vis;
-use rut_compiler::ModSource;
+use rut_compiler::ModuleSource;
 use rut_driver::{Bundle, Manifest, Pkg, Session};
 
 /// A root that declares two children and calls into the first.
@@ -27,7 +27,7 @@ fn world(children: &[(&str, &str)]) -> Bundle {
         .map(|(path, text)| {
             (
                 path.to_string(),
-                ModSource {
+                ModuleSource {
                     path: path.to_string(),
                     vis: Vis::Pub,
                     text: text.to_string(),

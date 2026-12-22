@@ -483,7 +483,7 @@ macro_rules! std_pkg {
     ($name:literal, $($child:literal => $file:literal),+ $(,)?) => {{
         let children = BTreeMap::from([$((
             $child.to_string(),
-            rut_compiler::ModSource {
+            rut_compiler::ModuleSource {
                 path: $child.to_string(),
                 vis: rut_ast::Vis::Pub,
                 text: include_str!(concat!(

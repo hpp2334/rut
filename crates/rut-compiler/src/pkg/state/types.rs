@@ -13,7 +13,7 @@ pub(crate) type SigKey = (
     InFile<AnyHandle>,
     Vec<(rut_ir::Name, TypeId)>,
     Option<TypeId>,
-    ModId,
+    ModuleId,
 );
 
 impl<'a> Ctx<'a> {

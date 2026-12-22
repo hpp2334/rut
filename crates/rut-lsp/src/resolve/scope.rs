@@ -13,7 +13,7 @@
 //! [`crate::resolve::exports`].
 
 use rut_ast::Vis;
-use rut_compiler::ModId;
+use rut_compiler::ModuleId;
 
 use crate::world::ty::Ty;
 use crate::world::views::{ConstView, FnView, ModView, TyView, UseView};
@@ -308,9 +308,9 @@ fn declaring_file(
     tree: &crate::resolve::mods::PkgTree<'_>,
     prefer: FileId,
     cur_file: FileId,
-    cur_mod: ModId,
+    cur_mod: ModuleId,
     id: rut_ast::IdentId,
-) -> (FileId, ModId) {
+) -> (FileId, ModuleId) {
     if let Some(d) = tree.reexport_declaring(prefer, cur_mod, id) {
         if let Some(f) = tree.file_of(d) {
             return (f, d);
@@ -704,7 +704,7 @@ pub(crate) fn qualified_module<'a>(
     file: FileId,
     segs: &[rut_ast::IdentId],
     is_ty: bool,
-) -> Option<(crate::resolve::mods::PkgTree<'a>, ModId)> {
+) -> Option<(crate::resolve::mods::PkgTree<'a>, ModuleId)> {
     let (head, rest) = segs.split_first()?;
     let (tree, cur, src) = module_head(w, file, *head, is_ty)?;
     let landed = module_walk(w, &tree, cur, src, rest)?;
@@ -720,7 +720,7 @@ fn module_head<'a>(
     file: FileId,
     head: rut_ast::IdentId,
     is_ty: bool,
-) -> Option<(crate::resolve::mods::PkgTree<'a>, ModId, HeadSrc)> {
+) -> Option<(crate::resolve::mods::PkgTree<'a>, ModuleId, HeadSrc)> {
     let doc = w.file(file);
     let own = crate::resolve::mods::PkgTree::of(w, doc.stamp.module.as_deref(), file);
     // 1. the own lane — the machinery's own walk (own/ancestor
@@ -817,10 +817,10 @@ fn module_head<'a>(
 fn module_walk(
     w: &World,
     tree: &crate::resolve::mods::PkgTree<'_>,
-    mut cur: ModId,
+    mut cur: ModuleId,
     src: HeadSrc,
     segs: &[rut_ast::IdentId],
-) -> Option<ModId> {
+) -> Option<ModuleId> {
     for seg in segs {
         let cur_file = tree.file_of(cur)?;
         let edge = w

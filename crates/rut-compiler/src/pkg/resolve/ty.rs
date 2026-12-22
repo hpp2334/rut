@@ -674,7 +674,7 @@ impl<'a> Ctx<'a> {
             match self.walk_mod_path(head_mod, interior) {
                 Ok(m) => return self.resolve_qualified_leaf_ty(from, m, leaf, sp, env),
                 Err((bad, walked)) => {
-                    let at = if walked == ModId::ROOT {
+                    let at = if walked == ModuleId::ROOT {
                         self.spelling(head_sp).to_string()
                     } else {
                         self.mods.key(walked)
@@ -721,8 +721,8 @@ impl<'a> Ctx<'a> {
     /// bare in its own module — generics and aliases included.
     fn resolve_qualified_leaf_ty(
         &mut self,
-        from: ModId,
-        m: ModId,
+        from: ModuleId,
+        m: ModuleId,
         leaf: &PathSeg,
         sp: ModuleFileSpan,
         env: &[(rut_ir::Name, TypeId)],

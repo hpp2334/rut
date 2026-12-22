@@ -377,7 +377,7 @@ impl Pkg {
     }
 
     /// the mounted mod tree's children, keyed by mod path
-    pub fn children(&self) -> &BTreeMap<String, rut_compiler::ModSource> {
+    pub fn children(&self) -> &BTreeMap<String, rut_compiler::ModuleSource> {
         &self.inner.mods
     }
 
@@ -401,7 +401,7 @@ impl Pkg {
 fn hand_fp(
     manifest: &Manifest,
     body: &str,
-    mods: &BTreeMap<String, rut_compiler::ModSource>,
+    mods: &BTreeMap<String, rut_compiler::ModuleSource>,
 ) -> u64 {
     // The canonical riding set (amendment A1): a path descriptor's
     // spelling is build metadata — the archive lane rewrites it to
@@ -445,7 +445,7 @@ fn hand_fp(
 pub struct PkgBuilder {
     name: Box<str>,
     body: String,
-    mods: BTreeMap<String, rut_compiler::ModSource>,
+    mods: BTreeMap<String, rut_compiler::ModuleSource>,
     manifest: Manifest,
 }
 
@@ -463,7 +463,10 @@ impl PkgBuilder {
     }
 
     /// The `mod` children (the mounted tree).
-    pub fn children(mut self, children: BTreeMap<String, rut_compiler::ModSource>) -> PkgBuilder {
+    pub fn children(
+        mut self,
+        children: BTreeMap<String, rut_compiler::ModuleSource>,
+    ) -> PkgBuilder {
         self.mods = children;
         self
     }

@@ -14,7 +14,7 @@
 //! is the public-field answer.
 
 use rut_ast::Vis;
-use rut_compiler::ModSource;
+use rut_compiler::ModuleSource;
 use rut_driver::Pkg;
 
 fn modpkg(spec: &str, root: &str, mods: Vec<(&str, Vis, &str)>) -> Pkg {
@@ -24,7 +24,7 @@ fn modpkg(spec: &str, root: &str, mods: Vec<(&str, Vis, &str)>) -> Pkg {
                 .map(|(p, v, t)| {
                     (
                         p.to_string(),
-                        ModSource {
+                        ModuleSource {
                             path: p.to_string(),
                             vis: v,
                             text: t.to_string(),

@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rut_compiler::Mounted;
-use rut_compiler::{ChildLookup, ModSource, ModuleMount, Spec};
+use rut_compiler::{ChildLookup, ModuleMount, ModuleSource, Spec};
 
 /// one zip entry's text, decoded — `None` when the name is absent
 /// (a missing module is the caller's loud error to name)
@@ -37,7 +37,7 @@ fn srczip_mods(
     root_rel: &str,
     root_text: &str,
     child_file: &str,
-) -> Result<BTreeMap<String, ModSource>, String> {
+) -> Result<BTreeMap<String, ModuleSource>, String> {
     let base = format!("{prefix}src/");
     // the parents' records by mod path — the root's `src/`-relative
     // name, each child's entry key stripped of `{prefix}src/`. This

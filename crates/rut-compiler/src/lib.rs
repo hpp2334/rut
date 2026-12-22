@@ -71,11 +71,11 @@ pub use manifest::{
 };
 /// The mod-tree law's mounted child record (the driver, the lsp, and
 /// the wasm spell it here — one home) and the pure mount core.
-pub use mods::{Child, ChildLookup, Edge, MidMiss, ModSource, ModuleMount, Refusal};
+pub use mods::{Child, ChildLookup, Edge, MidMiss, ModuleMount, ModuleSource, Refusal};
 /// The module-tree class — the frozen [`ModuleTree`] value (its pure
 /// mod-path/visibility laws), the only constructor [`ModuleTreeBuilder`],
 /// and the re-export edge walk's result.
-pub use module_tree::{ModId, ModuleTree, ModuleTreeBuilder, PubMiss, ReexportEdge};
+pub use module_tree::{ModuleId, ModuleTree, ModuleTreeBuilder, PubMiss, ReexportEdge};
 /// The wasm envelope's compile record — `ir_dump` rides
 /// [`CompileOutput::ir_dump`]-shaped reads on the driver's `Compiled`.
 pub use pkg::CompileOutput;

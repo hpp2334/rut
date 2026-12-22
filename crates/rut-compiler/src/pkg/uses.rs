@@ -7,14 +7,14 @@ use rut_ast::Name;
 use crate::session::files::ModuleFileSpan;
 use rut_ir::IdentId;
 
-use crate::module_tree::ModId;
+use crate::module_tree::ModuleId;
 
 /// One leaf of one `use` item, as the importing file bound it.
 pub(crate) struct UseLeaf {
     /// the leaf's id AND its own spelling (`Ctx::spelling`)
     pub(crate) name: Name,
     /// the importing file's module
-    pub(crate) file: ModId,
+    pub(crate) file: ModuleId,
     /// `path[0]` — a dep's rows key on it
     pub(crate) head: String,
     /// `path.len() >= 2`
@@ -22,7 +22,7 @@ pub(crate) struct UseLeaf {
     /// `head::path[1..]::{leaf}` when qualified
     pub(crate) composed: String,
     /// the dep tree node the prefix walks to
-    pub(crate) dep_module: Option<ModId>,
+    pub(crate) dep_module: Option<ModuleId>,
     /// the only vis that lays a cross-package row — a full `pub use`
     /// (a `pub(pkg)`/`pub(super)` re-export is the package-private edge
     /// and crosses nothing, so its bindings ride no exports)
@@ -31,7 +31,7 @@ pub(crate) struct UseLeaf {
     pub(crate) span: ModuleFileSpan,
     /// `Some(target)` — an own-package claim (the intra-package lane,
     /// never a dep row)
-    pub(crate) own_target: Option<ModId>,
+    pub(crate) own_target: Option<ModuleId>,
 }
 
 /// The unit's `use` statements, indexed once. The rows are private: a
@@ -76,7 +76,7 @@ impl UseIndex {
         id: IdentId,
         module: &[Box<str>],
         text: &str,
-    ) -> Vec<(ModId, IdentId)> {
+    ) -> Vec<(ModuleId, IdentId)> {
         if !module.is_empty() {
             self.bindings()
                 .filter(|b| b.qualified && b.head == head && b.composed == text)
@@ -96,7 +96,7 @@ impl UseIndex {
     /// no-position fallback covers a site no use row carries (never
     /// fires for the real bindings; the hand-off rows share their
     /// origin's span).
-    pub(crate) fn bind_span(&self, site: ModId, id: IdentId) -> ModuleFileSpan {
+    pub(crate) fn bind_span(&self, site: ModuleId, id: IdentId) -> ModuleFileSpan {
         self.bindings()
             .find(|b| b.file == site && b.name.ident == id)
             .map(|b| b.span)
@@ -105,7 +105,7 @@ impl UseIndex {
 
     /// the first `pub use` of `id` from `head` — the re-export site an
     /// export row is spelled by (one name, one row)
-    pub(crate) fn reexport_site(&self, head: &str, id: IdentId) -> Option<ModId> {
+    pub(crate) fn reexport_site(&self, head: &str, id: IdentId) -> Option<ModuleId> {
         self.bindings()
             .find(|b| b.head == head && b.name.ident == id && b.pub_use)
             .map(|b| b.file)
@@ -117,7 +117,7 @@ impl UseIndex {
         &self,
         head: &str,
         id: IdentId,
-    ) -> impl Iterator<Item = ModId> + '_ {
+    ) -> impl Iterator<Item = ModuleId> + '_ {
         let mut files = Vec::new();
         for b in self.bindings() {
             if b.head == head && b.name.ident == id && b.pub_use {
@@ -130,7 +130,7 @@ impl UseIndex {
     /// the own-package `pub use` bindings as `(file, leaf, target)`,
     /// item order then leaf order — the own re-exports' input (the
     /// rows the unit's own exports re-spell)
-    pub(crate) fn own_pub_uses(&self) -> impl Iterator<Item = (ModId, IdentId, ModId)> + '_ {
+    pub(crate) fn own_pub_uses(&self) -> impl Iterator<Item = (ModuleId, IdentId, ModuleId)> + '_ {
         self.rows
             .iter()
             .filter(|r| r.pub_use)

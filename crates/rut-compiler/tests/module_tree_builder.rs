@@ -3,18 +3,18 @@
 //! completion, re-export rows, and node walks answer the node law.
 
 use rut_ast::Vis;
-use rut_compiler::{ModId, ModuleFileId, ModuleTreeBuilder, PubMiss, ReexportEdge};
+use rut_compiler::{ModuleFileId, ModuleId, ModuleTreeBuilder, PubMiss, ReexportEdge};
 
 #[test]
 fn mounted_rows_answer_the_walks() {
     let mut b = ModuleTreeBuilder::new();
     let layout = b.mount_row("layout", Vis::Pub, None);
     let grid = b.mount_row("layout/grid", Vis::Pkg, None);
-    b.bind_file(ModuleFileId(0), ModId::ROOT);
+    b.bind_file(ModuleFileId(0), ModuleId::ROOT);
     b.bind_file(ModuleFileId(1), layout);
     b.bind_file(ModuleFileId(2), grid);
     let tree = b.build();
-    assert_eq!(tree.at_file(ModuleFileId(0)), Some(ModId::ROOT));
+    assert_eq!(tree.at_file(ModuleFileId(0)), Some(ModuleId::ROOT));
     assert_eq!(tree.at_file(ModuleFileId(1)), Some(layout));
     assert_eq!(tree.at_file(ModuleFileId(2)), Some(grid));
     assert_eq!(tree.mounted().collect::<Vec<_>>(), [layout, grid]);
@@ -23,15 +23,18 @@ fn mounted_rows_answer_the_walks() {
     assert_eq!(tree.name(grid), "grid");
     assert_eq!(tree.head(layout, "grid"), Some(grid));
     assert_eq!(tree.head(grid, "layout"), Some(layout)); // two ancestors up
-    assert_eq!(tree.walk(ModId::ROOT, &["layout", "grid"]), Ok(grid));
-    assert_eq!(tree.walk(ModId::ROOT, &["grid"]), Err((0, ModId::ROOT)));
+    assert_eq!(tree.walk(ModuleId::ROOT, &["layout", "grid"]), Ok(grid));
     assert_eq!(
-        tree.walk_pub(ModId::ROOT, &["layout", "grid"]),
+        tree.walk(ModuleId::ROOT, &["grid"]),
+        Err((0, ModuleId::ROOT))
+    );
+    assert_eq!(
+        tree.walk_pub(ModuleId::ROOT, &["layout", "grid"]),
         Err((1, PubMiss::NotPub))
     );
-    assert_eq!(tree.walk_pub(ModId::ROOT, &["layout"]), Ok(layout));
+    assert_eq!(tree.walk_pub(ModuleId::ROOT, &["layout"]), Ok(layout));
     assert_eq!(
-        tree.walk_pub(ModId::ROOT, &["grid"]),
+        tree.walk_pub(ModuleId::ROOT, &["grid"]),
         Err((0, PubMiss::NotModule))
     );
 }
@@ -44,7 +47,7 @@ fn within_is_segment_aware() {
     let tree = b.build();
     assert!(tree.within(layout, layout));
     assert!(!tree.within(layoutx, layout));
-    assert!(tree.within(ModId::ROOT, ModId::ROOT));
+    assert!(tree.within(ModuleId::ROOT, ModuleId::ROOT));
 }
 
 #[test]
@@ -58,9 +61,9 @@ fn vis_crosses_is_the_visibility_table() {
     assert!(tree.vis_crosses(grid, grid, Vis::Self_));
     assert!(!tree.vis_crosses(other, grid, Vis::Self_));
     assert!(tree.vis_crosses(layout, grid, Vis::Super));
-    assert!(!tree.vis_crosses(ModId::ROOT, grid, Vis::Super));
+    assert!(!tree.vis_crosses(ModuleId::ROOT, grid, Vis::Super));
     assert!(tree.vis_crosses(helper, layout, Vis::Pkg));
-    assert!(tree.vis_crosses(ModId::ROOT, grid, Vis::Pub));
+    assert!(tree.vis_crosses(ModuleId::ROOT, grid, Vis::Pub));
 }
 
 #[test]
@@ -97,8 +100,8 @@ fn first_mount_wins_and_set_children_overwrites() {
 #[test]
 fn a_flat_tree_refuses_its_own_name() {
     let tree = ModuleTreeBuilder::new().build();
-    assert_eq!(tree.head(ModId::ROOT, "pkg"), None);
-    assert!(tree.walk(ModId::ROOT, &["a"]).is_err());
+    assert_eq!(tree.head(ModuleId::ROOT, "pkg"), None);
+    assert!(tree.walk(ModuleId::ROOT, &["a"]).is_err());
     assert!(tree.mounted().next().is_none());
 }
 
@@ -108,7 +111,7 @@ fn reexport_rows_are_the_tree_s_own() {
     let imp = b.mount_row("imp", Vis::Self_, None);
     let grid = b.mount_row("imp/grid", Vis::Pub, None);
     let helper = b.mount_row("helper", Vis::Self_, None);
-    let root = ModId::ROOT;
+    let root = ModuleId::ROOT;
     b.set_reexports(
         root,
         [("span", vec!["imp", "span"]), ("G", vec!["imp", "G"])].into_iter(),
@@ -150,7 +153,7 @@ fn own_name_door_answers_the_root_module() {
     b.mount_row("layout", Vis::Pub, None);
     let grid = b.mount_row("layout/grid", Vis::Pub, None);
     let tree = b.build();
-    assert_eq!(tree.head(grid, "gadgets"), Some(ModId::ROOT));
+    assert_eq!(tree.head(grid, "gadgets"), Some(ModuleId::ROOT));
 
     let mut b = ModuleTreeBuilder::new();
     let layout = b.mount_row("layout", Vis::Pub, None);
@@ -158,5 +161,5 @@ fn own_name_door_answers_the_root_module() {
     assert_eq!(tree.head(layout, "gadgets"), None);
 
     let flat_named = ModuleTreeBuilder::new().own_name("pkg").build();
-    assert_eq!(flat_named.head(ModId::ROOT, "pkg"), None);
+    assert_eq!(flat_named.head(ModuleId::ROOT, "pkg"), None);
 }

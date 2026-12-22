@@ -10,7 +10,7 @@ use rut_ir::sym;
 use rut_ir::types::TypeId;
 
 use crate::identity::Spec;
-use crate::module_tree::{ModId, ModuleTree};
+use crate::module_tree::{ModuleId, ModuleTree};
 use crate::pkg::state::{Ctx, FnKey, Inst};
 
 use super::PkgCompiler;
@@ -100,10 +100,10 @@ pub(crate) struct LinkInputs {
     pub(crate) deps: Vec<BoundDep>,
     /// the own-package use bindings the unit validated with — the
     /// replay re-binds the same bare names to their target modules
-    pub(crate) own_uses: Vec<(ModId, String, ModId)>,
+    pub(crate) own_uses: Vec<(ModuleId, String, ModuleId)>,
     /// the cross-package re-export hand-offs (`(file, leaf, row path)`)
     /// — the replay binds the same dependency export rows
-    pub(crate) foreign_uses: Vec<(ModId, String, Vec<String>)>,
+    pub(crate) foreign_uses: Vec<(ModuleId, String, Vec<String>)>,
 }
 
 /// one dep's per-module decl rows, keyed by the head the `use` spelled
@@ -112,7 +112,7 @@ pub(crate) struct DepDecls<'a> {
     pub(crate) head: String,
     /// the dep's mounted scope tree — the qualified-use walk rides it
     pub(crate) tree: &'a ModuleTree,
-    pub(crate) rows: std::collections::BTreeMap<ModId, Vec<crate::mods::DeclRow>>,
+    pub(crate) rows: std::collections::BTreeMap<ModuleId, Vec<crate::mods::DeclRow>>,
 }
 
 impl<'a> PkgCompiler<'a> {

@@ -2,7 +2,7 @@
 //! boundary, the `::` member lists whose head is a type, and the
 //! position-path tier (the intra-package walk + the dep-module lane).
 
-use rut_compiler::ModId;
+use rut_compiler::ModuleId;
 
 use super::rows::{push_item, CompletionOut};
 use super::CompletionKind;
@@ -182,7 +182,7 @@ fn use_bound_dep_module<'a>(
     w: &'a World,
     file: FileId,
     head: &rut_ast::Name,
-) -> Option<(PkgTree<'a>, ModId)> {
+) -> Option<(PkgTree<'a>, ModuleId)> {
     let doc_file = w.file(file);
     for u in doc_file.uses() {
         if u.ident() != head.ident || u.path().is_empty() {

@@ -2,7 +2,7 @@
 //! rule, and the module consts' load-time law.
 
 use super::*;
-use crate::module_tree::ModId;
+use crate::module_tree::ModuleId;
 
 impl<'a> Ctx<'a> {
     /// The crossing rule: what an `offer fn` signature may
@@ -32,7 +32,7 @@ impl<'a> Ctx<'a> {
         // this one's "duplicate `offer fn` `main`". It becomes the
         // sole refusal for the shape exactly when that boundary
         // opens (the fn keys carry their module).
-        let mut seen: std::collections::HashMap<IdentId, (ModId, ModuleFileSpan)> =
+        let mut seen: std::collections::HashMap<IdentId, (ModuleId, ModuleFileSpan)> =
             std::collections::HashMap::new();
         let offers: Vec<(rut_ir::Name, InFile<Handle<FnNode>>)> = self.offer_nodes.clone();
         for (name, node) in offers {

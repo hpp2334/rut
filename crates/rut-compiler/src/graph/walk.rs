@@ -14,7 +14,7 @@ use rut_ir::Interner;
 
 use super::{Compiled, Graph, Request};
 use crate::identity::Spec;
-use crate::module_tree::{ModId, ModuleTree, PubMiss, ReexportEdge};
+use crate::module_tree::{ModuleId, ModuleTree, PubMiss, ReexportEdge};
 use crate::pkg::{BoundDep, DepDecls, LinkInputs, Seeds};
 use crate::session::{DepKind, DepRef, MountTable, Pkg};
 
@@ -24,13 +24,13 @@ use crate::session::{DepKind, DepRef, MountTable, Pkg};
 /// foreign edge to the dependency's exports lane).
 struct ValidatedUses {
     dep_heads: Vec<String>,
-    own_uses: Vec<(ModId, String, ModId)>,
-    foreign_reexports: Vec<(ModId, String, Vec<String>)>,
+    own_uses: Vec<(ModuleId, String, ModuleId)>,
+    foreign_reexports: Vec<(ModuleId, String, Vec<String>)>,
 }
 
 /// one package's collected declaration rows and its problems, filled together
 struct DepRows {
-    table: BTreeMap<ModId, Vec<crate::mods::DeclRow>>,
+    table: BTreeMap<ModuleId, Vec<crate::mods::DeclRow>>,
     problems: Vec<String>,
 }
 
@@ -403,13 +403,13 @@ impl GraphWalk<'_> {
             .map(|(head, _)| head)
             .collect();
         let mut ok = true;
-        let mut own_uses: Vec<(ModId, String, ModId)> = Vec::new();
+        let mut own_uses: Vec<(ModuleId, String, ModuleId)> = Vec::new();
         // law 3's cross-package hand-off: an own module's `pub use` of a
         // DEPENDENCY name is an export row of the re-exporter; a
         // consumer in the same package binds it from the dependency's
         // exports (the row's path names the target's exporting spelling,
         // never a path to chase across the boundary)
-        let mut foreign_reexports: Vec<(ModId, String, Vec<String>)> = Vec::new();
+        let mut foreign_reexports: Vec<(ModuleId, String, Vec<String>)> = Vec::new();
         // a cycle is one fact of the re-export graph, not one per use
         // line that walks into it — the first use line reports it; the
         // set keys by the walked SPELLING, so every independent cycle
@@ -453,7 +453,7 @@ impl GraphWalk<'_> {
                     continue;
                 }
                 if let (Some(_), Some(target)) = (&dep, &own_head) {
-                    let what = if *target == ModId::ROOT {
+                    let what = if *target == ModuleId::ROOT {
                         "this package's own name (the root module)".to_string()
                     } else {
                         format!(
@@ -489,7 +489,7 @@ impl GraphWalk<'_> {
                         Err((i, cur)) => {
                             // attributed like every compile diag: the
                             // arrow names the use line
-                            let cur_label = if cur == ModId::ROOT {
+                            let cur_label = if cur == ModuleId::ROOT {
                                 head_text.clone()
                             } else {
                                 layout.key(cur)
@@ -516,8 +516,8 @@ impl GraphWalk<'_> {
                     // live, when it lives in this package); a visibility
                     // refusal names the importing file and the declaring
                     // file's recorded path; a module name names the walk.
-                    let walked_name = |at: ModId| -> String {
-                        if at == ModId::ROOT {
+                    let walked_name = |at: ModuleId| -> String {
+                        if at == ModuleId::ROOT {
                             table.label(spec).into_owned()
                         } else {
                             layout.key(at).replace('/', "::")
@@ -661,7 +661,7 @@ impl GraphWalk<'_> {
                         let Some(collected) = self.decl_rows_of(&dep_spec) else {
                             continue;
                         };
-                        let Some(rows) = collected.table.get(&ModId::ROOT) else {
+                        let Some(rows) = collected.table.get(&ModuleId::ROOT) else {
                             continue;
                         };
                         for n in names {

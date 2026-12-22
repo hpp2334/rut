@@ -46,7 +46,7 @@ use crate::fs::{join, normalize, Fs, FsError};
 use crate::program::{MissWhy, MissingDep};
 use crate::run::RunError;
 use rut_compiler::Spec;
-use rut_compiler::{ChildLookup, MidMiss, ModSource, ModuleMount, Mounted};
+use rut_compiler::{ChildLookup, MidMiss, ModuleMount, ModuleSource, Mounted};
 
 use super::LoadError;
 
@@ -632,7 +632,7 @@ fn lib_pkg(
     files.insert(String::new(), root_file.to_string());
     let mut lookup =
         |parent: &str, name: &str| dir_child_lookup(fs, dir, &mut files, &root_canon, parent, name);
-    let mods: BTreeMap<String, ModSource> = ModuleMount::children(
+    let mods: BTreeMap<String, ModuleSource> = ModuleMount::children(
         &root_text,
         &root_canon,
         "mod.rut",

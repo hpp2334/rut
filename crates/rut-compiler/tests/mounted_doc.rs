@@ -11,7 +11,7 @@
 //! file the `use` was written in.
 
 use rut_ast::Vis;
-use rut_compiler::{Compiler, Manifest, ModSource, Mounted, Spec};
+use rut_compiler::{Compiler, Manifest, ModuleSource, Mounted, Spec};
 
 /// A staged package: the root file, then `(mod path, edge vis, text)`
 /// children — each recorded as `<path>.rut`.
@@ -28,7 +28,7 @@ fn pkg(name: &str, root: &str, children: &[(&str, Vis, &str)]) -> Mounted {
             .map(|(path, vis, text)| {
                 (
                     path.to_string(),
-                    ModSource {
+                    ModuleSource {
                         path: path.to_string(),
                         vis: *vis,
                         text: text.to_string(),

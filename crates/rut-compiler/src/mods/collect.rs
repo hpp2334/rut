@@ -9,7 +9,7 @@ use crate::filed::InFile;
 use crate::session::files::ModuleFiles;
 use rut_ast::{ItemRef, Linkage, Vis};
 
-use crate::module_tree::ModId;
+use crate::module_tree::ModuleId;
 use crate::session::Pkg;
 
 /// One collected declaration: the name, the visibility it was declared
@@ -58,7 +58,7 @@ pub(crate) enum DeclKind {
 /// One mounted file: its module node and the declarations collected off
 /// its own items (the module is never spliced into the parent's).
 pub(crate) struct ModuleUnit {
-    pub(crate) module: ModId,
+    pub(crate) module: ModuleId,
     pub(crate) decls: Vec<DeclRow>,
 }
 
@@ -115,13 +115,13 @@ pub(crate) fn collect_module_set(label: &str, pkg: &Pkg) -> (ModuleSet, Vec<Stri
     }
     // the broken files' nodes: a file that did not parse has its own
     // problem already reported and declares nothing
-    let broken_mods: HashSet<ModId> = files
+    let broken_mods: HashSet<ModuleId> = files
         .keys()
         .enumerate()
         .filter(|(_, key)| broken.contains(key))
         .filter_map(|(i, _)| layout.at_file(crate::session::files::ModuleFileId(i as u32)))
         .collect();
-    let declared_of = |module: ModId| -> Option<BTreeMap<String, Vis>> {
+    let declared_of = |module: ModuleId| -> Option<BTreeMap<String, Vis>> {
         set.units
             .iter()
             .find(|u| u.module == module && !broken_mods.contains(&u.module))

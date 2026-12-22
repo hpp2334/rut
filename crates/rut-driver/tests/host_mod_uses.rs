@@ -24,8 +24,8 @@ use std::collections::BTreeMap;
 use rut_vm::interp::Vm;
 use rut_vm::HostPkg;
 
-fn mod_source(path: &str, vis: rut_ast::Vis, text: &str) -> rut_compiler::ModSource {
-    rut_compiler::ModSource {
+fn mod_source(path: &str, vis: rut_ast::Vis, text: &str) -> rut_compiler::ModuleSource {
+    rut_compiler::ModuleSource {
         path: path.to_string(),
         vis,
         text: text.to_string(),

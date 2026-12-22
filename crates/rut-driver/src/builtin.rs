@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 
 use crate::bundle::{parse_manifest_engine, pkg_fp, Builtin};
 use rut_ast::Vis;
-use rut_compiler::ModSource;
+use rut_compiler::ModuleSource;
 use rut_compiler::Mounted;
 use rut_compiler::Spec;
 
@@ -136,7 +136,7 @@ pub(crate) fn builtin_pkg() -> Mounted {
     ] {
         mods.insert(
             path.to_string(),
-            ModSource {
+            ModuleSource {
                 path: path.to_string(),
                 vis,
                 text: text.to_string(),

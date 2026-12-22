@@ -13,7 +13,7 @@
 //!   to keep walking — the editor's dep walk rides the same core with
 //!   its budget lanes.
 //! - [`ModuleMount::children`] — the compile's recording door over the
-//!   core: parses the root and collects the [`ModSource`] rows, and
+//!   core: parses the root and collects the [`ModuleSource`] rows, and
 //!   turns a lookup miss into a recorded [`MidMiss`] row (the walk's
 //!   ledger carries it; the doors — the CLI's run/pack, the editor —
 //!   apply the policy; only a cycle stays the loud error).
@@ -45,7 +45,7 @@ use rut_ir::Interner;
 /// here — it is the pkg's body text; this map holds the tree's
 /// children keyed by mod path (`"layout"`, `"layout/grid"`).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ModSource {
+pub struct ModuleSource {
     /// mod path relative to the pkg root — bare `[a-zA-Z0-9_]+`
     /// segments joined with `/`, never empty (the root is the body)
     pub path: String,
@@ -106,7 +106,7 @@ impl ModuleMount {
         names: &mut Interner,
         read: &mut dyn FnMut(&str, &str) -> Result<ChildLookup, String>,
         miss: &mut dyn FnMut(MidMiss),
-    ) -> Result<BTreeMap<String, ModSource>, String> {
+    ) -> Result<BTreeMap<String, ModuleSource>, String> {
         edges::mount_mod_children(root_text, root_canon, child_file, names, read, miss)
     }
 }

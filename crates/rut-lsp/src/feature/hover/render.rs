@@ -17,7 +17,7 @@ use rut_ast::{
     AnyHandle, BindKind, Binding, EnumMemberNode, FieldDeclNode, ModDeclNode, ModuleConstNode,
     UseNode,
 };
-use rut_compiler::{ModId, ModuleTree};
+use rut_compiler::{ModuleId, ModuleTree};
 
 use super::lookup::HoverOut;
 
@@ -296,7 +296,7 @@ pub(crate) fn render_const(w: &World, l: &ConstView) -> String {
 /// any resolved module): the mounted file as the subject (its
 /// root-relative path — the display law's fact), the child count,
 /// provenance
-pub(crate) fn render_module_target(tree: &PkgTree<'_>, id: ModId, f: &File) -> String {
+pub(crate) fn render_module_target(tree: &PkgTree<'_>, id: ModuleId, f: &File) -> String {
     let file = tree.display(id);
     let mut out = code_block(&file);
     out.push_str("\nfile module");
@@ -520,7 +520,7 @@ fn module_of_edge<'a>(
     asker: FileId,
     parent: FileId,
     edge: AnyHandle,
-) -> Option<(PkgTree<'a>, ModId, FileId)> {
+) -> Option<(PkgTree<'a>, ModuleId, FileId)> {
     let f = w.file(parent);
     let ast = f.doc.ast();
     let mh = edge.downcast::<ModDeclNode>()?;
