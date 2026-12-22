@@ -304,7 +304,7 @@ offer fn main() -> i32 {
 fn foreign_owned_concrete_type_boxes_in_the_consumer() {
     // the once-missing shape: the type is FOREIGN-owned (declared and
     // membered in `shapes`), and the CONSUMER's unit is where the box is
-    // minted (`let s: Shape = p;`). The fill's member is extern there;
+    // minted (`let s: Shape = p;`). The fill's member is foreign there;
     // it resolves through the payload's carried origin row, so the box
     // dispatches without a nil stub.
     let out = run_graph(&[

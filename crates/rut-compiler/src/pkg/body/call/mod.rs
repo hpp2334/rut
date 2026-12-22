@@ -1,10 +1,10 @@
-//! Calls — the dispatch and its lanes: the fn-value call, the bare-path ladder, the qualified and dep-module calls, the used-fn extern lane, static calls on a named head, and the used-generic-fn lane.
+//! Calls — the dispatch and its lanes: the fn-value call, the bare-path ladder, the qualified and dep-module calls, the used-fn foreign lane, static calls on a named head, and the used-generic-fn lane.
 mod builtin;
 mod dispatch;
-mod r#extern;
-mod extern_generic;
-mod extern_struct;
 mod field;
+mod foreign;
+mod foreign_generic;
+mod foreign_struct;
 mod free;
 mod inline;
 mod method;

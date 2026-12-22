@@ -22,7 +22,7 @@ use crate::session::Pkg;
 
 mod conformance;
 mod decls;
-mod externs;
+mod foreigns;
 mod labels;
 mod mono;
 mod names;
@@ -34,8 +34,8 @@ mod types;
 pub(crate) use decls::{
     AliasDecl, AliasTarget, DataDecl, EnumDecl, FieldRow, IfaceDeclInfo, ModuleConstRow,
 };
-pub(crate) use externs::{DepMod, ExternFn, ExternGeneric, ExternGenericFn, Site};
-use externs::{ExternEnumRow, ExternIface, ExternInherent};
+pub(crate) use foreigns::{DepMod, ForeignFn, ForeignGeneric, ForeignGenericFn, Site};
+use foreigns::{ForeignEnumRow, ForeignIface, ForeignInherent};
 pub(crate) use mono::{FnKey, Inst, InstRequest};
 pub(crate) use names::{gate_msg, NameKind};
 use types::SigKey;
@@ -84,17 +84,17 @@ pub(crate) struct Ctx<'a> {
     /// value as that interface)
     pub(crate) type_impls: Vec<(TypeId, u32)>,
     /// used types' crossable declared impls (consumer-side iface ids)
-    pub(crate) extern_type_impls: std::collections::HashMap<TypeId, Vec<u32>>,
+    pub(crate) foreign_type_impls: std::collections::HashMap<TypeId, Vec<u32>>,
     /// used generic templates' declared impl rows (iface-object TypeIds)
-    pub(crate) extern_generic_impls: std::collections::HashMap<IdentId, Vec<TypeId>>,
+    pub(crate) foreign_generic_impls: std::collections::HashMap<IdentId, Vec<TypeId>>,
     /// the generic impl templates' parameter names, in declaration order
-    /// (the same rows as `extern_generic_impls`; used when a carried
+    /// (the same rows as `foreign_generic_impls`; used when a carried
     /// instantiation's base name was never bound in this file)
-    pub(crate) extern_generic_impl_params: std::collections::HashMap<IdentId, Vec<rut_ir::Name>>,
+    pub(crate) foreign_generic_impl_params: std::collections::HashMap<IdentId, Vec<rut_ir::Name>>,
     /// the generic type's TEMPLATE row, keyed by its base name — registered
     /// for every exported generic so a factory-carried instantiation can
     /// find the inherent surface without a source spelling of the name
-    pub(crate) extern_generic_templates: std::collections::HashMap<IdentId, TypeId>,
+    pub(crate) foreign_generic_templates: std::collections::HashMap<IdentId, TypeId>,
     /// the per-type memo behind [`Ctx::declared_impls`]
     decl_impls_cache: std::collections::HashMap<TypeId, Option<Vec<u32>>>,
     /// the carried rows' home spec (the mirror ledger's owner anchor),
@@ -151,7 +151,7 @@ pub(crate) struct Ctx<'a> {
     /// primitive rows bind under [`Site::Ambient`], the wildcard site
     /// every module resolves through; the prelude's `pub` fns are
     /// use-gated.
-    pub(crate) extern_fns: std::collections::HashMap<(Site, IdentId), ExternFn>,
+    pub(crate) foreign_fns: std::collections::HashMap<(Site, IdentId), ForeignFn>,
     /// The async weave's mint registry — the first `Ctx` capsule (the
     /// stage-capsule law): the minted machinery's ONE home, its fields
     /// private to [`AsyncMint`](crate::pkg::body::asyncfn::AsyncMint); the
@@ -164,10 +164,10 @@ pub(crate) struct Ctx<'a> {
         std::collections::HashMap<IdentId, Vec<(TypeId, rut_ir::ops::Intrinsic)>>,
     /// used constants (native modules: `calc::PI`):
     /// `(binding site, name)` -> (type, bits) — per-file
-    pub(crate) extern_consts: std::collections::HashMap<(Site, IdentId), (TypeId, u64)>,
+    pub(crate) foreign_consts: std::collections::HashMap<(Site, IdentId), (TypeId, u64)>,
     /// used types: `(binding site, name)` -> the exporter's
     /// scope-qualified type id — per-file (the binding law)
-    pub(crate) extern_types: std::collections::HashMap<(Site, IdentId), TypeId>,
+    pub(crate) foreign_types: std::collections::HashMap<(Site, IdentId), TypeId>,
     /// intrinsic types bound from used modules' exports (the v36
     /// linkage flag): the literal ban and the hidden-slot law read this
     /// set (a local intrinsic decl is answered by [`DataDecl::linkage`]).
@@ -176,23 +176,23 @@ pub(crate) struct Ctx<'a> {
     /// ifaces a used module's exports carry:
     /// name -> the descriptor registered in this module's table. The
     /// name binds only when the module used it — the use-both gate.
-    pub(crate) extern_iface_decls: std::collections::HashMap<IdentId, ExternIface>,
+    pub(crate) foreign_iface_decls: std::collections::HashMap<IdentId, ForeignIface>,
     /// trait impls registered by used modules' exports
     /// used enums (the linkable-structs phase): `(binding site, name)`
     /// → (the enum's type id, its members as bound) — a used enum's
     /// member paths (`EncodeErrorKind.Depth`) resolve through this
     /// registry; the descriptor row itself rides the carried type
     /// block. Per-file (the binding law).
-    pub(crate) extern_enums: std::collections::HashMap<(Site, IdentId), ExternEnumRow>,
+    pub(crate) foreign_enums: std::collections::HashMap<(Site, IdentId), ForeignEnumRow>,
     /// inherent-method rows bound from used modules' exports (the
     /// linkable-structs phase): the struct-method rows a consumer's
     /// `b.append(..)` / `Logger.new(..)` resolve through
-    pub(crate) extern_inherents: Vec<ExternInherent>,
+    pub(crate) foreign_inherents: Vec<ForeignInherent>,
     /// generic fns bound from used modules' exports:
     /// `(binding site, name)` → the placeholder signature + parameter
     /// names. The call mints the mirror instantiation and requests the
     /// body from the owner. Per-file (the binding law).
-    pub(crate) extern_generic_fns: std::collections::HashMap<(Site, IdentId), ExternGenericFn>,
+    pub(crate) foreign_generic_fns: std::collections::HashMap<(Site, IdentId), ForeignGenericFn>,
     /// The intrinsic table's native host rows (v36): registration KEY →
     /// `(params, ret)` — `compile_host_thunk` mints the bodyless
     /// `FuncCode` with `host` naming the engine's pre-bound row.
@@ -210,7 +210,7 @@ pub(crate) struct Ctx<'a> {
     /// rows. Keyed `(binding site, module name)`; the pkg-name root
     /// binds ambient (a declared dep's tree is the whole unit's naming,
     /// like the trait lane). Per-file for the module spellings.
-    pub(crate) extern_mods: std::collections::HashMap<(Site, IdentId), DepMod>,
+    pub(crate) foreign_mods: std::collections::HashMap<(Site, IdentId), DepMod>,
     /// instantiated generic types: id -> (decl, type args)
     pub(crate) inst_data: std::collections::HashMap<TypeId, (IdentId, Vec<TypeId>)>,
     /// monomorphization cache: (decl, type args) -> id
@@ -225,7 +225,7 @@ pub(crate) struct Ctx<'a> {
     /// the prelude's `Future<T>` generic template, recorded from the
     /// compiled prelude exports whether or not this file spelled the
     /// name — the weave mints struct instances without a source `use`.
-    pub(crate) future_generic: Option<ExternGeneric>,
+    pub(crate) future_generic: Option<ForeignGeneric>,
     /// the await shell: a canonical five-field frame view keyed by the
     /// answer element. `await` unwraps the struct's `h` box and types the
     /// result with this row (the engine frame's fixed prefix; the
@@ -235,7 +235,7 @@ pub(crate) struct Ctx<'a> {
     /// origin IS its module — source crosses no boundary since the
     /// linkable-structs phase retired splicing, so the orphan rule's
     /// inputs are this spec and the bound names' exporters
-    /// ([`Ctx::extern_origins`]).
+    /// ([`Ctx::foreign_origins`]).
     pub(crate) own_spec: Spec,
     /// The capability keys THIS unit's own manifest declares
     /// (`Builtin::declared_keys()`) — the declaring side's half of the
@@ -286,7 +286,7 @@ pub(crate) struct Ctx<'a> {
     /// type's or trait's DECLARING pkg, recorded beside the binding —
     /// the origin map covers only spliced text, a linked dep contributes
     /// no text, so its names carry their exporter's spec here
-    pub(crate) extern_origins: std::collections::HashMap<IdentId, Spec>,
+    pub(crate) foreign_origins: std::collections::HashMap<IdentId, Spec>,
     /// the prelude's import-gated `pub` names, keyed by IdentId — a
     /// resolution miss that hits it names the fix: `use builtin::{ Name }`.
     /// Filled from the compiled prelude exports' rows.
@@ -314,8 +314,8 @@ pub(crate) struct Ctx<'a> {
     /// (`(owner, decl, args)` keys are global across the graph)
     pub(crate) decl_owner: std::collections::HashMap<IdentId, Spec>,
     /// generic templates bound from used modules' surfaces (see
-    /// [`ExternGeneric`])
-    pub(crate) extern_generics: std::collections::HashMap<IdentId, ExternGeneric>,
+    /// [`ForeignGeneric`])
+    pub(crate) foreign_generics: std::collections::HashMap<IdentId, ForeignGeneric>,
     /// requests this unit routed to declaring packages (see
     /// [`InstRequest`]) — deduplicated, emission order
     pub(crate) inst_requests: Vec<InstRequest>,
@@ -408,31 +408,31 @@ impl<'a> Ctx<'a> {
             lambda_sigs: std::collections::HashMap::new(),
             offers: Vec::new(),
             offer_nodes: Vec::new(),
-            extern_fns: std::collections::HashMap::new(),
+            foreign_fns: std::collections::HashMap::new(),
             // the async weave's mint registry, built whole (the
             // stage-capsule law: the capsule's constructor is the one
             // way it comes to exist)
             mint: AsyncMint::new(),
             builtin_impls: std::collections::HashMap::new(),
-            extern_consts: std::collections::HashMap::new(),
-            extern_types: std::collections::HashMap::new(),
+            foreign_consts: std::collections::HashMap::new(),
+            foreign_types: std::collections::HashMap::new(),
             intrinsic_types: std::collections::HashSet::new(),
-            extern_iface_decls: std::collections::HashMap::new(),
-            extern_type_impls: std::collections::HashMap::new(),
-            extern_generic_impls: std::collections::HashMap::new(),
-            extern_generic_impl_params: std::collections::HashMap::new(),
-            extern_generic_templates: std::collections::HashMap::new(),
+            foreign_iface_decls: std::collections::HashMap::new(),
+            foreign_type_impls: std::collections::HashMap::new(),
+            foreign_generic_impls: std::collections::HashMap::new(),
+            foreign_generic_impl_params: std::collections::HashMap::new(),
+            foreign_generic_templates: std::collections::HashMap::new(),
             type_impls: Vec::new(),
             decl_impls_cache: std::collections::HashMap::new(),
             carried_names: std::collections::HashMap::new(),
             carried_impls: std::collections::HashMap::new(),
             pending_mirror_owner: None,
-            extern_inherents: Vec::new(),
-            extern_enums: std::collections::HashMap::new(),
-            extern_generic_fns: std::collections::HashMap::new(),
+            foreign_inherents: Vec::new(),
+            foreign_enums: std::collections::HashMap::new(),
+            foreign_generic_fns: std::collections::HashMap::new(),
             native_thunks: std::collections::HashMap::new(),
             host_row_sigs: std::collections::HashMap::new(),
-            extern_mods: std::collections::HashMap::new(),
+            foreign_mods: std::collections::HashMap::new(),
             inst_data: std::collections::HashMap::new(),
             type_inst: std::collections::HashMap::new(),
             iface_inst: std::collections::HashMap::new(),
@@ -457,14 +457,14 @@ impl<'a> Ctx<'a> {
             one_name: std::collections::HashMap::new(),
             used_pkgs: std::collections::HashSet::new(),
             own_uses: std::collections::HashMap::new(),
-            extern_origins: std::collections::HashMap::new(),
+            foreign_origins: std::collections::HashMap::new(),
             pub_prelude: std::collections::HashSet::new(),
             dep_exports: std::collections::HashSet::new(),
             inst_map: std::collections::HashMap::new(),
             queue: Vec::new(),
             sig_memo: std::collections::HashMap::new(),
             decl_owner: std::collections::HashMap::new(),
-            extern_generics: std::collections::HashMap::new(),
+            foreign_generics: std::collections::HashMap::new(),
             inst_requests: Vec::new(),
             requests_seen: std::collections::HashSet::new(),
             seeded_insts: Vec::new(),

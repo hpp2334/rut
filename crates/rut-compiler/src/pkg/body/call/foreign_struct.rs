@@ -5,14 +5,14 @@ use crate::pkg::state::TcResult;
 use std::collections::HashMap;
 
 impl<'a, 'b> FnCompiler<'a, 'b> {
-    /// The signature of an extern inherent method under the receiver's
+    /// The signature of an foreign inherent method under the receiver's
     /// instantiation: the row's carried types spell the exporter's
     /// table — placeholder leaves (`#<param>`, and `#Self` for a
     /// generic struct's `Self`) substitute through the struct's concrete
     /// arguments (the instantiated self row for `#Self`), everything
     /// else resolves as carried (the `use_types` blocks registered the
     /// exporter's rows here).
-    pub(super) fn extern_sig(
+    pub(super) fn foreign_sig(
         &mut self,
         ih: usize,
         midx: usize,
@@ -25,7 +25,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 env.insert(ph, s);
             }
         }
-        let m = self.ctx.extern_inherents[ih].methods[midx].clone();
+        let m = self.ctx.foreign_inherents[ih].methods[midx].clone();
         let (params, ret) = (m.params, m.ret);
         let ptys = params
             .iter()
@@ -40,7 +40,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// with the receiver's concrete arguments. A plain struct calls the
     /// exporter's fn; a generic struct mints the mirror.
     #[allow(clippy::too_many_arguments)] // the arity IS the pass's shape — plumbing, not an API to nest
-    pub(crate) fn compile_extern_method_call(
+    pub(crate) fn compile_foreign_method_call(
         &mut self,
         ih: usize,
         midx: usize,
@@ -53,19 +53,19 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         _expected: Option<TypeId>,
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
-        let m = self.ctx.extern_inherents[ih].methods[midx].clone();
+        let m = self.ctx.foreign_inherents[ih].methods[midx].clone();
         let (name, func, mgen) = (m.name, m.local, m.generics);
         // the method's own binder ids (the subst vec's key half)
         // a receiver call resolves a SELF-BEARING method: the receiver
         // IS the signature's params[0] (the one-signature law) — spelled
         // as the struct's self row. A self-less method is a static —
         // addressed by its owner, never through a receiver.
-        // `find_extern_inherent` matches by NAME only, so a used
+        // `find_foreign_inherent` matches by NAME only, so a used
         // struct's struct method reaches this arm; the local lane's
         // gate (inline.rs) spells the same diagnostic.
         let takes_self = self.ctx.exported_method_takes_self(
-            self.ctx.extern_inherents[ih].target,
-            &self.ctx.extern_inherents[ih].methods[midx],
+            self.ctx.foreign_inherents[ih].target,
+            &self.ctx.foreign_inherents[ih].methods[midx],
         );
         if !takes_self {
             let owner = dname
@@ -86,7 +86,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // else structural unification against the placeholder signature
         let mut full_subst = subst.to_vec();
         if !mgen.is_empty() && !generics.is_empty() {
-            // the lane's law stands: an extern generic method spells
+            // the lane's law stands: an foreign generic method spells
             // ALL its binders (none spelled rides inference below) —
             // the house text, now at the list's own span
             if generics.len() != mgen.len() {
@@ -108,7 +108,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 full_subst.push((g.clone(), self.resolve_type_now(*node)));
             }
         } else if !generics.is_empty() {
-            // the closing lane: a non-generic extern method (the
+            // the closing lane: a non-generic foreign method (the
             // `log.warn<T>("..")` family) declares no binders — the
             // spelled list is the arity error, and each arg still
             // resolves as a type at its own span
@@ -120,7 +120,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // both (free.rs and inline.rs already sit in this shape). The
         // receiver IS params[0] (the one-signature law): the site's args
         // exclude it.
-        let mparams_len = self.ctx.extern_inherents[ih].methods[midx].params.len();
+        let mparams_len = self.ctx.foreign_inherents[ih].methods[midx].params.len();
         if args.len() + 1 != mparams_len {
             self.ctx.err(
                 sp,
@@ -138,7 +138,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // (its shape hint's `#leaf` placeholders would leak into the
             // checks) — diagnose with the fix, mirroring the local inline
             // path's gate
-            let mparams = self.ctx.extern_inherents[ih].methods[midx].params.clone();
+            let mparams = self.ctx.foreign_inherents[ih].methods[midx].params.clone();
             for (i, a) in args.iter().enumerate() {
                 let mentions_leaf = mparams
                     .get(i + 1)
@@ -173,7 +173,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // start at params[1]), binding the method's generics from
             // the arguments
             let env0: HashMap<TypeId, TypeId> = self.ctx.subst_env(&full_subst);
-            let mparams = self.ctx.extern_inherents[ih].methods[midx].params.clone();
+            let mparams = self.ctx.foreign_inherents[ih].methods[midx].params.clone();
             let ptys0: Vec<TypeId> = mparams
                 .iter()
                 .skip(1)
@@ -218,7 +218,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
         // the receiver IS the instantiation: `#Self` substitutes to it;
         // the method's own generics substitute through the same env
-        let (ptys, ret_ty) = self.extern_sig(ih, midx, &full_subst, Some(rt));
+        let (ptys, ret_ty) = self.foreign_sig(ih, midx, &full_subst, Some(rt));
         // the method's own generics are in scope for nested calls
         // (`Vec.new()` inside `source<Vec<Todo>>(Vec.new())` sees
         // T → Vec<Todo> through the frame's substitution) — the env
@@ -245,7 +245,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self.env.unsee(saved);
         // the v36 intrinsic table: an engine-implemented member lowers at
         // the call site from the export row's linkage (no body exists here)
-        if self.ctx.extern_inherents[ih].is_intrinsic {
+        if self.ctx.foreign_inherents[ih].is_intrinsic {
             let owner = dname.unwrap_or_else(|| self.ctx.types.type_at(rt).name.id);
             match self.lower_intrinsic_method(
                 owner,
@@ -309,12 +309,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
     /// The struct's substitution: a used generic struct pairs its template
     /// parameters with the site's arguments, in the row's own order.
-    pub(super) fn extern_struct_subst(
+    pub(super) fn foreign_struct_subst(
         &self,
         dname: Option<IdentId>,
         struct_args: &[TypeId],
     ) -> Vec<(rut_ir::Name, TypeId)> {
-        match dname.and_then(|d| self.ctx.extern_generics.get(&d)) {
+        match dname.and_then(|d| self.ctx.foreign_generics.get(&d)) {
             Some(g) => g
                 .params
                 .iter()
@@ -332,7 +332,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// the receiver). `struct_args` carries the generic struct's
     /// resolved arguments (empty for a plain struct).
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn compile_extern_struct_method_call(
+    pub(crate) fn compile_foreign_struct_method_call(
         &mut self,
         ih: usize,
         midx: usize,
@@ -343,7 +343,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         args: Vec<ExprRef>,
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
-        let proj = self.project_extern_member(
+        let proj = self.project_foreign_member(
             ih,
             midx,
             dname,
@@ -371,7 +371,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             arg_tys.push(t);
             aregs.push(self.code.last_reg());
         }
-        self.finish_extern_struct_method_call(
+        self.finish_foreign_struct_method_call(
             ih,
             midx,
             dname,
@@ -390,7 +390,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// arguments from them (`Weak::new(5)` binds `T := i32`) before the
     /// projection can name the instantiation.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn finish_extern_struct_method_call(
+    pub(crate) fn finish_foreign_struct_method_call(
         &mut self,
         ih: usize,
         midx: usize,
@@ -405,10 +405,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the receiver IS params[0] (the one-signature law) — and the
         // static spelling passes it as the first argument
         let takes_self = self.ctx.exported_method_takes_self(
-            self.ctx.extern_inherents[ih].target,
-            &self.ctx.extern_inherents[ih].methods[midx],
+            self.ctx.foreign_inherents[ih].target,
+            &self.ctx.foreign_inherents[ih].methods[midx],
         );
-        let proj = self.project_extern_member(
+        let proj = self.project_foreign_member(
             ih,
             midx,
             dname,
@@ -445,8 +445,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the v36 intrinsic table: the static (type-qualified) member
         // lowers from the export row's linkage; `Weak::new` and
         // `StackTrace::capture` are the members that arrive here.
-        if self.ctx.extern_inherents[ih].is_intrinsic {
-            let mname = self.ctx.extern_inherents[ih].methods[midx].name.id;
+        if self.ctx.foreign_inherents[ih].is_intrinsic {
+            let mname = self.ctx.foreign_inherents[ih].methods[midx].name.id;
             let owner =
                 dname.unwrap_or_else(|| self.ctx.types.type_at(self_ty.unwrap_or(TY_NIL)).name.id);
             let (recv, cargs, cptys) = if takes_self && aregs.len() == proj.ptys.len() {
@@ -470,7 +470,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
         }
         // the mirror request carries no interface origins: the owner-side
-        // body request never does (`compile_extern_method_call`'s rule),
+        // body request never does (`compile_foreign_method_call`'s rule),
         // and link keys the ledger on them — minting with origins here
         // would leave the stub unclaimed
         let fid = proj.mint(self.ctx, vec![]);

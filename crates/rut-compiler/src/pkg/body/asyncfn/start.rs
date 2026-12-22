@@ -124,7 +124,7 @@ impl<'a> Ctx<'a> {
 /// exporter's own frame row (its unit laid it), and the driving loop
 /// dispatches by the cell's dynamic type. Idempotent per (file, fn) —
 /// the host lane's mint law.
-fn ensure_crossed_async(ctx: &mut Ctx, name: IdentId, ef: &crate::pkg::state::ExternFn) -> Layout {
+fn ensure_crossed_async(ctx: &mut Ctx, name: IdentId, ef: &crate::pkg::state::ForeignFn) -> Layout {
     let key = (crate::pkg::state::Site::Module(ctx.cur_mod), name);
     if let Some(l) = ctx.mint.crossed_layout_of(key) {
         return l;
@@ -174,7 +174,7 @@ fn ensure_crossed_async(ctx: &mut Ctx, name: IdentId, ef: &crate::pkg::state::Ex
     l
 }
 
-/// The crossed async call site (`compile_free_fn_call`'s extern arm,
+/// The crossed async call site (`compile_free_fn_call`'s foreign arm,
 /// the non-host `is_async` split): an ordinary cross-package Call into
 /// the exporter's start wrapper — declared params in, the armed frame
 /// cell out — typed as the closed `Future<ret>` struct. The register
@@ -183,7 +183,7 @@ fn ensure_crossed_async(ctx: &mut Ctx, name: IdentId, ef: &crate::pkg::state::Ex
 pub(crate) fn compile_crossed_async_call(
     c: &mut FnCompiler,
     name: IdentId,
-    ef: &crate::pkg::state::ExternFn,
+    ef: &crate::pkg::state::ForeignFn,
     args: &[ExprRef],
     _expected: Option<TypeId>,
     sp: ModuleFileSpan,

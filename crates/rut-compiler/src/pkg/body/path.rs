@@ -88,7 +88,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             // a bound intrinsic fn in value position — point at the call
             // form
-            if name == sym::PANIC && self.ctx.extern_fn(name).is_some_and(|ef| ef.is_intrinsic) {
+            if name == sym::PANIC && self.ctx.foreign_fn(name).is_some_and(|ef| ef.is_intrinsic) {
                 self.ctx.err(
                     sp,
                     format!(
@@ -161,7 +161,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 return Ok(Some(ty));
             }
             // used constant (native modules: `calc::PI`)
-            if let Some((ty, bits)) = self.ctx.extern_const(name) {
+            if let Some((ty, bits)) = self.ctx.foreign_const(name) {
                 let reg = self.new_reg(ty);
                 self.emit(Op::ConstRaw { dst: reg, bits }, sp);
                 return Ok(Some(ty));
@@ -319,7 +319,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 } else {
                     // the per-file key IS the gate: only the files
                     // whose `use` bound the enum name resolve it
-                    self.ctx.extern_enum(base)
+                    self.ctx.foreign_enum(base)
                 };
             if let Some((ty, members)) = enum_hit {
                 if let Some(i) = members.iter().position(|(m, _)| *m == member) {
@@ -403,8 +403,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 ResolvedHead::Data(..)
                     | ResolvedHead::Enum(..)
                     | ResolvedHead::Native
-                    | ResolvedHead::ExternData(_)
-                    | ResolvedHead::ExternGeneric(_)
+                    | ResolvedHead::ForeignData(_)
+                    | ResolvedHead::ForeignGeneric(_)
             ) {
                 let home = self.ctx.cur_mod;
                 let proj = self.project_path(head, member, home, expected, sp)?;

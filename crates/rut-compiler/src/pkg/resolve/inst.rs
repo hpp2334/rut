@@ -8,15 +8,15 @@ impl<'a> Ctx<'a> {
     /// Instantiate a generic trait for concrete type arguments:
     /// one `IfaceDesc` (and trait id) per type-argument list, cached.
     /// An IMPORTED generic interface routes to the carried-descriptor
-    /// mint (`mint_extern_iface_inst`) at this choke point — a local
+    /// mint (`mint_foreign_iface_inst`) at this choke point — a local
     /// `mk_iface_inst` run against an imported name would find no local
     /// decl, allocate, and CACHE AN EMPTY DESCRIPTOR under the same
     /// `(name, args)` key every later legit mint (an annotation, a
     /// signature substitution) fetches — the emptiness then leaks into
     /// the link's cross-module member check.
     pub(crate) fn mk_iface_inst(&mut self, name: IdentId, args: Vec<TypeId>) -> u32 {
-        if self.extern_trait(name).is_some() {
-            return self.mint_extern_iface_inst(name, args);
+        if self.foreign_trait(name).is_some() {
+            return self.mint_foreign_iface_inst(name, args);
         }
         if let Some(&id) = self.iface_inst.get(&(name, args.clone())) {
             return id;
@@ -119,8 +119,8 @@ impl<'a> Ctx<'a> {
         // row out of the template's placeholder fields and routes the
         // bodies request to the owner — it never compiles them itself.
         if self.find_data(data).is_none() {
-            if let Some(g) = self.extern_generics.get(&data).cloned() {
-                let t = self.mk_extern_data_inst(data, &g, args);
+            if let Some(g) = self.foreign_generics.get(&data).cloned() {
+                let t = self.mk_foreign_data_inst(data, &g, args);
                 // key admission rides the instantiation: a template
                 // field substituted to `map<f64, ..>` diagnoses here
                 let fields = match self.types.kind(t) {
@@ -156,7 +156,7 @@ impl<'a> Ctx<'a> {
         self.type_inst.insert((data, args.clone()), ty);
         self.inst_data.insert(ty, (data, args.clone()));
         // the declaration's impl rows substitute per instantiation — the
-        // same eager record `mk_extern_data_inst` lays. The declared-fill
+        // same eager record `mk_foreign_data_inst` lays. The declared-fill
         // walk reads this table wholesale, so the pair must exist even
         // when no site ever crosses the boundary. (A TEMPLATE mint — the
         // decl's own validation instantiating under the placeholders —
@@ -244,10 +244,10 @@ impl<'a> Ctx<'a> {
     /// land on the rows the unit already uses. A row-kinded field
     /// (`Node<#T>` spelled inside the template) keeps the template's row —
     /// the mirror law covers the direct-argument shapes.
-    pub(crate) fn mk_extern_data_inst(
+    pub(crate) fn mk_foreign_data_inst(
         &mut self,
         data: IdentId,
-        g: &ExternGeneric,
+        g: &ForeignGeneric,
         args: Vec<TypeId>,
     ) -> TypeId {
         if let Some(&t) = self.type_inst.get(&(data, args.clone())) {
@@ -290,12 +290,12 @@ impl<'a> Ctx<'a> {
         }
         // the template's declared impls substitute per instantiation —
         // the mirror row records the concrete ids and the emitted pairs
-        if let Some(rows) = self.extern_generic_impls.get(&data).cloned() {
+        if let Some(rows) = self.foreign_generic_impls.get(&data).cloned() {
             let ids = self.subst_impl_rows(&rows, &env);
             for &id in &ids {
                 self.record_type_impl(ty, id);
             }
-            self.extern_type_impls.insert(ty, ids);
+            self.foreign_type_impls.insert(ty, ids);
         }
         // a `class` has no outside literal — the gate names the mirror row
 
@@ -495,9 +495,9 @@ impl<'a> Ctx<'a> {
                 if base_id == sym::FUTURE && new_args.len() == 1 {
                     return self.mk_future(new_args[0]);
                 }
-                if let Some(g) = self.extern_generics.get(&base_id).cloned() {
+                if let Some(g) = self.foreign_generics.get(&base_id).cloned() {
                     if g.params.len() == new_args.len() {
-                        return self.mk_extern_data_inst(base_id, &g, new_args);
+                        return self.mk_foreign_data_inst(base_id, &g, new_args);
                     }
                 }
                 if let Some(d) = self.find_data(base_id).cloned() {

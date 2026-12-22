@@ -232,7 +232,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 );
                 Err(())
             }
-            ResolvedHead::ExternData(t) => {
+            ResolvedHead::ForeignData(t) => {
                 let kind = if matches!(self.ctx.types.kind(t), TyKind::Enum { .. }) {
                     "enum"
                 } else {
@@ -240,11 +240,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 };
                 let hit = self
                     .ctx
-                    .extern_inherents
+                    .foreign_inherents
                     .iter()
                     .position(|x| x.target == t)
                     .and_then(|ih| {
-                        self.ctx.extern_inherents[ih]
+                        self.ctx.foreign_inherents[ih]
                             .methods
                             .iter()
                             .position(|m| m.name.id == mname)
@@ -265,11 +265,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // the receiver IS params[0] (the one-signature law): the
                 // value's fn type spells it first
                 let takes_self = self.ctx.exported_method_takes_self(
-                    self.ctx.extern_inherents[ih].target,
-                    &self.ctx.extern_inherents[ih].methods[midx],
+                    self.ctx.foreign_inherents[ih].target,
+                    &self.ctx.foreign_inherents[ih].methods[midx],
                 );
                 let args = self.struct_args(head, &[], dname, mname, takes_self, expected)?;
-                self.project_extern_member(
+                self.project_foreign_member(
                     ih,
                     midx,
                     Some(dname),
@@ -280,14 +280,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     true,
                 )
             }
-            ResolvedHead::ExternGeneric(g) => {
+            ResolvedHead::ForeignGeneric(g) => {
                 let hit = self
                     .ctx
-                    .extern_inherents
+                    .foreign_inherents
                     .iter()
                     .position(|x| x.target == g.template)
                     .and_then(|ih| {
-                        self.ctx.extern_inherents[ih]
+                        self.ctx.foreign_inherents[ih]
                             .methods
                             .iter()
                             .position(|m| m.name.id == mname)
@@ -308,12 +308,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // the receiver IS params[0] (the one-signature law): the
                 // value's fn type spells it first
                 let takes_self = self.ctx.exported_method_takes_self(
-                    self.ctx.extern_inherents[ih].target,
-                    &self.ctx.extern_inherents[ih].methods[midx],
+                    self.ctx.foreign_inherents[ih].target,
+                    &self.ctx.foreign_inherents[ih].methods[midx],
                 );
                 let args = self.struct_args(head, &g.params, dname, mname, takes_self, expected)?;
                 let self_ty = self.ctx.mk_data_inst(dname, args.clone(), sp);
-                self.project_extern_member(
+                self.project_foreign_member(
                     ih,
                     midx,
                     Some(dname),

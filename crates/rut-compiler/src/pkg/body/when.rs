@@ -377,7 +377,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         }
                     } else {
                         // the per-file key IS the gate
-                        self.ctx.extern_enum(ename)
+                        self.ctx.foreign_enum(ename)
                     };
                     if let Some((ety, members)) = enum_hit {
                         if ety == scrut_ty {

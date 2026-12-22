@@ -570,7 +570,7 @@ impl<'a> Ctx<'a> {
     /// The field gate's carried half: `ty`'s row answers from the
     /// descriptor its exports carry (see [`Ctx::field_vis_err`]). A field
     /// this unit never declared takes the declaring package from the
-    /// binding ledger (`extern_origins`, the mirror's `owner_of_data`
+    /// binding ledger (`foreign_origins`, the mirror's `owner_of_data`
     /// fallback). `None` = visible.
     fn carried_field_vis_err(&self, ty: TypeId, name: IdentId, label: &str) -> Option<String> {
         let TyKind::Struct { fields } = self.types.kind(ty) else {
@@ -588,7 +588,7 @@ impl<'a> Ctx<'a> {
         // the origin ledger spells the mount key (`name@hash` in the
         // linked flows); the diagnostic names the package
         let origin = self
-            .extern_origins
+            .foreign_origins
             .get(&dname)
             .cloned()
             .unwrap_or_else(|| self.owner_of_data(dname));

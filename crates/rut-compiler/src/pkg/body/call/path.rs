@@ -157,15 +157,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // prepended, `Op::Call` at the thunk. A consumer call passes
         // the packed `(row_scope, local)`; the boot join binds it
         // through the thunk's `host`.
-        if let Some(ef) = self.ctx.extern_fn(name).cloned() {
-            return self.compile_extern_call(name, &ef, generics, args, expected, sp);
+        if let Some(ef) = self.ctx.foreign_fn(name).cloned() {
+            return self.compile_foreign_call(name, &ef, generics, args, expected, sp);
         }
         // a used GENERIC fn (the linkable-structs phase): the body
         // lives per argument list in the owner — infer the type
         // arguments against the placeholder signature, mint the mirror
         // instantiation, and request the body. Per-file key = the gate.
-        if let Some(gf) = self.ctx.extern_generic_fn(name).cloned() {
-            return self.compile_extern_generic_fn_call(name, &gf, generics, args, expected, sp);
+        if let Some(gf) = self.ctx.foreign_generic_fn(name).cloned() {
+            return self.compile_foreign_generic_fn_call(name, &gf, generics, args, expected, sp);
         }
         // builtin bytes type-call: `bytes(n)` zeroed
         if name == sym::BYTES {
@@ -199,7 +199,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // record literal (no call form). An unknown name keeps the
         // ordinary miss below.
         // Per-file key = the gate.
-        if self.ctx.extern_type(name).is_some() {
+        if self.ctx.foreign_type(name).is_some() {
             self.ctx.err(sp, format!(
                 "`{0}` is not callable — construct through a struct method (`{0}::new(..)`) or a record literal (`{0} {{ .. }}`) where every field is visible",
                 self.ctx.spelling(src_name)
@@ -447,22 +447,22 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
     }
 
-    /// The LOCAL host row as the extern-call row (the compile law's
+    /// The LOCAL host row as the foreign-call row (the compile law's
     /// own-package arm): the row lowers through
     /// [`crate::host::row_of`] — the one row-lowering every lane
     /// shares — the wire signature registers in `ctx.host_row_sigs`
     /// (idempotent beside the unit lay), the bodyless thunk inst
     /// ensures (the SAME key the lay used — one fid), and the
-    /// `ExternFn` carries the local fid so the call emits `Op::Call`
+    /// `ForeignFn` carries the local fid so the call emits `Op::Call`
     /// at the unit-local thunk. A call from another module of the
     /// owning package rides this lane through the own-use free-fn
     /// route.
-    pub(crate) fn local_host_extern(
+    pub(crate) fn local_host_as_foreign(
         &mut self,
         name: IdentId,
         node: InFile<Handle<FnNode>>,
         _sp: ModuleFileSpan,
-    ) -> TcResult<crate::pkg::state::ExternFn> {
+    ) -> TcResult<crate::pkg::state::ForeignFn> {
         // the row's module is the declaring item's node's segments
         // (`ModuleTree::segments` — empty at the root, the unit lay's
         // same attribution)
@@ -509,7 +509,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             subst: vec![],
             iface_origins: vec![],
         });
-        Ok(crate::pkg::state::ExternFn {
+        Ok(crate::pkg::state::ForeignFn {
             // the row's own name, spelled against ITS file's text (the
             // decl may live in another module than this call)
             name: rut_ir::Name::new(

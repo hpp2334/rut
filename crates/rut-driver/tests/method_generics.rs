@@ -7,7 +7,7 @@
 //! span). The under-spelled call keeps its inference, the bare call
 //! on a non-generic method stays silent, and the named regression —
 //! `log.warn<T>("hi")` on the tree ink pkg's non-generic `Logger`
-//! method — used to run clean through the extern-struct lane.
+//! method — used to run clean through the foreign-struct lane.
 
 use rut_ast::lexer::diag::Diag;
 use rut_ast::lexer::span::Span;
@@ -103,12 +103,12 @@ fn non_generic_method_type_args_are_the_arity_error() {
     assert_eq!(ds[0].span, Span::new(lo, lo + 3), "{ds:?}");
 }
 
-/// THE NAMED REGRESSION (the extern-struct lane): `log.warn<T>("hi")`
+/// THE NAMED REGRESSION (the foreign-struct lane): `log.warn<T>("hi")`
 /// on the tree ink pkg's non-generic `Logger::warn` used to run clean
 /// — the site's list rode along silently and the program printed. It
 /// is the arity error now, same house text, at the list's own span.
 #[test]
-fn extern_method_type_args_are_the_arity_error() {
+fn foreign_method_type_args_are_the_arity_error() {
     let src = "use ink::{ Logger };\n\
                \n\
                offer fn main() {\n\

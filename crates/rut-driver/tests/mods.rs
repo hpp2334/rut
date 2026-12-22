@@ -2791,9 +2791,9 @@ fn a_never_called_self_less_declaration_stays_clean() {
 
 #[test]
 fn cross_package_receiver_call_on_a_self_less_method_is_a_diagnostic() {
-    // the SAME law on the used-type lane: `find_extern_inherent` matches
+    // the SAME law on the used-type lane: `find_foreign_inherent` matches
     // by NAME only, so a self-less method of a used struct reaches the
-    // extern receiver arm — a diagnostic at the call, never the arm's
+    // foreign receiver arm — a diagnostic at the call, never the arm's
     // assume-the-receiver assert
     let lib = "pub struct B { pub n: i32 ;\n pub fn make() -> i32 { return 1; } }\n";
     let app = "use lib::{ B };\n\
@@ -2815,7 +2815,7 @@ fn cross_package_receiver_call_on_a_self_less_method_is_a_diagnostic() {
 // the arity proof ahead of the index (F65)
 //
 // A plain arity typo on a used struct's GENERIC method panicked the
-// compiler: the extern mirror lane's inference loop indexed the
+// compiler: the foreign mirror lane's inference loop indexed the
 // method's parameter list by the call's argument index, and the arity
 // proof sat AFTER the loop. The proof has one home, ahead of the
 // consumption — the free and inline call lanes already sit in this
@@ -2830,7 +2830,7 @@ fn cross_package_arity_typo_on_a_used_generic_method_diagnoses_at_the_call() {
     // struct is a `pub struct` with a body method — the same
     // surface shape the F19 receiver pins ride (a struct refuses
     // instance literals, so the consumer's `B { n: 0 }` would never
-    // reach the extern lane).
+    // reach the foreign lane).
     let lib = "pub struct B { pub n: i32 ;\n pub fn pick<T>(self, x: T, y: i32) -> T { return x; } }\n               ";
     let app = "use lib::{ B };\n\
                offer fn main() -> nil { let b = B { n: 0 }; let _ = b.pick(1, 2, 3); }\n";

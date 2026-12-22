@@ -12,7 +12,7 @@
 //! the same id everywhere and nothing re-interns.
 //!
 //! **Interface ids are global, not offset**: an interface bound as an
-//! extern in one module and declared in another is ONE interface — the merged
+//! foreign in one module and declared in another is ONE interface — the merged
 //! table dedups by id, so every module's `IfaceObj` ids and
 //! interface-method slots land on the same global interface.
 //! Interface-method slots re-lay through the merged table's enumeration.
@@ -383,7 +383,7 @@ impl Linker {
 
         // ---- the global interface table (hoisted before the block mounts:
         // every carried row's `IfaceObj` leaves re-key through it) ----
-        // Mapped trait name -> global trait id. A trait bound as an extern
+        // Mapped trait name -> global trait id. A trait bound as an foreign
         // and declared in its owner are ONE trait — dedup by id keeps
         // every module's `IfaceObj` ids and slots pointing at the same
         // global trait.

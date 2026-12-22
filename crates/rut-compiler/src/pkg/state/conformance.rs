@@ -58,8 +58,8 @@ impl<'a> Ctx<'a> {
             .try_type_at(inst.base)
             .map(|b| b.name.id)
             .unwrap_or(row.name.id);
-        let params = self.extern_generic_impl_params.get(&base)?.clone();
-        let rows = self.extern_generic_impls.get(&base)?.clone();
+        let params = self.foreign_generic_impl_params.get(&base)?.clone();
+        let rows = self.foreign_generic_impls.get(&base)?.clone();
         if inst.args.len() != params.len() {
             return None;
         }
@@ -101,9 +101,9 @@ impl<'a> Ctx<'a> {
                 let out = self.subst_impl_rows(&d.impls, &env);
                 return Some(out);
             }
-            if let Some(g) = self.extern_generics.get(&dname).cloned() {
+            if let Some(g) = self.foreign_generics.get(&dname).cloned() {
                 let rows = self
-                    .extern_generic_impls
+                    .foreign_generic_impls
                     .get(&dname)
                     .cloned()
                     .unwrap_or_default();
@@ -117,15 +117,18 @@ impl<'a> Ctx<'a> {
         }
         // a used type: its declaration arrived with the used module's exports
         // has no inherent members (a methodless struct with `impl Mark`)
-        if self.extern_types.values().any(|&t| t == concrete)
-            || self.extern_inherents.iter().any(|ih| ih.target == concrete)
+        if self.foreign_types.values().any(|&t| t == concrete)
             || self
-                .extern_generics
+                .foreign_inherents
+                .iter()
+                .any(|ih| ih.target == concrete)
+            || self
+                .foreign_generics
                 .values()
                 .any(|g| g.template == concrete)
         {
             return Some(
-                self.extern_type_impls
+                self.foreign_type_impls
                     .get(&concrete)
                     .cloned()
                     .unwrap_or_default(),
@@ -191,33 +194,33 @@ impl<'a> Ctx<'a> {
 
     /// Record a used type's crossable declared impls (the exports binder's
     /// one door) and emit the eager pairs.
-    pub(crate) fn add_extern_impls(&mut self, ty: TypeId, rows: &[TypeId]) {
+    pub(crate) fn add_foreign_impls(&mut self, ty: TypeId, rows: &[TypeId]) {
         let ids = self.iface_ids_of(rows);
         for &id in &ids {
             self.record_type_impl(ty, id);
         }
-        self.extern_type_impls.insert(ty, ids.clone());
+        self.foreign_type_impls.insert(ty, ids.clone());
         self.decl_impls_cache.insert(ty, Some(ids));
     }
 
     /// Record a used generic template's declared impl rows (resolved per
     /// instantiation later).
-    pub(crate) fn add_extern_generic_impls(&mut self, name: IdentId, rows: &[TypeId]) {
-        self.extern_generic_impls.insert(name, rows.to_vec());
+    pub(crate) fn add_foreign_generic_impls(&mut self, name: IdentId, rows: &[TypeId]) {
+        self.foreign_generic_impls.insert(name, rows.to_vec());
     }
 
     /// The same rows with the template's parameter names — registered for
     /// EVERY exported generic (even one this file never names), so a
     /// carried instantiation can substitute them structurally by its
     /// instantiation arguments.
-    pub(crate) fn add_extern_impl_template(
+    pub(crate) fn add_foreign_impl_template(
         &mut self,
         name: IdentId,
         params: &[rut_ir::Name],
         rows: &[TypeId],
     ) {
-        self.extern_generic_impls.insert(name, rows.to_vec());
-        self.extern_generic_impl_params
+        self.foreign_generic_impls.insert(name, rows.to_vec());
+        self.foreign_generic_impl_params
             .insert(name, params.to_vec());
     }
 
@@ -237,12 +240,13 @@ impl<'a> Ctx<'a> {
                 "`{tname}` does not implement `{iname}` — add `impl {iname}` to `{tname}`'s head"
             );
         }
-        if self.extern_generics.contains_key(&head_id) || self.extern_origins.contains_key(&head_id)
+        if self.foreign_generics.contains_key(&head_id)
+            || self.foreign_origins.contains_key(&head_id)
         {
             let owner = self
                 .decl_owner
                 .get(&head_id)
-                .or_else(|| self.extern_origins.get(&head_id))
+                .or_else(|| self.foreign_origins.get(&head_id))
                 .map(Spec::to_string)
                 .unwrap_or_else(|| "unknown".to_string());
             return format!(
@@ -261,11 +265,11 @@ impl<'a> Ctx<'a> {
                 );
             }
         }
-        if self.extern_type_impls.contains_key(&concrete)
-            || self.extern_types.values().any(|&t| t == concrete)
+        if self.foreign_type_impls.contains_key(&concrete)
+            || self.foreign_types.values().any(|&t| t == concrete)
         {
             let owner = self
-                .extern_origins
+                .foreign_origins
                 .get(&head_id)
                 .map(Spec::to_string)
                 .unwrap_or_else(|| "unknown".to_string());
@@ -309,7 +313,7 @@ impl<'a> Ctx<'a> {
     /// Is `concrete` a REQUESTER-CARRIED row (no member surface here)?
     pub(crate) fn type_is_carried(&self, concrete: TypeId) -> bool {
         if let Some((dname, _)) = self.inst_data.get(&concrete) {
-            if self.find_data(*dname).is_some() || self.extern_generics.contains_key(dname) {
+            if self.find_data(*dname).is_some() || self.foreign_generics.contains_key(dname) {
                 return false;
             }
         }
@@ -318,17 +322,21 @@ impl<'a> Ctx<'a> {
         {
             return false;
         }
-        if self.extern_inherents.iter().any(|ih| ih.target == concrete) {
+        if self
+            .foreign_inherents
+            .iter()
+            .any(|ih| ih.target == concrete)
+        {
             return false;
         }
         if self
-            .extern_generics
+            .foreign_generics
             .iter()
             .any(|(_, g)| g.template == concrete)
         {
             return false;
         }
-        if self.extern_types.values().any(|&t| t == concrete) {
+        if self.foreign_types.values().any(|&t| t == concrete) {
             return false;
         }
         if matches!(self.types.kind(concrete), TyKind::IfaceObj { .. }) {

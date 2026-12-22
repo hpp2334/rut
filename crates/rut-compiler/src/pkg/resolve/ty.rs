@@ -17,17 +17,17 @@ impl<'a> Ctx<'a> {
     /// (`?Self`-spelled parameters) re-spell to the NEW instantiation's
     /// object. Cached in `iface_inst` alongside the local mints, so a
     /// spelling and an impl head land on one descriptor.
-    pub(crate) fn mint_extern_iface_inst(&mut self, name: IdentId, args: Vec<TypeId>) -> u32 {
+    pub(crate) fn mint_foreign_iface_inst(&mut self, name: IdentId, args: Vec<TypeId>) -> u32 {
         if let Some(&id) = self.iface_inst.get(&(name, args.clone())) {
             return id;
         }
-        let base_id = self.extern_trait(name).map(|e| e.id).unwrap_or(u32::MAX);
+        let base_id = self.foreign_trait(name).map(|e| e.id).unwrap_or(u32::MAX);
         self.mint_iface_inst_from_desc(base_id, name, args)
     }
 
     /// The mint core, keyed by the BASE DESCRIPTOR's table row (not a
     /// name): the use-both gate leaves interfaces the consumer never
-    /// NAMED registered namelessly (`add_extern_iface_decl`'s `None`
+    /// NAMED registered namelessly (`add_foreign_iface_decl`'s `None`
     /// binding) — a signature's interface-typed param still carries the
     /// descriptor id, and the substitution re-mints from it directly.
     pub(crate) fn mint_iface_inst_from_desc(
@@ -183,7 +183,7 @@ impl<'a> Ctx<'a> {
     pub(crate) fn mk_future(&mut self, elem: TypeId) -> TypeId {
         self.mk_future_inst(sym::FUTURE, elem);
         let ty = match self.future_generic.clone() {
-            Some(g) => self.mk_extern_data_inst(sym::FUTURE, &g, vec![elem]),
+            Some(g) => self.mk_foreign_data_inst(sym::FUTURE, &g, vec![elem]),
             None => {
                 // no prelude exports bound (a bare lir unit test): the
                 // shape is still the struct's one private field
@@ -363,7 +363,7 @@ impl<'a> Ctx<'a> {
                 // shadows it, RFC 0005)
                 if name == sym::OPAQUE
                     && self.find_data(name).is_none()
-                    && self.extern_type(name).is_none()
+                    && self.foreign_type(name).is_none()
                 {
                     if !seg.generics.is_empty() {
                         self.err(sp, "`opaque` takes no type arguments");
@@ -377,8 +377,8 @@ impl<'a> Ctx<'a> {
                 // resolver instantiates the struct at the element (the
                 // weave's ABI). Exactly one parameter.
                 if name == sym::FUTURE
-                    && (self.extern_type(name).is_some()
-                        || self.extern_generics.contains_key(&name))
+                    && (self.foreign_type(name).is_some()
+                        || self.foreign_generics.contains_key(&name))
                 {
                     return match seg.generics.as_slice() {
                         [g] => {
@@ -512,7 +512,7 @@ impl<'a> Ctx<'a> {
                     // impl may live in another module), so the
                     // strict per-file use check arms the rung.
                     if self.use_bound_in_file(name) {
-                        if let Some(ext) = self.extern_trait(name).cloned() {
+                        if let Some(ext) = self.foreign_trait(name).cloned() {
                             if seg.generics.is_empty() && ext.generics == 0 {
                                 return self.mk_iface_obj(ext.id);
                             }
@@ -544,7 +544,7 @@ impl<'a> Ctx<'a> {
                                 .iter()
                                 .map(|g| self.resolve_type(*g, env))
                                 .collect();
-                            let id = self.mint_extern_iface_inst(name, args);
+                            let id = self.mint_foreign_iface_inst(name, args);
                             return self.mk_iface_obj(id);
                         }
                     }
@@ -556,7 +556,7 @@ impl<'a> Ctx<'a> {
                     // arms the rung — the template binds for the
                     // files whose `use` named it.
                     if self.use_bound_in_file(name) {
-                        if let Some(g) = self.extern_generics.get(&name).cloned() {
+                        if let Some(g) = self.foreign_generics.get(&name).cloned() {
                             // a linked generic: the consumer spells the
                             // instantiation, the declaring package owns
                             // it — lay the mirror row out of the
@@ -585,7 +585,7 @@ impl<'a> Ctx<'a> {
                     // link rebases it. The per-file key IS the gate —
                     // a file that wrote no `use` of the name misses
                     // here and falls through.
-                    if let Some(t) = self.extern_type(name) {
+                    if let Some(t) = self.foreign_type(name) {
                         if !seg.generics.is_empty() {
                             self.err(
                                 sp,

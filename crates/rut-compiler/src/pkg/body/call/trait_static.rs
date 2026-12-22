@@ -194,7 +194,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
                 Ok(ret_ty)
             }
-            crate::pkg::resolve::MemberSrc::Extern { subst, data, .. } => {
+            crate::pkg::resolve::MemberSrc::Foreign { subst, data, .. } => {
                 // the exporter's compiled fn, mirrored: the stub's ledger
                 // row names the declaring package, link redirects it
                 let inst = crate::pkg::state::Inst {
@@ -208,7 +208,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let fid = self.ctx.mirror_inst(inst);
                 let md_sig = self
                     .ctx
-                    .extern_inherents
+                    .foreign_inherents
                     .iter()
                     .find_map(|ih| ih.methods.iter().find(|m| m.name.id == name))
                     .cloned();
@@ -589,12 +589,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                                 )
                                                 .map(Some);
                                         }
-                                        MemberSrc::Extern { .. } => {
+                                        MemberSrc::Foreign { .. } => {
                                             if let Some((ih, emidx, subst, dname)) =
-                                                self.find_extern_inherent(origin, name)
+                                                self.find_foreign_inherent(origin, name)
                                             {
                                                 return self
-                                                    .compile_extern_method_call(
+                                                    .compile_foreign_method_call(
                                                         ih, emidx, &subst, dname, origin, rreg,
                                                         generics, args, expected, sp,
                                                     )

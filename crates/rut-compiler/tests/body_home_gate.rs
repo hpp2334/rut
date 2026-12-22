@@ -78,15 +78,15 @@ const INVENTORY: [(&str, &str); 56] = [
         "the call dispatch: the fn-value call and its sealed-argument finish",
     ),
     (
-        "call/extern.rs",
+        "call/foreign.rs",
         "the used-fn call lane: host rows and used fns — arity/type-parameter checks and one `Op::Call` at the thunk",
     ),
     (
-        "call/extern_generic.rs",
+        "call/foreign_generic.rs",
         "the used-generic-fn lane: placeholder inference against the template row, mirror instantiation and used-struct member projection",
     ),
     (
-        "call/extern_struct.rs",
+        "call/foreign_struct.rs",
         "used-struct calls: plain-struct direct binding and the generic struct's mirror instantiation",
     ),
     (
@@ -276,7 +276,7 @@ const FN_ALLOW: [(&str, &str, usize, &str); 2] = [
 /// lines, reason it stays).
 const FILE_ALLOW: [(&str, usize, &str); 1] = [(
     "call/static.rs",
-    910,
+    915,
     "the seven resolved-head lanes each carry their own signature, doc and house allow; every function inside is <= 197",
 )];
 

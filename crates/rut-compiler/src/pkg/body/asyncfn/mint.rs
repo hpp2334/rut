@@ -46,7 +46,7 @@ pub(super) type Layout = AsyncLayout;
 /// (the frame behind a minted Future row).
 pub(crate) struct AsyncMint {
     /// The host future lane's minted machinery, one per async host fn
-    /// this unit calls (phase 4): `(binding site, extern fn name)` ->
+    /// this unit calls (phase 4): `(binding site, foreign fn name)` ->
     /// layout (the hidden `#hframe@` frame type, the `__start` thunk,
     /// the Future inst). Idempotent per (site, fn) — the mint runs at
     /// the first call site of that file's binding.
@@ -88,7 +88,7 @@ pub(crate) struct AsyncMint {
     /// surface row's `local` names it. Idempotent per woven fid.
     async_starts: std::collections::HashMap<u32, u32>,
     /// the crossed async calls' annotation layouts (plan10 phase 3):
-    /// `(binding file, extern fn name)` → the frame/ckpt rows the
+    /// `(binding file, foreign fn name)` → the frame/ckpt rows the
     /// importing register statically spells. ANNOTATION only — the
     /// runtime cell is the exporter's (minted by its start wrapper);
     /// the await's field ops verify against these rows' fixed prefix.

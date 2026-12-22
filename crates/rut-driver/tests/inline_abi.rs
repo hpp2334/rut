@@ -154,7 +154,7 @@ fn slot_path_still_binds_statically() {
     assert_eq!(run_main(src), 105);
 }
 
-/// (e) the extern twin: a member call whose member lives in another
+/// (e) the foreign twin: a member call whose member lives in another
 /// module binds the exporter's compiled id through the exports — one
 /// direct `Call` (the receiver is `argv[0]`), linked, and correct.
 #[test]

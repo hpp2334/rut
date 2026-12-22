@@ -363,7 +363,7 @@ impl<'a> PkgCompiler<'a> {
                     continue;
                 };
                 let base_id = row.name.id;
-                let param_len = match self.ctx.extern_generics.get(&base_id) {
+                let param_len = match self.ctx.foreign_generics.get(&base_id) {
                     Some(g) => g.params.len(),
                     None => match self.ctx.find_data(base_id) {
                         Some(d) if !d.generics.is_empty() => d.generics.len(),

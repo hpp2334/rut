@@ -1,7 +1,7 @@
 //! The static-call lane: resolve the head (`resolve_static_head`), then one match over the head's kind.
 
 use crate::pkg::body::*;
-use crate::pkg::state::{DataDecl, EnumDecl, ExternGeneric, TcResult};
+use crate::pkg::state::{DataDecl, EnumDecl, ForeignGeneric, TcResult};
 use rut_ir::sym;
 
 /// The static head's resolved answer — stage 1's vocabulary. The
@@ -17,10 +17,10 @@ pub(crate) enum ResolvedHead {
     /// stage 2 owns it)
     Data(IdentId, DataDecl),
     /// a used generic struct — the template row (a generic struct rides
-    /// `extern_types` too; this arm answers first)
-    ExternGeneric(ExternGeneric),
+    /// `foreign_types` too; this arm answers first)
+    ForeignGeneric(ForeignGeneric),
     /// a used plain type — the exporter's scope-qualified id
-    ExternData(TypeId),
+    ForeignData(TypeId),
     /// the current unit's own enum
     Enum(EnumDecl),
     /// the head binds no type — the type tier's cascade answers
@@ -51,8 +51,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // A used struct (own or linked — the linkable-structs phase) takes
         // them the same way.
         let is_data = self.ctx.find_data(base).is_some()
-            || self.ctx.extern_type(base).is_some()
-            || self.ctx.extern_generics.contains_key(&base);
+            || self.ctx.foreign_type(base).is_some()
+            || self.ctx.foreign_generics.contains_key(&base);
         // the boot map head takes its two type arguments (`map<K, V>::new`),
         // exactly like a generic struct takes the struct's.
         let is_map = base == sym::MAP;
@@ -117,7 +117,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 &btext,
                 &mtext,
             ),
-            ResolvedHead::ExternGeneric(g) => self.static_extern_generic_member(
+            ResolvedHead::ForeignGeneric(g) => self.static_foreign_generic_member(
                 g,
                 base,
                 &base_generics,
@@ -130,7 +130,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 &btext,
                 &mtext,
             ),
-            ResolvedHead::ExternData(t) => self.static_extern_data_member(
+            ResolvedHead::ForeignData(t) => self.static_foreign_data_member(
                 t,
                 base,
                 member,
@@ -665,9 +665,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
     /// A used generic struct's static members: the template row's inherent methods, explicit or inferred.
     #[allow(clippy::too_many_arguments)] // the lane's baseline locals — plumbing, not an API to nest
-    fn static_extern_generic_member(
+    fn static_foreign_generic_member(
         &mut self,
-        g: ExternGeneric,
+        g: ForeignGeneric,
         base: IdentId,
         base_generics: &[TyRef],
         member: IdentId,
@@ -684,15 +684,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // struct binds the exporter's fn, a generic struct resolves its
         // arguments here (explicit ones, else the expected type's own
         // instantiation) and mints the mirror instantiation the
-        // owner's unit compiles. (Generic structs ride `extern_types`
+        // owner's unit compiles. (Generic structs ride `foreign_types`
         // too — the template row — so the generic arm answers first.)
         if let Some(ih) = self
             .ctx
-            .extern_inherents
+            .foreign_inherents
             .iter()
             .position(|x| x.target == g.template)
         {
-            if let Some(midx) = self.ctx.extern_inherents[ih]
+            if let Some(midx) = self.ctx.foreign_inherents[ih]
                 .methods
                 .iter()
                 .position(|m| m.name.id == member)
@@ -721,7 +721,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     // `T := i32`): compile once here, then reuse
                     // the registers in the call's tail
                     let names = g.params.clone();
-                    let row_params = self.ctx.extern_inherents[ih].methods[midx].params.clone();
+                    let row_params = self.ctx.foreign_inherents[ih].methods[midx].params.clone();
                     if args.len() != row_params.len() {
                         self.ctx.err(
                             sp,
@@ -768,7 +768,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 };
                 let self_ty = self.ctx.mk_data_inst(base, struct_args.clone(), sp);
                 if let Some((aregs, tys)) = precompiled {
-                    return self.finish_extern_struct_method_call(
+                    return self.finish_foreign_struct_method_call(
                         ih,
                         midx,
                         Some(base),
@@ -780,7 +780,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         sp,
                     );
                 }
-                return self.compile_extern_struct_method_call(
+                return self.compile_foreign_struct_method_call(
                     ih,
                     midx,
                     Some(base),
@@ -802,7 +802,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
     /// A used plain type's static members: the exporter's inherent rows, else the member miss.
     #[allow(clippy::too_many_arguments)] // the lane's baseline locals — plumbing, not an API to nest
-    fn static_extern_data_member(
+    fn static_foreign_data_member(
         &mut self,
         t: TypeId,
         base: IdentId,
@@ -814,13 +814,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         btext: &str,
         mtext: &str,
     ) -> TcResult<TypeId> {
-        if let Some(ih) = self.ctx.extern_inherents.iter().position(|x| x.target == t) {
-            if let Some(midx) = self.ctx.extern_inherents[ih]
+        if let Some(ih) = self
+            .ctx
+            .foreign_inherents
+            .iter()
+            .position(|x| x.target == t)
+        {
+            if let Some(midx) = self.ctx.foreign_inherents[ih]
                 .methods
                 .iter()
                 .position(|m| m.name.id == member)
             {
-                return self.compile_extern_struct_method_call(
+                return self.compile_foreign_struct_method_call(
                     ih,
                     midx,
                     Some(base),
@@ -874,9 +879,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
     /// The static head's resolution — stage 1 (`Type::member`'s
     /// `Type`). The head sources try in today's arm order — the
-    /// prelude's natives, own data, extern generics (a generic struct
-    /// rides `extern_types` too: the template row answers first),
-    /// plain extern types, enums — first hit wins; order preservation
+    /// prelude's natives, own data, foreign generics (a generic struct
+    /// rides `foreign_types` too: the template row answers first),
+    /// plain foreign types, enums — first hit wins; order preservation
     /// is behavior preservation.
     pub(crate) fn resolve_static_head(&self, base: IdentId) -> ResolvedHead {
         // the boot keyed-table head — the language's vocabulary, like
@@ -886,21 +891,21 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
         // the boot primitives' heads: the ambient constructor and
         // member spellings (`bytes`/`str`/`opaque`). A used struct that
-        // shadows the name resolves through the extern lanes below.
+        // shadows the name resolves through the foreign lanes below.
         if (base == sym::BYTES || base == sym::STR || base == sym::OPAQUE)
-            && self.ctx.extern_type(base).is_none()
-            && !self.ctx.extern_generics.contains_key(&base)
+            && self.ctx.foreign_type(base).is_none()
+            && !self.ctx.foreign_generics.contains_key(&base)
         {
             return ResolvedHead::Native;
         }
         if let Some((n, d)) = self.ctx.datas.iter().find(|(n, _)| *n == base) {
             return ResolvedHead::Data(*n, d.clone());
         }
-        if let Some(g) = self.ctx.extern_generics.get(&base).cloned() {
-            return ResolvedHead::ExternGeneric(g);
+        if let Some(g) = self.ctx.foreign_generics.get(&base).cloned() {
+            return ResolvedHead::ForeignGeneric(g);
         }
-        if let Some(t) = self.ctx.extern_type(base) {
-            return ResolvedHead::ExternData(t);
+        if let Some(t) = self.ctx.foreign_type(base) {
+            return ResolvedHead::ForeignData(t);
         }
         if let Some(e) = self.ctx.find_enum(base).cloned() {
             return ResolvedHead::Enum(e);

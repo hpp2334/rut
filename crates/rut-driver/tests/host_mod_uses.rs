@@ -1,7 +1,7 @@
 //! The host-row MOD TREE, phase 2: QUALIFIED BINDING — a consumer
 //! spells `use myhost::net::{ connect }` (deep paths included,
 //! `myhost::net::tls::handshake`) and the leaf binds through the
-//! externs gate against the dep exports' path-qualified row; calling
+//! foreigns gate against the dep exports' path-qualified row; calling
 //! it executes the embedder-registered body end to end. The same
 //! visibility law as lib deps holds: `pub mod` edges (a bare `mod` is
 //! invisible from outside), `pub host fn` leaves (a bare `host fn` is

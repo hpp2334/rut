@@ -227,7 +227,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         segs: &[PathSeg],
         sp: ModuleFileSpan,
     ) -> Option<TcResult<TypeId>> {
-        let mut m = self.ctx.extern_mod(segs[0].name.ident)?;
+        let mut m = self.ctx.foreign_mod(segs[0].name.ident)?;
         let walked = |up_to: usize| -> String {
             segs[..up_to]
                 .iter()
@@ -339,7 +339,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // an imported fn (`use pkg::name`): the value binds the
         // exporter's scope-qualified fn — the same id the direct-call
         // lane emits; the link relocates closure targets like call ones
-        if let Some(ef) = self.ctx.extern_fn(name).cloned() {
+        if let Some(ef) = self.ctx.foreign_fn(name).cloned() {
             if ef.is_async {
                 self.ctx.err(
                     sp,
@@ -367,7 +367,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
         // a used GENERIC fn has no monomorphic value — diagnose at the
         // use site instead of the fallthrough's unknown-name
-        if self.ctx.extern_generic_fn(name).is_some() {
+        if self.ctx.foreign_generic_fn(name).is_some() {
             self.ctx.err(
                 sp,
                 format!(
@@ -395,7 +395,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the compile law: a host row used as a value mints the SAME
         // thunk the call lane aims at — the bodyless `FuncCode`'s fid
         // over the row's value signature (the same lowering
-        // `local_host_extern` spells for the call lane)
+        // `local_host_as_foreign` spells for the call lane)
         if fd.linkage() == rut_ast::Linkage::Host {
             // a generic row's wire leads with one linked type id per
             // declared type parameter — a VALUE cannot supply those
@@ -418,7 +418,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 );
                 return Err(());
             }
-            let ef = self.local_host_extern(name, fnode, sp)?;
+            let ef = self.local_host_as_foreign(name, fnode, sp)?;
             return self.make_fn_value(ef.func, ef.params, ef.ret, sp);
         }
         if fd.is_async() {

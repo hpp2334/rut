@@ -192,7 +192,7 @@ fn trait_module(name: &str, names: &mut Interner) -> Program {
 
 #[test]
 fn same_iface_across_modules_merges_into_one_global_iface() {
-    // a: declares the interface; b: binds it as an extern (its own
+    // a: declares the interface; b: binds it as an foreign (its own
     // copy of the descriptor) and calls through a slot
     let mut names = Interner::new();
     let a = trait_module("a", &mut names);

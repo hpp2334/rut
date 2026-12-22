@@ -520,7 +520,7 @@ impl<'a> Ctx<'a> {
         }
         // a used module's exported trait — the name is
         // bound only when the module used it (the gate)
-        self.extern_iface_decls.get(&name).map(|t| t.id)
+        self.foreign_iface_decls.get(&name).map(|t| t.id)
     }
 
     pub(crate) fn iface_by_id(&self, id: u32) -> &IfaceDesc {

@@ -11,13 +11,13 @@ impl<'a> Ctx<'a> {
             .find(|(n, _)| n.id == id)
             .map(|(n, _)| n.clone())
             .or_else(|| {
-                self.extern_generic_fns
+                self.foreign_generic_fns
                     .values()
                     .find(|g| g.name.id == id)
                     .map(|g| g.name.clone())
             })
             .or_else(|| {
-                self.extern_fns
+                self.foreign_fns
                     .values()
                     .find(|f| f.name.id == id)
                     .map(|f| f.name.clone())
@@ -38,7 +38,7 @@ impl<'a> Ctx<'a> {
                     .map(|(_, d)| d.name.clone())
             })
             .or_else(|| {
-                self.extern_generics
+                self.foreign_generics
                     .get(&id)
                     .map(|g| self.types.type_at(g.template).name.clone())
             })
@@ -63,7 +63,7 @@ impl<'a> Ctx<'a> {
                     .map(|(n, _)| n.clone())
             })
             .or_else(|| {
-                self.extern_inherents.iter().find_map(|ih| {
+                self.foreign_inherents.iter().find_map(|ih| {
                     ih.methods
                         .iter()
                         .find(|m| m.name.id == name)

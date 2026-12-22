@@ -15,7 +15,7 @@ pub(crate) enum MemberSrc {
         /// `Box<i64>` member)
         data: rut_ir::Name,
     },
-    Extern {
+    Foreign {
         subst: Vec<(rut_ir::Name, TypeId)>,
         data: rut_ir::Name,
     },
@@ -60,10 +60,10 @@ impl<'a> Ctx<'a> {
             }
             // a used generic struct: the surface rows carry the
             // placeholder-spelled signatures
-            if let Some(g) = self.extern_generics.get(dname) {
+            if let Some(g) = self.foreign_generics.get(dname) {
                 let data = self.types.type_at(g.template).name.clone();
                 if let Some(ih) = self
-                    .extern_inherents
+                    .foreign_inherents
                     .iter()
                     .find(|ih| ih.target == g.template)
                 {
@@ -74,15 +74,15 @@ impl<'a> Ctx<'a> {
                             .cloned()
                             .zip(cargs.iter().cloned())
                             .collect();
-                        return Some(MemberSrc::Extern { subst, data });
+                        return Some(MemberSrc::Foreign { subst, data });
                     }
                 }
                 return None;
             }
             // an unbound generic template: the factory-carried row's
             // base name still names the exported template
-            if let Some(&tmpl) = self.extern_generic_templates.get(dname) {
-                if let Some(ih) = self.extern_inherents.iter().find(|ih| ih.target == tmpl) {
+            if let Some(&tmpl) = self.foreign_generic_templates.get(dname) {
+                if let Some(ih) = self.foreign_inherents.iter().find(|ih| ih.target == tmpl) {
                     let data = self
                         .types
                         .try_type_at(tmpl)
@@ -90,12 +90,12 @@ impl<'a> Ctx<'a> {
                         .unwrap_or_else(|| rut_ir::Name::new(*dname, ""));
                     if ih.methods.iter().any(|m| m.name.id == name) {
                         let params = self
-                            .extern_generic_impl_params
+                            .foreign_generic_impl_params
                             .get(dname)
                             .cloned()
                             .unwrap_or_default();
                         let subst = params.iter().cloned().zip(cargs.iter().cloned()).collect();
-                        return Some(MemberSrc::Extern { subst, data });
+                        return Some(MemberSrc::Foreign { subst, data });
                     }
                 }
                 return None;
@@ -115,13 +115,13 @@ impl<'a> Ctx<'a> {
         // mirror's ledger key spells the TYPE's name (the owner's own
         // row claims under it) — never a placeholder
         if let Some(ih) = self
-            .extern_inherents
+            .foreign_inherents
             .iter()
             .find(|ih| ih.target == concrete)
         {
             if ih.methods.iter().any(|m| m.name.id == name) {
                 let data = self.types.type_at(ih.target).name.clone();
-                return Some(MemberSrc::Extern {
+                return Some(MemberSrc::Foreign {
                     subst: vec![],
                     data,
                 });
@@ -373,7 +373,7 @@ impl<'a> Ctx<'a> {
                         })
                         .is_some_and(|(_, d)| d.methods.iter().any(|(n, _)| n.id == name)),
                 };
-                inherent || self.has_extern_method(ty, name)
+                inherent || self.has_foreign_method(ty, name)
             }
             TyKind::Enum { .. } => false,
             _ => false,

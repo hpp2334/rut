@@ -341,7 +341,7 @@ fn real_method_with_poison_arg_stays_honest() {
 /// WITHOUT its arguments — the spelling fails honestly (one diag),
 /// the poison row it mints must not fall through the record-literal
 /// dispatch into `` `<err>` is not a record of this module ``
-/// (the extern-literal offer verdict quoting the poison). Exactly ONE
+/// (the foreign-literal offer verdict quoting the poison). Exactly ONE
 /// diag, no `<err>` text anywhere.
 #[test]
 fn bare_generic_literal_mints_no_err_leak() {

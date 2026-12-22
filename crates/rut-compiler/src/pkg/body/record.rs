@@ -24,7 +24,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         .map(|d| d.generics.len())
                         .or_else(|| {
                             self.ctx
-                                .extern_generics
+                                .foreign_generics
                                 .get(&seg.name.ident)
                                 .map(|g| g.params.len())
                         });
@@ -466,7 +466,7 @@ pub(crate) fn record_lit_key_is_value(
         && (ctx.data_here(name).is_some()
             || ctx.enum_here(name).is_some()
             || ctx.iface_here(name).is_some()
-            || ctx.extern_generics.contains_key(&name)
+            || ctx.foreign_generics.contains_key(&name)
             || own_use_data)
     {
         return false;

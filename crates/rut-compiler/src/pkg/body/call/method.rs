@@ -2,9 +2,9 @@
 
 use crate::pkg::state::TcResult;
 
-/// `find_extern_inherent`'s hit row: `(export row, method index,
+/// `find_foreign_inherent`'s hit row: `(export row, method index,
 /// struct substitution args, decl name when the struct is generic)`.
-type ExternInherentHit = (usize, usize, Vec<(rut_ir::Name, TypeId)>, Option<IdentId>);
+type ForeignInherentHit = (usize, usize, Vec<(rut_ir::Name, TypeId)>, Option<IdentId>);
 
 use crate::pkg::body::*;
 
@@ -285,9 +285,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // inherent rows answer — a plain struct binds the exporter's
             // fn, a generic struct mints the mirror instantiation the
             // owner's unit compiles
-            if let Some((ih, midx, subst, dname)) = self.find_extern_inherent(rt, name) {
+            if let Some((ih, midx, subst, dname)) = self.find_foreign_inherent(rt, name) {
                 return self
-                    .compile_extern_method_call(
+                    .compile_foreign_method_call(
                         ih, midx, &subst, dname, rt, rreg, generics, args, expected, sp,
                     )
                     .map(Some);
@@ -499,17 +499,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// generic)`. The mirror machinery needs the decl name + argument
     /// types for the owner request; a plain struct returns `None` for
     /// both (its fn id rides the export row).
-    pub(crate) fn find_extern_inherent(
+    pub(crate) fn find_foreign_inherent(
         &self,
         rt: TypeId,
         name: IdentId,
-    ) -> Option<ExternInherentHit> {
+    ) -> Option<ForeignInherentHit> {
         let (dname, cargs) = match self.ctx.inst_data.get(&rt) {
             Some((d, args)) => (Some(*d), args.clone()),
             None => (None, vec![]),
         };
-        for (i, ih) in self.ctx.extern_inherents.iter().enumerate() {
-            let generic = dname.and_then(|d| self.ctx.extern_generics.get(&d));
+        for (i, ih) in self.ctx.foreign_inherents.iter().enumerate() {
+            let generic = dname.and_then(|d| self.ctx.foreign_generics.get(&d));
             let hit = ih.target == rt || generic.is_some_and(|g| g.template == ih.target);
             if !hit {
                 continue;

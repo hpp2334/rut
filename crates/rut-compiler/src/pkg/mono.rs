@@ -52,7 +52,7 @@ impl<'a> Ctx<'a> {
                 // linkable-structs phase): the stub's row must spell the
                 // same owner text the real body's row does, or the keys
                 // never unify at link. Own fns keep this unit's spec.
-                let origin = match self.extern_generic_fn(n.id) {
+                let origin = match self.foreign_generic_fn(n.id) {
                     Some(gf) => gf.owner.clone(),
                     None => self.own_spec.clone(),
                 };
@@ -122,14 +122,14 @@ impl<'a> Ctx<'a> {
         match &inst.key {
             FnKey::Method { data, name } => {
                 let args: Vec<TypeId> = inst.subst.iter().map(|(_, t)| *t).collect();
-                if let Some(g) = self.extern_generics.get(&data.id).cloned() {
+                if let Some(g) = self.foreign_generics.get(&data.id).cloned() {
                     let owner = g.owner.clone();
                     self.request_inst_method(owner, data.id, args, name.id);
                 } else if self
-                    .extern_inherents
+                    .foreign_inherents
                     .iter()
                     .any(|ih| self.types.type_at(ih.target).name.id == data.id)
-                    || self.extern_origins.contains_key(&data.id)
+                    || self.foreign_origins.contains_key(&data.id)
                 {
                     // a plain struct's GENERIC method: the row's bound
                     // name names the declaring package, and the body
@@ -139,7 +139,7 @@ impl<'a> Ctx<'a> {
                 }
             }
             FnKey::Free(name) => {
-                if let Some(gf) = self.extern_generic_fn(name.id).cloned() {
+                if let Some(gf) = self.foreign_generic_fn(name.id).cloned() {
                     let args: Vec<TypeId> = inst.subst.iter().map(|(_, t)| *t).collect();
                     self.request_generic_fn_body(gf.owner, name.id, args);
                 }
@@ -261,7 +261,7 @@ impl<'a> Ctx<'a> {
                         subst: env,
                         iface_origins: vec![],
                     },
-                    crate::pkg::resolve::MemberSrc::Extern { subst, data, .. } => {
+                    crate::pkg::resolve::MemberSrc::Foreign { subst, data, .. } => {
                         // the exporter's compiled fn, mirrored: the stub's
                         // ledger row names the declaring package, link
                         // redirects it onto the owner's copy. The fill

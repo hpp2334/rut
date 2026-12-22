@@ -44,7 +44,7 @@ fn bundle_with(src: &str, children: &[(&str, &str)]) -> rut_driver::Bundle {
 }
 
 /// A used struct / used enum live in a mounted package (`libx`), so the
-/// head resolves as `extern_types` — the arm phase 1 gates out.
+/// head resolves as `foreign_types` — the arm phase 1 gates out.
 fn bundle_dep(app_src: &str) -> rut_driver::Bundle {
     let mut program = rut_driver::Bundle::builder();
     let ink = rut_native::dir_pkgs(&root().join("rut/ink")).expect("mount ink");
@@ -603,7 +603,7 @@ offer fn main() {
     assert_eq!(lines, vec!["16 16 16"], "{lines:?}");
 }
 
-/// The `.`-read hint answers a used struct's methods too (the extern rows
+/// The `.`-read hint answers a used struct's methods too (the foreign rows
 /// are the only place the used struct's method names live).
 #[test]
 fn a_used_struct_method_read_names_the_value_spelling() {

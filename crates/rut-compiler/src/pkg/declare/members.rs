@@ -224,7 +224,7 @@ impl<'a> Ctx<'a> {
         })
     }
 
-    /// The interface's declared visibility (extern interfaces are
+    /// The interface's declared visibility (foreign interfaces are
     /// assumed public — their export row only exports the crossable
     /// ones).
     fn iface_is_pub(&self, iface_id: u32) -> bool {

@@ -11,10 +11,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// against the placeholder signature (`#T` leaves bind; wrappers
     /// recurse); the mirror instantiation's ledger row names the owner,
     /// so link binds the call to the owner's monomorphized body.
-    pub(crate) fn compile_extern_generic_fn_call(
+    pub(crate) fn compile_foreign_generic_fn_call(
         &mut self,
         name: IdentId,
-        gf: &crate::pkg::state::ExternGenericFn,
+        gf: &crate::pkg::state::ForeignGenericFn,
         generics: Vec<TyRef>,
         args: Vec<ExprRef>,
         expected: Option<TypeId>,
@@ -168,7 +168,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         param: TypeId,
         arg: TypeId,
-        gf: &crate::pkg::state::ExternGenericFn,
+        gf: &crate::pkg::state::ForeignGenericFn,
         env: &mut HashMap<TypeId, TypeId>,
         sp: ModuleFileSpan,
     ) -> TcResult<()> {
@@ -186,8 +186,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     }
 
     /// [`Self::infer_placeholders`] against a method's OWN generic
-    /// parameter names (the extern method rows carry no
-    /// [`crate::pkg::state::ExternGenericFn`]). `#X` binds `X` to the
+    /// parameter names (the foreign method rows carry no
+    /// [`crate::pkg::state::ForeignGenericFn`]). `#X` binds `X` to the
     /// argument; matching wrappers recurse; ground types require
     /// equality (checked at the widening above). An explicit binding
     /// already in `env` wins: inference only fills what the site left
@@ -251,7 +251,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// `params` IS the full signature — a receiver member's `params[0]`
     /// IS the receiver (the one-signature law).
     #[allow(clippy::too_many_arguments)] // the projection's face — row, struct, site
-    pub(crate) fn project_extern_member(
+    pub(crate) fn project_foreign_member(
         &mut self,
         ih: usize,
         midx: usize,
@@ -262,7 +262,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         member_span: ModuleFileSpan,
         as_value: bool,
     ) -> TcResult<MemberProj> {
-        let m = self.ctx.extern_inherents[ih].methods[midx].clone();
+        let m = self.ctx.foreign_inherents[ih].methods[midx].clone();
         let (name, func, mgen) = (m.name, m.local, m.generics);
         // the method's own binder ids (the subst vec's key half)
         // the method's own binders: spelled, or the law's fix
@@ -296,17 +296,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             self.ctx.err(member_span, msg);
             return Err(());
         }
-        let subst = self.extern_struct_subst(dname, struct_args);
+        let subst = self.foreign_struct_subst(dname, struct_args);
         let mut full = subst;
         full.extend(mgen.iter().cloned().zip(site_args));
-        // the row's own signature resolution (`extern_sig`) — the full
+        // the row's own signature resolution (`foreign_sig`) — the full
         // signature, receiver included
-        let (ptys, ret) = self.extern_sig(ih, midx, &full, Some(self_ty));
+        let (ptys, ret) = self.foreign_sig(ih, midx, &full, Some(self_ty));
         // a plain used struct calls the exporter's fn; a generic struct or
         // a generic method mints the mirror instantiation (the local mint
         // is `fixed: None`, `mirror: false`)
         let plain =
-            dname.is_none_or(|d| !self.ctx.extern_generics.contains_key(&d)) && mgen.is_empty();
+            dname.is_none_or(|d| !self.ctx.foreign_generics.contains_key(&d)) && mgen.is_empty();
         let fixed = if plain { Some(func) } else { None };
         Ok(MemberProj {
             dname: dname.unwrap_or(name.id),

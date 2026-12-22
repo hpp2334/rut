@@ -471,13 +471,13 @@ impl<'a> PkgCompiler<'a> {
                 // count and origin (a carried-ref re-registration exists to
                 // decode the re-shipped rows' ids, not to rebind the name)
                 let reg_name = match reg_name {
-                    Some(n) if self.ctx.extern_iface_decls.contains_key(&n) => None,
+                    Some(n) if self.ctx.foreign_iface_decls.contains_key(&n) => None,
                     r => r,
                 };
-                let cid = self.ctx.add_extern_iface_decl(reg_name, t);
+                let cid = self.ctx.add_foreign_iface_decl(reg_name, t);
                 // the trait's origin pkg rides the binding
                 if let Some(n) = reg_name {
-                    self.ctx.extern_origins.insert(n, dep.origin.clone());
+                    self.ctx.foreign_origins.insert(n, dep.origin.clone());
                 }
                 tmap.insert(t.local, cid);
             }
@@ -610,7 +610,7 @@ impl<'a> PkgCompiler<'a> {
                         continue;
                     }
                 }
-                self.ctx.add_extern_fn(
+                self.ctx.add_foreign_fn(
                     Site::Module(site),
                     f.name.clone(),
                     crate::link::pack_fid(row_scope, f.local),
@@ -689,7 +689,7 @@ impl<'a> PkgCompiler<'a> {
                 // row's carried owner wins; an ordinary row is this
                 // mount key)
                 let owner = carried_owner(g.owner.as_deref(), origin);
-                self.ctx.add_extern_generic_fn(
+                self.ctx.add_foreign_generic_fn(
                     Site::Module(site),
                     g.name.clone(),
                     owner,
@@ -743,7 +743,7 @@ impl<'a> PkgCompiler<'a> {
             for (site, id) in uses.binding_sites(head, id, &c.module, text.as_str()) {
                 bound.sites.insert((site, id));
                 self.ctx
-                    .add_extern_const(Site::Module(site), id, c.ty, c.bits);
+                    .add_foreign_const(Site::Module(site), id, c.ty, c.bits);
             }
             for file in uses.pub_uses_from(head, id) {
                 bound
@@ -755,7 +755,7 @@ impl<'a> PkgCompiler<'a> {
         false
     }
 
-    /// The types lane: extern impls, enums, generics and the `pub use`
+    /// The types lane: foreign impls, enums, generics and the `pub use`
     /// re-export rows (with the declaring unit's inherent rows).
     fn bind_exported_types(
         &mut self,
@@ -780,12 +780,13 @@ impl<'a> PkgCompiler<'a> {
             if !t.impls.is_empty() {
                 if t.is_generic {
                     let base = t.name.id;
-                    self.ctx.add_extern_impl_template(base, &t.params, &t.impls);
-                    self.ctx.extern_generic_templates.insert(base, ty_id);
+                    self.ctx
+                        .add_foreign_impl_template(base, &t.params, &t.impls);
+                    self.ctx.foreign_generic_templates.insert(base, ty_id);
                     let owner = carried_owner(t.owner.as_deref(), origin);
                     self.ctx.decl_owner.entry(base).or_insert(owner);
                 } else {
-                    self.ctx.add_extern_impls(ty_id, &t.impls);
+                    self.ctx.add_foreign_impls(ty_id, &t.impls);
                 }
             }
             // the head's declared conformance crosses by TYPE ROW, not
@@ -793,7 +794,7 @@ impl<'a> PkgCompiler<'a> {
             // bound to the interface at the consumer's boundary even
             // when the consumer never wrote the type's name
             if !t.is_generic {
-                self.ctx.add_extern_impls(ty_id, &t.impls);
+                self.ctx.add_foreign_impls(ty_id, &t.impls);
             }
             // the prelude's `Future<T>` template: the weave mints struct
             // instances without a source `use`, so the template is
@@ -801,7 +802,7 @@ impl<'a> PkgCompiler<'a> {
             if dep.input.kind == DepKind::Prelude && id == sym::FUTURE && t.is_generic {
                 let params = t.params.clone();
                 let owner = carried_owner(t.owner.as_deref(), origin);
-                self.ctx.future_generic = Some(crate::pkg::state::ExternGeneric {
+                self.ctx.future_generic = Some(crate::pkg::state::ForeignGeneric {
                     owner,
                     params,
                     template: ty_id,
@@ -825,21 +826,21 @@ impl<'a> PkgCompiler<'a> {
                 // registry; the descriptor row rode use_types above
                 if let TyKind::Enum { members } = self.ctx.types.kind(ty_id).clone() {
                     self.ctx
-                        .add_extern_enum(Site::Module(site), id, ty_id, members);
+                        .add_foreign_enum(Site::Module(site), id, ty_id, members);
                 }
-                self.ctx.add_extern_type(Site::Module(site), id, ty_id);
+                self.ctx.add_foreign_type(Site::Module(site), id, ty_id);
                 // the v36 linkage flag: an intrinsic type's literal is
                 // banned and its methods lower from the table
                 if t.linkage == rut_ir::program::Linkage::Intrinsic {
                     self.ctx.add_intrinsic_type(ty_id);
                 }
                 // the type's origin pkg rides the binding
-                self.ctx.extern_origins.insert(id, owner.clone());
+                self.ctx.foreign_origins.insert(id, owner.clone());
                 // the head's declared conformance: a plain type binds its
                 // crossable rows; a generic template binds the rows per
                 // instantiation (the consumer substitutes its arguments)
                 if t.is_generic {
-                    self.ctx.add_extern_generic_impls(id, &t.impls);
+                    self.ctx.add_foreign_generic_impls(id, &t.impls);
                 }
                 // a linked generic: the template row (its placeholder
                 // fields came across in the carried block), the parameter
@@ -848,7 +849,7 @@ impl<'a> PkgCompiler<'a> {
                 if t.is_generic {
                     let template_row = ty_id;
                     self.ctx
-                        .add_extern_generic(id, owner.clone(), t.params.clone(), template_row);
+                        .add_foreign_generic(id, owner.clone(), t.params.clone(), template_row);
                 }
                 if let Some(file) = uses.reexport_site(head, id) {
                     // the capability row law for TYPE rows (the fns
@@ -961,7 +962,8 @@ impl<'a> PkgCompiler<'a> {
                 let is_intrinsic = dep.type_row_of.get(&target2).is_some_and(|&i| {
                     exports.type_exports[i].linkage == rut_ir::program::Linkage::Intrinsic
                 });
-                self.ctx.add_extern_inherent(target2, methods, is_intrinsic);
+                self.ctx
+                    .add_foreign_inherent(target2, methods, is_intrinsic);
                 // the struct's declaring pkg anchors the mirror requests
                 // (`MutCtx::set<A, R>` — a PLAIN struct's generic method —
                 // names its owner through this row; `owner_of_data`
@@ -1026,7 +1028,7 @@ impl<'a> PkgCompiler<'a> {
                 let id = f.name.id;
                 has_rows = true;
                 let ret2 = self.ctx.respell_future_ret(f.ret, &dep.exported_types);
-                let row = crate::pkg::state::ExternFn {
+                let row = crate::pkg::state::ForeignFn {
                     name: f.name.clone(),
                     func: crate::link::pack_fid(f.scope.unwrap_or(dep_scope), f.local),
                     params: f.params.clone(),
@@ -1055,7 +1057,7 @@ impl<'a> PkgCompiler<'a> {
                 }
                 let id = g.name.id;
                 has_rows = true;
-                let row = crate::pkg::state::ExternGenericFn {
+                let row = crate::pkg::state::ForeignGenericFn {
                     name: g.name.clone(),
                     owner: origin.clone(),
                     params: g.params.clone(),
@@ -1086,7 +1088,7 @@ impl<'a> PkgCompiler<'a> {
             // naming, never a use's
             if let Some(head_id) = self.ctx.lookup_name(head) {
                 self.ctx
-                    .add_extern_mod(Site::Ambient, head_id, tree.clone());
+                    .add_foreign_mod(Site::Ambient, head_id, tree.clone());
             }
             // a flat use leaf naming a `pub mod` row of the dep's root
             // binds the MODULE in the use's file (the per-file law). A
@@ -1121,7 +1123,7 @@ impl<'a> PkgCompiler<'a> {
                             bound.sites.insert((b.file, b.name.ident));
                             let child = child.clone();
                             self.ctx
-                                .add_extern_mod(Site::Module(b.file), b.name.ident, child);
+                                .add_foreign_mod(Site::Module(b.file), b.name.ident, child);
                         }
                     }
                 }
@@ -1144,13 +1146,13 @@ impl<'a> PkgCompiler<'a> {
         // the names that bind AMBIENT (the flagged prelude rows, the
         // primitive impls — a use leaf naming one stays
         // redundant-but-legal) plus the trait lane's
-        // `extern_iface_decls` (trait names resolve across ALL uses —
+        // `foreign_iface_decls` (trait names resolve across ALL uses —
         // the use-both gate)
         let mut ambient: std::collections::HashSet<IdentId> = rut_ir::primitives::prim_methods()
             .into_iter()
             .map(|(_, n, _)| n)
             .collect();
-        ambient.extend(self.ctx.extern_iface_decls.keys().copied());
+        ambient.extend(self.ctx.foreign_iface_decls.keys().copied());
         let mut reported: std::collections::HashSet<(ModuleId, IdentId)> =
             std::collections::HashSet::new();
         let mut unbound = false;

@@ -81,18 +81,18 @@ pub(crate) fn compile_host_thunk(
 //
 // The rows are registered by the embedder with `rut_vm::register_async!`
 // under the ONE registration name the decl surface carries (`host` on
-// the ExternFn). No new ops — the wrapper compiles from existing
+// the ForeignFn). No new ops — the wrapper compiles from existing
 // vocabulary (GetF/Br/Call/Box/SetF/Ret), so no version bump rode
 // this change.
 
 /// Mint the host future machinery of one async host fn (idempotent per
-/// extern fn): the hidden frame type, the `Future<ret>` impl row, the
+/// foreign fn): the hidden frame type, the `Future<ret>` impl row, the
 /// wrapper vtable fill, and the four bodyless host thunks (`__start`/
 /// `__yield`/`__take`/`__cancel`) the wrapper and call site dispatch.
 pub(crate) fn ensure_host_async(
     ctx: &mut Ctx,
     name: IdentId,
-    ef: &crate::pkg::state::ExternFn,
+    ef: &crate::pkg::state::ForeignFn,
 ) -> TcResult<HostAsyncLayout> {
     // the mint is per (file, fn): two files' same-named bindings are
     // two rows (the per-file law) — each mints its own machinery
@@ -294,7 +294,7 @@ pub(crate) fn ensure_host_async(
     Ok(l)
 }
 
-/// The async host call site (`compile_free_fn_call`'s extern arm, the
+/// The async host call site (`compile_free_fn_call`'s foreign arm, the
 /// `is_async` split): call `__start` with the declared params (the
 /// answer IS the state cell), mint the cold frame over it, and hand
 /// the frame back — the call's value IS the frame, typed as its hidden
@@ -302,7 +302,7 @@ pub(crate) fn ensure_host_async(
 pub(crate) fn compile_host_async_call(
     c: &mut FnCompiler,
     name: IdentId,
-    ef: &crate::pkg::state::ExternFn,
+    ef: &crate::pkg::state::ForeignFn,
     args: &[ExprRef],
     _expected: Option<TypeId>,
     sp: ModuleFileSpan,

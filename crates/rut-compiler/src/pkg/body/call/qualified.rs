@@ -208,7 +208,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         expected: Option<TypeId>,
         sp: ModuleFileSpan,
     ) -> Option<TcResult<TypeId>> {
-        let mut m = self.ctx.extern_mod(segs[0].name.ident)?;
+        let mut m = self.ctx.foreign_mod(segs[0].name.ident)?;
         // the qualified spelling folds exactly like the bare one
         // (`builtin::ty::is_same_type<T, U>(..)`)
         if let Some(r) = self.fold_is_same_type(name, generics, sp) {
@@ -326,7 +326,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // owner-side body request — bind the row here (idempotent)
             // so the stub's body is requested from the owner
             let site = self.ctx.cur_mod;
-            self.ctx.add_extern_generic_fn(
+            self.ctx.add_foreign_generic_fn(
                 crate::pkg::state::Site::Module(site),
                 gf.name.clone(),
                 gf.owner.clone(),
@@ -334,7 +334,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 gf.args.clone(),
                 gf.ret,
             );
-            return Some(self.compile_extern_generic_fn_call(
+            return Some(self.compile_foreign_generic_fn_call(
                 name,
                 &gf,
                 generics.to_vec(),

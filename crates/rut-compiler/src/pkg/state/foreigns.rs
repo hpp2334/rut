@@ -1,9 +1,9 @@
-//! The used-module/extern registry: `use`d fns, consts, types, ifaces, impls and namespaces, plus the primitive-impl table — the export bindings the use-both gate speaks through.
+//! The foreign-binding registry: `use`d fns, consts, types, ifaces, impls and namespaces, plus the primitive-impl table — the export bindings the use-both gate speaks through.
 
 use super::*;
 
-/// An extern enum row: the minted ty plus `(variant name, discriminant)`.
-pub(crate) type ExternEnumRow = (TypeId, Vec<(rut_ir::Name, i64)>);
+/// An foreign enum row: the minted ty plus `(variant name, discriminant)`.
+pub(crate) type ForeignEnumRow = (TypeId, Vec<(rut_ir::Name, i64)>);
 /// An inherent-method lookup hit: `(fn row, param list offset, params)`.
 pub(crate) type InherentRow = (usize, usize, Vec<(rut_ir::Name, TypeId)>);
 // ---- the per-file binding law ----
@@ -22,7 +22,7 @@ pub(crate) enum Site {
 /// so it can lay a concrete instantiation out — the bodies compile in
 /// the owner, which the consumer's instantiation requests name.
 #[derive(Clone, Debug)]
-pub(crate) struct ExternGeneric {
+pub(crate) struct ForeignGeneric {
     /// the declaring pkg's spec
     pub(crate) owner: Spec,
     /// the generic parameters, in declaration order
@@ -37,7 +37,7 @@ pub(crate) struct ExternGeneric {
 /// exporter's `host async fn`): the call site weaves into the minted
 /// frame whose rows register under `host`.
 #[derive(Clone, Debug)]
-pub(crate) struct ExternFn {
+pub(crate) struct ForeignFn {
     pub(crate) name: rut_ir::Name,
     pub(crate) func: u32,
     pub(crate) params: Vec<TypeId>,
@@ -62,10 +62,10 @@ pub(crate) struct ExternFn {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct DepMod {
     /// the module's exported concrete fns: member name → row
-    pub(crate) fns: std::collections::HashMap<IdentId, ExternFn>,
+    pub(crate) fns: std::collections::HashMap<IdentId, ForeignFn>,
     /// the module's exported GENERIC fns (the mirror-instantiation
     /// lane): member name → placeholder signature + owner
-    pub(crate) generic_fns: std::collections::HashMap<IdentId, ExternGenericFn>,
+    pub(crate) generic_fns: std::collections::HashMap<IdentId, ForeignGenericFn>,
     /// the module's exported constants (manifest consts, a `pub use`
     /// re-export): member name → (type, raw bits)
     pub(crate) consts: std::collections::HashMap<IdentId, (TypeId, u64)>,
@@ -86,7 +86,7 @@ pub(crate) struct DepMod {
 /// so an impl whose trait was never `use`d stays
 /// invisible to dispatch but visible to the "use `I` .." diagnostic.
 #[derive(Clone, Debug)]
-pub(crate) struct ExternIface {
+pub(crate) struct ForeignIface {
     pub(crate) id: u32,
     pub(crate) generics: usize,
 }
@@ -97,9 +97,9 @@ pub(crate) struct ExternIface {
 /// the `#<param>` placeholder rows a call site substitutes per
 /// instantiation; `local` is zero — the bodies ride the owner-side
 /// request machinery, keyed by the struct name via
-/// [`Ctx::extern_generics`]).
+/// [`Ctx::foreign_generics`]).
 #[derive(Clone, Debug)]
-pub(crate) struct ExternInherent {
+pub(crate) struct ForeignInherent {
     pub(crate) target: TypeId,
     /// (name, argument types with the receiver excluded, return, fn
     /// local, instance-vs-struct, the method's own generic parameters)
@@ -112,7 +112,7 @@ pub(crate) struct ExternInherent {
 /// names in order, and the `#<param>`-spelled signature the call site
 /// typechecks (and infers) against.
 #[derive(Clone, Debug)]
-pub(crate) struct ExternGenericFn {
+pub(crate) struct ForeignGenericFn {
     pub(crate) name: rut_ir::Name,
     pub(crate) owner: Spec,
     pub(crate) params: Vec<rut_ir::Name>,
@@ -132,7 +132,7 @@ impl<'a> Ctx<'a> {
     /// declaring row's v36 linkage flag (the call site lowers it from
     /// the compiler's table).
     #[allow(clippy::too_many_arguments)] // the arity IS the pass's shape — plumbing, not an API to nest
-    pub(crate) fn add_extern_fn(
+    pub(crate) fn add_foreign_fn(
         &mut self,
         site: Site,
         name: rut_ir::Name,
@@ -144,9 +144,9 @@ impl<'a> Ctx<'a> {
         type_params: u32,
         is_intrinsic: bool,
     ) {
-        self.extern_fns.insert(
+        self.foreign_fns.insert(
             (site, name.id),
-            ExternFn {
+            ForeignFn {
                 name: name.clone(),
                 func,
                 params,
@@ -196,50 +196,50 @@ impl<'a> Ctx<'a> {
     /// resolves in every file, a use-bound row only where its `use` was
     /// written. Core's fns are all use-gated, so a fn miss falls through
     /// to the ordinary unknown-name diagnostic.
-    pub(crate) fn extern_fn(&self, name: IdentId) -> Option<&ExternFn> {
-        self.extern_fns
+    pub(crate) fn foreign_fn(&self, name: IdentId) -> Option<&ForeignFn> {
+        self.foreign_fns
             .get(&(Site::Module(self.cur_mod), name))
-            .or_else(|| self.extern_fns.get(&(Site::Ambient, name)))
+            .or_else(|| self.foreign_fns.get(&(Site::Ambient, name)))
     }
 
     /// Bind a used constant (native modules: `calc::PI`) in `site`.
-    pub(crate) fn add_extern_const(&mut self, site: Site, name: IdentId, ty: TypeId, bits: u64) {
-        self.extern_consts.insert((site, name), (ty, bits));
+    pub(crate) fn add_foreign_const(&mut self, site: Site, name: IdentId, ty: TypeId, bits: u64) {
+        self.foreign_consts.insert((site, name), (ty, bits));
     }
 
     /// The used constant bound in the CURRENT file (ambient fallback
     /// included — none of today's const rows are ambient, but the
     /// shape is the one law).
-    pub(crate) fn extern_const(&self, name: IdentId) -> Option<(TypeId, u64)> {
-        self.extern_consts
+    pub(crate) fn foreign_const(&self, name: IdentId) -> Option<(TypeId, u64)> {
+        self.foreign_consts
             .get(&(Site::Module(self.cur_mod), name))
-            .or_else(|| self.extern_consts.get(&(Site::Ambient, name)))
+            .or_else(|| self.foreign_consts.get(&(Site::Ambient, name)))
             .copied()
     }
 
     /// Bind a used type name to the exporter's scope-qualified id, in
     /// `site` (the per-file binding law).
-    pub(crate) fn add_extern_type(&mut self, site: Site, name: IdentId, ty: TypeId) {
-        self.extern_types.insert((site, name), ty);
+    pub(crate) fn add_foreign_type(&mut self, site: Site, name: IdentId, ty: TypeId) {
+        self.foreign_types.insert((site, name), ty);
     }
 
     /// The used type bound in the CURRENT file — the bare-name type
     /// ladder's per-file answer.
-    pub(crate) fn extern_type(&self, name: IdentId) -> Option<TypeId> {
-        self.extern_types
+    pub(crate) fn foreign_type(&self, name: IdentId) -> Option<TypeId> {
+        self.foreign_types
             .get(&(Site::Module(self.cur_mod), name))
-            .or_else(|| self.extern_types.get(&(Site::Ambient, name)))
+            .or_else(|| self.foreign_types.get(&(Site::Ambient, name)))
             .copied()
     }
 
     /// Bind a linked generic: the template row (registered from the
     /// exporter's carried block), its parameter names in order, and the
     /// declaring pkg — the owner every instantiation of it is requested
-    /// from. The name still rides `extern_generics` (the bare template
+    /// from. The name still rides `foreign_generics` (the bare template
     /// spells the owner's own row, e.g. in a `typeid T` probe);
     /// the template-table itself is unit-global by law (an impl may
     /// live in a different module than its type).
-    pub(crate) fn add_extern_generic(
+    pub(crate) fn add_foreign_generic(
         &mut self,
         name: IdentId,
         owner: Spec,
@@ -247,9 +247,9 @@ impl<'a> Ctx<'a> {
         template: TypeId,
     ) {
         self.decl_owner.insert(name, owner.clone());
-        self.extern_generics.insert(
+        self.foreign_generics.insert(
             name,
-            ExternGeneric {
+            ForeignGeneric {
                 owner,
                 params,
                 template,
@@ -270,7 +270,7 @@ impl<'a> Ctx<'a> {
     /// registers the descriptor without a name binding (an impl's trait
     /// the module never named — visible to the use-gate diagnostic,
     /// invisible to resolution).
-    pub(crate) fn add_extern_iface_decl(
+    pub(crate) fn add_foreign_iface_decl(
         &mut self,
         name: Option<IdentId>,
         desc: &rut_ir::program::ExportedIface,
@@ -295,9 +295,9 @@ impl<'a> Ctx<'a> {
         });
         self.iface_inst.insert((desc.base, desc.args.clone()), id);
         if let Some(n) = name {
-            self.extern_iface_decls.insert(
+            self.foreign_iface_decls.insert(
                 n,
-                ExternIface {
+                ForeignIface {
                     id,
                     generics: desc.generics,
                 },
@@ -346,9 +346,9 @@ impl<'a> Ctx<'a> {
                 .try_type_at(inst.base)
                 .map(|b| b.name.id)
                 .unwrap_or(row.name.id);
-            let (param_len, owner) = if let Some(g) = self.extern_generics.get(&base) {
+            let (param_len, owner) = if let Some(g) = self.foreign_generics.get(&base) {
                 (g.params.len(), Some(g.owner.clone()))
-            } else if let Some(params) = self.extern_generic_impl_params.get(&base) {
+            } else if let Some(params) = self.foreign_generic_impl_params.get(&base) {
                 (params.len(), self.decl_owner.get(&base).cloned())
             } else {
                 continue;
@@ -389,19 +389,19 @@ impl<'a> Ctx<'a> {
     /// Bind a used enum (the linkable-structs phase) in `site`: the
     /// member paths (`EncodeErrorKind.Depth`) resolve through this
     /// registry; the descriptor row itself rides the carried type block.
-    pub(crate) fn add_extern_enum(
+    pub(crate) fn add_foreign_enum(
         &mut self,
         site: Site,
         name: IdentId,
         ty: TypeId,
         members: Vec<(rut_ir::Name, i64)>,
     ) {
-        self.extern_enums.insert((site, name), (ty, members));
+        self.foreign_enums.insert((site, name), (ty, members));
     }
 
     /// The used enum bound in the CURRENT file (the per-file law).
-    pub(crate) fn extern_enum(&self, name: IdentId) -> Option<(TypeId, Vec<(IdentId, i64)>)> {
-        self.extern_enums
+    pub(crate) fn foreign_enum(&self, name: IdentId) -> Option<(TypeId, Vec<(IdentId, i64)>)> {
+        self.foreign_enums
             .get(&(Site::Module(self.cur_mod), name))
             .map(|(ty, members)| (*ty, members.iter().map(|(n, v)| (n.id, *v)).collect()))
     }
@@ -465,9 +465,9 @@ impl<'a> Ctx<'a> {
             if base == sym::FUTURE && args.len() == 1 {
                 return Some(self.mk_future(args[0]));
             }
-            if let Some(g) = self.extern_generics.get(&base).cloned() {
+            if let Some(g) = self.foreign_generics.get(&base).cloned() {
                 if g.params.len() == args.len() {
-                    return Some(self.mk_extern_data_inst(base, &g, args));
+                    return Some(self.mk_foreign_data_inst(base, &g, args));
                 }
             }
             if let Some(d) = self.find_data(base).cloned() {
@@ -503,7 +503,7 @@ impl<'a> Ctx<'a> {
     /// each fn id scope-qualified with the exporter's scope. (The
     /// rows' marker byte rides along for the consumer's own reads;
     /// since v31 the closed set is `{none, [disposal]}`.)
-    pub(crate) fn add_extern_inherent(
+    pub(crate) fn add_foreign_inherent(
         &mut self,
         target: TypeId,
         methods: Vec<rut_ir::program::ExportedMethod>,
@@ -512,7 +512,7 @@ impl<'a> Ctx<'a> {
         if methods.is_empty() {
             return;
         }
-        self.extern_inherents.push(ExternInherent {
+        self.foreign_inherents.push(ForeignInherent {
             target,
             methods,
             is_intrinsic,
@@ -522,7 +522,7 @@ impl<'a> Ctx<'a> {
     /// Bind a used module's exported generic fn (the linkable-structs
     /// phase) in `site`: the placeholder signature the call site
     /// checks against, and the declaring pkg the body requests route to.
-    pub(crate) fn add_extern_generic_fn(
+    pub(crate) fn add_foreign_generic_fn(
         &mut self,
         site: Site,
         name: rut_ir::Name,
@@ -531,9 +531,9 @@ impl<'a> Ctx<'a> {
         args: Vec<TypeId>,
         ret: TypeId,
     ) {
-        self.extern_generic_fns.insert(
+        self.foreign_generic_fns.insert(
             (site, name.id),
-            ExternGenericFn {
+            ForeignGenericFn {
                 name: name.clone(),
                 owner,
                 params,
@@ -544,33 +544,33 @@ impl<'a> Ctx<'a> {
     }
 
     /// The used generic fn bound in the CURRENT file (the per-file law).
-    pub(crate) fn extern_generic_fn(&self, name: IdentId) -> Option<&ExternGenericFn> {
-        self.extern_generic_fns
+    pub(crate) fn foreign_generic_fn(&self, name: IdentId) -> Option<&ForeignGenericFn> {
+        self.foreign_generic_fns
             .get(&(Site::Module(self.cur_mod), name))
-            .or_else(|| self.extern_generic_fns.get(&(Site::Ambient, name)))
+            .or_else(|| self.foreign_generic_fns.get(&(Site::Ambient, name)))
     }
 
     /// The used struct whose inherent surface answers `name` on
     /// receiver `rt`, with the receiver's struct substitution: the
     /// row's target matches either the receiver's own id (a plain
-    /// struct's extern row) or the receiver's instantiation's TEMPLATE
+    /// struct's foreign row) or the receiver's instantiation's TEMPLATE
     /// (a mirror instantiation of a used generic — `inst_data` names
-    /// the struct, `extern_generics` its template). The substitution
+    /// the struct, `foreign_generics` its template). The substitution
     /// pairs the template's parameter names with the receiver's
     /// concrete arguments, in the row's own order.
-    pub(crate) fn find_extern_method(&self, rt: TypeId, name: IdentId) -> Option<InherentRow> {
-        for (i, ih) in self.extern_inherents.iter().enumerate() {
+    pub(crate) fn find_foreign_method(&self, rt: TypeId, name: IdentId) -> Option<InherentRow> {
+        for (i, ih) in self.foreign_inherents.iter().enumerate() {
             // the receiver names the struct: either directly (the plain
-            // extern row) or through its instantiation's decl name
+            // foreign row) or through its instantiation's decl name
             let (dname, cargs) = match self.inst_data.get(&rt) {
                 Some((d, args)) => (Some(*d), args.clone()),
                 None => (None, vec![]),
             };
             let template = dname
-                .and_then(|d| self.extern_generic_templates.get(&d).copied())
+                .and_then(|d| self.foreign_generic_templates.get(&d).copied())
                 .or_else(|| {
                     dname
-                        .and_then(|d| self.extern_generics.get(&d))
+                        .and_then(|d| self.foreign_generics.get(&d))
                         .map(|g| g.template)
                 });
             let hit = ih.target == rt || template.is_some_and(|t| t == ih.target);
@@ -579,10 +579,10 @@ impl<'a> Ctx<'a> {
             }
             if let Some(midx) = ih.methods.iter().position(|m| m.name.id == name) {
                 let params = dname.and_then(|d| {
-                    self.extern_generics
+                    self.foreign_generics
                         .get(&d)
                         .map(|g| g.params.clone())
-                        .or_else(|| self.extern_generic_impl_params.get(&d).cloned())
+                        .or_else(|| self.foreign_generic_impl_params.get(&d).cloned())
                 });
                 let subst = params
                     .unwrap_or_default()
@@ -598,20 +598,20 @@ impl<'a> Ctx<'a> {
 
     /// Does the used struct surface provide `name` at all (the
     /// capability probe for union bounds and diagnostics)?
-    pub(crate) fn has_extern_method(&self, rt: TypeId, name: IdentId) -> bool {
-        self.find_extern_method(rt, name).is_some()
+    pub(crate) fn has_foreign_method(&self, rt: TypeId, name: IdentId) -> bool {
+        self.find_foreign_method(rt, name).is_some()
     }
 
     /// The id of a used module's exported trait, if the module used the
     /// name (the use-both gate).
-    pub(crate) fn extern_trait(&self, name: IdentId) -> Option<&ExternIface> {
-        self.extern_iface_decls.get(&name)
+    pub(crate) fn foreign_trait(&self, name: IdentId) -> Option<&ForeignIface> {
+        self.foreign_iface_decls.get(&name)
     }
 
     /// Bind a dep module (`use calc::{ math }`) in `site`: the
     /// module's member rows, composed off the dep's exports.
-    pub(crate) fn add_extern_mod(&mut self, site: Site, name: IdentId, module: DepMod) {
-        self.extern_mods.insert((site, name), module);
+    pub(crate) fn add_foreign_mod(&mut self, site: Site, name: IdentId, module: DepMod) {
+        self.foreign_mods.insert((site, name), module);
     }
 
     /// The dep module `name` resolves against in the CURRENT file: a
@@ -620,10 +620,10 @@ impl<'a> Ctx<'a> {
     /// Cloned — the caller compiles against the rows while owning the
     /// context. `None` = the head names no dep module (the caller's
     /// ladder carries on).
-    pub(crate) fn extern_mod(&self, name: IdentId) -> Option<DepMod> {
-        self.extern_mods
+    pub(crate) fn foreign_mod(&self, name: IdentId) -> Option<DepMod> {
+        self.foreign_mods
             .get(&(Site::Module(self.cur_mod), name))
-            .or_else(|| self.extern_mods.get(&(Site::Ambient, name)))
+            .or_else(|| self.foreign_mods.get(&(Site::Ambient, name)))
             .cloned()
     }
 
@@ -675,7 +675,7 @@ impl<'a> Ctx<'a> {
 
     /// Mark a type id bound from a used surface as intrinsic (v36) — the
     /// literal ban and the hidden-slot law read it. A generic template
-    /// propagates the mark to its instantiations in `mk_extern_data_inst`.
+    /// propagates the mark to its instantiations in `mk_foreign_data_inst`.
     pub(crate) fn add_intrinsic_type(&mut self, ty: TypeId) {
         self.intrinsic_types.insert(ty);
     }

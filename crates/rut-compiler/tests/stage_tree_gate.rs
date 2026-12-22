@@ -48,7 +48,7 @@ const STATE_FILES: [&str; 8] = [
     "mod.rs",
     "decls.rs",
     "types.rs",
-    "externs.rs",
+    "foreigns.rs",
     "conformance.rs",
     "mono.rs",
     "names.rs",

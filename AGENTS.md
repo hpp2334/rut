@@ -362,6 +362,17 @@ pipeline lives in the `Doc`.
   names its capability (`gated: Some(key)`); the importing unit's own
   manifest answers (`Builtin::declares`) and the message renders from
   the key.
+- **The one-spelling law**: a name another package declares — a `use`d
+  fn, const, type, interface, enum, inherent-method row, generic fn or
+  dep module — is FOREIGN, one word, everywhere: the identifiers
+  (`Ctx::foreign_fns`, `ForeignFn`, `compile_foreign_call`), the file
+  names (`state/foreigns.rs`, `call/foreign.rs`), the prose, the tests
+  and the book. The vocabulary was named after the retired `extern`
+  keyword; that spelling now names nothing — it survives only where the
+  text's subject is the WORD itself (Rust's own `extern "abi"` and the
+  lexer-history pins that keep the word an ordinary rut identifier).
+  The gate `crates/rut-compiler/tests/one_spelling_gate.rs` names a
+  drift.
 - **The mounted-doc law**: a file is parsed ONCE, where it mounts.
   `Compiler::mount` consumes each staged `Mounted` into a crate-private
   `Pkg` whose `files` IS the package — every file moved in as its own

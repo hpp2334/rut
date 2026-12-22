@@ -14,10 +14,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// A local call passes the unit-local fid; a consumer call the
     /// packed `(row_scope, local)` — the boot join binds both through
     /// the thunk's `host`.
-    pub(crate) fn compile_extern_call(
+    pub(crate) fn compile_foreign_call(
         &mut self,
         name: IdentId,
-        ef: &crate::pkg::state::ExternFn,
+        ef: &crate::pkg::state::ForeignFn,
         generics: Vec<TyRef>,
         args: Vec<ExprRef>,
         expected: Option<TypeId>,
@@ -71,7 +71,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // cohort's uniformity is the caller's declaration, not
         // derivable past the box). The rows match by well-known id
         // — the same lane `sym::SLEEP_RAW` uses: the caller's
-        // interner binds the extern row and the call from the same
+        // interner binds the foreign row and the call from the same
         // table, so the id compare is exact where it runs.
         if name == sym::SELECT2_RAW {
             if !generics.is_empty() {
